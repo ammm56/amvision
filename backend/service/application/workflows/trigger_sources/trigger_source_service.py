@@ -56,6 +56,20 @@ from backend.service.domain.workflows.workflow_runtime_records import (
 )
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from backend.service.infrastructure.integrations.directory._directory_trigger_support import (
+    DIRECTORY_POLL_PROGRESS_KEY,
+    DirectoryPollTriggerConfig,
+    parse_directory_poll_trigger_config,
+)
+from backend.service.infrastructure.integrations.directory.directory_poll_progress import (
+    batch_namespace,
+    progress_metadata,
+    read_checkpoint,
+    read_scan_summary,
+    save_checkpoint,
+    save_scan_summary,
+    scan_rules,
+)
 
 if TYPE_CHECKING:
     from backend.service.application.workflows.worker.manager import (
@@ -78,6 +92,8 @@ _ACK_POLICIES = {
 _RESULT_MODES = {"sync-reply", "accepted-then-query", "event-only"}
 _ZEROMQ_TRIGGER_KIND = "zeromq-topic"
 _DIRECTORY_WATCH_TRIGGER_KIND = "directory-watch"
+_DIRECTORY_POLL_TRIGGER_KIND = "directory-poll"
+_CONFIGURATION_OPERATION_KEY = "configuration_operation_id"
 _ZEROMQ_BIND_ENDPOINT_KEY = "bind_endpoint"
 _ZEROMQ_PROCESS_CONFIG_KEYS = frozenset(
     {
@@ -218,6 +234,295 @@ class WorkflowTriggerSourceService:
 
         return _list_available_adapter_keys(self.trigger_source_supervisor)
 
+    def update_trigger_configuration(
+        self,
+        trigger_source_id: str,
+        *,
+        expected_updated_at: str,
+        expected_runtime_revision_id: str,
+        operation_id: str,
+        display_name: str,
+        transport_config: dict[str, object],
+        input_binding_mapping: dict[str, object],
+        result_mapping: dict[str, object],
+        default_execution_metadata: dict[str, object],
+        result_mode: str,
+        reply_timeout_seconds: int | None,
+        rescan_confirmed: bool,
+        updated_by: str,
+    ) -> WorkflowTriggerSource:
+        """保存已确认停用的入口配置，使用入口更新时间和实例版本防止覆盖。"""
+
+        current = self.get_trigger_source(trigger_source_id)
+        with (
+            self._project_control_mutation(
+                project_id=current.project_id, trigger_source_id=trigger_source_id
+            ),
+            self._runtime_lifecycle_guard(current.workflow_runtime_id),
+            self._open_unit_of_work() as unit_of_work,
+        ):
+            source = self._check_configuration_update(
+                unit_of_work, trigger_source_id, expected_updated_at, operation_id
+            )
+            if source.metadata.get(_CONFIGURATION_OPERATION_KEY) == operation_id:
+                return source
+            runtime = unit_of_work.workflow_runtime.get_visible_workflow_app_runtime(
+                source.workflow_runtime_id, visible_project_ids=(source.project_id,)
+            )
+            if (
+                runtime is None
+                or runtime.revision_generation <= 0
+                or (runtime.desired_revision_id or runtime.active_revision_id)
+                != expected_runtime_revision_id
+            ):
+                raise ResourceConflictError(
+                    "运行实例的版本已变化，请刷新输入输出定义后再保存。",
+                    details={"reason": "trigger_runtime_revision_changed"},
+                )
+            configuration = self._normalize_create_request(
+                WorkflowTriggerSourceCreateRequest(
+                    trigger_source_id=source.trigger_source_id,
+                    project_id=source.project_id,
+                    workflow_runtime_id=source.workflow_runtime_id,
+                    trigger_kind=source.trigger_kind,
+                    display_name=display_name,
+                    submit_mode=source.submit_mode,
+                    transport_config=transport_config,
+                    match_rule=source.match_rule,
+                    input_binding_mapping=input_binding_mapping,
+                    result_mapping=result_mapping,
+                    default_execution_metadata=default_execution_metadata,
+                    ack_policy=source.ack_policy,
+                    result_mode=result_mode,
+                    reply_timeout_seconds=reply_timeout_seconds,
+                    debounce_window_ms=source.debounce_window_ms,
+                    idempotency_key_path=source.idempotency_key_path,
+                )
+            )
+            mappings = dict(configuration.input_binding_mapping or {})
+            results = dict(configuration.result_mapping or {})
+            validated = self._validate_runtime_version_contract(
+                unit_of_work=unit_of_work,
+                workflow_runtime=runtime,
+                trigger_kind=source.trigger_kind,
+                input_binding_mapping=mappings,
+                result_mapping=results,
+                result_mode=configuration.result_mode,
+                require_active=False,
+            )
+            self._validate_trigger_source_resource_binding(
+                unit_of_work=unit_of_work,
+                request=configuration,
+                existing_trigger_source_id=source.trigger_source_id,
+            )
+            updated = replace(
+                source,
+                display_name=configuration.display_name,
+                transport_config=dict(configuration.transport_config or {}),
+                input_binding_mapping=mappings,
+                result_mapping=results,
+                default_execution_metadata=dict(
+                    configuration.default_execution_metadata or {}
+                ),
+                result_mode=configuration.result_mode,
+                reply_timeout_seconds=configuration.reply_timeout_seconds,
+            )
+            metadata = _with_validated_trigger_configuration(
+                dict(source.metadata),
+                validated,
+                trigger_source_id=source.trigger_source_id,
+                trigger_kind=source.trigger_kind,
+                workflow_runtime_id=source.workflow_runtime_id,
+                submit_mode=source.submit_mode,
+                result_mode=configuration.result_mode,
+                ack_policy=source.ack_policy,
+                reply_timeout_seconds=configuration.reply_timeout_seconds,
+                response_ack_timeout_seconds=(
+                    self.local_shared_response_ack_timeout_seconds
+                    if source.trigger_kind == "local-shared-memory"
+                    else None
+                ),
+                result_mapping=results,
+            )
+            if source.trigger_kind == _DIRECTORY_POLL_TRIGGER_KIND:
+                old_config = self._directory_poll_config(source)
+                new_config = self._directory_poll_config(updated)
+                before, after = scan_rules(old_config), scan_rules(new_config)
+                changes = {
+                    key: {"before": value, "after": after[key]}
+                    for key, value in before.items()
+                    if value != after[key]
+                }
+                if changes:
+                    if not rescan_confirmed:
+                        progress = self.get_directory_poll_progress(source)
+                        raise ResourceConflictError(
+                            "扫描规则已变更，请确认进度处理方式。",
+                            details={
+                                "reason": "directory_poll_rules_changed",
+                                "changes": changes,
+                                "recorded_count": progress["recorded_count"],
+                            },
+                        )
+                    metadata[DIRECTORY_POLL_PROGRESS_KEY] = {
+                        "epoch": uuid4().hex,
+                        "action": "rescan",
+                        "operation_id": operation_id,
+                    }
+            metadata[_CONFIGURATION_OPERATION_KEY] = operation_id
+            updated = replace(
+                updated,
+                updated_at=_now_isoformat(),
+                metadata=_with_resource_updated_by(metadata, updated_by),
+            )
+            unit_of_work.workflow_trigger_sources.save_trigger_source(updated)
+            unit_of_work.commit()
+            return updated
+
+    def _check_configuration_update(
+        self,
+        unit_of_work: SqlAlchemyUnitOfWork,
+        source_id: str,
+        expected_updated_at: str,
+        operation_id: str,
+    ) -> WorkflowTriggerSource:
+        """在写入锁内复核版本与停用状态。"""
+
+        source = unit_of_work.workflow_trigger_sources.get_trigger_source(source_id)
+        if source is None:
+            raise ResourceNotFoundError("请求的 WorkflowTriggerSource 不存在")
+        self._require_confirmed_stopped(source)
+        if (
+            source.updated_at != expected_updated_at
+            and source.metadata.get(_CONFIGURATION_OPERATION_KEY) != operation_id
+        ):
+            raise ResourceConflictError(
+                "触发入口配置已变化，请先查看最新配置。",
+                details={"reason": "trigger_configuration_changed"},
+            )
+        return source
+
+    def _directory_poll_config(
+        self, source: WorkflowTriggerSource
+    ) -> DirectoryPollTriggerConfig:
+        """读取入口的轮询配置，允许诊断已无法访问的源目录。"""
+
+        if source.trigger_kind != _DIRECTORY_POLL_TRIGGER_KIND:
+            raise InvalidRequestError("仅目录轮询入口支持扫描进度")
+        if self.dataset_storage is None:
+            raise ServiceConfigurationError("目录轮询进度缺少本地对象存储")
+        return parse_directory_poll_trigger_config(
+            trigger_source=source,
+            dataset_storage_root_dir=self.dataset_storage.root_dir,
+            require_directory=False,
+        )
+
+    def get_directory_poll_progress(
+        self, source: WorkflowTriggerSource
+    ) -> dict[str, object]:
+        """读取轮询状态、最近完成的扫描和可恢复进度。"""
+
+        config = self._directory_poll_config(source)
+        source_id = source.trigger_source_id
+        supervisor = self.trigger_source_supervisor
+        health = supervisor.get_health(source_id) if supervisor else {"managed": False}
+        adapter = health.get("adapter_health")
+        live = adapter if isinstance(adapter, dict) else {}
+        summary = live.get("last_scan") or read_scan_summary(config)
+        state, checkpoint = "disabled", {}
+        backup_state, backup = "missing", {}
+        progress = progress_metadata(source.metadata)
+        if config.persist_checkpoint:
+            state, checkpoint = read_checkpoint(config, source_id, allow_legacy=True)
+            if state != "ready":
+                backup_state, backup = read_checkpoint(config, source_id, backup=True)
+            if (
+                state == "missing"
+                and not summary
+                and backup_state == "missing"
+                and progress.get("initialized") is not True
+            ):
+                state = "initial"
+        recorded = checkpoint or backup
+        return {
+            "state": state,
+            "updated_at": source.updated_at,
+            "enabled": source.enabled,
+            "confirmed_stopped": self._is_confirmed_stopped(source, health),
+            "scanning": live.get("scanning") is True,
+            "last_scan": summary or None,
+            "last_error": live.get("last_error"),
+            "recorded_count": len(recorded["seen_identity_keys"]) if recorded else None,
+            "checkpoint_updated_at": recorded.get("updated_at"),
+            "restore_available": state in {"missing", "invalid", "incompatible"}
+            and backup_state == "ready",
+            "operation": progress if "operation_id" in progress else None,
+        }
+
+    def change_directory_poll_progress(
+        self,
+        source_id: str,
+        *,
+        expected_updated_at: str,
+        operation_id: str,
+        action: str,
+        updated_by: str,
+    ) -> dict[str, object]:
+        """恢复同入口同规则的备份，或清空进度以便下次启用时重新扫描。"""
+
+        current = self.get_trigger_source(source_id)
+        with (
+            self._project_control_mutation(
+                project_id=current.project_id, trigger_source_id=source_id
+            ),
+            self._runtime_lifecycle_guard(current.workflow_runtime_id),
+            self._open_unit_of_work() as unit_of_work,
+        ):
+            source = self._check_configuration_update(
+                unit_of_work, source_id, expected_updated_at, operation_id
+            )
+            if source.metadata.get(_CONFIGURATION_OPERATION_KEY) == operation_id:
+                return self.get_directory_poll_progress(source)
+            config = self._directory_poll_config(source)
+            if not config.persist_checkpoint:
+                raise ResourceConflictError("当前入口未启用扫描进度保存。")
+            progress = {"epoch": uuid4().hex, "action": action, "operation_id": operation_id}
+            if action == "restore":
+                progress.update(
+                    batch_namespace=batch_namespace(progress_metadata(source.metadata)),
+                    initialized=True,
+                )
+            updated = replace(
+                source,
+                updated_at=_now_isoformat(),
+                metadata=_with_resource_updated_by(
+                    {
+                        **source.metadata,
+                        _CONFIGURATION_OPERATION_KEY: operation_id,
+                        DIRECTORY_POLL_PROGRESS_KEY: progress,
+                    },
+                    updated_by,
+                ),
+            )
+            if action == "restore":
+                state, _ = read_checkpoint(config, source_id, allow_legacy=True)
+                backup_state, payload = read_checkpoint(config, source_id, backup=True)
+                if state == "ready" or backup_state != "ready":
+                    raise ResourceConflictError("没有可用于当前规则的扫描进度备份。")
+                target = self._directory_poll_config(updated)
+                save_checkpoint(
+                    target,
+                    source_id,
+                    payload["sequence_id"],
+                    set(payload["seen_identity_keys"]),
+                )
+                summary = read_scan_summary(config)
+                if summary:
+                    save_scan_summary(target, summary)
+            unit_of_work.workflow_trigger_sources.save_trigger_source(updated)
+            unit_of_work.commit()
+            return self.get_directory_poll_progress(updated)
+
     def _create_trigger_source_locked(
         self,
         request: WorkflowTriggerSourceCreateRequest,
@@ -322,7 +627,10 @@ class WorkflowTriggerSourceService:
                 health_summary=_build_adapter_pending_health_summary(),
                 metadata=_with_resource_updated_by(
                     _with_validated_trigger_configuration(
-                        dict(request.metadata or {}),
+                        {
+                            key: value for key, value in (request.metadata or {}).items()
+                            if key not in {DIRECTORY_POLL_PROGRESS_KEY, _CONFIGURATION_OPERATION_KEY}
+                        },
                         validated_contract,
                         trigger_source_id=request.trigger_source_id,
                         trigger_kind=request.trigger_kind,
@@ -460,6 +768,8 @@ class WorkflowTriggerSourceService:
                     "请求的 WorkflowTriggerSource 不存在",
                     details={"trigger_source_id": trigger_source_id},
                 )
+            if not trigger_source.enabled:
+                self._require_confirmed_stopped(trigger_source)
             workflow_runtime = unit_of_work.workflow_runtime.get_workflow_app_runtime(
                 trigger_source.workflow_runtime_id
             )
@@ -645,7 +955,7 @@ class WorkflowTriggerSourceService:
                     details={"trigger_source_id": trigger_source_id},
                 )
         if require_stopped:
-            self._require_stopped_for_deletion(trigger_source)
+            self._require_confirmed_stopped(trigger_source)
         else:
             # adapter 停止可能等待传输线程退出，不能在此期间占用数据库事务。
             self._stop_trigger_source_runtime_if_supported(trigger_source)
@@ -689,22 +999,27 @@ class WorkflowTriggerSourceService:
             staging=staging,
         )
 
-    def _require_stopped_for_deletion(
-        self, trigger_source: WorkflowTriggerSource
-    ) -> None:
-        """删除前复核持久化状态和适配器运行状态，查询失败时保留资源。"""
+    def _is_confirmed_stopped(
+        self, trigger_source: WorkflowTriggerSource, health: dict[str, object]
+    ) -> bool:
+        """确认入口已停用，且没有仍由 supervisor 管理的监听。"""
 
-        if (
+        return (
             not trigger_source.enabled
             and trigger_source.desired_state == "stopped"
             and trigger_source.observed_state == "stopped"
-        ):
-            supervisor = self.trigger_source_supervisor
-            if supervisor is None:
-                return
-            health = supervisor.get_health(trigger_source.trigger_source_id)
-            if health.get("managed") is False:
-                return
+            and health.get("managed") is False
+        )
+
+    def _require_confirmed_stopped(
+        self, trigger_source: WorkflowTriggerSource
+    ) -> None:
+        """操作前复核持久化状态和适配器运行状态。"""
+
+        supervisor = self.trigger_source_supervisor
+        health = supervisor.get_health(trigger_source.trigger_source_id) if supervisor else {"managed": False}
+        if self._is_confirmed_stopped(trigger_source, health):
+            return
         raise ResourceConflictError(
             "触发入口仍在运行或状态待确认，请先停用并确认状态。",
             details={
@@ -732,7 +1047,11 @@ class WorkflowTriggerSourceService:
             live_health_summary is not None
             and live_health_summary["adapter_running"] is True
         ):
-            observed_state = "running"
+            observed_state = "running" if trigger_source.enabled else "stopping"
+        elif not trigger_source.enabled and live_health_summary is not None:
+            supervisor_health = live_health_summary["supervisor"]
+            if isinstance(supervisor_health, dict) and supervisor_health.get("managed") is True:
+                observed_state = "stopping"
         return {
             "trigger_source_id": trigger_source.trigger_source_id,
             "enabled": trigger_source.enabled,
@@ -1054,17 +1373,27 @@ class WorkflowTriggerSourceService:
                 trigger_source.trigger_source_id
             ):
                 supervisor.start_trigger_source(trigger_source)
+            supervisor_health = supervisor.get_health(trigger_source.trigger_source_id)
             health_summary = _build_supervisor_health_summary(
-                supervisor_health=supervisor.get_health(
-                    trigger_source.trigger_source_id
-                ),
+                supervisor_health=supervisor_health,
                 adapter_configured=True,
             )
+            metadata = dict(trigger_source.metadata)
+            adapter_health = supervisor_health.get("adapter_health")
+            if (
+                trigger_source.trigger_kind == _DIRECTORY_POLL_TRIGGER_KIND
+                and isinstance(adapter_health, dict)
+                and adapter_health.get("persist_checkpoint") is True
+            ):
+                metadata[DIRECTORY_POLL_PROGRESS_KEY] = {
+                    **progress_metadata(metadata), "initialized": True,
+                }
             updated_source = replace(
                 trigger_source,
                 observed_state="running",
                 last_error=None,
                 health_summary=health_summary,
+                metadata=metadata,
                 updated_at=_now_isoformat(),
             )
             self._save_trigger_source(updated_source)

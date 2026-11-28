@@ -14,6 +14,13 @@ from backend.service.infrastructure.integrations.modbus import ModbusBitsReadRes
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from backend.service.infrastructure.integrations.directory._directory_trigger_support import (
+    parse_directory_poll_trigger_config,
+)
+from backend.service.infrastructure.integrations.directory.directory_poll_progress import (
+    save_checkpoint,
+    save_scan_summary,
+)
 from tests.api_test_support import (
     build_bearer_headers,
     build_test_headers,
@@ -21,6 +28,264 @@ from tests.api_test_support import (
     get_default_test_principal_id,
     issue_test_user_token,
 )
+from tests.test_workflow_app_version_runtime import _publish_current_draft
+from tests.test_workflow_runtime_invoke_api import _save_example_documents
+
+
+def test_stopped_directory_trigger_configuration_and_scan_progress(
+    tmp_path: Path,
+) -> None:
+    """用已发布版本验证编辑冲突、规则确认、备份恢复与停用保护。"""
+
+    context = create_api_test_context(
+        tmp_path,
+        database_name="trigger-configuration.db",
+        enable_local_buffer_broker=False,
+    )
+    directory = tmp_path / "incoming"
+    directory.mkdir()
+    headers = build_test_headers(scopes="workflows:read,workflows:write")
+    path = "/api/v1/workflows/trigger-sources/scan-source"
+    with context.client as client:
+        _, application = _save_example_documents(
+            client=client,
+            dataset_storage=context.dataset_storage,
+            example_name="dataset_export_submit",
+        )
+        _publish_current_draft(
+            client=client,
+            headers=headers,
+            application_id=application.application_id,
+            release_notes="测试版本",
+        )
+        runtime = client.post(
+            "/api/v1/workflows/app-runtimes",
+            headers=headers,
+            json={
+                "project_id": "project-1",
+                "application_id": application.application_id,
+                "display_name": "测试实例",
+            },
+        )
+        assert runtime.status_code == 201, runtime.text
+        created = client.post(
+            "/api/v1/workflows/trigger-sources",
+            headers=headers,
+            json={
+                "trigger_source_id": "scan-source",
+                "project_id": "project-1",
+                "display_name": "扫描入口",
+                "trigger_kind": "directory-poll",
+                "workflow_runtime_id": runtime.json()["workflow_runtime_id"],
+                "submit_mode": "async",
+                "result_mode": "accepted-then-query",
+                "transport_config": {
+                    "directory_path": str(directory),
+                    "extensions": ["jpg"],
+                },
+                "input_binding_mapping": {
+                    "request_payload": {
+                        "source": "payload.batch_value",
+                        "payload_type_id": "value.v1",
+                    }
+                },
+                "result_mapping": {"result_bindings": ["submission_body"]},
+                "metadata": {"directory_poll_progress": {"initialized": True}},
+            },
+        )
+        assert created.status_code == 201, created.text
+        source = created.json()
+        assert (
+            client.get(f"{path}/scan-progress", headers=headers).json()["state"]
+            == "initial"
+        )
+        update = {
+            "expected_updated_at": source["updated_at"],
+            "expected_runtime_revision_id": runtime.json()["desired_revision_id"],
+            "display_name": "已修改",
+            "transport_config": source["transport_config"],
+            "input_binding_mapping": source["input_binding_mapping"],
+            "result_mapping": source["result_mapping"],
+            "default_execution_metadata": source["default_execution_metadata"],
+            "result_mode": source["result_mode"],
+            "reply_timeout_seconds": None,
+            "operation_id": "edit-1",
+        }
+        reader = build_bearer_headers(
+            issue_test_user_token(
+                context.session_factory,
+                username="scan-reader",
+                scopes=("workflows:read",),
+                project_ids=("project-1",),
+            )
+        )
+        assert client.get(f"{path}/scan-progress", headers=reader).status_code == 200
+        assert (
+            client.patch(
+                f"{path}/configuration", headers=reader, json=update
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                f"{path}/scan-progress",
+                headers=reader,
+                json={
+                    "expected_updated_at": source["updated_at"],
+                    "action": "rescan",
+                    "operation_id": "reader",
+                },
+            ).status_code
+            == 403
+        )
+        stale_revision = client.patch(
+            f"{path}/configuration",
+            headers=headers,
+            json={**update, "expected_runtime_revision_id": "old"},
+        )
+        assert stale_revision.status_code == 409
+        assert (
+            stale_revision.json()["error"]["details"]["reason"]
+            == "trigger_runtime_revision_changed"
+        )
+        edited = client.patch(f"{path}/configuration", headers=headers, json=update)
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["display_name"] == "已修改"
+        assert edited.json()["enabled"] is False
+        stale = client.patch(
+            f"{path}/configuration",
+            headers=headers,
+            json={**update, "operation_id": "edit-2"},
+        )
+        assert stale.status_code == 409
+        assert (
+            stale.json()["error"]["details"]["reason"]
+            == "trigger_configuration_changed"
+        )
+
+        unit = SqlAlchemyUnitOfWork(context.session_factory.create_session())
+        try:
+            stored = unit.workflow_trigger_sources.get_trigger_source("scan-source")
+            assert stored is not None
+        finally:
+            unit.close()
+        config = parse_directory_poll_trigger_config(
+            trigger_source=stored,
+            dataset_storage_root_dir=context.dataset_storage.root_dir,
+        )
+        save_checkpoint(config, "different-source", 3, {"foreign-file"})
+        mismatched = client.get(f"{path}/scan-progress", headers=headers).json()
+        assert mismatched["state"] == "incompatible"
+        assert mismatched["restore_available"] is False
+        assert (
+            client.post(
+                f"{path}/scan-progress",
+                headers=headers,
+                json={
+                    "expected_updated_at": mismatched["updated_at"],
+                    "action": "restore",
+                    "operation_id": "wrong-backup",
+                },
+            ).status_code
+            == 409
+        )
+        save_checkpoint(config, "scan-source", 2, {"file-1", "file-2"})
+        save_scan_summary(
+            config,
+            {
+                "last_scan_at": "2026-11-28T04:20:00Z",
+                "last_visible_count": 12,
+                "last_new_candidate_count": 3,
+                "last_batch_file_count": 2,
+            },
+        )
+        config.checkpoint_path.unlink()
+        progress = client.get(f"{path}/scan-progress", headers=headers).json()
+        assert progress["state"] == "missing"
+        assert progress["restore_available"] is True
+        assert progress["recorded_count"] == 2
+        assert progress["last_scan"]["last_visible_count"] == 12
+        restored = client.post(
+            f"{path}/scan-progress",
+            headers=headers,
+            json={
+                "expected_updated_at": progress["updated_at"],
+                "action": "restore",
+                "operation_id": "restore-1",
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["state"] == "ready"
+        assert restored.json()["confirmed_stopped"] is True
+        assert restored.json()["enabled"] is False
+        assert restored.json()["operation"] == {
+            "action": "restore",
+            "operation_id": "restore-1",
+        }
+        assert restored.json()["last_scan"] == progress["last_scan"]
+
+        changed_rules = {
+            **update,
+            "transport_config": {**update["transport_config"], "extensions": ["png"]},
+            "expected_updated_at": restored.json()["updated_at"],
+            "operation_id": "edit-3",
+        }
+        proposal = client.patch(
+            f"{path}/configuration", headers=headers, json=changed_rules
+        )
+        assert proposal.status_code == 409
+        details = proposal.json()["error"]["details"]
+        assert details["reason"] == "directory_poll_rules_changed"
+        assert details["recorded_count"] == 2
+        assert details["changes"]["extensions"] == {
+            "before": [".jpg"],
+            "after": [".png"],
+        }
+        assert client.get(path, headers=headers).json()["transport_config"][
+            "extensions"
+        ] == ["jpg"]
+        rescanned = client.patch(
+            f"{path}/configuration",
+            headers=headers,
+            json={**changed_rules, "rescan_confirmed": True},
+        )
+        assert rescanned.status_code == 200, rescanned.text
+        assert rescanned.json()["enabled"] is False
+        progress = client.get(f"{path}/scan-progress", headers=headers).json()
+        assert progress["state"] == "initial"
+        assert progress["last_scan"] is None
+        assert progress["operation"] == {"action": "rescan", "operation_id": "edit-3"}
+        assert config.checkpoint_path.with_suffix(".backup.json").is_file()
+
+        unit = SqlAlchemyUnitOfWork(context.session_factory.create_session())
+        try:
+            stored = unit.workflow_trigger_sources.get_trigger_source("scan-source")
+            assert stored is not None
+            unit.workflow_trigger_sources.save_trigger_source(
+                replace(
+                    stored,
+                    enabled=True,
+                    desired_state="running",
+                    observed_state="running",
+                )
+            )
+            unit.commit()
+        finally:
+            unit.close()
+        blocked = client.post(
+            f"{path}/scan-progress",
+            headers=headers,
+            json={
+                "expected_updated_at": progress["updated_at"],
+                "action": "rescan",
+                "operation_id": "blocked",
+            },
+        )
+        assert blocked.status_code == 409
+        assert (
+            blocked.json()["error"]["details"]["reason"]
+            == "trigger_source_not_confirmed_stopped"
+        )
 
 
 def test_trigger_source_health_response_preserves_detailed_counters() -> None:

@@ -27,6 +27,9 @@ POST   /api/v1/workflows/trigger-sources
 GET    /api/v1/workflows/trigger-sources/configuration/capabilities?project_id=...
 GET    /api/v1/workflows/trigger-sources?project_id=...&workflow_runtime_id=...&offset=0&limit=100
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}
+PATCH  /api/v1/workflows/trigger-sources/{trigger_source_id}/configuration
+GET    /api/v1/workflows/trigger-sources/{trigger_source_id}/scan-progress
+POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/scan-progress
 POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/enable
 POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/disable
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}/health
@@ -46,6 +49,22 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 - `local-shared-memory`：`local-shared-memory-<workflow-runtime-id>`
 
 例如 Runtime 为 `workflow-runtime-0123456789abcdef0123456789abcdef` 时，两种 id 分别为 `zeromq-workflow-runtime-0123456789abcdef0123456789abcdef` 和 `local-shared-memory-workflow-runtime-0123456789abcdef0123456789abcdef`。
+
+## 编辑已停用的触发入口
+
+`PATCH /{trigger_source_id}/configuration` 需要 `workflows:write`。请求包含 `expected_updated_at`、`expected_runtime_revision_id`、`operation_id`，以及完整的可编辑字段 `display_name`、`transport_config`、`input_binding_mapping`、`result_mapping`、`default_execution_metadata`、`result_mode` 和 `reply_timeout_seconds`。入口 ID、项目、协议、运行实例及启停状态在该接口中固定。
+
+服务在入口和实例的生命周期锁内复核停用状态、入口更新时间及已发布输入输出定义。入口变化返回 409，`details.reason` 为 `trigger_configuration_changed`。实例版本变化返回 `trigger_runtime_revision_changed`。保存结果不明时，查询入口详情并核对 `metadata.configuration_operation_id`。
+
+目录轮询的目录路径、隐藏文件、子目录、匹配规则、扩展名、去重依据、最短稳定时间或进度保存设置变化时，接口返回 409，`details.reason` 为 `directory_poll_rules_changed`，并返回 `changes` 和已记录文件数 `recorded_count`。确认使用新规则后，以原版本条件重提并传 `rescan_confirmed: true`。确认后进度复位，下次启用时按新规则扫描。
+
+## 目录轮询的扫描和进度
+
+`GET /{trigger_source_id}/scan-progress` 需要 `workflows:read`。响应包含最近完成扫描的时间、可见文件数、新候选文件数和实际提交文件数，以及扫描进度、已记录文件数和备份可用性。扫描统计独立于工作流运行成功和失败计数。停用后可查询最后完成的扫描。
+
+`POST /{trigger_source_id}/scan-progress` 需要 `workflows:write` 和已确认停用状态。提交 `expected_updated_at`、`operation_id`，以及 `action: "restore"` 或 `action: "rescan"`。恢复只接受属于当前入口且规则匹配的服务端备份。重新扫描会重置去重进度，下次启用时已有文件可能再次触发。两种操作完成后入口均保持停用。操作结果待确认时，通过 GET 核对 `operation.operation_id`。
+
+进度沿用入口的本地存储。旧进度文件可在原配置下继续使用，首次写入会补充规则指纹并生成备份。规则变更、恢复和重扫会切换到新的进度目录，旧文件随入口删除。重扫使用独立的批次标识，恢复沿用原批次标识。数据库沿用已有元数据字段。
 
 ## 创建请求
 

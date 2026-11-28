@@ -60,7 +60,10 @@
 
         <TabsContent value="configuration" class="trigger-detail__sections">
           <section>
-            <h4>{{ label('access') }}</h4>
+            <div class="trigger-detail__section-heading">
+              <h4>{{ label('access') }}</h4>
+              <Button v-if="canEdit" size="sm" :disabled="stateBlocked || loading" @click="emit('edit')"><Pencil :size="14" />{{ t('triggerSources.configuration.edit') }}</Button>
+            </div>
             <dl class="trigger-detail__fields">
               <dt>{{ t('triggerSources.fields.kind') }}</dt><dd>{{ kindLabel }}</dd>
               <template v-for="field in transportFields" :key="field.name">
@@ -94,6 +97,11 @@
         </TabsContent>
 
         <TabsContent value="diagnostics" class="trigger-detail__sections">
+          <DirectoryPollScanProgress
+            v-if="source.trigger_kind === 'directory-poll' && tab === 'diagnostics'"
+            :key="source.trigger_source_id" :source-id="source.trigger_source_id" :checked-at="checkedAt"
+            :can-write="canWrite" :blocked="stateBlocked || loading" @changed="emit('refresh')"
+          />
           <section>
             <h4>{{ label('counters') }}</h4>
             <dl class="trigger-detail__counters">
@@ -139,7 +147,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, Copy, RefreshCw } from '@lucide/vue'
+import { ChevronDown, Copy, Pencil, RefreshCw } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
@@ -152,6 +160,7 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import { getWorkflowAppVersion } from '@/workflows/workflow-editor/services/workflow-application.service'
 import { getWorkflowAppRuntime, getWorkflowRuntimeRevision } from '@/workflows/workflow-editor/services/workflow-runtime.service'
 import type { WorkflowTriggerSource, WorkflowTriggerSourceHealth } from '../services/trigger-source.service'
+import DirectoryPollScanProgress from './DirectoryPollScanProgress.vue'
 
 type DetailTab = 'overview' | 'configuration' | 'diagnostics'
 
@@ -169,9 +178,10 @@ const props = defineProps<{
   loading: boolean
   canWrite: boolean
   canEnable: boolean
+  canEdit: boolean
   stateBlocked: boolean
 }>()
-const emit = defineEmits<{ 'update:tab': [tab: DetailTab]; close: []; refresh: []; 'change-state': [] }>()
+const emit = defineEmits<{ 'update:tab': [tab: DetailTab]; close: []; refresh: []; 'change-state': []; edit: [] }>()
 
 const { t, locale } = useI18n()
 const copyFeedback = ref('')
@@ -287,6 +297,7 @@ watch(
 </script>
 
 <style scoped>
+.trigger-detail__section-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .trigger-detail__identity,
 .trigger-detail__footer-actions { display: flex; align-items: center; gap: 10px; }
 .trigger-detail__identity > h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 16px; }

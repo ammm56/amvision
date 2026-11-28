@@ -105,6 +105,41 @@ export interface WorkflowTriggerSourceCreateInput {
   metadata?: WorkflowJsonObject
 }
 
+export interface TriggerConfigurationUpdate {
+  expected_updated_at: string
+  expected_runtime_revision_id: string
+  operation_id: string
+  display_name: string
+  transport_config: WorkflowJsonObject
+  input_binding_mapping: Record<string, InputBindingMappingItem>
+  result_mapping: TriggerResultMapping
+  default_execution_metadata: WorkflowJsonObject
+  result_mode: string
+  reply_timeout_seconds: number | null
+  rescan_confirmed: boolean
+}
+
+export type ScanProgressAction = 'restore' | 'rescan'
+
+export interface DirectoryPollProgress {
+  state: 'initial' | 'ready' | 'missing' | 'invalid' | 'incompatible' | 'disabled'
+  updated_at: string
+  enabled: boolean
+  confirmed_stopped: boolean
+  scanning: boolean
+  last_scan: {
+    last_scan_at: string
+    last_visible_count: number
+    last_new_candidate_count: number
+    last_batch_file_count: number
+  } | null
+  last_error: string | null
+  recorded_count: number | null
+  checkpoint_updated_at: string | null
+  restore_available: boolean
+  operation: { action: ScanProgressAction; operation_id: string } | null
+}
+
 export interface WorkflowTriggerSourceStatusRefreshResult {
   items: WorkflowTriggerSource[]
   healthByTriggerSourceId: Record<string, WorkflowTriggerSourceHealth>
@@ -168,6 +203,22 @@ export async function listAllWorkflowTriggerSourcesForRuntime(
 
 export async function getWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
   return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`, { signal })
+}
+
+export function updateTriggerConfiguration(id: string, body: TriggerConfigurationUpdate, signal: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest(`/workflows/trigger-sources/${encodePathPart(id)}/configuration`, { method: 'PATCH', body, signal })
+}
+
+export function getDirectoryPollProgress(id: string, signal: AbortSignal): Promise<DirectoryPollProgress> {
+  return apiRequest(`/workflows/trigger-sources/${encodePathPart(id)}/scan-progress`, { signal })
+}
+
+export function changeDirectoryPollProgress(
+  id: string, action: ScanProgressAction, expectedUpdatedAt: string, operationId: string, signal: AbortSignal,
+): Promise<DirectoryPollProgress> {
+  return apiRequest(`/workflows/trigger-sources/${encodePathPart(id)}/scan-progress`, {
+    method: 'POST', body: { action, expected_updated_at: expectedUpdatedAt, operation_id: operationId }, signal,
+  })
 }
 
 export interface WorkflowTriggerCapabilities {

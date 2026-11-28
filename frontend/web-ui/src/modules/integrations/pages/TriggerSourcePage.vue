@@ -1,8 +1,10 @@
 <template>
   <TriggerSourceCreatePage
     v-if="showCreate"
+    :key="editId || 'create'"
     :runtime-id="queryValue('runtime_id')"
     :application-id="queryValue('application_id')"
+    :edit-id="editId"
     @cancel="leaveCreate"
     @created="onCreated"
     @view-source="viewCreatedSource"
@@ -66,7 +68,7 @@
                   :loading="busy?.id === source.trigger_source_id && busy?.action === 'state'"
                   @click="isStopped(source) ? changeState(source, true) : requestDisable(source)"
                 >{{ t(isStopped(source) ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}</Button>
-                <ResourceMenu :label="label('more')" :items="rowActions" @action="handleRowAction(source, $event)" />
+                <ResourceMenu :label="label('more')" :items="rowActions(source)" @action="handleRowAction(source, $event)" />
               </template>
             </div>
           </td>
@@ -99,7 +101,9 @@
       :trigger-time="detail ? triggerTime(detail) : ''" :kind-label="detail ? kindLabel(detail.trigger_kind) : ''"
       :error="detailError" :loading="detailLoading" :can-write="canWrite" :state-blocked="!detail || stateBlocked(detail) || Boolean(busy)"
       :can-enable="detail !== null && isStopped(detail)"
+      :can-edit="detail !== null && canEdit(detail)"
       @update:tab="detailTab = $event" @close="closeDetail" @refresh="refreshDetail"
+      @edit="detail && openEdit(detail)"
       @change-state="detail && (isStopped(detail) ? changeState(detail, true) : requestDisable(detail))"
     />
 
@@ -159,6 +163,7 @@ import {
   type WorkflowTriggerSource,
   type WorkflowTriggerSourceHealth,
 } from '../services/trigger-source.service'
+import { wizardProtocols } from '../trigger-create-draft'
 
 type DetailTab = 'overview' | 'configuration' | 'diagnostics'
 type Unconfirmed = 'enable' | 'disable' | 'delete'
@@ -177,7 +182,8 @@ const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const projectId = computed(() => projectStore.selectedProjectId)
 const canWrite = computed(() => sessionStore.hasScopes(['workflows:write']))
-const showCreate = computed(() => canWrite.value && queryValue('mode') === 'create')
+const editId = computed(() => canWrite.value && queryValue('mode') === 'edit' ? queryValue('trigger_source_id') : '')
+const showCreate = computed(() => Boolean(editId.value) || (canWrite.value && queryValue('mode') === 'create'))
 
 const search = ref('')
 const searchQuery = refDebounced(search, 220)
@@ -213,10 +219,11 @@ const unconfirmed = ref<Record<string, Unconfirmed | undefined>>({})
 const failedChecks = ref<Record<string, boolean>>({})
 const busy = ref<{ id: string; action: 'state' | 'check' | 'delete' } | null>(null)
 const confirmation = ref<{ kind: 'disable' | 'delete'; source: WorkflowTriggerSource; block?: DeleteBlock } | null>(null)
-const rowActions = computed(() => [
+const rowActions = (source: WorkflowTriggerSource) => [
+  ...(canEdit(source) ? [{ id: 'edit', label: t('triggerSources.configuration.edit'), disabled: Boolean(busy.value) }] : []),
   { id: 'diagnostics', label: label('diagnostics') },
   { id: 'delete', label: t('triggerSources.actions.delete'), icon: Trash2, danger: true, disabled: Boolean(busy.value) },
-])
+]
 const deleteBlock = computed(() => {
   const dialog = confirmation.value
   if (!dialog || dialog.kind !== 'delete') return null
@@ -249,6 +256,11 @@ function recordedState(source: WorkflowTriggerSource): string {
 
 function isStopped(source: SourceState): boolean {
   return !source.enabled && source.desired_state === 'stopped' && source.observed_state === 'stopped'
+}
+
+function canEdit(source: WorkflowTriggerSource): boolean {
+  return canWrite.value && wizardProtocols.some(kind => kind === source.trigger_kind)
+    && isStopped(source) && !stateBlocked(source)
 }
 
 function isUncertain(source: WorkflowTriggerSource): boolean {
@@ -328,7 +340,8 @@ function openCreate(): void {
 
 async function leaveCreate(): Promise<void> {
   const query = { ...route.query }
-  delete query.mode
+  if (editId.value) query.mode = 'config'
+  else delete query.mode
   delete query.runtime_id
   delete query.application_id
   await router.replace({ query })
@@ -340,7 +353,17 @@ async function onCreated(source: WorkflowTriggerSource): Promise<void> {
 }
 
 function viewCreatedSource(source: WorkflowTriggerSource): void {
-  void router.replace({ query: { trigger_source_id: source.trigger_source_id } })
+  void router.replace({ query: {
+    trigger_source_id: source.trigger_source_id,
+    ...(editId.value ? { mode: 'config' } : {}),
+  } })
+}
+
+function openEdit(source: WorkflowTriggerSource): void {
+  if (!canEdit(source) || busy.value) return
+  detailRequest?.abort()
+  detail.value = null
+  void router.push({ query: { mode: 'edit', trigger_source_id: source.trigger_source_id } })
 }
 
 function updateSource(source: WorkflowTriggerSource): void {
@@ -427,7 +450,8 @@ function closeDetail(): void {
 }
 
 function handleRowAction(source: WorkflowTriggerSource, action: string): void {
-  if (action === 'diagnostics') openDetail(source, 'diagnostics')
+  if (action === 'edit') openEdit(source)
+  else if (action === 'diagnostics') openDetail(source, 'diagnostics')
   else void prepareDelete(source)
 }
 
@@ -567,7 +591,7 @@ watch([projectId, showCreate, searchQuery, kind, state, pageSize], () => void lo
 watch(
   () => [projectId.value, queryValue('trigger_source_id'), queryValue('runtime_id'), queryValue('mode')] as const,
   ([project, id, runtimeId, mode]) => {
-    if (!project || !id) return
+    if (!project || !id || editId.value) return
     detailHealth.value = null
     detailCheckedAt.value = null
     detailTab.value = mode === 'config' ? 'configuration' : 'overview'

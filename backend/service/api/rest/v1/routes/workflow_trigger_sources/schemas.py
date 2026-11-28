@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -70,3 +72,73 @@ class WorkflowTriggerCapabilitiesResponse(BaseModel):
 
     trigger_kinds: list[str] = Field(description="已注册的触发协议")
     zeromq_image_ref: bool = Field(description="ZeroMQ 是否配置本地图像缓冲写入")
+
+
+class WorkflowTriggerConfigurationUpdateBody(BaseModel):
+    """编辑停用入口时提交的完整可编辑配置。"""
+
+    expected_updated_at: str = Field(
+        min_length=1, description="编辑前的入口 updated_at"
+    )
+    expected_runtime_revision_id: str = Field(
+        min_length=1, description="已核对的实例修订版本"
+    )
+    operation_id: str = Field(
+        min_length=1, max_length=100, description="本次写入标识，用于结果回查"
+    )
+    display_name: str = Field(min_length=1, max_length=120, description="展示名称")
+    transport_config: dict[str, object] = Field(description="协议连接配置")
+    input_binding_mapping: dict[str, object] = Field(description="输入绑定映射")
+    result_mapping: dict[str, object] = Field(description="结果回执映射")
+    default_execution_metadata: dict[str, object] = Field(description="默认执行设置")
+    result_mode: str = Field(description="结果回执模式")
+    reply_timeout_seconds: int | None = Field(description="同步回执超时秒数")
+    rescan_confirmed: bool = Field(default=False, description="已确认按新规则重新扫描")
+
+
+class DirectoryPollProgressChangeBody(BaseModel):
+    """恢复或重置停用入口的目录轮询进度。"""
+
+    action: Literal["restore", "rescan"] = Field(
+        description="恢复备份或下次启用时重新扫描"
+    )
+    expected_updated_at: str = Field(
+        min_length=1, description="已核对的入口 updated_at"
+    )
+    operation_id: str = Field(min_length=1, max_length=100, description="本次写入标识")
+
+
+class DirectoryPollScanSummary(BaseModel):
+    """最近完成的扫描统计。"""
+
+    last_scan_at: str = Field(description="扫描时间")
+    last_visible_count: int = Field(description="可见文件数")
+    last_new_candidate_count: int = Field(description="新候选数")
+    last_batch_file_count: int = Field(description="已提交文件数")
+
+
+class DirectoryPollProgressOperation(BaseModel):
+    """最近一次进度操作的确认结果。"""
+
+    action: Literal["restore", "rescan"] = Field(description="进度操作")
+    operation_id: str = Field(description="提交操作时提供的标识")
+
+
+class DirectoryPollProgressResponse(BaseModel):
+    """目录轮询扫描与持久化进度。"""
+
+    state: Literal[
+        "initial", "ready", "missing", "invalid", "incompatible", "disabled"
+    ] = Field(description="进度状态")
+    updated_at: str = Field(description="入口更新时间")
+    enabled: bool = Field(description="入口是否启用")
+    confirmed_stopped: bool = Field(description="是否已确认停用")
+    scanning: bool = Field(description="是否正在扫描")
+    last_scan: DirectoryPollScanSummary | None = Field(description="最近完成的扫描")
+    last_error: str | None = Field(description="最近扫描错误")
+    recorded_count: int | None = Field(description="已记录的文件数")
+    checkpoint_updated_at: str | None = Field(description="进度保存时间")
+    restore_available: bool = Field(description="是否有已校验的可用备份")
+    operation: DirectoryPollProgressOperation | None = Field(
+        description="最近一次进度操作"
+    )

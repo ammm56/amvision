@@ -79,6 +79,13 @@ from backend.service.infrastructure.integrations.modbus import (
 from backend.service.infrastructure.integrations.directory import (
     DirectoryPollTriggerAdapter,
     DirectoryWatchTriggerAdapter,
+    directory_poll_trigger_adapter,
+)
+from backend.service.infrastructure.integrations.directory._directory_trigger_support import (
+    parse_directory_poll_trigger_config,
+)
+from backend.service.infrastructure.integrations.directory.directory_poll_progress import (
+    read_scan_summary,
 )
 from backend.service.infrastructure.integrations.zeromq import ZeroMqTriggerAdapter
 
@@ -1578,6 +1585,47 @@ def test_directory_poll_trigger_adapter_polls_new_files_and_writes_checkpoint(
     assert Path(health["checkpoint_path"]).is_file()
 
 
+def test_directory_poll_stop_tracks_a_scan_until_the_worker_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """停止超时后仍追踪正在退出的扫描，直到能够确认已停用。"""
+
+    entered_scan = Event()
+    release_scan = Event()
+
+    def block_scan(*args: object, **kwargs: object) -> tuple[list[dict[str, object]], dict[str, object]]:
+        """等待测试释放正在执行的扫描。"""
+
+        entered_scan.set()
+        assert release_scan.wait(timeout=10)
+        return [], {}
+
+    monkeypatch.setattr(directory_poll_trigger_adapter, "scan_directory_records", block_scan)
+    trigger_source = _build_trigger_source(
+        trigger_kind="directory-poll", transport_config={"directory_path": str(tmp_path)}
+    )
+    adapter = DirectoryPollTriggerAdapter(dataset_storage_root_dir=str(tmp_path / "data"))
+    supervisor = TriggerSourceSupervisor(
+        adapters={"directory-poll": adapter}, workflow_submitter=_FakeWorkflowSubmitter()
+    )
+    source_id = trigger_source.trigger_source_id
+    supervisor.start_trigger_source(trigger_source)
+    try:
+        assert entered_scan.wait(timeout=2)
+        with pytest.raises(OperationTimeoutError):
+            supervisor.stop_trigger_source(source_id)
+        assert supervisor.get_health(source_id)["managed"] is True
+    finally:
+        release_scan.set()
+    deadline = time.monotonic() + 3
+    while supervisor.get_health(source_id)["managed"] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    try:
+        assert supervisor.get_health(source_id)["managed"] is False
+    finally:
+        supervisor.stop_all()
+
+
 def test_directory_poll_trigger_adapter_uses_checkpoint_to_avoid_reprocessing(
     tmp_path: Path,
 ) -> None:
@@ -1641,6 +1689,46 @@ def test_directory_poll_trigger_adapter_uses_checkpoint_to_avoid_reprocessing(
     assert second_submitter.last_request is None
     assert health["known_identity_count"] == 1
     assert health["submitted_count"] == 0
+
+
+def test_directory_poll_rescan_submits_a_new_batch_for_the_same_file(tmp_path: Path) -> None:
+    """显式重扫后，旧批次的幂等记录不能吞掉新一轮提交。"""
+
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    (incoming / "sample.png").write_bytes(b"image")
+    source = replace(
+        _build_trigger_source(
+            trigger_kind="directory-poll",
+            input_binding_mapping={"request_batch": {"source": "payload.files"}},
+            transport_config={"directory_path": str(incoming), "min_stable_age_seconds": 0},
+        ),
+        idempotency_key_path="payload.batch_id",
+    )
+    reset_source = replace(
+        source, metadata={**source.metadata, "directory_poll_progress": {"epoch": uuid4().hex}}
+    )
+    storage_root = tmp_path / "data"
+    adapter = DirectoryPollTriggerAdapter(dataset_storage_root_dir=str(storage_root))
+    submitter = _FakeWorkflowSubmitter()
+    supervisor = TriggerSourceSupervisor(adapters={"directory-poll": adapter}, workflow_submitter=submitter)
+    batch_ids = []
+    for expected_count, current in enumerate((source, reset_source), start=1):
+        supervisor.start_trigger_source(current)
+        try:
+            deadline = time.monotonic() + 2
+            while submitter.submit_count < expected_count and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert submitter.submit_count == expected_count
+            assert submitter.last_request is not None
+            batch_ids.append(submitter.last_request.trigger_event.payload["batch_id"])
+        finally:
+            supervisor.stop_trigger_source(current.trigger_source_id)
+        config = parse_directory_poll_trigger_config(
+            trigger_source=current, dataset_storage_root_dir=storage_root
+        )
+        assert read_scan_summary(config)["last_batch_file_count"] == 1
+    assert batch_ids[0] != batch_ids[1]
 
 
 def test_directory_poll_trigger_adapter_rejects_sync_submit_mode(

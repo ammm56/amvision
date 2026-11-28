@@ -25,7 +25,10 @@ from backend.service.api.rest.v1.routes.workflow_trigger_sources.responses impor
     build_trigger_source_contract,
 )
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.schemas import (
+    DirectoryPollProgressChangeBody,
+    DirectoryPollProgressResponse,
     WorkflowTriggerCapabilitiesResponse,
+    WorkflowTriggerConfigurationUpdateBody,
     WorkflowTriggerSourceCreateRequestBody,
 )
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.services import (
@@ -194,6 +197,59 @@ def get_workflow_trigger_source(
         visible_project_ids=principal.project_ids,
     )
     return build_trigger_source_contract(trigger_source, request=request)
+
+
+@workflow_trigger_sources_router.patch(
+    "/{trigger_source_id}/configuration", response_model=WorkflowTriggerSourceContract
+)
+def update_workflow_trigger_configuration(
+    trigger_source_id: str,
+    body: WorkflowTriggerConfigurationUpdateBody,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:write"))],
+) -> WorkflowTriggerSourceContract:
+    """编辑已确认停用的入口。"""
+
+    service = build_trigger_source_service(request)
+    service.get_visible_trigger_source(trigger_source_id, visible_project_ids=principal.project_ids)
+    source = service.update_trigger_configuration(
+        trigger_source_id, **body.model_dump(), updated_by=principal.principal_id
+    )
+    return build_trigger_source_contract(source, request=request)
+
+
+@workflow_trigger_sources_router.get(
+    "/{trigger_source_id}/scan-progress", response_model=DirectoryPollProgressResponse
+)
+def get_directory_poll_progress(
+    trigger_source_id: str,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:read"))],
+) -> DirectoryPollProgressResponse:
+    """读取目录轮询的扫描统计和进度。"""
+
+    service = build_trigger_source_service(request)
+    source = service.get_visible_trigger_source(trigger_source_id, visible_project_ids=principal.project_ids)
+    return DirectoryPollProgressResponse.model_validate(service.get_directory_poll_progress(source))
+
+
+@workflow_trigger_sources_router.post(
+    "/{trigger_source_id}/scan-progress", response_model=DirectoryPollProgressResponse
+)
+def change_directory_poll_progress(
+    trigger_source_id: str,
+    body: DirectoryPollProgressChangeBody,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:write"))],
+) -> DirectoryPollProgressResponse:
+    """恢复或重置已确认停用的目录轮询入口进度。"""
+
+    service = build_trigger_source_service(request)
+    service.get_visible_trigger_source(trigger_source_id, visible_project_ids=principal.project_ids)
+    progress = service.change_directory_poll_progress(
+        trigger_source_id, **body.model_dump(), updated_by=principal.principal_id
+    )
+    return DirectoryPollProgressResponse.model_validate(progress)
 
 
 @workflow_trigger_sources_router.post(
