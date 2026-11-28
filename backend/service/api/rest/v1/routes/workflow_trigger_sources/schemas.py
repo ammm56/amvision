@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from pydantic import BaseModel, Field
+from backend.contracts.workflows import WorkflowTriggerSourceContract
 
 
 class WorkflowTriggerSourceCreateRequestBody(BaseModel):
@@ -74,6 +75,40 @@ class WorkflowTriggerCapabilitiesResponse(BaseModel):
     zeromq_image_ref: bool = Field(description="ZeroMQ 是否配置本地图像缓冲写入")
 
 
+class TriggerCreationResultBody(BaseModel):
+    """定位同一主体提交的原创建请求。"""
+
+    project_id: str = Field(min_length=1, description="项目标识")
+    trigger_source_id: str = Field(min_length=1, description="原入口标识")
+    creation_request_id: str = Field(min_length=1, description="原创建请求 UUID")
+
+
+class TriggerCreationResultResponse(BaseModel):
+    """创建结果及服务端核对时间。"""
+
+    state: Literal["created", "not_created", "removed"] = Field(
+        description="已创建、未创建或创建后已删除"
+    )
+    checked_at: str = Field(description="核对时间")
+    source: WorkflowTriggerSourceContract | None = Field(description="核对到的入口")
+
+
+class TriggerDirectoryCheckBody(BaseModel):
+    """检查配置指向的服务端目录。"""
+
+    project_id: str = Field(min_length=1, description="项目标识")
+    directory_path: str = Field(
+        min_length=1, max_length=4096, description="服务端绝对路径"
+    )
+
+
+class TriggerDirectoryCheckResponse(BaseModel):
+    """服务进程的目录访问检查结果。"""
+
+    state: Literal["available", "invalid", "missing", "denied", "unavailable"]
+    directory_path: str
+
+
 class WorkflowTriggerConfigurationUpdateBody(BaseModel):
     """编辑停用入口时提交的完整可编辑配置。"""
 
@@ -82,6 +117,9 @@ class WorkflowTriggerConfigurationUpdateBody(BaseModel):
     )
     expected_runtime_revision_id: str = Field(
         min_length=1, description="已核对的实例修订版本"
+    )
+    workflow_runtime_id: str | None = Field(
+        default=None, min_length=1, description="原运行实例已删除时明确选定的新实例"
     )
     operation_id: str = Field(
         min_length=1, max_length=100, description="本次写入标识，用于结果回查"

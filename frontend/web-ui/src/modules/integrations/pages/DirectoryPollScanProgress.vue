@@ -6,7 +6,7 @@
         {{ label(progress.scanning ? 'scanning' : progress.state) }}
       </StatusBadge>
     </div>
-    <InlineError :message="errorMessage" />
+    <InlineError v-if="!dialog" :message="errorMessage" />
     <template v-if="progress">
       <p class="scan-progress__time">
         {{ progress.last_scan ? `${label('lastScan')} · ${formatSystemDateTime(progress.last_scan.last_scan_at)}` : label('noScans') }}
@@ -43,9 +43,10 @@
         v-if="dialog && progress && canWrite"
         :title="label(needsRecovery ? 'recoverProgress' : 'manageProgress')" :message="label('staysDisabled')"
         :cancel-label="t('common.cancel')" :confirm-label="label('confirmProgress')"
-        :confirm-disabled="!choice || blocked || !progress.confirmed_stopped || Boolean(pending)"
+        :confirm-disabled="!choice || blocked || loading || !progress.confirmed_stopped || Boolean(pending) || (choice === 'restore' && !progress.restore_available)"
         :busy="saving" confirm-variant="primary" @cancel="dialog = false" @confirm="submit"
       >
+        <InlineError :message="errorMessage" />
         <fieldset class="scan-progress__choices">
           <legend class="scan-progress__sr">{{ label('progressAction') }}</legend>
           <label v-if="needsRecovery">
@@ -144,32 +145,35 @@ async function refresh(): Promise<void> {
 function openRecovery(): void {
   if (!props.canWrite || props.blocked || !progress.value?.confirmed_stopped || pending.value) return
   choice.value = null
+  errorMessage.value = null
   dialog.value = true
 }
 
 async function submit(): Promise<void> {
   const current = progress.value
   const action = choice.value
-  if (!props.canWrite || props.blocked || !current?.confirmed_stopped || !action || pending.value || saving.value) return
+  if (!props.canWrite || props.blocked || loading.value || !current?.confirmed_stopped || !action || pending.value || saving.value
+    || (action === 'restore' && !current.restore_available)) return
   const id = crypto.randomUUID()
   feedback.value = ''
   errorMessage.value = null
   saving.value = true
   setPending(id)
+  let keepDialog = false
   try {
     const result = await changeDirectoryPollProgress(props.sourceId, action, current.updated_at, id, AbortSignal.timeout(15000))
     applyProgress(result)
   } catch (error) {
     if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
       setPending(null)
-      dialog.value = false
+      keepDialog = true
       saving.value = false
       await refresh()
       errorMessage.value = error.message || label('progressFailed')
     }
   } finally {
     saving.value = false
-    dialog.value = false
+    if (!keepDialog) dialog.value = false
   }
 }
 

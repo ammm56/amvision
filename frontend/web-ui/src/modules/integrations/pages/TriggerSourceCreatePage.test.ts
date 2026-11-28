@@ -9,7 +9,7 @@ import { i18n } from '@/platform/i18n'
 import { ApiError } from '@/shared/api/error'
 import { getWorkflowAppVersion, listWorkflowApplications } from '@/workflows/workflow-editor/services/workflow-application.service'
 import { getWorkflowAppRuntime, getWorkflowRuntimeRevision, listWorkflowAppRuntimes } from '@/workflows/workflow-editor/services/workflow-runtime.service'
-import { createWorkflowTriggerSource, getWorkflowTriggerCapabilities, getWorkflowTriggerSource, listWorkflowTriggerSources, type WorkflowTriggerSource } from '../services/trigger-source.service'
+import { createWorkflowTriggerSource, getWorkflowTriggerCapabilities, listWorkflowTriggerSources, resolveTriggerCreation, type WorkflowTriggerSource } from '../services/trigger-source.service'
 import TriggerSourceCreatePage from './TriggerSourceCreatePage.vue'
 
 vi.mock('@/workflows/workflow-editor/services/workflow-application.service', () => ({
@@ -26,6 +26,7 @@ vi.mock('../services/trigger-source.service', () => ({
   getWorkflowTriggerCapabilities: vi.fn(),
   getWorkflowTriggerSource: vi.fn(),
   listWorkflowTriggerSources: vi.fn(),
+  resolveTriggerCreation: vi.fn(),
 }))
 
 const pagination = { offset: 0, limit: 100, totalCount: 1, hasMore: false, nextOffset: null }
@@ -55,8 +56,10 @@ describe('创建触发入口向导', () => {
       },
     } as never)
     vi.mocked(listWorkflowTriggerSources).mockResolvedValue({ items: [], pagination })
-    vi.mocked(createWorkflowTriggerSource).mockRejectedValue(new TypeError('connection interrupted'))
-    vi.mocked(getWorkflowTriggerSource).mockRejectedValueOnce(new ApiError(404, { message: 'not visible' }))
+    vi.mocked(createWorkflowTriggerSource)
+      .mockRejectedValueOnce(new ApiError(422, { message: 'mapping changed', details: { mapping_issues: [{ binding_id: 'request_json' }] } }))
+      .mockRejectedValue(new TypeError('connection interrupted'))
+    vi.mocked(resolveTriggerCreation).mockRejectedValueOnce(new ApiError(409, { message: 'in progress' }))
     const pinia = createPinia()
     useProjectStore(pinia).selectedProjectId = 'project-1'
     useSessionStore(pinia).currentUser = { principal_id: 'test-user', principal_type: 'user', project_ids: ['project-1'], scopes: ['workflows:write'] }
@@ -74,7 +77,8 @@ describe('创建触发入口向导', () => {
       await flushPromises()
       expect(getWorkflowRuntimeRevision).toHaveBeenCalledWith('runtime-linked', 'desired-revision')
       expect(getWorkflowAppVersion).toHaveBeenCalledWith('project-1', 'app-linked', 'published-2')
-      expect(wrapper.findAll('input[type="radio"]').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
+      expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
+      expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
       await wrapper.get('input[placeholder="输入触发入口名称"]').setValue('短屏测试')
       await click('下一步')
       await click('下一步')
@@ -86,14 +90,20 @@ describe('创建触发入口向导', () => {
       await wrapper.get('input[value="report"]').setValue(true)
       await click('下一步')
       await click('保存配置')
+      expect(wrapper.get('[aria-label="发布输入 的来源字段"]').attributes('aria-invalid')).toBe('true')
+      expect(wrapper.text()).toContain('此字段与当前版本不匹配')
+      await wrapper.get('[aria-label="发布输入 的来源字段"]').setValue('payload.station.revised')
+      await click('下一步')
+      await click('下一步')
+      await click('保存配置')
       expect(wrapper.text()).toContain('创建结果待确认')
-      const [attempt] = vi.mocked(createWorkflowTriggerSource).mock.calls[0]
+      const [attempt] = vi.mocked(createWorkflowTriggerSource).mock.calls[1]
       expect(attempt).toMatchObject({
         enabled: false, expectedRuntimeRevisionId: 'desired-revision', workflowRuntimeId: 'runtime-linked',
-        inputBindingMapping: { request_json: { source: 'payload.station' } }, resultMapping: { result_bindings: ['report'] },
+        inputBindingMapping: { request_json: { source: 'payload.station.revised' } }, resultMapping: { result_bindings: ['report'] },
       })
       await click('查询创建结果')
-      expect(wrapper.text()).toContain('创建结果仍待确认')
+      expect(wrapper.text()).toContain('原请求仍待确认')
       expect(wrapper.findAll('button').some(button => button.text() === '保存配置')).toBe(false)
       const found: WorkflowTriggerSource = {
         format_id: 'amvision.workflow-trigger-source.v1',
@@ -105,11 +115,11 @@ describe('创建触发入口向导', () => {
         default_execution_metadata: {}, health_summary: {}, created_at: '', updated_at: '',
         metadata: { ...attempt.metadata, validated_workflow_runtime_revision_id: 'desired-revision' },
       }
-      vi.mocked(getWorkflowTriggerSource).mockResolvedValue(found)
+      vi.mocked(resolveTriggerCreation).mockResolvedValue({ state: 'created', checked_at: '2026-11-28T08:00:00Z', source: found })
       await click('查询创建结果')
-      expect(wrapper.text()).toContain('触发入口已创建')
+      expect(wrapper.text()).toContain('已确认创建成功')
       expect(wrapper.text()).toContain('已停用')
-      expect(createWorkflowTriggerSource).toHaveBeenCalledTimes(1)
+      expect(createWorkflowTriggerSource).toHaveBeenCalledTimes(2)
     } finally {
       wrapper.unmount()
     }

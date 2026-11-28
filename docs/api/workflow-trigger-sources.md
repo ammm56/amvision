@@ -25,6 +25,8 @@ schema 可以识别其他预留 kind，但未注册 adapter 的 TriggerSource �
 ```text
 POST   /api/v1/workflows/trigger-sources
 GET    /api/v1/workflows/trigger-sources/configuration/capabilities?project_id=...
+POST   /api/v1/workflows/trigger-sources/configuration/directory-check
+POST   /api/v1/workflows/trigger-sources/configuration/creation-result
 GET    /api/v1/workflows/trigger-sources?project_id=...&workflow_runtime_id=...&offset=0&limit=100
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}
 PATCH  /api/v1/workflows/trigger-sources/{trigger_source_id}/configuration
@@ -52,9 +54,13 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 
 ## 编辑已停用的触发入口
 
-`PATCH /{trigger_source_id}/configuration` 需要 `workflows:write`。请求包含 `expected_updated_at`、`expected_runtime_revision_id`、`operation_id`，以及完整的可编辑字段 `display_name`、`transport_config`、`input_binding_mapping`、`result_mapping`、`default_execution_metadata`、`result_mode` 和 `reply_timeout_seconds`。入口 ID、项目、协议、运行实例及启停状态在该接口中固定。
+`PATCH /{trigger_source_id}/configuration` 需要 `workflows:write`。请求包含 `expected_updated_at`、`expected_runtime_revision_id`、`operation_id`，以及完整的可编辑字段 `display_name`、`transport_config`、`input_binding_mapping`、`result_mapping`、`default_execution_metadata`、`result_mode` 和 `reply_timeout_seconds`。入口 ID、项目、协议及启停状态在该接口中固定。
 
 服务在入口和实例的生命周期锁内复核停用状态、入口更新时间及已发布输入输出定义。入口变化返回 409，`details.reason` 为 `trigger_configuration_changed`。实例版本变化返回 `trigger_runtime_revision_changed`。保存结果不明时，查询入口详情并核对 `metadata.configuration_operation_id`。
+
+详情返回 `runtime_reference_state` 和 `protocol_available`，分别表示关联实例状态和当前协议是否注册。原实例明确不存在时，可在停用后传入同项目的新 `workflow_runtime_id` 并核对新版本映射。旧实例仍存在或不可见时拒绝改绑。
+
+`POST /configuration/directory-check` 需要 `workflows:write`。请求提供项目和服务端绝对目录路径，响应区分可读取、路径无效、目录缺失、访问被拒与其他读取错误。检查只验证当前服务进程的读取能力，不返回目录内容，也不启用入口。
 
 目录轮询的目录路径、隐藏文件、子目录、匹配规则、扩展名、去重依据、最短稳定时间或进度保存设置变化时，接口返回 409，`details.reason` 为 `directory_poll_rules_changed`，并返回 `changes` 和已记录文件数 `recorded_count`。确认使用新规则后，以原版本条件重提并传 `rescan_confirmed: true`。确认后进度复位，下次启用时按新规则扫描。
 
@@ -74,7 +80,7 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 
 向导读取运行实例目标 revision 的已发布输入输出定义，目标版本为空时使用当前 revision。创建请求传 `enabled=false` 和可选的 `expected_runtime_revision_id`。服务在 Runtime 生命周期锁内复核版本与协议，变化时返回 HTTP 409，保留表单供重新核对。未传该字段的客户端沿用既有创建规则。
 
-保存结果待确认时，向导按原 `trigger_source_id` 查询，核对项目、实例、协议、版本及 `metadata.creation_request_id`。查询暂时返回 HTTP 404 时继续显示待确认，向导只查询原请求的结果。已确认创建的入口保持停用，后续可在详情中启用。
+保存结果待确认时，向导用 `POST /configuration/creation-result` 核对原项目、入口和 `creation_request_id`，并验证返回的实例、协议和版本。接口需要 `workflows:write`。入口的创建锁仍被占用时继续显示待确认，客户端只核对原请求。服务确认原请求未创建入口后会保存终态，随后到达的同主体、同入口、同 UUID 请求返回 409。创建后已删除的入口返回 `removed`。用户可用保留的草稿发起新请求。已确认创建的入口保持停用，可在详情中独立启用。
 
 ```json
 {

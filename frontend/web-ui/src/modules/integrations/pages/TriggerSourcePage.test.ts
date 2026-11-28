@@ -157,7 +157,7 @@ describe('触发入口列表与详情', () => {
       vi.mocked(disableWorkflowTriggerSource).mockRejectedValue(new TypeError('lost connection'))
       dialogButton('停用').click()
       await flushPromises()
-      expect(wrapper.get('.resource-table').text()).toContain('状态待确认')
+      expect(wrapper.get('.resource-table').text()).toContain('停用结果待确认')
       expect(wrapper.get('.resource-table').text()).toContain('上次：运行中')
       await clickRow('删除菜单项')
       await flushPromises()

@@ -1,4 +1,4 @@
-import type { WorkflowAppVersionDetail } from '@/workflows/workflow-editor/types'
+import type { WorkflowAppVersionDetail, WorkflowJsonObject } from '@/workflows/workflow-editor/types'
 import type { InputBindingMappingItem, WorkflowTriggerCapabilities, WorkflowTriggerSource } from './services/trigger-source.service'
 import { supportsTriggerInputPayloadType } from './trigger-input-capabilities'
 
@@ -30,6 +30,20 @@ export interface PendingTriggerSave {
   kind: WizardProtocol
   name: string
   submittedAt: string
+  draft?: {
+    applicationId: string
+    applicationName?: string
+    runtimeName?: string
+    versionLabel?: string
+    mappedCount?: number
+    outputNames?: string[]
+    transport: WorkflowJsonObject
+    timeout: number
+    recordMode: 'none' | 'minimal' | 'full'
+    pollDelivery: 'event-only' | 'accepted-then-query'
+    outputIds: string[]
+    mappings: [string, MappingDraft][]
+  }
 }
 
 export function readPublishedBindings(version: WorkflowAppVersionDetail, direction: 'inputs' | 'outputs'): PublishedBinding[] {

@@ -10,6 +10,8 @@ from backend.contracts.workflows import build_workflow_trigger_source_storage_di
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.health import (
     build_trigger_source_health_response,
 )
+from backend.service.application.workflows.application_lifecycle import WorkflowApplicationLifecycleService
+from backend.service.application.workflows.lifecycle_resource_keys import build_workflow_lifecycle_resource_key
 from backend.service.infrastructure.integrations.modbus import ModbusBitsReadResponse
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime
 from backend.service.infrastructure.db.session import SessionFactory
@@ -30,6 +32,133 @@ from tests.api_test_support import (
 )
 from tests.test_workflow_app_version_runtime import _publish_current_draft
 from tests.test_workflow_runtime_invoke_api import _save_example_documents
+
+
+def test_trigger_creation_result_fences_late_requests_and_checks_directories(
+    tmp_path: Path,
+) -> None:
+    """使用真实接口核对原创建请求、迟到请求隔离和目录检查权限。"""
+
+    context = create_api_test_context(
+        tmp_path, database_name="trigger-result.db", enable_local_buffer_broker=False
+    )
+    headers = build_test_headers(scopes="workflows:read,workflows:write")
+    base = "/api/v1/workflows/trigger-sources"
+    request_id = str(uuid4())
+    original = {
+        "project_id": "project-1",
+        "trigger_source_id": "trigger-result-source",
+        "creation_request_id": request_id,
+    }
+    create = {
+        "project_id": original["project_id"],
+        "trigger_source_id": original["trigger_source_id"],
+        "display_name": "隔离核对入口",
+        "workflow_runtime_id": "workflow-runtime-1",
+        "trigger_kind": "directory-watch",
+        "submit_mode": "async",
+        "result_mode": "event-only",
+        "transport_config": {"directory_path": str(tmp_path)},
+        "metadata": {"creation_request_id": request_id},
+    }
+    result_path = f"{base}/configuration/creation-result"
+    with context.client as client:
+        _save_runtime(context.session_factory, observed_state="stopped")
+        lifecycle = WorkflowApplicationLifecycleService(
+            session_factory=context.session_factory,
+            dataset_storage=context.dataset_storage,
+        )
+        with lifecycle.operation(
+            project_id="project-1",
+            application_id=build_workflow_lifecycle_resource_key(
+                "trigger", create["trigger_source_id"]
+            ),
+            operation="saving",
+            allow_deleted=True,
+        ):
+            pending = client.post(result_path, headers=headers, json=original)
+            assert pending.status_code == 409
+        result = client.post(result_path, headers=headers, json=original)
+        assert result.status_code == 200, result.text
+        assert result.json()["state"] == "not_created"
+        late = client.post(base, headers=headers, json=create)
+        assert late.status_code == 409
+        assert (
+            late.json()["error"]["details"]["reason"]
+            == "trigger_creation_attempt_closed"
+        )
+        new_attempt = str(uuid4())
+        created = client.post(
+            base,
+            headers=headers,
+            json={**create, "metadata": {"creation_request_id": new_attempt}},
+        )
+        assert created.status_code == 201, created.text
+        confirmed = client.post(
+            result_path,
+            headers=headers,
+            json={**original, "creation_request_id": new_attempt},
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["state"] == "created"
+        assert confirmed.json()["source"]["enabled"] is False
+        assert confirmed.json()["source"]["runtime_reference_state"] == "present"
+        assert (
+            client.post(result_path, headers=headers, json=original).json()["state"]
+            == "not_created"
+        )
+        disappeared = client.delete(
+            f"{base}/{create['trigger_source_id']}/stopped", headers=headers
+        )
+        assert disappeared.status_code == 204, disappeared.text
+        assert (
+            client.post(
+                result_path,
+                headers=headers,
+                json={**original, "creation_request_id": new_attempt},
+            ).json()["state"]
+            == "removed"
+        )
+
+        directory_check = f"{base}/configuration/directory-check"
+        directory = {"project_id": "project-1", "directory_path": str(tmp_path)}
+        assert (
+            client.post(directory_check, headers=headers, json=directory).json()[
+                "state"
+            ]
+            == "available"
+        )
+        assert (
+            client.post(
+                directory_check,
+                headers=headers,
+                json={**directory, "directory_path": str(tmp_path / "missing")},
+            ).json()["state"]
+            == "missing"
+        )
+        assert (
+            client.post(
+                directory_check,
+                headers=headers,
+                json={**directory, "directory_path": "relative/path"},
+            ).json()["state"]
+            == "invalid"
+        )
+        reader = build_bearer_headers(
+            issue_test_user_token(
+                context.session_factory,
+                username="read-trigger-check",
+                scopes=("workflows:read",),
+                project_ids=("project-1",),
+            )
+        )
+        assert (
+            client.post(directory_check, headers=reader, json=directory).status_code
+            == 403
+        )
+        assert (
+            client.post(result_path, headers=reader, json=original).status_code == 403
+        )
 
 
 def test_stopped_directory_trigger_configuration_and_scan_progress(

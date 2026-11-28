@@ -419,6 +419,28 @@ def _dedupe_records(
     return deduped_records, deduped_count
 
 
+def check_trigger_directory(raw_path: str) -> tuple[str, str]:
+    """用服务进程权限检查目录能否读取，返回状态和完整路径。"""
+
+    try:
+        directory = Path(raw_path).expanduser()
+        if not directory.is_absolute():
+            return "invalid", raw_path
+        with os.scandir(directory) as entries:
+            next(entries, None)
+        return "available", str(directory)
+    except (ValueError, RuntimeError):
+        return "invalid", raw_path
+    except FileNotFoundError:
+        return "missing", raw_path
+    except NotADirectoryError:
+        return "invalid", raw_path
+    except PermissionError:
+        return "denied", raw_path
+    except OSError:
+        return "unavailable", raw_path
+
+
 def _read_required_directory_path(
     raw_value: object, field_name: str, *, require_exists: bool = True
 ) -> Path:

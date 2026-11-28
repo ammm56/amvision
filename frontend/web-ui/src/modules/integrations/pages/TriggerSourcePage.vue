@@ -26,16 +26,18 @@
         </label>
       </div>
       <div class="trigger-source-list__actions">
-        <Button :loading="loading" @click="refresh">
-          <RefreshCw :size="16" />{{ t('common.refresh') }}
+        <Button :loading="loading" :variant="listStale ? 'primary' : 'secondary'" @click="refresh">
+          <RefreshCw :size="16" />{{ listStale ? aftercare('reconnect') : t('common.refresh') }}
         </Button>
-        <Button v-if="canWrite" variant="primary" :disabled="!projectId || listStale" @click="openCreate">
+        <Button v-if="canWrite" :variant="listStale ? 'secondary' : 'primary'" :disabled="!projectId || listStale" @click="openCreate">
           <Plus :size="16" />{{ label('create') }}
         </Button>
       </div>
     </div>
 
-    <InlineError :message="errorMessage" />
+    <InlineMessage v-if="listStale" tone="warning" :title="aftercare('offline')" :message="listCheckedAt ? aftercare('cachedAt', { time: formatSystemDateTime(listCheckedAt) }) : aftercare('noCache')" />
+    <InlineMessage v-else-if="!canWrite" :message="aftercare('readOnly')" />
+    <InlineError :message="listStale ? null : errorMessage" />
     <InlineMessage v-if="successMessage" tone="success" :message="successMessage" />
 
     <ResourceTable v-if="sources.length" :label="t('triggerSources.title')" :aria-busy="loading">
@@ -53,9 +55,9 @@
           <td><strong class="trigger-source-list__name" :title="sourceName(source)">{{ sourceName(source) }}</strong></td>
           <td>{{ kindLabel(source.trigger_kind) }}</td>
           <td>
-            <StatusBadge :tone="stateTone(source)" with-dot>{{ stateLabel(source) }}</StatusBadge>
+            <StatusBadge :tone="stateTone(source)" :class="{ 'trigger-source-list__pending': unconfirmed[source.trigger_source_id] }" with-dot>{{ stateLabel(source) }}</StatusBadge>
             <small v-if="isUncertain(source) && recordedState(source)" class="trigger-source-list__previous">
-              {{ label('previousState', { state: recordedState(source) }) }}
+              {{ unconfirmed[source.trigger_source_id] ? label('previousState', { state: recordedState(source) }) : aftercare('lastKnown') }}
             </small>
           </td>
           <td class="trigger-source-list__time">{{ triggerTime(source) }}</td>
@@ -64,7 +66,7 @@
               <Button size="sm" variant="ghost" class="ui-button--row-view" @click="openDetail(source)">{{ t('triggerSources.actions.details') }}</Button>
               <template v-if="canWrite">
                 <Button
-                  size="sm" variant="ghost" :disabled="Boolean(busy) || stateBlocked(source)"
+                  size="sm" variant="ghost" :disabled="Boolean(busy) || stateBlocked(source) || (isStopped(source) && source.protocol_available === false)"
                   :loading="busy?.id === source.trigger_source_id && busy?.action === 'state'"
                   @click="isStopped(source) ? changeState(source, true) : requestDisable(source)"
                 >{{ t(isStopped(source) ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}</Button>
@@ -102,8 +104,10 @@
       :error="detailError" :loading="detailLoading" :can-write="canWrite" :state-blocked="!detail || stateBlocked(detail) || Boolean(busy)"
       :can-enable="detail !== null && isStopped(detail)"
       :can-edit="detail !== null && canEdit(detail)"
+      :can-rebind="detail !== null && canRebind(detail)"
       @update:tab="detailTab = $event" @close="closeDetail" @refresh="refreshDetail"
       @edit="detail && openEdit(detail)"
+      @rebind="detail && openEdit(detail, true)"
       @change-state="detail && (isStopped(detail) ? changeState(detail, true) : requestDisable(detail))"
     />
 
@@ -204,6 +208,7 @@ const sources = ref<WorkflowTriggerSource[]>([])
 const pagination = ref<PaginationMeta>({ offset: 0, limit: 20, totalCount: 0, hasMore: false, nextOffset: null })
 const loading = ref(false)
 const listStale = ref(false)
+const listCheckedAt = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
 const successMessage = ref<string | null>(null)
 let listRequest: AbortController | undefined
@@ -222,7 +227,7 @@ const confirmation = ref<{ kind: 'disable' | 'delete'; source: WorkflowTriggerSo
 const rowActions = (source: WorkflowTriggerSource) => [
   ...(canEdit(source) ? [{ id: 'edit', label: t('triggerSources.configuration.edit'), disabled: Boolean(busy.value) }] : []),
   { id: 'diagnostics', label: label('diagnostics') },
-  { id: 'delete', label: t('triggerSources.actions.delete'), icon: Trash2, danger: true, disabled: Boolean(busy.value) },
+  { id: 'delete', label: t('triggerSources.actions.delete'), icon: Trash2, danger: true, disabled: Boolean(busy.value) || listStale.value },
 ]
 const deleteBlock = computed(() => {
   const dialog = confirmation.value
@@ -234,6 +239,10 @@ const deleteBlock = computed(() => {
 
 function label(key: string, values: Record<string, string | number> = {}): string {
   return t(`triggerSources.workspace.${key}`, values)
+}
+
+function aftercare(key: string, values: Record<string, string> = {}): string {
+  return t(`triggerSources.aftercare.${key}`, values)
 }
 
 function kindLabel(value: string): string {
@@ -260,7 +269,13 @@ function isStopped(source: SourceState): boolean {
 
 function canEdit(source: WorkflowTriggerSource): boolean {
   return canWrite.value && wizardProtocols.some(kind => kind === source.trigger_kind)
-    && isStopped(source) && !stateBlocked(source)
+    && isStopped(source) && !stateBlocked(source) && source.protocol_available !== false
+    && source.runtime_reference_state !== 'missing' && source.runtime_reference_state !== 'unavailable'
+}
+
+function canRebind(source: WorkflowTriggerSource): boolean {
+  return source.runtime_reference_state === 'missing' && Boolean(detailCheckedAt.value)
+    && canEdit({ ...source, runtime_reference_state: 'present' })
 }
 
 function isUncertain(source: WorkflowTriggerSource): boolean {
@@ -269,11 +284,12 @@ function isUncertain(source: WorkflowTriggerSource): boolean {
 }
 
 function stateLabel(source: WorkflowTriggerSource): string {
-  return isUncertain(source) ? label('pendingState') : recordedState(source)
+  const pending = unconfirmed.value[source.trigger_source_id]
+  return pending ? aftercare(`${pending}Pending`) : recordedState(source) || label('pendingState')
 }
 
 function stateTone(source: WorkflowTriggerSource): 'success' | 'neutral' | 'warning' | 'danger' {
-  if (isUncertain(source)) return 'warning'
+  if (isUncertain(source)) return unconfirmed.value[source.trigger_source_id] ? 'warning' : 'neutral'
   if (source.observed_state === 'running') return 'success'
   if (source.observed_state === 'failed') return 'danger'
   return source.observed_state === 'stopped' ? 'neutral' : 'warning'
@@ -285,7 +301,7 @@ function stateBlocked(source: WorkflowTriggerSource): boolean {
 
 function triggerTime(source: WorkflowTriggerSource): string {
   if (source.last_triggered_at) return formatSystemDateTime(source.last_triggered_at)
-  return isUncertain(source) ? label('unavailable') : t('triggerSources.values.neverTriggered')
+  return isUncertain(source) ? aftercare('lastUntriggered') : t('triggerSources.values.neverTriggered')
 }
 
 function clearFilters(): void {
@@ -318,6 +334,7 @@ async function loadList(offset = 0): Promise<void> {
     sources.value = result.items
     pagination.value = result.pagination
     listStale.value = false
+    listCheckedAt.value = new Date().toISOString()
   } catch {
     if (request.signal.aborted) return
     listStale.value = true
@@ -327,10 +344,24 @@ async function loadList(offset = 0): Promise<void> {
   }
 }
 
-function refresh(): void {
+async function refresh(): Promise<void> {
   successMessage.value = null
-  void loadList(pagination.value.offset)
+  const project = projectId.value
+  const previous = sources.value.filter(source => unconfirmed.value[source.trigger_source_id])
+  await loadList(pagination.value.offset)
+  if (projectId.value !== project || listStale.value) return
   if (detail.value) void refreshDetail()
+  await Promise.all(previous.filter(source => source.trigger_source_id !== detail.value?.trigger_source_id).map(async source => {
+    const id = source.trigger_source_id
+    try {
+      const health = await getWorkflowTriggerSourceHealth(id, AbortSignal.timeout(10000))
+      if (projectId.value === project) applyHealth(sources.value.find(item => item.trigger_source_id === id) ?? source, health)
+    } catch (error) {
+      if (projectId.value === project && unconfirmed.value[id] === 'delete' && error instanceof ApiError && error.status === 404) {
+        delete unconfirmed.value[id]
+      }
+    }
+  }))
 }
 
 function openCreate(): void {
@@ -359,8 +390,8 @@ function viewCreatedSource(source: WorkflowTriggerSource): void {
   } })
 }
 
-function openEdit(source: WorkflowTriggerSource): void {
-  if (!canEdit(source) || busy.value) return
+function openEdit(source: WorkflowTriggerSource, rebind = false): void {
+  if ((rebind ? !canRebind(source) : !canEdit(source)) || busy.value) return
   detailRequest?.abort()
   detail.value = null
   void router.push({ query: { mode: 'edit', trigger_source_id: source.trigger_source_id } })
@@ -384,6 +415,7 @@ function applyHealth(source: WorkflowTriggerSource, health: WorkflowTriggerSourc
     || (unconfirmed.value[id] === 'enable' && updated.enabled && updated.observed_state === 'running' && updated.desired_state === 'running')) {
     delete unconfirmed.value[id]
   }
+  if (unconfirmed.value[id] === 'enable' && updated.observed_state === 'failed' && updated.desired_state === 'running') delete unconfirmed.value[id]
   delete failedChecks.value[id]
   updateSource(updated)
   return updated
@@ -578,6 +610,7 @@ async function removeSource(source: WorkflowTriggerSource): Promise<void> {
 watch(projectId, () => {
   sources.value = []
   listStale.value = false
+  listCheckedAt.value = null
   failedChecks.value = {}
   unconfirmed.value = {}
   confirmation.value = null
@@ -631,6 +664,7 @@ onBeforeUnmount(() => {
 .trigger-source-list__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trigger-source-list__time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trigger-source-list__previous { display: block; margin-top: 4px; color: var(--am-text-muted); }
+.trigger-source-list__pending :deep(.status-badge__label) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .trigger-source-list :deep(table) { table-layout: fixed; }
 .trigger-source-list th:nth-child(1) { width: 29%; }
 .trigger-source-list th:nth-child(2) { width: 15%; }

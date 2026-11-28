@@ -47,6 +47,8 @@ export interface WorkflowTriggerSource {
     display_name: string
     observed_state: string
   } | null
+  runtime_reference_state?: 'present' | 'missing' | 'unavailable' | null
+  protocol_available?: boolean | null
   application_summary?: {
     application_id: string
     display_name: string
@@ -108,6 +110,7 @@ export interface WorkflowTriggerSourceCreateInput {
 export interface TriggerConfigurationUpdate {
   expected_updated_at: string
   expected_runtime_revision_id: string
+  workflow_runtime_id?: string
   operation_id: string
   display_name: string
   transport_config: WorkflowJsonObject
@@ -228,6 +231,24 @@ export interface WorkflowTriggerCapabilities {
 
 export function getWorkflowTriggerCapabilities(projectId: string): Promise<WorkflowTriggerCapabilities> {
   return apiRequest('/workflows/trigger-sources/configuration/capabilities', { query: { project_id: projectId } })
+}
+
+export function resolveTriggerCreation(
+  projectId: string, sourceId: string, requestId: string, signal: AbortSignal,
+): Promise<{ state: 'created' | 'not_created' | 'removed'; checked_at: string; source: WorkflowTriggerSource | null }> {
+  return apiRequest('/workflows/trigger-sources/configuration/creation-result', {
+    method: 'POST', body: { project_id: projectId, trigger_source_id: sourceId, creation_request_id: requestId }, signal,
+  })
+}
+
+export type TriggerDirectoryState = 'available' | 'invalid' | 'missing' | 'denied' | 'unavailable'
+
+export function checkTriggerDirectory(
+  projectId: string, directoryPath: string, signal: AbortSignal,
+): Promise<{ state: TriggerDirectoryState; directory_path: string }> {
+  return apiRequest('/workflows/trigger-sources/configuration/directory-check', {
+    method: 'POST', body: { project_id: projectId, directory_path: directoryPath }, signal,
+  })
 }
 
 export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCreateInput, signal?: AbortSignal): Promise<WorkflowTriggerSource> {

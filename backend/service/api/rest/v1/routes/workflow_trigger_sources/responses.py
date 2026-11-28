@@ -13,6 +13,9 @@ from backend.service.api.rest.v1.routes.workflow_trigger_sources.references impo
     try_build_application_reference_summary,
     try_build_runtime_reference_summary,
 )
+from backend.service.api.rest.v1.routes.workflow_trigger_sources.services import (
+    read_trigger_source_supervisor,
+)
 
 
 def build_trigger_source_contract(
@@ -25,8 +28,10 @@ def build_trigger_source_contract(
 
     runtime_summary = None
     application_summary = None
+    runtime_reference_state = None
+    supervisor = read_trigger_source_supervisor(request)
     if include_references:
-        runtime_summary = try_build_runtime_reference_summary(
+        runtime_summary, runtime_reference_state = try_build_runtime_reference_summary(
             request=request,
             workflow_runtime_id=trigger_source.workflow_runtime_id,
             project_id=trigger_source.project_id,
@@ -51,8 +56,7 @@ def build_trigger_source_contract(
         transport_config=dict(trigger_source.transport_config),
         match_rule=dict(trigger_source.match_rule),
         input_binding_mapping=dict(trigger_source.input_binding_mapping),
-        result_mapping=dict(trigger_source.result_mapping)
-        or {"result_bindings": []},
+        result_mapping=dict(trigger_source.result_mapping) or {"result_bindings": []},
         default_execution_metadata=dict(trigger_source.default_execution_metadata),
         ack_policy=trigger_source.ack_policy,
         result_mode=trigger_source.result_mode,
@@ -69,4 +73,8 @@ def build_trigger_source_contract(
         updated_by=read_resource_updated_by(trigger_source.metadata),
         runtime_summary=runtime_summary,
         application_summary=application_summary,
+        runtime_reference_state=runtime_reference_state,
+        protocol_available=supervisor.supports_trigger_source(trigger_source)
+        if supervisor is not None
+        else False,
     )

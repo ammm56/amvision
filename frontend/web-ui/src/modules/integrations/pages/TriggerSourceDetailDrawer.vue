@@ -44,7 +44,7 @@
           </section>
           <section>
             <h4>{{ t('triggerSources.fields.lastError') }}</h4>
-            <p class="trigger-detail__error-summary">{{ errorSummary || (checkedAt && !error ? label('none') : label('unavailable')) }}</p>
+            <p>{{ diagnostic ? extra(diagnostic.key) : checkedAt && !error ? label('none') : label('unavailable') }}</p>
           </section>
           <details class="trigger-detail__technical">
             <summary>{{ label('technical') }}<ChevronDown :size="16" aria-hidden="true" /></summary>
@@ -68,57 +68,81 @@
               <dt>{{ t('triggerSources.fields.kind') }}</dt><dd>{{ kindLabel }}</dd>
               <template v-for="field in transportFields" :key="field.name">
                 <dt>{{ field.name }}</dt>
-                <dd>{{ field.value }} <button type="button" class="trigger-detail__copy" :aria-label="label('copyField', { field: field.name })" @click="copy(field.value)"><Copy :size="14" /></button></dd>
+                <dd>{{ field.value }} <button v-if="field.copy" type="button" class="trigger-detail__copy" :aria-label="label('copyField', { field: field.name })" @click="copy(field.value)"><Copy :size="14" /></button></dd>
               </template>
-              <dt>{{ t('triggerSources.fields.submitMode') }}</dt><dd>{{ label(source.submit_mode === 'sync' ? 'sync' : 'async') }}</dd>
-              <dt>{{ t('triggerSources.fields.resultMode') }}</dt><dd>{{ resultMode }}</dd>
             </dl>
           </section>
-          <section>
-            <h4>{{ label('inputMapping') }}</h4>
+          <details class="trigger-detail__technical">
+            <summary><span>{{ label('inputMapping') }} · {{ Object.keys(source.input_binding_mapping).length }}</span><ChevronDown :size="16" aria-hidden="true" /></summary>
             <dl v-if="Object.keys(source.input_binding_mapping).length" class="trigger-detail__fields">
               <template v-for="(mapping, name) in source.input_binding_mapping" :key="name">
                 <dt>{{ name }}</dt><dd>{{ mapping.source || formatValue(mapping.value) || label('unavailable') }}</dd>
               </template>
             </dl>
             <p v-else>{{ label('none') }}</p>
-          </section>
-          <section>
-            <h4>{{ t('triggerSources.fields.resultBindings') }}</h4>
+          </details>
+          <details v-if="source.result_mode !== 'event-only'" class="trigger-detail__technical">
+            <summary><span>{{ t('triggerSources.fields.resultBindings') }} · {{ source.result_mapping.result_bindings.length }}</span><ChevronDown :size="16" aria-hidden="true" /></summary>
             <p>{{ source.result_mapping.result_bindings.join(' · ') || label('none') }}</p>
-          </section>
+          </details>
+          <details class="trigger-detail__technical">
+            <summary>{{ extra('otherConfig') }}<ChevronDown :size="16" aria-hidden="true" /></summary>
+            <dl class="trigger-detail__fields">
+              <template v-for="field in extraFields" :key="field.name">
+                <dt>{{ field.name }}</dt><dd>{{ field.value }}</dd>
+              </template>
+            </dl>
+          </details>
           <details class="trigger-detail__technical">
             <summary>{{ label('technical') }}<ChevronDown :size="16" aria-hidden="true" /></summary>
+            <dl class="trigger-detail__fields">
+              <dt>{{ t('triggerSources.fields.triggerSourceId') }}</dt><dd>{{ source.trigger_source_id }} <button type="button" class="trigger-detail__copy" :aria-label="label('copyId')" @click="copy(source.trigger_source_id)"><Copy :size="14" /></button></dd>
+              <dt>{{ label('runtimeId') }}</dt><dd>{{ source.workflow_runtime_id }} <button type="button" class="trigger-detail__copy" :aria-label="label('copyRuntimeId')" @click="copy(source.workflow_runtime_id)"><Copy :size="14" /></button></dd>
+            </dl>
             <div class="trigger-detail__raw">
               <Button size="sm" variant="ghost" @click="copy(rawConfig)"><Copy :size="14" />{{ label('copy') }}</Button>
               <pre class="json-view">{{ rawConfig }}</pre>
             </div>
           </details>
+          <p v-if="usesSdk" class="trigger-detail__guide">{{ extra('sdkPackage') }} <RouterLink class="trigger-detail__link" :to="`/projects/${encodeURIComponent(source.project_id)}`">{{ extra('openProject') }}</RouterLink></p>
+          <p v-else-if="isDirectory" class="trigger-detail__guide">{{ extra('directoryNoSdk') }}</p>
         </TabsContent>
 
         <TabsContent value="diagnostics" class="trigger-detail__sections">
+          <section v-if="diagnostic" class="trigger-detail__finding">
+            <InlineMessage :tone="diagnostic.tone" :title="extra(diagnostic.key)" :message="extra(`${diagnostic.key}Hint`)" />
+            <dl class="trigger-detail__fields">
+              <template v-if="diagnostic.path && directoryPath">
+                <dt>{{ t('triggerSources.fields.directoryPath') }}</dt>
+                <dd>{{ directoryPath }} <button type="button" class="trigger-detail__copy" :aria-label="label('copyField', { field: t('triggerSources.fields.directoryPath') })" @click="copy(directoryPath)"><Copy :size="14" /></button></dd>
+              </template>
+              <dt>{{ t('triggerSources.fields.runtimeInstance') }}</dt>
+              <dd><RouterLink v-if="appPath && runtimeName" class="trigger-detail__link" :to="appPath">{{ runtimeName }}</RouterLink><span v-else>{{ runtimeName || label('unavailable') }}</span></dd>
+              <template v-if="diagnostic.key === 'runtimeStopped' || diagnostic.key === 'runtimeMissing'">
+                <dt>{{ label('version') }}</dt><dd>{{ version || label('unavailable') }}</dd>
+                <dt>{{ label('configuration') }}</dt><dd>{{ source.enabled ? extra('enabledConfig') : label('disabled') }}</dd>
+              </template>
+              <dt v-if="checkedAt">{{ label('checkedAt') }}</dt><dd v-if="checkedAt">{{ formatSystemDateTime(checkedAt) }}</dd>
+            </dl>
+          </section>
           <DirectoryPollScanProgress
             v-if="source.trigger_kind === 'directory-poll' && tab === 'diagnostics'"
             :key="source.trigger_source_id" :source-id="source.trigger_source_id" :checked-at="checkedAt"
             :can-write="canWrite" :blocked="stateBlocked || loading" @changed="emit('refresh')"
           />
-          <section>
+          <section v-if="!diagnostic || diagnostic.key === 'capacity' || source.trigger_kind === 'directory-poll'">
             <h4>{{ label('counters') }}</h4>
             <dl class="trigger-detail__counters">
               <div v-for="item in diagnostics" :key="item.field"><dt>{{ label(item.label) }}</dt><dd :class="{ 'is-warning': item.highlight }">{{ item.value }}</dd></div>
             </dl>
           </section>
-          <section>
-            <h4>{{ t('triggerSources.fields.lastError') }}</h4>
-            <p class="trigger-detail__error-summary">{{ errorSummary || (checkedAt && !error ? label('none') : label('unavailable')) }}</p>
-            <details v-if="errorSummary" class="trigger-detail__technical">
-              <summary>{{ label('errorDetails') }}<ChevronDown :size="16" aria-hidden="true" /></summary>
-              <div class="trigger-detail__raw">
-                <Button size="sm" variant="ghost" @click="copy(rawError)"><Copy :size="14" />{{ label('copy') }}</Button>
-                <pre class="json-view">{{ rawError }}</pre>
-              </div>
-            </details>
-          </section>
+          <details v-if="rawError" class="trigger-detail__technical">
+            <summary>{{ label('errorDetails') }}<ChevronDown :size="16" aria-hidden="true" /></summary>
+            <div class="trigger-detail__raw">
+              <Button size="sm" variant="ghost" @click="copy(rawError)"><Copy :size="14" />{{ label('copy') }}</Button>
+              <pre class="json-view">{{ rawError }}</pre>
+            </div>
+          </details>
           <details class="trigger-detail__technical">
             <summary>{{ label('technical') }}<ChevronDown :size="16" aria-hidden="true" /></summary>
             <div v-if="rawHealth" class="trigger-detail__raw">
@@ -135,10 +159,13 @@
     <template #footer>
       <Button :loading="loading" @click="$emit('refresh')"><RefreshCw :size="16" />{{ t('common.refresh') }}</Button>
       <div class="trigger-detail__footer-actions">
-        <Button v-if="canWrite && source" :disabled="stateBlocked" @click="$emit('change-state')">
+        <Button v-if="canWrite && source && (!canEnable || (source.protocol_available !== false && source.runtime_reference_state !== 'missing' && source.runtime_reference_state !== 'unavailable' && source.runtime_summary?.observed_state !== 'stopped'))" :disabled="stateBlocked || loading" @click="$emit('change-state')">
           {{ t(canEnable ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}
         </Button>
-        <ButtonLink v-if="appPath" variant="primary" :to="appPath">{{ label('viewRuntime') }}</ButtonLink>
+        <Button v-if="canRebind" variant="primary" :disabled="stateBlocked || loading" @click="emit('rebind')">{{ extra('rebind') }}</Button>
+        <Button v-else-if="tab === 'configuration'" variant="primary" @click="copy(connectionSummary)">{{ extra('copyAccess') }}</Button>
+        <ButtonLink v-else-if="source?.protocol_available === false && canViewExtensions" variant="primary" to="/custom-nodes">{{ extra('viewExtensions') }}</ButtonLink>
+        <ButtonLink v-else-if="appPath" variant="primary" :to="appPath">{{ label('viewRuntime') }}</ButtonLink>
         <Button v-else @click="$emit('close')">{{ t('common.close') }}</Button>
       </div>
     </template>
@@ -152,11 +179,14 @@ import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
+import { useSessionStore } from '@/app/stores/session.store'
+import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
 import Button from '@/shared/ui/components/Button.vue'
 import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import { getWorkflowAppVersion } from '@/workflows/workflow-editor/services/workflow-application.service'
 import { getWorkflowAppRuntime, getWorkflowRuntimeRevision } from '@/workflows/workflow-editor/services/workflow-runtime.service'
 import type { WorkflowTriggerSource, WorkflowTriggerSourceHealth } from '../services/trigger-source.service'
@@ -179,15 +209,18 @@ const props = defineProps<{
   canWrite: boolean
   canEnable: boolean
   canEdit: boolean
+  canRebind: boolean
   stateBlocked: boolean
 }>()
-const emit = defineEmits<{ 'update:tab': [tab: DetailTab]; close: []; refresh: []; 'change-state': []; edit: [] }>()
+const emit = defineEmits<{ 'update:tab': [tab: DetailTab]; close: []; refresh: []; 'change-state': []; edit: []; rebind: [] }>()
 
 const { t, locale } = useI18n()
+const session = useSessionStore()
+const canViewExtensions = computed(() => getRuntimeConfig().features.customNodeManagement && session.hasScopes(['workflows:read']))
 const copyFeedback = ref('')
 const version = ref('')
 const appId = computed(() => props.source?.application_summary?.application_id ?? props.source?.runtime_summary?.application_id)
-const appPath = computed(() => appId.value && props.source
+const appPath = computed(() => appId.value && props.source?.runtime_summary
   ? `/workflows/apps/${encodeURIComponent(appId.value)}?runtime_id=${encodeURIComponent(props.source.workflow_runtime_id)}`
   : '')
 
@@ -202,19 +235,49 @@ const counterSpecs = [
 const healthData = computed(() => props.health?.health_summary ?? props.source?.health_summary)
 const counters = computed(() => counterSpecs.map(metric))
 const diagnostics = computed(() => [...counters.value, metric({ field: 'capacity_reject_count', label: 'capacityRejects', warning: true })])
+const runtimeName = computed(() => props.source?.runtime_summary?.display_name || formatValue(props.source?.metadata.runtime_display_name))
+const isDirectory = computed(() => ['directory-watch', 'directory-poll'].includes(props.source?.trigger_kind ?? ''))
+const usesSdk = computed(() => ['zeromq-topic', 'local-shared-memory'].includes(props.source?.trigger_kind ?? ''))
+const directoryPath = computed(() => formatValue(props.source?.transport_config.directory_path))
 const transportFields = computed(() => {
-  const config = props.source?.transport_config
-  if (!config) return []
-  const candidates = [
-    { name: t('triggerSources.fields.bindEndpoint'), value: config.bind_endpoint },
-    { name: t('triggerSources.fields.webhookPath'), value: config.path },
-    { name: t('triggerSources.fields.directoryPath'), value: config.directory_path },
-    { name: t('triggerSources.fields.globPattern'), value: config.glob_pattern },
-    { name: t('triggerSources.fields.extensions'), value: config.extensions },
-    { name: label('mailbox'), value: config.mailbox_name },
+  const source = props.source
+  if (!source) return []
+  const config = source.transport_config
+  const field = (name: string, value: unknown, copy = false) => ({ name, value: formatValue(value) || label('unavailable'), copy: copy && Boolean(formatValue(value)) })
+  if (isDirectory.value) return [
+    field(t('triggerSources.fields.directoryPath'), directoryPath.value, true),
+    field(t('triggerSources.fields.globPattern'), [config.glob_pattern ?? '*', formatValue(config.extensions)].filter(Boolean).join(' · ')),
+    field(t('triggerSources.wizard.recursive'), extra(config.recursive === true ? 'yes' : 'no')),
+    ...(source.trigger_kind === 'directory-watch'
+      ? [field(t('triggerSources.wizard.events'), (Array.isArray(config.event_types) ? config.event_types : ['created', 'modified', 'deleted']).map(item => typeof item === 'string' && ['created', 'modified', 'deleted'].includes(item) ? t(`triggerSources.wizard.${item}`) : String(item)).join(' · ')),
+         field(t('triggerSources.wizard.watchInterval'), config.min_trigger_interval_seconds ?? 3)]
+      : [field(t('triggerSources.wizard.scanInterval'), config.scan_interval_seconds ?? 1)]),
   ]
-  return candidates.map((field) => ({ ...field, value: formatValue(field.value) })).filter((field) => field.value)
+  const reply = [field(t('triggerSources.fields.resultMode'), resultMode.value), field(t('triggerSources.wizard.timeout'), source.reply_timeout_seconds)]
+  if (source.trigger_kind === 'local-shared-memory') return [
+    field(extra('location'), extra('local')), field(extra('client'), '64-bit'), ...reply,
+  ]
+  if (source.trigger_kind === 'zeromq-topic') return [field(t('triggerSources.fields.bindEndpoint'), config.bind_endpoint, true), ...reply]
+  return [field(t('triggerSources.fields.resultMode'), resultMode.value)]
 })
+const extraFields = computed(() => {
+  const source = props.source
+  if (!source) return []
+  const config = source.transport_config
+  const record = source.default_execution_metadata.workflow_run_record_mode
+  return [
+    { name: t('triggerSources.fields.submitMode'), value: label(source.submit_mode === 'sync' ? 'sync' : 'async') },
+    ...(usesSdk.value ? [] : [{ name: t('triggerSources.fields.resultMode'), value: resultMode.value }]),
+    { name: t('triggerSources.wizard.records'), value: record === 'none' || record === 'minimal' || record === 'full' ? t(`triggerSources.wizard.${record}`) : label('unavailable') },
+    ...(source.trigger_kind === 'directory-watch' ? [{ name: t('triggerSources.wizard.eventSamples'), value: String(config.event_sample_limit ?? 10) }] : []),
+    ...(isDirectory.value ? [{ name: t('triggerSources.wizard.hidden'), value: extra(config.include_hidden === true ? 'yes' : 'no') }] : []),
+  ]
+})
+const connectionSummary = computed(() => [
+  props.source?.display_name,
+  `${t('triggerSources.fields.kind')} · ${props.kindLabel}`,
+  ...transportFields.value.map(field => `${field.name} · ${field.value}`),
+].filter(Boolean).join('\n'))
 const resultMode = computed(() => {
   const mode = props.source?.result_mode
   return mode && ['sync-reply', 'accepted-then-query', 'event-only'].includes(mode) ? label(mode) : (mode || label('unavailable'))
@@ -223,11 +286,23 @@ const recentError = computed(() => props.health
   ? props.health.last_error || props.health.health_summary.recent_error
   : props.source?.last_error || props.source?.health_summary.recent_error,
 )
-const rawError = computed(() => formatValue(recentError.value))
-const errorSummary = computed(() => {
-  const error = recentError.value
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message
-  return rawError.value
+const rawError = computed(() => {
+  const healthError = healthData.value?.recent_error
+  return formatValue(healthError && typeof healthError === 'object' ? healthError : recentError.value)
+})
+const diagnostic = computed<{ key: string; tone: 'danger' | 'warning'; path?: boolean } | null>(() => {
+  const source = props.source
+  if (!source || !props.checkedAt) return null
+  if (source.runtime_reference_state === 'missing') return { key: 'runtimeMissing', tone: 'danger' }
+  if (source.runtime_reference_state === 'unavailable') return { key: 'runtimeUnknown', tone: 'warning' }
+  if (source.protocol_available === false) return { key: 'protocolUnavailable', tone: 'danger' }
+  if (isDirectory.value && /permissionerror|permission denied|access is denied|拒绝访问|无访问权限/i.test(rawError.value)) return { key: 'directoryDenied', tone: 'danger', path: true }
+  if (isDirectory.value && /目录不存在|no such file|not a directory/i.test(rawError.value)) return { key: 'directoryMissing', tone: 'danger', path: true }
+  if (/bind_endpoint.*已被|address already in use|address in use|eaddrinuse/i.test(rawError.value)) return { key: 'addressUsed', tone: 'danger' }
+  if (rawError.value) return { key: 'triggerError', tone: 'danger' }
+  if (Number(healthData.value?.capacity_reject_count || 0) > 0) return { key: 'capacity', tone: 'warning' }
+  if (source.enabled && source.runtime_summary?.observed_state === 'stopped') return { key: 'runtimeStopped', tone: 'warning' }
+  return null
 })
 const rawHealth = computed(() => healthData.value ? JSON.stringify(healthData.value, null, 2) : '')
 const rawConfig = computed(() => JSON.stringify({
@@ -235,10 +310,15 @@ const rawConfig = computed(() => JSON.stringify({
   match_rule: props.source?.match_rule,
   input_binding_mapping: props.source?.input_binding_mapping,
   result_mapping: props.source?.result_mapping,
+  default_execution_metadata: props.source?.default_execution_metadata,
 }, null, 2))
 
 function label(key: string, values: Record<string, string> = {}): string {
   return t(`triggerSources.workspace.${key}`, values)
+}
+
+function extra(key: string): string {
+  return t(`triggerSources.aftercare.${key}`)
 }
 
 function metric(spec: { field: string; label: string; warning?: boolean }) {
@@ -276,10 +356,20 @@ watch(
   async ([project, runtimeId, applicationId], _, onCleanup) => {
     version.value = ''
     copyFeedback.value = ''
-    if (!project || !runtimeId || !applicationId) return
+    if (!project || !runtimeId) return
     let current = true
     onCleanup(() => { current = false })
     try {
+      if (props.source?.runtime_reference_state === 'missing') {
+        const previousApp = props.source.metadata.application_id
+        const previousVersion = props.source.metadata.validated_workflow_app_version_id
+        if (typeof previousApp === 'string' && typeof previousVersion === 'string') {
+          const detail = await getWorkflowAppVersion(project, previousApp, previousVersion)
+          if (current) version.value = detail.display_version
+        }
+        return
+      }
+      if (!applicationId) return
       const runtime = await getWorkflowAppRuntime(runtimeId)
       if (!current) return
       const revisionId = runtime.active_revision_id ?? runtime.desired_revision_id
@@ -311,6 +401,10 @@ watch(
 .trigger-detail__sections { display: grid; min-width: 0; }
 .trigger-detail__sections[hidden] { display: none; }
 .trigger-detail__sections > section { padding: 14px 0; border-bottom: 1px solid var(--am-border); }
+.trigger-detail__finding { display: grid; gap: 12px; }
+.trigger-detail__sections > .trigger-detail__guide { padding-top: 12px; color: var(--am-text-muted); }
+.trigger-detail__sections > .trigger-detail__technical { border-bottom: 1px solid var(--am-border); }
+.trigger-detail__technical > dl, .trigger-detail__technical > p { margin-bottom: 10px; }
 .trigger-detail__sections h4 { margin: 0 0 10px; color: var(--am-text-strong); font-size: 14px; }
 .trigger-detail__fields { display: grid; grid-template-columns: minmax(88px, max-content) minmax(0, 1fr); gap: 8px 14px; margin: 0; overflow-wrap: anywhere; }
 .trigger-detail__fields dt, .trigger-detail__counters dt, .trigger-detail__feedback { color: var(--am-text-muted); }
@@ -322,7 +416,6 @@ watch(
 .trigger-detail__counters > div { padding-inline-start: 12px; border-inline-start: 1px solid var(--am-border); }
 .trigger-detail__counters dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .trigger-detail__counters .is-warning { color: var(--am-warning-text); }
-.trigger-detail__error-summary { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: pre-wrap; }
 .trigger-detail__technical { min-width: 0; }
 .trigger-detail__technical > summary { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding-block: 8px; list-style: none; font-weight: 600; cursor: pointer; }
 .trigger-detail__technical > summary::-webkit-details-marker { display: none; }

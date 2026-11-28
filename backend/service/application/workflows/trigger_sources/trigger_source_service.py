@@ -6,8 +6,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from hashlib import sha256
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
@@ -223,11 +224,92 @@ class WorkflowTriggerSourceService:
             project_id=normalized_request.project_id,
             trigger_source_id=normalized_request.trigger_source_id,
         ):
+            attempt_id = (
+                normalized_request.metadata.get("creation_request_id")
+                if normalized_request.metadata
+                else None
+            )
+            if isinstance(attempt_id, str) and _is_creation_attempt_id(attempt_id):
+                if (
+                    self._read_creation_receipt(
+                        normalized_request.project_id,
+                        normalized_request.trigger_source_id,
+                        attempt_id,
+                        created_by,
+                    )
+                    is not None
+                ):
+                    raise ResourceConflictError(
+                        "原创建请求已确认结束，请重新保存。",
+                        details={"reason": "trigger_creation_attempt_closed"},
+                    )
             with self._runtime_lifecycle_guard(normalized_request.workflow_runtime_id):
                 return self._create_trigger_source_locked(
                     normalized_request,
                     created_by=created_by,
                 )
+
+    def resolve_creation_attempt(
+        self, *, project_id: str, source_id: str, attempt_id: str, principal_id: str
+    ) -> tuple[str, str, WorkflowTriggerSource | None]:
+        """在创建锁内确认原请求结果，缺少记录时阻止同一迟到请求写入。"""
+
+        project_id = _require_stripped_text(project_id, "project_id")
+        source_id = _require_stripped_text(source_id, "trigger_source_id")
+        if not _is_creation_attempt_id(attempt_id):
+            raise InvalidRequestError("创建请求标识无效")
+        with self._project_control_mutation(
+            project_id=project_id, trigger_source_id=source_id
+        ):
+            with self._open_unit_of_work() as unit_of_work:
+                source = unit_of_work.workflow_trigger_sources.get_trigger_source(
+                    source_id
+                )
+            checked_at = _now_isoformat()
+            if (
+                source is not None
+                and source.project_id == project_id
+                and source.created_by == principal_id
+                and source.metadata.get("creation_request_id") == attempt_id
+            ):
+                return "created", checked_at, source
+            receipt = self._read_creation_receipt(
+                project_id, source_id, attempt_id, principal_id
+            )
+            if receipt is None:
+                storage = self.dataset_storage
+                if storage is None:
+                    raise ServiceConfigurationError("创建结果核对缺少本地对象存储")
+                storage.write_json(
+                    _closed_creation_attempt_path(
+                        project_id, source_id, attempt_id, principal_id
+                    ),
+                    {"state": "not_created", "closed_at": checked_at},
+                )
+            return receipt or "not_created", checked_at, None
+
+    def _read_creation_receipt(
+        self, project_id: str, source_id: str, attempt_id: str, principal_id: str | None
+    ) -> str | None:
+        """读取原创建请求已结束的记录。"""
+
+        storage = self.dataset_storage
+        if storage is None:
+            raise ServiceConfigurationError("创建结果核对缺少本地对象存储")
+        try:
+            receipt = storage.read_json(
+                _closed_creation_attempt_path(
+                    project_id, source_id, attempt_id, principal_id
+                )
+            )
+        except FileNotFoundError:
+            return None
+        if not isinstance(receipt, dict) or receipt.get("state") not in (
+            "not_created",
+            "removed",
+        ):
+            raise ServiceConfigurationError("无法读取原创建请求的确认记录")
+        return receipt["state"]
 
     def list_available_trigger_kinds(self) -> list[str]:
         """返回当前服务已注册且可创建的触发协议。"""
@@ -250,15 +332,17 @@ class WorkflowTriggerSourceService:
         reply_timeout_seconds: int | None,
         rescan_confirmed: bool,
         updated_by: str,
+        workflow_runtime_id: str | None = None,
     ) -> WorkflowTriggerSource:
         """保存已确认停用的入口配置，使用入口更新时间和实例版本防止覆盖。"""
 
         current = self.get_trigger_source(trigger_source_id)
+        target_runtime_id = workflow_runtime_id or current.workflow_runtime_id
         with (
             self._project_control_mutation(
                 project_id=current.project_id, trigger_source_id=trigger_source_id
             ),
-            self._runtime_lifecycle_guard(current.workflow_runtime_id),
+            self._runtime_lifecycle_guard(target_runtime_id),
             self._open_unit_of_work() as unit_of_work,
         ):
             source = self._check_configuration_update(
@@ -266,8 +350,19 @@ class WorkflowTriggerSourceService:
             )
             if source.metadata.get(_CONFIGURATION_OPERATION_KEY) == operation_id:
                 return source
+            if target_runtime_id != source.workflow_runtime_id and (
+                workflow_runtime_id is None
+                or unit_of_work.workflow_runtime.get_workflow_app_runtime(
+                    source.workflow_runtime_id
+                )
+                is not None
+            ):
+                raise ResourceConflictError(
+                    "原运行实例仍存在，不能修改入口关联。",
+                    details={"reason": "trigger_runtime_rebind_not_allowed"},
+                )
             runtime = unit_of_work.workflow_runtime.get_visible_workflow_app_runtime(
-                source.workflow_runtime_id, visible_project_ids=(source.project_id,)
+                target_runtime_id, visible_project_ids=(source.project_id,)
             )
             if (
                 runtime is None
@@ -283,7 +378,7 @@ class WorkflowTriggerSourceService:
                 WorkflowTriggerSourceCreateRequest(
                     trigger_source_id=source.trigger_source_id,
                     project_id=source.project_id,
-                    workflow_runtime_id=source.workflow_runtime_id,
+                    workflow_runtime_id=target_runtime_id,
                     trigger_kind=source.trigger_kind,
                     display_name=display_name,
                     submit_mode=source.submit_mode,
@@ -317,6 +412,7 @@ class WorkflowTriggerSourceService:
             )
             updated = replace(
                 source,
+                workflow_runtime_id=target_runtime_id,
                 display_name=configuration.display_name,
                 transport_config=dict(configuration.transport_config or {}),
                 input_binding_mapping=mappings,
@@ -328,11 +424,15 @@ class WorkflowTriggerSourceService:
                 reply_timeout_seconds=configuration.reply_timeout_seconds,
             )
             metadata = _with_validated_trigger_configuration(
-                dict(source.metadata),
+                {
+                    **source.metadata,
+                    "application_id": runtime.application_id,
+                    "runtime_display_name": runtime.display_name,
+                },
                 validated,
                 trigger_source_id=source.trigger_source_id,
                 trigger_kind=source.trigger_kind,
-                workflow_runtime_id=source.workflow_runtime_id,
+                workflow_runtime_id=target_runtime_id,
                 submit_mode=source.submit_mode,
                 result_mode=configuration.result_mode,
                 ack_policy=source.ack_policy,
@@ -956,7 +1056,15 @@ class WorkflowTriggerSourceService:
                 )
         if require_stopped:
             self._require_confirmed_stopped(trigger_source)
-        else:
+        attempt_id = trigger_source.metadata.get("creation_request_id")
+        if isinstance(attempt_id, str) and _is_creation_attempt_id(attempt_id):
+            self.dataset_storage.write_json(
+                _closed_creation_attempt_path(
+                    trigger_source.project_id, trigger_source_id, attempt_id, trigger_source.created_by,
+                ),
+                {"state": "removed", "closed_at": _now_isoformat()},
+            )
+        if not require_stopped:
             # adapter 停止可能等待传输线程退出，不能在此期间占用数据库事务。
             self._stop_trigger_source_runtime_if_supported(trigger_source)
         staging = stage_workflow_resource_storage(
@@ -1042,6 +1150,8 @@ class WorkflowTriggerSourceService:
 
         live_health_summary = self._build_live_health_summary(trigger_source)
         health_summary = live_health_summary or dict(trigger_source.health_summary)
+        if trigger_source.last_error and health_summary.get("recent_error") is None:
+            health_summary["recent_error"] = trigger_source.health_summary.get("recent_error")
         observed_state = trigger_source.observed_state
         if (
             live_health_summary is not None
@@ -2328,6 +2438,24 @@ def _with_resource_updated_by(
     if normalized_updated_by is not None:
         payload["updated_by"] = normalized_updated_by
     return payload
+
+
+def _is_creation_attempt_id(value: str) -> bool:
+    """校验网页向导使用的小写 UUID 创建请求标识。"""
+
+    try:
+        return str(UUID(value, version=4)) == value
+    except ValueError:
+        return False
+
+
+def _closed_creation_attempt_path(
+    project_id: str, source_id: str, attempt_id: str, principal_id: str | None
+) -> str:
+    """按项目、入口、创建请求和提交主体隔离确认记录。"""
+
+    key = sha256("\0".join((source_id, attempt_id, principal_id or "")).encode()).hexdigest()
+    return f"projects/{project_id}/workflows/trigger-creation-results/{key}.json"
 
 
 def _now_isoformat() -> str:
