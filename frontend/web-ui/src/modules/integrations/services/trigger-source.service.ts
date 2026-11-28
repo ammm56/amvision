@@ -89,6 +89,7 @@ export interface WorkflowTriggerSourceCreateInput {
   displayName: string
   triggerKind: string
   workflowRuntimeId: string
+  expectedRuntimeRevisionId?: string
   submitMode: string
   enabled?: boolean
   transportConfig?: WorkflowJsonObject
@@ -169,15 +170,26 @@ export async function getWorkflowTriggerSource(triggerSourceId: string, signal?:
   return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`, { signal })
 }
 
-export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCreateInput): Promise<WorkflowTriggerSource> {
+export interface WorkflowTriggerCapabilities {
+  trigger_kinds: string[]
+  zeromq_image_ref: boolean
+}
+
+export function getWorkflowTriggerCapabilities(projectId: string): Promise<WorkflowTriggerCapabilities> {
+  return apiRequest('/workflows/trigger-sources/configuration/capabilities', { query: { project_id: projectId } })
+}
+
+export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCreateInput, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
   return apiRequest<WorkflowTriggerSource>('/workflows/trigger-sources', {
     method: 'POST',
+    signal,
     body: {
       trigger_source_id: input.triggerSourceId,
       project_id: input.projectId,
       display_name: input.displayName,
       trigger_kind: input.triggerKind,
       workflow_runtime_id: input.workflowRuntimeId,
+      expected_runtime_revision_id: input.expectedRuntimeRevisionId,
       submit_mode: input.submitMode,
       enabled: input.enabled ?? false,
       transport_config: input.transportConfig ?? {},

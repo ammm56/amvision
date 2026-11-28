@@ -112,6 +112,7 @@ class WorkflowTriggerSourceCreateRequest:
     - display_name：展示名称。
     - trigger_kind：触发类型。
     - workflow_runtime_id：绑定的 WorkflowAppRuntime id。
+    - expected_runtime_revision_id：提交前已核对的 Runtime revision id。
     - submit_mode：提交模式，sync 或 async。
     - enabled：创建后是否标记为启用。
     - transport_config：协议连接配置。
@@ -145,6 +146,7 @@ class WorkflowTriggerSourceCreateRequest:
     debounce_window_ms: int | None = None
     idempotency_key_path: str | None = None
     metadata: dict[str, object] | None = None
+    expected_runtime_revision_id: str | None = None
 
 
 class WorkflowTriggerSourceService:
@@ -211,6 +213,11 @@ class WorkflowTriggerSourceService:
                     created_by=created_by,
                 )
 
+    def list_available_trigger_kinds(self) -> list[str]:
+        """返回当前服务已注册且可创建的触发协议。"""
+
+        return _list_available_adapter_keys(self.trigger_source_supervisor)
+
     def _create_trigger_source_locked(
         self,
         request: WorkflowTriggerSourceCreateRequest,
@@ -241,6 +248,28 @@ class WorkflowTriggerSourceService:
                     "绑定的 WorkflowAppRuntime 不存在",
                     details={"workflow_runtime_id": request.workflow_runtime_id},
                 )
+            if request.expected_runtime_revision_id is not None:
+                current_revision_id = (
+                    workflow_runtime.active_revision_id
+                    if request.enabled
+                    else (
+                        workflow_runtime.desired_revision_id
+                        or workflow_runtime.active_revision_id
+                    )
+                )
+                if (
+                    current_revision_id != request.expected_runtime_revision_id
+                    or workflow_runtime.revision_generation <= 0
+                ):
+                    raise ResourceConflictError(
+                        "运行实例的版本已变化，请刷新输入输出定义后再保存。",
+                        details={"reason": "trigger_runtime_revision_changed"},
+                    )
+                if request.trigger_kind not in self.list_available_trigger_kinds():
+                    raise ResourceConflictError(
+                        "当前服务未提供该触发协议。",
+                        details={"reason": "trigger_protocol_unavailable"},
+                    )
             if request.enabled and workflow_runtime.observed_state != "running":
                 raise InvalidRequestError(
                     "启用 TriggerSource 前必须先启动绑定的 WorkflowAppRuntime",
@@ -966,6 +995,13 @@ class WorkflowTriggerSourceService:
             trigger_kind=trigger_kind,
             workflow_runtime_id=workflow_runtime_id,
             submit_mode=submit_mode,
+            expected_runtime_revision_id=(
+                _require_stripped_text(
+                    request.expected_runtime_revision_id, "expected_runtime_revision_id"
+                )
+                if request.expected_runtime_revision_id is not None
+                else None
+            ),
             enabled=bool(request.enabled),
             transport_config=transport_config,
             match_rule=dict(request.match_rule or {}),

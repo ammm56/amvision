@@ -25,6 +25,7 @@ from backend.service.api.rest.v1.routes.workflow_trigger_sources.responses impor
     build_trigger_source_contract,
 )
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.schemas import (
+    WorkflowTriggerCapabilitiesResponse,
     WorkflowTriggerSourceCreateRequestBody,
 )
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.services import (
@@ -39,6 +40,27 @@ from backend.service.application.workflows.trigger_sources import (
 workflow_trigger_sources_router = APIRouter(
     prefix="/workflows/trigger-sources", tags=["workflow-trigger-sources"]
 )
+
+
+@workflow_trigger_sources_router.get(
+    "/configuration/capabilities", response_model=WorkflowTriggerCapabilitiesResponse
+)
+def get_workflow_trigger_capabilities(
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_scopes("workflows:read"))
+    ],
+    project_id: Annotated[str, Query(description="所属 Project id")],
+) -> WorkflowTriggerCapabilitiesResponse:
+    """读取服务实际注册的触发协议。"""
+
+    ensure_project_visible(principal=principal, project_id=project_id)
+    service = build_trigger_source_service(request)
+    broker = getattr(request.app.state, "local_buffer_broker_supervisor", None)
+    return WorkflowTriggerCapabilitiesResponse(
+        trigger_kinds=service.list_available_trigger_kinds(),
+        zeromq_image_ref=broker is not None and broker.is_running,
+    )
 
 
 @workflow_trigger_sources_router.post(
@@ -63,6 +85,7 @@ def create_workflow_trigger_source(
             display_name=body.display_name,
             trigger_kind=body.trigger_kind,
             workflow_runtime_id=body.workflow_runtime_id,
+            expected_runtime_revision_id=body.expected_runtime_revision_id,
             submit_mode=body.submit_mode,
             enabled=body.enabled,
             transport_config=dict(body.transport_config),

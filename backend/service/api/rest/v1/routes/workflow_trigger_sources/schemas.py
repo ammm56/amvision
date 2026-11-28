@@ -14,6 +14,7 @@ class WorkflowTriggerSourceCreateRequestBody(BaseModel):
     - display_name：展示名称。
     - trigger_kind：触发类型。
     - workflow_runtime_id：绑定的 WorkflowAppRuntime id。
+    - expected_runtime_revision_id：提交前已核对的 Runtime revision id。
     - submit_mode：提交模式。
     - enabled：创建后是否启用。
     - transport_config：协议连接配置。
@@ -34,6 +35,9 @@ class WorkflowTriggerSourceCreateRequestBody(BaseModel):
     display_name: str = Field(description="展示名称")
     trigger_kind: str = Field(description="触发类型")
     workflow_runtime_id: str = Field(description="绑定的 WorkflowAppRuntime id")
+    expected_runtime_revision_id: str | None = Field(
+        default=None, min_length=1, description="提交前已核对的 Runtime revision id"
+    )
     submit_mode: str = Field(default="sync", description="提交模式")
     enabled: bool = Field(default=False, description="创建后是否启用")
     transport_config: dict[str, object] = Field(
@@ -59,3 +63,10 @@ class WorkflowTriggerSourceCreateRequestBody(BaseModel):
     debounce_window_ms: int | None = Field(default=None, description="去抖窗口毫秒数")
     idempotency_key_path: str | None = Field(default=None, description="幂等键来源路径")
     metadata: dict[str, object] = Field(default_factory=dict, description="附加元数据")
+
+
+class WorkflowTriggerCapabilitiesResponse(BaseModel):
+    """当前服务能配置的触发协议与 ZeroMQ 图片传输能力。"""
+
+    trigger_kinds: list[str] = Field(description="已注册的触发协议")
+    zeromq_image_ref: bool = Field(description="ZeroMQ 是否配置本地图像缓冲写入")

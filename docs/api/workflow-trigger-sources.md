@@ -24,6 +24,7 @@ schema 可以识别其他预留 kind，但未注册 adapter 的 TriggerSource �
 
 ```text
 POST   /api/v1/workflows/trigger-sources
+GET    /api/v1/workflows/trigger-sources/configuration/capabilities?project_id=...
 GET    /api/v1/workflows/trigger-sources?project_id=...&workflow_runtime_id=...&offset=0&limit=100
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}
 POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/enable
@@ -49,6 +50,12 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 ## 创建请求
 
 以下是当前可运行 schema。`result_mapping` 只保存有序 `result_bindings`；提交模式、结果模式、回复超时和确认策略只使用顶层字段。
+
+新建向导按能力接口返回的 `trigger_kinds` 显示已注册的 ZeroMQ、本机共享内存、目录监听和目录轮询协议。ZeroMQ 图片映射还要求 `zeromq_image_ref=true`。
+
+向导读取运行实例目标 revision 的已发布输入输出定义，目标版本为空时使用当前 revision。创建请求传 `enabled=false` 和可选的 `expected_runtime_revision_id`。服务在 Runtime 生命周期锁内复核版本与协议，变化时返回 HTTP 409，保留表单供重新核对。未传该字段的客户端沿用既有创建规则。
+
+保存结果待确认时，向导按原 `trigger_source_id` 查询，核对项目、实例、协议、版本及 `metadata.creation_request_id`。查询暂时返回 HTTP 404 时继续显示待确认，向导只查询原请求的结果。已确认创建的入口保持停用，后续可在详情中启用。
 
 ```json
 {
@@ -101,7 +108,7 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 | `submit_mode` | `ack_policy` | `result_mode` |
 | --- | --- | --- |
 | `sync` | `ack-after-run-finished` | `sync-reply` |
-| `async` | `ack-after-run-created` | 普通异步 Trigger 可使用 `accepted-then-query` 或 `event-only`；`directory-watch` 固定使用 `event-only` |
+| `async` | `ack-after-run-created` | 普通异步 Trigger 可使用 `accepted-then-query` 或 `event-only`，`directory-watch` 固定使用 `event-only`。目录轮询向导选择通过执行记录查询时需保存执行记录。 |
 
 不支持的组合在创建或 enable 时拒绝。同步调用不排队、不自动重试；Runtime 满载、停止、版本不一致或超时直接返回结构化错误。
 

@@ -5,6 +5,7 @@
     :application-id="queryValue('application_id')"
     @cancel="leaveCreate"
     @created="onCreated"
+    @view-source="viewCreatedSource"
   />
   <section v-else class="trigger-source-list page-stack" :aria-label="t('triggerSources.title')">
     <div class="trigger-source-list__toolbar">
@@ -336,6 +337,10 @@ async function leaveCreate(): Promise<void> {
 async function onCreated(source: WorkflowTriggerSource): Promise<void> {
   await leaveCreate()
   successMessage.value = label('created', { name: sourceName(source) })
+}
+
+function viewCreatedSource(source: WorkflowTriggerSource): void {
+  void router.replace({ query: { trigger_source_id: source.trigger_source_id } })
 }
 
 function updateSource(source: WorkflowTriggerSource): void {

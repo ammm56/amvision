@@ -1,1140 +1,783 @@
 <template>
-  <section class="page-stack">
-    <PageHeader :title="t('triggerSources.createTitle')">
-      <template #actions>
-        <Button @click="emit('cancel')">{{ t('triggerSources.workspace.backToList') }}</Button>
-        <ButtonLink v-if="selectedRuntime" :to="appDetailPath">
-          <Workflow :size="16" />
-          {{ t('triggerSources.actions.backToApp') }}
-        </ButtonLink>
-        <Button variant="secondary" :disabled="loading" :loading="loading" @click="loadCreationContext">
-          <RefreshCw :size="16" />
-          {{ t('common.refresh') }}
-        </Button>
-      </template>
-    </PageHeader>
+  <section class="trigger-wizard" :aria-label="w('title')">
+    <header class="trigger-wizard__header">
+      <Button size="sm" variant="ghost" :disabled="saving" @click="leave"><ChevronLeft :size="16" />{{ t('triggerSources.workspace.backToList') }}</Button>
+      <h1>{{ w('title') }}</h1>
+    </header>
 
-    <InlineError :message="errorMessage" />
+    <ol class="trigger-wizard__steps" :aria-label="w('title')">
+      <li v-for="(stage, index) in stages" :key="stage" :class="{ 'is-current': step === index, 'is-complete': step > index || saved }" :aria-current="step === index ? 'step' : undefined">
+        <span class="trigger-wizard__step-dot"><Check v-if="step > index || saved" :size="15" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>
+        <span>{{ w(stage) }}</span>
+      </li>
+    </ol>
 
-    <form class="form-panel" @submit.prevent="submitTriggerSource">
-      <div class="section-heading">
-        <div>
-          <h2>{{ t('triggerSources.createTitle') }}</h2>
-        </div>
-        <Button variant="primary" type="submit" :disabled="saving || !selectedRuntime" :loading="saving">
-          <Save :size="16" />
-          {{ t('triggerSources.actions.create') }}
-        </Button>
-      </div>
-
-      <EmptyState
-        v-if="runtimes.length === 0"
-        class="trigger-source-runtime-empty"
-        :title="t('triggerSources.emptyRuntimeTitle')"
-        :description="t('triggerSources.emptyRuntimeDescription')"
-      />
-
+    <div ref="body" class="trigger-wizard__body">
+      <InlineError :message="errorMessage" />
+      <section v-if="saved" class="trigger-wizard__outcome" aria-live="polite">
+        <CircleCheck :size="34" />
+        <h2>{{ w('saved') }}</h2>
+        <p>{{ saved.display_name }} · {{ saved.enabled ? common('running') : common('disabled') }}</p>
+      </section>
       <template v-else>
-        <div class="form-grid">
-          <label class="field field--wide">
-            <span>{{ t('triggerSources.fields.runtimeInstance') }}</span>
-            <SelectField :model-value="selectedRuntimeId" :options="runtimeOptions" :placeholder="t('triggerSources.placeholders.selectRuntime')" @update:model-value="selectRuntime" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.protocolTemplate') }}</span>
-            <SelectField :model-value="protocolTemplateId" :options="protocolTemplateOptions" @update:model-value="selectProtocolTemplate" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.enableAfterCreate') }}</span>
-            <SelectField :model-value="enableAfterCreate" :options="enableAfterCreateOptions" @update:model-value="setEnableAfterCreate" />
-          </label>
+        <section v-if="pending && !saving" class="trigger-wizard__pending" role="status">
+          <TriangleAlert :size="21" />
+          <div><strong>{{ w('pending') }}</strong><p>{{ recoveryMessage || w('pendingHelp') }}</p></div>
+        </section>
+
+        <div v-if="!pending && step > 0 && version" class="trigger-wizard__summary">
+          <strong :title="instanceTitle">{{ instanceTitle }}</strong>
+          <span>{{ version.display_version }}</span>
+          <StatusBadge :tone="runtime?.observed_state === 'running' ? 'success' : 'neutral'" with-dot>{{ runtimeState }}</StatusBadge>
+          <span>{{ w('ioCounts', { inputs: inputs.length, outputs: outputs.length }) }}</span>
         </div>
 
-        <div v-if="selectedRuntime" class="summary-grid">
-          <div>
-            <span>{{ t('triggerSources.fields.runtime') }}</span>
-            <strong>{{ selectedRuntime.workflow_runtime_id }}</strong>
+        <section v-if="step === 0" class="trigger-wizard__section">
+          <div class="trigger-wizard__section-heading">
+            <h2>{{ w('basic') }}</h2>
+            <Button size="sm" :loading="loading || versionLoading" @click="refreshContext()"><RefreshCw :size="14" />{{ t('common.refresh') }}</Button>
           </div>
-          <div>
-            <span>{{ t('triggerSources.fields.application') }}</span>
-            <strong>{{ selectedRuntime.application_id }}</strong>
+          <div class="trigger-wizard__grid">
+            <label class="field"><span>{{ common('name') }}</span><input v-model.trim="name" maxlength="120" :placeholder="w('namePlaceholder')" required /></label>
+            <label class="field"><span>{{ w('application') }}</span><SelectField :model-value="applicationId" :options="applicationOptions" :disabled="loading" :aria-label="w('application')" @update:model-value="selectApplication" /></label>
+            <label class="field"><span>{{ w('runtime') }}</span><SelectField  :model-value="runtimeId" :options="runtimeOptions" :disabled="loading || !applicationId" :aria-label="w('runtime')" @update:model-value="selectRuntime" /></label>
+            <div class="trigger-wizard__instance">
+              <span>{{ w('instanceInfo') }}</span>
+              <div v-if="versionLoading">{{ w('loadingVersion') }}</div>
+              <div v-else-if="version">
+                <strong>{{ version.display_version }}</strong>
+                <StatusBadge :tone="runtime?.observed_state === 'running' ? 'success' : 'neutral'" with-dot>{{ runtimeState }}</StatusBadge>
+                <span>{{ w('ioCounts', { inputs: inputs.length, outputs: outputs.length }) }}</span>
+              </div>
+              <div v-else>{{ w('versionUnavailable') }}</div>
+            </div>
           </div>
-          <div>
-            <span>{{ t('triggerSources.fields.state') }}</span>
-            <strong>{{ selectedRuntime.desired_state }} / {{ selectedRuntime.observed_state }}</strong>
+          <InlineMessage v-if="contextNotice" tone="warning" :message="contextNotice" />
+          <div v-if="!loading && applicationId && !runtimes.length">
+            <p>{{ w('noRuntime') }}</p>
+            <ButtonLink size="sm" :to="appPath">{{ w('viewApplication') }}</ButtonLink>
           </div>
-          <div>
-            <span>{{ t('triggerSources.fields.bindings') }}</span>
-            <strong>{{ appInputBindings.length }} {{ t('triggerSources.values.input') }} / {{ appOutputBindings.length }} {{ t('triggerSources.values.output') }}</strong>
+          <div v-else-if="!loading && !applications.length">
+            <ButtonLink size="sm" to="/workflows/apps">{{ w('viewApplication') }}</ButtonLink>
           </div>
-        </div>
 
-        <div class="form-grid">
-          <label class="field">
-            <span>{{ t('triggerSources.fields.triggerSourceId') }}</span>
-            <input v-model="triggerSourceId" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.displayName') }}</span>
-            <input v-model="displayName" />
-          </label>
-          <label v-if="selectedProtocolTemplate.requiresEndpoint" class="field">
-            <span>{{ t(selectedProtocolTemplate.endpointLabelKey) }}</span>
-            <input v-model="endpoint" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field field--wide">
-            <span>{{ t('triggerSources.fields.directoryPath') }}</span>
-            <input v-model="directoryPath" placeholder="W:\\results" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.recursive') }}</span>
-            <SelectField :model-value="directoryRecursive" :options="booleanOptions" @update:model-value="directoryRecursive = selectValueToBooleanString($event)" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.includeHidden') }}</span>
-            <SelectField :model-value="directoryIncludeHidden" :options="booleanOptions" @update:model-value="directoryIncludeHidden = selectValueToBooleanString($event)" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.globPattern') }}</span>
-            <input v-model="directoryGlobPattern" placeholder="*" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.extensions') }}</span>
-            <input v-model="directoryExtensions" placeholder=".jpg, .png, .json" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field field--wide">
-            <span>{{ t('triggerSources.fields.eventTypes') }}</span>
-            <MultiSelect :model-value="directoryEventTypes" :options="directoryEventTypeOptions" @update:model-value="directoryEventTypes = $event" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.resultBindings') }}</span>
-            <MultiSelect
-              :model-value="resultBindings"
-              :options="resultBindingOptions"
-              :placeholder="resultBindingOptions.length === 0 ? t('triggerSources.values.none') : undefined"
-              :disabled="resultBindingOptions.length === 0"
-              @update:model-value="setResultBindings"
-            />
-          </label>
-        </div>
+          <fieldset class="trigger-wizard__protocols">
+            <legend>{{ w('chooseProtocol') }}</legend>
+            <p v-if="!loading && !availableProtocols.length">{{ w('noProtocols') }}</p>
+            <div v-else class="trigger-wizard__protocol-grid">
+              <label v-for="item in availableProtocols" :key="item" class="trigger-wizard__protocol" :class="{ 'is-selected': protocol === item }">
+                <input v-model="protocol" type="radio" name="trigger-protocol" :value="item" />
+                <component :is="protocolIcons[item]" :size="20" aria-hidden="true" />
+                <span><strong>{{ common(item) }}</strong><small>{{ protocolDescription(item) }}</small></span>
+              </label>
+            </div>
+          </fieldset>
+        </section>
 
-        <div v-if="!isDirectoryWatch" class="trigger-source-inference">
-          <div class="section-heading">
-            <div>
-              <h2>{{ t('triggerSources.inferenceTitle') }}</h2>
-            </div>
-            <StatusBadge tone="brand">{{ protocolTemplateDisplayName(selectedProtocolTemplate) }}</StatusBadge>
+        <section v-else-if="step === 1 && protocol" class="trigger-wizard__section">
+          <h2>{{ w('protocol') }} · {{ common(protocol) }}</h2>
+          <p class="trigger-wizard__hint">{{ protocolDescription(protocol) }}</p>
+          <div v-if="!isDirectory" class="trigger-wizard__grid">
+            <label v-if="protocol === 'zeromq-topic'" class="field"><span>{{ w('endpoint') }}</span><input v-model.trim="endpoint" placeholder="tcp://127.0.0.1:5555" required /></label>
+            <label class="field"><span>{{ w('timeout') }}</span><input v-model.number="timeout" type="number" min="1" step="1" required /></label>
           </div>
-          <div class="summary-grid">
-            <div>
-              <span>{{ t('triggerSources.fields.imageInput') }}</span>
-              <strong>{{ inferredImageBindingText }}</strong>
+          <div v-else class="trigger-wizard__grid">
+            <label class="field"><span>{{ w('directory') }}</span><input v-model.trim="directory.path" :placeholder="w('directoryPlaceholder')" required /></label>
+            <label class="field"><span>{{ w('pattern') }}</span><input v-model.trim="directory.pattern" required /></label>
+            <label class="field"><span>{{ w('extensions') }}</span><input v-model.trim="directory.extensions" placeholder=".jpg, .png" /></label>
+            <div class="trigger-wizard__checkboxes">
+              <label><input v-model="directory.recursive" type="checkbox" />{{ w('recursive') }}</label>
+              <label><input v-model="directory.hidden" type="checkbox" />{{ w('hidden') }}</label>
             </div>
-            <div>
-              <span>{{ t('triggerSources.fields.requestParameters') }}</span>
-              <strong>{{ inferredRequestBinding?.binding_id ?? t('triggerSources.values.notFound') }}</strong>
-            </div>
-            <div>
-              <span>{{ t('triggerSources.fields.httpReceipt') }}</span>
-              <strong>{{ resultBindingDeliverySummary || t('triggerSources.values.notFound') }}</strong>
-            </div>
-            <div>
-              <span>{{ t('triggerSources.fields.submitAndAck') }}</span>
-              <strong>{{ submitMode }} / {{ ackPolicy }}</strong>
-            </div>
+            <template v-if="protocol === 'directory-watch'">
+              <label class="field"><span>{{ w('events') }}</span><MultiSelect v-model="watchOptions.events" :options="eventOptions" :aria-label="w('events')" /></label>
+              <label class="field"><span>{{ w('watchInterval') }}</span><input v-model.number="watchOptions.interval" type="number" min="1" max="3600" step="any" required /></label>
+              <label class="field"><span>{{ w('eventSamples') }}</span><input v-model.number="watchOptions.samples" type="number" min="0" max="100" step="1" required /></label>
+            </template>
+            <template v-else>
+              <label class="field"><span>{{ w('scanInterval') }}</span><input v-model.number="poll.interval" type="number" min="0.01" step="any" required /></label>
+              <label class="field"><span>{{ w('stableAge') }}</span><input v-model.number="poll.stable" type="number" min="0" step="any" required /></label>
+              <label class="field"><span>{{ w('batchSize') }}</span><input v-model.number="poll.batch" type="number" min="1" step="1" required /></label>
+              <label class="field"><span>{{ w('sortBy') }}</span><SelectField v-model="poll.sort" :options="sortOptions" :aria-label="w('sortBy')" /></label>
+              <label class="field"><span>{{ w('order') }}</span><SelectField v-model="poll.descending" :options="orderOptions" :aria-label="w('order')" /></label>
+              <label class="field"><span>{{ w('dedupeBy') }}</span><SelectField v-model="poll.dedupe" :options="dedupeOptions" :aria-label="w('dedupeBy')" /></label>
+              <label class="trigger-wizard__checkboxes"><input v-model="poll.checkpoint" type="checkbox" />{{ w('checkpoint') }}</label>
+            </template>
           </div>
-        </div>
+        </section>
 
-        <div v-else class="trigger-source-inference">
-          <div class="section-heading">
-            <div><h2>{{ t('triggerSources.directorySummaryTitle') }}</h2></div>
-            <StatusBadge tone="brand">{{ protocolTemplateDisplayName(selectedProtocolTemplate) }}</StatusBadge>
+        <section v-else-if="step === 2" class="trigger-wizard__section">
+          <div class="trigger-wizard__section-heading">
+            <h2>{{ w('mapping') }}</h2>
+            <Button v-if="inputs.length" size="sm" @click="reinferOpen = true"><RefreshCw :size="14" />{{ w('reinfer') }}</Button>
           </div>
-          <div class="summary-grid">
-            <div><span>{{ t('triggerSources.fields.directory') }}</span><strong>{{ directoryPath || '-' }}</strong></div>
-            <div><span>{{ t('triggerSources.fields.fileFilter') }}</span><strong>{{ directoryGlobPattern }} / {{ directoryExtensions || '*' }}</strong></div>
-            <div><span>{{ t('triggerSources.fields.eventTypes') }}</span><strong>{{ directoryEventTypes.join(' / ') }}</strong></div>
-            <div><span>{{ t('triggerSources.fields.intervalAndSamples') }}</span><strong>{{ directoryMinTriggerIntervalSeconds }}s / {{ directoryEventSampleLimit }}</strong></div>
+          <p v-if="!inputs.length" class="trigger-wizard__hint">{{ w('noInputs') }}</p>
+          <ResourceTable v-else :label="w('mapping')" class="trigger-wizard__mapping">
+            <thead><tr><th scope="col">{{ w('targetInput') }}</th><th scope="col">{{ w('mappingType') }}</th><th scope="col">{{ w('mappingMode') }}</th><th scope="col">{{ w('mappingValue') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="row in rows" :key="row.binding.id">
+                <td><strong>{{ row.binding.name }}</strong><small v-if="row.binding.name !== row.binding.id">{{ row.binding.id }}</small></td>
+                <td>{{ payloadLabel(row.binding.type) }}<small>{{ w(row.binding.required ? 'required' : 'optional') }}</small></td>
+                <td><SelectField v-if="row.supported" v-model="row.draft.mode" :options="mappingOptions(row.binding)" :aria-label="w('mappingFor', { name: row.binding.name })" /><span v-else>{{ w('unsupported') }}</span></td>
+                <td>
+                  <input v-if="row.supported && row.draft.mode === 'source'" v-model="row.draft.source" :aria-label="w('sourceFor', { name: row.binding.name })" placeholder="payload.request_json" :aria-invalid="Boolean(row.issue)" />
+                  <input v-else-if="row.supported && row.draft.mode === 'static'" v-model="row.draft.value" :aria-label="w('valueFor', { name: row.binding.name })" :placeholder="row.binding.type === 'value.v1' ? 'JSON' : undefined" :aria-invalid="Boolean(row.issue)" />
+                  <span v-else class="trigger-wizard__hint">—</span>
+                  <small v-if="row.issue" class="trigger-wizard__field-error">{{ w(row.issue) }}</small>
+                </td>
+              </tr>
+            </tbody>
+          </ResourceTable>
+        </section>
+
+        <section v-else-if="step === 3" class="trigger-wizard__section">
+          <h2>{{ w('results') }}</h2>
+          <div class="trigger-wizard__grid">
+            <label v-if="protocol === 'directory-poll'" class="field"><span>{{ w('delivery') }}</span><SelectField v-model="pollDelivery" :options="deliveryOptions" :aria-label="w('delivery')" /></label>
+            <div v-else class="trigger-wizard__instance"><span>{{ w('delivery') }}</span><div>{{ w(isDirectory ? 'eventsOnly' : 'reply') }}</div></div>
+            <label class="field"><span>{{ w('records') }}</span><SelectField v-model="recordMode" :options="recordOptions" :aria-label="w('records')" /></label>
           </div>
-        </div>
+          <fieldset v-if="resultMode !== 'event-only'" class="trigger-wizard__outputs">
+            <legend>{{ w('selectOutputs') }}</legend>
+            <p v-if="!outputs.length" class="trigger-wizard__hint">{{ w('noOutputs') }}</p>
+            <label v-for="item in outputs" :key="item.id">
+              <input v-model="selectedOutputs" type="checkbox" :value="item.id" />
+              <span><strong>{{ item.name }}</strong><small v-if="item.name !== item.id">{{ item.id }}</small></span>
+              <span>{{ payloadLabel(item.type) }}</span>
+            </label>
+          </fieldset>
+          <p v-else class="trigger-wizard__hint">{{ w('eventOutputHelp') }}</p>
+        </section>
 
-        <details class="trigger-source-advanced">
-          <summary class="section-heading trigger-source-advanced__summary">
-            <strong>{{ t('triggerSources.advancedTitle') }}</strong>
-            <Settings2 :size="16" />
-          </summary>
-
-          <div class="trigger-source-advanced__content">
-            <div class="form-grid">
-              <label class="field">
-                <span>{{ t('triggerSources.fields.submitMode') }}</span>
-                <SelectField :model-value="submitMode" :options="submitModeOptions" :disabled="selectedProtocolTemplate.triggerKind === 'local-shared-memory' || isDirectoryWatch" @update:model-value="setSubmitMode" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.resultMode') }}</span>
-                <SelectField :model-value="resultMode" :options="resultModeOptions" :disabled="selectedProtocolTemplate.triggerKind === 'local-shared-memory' || isDirectoryWatch" @update:model-value="setResultMode" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.ackPolicy') }}</span>
-                <SelectField :model-value="ackPolicy" :options="ackPolicyOptions" :disabled="selectedProtocolTemplate.triggerKind === 'local-shared-memory' || isDirectoryWatch" @update:model-value="setAckPolicy" />
-              </label>
-              <label v-if="!isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.replyTimeoutSeconds') }}</span>
-                <input v-model="replyTimeoutSeconds" inputmode="numeric" :placeholder="t('triggerSources.placeholders.emptyDefault')" />
-              </label>
-              <label v-if="!isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.debounceWindowMs') }}</span>
-                <input v-model="debounceWindowMs" inputmode="numeric" :placeholder="t('triggerSources.placeholders.emptyDisabled')" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.minTriggerIntervalSeconds') }}</span>
-                <input v-model="directoryMinTriggerIntervalSeconds" inputmode="decimal" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.eventSampleLimit') }}</span>
-                <input v-model="directoryEventSampleLimit" inputmode="numeric" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.forcePolling') }}</span>
-                <SelectField :model-value="directoryForcePolling" :options="forcePollingOptions" @update:model-value="directoryForcePolling = selectValueToString($event)" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.pollDelayMs') }}</span>
-                <input v-model="directoryPollDelayMs" inputmode="numeric" :disabled="directoryForcePolling !== 'true'" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.ignorePermissionDenied') }}</span>
-                <SelectField :model-value="directoryIgnorePermissionDenied" :options="booleanOptions" @update:model-value="directoryIgnorePermissionDenied = selectValueToBooleanString($event)" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.idempotencyKeyPath') }}</span>
-                <input v-model="idempotencyKeyPath" placeholder="payload.request_id" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.workflowRunRecord') }}</span>
-                <SelectField :model-value="workflowRunRecordMode" :options="workflowRunRecordModeOptions" @update:model-value="setWorkflowRunRecordMode" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.returnDiagnostics') }}</span>
-                <SelectField :model-value="returnDiagnostics" :options="returnDiagnosticsOptions" @update:model-value="setReturnDiagnostics" />
-              </label>
-            </div>
-
-            <div class="trigger-mapping-list">
-              <article v-for="row in mappingRows" :key="row.bindingId" class="trigger-mapping-row">
-                <div class="trigger-mapping-row__target">
-                  <strong>{{ row.bindingId }}</strong>
-                  <span>
-                    {{ row.payloadTypeId || 'unknown' }} /
-                    {{ row.required ? t('triggerSources.values.required') : t('triggerSources.values.optional') }} /
-                    {{ !row.supported ? t('triggerSources.values.httpRuntimeOnly') : row.inferred ? t('triggerSources.values.inferred') : t('triggerSources.values.manual') }}
-                  </span>
-                </div>
-                <label v-if="row.supported" class="field">
-                  <span>{{ t('triggerSources.fields.mappingMode') }}</span>
-                  <SelectField :model-value="row.mode" :options="mappingModeOptions" @update:model-value="setMappingMode(row, $event)" />
-                </label>
-                <label v-if="row.supported && row.mode === 'source'" class="field trigger-mapping-row__source">
-                  <span>{{ t('triggerSources.fields.sourcePath') }}</span>
-                  <input v-model="row.sourcePath" placeholder="payload.request_image_ref" />
-                </label>
-                <label v-else-if="row.supported && row.mode === 'static'" class="field trigger-mapping-row__source">
-                  <span>{{ t('triggerSources.fields.staticValue') }}</span>
-                  <input v-model="row.staticValue" :placeholder="t('triggerSources.placeholders.staticValue')" />
-                </label>
-                <p v-else-if="row.supported" class="trigger-mapping-row__hint">{{ t('triggerSources.mappingSkipped') }}</p>
-                <p v-else class="trigger-mapping-row__hint">{{ t('triggerSources.highPerformanceInputUnsupported') }}</p>
-              </article>
-            </div>
-          </div>
-        </details>
+        <section v-else class="trigger-wizard__section">
+          <h2>{{ w('review') }}</h2>
+          <dl class="trigger-wizard__review">
+            <div><dt>{{ common('name') }}</dt><dd>{{ pending?.name || name }}</dd></div>
+            <div v-if="appName"><dt>{{ w('application') }}</dt><dd>{{ appName }}</dd></div>
+            <div v-if="runtime"><dt>{{ w('runtime') }}</dt><dd>{{ runtime.display_name }}</dd></div>
+            <div v-if="version"><dt>{{ common('version') }}</dt><dd>{{ version.display_version }}</dd></div>
+            <div v-if="pending || protocol"><dt>{{ w('protocol') }}</dt><dd>{{ common(pending?.kind || protocol) }}</dd></div>
+            <div v-if="protocol"><dt>{{ isDirectory ? w('directory') : w('endpoint') }}</dt><dd>{{ isDirectory ? directory.path : protocol === 'zeromq-topic' ? endpoint : common(protocol) }}</dd></div>
+            <div v-if="version"><dt>{{ w('mapping') }}</dt><dd>{{ w('mappedCount', { count: mappedInputs.length }) }}</dd></div>
+            <div v-if="version"><dt>{{ w('results') }}</dt><dd>{{ chosenOutputs.map(item => item.name).join(' · ') || common('none') }}</dd></div>
+            <div v-if="version"><dt>{{ w('records') }}</dt><dd>{{ w(recordMode) }}</dd></div>
+            <div v-if="pending"><dt>{{ w('submittedAt') }}</dt><dd>{{ formatSystemDateTime(pending.submittedAt) }}</dd></div>
+          </dl>
+          <details v-if="version && mappedInputs.length" class="trigger-wizard__tech">
+            <summary>{{ w('mapping') }} · {{ mappedInputs.length }}</summary>
+            <dl class="trigger-wizard__review">
+              <div v-for="row in mappedInputs" :key="row.binding.id">
+                <dt>{{ row.binding.name }}</dt><dd>{{ row.draft.mode === 'source' ? row.draft.source : row.draft.value }}</dd>
+              </div>
+            </dl>
+          </details>
+          <p v-if="!pending" class="trigger-wizard__hint">{{ w('stoppedAfterSave') }}</p>
+          <details v-else class="trigger-wizard__tech"><summary>{{ common('technical') }}</summary><code>{{ pending.id }}</code></details>
+        </section>
       </template>
-    </form>
+    </div>
 
+    <footer class="trigger-wizard__footer">
+      <Button :disabled="saving" @click="leave">{{ saved || pending ? t('triggerSources.workspace.backToList') : t('common.cancel') }}</Button>
+      <Button v-if="step > 0 && !pending && !saved" :disabled="saving" @click="goTo(step - 1)">{{ w('previous') }}</Button>
+      <Button v-if="saved" variant="primary" @click="emit('viewSource', saved)">{{ common('viewSource') }}</Button>
+      <Button v-else-if="pending && !saving" variant="primary" :loading="checking" @click="checkCreation">{{ w('checkResult') }}</Button>
+      <Button v-else variant="primary" :loading="saving" :disabled="loading || versionLoading || (step === 0 && !canSelectInstance)" @click="advance">{{ w(step === 4 ? 'save' : 'next') }}</Button>
+    </footer>
+
+    <Teleport to="body">
+      <ConfirmDialog v-if="reinferOpen" :title="w('reinfer')" :message="w('reinferHelp')" :cancel-label="t('common.cancel')" :confirm-label="w('reinfer')" confirm-variant="primary" @cancel="reinferOpen = false" @confirm="reinfer" />
+    </Teleport>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { Check, ChevronLeft, CircleCheck, FolderOpen, FolderSearch, Link2, Monitor, RefreshCw, TriangleAlert } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, Save, Settings2, Workflow } from '@lucide/vue'
 
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
+import { readStorageValue, removeStorageValue, writeStorageValue } from '@/platform/storage/browser-storage'
+import { ApiError } from '@/shared/api/error'
+import type { PaginatedResult } from '@/shared/api/pagination'
+import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
+import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import MultiSelect from '@/shared/ui/components/MultiSelect.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
-import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
-import PageHeader from '@/shared/ui/layout/PageHeader.vue'
-import { getWorkflowApp, type WorkflowAppDocument } from '@/workflows/workflow-editor/services/workflow-app.service'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
+import { getWorkflowAppVersion, listWorkflowApplications } from '@/workflows/workflow-editor/services/workflow-application.service'
+import { getWorkflowAppRuntime, getWorkflowRuntimeRevision, listWorkflowAppRuntimes } from '@/workflows/workflow-editor/services/workflow-runtime.service'
+import type { WorkflowApplicationSummary, WorkflowAppRuntime, WorkflowAppVersionDetail, WorkflowJsonObject } from '@/workflows/workflow-editor/types'
 import {
-  listWorkflowAppRuntimes,
-  refreshWorkflowAppRuntimeStatuses,
-} from '@/workflows/workflow-editor/services/workflow-runtime.service'
-import type { FlowApplicationBinding, WorkflowAppRuntime, WorkflowJsonObject } from '@/workflows/workflow-editor/types'
-import { supportsTriggerInputPayloadType } from '../trigger-input-capabilities'
-import {
-  createWorkflowTriggerSource,
-  listWorkflowTriggerSources,
-  type InputBindingMappingItem,
-  type WorkflowTriggerSource,
+  createWorkflowTriggerSource, getWorkflowTriggerCapabilities, getWorkflowTriggerSource, listWorkflowTriggerSources,
+  type WorkflowTriggerCapabilities, type WorkflowTriggerSource,
 } from '../services/trigger-source.service'
-
-type MappingMode = 'source' | 'static' | 'skip'
-type ProtocolTemplateId = 'local-shared-memory' | 'zeromq-image-trigger' | 'webhook-json' | 'directory-watch'
-type WorkflowRunRecordMode = 'full' | 'minimal' | 'none'
-type SelectValue = string | number | boolean | null
-
-interface SelectOption {
-  label: string
-  value: SelectValue
-  description?: string
-}
-
-interface MappingRow {
-  bindingId: string
-  payloadTypeId: string
-  required: boolean
-  mode: MappingMode
-  sourcePath: string
-  staticValue: string
-  inferred: boolean
-  supported: boolean
-}
-
-interface ProtocolTemplateOption {
-  templateId: ProtocolTemplateId
-  displayNameKey: string
-  triggerKind: string
-  defaultEndpoint: string
-  endpointLabelKey: string
-  requiresEndpoint: boolean
-  submitMode: 'async' | 'sync'
-  resultMode: string
-  ackPolicy: string
-  imageBase64SourcePath: string
-  imageRefSourcePath: string
-  fallbackImageSourcePath: string
-  requestSourcePath: string
-  defaultInputBinding: string
-  defaultReplyTimeoutSeconds: number
-  defaultIdempotencyKeyPath: string
-}
-
-const { t } = useI18n()
-
-const protocolTemplates: ProtocolTemplateOption[] = [
-  {
-    templateId: 'local-shared-memory',
-    displayNameKey: 'triggerSources.protocols.localSharedMemory',
-    triggerKind: 'local-shared-memory',
-    defaultEndpoint: '',
-    endpointLabelKey: 'triggerSources.fields.bindEndpoint',
-    requiresEndpoint: false,
-    submitMode: 'sync',
-    resultMode: 'sync-reply',
-    ackPolicy: 'ack-after-run-finished',
-    imageBase64SourcePath: 'payload.request_image_base64',
-    imageRefSourcePath: 'payload.request_image_ref',
-    fallbackImageSourcePath: 'payload.request_image_ref',
-    requestSourcePath: 'payload.deployment_request',
-    defaultInputBinding: 'request_image_ref',
-    defaultReplyTimeoutSeconds: 30,
-    defaultIdempotencyKeyPath: 'payload.idempotency_key',
-  },
-  {
-    templateId: 'zeromq-image-trigger',
-    displayNameKey: 'triggerSources.protocols.zeromqImage',
-    triggerKind: 'zeromq-topic',
-    defaultEndpoint: 'tcp://127.0.0.1:5555',
-    endpointLabelKey: 'triggerSources.fields.bindEndpoint',
-    requiresEndpoint: true,
-    submitMode: 'sync',
-    resultMode: 'sync-reply',
-    ackPolicy: 'ack-after-run-finished',
-    imageBase64SourcePath: 'payload.request_image_base64',
-    imageRefSourcePath: 'payload.request_image_ref',
-    fallbackImageSourcePath: 'payload.request_image_ref',
-    requestSourcePath: 'payload.deployment_request',
-    defaultInputBinding: 'request_image_ref',
-    defaultReplyTimeoutSeconds: 30,
-    defaultIdempotencyKeyPath: 'payload.idempotency_key',
-  },
-  {
-    templateId: 'webhook-json',
-    displayNameKey: 'triggerSources.protocols.webhookJson',
-    triggerKind: 'webhook',
-    defaultEndpoint: '/workflow-triggers/{trigger_source_id}',
-    endpointLabelKey: 'triggerSources.fields.webhookPath',
-    requiresEndpoint: true,
-    submitMode: 'sync',
-    resultMode: 'sync-reply',
-    ackPolicy: 'ack-after-run-finished',
-    imageBase64SourcePath: 'payload.request_image_base64',
-    imageRefSourcePath: 'payload.request_image_ref',
-    fallbackImageSourcePath: 'payload.request_image_base64',
-    requestSourcePath: 'payload.deployment_request',
-    defaultInputBinding: 'request_image_base64',
-    defaultReplyTimeoutSeconds: 30,
-    defaultIdempotencyKeyPath: 'payload.idempotency_key',
-  },
-  {
-    templateId: 'directory-watch',
-    displayNameKey: 'triggerSources.protocols.directoryWatch',
-    triggerKind: 'directory-watch',
-    defaultEndpoint: '',
-    endpointLabelKey: 'triggerSources.fields.bindEndpoint',
-    requiresEndpoint: false,
-    submitMode: 'async',
-    resultMode: 'event-only',
-    ackPolicy: 'ack-after-run-created',
-    imageBase64SourcePath: '',
-    imageRefSourcePath: '',
-    fallbackImageSourcePath: '',
-    requestSourcePath: 'payload.directory_event_value',
-    defaultInputBinding: 'request_json',
-    defaultReplyTimeoutSeconds: 0,
-    defaultIdempotencyKeyPath: 'payload.directory_event_value.value.event_id',
-  },
-]
-
-const enableAfterCreateOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.saveDisabled'), value: 'false' },
-  { label: t('triggerSources.options.createEnabled'), value: 'true' },
-])
-
-const submitModeOptions = computed<SelectOption[]>(() => [
-  { label: 'sync', value: 'sync', description: t('triggerSources.options.submitSync') },
-  { label: 'async', value: 'async', description: t('triggerSources.options.submitAsync') },
-])
-
-const ackPolicyOptions = computed<SelectOption[]>(() => [
-  { label: 'ack-after-run-finished', value: 'ack-after-run-finished', description: t('triggerSources.options.ackFinished') },
-  { label: 'ack-after-run-created', value: 'ack-after-run-created', description: t('triggerSources.options.ackCreated') },
-])
-
-const workflowRunRecordModeOptions = computed<SelectOption[]>(() => {
-  const options: SelectOption[] = [
-    { label: 'none', value: 'none', description: t('triggerSources.options.recordNone') },
-    { label: 'minimal', value: 'minimal', description: t('triggerSources.options.recordMinimal') },
-    { label: 'full', value: 'full', description: t('triggerSources.options.recordFull') },
-  ]
-  return submitMode.value === 'async' && resultMode.value !== 'event-only'
-    ? options.filter((option) => option.value !== 'none')
-    : options
-})
-
-const returnDiagnosticsOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.no'), value: 'false', description: t('triggerSources.options.diagnosticsOff') },
-  { label: t('triggerSources.options.yes'), value: 'true', description: t('triggerSources.options.diagnosticsOn') },
-])
-
-const booleanOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.no'), value: 'false' },
-  { label: t('triggerSources.options.yes'), value: 'true' },
-])
-
-const forcePollingOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.automatic'), value: 'auto' },
-  { label: t('triggerSources.options.yes'), value: 'true' },
-  { label: t('triggerSources.options.no'), value: 'false' },
-])
-
-const directoryEventTypeOptions = computed(() => [
-  { label: t('triggerSources.options.directoryCreated'), value: 'created' },
-  { label: t('triggerSources.options.directoryModified'), value: 'modified' },
-  { label: t('triggerSources.options.directoryDeleted'), value: 'deleted' },
-])
-
-const mappingModeOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.eventField'), value: 'source', description: t('triggerSources.options.eventFieldDescription') },
-  { label: t('triggerSources.options.staticValue'), value: 'static', description: t('triggerSources.options.staticValueDescription') },
-  { label: t('triggerSources.options.skip'), value: 'skip', description: t('triggerSources.options.skipDescription') },
-])
+import {
+  allowsStaticValue, buildWizardMapping, inferInput, isDirectoryProtocol, mappingIssue, matchesPendingTrigger,
+  readPublishedBindings, supportsWizardInput, wizardProtocols,
+  type MappingDraft, type PendingTriggerSave, type PublishedBinding, type WizardProtocol,
+} from '../trigger-create-draft'
 
 const props = defineProps<{ runtimeId: string; applicationId: string }>()
-const emit = defineEmits<{ cancel: []; created: [source: WorkflowTriggerSource] }>()
+const emit = defineEmits<{ cancel: []; created: [source: WorkflowTriggerSource]; viewSource: [source: WorkflowTriggerSource] }>()
+const { t } = useI18n()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
+const project = computed(() => projectStore.selectedProjectId)
+const pendingKey = computed(() => `amvision.trigger-create.${encodeURIComponent(sessionStore.currentUser?.principal_id || '')}.${encodeURIComponent(project.value)}`)
+
+const stages = ['associate', 'protocol', 'mapping', 'results', 'confirm'] as const
+const protocolIcons = { 'zeromq-topic': Link2, 'local-shared-memory': Monitor, 'directory-watch': FolderOpen, 'directory-poll': FolderSearch }
+const step = ref(0)
+const body = ref<HTMLElement>()
 const loading = ref(false)
+const versionLoading = ref(false)
 const saving = ref(false)
+const checking = ref(false)
+const reinferOpen = ref(false)
 const errorMessage = ref<string | null>(null)
+const contextNotice = ref('')
+const recoveryMessage = ref('')
+const saved = ref<WorkflowTriggerSource | null>(null)
+const pending = ref<PendingTriggerSave | null>(null)
+let contextLoad = 0
+let versionLoad = 0
+
+const applications = ref<WorkflowApplicationSummary[]>([])
 const runtimes = ref<WorkflowAppRuntime[]>([])
-const triggerSources = ref<WorkflowTriggerSource[]>([])
-const workflowApp = ref<WorkflowAppDocument | null>(null)
-const selectedRuntimeId = ref('')
-const protocolTemplateId = ref<ProtocolTemplateId>('local-shared-memory')
-const triggerSourceId = ref('')
-const displayName = ref('')
-const endpoint = ref('')
-const submitMode = ref<'async' | 'sync'>('sync')
-const resultBindings = ref<string[]>([])
-const resultMode = ref('sync-reply')
-const ackPolicy = ref('ack-after-run-finished')
-const replyTimeoutSeconds = ref('30')
-const debounceWindowMs = ref('')
-const idempotencyKeyPath = ref('')
-const workflowRunRecordMode = ref<WorkflowRunRecordMode>('none')
-const returnDiagnostics = ref('false')
-const directoryPath = ref('')
-const directoryRecursive = ref('false')
-const directoryIncludeHidden = ref('false')
-const directoryGlobPattern = ref('*')
-const directoryExtensions = ref('')
-const directoryEventTypes = ref<string[]>(['created', 'modified', 'deleted'])
-const directoryMinTriggerIntervalSeconds = ref('3')
-const directoryEventSampleLimit = ref('10')
-const directoryForcePolling = ref('auto')
-const directoryPollDelayMs = ref('300')
-const directoryIgnorePermissionDenied = ref('false')
-const enableAfterCreate = ref('false')
-const mappingRows = ref<MappingRow[]>([])
-const selectedProjectId = computed(() => projectStore.selectedProjectId)
-const selectedProtocolTemplate = computed(() => protocolTemplates.find((template) => template.templateId === protocolTemplateId.value) ?? protocolTemplates[0])
-const isDirectoryWatch = computed(() => selectedProtocolTemplate.value.templateId === 'directory-watch')
-const resultModeOptions = computed<SelectOption[]>(() => isDirectoryWatch.value
-  ? [
-      { label: 'event-only', value: 'event-only', description: t('triggerSources.options.resultEventOnly') },
-    ]
-  : [
-      { label: 'sync-reply', value: 'sync-reply', description: t('triggerSources.options.resultSyncReply') },
-      { label: 'accepted-then-query', value: 'accepted-then-query', description: t('triggerSources.options.resultAccepted') },
-      { label: 'event-only', value: 'event-only', description: t('triggerSources.options.resultEventOnly') },
-    ])
-const selectedRuntime = computed(() => runtimes.value.find((runtime) => runtime.workflow_runtime_id === selectedRuntimeId.value) ?? null)
-const appDetailPath = computed(() => selectedRuntime.value ? `/workflows/apps/${encodeURIComponent(selectedRuntime.value.application_id)}?runtime_id=${encodeURIComponent(selectedRuntime.value.workflow_runtime_id)}` : '/workflows/apps')
-const application = computed(() => workflowApp.value?.applicationDocument.application ?? null)
-const graph = computed(() => workflowApp.value?.graphDocument.template ?? null)
-const appBindings = computed(() => application.value?.bindings ?? [])
-const appInputBindings = computed(() => appBindings.value.filter((binding) => binding.direction === 'input'))
-const appOutputBindings = computed(() => appBindings.value.filter((binding) => binding.direction === 'output'))
-const templateInputById = computed(() => new Map((graph.value?.template_inputs ?? []).map((input) => [input.input_id, input])))
-const templateOutputById = computed(() => new Map((graph.value?.template_outputs ?? []).map((output) => [output.output_id, output])))
-const inferredImageBindings = computed(() => findImageInputBindings())
-const inferredImageBinding = computed(() => inferredImageBindings.value[0] ?? null)
-const inferredImageBindingText = computed(() => {
-  if (appInputBindings.value.length === 0) return t('triggerSources.values.noExternalInput')
-  const bindingIds = inferredImageBindings.value.map((binding) => binding.binding_id)
-  return bindingIds.length > 0 ? bindingIds.join(' / ') : t('triggerSources.values.notFound')
+const applicationId = ref('')
+const runtimeId = ref('')
+const revisionId = ref('')
+const version = ref<WorkflowAppVersionDetail | null>(null)
+const capabilities = ref<WorkflowTriggerCapabilities | null>(null)
+const availableProtocols = computed(() => wizardProtocols.filter(kind => capabilities.value?.trigger_kinds.includes(kind)))
+const protocol = ref<WizardProtocol | null>(null)
+const name = ref('')
+const endpoint = ref('tcp://127.0.0.1:5555')
+const timeout = ref(30)
+const directory = reactive({ path: '', pattern: '*', extensions: '', recursive: false, hidden: false })
+const watchOptions = reactive({ events: ['created', 'modified', 'deleted'], interval: 3, samples: 10 })
+const poll = reactive({ interval: 1, stable: 1, batch: 1, sort: 'modified_time', descending: false, dedupe: 'path', checkpoint: true })
+const pollDelivery = ref<'event-only' | 'accepted-then-query'>('event-only')
+const recordMode = ref<'none' | 'minimal' | 'full'>('none')
+const mappingDrafts = reactive(new Map<string, MappingDraft>())
+const selectedOutputs = ref<string[]>([])
+const runtime = computed(() => runtimes.value.find(item => item.workflow_runtime_id === runtimeId.value))
+const appName = computed(() => applications.value.find(item => item.application_id === applicationId.value)?.display_name ?? '')
+const appPath = computed(() => applicationId.value ? `/workflows/apps/${encodeURIComponent(applicationId.value)}` : '/workflows/apps')
+const instanceTitle = computed(() => [appName.value, runtime.value?.display_name, protocol.value && common(protocol.value)].filter(Boolean).join(' · '))
+const runtimeState = computed(() => {
+  const state = runtime.value?.observed_state
+  return state ? common(state) : common('unavailable')
 })
-const inferredRequestBinding = computed(() => findRequestInputBinding())
-const runtimeOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.placeholders.selectRuntime'), value: '' },
-  ...runtimes.value.map((runtime) => ({
-    label: `${runtime.display_name || runtime.workflow_runtime_id} / ${runtime.application_id} / ${runtime.observed_state}`,
-    value: runtime.workflow_runtime_id,
-  })),
-])
-const protocolTemplateOptions = computed<SelectOption[]>(() => protocolTemplates.map((template) => ({
-  label: protocolTemplateDisplayName(template),
-  value: template.templateId,
-  description: protocolTemplateDescription(template),
-})))
-const resultBindingOptions = computed(() => [
-  ...appOutputBindings.value.map((binding) => ({
-    label: `${binding.binding_id} / ${getBindingPayloadTypeId(binding) || 'unknown'}`,
-    value: binding.binding_id,
-    description: describeResultBindingDelivery(getBindingPayloadTypeId(binding)),
-  })),
-])
-const resultBindingDeliverySummary = computed(() => resultBindings.value.map((bindingId) => {
-  const binding = appOutputBindings.value.find((item) => item.binding_id === bindingId)
-  const delivery = describeResultBindingDelivery(binding ? getBindingPayloadTypeId(binding) : '')
-  return `${bindingId} → ${delivery}`
-}).join(' · '))
-function protocolTemplateDisplayName(template: ProtocolTemplateOption): string {
-  return t(template.displayNameKey)
+const isDirectory = computed(() => Boolean(protocol.value && isDirectoryProtocol(protocol.value)))
+const resultMode = computed(() => !isDirectory.value ? 'sync-reply' : protocol.value === 'directory-watch' ? 'event-only' : pollDelivery.value)
+const applicationOptions = computed(() => applications.value.map(item => ({ value: item.application_id, label: item.display_name || item.application_id })))
+const runtimeOptions = computed(() => runtimes.value.map(item => ({ value: item.workflow_runtime_id, label: item.display_name || item.workflow_runtime_id })))
+const inputs = computed(() => version.value ? readPublishedBindings(version.value, 'inputs') : [])
+const outputs = computed(() => version.value ? readPublishedBindings(version.value, 'outputs') : [])
+const canSelectInstance = computed(() => Boolean(runtime.value && version.value && protocol.value && availableProtocols.value.includes(protocol.value)))
+const chosenOutputs = computed(() => resultMode.value === 'event-only' ? [] : outputs.value.filter(item => selectedOutputs.value.includes(item.id)))
+const rows = computed(() => {
+  const kind = protocol.value
+  if (!kind) return []
+  return inputs.value.map(binding => {
+    const draft = mappingDrafts.get(draftKey(kind, binding)) ?? inferInput(kind, binding)
+    const supported = supportsWizardInput(kind, binding, capabilities.value)
+    return { binding, draft, supported, issue: mappingIssue(binding, draft, supported) }
+  })
+})
+const mappedInputs = computed(() => rows.value.filter(row => row.supported && !row.issue && row.draft.mode !== 'skip'))
+
+const eventOptions = computed(() => ['created', 'modified', 'deleted'].map(value => ({ value, label: w(value) })))
+const sortOptions = computed(() => [{ value: 'modified_time', label: w('modifiedTime') }, { value: 'name', label: w('fileName') }])
+const orderOptions = computed(() => [{ value: false, label: w('ascending') }, { value: true, label: w('descending') }])
+const dedupeOptions = computed(() => [{ value: 'path', label: w('filePath') }, { value: 'file_name', label: w('fileName') }, { value: 'file_name_and_size', label: w('fileNameSize') }])
+const deliveryOptions = computed(() => [{ value: 'event-only', label: w('eventsOnly') }, { value: 'accepted-then-query', label: w('queryRecords') }])
+const recordOptions = computed(() => ['none', 'minimal', 'full'].map(value => ({ value, label: w(value), disabled: value === 'none' && resultMode.value === 'accepted-then-query' })))
+
+function w(key: string, values: Record<string, string | number> = {}): string {
+  return t(`triggerSources.wizard.${key}`, values)
 }
 
-function protocolTemplateDescription(template: ProtocolTemplateOption): string {
-  if (template.triggerKind === 'local-shared-memory') return t('triggerSources.protocols.localSharedMemoryDescription')
-  if (template.triggerKind === 'zeromq-topic') return t('triggerSources.protocols.zeromqImageDescription')
-  if (template.triggerKind === 'directory-watch') return t('triggerSources.protocols.directoryWatchDescription')
-  return t('triggerSources.protocols.webhookJsonDescription')
+function common(key: string | null): string {
+  return key ? t(`triggerSources.workspace.${key}`) : '—'
 }
 
-function usesImageRefTransport(template: ProtocolTemplateOption): boolean {
-  return template.triggerKind === 'local-shared-memory' || template.triggerKind === 'zeromq-topic'
+function payloadLabel(type: string): string {
+  const key = { 'image-ref.v1': 'imageRef', 'value.v1': 'jsonValue', 'text.v1': 'textValue' }[type]
+  return key ? w(key) : type
 }
 
-function selectValueToString(value: SelectValue): string {
-  return typeof value === 'string' ? value : String(value ?? '')
+function protocolDescription(kind: WizardProtocol): string {
+  if (kind === 'zeromq-topic') return w(capabilities.value?.zeromq_image_ref ? 'zeromqHelp' : 'zeromqDataHelp')
+  return w({ 'local-shared-memory': 'sharedHelp', 'directory-watch': 'watchHelp', 'directory-poll': 'pollHelp' }[kind])
 }
 
-async function selectRuntime(value: SelectValue): Promise<void> {
-  selectedRuntimeId.value = selectValueToString(value)
-  await loadSelectedRuntimeApp()
+function draftKey(kind: WizardProtocol, binding: PublishedBinding): string {
+  return JSON.stringify([applicationId.value, kind, binding.id, binding.type])
 }
 
-function selectProtocolTemplate(value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  protocolTemplateId.value = nextValue === 'webhook-json' || nextValue === 'zeromq-image-trigger' || nextValue === 'directory-watch'
-    ? nextValue
-    : 'local-shared-memory'
-  applyProtocolTemplateDefaults()
+function mappingOptions(binding: PublishedBinding) {
+  return [
+    { value: 'source', label: w('source') },
+    ...(allowsStaticValue(binding) ? [{ value: 'static', label: w('fixedValue') }] : []),
+    ...(!binding.required ? [{ value: 'skip', label: w('skip') }] : []),
+  ]
 }
 
-function setEnableAfterCreate(value: SelectValue): void {
-  enableAfterCreate.value = selectValueToString(value) === 'true' ? 'true' : 'false'
-}
-
-function setResultBindings(value: string[]): void {
-  resultBindings.value = [...value]
-}
-
-function setSubmitMode(value: SelectValue): void {
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory' || isDirectoryWatch.value) return
-  submitMode.value = selectValueToString(value) === 'async' ? 'async' : 'sync'
-  resultMode.value = submitMode.value === 'sync' ? 'sync-reply' : 'accepted-then-query'
-  ackPolicy.value = submitMode.value === 'sync' ? 'ack-after-run-finished' : 'ack-after-run-created'
-  if (submitMode.value === 'async' && workflowRunRecordMode.value === 'none') {
-    workflowRunRecordMode.value = 'minimal'
+function syncDrafts(): void {
+  const kind = protocol.value
+  if (!kind) return
+  for (const binding of inputs.value) {
+    const key = draftKey(kind, binding)
+    if (!mappingDrafts.has(key)) mappingDrafts.set(key, inferInput(kind, binding))
   }
 }
 
-function setResultMode(value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  if (isDirectoryWatch.value) {
-    resultMode.value = 'event-only'
-    resultBindings.value = []
-    return
+function reinfer(): void {
+  const kind = protocol.value
+  if (kind) for (const binding of inputs.value) mappingDrafts.set(draftKey(kind, binding), inferInput(kind, binding))
+  reinferOpen.value = false
+  errorMessage.value = null
+}
+
+async function readAll<T>(load: (offset: number) => Promise<PaginatedResult<T>>, current: () => boolean): Promise<T[]> {
+  const items: T[] = []
+  let offset = 0
+  while (current()) {
+    const page = await load(offset)
+    items.push(...page.items)
+    const next = page.pagination.nextOffset
+    if (!page.pagination.hasMore || next === null || next <= offset) break
+    offset = next
   }
-  resultMode.value = nextValue || 'sync-reply'
-  if (submitMode.value === 'async' && resultMode.value !== 'event-only' && workflowRunRecordMode.value === 'none') {
-    workflowRunRecordMode.value = 'minimal'
-  }
+  return items
 }
 
-function setAckPolicy(value: SelectValue): void {
-  if (isDirectoryWatch.value) return
-  ackPolicy.value = selectValueToString(value) || 'ack-after-run-finished'
+async function loadRuntimes(appId: string, preferredId: string, ticket: number): Promise<void> {
+  const projectId = project.value
+  runtimes.value = []
+  runtimeId.value = ''
+  version.value = null
+  revisionId.value = ''
+  if (!appId) return
+  const result = await readAll(offset => listWorkflowAppRuntimes({ projectId, applicationId: appId, offset, limit: 100 }), () => ticket === contextLoad)
+  if (ticket !== contextLoad) return
+  runtimes.value = result
+  runtimeId.value = preferredId ? result.find(item => item.workflow_runtime_id === preferredId)?.workflow_runtime_id ?? '' : result[0]?.workflow_runtime_id ?? ''
+  if (preferredId && !runtimeId.value) contextNotice.value = w('linkedRuntimeUnavailable')
+  await loadVersion()
 }
 
-function selectValueToBooleanString(value: SelectValue): string {
-  return selectValueToString(value) === 'true' ? 'true' : 'false'
-}
-
-function setWorkflowRunRecordMode(value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  workflowRunRecordMode.value = nextValue === 'full' || nextValue === 'none' ? nextValue : 'minimal'
-}
-
-function setReturnDiagnostics(value: SelectValue): void {
-  returnDiagnostics.value = selectValueToString(value) === 'true' ? 'true' : 'false'
-}
-
-function setMappingMode(row: MappingRow, value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  row.mode = nextValue === 'static' || nextValue === 'skip' ? nextValue : 'source'
-}
-
-function getBindingPayloadTypeId(binding: FlowApplicationBinding): string {
-  const configPayloadType = binding.config.payload_type_id
-  if (typeof configPayloadType === 'string' && configPayloadType.trim()) return configPayloadType.trim()
-  const metadataPayloadType = binding.metadata.payload_type_id
-  if (typeof metadataPayloadType === 'string' && metadataPayloadType.trim()) return metadataPayloadType.trim()
-  const templatePort = binding.direction === 'input' ? templateInputById.value.get(binding.template_port_id) : templateOutputById.value.get(binding.template_port_id)
-  return templatePort?.payload_type_id ?? ''
-}
-
-function sanitizeIdentifier(value: string): string {
-  return value.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'trigger-source'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function parseOptionalNumber(value: string): number | null {
-  const trimmedValue = value.trim()
-  if (!trimmedValue) return null
-  const parsedValue = Number(trimmedValue)
-  return Number.isFinite(parsedValue) ? parsedValue : null
-}
-
-function readMetadataBindingId(metadata: WorkflowJsonObject | undefined, key: string): string {
-  const value = metadata?.[key]
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-function findInputBindingById(bindingId: string): FlowApplicationBinding | null {
-  if (!bindingId) return null
-  return appInputBindings.value.find((binding) => binding.binding_id === bindingId) ?? null
-}
-
-function findBindingFromMetadata(key: string): FlowApplicationBinding | null {
-  const appMetadataBinding = findInputBindingById(readMetadataBindingId(application.value?.metadata, key))
-  if (appMetadataBinding) return appMetadataBinding
-  const runtimeMetadataBinding = findInputBindingById(readMetadataBindingId(selectedRuntime.value?.metadata, key))
-  if (runtimeMetadataBinding) return runtimeMetadataBinding
-  for (const binding of appInputBindings.value) {
-    const metadataValue = binding.metadata[key]
-    if (metadataValue === true) return binding
-    if (typeof metadataValue === 'string') {
-      const matchedBinding = findInputBindingById(metadataValue)
-      if (matchedBinding) return matchedBinding
+async function refreshContext(initial = false): Promise<void> {
+  if (!project.value || pending.value || saved.value || saving.value) return
+  const projectId = project.value
+  const previousRevision = revisionId.value
+  const ticket = ++contextLoad
+  loading.value = true
+  errorMessage.value = null
+  contextNotice.value = ''
+  try {
+    const [available, apps] = await Promise.all([
+      getWorkflowTriggerCapabilities(projectId),
+      readAll(offset => listWorkflowApplications(projectId, { offset, limit: 100 }), () => ticket === contextLoad),
+    ])
+    if (ticket !== contextLoad) return
+    capabilities.value = available
+    applications.value = apps
+    if (!protocol.value || !availableProtocols.value.includes(protocol.value)) protocol.value = availableProtocols.value[0] ?? null
+    let preferredApp = initial ? props.applicationId : applicationId.value
+    const preferredRuntime = initial ? props.runtimeId : runtimeId.value
+    if (preferredRuntime && !preferredApp) {
+      try {
+        const linkedRuntime = await getWorkflowAppRuntime(preferredRuntime)
+        if (linkedRuntime.project_id === projectId) preferredApp = linkedRuntime.application_id
+      } catch {
+        // 实例已不可读取时在关联步骤提示，保留用户从应用进入的上下文。
+      }
     }
-  }
-  return null
-}
-
-function describeResultBindingDelivery(payloadTypeId: string): string {
-  if (resultMode.value === 'event-only') return 'ignored'
-  const isImageAttachment = payloadTypeId === 'image-ref.v1' || payloadTypeId === 'image-refs.v1'
-  if (!isImageAttachment) return 'JSON'
-  if (resultMode.value === 'accepted-then-query') return 'ObjectStore'
-  if (selectedProtocolTemplate.value.triggerKind === 'zeromq-topic') return 'ZeroMQ binary attachment'
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory') return 'LocalBuffer'
-  return 'unsupported image attachment'
-}
-
-function isImageBase64Binding(binding: FlowApplicationBinding): boolean {
-  const payloadTypeId = getBindingPayloadTypeId(binding)
-  return binding.binding_id === 'request_image_base64' || payloadTypeId.includes('image-base64')
-}
-
-function isImageRefBinding(binding: FlowApplicationBinding): boolean {
-  const payloadTypeId = getBindingPayloadTypeId(binding)
-  return binding.binding_id === 'request_image_ref' || payloadTypeId.includes('image-ref')
-}
-
-function isImageInputBinding(binding: FlowApplicationBinding): boolean {
-  return isImageBase64Binding(binding) || isImageRefBinding(binding) || binding.binding_id.includes('image')
-}
-
-function addUniqueBinding(bindings: FlowApplicationBinding[], binding: FlowApplicationBinding | null): void {
-  if (!binding || bindings.some((item) => item.binding_id === binding.binding_id)) return
-  bindings.push(binding)
-}
-
-function findImageInputBindings(): FlowApplicationBinding[] {
-  const bindings: FlowApplicationBinding[] = []
-  const metadataBinding = findBindingFromMetadata('trigger_source_input_binding')
-  const imageBase64Binding = appInputBindings.value.find(isImageBase64Binding) ?? null
-  const imageRefBinding = appInputBindings.value.find(isImageRefBinding) ?? null
-  if (usesImageRefTransport(selectedProtocolTemplate.value)) {
-    addUniqueBinding(bindings, imageRefBinding)
-    if (metadataBinding && isImageRefBinding(metadataBinding)) addUniqueBinding(bindings, metadataBinding)
-  } else {
-    addUniqueBinding(bindings, imageBase64Binding)
-    addUniqueBinding(bindings, metadataBinding)
-    addUniqueBinding(bindings, imageRefBinding)
-  }
-  if (bindings.length === 0 && !usesImageRefTransport(selectedProtocolTemplate.value)) {
-    addUniqueBinding(bindings, appInputBindings.value.find(isImageInputBinding) ?? null)
-  }
-  return bindings
-}
-
-function findRequestInputBinding(): FlowApplicationBinding | null {
-  const metadataBinding = findBindingFromMetadata('deployment_instance_id_binding')
-  if (metadataBinding) return metadataBinding
-  return appInputBindings.value.find((binding) => binding.binding_id === 'deployment_request' || binding.binding_id.includes('deployment_request')) ?? null
-}
-
-function findDefaultResultBindings(): string[] {
-  const coreHttpResponse = appOutputBindings.value.find((binding) => binding.binding_id === 'core_output_http_response')
-  if (coreHttpResponse) return [coreHttpResponse.binding_id]
-  const httpResponse = appOutputBindings.value.find((binding) => binding.binding_id === 'http_response')
-  if (httpResponse) return [httpResponse.binding_id]
-  const firstOutput = appOutputBindings.value[0]
-  return firstOutput ? [firstOutput.binding_id] : []
-}
-
-function defaultSourcePath(binding: FlowApplicationBinding): string {
-  if (isDirectoryWatch.value && binding.binding_id === 'request_json' && getBindingPayloadTypeId(binding) === 'value.v1') {
-    return 'payload.directory_event_value'
-  }
-  if (isImageBase64Binding(binding)) return selectedProtocolTemplate.value.imageBase64SourcePath
-  if (isImageRefBinding(binding)) return selectedProtocolTemplate.value.imageRefSourcePath
-  if (inferredImageBindings.value.some((item) => item.binding_id === binding.binding_id)) return selectedProtocolTemplate.value.fallbackImageSourcePath
-  if (inferredRequestBinding.value?.binding_id === binding.binding_id) return selectedProtocolTemplate.value.requestSourcePath
-  if (binding.binding_id === 'deployment_request') return 'payload.deployment_request'
-  return `payload.${binding.binding_id}`
-}
-
-function buildDefaultEndpoint(template: ProtocolTemplateOption): string {
-  if (!template.requiresEndpoint) return ''
-  const baseEndpoint = template.defaultEndpoint.replace('{trigger_source_id}', triggerSourceId.value)
-  if (template.templateId !== 'zeromq-image-trigger') return baseEndpoint
-  return allocateZeroMqTcpEndpoint(baseEndpoint, collectUsedZeroMqBindEndpoints())
-}
-
-function collectUsedZeroMqBindEndpoints(): string[] {
-  return triggerSources.value
-    .filter((source) => source.trigger_kind === 'zeromq-topic')
-    .map((source) => source.transport_config?.bind_endpoint)
-    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-}
-
-function allocateZeroMqTcpEndpoint(baseEndpoint: string, usedEndpoints: string[]): string {
-  const parsedBase = parseZeroMqTcpEndpoint(baseEndpoint)
-  if (!parsedBase) return baseEndpoint
-  const usedPorts = new Set<number>()
-  for (const usedEndpoint of usedEndpoints) {
-    const parsedUsed = parseZeroMqTcpEndpoint(usedEndpoint)
-    if (!parsedUsed) continue
-    if (!zeroMqTcpHostsCanConflict(parsedBase.host, parsedUsed.host)) continue
-    usedPorts.add(parsedUsed.port)
-  }
-  let candidatePort = parsedBase.port
-  while (usedPorts.has(candidatePort) && candidatePort < 65535) {
-    candidatePort += 1
-  }
-  return `${parsedBase.prefix}${candidatePort}`
-}
-
-function parseZeroMqTcpEndpoint(endpoint: string): { prefix: string; host: string; port: number } | null {
-  const trimmedEndpoint = endpoint.trim()
-  const match = /^tcp:\/\/(.+):(\d+)$/i.exec(trimmedEndpoint)
-  if (!match) return null
-  const port = Number.parseInt(match[2], 10)
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null
-  const host = match[1].trim().toLowerCase()
-  if (!host) return null
-  return {
-    prefix: trimmedEndpoint.slice(0, trimmedEndpoint.length - match[2].length),
-    host,
-    port,
-  }
-}
-
-function zeroMqTcpHostsCanConflict(leftHost: string, rightHost: string): boolean {
-  return leftHost === rightHost || isZeroMqTcpWildcardHost(leftHost) || isZeroMqTcpWildcardHost(rightHost)
-}
-
-function isZeroMqTcpWildcardHost(host: string): boolean {
-  return host === '*' || host === '0.0.0.0' || host === '::' || host === '[::]'
-}
-
-function buildMappingRows(): void {
-  mappingRows.value = appInputBindings.value.map((binding) => {
-    const inferred = inferredImageBindings.value.some((item) => item.binding_id === binding.binding_id) || binding.binding_id === inferredRequestBinding.value?.binding_id
-    const payloadTypeId = getBindingPayloadTypeId(binding)
-    const supported = supportsTriggerInputPayloadType(
-      selectedProtocolTemplate.value.triggerKind,
-      payloadTypeId,
-    )
-    const standardHighPerformanceInput = usesImageRefTransport(selectedProtocolTemplate.value)
-      && ['request_image_ref', 'request_json', 'request_text'].includes(binding.binding_id)
-    const standardDirectoryInput = isDirectoryWatch.value
-      && binding.binding_id === 'request_json'
-      && payloadTypeId === 'value.v1'
-    return {
-      bindingId: binding.binding_id,
-      payloadTypeId,
-      required: binding.required,
-      mode: supported && (standardDirectoryInput || (!isDirectoryWatch.value && (inferred || standardHighPerformanceInput || binding.required))) ? 'source' : 'skip',
-      sourcePath: defaultSourcePath(binding),
-      staticValue: '',
-      inferred,
-      supported,
+    if (ticket !== contextLoad) return
+    if (preferredApp && !apps.some(item => item.application_id === preferredApp)) {
+      contextNotice.value = w('linkedApplicationUnavailable')
+      applicationId.value = ''
+    } else {
+      applicationId.value = preferredApp || (preferredRuntime ? '' : apps[0]?.application_id ?? '')
+      if (preferredRuntime && !applicationId.value) contextNotice.value = w('linkedRuntimeUnavailable')
     }
+    await loadRuntimes(applicationId.value, preferredRuntime, ticket)
+    if (ticket === contextLoad && previousRevision && revisionId.value && previousRevision !== revisionId.value) {
+      contextNotice.value = w('versionChanged')
+    }
+  } catch {
+    if (ticket === contextLoad) {
+      capabilities.value = null
+      errorMessage.value = w('contextFailed')
+    }
+  } finally {
+    if (ticket === contextLoad) loading.value = false
+  }
+}
+
+async function selectApplication(value: unknown): Promise<void> {
+  const nextApp = typeof value === 'string' ? value : ''
+  if (nextApp !== applicationId.value) selectedOutputs.value = []
+  applicationId.value = nextApp
+  const ticket = ++contextLoad
+  ++versionLoad
+  versionLoading.value = false
+  loading.value = true
+  errorMessage.value = null
+  contextNotice.value = ''
+  try {
+    await loadRuntimes(applicationId.value, '', ticket)
+  } catch {
+    if (ticket === contextLoad) errorMessage.value = w('contextFailed')
+  } finally {
+    if (ticket === contextLoad) loading.value = false
+  }
+}
+
+async function selectRuntime(value: unknown): Promise<void> {
+  runtimeId.value = typeof value === 'string' ? value : ''
+  contextNotice.value = ''
+  errorMessage.value = null
+  await loadVersion()
+}
+
+async function loadVersion(): Promise<void> {
+  const ticket = ++versionLoad
+  const projectId = project.value
+  const id = runtimeId.value
+  const appId = applicationId.value
+  const previousId = revisionId.value
+  version.value = null
+  revisionId.value = ''
+  versionLoading.value = Boolean(id)
+  if (!id) return
+  try {
+    const selected = await getWorkflowAppRuntime(id)
+    if (ticket !== versionLoad || projectId !== project.value) return
+    if (selected.project_id !== projectId || selected.application_id !== appId) throw new Error()
+    const index = runtimes.value.findIndex(item => item.workflow_runtime_id === id)
+    if (index >= 0) runtimes.value.splice(index, 1, selected)
+    const target = selected.desired_revision_id || selected.active_revision_id
+    if (!target || selected.revision_generation <= 0) {
+      contextNotice.value = w('missingPublishedVersion')
+      return
+    }
+    const revision = await getWorkflowRuntimeRevision(id, target)
+    if (revision.generation !== selected.revision_generation || !['staged', 'active'].includes(revision.state)) {
+      if (ticket === versionLoad) contextNotice.value = w('missingPublishedVersion')
+      return
+    }
+    const detail = await getWorkflowAppVersion(projectId, appId, revision.workflow_app_version_id)
+    if (ticket !== versionLoad || projectId !== project.value) return
+    if (!['published', 'archived'].includes(detail.state) || !detail.contract) {
+      contextNotice.value = w('missingPublishedVersion')
+      return
+    }
+    version.value = detail
+    revisionId.value = target
+    if (previousId && previousId !== target) contextNotice.value = w('versionChanged')
+  } catch {
+    if (ticket === versionLoad) contextNotice.value = w('versionFailed')
+  } finally {
+    if (ticket === versionLoad) versionLoading.value = false
+  }
+}
+
+async function suggestEndpoint(): Promise<void> {
+  const projectId = project.value
+  const defaultEndpoint = 'tcp://127.0.0.1:5555'
+  if (!projectId || endpoint.value !== defaultEndpoint) return
+  try {
+    const items = await readAll(offset => listWorkflowTriggerSources({
+      projectId, triggerKind: 'zeromq-topic', includeReferences: false, offset, limit: 100,
+    }), () => project.value === projectId)
+    if (project.value !== projectId || endpoint.value !== defaultEndpoint) return
+    const usedPorts = new Set(items.flatMap(item => {
+      const bind = item.transport_config.bind_endpoint
+      const port = typeof bind === 'string' && /^tcp:\/\/(?:127\.0\.0\.1|localhost|\*|0\.0\.0\.0|\[::\])\s*:(\d+)$/i.exec(bind)?.[1]
+      return port ? [Number(port)] : []
+    }))
+    let port = 5555
+    while (usedPorts.has(port) && port < 65535) port += 1
+    endpoint.value = `tcp://127.0.0.1:${port}`
+  } catch {
+    // 地址仍可手动输入，重复绑定由服务校验。
+  }
+}
+
+function goTo(next: number): void {
+  step.value = next
+  errorMessage.value = null
+  void nextTick(() => {
+    if (body.value) body.value.scrollTop = 0
   })
 }
 
-function applyProtocolTemplateDefaults(): void {
-  const runtime = selectedRuntime.value
-  const template = selectedProtocolTemplate.value
-  submitMode.value = template.submitMode
-  resultMode.value = template.resultMode
-  ackPolicy.value = template.ackPolicy
-  const runtimeSuffix = sanitizeIdentifier(runtime?.workflow_runtime_id || runtime?.application_id || 'runtime')
-  const templatePrefix = template.templateId === 'webhook-json'
-    ? 'webhook'
-    : template.templateId === 'zeromq-image-trigger'
-      ? 'zeromq'
-      : template.templateId === 'directory-watch' ? 'directory-watch' : 'local-shared-memory'
-  triggerSourceId.value = template.templateId === 'directory-watch'
-    ? `${templatePrefix}-${runtimeSuffix}-${createShortUuid()}`
-    : `${templatePrefix}-${runtimeSuffix}`
-  displayName.value = `${protocolTemplateDisplayName(template)} ${runtime?.display_name || runtime?.application_id || ''}`.trim()
-  endpoint.value = buildDefaultEndpoint(template)
-  resultBindings.value = findDefaultResultBindings()
-  replyTimeoutSeconds.value = template.defaultReplyTimeoutSeconds > 0 ? String(template.defaultReplyTimeoutSeconds) : ''
-  debounceWindowMs.value = ''
-  idempotencyKeyPath.value = template.defaultIdempotencyKeyPath
-  workflowRunRecordMode.value = 'none'
-  returnDiagnostics.value = 'false'
-  directoryPath.value = ''
-  directoryRecursive.value = 'false'
-  directoryIncludeHidden.value = 'false'
-  directoryGlobPattern.value = '*'
-  directoryExtensions.value = ''
-  directoryEventTypes.value = ['created', 'modified', 'deleted']
-  directoryMinTriggerIntervalSeconds.value = '3'
-  directoryEventSampleLimit.value = '10'
-  directoryForcePolling.value = 'auto'
-  directoryPollDelayMs.value = '300'
-  directoryIgnorePermissionDenied.value = 'false'
-  buildMappingRows()
+function protocolIssue(): string | null {
+  if (!isDirectory.value) {
+    if (!Number.isSafeInteger(timeout.value) || timeout.value <= 0) return 'invalidTimeout'
+    if (protocol.value !== 'zeromq-topic') return null
+    if (/^(ipc|inproc):\/\/\S+$/i.test(endpoint.value)) return null
+    const match = /^tcp:\/\/(?:\[[^\]]+\]|[^:\s]+):(\d+)$/i.exec(endpoint.value)
+    if (!match || Number(match[1]) < 1 || Number(match[1]) > 65535) return 'invalidEndpoint'
+    return null
+  }
+  if (!directory.path || !directory.pattern) return 'missingDirectory'
+  if (protocol.value === 'directory-watch') {
+    if (!watchOptions.events.length || !Number.isFinite(watchOptions.interval) || watchOptions.interval < 1 || watchOptions.interval > 3600
+      || !Number.isInteger(watchOptions.samples) || watchOptions.samples < 0 || watchOptions.samples > 100) return 'invalidWatch'
+  } else if (!Number.isFinite(poll.interval) || poll.interval <= 0 || !Number.isFinite(poll.stable) || poll.stable < 0
+    || !Number.isSafeInteger(poll.batch) || poll.batch < 1) return 'invalidPoll'
+  return null
 }
 
-function createShortUuid(): string {
-  return crypto.randomUUID().replaceAll('-', '').slice(0, 8)
+function advance(): void {
+  if (loading.value || versionLoading.value || pending.value || saving.value || saved.value) return
+  let issue: string | null = null
+  if (step.value === 0 && (!name.value || !canSelectInstance.value)) issue = 'missingBasics'
+  if (step.value === 1) issue = protocolIssue()
+  if (step.value === 2 && rows.value.some(row => row.issue)) issue = 'fixMappings'
+  if (issue) errorMessage.value = w(issue)
+  else if (step.value < 4) goTo(step.value + 1)
+  else void save()
 }
 
-async function loadSelectedRuntimeApp(): Promise<void> {
-  const runtime = selectedRuntime.value
-  workflowApp.value = null
-  mappingRows.value = []
-  if (!runtime) return
+function buildTransport(kind: WizardProtocol): WorkflowJsonObject {
+  if (kind === 'zeromq-topic') return { bind_endpoint: endpoint.value.trim(), default_input_binding: 'request_image_ref', content_transport: 'local-buffer' }
+  if (kind === 'local-shared-memory') return { default_input_binding: 'request_image_ref' }
+  const commonDirectory = {
+    directory_path: directory.path, recursive: directory.recursive, include_hidden: directory.hidden,
+    glob_pattern: directory.pattern,
+    extensions: [...new Set(directory.extensions.split(/[,，\s]+/).map(item => item.replace(/^\./, '').toLowerCase()).filter(Boolean))],
+  }
+  if (kind === 'directory-watch') return {
+    ...commonDirectory, event_types: [...watchOptions.events],
+    min_trigger_interval_seconds: watchOptions.interval, event_sample_limit: watchOptions.samples,
+  }
+  return {
+    ...commonDirectory, sort_by: poll.sort, descending: poll.descending, dedupe_by: poll.dedupe,
+    batch_size: poll.batch, scan_interval_seconds: poll.interval, min_stable_age_seconds: poll.stable, persist_checkpoint: poll.checkpoint,
+  }
+}
+
+function setPending(value: PendingTriggerSave | null, key = pendingKey.value): void {
+  if (pendingKey.value === key) pending.value = value
   try {
-    workflowApp.value = await getWorkflowApp(selectedProjectId.value, runtime.application_id)
-    applyProtocolTemplateDefaults()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.loadAppFailed')
+    if (value) writeStorageValue(key, JSON.stringify(value), 'sessionStorage')
+    else removeStorageValue(key, 'sessionStorage')
+  } catch {
+    // 存储受限时仍允许在本页查询原请求。
   }
 }
 
-async function loadCreationContext(): Promise<void> {
-  const projectId = selectedProjectId.value
-  if (!projectId || !sessionStore.hasScopes(['workflows:write'])) return
-  loading.value = true
-  errorMessage.value = null
+function readPending(): PendingTriggerSave | null {
   try {
-    const [runtimeResult, sourceResult] = await Promise.all([
-      listWorkflowAppRuntimes({ projectId, limit: 100 }),
-      listWorkflowTriggerSources({ projectId, triggerKind: 'zeromq-topic', includeReferences: false }),
-    ])
-    if (projectId !== selectedProjectId.value) return
-    const runtimeStatus = await refreshWorkflowAppRuntimeStatuses(runtimeResult.items)
-    if (projectId !== selectedProjectId.value) return
-    runtimes.value = runtimeStatus.items
-    triggerSources.value = sourceResult.items
-    const runtime = props.runtimeId
-      ? runtimes.value.find((item) => item.workflow_runtime_id === props.runtimeId)
-      : runtimes.value.find((item) => item.application_id === props.applicationId)
-        ?? runtimes.value.find((item) => item.workflow_runtime_id === selectedRuntimeId.value)
-        ?? runtimes.value[0]
-    selectedRuntimeId.value = runtime?.workflow_runtime_id ?? ''
-    await loadSelectedRuntimeApp()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.loadFailed')
-  } finally {
-    loading.value = false
+    const raw = readStorageValue(pendingKey.value, 'sessionStorage')
+    if (!raw) return null
+    const value = JSON.parse(raw) as PendingTriggerSave
+    return value.projectId === project.value && typeof value.id === 'string' && typeof value.requestId === 'string'
+      && wizardProtocols.includes(value.kind) ? value : null
+  } catch {
+    return null
   }
 }
 
-function buildTransportConfig(): WorkflowJsonObject {
-  const normalizedEndpoint = endpoint.value.trim().replace('{trigger_source_id}', triggerSourceId.value.trim())
-  if (isDirectoryWatch.value) {
-    const forcePolling = directoryForcePolling.value === 'auto'
-      ? null
-      : directoryForcePolling.value === 'true'
-    return {
-      directory_path: directoryPath.value.trim(),
-      recursive: directoryRecursive.value === 'true',
-      include_hidden: directoryIncludeHidden.value === 'true',
-      glob_pattern: directoryGlobPattern.value.trim(),
-      extensions: parseDirectoryExtensions(directoryExtensions.value),
-      event_types: [...directoryEventTypes.value],
-      min_trigger_interval_seconds: Number(directoryMinTriggerIntervalSeconds.value),
-      event_sample_limit: Number(directoryEventSampleLimit.value),
-      force_polling: forcePolling,
-      poll_delay_ms: Number(directoryPollDelayMs.value),
-      ignore_permission_denied: directoryIgnorePermissionDenied.value === 'true',
-    }
-  }
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory') {
-    return {
-      default_input_binding: selectedProtocolTemplate.value.defaultInputBinding,
-    }
-  }
-  if (selectedProtocolTemplate.value.templateId === 'zeromq-image-trigger') {
-    return {
-      bind_endpoint: normalizedEndpoint,
-      default_input_binding: selectedProtocolTemplate.value.defaultInputBinding,
-      content_transport: 'local-buffer',
-    }
-  }
-  return { path: normalizedEndpoint, method: 'POST' }
+function acceptCreated(source: WorkflowTriggerSource, key: string): void {
+  if (pendingKey.value === key) saved.value = source
+  setPending(null, key)
 }
 
-function buildDefaultExecutionMetadata(): WorkflowJsonObject {
-  const metadata: WorkflowJsonObject = {
-    workflow_run_record_mode: workflowRunRecordMode.value,
-    return_timing_metadata_enabled: returnDiagnostics.value === 'true',
-    return_node_timings_enabled: returnDiagnostics.value === 'true',
-    trace_level: 'none',
-    retain_trace_enabled: false,
-    retain_node_records_enabled: false,
+async function save(): Promise<void> {
+  const selected = runtime.value
+  const kind = protocol.value
+  if (!selected || !kind || !version.value || !revisionId.value || !availableProtocols.value.includes(kind)
+    || !sessionStore.hasScopes(['workflows:write'])) return
+  const protocolProblem = protocolIssue()
+  if (protocolProblem || rows.value.some(row => row.issue)) {
+    goTo(protocolProblem ? 1 : 2)
+    errorMessage.value = w(protocolProblem || 'fixMappings')
+    return
   }
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory' || selectedProtocolTemplate.value.triggerKind === 'zeromq-topic') {
-    return {
-      ...metadata,
-      retain_input_payload_enabled: false,
-      retain_outputs_enabled: false,
-    }
+  const requestId = crypto.randomUUID()
+  const attempt: PendingTriggerSave = {
+    id: isDirectoryProtocol(kind) ? `${kind}-${requestId}` : `${kind}-${selected.workflow_runtime_id}`,
+    requestId, projectId: project.value, runtimeId: selected.workflow_runtime_id,
+    revisionId: revisionId.value, kind, name: name.value, submittedAt: new Date().toISOString(),
   }
-  return metadata
-}
-
-function buildMatchRule(): WorkflowJsonObject {
-  if (selectedProtocolTemplate.value.templateId === 'webhook-json') return { method: 'POST' }
-  return {}
-}
-
-function buildInputBindingMapping(): Record<string, InputBindingMappingItem> {
-  const mapping: Record<string, InputBindingMappingItem> = {}
-  for (const row of mappingRows.value) {
-    if (!row.supported || row.mode === 'skip') continue
-    if (row.mode === 'static') {
-      mapping[row.bindingId] = {
-        value: parseScalarValue(row.staticValue),
-        required: row.required,
-        payload_type_id: row.payloadTypeId || null,
-        metadata: { inferred: row.inferred },
-      }
-    } else if (row.sourcePath.trim()) {
-      mapping[row.bindingId] = {
-        source: row.sourcePath.trim(),
-        required: row.required,
-        payload_type_id: row.payloadTypeId || null,
-        metadata: { inferred: row.inferred },
-      }
-    }
-  }
-  return mapping
-}
-
-function parseScalarValue(value: string): unknown {
-  const trimmedValue = value.trim()
-  if (trimmedValue === 'true') return true
-  if (trimmedValue === 'false') return false
-  if (trimmedValue === 'null') return null
-  if (trimmedValue !== '' && !Number.isNaN(Number(trimmedValue))) return Number(trimmedValue)
-  if ((trimmedValue.startsWith('{') && trimmedValue.endsWith('}')) || (trimmedValue.startsWith('[') && trimmedValue.endsWith(']'))) {
-    try {
-      const parsedValue = JSON.parse(trimmedValue) as unknown
-      if (isRecord(parsedValue) || Array.isArray(parsedValue)) return parsedValue
-    } catch {
-      return value
-    }
-  }
-  return value
-}
-
-async function submitTriggerSource(): Promise<void> {
-  const runtime = selectedRuntime.value
-  if (!runtime || saving.value || !sessionStore.hasScopes(['workflows:write'])) return
+  const key = pendingKey.value
+  const inputBindingMapping = Object.fromEntries(mappedInputs.value.map(row => [row.binding.id, buildWizardMapping(row.binding, row.draft)]))
+  const directoryProtocol = isDirectoryProtocol(kind)
   saving.value = true
   errorMessage.value = null
+  recoveryMessage.value = ''
+  setPending(attempt)
   try {
-    const normalizedTriggerSourceId = triggerSourceId.value.trim()
-    if (!normalizedTriggerSourceId) throw new Error(t('triggerSources.messages.idRequired'))
-    if (isDirectoryWatch.value) validateDirectoryWatchForm()
-    if (submitMode.value === 'async' && resultMode.value !== 'event-only' && workflowRunRecordMode.value === 'none') {
-      throw new Error(t('triggerSources.messages.asyncQueryableRecordNone'))
-    }
-    const triggerSource = await createWorkflowTriggerSource({
-      projectId: selectedProjectId.value,
-      triggerSourceId: normalizedTriggerSourceId,
-      displayName: displayName.value.trim() || normalizedTriggerSourceId,
-      triggerKind: selectedProtocolTemplate.value.triggerKind,
-      workflowRuntimeId: runtime.workflow_runtime_id,
-      submitMode: submitMode.value,
-      enabled: enableAfterCreate.value === 'true',
-      transportConfig: buildTransportConfig(),
-      matchRule: buildMatchRule(),
-      inputBindingMapping: buildInputBindingMapping(),
-      resultMapping: {
-        result_bindings: [...resultBindings.value],
+    const source = await createWorkflowTriggerSource({
+      projectId: attempt.projectId, triggerSourceId: attempt.id, displayName: attempt.name, triggerKind: kind,
+      workflowRuntimeId: attempt.runtimeId, expectedRuntimeRevisionId: attempt.revisionId,
+      submitMode: directoryProtocol ? 'async' : 'sync', enabled: false, transportConfig: buildTransport(kind),
+      inputBindingMapping, resultMapping: { result_bindings: chosenOutputs.value.map(item => item.id) },
+      defaultExecutionMetadata: {
+        workflow_run_record_mode: recordMode.value,
+        trace_level: 'none',
+        ...(directoryProtocol ? {} : { retain_input_payload_enabled: false, retain_outputs_enabled: false }),
       },
-      defaultExecutionMetadata: buildDefaultExecutionMetadata(),
-      ackPolicy: ackPolicy.value,
-      resultMode: resultMode.value,
-      replyTimeoutSeconds: parseOptionalNumber(replyTimeoutSeconds.value),
-      debounceWindowMs: isDirectoryWatch.value ? null : parseOptionalNumber(debounceWindowMs.value),
-      idempotencyKeyPath: idempotencyKeyPath.value.trim() || null,
-      metadata: {
-        source: 'web-ui-trigger-source-wizard',
-        protocol_template: protocolTemplateId.value,
-        application_id: runtime.application_id,
-        default_input_binding: selectedProtocolTemplate.value.defaultInputBinding,
-        image_transport: selectedProtocolTemplate.value.triggerKind === 'local-shared-memory'
-          ? 'local-buffer-arena'
-          : selectedProtocolTemplate.value.triggerKind === 'zeromq-topic'
-            ? 'zeromq-multipart'
-            : isDirectoryWatch.value ? 'none' : 'json',
-        inferred_image_binding: inferredImageBinding.value?.binding_id ?? null,
-        inferred_image_bindings: inferredImageBindings.value.map((binding) => binding.binding_id),
-        inferred_request_binding: inferredRequestBinding.value?.binding_id ?? null,
-        manual_mapping_available: true,
-      },
-    })
-    emit('created', triggerSource)
+      ackPolicy: directoryProtocol ? 'ack-after-run-created' : 'ack-after-run-finished', resultMode: resultMode.value,
+      replyTimeoutSeconds: directoryProtocol ? null : timeout.value,
+      idempotencyKeyPath: kind === 'directory-poll' ? 'payload.batch_id' : kind === 'directory-watch' ? 'payload.directory_event_value.value.event_id' : null,
+      metadata: { source: 'web-ui-trigger-source-wizard', application_id: selected.application_id, creation_request_id: requestId },
+    }, AbortSignal.timeout(15000))
+    if (matchesPendingTrigger(source, attempt)) acceptCreated(source, key)
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.createFailed')
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+      setPending(null, key)
+      if (pendingKey.value !== key) return
+      const details = error.details as { reason?: string; mapping_issues?: { binding_id?: string }[] } | undefined
+      if (details?.reason === 'trigger_runtime_revision_changed' || details?.reason === 'trigger_protocol_unavailable') {
+        goTo(0)
+        await refreshContextAfterConflict(details.reason)
+      } else if (details?.mapping_issues?.length) {
+        const bindings = [...new Set(details.mapping_issues.map(issue => issue.binding_id).filter(Boolean))].join(' · ')
+        goTo(2)
+        errorMessage.value = w('mappingRejected', { bindings })
+      } else {
+        errorMessage.value = error.message.replaceAll('契约', '输入输出定义') || w('saveFailed')
+      }
+    }
   } finally {
     saving.value = false
   }
 }
 
-function validateDirectoryWatchForm(): void {
-  const interval = Number(directoryMinTriggerIntervalSeconds.value)
-  const sampleLimit = Number(directoryEventSampleLimit.value)
-  const pollDelay = Number(directoryPollDelayMs.value)
-  if (!directoryPath.value.trim()) throw new Error(t('triggerSources.messages.directoryPathRequired'))
-  if (!directoryGlobPattern.value.trim()) throw new Error(t('triggerSources.messages.directoryGlobRequired'))
-  if (directoryEventTypes.value.length === 0) throw new Error(t('triggerSources.messages.directoryEventTypeRequired'))
-  if (!Number.isFinite(interval) || interval < 1 || interval > 3600) {
-    throw new Error(t('triggerSources.messages.directoryIntervalInvalid'))
-  }
-  if (!Number.isInteger(sampleLimit) || sampleLimit < 0 || sampleLimit > 100) {
-    throw new Error(t('triggerSources.messages.directorySampleLimitInvalid'))
-  }
-  if (!Number.isInteger(pollDelay) || pollDelay < 50 || pollDelay > 60000) {
-    throw new Error(t('triggerSources.messages.directoryPollDelayInvalid'))
+async function refreshContextAfterConflict(reason: string): Promise<void> {
+  saving.value = false
+  await refreshContext()
+  contextNotice.value = w(reason === 'trigger_runtime_revision_changed' ? 'versionChanged' : 'protocolChanged')
+}
+
+async function checkCreation(): Promise<void> {
+  const attempt = pending.value
+  if (!attempt || checking.value) return
+  const key = pendingKey.value
+  checking.value = true
+  try {
+    const source = await getWorkflowTriggerSource(attempt.id, AbortSignal.timeout(10000))
+    if (matchesPendingTrigger(source, attempt)) acceptCreated(source, key)
+    else if (pendingKey.value === key) recoveryMessage.value = w('resultMismatch')
+  } catch (error) {
+    if (pendingKey.value === key) recoveryMessage.value = w(error instanceof ApiError && error.status === 404 ? 'resultNotFoundYet' : 'queryFailed')
+  } finally {
+    checking.value = false
   }
 }
 
-function parseDirectoryExtensions(value: string): string[] {
-  return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
+function leave(): void {
+  if (saving.value) return
+  if (saved.value) emit('created', saved.value)
+  else emit('cancel')
 }
 
-watch(() => [selectedProjectId.value, props.runtimeId, props.applicationId], loadCreationContext, { immediate: true })
+watch([inputs, protocol], syncDrafts, { immediate: true, flush: 'sync' })
+watch(protocol, kind => { if (kind === 'zeromq-topic') void suggestEndpoint() })
+watch(resultMode, mode => { if (mode === 'accepted-then-query' && recordMode.value === 'none') recordMode.value = 'minimal' })
+watch([project, () => props.applicationId, () => props.runtimeId], ([projectId], previous) => {
+  ++contextLoad
+  ++versionLoad
+  if (previous?.[0] && projectId !== previous[0]) {
+    name.value = ''
+    mappingDrafts.clear()
+    selectedOutputs.value = []
+    directory.path = ''
+    endpoint.value = 'tcp://127.0.0.1:5555'
+  }
+  saving.value = false
+  saved.value = null
+  version.value = null
+  revisionId.value = ''
+  versionLoading.value = false
+  pending.value = readPending()
+  goTo(pending.value ? 4 : 0)
+  if (!pending.value) void refreshContext(true)
+}, { immediate: true })
 </script>
 
 <style scoped>
-.trigger-source-runtime-empty {
-  border: 0;
-  background: transparent;
-}
-
-.trigger-source-inference {
+.trigger-wizard {
   display: grid;
-  gap: 12px;
-}
-
-.trigger-source-advanced {
-  overflow: visible;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: calc(100dvh - 44px);
+  min-height: 380px;
   border: 1px solid var(--am-border);
-  border-radius: 8px;
-  background: var(--am-surface-soft);
+  border-radius: var(--am-radius-md);
+  background: var(--am-surface);
 }
-
-.trigger-source-advanced__summary {
-  min-height: 42px;
-  padding: 10px 12px;
-  cursor: pointer;
-  list-style: none;
+.trigger-wizard__header { display: grid; gap: 5px; justify-items: start; padding: 14px 20px 4px; }
+.trigger-wizard__header h1 { margin: 0; font-size: 24px; color: var(--am-text-strong); }
+.trigger-wizard__steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 8px 20px 14px; margin: 0; list-style: none; }
+.trigger-wizard__steps li { position: relative; display: grid; justify-items: center; gap: 4px; color: var(--am-text-muted); text-align: center; }
+.trigger-wizard__steps li:not(:last-child)::after { content: ''; position: absolute; inset-block-start: 13px; inset-inline-start: calc(50% + 20px); width: calc(100% - 40px); border-top: 1px solid var(--am-border-strong); }
+.trigger-wizard__steps li.is-complete::after { border-color: var(--am-brand-primary); }
+.trigger-wizard__steps li.is-current { color: var(--am-text-strong); font-weight: 600; }
+.trigger-wizard__step-dot { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--am-surface-soft); border: 1px solid var(--am-border); }
+.is-complete .trigger-wizard__step-dot, .is-current .trigger-wizard__step-dot { background: var(--am-brand-primary); color: var(--am-brand-on-primary); border-color: var(--am-brand-primary); }
+.trigger-wizard__body { min-height: 0; min-width: 0; overflow: auto; padding: 0 20px 16px; scrollbar-gutter: stable; }
+.trigger-wizard__section { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--am-border); border-radius: var(--am-radius-md); }
+.trigger-wizard__section h2, .trigger-wizard__outcome h2 { margin: 0; font-size: 17px; }
+.trigger-wizard__section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.trigger-wizard__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.trigger-wizard__grid .field { min-width: 0; }
+.trigger-wizard__instance { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.trigger-wizard__instance > div, .trigger-wizard__summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 36px; padding: 6px 10px; border-radius: var(--am-radius-sm); background: var(--am-surface-soft); }
+.trigger-wizard__summary { margin: 0 0 12px; padding: 9px 12px; }
+.trigger-wizard__summary > strong { flex: 1; min-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trigger-wizard__protocols, .trigger-wizard__outputs { min-width: 0; margin: 0; padding: 0; border: 0; }
+.trigger-wizard__protocols legend, .trigger-wizard__outputs legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.trigger-wizard__protocol-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.trigger-wizard__protocol { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 12px; border: 1px solid var(--am-border); border-radius: var(--am-radius-sm); cursor: pointer; }
+.trigger-wizard__protocol.is-selected { border-color: var(--am-brand-primary); background: color-mix(in srgb, var(--am-brand-primary) 8%, var(--am-surface)); }
+.trigger-wizard__protocol svg { flex: none; }
+.trigger-wizard__protocol small, .trigger-wizard__mapping small, .trigger-wizard__outputs small { display: block; color: var(--am-text-muted); overflow-wrap: anywhere; }
+.trigger-wizard__protocol input, .trigger-wizard__checkboxes input, .trigger-wizard__outputs input { accent-color: var(--am-brand-primary); flex: none; }
+.trigger-wizard__checkboxes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding-block: 8px; }
+.trigger-wizard__checkboxes label { display: inline-flex; align-items: center; gap: 6px; }
+.trigger-wizard__mapping :deep(table) { table-layout: fixed; min-width: 590px; }
+.trigger-wizard__mapping th:nth-child(1) { width: 24%; }
+.trigger-wizard__mapping th:nth-child(2) { width: 18%; }
+.trigger-wizard__mapping th:nth-child(3) { width: 22%; }
+.trigger-wizard__mapping :deep(td) { overflow-wrap: anywhere; }
+.trigger-wizard__mapping td input { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--am-border-strong); border-radius: var(--am-radius-sm); background: var(--am-input); color: var(--am-text); }
+.trigger-wizard__mapping td input[aria-invalid="true"] { border-color: var(--am-danger-icon); }
+.trigger-wizard__mapping .trigger-wizard__field-error { margin-top: 4px; color: var(--am-danger-icon); }
+.trigger-wizard__outputs > label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 10px; border-bottom: 1px solid var(--am-border); }
+.trigger-wizard__review { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.trigger-wizard__review > div { display: grid; grid-template-columns: minmax(90px, 32%) minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 9px 10px; border: 1px solid var(--am-border); border-radius: var(--am-radius-sm); }
+.trigger-wizard__review dt, .trigger-wizard__hint { color: var(--am-text-muted); }
+.trigger-wizard__review dd { margin: 0; overflow-wrap: anywhere; }
+.trigger-wizard__hint, .trigger-wizard__section p { margin: 0; }
+.trigger-wizard__pending { display: flex; align-items: flex-start; gap: 10px; padding: 12px; margin-bottom: 12px; background: color-mix(in srgb, var(--am-warning-text) 9%, var(--am-surface)); border-radius: var(--am-radius-sm); color: var(--am-warning-text); }
+.trigger-wizard__pending > svg { flex: none; }
+.trigger-wizard__pending p { margin: 3px 0 0; color: var(--am-text-muted); }
+.trigger-wizard__tech { overflow-wrap: anywhere; }
+.trigger-wizard__tech summary { cursor: pointer; }
+.trigger-wizard__outcome { display: grid; justify-items: center; align-content: center; min-height: 270px; gap: 9px; }
+.trigger-wizard__outcome > svg { color: var(--am-brand-primary); }
+.trigger-wizard__outcome > p { margin: 0; }
+.trigger-wizard__footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--am-border); }
+@media (max-width: 760px) {
+  .trigger-wizard__section, .trigger-wizard__header, .trigger-wizard__footer { padding-inline: 12px; }
+  .trigger-wizard__body { padding-inline: 12px; }
 }
-
-.trigger-source-advanced__summary::-webkit-details-marker {
-  display: none;
-}
-
-.trigger-source-advanced[open] .trigger-source-advanced__summary {
-  border-bottom: 1px solid var(--am-border);
-}
-
-.trigger-source-advanced__content {
-  display: grid;
-  gap: 16px;
-  padding: 14px 12px 12px;
+@media (max-width: 525px) {
+  .trigger-wizard__grid, .trigger-wizard__protocol-grid, .trigger-wizard__review { grid-template-columns: 1fr; }
 }
 </style>
