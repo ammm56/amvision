@@ -15,9 +15,11 @@ from backend.service.domain.workflows.workflow_runtime_records import WorkflowAp
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from tests.api_test_support import (
+    build_bearer_headers,
     build_test_headers,
     create_api_test_context,
     get_default_test_principal_id,
+    issue_test_user_token,
 )
 
 
@@ -123,6 +125,30 @@ def test_workflow_trigger_source_api_manages_first_phase_resource(
                 "/api/v1/workflows/trigger-sources?project_id=project-1&offset=0&limit=1",
                 headers=headers,
             )
+            searched_list_response = context.client.get(
+                "/api/v1/workflows/trigger-sources",
+                headers=headers,
+                params={
+                    "project_id": "project-1",
+                    "search": "  baseline  ",
+                    "trigger_kind": "http-api",
+                    "observed_state": "stopped",
+                    "include_references": "false",
+                    "live_trigger_times": "true",
+                    "limit": 1,
+                },
+            )
+            wrong_state_response = context.client.get(
+                "/api/v1/workflows/trigger-sources",
+                headers=headers,
+                params={"project_id": "project-1", "observed_state": "running"},
+            )
+            assert list_response.json()[0]["trigger_source_id"] == "trigger-source-2"
+            assert searched_list_response.status_code == 200
+            assert searched_list_response.headers["x-total-count"] == "1"
+            assert searched_list_response.json()[0]["trigger_source_id"] == "trigger-source-1"
+            assert searched_list_response.json()[0]["runtime_summary"] is None
+            assert wrong_state_response.headers["x-total-count"] == "0"
             filtered_list_response = context.client.get(
                 (
                     "/api/v1/workflows/trigger-sources?project_id=project-1"
@@ -826,10 +852,64 @@ def test_workflow_trigger_source_api_controls_directory_watch_adapter(
                 "/api/v1/workflows/trigger-sources/directory-watch-trigger-1/health",
                 headers=headers,
             )
+            stopped_delete_path = (
+                "/api/v1/workflows/trigger-sources/directory-watch-trigger-1/stopped"
+            )
+            assert context.client.delete(stopped_delete_path, headers=headers).status_code == 409
+            assert context.client.get(
+                "/api/v1/workflows/trigger-sources/directory-watch-trigger-1/health",
+                headers=headers,
+            ).json()["health_summary"]["adapter_running"] is True
+            unit_of_work = SqlAlchemyUnitOfWork(context.session_factory.create_session())
+            try:
+                running_source = unit_of_work.workflow_trigger_sources.get_trigger_source(
+                    "directory-watch-trigger-1"
+                )
+                assert running_source is not None
+                unit_of_work.workflow_trigger_sources.save_trigger_source(
+                    replace(
+                        running_source,
+                        enabled=False,
+                        desired_state="stopped",
+                        observed_state="stopped",
+                    )
+                )
+                unit_of_work.commit()
+                # 模拟停用命令已经写入记录，但适配器仍在停止过程中的窗口。
+                assert context.client.delete(stopped_delete_path, headers=headers).status_code == 409
+                unit_of_work.workflow_trigger_sources.save_trigger_source(running_source)
+                unit_of_work.commit()
+            finally:
+                unit_of_work.close()
             disable_response = context.client.post(
                 "/api/v1/workflows/trigger-sources/directory-watch-trigger-1/disable",
                 headers=headers,
             )
+            viewer_headers = build_bearer_headers(
+                issue_test_user_token(
+                    context.session_factory,
+                    username="integration-read-only",
+                    scopes=("workflows:read",),
+                    project_ids=("project-1",),
+                )
+            )
+            assert context.client.delete(stopped_delete_path, headers=viewer_headers).status_code == 403
+            unit_of_work = SqlAlchemyUnitOfWork(context.session_factory.create_session())
+            try:
+                source = unit_of_work.workflow_trigger_sources.get_trigger_source(
+                    "directory-watch-trigger-1"
+                )
+                assert source is not None
+                unit_of_work.workflow_trigger_sources.save_trigger_source(
+                    replace(source, observed_state="stopping")
+                )
+                unit_of_work.commit()
+                assert context.client.delete(stopped_delete_path, headers=headers).status_code == 409
+                unit_of_work.workflow_trigger_sources.save_trigger_source(source)
+                unit_of_work.commit()
+            finally:
+                unit_of_work.close()
+            assert context.client.delete(stopped_delete_path, headers=headers).status_code == 204
     finally:
         context.session_factory.engine.dispose()
 

@@ -574,11 +574,14 @@ class WorkflowTriggerSourceService:
             unit_of_work.commit()
         return self._stop_trigger_source_if_supported(updated_source)
 
-    def delete_trigger_source(self, trigger_source_id: str) -> None:
+    def delete_trigger_source(
+        self, trigger_source_id: str, *, require_stopped: bool = False
+    ) -> None:
         """删除一条 WorkflowTriggerSource。
 
         参数：
         - trigger_source_id：目标 TriggerSource id。
+        - require_stopped：删除前确认入口已停用，且适配器已经停止。
         """
 
         normalized_trigger_source_id = _require_stripped_text(
@@ -590,10 +593,14 @@ class WorkflowTriggerSourceService:
             trigger_source_id=trigger_source.trigger_source_id,
         ):
             with self._runtime_lifecycle_guard(trigger_source.workflow_runtime_id):
-                self._delete_trigger_source_locked(normalized_trigger_source_id)
+                self._delete_trigger_source_locked(
+                    normalized_trigger_source_id, require_stopped=require_stopped
+                )
 
-    def _delete_trigger_source_locked(self, trigger_source_id: str) -> None:
-        """在 Runtime 生命周期锁内停止 adapter 并删除 TriggerSource。"""
+    def _delete_trigger_source_locked(
+        self, trigger_source_id: str, *, require_stopped: bool
+    ) -> None:
+        """在 Runtime 生命周期锁内检查或停止 adapter，再删除 TriggerSource。"""
 
         if self.dataset_storage is None:
             raise ServiceConfigurationError(
@@ -608,8 +615,11 @@ class WorkflowTriggerSourceService:
                     "请求的 WorkflowTriggerSource 不存在",
                     details={"trigger_source_id": trigger_source_id},
                 )
-        # adapter 停止可能等待传输线程退出，不能在此期间占用数据库事务。
-        self._stop_trigger_source_runtime_if_supported(trigger_source)
+        if require_stopped:
+            self._require_stopped_for_deletion(trigger_source)
+        else:
+            # adapter 停止可能等待传输线程退出，不能在此期间占用数据库事务。
+            self._stop_trigger_source_runtime_if_supported(trigger_source)
         staging = stage_workflow_resource_storage(
             dataset_storage=self.dataset_storage,
             operation_id=f"workflow-trigger-delete-{uuid4().hex}",
@@ -650,10 +660,42 @@ class WorkflowTriggerSourceService:
             staging=staging,
         )
 
+    def _require_stopped_for_deletion(
+        self, trigger_source: WorkflowTriggerSource
+    ) -> None:
+        """删除前复核持久化状态和适配器运行状态，查询失败时保留资源。"""
+
+        if (
+            not trigger_source.enabled
+            and trigger_source.desired_state == "stopped"
+            and trigger_source.observed_state == "stopped"
+        ):
+            supervisor = self.trigger_source_supervisor
+            if supervisor is None:
+                return
+            health = supervisor.get_health(trigger_source.trigger_source_id)
+            if health.get("managed") is False:
+                return
+        raise ResourceConflictError(
+            "触发入口仍在运行或状态待确认，请先停用并确认状态。",
+            details={
+                "trigger_source_id": trigger_source.trigger_source_id,
+                "reason": "trigger_source_not_confirmed_stopped",
+            },
+        )
+
     def get_trigger_source_health(self, trigger_source_id: str) -> dict[str, object]:
         """读取 TriggerSource 的健康摘要。"""
 
-        trigger_source = self.get_trigger_source(trigger_source_id)
+        return self.build_trigger_source_health(
+            self.get_trigger_source(trigger_source_id)
+        )
+
+    def build_trigger_source_health(
+        self, trigger_source: WorkflowTriggerSource
+    ) -> dict[str, object]:
+        """根据已读取的入口记录查询实时状态，避免再次读取数据库。"""
+
         live_health_summary = self._build_live_health_summary(trigger_source)
         health_summary = live_health_summary or dict(trigger_source.health_summary)
         observed_state = trigger_source.observed_state

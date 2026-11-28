@@ -30,9 +30,14 @@ POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/enable
 POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/disable
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}/health
 DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}
+DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 ```
 
 读取需要 `workflows:read`，创建、启停和删除需要 `workflows:write`；所有操作同时校验 Project 可见性。删除会先停止 adapter，再同步物理删除数据库行和 `workflows/runtime/trigger-sources/{trigger_source_id}/` 状态目录；数据库提交失败时恢复目录并尽力恢复原 enabled adapter，下次启动会收敛中断的文件清理。
+
+列表可按 `search`（名称子串，不区分大小写）、`trigger_kind`（入口类型）、`observed_state`（已记录的运行状态）筛选。多个条件同时生效，先筛选再分页，`X-Total-Count` 返回筛选后的总数。集成列表使用 `include_references=false` 跳过关联应用和实例摘要，并用 `live_trigger_times=true` 读取当前页入口的触发时间。详情仍提供关联资源摘要和独立的实时健康查询。
+
+集成页面使用 `DELETE /{trigger_source_id}/stopped`。服务在运行实例生命周期锁内确认入口已停用、已停止，且适配器已从 supervisor 移除，再清除记录与状态目录。运行中、启停中和状态无法确认时返回冲突或查询错误并保留资源。原删除路径保留先停止适配器再清除的行为，供现有调用方兼容。
 
 高性能 TriggerSource id 使用绑定 Runtime 的完整资源 id，不再使用场景名、测试名或随机短后缀：
 

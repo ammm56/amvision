@@ -42,6 +42,15 @@ export interface WorkflowTriggerSource {
   metadata: WorkflowJsonObject
   created_at: string
   updated_at: string
+  runtime_summary?: {
+    application_id: string
+    display_name: string
+    observed_state: string
+  } | null
+  application_summary?: {
+    application_id: string
+    display_name: string
+  } | null
 }
 
 export interface WorkflowTriggerSourceHealthSummary {
@@ -106,6 +115,12 @@ export interface WorkflowTriggerSourceListQuery {
   workflowRuntimeId?: string
   offset?: number
   limit?: number
+  search?: string
+  triggerKind?: string
+  observedState?: string
+  includeReferences?: boolean
+  liveTriggerTimes?: boolean
+  signal?: AbortSignal
 }
 
 function encodePathPart(value: string): string {
@@ -114,9 +129,15 @@ function encodePathPart(value: string): string {
 
 export async function listWorkflowTriggerSources(query: WorkflowTriggerSourceListQuery): Promise<PaginatedResult<WorkflowTriggerSource>> {
   const { payload, headers } = await apiRequestWithHeaders<WorkflowTriggerSource[]>('/workflows/trigger-sources', {
+    signal: query.signal,
     query: {
       project_id: query.projectId,
       ...(query.workflowRuntimeId ? { workflow_runtime_id: query.workflowRuntimeId } : {}),
+      search: query.search || undefined,
+      trigger_kind: query.triggerKind || undefined,
+      observed_state: query.observedState || undefined,
+      include_references: query.includeReferences,
+      live_trigger_times: query.liveTriggerTimes,
       offset: query.offset ?? 0,
       limit: query.limit ?? 100,
     },
@@ -144,8 +165,8 @@ export async function listAllWorkflowTriggerSourcesForRuntime(
   return sources
 }
 
-export async function getWorkflowTriggerSource(triggerSourceId: string): Promise<WorkflowTriggerSource> {
-  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`)
+export async function getWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`, { signal })
 }
 
 export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCreateInput): Promise<WorkflowTriggerSource> {
@@ -174,20 +195,22 @@ export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCr
   })
 }
 
-export async function enableWorkflowTriggerSource(triggerSourceId: string): Promise<WorkflowTriggerSource> {
-  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/enable`, { method: 'POST' })
+export async function enableWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/enable`, { method: 'POST', signal })
 }
 
-export async function disableWorkflowTriggerSource(triggerSourceId: string): Promise<WorkflowTriggerSource> {
-  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/disable`, { method: 'POST' })
+export async function disableWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/disable`, { method: 'POST', signal })
 }
 
-export async function deleteWorkflowTriggerSource(triggerSourceId: string): Promise<void> {
-  return apiRequest<void>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`, { method: 'DELETE', responseType: 'void' })
+export async function deleteWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<void> {
+  return apiRequest<void>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/stopped`, {
+    method: 'DELETE', responseType: 'void', signal,
+  })
 }
 
-export async function getWorkflowTriggerSourceHealth(triggerSourceId: string): Promise<WorkflowTriggerSourceHealth> {
-  return apiRequest<WorkflowTriggerSourceHealth>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/health`)
+export async function getWorkflowTriggerSourceHealth(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSourceHealth> {
+  return apiRequest<WorkflowTriggerSourceHealth>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/health`, { signal })
 }
 
 /** 主动读取 TriggerSource 适配器状态；刷新失败项显式标为 unknown，避免沿用过期状态。 */

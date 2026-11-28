@@ -19,15 +19,18 @@ def build_trigger_source_contract(
     trigger_source: WorkflowTriggerSource,
     *,
     request: Request,
+    include_references: bool = True,
 ) -> WorkflowTriggerSourceContract:
-    """把领域对象转换为 REST 规则。"""
+    """把领域对象转换为 REST 规则，按需读取关联资源摘要。"""
 
-    runtime_summary = try_build_runtime_reference_summary(
-        request=request,
-        workflow_runtime_id=trigger_source.workflow_runtime_id,
-        project_id=trigger_source.project_id,
-    )
+    runtime_summary = None
     application_summary = None
+    if include_references:
+        runtime_summary = try_build_runtime_reference_summary(
+            request=request,
+            workflow_runtime_id=trigger_source.workflow_runtime_id,
+            project_id=trigger_source.project_id,
+        )
     if runtime_summary is not None:
         application_summary = try_build_application_reference_summary(
             request=request,

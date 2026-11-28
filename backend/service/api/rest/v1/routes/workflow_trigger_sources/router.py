@@ -7,6 +7,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from backend.contracts.workflows import WorkflowTriggerSourceContract
+from backend.contracts.workflows.resource_semantics import (
+    WorkflowTriggerKind,
+    WorkflowTriggerRuntimeState,
+)
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.rest.v1.pagination import (
     DEFAULT_LIST_LIMIT,
@@ -96,20 +100,58 @@ def list_workflow_trigger_sources(
         str | None,
         Query(description="可选 WorkflowAppRuntime id 精确过滤"),
     ] = None,
+    search: Annotated[
+        str | None, Query(max_length=200, description="按名称搜索，忽略大小写")
+    ] = None,
+    trigger_kind: Annotated[
+        WorkflowTriggerKind | None, Query(description="按入口类型过滤")
+    ] = None,
+    observed_state: Annotated[
+        WorkflowTriggerRuntimeState | None, Query(description="按已记录运行状态过滤")
+    ] = None,
+    include_references: Annotated[
+        bool, Query(description="是否附带应用与运行实例摘要")
+    ] = True,
+    live_trigger_times: Annotated[
+        bool, Query(description="是否读取当前页入口的实时触发时间")
+    ] = False,
 ) -> list[WorkflowTriggerSourceContract]:
-    """按 Project id 和可选 Runtime id 列出 WorkflowTriggerSource。"""
+    """按项目和筛选条件列出 WorkflowTriggerSource，筛选先于分页。"""
 
     ensure_project_visible(principal=principal, project_id=project_id)
-    trigger_sources = build_trigger_source_service(request).list_trigger_sources(
+    service = build_trigger_source_service(request)
+    trigger_sources = service.list_trigger_sources(
         project_id=project_id,
         workflow_runtime_id=workflow_runtime_id,
     )
-    paged_items = paginate_sequence(
-        trigger_sources, response=response, offset=offset, limit=limit
+    query = (search or "").strip().casefold()
+    filtered_sources = tuple(
+        source
+        for source in trigger_sources
+        if (
+            not query
+            or query in (source.display_name or source.trigger_source_id).casefold()
+        )
+        and (trigger_kind is None or source.trigger_kind == trigger_kind)
+        and (observed_state is None or source.observed_state == observed_state)
     )
-    return [
-        build_trigger_source_contract(item, request=request) for item in paged_items
-    ]
+    paged_items = paginate_sequence(
+        filtered_sources, response=response, offset=offset, limit=limit
+    )
+    response_items = []
+    for item in paged_items:
+        contract = build_trigger_source_contract(
+            item, request=request, include_references=include_references
+        )
+        if live_trigger_times:
+            health = build_trigger_source_health_response(
+                service.build_trigger_source_health(item)
+            )
+            contract = contract.model_copy(
+                update={"last_triggered_at": health.last_triggered_at}
+            )
+        response_items.append(contract)
+    return response_items
 
 
 @workflow_trigger_sources_router.get(
@@ -191,12 +233,45 @@ def delete_workflow_trigger_source(
 ) -> Response:
     """删除一条 WorkflowTriggerSource。"""
 
+    return _delete_visible_trigger_source(
+        trigger_source_id, request, principal, require_stopped=False
+    )
+
+
+@workflow_trigger_sources_router.delete(
+    "/{trigger_source_id}/stopped", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_stopped_workflow_trigger_source(
+    trigger_source_id: str,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_scopes("workflows:write"))
+    ],
+) -> Response:
+    """仅删除已停用且确认停止的 WorkflowTriggerSource。"""
+
+    return _delete_visible_trigger_source(
+        trigger_source_id, request, principal, require_stopped=True
+    )
+
+
+def _delete_visible_trigger_source(
+    trigger_source_id: str,
+    request: Request,
+    principal: AuthenticatedPrincipal,
+    *,
+    require_stopped: bool,
+) -> Response:
+    """校验项目可见性，再按入口的删除方式交给服务处理。"""
+
     trigger_source_service = build_trigger_source_service(request)
     trigger_source_service.get_visible_trigger_source(
         trigger_source_id,
         visible_project_ids=principal.project_ids,
     )
-    trigger_source_service.delete_trigger_source(trigger_source_id)
+    trigger_source_service.delete_trigger_source(
+        trigger_source_id, require_stopped=require_stopped
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
