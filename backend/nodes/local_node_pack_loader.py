@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowPayloadContract,
 )
+from backend.nodes.core_catalog import get_core_workflow_node_definitions
 from backend.nodes.node_pack_loader import NodeCatalogSnapshot
 from backend.nodes.node_pack_loader import (
     NodePackDependencyStatus,
@@ -396,6 +398,9 @@ class LocalNodePackLoader:
                 and not manifest.compatibility.current_incompatibilities()
             )
         }
+        node_sources: dict[str, list[str | None]] = {
+            node.node_type_id: [None] for node in get_core_workflow_node_definitions()
+        }
         items = tuple(
             self._build_node_pack_status_item(
                 node_pack_dir=node_pack_dir,
@@ -406,8 +411,29 @@ class LocalNodePackLoader:
                 enabled_manifest_index=enabled_manifest_index,
                 duplicated_manifest_ids=duplicated_manifest_ids,
                 generated_at=generated_at,
+                node_sources=node_sources,
             )
             for node_pack_dir, manifest_path, manifest, manifest_issue in raw_items
+        )
+        conflicts: dict[str, list[NodePackStatusIssue]] = {}
+        for node_type_id, sources in node_sources.items():
+            unique_sources = tuple(dict.fromkeys(sources))
+            if len(unique_sources) < 2:
+                continue
+            issue = NodePackStatusIssue(
+                severity="error", code="node_registration_conflict", message="多个来源注册了相同的节点标识",
+                details={"node_type_id": node_type_id, "source_node_pack_ids": list(unique_sources)},
+            )
+            for source in unique_sources:
+                if source is not None:
+                    conflicts.setdefault(source, []).append(issue)
+        items = tuple(
+            replace(
+                item, state="failed", issues=(*item.issues, *conflicts[item.node_pack_id]),
+                logs=(*item.logs, *(self._build_log_from_issue(issue=issue, created_at=generated_at)
+                                   for issue in conflicts[item.node_pack_id])),
+            ) if item.node_pack_id in conflicts else item
+            for item in items
         )
         logs = tuple(log for item in items for log in item.logs)
         return NodePackStatusSnapshot(
@@ -428,6 +454,7 @@ class LocalNodePackLoader:
         enabled_manifest_index: Mapping[str, NodePackManifest],
         duplicated_manifest_ids: set[str],
         generated_at: str,
+        node_sources: dict[str, list[str | None]],
     ) -> NodePackStatusItem:
         """构造单个 node pack 的状态项。"""
 
@@ -526,6 +553,8 @@ class LocalNodePackLoader:
                             custom_node_catalog_path=custom_node_catalog_path,
                         )
                         node_count = len(custom_node_catalog.node_definitions)
+                        for definition in custom_node_catalog.node_definitions:
+                            node_sources.setdefault(definition.node_type_id, []).append(manifest.node_pack_id)
                         if node_count == 0:
                             issues.append(
                                 NodePackStatusIssue(

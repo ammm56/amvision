@@ -20,6 +20,7 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
 from backend.contracts.nodes.node_pack_manifest import NodePackManifest
+from backend.nodes.core_catalog import get_core_workflow_node_definitions
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_pack_loader import NodePackStatusSnapshot
 from backend.nodes.node_pack_runtime_validation import (
@@ -157,8 +158,31 @@ class LocalNodePackLifecycleManager:
             if known is not None and known.get("contentSha256") != content_sha256 or (
                 active_hash is not None and active_hash != content_sha256
             ):
-                raise InvalidRequestError("相同节点包版本已存在，但内容不同")
+                raise InvalidRequestError(
+                    "相同节点包版本已存在，但内容不同",
+                    details={"reason": "version_content_mismatch", "node_pack_id": manifest.node_pack_id,
+                             "version": manifest.version, "current_version": active_version},
+                )
             _, catalog = LocalNodePackLoader(staging).validate_node_pack_directory(package_dir)
+            existing_definitions = (
+                *get_core_workflow_node_definitions(),
+                *self.node_pack_loader.get_catalog_snapshot().node_definitions,
+            )
+            existing_sources: dict[str, list[str | None]] = {}
+            for definition in existing_definitions:
+                if definition.node_pack_id != manifest.node_pack_id:
+                    existing_sources.setdefault(definition.node_type_id, []).append(definition.node_pack_id)
+            if catalog is not None:
+                for definition in catalog.node_definitions:
+                    if definition.node_type_id in existing_sources:
+                        raise InvalidRequestError(
+                            "节点包的节点标识与已加载目录冲突",
+                            details={
+                                "reason": "node_registration_conflict",
+                                "node_type_id": definition.node_type_id,
+                                "source_node_pack_ids": [*existing_sources[definition.node_type_id], manifest.node_pack_id],
+                            },
+                        )
             with archive_path.open("rb") as archive_file:
                 archive_sha256 = hashlib.file_digest(archive_file, "sha256").hexdigest()
             return {
@@ -547,27 +571,45 @@ class LocalNodePackLifecycleManager:
         node_pack_id: str | None = None,
         limit: int = 200,
     ) -> tuple[NodePackAuditRecord, ...]:
-        """倒序读取节点包生命周期审计记录。"""
+        """倒序读取最近的节点包生命周期审计记录。"""
+        records, _ = self.page_audit_records(node_pack_id=node_pack_id, limit=limit)
+        return records
 
+    def page_audit_records(
+        self,
+        *,
+        node_pack_id: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+        action: str | None = None,
+        status: str | None = None,
+    ) -> tuple[tuple[NodePackAuditRecord, ...], int]:
+        """按节点包、动作和结果过滤审计，返回最新优先的一页及总条数。"""
         normalized_node_pack_id = node_pack_id.strip() if node_pack_id is not None else None
         normalized_limit = max(1, min(int(limit), 1000))
+        normalized_offset = max(0, offset)
         with self._lifecycle_lock():
             self._prepare_management_directories()
             if not self.audit_path.is_file():
-                return ()
+                return (), 0
             records: list[NodePackAuditRecord] = []
-            for raw_line in self.audit_path.read_text(encoding="utf-8").splitlines():
-                if not raw_line.strip():
-                    continue
-                try:
-                    payload = json.loads(raw_line)
-                    record = _audit_record_from_payload(payload)
-                except (TypeError, ValueError, json.JSONDecodeError):
-                    continue
-                if normalized_node_pack_id and record.node_pack_id != normalized_node_pack_id:
-                    continue
-                records.append(record)
-            return tuple(reversed(records[-normalized_limit:]))
+            with self.audit_path.open(encoding="utf-8") as audit_file:
+                for raw_line in audit_file:
+                    if not raw_line.strip():
+                        continue
+                    try:
+                        record = _audit_record_from_payload(json.loads(raw_line))
+                    except (TypeError, ValueError):
+                        continue
+                    if (
+                        (normalized_node_pack_id and record.node_pack_id != normalized_node_pack_id)
+                        or (action and record.action != action)
+                        or (status and record.status != status)
+                    ):
+                        continue
+                    records.append(record)
+            end = max(0, len(records) - normalized_offset)
+            return tuple(reversed(records[max(0, end - normalized_limit):end])), len(records)
 
     def append_control_audit(
         self,
@@ -690,7 +732,9 @@ class LocalNodePackLifecycleManager:
         try:
             archive = ZipFile(archive_path, mode="r")
         except BadZipFile as exc:
-            raise InvalidRequestError("node pack 文件不是有效的 ZIP 压缩包") from exc
+            raise InvalidRequestError(
+                "node pack 文件不是有效的 ZIP 压缩包", details={"reason": "invalid_zip"},
+            ) from exc
         with archive:
             members = archive.infolist()
             file_members = [member for member in members if not member.is_dir()]
@@ -857,7 +901,7 @@ class LocalNodePackLifecycleManager:
         if incompatibilities:
             raise InvalidRequestError(
                 "node pack staging 与当前平台不兼容",
-                details={"incompatibilities": [dict(item) for item in incompatibilities]},
+                details={"reason": "incompatible_environment", "incompatibilities": [dict(item) for item in incompatibilities]},
             )
         backend_entrypoint = manifest.entrypoints.get("backend")
         if backend_entrypoint:
@@ -890,6 +934,7 @@ class LocalNodePackLifecycleManager:
                 raise InvalidRequestError(
                     "node pack 依赖未满足",
                     details={
+                        "reason": "dependency_unsatisfied",
                         "node_pack_id": manifest.node_pack_id,
                         "dependency_node_pack_id": dependency.node_pack_id,
                         "dependency_version_range": dependency.version_range,
@@ -897,6 +942,7 @@ class LocalNodePackLifecycleManager:
                             dependency_status.version if dependency_status is not None else None
                         ),
                         "enabled": dependency_status.enabled if dependency_status is not None else False,
+                        "dependency_state": dependency_status.state if dependency_status is not None else None,
                     },
                 )
 

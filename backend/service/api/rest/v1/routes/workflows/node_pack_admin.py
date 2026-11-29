@@ -6,12 +6,13 @@ import hashlib
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_lifecycle import NODE_PACK_MAX_ARCHIVE_BYTES
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.nodes import get_node_catalog_registry
+from backend.service.api.rest.v1.pagination import set_pagination_headers
 from backend.service.application.errors import InvalidRequestError, ResourceConflictError
 
 from .node_pack_changes import (
@@ -115,17 +116,22 @@ def install_workflow_node_pack(
 def list_workflow_node_pack_audit(
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:read"))],
     node_catalog_registry: Annotated[NodeCatalogRegistry, Depends(get_node_catalog_registry)],
+    response: Response,
     node_pack_id: Annotated[str | None, Query(description="按 node pack id 过滤")] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    action: Annotated[str | None, Query(max_length=32)] = None,
+    status: Annotated[str | None, Query(max_length=32)] = None,
 ) -> list[WorkflowNodePackAuditResponse]:
     """读取节点包安装、升级、回滚与控制动作审计。"""
 
     _ = principal
     manager = _build_node_pack_lifecycle_manager(node_catalog_registry)
-    return [
-        _build_node_pack_audit_response(item)
-        for item in manager.list_audit_records(node_pack_id=node_pack_id, limit=limit)
-    ]
+    records, total = manager.page_audit_records(
+        node_pack_id=node_pack_id, action=action, status=status, offset=offset, limit=limit,
+    )
+    set_pagination_headers(response=response, offset=offset, limit=limit, page_count=len(records), total_count=total)
+    return [_build_node_pack_audit_response(item) for item in records]
 
 
 @workflow_node_pack_admin_router.get(

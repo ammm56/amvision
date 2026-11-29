@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { apiRequest } from '@/shared/api/http-client'
+import { apiRequest, apiRequestWithHeaders } from '@/shared/api/http-client'
 import {
   getNodePackAudit,
+  getNodePackAuditPage,
   getNodePackOperation,
   getNodePackVersions,
   installNodePack,
@@ -11,7 +12,7 @@ import {
   rollbackNodePack,
 } from './node-pack-status.service'
 
-vi.mock('@/shared/api/http-client', () => ({ apiRequest: vi.fn() }))
+vi.mock('@/shared/api/http-client', () => ({ apiRequest: vi.fn(), apiRequestWithHeaders: vi.fn() }))
 
 describe('node pack lifecycle service', () => {
   beforeEach(() => {
@@ -51,6 +52,21 @@ describe('node pack lifecycle service', () => {
 
     expect(vi.mocked(apiRequest)).toHaveBeenCalledWith('/workflows/node-packs/audit', {
       query: { node_pack_id: 'demo.nodes', limit: 200 },
+    })
+  })
+
+  it('uses the filtered total from the server rather than the current page length', async () => {
+    vi.mocked(apiRequestWithHeaders).mockResolvedValue({
+      payload: [{ event_id: 'record-11' }],
+      headers: new Headers({ 'x-total-count': '23' }),
+    })
+    const signal = new AbortController().signal
+    const filters = { offset: 10, limit: 10, action: 'rollback', status: 'succeeded' }
+    await expect(getNodePackAuditPage('demo.nodes', filters, signal)).resolves.toEqual({
+      items: [{ event_id: 'record-11' }], total: 23,
+    })
+    expect(apiRequestWithHeaders).toHaveBeenCalledWith('/workflows/node-packs/audit', {
+      query: { node_pack_id: 'demo.nodes', ...filters }, signal,
     })
   })
 

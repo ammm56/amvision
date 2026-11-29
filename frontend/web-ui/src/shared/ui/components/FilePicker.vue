@@ -95,6 +95,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: FilePickerValue]
   change: [value: FilePickerValue]
+  rejected: []
 }>()
 
 const { t } = useI18n()
@@ -136,7 +137,10 @@ function handleDrop(event: DragEvent): void {
 
 function applyFiles(files: File[]): void {
   const acceptedFiles = files.filter((file) => matchesAccept(file))
-  if (acceptedFiles.length === 0) return
+  if (acceptedFiles.length === 0) {
+    if (files.length > 0) emit('rejected')
+    return
+  }
   const nextValue = props.multiple ? acceptedFiles : acceptedFiles[0]
   emit('update:modelValue', nextValue)
   emit('change', nextValue)

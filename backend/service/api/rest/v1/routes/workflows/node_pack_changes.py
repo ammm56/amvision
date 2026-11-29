@@ -17,6 +17,7 @@ from pydantic import BaseModel, model_validator
 from backend.contracts.nodes.node_pack_manifest import NodePackManifest
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_lifecycle import NodePackAuditRecord
+from backend.nodes.node_pack_loader import NodePackStatusItem
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.nodes import get_node_catalog_registry
 from backend.service.api.rest.v1.routes.projects.services import list_visible_project_ids
@@ -51,6 +52,13 @@ class NodePackChange(BaseModel):
         return self
 
 
+class NodePackControlBlocker(BaseModel):
+    """节点包当前无法执行控制操作的原因和检查详情。"""
+
+    message: str
+    details: dict[str, object]
+
+
 class NodePackImpactResponse(BaseModel):
     """返回当前确认版本、依赖影响及阻止状态。"""
 
@@ -60,6 +68,7 @@ class NodePackImpactResponse(BaseModel):
     drafts: list[dict[str, str]]
     runtimes: list[dict[str, str]]
     blocked: bool
+    blocker: NodePackControlBlocker | None = None
 
 
 class NodePackInstallPreviewResponse(BaseModel):
@@ -86,6 +95,7 @@ class NodePackOperationResponse(BaseModel):
     status: Literal["running", "succeeded", "failed", "failed_restored", "recovery_required", "not_received"]
     changed_at: str
     message: str | None = None
+    current_version: str | None = None
 
 
 class NodePackChanges:
@@ -110,7 +120,6 @@ class NodePackChanges:
             manifests.setdefault(manifest.node_pack_id, manifest)
         target = set(manifests) if change.action == "reload" else {change.node_pack_id} if change.node_pack_id else set()
         affected = dependent_pack_ids(manifests.values(), target)
-        # 启用之前也检查依赖版本；启用失败不得改变确认上下文。
         revision = self.manager.pack_revision(affected)
         result = inspect_node_pack_impact(
             registry=self.registry, session_factory=require_session_factory(self.request),
@@ -119,8 +128,41 @@ class NodePackChanges:
             visible_project_ids=self.principal.project_ids,
         )
         payload = asdict(result)
-        confirmation = json.dumps([change.model_dump(), revision, payload], sort_keys=True, ensure_ascii=False)
-        return NodePackImpactResponse(revision=hashlib.sha256(confirmation.encode()).hexdigest(), **payload)
+        blocker = self._enable_blocker(change, status.items)
+        confirmation = json.dumps(
+            [change.model_dump(), revision, payload, blocker.model_dump() if blocker else None],
+            sort_keys=True, ensure_ascii=False,
+        )
+        return NodePackImpactResponse(revision=hashlib.sha256(confirmation.encode()).hexdigest(), blocker=blocker, **payload)
+
+    @staticmethod
+    def _enable_blocker(
+        change: NodePackChange, items: tuple[NodePackStatusItem, ...],
+    ) -> NodePackControlBlocker | None:
+        """静态检查启用所需的包文件、运行环境和依赖，不加载入口。"""
+        if change.action != "enable":
+            return None
+        index = {item.node_pack_id: item for item in items}
+        target = index.get(change.node_pack_id or "")
+        if target is None:
+            return NodePackControlBlocker(message="找不到待启用的节点包", details={})
+        issue = next((issue for issue in target.issues if issue.severity == "error" and issue.code != "dependency_unsatisfied"), None)
+        if issue is not None:
+            return NodePackControlBlocker(message=issue.message, details=dict(issue.details))
+        for dependency in target.dependencies:
+            provider = index.get(dependency.node_pack_id)
+            if dependency.satisfied and provider is not None and provider.state == "loaded":
+                continue
+            return NodePackControlBlocker(
+                message="节点包依赖未满足",
+                details={
+                    "dependency_node_pack_id": dependency.node_pack_id,
+                    "dependency_version_range": dependency.version_range,
+                    "installed_version": dependency.version,
+                    "dependency_state": provider.state if provider else None,
+                },
+            )
+        return None
 
     def preview(self, package: UploadFile) -> NodePackInstallPreviewResponse:
         """静态校验 ZIP 并提供当时的安装影响。"""
@@ -161,9 +203,14 @@ class NodePackChanges:
 
         impact = self.impact(change)
         if expected_revision is not None and expected_revision != impact.revision:
-            raise ResourceConflictError("节点包版本或引用已变化，请重新检查")
+            raise ResourceConflictError("节点包版本或引用已变化，请重新检查", details={"reason": "revision_changed"})
         if impact.blocked:
-            raise ResourceConflictError("关联运行实例仍在使用节点包，请停止相关实例后重新检查", details=impact.model_dump())
+            raise ResourceConflictError(
+                "关联运行实例仍在使用节点包，请停止相关实例后重新检查",
+                details={"reason": "runtime_referenced", **impact.model_dump()},
+            )
+        if operation_key is not None and impact.blocker is not None:
+            raise InvalidRequestError(impact.blocker.message, details=impact.blocker.details)
         if operation_key is None:
             return runner()
         before = self.manager.pack_revision(set(impact.affected_pack_ids))
@@ -182,7 +229,14 @@ class NodePackChanges:
             raise
         finally:
             self.manager.operation_id = None
-        record.update(status="succeeded", response=response.model_dump(mode="json"))
+        payload = response.model_dump(mode="json")
+        current_version = payload.get("version")
+        if current_version is None and change.node_pack_id is not None:
+            current_version = next(
+                (item["version"] for item in payload.get("items", ()) if item["node_pack_id"] == change.node_pack_id),
+                None,
+            )
+        record.update(status="succeeded", response=payload, current_version=current_version)
         self._write(record)
         (self.operations_dir / "running.json").unlink(missing_ok=True)
         return response
@@ -309,7 +363,7 @@ class NodePackChanges:
                 _refresh_workflow_runtime_registry(self.request)
             audit = self._operation_audit(record)
             if audit is not None and audit.status == "succeeded":
-                record.update(status="succeeded")
+                record.update(status="succeeded", current_version=audit.to_version)
             elif self._same_revision(record) and record["action"] != "reload":
                 record.update(status="failed_restored", message="服务重启后已确认恢复原状态")
             else:

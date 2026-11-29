@@ -18,7 +18,7 @@
                 <th scope="row">{{ port.display_name || port.name }}<small v-if="portDescription(port)">{{ portDescription(port) }}</small></th>
                 <td>{{ port.payload_type_id }}</td>
                 <td>
-                  <span>{{ outputRule(port, group.id) }}</span>
+                  <span>{{ portRule(port, group.id) }}</span>
                   <small v-if="port.metadata.unit != null">{{ t('customNodes.ui.unit') }} · {{ format(port.metadata.unit) }}</small>
                   <small v-if="port.metadata.frame != null">{{ t('customNodes.ui.frame') }} · {{ format(port.metadata.frame) }}</small>
                 </td>
@@ -32,16 +32,17 @@
     <section v-else-if="tab === 'parameters'">
       <label v-if="fields.length" class="field"><span>{{ t('customNodes.ui.searchParameters') }}</span><input v-model="query" type="search" /></label>
       <div v-if="filteredFields.length" class="resource-table">
-        <table>
+        <table class="node-parameter-table">
           <thead><tr><th>{{ t('customNodes.ui.name') }}</th><th>{{ t('customNodes.ui.type') }}</th><th>{{ t('customNodes.fields.defaultValue') }}</th><th>{{ t('customNodes.ui.rules') }}</th></tr></thead>
           <tbody>
             <tr v-for="field in filteredFields" :key="field.name">
-              <th scope="row">{{ field.label }}<small v-if="field.description">{{ field.description }}</small></th>
-              <td>{{ format(field.schema.type) }}</td>
+              <th scope="row"><code v-if="field.nested">{{ field.name }}</code><span v-else>{{ field.label }}</span><small v-if="field.description">{{ field.description }}</small></th>
+              <td>{{ schemaType(field.schema) }}</td>
               <td>{{ field.defaultValue === null ? 'null' : format(field.defaultValue) }}</td>
               <td>
                 {{ t(field.required ? 'customNodes.required' : 'customNodes.optional') }}
                 <small v-if="parameterRules(field.schema)">{{ parameterRules(field.schema) }}</small>
+                <small v-if="field.binding">{{ t('customNodes.ui.parameterBinding', { input: field.binding }) }}</small>
               </td>
             </tr>
           </tbody>
@@ -50,14 +51,24 @@
       <p v-else class="muted-note">{{ t(fields.length ? 'customNodes.ui.noMatches' : 'customNodes.ui.noParameters') }}</p>
     </section>
     <section v-else>
-      <p v-if="usage">{{ usage }}</p>
+      <p v-if="usage || description" class="node-detail__usage">{{ usage || description }}</p>
       <p v-else class="muted-note">{{ t('customNodes.ui.noUsage') }}</p>
+      <dl v-if="node.input_ports.length || node.output_ports.length" class="node-detail__usage-ports">
+        <div v-if="node.input_ports.length">
+          <dt>{{ t('customNodes.ui.inputRules') }}</dt>
+          <dd v-for="port in node.input_ports" :key="port.name">{{ port.display_name || port.name }} · {{ portRule(port, 'inputs') }}</dd>
+        </div>
+        <div v-if="node.output_ports.length">
+          <dt>{{ t('customNodes.ui.outputRules') }}</dt>
+          <dd v-for="port in node.output_ports" :key="port.name">{{ port.display_name || port.name }} · {{ port.payload_type_id }}</dd>
+        </div>
+      </dl>
       <ButtonLink v-if="canOpenEditor" to="/workflows/graph" size="sm" variant="secondary">{{ t('customNodes.ui.openEditor') }}</ButtonLink>
     </section>
     <details class="node-detail__technical">
       <summary>{{ t('customNodes.ui.technical') }}</summary>
       <dl class="detail-list">
-        <div><dt>{{ t('customNodes.fields.nodeTypeId') }}</dt><dd><code>{{ node.node_type_id }}</code> <button type="button" class="node-detail__link" @click="copyId">{{ t('customNodes.ui.copy') }}</button><small v-if="copyStatus" role="status">{{ copyStatus }}</small></dd></div>
+        <div><dt>{{ t('customNodes.fields.nodeTypeId') }}</dt><dd><code>{{ node.node_type_id }}</code></dd></div>
         <div><dt>{{ t('customNodes.fields.category') }}</dt><dd>{{ node.category || '—' }}</dd></div>
         <div><dt>{{ t('customNodes.fields.implementationKind') }}</dt><dd>{{ node.implementation_kind }}</dd></div>
         <div><dt>{{ t('customNodes.fields.runtimeKind') }}</dt><dd>{{ node.runtime_kind }}</dd></div>
@@ -82,7 +93,6 @@ const { t, locale } = useI18n()
 const language = computed(() => locale.value as SupportedLocale)
 const tab = ref('ports')
 const query = ref('')
-const copyStatus = ref('')
 const description = computed(() => resolveNodeDefinitionDescription(props.node, language.value))
 const usage = computed(() => typeof props.node.metadata.usage === 'string' ? props.node.metadata.usage : '')
 const tabs = computed(() => ['ports', 'parameters', 'usage'].map((id) => ({ id, label: t('customNodes.ui.' + id) })))
@@ -90,22 +100,30 @@ const portGroups = computed(() => [
   { id: 'inputs', label: t('customNodes.detail.inputs'), ports: props.node.input_ports },
   { id: 'outputs', label: t('customNodes.detail.outputs'), ports: props.node.output_ports },
 ])
-const fields = computed(() => {
+interface ParameterRow {
+  name: string
+  label: string
+  description: string
+  schema: WorkflowJsonObject
+  defaultValue: unknown
+  required: boolean
+  nested?: boolean
+  binding?: string
+}
+
+const fields = computed<ParameterRow[]>(() => {
+  const root = props.node.parameter_schema
   const configured = props.node.parameter_ui_schema?.fields
-  if (configured?.length) {
-    return configured.filter((field) => !field.hidden).map((field) => ({
+  const entries = configured?.length
+    ? configured.filter((field) => !field.hidden).map((field) => ({
       name: field.parameter_name, label: resolveNodeParameterDisplayName(field, language.value) || field.parameter_name,
-      description: resolveNodeParameterDescription(field, language.value), schema: field.json_schema,
+      description: resolveNodeParameterDescription(field, language.value),
+      schema: { ...field.json_schema, ...schemaObject(schemaObject(root.properties)?.[field.parameter_name]) },
       defaultValue: field.default_value, required: field.required,
     }))
-  }
-  const properties = props.node.parameter_schema.properties as Record<string, WorkflowJsonObject> | undefined
-  const required = Array.isArray(props.node.parameter_schema.required) ? props.node.parameter_schema.required : []
-  return Object.entries(properties ?? {}).map(([name, schema]) => ({
-    name, label: typeof schema.title === 'string' ? schema.title : name, schema,
-    description: typeof schema.description === 'string' ? schema.description : '',
-    defaultValue: schema.default, required: required.includes(name),
-  }))
+    : childRows(root, '')
+  const bindings = new Map(props.node.parameter_input_bindings?.map((binding) => [binding.parameter_name, binding.input_port_name]))
+  return entries.flatMap((entry) => expandSchemaRow({ ...entry, nested: false, binding: bindings.get(entry.name) }, root, new Set()))
 })
 const filteredFields = computed(() => fields.value.filter((field) =>
   [field.name, field.label, field.description].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -114,10 +132,10 @@ function portDescription(port: NodePortDefinition): string {
   const description = resolveNodePortDescription(port, language.value)
   return /^(必需|可选)(输入|输出).*数据契约为/.test(description) ? '' : description
 }
-function outputRule(port: NodePortDefinition, group: string): string {
+function portRule(port: NodePortDefinition, group: string): string {
   const condition = port.metadata.condition ?? port.metadata.availability
   if (group === 'outputs' && condition != null) return format(condition)
-  return t(port.required ? 'customNodes.required' : 'customNodes.optional')
+  return [t(port.required ? 'customNodes.required' : 'customNodes.optional'), port.multiple ? t('customNodes.ui.multipleValues') : ''].filter(Boolean).join(' · ')
 }
 function format(value: unknown): string {
   if (value == null) return '—'
@@ -125,19 +143,55 @@ function format(value: unknown): string {
 }
 function parameterRules(schema: WorkflowJsonObject): string {
   if (Array.isArray(schema.enum)) return schema.enum.map(format).join(' / ')
-  const bounds = { minimum: '≥', maximum: '≤', exclusiveMinimum: '>', exclusiveMaximum: '<' }
+  const bounds = { minimum: '≥', maximum: '≤', exclusiveMinimum: '>', exclusiveMaximum: '<', minItems: '≥', maxItems: '≤', minLength: '≥', maxLength: '≤' }
   return Object.entries(bounds)
     .filter(([key]) => schema[key] != null)
     .map(([key, symbol]) => symbol + ' ' + format(schema[key]))
     .join(' · ')
 }
-async function copyId(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.node.node_type_id)
-    copyStatus.value = t('customNodes.ui.copied')
-  } catch {
-    copyStatus.value = t('customNodes.ui.copyFailed')
+
+function schemaObject(value: unknown): WorkflowJsonObject | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as WorkflowJsonObject : undefined
+}
+
+function childRows(schema: WorkflowJsonObject, parent: string): ParameterRow[] {
+  const required = Array.isArray(schema.required) ? schema.required : []
+  return Object.entries(schemaObject(schema.properties) ?? {}).flatMap(([key, value]) => {
+    const child = schemaObject(value)
+    if (!child) return []
+    return [{
+      name: parent ? parent + '.' + key : key, label: typeof child.title === 'string' ? child.title : key,
+      description: typeof child.description === 'string' ? child.description : '', schema: child,
+      defaultValue: child.default, required: required.includes(key), nested: true,
+    }]
+  })
+}
+
+function expandSchemaRow(row: ParameterRow, root: WorkflowJsonObject, ancestors: Set<string>): ParameterRow[] {
+  const ref = row.schema.$ref
+  let schema = row.schema
+  if (typeof ref === 'string' && ref.startsWith('#/')) {
+    if (ancestors.has(ref)) return [row]
+    const resolved = ref.slice(2).split('/').reduce<unknown>((value, part) =>
+      schemaObject(value)?.[part.replace(/~1/g, '/').replace(/~0/g, '~')], root)
+    schema = { ...schemaObject(resolved), ...schema }
+    ancestors = new Set([...ancestors, ref])
   }
+  const children = childRows(schema, row.name)
+  const item = schemaObject(schema.items)
+  if (item) children.push({
+    name: row.name + '[]', label: row.label, description: typeof item.description === 'string' ? item.description : '',
+    schema: item, defaultValue: item.default, required: false, nested: true,
+  })
+  const description = /^配置节点的.+[；;](?:必填|可选)参数/.test(row.description) ? '' : row.description
+  return [{ ...row, schema, description }, ...children.flatMap((child) => expandSchemaRow(child, root, ancestors))]
+}
+
+function schemaType(schema: WorkflowJsonObject): string {
+  if (Array.isArray(schema.type)) return schema.type.join(' / ')
+  const alternatives = schema.anyOf ?? schema.oneOf
+  if (Array.isArray(alternatives)) return alternatives.map((item) => format(schemaObject(item)?.type)).join(' / ')
+  return format(schema.type ?? (schema.properties ? 'object' : schema.items ? 'array' : schema.$ref))
 }
 </script>
 
@@ -150,6 +204,11 @@ async function copyId(): Promise<void> {
 .node-detail td, .node-detail th { padding: 9px 12px; vertical-align: top; }
 .node-detail small { display: block; color: var(--am-text-muted); margin-top: 4px; font-weight: 400; }
 .node-detail__summary { display: flex; gap: 14px; align-items: center; }
+.node-detail__usage { white-space: pre-line; }
+.node-detail__usage-ports { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.node-detail__usage-ports > div { padding: 8px 12px; border: 1px solid var(--am-border); border-radius: 8px; }
+.node-detail__usage-ports dt { font-weight: 600; margin-bottom: 6px; }
+.node-detail__usage-ports dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .node-detail__link { color: var(--am-brand-primary); background: transparent; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .node-detail__technical { border: 1px solid var(--am-border); border-radius: 8px; overflow-wrap: anywhere; }
 .node-detail__technical summary {

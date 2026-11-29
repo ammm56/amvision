@@ -117,6 +117,7 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
   - custom_nodes_root_dir
   - items：每个 node pack 的状态，包含 state、enabled、source_dir、manifest_path、custom_node_catalog_path、loaded_at、node_count、dependencies、issues、logs
   - logs：本次状态扫描的聚合日志
+- 同一节点标识由多个包或内建目录声明时，相关包的 `issues` 包含 `node_registration_conflict`、冲突标识和各来源。来源列表中的 `null` 表示内建节点。
 
 ### POST /api/v1/workflows/node-packs/reload
 
@@ -153,12 +154,18 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 - 需要 workflows:read
 - 返回指定 node pack 最近一次 loader 状态日志
 
+### GET /api/v1/workflows/node-packs/audit
+
+- 需要 `workflows:read`。返回最近操作在前的记录数组。
+- 支持按 `node_pack_id`、`action` 和 `status` 筛选，再按 `offset` 和 `limit` 分页。默认偏移为 0，每页 200 条。`limit` 范围为 1 到 1000。分页响应头中 `x-total-count` 是筛选后的总条数。
+- 未传新筛选或分页参数的调用仍按原格式返回最近记录。
+
 ### 节点包变更预检和结果查询
 
-- `POST /api/v1/workflows/node-packs/install/preview` 接收 multipart 字段 `package`。返回包名称、待安装版本、当前版本、节点数、依赖、兼容条件、ZIP 摘要和变更影响。校验只读取 ZIP 和本地状态，不导入节点入口。相同版本同内容通过 `unchanged` 表示。
-- `POST /api/v1/workflows/node-packs/change-preview` 接收 `action`、按操作需要提供的 `node_pack_id` 和 `target_version`。支持 `enable`、`disable`、`rollback`、`reload`。返回确认版本 `revision`、反向依赖涉及的包、关联应用及实例、是否阻止变更。影响检查覆盖全部项目，明细按调用者的项目权限展示。
+- `POST /api/v1/workflows/node-packs/install/preview` 接收 multipart 字段 `package`。返回包名称、待安装版本、当前版本、节点数、依赖、兼容条件、ZIP 摘要和变更影响。校验只读取 ZIP 和本地状态，不导入节点入口。相同版本同内容通过 `unchanged` 表示。格式无效、版本内容冲突、环境不兼容、依赖或节点标识冲突在 `error.details.reason` 和对应字段中说明。
+- `POST /api/v1/workflows/node-packs/change-preview` 接收 `action`、按操作需要提供的 `node_pack_id` 和 `target_version`。支持 `enable`、`disable`、`rollback`、`reload`。返回确认版本 `revision`、反向依赖涉及的包、关联应用及实例、是否阻止变更。影响检查覆盖全部项目，明细按调用者的项目权限展示。启用条件未满足时，`blocker` 返回原因及可用的诊断字段。
 - 管理页面提交现有安装、启用、禁用、重载和回滚接口时，带 UUID `operation_id`、预检得到的 `expected_revision`。安装同时带查询参数 `archive_sha256`、multipart 字段 `trusted_source` 和 `enabled`。页面默认禁用安装后的启用选项。状态或影响变化返回 `409`。已确认禁用时保留反向依赖包的原启用配置，依赖不满足会出现在诊断中。
-- `GET /api/v1/workflows/node-packs/operations/{operation_id}` 需要 `workflows:read`，供发起者回查实际结果。同编号重复提交返回已持久化的响应，或提示查询结果。断线后查询成功、失败、已恢复或需诊断状态。若服务尚未收到提交，可用 `POST /api/v1/workflows/node-packs/operations/{operation_id}/close-unreceived?action=...` 关掉该编号，迟到的同编号请求会被拒绝。
+- `GET /api/v1/workflows/node-packs/operations/{operation_id}` 需要 `workflows:read`，供发起者回查实际结果。同编号重复提交返回已持久化的响应，或提示查询结果。断线后查询成功、失败、已恢复或需诊断状态。成功结果在能从该操作的响应或审计确认时返回 `current_version`。若服务尚未收到提交，可用 `POST /api/v1/workflows/node-packs/operations/{operation_id}/close-unreceived?action=...` 关掉该编号，迟到的同编号请求会被拒绝。
 - 两类预检和写操作需要 `workflows:write`。旧调用仍可使用现有请求形态，服务端统一阻止影响活动实例或状态不明实例的变更。操作记录复用本地节点包管理目录，首次操作自动创建，无数据库迁移。
 
 ### POST /api/v1/workflows/templates/validate

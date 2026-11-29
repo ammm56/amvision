@@ -1,4 +1,4 @@
-import { apiRequest } from '@/shared/api/http-client'
+import { apiRequest, apiRequestWithHeaders } from '@/shared/api/http-client'
 import type { WorkflowNodePackManifest } from '@/workflows/workflow-editor/types'
 
 export interface NodePackStatusIssue {
@@ -103,8 +103,8 @@ export async function disableNodePack(nodePackId: string, confirmation?: NodePac
   return apiRequest<NodePackStatusResponse>(`/workflows/node-packs/${encodeURIComponent(nodePackId)}/disable`, { method: 'POST', query: confirmation })
 }
 
-export async function getNodePackLogs(nodePackId: string): Promise<NodePackStatusLog[]> {
-  return apiRequest<NodePackStatusLog[]>(`/workflows/node-packs/${encodeURIComponent(nodePackId)}/logs`)
+export async function getNodePackLogs(nodePackId: string, signal?: AbortSignal): Promise<NodePackStatusLog[]> {
+  return apiRequest<NodePackStatusLog[]>(`/workflows/node-packs/${encodeURIComponent(nodePackId)}/logs`, signal ? { signal } : undefined)
 }
 
 export async function installNodePack(packageFile: File, enabled = true, confirmation?: NodePackConfirmation & { archive_sha256: string }): Promise<NodePackLifecycleResponse> {
@@ -136,6 +136,15 @@ export async function getNodePackAudit(nodePackId?: string): Promise<NodePackAud
   })
 }
 
+export async function getNodePackAuditPage(
+  nodePackId: string, filters: { offset: number; limit: number; action?: string; status?: string }, signal: AbortSignal,
+): Promise<{ items: NodePackAuditRecord[]; total: number }> {
+  const { payload, headers } = await apiRequestWithHeaders<NodePackAuditRecord[]>('/workflows/node-packs/audit', {
+    query: { node_pack_id: nodePackId, ...filters }, signal,
+  })
+  return { items: payload, total: Number(headers.get('x-total-count') ?? payload.length) }
+}
+
 export type NodePackAction = 'install' | 'enable' | 'disable' | 'rollback' | 'reload'
 
 export interface NodePackChange {
@@ -153,6 +162,7 @@ export interface NodePackImpact {
   drafts: { project_id: string; application_id: string; name: string }[]
   runtimes: { project_id: string; application_id: string; runtime_id: string; name: string; state: string }[]
   blocked: boolean
+  blocker?: { message: string; details: Record<string, unknown> } | null
 }
 
 export interface NodePackInstallPreview {
@@ -173,6 +183,7 @@ export interface NodePackOperation {
   status: 'running' | 'succeeded' | 'failed' | 'failed_restored' | 'recovery_required' | 'not_received'
   changed_at: string
   message: string | null
+  current_version?: string | null
 }
 
 export function previewNodePackInstall(packageFile: File): Promise<NodePackInstallPreview> {

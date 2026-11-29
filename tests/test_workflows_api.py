@@ -567,6 +567,12 @@ def test_node_pack_preview_confirmation_and_result(tmp_path: Path, monkeypatch: 
 
     try:
         with client:
+            rejected = client.post(
+                prefix + "/install/preview", headers=write,
+                files={"package": ("invalid.zip", b"not a ZIP", "application/zip")},
+            )
+            assert rejected.status_code == 400
+            assert rejected.json()["error"]["details"]["reason"] == "invalid_zip"
             with monkeypatch.context() as static_only:
                 static_only.setattr("backend.nodes.node_pack_lifecycle.validate_staged_node_pack_runtime", unexpected_import)
                 static_only.setitem(client.app.dependency_overrides, require_principal, viewer)
@@ -600,6 +606,7 @@ def test_node_pack_preview_confirmation_and_result(tmp_path: Path, monkeypatch: 
             operation = client.get(prefix + "/operations/" + identifier, headers=write)
             assert operation.status_code == 200, operation.text
             assert operation.json()["status"] == "succeeded"
+            assert operation.json()["current_version"] == "0.2.0"
             audit = client.get(prefix + "/audit?node_pack_id=opencv.nodes", headers=read).json()
             assert sum((event["details"] or {}).get("operation_id") == identifier for event in audit) == 1
 
@@ -612,6 +619,44 @@ def test_node_pack_preview_confirmation_and_result(tmp_path: Path, monkeypatch: 
             (operations / "running.json").write_text(json.dumps({"operation_id": identifier}), encoding="utf-8")
             recovered = client.get(prefix + "/operations/" + identifier, headers=write)
             assert recovered.json()["status"] == "succeeded"
+            assert recovered.json()["current_version"] == "0.2.0"
+    finally:
+        session_factory.engine.dispose()
+
+
+def test_enable_preview_reports_missing_dependency_before_submission(tmp_path: Path) -> None:
+    """未满足启用条件时，预检提供依赖详情并拒绝确认。"""
+    client, session_factory, _ = _create_test_client(tmp_path)
+    manifest_path = tmp_path / "custom_nodes" / "opencv_basic_nodes" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["enabledByDefault"] = False
+    manifest["dependencies"] = [{"nodePackId": "missing.nodes", "versionRange": ">=1.0"}]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    prefix = "/api/v1/workflows/node-packs"
+    headers = _build_workflow_write_headers()
+    try:
+        with client:
+            preview = client.post(
+                prefix + "/change-preview", headers=headers,
+                json={"action": "enable", "node_pack_id": "opencv.nodes"},
+            )
+            assert preview.status_code == 200, preview.text
+            impact = preview.json()
+            assert impact["blocker"]["details"] == {
+                "dependency_node_pack_id": "missing.nodes",
+                "dependency_version_range": ">=1.0",
+                "installed_version": None,
+                "dependency_state": None,
+            }
+            identifier = str(uuid4())
+            denied = client.post(
+                prefix + "/opencv.nodes/enable", headers=headers,
+                params={"operation_id": identifier, "expected_revision": impact["revision"]},
+            )
+            assert denied.status_code == 400, denied.text
+            result = client.get(prefix + "/operations/" + identifier, headers=headers)
+            assert result.status_code == 404
+            assert json.loads(manifest_path.read_text(encoding="utf-8"))["enabledByDefault"] is False
     finally:
         session_factory.engine.dispose()
 
@@ -727,8 +772,25 @@ def test_workflow_node_pack_install_versions_rollback_and_audit_endpoints(
                 params={"node_pack_id": "opencv.nodes"},
                 headers=_build_workflow_read_headers(),
             )
+            audit_second_page = client.get(
+                "/api/v1/workflows/node-packs/audit",
+                params={"node_pack_id": "opencv.nodes", "status": "succeeded", "offset": 1, "limit": 1},
+                headers=_build_workflow_read_headers(),
+            )
+            audit_rollback = client.get(
+                "/api/v1/workflows/node-packs/audit",
+                params={"node_pack_id": "opencv.nodes", "action": "rollback", "status": "succeeded", "limit": 1},
+                headers=_build_workflow_read_headers(),
+            )
 
         assert install_response.status_code == 200, install_response.text
+        assert audit_second_page.status_code == 200
+        assert audit_second_page.headers["x-total-count"] == "2"
+        assert audit_second_page.headers["x-has-more"] == "false"
+        assert [item["action"] for item in audit_second_page.json()] == ["upgrade"]
+        assert audit_rollback.status_code == 200
+        assert audit_rollback.headers["x-total-count"] == "1"
+        assert [item["action"] for item in audit_rollback.json()] == ["rollback"]
         install_payload = install_response.json()
         assert install_payload["node_pack_id"] == "opencv.nodes"
         assert install_payload["version"] == "0.2.0"
