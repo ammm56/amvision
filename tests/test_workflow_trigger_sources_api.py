@@ -333,6 +333,9 @@ def test_stopped_directory_trigger_configuration_and_scan_progress(
         assert progress["state"] == "missing"
         assert progress["restore_available"] is True
         assert progress["recorded_count"] == 2
+        assert progress["checkpoint_path"] == str(config.checkpoint_path)
+        assert progress["checkpoint_sequence"] == 2
+        assert progress["checkpoint_from_backup"] is True
         assert progress["last_scan"]["last_visible_count"] == 12
         restored = client.post(
             f"{path}/scan-progress",
@@ -347,6 +350,8 @@ def test_stopped_directory_trigger_configuration_and_scan_progress(
         assert restored.json()["state"] == "ready"
         assert restored.json()["confirmed_stopped"] is True
         assert restored.json()["enabled"] is False
+        assert restored.json()["checkpoint_from_backup"] is False
+        assert restored.json()["checkpoint_sequence"] == 2
         assert restored.json()["operation"] == {
             "action": "restore",
             "operation_id": "restore-1",

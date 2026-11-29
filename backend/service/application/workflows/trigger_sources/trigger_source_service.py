@@ -552,6 +552,9 @@ class WorkflowTriggerSourceService:
             "scanning": live.get("scanning") is True,
             "last_scan": summary or None,
             "last_error": live.get("last_error"),
+            "checkpoint_path": str(config.checkpoint_path) if config.persist_checkpoint else None,
+            "checkpoint_sequence": recorded.get("sequence_id"),
+            "checkpoint_from_backup": not checkpoint and bool(backup),
             "recorded_count": len(recorded["seen_identity_keys"]) if recorded else None,
             "checkpoint_updated_at": recorded.get("updated_at"),
             "restore_available": state in {"missing", "invalid", "incompatible"}

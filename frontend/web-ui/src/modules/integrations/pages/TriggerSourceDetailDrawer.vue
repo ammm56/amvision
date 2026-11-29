@@ -127,8 +127,10 @@
           </section>
           <DirectoryPollScanProgress
             v-if="source.trigger_kind === 'directory-poll' && tab === 'diagnostics'"
+            ref="scanProgress"
             :key="source.trigger_source_id" :source-id="source.trigger_source_id" :checked-at="checkedAt"
-            :can-write="canWrite" :blocked="stateBlocked || loading" @changed="emit('refresh')"
+            :can-write="canWrite" :blocked="stateBlocked || loading" :known-error="rawError"
+            @changed="emit('refresh')" @copy="copy"
           />
           <section v-if="!diagnostic || diagnostic.key === 'capacity' || source.trigger_kind === 'directory-poll'">
             <h4>{{ label('counters') }}</h4>
@@ -159,10 +161,14 @@
     <template #footer>
       <Button :loading="loading" @click="$emit('refresh')"><RefreshCw :size="16" />{{ t('common.refresh') }}</Button>
       <div class="trigger-detail__footer-actions">
-        <Button v-if="canWrite && source && (!canEnable || (source.protocol_available !== false && source.runtime_reference_state !== 'missing' && source.runtime_reference_state !== 'unavailable' && source.runtime_summary?.observed_state !== 'stopped'))" :disabled="stateBlocked || loading" @click="$emit('change-state')">
+        <Button v-if="canWrite && source && (!canEnable || (source.protocol_available !== false && source.runtime_reference_state !== 'missing' && source.runtime_reference_state !== 'unavailable' && source.runtime_summary?.observed_state !== 'stopped'))" :disabled="stateBlocked || loading || (canEnable && scanProgress?.enableBlocked)" @click="$emit('change-state')">
           {{ t(canEnable ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}
         </Button>
         <Button v-if="canRebind" variant="primary" :disabled="stateBlocked || loading" @click="emit('rebind')">{{ extra('rebind') }}</Button>
+        <Button
+          v-else-if="tab === 'diagnostics' && canWrite && scanProgress?.actionLabel"
+          variant="primary" :disabled="scanProgress?.actionDisabled" @click="scanProgress?.runProgressAction()"
+        >{{ scanProgress?.actionLabel }}</Button>
         <Button v-else-if="tab === 'configuration'" variant="primary" @click="copy(connectionSummary)">{{ extra('copyAccess') }}</Button>
         <ButtonLink v-else-if="source?.protocol_available === false && canViewExtensions" variant="primary" to="/custom-nodes">{{ extra('viewExtensions') }}</ButtonLink>
         <ButtonLink v-else-if="appPath" variant="primary" :to="appPath">{{ label('viewRuntime') }}</ButtonLink>
@@ -215,6 +221,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:tab': [tab: DetailTab]; close: []; refresh: []; 'change-state': []; edit: []; rebind: [] }>()
 
 const { t, locale } = useI18n()
+const scanProgress = ref<InstanceType<typeof DirectoryPollScanProgress> | null>(null)
 const session = useSessionStore()
 const canViewExtensions = computed(() => getRuntimeConfig().features.customNodeManagement && session.hasScopes(['workflows:read']))
 const copyFeedback = ref('')

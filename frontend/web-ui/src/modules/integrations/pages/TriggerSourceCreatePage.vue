@@ -233,8 +233,8 @@
     <Teleport to="body">
       <ConfirmDialog v-if="reinferOpen" :title="w('reinfer')" :message="w('reinferHelp')" :cancel-label="t('common.cancel')" :confirm-label="w('reinfer')" confirm-variant="primary" @cancel="reinferOpen = false" @confirm="reinfer" />
       <ConfirmDialog
-        v-if="ruleConflict" :title="e('rulesChanged')" size="medium" scroll-body
-        :cancel-label="t('common.cancel')" :confirm-label="e('confirmRules')" confirm-variant="primary"
+        v-if="ruleConflict" :title="e('rulesChanged')" :message="e('rulesCannotReuse')" size="medium" scroll-body
+        :cancel-label="t('common.cancel')" :confirm-label="e(ruleChoice === 'keep' ? 'keepRules' : 'save')" confirm-variant="primary"
         @cancel="ruleConflict = null" @confirm="confirmRules"
       >
         <dl class="trigger-wizard__rule-diff">
@@ -643,7 +643,7 @@ function setEditPending(value: string | null, key = editPendingKey.value): void 
 function confirmRules(): void {
   ruleConflict.value = null
   if (ruleChoice.value === 'rescan') void saveEdit(true)
-  else contextNotice.value = e('rulesKept')
+  else if (original.value) emit('viewSource', original.value)
 }
 
 function editTransport(kind: WizardProtocol, source: WorkflowTriggerSource): WorkflowJsonObject {

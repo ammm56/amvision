@@ -7,7 +7,7 @@ import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { i18n } from '@/platform/i18n'
 import {
-  deleteWorkflowTriggerSource, disableWorkflowTriggerSource, getWorkflowTriggerSource,
+  deleteWorkflowTriggerSource, disableWorkflowTriggerSource, getDirectoryPollProgress, getWorkflowTriggerSource,
   getWorkflowTriggerSourceHealth, listWorkflowTriggerSources,
   type WorkflowTriggerSource, type WorkflowTriggerSourceHealth,
 } from '../services/trigger-source.service'
@@ -17,6 +17,7 @@ vi.mock('../services/trigger-source.service', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/trigger-source.service')>(),
   deleteWorkflowTriggerSource: vi.fn(),
   disableWorkflowTriggerSource: vi.fn(),
+  getDirectoryPollProgress: vi.fn(),
   getWorkflowTriggerSource: vi.fn(),
   getWorkflowTriggerSourceHealth: vi.fn(),
   listWorkflowTriggerSources: vi.fn(),
@@ -121,6 +122,40 @@ describe('触发入口列表与详情', () => {
       expect(dialogButton('配置').getAttribute('aria-selected')).toBe('true')
       expect(document.querySelector('[role="dialog"]')?.textContent).toContain('另一个入口')
       expect(table.text()).not.toContain('另一个入口')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('轮询恢复按钮在刷新失败时禁用，切换到配置后隐藏', async () => {
+    const { wrapper, router } = await mountPage(['workflows:read', 'workflows:write'])
+    const pollSource: WorkflowTriggerSource = {
+      ...source, trigger_source_id: 'poll-source', trigger_kind: 'directory-poll',
+      enabled: false, desired_state: 'stopped', observed_state: 'stopped', health_summary: { adapter_running: false },
+    }
+    try {
+      vi.mocked(getWorkflowTriggerSource).mockResolvedValue(pollSource)
+      vi.mocked(getWorkflowTriggerSourceHealth).mockResolvedValue(health(pollSource))
+      vi.mocked(getDirectoryPollProgress).mockResolvedValue({
+        state: 'missing', updated_at: pollSource.updated_at, enabled: false, confirmed_stopped: true,
+        scanning: false, last_scan: null, last_error: null, recorded_count: 2,
+        checkpoint_updated_at: null, restore_available: true, operation: null,
+      })
+      await router.push({ query: { trigger_source_id: pollSource.trigger_source_id } })
+      await flushPromises()
+      dialogButton('诊断').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+      await flushPromises()
+      expect(dialogButton('选择恢复方式').disabled).toBe(false)
+
+      vi.mocked(getDirectoryPollProgress).mockRejectedValue(new TypeError('lost connection'))
+      dialogButton('刷新').click()
+      await flushPromises()
+      expect(dialogButton('选择恢复方式').disabled).toBe(true)
+
+      dialogButton('配置').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+      await flushPromises()
+      expect(dialogButton('选择恢复方式')).toBeUndefined()
+      expect(dialogButton('复制接入信息')).toBeDefined()
     } finally {
       wrapper.unmount()
     }

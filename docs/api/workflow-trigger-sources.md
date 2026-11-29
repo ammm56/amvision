@@ -66,7 +66,7 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 
 ## 目录轮询的扫描和进度
 
-`GET /{trigger_source_id}/scan-progress` 需要 `workflows:read`。响应包含最近完成扫描的时间、可见文件数、新候选文件数和实际提交文件数，以及扫描进度、已记录文件数和备份可用性。扫描统计独立于工作流运行成功和失败计数。停用后可查询最后完成的扫描。
+`GET /{trigger_source_id}/scan-progress` 需要 `workflows:read`。响应包含最近完成扫描的时间、可见文件数、新候选文件数和实际提交文件数，以及扫描进度、已记录文件数和备份可用性。扫描统计独立于工作流运行成功和失败计数。停用后可查询最后完成的扫描。启用进度保存时，`checkpoint_path` 返回当前入口进度文件的完整路径。存在有效进度时，`checkpoint_sequence` 返回已记录的批次序号。当前进度文件不可用且数值来自有效备份时，`checkpoint_from_backup` 为 `true`。
 
 `POST /{trigger_source_id}/scan-progress` 需要 `workflows:write` 和已确认停用状态。提交 `expected_updated_at`、`operation_id`，以及 `action: "restore"` 或 `action: "rescan"`。恢复只接受属于当前入口且规则匹配的服务端备份。重新扫描会重置去重进度，下次启用时已有文件可能再次触发。两种操作完成后入口均保持停用。操作结果待确认时，通过 GET 核对 `operation.operation_id`。
 

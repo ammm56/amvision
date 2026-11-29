@@ -137,6 +137,9 @@ export interface DirectoryPollProgress {
     last_batch_file_count: number
   } | null
   last_error: string | null
+  checkpoint_path?: string | null
+  checkpoint_sequence?: number | null
+  checkpoint_from_backup?: boolean
   recorded_count: number | null
   checkpoint_updated_at: string | null
   restore_available: boolean
