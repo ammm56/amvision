@@ -1,5 +1,5 @@
 <template>
-  <section class="page-stack custom-node-catalog-page">
+  <section ref="pageSection" class="page-stack custom-node-catalog-page">
     <div class="custom-node-catalog__navigation">
       <TabList
         class="custom-node-catalog__tabs"
@@ -14,11 +14,12 @@
           <RefreshCw :size="16" />
           {{ t('common.refresh') }}
         </Button>
+        <Button v-if="operationAvailable && canRead && !denied" variant="secondary" @click="changeDrawer?.reopen()">{{ t(operationPending ? 'customNodes.ui.pending' : 'customNodes.ui.lastResult') }}</Button>
         <Button
-          v-if="activeTab === 'packs'"
+          v-if="activeTab === 'packs' && canRead && canWrite && !denied"
           variant="primary"
-          :disabled="loading || actionKey !== null"
-          @click="chooseInstallArchive"
+           :disabled="loading || actionKey !== null || operationPending"
+          @click="beginChange({ action: 'install' })"
         >
           <Upload :size="16" />
           {{ t('customNodes.actions.install') }}
@@ -26,17 +27,19 @@
       </div>
     </div>
 
-    <input
-      ref="installArchiveInput"
-      class="visually-hidden"
-      type="file"
-      accept=".zip,application/zip"
-      @change="installSelectedArchive"
-    />
-
+    <NodePackChangeDrawer v-if="canRead && !denied" ref="changeDrawer" :intent="changeIntent" :can-write="canWrite" :storage-key="operationStorageKey"
+      :pack-names="packNames" @pending="operationPending = $event" @available="operationAvailable = $event"
+      @close="changeIntent = null" @changed="refreshAfterChange" @diagnostics="showDiagnostics" />
+    <EmptyState v-if="!canRead || denied" :title="t('customNodes.ui.noAccess')" />
+    <template v-else>
     <InlineError :message="errorMessage" />
+    <p v-if="ready && stale[readKey]" class="muted-note" role="status">
+      {{ t('customNodes.ui.loadFailed') }} {{ checked[readKey] ? t('customNodes.ui.lastRead', { time: formatTimestamp(checked[readKey]) }) : '' }}
+    </p>
+    <div v-if="!ready && loading" class="resource-table catalog-skeleton" :aria-label="t('customNodes.ui.loading')" aria-busy="true"><div v-for="row in 6" :key="row"><span /><span /><span /></div></div>
+    <EmptyState v-else-if="!ready" :title="t('customNodes.ui.loadFailed')" />
 
-    <section v-if="activeTab === 'nodes'" class="catalog-workbench">
+    <section v-else-if="activeTab === 'nodes'" class="catalog-workbench">
       <div class="catalog-workbench__main">
         <div class="catalog-toolbar">
           <label class="input-with-icon catalog-toolbar__search">
@@ -49,7 +52,9 @@
           </label>
 
           <div class="catalog-toolbar__actions">
-            <details class="catalog-filter-menu">
+            <div class="catalog-toolbar__filter"><span>{{ t('customNodes.fields.source') }}</span><SelectField :aria-label="t('customNodes.fields.source')" :model-value="sourceFilter" :options="sourceOptions" @update:model-value="setSourceFilter" /></div>
+            <div class="catalog-toolbar__filter"><span>{{ t('customNodes.ui.purpose') }}</span><SelectField :aria-label="t('customNodes.ui.purpose')" :model-value="categoryFilter" :options="categoryOptions" @update:model-value="setCategoryFilter" /></div>
+            <details ref="advancedDetails" class="catalog-filter-menu" @toggle="resetFilterDraft" @keydown.esc.stop="closeAdvanced">
               <summary class="ui-button ui-button--secondary ui-button--md">
                 <ListFilter :size="16" />
                 {{ t('customNodes.actions.filters') }}
@@ -57,38 +62,33 @@
               </summary>
               <div class="catalog-filter-menu__panel">
                 <label class="field">
-                  <span>{{ t('customNodes.fields.source') }}</span>
-                  <SelectField :model-value="sourceFilter" :options="sourceOptions" @update:model-value="setSourceFilter" />
-                </label>
-                <label class="field">
-                  <span>{{ t('customNodes.fields.category') }}</span>
-                  <SelectField :model-value="categoryFilter" :options="categoryOptions" @update:model-value="setCategoryFilter" />
-                </label>
-                <label class="field">
                   <span>{{ t('customNodes.fields.nodePack') }}</span>
-                  <SelectField :model-value="nodePackFilter" :options="nodePackOptions" @update:model-value="setNodePackFilter" />
+                  <SelectField :model-value="draftFilters.pack" :options="nodePackOptions" @update:model-value="draftFilters.pack = selectValue($event)" />
                 </label>
                 <label class="field">
                   <span>{{ t('customNodes.fields.payloadType') }}</span>
-                  <SelectField :model-value="payloadFilter" :options="payloadOptions" @update:model-value="setPayloadFilter" />
+                  <SelectField :model-value="draftFilters.port" :options="payloadOptions" @update:model-value="draftFilters.port = selectValue($event)" />
                 </label>
                 <label class="field">
                   <span>{{ t('customNodes.fields.capability') }}</span>
-                  <SelectField :model-value="capabilityFilter" :options="capabilityOptions" @update:model-value="setCapabilityFilter" />
+                  <SelectField :model-value="draftFilters.capability" :options="capabilityOptions" @update:model-value="draftFilters.capability = selectValue($event)" />
                 </label>
                 <label class="field">
                   <span>{{ t('customNodes.fields.runtimeKind') }}</span>
-                  <SelectField :model-value="runtimeKindFilter" :options="runtimeKindOptions" @update:model-value="setRuntimeKindFilter" />
+                  <SelectField :model-value="draftFilters.runtime" :options="runtimeKindOptions" @update:model-value="draftFilters.runtime = selectValue($event)" />
                 </label>
-                <Button size="sm" variant="ghost" :disabled="activeFilterCount === 0" @click.prevent="clearNodeFilters">
-                  {{ t('customNodes.actions.clearFilters') }}
-                </Button>
+                <div class="catalog-toolbar__actions">
+                  <Button size="sm" variant="ghost" @click="clearNodeFilters(); closeAdvanced()">{{ t('customNodes.actions.clearFilters') }}</Button>
+                  <Button size="sm" variant="primary" @click="applyAdvanced">{{ t('customNodes.ui.apply') }}</Button>
+                </div>
               </div>
             </details>
-            <span class="catalog-toolbar__result">{{ filteredNodes.length }}</span>
           </div>
         </div>
 
+        <div v-if="appliedFilters.length" class="catalog-applied-filters">
+          <Button v-for="filter in appliedFilters" :key="filter.label" size="sm" variant="secondary" @click="filter.clear()">{{ filter.label }} ×</Button>
+        </div>
         <EmptyState
           v-if="filteredNodes.length === 0"
           :title="t('customNodes.emptyTitle')"
@@ -101,156 +101,184 @@
               <thead>
                 <tr>
                   <th>{{ t('customNodes.columns.node') }}</th>
-                  <th>{{ t('customNodes.columns.category') }}</th>
                   <th>{{ t('customNodes.columns.source') }}</th>
                   <th>{{ t('customNodes.columns.ports') }}</th>
-                  <th>{{ t('customNodes.fields.version') }}</th>
+                  <th class="catalog-secondary">{{ t('customNodes.fields.version') }}</th><th>{{ t('customNodes.ui.actions') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="node in filteredNodes"
+                  v-for="node in pageNodes"
                   :key="node.node_type_id"
                   :class="{ 'is-selected': selectedNode?.node_type_id === node.node_type_id }"
                   :aria-selected="selectedNode?.node_type_id === node.node_type_id"
-                  tabindex="0"
-                  @click="selectNode(node)"
-                  @keydown.enter="selectNode(node)"
-                  @keydown.space.prevent="selectNode(node)"
                 >
                   <td>
                     <strong>{{ readNodeDisplayName(node) || node.node_type_id }}</strong>
-                    <span>{{ node.node_type_id }}</span>
+                    <span class="catalog-description">{{ readNodeDescription(node) }}</span>
                   </td>
-                  <td>{{ node.category || '-' }}</td>
                   <td>{{ readNodeSource(node) }}</td>
                   <td>{{ node.input_ports.length }} / {{ node.output_ports.length }}</td>
-                  <td>{{ node.version || node.node_pack_version || '-' }}</td>
+                  <td class="catalog-secondary">{{ node.version || '—' }}</td>
+                  <td><button type="button" class="catalog-link" @click.stop="selectNode(node)">{{ t('customNodes.ui.view') }}</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <PaginationControls numbered :offset="offsets.nodes" :limit="pageSize" :item-count="pageNodes.length" :total-count="filteredNodes.length"
+            @go="setOffset" @next="setOffset(offsets.nodes + pageSize)" @previous="setOffset(offsets.nodes - pageSize)" />
         </div>
       </div>
 
-      <aside v-if="selectedNode" class="node-catalog-inspector" :aria-label="t('customNodes.detail.title')">
-        <div class="node-catalog-inspector__header">
-          <div>
-            <h2>{{ readNodeDisplayName(selectedNode) || selectedNode.node_type_id }}</h2>
-            <p>{{ readNodeDescription(selectedNode) || t('common.noValue') }}</p>
-          </div>
-          <Button icon-only size="sm" variant="ghost" :aria-label="t('common.close')" @click="closeNodeDetails">
-            <X :size="17" />
-          </Button>
-        </div>
+      <SideDrawer plain :open="!!selectedNode" :title="selectedNode ? readNodeDisplayName(selectedNode) : t('customNodes.detail.title')" :close-label="t('common.close')" panel-class="node-management-drawer" @close="closeNodeDetails">
+        <NodeCatalogDetail v-if="selectedNode" :key="selectedNode.node_type_id" :node="selectedNode" :source="readNodeSource(selectedNode)" :can-open-editor="canWrite" @pack="openRelatedPack" />
+      </SideDrawer>
 
-        <dl class="node-catalog-inspector__facts">
-          <div>
-            <dt>{{ t('customNodes.fields.nodeTypeId') }}</dt>
-            <dd><code>{{ selectedNode.node_type_id }}</code></dd>
-          </div>
-          <div>
-            <dt>{{ t('customNodes.fields.category') }}</dt>
-            <dd>{{ selectedNode.category || '-' }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('customNodes.fields.source') }}</dt>
-            <dd>{{ readNodeSource(selectedNode) }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('customNodes.fields.version') }}</dt>
-            <dd>{{ selectedNode.version || selectedNode.node_pack_version || '-' }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('customNodes.fields.capabilityTags') }}</dt>
-            <dd>{{ selectedNode.capability_tags.length ? selectedNode.capability_tags.join(', ') : '-' }}</dd>
-          </div>
-        </dl>
-
-        <section class="node-catalog-inspector__section">
-          <h3>{{ t('customNodes.detail.inputs') }}</h3>
-          <PortList :ports="selectedNode.input_ports" />
-        </section>
-        <section class="node-catalog-inspector__section">
-          <h3>{{ t('customNodes.detail.outputs') }}</h3>
-          <PortList :ports="selectedNode.output_ports" />
-        </section>
-        <section v-if="parameterFields.length" class="node-catalog-inspector__section">
-          <h3>{{ t('customNodes.detail.parameters') }}</h3>
-          <div class="parameter-list">
-            <article v-for="field in parameterFields" :key="field.parameter_name">
-              <strong>{{ field.parameter_name }}</strong>
-              <span>{{ readParameterDisplayName(field) }} / {{ field.required ? t('customNodes.required') : t('customNodes.optional') }}</span>
-              <small>{{ t('customNodes.fields.defaultValue') }}: {{ formatValue(field.default_value) }}</small>
-              <p v-if="readParameterDescription(field)">{{ readParameterDescription(field) }}</p>
-            </article>
-          </div>
-        </section>
-        <details class="node-catalog-inspector__runtime">
-          <summary>{{ t('customNodes.detail.runtimeInformation') }}</summary>
-          <dl>
-            <div>
-              <dt>{{ t('customNodes.fields.implementationKind') }}</dt>
-              <dd><code>{{ selectedNode.implementation_kind }}</code></dd>
-            </div>
-            <div>
-              <dt>{{ t('customNodes.fields.runtimeKind') }}</dt>
-              <dd><code>{{ selectedNode.runtime_kind }}</code></dd>
-            </div>
-          </dl>
-          <pre class="json-view custom-node-catalog__json">{{ formatJson(selectedNode.runtime_requirements) }}</pre>
-        </details>
-      </aside>
     </section>
 
     <section v-else-if="activeTab === 'packs'" class="node-pack-workbench">
-      <div class="resource-table node-pack-workbench__table">
+      <div class="catalog-toolbar">
+        <label class="input-with-icon catalog-toolbar__search"><Search :size="16" /><input v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.ui.searchPacks')" /></label>
+        <SelectField :aria-label="t('customNodes.fields.loadStatus')" :model-value="packFilter" :options="packStateOptions" @update:model-value="packFilter = selectValue($event)" />
+      </div>
+      <EmptyState v-if="!filteredPacks.length" :title="t(nodePackRows.length ? 'customNodes.ui.noMatches' : 'customNodes.ui.noPacks')" />
+      <div v-else class="resource-table node-pack-workbench__table">
         <table>
           <thead>
             <tr>
               <th>{{ t('customNodes.columns.pack') }}</th>
-              <th>{{ t('customNodes.columns.status') }}</th>
-              <th>{{ t('customNodes.fields.nodeCount') }}</th>
-              <th>{{ t('customNodes.fields.dependencies') }}</th>
+              <th class="catalog-secondary">{{ t('customNodes.fields.version') }}</th>
+              <th>{{ t('customNodes.ui.enabledState') }}</th>
+              <th>{{ t('customNodes.fields.loadStatus') }}</th>
+              <th class="catalog-secondary">{{ t('customNodes.fields.nodeCount') }}</th>
+              <th>{{ t('customNodes.ui.actions') }}</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="pack in nodePackRows"
+              v-for="pack in pagePacks"
               :key="pack.id"
               :class="{ 'is-selected': selectedNodePackId === pack.id }"
-              @click="selectNodePack(pack.id)"
             >
               <td>
                 <strong>{{ pack.displayName }}</strong>
-                <span>{{ pack.id }} / {{ pack.version }}</span>
+                <span v-if="pack.description !== '-'" class="catalog-description">{{ pack.description }}</span>
               </td>
-              <td>
-                <StatusBadge :tone="pack.statusTone">{{ pack.statusLabel }}</StatusBadge>
-                <span>{{ pack.category }}</span>
-              </td>
-              <td>{{ pack.nodeCount }}</td>
-              <td>{{ pack.dependencySummary }}</td>
+              <td class="catalog-secondary">{{ pack.version }}</td>
+              <td>{{ pack.state === 'unknown' ? '—' : t(pack.enabled ? 'customNodes.ui.enabled' : 'customNodes.status.disabled') }}</td>
+              <td><StatusBadge :tone="pack.statusTone">{{ pack.statusLabel }}</StatusBadge></td>
+              <td class="catalog-secondary">{{ pack.nodeCount }}</td>
+              <td><button type="button" class="catalog-link" @click="selectNodePack(pack.id)">{{ t('customNodes.ui.view') }}</button></td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <aside v-if="selectedNodePackRow" class="node-catalog-inspector" :aria-label="t('customNodes.tabs.packs')">
-          <div class="node-catalog-inspector__header">
-            <div>
-              <h2>{{ selectedNodePackRow.displayName }}</h2>
-              <p>{{ selectedNodePackRow.description }}</p>
-            </div>
-            <Button icon-only size="sm" variant="ghost" :aria-label="t('common.close')" @click="selectedNodePackId = null">
-              <X :size="17" />
-            </Button>
-          </div>
-
+      <PaginationControls v-if="filteredPacks.length" numbered :offset="offsets.packs" :limit="pageSize" :item-count="pagePacks.length" :total-count="filteredPacks.length"
+        @go="setOffset" @next="setOffset(offsets.packs + pageSize)" @previous="setOffset(offsets.packs - pageSize)" />
+      <SideDrawer plain :open="!!selectedNodePackRow" :title="t('customNodes.ui.packDetail')" :close-label="t('common.close')" panel-class="node-management-drawer" @close="selectedNodePackId = null">
+        <template v-if="selectedNodePackRow">
+          <div class="node-pack-heading"><h3>{{ selectedNodePackRow.displayName }}</h3><p v-if="selectedNodePackRow.description !== '-'" class="muted-note">{{ selectedNodePackRow.description }}</p></div>
+          <TabList variant="underline" :model-value="packTab" :tabs="packDetailTabs" :label="t('customNodes.ui.packDetail')" @update:model-value="packTab = $event" />
+          <InlineError :message="packDetailError || errorMessage" />
+          <div v-if="packTab === 'overview'" class="node-detail-panel__section">
           <StatusBadge :tone="selectedNodePackRow.statusTone">{{ selectedNodePackRow.statusLabel }}</StatusBadge>
 
-          <div class="node-pack-actions">
-            <Button size="sm" variant="secondary" :disabled="loading || actionKey !== null" @click="reloadCatalogFromLoader">
+          <dl class="detail-list">
+            <div v-for="item in selectedNodePackDetails.filter((item) => overviewKeys.includes(item.key))" :key="item.key">
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value }}</dd>
+            </div>
+          </dl>
+
+          <details class="node-catalog-inspector__runtime">
+            <summary>{{ t('customNodes.ui.technical') }}</summary>
+            <dl class="detail-list"><div v-for="item in selectedNodePackDetails.filter((item) => !overviewKeys.includes(item.key))" :key="item.key"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl>
+            <pre class="json-view custom-node-catalog__json">{{ formatJson(selectedNodePackRow.manifest) }}</pre>
+          </details>
+          </div>
+          <section v-else-if="packTab === 'versions'" class="node-detail-panel__section">
+            <h3>{{ t('customNodes.detail.versions') }}</h3>
+            <div v-if="selectedNodePackVersions.length" class="node-pack-version-list">
+              <article v-for="version in selectedNodePackVersions" :key="version.version">
+                <div>
+                  <strong>{{ version.version }}</strong>
+                  <StatusBadge :tone="version.active ? 'success' : 'neutral'">
+                    {{ version.active ? t('customNodes.status.active') : t('customNodes.status.available') }}
+                  </StatusBadge>
+                </div>
+                <span>{{ formatTimestamp(version.installed_at) }} / {{ version.installed_by }}</span>
+                <code>{{ shortHash(version.content_sha256) }}</code>
+                <Button
+                  v-if="!version.active && canWrite"
+                  size="sm"
+                  variant="secondary"
+                  :disabled="loading || actionKey !== null || operationPending"
+                  @click="beginChange({ action: 'rollback', node_pack_id: selectedNodePackRow.id, target_version: version.version, version: selectedNodePackRow.version })"
+                >
+                  <RotateCcw :size="14" />
+                  {{ t('customNodes.actions.rollback') }}
+                </Button>
+              </article>
+            </div>
+            <p v-else class="muted-note">{{ t('customNodes.messages.noVersions') }}</p>
+          </section>
+
+          <section v-else-if="packTab === 'dependencies'" class="node-detail-panel__section">
+            <h3>{{ t('customNodes.ui.requires') }}</h3>
+            <div v-if="selectedNodePackDependencies.length" class="dependency-list">
+              <article v-for="dependency in selectedNodePackDependencies" :key="dependency.key">
+                <strong>{{ dependency.nodePackId }}</strong>
+                <span>{{ dependency.versionRange }}</span>
+                <StatusBadge :tone="dependency.satisfied ? 'success' : 'warning'">
+                  {{ dependency.satisfied ? t('customNodes.status.available') : t('customNodes.status.missing') }}
+                </StatusBadge>
+              </article>
+            </div>
+            <p v-else class="muted-note">{{ t('customNodes.messages.noDependencies') }}</p>
+            <h3>{{ t('customNodes.ui.requiredBy') }}</h3>
+            <div v-if="reverseDependencies.length" class="dependency-list"><article v-for="dependency in reverseDependencies" :key="dependency.id"><strong>{{ dependency.name }}</strong><span>{{ dependency.range }}</span></article></div>
+            <p v-else class="muted-note">{{ t('customNodes.ui.noDependents') }}</p>
+          </section>
+
+          <section v-if="packTab === 'records'" class="node-detail-panel__section">
+            <h3>{{ t('customNodes.detail.logs') }}</h3>
+            <div v-if="selectedNodePackLogs.length" class="node-pack-log-list">
+              <article v-for="(log, index) in selectedNodePackLogs" :key="`${log.created_at}:${index}`">
+                <StatusBadge :tone="log.level === 'error' ? 'danger' : log.level === 'warning' ? 'warning' : 'neutral'">
+                  {{ log.level }}
+                </StatusBadge>
+                <div>
+                  <strong>{{ log.message }}</strong>
+                  <span>{{ log.created_at }}</span>
+                  <details class="node-catalog-inspector__runtime"><summary>{{ t('customNodes.ui.technical') }}</summary><pre class="json-view">{{ formatJson(log.details) }}</pre></details>
+                </div>
+              </article>
+            </div>
+            <p v-else class="muted-note">{{ t('customNodes.messages.noLogs') }}</p>
+          </section>
+
+          <section v-if="packTab === 'records'" class="node-detail-panel__section">
+            <h3>{{ t('customNodes.detail.audit') }}</h3>
+            <div v-if="selectedNodePackAudit.length" class="node-pack-log-list">
+              <article v-for="event in selectedNodePackAudit" :key="event.event_id">
+                <StatusBadge :tone="event.status === 'failed' ? 'danger' : 'success'">
+                  {{ event.action }}
+                </StatusBadge>
+                <div>
+                  <strong>{{ event.from_version || '-' }} → {{ event.to_version || '-' }}</strong>
+                  <span>{{ formatTimestamp(event.created_at) }} / {{ event.actor_id }}</span>
+                  <details class="node-catalog-inspector__runtime"><summary>{{ t('customNodes.ui.technical') }}</summary><pre class="json-view">{{ formatJson(event) }}</pre></details>
+                </div>
+              </article>
+            </div>
+            <p v-else class="muted-note">{{ t('customNodes.messages.noAudit') }}</p>
+          </section>
+
+        </template>
+        <template #footer>
+          <div v-if="selectedNodePackRow" class="node-pack-actions">
+            <Button v-if="canWrite" size="sm" variant="secondary" :disabled="loading || actionKey !== null || operationPending" @click="beginChange({ action: 'reload' })">
               <RefreshCw :size="15" />
               {{ t('customNodes.actions.reload') }}
             </Button>
@@ -264,130 +292,38 @@
               {{ t('customNodes.actions.validate') }}
             </Button>
             <Button
-              v-if="!selectedNodePackRow.enabled"
+              v-if="canWrite && selectedNodePackRow.state !== 'unknown' && !selectedNodePackRow.enabled"
               size="sm"
               variant="primary"
-              :disabled="loading || actionKey !== null"
-              @click="enableSelectedNodePack(selectedNodePackRow.id)"
+              :disabled="loading || actionKey !== null || operationPending"
+              @click="beginChange({ action: 'enable', node_pack_id: selectedNodePackRow.id, version: selectedNodePackRow.version })"
             >
               <Power :size="15" />
               {{ t('customNodes.actions.enable') }}
             </Button>
             <Button
-              v-else
+              v-else-if="canWrite && selectedNodePackRow.state !== 'unknown'"
               size="sm"
               variant="danger"
-              :disabled="loading || actionKey !== null"
-              @click="disableSelectedNodePack(selectedNodePackRow.id)"
+              :disabled="loading || actionKey !== null || operationPending"
+              @click="beginChange({ action: 'disable', node_pack_id: selectedNodePackRow.id, version: selectedNodePackRow.version })"
             >
               <PowerOff :size="15" />
               {{ t('customNodes.actions.disable') }}
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              :disabled="loading || actionKey !== null"
-              @click="showNodePackLogs(selectedNodePackRow.id)"
-            >
-              <ScrollText :size="15" />
-              {{ t('customNodes.actions.logs') }}
-            </Button>
           </div>
-
-          <dl class="detail-list">
-            <div v-for="item in selectedNodePackDetails" :key="item.key">
-              <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
-            </div>
-          </dl>
-
-          <section class="node-detail-panel__section">
-            <h3>{{ t('customNodes.detail.versions') }}</h3>
-            <div v-if="selectedNodePackVersions.length" class="node-pack-version-list">
-              <article v-for="version in selectedNodePackVersions" :key="version.version">
-                <div>
-                  <strong>{{ version.version }}</strong>
-                  <StatusBadge :tone="version.active ? 'success' : 'neutral'">
-                    {{ version.active ? t('customNodes.status.active') : t('customNodes.status.available') }}
-                  </StatusBadge>
-                </div>
-                <span>{{ formatTimestamp(version.installed_at) }} / {{ version.installed_by }}</span>
-                <code>{{ shortHash(version.content_sha256) }}</code>
-                <Button
-                  v-if="!version.active"
-                  size="sm"
-                  variant="secondary"
-                  :disabled="loading || actionKey !== null"
-                  @click="rollbackSelectedNodePack(selectedNodePackRow.id, version.version)"
-                >
-                  <RotateCcw :size="14" />
-                  {{ t('customNodes.actions.rollback') }}
-                </Button>
-              </article>
-            </div>
-            <p v-else class="muted-note">{{ t('customNodes.messages.noVersions') }}</p>
-          </section>
-
-          <section class="node-detail-panel__section">
-            <h3>{{ t('customNodes.detail.dependencies') }}</h3>
-            <div v-if="selectedNodePackDependencies.length" class="dependency-list">
-              <article v-for="dependency in selectedNodePackDependencies" :key="dependency.key">
-                <strong>{{ dependency.nodePackId }}</strong>
-                <span>{{ dependency.versionRange }}</span>
-                <StatusBadge :tone="dependency.satisfied ? 'success' : 'warning'">
-                  {{ dependency.satisfied ? t('customNodes.status.available') : t('customNodes.status.missing') }}
-                </StatusBadge>
-              </article>
-            </div>
-            <p v-else class="muted-note">{{ t('customNodes.messages.noDependencies') }}</p>
-          </section>
-
-          <section v-if="visibleLogsPackId === selectedNodePackRow.id" class="node-detail-panel__section">
-            <h3>{{ t('customNodes.detail.logs') }}</h3>
-            <div v-if="selectedNodePackLogs.length" class="node-pack-log-list">
-              <article v-for="(log, index) in selectedNodePackLogs" :key="`${log.created_at}:${index}`">
-                <StatusBadge :tone="log.level === 'error' ? 'danger' : log.level === 'warning' ? 'warning' : 'neutral'">
-                  {{ log.level }}
-                </StatusBadge>
-                <div>
-                  <strong>{{ log.message }}</strong>
-                  <span>{{ log.created_at }}</span>
-                  <small>{{ formatJson(log.details) }}</small>
-                </div>
-              </article>
-            </div>
-            <p v-else class="muted-note">{{ t('customNodes.messages.noLogs') }}</p>
-          </section>
-
-          <section class="node-detail-panel__section">
-            <h3>{{ t('customNodes.detail.audit') }}</h3>
-            <div v-if="selectedNodePackAudit.length" class="node-pack-log-list">
-              <article v-for="event in selectedNodePackAudit" :key="event.event_id">
-                <StatusBadge :tone="event.status === 'failed' ? 'danger' : 'success'">
-                  {{ event.action }}
-                </StatusBadge>
-                <div>
-                  <strong>{{ event.from_version || '-' }} → {{ event.to_version || '-' }}</strong>
-                  <span>{{ formatTimestamp(event.created_at) }} / {{ event.actor_id }}</span>
-                  <small v-if="event.source_file_name">{{ event.source_file_name }}</small>
-                </div>
-              </article>
-            </div>
-            <p v-else class="muted-note">{{ t('customNodes.messages.noAudit') }}</p>
-          </section>
-
-          <details class="node-catalog-inspector__runtime">
-            <summary>{{ t('customNodes.detail.manifestJson') }}</summary>
-            <pre class="json-view custom-node-catalog__json">{{ formatJson(selectedNodePackRow.manifest) }}</pre>
-          </details>
-      </aside>
+        </template>
+      </SideDrawer>
     </section>
 
     <section v-else class="node-diagnostics-workbench">
+      <div class="catalog-toolbar">
+        <label class="input-with-icon catalog-toolbar__search"><Search :size="16" /><input v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.ui.searchIssues')" /></label>
+        <SelectField :aria-label="t('customNodes.columns.status')" :model-value="issueFilter" :options="severityOptions" @update:model-value="issueFilter = selectValue($event)" />
+      </div>
       <EmptyState
-        v-if="diagnosticIssues.length === 0"
-        :title="t('customNodes.messages.noIssuesTitle')"
-        :description="t('customNodes.messages.noIssuesDescription')"
+        v-if="!filteredIssues.length"
+        :title="t(diagnosticIssues.length ? 'customNodes.ui.noMatches' : 'customNodes.messages.noIssuesTitle')"
       />
 
       <div v-else class="resource-table node-diagnostics-workbench__table">
@@ -397,27 +333,47 @@
               <th>{{ t('customNodes.columns.status') }}</th>
               <th>{{ t('customNodes.columns.pack') }}</th>
               <th>{{ t('customNodes.columns.issue') }}</th>
-              <th>{{ t('customNodes.columns.detail') }}</th>
+              <th class="catalog-secondary">{{ t('customNodes.ui.checkedAt') }}</th><th>{{ t('customNodes.ui.actions') }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="issue in diagnosticIssues" :key="issue.id">
+            <tr v-for="issue in pageIssues" :key="issue.id">
               <td><StatusBadge :tone="issue.tone">{{ issue.level }}</StatusBadge></td>
-              <td>{{ issue.packId }}</td>
+              <td>{{ nodePacks.find((pack) => pack.id === issue.packId)?.displayName ?? issue.packId }}</td>
               <td>{{ issue.title }}</td>
-              <td>{{ issue.detail }}</td>
+              <td class="catalog-secondary">{{ formatTimestamp(nodePackStatus?.generated_at || '') }}</td>
+              <td><button type="button" class="catalog-link" @click="selectedIssue = issue; copyStatus = ''">{{ t('customNodes.ui.view') }}</button></td>
             </tr>
           </tbody>
         </table>
       </div>
+      <PaginationControls v-if="filteredIssues.length" numbered :offset="offsets.diagnostics" :limit="pageSize" :item-count="pageIssues.length" :total-count="filteredIssues.length"
+        @go="setOffset" @next="setOffset(offsets.diagnostics + pageSize)" @previous="setOffset(offsets.diagnostics - pageSize)" />
+      <SideDrawer plain :open="!!selectedIssue" :title="t('customNodes.ui.issueDetail')" :close-label="t('common.close')" @close="selectedIssue = null">
+        <template v-if="selectedIssue">
+          <h3>{{ selectedIssue.title }}</h3>
+          <p>{{ selectedIssue.packId }}</p>
+          <InlineError :message="errorMessage" />
+          <details class="node-catalog-inspector__runtime"><summary>{{ t('customNodes.ui.technical') }}</summary><p>{{ selectedIssue.detail }}</p></details>
+          <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
+        </template>
+        <template #footer>
+          <div v-if="selectedIssue" class="node-pack-actions">
+            <Button size="sm" variant="secondary" @click="copyIssue">{{ t('customNodes.ui.copy') }}</Button>
+            <Button size="sm" variant="secondary" :disabled="!nodePacks.some((pack) => pack.id === selectedIssue?.packId)" @click="openIssuePack">{{ t(selectedIssue.dependencyIssue ? 'customNodes.ui.dependencies' : 'customNodes.ui.viewPack') }}</Button>
+            <Button size="sm" variant="primary" :disabled="actionKey !== null || !nodePacks.some((pack) => pack.id === selectedIssue?.packId)" @click="validateSelectedNodePack(selectedIssue.packId)">{{ t('customNodes.actions.validate') }}</Button>
+          </div>
+        </template>
+      </SideDrawer>
     </section>
+    </template>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
-import { computed, defineComponent, h, onMounted, ref, watch, type PropType } from 'vue'
-import { CircleCheck, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, ScrollText, Search, Upload, X } from '@lucide/vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { CircleCheck, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Search, Upload } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import type { SupportedLocale } from '@/platform/i18n'
@@ -425,23 +381,15 @@ import { getWorkflowNodeCatalog } from '@/workflows/workflow-editor/services/nod
 import {
   resolveNodeDefinitionDescription,
   resolveNodeDefinitionDisplayName,
-  resolveNodeParameterDescription,
-  resolveNodeParameterDisplayName,
-  resolveNodePortDescription,
 } from '@/workflows/workflow-editor/node-definition-localization'
 import {
-  disableNodePack,
-  enableNodePack,
   getNodePackLogs,
   getNodePackAudit,
   getNodePackStatus,
   getNodePackVersions,
-  installNodePack,
-  reloadNodePacks,
-  rollbackNodePack,
   validateNodePack,
   type NodePackAuditRecord,
-  type NodePackLifecycleResponse,
+  type NodePackChange,
   type NodePackStatusItem,
   type NodePackStatusLog,
   type NodePackStatusResponse,
@@ -449,8 +397,6 @@ import {
 } from '../services/node-pack-status.service'
 import type {
   NodeDefinition,
-  NodeParameterUiField,
-  NodePortDefinition,
   WorkflowNodeCatalogResponse,
   WorkflowNodePackManifest,
 } from '@/workflows/workflow-editor/types'
@@ -460,6 +406,12 @@ import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
+import { useSessionStore } from '@/app/stores/session.store'
+import { ApiError } from '@/shared/api/error'
+import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
+import NodeCatalogDetail from './NodeCatalogDetail.vue'
+import NodePackChangeDrawer from './NodePackChangeDrawer.vue'
 
 type SelectValue = string | number | boolean | null
 type CatalogTabId = 'nodes' | 'packs' | 'diagnostics'
@@ -511,56 +463,82 @@ interface NodePackStatusRow {
 interface CatalogTabItem {
   id: CatalogTabId
   label: string
-  count: number
+  count?: number
 }
 
 interface DiagnosticIssue {
   id: string
   packId: string
   level: string
+  severity: string
   tone: BadgeTone
   title: string
   detail: string
+  dependencyIssue: boolean
 }
-
-const PortList = defineComponent({
-  props: {
-    ports: {
-      type: Array as PropType<NodePortDefinition[]>,
-      required: true,
-    },
-  },
-  setup(props) {
-    const { t, locale } = useI18n()
-    const currentLocale = computed(() => (typeof locale.value === 'string' ? locale.value : 'en-US') as SupportedLocale)
-    return () =>
-      props.ports.length === 0
-        ? h('p', { class: 'muted-note' }, '-')
-        : h(
-            'div',
-            { class: 'port-list' },
-            props.ports.map((port) =>
-              h('article', { key: port.name }, [
-                h('strong', port.name),
-                h('span', `${port.payload_type_id} / ${port.required ? t('customNodes.required') : t('customNodes.optional')}`),
-                resolveNodePortDescription(port, currentLocale.value) ? h('p', resolveNodePortDescription(port, currentLocale.value)) : null,
-                h('small', port.required ? t('customNodes.required') : t('customNodes.optional')),
-              ]),
-            ),
-          )
-  },
-})
 
 const { t, locale } = useI18n()
 const currentLocale = computed(() => (typeof locale.value === 'string' ? locale.value : 'en-US') as SupportedLocale)
+const packTab = ref('overview')
+const packFilter = ref('all')
+const issueFilter = ref('all')
+const selectedIssue = ref<DiagnosticIssue | null>(null)
+const copyStatus = ref('')
+const packDetailError = ref('')
+const overviewKeys = ['version', 'status', 'enabled', 'node-count', 'timeout', 'compatibility']
 const catalog = ref<WorkflowNodeCatalogResponse | null>(null)
 const nodePackStatus = ref<NodePackStatusResponse | null>(null)
 const loading = ref(false)
 const actionKey = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
-const keyword = ref('')
+const session = useSessionStore()
+const canRead = computed(() => session.hasScopes(['workflows:read']))
+const canWrite = computed(() => session.hasScopes(['workflows:write']))
+const denied = ref(false)
+const search = reactive({ nodes: '', packs: '', diagnostics: '' })
+const keyword = computed({ get: () => search[activeTab.value], set: (value) => { search[activeTab.value] = value } })
+const offsets = reactive({ nodes: 0, packs: 0, diagnostics: 0 })
+const pageSize = 20
+const pageSection = ref<HTMLElement | null>(null)
+const tabScroll = { nodes: 0, packs: 0, diagnostics: 0 }
+const stale = reactive({ nodes: false, packs: false })
+const checked = reactive({ nodes: '', packs: '' })
+let readGeneration = 0
+const readKey = computed(() => activeTab.value === 'nodes' ? 'nodes' : 'packs')
+const ready = computed(() => readKey.value === 'nodes' ? !!catalog.value : !!nodePackStatus.value)
+function scrollOwner(): Element | null {
+  const table = pageSection.value?.querySelector('.custom-node-catalog__table, .node-pack-workbench__table, .node-diagnostics-workbench__table')
+  if (table) return table
+  let parent = pageSection.value?.parentElement
+  while (parent && !/(auto|scroll)/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement
+  return parent ?? document.scrollingElement
+}
+function setOffset(offset: number): void {
+  offsets[activeTab.value] = offset
+  scrollOwner()?.scrollTo?.({ top: 0 })
+}
+function categoryLabel(category: string): string {
+  return catalog.value?.palette_groups.find((group) => group.category === category)?.display_name
+    || category.split('.').filter(Boolean).map((part) => part.replaceAll('-', ' ')).join(' / ') || '—'
+}
 const runtimeKindFilter = ref('all')
 const sourceFilter = ref('all')
+const advancedDetails = ref<HTMLDetailsElement | null>(null)
+const draftFilters = reactive({ pack: 'all', port: 'all', capability: 'all', runtime: 'all' })
+function selectValue(value: SelectValue): string { return typeof value === 'string' ? value : 'all' }
+function resetFilterDraft(): void {
+  if (advancedDetails.value?.open) Object.assign(draftFilters, { pack: nodePackFilter.value, port: payloadFilter.value, capability: capabilityFilter.value, runtime: runtimeKindFilter.value })
+}
+function closeAdvanced(): void {
+  if (advancedDetails.value) advancedDetails.value.open = false
+}
+function applyAdvanced(): void {
+  nodePackFilter.value = draftFilters.pack
+  payloadFilter.value = draftFilters.port
+  capabilityFilter.value = draftFilters.capability
+  runtimeKindFilter.value = draftFilters.runtime
+  closeAdvanced()
+}
 const categoryFilter = ref('all')
 const nodePackFilter = ref('all')
 const payloadFilter = ref('all')
@@ -568,11 +546,28 @@ const capabilityFilter = ref('all')
 const activeTab = ref<CatalogTabId>('nodes')
 const selectedNode = ref<NodeDefinition | null>(null)
 const selectedNodePackId = ref<string | null>(null)
-const visibleLogsPackId = ref<string | null>(null)
 const selectedNodePackLogs = ref<NodePackStatusLog[]>([])
 const selectedNodePackVersions = ref<NodePackVersion[]>([])
 const selectedNodePackAudit = ref<NodePackAuditRecord[]>([])
-const installArchiveInput = ref<HTMLInputElement | null>(null)
+type ChangeIntent = NodePackChange & { version?: string }
+const changeIntent = ref<ChangeIntent | null>(null)
+const changeDrawer = ref<InstanceType<typeof NodePackChangeDrawer> | null>(null)
+const operationPending = ref(false)
+const operationAvailable = ref(false)
+const operationStorageKey = computed(() => session.currentUser?.principal_id ? 'amvision.node-pack-operation.' + session.currentUser.principal_id : '')
+const packNames = computed(() => Object.fromEntries(nodePacks.value.map((pack) => [pack.id, pack.displayName])))
+function beginChange(intent: ChangeIntent): void {
+  if (!canWrite.value || operationPending.value) return
+  changeIntent.value = intent
+}
+async function refreshAfterChange(): Promise<void> {
+  await loadCatalog()
+  if (selectedNodePackId.value) await loadSelectedNodePackLifecycle(selectedNodePackId.value)
+}
+function showDiagnostics(): void {
+  selectedNodePackId.value = null
+  void selectTab('diagnostics')
+}
 
 const allNodes = computed(() => catalog.value?.node_definitions ?? [])
 const runtimeKindOptions = computed(() => {
@@ -590,7 +585,7 @@ const categoryOptions = computed(() => [
   { label: t('customNodes.filterOptions.all'), value: 'all' },
   ...Array.from(new Set(allNodes.value.map((node) => node.category).filter(Boolean)))
     .sort((left, right) => left.localeCompare(right))
-    .map((category) => ({ label: category, value: category })),
+    .map((category) => ({ label: categoryLabel(category), value: category })),
 ])
 const payloadTypes = computed(() => catalog.value?.payload_contracts ?? [])
 const capabilityTags = computed(() =>
@@ -638,22 +633,67 @@ const capabilityOptions = computed(() => [
 ])
 const activeFilterCount = computed(
   () =>
-    [sourceFilter, categoryFilter, nodePackFilter, payloadFilter, capabilityFilter, runtimeKindFilter].filter(
+    [nodePackFilter, payloadFilter, capabilityFilter, runtimeKindFilter].filter(
       (filter) => filter.value !== 'all',
     ).length,
 )
+const appliedFilters = computed(() => [
+  { value: nodePackFilter, options: nodePackOptions.value },
+  { value: payloadFilter, options: payloadOptions.value },
+  { value: capabilityFilter, options: capabilityOptions.value },
+  { value: runtimeKindFilter, options: runtimeKindOptions.value },
+].filter(({ value }) => value.value !== 'all').map(({ value, options }) => ({
+  label: options.find((option) => option.value === value.value)?.label ?? value.value,
+  clear: () => { value.value = 'all' },
+})))
 const nodePackRows = computed<NodePackStatusRow[]>(() =>
   nodePacks.value.map((pack) => buildNodePackStatusRow(pack)).sort((left, right) => left.displayName.localeCompare(right.displayName)),
 )
 const diagnosticIssues = computed<DiagnosticIssue[]>(() => buildDiagnosticIssues())
+const packDetailTabs = computed(() => ['overview', 'versions', 'dependencies', 'records'].map((id) => ({ id, label: t('customNodes.ui.' + id) })))
+const packStateOptions = computed(() => [
+  { value: 'all', label: t('customNodes.filterOptions.all') },
+  ...['loaded', 'disabled', 'failed'].map((value) => ({ value, label: t('customNodes.status.' + value) })),
+])
+const severityOptions = computed(() => [
+  { value: 'all', label: t('customNodes.filterOptions.all') },
+  ...['error', 'warning'].map((value) => ({ value, label: t('customNodes.ui.' + value) })),
+])
+const filteredPacks = computed(() => nodePackRows.value.filter((pack) =>
+  (packFilter.value === 'all' || pack.state === packFilter.value) &&
+  [pack.displayName, pack.id, pack.description].join(' ').toLowerCase().includes(search.packs.trim().toLowerCase()),
+))
+const filteredIssues = computed(() => diagnosticIssues.value.filter((issue) =>
+  (issueFilter.value === 'all' || issue.severity === issueFilter.value) &&
+  [issue.title, issue.packId].join(' ').toLowerCase().includes(search.diagnostics.trim().toLowerCase()),
+))
+const pagePacks = computed(() => filteredPacks.value.slice(offsets.packs, offsets.packs + pageSize))
+const pageIssues = computed(() => filteredIssues.value.slice(offsets.diagnostics, offsets.diagnostics + pageSize))
+watch([() => search.packs, packFilter], () => { offsets.packs = 0 })
+watch([() => search.diagnostics, issueFilter], () => { offsets.diagnostics = 0 })
+watch([filteredPacks, filteredIssues], ([packs, issues]) => {
+  offsets.packs = Math.min(offsets.packs, Math.floor(Math.max(0, packs.length - 1) / pageSize) * pageSize)
+  offsets.diagnostics = Math.min(offsets.diagnostics, Math.floor(Math.max(0, issues.length - 1) / pageSize) * pageSize)
+})
+const reverseDependencies = computed(() => nodePackRows.value.flatMap((pack) =>
+  pack.dependencies.filter((dependency) => dependency.nodePackId === selectedNodePackId.value)
+    .map((dependency) => ({ id: pack.id, name: pack.displayName, range: dependency.versionRange })),
+))
+async function copyIssue(): Promise<void> {
+  if (!selectedIssue.value) return
+  try {
+    await navigator.clipboard.writeText([selectedIssue.value.title, selectedIssue.value.detail].join('\n'))
+    copyStatus.value = t('customNodes.ui.copied')
+  } catch { copyStatus.value = t('customNodes.ui.copyFailed') }
+}
 const tabs = computed<CatalogTabItem[]>(() => [
-  { id: 'nodes', label: t('customNodes.tabs.nodes'), count: allNodes.value.length },
-  { id: 'packs', label: t('customNodes.tabs.packs'), count: nodePackRows.value.length },
-  { id: 'diagnostics', label: t('customNodes.tabs.diagnostics'), count: diagnosticIssues.value.length },
+  { id: 'nodes', label: t('customNodes.tabs.nodes'), count: catalog.value ? allNodes.value.length : undefined },
+  { id: 'packs', label: t('customNodes.tabs.packs'), count: nodePackStatus.value ? nodePackRows.value.length : undefined },
+  { id: 'diagnostics', label: t('customNodes.tabs.diagnostics'), count: nodePackStatus.value ? diagnosticIssues.value.length : undefined },
 ])
 
 const filteredNodes = computed(() => {
-  const normalizedKeyword = keyword.value.trim().toLowerCase()
+  const normalizedKeyword = search.nodes.trim().toLowerCase()
   return allNodes.value.filter((node) => {
     if (runtimeKindFilter.value !== 'all' && node.runtime_kind !== runtimeKindFilter.value) return false
     if (sourceFilter.value !== 'all' && node.implementation_kind !== sourceFilter.value) return false
@@ -669,6 +709,7 @@ const filteredNodes = computed(() => {
     return [
       node.node_type_id,
       readNodeDisplayName(node),
+      categoryLabel(node.category),
       node.category,
       readNodeDescription(node),
       node.node_pack_id ?? '',
@@ -683,7 +724,9 @@ const filteredNodes = computed(() => {
   })
 })
 
-const parameterFields = computed<NodeParameterUiField[]>(() => selectedNode.value?.parameter_ui_schema?.fields ?? [])
+const pageNodes = computed(() => filteredNodes.value.slice(offsets.nodes, offsets.nodes + pageSize))
+watch([() => search.nodes, sourceFilter, categoryFilter, nodePackFilter, payloadFilter, capabilityFilter, runtimeKindFilter], () => { offsets.nodes = 0 })
+watch(filteredNodes, (nodes) => { offsets.nodes = Math.min(offsets.nodes, Math.floor(Math.max(0, nodes.length - 1) / pageSize) * pageSize) })
 const selectedNodePackRow = computed(() => {
   if (!selectedNodePackId.value) return null
   return nodePackRows.value.find((pack) => pack.id === selectedNodePackId.value) ?? null
@@ -697,7 +740,9 @@ const selectedNodePackDetails = computed<NodePackDetailItem[]>(() => {
     { key: 'version', label: t('customNodes.fields.version'), value: row.version },
     { key: 'category', label: t('customNodes.fields.category'), value: row.category },
     { key: 'status', label: t('customNodes.fields.loadStatus'), value: row.statusLabel },
-    { key: 'enabled', label: t('customNodes.fields.enabledByDefault'), value: formatBoolean(row.enabled) },
+    { key: 'enabled', label: t('customNodes.ui.enabledState'), value: row.state === 'unknown' ? '—' : t(row.enabled ? 'customNodes.ui.enabled' : 'customNodes.status.disabled') },
+    { key: 'timeout', label: t('customNodes.ui.timeout'), value: formatTimeout(row.manifest?.timeout) },
+    { key: 'compatibility', label: t('customNodes.ui.compatibility'), value: formatCompatibility(row.manifest?.compatibility) },
     { key: 'node-count', label: t('customNodes.fields.nodeCount'), value: String(row.nodeCount) },
     { key: 'source-dir', label: t('customNodes.fields.sourceDir'), value: row.sourceDir },
     { key: 'manifest-path', label: t('customNodes.fields.manifestPath'), value: row.manifestPath },
@@ -709,9 +754,23 @@ const selectedNodePackDetails = computed<NodePackDetailItem[]>(() => {
   ]
 })
 
-onMounted(() => {
-  void loadCatalog()
+onMounted(() => { if (canRead.value) void loadCatalog() })
+watch(canRead, (allowed) => {
+  if (allowed) { denied.value = false; void loadCatalog() }
+  else clearReadAccess()
 })
+function clearReadAccess(): void {
+  readGeneration++
+  loading.value = false
+  catalog.value = null
+  nodePackStatus.value = null
+  selectedNode.value = null
+  selectedNodePackId.value = null
+  selectedIssue.value = null
+  changeIntent.value = null
+  operationPending.value = false
+  operationAvailable.value = false
+}
 
 watch(filteredNodes, (nodes) => {
   if (selectedNode.value && !nodes.some((node) => node.node_type_id === selectedNode.value?.node_type_id)) {
@@ -732,7 +791,8 @@ watch(nodePackRows, (rows) => {
 })
 
 watch(selectedNodePackId, (packId) => {
-  visibleLogsPackId.value = null
+  packTab.value = 'overview'
+  packDetailError.value = ''
   selectedNodePackLogs.value = []
   selectedNodePackVersions.value = []
   selectedNodePackAudit.value = []
@@ -740,58 +800,42 @@ watch(selectedNodePackId, (packId) => {
 })
 
 async function loadCatalog(): Promise<void> {
+  const generation = ++readGeneration
   loading.value = true
   errorMessage.value = null
-  try {
-    const [catalogResponse, statusResponse] = await Promise.all([getWorkflowNodeCatalog({}), getNodePackStatus()])
-    catalog.value = catalogResponse
-    nodePackStatus.value = statusResponse
-    selectedNode.value = null
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.loadFailed')
-  } finally {
-    loading.value = false
+  async function read<T>(key: 'nodes' | 'packs', request: Promise<T>, save: (value: T) => void): Promise<void> {
+    try {
+      const result = await request
+      if (generation !== readGeneration || !canRead.value) return
+      save(result)
+      checked[key] = new Date().toISOString()
+      stale[key] = false
+    } catch (error) {
+      if (generation !== readGeneration) return
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        denied.value = true
+        clearReadAccess()
+      } else stale[key] = true
+    }
   }
-}
-
-async function reloadCatalogFromLoader(): Promise<void> {
-  await runNodePackAction('reload', async () => reloadNodePacks())
+  await Promise.all([
+    read('nodes', getWorkflowNodeCatalog({ resolveParameterUi: false }), (value) => { catalog.value = value }),
+    read('packs', getNodePackStatus(), (value) => { nodePackStatus.value = value }),
+  ])
+  if (generation === readGeneration) loading.value = false
 }
 
 async function validateSelectedNodePack(packId: string): Promise<void> {
-  await runNodePackAction(`validate:${packId}`, async () => validateNodePack(packId))
-}
-
-async function enableSelectedNodePack(packId: string): Promise<void> {
-  await runNodePackAction(`enable:${packId}`, async () => enableNodePack(packId))
-}
-
-async function disableSelectedNodePack(packId: string): Promise<void> {
-  await runNodePackAction(`disable:${packId}`, async () => disableNodePack(packId))
-}
-
-async function showNodePackLogs(packId: string): Promise<void> {
-  actionKey.value = `logs:${packId}`
-  errorMessage.value = null
-  try {
-    selectedNodePackLogs.value = await getNodePackLogs(packId)
-    visibleLogsPackId.value = packId
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.actionFailed')
-  } finally {
-    actionKey.value = null
-  }
+  await runNodePackAction('validate:' + packId, () => validateNodePack(packId))
+  if (selectedNodePackId.value === packId) await loadSelectedNodePackLifecycle(packId)
 }
 
 async function runNodePackAction(action: string, runner: () => Promise<NodePackStatusResponse>): Promise<void> {
   actionKey.value = action
   errorMessage.value = null
   try {
-    nodePackStatus.value = await runner()
-    const [catalogResponse, statusResponse] = await Promise.all([getWorkflowNodeCatalog({}), getNodePackStatus()])
-    catalog.value = catalogResponse
-    nodePackStatus.value = statusResponse
-    selectedNode.value = null
+    await runner()
+    await loadCatalog()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.actionFailed')
   } finally {
@@ -803,51 +847,15 @@ function selectNode(node: NodeDefinition): void {
   selectedNode.value = node
 }
 
-function chooseInstallArchive(): void {
-  installArchiveInput.value?.click()
-}
-
-async function installSelectedArchive(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const packageFile = input.files?.[0]
-  input.value = ''
-  if (!packageFile) return
-  await runNodePackLifecycleAction('install', async () => installNodePack(packageFile, true))
-}
-
-async function rollbackSelectedNodePack(packId: string, version: string): Promise<void> {
-  if (!window.confirm(t('customNodes.messages.confirmRollback', { version }))) return
-  await runNodePackLifecycleAction(`rollback:${packId}:${version}`, async () => rollbackNodePack(packId, version))
-}
-
 async function loadSelectedNodePackLifecycle(packId: string): Promise<void> {
   try {
-    const [versions, audit] = await Promise.all([getNodePackVersions(packId), getNodePackAudit(packId)])
+    const [versions, audit, logs] = await Promise.all([getNodePackVersions(packId), getNodePackAudit(packId), getNodePackLogs(packId)])
     if (selectedNodePackId.value !== packId) return
     selectedNodePackVersions.value = versions
     selectedNodePackAudit.value = audit
+    selectedNodePackLogs.value = logs
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.lifecycleLoadFailed')
-  }
-}
-
-async function runNodePackLifecycleAction(
-  action: string,
-  runner: () => Promise<NodePackLifecycleResponse>,
-): Promise<void> {
-  actionKey.value = action
-  errorMessage.value = null
-  try {
-    const result = await runner()
-    nodePackStatus.value = result.status
-    catalog.value = await getWorkflowNodeCatalog({})
-    selectedNode.value = null
-    selectedNodePackId.value = result.node_pack_id
-    await loadSelectedNodePackLifecycle(result.node_pack_id)
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.actionFailed')
-  } finally {
-    actionKey.value = null
+    if (selectedNodePackId.value === packId) packDetailError.value = error instanceof Error ? error.message : t('customNodes.messages.lifecycleLoadFailed')
   }
 }
 
@@ -855,11 +863,28 @@ function closeNodeDetails(): void {
   selectedNode.value = null
 }
 
-function selectTab(tabId: string): void {
-  if (tabId === 'nodes' || tabId === 'packs' || tabId === 'diagnostics') {
-    activeTab.value = tabId
-    selectedNode.value = null
-    selectedNodePackId.value = null
+async function selectTab(tabId: string): Promise<void> {
+  if (tabId !== 'nodes' && tabId !== 'packs' && tabId !== 'diagnostics') return
+  tabScroll[activeTab.value] = scrollOwner()?.scrollTop ?? 0
+  activeTab.value = tabId
+  await nextTick()
+  scrollOwner()?.scrollTo?.({ top: tabScroll[tabId] })
+}
+
+async function openRelatedPack(packId: string): Promise<void> {
+  selectedNode.value = null
+  selectedIssue.value = null
+  await selectTab('packs')
+  selectNodePack(packId)
+}
+
+async function openIssuePack(): Promise<void> {
+  const issue = selectedIssue.value
+  if (!issue) return
+  await openRelatedPack(issue.packId)
+  if (issue.dependencyIssue) {
+    await nextTick()
+    packTab.value = 'dependencies'
   }
 }
 
@@ -867,9 +892,6 @@ function selectNodePack(packId: string): void {
   selectedNodePackId.value = packId
 }
 
-function setRuntimeKindFilter(value: SelectValue): void {
-  runtimeKindFilter.value = typeof value === 'string' ? value : 'all'
-}
 
 function setSourceFilter(value: SelectValue): void {
   sourceFilter.value = typeof value === 'string' ? value : 'all'
@@ -879,21 +901,10 @@ function setCategoryFilter(value: SelectValue): void {
   categoryFilter.value = typeof value === 'string' ? value : 'all'
 }
 
-function setNodePackFilter(value: SelectValue): void {
-  nodePackFilter.value = typeof value === 'string' ? value : 'all'
-}
 
-function setPayloadFilter(value: SelectValue): void {
-  payloadFilter.value = typeof value === 'string' ? value : 'all'
-}
 
-function setCapabilityFilter(value: SelectValue): void {
-  capabilityFilter.value = typeof value === 'string' ? value : 'all'
-}
 
 function clearNodeFilters(): void {
-  sourceFilter.value = 'all'
-  categoryFilter.value = 'all'
   nodePackFilter.value = 'all'
   payloadFilter.value = 'all'
   capabilityFilter.value = 'all'
@@ -901,7 +912,7 @@ function clearNodeFilters(): void {
 }
 
 function readNodeSource(node: NodeDefinition): string {
-  if (node.node_pack_id) return node.node_pack_id
+  if (node.node_pack_id) return nodePacks.value.find((pack) => pack.id === node.node_pack_id)?.displayName ?? node.node_pack_id
   return node.implementation_kind === 'custom-node' ? t('customNodes.sourceOptions.custom') : t('customNodes.sourceOptions.core')
 }
 
@@ -915,7 +926,7 @@ function buildNodePackStatusRow(pack: NodePackOption): NodePackStatusRow {
   const nodeCount = statusItem?.node_count ?? countByPack(pack.id)
   const dependencies = statusItem ? readStatusDependencies(statusItem) : manifest ? readManifestDependencies(manifest) : []
   const statusTone = getNodePackStatusTone(statusItem)
-  const statusLabel = getNodePackStatusLabel(statusItem, manifest, dependencies, nodeCount)
+  const statusLabel = getNodePackStatusLabel(statusItem)
   return {
     id: pack.id,
     displayName: statusItem?.display_name || pack.displayName,
@@ -945,14 +956,16 @@ function buildNodePackStatusRow(pack: NodePackOption): NodePackStatusRow {
 function buildDiagnosticIssues(): DiagnosticIssue[] {
   const issues: DiagnosticIssue[] = []
   for (const pack of nodePackRows.value) {
-    for (const issue of pack.issues) {
+    for (const [index, issue] of pack.issues.entries()) {
       issues.push({
-        id: `${pack.id}:${issue.code}`,
+        id: pack.id + ':' + issue.code + ':' + index,
         packId: pack.id,
-        level: issue.severity,
+        severity: issue.severity,
+        level: issue.severity === "error" ? t("customNodes.ui.error") : t("customNodes.ui.warning"),
         tone: issue.severity === 'error' ? 'danger' : issue.severity === 'warning' ? 'warning' : 'neutral',
         title: issue.message,
         detail: formatIssueDetails(issue.details),
+        dependencyIssue: issue.code === 'dependency_unsatisfied',
       })
     }
   }
@@ -983,22 +996,11 @@ function getNodePackStatusTone(statusItem: NodePackStatusItem | null): BadgeTone
   return 'success'
 }
 
-function getNodePackStatusLabel(
-  statusItem: NodePackStatusItem | null,
-  manifest: WorkflowNodePackManifest | null,
-  dependencies: NodePackDependency[],
-  nodeCount: number,
-): string {
+function getNodePackStatusLabel(statusItem: NodePackStatusItem | null): string {
   if (statusItem?.state === 'failed') return t('customNodes.status.failed')
   if (statusItem?.state === 'disabled') return t('customNodes.status.disabled')
-  if (statusItem?.state === 'loaded') {
-    if (statusItem.issues.some((issue) => issue.severity === 'warning')) return t('customNodes.status.warning')
-    return t('customNodes.status.loaded')
-  }
-  if (!manifest) return t('customNodes.status.manifestMissing')
-  if (dependencies.some((dependency) => !dependency.satisfied)) return t('customNodes.status.dependencyMissing')
-  if (nodeCount === 0) return t('customNodes.status.noNodes')
-  return t('customNodes.status.loaded')
+  if (statusItem?.state === 'loaded') return t('customNodes.status.loaded')
+  return t('customNodes.ui.unknown')
 }
 
 function formatIssueDetails(details: Record<string, unknown>): string {
@@ -1025,14 +1027,6 @@ function readNodeDisplayName(node: NodeDefinition): string {
 
 function readNodeDescription(node: NodeDefinition): string {
   return resolveNodeDefinitionDescription(node, currentLocale.value)
-}
-
-function readParameterDisplayName(field: NodeParameterUiField): string {
-  return resolveNodeParameterDisplayName(field, currentLocale.value)
-}
-
-function readParameterDescription(field: NodeParameterUiField): string {
-  return resolveNodeParameterDescription(field, currentLocale.value)
 }
 
 function formatValue(value: unknown): string {
@@ -1084,14 +1078,14 @@ function readManifestDependencies(source: WorkflowNodePackManifest): NodePackDep
 }
 
 function buildDependency(nodePackId: string, versionRange: string, index: number): NodePackDependency {
-  const installed = nodePacks.value.some((pack) => pack.id === nodePackId)
+  const status = findNodePackStatus(nodePackId)
   return {
     key: `${nodePackId}:${index}`,
     nodePackId,
     versionRange,
-    installed,
-    enabled: installed,
-    satisfied: installed,
+    installed: status !== null,
+    enabled: status?.enabled ?? false,
+    satisfied: false,
   }
 }
 
@@ -1105,10 +1099,21 @@ function stringValue(value: unknown): string {
   return formatListValue(value)
 }
 
-function formatBoolean(value: unknown): string {
-  if (value === true) return t('settingsDiagnostics.status.yes')
-  if (value === false) return t('settingsDiagnostics.status.no')
-  return '-'
+function formatTimeout(value: unknown): string {
+  if (typeof value !== 'object' || value === null) return '—'
+  const policy = value as { defaultSeconds?: unknown; maxSeconds?: unknown }
+  if (typeof policy.defaultSeconds !== 'number') return '—'
+  const result = policy.defaultSeconds + ' s'
+  return typeof policy.maxSeconds === 'number' && policy.maxSeconds !== policy.defaultSeconds
+    ? result + ' / ≤ ' + policy.maxSeconds + ' s'
+    : result
+}
+
+function formatCompatibility(value: unknown): string {
+  if (typeof value !== 'object' || value === null) return '—'
+  const range = value as { api?: unknown; runtime?: unknown }
+  return [typeof range.api === 'string' ? 'API ' + range.api : '', typeof range.runtime === 'string' ? 'Python ' + range.runtime : '']
+    .filter(Boolean).join(' · ') || '—'
 }
 
 function formatListValue(value: unknown): string {
@@ -1125,3 +1130,125 @@ function formatListValue(value: unknown): string {
   return String(value)
 }
 </script>
+
+<style scoped>
+.custom-node-catalog__navigation {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--am-border);
+  box-shadow: none;
+}
+.custom-node-catalog__navigation :deep(.local-tabs) { border-bottom: 0; align-self: stretch; }
+.custom-node-catalog__navigation :deep(.local-tabs__tab.is-active) { margin-bottom: -1px; }
+.custom-node-catalog__nav-actions, .catalog-toolbar, .catalog-toolbar__actions, .catalog-toolbar__filter, .node-pack-actions, .catalog-applied-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.catalog-toolbar { justify-content: space-between; margin-bottom: 14px; }
+.catalog-workbench { display: block; }
+.catalog-applied-filters { margin-bottom: 10px; }
+.catalog-toolbar__search { flex: 1 1 240px; max-width: 330px; }
+.catalog-toolbar__filter { flex-wrap: nowrap; gap: 8px; }
+.catalog-toolbar__filter span { white-space: nowrap; color: var(--am-text-muted); }
+.catalog-toolbar__filter :deep(button[role="combobox"]) { width: 108px; }
+.catalog-filter-menu { position: relative; }
+.catalog-filter-menu > summary { list-style: none; cursor: pointer; }
+.catalog-filter-menu > summary::-webkit-details-marker { display: none; }
+.catalog-filter-menu__panel {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto auto;
+  z-index: 6;
+  width: min(300px, 84vw);
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--am-surface-raised);
+  border: 1px solid var(--am-border);
+  border-radius: 8px;
+  box-shadow: var(--am-shadow-floating);
+}
+.catalog-filter-menu__panel { grid-template-columns: minmax(0, 1fr); }
+.custom-node-catalog__table, .node-pack-workbench__table, .node-diagnostics-workbench__table {
+  overflow: auto;
+  max-height: max(270px, calc(100dvh - 224px));
+}
+.custom-node-catalog__table thead, .node-pack-workbench__table thead, .node-diagnostics-workbench__table thead {
+  position: sticky;
+  top: 0;
+  background: var(--am-surface);
+  z-index: 1;
+}
+.custom-node-catalog__table th:first-child, .node-pack-workbench__table th:first-child { width: 44%; }
+.custom-node-catalog__table tbody tr { cursor: default; }
+.custom-node-catalog__table table, .node-pack-workbench__table table, .node-diagnostics-workbench__table table {
+  min-width: 0;
+}
+.custom-node-catalog-page :deep(.pagination-controls) { margin-top: 10px; }
+.catalog-description {
+  display: block;
+  color: var(--am-text-muted);
+  max-width: min(420px, 36vw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.catalog-link {
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--am-brand-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.catalog-link:hover { opacity: .8; }
+.node-pack-heading h3 { margin: 0; overflow-wrap: anywhere; }
+.node-pack-heading p { margin: 6px 0 0; }
+.node-detail-panel__section { display: grid; gap: 10px; margin-top: 14px; overflow-wrap: anywhere; }
+.node-detail-panel__section h3 { margin: 4px 0; }
+.dependency-list, .node-pack-log-list, .node-pack-version-list { display: grid; gap: 6px; }
+.dependency-list article, .node-pack-log-list article, .node-pack-version-list article {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--am-border);
+  padding: 8px 0;
+}
+.node-catalog-inspector__runtime { border: 1px solid var(--am-border); border-radius: 8px; overflow-wrap: anywhere; }
+.node-catalog-inspector__runtime summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  list-style: none;
+  cursor: pointer;
+}
+.node-catalog-inspector__runtime summary::-webkit-details-marker { display: none; }
+.node-catalog-inspector__runtime summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--am-text-muted);
+  border-bottom: 1.5px solid var(--am-text-muted);
+  transform: translateY(-1px) rotate(45deg);
+}
+.node-catalog-inspector__runtime[open] > summary { background: var(--am-surface-soft); }
+.node-catalog-inspector__runtime[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.node-catalog-inspector__runtime summary:hover { background: var(--am-hover-surface); }
+.node-catalog-inspector__runtime > :not(summary) { margin: 10px 12px; }
+.catalog-skeleton > div { display: flex; gap: 12%; padding: 16px; border-bottom: 1px solid var(--am-border); }
+.catalog-skeleton span { width: 18%; height: 12px; border-radius: 4px; background: var(--am-hover-surface); }
+:global(.side-drawer.node-management-drawer) { width: min(620px, 100vw); }
+@media (max-width: 720px) {
+  .catalog-secondary { display: none; }
+  .custom-node-catalog__navigation { flex-wrap: wrap; }
+}
+</style>

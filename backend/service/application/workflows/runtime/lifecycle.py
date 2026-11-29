@@ -33,6 +33,7 @@ class WorkflowRuntimeLifecycle:
     worker_manager 复用唯一 Worker 管理器；open_unit_of_work 保持既有事务边界；
     get_runtime 读取权威状态；build_version_service 解析版本；require_contract
     校验可调用契约；append_event 负责提交后的事件写入。
+    node_pack_control_guard 协调节点包变更与实例期望状态提交。
     """
 
     worker_manager: WorkflowRuntimeWorkerManager
@@ -41,6 +42,7 @@ class WorkflowRuntimeLifecycle:
     build_version_service: Callable[[], WorkflowAppVersionService]
     require_contract: Callable[[dict[str, object]], None]
     append_event: RuntimeEventSink
+    node_pack_control_guard: Callable[[], AbstractContextManager[None]]
 
     def start(
         self,
@@ -91,7 +93,7 @@ class WorkflowRuntimeLifecycle:
                 updated_by,
             ),
         )
-        with self.open_unit_of_work() as unit_of_work:
+        with self.node_pack_control_guard(), self.open_unit_of_work() as unit_of_work:
             updated = unit_of_work.workflow_runtime.update_workflow_app_runtime_state_if_current(
                 starting_runtime,
                 expected_generation=workflow_app_runtime.revision_generation,

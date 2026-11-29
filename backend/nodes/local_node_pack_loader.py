@@ -170,12 +170,15 @@ class LocalNodePackLoader:
         snapshot = self.validate(node_pack_id)
         return snapshot.items[0].logs
 
-    def set_node_pack_enabled(self, node_pack_id: str, enabled: bool) -> NodePackStatusSnapshot:
+    def set_node_pack_enabled(
+        self, node_pack_id: str, enabled: bool, *, allow_affected_dependents: bool = False,
+    ) -> NodePackStatusSnapshot:
         """启用或禁用本地 JSON manifest 中的 node pack。
 
         参数：
         - node_pack_id：目标 node pack id。
         - enabled：是否启用。
+        - allow_affected_dependents：已确认依赖影响时允许禁用被依赖包。
 
         返回：
         - NodePackStatusSnapshot：操作后的状态快照。
@@ -193,7 +196,7 @@ class LocalNodePackLoader:
                 "当前只支持修改 JSON manifest 的启用状态",
                 details={"node_pack_id": node_pack_id, "manifest_path": str(manifest_path)},
             )
-        if not enabled:
+        if not enabled and not allow_affected_dependents:
             blocking_dependents = [
                 item.node_pack_id
                 for item in snapshot.items
@@ -206,7 +209,7 @@ class LocalNodePackLoader:
                     "存在已启用节点包依赖当前节点包，无法禁用",
                     details={"node_pack_id": node_pack_id, "dependent_node_pack_ids": blocking_dependents},
                 )
-        else:
+        elif enabled:
             compatibility_issue = next(
                 (issue for issue in target.issues if issue.code == "compatibility_unsatisfied"),
                 None,
@@ -630,6 +633,20 @@ class LocalNodePackLoader:
     ) -> tuple[NodePackDependencyStatus, ...]:
         """构造当前 node pack 的依赖状态列表。"""
 
+        def available(pack_id: str, checked: frozenset[str]) -> bool:
+            """同时检查每一级已启用的版本，循环引用视为不可用。"""
+            if pack_id in checked:
+                return False
+            package = enabled_manifest_index.get(pack_id)
+            if package is None:
+                return False
+            return all(
+                (required := enabled_manifest_index.get(dependency.node_pack_id)) is not None
+                and dependency.matches_version(required.version)
+                and available(dependency.node_pack_id, checked | {pack_id})
+                for dependency in package.dependencies
+            )
+
         dependency_statuses: list[NodePackDependencyStatus] = []
         for dependency in manifest.dependencies:
             dependency_manifest = manifest_index.get(dependency.node_pack_id)
@@ -642,7 +659,11 @@ class LocalNodePackLoader:
                     installed=dependency_manifest is not None,
                     enabled=enabled,
                     version=version,
-                    satisfied=dependency_manifest is not None and enabled and dependency.matches_version(dependency_manifest.version),
+                    satisfied=(
+                        dependency_manifest is not None
+                        and dependency.matches_version(dependency_manifest.version)
+                        and available(dependency.node_pack_id, frozenset({manifest.node_pack_id}))
+                    ),
                 )
             )
         return tuple(dependency_statuses)

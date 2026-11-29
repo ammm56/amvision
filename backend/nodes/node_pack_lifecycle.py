@@ -114,7 +114,79 @@ class LocalNodePackLifecycleManager:
         self.audit_path = self.management_root_dir / "audit.jsonl"
         self.journal_path = self.management_root_dir / "transaction.json"
         self.lock_path = self.management_root_dir / "lifecycle.lock"
+        self.control_lock_path = self.management_root_dir / "control.lock"
         self.lock_timeout_seconds = max(1.0, float(lock_timeout_seconds))
+        self.operation_id: str | None = None
+
+    @contextmanager
+    def control_guard(self, *, wait_seconds: float | None = None) -> Iterator[None]:
+        """协调节点包变更与应用运行实例启动，独立于版本库内部事务锁。"""
+
+        with self._file_lock(self.control_lock_path, wait_seconds=wait_seconds):
+            yield
+
+    def inspect_archive(self, archive_stream: BinaryIO) -> dict[str, object]:
+        """静态检查 ZIP 和不可变版本内容，不导入包入口或刷新注册表。"""
+
+        with tempfile.TemporaryDirectory(prefix="amvision-node-pack-preview-") as temporary_dir:
+            root = Path(temporary_dir)
+            archive_path = root / "node-pack.zip"
+            self._copy_archive_stream(archive_stream, archive_path)
+            extracted_root = root / "extracted"
+            self._extract_archive_safely(archive_path, extracted_root)
+            source = self._locate_archive_package_root(extracted_root)
+            manifest = self._load_json_manifest(source)
+            directory = self._resolve_active_directory_name(
+                manifest=manifest, source_package_dir=source, extracted_root=extracted_root,
+            )
+            staging = root / self.custom_nodes_root_dir.name
+            package_dir = staging / directory
+            staging.mkdir()
+            _copy_package_tree(source, package_dir)
+            manifest = self._validate_staged_package(
+                staged_custom_nodes_root=staging, active_directory=directory,
+            )
+            self._validate_dependencies(manifest)
+            active = self._find_active_package(manifest.node_pack_id)
+            if active is not None and active[0].name != directory:
+                raise InvalidRequestError("节点包升级不能更改运行目录")
+            content_sha256 = _hash_package_tree(package_dir)
+            known = _read_version_state(_read_pack_state(self._read_state(), manifest.node_pack_id), manifest.version)
+            active_version = active[1].version if active is not None else None
+            active_hash = _hash_package_tree(active[0]) if active_version == manifest.version and active is not None else None
+            if known is not None and known.get("contentSha256") != content_sha256 or (
+                active_hash is not None and active_hash != content_sha256
+            ):
+                raise InvalidRequestError("相同节点包版本已存在，但内容不同")
+            _, catalog = LocalNodePackLoader(staging).validate_node_pack_directory(package_dir)
+            with archive_path.open("rb") as archive_file:
+                archive_sha256 = hashlib.file_digest(archive_file, "sha256").hexdigest()
+            return {
+                "node_pack_id": manifest.node_pack_id,
+                "display_name": manifest.display_name,
+                "version": manifest.version,
+                "current_version": active_version,
+                "node_count": len(catalog.node_definitions) if catalog is not None else 0,
+                "dependencies": [item.model_dump(mode="json", by_alias=True) for item in manifest.dependencies],
+                "compatibility": manifest.compatibility.model_dump(mode="json", by_alias=True),
+                "archive_sha256": archive_sha256,
+                "unchanged": active_hash == content_sha256,
+            }
+
+    def pack_revision(self, node_pack_ids: set[str]) -> str:
+        """生成确认时使用的包版本、内容与启用状态摘要。"""
+
+        state = []
+        for pack_id in sorted(node_pack_ids):
+            active = self._find_active_package(pack_id)
+            state.append((pack_id, active[1].version, active[1].enabled_by_default, _hash_package_tree(active[0])) if active else (pack_id,))
+        return hashlib.sha256(json.dumps(state, ensure_ascii=False).encode()).hexdigest()
+
+    def recover_interrupted_operation(self) -> None:
+        """按现有事务日志恢复未提交的版本切换。"""
+
+        with self._lifecycle_lock():
+            self._recover_unfinished_transaction()
 
     def install_archive(
         self,
@@ -241,6 +313,7 @@ class LocalNodePackLifecycleManager:
                         node_pack_id=manifest.node_pack_id,
                         version=manifest.version,
                         directory_name=active_directory,
+                        transaction_id=activation.transaction_dir.name,
                     )
                     try:
                         self._write_state(state)
@@ -390,6 +463,7 @@ class LocalNodePackLifecycleManager:
                     node_pack_id=normalized_node_pack_id,
                     version=normalized_version,
                     directory_name=directory_name,
+                    transaction_id=activation.transaction_dir.name,
                 )
                 try:
                     self._write_state(state)
@@ -523,6 +597,7 @@ class LocalNodePackLifecycleManager:
         *,
         actor_id: str,
         post_activate: Callable[[], None] | None = None,
+        allow_affected_dependents: bool = False,
     ) -> NodePackStatusSnapshot:
         """在生命周期锁内原子修改启用状态，并在 runtime 刷新失败时恢复。"""
 
@@ -545,6 +620,7 @@ class LocalNodePackLifecycleManager:
                 snapshot = self.node_pack_loader.set_node_pack_enabled(
                     normalized_node_pack_id,
                     enabled,
+                    allow_affected_dependents=allow_affected_dependents,
                 )
                 if post_activate is not None:
                     post_activate()
@@ -800,7 +876,7 @@ class LocalNodePackLifecycleManager:
     def _validate_dependencies(self, manifest: NodePackManifest) -> None:
         """按当前激活节点包状态校验依赖存在、启用且版本匹配。"""
 
-        snapshot = self.node_pack_loader.reload()
+        snapshot = self.node_pack_loader.get_node_pack_status_snapshot()
         status_index = {item.node_pack_id: item for item in snapshot.items}
         for dependency in manifest.dependencies:
             dependency_status = status_index.get(dependency.node_pack_id)
@@ -1081,7 +1157,15 @@ class LocalNodePackLifecycleManager:
                 "node pack 未完成事务日志损坏，拒绝继续修改",
                 details={"journal_path": str(self.journal_path), "error": str(exc)},
             ) from exc
-        if phase in {"previous-moved", "activated"}:
+        pack_id = payload.get("nodePackId")
+        transaction_id = payload.get("transactionId")
+        committed = (
+            phase == "activated" and isinstance(pack_id, str) and isinstance(transaction_id, str)
+            and _read_pack_state(self._read_state(), pack_id).get("activeTransaction") == transaction_id
+        )
+        if committed and not active_dir.is_dir():
+            raise ServiceConfigurationError("节点包已提交，但激活目录已丢失")
+        if not committed and (previous_dir.exists() or (not had_previous and phase in {"previous-moved", "activated"})):
             if active_dir.exists():
                 abandoned_dir = previous_dir.parent / "abandoned-active"
                 os.replace(active_dir, abandoned_dir)
@@ -1208,7 +1292,7 @@ class LocalNodePackLifecycleManager:
             to_version=to_version,
             content_sha256=content_sha256,
             source_file_name=source_file_name,
-            details=details,
+            details={**(details or {}), "operation_id": self.operation_id} if self.operation_id else details,
         )
         payload = {
             "format": NODE_PACK_AUDIT_FORMAT,
@@ -1257,13 +1341,21 @@ class LocalNodePackLifecycleManager:
     def _lifecycle_lock(self) -> Iterator[None]:
         """获取跨进程独占文件锁。"""
 
+        with self._file_lock(self.lock_path):
+            yield
+
+    @contextmanager
+    def _file_lock(self, path: Path, *, wait_seconds: float | None = None) -> Iterator[None]:
+        """获取指定文件的独占锁，零等待用于查询尚在执行的操作。"""
+
         self.management_root_dir.mkdir(parents=True, exist_ok=True)
-        with self.lock_path.open("a+b") as lock_file:
+        with path.open("a+b") as lock_file:
             lock_file.seek(0, os.SEEK_END)
             if lock_file.tell() == 0:
                 lock_file.write(b"\0")
                 lock_file.flush()
-            deadline = time.monotonic() + self.lock_timeout_seconds
+            timeout = self.lock_timeout_seconds if wait_seconds is None else wait_seconds
+            deadline = time.monotonic() + timeout
             while True:
                 try:
                     _lock_file_non_blocking(lock_file)
@@ -1272,7 +1364,7 @@ class LocalNodePackLifecycleManager:
                     if time.monotonic() >= deadline:
                         raise InvalidRequestError(
                             "node pack 生命周期操作锁等待超时",
-                            details={"lock_timeout_seconds": self.lock_timeout_seconds},
+                            details={"lock_timeout_seconds": timeout},
                         )
                     time.sleep(0.05)
             try:
@@ -1418,12 +1510,14 @@ def _set_active_version_state(
     node_pack_id: str,
     version: str,
     directory_name: str,
+    transaction_id: str,
 ) -> None:
     """更新节点包当前激活版本指针。"""
 
     pack_state = _read_pack_state(state, node_pack_id)
     pack_state["activeVersion"] = version
     pack_state["activeDirectory"] = directory_name
+    pack_state["activeTransaction"] = transaction_id
     pack_state["updatedAt"] = _utc_now()
 
 

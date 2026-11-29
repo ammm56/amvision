@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 import logging
 from threading import Event, Lock
@@ -158,6 +158,8 @@ from backend.service.settings import BackendServiceSettings
 if TYPE_CHECKING:
     from backend.service.application.deployments import PublishedInferenceGateway
 
+from backend.nodes.local_node_pack_loader import LocalNodePackLoader
+from backend.nodes.node_pack_lifecycle import LocalNodePackLifecycleManager
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeRuntimeRegistry,
@@ -936,7 +938,7 @@ class WorkflowRuntimeService:
         """在 stopped 状态下以 generation CAS 选择另一已发布版本。"""
 
         workflow_app_runtime = self.get_workflow_app_runtime(workflow_runtime_id)
-        with self._project_control_mutation(
+        with self._node_pack_control_guard(), self._project_control_mutation(
             project_id=workflow_app_runtime.project_id,
             resource_kind="runtime",
             identity_parts=(workflow_runtime_id,),
@@ -1166,6 +1168,7 @@ class WorkflowRuntimeService:
             build_version_service=self._build_workflow_app_version_service,
             require_contract=self._require_current_workflow_app_contract,
             append_event=self._append_workflow_app_runtime_event,
+            node_pack_control_guard=self._node_pack_control_guard,
         )
 
     def _start_workflow_app_runtime(
@@ -2684,6 +2687,14 @@ class WorkflowRuntimeService:
             node_catalog_registry=self.node_catalog_registry,
             point_cloud_policy=self.settings.workflow_runtime.point_cloud,
         )
+
+    def _node_pack_control_guard(self) -> AbstractContextManager[None]:
+        """使实例的启动和版本选择与本地节点包修改串行。"""
+
+        loader = self.node_catalog_registry.node_pack_loader
+        if isinstance(loader, LocalNodePackLoader):
+            return LocalNodePackLifecycleManager(loader).control_guard()
+        return nullcontext()
 
     @contextmanager
     def _open_unit_of_work(self) -> Iterator[SqlAlchemyUnitOfWork]:

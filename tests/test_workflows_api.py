@@ -5,13 +5,18 @@ from __future__ import annotations
 from io import BytesIO
 import json
 from pathlib import Path
+from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi.testclient import TestClient
+import pytest
 
 from backend.service.application.local_buffers.broker_settings import LocalBufferBrokerSettings
 from backend.service.api.app import create_app
+from backend.service.api.deps.auth import AuthenticatedPrincipal, require_principal
+from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime, WorkflowAppVersion, WorkflowRuntimeRevision
 from backend.service.infrastructure.db.session import SessionFactory
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
 from backend.service.settings import (
     BackendServiceCustomNodesConfig,
@@ -538,6 +543,155 @@ def test_workflow_node_pack_status_and_control_endpoints(tmp_path: Path) -> None
         assert enable_response.status_code == 200
         assert _find_node_pack_status_item(enable_response.json(), "opencv.nodes")["state"] == "loaded"
     finally:
+        session_factory.engine.dispose()
+
+
+def test_node_pack_preview_confirmation_and_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """预检不导入入口，确认安装默认禁用，并持久化唯一操作结果。"""
+
+    client, session_factory, _ = _create_test_client(tmp_path)
+    archive = _build_node_pack_upgrade_zip(tmp_path / "custom_nodes" / "opencv_basic_nodes", version="0.2.0")
+    files = {"package": ("opencv-nodes-0.2.0.zip", archive, "application/zip")}
+    prefix = "/api/v1/workflows/node-packs"
+    write = _build_workflow_write_headers()
+    read = _build_workflow_read_headers()
+    identifier = str(uuid4())
+
+    def unexpected_import(**_) -> None:
+        """拒绝在预检时执行节点入口。"""
+        pytest.fail("节点包预检执行了运行时代码")
+
+    def viewer() -> AuthenticatedPrincipal:
+        """模拟已通过认证但仅有读取权限的主体。"""
+        return AuthenticatedPrincipal("node-pack-viewer", "user", scopes=("workflows:read",))
+
+    try:
+        with client:
+            with monkeypatch.context() as static_only:
+                static_only.setattr("backend.nodes.node_pack_lifecycle.validate_staged_node_pack_runtime", unexpected_import)
+                static_only.setitem(client.app.dependency_overrides, require_principal, viewer)
+                assert client.post(prefix + "/install/preview", headers=read, files=files).status_code == 403
+                assert client.post(prefix + "/opencv.nodes/validate", headers=read).status_code == 200
+            with monkeypatch.context() as static_only:
+                static_only.setattr("backend.nodes.node_pack_lifecycle.validate_staged_node_pack_runtime", unexpected_import)
+                preview = client.post(prefix + "/install/preview", headers=write, files=files)
+            assert preview.status_code == 200, preview.text
+            review = preview.json()
+            assert (review["current_version"], review["version"], review["node_count"]) == ("0.1.0", "0.2.0", 1)
+
+            params = {
+                "operation_id": identifier,
+                "expected_revision": review["impact"]["revision"],
+                "archive_sha256": review["archive_sha256"],
+            }
+            assert client.post(prefix + "/install", headers=write, files=files, params=params).status_code == 400
+            install = client.post(
+                prefix + "/install", headers=write, files=files, params=params,
+                data={"trusted_source": "true"},
+            )
+            assert install.status_code == 200, install.text
+            assert _find_node_pack_status_item(install.json()["status"], "opencv.nodes")["state"] == "disabled"
+
+            repeat = client.post(
+                prefix + "/install", headers=write, files=files, params=params,
+                data={"enabled": "false", "trusted_source": "true"},
+            )
+            assert repeat.json() == install.json()
+            operation = client.get(prefix + "/operations/" + identifier, headers=write)
+            assert operation.status_code == 200, operation.text
+            assert operation.json()["status"] == "succeeded"
+            audit = client.get(prefix + "/audit?node_pack_id=opencv.nodes", headers=read).json()
+            assert sum((event["details"] or {}).get("operation_id") == identifier for event in audit) == 1
+
+            operations = tmp_path / "custom_nodes" / ".amvision-node-packs" / "operations"
+            record_path = operations / (identifier + ".json")
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            record.pop("response")
+            record["status"] = "running"
+            record_path.write_text(json.dumps(record), encoding="utf-8")
+            (operations / "running.json").write_text(json.dumps({"operation_id": identifier}), encoding="utf-8")
+            recovered = client.get(prefix + "/operations/" + identifier, headers=write)
+            assert recovered.json()["status"] == "succeeded"
+    finally:
+        session_factory.engine.dispose()
+
+
+def test_node_pack_change_rejects_old_confirmation(tmp_path: Path) -> None:
+    """节点包当前状态变化后，旧确认不能继续覆盖。"""
+
+    client, session_factory, storage = _create_test_client(tmp_path)
+    storage.resolve("projects/project-1").mkdir(parents=True, exist_ok=True)
+    prefix = "/api/v1/workflows/node-packs"
+    headers = _build_workflow_write_headers()
+    request = {"action": "disable", "node_pack_id": "opencv.nodes"}
+    try:
+        with client:
+            template = client.put(
+                "/api/v1/workflows/projects/project-1/templates/inspection-demo/versions/1.0.0",
+                headers=headers, json={"template": _build_template_payload()},
+            )
+            assert template.status_code == 201, template.text
+            draft = client.put(
+                "/api/v1/workflows/projects/project-1/applications/inspection-api-app",
+                headers=headers, json={"application": _build_application_payload()},
+            )
+            assert draft.status_code == 201, draft.text
+            preview = client.post(prefix + "/change-preview", json=request, headers=headers)
+            assert preview.status_code == 200, preview.text
+            assert preview.json()["drafts"][0]["application_id"] == "inspection-api-app"
+            assert client.post(prefix + "/opencv.nodes/disable", headers=headers).status_code == 200
+            response = client.post(
+                prefix + "/opencv.nodes/disable", headers=headers,
+                params={"operation_id": str(uuid4()), "expected_revision": preview.json()["revision"]},
+            )
+            assert response.status_code == 409, response.text
+            missing_id = str(uuid4())
+            closed = client.post(prefix + "/operations/" + missing_id + "/close-unreceived", headers=headers, params={"action": "disable"})
+            assert closed.status_code == 200, closed.text
+            assert closed.json()["status"] == "not_received"
+            delayed = client.post(prefix + "/opencv.nodes/disable", headers=headers, params={"operation_id": missing_id})
+            assert delayed.status_code == 409, delayed.text
+    finally:
+        session_factory.engine.dispose()
+
+
+def test_node_pack_change_checks_running_release_dependencies(tmp_path: Path) -> None:
+    """运行实例通过发布快照间接使用的节点包也受保护。"""
+
+    client, session_factory, storage = _create_test_client(tmp_path)
+    dependency_key = "projects/project-1/fixture-dependencies.json"
+    storage.write_json(dependency_key, {"node_packs": [{"node_pack_id": "connector.nodes"}, {"node_pack_id": "opencv.nodes"}]})
+    unit = SqlAlchemyUnitOfWork(session_factory.create_session())
+    try:
+        with client:
+            unit.workflow_runtime.add_workflow_app_version(WorkflowAppVersion(
+                workflow_app_version_id="published-fixture", project_id="project-1", application_id="app-fixture",
+                version_number=1, display_version="v1", release_notes="", application_snapshot_object_key="app.json",
+                template_snapshot_object_key="template.json", contract_snapshot_object_key="io.json",
+                dependency_manifest_object_key=dependency_key, content_fingerprint="content",
+                contract_fingerprint="io", state="published",
+            ))
+            unit.workflow_runtime.save_workflow_app_runtime(WorkflowAppRuntime(
+                workflow_runtime_id="running-fixture", project_id="project-1", application_id="app-fixture",
+                display_name="Test runtime", application_snapshot_object_key="app.json",
+                template_snapshot_object_key="template.json", active_revision_id="revision-fixture",
+                desired_revision_id="revision-fixture", desired_state="running", observed_state="running",
+            ))
+            unit.workflow_runtime.add_workflow_runtime_revision(WorkflowRuntimeRevision(
+                workflow_runtime_revision_id="revision-fixture", workflow_runtime_id="running-fixture",
+                generation=1, workflow_app_version_id="published-fixture", execution_policy_snapshot_object_key=None,
+                expected_snapshot_fingerprint="content", state="active",
+            ))
+            unit.commit()
+            prefix = "/api/v1/workflows/node-packs"
+            headers = _build_workflow_write_headers()
+            preview = client.post(prefix + "/change-preview", headers=headers, json={"action": "disable", "node_pack_id": "opencv.nodes"})
+            assert preview.status_code == 200, preview.text
+            assert preview.json()["blocked"] is True
+            assert preview.json()["runtimes"][0]["name"] == "Test runtime"
+            assert client.post(prefix + "/opencv.nodes/disable", headers=headers).status_code == 409
+    finally:
+        unit.close()
         session_factory.engine.dispose()
 
 
