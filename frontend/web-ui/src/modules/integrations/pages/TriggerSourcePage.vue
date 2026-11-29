@@ -548,8 +548,27 @@ async function changeState(source: WorkflowTriggerSource, enable: boolean): Prom
   if (detail.value?.trigger_source_id === id) detailRequest?.abort()
   errorMessage.value = null
   successMessage.value = null
+  let submitted = false
   try {
+    if (enable) {
+      const current = await getWorkflowTriggerSource(id, AbortSignal.timeout(10000))
+      if (projectId.value !== source.project_id || !canWrite.value) return
+      updateSource(current)
+      const runtimeState = current.runtime_summary?.observed_state
+      const reason = current.protocol_available === false ? 'protocolUnavailable'
+        : current.runtime_reference_state === 'missing' ? 'runtimeMissing'
+        : current.runtime_reference_state === 'unavailable' ? 'runtimeUnknown'
+        : runtimeState && runtimeState !== 'running' ? runtimeState === 'stopped' ? 'runtimeStopped' : 'runtimeUnknown'
+        : null
+      if (reason) {
+        openDetail(current, 'diagnostics')
+        errorMessage.value = `${aftercare(reason)} · ${aftercare(`${reason}Hint`)}`
+        return
+      }
+      if (!isStopped(current)) return
+    }
     const request = enable ? enableWorkflowTriggerSource : disableWorkflowTriggerSource
+    submitted = true
     const updated = await request(id, AbortSignal.timeout(12000))
     if (projectId.value !== source.project_id) return
     updateSource(updated)
@@ -561,7 +580,9 @@ async function changeState(source: WorkflowTriggerSource, enable: boolean): Prom
     void loadList(pagination.value.offset)
   } catch (error) {
     if (projectId.value !== source.project_id) return
-    if (uncertainMutation(error)) {
+    if (!submitted) {
+      errorMessage.value = `${aftercare('runtimeUnknown')} · ${aftercare('runtimeUnknownHint')}`
+    } else if (uncertainMutation(error)) {
       unconfirmed.value[id] = enable ? 'enable' : 'disable'
       errorMessage.value = label('operationUncertain')
     } else {

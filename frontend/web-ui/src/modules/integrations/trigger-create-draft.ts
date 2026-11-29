@@ -40,9 +40,11 @@ export interface PendingTriggerSave {
     transport: WorkflowJsonObject
     timeout: number
     recordMode: 'none' | 'minimal' | 'full'
+    returnDiagnostics?: boolean
     pollDelivery: 'event-only' | 'accepted-then-query'
     outputIds: string[]
     mappings: [string, MappingDraft][]
+    automaticMappings?: [string, MappingDraft][]
   }
 }
 
@@ -83,9 +85,7 @@ export function inferInput(kind: WizardProtocol, binding: PublishedBinding): Map
     source = 'event'
   } else if (isDirectoryProtocol(kind) && binding.id === 'request_trigger_payload') {
     source = 'payload'
-  } else if (!isDirectoryProtocol(kind) && binding.type === 'image-ref.v1') {
-    source = 'payload.request_image_ref'
-  } else if (!isDirectoryProtocol(kind) && binding.required) {
+  } else if (!isDirectoryProtocol(kind) && (binding.required || binding.type === 'image-ref.v1')) {
     source = `payload.${binding.id}`
   }
   return { mode: binding.required || source ? 'source' : 'skip', source, value: '' }

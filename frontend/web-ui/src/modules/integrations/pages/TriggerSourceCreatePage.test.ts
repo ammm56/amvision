@@ -43,7 +43,8 @@ afterEach(() => {
 describe('创建触发入口向导', () => {
   it('带入实例的目标发布版本，保留映射，保存后停用并回查同一请求', async () => {
     i18n.global.locale.value = 'zh-CN'
-    vi.mocked(getWorkflowTriggerCapabilities).mockResolvedValue({ trigger_kinds: ['zeromq-topic', 'directory-watch', 'directory-poll', 'webhook'], zeromq_image_ref: false })
+    vi.mocked(getWorkflowTriggerCapabilities).mockRejectedValueOnce(new TypeError('connection interrupted'))
+      .mockResolvedValue({ trigger_kinds: ['zeromq-topic', 'directory-watch', 'directory-poll', 'webhook'], zeromq_image_ref: true })
     vi.mocked(listWorkflowApplications).mockResolvedValue({ items: [{ application_id: 'app-linked', display_name: '应用 B' } as never], pagination })
     vi.mocked(listWorkflowAppRuntimes).mockResolvedValue({ items: [{ ...runtime, workflow_runtime_id: 'runtime-other' } as never, runtime as never], pagination })
     vi.mocked(getWorkflowAppRuntime).mockResolvedValue(runtime as never)
@@ -51,7 +52,11 @@ describe('创建触发入口向导', () => {
     vi.mocked(getWorkflowAppVersion).mockResolvedValue({
       state: 'published', display_version: 'v2',
       contract: {
-        inputs: [{ binding_id: 'request_json', display_name: '发布输入', payload_type_id: 'value.v1', required: true }],
+        inputs: [
+          { binding_id: 'request_json', display_name: '发布输入', payload_type_id: 'value.v1', required: true },
+          { binding_id: 'station_label', display_name: '工位名称', payload_type_id: 'text.v1', required: false },
+          { binding_id: 'camera_frame', display_name: '工位图像', payload_type_id: 'image-ref.v1', required: false },
+        ],
         outputs: [{ binding_id: 'report', display_name: '发布输出', payload_type_id: 'value.v1' }],
       },
     } as never)
@@ -75,20 +80,31 @@ describe('创建触发入口向导', () => {
     }
     try {
       await flushPromises()
+      expect(wrapper.text()).toContain('无法读取服务的协议能力')
+      expect(wrapper.text()).toContain('发布版实例 B')
+      expect(wrapper.text()).not.toContain('没有可用的运行实例')
+      expect(wrapper.findAll('button').find(button => button.text() === '下一步')?.attributes('disabled')).toBeDefined()
+      await click('刷新')
       expect(getWorkflowRuntimeRevision).toHaveBeenCalledWith('runtime-linked', 'desired-revision')
       expect(getWorkflowAppVersion).toHaveBeenCalledWith('project-1', 'app-linked', 'published-2')
       expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
       expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
       await wrapper.get('input[placeholder="输入触发入口名称"]').setValue('短屏测试')
       await click('下一步')
+      expect(wrapper.get('[aria-label="默认图像输入"]').text()).toBe('工位图像')
       await click('下一步')
       await wrapper.get('[aria-label="发布输入 的来源字段"]').setValue('payload.station')
+      await click('重新推断')
+      expect(wrapper.text()).toContain('手动配置')
+      expect((wrapper.get('[aria-label="发布输入 的来源字段"]').element as HTMLInputElement).value).toBe('payload.station')
       await click('上一步')
       await click('下一步')
       expect((wrapper.get('[aria-label="发布输入 的来源字段"]').element as HTMLInputElement).value).toBe('payload.station')
       await click('下一步')
       await wrapper.get('input[value="report"]').setValue(true)
+      await wrapper.findAll('input[type="checkbox"]').find(input => input.element.parentElement?.textContent?.trim() === '返回诊断信息')!.setValue(true)
       await click('下一步')
+      expect(wrapper.text()).toContain('保存后状态')
       await click('保存配置')
       expect(wrapper.get('[aria-label="发布输入 的来源字段"]').attributes('aria-invalid')).toBe('true')
       expect(wrapper.text()).toContain('此字段与当前版本不匹配')
@@ -100,7 +116,10 @@ describe('创建触发入口向导', () => {
       const [attempt] = vi.mocked(createWorkflowTriggerSource).mock.calls[1]
       expect(attempt).toMatchObject({
         enabled: false, expectedRuntimeRevisionId: 'desired-revision', workflowRuntimeId: 'runtime-linked',
-        inputBindingMapping: { request_json: { source: 'payload.station.revised' } }, resultMapping: { result_bindings: ['report'] },
+        transportConfig: { default_input_binding: 'camera_frame' },
+        inputBindingMapping: { request_json: { source: 'payload.station.revised' }, camera_frame: { source: 'payload.camera_frame' } },
+        resultMapping: { result_bindings: ['report'] },
+        defaultExecutionMetadata: { return_timing_metadata_enabled: true, return_node_timings_enabled: true },
       })
       await click('查询创建结果')
       expect(wrapper.text()).toContain('原请求仍待确认')
