@@ -68,7 +68,7 @@
             <Button size="sm" :loading="loading || versionLoading" @click="refreshContext()"><RefreshCw :size="14" />{{ t('common.refresh') }}</Button>
           </div>
           <div class="trigger-wizard__grid">
-            <label class="field"><span>{{ common('name') }}</span><input v-model.trim="name" maxlength="120" :placeholder="w('namePlaceholder')" required /></label>
+            <label class="field"><span>{{ common('name') }}</span><input v-model.trim="name" :maxlength="maxNameLength" :placeholder="w('namePlaceholder')" required /></label>
             <label class="field"><span>{{ w('application') }}</span><SelectField :model-value="applicationId" :options="applicationOptions" :disabled="loading || applicationsFailed" :aria-label="w('application')" @update:model-value="requestTargetChange('application', $event)" /></label>
             <label class="field"><span>{{ w('runtime') }}</span><SelectField :model-value="runtimeId" :options="runtimeOptions" :disabled="loading || applicationsFailed || runtimesFailed || !applicationId" :aria-label="w('runtime')" @update:model-value="requestTargetChange('runtime', $event)" /></label>
             <div class="trigger-wizard__instance">
@@ -115,7 +115,7 @@
 
         <section v-if="(editing ? editTab === 'connection' : step === 1) && protocol" class="trigger-wizard__section" :inert="editing && (Boolean(editPending) || saving || !confirmedStopped)">
           <h2>{{ editing ? e('configuration') : w('protocol') }} · {{ common(protocol) }}</h2>
-          <label v-if="editing" class="field trigger-wizard__edit-name"><span>{{ common('name') }}</span><input v-model.trim="name" maxlength="120" required /></label>
+          <label v-if="editing" class="field trigger-wizard__edit-name"><span>{{ common('name') }}</span><input v-model.trim="name" :maxlength="maxNameLength" required /></label>
           <p v-else class="trigger-wizard__hint">{{ protocolDescription(protocol) }}</p>
           <div v-if="!isDirectory" class="trigger-wizard__grid">
             <label v-if="protocol === 'zeromq-topic'" class="field"><span>{{ w('endpoint') }}</span><input v-model.trim="endpoint" placeholder="tcp://127.0.0.1:5555" required /></label>
@@ -401,7 +401,9 @@ const capabilitiesFailed = ref(false)
 const runtimesFailed = ref(false)
 const availableProtocols = computed(() => wizardProtocols.filter(kind => capabilities.value?.trigger_kinds.includes(kind)))
 const protocol = ref<WizardProtocol | null>(null)
-const name = ref('')
+const maxNameLength = 120
+const nameSuffix = ' trigger'
+const nameOverride = ref<string | null>(null)
 const endpoint = ref('tcp://127.0.0.1:5555')
 const timeout = ref(30)
 const imageInput = ref('')
@@ -429,6 +431,16 @@ const selectedOutputs = ref<string[]>([])
 const runtime = computed(() => runtimes.value.find(item => item.workflow_runtime_id === runtimeId.value))
 const appName = computed(() => applications.value.find(item => item.application_id === applicationId.value)?.display_name
   ?? (isRebinding.value ? '' : original.value?.application_summary?.display_name) ?? '')
+const name = computed({
+  get() {
+    if (nameOverride.value !== null) return nameOverride.value
+    if (editing.value || !applicationId.value) return ''
+    const applicationName = appName.value.trim() || applicationId.value
+    const prefix = applicationName.slice(0, maxNameLength - nameSuffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+    return prefix + nameSuffix
+  },
+  set(value: string) { nameOverride.value = value },
+})
 const appPath = computed(() => applicationId.value ? `/workflows/apps/${encodeURIComponent(applicationId.value)}` : '/workflows/apps')
 const instanceTitle = computed(() => [appName.value, runtime.value?.display_name, protocol.value && common(protocol.value)].filter(Boolean).join(' · '))
 const runtimeState = computed(() => {
@@ -1348,7 +1360,7 @@ watch([project, () => props.applicationId, () => props.runtimeId, () => props.ed
   ++contextLoad
   ++versionLoad
   if (previous?.[0] && projectId !== previous[0]) {
-    name.value = ''
+    nameOverride.value = null
     mappingDrafts.clear()
     automaticMappings.clear()
     selectedOutputs.value = []

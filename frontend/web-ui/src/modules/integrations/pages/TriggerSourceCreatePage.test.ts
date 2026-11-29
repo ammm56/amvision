@@ -89,7 +89,11 @@ describe('创建触发入口向导', () => {
       expect(getWorkflowAppVersion).toHaveBeenCalledWith('project-1', 'app-linked', 'published-2')
       expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
       expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
-      await wrapper.get('input[placeholder="输入触发入口名称"]').setValue('短屏测试')
+      const nameInput = wrapper.get<HTMLInputElement>('input[placeholder="输入触发入口名称"]')
+      expect(nameInput.element.value).toBe('应用 B trigger')
+      await nameInput.setValue('短屏测试')
+      await click('刷新')
+      expect(nameInput.element.value).toBe('短屏测试')
       await click('下一步')
       expect(wrapper.get('[aria-label="默认图像输入"]').text()).toBe('工位图像')
       await click('下一步')
@@ -115,7 +119,7 @@ describe('创建触发入口向导', () => {
       expect(wrapper.text()).toContain('创建结果待确认')
       const [attempt] = vi.mocked(createWorkflowTriggerSource).mock.calls[1]
       expect(attempt).toMatchObject({
-        enabled: false, expectedRuntimeRevisionId: 'desired-revision', workflowRuntimeId: 'runtime-linked',
+        displayName: '短屏测试', enabled: false, expectedRuntimeRevisionId: 'desired-revision', workflowRuntimeId: 'runtime-linked',
         transportConfig: { default_input_binding: 'camera_frame' },
         inputBindingMapping: { request_json: { source: 'payload.station.revised' }, camera_frame: { source: 'payload.camera_frame' } },
         resultMapping: { result_bindings: ['report'] },
