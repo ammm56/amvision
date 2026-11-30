@@ -1325,11 +1325,8 @@ function formatListValue(value: unknown): string {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid var(--am-border);
-  box-shadow: none;
 }
-.custom-node-catalog__navigation :deep(.local-tabs) { border-bottom: 0; align-self: stretch; }
-.custom-node-catalog__navigation :deep(.local-tabs__tab.is-active) { margin-bottom: -1px; }
+.custom-node-catalog__navigation :deep(.local-tabs) { align-self: stretch; }
 .custom-node-catalog__nav-actions, .catalog-toolbar, .catalog-toolbar__actions, .catalog-toolbar__filter, .node-pack-actions, .catalog-applied-filters {
   display: flex;
   align-items: center;

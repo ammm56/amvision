@@ -1427,7 +1427,6 @@ function formatMs(value: number | null | undefined): string {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid var(--am-border);
   flex: none;
 }
 

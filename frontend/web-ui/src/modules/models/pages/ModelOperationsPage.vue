@@ -1435,11 +1435,10 @@ async function refreshPickerCatalog(): Promise<void> {
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
 }
-.model-ops-navigation { display:flex; justify-content:space-between; align-items:flex-end; gap:10px 24px; margin-block-end:4px; box-shadow:inset 0 -1px var(--am-border); }
+.model-ops-navigation { display:flex; justify-content:space-between; align-items:flex-end; gap:10px 24px; margin-block-end:4px; }
 .model-ops-navigation__actions { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:12px; margin-inline-start:auto; padding-block:4px 8px; }
 .model-ops-navigation__actions:empty { display:none; }
 @media (max-width:767px) {
-  .model-ops-navigation { flex-wrap:wrap; box-shadow:none; }
-  .model-ops-navigation :deep(.local-tabs) { box-shadow:inset 0 -1px var(--am-border); }
+  .model-ops-navigation { flex-wrap:wrap; }
 }
 </style>

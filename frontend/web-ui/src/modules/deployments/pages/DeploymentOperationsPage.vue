@@ -2101,7 +2101,6 @@ async function loadDeploymentRuntimeHealthBeforeWarmup(
   gap: 10px 24px;
   min-height: 48px;
   margin-block-end: 4px;
-  box-shadow: inset 0 -1px var(--am-border);
 }
 
 .deployment-ops-navigation__actions {
@@ -2122,11 +2121,6 @@ async function loadDeploymentRuntimeHealthBeforeWarmup(
 @media (max-width: 767px) {
   .deployment-ops-navigation {
     flex-wrap: wrap;
-    box-shadow: none;
-  }
-
-  .deployment-ops-navigation :deep(.local-tabs) {
-    box-shadow: inset 0 -1px var(--am-border);
   }
 }
 
