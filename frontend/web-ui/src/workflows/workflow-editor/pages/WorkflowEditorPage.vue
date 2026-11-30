@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section class="workflow-graph-workbench" :class="[`workflow-graph-workbench--${graphTheme}`, { 'workflow-graph-workbench--history-open': history.open.value, 'workflow-graph-workbench--side-panel-open': history.open.value || !inspectorCollapsed }]">
     <div
       ref="canvasRef"
@@ -351,7 +352,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { arrayStepUpdates } from '@/shared/ui/image-viewer/arrayInteraction'
 import { useWorkflowBoxSelection } from '../canvas/useWorkflowBoxSelection'
 import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
@@ -510,6 +512,7 @@ const currentLocale = computed<SupportedLocale>(() => {
 })
 
 const loading = ref(false)
+const initialLoad = ref(true)
 const publishingVersion = ref(false)
 const publishDialogOpen = ref(false)
 const publishDialogError = ref<string | null>(null)
@@ -2598,7 +2601,13 @@ async function loadPageWithQueryVersion(): Promise<void> {
 useWorkflowEditorLifecycle({
   canvasRef,
   toolbarRef,
-  loadPage: loadPageWithQueryVersion,
+  loadPage: async () => {
+    try {
+      await loadPageWithQueryVersion()
+    } finally {
+      initialLoad.value = false
+    }
+  },
   handleKeydown,
   updateStageSize,
   stopNodeDrag,

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !hasLoaded" />
   <section class="app-list-page paged-workbench">
     <ListToolbar v-if="selectedProjectId" class="app-list-toolbar">
       <template #search>
@@ -64,7 +65,7 @@
 
     <div v-else class="paged-list">
       <div class="app-list-table-wrap paginated-table">
-        <table class="app-list-table">
+        <table class="app-list-table" :aria-busy="loading">
           <thead>
             <tr>
               <th>应用名称</th>
@@ -264,7 +265,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { FileUp, Layers, MoreHorizontal, Plus, RefreshCw } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -298,6 +300,7 @@ const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 
 const loading = ref(false)
+const hasLoaded = ref(false)
 const errorMessage = ref<string | null>(null)
 const workflowApps = ref<WorkflowAppSummary[]>([])
 let appListRequest = 0
@@ -398,6 +401,7 @@ watch(
     offset.value = 0
     activeRowId.value = ''
     workflowApps.value = []
+    hasLoaded.value = false
     if (!projectId) {
       appListRequest++
       loading.value = false
@@ -575,16 +579,17 @@ async function refreshPage(): Promise<void> {
   } catch (err) {
     if (revision === appListRequest) errorMessage.value = getErrorMessage(err)
   } finally {
-    if (revision === appListRequest) loading.value = false
+    if (revision === appListRequest) {
+      loading.value = false
+      hasLoaded.value = true
+    }
   }
 }
 </script>
 
 <style scoped>
 .app-list-page {
-  display: grid;
   gap: 14px;
-  min-width: 0;
 }
 
 .app-filter-group {

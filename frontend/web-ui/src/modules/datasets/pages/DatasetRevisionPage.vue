@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading" />
   <section class="dataset-workspace">
     <div class="dataset-heading">
       <div class="dataset-actions">
@@ -19,7 +20,6 @@
     <Button v-if="error && !loading && (!workspace || (initializationFailed && !staleSelection) || (pollFailed && !job))" @click="initialize">{{
       text('retry')
     }}</Button>
-    <p v-if="loading" role="status">{{ text('loading') }}</p>
     <section
       v-if="workspace && !job && !unknown && !route.query.task && !loading && (!initializationFailed || staleSelection)"
       class="resource-section dataset-revision-form"
@@ -144,7 +144,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {

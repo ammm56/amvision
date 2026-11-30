@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !workspace" />
   <section class="dataset-workspace dataset-version-workspace" :class="{ 'paged-workbench': tab === 'sampleTab' && !viewer }">
     <div v-show="!viewer" class="dataset-heading">
       <div class="dataset-actions">
@@ -355,7 +356,8 @@
 
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DatasetVersionSelect from '../components/DatasetVersionSelect.vue'

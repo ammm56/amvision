@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !snapshot" />
   <section class="runtime-monitor">
     <header class="runtime-monitor__toolbar">
       <strong>{{ snapshot?.display_name || t('workflowEditor.runtimePreview.title') }}</strong>
@@ -21,7 +22,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTranslation } from '@/platform/i18n'

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && (editing ? !original : !capabilities)" />
   <section class="trigger-wizard" :class="{ 'trigger-wizard--edit': editing }" :aria-label="editing ? e('title') : w('title')" @input="draftChanged = true">
     <header class="trigger-wizard__header">
       <Button size="sm" variant="ghost" :disabled="saving" @click="leave"><ChevronLeft :size="16" />{{ t('triggerSources.workspace.backToList') }}</Button>
@@ -286,7 +287,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Check, ChevronLeft, CircleCheck, FolderOpen, FolderSearch, Link2, Monitor, RefreshCw, TriangleAlert } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'

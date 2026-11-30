@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initializing" />
   <section class="dataset-workspace transfer-workspace" :class="{ 'import-workspace': importing }">
     <div class="dataset-heading">
       <div class="dataset-actions">
@@ -535,7 +536,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
@@ -1105,6 +1107,7 @@ type VersionKey = Pick<DatasetVersion, 'dataset_id' | 'dataset_version_id'>
 const requestedVersion = ref<VersionKey | null>(null)
 const versionPending = ref(false), versionFailed = ref(false)
 const listPending = ref(false), listFailed = ref(false), initFailed = ref(false)
+const initializing = ref(true)
 let restoreRouteSource = true
 let versionController: AbortController | undefined
 const sourceReady = computed(() => !!selected.value && !versionPending.value && !versionFailed.value &&
@@ -1515,6 +1518,7 @@ async function next() {
   }
 }
 async function initialize() {
+  initializing.value = true
   initFailed.value = false
   error.value = ''
   busy.value = true
@@ -1538,7 +1542,10 @@ async function initialize() {
       error.value = datasetError(e)
     }
   } finally {
-    if (active) busy.value = false
+    if (active) {
+      busy.value = false
+      initializing.value = false
+    }
   }
 }
 onMounted(initialize)

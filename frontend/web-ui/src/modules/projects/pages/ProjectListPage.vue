@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && initialLoad" />
   <section class="project-workspace paged-workbench">
     <ListToolbar class="project-toolbar">
       <template #search>
@@ -35,7 +36,8 @@
     <ProjectDialogs v-if="dialog" :key="`${dialog.action}-${dialog.project?.project_id || dialog.creation?.request_id || ''}`" v-bind="dialog" @close="dialog = null" @changed="changed" @created="created" />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search, Package, RefreshCw, Plus, FolderOpen } from '@lucide/vue'
@@ -64,6 +66,7 @@ const canWrite = computed(() => session.hasScopes(['datasets:write']) || session
 const canCreate = computed(() => canWrite.value && !session.currentUser?.project_ids?.length)
 type Action = 'create' | 'info' | 'edit' | 'sdk' | 'delete'
 const dialog = ref<{ action: Action; project?: ProjectCatalogItem; operationId?: string; creation?: PendingCreation } | null>(null)
+const initialLoad = ref(true)
 const pending = ref(readPendingDeletions(session.currentUser?.principal_id || ''))
 const pendingCreations = ref<PendingCreation[]>([])
 const hiddenCurrent = computed(() => !loading.value && !error.value && store.selectedProject && !items.value.some(item => item.project_id === store.selectedProjectId) ? store.selectedProject : null)
@@ -82,7 +85,7 @@ async function load() {
     items.value = response.items; total.value = response.pagination.totalCount; hasMore.value = response.pagination.hasMore
     if (offset.value > 0 && !items.value.length) { offset.value = response.pagination.totalCount == null ? Math.max(0, offset.value - limit.value) : Math.max(0, Math.floor((response.pagination.totalCount - 1) / limit.value) * limit.value); await syncQuery(true); return }
     await nextTick(); restoreScroll()
-  } catch (e) { if (request === generation) { error.value = projectError(e); if (e instanceof ApiError && [401, 403, 404].includes(e.status)) items.value = [] } } finally { if (request === generation) loading.value = false }
+  } catch (e) { if (request === generation) { error.value = projectError(e); if (e instanceof ApiError && [401, 403, 404].includes(e.status)) items.value = [] } } finally { if (request === generation) { loading.value = false; initialLoad.value = false } }
 }
 function open(action: Action, project?: ProjectCatalogItem, operationId?: string) { dialog.value = { action, project, operationId } }
 function search() { clearTimeout(timer); offset.value = 0; void syncQuery() }

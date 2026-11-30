@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section class="page-stack">
     <PageHeader :title="t('inferenceOps.title')">
       <template #actions>
@@ -272,7 +273,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onMounted, ref } from 'vue'
 import { Eye, RefreshCw, Send, UploadCloud } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
@@ -336,6 +338,7 @@ const deployments = ref<TaskDeploymentInstance[]>([])
 const selectedDeploymentId = ref('')
 const selectedTaskType = ref<ModelTaskType>('detection')
 const loading = ref(false)
+const initialLoad = ref(true)
 const inferenceOperation = ref<'direct' | 'async' | null>(null)
 const inferenceRunning = computed(() => inferenceOperation.value !== null)
 const inferenceTasksLoading = ref(false)
@@ -395,10 +398,14 @@ const asyncPoseResult = computed(() => castTaskResult<PoseInferencePayload>('pos
 const asyncObbResult = computed(() => castTaskResult<ObbInferencePayload>('obb', selectedInferenceTaskResult.value?.payload))
 
 onMounted(async () => {
-  if (projectStore.projects.length === 0) {
-    await projectStore.loadProjects()
+  try {
+    if (projectStore.projects.length === 0) {
+      await projectStore.loadProjects()
+    }
+    await refreshPage()
+  } finally {
+    initialLoad.value = false
   }
-  await refreshPage()
 })
 
 function hasInferenceInput(): boolean {

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section
     class="inf-page"
     :class="{ 'paged-workbench': activeTab === 'tasks' && tasksViewMode !== 'create', 'inf-page--workbench': activeTab === 'workbench', 'inf-page--subview': !showTopTabs }"
@@ -513,7 +514,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AlertTriangle, ArrowLeft, Bookmark, Info, Plus } from '@lucide/vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -598,6 +600,7 @@ const showTopTabs = computed(
 )
 
 const loading = ref(false)
+const initialLoad = ref(true)
 const errorMessage = ref<string | null>(null)
 const sourceError = ref<string | null>(null)
 const overloadMessage = ref<string | null>(null)
@@ -776,10 +779,14 @@ const displayedInspectorItems = computed(() =>
 const classCountPills = computed(() => summarizeOverlayClasses(visibleItems.value))
 
 onMounted(async () => {
-  if (projectStore.projects.length === 0) {
-    await projectStore.loadProjects()
+  try {
+    if (projectStore.projects.length === 0) {
+      await projectStore.loadProjects()
+    }
+    await refreshContext()
+  } finally {
+    initialLoad.value = false
   }
-  await refreshContext()
 })
 
 onBeforeUnmount(() => {

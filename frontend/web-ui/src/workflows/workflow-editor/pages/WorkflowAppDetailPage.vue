@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !workflowApp" />
   <section class="app-detail-page" :class="{ 'paged-workbench': activeTab === 'runs' }">
     <header class="app-detail-header">
       <div class="app-detail-header__left">
@@ -842,7 +843,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import {
   Activity,
   ArrowLeft,

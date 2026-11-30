@@ -95,6 +95,31 @@
   padding: 0;
 }
 
+.workbench-shell__content:has(> .page-loading) {
+  position: relative;
+  overflow: clip;
+}
+
+/* Keep page measurements available while the first payload is being read. */
+.workbench-shell__content:has(> .page-loading) > :not(.page-loading) {
+  visibility: hidden;
+}
+
+.workbench-shell__content > .page-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: inherit;
+}
+
+.workbench-shell__content--full-bleed > .page-loading {
+  padding: var(--am-space-xl);
+}
+
+.workbench-shell__content > .page-loading ~ .page-loading {
+  display: none;
+}
+
 .app-sidebar {
   position: sticky;
   top: 0;

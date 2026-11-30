@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="!task && loading" />
   <section class="page-stack evaluation-detail model-workspace">
     <DetectionEvaluationSampleViewer v-if="sample && report" :task-id="taskId" :sample="sample" :objects="activeExample ? sampleBoxes(sample, activeExample.issue) : sampleBoxes(sample)"
       :position="activeExample ? exampleRows.indexOf(activeExample) + 1 : sampleOffset + samples.findIndex(item => item.image_index === sample?.image_index) + 1"
@@ -209,7 +210,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronDown, CircleAlert, CircleCheck, TriangleAlert, Download, Info, ListClock } from '@lucide/vue'

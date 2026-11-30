@@ -16,6 +16,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
   'zh-CN': {
     common: {
       appName: 'amvision',
+      loadingPage: '正在加载…',
       tagline: 'Local Vision Workbench',
       cancel: '取消',
       confirmDelete: '确认删除？',
@@ -2849,6 +2850,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
   'en-US': {
     common: {
       appName: 'amvision',
+      loadingPage: 'Loading…',
       tagline: 'Local Vision Workbench',
       cancel: 'Cancel',
       confirmDelete: 'Confirm deletion?',
@@ -5683,6 +5685,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
   'ja-JP': {
     common: {
       appName: 'amvision',
+      loadingPage: '読み込み中…',
       project: 'プロジェクト',
       cancel: 'キャンセル',
       confirmDelete: '削除しますか？',
@@ -8355,6 +8358,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
   'ko-KR': {
     common: {
       appName: 'amvision',
+      loadingPage: '불러오는 중…',
       project: '프로젝트',
       cancel: '취소',
       confirmDelete: '삭제할까요?',

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !lastLoadedAt" />
   <section class="dataset-workspace dataset-catalog paged-workbench">
     <div class="dataset-heading">
       <div class="dataset-tabs" role="tablist">
@@ -291,7 +292,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/shared/api/error'

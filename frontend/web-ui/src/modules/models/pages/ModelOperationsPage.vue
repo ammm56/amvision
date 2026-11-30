@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section class="page-stack model-workspace" :class="{ 'model-workspace--training': trainingWizardOpen, 'paged-workbench': !conversionWizardOpen && !packageImportOpen && !trainingWizardOpen && !evaluationFocusMode }">
     <div v-show="!trainingWizardOpen && !conversionWizardOpen && !packageImportOpen && (activeTab !== 'evaluation' || !evaluationFocusMode)" class="model-ops-navigation">
       <TabList v-model="activeTab" variant="underline" :tabs="modelTabs" :label="zh ? '模型管理' : 'Models'" />
@@ -283,7 +284,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
@@ -483,6 +485,7 @@ const projectSourceModels = ref<DeploymentSourceModelSummary[]>([])
 const trainingDatasetExports = ref<DatasetExportSummary[]>([])
 const trainingParameterSchemas = ref<TrainingParameterSchemaItem[]>([])
 const loading = ref(true)
+const initialLoad = ref(true)
 const errorMessage = ref<string | null>(null)
 const selectedTaskType = ref<ModelTaskType>('detection')
 const pickerTaskType = ref<ModelTaskType | null>(null)
@@ -1006,26 +1009,30 @@ async function checkModelSubmission(kind: 'training' | 'conversion'): Promise<vo
 }
 
 onMounted(async () => {
-  const deviceBootstrap = sessionStore.ensureDeviceBootstrap()
-  if (projectStore.projects.length === 0) {
-    await projectStore.loadProjects()
+  try {
+    const deviceBootstrap = sessionStore.ensureDeviceBootstrap()
+    if (projectStore.projects.length === 0) {
+      await projectStore.loadProjects()
+    }
+    const task=transferRoute?.query.task, id=transferRoute?.query.datasetExport
+    const trainingFrom = transferRoute?.query.trainingFrom
+    const conversionFrom = transferRoute?.query.conversionFrom
+    if ((typeof id === 'string' || typeof trainingFrom === 'string' || typeof conversionFrom === 'string' || transferRoute?.query.tab === 'training' || transferRoute?.query.tab === 'conversion') && taskTypeOptions.value.some(item => item.value === task)) selectedTaskType.value = task as ModelTaskType
+    const pageReady = refreshPage()
+    if (typeof conversionFrom === 'string' && conversionFrom) {
+      await loadConversionCopy(conversionFrom, pageReady, deviceBootstrap)
+      return
+    }
+    if (typeof trainingFrom === 'string' && trainingFrom) {
+      await loadTrainingCopy(trainingFrom, pageReady, deviceBootstrap)
+      return
+    }
+    await pageReady
+    const resource=trainingDatasetExports.value.find(item=>item.dataset_export_id===id && !item.metadata.files_cleaned_at)
+    if(resource)applyTrainingDatasetExport(resource)
+  } finally {
+    initialLoad.value = false
   }
-  const task=transferRoute?.query.task, id=transferRoute?.query.datasetExport
-  const trainingFrom = transferRoute?.query.trainingFrom
-  const conversionFrom = transferRoute?.query.conversionFrom
-  if ((typeof id === 'string' || typeof trainingFrom === 'string' || typeof conversionFrom === 'string' || transferRoute?.query.tab === 'training' || transferRoute?.query.tab === 'conversion') && taskTypeOptions.value.some(item => item.value === task)) selectedTaskType.value = task as ModelTaskType
-  const pageReady = refreshPage()
-  if (typeof conversionFrom === 'string' && conversionFrom) {
-    await loadConversionCopy(conversionFrom, pageReady, deviceBootstrap)
-    return
-  }
-  if (typeof trainingFrom === 'string' && trainingFrom) {
-    await loadTrainingCopy(trainingFrom, pageReady, deviceBootstrap)
-    return
-  }
-  await pageReady
-  const resource=trainingDatasetExports.value.find(item=>item.dataset_export_id===id && !item.metadata.files_cleaned_at)
-  if(resource)applyTrainingDatasetExport(resource)
 })
 
 function startConversionWizard(): void {

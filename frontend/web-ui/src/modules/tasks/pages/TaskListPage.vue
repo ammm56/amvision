@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="taskStore.loading && initialLoad && !taskStore.tasks.length" />
   <section class="page-stack paged-workbench task-list">
     <PageHeader :title="t('tasks.title')">
       <template #actions>
@@ -69,8 +70,9 @@
   </section>
 </template>
 
-<script setup lang="ts">
-import { computed, watch } from 'vue'
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
@@ -96,6 +98,8 @@ const projectStore = useProjectStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const initialLoad = ref(true)
+watch(() => taskStore.loading, (loading) => { if (!loading) initialLoad.value = false })
 
 const currentPage = computed(() => parsePositiveInteger(route.query.page, 1))
 const pageSize = computed(() => {

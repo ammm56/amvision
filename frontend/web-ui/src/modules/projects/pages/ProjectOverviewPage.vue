@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !project" />
   <section class="project-workspace" :class="{ 'paged-workbench': expanded }">
     <InlineError v-if="error" :message="error" />
     <p v-if="loading && !project" role="status">{{ text('loading') }}</p>
@@ -43,7 +44,8 @@
     <div v-else-if="error" class="project-actions"><Button @click="backToList"><ChevronLeft :size="18" />{{ text('back') }}</Button><Button @click="load">{{ text('refresh') }}</Button></div>
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'

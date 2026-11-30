@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !ready" />
   <section ref="pageSection" class="page-stack custom-node-catalog-page paged-workbench">
     <div class="custom-node-catalog__navigation">
       <TabList
@@ -39,8 +40,7 @@
     <p v-if="ready && stale[readKey]" class="muted-note" role="status">
       {{ t('customNodes.ui.loadFailed') }} {{ checked[readKey] ? t('customNodes.ui.lastRead', { time: formatTimestamp(checked[readKey]) }) : '' }}
     </p>
-    <div v-if="!ready && loading" class="resource-table catalog-skeleton" :aria-label="t('customNodes.ui.loading')" aria-busy="true"><div v-for="row in 6" :key="row"><span /><span /><span /></div></div>
-    <EmptyState v-else-if="!ready" :title="t('customNodes.ui.loadFailed')">
+    <EmptyState v-if="!ready" :title="t('customNodes.ui.loadFailed')">
       <Button variant="secondary" @click="loadCatalog">{{ t('customNodes.ui.retry') }}</Button>
     </EmptyState>
 
@@ -426,7 +426,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { CircleCheck, Copy, Download, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Upload } from '@lucide/vue'
@@ -1434,8 +1435,6 @@ function formatListValue(value: unknown): string {
 .node-catalog-inspector__runtime[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .node-catalog-inspector__runtime summary:hover { background: var(--am-hover-surface); }
 .node-catalog-inspector__runtime > :not(summary) { margin: 10px 12px; }
-.catalog-skeleton > div { display: flex; gap: 12%; padding: 16px; border-bottom: 1px solid var(--am-border); }
-.catalog-skeleton span { width: 18%; height: 12px; border-radius: 4px; background: var(--am-hover-surface); }
 :global(.side-drawer.node-management-drawer) { width: min(620px, 100vw); }
 :global(.side-drawer.node-management-drawer > .side-drawer__footer) { padding-block: 12px; }
 @media (max-width: 720px) {

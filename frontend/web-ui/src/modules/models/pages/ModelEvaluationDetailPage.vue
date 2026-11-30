@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="!task && loading" />
   <section class="page-stack task-report model-workspace">
     <RouterLink :to="{ path: '/models', query: { tab: 'evaluation', evaluation: kind } }">{{ zh ? '返回评估列表' : 'Back to evaluations' }}</RouterLink>
     <header>
@@ -148,7 +149,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'

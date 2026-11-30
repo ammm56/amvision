@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section class="page-stack model-workspace deployment-workspace" :class="{ 'paged-workbench': !createWizardOpen }">
     <nav v-if="!createWizardOpen" class="deployment-ops-navigation" :aria-label="t('deploymentOps.title')">
       <TabList
@@ -445,7 +446,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '@/modules/models/composables/useCatalogVersionLabel'
 import { modelDisplayName, modelVersionDisplayName } from '@/modules/models/model-display-name'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
@@ -604,6 +606,7 @@ const taskTypeOptions = computed(() => TASK_TYPES.map((taskType) => ({
 const deployments = ref<TaskDeploymentInstance[]>([])
 const deploymentEvents = ref<TaskDeploymentProcessEvent[]>([])
 const loading = ref(false)
+const initialLoad = ref(true)
 const creating = ref(false)
 const eventsLoading = ref(false)
 const errorMessage = ref<string | null>(null)
@@ -854,11 +857,15 @@ let runtimeCapabilityLoadSequence = 0
 const runtimeRefreshTokenByDeployment = new Map<string, number>()
 
 onMounted(async () => {
-  void sessionStore.ensureDeviceBootstrap()
-  if (projectStore.projects.length === 0) {
-    await projectStore.loadProjects()
+  try {
+    void sessionStore.ensureDeviceBootstrap()
+    if (projectStore.projects.length === 0) {
+      await projectStore.loadProjects()
+    }
+    await refreshPage()
+  } finally {
+    initialLoad.value = false
   }
-  await refreshPage()
 })
 
 watch(runtimeMode, () => {

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="!showCreate && loading && !listCheckedAt" />
   <TriggerSourceCreatePage
     v-if="showCreate"
     :key="editId || 'create'"
@@ -129,7 +130,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
