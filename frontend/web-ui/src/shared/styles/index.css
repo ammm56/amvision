@@ -2704,7 +2704,7 @@ textarea:focus-visible {
 }
 
 .workflow-graph-toolbar__leading {
-  flex: 0 1 320px;
+  flex: 0 0 min(320px, 36%);
   flex-direction: column;
   align-items: flex-start;
   pointer-events: auto;
@@ -2803,13 +2803,17 @@ textarea:focus-visible {
 }
 
 .workflow-graph-toolbar__meta span {
-  display: inline-flex;
-  align-items: center;
+  display: block;
+  max-width: 100%;
   min-height: 26px;
   padding: 0 8px;
   border: 1px solid var(--graph-line);
   border-radius: 999px;
   background: #202529;
+  line-height: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .workflow-graph-toolbar__actions {
@@ -2864,11 +2868,6 @@ textarea:focus-visible {
     gap: 8px;
   }
 
-  .workflow-graph-toolbar__actions,
-  .workflow-graph-toolbar__meta {
-    flex-wrap: wrap;
-  }
-
   .workflow-graph-toolbar__leading {
     flex-basis: 190px;
   }
@@ -2885,7 +2884,6 @@ textarea:focus-visible {
     max-width: 132px;
   }
 
-  .workflow-graph-toolbar__meta span,
   .workflow-graph-toolbar .ui-button {
     white-space: nowrap;
   }
@@ -2943,7 +2941,9 @@ textarea:focus-visible {
 
 /* 状态暂时为空时仍为第二行保留高度，避免刷新时侧栏上下跳动。 */
 .workflow-graph-toolbar__meta {
+  max-width: 100%;
   min-height: 26px;
+  flex-wrap: wrap;
 }
 
 .workflow-graph-stage .workflow-graph-note-layer {

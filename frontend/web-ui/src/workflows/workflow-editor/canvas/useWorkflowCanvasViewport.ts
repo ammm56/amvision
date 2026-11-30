@@ -40,6 +40,7 @@ interface WorkflowCanvasViewportOptions<NodeView extends WorkflowCanvasViewportN
   readNodeId: (node: NodeView) => string
   readNodeHeight: (node: NodeView) => number
   readBoundaryHeight: (boundary: BoundaryView) => number
+  readFitArea?: () => WorkflowViewportTarget | null
   readResetTarget?: () => WorkflowViewportTarget | null
   selectNode: (nodeId: string) => void
   shouldIgnoreWheelTarget: (target: EventTarget | null) => boolean
@@ -211,15 +212,16 @@ export function useWorkflowCanvasViewport<NodeView extends WorkflowCanvasViewpor
 
   function fitView(): void {
     const bounds = worldBounds.value
-    const availableWidth = Math.max(stageSize.value.width - 64, 1)
-    const availableHeight = Math.max(stageSize.value.height - 64, 1)
+    const area = options.readFitArea?.() ?? { x: 0, y: 0, ...stageSize.value }
+    const availableWidth = Math.max(area.width - 64, 1)
+    const availableHeight = Math.max(area.height - 64, 1)
     viewportScale.value = clampNumber(
       Math.min(availableWidth / Math.max(bounds.width, 1), availableHeight / Math.max(bounds.height, 1)),
       minViewportScale,
       maxViewportScale,
     )
-    viewportX.value = stageSize.value.width / 2 - (bounds.minX + bounds.width / 2) * viewportScale.value
-    viewportY.value = stageSize.value.height / 2 - (bounds.minY + bounds.height / 2) * viewportScale.value
+    viewportX.value = area.x + area.width / 2 - (bounds.minX + bounds.width / 2) * viewportScale.value
+    viewportY.value = area.y + area.height / 2 - (bounds.minY + bounds.height / 2) * viewportScale.value
     options.clearTransientUi()
   }
 

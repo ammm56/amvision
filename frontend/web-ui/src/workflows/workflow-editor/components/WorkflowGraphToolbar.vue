@@ -62,7 +62,7 @@
       <div class="workflow-graph-toolbar__meta">
         <span v-if="documentState">{{ documentState }}</span>
         <span v-if="runtimeState">{{ runtimeState }}</span>
-        <span v-if="statusMessage && statusMessage !== documentState">{{ statusMessage }}</span>
+        <span v-if="statusMessage && statusMessage !== documentState" :title="statusMessage">{{ statusMessage }}</span>
       </div>
     </div>
     <div class="workflow-graph-toolbar__actions">

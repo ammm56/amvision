@@ -560,6 +560,23 @@ const editorTitleSaving = ref(false)
 const editorTitleDraft = ref('')
 const canvasRef = ref<HTMLElement | null>(null)
 const toolbarRef = ref<{ $el: HTMLElement } | null>(null)
+
+function readGraphFitArea() {
+  const stage = canvasRef.value
+  if (!stage) return null
+
+  const bounds = stage.getBoundingClientRect()
+  const toolbar = toolbarRef.value?.$el.getBoundingClientRect()
+  const panel = stage.querySelector('.workflow-editor-side-panel')?.getBoundingClientRect()
+  const dock = stage.querySelector('.workflow-graph-navigation-dock')?.getBoundingClientRect()
+  const top = Math.max(bounds.top, toolbar?.bottom ?? bounds.top)
+  const right = Math.min(bounds.right, panel?.left ?? bounds.right)
+  const bottom = dock && dock.left < right ? Math.min(bounds.bottom, dock.top) : bounds.bottom
+  const width = right - bounds.left
+  const height = bottom - top
+  return width > 0 && height > 0 ? { x: 0, y: top - bounds.top, width, height } : null
+}
+
 const {
   shouldIgnoreStagePointer,
   shouldIgnoreStageWheelTarget,
@@ -650,6 +667,7 @@ const {
   readNodeId: (node) => node.node.node_id,
   readNodeHeight: (node) => nodeVisualHeight(node),
   readBoundaryHeight: (boundary) => boundaryNodeHeight(boundary),
+  readFitArea: readGraphFitArea,
   readResetTarget: () => {
     const entryBoundary = appBoundaryNodes.value.find((boundary) => boundary.kind === 'entry')
     if (!entryBoundary) return null
