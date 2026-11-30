@@ -39,10 +39,6 @@
               @update:model-value="selectDeployment"
             />
           </div>
-
-          <span v-if="selectedDeployment" class="inf-target-meta" :title="deploymentInlineSummary">
-            {{ deploymentInlineSummary }}
-          </span>
         </div>
 
         <div class="inf-target-bar__right">
@@ -685,18 +681,6 @@ const activeTaskType = computed<ModelTaskType>(() => {
   return SUPPORTED_INFERENCE_TASK_TYPES.includes(raw as ModelTaskType) ? (raw as ModelTaskType) : 'detection'
 })
 
-const deploymentInlineSummary = computed(() => {
-  const dep = selectedDeployment.value
-  if (!dep) return ''
-  const parts = [
-    dep.task_type,
-    dep.model_name || dep.model_version_id,
-    `${dep.runtime_backend}${dep.runtime_precision ? ` ${dep.runtime_precision.toUpperCase()}` : ''}`,
-    dep.device_name,
-  ].filter(Boolean)
-  return parts.join(' · ')
-})
-
 const inspectorDeploymentMeta = computed<InspectorDeploymentMeta | null>(() => {
   const dep = selectedDeployment.value
   if (!dep) return null
@@ -715,9 +699,14 @@ const syncReady = computed(() => {
 })
 
 const syncStatusLabel = computed(() => {
-  if (!syncStatus.value) return '状态未知'
-  if (syncStatus.value.process_state === 'running') return '运行正常'
-  return `同步${syncStatus.value.process_state}`
+  switch (syncStatus.value?.process_state) {
+    case undefined: return '状态未知'
+    case 'running': return '运行正常'
+    case 'starting': return '同步启动中'
+    case 'stopped': return '同步已停止'
+    case 'crashed': return '同步异常'
+    default: return '同步不可用'
+  }
 })
 
 const asyncReady = computed(() => asyncStatus.value?.process_state === 'running')
@@ -1465,15 +1454,6 @@ function formatMs(value: number | null | undefined): string {
   font-size: 13px;
   color: var(--am-text-muted);
   white-space: nowrap;
-}
-
-.inf-target-meta {
-  font-size: 13px;
-  color: var(--am-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 480px;
 }
 
 .inf-target-bar__right {
