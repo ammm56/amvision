@@ -160,6 +160,12 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 - 支持按 `node_pack_id`、`action` 和 `status` 筛选，再按 `offset` 和 `limit` 分页。默认偏移为 0，每页 200 条。`limit` 范围为 1 到 1000。分页响应头中 `x-total-count` 是筛选后的总条数。
 - 未传新筛选或分页参数的调用仍按原格式返回最近记录。
 
+### GET /api/v1/workflows/node-packs/{node_pack_id}/versions/{version}/download
+
+- 需要 `workflows:write`。从当前安装目录或保留的版本文件导出指定版本，返回 `application/zip` 附件，文件名为 `<节点包标识>-<版本>.zip`。
+- 下载文件可交给现有安装预检。归档排除 Python 缓存，并遵守安装入口的大小、文件数量和路径限制。含链接文件、常见本地配置或私钥文件的包会返回错误。
+- 版本列表中的 `download_available` 表示该版本有保留文件。下载时会再次核对版本和文件，操作不改变安装状态。
+
 ### 节点包变更预检和结果查询
 
 - `POST /api/v1/workflows/node-packs/install/preview` 接收 multipart 字段 `package`。返回包名称、待安装版本、当前版本、节点数、依赖、兼容条件、ZIP 摘要和变更影响。校验只读取 ZIP 和本地状态，不导入节点入口。相同版本同内容通过 `unchanged` 表示。格式无效、版本内容冲突、环境不兼容、依赖或节点标识冲突在 `error.details.reason` 和对应字段中说明。

@@ -146,6 +146,7 @@ def _build_node_pack_version_response(
         installed_by=version.installed_by,
         source_file_name=version.source_file_name,
         active=version.active,
+        download_available=version.download_available,
     )
 
 

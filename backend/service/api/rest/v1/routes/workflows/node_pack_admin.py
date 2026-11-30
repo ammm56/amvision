@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Annotated
+import re
+from typing import Annotated, BinaryIO
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_lifecycle import NODE_PACK_MAX_ARCHIVE_BYTES
@@ -49,6 +51,28 @@ workflow_node_pack_admin_router.add_api_route("/node-packs/operations/{operation
 workflow_node_pack_admin_router.add_api_route(
     "/node-packs/operations/{operation_id}/close-unreceived", close_unreceived_node_pack_operation, methods=["POST"],
 )
+
+
+class _NodePackArchiveResponse(StreamingResponse):
+    """持有导出 ZIP，响应完成或中断时关闭临时流。"""
+
+    def __init__(self, archive: BinaryIO, size: int, filename: str) -> None:
+        self.archive = archive
+        super().__init__(
+            iter(lambda: archive.read(256 * 1024), b""),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Content-Length": str(size),
+                "Cache-Control": "no-store",
+            },
+        )
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.archive.close()
 
 
 @workflow_node_pack_admin_router.post(
@@ -151,6 +175,26 @@ def list_workflow_node_pack_versions(
         _build_node_pack_version_response(item)
         for item in manager.list_versions(node_pack_id)
     ]
+
+
+@workflow_node_pack_admin_router.get(
+    "/node-packs/{node_pack_id}/versions/{version}/download",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/zip": {}}}},
+)
+def download_workflow_node_pack_version(
+    node_pack_id: str,
+    version: str,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:write"))],
+    node_catalog_registry: Annotated[NodeCatalogRegistry, Depends(get_node_catalog_registry)],
+) -> StreamingResponse:
+    """下载指定版本的可安装 ZIP，归档包含受管理节点包的实现文件。"""
+
+    _ = principal
+    stem = re.sub(r"[^A-Za-z0-9._+\-]", "_", f"{node_pack_id}-{version}")
+    manager = _build_node_pack_lifecycle_manager(node_catalog_registry)
+    archive, size = manager.export_version(node_pack_id, version)
+    return _NodePackArchiveResponse(archive, size, f"{stem}.zip")
 
 
 @workflow_node_pack_admin_router.post(

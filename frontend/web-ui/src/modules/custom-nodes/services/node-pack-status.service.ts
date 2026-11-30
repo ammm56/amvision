@@ -58,6 +58,7 @@ export interface NodePackVersion {
   installed_by: string
   source_file_name: string | null
   active: boolean
+  download_available?: boolean
 }
 
 export interface NodePackAuditRecord {
@@ -121,6 +122,12 @@ export async function installNodePack(packageFile: File, enabled = true, confirm
 
 export async function getNodePackVersions(nodePackId: string): Promise<NodePackVersion[]> {
   return apiRequest<NodePackVersion[]>(`/workflows/node-packs/${encodeURIComponent(nodePackId)}/versions`)
+}
+
+export async function getNodePackZip(nodePackId: string, version: string, signal: AbortSignal): Promise<Blob> {
+  return apiRequest<Blob>(`/workflows/node-packs/${encodeURIComponent(nodePackId)}/versions/${encodeURIComponent(version)}/download`, {
+    responseType: 'blob', retryTransientRead: false, signal,
+  })
 }
 
 export async function rollbackNodePack(nodePackId: string, targetVersion: string, confirmation?: NodePackConfirmation): Promise<NodePackLifecycleResponse> {

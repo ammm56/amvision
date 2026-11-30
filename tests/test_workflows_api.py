@@ -741,18 +741,49 @@ def test_node_pack_change_checks_running_release_dependencies(tmp_path: Path) ->
 
 
 def test_workflow_node_pack_install_versions_rollback_and_audit_endpoints(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """验证节点包 ZIP 升级、版本查询、回滚和审计 API 闭环。"""
+    """验证节点包 ZIP 下载、升级、版本查询、回滚和审计 API 闭环。"""
 
     client, session_factory, _ = _create_test_client(tmp_path)
     upgrade_zip = _build_node_pack_upgrade_zip(
         tmp_path / "custom_nodes" / "opencv_basic_nodes",
         version="0.2.0",
     )
+    pack_url = "/api/v1/workflows/node-packs/opencv.nodes"
+
+    def verify_download(version: str, current_version: str) -> None:
+        """核对归档中的实际版本，并将下载文件直接送回安装预检。"""
+        download = client.get(f"{pack_url}/versions/{version}/download", headers=_build_workflow_write_headers())
+        assert download.status_code == 200, download.text
+        filename = f"opencv.nodes-{version}.zip"
+        assert download.headers["content-type"] == "application/zip"
+        assert download.headers["content-disposition"] == f'attachment; filename="{filename}"'
+        assert int(download.headers["content-length"]) == len(download.content)
+        with ZipFile(BytesIO(download.content)) as archive:
+            assert archive.testzip() is None
+            manifest = json.loads(archive.read("opencv_basic_nodes/manifest.json"))
+            assert manifest["version"] == version
+            assert not any("__pycache__" in name for name in archive.namelist())
+        preview = client.post(
+            "/api/v1/workflows/node-packs/install/preview",
+            headers=_build_workflow_write_headers(),
+            files={"package": (filename, download.content, "application/zip")},
+        )
+        assert preview.status_code == 200, preview.text
+        assert (preview.json()["version"], preview.json()["current_version"]) == (version, current_version)
+
+    def viewer() -> AuthenticatedPrincipal:
+        """模拟仅有节点读取权限的主体。"""
+        return AuthenticatedPrincipal("node-pack-viewer", "user", scopes=("workflows:read",))
 
     try:
         with client:
+            verify_download("0.1.0", "0.1.0")
+            with monkeypatch.context() as override:
+                override.setitem(client.app.dependency_overrides, require_principal, viewer)
+                assert client.get(f"{pack_url}/versions/0.1.0/download").status_code == 403
+            assert client.get(f"{pack_url}/versions/9.9.9/download", headers=_build_workflow_write_headers()).status_code == 404
             install_response = client.post(
                 "/api/v1/workflows/node-packs/install",
                 headers=_build_workflow_write_headers(),
@@ -763,6 +794,8 @@ def test_workflow_node_pack_install_versions_rollback_and_audit_endpoints(
                 "/api/v1/workflows/node-packs/opencv.nodes/versions",
                 headers=_build_workflow_read_headers(),
             )
+            verify_download("0.1.0", "0.2.0")
+            verify_download("0.2.0", "0.2.0")
             rollback_response = client.post(
                 "/api/v1/workflows/node-packs/opencv.nodes/rollback/0.1.0",
                 headers=_build_workflow_write_headers(),
@@ -801,6 +834,7 @@ def test_workflow_node_pack_install_versions_rollback_and_audit_endpoints(
 
         assert versions_response.status_code == 200
         assert {item["version"] for item in versions_response.json()} == {"0.1.0", "0.2.0"}
+        assert all(item["download_available"] for item in versions_response.json())
         assert [item["version"] for item in versions_response.json() if item["active"]] == [
             "0.2.0"
         ]

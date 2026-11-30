@@ -29,7 +29,7 @@
         <p v-else class="muted-note">—</p>
       </section>
     </template>
-    <section v-else-if="tab === 'parameters'">
+    <section v-else-if="tab === 'parameters'" class="node-detail__parameters">
       <label v-if="fields.length" class="field"><span>{{ t('customNodes.ui.searchParameters') }}</span><input v-model="query" type="search" /></label>
       <div v-if="filteredFields.length" class="resource-table">
         <table class="node-parameter-table">
@@ -229,6 +229,7 @@ function schemaType(schema: WorkflowJsonObject): string {
 .node-detail section, .node-detail td, .node-detail th { min-width: 0; overflow-wrap: anywhere; }
 .node-detail .resource-table table { width: 100%; min-width: 0; table-layout: fixed; }
 .node-detail .resource-table thead th:first-child { width: 38%; }
+.node-detail__parameters .field + .resource-table { margin-block-start: 12px; }
 .node-detail .node-parameter-table thead th:nth-child(1) { width: 44%; }
 .node-detail .node-parameter-table thead th:nth-child(2) { width: 19%; }
 .node-detail .node-parameter-table thead th:nth-child(3) { width: 14%; }

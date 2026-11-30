@@ -26,7 +26,7 @@ from backend.nodes.node_pack_loader import NodePackStatusSnapshot
 from backend.nodes.node_pack_runtime_validation import (
     validate_staged_node_pack_runtime,
 )
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
+from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError, ServiceConfigurationError
 
 
 NODE_PACK_STATE_FORMAT = "amvision.node-pack-state.v1"
@@ -53,6 +53,7 @@ class NodePackVersionRecord:
     installed_by: str
     source_file_name: str | None
     active: bool
+    download_available: bool = False
 
 
 @dataclass(frozen=True)
@@ -523,6 +524,42 @@ class LocalNodePackLifecycleManager:
                 )
                 raise
 
+    def export_version(self, node_pack_id: str, version: str) -> tuple[BinaryIO, int]:
+        """在生命周期锁内打包准确版本，返回由下载响应关闭的 ZIP 流和大小。"""
+
+        pack_id = _require_text(node_pack_id, "node_pack_id")
+        version = _require_text(version, "version")
+        stored_dir = self._version_store_path(pack_id, version)
+        archive = tempfile.SpooledTemporaryFile(max_size=8 * _COPY_CHUNK_SIZE, mode="w+b")
+        try:
+            with self._lifecycle_lock():
+                if self.journal_path.is_file():
+                    raise InvalidRequestError("节点包变更尚未完成，请稍后重试")
+                record = _read_version_state(_read_pack_state(self._read_state(), pack_id), version)
+                active = self._find_active_package(pack_id)
+                if active is not None and active[1].version == version:
+                    package_dir, manifest = active
+                    if package_dir.parent != self.custom_nodes_root_dir:
+                        raise InvalidRequestError("节点包目录不在受控根目录下")
+                    directory_name = package_dir.name
+                elif record and stored_dir.is_dir() and stored_dir.resolve() == stored_dir:
+                    package_dir = stored_dir
+                    manifest = self._load_json_manifest(package_dir)
+                    directory_name = str(record.get("directoryName") or "")
+                else:
+                    raise ResourceNotFoundError("节点包版本文件不存在")
+                if manifest.node_pack_id != pack_id or manifest.version != version or not directory_name.isidentifier():
+                    raise InvalidRequestError("节点包版本与文件不一致")
+                if record and _hash_package_tree(package_dir) != record.get("contentSha256"):
+                    raise InvalidRequestError("节点包文件与登记的版本内容不一致")
+                _write_package_zip(archive, package_dir, directory_name)
+            size = archive.tell()
+            archive.seek(0)
+            return archive, size
+        except BaseException:
+            archive.close()
+            raise
+
     def list_versions(
         self,
         node_pack_id: str,
@@ -547,6 +584,7 @@ class LocalNodePackLifecycleManager:
         for version, raw_record in raw_versions.items():
             if not isinstance(version, str) or not isinstance(raw_record, dict):
                 continue
+            stored_dir = self._version_store_path(normalized_node_pack_id, version) if _VERSION_PATH_PATTERN.fullmatch(version) else None
             records.append(
                 NodePackVersionRecord(
                     node_pack_id=normalized_node_pack_id,
@@ -561,6 +599,9 @@ class LocalNodePackLifecycleManager:
                         else None
                     ),
                     active=version == active_version,
+                    download_available=bool(
+                        stored_dir is not None and stored_dir.resolve() == stored_dir and (stored_dir / "manifest.json").is_file()
+                    ),
                 )
             )
         return tuple(sorted(records, key=lambda item: item.installed_at, reverse=True))
@@ -1448,6 +1489,54 @@ def _validate_zip_member(member: ZipInfo) -> PurePosixPath:
             details={"member_path": raw_name},
         )
     return member_path
+
+
+def _write_package_zip(archive_stream: BinaryIO, package_dir: Path, directory_name: str) -> None:
+    """打包该版本文件，排除解释器缓存并遵守安装入口的 ZIP 限制。"""
+
+    members: set[str] = set()
+    total_size = 0
+    with ZipFile(archive_stream, mode="w") as archive:
+        for file_path in sorted(package_dir.rglob("*")):
+            relative_path = file_path.relative_to(package_dir)
+            if "__pycache__" in relative_path.parts or file_path.suffix in {".pyc", ".pyo"}:
+                continue
+            if file_path.is_symlink() or file_path.is_junction() or not file_path.resolve().is_relative_to(package_dir):
+                raise InvalidRequestError("节点包下载不支持链接文件或目录")
+            if file_path.is_dir():
+                continue
+            info = file_path.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise InvalidRequestError("节点包下载仅支持普通文件")
+            name = file_path.name.lower()
+            env_template = name.endswith((".example", ".sample", ".template"))
+            if (name == ".env" or (name.startswith(".env.") and not env_template)
+                or file_path.suffix.lower() in {".key", ".pfx", ".p12"}):
+                raise InvalidRequestError("节点包含本地配置或密钥文件，无法下载")
+            member = ZipInfo.from_file(file_path, f"{directory_name}/{relative_path.as_posix()}", strict_timestamps=False)
+            member_name = _validate_zip_member(member).as_posix().casefold()
+            if member_name in members:
+                raise InvalidRequestError("节点包包含大小写冲突的文件")
+            members.add(member_name)
+            total_size += info.st_size
+            if len(members) > NODE_PACK_MAX_FILES or info.st_size > NODE_PACK_MAX_MEMBER_BYTES or total_size > NODE_PACK_MAX_ARCHIVE_BYTES:
+                raise InvalidRequestError("节点包超过 ZIP 下载大小或文件数上限")
+            with file_path.open("rb") as source, archive.open(member, mode="w") as target:
+                remaining = info.st_size
+                while remaining:
+                    block = source.read(min(remaining, _COPY_CHUNK_SIZE))
+                    if not block:
+                        break
+                    if file_path.suffix.lower() == ".pem" and b"PRIVATE KEY-----" in block:
+                        raise InvalidRequestError("节点包含本地配置或密钥文件，无法下载")
+                    target.write(block)
+                    remaining -= len(block)
+                if remaining or source.read(1):
+                    raise InvalidRequestError("节点包文件正在变更，请稍后重试")
+        if f"{directory_name}/manifest.json".casefold() not in members:
+            raise ResourceNotFoundError("节点包 manifest.json 不存在")
+    if archive_stream.tell() > NODE_PACK_MAX_ARCHIVE_BYTES:
+        raise InvalidRequestError("节点包超过 ZIP 下载大小上限")
 
 
 def _hash_package_tree(package_dir: Path) -> str:

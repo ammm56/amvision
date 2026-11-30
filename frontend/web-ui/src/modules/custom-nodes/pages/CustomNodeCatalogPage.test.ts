@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { i18n } from '@/platform/i18n'
@@ -22,7 +23,7 @@ const status = (items: NodePackStatusItem[]) => ({ items, generated_at: '', cust
 async function openPacks(items: NodePackStatusItem[]) {
   vi.mocked(getNodePackStatus).mockResolvedValue(status(items))
   const wrapper = mount(CustomNodeCatalogPage, {
-    global: { plugins: [i18n], stubs: { Teleport: true, RouterLink: true, NodePackChangeDrawer: true } },
+    global: { plugins: [i18n, createPinia()], stubs: { Teleport: true, RouterLink: true, NodePackChangeDrawer: true } },
   })
   await flushPromises()
   wrapper.getComponent(TabList).vm.$emit('update:modelValue', 'packs')

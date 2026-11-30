@@ -191,6 +191,7 @@
                 <div class="node-pack-row-actions">
                   <button type="button" class="catalog-link" @click="selectNodePack(pack.id)">{{ t('customNodes.ui.view') }}</button>
                   <NodePackRowMenu :enabled="pack.enabled" :can-change="canWrite && pack.state !== 'unknown'" :busy="loading || actionKey !== null"
+                    :can-download="canWrite && canDownloadCurrent(pack)" :download-busy="!!downloadRequest"
                     :operation-pending="operationPending" @action="handlePackMenu(pack, $event)" />
                 </div>
               </td>
@@ -239,32 +240,42 @@
             <Button v-if="packDetailError" size="sm" variant="secondary" @click="loadSelectedNodePackLifecycle(selectedNodePackRow.id)">{{ t('customNodes.ui.retry') }}</Button>
             <p v-else-if="versionLoading" role="status" class="muted-note">{{ t('customNodes.ui.detailLoading') }}</p>
             <template v-else>
-            <dl v-if="selectedNodePackRow.version !== '-' && !selectedNodePackVersions.some((version) => version.active)" class="node-pack-facts">
-              <div><dt>{{ t('customNodes.ui.currentVersion') }}</dt><dd>{{ selectedNodePackRow.version }}</dd></div>
-            </dl>
-            <div v-if="selectedNodePackVersions.length" class="node-pack-version-list">
-              <article v-for="version in selectedNodePackVersions" :key="version.version">
-                <div>
-                  <strong>{{ version.version }}</strong>
-                  <StatusBadge :tone="version.active ? 'success' : 'neutral'">
-                    {{ version.active ? t('customNodes.status.active') : t('customNodes.status.available') }}
-                  </StatusBadge>
-                </div>
-                <span>{{ formatTimestamp(version.installed_at) }} / {{ version.installed_by }}</span>
-                <code :title="version.content_sha256">{{ shortHash(version.content_sha256) }}</code>
-                <Button
-                  v-if="!version.active && canWrite"
-                  size="sm"
-                  variant="secondary"
-                  :disabled="loading || actionKey !== null || operationPending"
-                  @click="beginChange({ action: 'rollback', node_pack_id: selectedNodePackRow.id, target_version: version.version, version: selectedNodePackRow.version })"
-                >
-                  <RotateCcw :size="14" />
-                  {{ t('customNodes.actions.rollback') }}
-                </Button>
-              </article>
-            </div>
-            <p v-else class="muted-note">{{ t('customNodes.messages.noVersions') }}</p>
+              <div v-if="versionRows.length" class="resource-table node-pack-versions">
+                <table>
+                  <thead><tr><th scope="col">{{ t('customNodes.ui.versions') }}</th><th v-if="canWrite" scope="col">{{ t('customNodes.ui.actions') }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="version in versionRows" :key="version.version">
+                      <td>
+                        <div class="node-pack-version-label">
+                          <strong>{{ version.version }}</strong>
+                          <StatusBadge v-if="version.active" tone="success">{{ t('customNodes.status.active') }}</StatusBadge>
+                        </div>
+                        <span v-if="version.installed_at" class="node-pack-version-meta">
+                          {{ formatTimestamp(version.installed_at) }} / {{ version.installed_by }}
+                        </span>
+                        <code v-if="version.content_sha256" class="node-pack-version-meta" :title="version.content_sha256">{{ shortHash(version.content_sha256) }}</code>
+                      </td>
+                      <td v-if="canWrite">
+                        <div class="node-pack-version-actions">
+                          <Button v-if="version.download_available" size="sm" variant="ghost" class="node-pack-version-download"
+                            :disabled="!!downloadRequest" :loading="downloadRequest?.packId === selectedNodePackRow.id && downloadRequest.version === version.version"
+                            :aria-label="t('customNodes.ui.downloadVersionZip', { version: version.version })"
+                            @click="downloadVersion(selectedNodePackRow.id, version.version)">
+                            <Download :size="14" aria-hidden="true" />{{ t('customNodes.ui.downloadZip') }}
+                          </Button>
+                          <span v-else class="node-pack-version-meta">{{ t('customNodes.ui.zipUnavailable') }}</span>
+                          <Button v-if="!version.active" size="sm" variant="ghost"
+                            :disabled="loading || actionKey !== null || operationPending"
+                            @click="beginChange({ action: 'rollback', node_pack_id: selectedNodePackRow.id, target_version: version.version, version: selectedNodePackRow.version })">
+                            <RotateCcw :size="14" aria-hidden="true" />{{ t('customNodes.actions.rollback') }}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p v-else class="muted-note">{{ t('customNodes.messages.noVersions') }}</p>
             </template>
           </section>
 
@@ -423,8 +434,8 @@
 
 <script setup lang="ts">
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { CircleCheck, Copy, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Search, Upload } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { CircleCheck, Copy, Download, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Search, Upload } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import type { SupportedLocale } from '@/platform/i18n'
@@ -436,6 +447,7 @@ import {
 import {
   getNodePackStatus,
   getNodePackVersions,
+  getNodePackZip,
   validateNodePack,
   type NodePackChange,
   type NodePackStatusItem,
@@ -457,6 +469,7 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { useSessionStore } from '@/app/stores/session.store'
+import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { ApiError } from '@/shared/api/error'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
@@ -603,6 +616,9 @@ const activeTab = ref<CatalogTabId>('nodes')
 const selectedNode = ref<NodeDefinition | null>(null)
 const selectedNodePackId = ref<string | null>(null)
 const selectedNodePackVersions = ref<NodePackVersion[]>([])
+const downloadRequest = shallowRef<{ packId: string; version: string; controller: AbortController } | null>(null)
+const feedback = useFeedbackStore()
+onBeforeUnmount(() => downloadRequest.value?.controller.abort())
 type ChangeIntent = NodePackChange & { version?: string }
 const changeIntent = ref<ChangeIntent | null>(null)
 const changeDrawer = ref<InstanceType<typeof NodePackChangeDrawer> | null>(null)
@@ -792,6 +808,23 @@ const selectedNodePackRow = computed(() => {
   return nodePackRows.value.find((pack) => pack.id === selectedNodePackId.value) ?? null
 })
 const selectedNodePackDependencies = computed(() => selectedNodePackRow.value?.dependencies ?? [])
+const versionRows = computed(() => {
+  const pack = selectedNodePackRow.value
+  if (!pack) return []
+  const versions = selectedNodePackVersions.value.map((entry) => ({
+    ...entry,
+    active: pack.version !== '-' ? entry.version === pack.version : entry.active,
+    download_available: entry.download_available || (entry.version === pack.version && canDownloadCurrent(pack)),
+  }))
+  if (pack.version !== '-' && !versions.some((entry) => entry.version === pack.version)) {
+    versions.unshift({
+      node_pack_id: pack.id, version: pack.version, content_sha256: '', directory_name: '',
+      installed_at: '', installed_by: '', source_file_name: null, active: true,
+      download_available: canDownloadCurrent(pack),
+    })
+  }
+  return versions.sort((left, right) => Number(right.active) - Number(left.active))
+})
 const selectedNodePackDetails = computed<NodePackDetailItem[]>(() => {
   const row = selectedNodePackRow.value
   if (!row) return []
@@ -829,6 +862,7 @@ function clearReadAccess(): void {
   operationPending.value = false
   operationAvailable.value = false
   validation.value = null
+  downloadRequest.value?.controller.abort()
 }
 
 watch(filteredNodes, (nodes) => {
@@ -993,13 +1027,41 @@ async function browsePackNodes(packId: string): Promise<void> {
   scrollOwner()?.scrollTo?.({ top: 0 })
 }
 
-function handlePackMenu(pack: NodePackStatusRow, action: 'nodes' | 'versions' | 'validate' | 'enable' | 'disable'): void {
+function handlePackMenu(pack: NodePackStatusRow, action: 'nodes' | 'versions' | 'validate' | 'enable' | 'disable' | 'download'): void {
   if (action === 'nodes') void browsePackNodes(pack.id)
   else if (action === 'versions') selectNodePack(pack.id, 'versions')
+  else if (action === 'download') void downloadVersion(pack.id, pack.version)
   else if (action === 'validate') {
     selectNodePack(pack.id)
     void validateSelectedNodePack(pack.id)
   } else beginChange({ action, node_pack_id: pack.id, version: pack.version })
+}
+
+function canDownloadCurrent(pack: NodePackStatusRow): boolean {
+  return pack.version !== '-' && pack.state !== 'unknown' && pack.manifest !== null
+}
+
+async function downloadVersion(packId: string, version: string): Promise<void> {
+  if (!canWrite.value || downloadRequest.value) return
+  const controller = new AbortController()
+  downloadRequest.value = { packId, version, controller }
+  const notice = feedback.info(t('customNodes.ui.preparingZip'))
+  errorMessage.value = null
+  try {
+    const blob = await getNodePackZip(packId, version, controller.signal)
+    if (controller.signal.aborted || !canWrite.value) return
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${packId}-${version}`.replace(/[^a-zA-Z0-9._+\-]/g, '_') + '.zip'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (error) {
+    if (!controller.signal.aborted) errorMessage.value = error instanceof Error ? error.message : t('customNodes.ui.downloadFailed')
+  } finally {
+    feedback.dismiss(notice)
+    downloadRequest.value = null
+  }
 }
 
 function setSourceFilter(value: SelectValue): void {
@@ -1354,17 +1416,13 @@ function formatListValue(value: unknown): string {
 .node-pack-dependencies .catalog-link { text-align: start; white-space: normal; }
 .node-detail-panel__section { display: grid; gap: 10px; margin-top: 14px; overflow-wrap: anywhere; }
 .node-detail-panel__section h3 { margin: 4px 0; }
-.node-pack-version-list { display: grid; gap: 6px; }
-.node-pack-version-list article {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--am-border);
-  padding: 8px 0;
-  flex-wrap: wrap;
-}
-.node-pack-version-list article > div { display: flex; align-items: center; gap: 8px; }
+.node-pack-versions table { width: 100%; min-width: 0; }
+.node-pack-versions :is(td, th) { padding: 10px 12px; }
+.node-pack-versions :is(td, th) + :is(td, th) { width: 46%; }
+.node-pack-version-label, .node-pack-version-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.node-pack-version-actions { gap: 4px; }
+.node-pack-version-meta { display: block; margin-top: 3px; color: var(--am-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.node-pack-version-download { color: var(--am-brand-primary); white-space: nowrap; }
 .node-catalog-inspector__runtime { border: 1px solid var(--am-border); border-radius: 8px; overflow-wrap: anywhere; }
 .node-catalog-inspector__runtime summary {
   display: flex;
