@@ -16,7 +16,7 @@
         </Button>
         <Button v-if="operationAvailable && canRead && !denied" variant="secondary" @click="changeDrawer?.reopen()">{{ t(operationPending ? 'customNodes.ui.pending' : 'customNodes.ui.lastResult') }}</Button>
         <Button
-          v-if="activeTab === 'packs' && canRead && canWrite && !denied"
+          v-if="activeTab === 'packs' && canRead && canWrite && !denied && (!ready || nodePackRows.length || loading)"
           variant="primary"
            :disabled="loading || actionKey !== null || operationPending"
           @click="beginChange({ action: 'install' })"
@@ -158,7 +158,7 @@
         <Button v-if="nodePackRows.length" variant="secondary" @click="search.packs = ''; packFilter = 'all'">{{ t('customNodes.actions.clearFilters') }}</Button>
         <template v-else>
           <Button variant="secondary" @click="selectTab('nodes')">{{ t('customNodes.ui.allPacks') }}</Button>
-          <Button v-if="canWrite && !operationPending" variant="primary" @click="beginChange({ action: 'install' })">{{ t('customNodes.actions.install') }}</Button>
+          <Button v-if="canWrite && !loading" variant="primary" :disabled="actionKey !== null || operationPending" @click="beginChange({ action: 'install' })">{{ t('customNodes.actions.install') }}</Button>
         </template>
       </EmptyState>
       <div v-else class="resource-table node-pack-workbench__table">
@@ -210,6 +210,9 @@
           </div>
           <TabList variant="underline" :model-value="packTab" :tabs="packDetailTabs" :label="t('customNodes.ui.packDetail')" @update:model-value="packTab = $event" />
           <InlineError :message="errorMessage" />
+          <InlineMessage v-if="validation?.packId === selectedNodePackRow.id && validation.origin === 'packs'"
+            class="node-pack-validation" :tone="validation.tone"
+            :title="validation.message ? validation.title : undefined" :message="validation.message || validation.title" />
           <div v-if="packTab === 'overview'" class="node-detail-panel__section">
             <dl class="node-pack-facts">
               <div v-for="item in selectedNodePackDetails.filter((item) => overviewKeys.includes(item.key))" :key="item.key">
@@ -306,9 +309,10 @@
               size="sm"
               variant="secondary"
               :disabled="loading || actionKey !== null"
+              :loading="actionKey === 'validate:' + selectedNodePackRow.id"
               @click="validateSelectedNodePack(selectedNodePackRow.id)"
             >
-              <CircleCheck :size="15" />
+              <CircleCheck v-if="actionKey !== 'validate:' + selectedNodePackRow.id" :size="15" />
               {{ t('customNodes.actions.validate') }}
             </Button>
             <Button
@@ -345,6 +349,8 @@
           <Button v-if="canWrite" variant="secondary" :disabled="loading || actionKey !== null || operationPending" @click="beginChange({ action: 'reload' })"><RefreshCw :size="15" />{{ t('customNodes.actions.reload') }}</Button>
         </div>
       </div>
+      <InlineMessage v-if="validation?.origin === 'diagnostics' && !selectedIssue" class="node-pack-validation"
+        :tone="validation.tone" :title="validation.title" :message="validation.message" />
       <EmptyState
         v-if="!filteredIssues.length"
         :title="t(diagnosticIssues.length ? 'customNodes.ui.noMatches' : 'customNodes.messages.noIssuesTitle')"
@@ -368,7 +374,7 @@
               <td>{{ packNames[issue.packId] || issue.packId || t('customNodes.ui.unknownIssue') }}</td>
               <td>{{ issue.title }}</td>
               <td class="catalog-secondary">{{ formatTimestamp(issue.observedAt) }}</td>
-              <td><button type="button" class="catalog-link" @click="selectedIssue = issue; copyStatus = ''">{{ t('customNodes.ui.view') }}</button></td>
+              <td><button type="button" class="catalog-link" @click="selectedIssue = issue; copyStatus = ''; validation = null">{{ t('customNodes.ui.view') }}</button></td>
             </tr>
           </tbody>
         </table>
@@ -382,6 +388,8 @@
             <h3>{{ selectedIssue.title }}</h3>
           </div>
           <InlineError :message="errorMessage" />
+          <InlineMessage v-if="validation?.origin === 'diagnostics' && validation.packId === selectedIssue.packId"
+            :tone="validation.tone" :title="validation.title" :message="validation.message" />
           <dl class="node-pack-facts">
             <div><dt>{{ t('customNodes.ui.problemSource') }}</dt><dd>{{ packNames[selectedIssue.packId] || selectedIssue.packId || t('customNodes.ui.unknownIssue') }}</dd></div>
             <div><dt>{{ t('customNodes.ui.scanTime') }}</dt><dd>{{ formatTimestamp(selectedIssue.observedAt) }}</dd></div>
@@ -403,7 +411,8 @@
           <div v-if="selectedIssue" class="node-pack-actions">
             <Button size="sm" variant="secondary" @click="copyIssue">{{ t('customNodes.ui.copy') }}</Button>
             <Button v-if="packNames[selectedIssue.packId]" size="sm" variant="secondary" @click="openIssuePack">{{ t(selectedIssue.dependencyIssue ? 'customNodes.ui.dependencies' : 'customNodes.ui.viewPack') }}</Button>
-            <Button size="sm" variant="primary" :disabled="actionKey !== null || loading" @click="recheckIssue">{{ t('customNodes.ui.refreshDiagnostics') }}</Button>
+            <Button size="sm" variant="primary" :disabled="actionKey !== null || loading"
+              :loading="actionKey === 'validate:' + selectedIssue.packId" @click="recheckIssue">{{ t('customNodes.ui.refreshDiagnostics') }}</Button>
           </div>
         </template>
       </SideDrawer>
@@ -445,6 +454,7 @@ import SelectField from '@/shared/ui/components/Select.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { useSessionStore } from '@/app/stores/session.store'
 import { ApiError } from '@/shared/api/error'
@@ -536,6 +546,7 @@ const nodePackStatus = ref<NodePackStatusResponse | null>(null)
 const loading = ref(false)
 const actionKey = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
+const validation = ref<{ packId: string; origin: 'packs' | 'diagnostics'; tone: 'success' | 'warning' | 'danger'; title: string; message: string } | null>(null)
 const session = useSessionStore()
 const canRead = computed(() => session.hasScopes(['workflows:read']))
 const canWrite = computed(() => session.hasScopes(['workflows:write']))
@@ -817,6 +828,7 @@ function clearReadAccess(): void {
   changeIntent.value = null
   operationPending.value = false
   operationAvailable.value = false
+  validation.value = null
 }
 
 watch(filteredNodes, (nodes) => {
@@ -879,27 +891,42 @@ async function loadCatalog(): Promise<void> {
   if (generation === readGeneration) loading.value = false
 }
 
-async function validateSelectedNodePack(packId: string): Promise<void> {
-  await runNodePackAction('validate:' + packId, () => validateNodePack(packId))
+async function validateSelectedNodePack(packId: string, origin: 'packs' | 'diagnostics' = 'packs'): Promise<void> {
+  if (actionKey.value || !canRead.value) return
+  actionKey.value = 'validate:' + packId
+  validation.value = null
+  errorMessage.value = null
+  try {
+    const response = await validateNodePack(packId)
+    if (!canRead.value || denied.value) return
+    const item = response.items.find((entry) => entry.node_pack_id === packId)
+    if (!item) throw new Error(t('customNodes.messages.actionFailed'))
+    const issue = item.issues.find((entry) => entry.severity === 'error') ?? item.issues[0]
+    const failed = item.state === 'failed' || issue?.severity === 'error'
+    await loadCatalog()
+    if (!canRead.value || denied.value) return
+    validation.value = {
+      packId, origin,
+      tone: failed ? 'danger' : issue ? 'warning' : 'success',
+      title: t(failed ? 'customNodes.ui.validationFailed' : issue ? 'customNodes.ui.validationIssues' : 'customNodes.ui.validationPassed'),
+      message: issue?.message ?? (origin === 'diagnostics' ? item.display_name : ''),
+    }
+  } catch (error) {
+    if (error instanceof ApiError && [401, 403].includes(error.status)) {
+      denied.value = true
+      clearReadAccess()
+    } else if (canRead.value) {
+      errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.actionFailed')
+    }
+  } finally {
+    actionKey.value = null
+  }
 }
 
 async function recheckIssue(): Promise<void> {
   const packId = selectedIssue.value?.packId
-  if (packId && packNames.value[packId]) await validateSelectedNodePack(packId)
+  if (packId && packNames.value[packId]) await validateSelectedNodePack(packId, 'diagnostics')
   else await loadCatalog()
-}
-
-async function runNodePackAction(action: string, runner: () => Promise<NodePackStatusResponse>): Promise<void> {
-  actionKey.value = action
-  errorMessage.value = null
-  try {
-    await runner()
-    await loadCatalog()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('customNodes.messages.actionFailed')
-  } finally {
-    actionKey.value = null
-  }
 }
 
 function selectNode(node: NodeDefinition): void {
@@ -952,6 +979,7 @@ async function openIssuePack(): Promise<void> {
 }
 
 function selectNodePack(packId: string, tab = 'overview'): void {
+  validation.value = null
   packTab.value = tab
   selectedNodePackId.value = packId
 }
@@ -1309,6 +1337,7 @@ function formatListValue(value: unknown): string {
 .node-pack-actions--end { justify-content: flex-end; }
 .node-pack-heading, .node-issue__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .node-pack-heading p { width: 100%; margin: 0; overflow-wrap: anywhere; }
+.node-pack-validation { margin-block: 10px; }
 .node-issue { display: grid; gap: 12px; }
 .node-issue h3, .node-issue p { margin: 0; overflow-wrap: anywhere; }
 .node-pack-facts { display: grid; gap: 0; margin: 0; }

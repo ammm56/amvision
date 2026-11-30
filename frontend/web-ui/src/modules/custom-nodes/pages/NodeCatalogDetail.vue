@@ -36,7 +36,15 @@
           <thead><tr><th>{{ t('customNodes.ui.name') }}</th><th>{{ t('customNodes.ui.type') }}</th><th>{{ t('customNodes.fields.defaultValue') }}</th><th>{{ t('customNodes.ui.rules') }}</th></tr></thead>
           <tbody>
             <tr v-for="field in filteredFields" :key="field.name">
-              <th scope="row"><code v-if="field.nested">{{ field.name }}</code><span v-else>{{ field.label }}</span><small v-if="field.description">{{ field.description }}</small></th>
+              <th scope="row" :class="{ 'node-parameter-child': field.nested }">
+                <button v-if="!searchTerm && parameterGroups.has(field.name)" type="button" class="node-parameter-group"
+                  :aria-expanded="isGroupOpen(field)" @click="expanded.set(field.name, !isGroupOpen(field))">
+                  <ChevronDown :size="14" aria-hidden="true" />{{ field.label }}
+                </button>
+                <code v-else-if="field.nested" class="node-parameter-path"><template v-for="(segment, index) in field.name.split('.')" :key="index">{{ index ? '.' : '' }}<wbr v-if="index" />{{ segment }}</template></code>
+                <span v-else>{{ field.label }}</span>
+                <small v-if="field.description">{{ field.description }}</small>
+              </th>
               <td>{{ schemaType(field.schema) }}</td>
               <td>{{ field.defaultValue === null ? 'null' : format(field.defaultValue) }}</td>
               <td>
@@ -79,7 +87,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ChevronDown } from '@lucide/vue'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SupportedLocale } from '@/platform/i18n'
 import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
@@ -93,6 +102,8 @@ const { t, locale } = useI18n()
 const language = computed(() => locale.value as SupportedLocale)
 const tab = ref('ports')
 const query = ref('')
+const searchTerm = computed(() => query.value.trim().toLowerCase())
+const expanded = reactive(new Map<string, boolean>())
 const description = computed(() => resolveNodeDefinitionDescription(props.node, language.value))
 const usage = computed(() => typeof props.node.metadata.usage === 'string' ? props.node.metadata.usage : '')
 const tabs = computed(() => ['ports', 'parameters', 'usage'].map((id) => ({ id, label: t('customNodes.ui.' + id) })))
@@ -108,6 +119,7 @@ interface ParameterRow {
   defaultValue: unknown
   required: boolean
   nested?: boolean
+  parent?: string
   binding?: string
 }
 
@@ -125,9 +137,21 @@ const fields = computed<ParameterRow[]>(() => {
   const bindings = new Map(props.node.parameter_input_bindings?.map((binding) => [binding.parameter_name, binding.input_port_name]))
   return entries.flatMap((entry) => expandSchemaRow({ ...entry, nested: false, binding: bindings.get(entry.name) }, root, new Set()))
 })
-const filteredFields = computed(() => fields.value.filter((field) =>
-  [field.name, field.label, field.description].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
-))
+const parameterGroups = computed(() => new Set(fields.value.map((field) => field.parent).filter(Boolean)))
+const filteredFields = computed(() => {
+  if (searchTerm.value) return fields.value.filter((field) =>
+    [field.name, field.label, field.description].join(' ').toLowerCase().includes(searchTerm.value),
+  )
+  const closed = new Set<string>()
+  return fields.value.filter((field) => {
+    const hidden = field.parent != null && closed.has(field.parent)
+    if (hidden || !isGroupOpen(field)) closed.add(field.name)
+    return !hidden
+  })
+})
+function isGroupOpen(field: ParameterRow): boolean {
+  return expanded.get(field.name) ?? (field.schema.type === 'array' || field.name.endsWith('[]'))
+}
 function portDescription(port: NodePortDefinition): string {
   const description = resolveNodePortDescription(port, language.value)
   return /^(必需|可选)(输入|输出).*数据契约为/.test(description) ? '' : description
@@ -154,15 +178,15 @@ function schemaObject(value: unknown): WorkflowJsonObject | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as WorkflowJsonObject : undefined
 }
 
-function childRows(schema: WorkflowJsonObject, parent: string): ParameterRow[] {
+function childRows(schema: WorkflowJsonObject, path: string, parent = path): ParameterRow[] {
   const required = Array.isArray(schema.required) ? schema.required : []
   return Object.entries(schemaObject(schema.properties) ?? {}).flatMap(([key, value]) => {
     const child = schemaObject(value)
     if (!child) return []
     return [{
-      name: parent ? parent + '.' + key : key, label: typeof child.title === 'string' ? child.title : key,
+      name: path ? path + '.' + key : key, label: typeof child.title === 'string' ? child.title : key,
       description: typeof child.description === 'string' ? child.description : '', schema: child,
-      defaultValue: child.default, required: required.includes(key), nested: true,
+      defaultValue: child.default, required: required.includes(key), parent: parent || undefined, nested: !!parent,
     }]
   })
 }
@@ -179,10 +203,14 @@ function expandSchemaRow(row: ParameterRow, root: WorkflowJsonObject, ancestors:
   }
   const children = childRows(schema, row.name)
   const item = schemaObject(schema.items)
-  if (item) children.push({
-    name: row.name + '[]', label: row.label, description: typeof item.description === 'string' ? item.description : '',
-    schema: item, defaultValue: item.default, required: false, nested: true,
-  })
+  if (item) {
+    const itemPath = row.name + '[]'
+    const itemChildren = childRows(item, itemPath, row.name)
+    children.push(...(itemChildren.length ? itemChildren : [{
+      name: itemPath, label: itemPath, description: typeof item.description === 'string' ? item.description : '',
+      schema: item, defaultValue: item.default, required: false, nested: true, parent: row.name,
+    }]))
+  }
   const description = /^配置节点的.+[；;](?:必填|可选)参数/.test(row.description) ? '' : row.description
   return [{ ...row, schema, description }, ...children.flatMap((child) => expandSchemaRow(child, root, ancestors))]
 }
@@ -201,6 +229,15 @@ function schemaType(schema: WorkflowJsonObject): string {
 .node-detail section, .node-detail td, .node-detail th { min-width: 0; overflow-wrap: anywhere; }
 .node-detail .resource-table table { width: 100%; min-width: 0; table-layout: fixed; }
 .node-detail .resource-table thead th:first-child { width: 38%; }
+.node-detail .node-parameter-table thead th:nth-child(1) { width: 44%; }
+.node-detail .node-parameter-table thead th:nth-child(2) { width: 19%; }
+.node-detail .node-parameter-table thead th:nth-child(3) { width: 14%; }
+.node-parameter-path { font-weight: 500; }
+.node-detail .node-parameter-child { padding-inline-start: 23px; }
+.node-parameter-group { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 3px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.node-parameter-group:hover { background: var(--am-hover-surface); }
+.node-parameter-group svg { flex: none; }
+.node-parameter-group[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .node-detail td, .node-detail th { padding: 9px 12px; vertical-align: top; }
 .node-detail small { display: block; color: var(--am-text-muted); margin-top: 4px; font-weight: 400; }
 .node-detail__summary { display: flex; gap: 14px; align-items: center; }
