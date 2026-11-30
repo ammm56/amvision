@@ -15,6 +15,15 @@
           {{ t('common.pagination.next') }}
         </Button>
       </div>
+      <Select
+        v-if="pageSizeOptions.length"
+        :model-value="limit"
+        :options="pageSizeOptions"
+        :aria-label="t('common.pagination.pageSize')"
+        :disabled="disabled"
+        floating
+        @update:model-value="emit('update:limit', Number($event))"
+      />
     </div>
   </nav>
 </template>
@@ -24,6 +33,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import Button from './Button.vue'
+import Select from './Select.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +44,7 @@ const props = withDefaults(
     hasMore?: boolean
     disabled?: boolean
     numbered?: boolean
+    pageSizes?: readonly number[]
   }>(),
   {
     totalCount: null,
@@ -46,9 +57,15 @@ const emit = defineEmits<{
   previous: []
   next: []
   go: [offset: number]
+  'update:limit': [limit: number]
 }>()
 
 const { t } = useI18n()
+
+const pageSizeOptions = computed(() => (props.pageSizes ?? []).map(value => ({
+  value,
+  label: t('common.pagination.perPage', { count: value }),
+})))
 
 const rangeStart = computed(() => (props.itemCount > 0 ? props.offset + 1 : 0))
 const rangeEnd = computed(() => props.offset + props.itemCount)

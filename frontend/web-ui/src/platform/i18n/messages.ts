@@ -44,6 +44,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         page: '第 {current} 页 / 共 {total} 页',
         pageSingle: '第 {current} 页',
         summary: '显示 {start}-{end} / 共 {total} 条',
+        pageSize: '每页条数',
+        perPage: '{count} 条/页',
       },
     },
     preferences: {
@@ -2873,6 +2875,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         page: 'Page {current} / {total}',
         pageSingle: 'Page {current}',
         summary: 'Showing {start}-{end} of {total}',
+        pageSize: 'Rows per page',
+        perPage: '{count} per page',
       },
     },
     preferences: {
@@ -5699,6 +5703,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         page: '{current} / {total} ページ',
         pageSingle: '{current} ページ',
         summary: '{total} 件中 {start}-{end} 件を表示',
+        pageSize: 'ページあたりの件数',
+        perPage: '{count} 件/ページ',
       },
     },
     preferences: {
@@ -8367,6 +8373,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         page: '{current} / {total} 페이지',
         pageSingle: '{current} 페이지',
         summary: '총 {total}개 중 {start}-{end}개 표시',
+        pageSize: '페이지당 항목 수',
+        perPage: '페이지당 {count}개',
       },
     },
     preferences: {

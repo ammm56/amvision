@@ -131,8 +131,9 @@
               </tbody>
             </table>
           </div>
-          <PaginationControls numbered :offset="offsets.nodes" :limit="pageSize" :item-count="pageNodes.length" :total-count="filteredNodes.length"
-            @go="setOffset" @next="setOffset(offsets.nodes + pageSize)" @previous="setOffset(offsets.nodes - pageSize)" />
+          <PaginationControls numbered :offset="offsets.nodes" :limit="nodePageSize" :page-sizes="nodePageSizes"
+            :item-count="pageNodes.length" :total-count="filteredNodes.length" @update:limit="setNodePageSize"
+            @go="setOffset" @next="setOffset(offsets.nodes + nodePageSize)" @previous="setOffset(offsets.nodes - nodePageSize)" />
         </div>
       </div>
 
@@ -568,6 +569,8 @@ const search = reactive({ nodes: '', packs: '', diagnostics: '' })
 const keyword = computed({ get: () => search[activeTab.value], set: (value) => { search[activeTab.value] = value } })
 const offsets = reactive({ nodes: 0, packs: 0, diagnostics: 0 })
 const pageSize = 20
+const nodePageSizes = [10, 20, 50]
+const nodePageSize = ref(pageSize)
 const pageSection = ref<HTMLElement | null>(null)
 const tabScroll = { nodes: 0, packs: 0, diagnostics: 0 }
 const stale = reactive({ nodes: false, packs: false })
@@ -585,6 +588,10 @@ function scrollOwner(): Element | null {
 function setOffset(offset: number): void {
   offsets[activeTab.value] = offset
   scrollOwner()?.scrollTo?.({ top: 0 })
+}
+function setNodePageSize(limit: number): void {
+  nodePageSize.value = limit
+  setOffset(0)
 }
 function categoryLabel(category: string): string {
   return catalog.value?.palette_groups.find((group) => group.category === category)?.display_name
@@ -800,9 +807,12 @@ const filteredNodes = computed(() => {
   })
 })
 
-const pageNodes = computed(() => filteredNodes.value.slice(offsets.nodes, offsets.nodes + pageSize))
+const pageNodes = computed(() => filteredNodes.value.slice(offsets.nodes, offsets.nodes + nodePageSize.value))
 watch([() => search.nodes, sourceFilter, categoryFilter, nodePackFilter, payloadFilter, capabilityFilter, runtimeKindFilter], () => { offsets.nodes = 0 })
-watch(filteredNodes, (nodes) => { offsets.nodes = Math.min(offsets.nodes, Math.floor(Math.max(0, nodes.length - 1) / pageSize) * pageSize) })
+watch(filteredNodes, (nodes) => {
+  const limit = nodePageSize.value
+  offsets.nodes = Math.min(offsets.nodes, Math.floor(Math.max(0, nodes.length - 1) / limit) * limit)
+})
 const selectedNodePackRow = computed(() => {
   if (!selectedNodePackId.value) return null
   return nodePackRows.value.find((pack) => pack.id === selectedNodePackId.value) ?? null
