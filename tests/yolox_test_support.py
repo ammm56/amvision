@@ -163,11 +163,13 @@ def create_yolox_api_test_context(
             if isinstance(service_event_bus, InMemoryServiceEventBus)
             else None,
         )
-        context.client.app.state.detection_sync_deployment_process_supervisor = (
-            sync_supervisor
+        bind_fake_deployment_behavior(
+            context.client.app.state.detection_sync_deployment_process_supervisor,
+            sync_supervisor,
         )
-        context.client.app.state.detection_async_deployment_process_supervisor = (
-            async_supervisor
+        bind_fake_deployment_behavior(
+            context.client.app.state.detection_async_deployment_process_supervisor,
+            async_supervisor,
         )
         gateway_dispatcher_registry = getattr(
             context.client.app.state,
@@ -347,6 +349,28 @@ class _FakeDeploymentProcessState:
     last_error: str | None = None
     warmed_instance_indexes: set[int] = field(default_factory=set)
     next_instance_index: int = 0
+
+
+def bind_fake_deployment_behavior(
+    supervisor: DeploymentProcessSupervisor,
+    fake: FakeDeploymentProcessSupervisor,
+) -> None:
+    """只替换模型操作，保持 API、协调器、gateway 与生命周期共用原监督器。
+
+    参数：
+    - supervisor：应用装配时已绑定到各消费者的监督器。
+    - fake：本测试使用的模型操作和状态替身。
+    """
+
+    for name in (
+        "ensure_deployment", "start_deployment", "stop_deployment",
+        "warmup_deployment", "get_status", "get_health",
+        "reset_deployment", "run_inference",
+    ):
+        setattr(supervisor, name, getattr(fake, name))
+    # 既有测试读取调用记录；共享同一列表，不复制模型状态或计数。
+    supervisor.load_calls = fake.load_calls
+    supervisor.inference_requests = fake.inference_requests
 
 
 class FakeDeploymentProcessSupervisor(DeploymentProcessSupervisor):

@@ -41,7 +41,7 @@ from backend.service.application.workflows.trigger_sources.output_delivery impor
 )
 
 
-_DATABASE_HEAD = "1c92ab5f486e"
+_DATABASE_HEAD = "4e8b2c1a9f03"
 
 
 def test_remove_preview_table_preserves_formal_policy_parameters(tmp_path):
@@ -218,7 +218,8 @@ def test_migrate_database_upgrades_preserved_task_idempotency_revision(
     assert script.get_revision("b9e2d6f4a018").down_revision == "a8d6c4e2b019"
     assert script.get_revision("c0f3e7a5b129").down_revision == "b9e2d6f4a018"
     assert script.get_revision("90ab3916f4cb").down_revision == "c0f3e7a5b129"
-    assert script.get_revision(_DATABASE_HEAD).down_revision == "90ab3916f4cb"
+    assert script.get_revision("1c92ab5f486e").down_revision == "90ab3916f4cb"
+    assert script.get_revision(_DATABASE_HEAD).down_revision == "1c92ab5f486e"
     assert script.get_current_head() == _DATABASE_HEAD
 
     command.upgrade(config, "c4a2f7b8d3e5")
