@@ -1,71 +1,59 @@
 <template>
-  <section class="app-list-page">
-    <div v-if="selectedProjectId" class="app-list-toolbar">
-      <div class="app-list-search">
-        <Search :size="15" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          placeholder="搜索应用名称"
-          aria-label="搜索应用名称"
-          @input="offset = 0"
+  <section class="app-list-page paged-workbench">
+    <ListToolbar v-if="selectedProjectId" class="app-list-toolbar">
+      <template #search>
+        <SearchField v-model="searchQuery" placeholder="搜索应用名称" aria-label="搜索应用名称" clear-label="清空搜索" @update:model-value="offset = 0" />
+      </template>
+
+      <div class="app-filter-group">
+        <span class="app-filter-label">发布状态</span>
+        <Select
+          fit-options
+          floating
+          :model-value="publishFilter"
+          :options="publishFilterOptions"
+          aria-label="发布状态"
+          @update:model-value="selectPublishFilter"
         />
-        <button v-if="searchQuery" type="button" aria-label="清空搜索" @click="searchQuery = ''; offset = 0">
-          <X :size="13" />
-        </button>
       </div>
 
-      <div class="app-list-toolbar__right">
-        <div class="app-filter-group">
-          <span class="app-filter-label">发布状态</span>
-          <Select
-            fit-options
-            floating
-            :model-value="publishFilter"
-            :options="publishFilterOptions"
-            aria-label="发布状态"
-            @update:model-value="selectPublishFilter"
-          />
-        </div>
-
-        <div class="app-filter-group">
-          <span class="app-filter-label">运行状态</span>
-          <Select
-            fit-options
-            floating
-            :model-value="runtimeFilter"
-            :options="runtimeFilterOptions"
-            aria-label="运行状态"
-            @update:model-value="selectRuntimeFilter"
-          />
-        </div>
-
-        <Button
-          v-if="canWriteWorkflows"
-          variant="secondary"
-          data-app-import-btn
-          @click="importDrawerOpen = true"
-        >
-          <FileUp :size="15" />
-          导入文档
-        </Button>
-
-        <Button variant="secondary" :disabled="loading" :loading="loading" @click="refreshPage">
-          <RefreshCw v-if="!loading" :size="15" />
-          刷新
-        </Button>
-
-        <Button
-          v-if="canWriteWorkflows"
-          variant="primary"
-          data-app-create-btn
-          @click="openNewGraph"
-        >
-          <Plus :size="15" />
-          新建应用
-        </Button>
+      <div class="app-filter-group">
+        <span class="app-filter-label">运行状态</span>
+        <Select
+          fit-options
+          floating
+          :model-value="runtimeFilter"
+          :options="runtimeFilterOptions"
+          aria-label="运行状态"
+          @update:model-value="selectRuntimeFilter"
+        />
       </div>
-    </div>
+
+      <Button
+        v-if="canWriteWorkflows"
+        variant="secondary"
+        data-app-import-btn
+        @click="importDrawerOpen = true"
+      >
+        <FileUp :size="15" />
+        导入文档
+      </Button>
+
+      <Button variant="secondary" :disabled="loading" :loading="loading" @click="refreshPage">
+        <RefreshCw v-if="!loading" :size="15" />
+        刷新
+      </Button>
+
+      <Button
+        v-if="canWriteWorkflows"
+        variant="primary"
+        data-app-create-btn
+        @click="openNewGraph"
+      >
+        <Plus :size="15" />
+        新建应用
+      </Button>
+    </ListToolbar>
 
     <InlineError :message="errorMessage" />
 
@@ -74,8 +62,8 @@
       <Button variant="secondary" @click="router.push('/projects')">选择项目</Button>
     </div>
 
-    <div v-else class="app-list-card">
-      <div class="app-list-table-wrap">
+    <div v-else class="paged-list">
+      <div class="app-list-table-wrap paginated-table">
         <table class="app-list-table">
           <thead>
             <tr>
@@ -163,46 +151,31 @@
             </tr>
           </tbody>
         </table>
-      </div>
 
-      <div v-if="!loading && filteredApps.length === 0" class="app-list-empty">
-        <Layers :size="36" class="app-list-empty__icon" />
-        <p>{{ workflowApps.length === 0 ? '暂无视觉应用' : '没有匹配的应用' }}</p>
-        <Button v-if="workflowApps.length === 0 && canWriteWorkflows" variant="primary" size="sm" @click="openNewGraph">
-          <Plus :size="14" />
-          新建应用
-        </Button>
-        <Button v-else-if="workflowApps.length > 0" variant="secondary" size="sm" @click="resetFilters">
-          清除筛选
-        </Button>
-      </div>
-
-      <div v-if="filteredApps.length > 0" class="app-list-pagination">
-        <PaginationControls
-          numbered
-          :offset="offset"
-          :limit="pageSize"
-          :item-count="pagedApps.length"
-          :total-count="filteredApps.length"
-          :disabled="loading"
-          @previous="offset = Math.max(0, offset - pageSize)"
-          @next="offset = offset + pageSize"
-          @go="offset = $event"
-        >
-          <template #summary>共 {{ filteredApps.length }} 个应用</template>
-        </PaginationControls>
-
-        <div class="app-list-pagesize">
-          <Select
-            fit-options
-            floating
-            :model-value="String(pageSize)"
-            :options="pageSizeOptions"
-            aria-label="每页条数"
-            @update:model-value="changePageSize"
-          />
+        <div v-if="!loading && filteredApps.length === 0" class="app-list-empty">
+          <Layers :size="36" class="app-list-empty__icon" />
+          <p>{{ workflowApps.length === 0 ? '暂无视觉应用' : '没有匹配的应用' }}</p>
+          <Button v-if="workflowApps.length === 0 && canWriteWorkflows" variant="primary" size="sm" @click="openNewGraph">
+            <Plus :size="14" />
+            新建应用
+          </Button>
+          <Button v-else-if="workflowApps.length > 0" variant="secondary" size="sm" @click="resetFilters">
+            清除筛选
+          </Button>
         </div>
       </div>
+
+      <PaginationControls
+        v-if="filteredApps.length > 0"
+        @update:limit="changePageSize"
+        :offset="offset"
+        :limit="pageSize"
+        :item-count="pagedApps.length"
+        :total-count="filteredApps.length"
+        :disabled="loading"
+        @previous="offset = Math.max(0, offset - pageSize)"
+        @next="offset = offset + pageSize"
+        @go="offset = $event" />
     </div>
 
     <Teleport to="body">
@@ -292,7 +265,7 @@
 </template>
 
 <script setup lang="ts">
-import { FileUp, Layers, MoreHorizontal, Plus, RefreshCw, Search, X } from '@lucide/vue'
+import { FileUp, Layers, MoreHorizontal, Plus, RefreshCw } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -301,6 +274,8 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { getErrorMessage } from '@/shared/api/error'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import Select from '@/shared/ui/components/Select.vue'
@@ -371,7 +346,7 @@ const runtimeFilterOptions = [
   { label: '未创建', value: 'none' },
 ]
 
-const pageSizeOptions = [10, 20, 50].map((n) => ({ label: `${n} 条/页`, value: String(n) }))
+
 
 const filteredApps = computed(() => {
   const kw = searchQuery.value.trim().toLowerCase()
@@ -612,65 +587,6 @@ async function refreshPage(): Promise<void> {
   min-width: 0;
 }
 
-.app-list-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-}
-
-.app-list-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 180px;
-  max-width: min(320px, 100%);
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-input);
-  color: var(--am-text-muted);
-}
-
-.app-list-search:focus-within {
-  border-color: var(--am-input-focus-ring);
-  box-shadow: inset 0 0 0 1px var(--am-input-focus-ring);
-}
-
-.app-list-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-  color: var(--am-text-strong);
-  font-size: 13px;
-}
-
-.app-list-search input:focus-visible {
-  border-color: transparent;
-  outline: none;
-  box-shadow: none;
-}
-
-.app-list-search button {
-  border: none;
-  background: transparent;
-  color: var(--am-text-muted);
-  cursor: pointer;
-  padding: 2px;
-}
-
-.app-list-toolbar__right {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .app-filter-group {
   display: inline-flex;
   align-items: center;
@@ -691,6 +607,9 @@ async function refreshPage(): Promise<void> {
 }
 
 .app-list-table-wrap {
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-md);
+  background: var(--am-surface);
   width: 100%;
   overflow-x: auto;
 }
@@ -863,24 +782,8 @@ async function refreshPage(): Promise<void> {
   font-size: 14px;
 }
 
-.app-list-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-}
 
-.app-list-pagination :deep(.pagination-controls) {
-  border: none;
-  padding: 0;
-  background: transparent;
-  flex: 1 1 auto;
-}
 
-.app-list-pagesize {
-  flex: none;
-}
 
 .app-row-menu {
   position: fixed;

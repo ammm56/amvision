@@ -36,7 +36,7 @@
           <tr v-if="!pageRows.length"><td colspan="5" class="comparison-empty">{{ result.truncated && counts[filter as keyof typeof counts] ? label('当前报告保留的前 200 条差异中没有此类记录。', 'No matching records in the first 200 retained differences.') : label('没有此类差异样本', 'No matching differences') }}</td></tr>
         </tbody></ResourceTable>
         <p v-if="sampleError" class="comparison-notice" role="status">{{ sampleError }} <Button size="sm" @click="loadSamples">{{ text('retry') }}</Button></p>
-        <PaginationControls :offset="offset" :limit="4" :item-count="pageRows.length" :total-count="filteredRows.length" numbered @previous="offset -= 4" @next="offset += 4" @go="offset = $event"><template #summary>{{ label('共', 'Total') }} {{ number(filteredRows.length) }} {{ label('张 · 4 条/页', 'samples · 4 per page') }}</template></PaginationControls>
+        <PaginationControls :offset="offset" :limit="limit" :page-sizes="[4, 8, 16]" :item-count="pageRows.length" :total-count="filteredRows.length" @previous="offset -= limit" @next="offset += limit" @go="offset = $event" @update:limit="limit = $event; offset = 0" />
         <p v-if="result.truncated" class="dataset-muted comparison-limit">{{ label('报告仅保留前 200 条差异，筛选和分页作用于这些记录；上方数量包含全部差异样本。', 'Only the first 200 differences are retained for filtering and paging. Counts above cover all differences.') }}</p>
       </section>
       <div class="comparison-breakdowns">
@@ -69,6 +69,7 @@ const creator = (side: DatasetWorkspace) => typeof side.metadata.created_by === 
 const target = ref<DatasetWorkspace | null>(null), detailsLoading = ref(false), detailError = ref('')
 const leftCategories = ref<CategoryStatistic[]>([]), rightCategories = ref<CategoryStatistic[]>([])
 const filter = ref(['added', 'removed', 'modified'].includes(props.initialFilter || '') ? props.initialFilter! : 'all'), offset = ref(Number.isFinite(props.initialOffset) ? Math.max(0, Math.floor(props.initialOffset! / 4) * 4) : 0), sampleError = ref(''), sampleDetails = ref<Record<string, DatasetSample>>({})
+const limit = ref(4)
 let generation = 0, sampleGeneration = 0, active = true
 const locked = computed(() => props.busy || ['queued', 'running'].includes(props.job?.state || ''))
 const options = computed(() => [...new Map([props.source, ...props.versions, ...(target.value ? [target.value] : [])].map(version => [version.dataset_version_id, version])).values()].sort((a, b) => b.version_number - a.version_number).map(version => ({ value: version.dataset_version_id, label: `v${version.version_number}` })))
@@ -80,7 +81,7 @@ const filters = computed(() => [{ value: 'all', label: `${label('全部', 'All')
 type Change = { sample_id: string; source_sample_id?: string; file_name: string; kinds: string[] }
 const rows = computed<Change[]>(() => result.value?.changes || [])
 const filteredRows = computed(() => rows.value.filter(row => filter.value === 'all' || (filter.value === 'modified' ? !row.kinds.some(kind => ['added', 'removed'].includes(kind)) : row.kinds.includes(filter.value))))
-const pageRows = computed(() => filteredRows.value.slice(offset.value, offset.value + 4))
+const pageRows = computed(() => filteredRows.value.slice(offset.value, offset.value + limit.value))
 const rowVersion = (row: Change) => row.kinds.includes('removed') ? props.source.dataset_version_id : props.targetId
 const rowKey = (row: Change) => `${rowVersion(row)}:${row.sample_id}`
 const kindName = (kind: string) => ({ added: label('新增', 'Added'), removed: label('移除', 'Removed'), split: label('划分', 'Split'), annotations: label('标注', 'Annotations'), categories: label('类别', 'Classes'), image: label('图片', 'Image'), cloud: label('点云', 'Point cloud'), depth: label('深度', 'Depth'), mask: label('掩膜', 'Mask'), calibration: label('标定', 'Calibration'), media_metadata: label('媒体信息', 'Media metadata') })[kind] || kind
@@ -121,7 +122,11 @@ watch(() => [props.source.dataset_version_id, props.targetId], () => { sampleDet
 watch(filter, () => { offset.value = 0 })
 watch(() => props.job?.task_id, (_, previous) => { if (previous) { filter.value = 'all'; offset.value = 0 }; sampleDetails.value = {} })
 watch([filter, offset], () => emit('viewState', { filter: filter.value, offset: offset.value }))
-watch(filteredRows, rows => { if (result.value && offset.value >= rows.length) offset.value = Math.max(0, Math.ceil(rows.length / 4) - 1) * 4 })
+watch(filteredRows, rows => {
+  if (result.value && offset.value >= rows.length) {
+    offset.value = Math.max(0, Math.ceil(rows.length / limit.value) - 1) * limit.value
+  }
+})
 watch(pageRows, () => void loadSamples(), { immediate: true })
 onBeforeUnmount(() => { active = false; generation++; sampleGeneration++ })
 </script>
@@ -167,8 +172,7 @@ onBeforeUnmount(() => { active = false; generation++; sampleGeneration++ })
 .comparison-changes :deep(td) { height: 54px; }
 .comparison-card :deep(.comparison-empty) { text-align: center; color: var(--am-text-muted); height: 100px; white-space: normal; }
 .comparison-split { display: inline-block; padding: 2px 12px; border-radius: var(--am-radius-sm); background: var(--am-hover-surface); }
-.comparison-changes :deep(.pagination-controls) { margin-top: 12px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.comparison-changes :deep(.pagination-controls__summary) { font-weight: 400; font-size: 13px; }
+.comparison-changes > .pagination-controls { margin-block-start: var(--am-pagination-gap); }
 .comparison-card :deep(.comparison-increase) { color: var(--am-brand-primary); }
 .comparison-card :deep(.comparison-decrease) { color: var(--am-danger-text); }
 .comparison-limit, .comparison-notice { font-size: 13px; margin: 0; line-height: 1.7; }

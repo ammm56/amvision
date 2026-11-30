@@ -165,10 +165,10 @@
                 </table>
               </div>
               <p v-if="!samples.length && !sampleError" role="status">{{ sampleLoading ? (zh ? '加载中' : 'Loading') : (zh ? '没有符合条件的样本' : 'No matching samples') }}</p>
-              <div v-if="sampleTotal > pageSize" class="evaluation-pagination">
-                <Button size="sm" :disabled="sampleOffset === 0 || sampleLoading" @click="loadSamplePage(sampleOffset - pageSize)">{{ zh ? '上一页' : 'Previous' }}</Button>
-                <Button size="sm" :disabled="sampleOffset + pageSize >= sampleTotal || sampleLoading" @click="loadSamplePage(sampleOffset + pageSize)">{{ zh ? '下一页' : 'Next' }}</Button>
-              </div>
+              <PaginationControls v-if="sampleTotal" class="evaluation-pagination" :offset="sampleOffset" :limit="pageSize"
+                :page-sizes="[12, 24, 48]" :item-count="samples.length" :total-count="sampleTotal" :disabled="sampleLoading"
+                @previous="loadSamplePage(sampleOffset - pageSize)" @next="loadSamplePage(sampleOffset + pageSize)"
+                @go="loadSamplePage($event)" @update:limit="pageSize = $event; loadSamplePage(0)" />
             </div>
           </div>
         </section>
@@ -216,6 +216,7 @@ import { ChevronDown, CircleAlert, CircleCheck, TriangleAlert, Download, Info, L
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Button from '@/shared/ui/components/Button.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
@@ -347,7 +348,7 @@ const issueOptions = computed(() => [
 ])
 const sample = ref<DetectionEvaluationSample | null>(null)
 const samples = ref<DetectionEvaluationSample[]>([])
-const pageSize = detectionEvaluationSamplePageSize
+const pageSize = ref(detectionEvaluationSamplePageSize)
 const sampleTotal = ref(0)
 const sampleOffset = ref(0)
 const sampleLoading = ref(false)
@@ -452,7 +453,7 @@ function navigateSample(direction: -1 | 1): void {
   if (position < 0 || position >= sampleTotal.value) return
   const sibling = samples.value[index]
   if (sibling) sample.value = sibling
-  else void loadSamplePage(sampleOffset.value + direction * pageSize, direction)
+  else void loadSamplePage(sampleOffset.value + direction * pageSize.value, direction)
 }
 let request: AbortController | undefined
 let timer: ReturnType<typeof setTimeout>
@@ -534,7 +535,7 @@ async function loadSamplePage(offset: number, direction?: -1 | 1): Promise<void>
   sampleError.value = ''
   const filter = issue.value
   try {
-    const result = await listDetectionEvaluationSamples(taskId.value, { issue: filter, offset, q: search.value, class_name: className.value }, scope.signal)
+    const result = await listDetectionEvaluationSamples(taskId.value, { issue: filter, offset, limit: pageSize.value, q: search.value, class_name: className.value }, scope.signal)
     if (scope.signal.aborted) return
     diagnosticsAvailable.value = result.diagnostics_available
     if (!result.diagnostics_available && filter !== 'all') { issue.value = 'all'; return }
@@ -649,7 +650,7 @@ onBeforeUnmount(() => { request?.abort(); sampleRequest?.abort(); clearTimeout(t
 .evaluation-sample-table th:nth-child(n+6) { width:9%; }
 .evaluation-sample-table :is(th,td):nth-child(8) { width:12%; }
 .evaluation-sample-table .ui-button { max-width:100%; padding-inline:6px; }
-.evaluation-pagination { display:flex; gap:8px; justify-content:flex-end; margin-top:10px; }
+.evaluation-pagination { margin-block-start:var(--am-pagination-gap); }
 .evaluation-legend, .evaluation-legend > span { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .evaluation-legend { gap:12px; }
 .evaluation-legend i { width:20px; height:12px; border:2px dashed #f79235; }

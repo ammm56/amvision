@@ -1,5 +1,5 @@
 <template>
-  <section class="evaluation-panel">
+  <section class="evaluation-panel paged-workbench__region">
     <header v-show="!step && (!compareOpen || conflicts.length)" ref="listToolbar" class="evaluation-list-tools">
       <label class="evaluation-list-search"><Search :size="16" aria-hidden="true" /><input v-model.trim="filterQuery" type="search" :aria-label="zh ? '搜索模型版本' : 'Search model versions'" :placeholder="zh ? '搜索模型版本' : 'Search model versions'" /></label>
       <div class="evaluation-list-filters">
@@ -12,7 +12,8 @@
       </div>
     </header>
     <InlineError :message="error" />
-    <div v-show="!step && (!compareOpen || conflicts.length)" class="resource-table evaluation-table">
+    <div v-show="!step && (!compareOpen || conflicts.length)" class="paged-list">
+      <div class="resource-table evaluation-table paginated-table">
       <table>
         <thead><tr>
           <th scope="col"><span class="sr-only">{{ zh ? '选择' : 'Select' }}</span></th><th scope="col">{{ zh ? '模型版本' : 'Model version' }}</th>
@@ -32,6 +33,7 @@
           <tr v-if="!pageTasks.length"><td colspan="7" role="status">{{ loading ? (zh ? '加载中' : 'Loading') : error ? (zh ? '评估列表读取失败' : 'Could not load evaluations') : tasks.length ? (zh ? '没有符合筛选条件的评估任务' : 'No matching evaluation tasks') : (zh ? '暂无目标检测评估任务' : 'No detection evaluation tasks') }}</td></tr>
         </tbody>
       </table>
+      </div>
       <div v-if="selected.length > 0" class="evaluation-toolbar evaluation-selection">
         <span aria-live="polite">{{ zh ? `已选 ${selected.length} 项` : `${selected.length} selected` }}</span>
         <div>
@@ -40,7 +42,7 @@
         </div>
       </div>
       <ModelListPagination :page="taskOffset / taskLimit + 1" :page-size="taskLimit" :item-count="pageTasks.length"
-        :total="filteredTasks.length" :zh="zh" :loading="loading" @page="taskOffset = ($event - 1) * taskLimit" @page-size="taskLimit = $event" />
+        :total="filteredTasks.length" :loading="loading" @page="taskOffset = ($event - 1) * taskLimit" @page-size="taskLimit = $event" />
     </div>
     <template v-if="step">
       <div class="evaluation-toolbar"><div><Button :disabled="submitting" @click="closeWizard">{{ zh ? '返回' : 'Back' }}</Button><h2 ref="wizardTitle" tabindex="-1">{{ zh ? '创建评估' : 'Create evaluation' }}</h2></div></div>

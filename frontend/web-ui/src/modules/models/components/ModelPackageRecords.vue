@@ -123,30 +123,32 @@
       </div>
     </div>
     <InlineError :message="error" />
-    <div class="resource-table">
-      <table><thead><tr><th>{{ zh ? '模型名称' : 'Model name' }}</th><th>{{ zh ? '来源' : 'Source' }}</th><th>{{ zh ? '状态' : 'Status' }}</th><th>{{ zh ? '创建时间' : 'Created' }}</th><th>{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
-        <tbody>
-          <tr v-for="item in visibleImports" :key="item.operation_id">
-            <td :title="item.result?.model_version_id || item.file_name">
-              <strong>{{ item.plan?.name || item.model?.model_name || item.file_name || '—' }}</strong>
-              <small v-if="item.result?.model_version_id && versionNames?.get(item.result.model_version_id)">{{ versionNames.get(item.result.model_version_id) }}</small>
-            </td>
-            <td>{{ zh ? '模型包导入' : 'Model package' }}<small v-if="item.file_name" :title="item.file_name">{{ item.file_name }}</small></td>
-            <td>
-              <span class="package-state-icon" :class="`package-state-icon--${importTone(item)}`">
-                <component :is="importStateIcon(item)" :size="16" :stroke-width="2" class="package-state-icon__symbol" :class="{ 'status-disc': importTone(item) === 'success' || importTone(item) === 'danger', 'package-state-icon__symbol--loading': packagePending(item.state) }" aria-hidden="true" />
-                <span>{{ packageStatus(item.state, zh) }}</span>
-              </span>
-            </td>
-            <td>{{ formatSystemDateTime(item.created_at, 'minutes') }}</td>
-            <td><Button size="sm" variant="ghost" class="ui-button--row-view" @click="openRecord(item)">{{ zh ? '详情' : 'Details' }}</Button></td>
-          </tr>
-          <tr v-if="!imports.length && !error"><td colspan="5" role="status">{{ busy ? (zh ? '正在加载导入记录…' : 'Loading import records…') : (zh ? '暂无模型包导入记录' : 'No model package imports') }}</td></tr>
-        </tbody>
-      </table>
+    <div class="paged-list">
+      <div class="resource-table paginated-table">
+        <table><thead><tr><th>{{ zh ? '模型名称' : 'Model name' }}</th><th>{{ zh ? '来源' : 'Source' }}</th><th>{{ zh ? '状态' : 'Status' }}</th><th>{{ zh ? '创建时间' : 'Created' }}</th><th>{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
+          <tbody>
+            <tr v-for="item in visibleImports" :key="item.operation_id">
+              <td :title="item.result?.model_version_id || item.file_name">
+                <strong>{{ item.plan?.name || item.model?.model_name || item.file_name || '—' }}</strong>
+                <small v-if="item.result?.model_version_id && versionNames?.get(item.result.model_version_id)">{{ versionNames.get(item.result.model_version_id) }}</small>
+              </td>
+              <td>{{ zh ? '模型包导入' : 'Model package' }}<small v-if="item.file_name" :title="item.file_name">{{ item.file_name }}</small></td>
+              <td>
+                <span class="package-state-icon" :class="`package-state-icon--${importTone(item)}`">
+                  <component :is="importStateIcon(item)" :size="16" :stroke-width="2" class="package-state-icon__symbol" :class="{ 'status-disc': importTone(item) === 'success' || importTone(item) === 'danger', 'package-state-icon__symbol--loading': packagePending(item.state) }" aria-hidden="true" />
+                  <span>{{ packageStatus(item.state, zh) }}</span>
+                </span>
+              </td>
+              <td>{{ formatSystemDateTime(item.created_at, 'minutes') }}</td>
+              <td><Button size="sm" variant="ghost" class="ui-button--row-view" @click="openRecord(item)">{{ zh ? '详情' : 'Details' }}</Button></td>
+            </tr>
+            <tr v-if="!imports.length && !error"><td colspan="5" role="status">{{ busy ? (zh ? '正在加载导入记录…' : 'Loading import records…') : (zh ? '暂无模型包导入记录' : 'No model package imports') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ModelListPagination v-if="imports.length" :page="currentImportPage" :page-size="importPageSize" :item-count="visibleImports.length" :total="imports.length"
+        @page="importPage = $event" @page-size="importPageSize = $event; importPage = 1" />
     </div>
-    <ModelListPagination v-if="imports.length" :page="currentImportPage" :page-size="importPageSize" :item-count="visibleImports.length" :total="imports.length" :zh="zh"
-      @page="importPage = $event" @page-size="importPageSize = $event; importPage = 1" />
     <SideDrawer panel-class="model-drawer package-records-drawer" :open="exportRecordsOpen || !!current"
       :title="exportRecordsOpen ? (zh ? (current ? '导出记录详情' : '模型包导出记录') : (current ? 'Export record details' : 'Model package exports')) : (zh ? '模型包导入详情' : 'Model package import details')"
       :close-label="zh ? '关闭' : 'Close'" @close="closeRecords">

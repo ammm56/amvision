@@ -1,5 +1,5 @@
 <template>
-  <section ref="pageSection" class="page-stack custom-node-catalog-page">
+  <section ref="pageSection" class="page-stack custom-node-catalog-page paged-workbench">
     <div class="custom-node-catalog__navigation">
       <TabList
         class="custom-node-catalog__tabs"
@@ -44,17 +44,10 @@
       <Button variant="secondary" @click="loadCatalog">{{ t('customNodes.ui.retry') }}</Button>
     </EmptyState>
 
-    <section v-else-if="activeTab === 'nodes'" class="catalog-workbench">
-      <div class="catalog-workbench__main">
+    <section v-else-if="activeTab === 'nodes'" class="catalog-workbench paged-workbench__region">
+      <div class="catalog-workbench__main paged-workbench__region">
         <div class="catalog-toolbar">
-          <label class="input-with-icon catalog-toolbar__search">
-            <Search :size="16" />
-            <input
-              v-model="keyword"
-              :aria-label="t('customNodes.fields.keyword')"
-              :placeholder="t('customNodes.searchPlaceholder')"
-            />
-          </label>
+          <SearchField class="catalog-toolbar__search" v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.searchPlaceholder')" />
 
           <div class="catalog-toolbar__actions">
             <div class="catalog-toolbar__filter"><span>{{ t('customNodes.fields.source') }}</span><SelectField :aria-label="t('customNodes.fields.source')" :model-value="sourceFilter" :options="sourceOptions" @update:model-value="setSourceFilter" /></div>
@@ -101,8 +94,8 @@
           <Button v-if="keyword || sourceFilter !== 'all' || categoryFilter !== 'all' || appliedFilters.length" variant="secondary" @click="resetNodeSearch">{{ t('customNodes.actions.clearFilters') }}</Button>
         </EmptyState>
 
-        <div v-else>
-          <div class="resource-table custom-node-catalog__table">
+        <div v-else class="paged-list">
+          <div class="resource-table custom-node-catalog__table paginated-table">
             <table>
               <thead>
                 <tr>
@@ -131,9 +124,9 @@
               </tbody>
             </table>
           </div>
-          <PaginationControls numbered :offset="offsets.nodes" :limit="nodePageSize" :page-sizes="nodePageSizes"
-            :item-count="pageNodes.length" :total-count="filteredNodes.length" @update:limit="setNodePageSize"
-            @go="setOffset" @next="setOffset(offsets.nodes + nodePageSize)" @previous="setOffset(offsets.nodes - nodePageSize)" />
+          <PaginationControls :offset="offsets.nodes" :limit="limits.nodes"
+            :item-count="pageNodes.length" :total-count="filteredNodes.length" @update:limit="setPageSize"
+            @go="setOffset" @next="setOffset(offsets.nodes + limits.nodes)" @previous="setOffset(offsets.nodes - limits.nodes)" />
         </div>
       </div>
 
@@ -150,9 +143,9 @@
 
     </section>
 
-    <section v-else-if="activeTab === 'packs'" class="node-pack-workbench">
+    <section v-else-if="activeTab === 'packs'" class="node-pack-workbench paged-workbench__region">
       <div class="catalog-toolbar">
-        <label class="input-with-icon catalog-toolbar__search"><Search :size="16" /><input v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.ui.searchPacks')" /></label>
+        <SearchField class="catalog-toolbar__search" v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.ui.searchPacks')" />
         <SelectField :aria-label="t('customNodes.fields.loadStatus')" :model-value="packFilter" :options="packStateOptions" @update:model-value="packFilter = selectValue($event)" />
       </div>
       <EmptyState v-if="!filteredPacks.length" :title="t(nodePackRows.length ? 'customNodes.ui.noMatches' : 'customNodes.ui.noPacks')">
@@ -162,7 +155,7 @@
           <Button v-if="canWrite && !loading" variant="primary" :disabled="actionKey !== null || operationPending" @click="beginChange({ action: 'install' })">{{ t('customNodes.actions.install') }}</Button>
         </template>
       </EmptyState>
-      <div v-else class="resource-table node-pack-workbench__table">
+      <div v-else class="resource-table node-pack-workbench__table paginated-table">
         <table>
           <thead>
             <tr>
@@ -201,8 +194,8 @@
         </table>
       </div>
 
-      <PaginationControls v-if="filteredPacks.length" numbered :offset="offsets.packs" :limit="pageSize" :item-count="pagePacks.length" :total-count="filteredPacks.length"
-        @go="setOffset" @next="setOffset(offsets.packs + pageSize)" @previous="setOffset(offsets.packs - pageSize)" />
+      <PaginationControls v-if="filteredPacks.length" :offset="offsets.packs" :limit="limits.packs" :item-count="pagePacks.length" :total-count="filteredPacks.length"
+        @go="setOffset" @next="setOffset(offsets.packs + limits.packs)" @previous="setOffset(offsets.packs - limits.packs)" @update:limit="setPageSize" />
       <SideDrawer plain :open="!!selectedNodePackRow" :title="selectedNodePackRow?.displayName || t('customNodes.ui.packDetail')" :close-label="t('common.close')" panel-class="node-management-drawer" @close="selectedNodePackId = null">
         <template v-if="selectedNodePackRow">
           <div class="node-pack-heading">
@@ -353,9 +346,9 @@
       </SideDrawer>
     </section>
 
-    <section v-else class="node-diagnostics-workbench">
+    <section v-else class="node-diagnostics-workbench paged-workbench__region">
       <div class="catalog-toolbar">
-        <label class="input-with-icon catalog-toolbar__search"><Search :size="16" /><input v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.ui.searchIssues')" /></label>
+        <SearchField class="catalog-toolbar__search" v-model="keyword" :aria-label="t('customNodes.fields.keyword')" :placeholder="t('customNodes.ui.searchIssues')" />
         <div class="catalog-toolbar__actions">
           <SelectField :aria-label="t('customNodes.columns.status')" :model-value="issueFilter" :options="severityOptions" @update:model-value="issueFilter = selectValue($event)" />
           <Button v-if="canWrite" variant="secondary" :disabled="loading || actionKey !== null || operationPending" @click="beginChange({ action: 'reload' })"><RefreshCw :size="15" />{{ t('customNodes.actions.reload') }}</Button>
@@ -370,7 +363,7 @@
         <Button v-if="diagnosticIssues.length" variant="secondary" @click="search.diagnostics = ''; issueFilter = 'all'">{{ t('customNodes.actions.clearFilters') }}</Button>
       </EmptyState>
 
-      <div v-else class="resource-table node-diagnostics-workbench__table">
+      <div v-else class="resource-table node-diagnostics-workbench__table paginated-table">
         <table>
           <thead>
             <tr>
@@ -391,8 +384,8 @@
           </tbody>
         </table>
       </div>
-      <PaginationControls v-if="filteredIssues.length" numbered :offset="offsets.diagnostics" :limit="pageSize" :item-count="pageIssues.length" :total-count="filteredIssues.length"
-        @go="setOffset" @next="setOffset(offsets.diagnostics + pageSize)" @previous="setOffset(offsets.diagnostics - pageSize)" />
+      <PaginationControls v-if="filteredIssues.length" :offset="offsets.diagnostics" :limit="limits.diagnostics" :item-count="pageIssues.length" :total-count="filteredIssues.length"
+        @go="setOffset" @next="setOffset(offsets.diagnostics + limits.diagnostics)" @previous="setOffset(offsets.diagnostics - limits.diagnostics)" @update:limit="setPageSize" />
       <SideDrawer plain :open="!!selectedIssue" :title="t('customNodes.ui.issueDetail')" :close-label="t('common.close')" @close="selectedIssue = null">
         <div v-if="selectedIssue" class="node-issue">
           <div class="node-issue__heading">
@@ -436,7 +429,7 @@
 <script setup lang="ts">
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { CircleCheck, Copy, Download, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Search, Upload } from '@lucide/vue'
+import { CircleCheck, Copy, Download, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Upload } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import type { SupportedLocale } from '@/platform/i18n'
@@ -462,6 +455,7 @@ import type {
   WorkflowNodePackManifest,
 } from '@/workflows/workflow-editor/types'
 import Button from '@/shared/ui/components/Button.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
@@ -568,9 +562,7 @@ const denied = ref(false)
 const search = reactive({ nodes: '', packs: '', diagnostics: '' })
 const keyword = computed({ get: () => search[activeTab.value], set: (value) => { search[activeTab.value] = value } })
 const offsets = reactive({ nodes: 0, packs: 0, diagnostics: 0 })
-const pageSize = 20
-const nodePageSizes = [10, 20, 50]
-const nodePageSize = ref(pageSize)
+const limits = reactive({ nodes: 20, packs: 20, diagnostics: 20 })
 const pageSection = ref<HTMLElement | null>(null)
 const tabScroll = { nodes: 0, packs: 0, diagnostics: 0 }
 const stale = reactive({ nodes: false, packs: false })
@@ -589,8 +581,8 @@ function setOffset(offset: number): void {
   offsets[activeTab.value] = offset
   scrollOwner()?.scrollTo?.({ top: 0 })
 }
-function setNodePageSize(limit: number): void {
-  nodePageSize.value = limit
+function setPageSize(limit: number): void {
+  limits[activeTab.value] = limit
   setOffset(0)
 }
 function categoryLabel(category: string): string {
@@ -743,13 +735,13 @@ const filteredIssues = computed(() => diagnosticIssues.value.filter((issue) =>
   (issueFilter.value === 'all' || issue.severity === issueFilter.value) &&
   [issue.title, issue.packId, packNames.value[issue.packId]].join(' ').toLowerCase().includes(search.diagnostics.trim().toLowerCase()),
 ))
-const pagePacks = computed(() => filteredPacks.value.slice(offsets.packs, offsets.packs + pageSize))
-const pageIssues = computed(() => filteredIssues.value.slice(offsets.diagnostics, offsets.diagnostics + pageSize))
+const pagePacks = computed(() => filteredPacks.value.slice(offsets.packs, offsets.packs + limits.packs))
+const pageIssues = computed(() => filteredIssues.value.slice(offsets.diagnostics, offsets.diagnostics + limits.diagnostics))
 watch([() => search.packs, packFilter], () => { offsets.packs = 0 })
 watch([() => search.diagnostics, issueFilter], () => { offsets.diagnostics = 0 })
 watch([filteredPacks, filteredIssues], ([packs, issues]) => {
-  offsets.packs = Math.min(offsets.packs, Math.floor(Math.max(0, packs.length - 1) / pageSize) * pageSize)
-  offsets.diagnostics = Math.min(offsets.diagnostics, Math.floor(Math.max(0, issues.length - 1) / pageSize) * pageSize)
+  offsets.packs = Math.min(offsets.packs, Math.floor(Math.max(0, packs.length - 1) / limits.packs) * limits.packs)
+  offsets.diagnostics = Math.min(offsets.diagnostics, Math.floor(Math.max(0, issues.length - 1) / limits.diagnostics) * limits.diagnostics)
 })
 const reverseDependencies = computed(() => nodePackRows.value.flatMap((pack) =>
   pack.dependencies.filter((dependency) => dependency.nodePackId === selectedNodePackId.value)
@@ -807,10 +799,10 @@ const filteredNodes = computed(() => {
   })
 })
 
-const pageNodes = computed(() => filteredNodes.value.slice(offsets.nodes, offsets.nodes + nodePageSize.value))
+const pageNodes = computed(() => filteredNodes.value.slice(offsets.nodes, offsets.nodes + limits.nodes))
 watch([() => search.nodes, sourceFilter, categoryFilter, nodePackFilter, payloadFilter, capabilityFilter, runtimeKindFilter], () => { offsets.nodes = 0 })
 watch(filteredNodes, (nodes) => {
-  const limit = nodePageSize.value
+  const limit = limits.nodes
   offsets.nodes = Math.min(offsets.nodes, Math.floor(Math.max(0, nodes.length - 1) / limit) * limit)
 })
 const selectedNodePackRow = computed(() => {
@@ -1345,7 +1337,6 @@ function formatListValue(value: unknown): string {
   flex-wrap: wrap;
 }
 .catalog-toolbar { justify-content: space-between; margin-bottom: 14px; }
-.catalog-workbench { display: block; }
 .catalog-applied-filters { margin-bottom: 10px; }
 .catalog-toolbar__search { flex: 1 1 240px; max-width: 330px; }
 .catalog-toolbar__filter { flex-wrap: nowrap; gap: 8px; }
@@ -1368,22 +1359,11 @@ function formatListValue(value: unknown): string {
   box-shadow: var(--am-shadow-floating);
 }
 .catalog-filter-menu__panel { grid-template-columns: minmax(0, 1fr); }
-.custom-node-catalog__table, .node-pack-workbench__table, .node-diagnostics-workbench__table {
-  overflow: auto;
-  max-height: max(270px, calc(100dvh - 224px));
-}
-.custom-node-catalog__table thead, .node-pack-workbench__table thead, .node-diagnostics-workbench__table thead {
-  position: sticky;
-  top: 0;
-  background: var(--am-surface);
-  z-index: 1;
-}
 .custom-node-catalog__table th:first-child, .node-pack-workbench__table th:first-child { width: 44%; }
 .custom-node-catalog__table tbody tr { cursor: default; }
 .custom-node-catalog__table table, .node-pack-workbench__table table, .node-diagnostics-workbench__table table {
   min-width: 0;
 }
-.custom-node-catalog-page :deep(.pagination-controls) { margin-top: 10px; }
 .catalog-description {
   display: block;
   color: var(--am-text-muted);

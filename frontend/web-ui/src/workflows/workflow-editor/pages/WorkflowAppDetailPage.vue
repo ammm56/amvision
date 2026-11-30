@@ -1,5 +1,5 @@
 <template>
-  <section class="app-detail-page">
+  <section class="app-detail-page" :class="{ 'paged-workbench': activeTab === 'runs' }">
     <header class="app-detail-header">
       <div class="app-detail-header__left">
         <button
@@ -345,9 +345,9 @@
 
             <div class="app-card-pagination">
               <PaginationControls
-                numbered
                 :offset="versionOffset"
                 :limit="versionLimit"
+                @update:limit="versionLimit = $event; versionOffset = 0"
                 :item-count="pagedVersions.length"
                 :total-count="filteredVersions.length"
                 @previous="versionOffset = Math.max(0, versionOffset - versionLimit)"
@@ -1036,7 +1036,7 @@ const deletingApplication = ref(false)
 // Tab 2: Versions
 const versionStateFilter = ref('all')
 const versionOffset = ref(0)
-const versionLimit = 10
+const versionLimit = ref(10)
 const versionDetailVersionId = ref('')
 const compareDrawerOpen = ref(false)
 const compareSourceVersionId = ref<string | null>(null)
@@ -1167,7 +1167,7 @@ const filteredVersions = computed(() => {
 })
 
 const pagedVersions = computed(() =>
-  filteredVersions.value.slice(versionOffset.value, versionOffset.value + versionLimit),
+  filteredVersions.value.slice(versionOffset.value, versionOffset.value + versionLimit.value),
 )
 
 const versionDetailVersion = computed(
@@ -2934,12 +2934,7 @@ async function handleCancelInspectedRun(run: WorkflowRun): Promise<void> {
   border-top: 1px solid var(--am-border);
 }
 
-.app-card-pagination :deep(.pagination-controls) {
-  border: none;
-  padding: 0;
-  background: transparent;
-  flex: 1 1 auto;
-}
+.app-card-pagination > .pagination-controls { flex: 1 1 auto; min-width: 0; }
 
 .app-inline-inset {
   margin: 12px 16px 0;

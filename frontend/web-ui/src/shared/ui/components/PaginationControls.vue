@@ -1,14 +1,13 @@
 <template>
-  <nav class="pagination-controls" aria-label="Pagination">
+  <nav class="pagination-controls" :aria-label="t('common.pagination.label')">
     <p class="pagination-controls__summary" aria-live="polite"><slot name="summary">{{ summaryText }}</slot></p>
     <div class="pagination-controls__actions">
-      <span v-if="!numbered" class="pagination-controls__page">{{ pageText }}</span>
       <div class="pagination-controls__buttons">
         <Button size="sm" variant="secondary" :disabled="disabled || !canGoPrevious" @click="emit('previous')">
           {{ t('common.pagination.previous') }}
         </Button>
-        <template v-if="numbered" v-for="(page, index) in pageNumbers" :key="index">
-          <Button v-if="page" size="sm" :variant="page === currentPage ? 'primary' : 'secondary'" :aria-current="page === currentPage ? 'page' : undefined" :disabled="disabled" @click="emit('go', (page - 1) * limit)">{{ page }}</Button>
+        <template v-for="(page, index) in pageNumbers" :key="index">
+          <Button v-if="page" size="sm" :variant="page === currentPage ? 'primary' : 'secondary'" :aria-current="page === currentPage ? 'page' : undefined" :disabled="disabled" @click="goToPage(page)">{{ page }}</Button>
           <span v-else aria-hidden="true">…</span>
         </template>
         <Button size="sm" variant="secondary" :disabled="disabled || !canGoNext" @click="emit('next')">
@@ -21,6 +20,7 @@
         :options="pageSizeOptions"
         :aria-label="t('common.pagination.pageSize')"
         :disabled="disabled"
+        class="pagination-controls__size"
         floating
         @update:model-value="emit('update:limit', Number($event))"
       />
@@ -43,13 +43,13 @@ const props = withDefaults(
     totalCount?: number | null
     hasMore?: boolean
     disabled?: boolean
-    numbered?: boolean
     pageSizes?: readonly number[]
   }>(),
   {
     totalCount: null,
     hasMore: false,
     disabled: false,
+    pageSizes: () => [10, 20, 50],
   },
 )
 
@@ -62,13 +62,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const pageSizeOptions = computed(() => (props.pageSizes ?? []).map(value => ({
+const pageSizeOptions = computed(() => props.pageSizes.map(value => ({
   value,
   label: t('common.pagination.perPage', { count: value }),
 })))
 
 const rangeStart = computed(() => (props.itemCount > 0 ? props.offset + 1 : 0))
-const rangeEnd = computed(() => props.offset + props.itemCount)
+const rangeEnd = computed(() => props.itemCount > 0 ? props.offset + props.itemCount : 0)
 const currentPage = computed(() => (props.limit > 0 ? Math.floor(props.offset / props.limit) + 1 : 1))
 const totalPages = computed(() => {
   if (props.totalCount === null || props.limit <= 0) return null
@@ -76,7 +76,8 @@ const totalPages = computed(() => {
 })
 const canGoPrevious = computed(() => props.offset > 0)
 const pageNumbers = computed(() => {
-  const total = totalPages.value || currentPage.value
+  const total = totalPages.value
+  if (total === null) return [currentPage.value]
   const values = new Set([1, total, currentPage.value - 1, currentPage.value, currentPage.value + 1])
   if (currentPage.value <= 3) { values.add(2); values.add(3); values.add(4); values.add(5) }
   const pages = [...values].filter(page => page >= 1 && page <= total).sort((a, b) => a - b)
@@ -90,21 +91,16 @@ const canGoNext = computed(() => {
   return props.offset + props.itemCount < props.totalCount
 })
 const summaryText = computed(() => {
-  if (props.itemCount === 0 || props.totalCount === null) {
-    return `${rangeStart.value}-${rangeEnd.value}`
-  }
+  if (props.totalCount === null) return t('common.pagination.range', { start: rangeStart.value, end: rangeEnd.value })
   return t('common.pagination.summary', {
     start: rangeStart.value,
     end: rangeEnd.value,
     total: props.totalCount,
   })
 })
-const pageText = computed(() => {
-  if (totalPages.value === null) {
-    return t('common.pagination.pageSingle', { current: currentPage.value })
-  }
-  return t('common.pagination.page', { current: currentPage.value, total: totalPages.value })
-})
+function goToPage(page: number): void {
+  if (page !== currentPage.value) emit('go', (page - 1) * props.limit)
+}
 </script>
 
 <style scoped>
@@ -112,13 +108,13 @@ const pageText = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 14px;
   padding: 12px 14px;
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
   background: var(--am-surface);
 }
-
 .pagination-controls__summary {
   margin: 0;
   color: var(--am-text-muted);
@@ -129,21 +125,21 @@ const pageText = computed(() => {
 .pagination-controls__actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+  min-width: 0;
   gap: 12px;
-}
-
-.pagination-controls__page {
-  color: var(--am-text);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
 }
 
 .pagination-controls__buttons {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
 }
+.pagination-controls__size { flex: none; }
 
 @media (max-width: 800px) {
   .pagination-controls {
@@ -152,7 +148,6 @@ const pageText = computed(() => {
   }
 
   .pagination-controls__actions {
-    justify-content: space-between;
     width: 100%;
   }
 

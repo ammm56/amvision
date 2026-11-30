@@ -39,6 +39,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         dropHint: '点击选择或拖拽文件到这里',
       },
       pagination: {
+        label: '分页',
+        range: '显示 {start}-{end} 条',
         previous: '上一页',
         next: '下一页',
         page: '第 {current} 页 / 共 {total} 页',
@@ -2870,6 +2872,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         dropHint: 'Click to choose or drag a file here',
       },
       pagination: {
+        label: 'Pagination',
+        range: 'Showing {start}-{end}',
         previous: 'Previous',
         next: 'Next',
         page: 'Page {current} / {total}',
@@ -5698,6 +5702,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         dropHint: 'クリックして選択、またはここへドラッグ',
       },
       pagination: {
+        label: 'ページ送り',
+        range: '{start}-{end} 件を表示',
         previous: '前のページ',
         next: '次のページ',
         page: '{current} / {total} ページ',
@@ -8368,6 +8374,8 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         dropHint: '클릭해서 선택하거나 파일을 여기로 드래그하세요',
       },
       pagination: {
+        label: '페이지 탐색',
+        range: '{start}-{end}개 표시',
         previous: '이전 페이지',
         next: '다음 페이지',
         page: '{current} / {total} 페이지',

@@ -56,7 +56,7 @@
 .workbench-shell {
   width: 100%;
   max-width: 100vw;
-  min-height: 100vh;
+  min-height: 0;
   height: 100vh;
   height: 100dvh;
   display: grid;
@@ -1045,8 +1045,10 @@ textarea:focus-visible {
   position: absolute;
   z-index: var(--am-z-dropdown);
   top: calc(100% + 4px);
-  right: 0;
   left: 0;
+  inline-size: max-content;
+  min-inline-size: min(100%, calc(100vw - 16px));
+  max-inline-size: calc(100vw - 16px);
   display: grid;
   gap: 4px;
   max-height: 280px;
@@ -1072,11 +1074,11 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
-.ui-select__option > span,
-.ui-select__option > small {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.ui-select__option > span {
+  min-inline-size: max-content;
+  white-space: nowrap;
 }
+.ui-select__option > small { min-inline-size: 0; overflow-wrap: anywhere; }
 
 .ui-select__option:hover:not(.is-selected):not(:disabled),
 .ui-select__option.is-active:not(.is-selected):not(:disabled) {
@@ -1539,14 +1541,16 @@ textarea:focus-visible {
   padding: 0 10px;
 }
 
-.input-with-icon input {
+.input-with-icon > input:not([type='hidden']):not([type='checkbox']):not([type='radio']) {
   min-width: 0;
   width: 100%;
   min-height: 32px;
+  appearance: none;
   border: 0;
   background: transparent;
   color: var(--am-text);
   outline: none;
+  box-shadow: none;
   padding: 0;
 }
 
@@ -1647,19 +1651,6 @@ textarea:focus-visible {
 
 .custom-node-catalog__table table {
   min-width: 760px;
-}
-
-.custom-node-catalog__table {
-  max-height: calc(100vh - 220px);
-  max-height: calc(100dvh - 220px);
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.custom-node-catalog__table th {
-  position: sticky;
-  z-index: 1;
-  top: 0;
 }
 
 .custom-node-catalog__table tbody tr {

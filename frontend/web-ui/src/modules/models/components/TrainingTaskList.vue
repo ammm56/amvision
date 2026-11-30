@@ -1,5 +1,5 @@
 <template>
-  <section class="model-task-list training-list">
+  <section class="model-task-list training-list paged-workbench__region">
     <ModelListToolbar class="model-task-list__toolbar" :zh="zh" :search="search" :search-label="zh ? '搜索任务名称' : 'Search tasks'"
       @update:search="setSearch" @open-base-models="$emit('open-base-models')">
       <label><span>{{ zh ? '任务类型' : 'Task type' }}</span><SelectField :model-value="selectedTaskType" :options="taskTypeOptions || []" fit-options floating :aria-label="zh ? '任务类型' : 'Task type'" @update:model-value="$emit('change-task-type', String($event))" /></label>
@@ -15,50 +15,52 @@
       :title="t('modelOps.emptyTrainingTitle')"
     />
     <p v-else-if="filteredTasks.length === 0" role="status">{{ zh ? '没有符合条件的训练任务。' : 'No training tasks match these filters.' }}</p>
-    <div v-else class="resource-table" :aria-busy="loading">
-      <table>
-        <thead>
-          <tr>
-            <th>{{ zh ? '任务名称' : 'Task name' }}</th>
-            <th>{{ zh ? '模型名称' : 'Model' }}</th>
-            <th>{{ zh ? '数据集' : 'Dataset' }}</th>
-            <th>{{ zh ? '输出版本' : 'Output version' }}</th>
-            <th>{{ t('modelOps.columns.state') }}</th>
-            <th>{{ zh ? '训练进度' : 'Training progress' }}</th>
-            <th>{{ zh ? '开始时间' : 'Started at' }}</th>
-            <th>{{ zh ? '操作' : 'Actions' }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="task in visibleTasks" :key="task.task_id">
-            <td>
-              <RouterLink :to="detailLocation(selectedTaskType, task.task_id)">
-                <strong class="training-list__task-name" :title="task.display_name || task.task_id">{{ task.display_name || task.task_id }}</strong>
-              </RouterLink>
-            </td>
-            <td :title="task.output_model_name || undefined"><span class="model-task-list__value">{{ [task.model_type?.toUpperCase(), task.model_scale].filter(Boolean).join('-') || task.output_model_name || '—' }}</span></td>
-            <td :title="datasetLabel(task)"><span class="model-task-list__value">{{ datasetLabel(task) }}</span></td>
-            <td :title="task.model_version_id || task.latest_checkpoint_model_version_id || undefined">
-              <span class="model-task-list__value">{{ outputVersionLabel(task) }}</span>
-              <span v-if="isDeletedTrainingVersion(task, task.model_version_id || task.latest_checkpoint_model_version_id)" class="training-list__deleted-version">{{ zh ? '版本已删除' : 'Version deleted' }}</span>
-            </td>
-            <td><TaskStateBadge :state="task.state" appearance="icon" /></td>
-            <td>
-              <TaskProgress
-                :percent="progressPercent(task.progress, task.state)"
-                :value-text="epochText(task.progress)"
-                :failed="isFailed(task.state)"
-                :aria-label="t('modelOps.columns.progress')"
-              />
-            </td>
-            <td>{{ task.started_at ? formatSystemDateTime(task.started_at, 'minutes') : '—' }}</td>
-            <td><div class="model-task-list__actions"><ButtonLink size="sm" variant="ghost" class="ui-button--row-view" :to="detailLocation(selectedTaskType, task.task_id)">{{ zh ? '查看' : 'View' }}</ButtonLink>
-              <ResourceMenu :label="zh ? '更多操作' : 'More actions'" :items="rowActions(task)" @action="runAction(task, $event)" />
-            </div></td>
-          </tr>
-        </tbody>
-      </table>
-      <ModelListPagination :page="currentPage" :page-size="pageSize" :item-count="visibleTasks.length" :total="filteredTasks.length" :zh="zh" :loading="loading" @page="setPage" @page-size="setPageSize" />
+    <div v-else class="paged-list">
+      <div class="resource-table paginated-table" :aria-busy="loading">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ zh ? '任务名称' : 'Task name' }}</th>
+              <th>{{ zh ? '模型名称' : 'Model' }}</th>
+              <th>{{ zh ? '数据集' : 'Dataset' }}</th>
+              <th>{{ zh ? '输出版本' : 'Output version' }}</th>
+              <th>{{ t('modelOps.columns.state') }}</th>
+              <th>{{ zh ? '训练进度' : 'Training progress' }}</th>
+              <th>{{ zh ? '开始时间' : 'Started at' }}</th>
+              <th>{{ zh ? '操作' : 'Actions' }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="task in visibleTasks" :key="task.task_id">
+              <td>
+                <RouterLink :to="detailLocation(selectedTaskType, task.task_id)">
+                  <strong class="training-list__task-name" :title="task.display_name || task.task_id">{{ task.display_name || task.task_id }}</strong>
+                </RouterLink>
+              </td>
+              <td :title="task.output_model_name || undefined"><span class="model-task-list__value">{{ [task.model_type?.toUpperCase(), task.model_scale].filter(Boolean).join('-') || task.output_model_name || '—' }}</span></td>
+              <td :title="datasetLabel(task)"><span class="model-task-list__value">{{ datasetLabel(task) }}</span></td>
+              <td :title="task.model_version_id || task.latest_checkpoint_model_version_id || undefined">
+                <span class="model-task-list__value">{{ outputVersionLabel(task) }}</span>
+                <span v-if="isDeletedTrainingVersion(task, task.model_version_id || task.latest_checkpoint_model_version_id)" class="training-list__deleted-version">{{ zh ? '版本已删除' : 'Version deleted' }}</span>
+              </td>
+              <td><TaskStateBadge :state="task.state" appearance="icon" /></td>
+              <td>
+                <TaskProgress
+                  :percent="progressPercent(task.progress, task.state)"
+                  :value-text="epochText(task.progress)"
+                  :failed="isFailed(task.state)"
+                  :aria-label="t('modelOps.columns.progress')"
+                />
+              </td>
+              <td>{{ task.started_at ? formatSystemDateTime(task.started_at, 'minutes') : '—' }}</td>
+              <td><div class="model-task-list__actions"><ButtonLink size="sm" variant="ghost" class="ui-button--row-view" :to="detailLocation(selectedTaskType, task.task_id)">{{ zh ? '查看' : 'View' }}</ButtonLink>
+                <ResourceMenu :label="zh ? '更多操作' : 'More actions'" :items="rowActions(task)" @action="runAction(task, $event)" />
+              </div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ModelListPagination :page="currentPage" :page-size="pageSize" :item-count="visibleTasks.length" :total="filteredTasks.length" :loading="loading" @page="setPage" @page-size="setPageSize" />
     </div>
   </section>
 </template>

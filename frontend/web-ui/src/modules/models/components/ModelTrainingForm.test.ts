@@ -17,7 +17,7 @@ vi.mock('@/modules/datasets/services/dataset-workspace.service', async importOri
 
 function mountWizard() {
   return shallowMount(ModelTrainingForm, {
-    global: { stubs: { TrainingPreflightResults: false } },
+    global: { stubs: { TrainingPreflightResults: false, WizardFooter: false } },
     props: {
       selectedTaskType: 'detection', loading: false, trainingDatasetExportsCount: 1,
       trainingSelectedModelSummary: null, selectedTrainingDatasetExport: null,

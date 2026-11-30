@@ -1,5 +1,5 @@
 <template>
-  <section class="model-catalog" aria-label="模型版本">
+  <section class="model-catalog paged-workbench__region" aria-label="模型版本">
     <ModelListToolbar class="model-catalog__toolbar" :zh="zh" :search="initialEmpty ? undefined : search" :search-label="zh ? '搜索模型名称' : 'Search models'"
       @update:search="search = $event.trim()" @open-base-models="$emit('open-base-models')">
       <template v-if="initialEmpty" #leading>
@@ -40,30 +40,32 @@
         <Button v-if="canEdit" @click="$emit('import-model-package')"><Upload :size="18" />{{ zh ? '导入模型包' : 'Import model package' }}</Button>
       </div>
     </div>
-    <div v-else-if="matchingSnapshot" class="resource-table model-catalog__table" :aria-busy="loading">
-      <p v-if="loading" class="model-catalog__refresh-state" role="status">{{ zh ? '正在刷新模型列表…' : 'Refreshing the model list…' }}</p>
-      <table>
-        <colgroup><col class="model-catalog__name-column" /><col class="model-catalog__task-column" /><col class="model-catalog__version-column" /><col class="model-catalog__source-column" /><col class="model-catalog__format-column" /><col class="model-catalog__action-column" /></colgroup>
-        <thead><tr><th>{{ zh ? '模型名称' : 'Model' }}</th><th>{{ zh ? '任务' : 'Task' }}</th><th>{{ zh ? '最新版本' : 'Latest version' }}</th><th>{{ zh ? '来源' : 'Source' }}</th><th>{{ zh ? '运行格式' : 'Formats' }}</th><th>{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
-        <tbody>
-          <tr v-for="model in items" :key="model.model_id" :class="{ 'is-selected': selected?.model_id === model.model_id }">
-            <td :title="displayName(model)"><strong>{{ displayName(model) }}</strong></td><td>{{ modelTaskLabel(model.task_type, zh) }}</td>
-            <td :title="latestVersionLabel(model, false)">{{ latestVersionLabel(model, true) }}</td>
-            <td>{{ sources(model) }}</td>
-            <td><ModelRuntimeFormats :formats="formats(model)" :fallback-label="model.build_count ? (zh ? `${model.build_count} 个产物` : `${model.build_count} builds`) : undefined" /></td>
-            <td><div class="model-catalog__actions"><Button size="sm" variant="ghost" class="ui-button--row-view" @click="openDetail(model)">{{ zh ? '查看' : 'View' }}</Button><ResourceMenu v-if="canEdit && !error" :label="zh ? '更多操作' : 'More actions'" :items="[{ id: 'edit', label: zh ? '编辑' : 'Edit', icon: Pencil }]" @action="editing = model" /></div></td>
-          </tr>
-          <tr v-if="!items.length"><td colspan="6" class="model-catalog__empty">
-            <div v-if="filtered" class="model-catalog__no-results"><Search :size="25" aria-hidden="true" />
-              <strong>{{ zh ? '没有符合条件的模型' : 'No matching models' }}</strong>
-              <p v-if="search">{{ zh ? `没有找到与“${search}”相关的模型。` : `No models match “${search}”.` }}</p>
-              <Button variant="primary" size="sm" @click="clearFilters">{{ zh ? '清除筛选条件' : 'Clear filters' }}</Button>
-            </div>
-            <template v-else>{{ zh ? '当前项目暂无模型' : 'No models in this project' }}</template>
-          </td></tr>
-        </tbody>
-      </table>
-      <ModelListPagination v-if="total" :page="page" :page-size="pageSize" :item-count="items.length" :total="total" :zh="zh" :loading="loading"
+    <div v-else-if="matchingSnapshot" class="paged-list">
+      <div class="resource-table model-catalog__table paginated-table" :aria-busy="loading">
+        <p v-if="loading" class="model-catalog__refresh-state" role="status">{{ zh ? '正在刷新模型列表…' : 'Refreshing the model list…' }}</p>
+        <table>
+          <colgroup><col class="model-catalog__name-column" /><col class="model-catalog__task-column" /><col class="model-catalog__version-column" /><col class="model-catalog__source-column" /><col class="model-catalog__format-column" /><col class="model-catalog__action-column" /></colgroup>
+          <thead><tr><th>{{ zh ? '模型名称' : 'Model' }}</th><th>{{ zh ? '任务' : 'Task' }}</th><th>{{ zh ? '最新版本' : 'Latest version' }}</th><th>{{ zh ? '来源' : 'Source' }}</th><th>{{ zh ? '运行格式' : 'Formats' }}</th><th>{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
+          <tbody>
+            <tr v-for="model in items" :key="model.model_id" :class="{ 'is-selected': selected?.model_id === model.model_id }">
+              <td :title="displayName(model)"><strong>{{ displayName(model) }}</strong></td><td>{{ modelTaskLabel(model.task_type, zh) }}</td>
+              <td :title="latestVersionLabel(model, false)">{{ latestVersionLabel(model, true) }}</td>
+              <td>{{ sources(model) }}</td>
+              <td><ModelRuntimeFormats :formats="formats(model)" :fallback-label="model.build_count ? (zh ? `${model.build_count} 个产物` : `${model.build_count} builds`) : undefined" /></td>
+              <td><div class="model-catalog__actions"><Button size="sm" variant="ghost" class="ui-button--row-view" @click="openDetail(model)">{{ zh ? '查看' : 'View' }}</Button><ResourceMenu v-if="canEdit && !error" :label="zh ? '更多操作' : 'More actions'" :items="[{ id: 'edit', label: zh ? '编辑' : 'Edit', icon: Pencil }]" @action="editing = model" /></div></td>
+            </tr>
+            <tr v-if="!items.length"><td colspan="6" class="model-catalog__empty">
+              <div v-if="filtered" class="model-catalog__no-results"><Search :size="25" aria-hidden="true" />
+                <strong>{{ zh ? '没有符合条件的模型' : 'No matching models' }}</strong>
+                <p v-if="search">{{ zh ? `没有找到与“${search}”相关的模型。` : `No models match “${search}”.` }}</p>
+                <Button variant="primary" size="sm" @click="clearFilters">{{ zh ? '清除筛选条件' : 'Clear filters' }}</Button>
+              </div>
+              <template v-else>{{ zh ? '当前项目暂无模型' : 'No models in this project' }}</template>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ModelListPagination v-if="total" :page="page" :page-size="pageSize" :item-count="items.length" :total="total" :loading="loading"
         @page="page = $event" @page-size="pageSize = $event; page = 1" />
     </div>
     <p v-if="deepLinkError" class="model-catalog__message" role="alert">{{ zh ? '无法打开指定的模型版本。' : 'Unable to open the requested model version.' }}</p>
@@ -83,7 +85,7 @@
           <p v-else-if="referenceLoading && !references.length" class="model-reference__state" role="status">{{ zh ? '正在加载引用…' : 'Loading references…' }}</p>
           <template v-else>
             <p class="model-reference__count">{{ zh ? `共 ${referenceTotal} 条` : `${referenceTotal} references` }}</p>
-            <div class="resource-table model-reference__table" :aria-busy="referenceLoading"><table><colgroup><col style="width:16%" /><col style="width:26%" /><col style="width:17%" /><col style="width:27%" /><col style="width:14%" /></colgroup><thead><tr><th>{{ zh ? '类型' : 'Type' }}</th><th>{{ zh ? '名称' : 'Name' }}</th><th>{{ zh ? '产物' : 'Artifact' }}</th><th>{{ zh ? '状态' : 'State' }}</th><th>{{ zh ? '操作' : 'Action' }}</th></tr></thead><tbody>
+            <div class="resource-table model-reference__table pagination-content" :aria-busy="referenceLoading"><table><colgroup><col style="width:16%" /><col style="width:26%" /><col style="width:17%" /><col style="width:27%" /><col style="width:14%" /></colgroup><thead><tr><th>{{ zh ? '类型' : 'Type' }}</th><th>{{ zh ? '名称' : 'Name' }}</th><th>{{ zh ? '产物' : 'Artifact' }}</th><th>{{ zh ? '状态' : 'State' }}</th><th>{{ zh ? '操作' : 'Action' }}</th></tr></thead><tbody>
               <tr v-for="item in references" :key="item.deployment_id">
                 <td><span class="model-reference__cell"><Rocket :size="15" aria-hidden="true" />{{ zh ? '部署' : 'Deployment' }}</span></td>
                 <td :title="item.display_name">{{ item.display_name }}</td>
@@ -95,7 +97,11 @@
               </tr>
               <tr v-if="!references.length"><td colspan="5">{{ referenceQuery ? (zh ? '没有符合条件的引用' : 'No matching references') : (zh ? '暂无直接部署引用' : 'No direct deployment references') }}</td></tr>
             </tbody></table></div>
-            <div class="model-reference__pagination"><span>{{ zh ? '每页 6 条' : '6 per page' }}</span><div><Button size="sm" :disabled="referencePage <= 1 || referenceLoading" @click="referencePage--">{{ zh ? '上一页' : 'Previous' }}</Button><span>{{ referencePage }} / {{ referencePageCount }}</span><Button size="sm" :disabled="referencePage >= referencePageCount || referenceLoading" @click="referencePage++">{{ zh ? '下一页' : 'Next' }}</Button></div></div>
+            <PaginationControls class="model-reference__pagination" v-if="referenceTotal" :page-sizes="[6, 10, 20]"
+              :offset="(referencePage - 1) * referenceLimit" :limit="referenceLimit" :item-count="references.length"
+              :total-count="referenceTotal" :disabled="referenceLoading"
+              @previous="referencePage--" @next="referencePage++"
+              @go="referencePage = $event / referenceLimit + 1" @update:limit="referenceLimit = $event; referencePage = 1" />
           </template>
         </template>
         <ModelPackageExport v-else-if="exportView && activeVersion" :project-id="projectId" :name="displayName(detail)" :task-type="detail.task_type" :version="activeVersion" :builds="versionBuilds" :zh="zh" @back="exportView = false" />
@@ -266,6 +272,7 @@ import ModelPresentationEditor from './ModelPresentationEditor.vue'
 import ModelVersionDeleteDialog from './ModelVersionDeleteDialog.vue'
 import ModelPackageExport from './ModelPackageExport.vue'
 import ModelListPagination from './ModelListPagination.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { ApiError } from '@/shared/api/error'
 import { formatModelNumber } from '../model-number-format'
@@ -339,12 +346,13 @@ const artifactView = computed(() => !referenceView.value && !!(selectedBuild.val
 const artifactDetail = ref<InstanceType<typeof ModelBuildDetail> | null>(null)
 const referenceQuery = ref('')
 const referencePage = ref(1)
+const referenceLimit = ref(6)
 const references = ref<ModelDeploymentReference[]>([])
 const referenceTotal = ref(0)
 const referenceOverallTotal = ref(0)
 const referenceLoading = ref(false)
 const referenceError = ref(false)
-const referencePageCount = computed(() => Math.max(1, Math.ceil(referenceTotal.value / 6)))
+const referencePageCount = computed(() => Math.max(1, Math.ceil(referenceTotal.value / referenceLimit.value)))
 const initialEmpty = computed(() => !error.value && !!matchingSnapshot.value && total.value === 0 && !filtered.value)
 watch(initialEmpty, empty => emit('empty-state', empty), { immediate: true })
 const activeVersion = computed(() => detail.value?.versions.find(version => version.model_version_id === selectedVersionId.value) ?? null)
@@ -570,7 +578,7 @@ async function loadReferences(): Promise<void> {
   referenceRequest = new AbortController()
   referenceLoading.value = true; referenceError.value = false
   try {
-    const result = await listModelVersionReferences({ projectId: props.projectId, modelId, versionId, buildId: referenceBuild.value?.model_build_id, query: referenceQuery.value, offset: (referencePage.value - 1) * 6, limit: 6, signal: referenceRequest.signal })
+    const result = await listModelVersionReferences({ projectId: props.projectId, modelId, versionId, buildId: referenceBuild.value?.model_build_id, query: referenceQuery.value, offset: (referencePage.value - 1) * referenceLimit.value, limit: referenceLimit.value, signal: referenceRequest.signal })
     if (serial !== referenceSerial) return
     references.value = result.items; referenceTotal.value = result.total
     if (!referenceQuery.value && !referenceBuild.value) referenceOverallTotal.value = result.total
@@ -671,7 +679,7 @@ watch(referenceView, open => {
   heading.closest('.side-drawer__content')?.scrollTo({ top: 0 })
   heading.focus({ preventScroll: true })
 }, { flush: 'post' })
-watch([referenceQuery, referencePage], ([query], [previousQuery], onCleanup) => {
+watch([referenceQuery, referencePage, referenceLimit], ([query], [previousQuery], onCleanup) => {
   referenceSerial++
   referenceRequest?.abort()
   referenceLoading.value = true
@@ -894,8 +902,6 @@ watch(() => [props.projectId, props.active, props.openModelId, props.openVersion
 .model-reference__runtime .is-failed { color:var(--am-danger-text); }
 .model-reference__close { margin-inline-start:auto; min-width:100px; }
 .model-detail__artifact-actions { display:flex; align-items:center; flex-wrap:wrap; gap:3px; }
-.model-reference__pagination,.model-reference__pagination div { display:flex; align-items:center; gap:12px; }
-.model-reference__pagination { justify-content:space-between; padding:14px 0; }
 </style>
 
 <style>

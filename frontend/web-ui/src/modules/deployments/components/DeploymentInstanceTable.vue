@@ -1,5 +1,5 @@
 <template>
-  <section class="deployment-instance-panel">
+  <section class="deployment-instance-panel paged-workbench__region">
     <div v-if="deployments.length === 0" class="deployment-empty-card">
       <div class="deployment-empty-card__icon" aria-hidden="true">
         <Box :size="48" :stroke-width="1.35" />
@@ -28,24 +28,8 @@
 
     <template v-else>
       <div class="deployment-toolbar">
-        <div class="input-with-icon deployment-search">
-          <Search :size="16" aria-hidden="true" />
-          <input
-            v-model.trim="searchQuery"
-            :placeholder="t('deploymentWorkspace.filters.searchPlaceholder')"
-            :aria-label="t('deploymentWorkspace.filters.searchPlaceholder')"
-          />
-          <Button
-            v-if="searchQuery"
-            variant="ghost"
-            size="sm"
-            icon-only
-            :aria-label="zh ? '清除搜索关键词' : 'Clear search term'"
-            @click="searchQuery = ''"
-          >
-            <X :size="15" aria-hidden="true" />
-          </Button>
-        </div>
+        <SearchField v-model.trim="searchQuery" class="deployment-search"
+          :placeholder="t('deploymentWorkspace.filters.searchPlaceholder')" :aria-label="t('deploymentWorkspace.filters.searchPlaceholder')" :clear-label="zh ? '清除搜索关键词' : 'Clear search term'" />
         <div class="deployment-filter-group">
           <SelectField
             fit-options
@@ -83,135 +67,127 @@
         </p>
       </div>
 
-      <div v-else class="resource-table deployment-table" :aria-busy="loading">
-        <table>
-          <colgroup>
-            <col class="deployment-col-name" />
-            <col class="deployment-col-model" />
-            <col class="deployment-col-runtime" />
-            <col class="deployment-col-mode" />
-            <col class="deployment-col-capacity" />
-            <col class="deployment-col-status" />
-            <col class="deployment-col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>{{ t('deploymentWorkspace.columns.name') }}</th>
-              <th>{{ t('deploymentWorkspace.columns.modelVersion') }}</th>
-              <th>{{ t('deploymentWorkspace.columns.runtimeDevice') }}</th>
-              <th>{{ t('deploymentWorkspace.columns.mode') }}</th>
-              <th>{{ t('deploymentWorkspace.columns.capacity') }}</th>
-              <th>{{ t('deploymentWorkspace.columns.status') }}</th>
-              <th>{{ t('deploymentWorkspace.columns.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in pagedDeployments"
-              :key="item.deployment_instance_id"
-              :data-deployment-id="item.deployment_instance_id"
-            >
-              <td :title="deploymentCardTitle(item)">
-                <button
-                  type="button"
-                  class="resource-table__row-action deployment-name-link"
-                  @click="emit('open-details', item.deployment_instance_id)"
-                >
-                  <strong>{{ deploymentCardTitle(item) }}</strong>
-                </button>
-              </td>
-              <td :title="modelVersionSummary(item)">
-                <span class="deployment-model-cell">
-                  <span>{{ resolvedModelName(item) }}</span>
-                  <template v-if="resolvedVersionLabel(item)">
-                    <span aria-hidden="true"> · </span>
-                    <span class="deployment-model-cell__version">{{ resolvedVersionLabel(item) }}</span>
-                  </template>
-                </span>
-              </td>
-              <td>
-                <DeploymentRuntimeBadge
-                  :backend="item.runtime_backend"
-                  :device="item.device_name"
-                  :precision="item.runtime_precision"
-                  :build-format="typeof item.metadata?.build_format === 'string' ? item.metadata.build_format : undefined"
-                />
-              </td>
-              <td :title="t(`deploymentOps.runtimeModes.${runtimeMode}`)">
-                {{ t(`deploymentOps.runtimeModes.${runtimeMode}`) }}
-              </td>
-              <td :title="capacityLabel(item)">
-                <span class="deployment-capacity-cell">{{ capacityLabel(item) }}</span>
-              </td>
-              <td>
-                <div class="deployment-status-cell">
-                  <span class="deployment-status-dot-label" :class="`deployment-status-dot-label--${visualState(item).tone}`">
-                    <span class="deployment-status-dot" aria-hidden="true" />
-                    <span>{{ t(`deploymentWorkspace.states.${visualState(item).key}`) }}</span>
-                  </span>
-                  <div
-                    class="deployment-instance-card__states"
-                    role="img"
-                    :title="statusIndicatorLabel(item)"
-                    :aria-label="statusIndicatorLabel(item)"
-                  >
-                    <span
-                      v-for="indicator in statusIndicators(item)"
-                      :key="indicator.channel"
-                      class="deployment-status-indicator__block"
-                      :class="`deployment-status-indicator__block--${indicator.tone}`"
-                      :data-status-channel="indicator.channel"
-                      :data-status-value="indicator.value"
-                      :data-status-tone="indicator.tone"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </div>
-              </td>
-              <td>
-                <div class="deployment-row-actions">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    class="ui-button--row-view"
-                    data-deployment-action="status-details"
+      <div v-else class="paged-list">
+        <div class="resource-table deployment-table paginated-table" :aria-busy="loading">
+          <table>
+            <colgroup>
+              <col class="deployment-col-name" />
+              <col class="deployment-col-model" />
+              <col class="deployment-col-runtime" />
+              <col class="deployment-col-mode" />
+              <col class="deployment-col-capacity" />
+              <col class="deployment-col-status" />
+              <col class="deployment-col-actions" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>{{ t('deploymentWorkspace.columns.name') }}</th>
+                <th>{{ t('deploymentWorkspace.columns.modelVersion') }}</th>
+                <th>{{ t('deploymentWorkspace.columns.runtimeDevice') }}</th>
+                <th>{{ t('deploymentWorkspace.columns.mode') }}</th>
+                <th>{{ t('deploymentWorkspace.columns.capacity') }}</th>
+                <th>{{ t('deploymentWorkspace.columns.status') }}</th>
+                <th>{{ t('deploymentWorkspace.columns.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in pagedDeployments"
+                :key="item.deployment_instance_id"
+                :data-deployment-id="item.deployment_instance_id"
+              >
+                <td :title="deploymentCardTitle(item)">
+                  <button
+                    type="button"
+                    class="resource-table__row-action deployment-name-link"
                     @click="emit('open-details', item.deployment_instance_id)"
                   >
-                    {{ t('deploymentWorkspace.actions.details') }}
-                  </Button>
-                  <ResourceMenu
-                    :label="t('deploymentWorkspace.actions.moreActions')"
-                    :items="rowMenuItems(item)"
-                    @action="runRowMenuAction(item, $event)"
+                    <strong>{{ deploymentCardTitle(item) }}</strong>
+                  </button>
+                </td>
+                <td :title="modelVersionSummary(item)">
+                  <span class="deployment-model-cell">
+                    <span>{{ resolvedModelName(item) }}</span>
+                    <template v-if="resolvedVersionLabel(item)">
+                      <span aria-hidden="true"> · </span>
+                      <span class="deployment-model-cell__version">{{ resolvedVersionLabel(item) }}</span>
+                    </template>
+                  </span>
+                </td>
+                <td>
+                  <DeploymentRuntimeBadge
+                    :backend="item.runtime_backend"
+                    :device="item.device_name"
+                    :precision="item.runtime_precision"
+                    :build-format="typeof item.metadata?.build_format === 'string' ? item.metadata.build_format : undefined"
                   />
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div v-if="filteredDeployments.length > 0" class="deployment-list-pagination">
-          <PaginationControls
-            numbered
-            :offset="(currentPage - 1) * pageSize"
-            :limit="pageSize"
-            :item-count="pagedDeployments.length"
-            :total-count="filteredDeployments.length"
-            :disabled="loading"
-            @previous="currentPage = Math.max(1, currentPage - 1)"
-            @next="currentPage = Math.min(totalPages, currentPage + 1)"
-            @go="currentPage = Math.floor($event / pageSize) + 1"
-          />
-          <SelectField
-            fit-options
-            floating
-            :model-value="pageSize"
-            :options="pageSizeOptions"
-            :disabled="loading"
-            :aria-label="t('deploymentWorkspace.footer.pageSize', { size: pageSize })"
-            @update:model-value="setPageSize"
-          />
+                </td>
+                <td :title="t(`deploymentOps.runtimeModes.${runtimeMode}`)">
+                  {{ t(`deploymentOps.runtimeModes.${runtimeMode}`) }}
+                </td>
+                <td :title="capacityLabel(item)">
+                  <span class="deployment-capacity-cell">{{ capacityLabel(item) }}</span>
+                </td>
+                <td>
+                  <div class="deployment-status-cell">
+                    <span class="deployment-status-dot-label" :class="`deployment-status-dot-label--${visualState(item).tone}`">
+                      <span class="deployment-status-dot" aria-hidden="true" />
+                      <span>{{ t(`deploymentWorkspace.states.${visualState(item).key}`) }}</span>
+                    </span>
+                    <div
+                      class="deployment-instance-card__states"
+                      role="img"
+                      :title="statusIndicatorLabel(item)"
+                      :aria-label="statusIndicatorLabel(item)"
+                    >
+                      <span
+                        v-for="indicator in statusIndicators(item)"
+                        :key="indicator.channel"
+                        class="deployment-status-indicator__block"
+                        :class="`deployment-status-indicator__block--${indicator.tone}`"
+                        :data-status-channel="indicator.channel"
+                        :data-status-value="indicator.value"
+                        :data-status-tone="indicator.tone"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="deployment-row-actions">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="ui-button--row-view"
+                      data-deployment-action="status-details"
+                      @click="emit('open-details', item.deployment_instance_id)"
+                    >
+                      {{ t('deploymentWorkspace.actions.details') }}
+                    </Button>
+                    <ResourceMenu
+                      :label="t('deploymentWorkspace.actions.moreActions')"
+                      :items="rowMenuItems(item)"
+                      @action="runRowMenuAction(item, $event)"
+                    />
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
+        <PaginationControls
+          v-if="filteredDeployments.length > 0"
+          :page-sizes="[5, 10, 20, 50]"
+          @update:limit="setPageSize"
+          :offset="(currentPage - 1) * pageSize"
+          :limit="pageSize"
+          :item-count="pagedDeployments.length"
+          :total-count="filteredDeployments.length"
+          :disabled="loading"
+          @previous="currentPage = Math.max(1, currentPage - 1)"
+          @next="currentPage = Math.min(totalPages, currentPage + 1)"
+          @go="currentPage = Math.floor($event / pageSize) + 1"
+        />
       </div>
     </template>
   </section>
@@ -221,9 +197,10 @@
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
-import { Box, Download, Play, Plus, RefreshCw, Rocket, RotateCcw, Search, Square, Trash2, Upload, X, Zap } from '@lucide/vue'
+import { Box, Download, Play, Plus, RefreshCw, Rocket, RotateCcw, Square, Trash2, Upload, Zap } from '@lucide/vue'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
 import Button from '@/shared/ui/components/Button.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
@@ -281,10 +258,7 @@ const statusFilter = ref('all')
 const pageSize = ref(20)
 const currentPage = ref(1)
 
-const pageSizeOptions = computed(() => [5, 10, 20, 50].map(size => ({
-  label: t('deploymentWorkspace.footer.pageSize', { size }),
-  value: size,
-})))
+
 
 const taskFilterOptions = computed(() => [
   { label: t('deploymentWorkspace.filters.allTasks'), value: '' },
@@ -743,26 +717,8 @@ async function runRowMenuAction(item: TaskDeploymentInstance, action: string): P
   white-space: nowrap;
 }
 
-.deployment-list-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 0 14px;
-  border-top: 1px solid var(--am-border);
-}
 
-.deployment-list-pagination :deep(.pagination-controls) {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  padding-inline: 0;
-  background: transparent;
-}
 
-.deployment-list-pagination > .ui-select {
-  flex: none;
-}
 
 @media (max-width: 1200px) {
   .deployment-toolbar {

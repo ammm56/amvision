@@ -1,5 +1,5 @@
 <template>
-  <section class="page-stack model-workspace deployment-workspace">
+  <section class="page-stack model-workspace deployment-workspace" :class="{ 'paged-workbench': !createWizardOpen }">
     <nav v-if="!createWizardOpen" class="deployment-ops-navigation" :aria-label="t('deploymentOps.title')">
       <TabList
         :tabs="pageTabs"

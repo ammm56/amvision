@@ -274,9 +274,9 @@ export interface VersionTaskReference {
   display_name: string
   created_at: string
 }
-export function listVersionTaskReferences(datasetId:string, versionId:string, offset:number, signal?:AbortSignal) {
+export function listVersionTaskReferences(datasetId: string, versionId: string, offset: number, signal?: AbortSignal, limit = 20) {
   return apiRequest<{ items:VersionTaskReference[]; has_more:boolean }>(
-    `${datasetVersionPath(datasetId,versionId)}/task-references`, { query:{offset,limit:20},signal },
+    `${datasetVersionPath(datasetId,versionId)}/task-references`, { query: { offset, limit }, signal },
   )
 }
 export function getDatasetCategories(

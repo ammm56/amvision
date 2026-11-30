@@ -2,6 +2,7 @@ import { selectControl, chooseSelect } from './select-control'
 import {afterEach,expect,it} from 'vitest'
 import {mount,flushPromises} from '@vue/test-utils'
 import {createI18n} from 'vue-i18n'
+import {i18n} from '@/platform/i18n'
 import BoundarySelectionEditor from '../../../custom_nodes/metrology3d_nodes/frontend/BoundarySelectionEditor.vue'
 import {changeCircleFit,newFragmentTarget,fragmentIssues,selectionIssues,robustIssues} from '../../../custom_nodes/metrology3d_nodes/frontend/circle-form'
 import {newBoundarySettings} from '../../../custom_nodes/metrology3d_nodes/frontend/boundary-form'
@@ -13,8 +14,24 @@ import type {CurveDisplay} from '@/workflows/workflow-editor/point-cloud/boundar
 afterEach(()=>{document.body.innerHTML=''})
 it('pages complete recorded samples without creating a row for every support point',async()=>{
   const curve={fit_weights:Array(41).fill(1),radial_residuals:Array(41).fill(.01),angular_sectors:Array(41).fill(0),inlier_flags:Array(41).fill(true),topology:{segments:[{segment_id:'a',group_id:'g',start:0,count:21},{segment_id:'b',group_id:'g',start:21,count:20}]}} as CurveDisplay
-  const w=mount(CurveSamples,{props:{curve,segment:'g',unit:'mm'},global:{plugins:[createI18n({legacy:false,locale:'en-US'})]}})
-  try{expect(w.findAll('tbody tr')).toHaveLength(20);await w.get('[aria-label="Next page"]').trigger('click');expect(w.findAll('tbody tr')).toHaveLength(20);expect(w.get('tbody tr').text()).toContain('20 / a');await w.get('[aria-label="Next page"]').trigger('click');expect(w.findAll('tbody tr')).toHaveLength(1);expect(w.get('tbody tr').text()).toContain('40 / b');await w.setProps({segment:'a'});expect(w.text()).toContain('1 / 2');expect(w.get('tbody tr').text()).toContain('0 / a')}finally{w.unmount()}
+  const locale = createI18n({ legacy: false, locale: 'en-US', messages: { 'en-US': i18n.global.getLocaleMessage('en-US') } })
+  const w = mount(CurveSamples, { props: { curve, segment: 'g', unit: 'mm' }, global: { plugins: [locale] } })
+  const next = () => w.findAll('nav button').find(button => button.text() === 'Next')!
+  try {
+    expect(w.findAll('tbody tr')).toHaveLength(20)
+    await next().trigger('click')
+    expect(w.findAll('tbody tr')).toHaveLength(20)
+    expect(w.get('tbody tr').text()).toContain('20 / a')
+    await next().trigger('click')
+    expect(w.findAll('tbody tr')).toHaveLength(1)
+    expect(w.get('tbody tr').text()).toContain('40 / b')
+    await w.setProps({ segment: 'a' })
+    expect(w.get('nav [aria-current="page"]').text()).toBe('1')
+    expect(w.get('nav').text()).toContain('Showing 1-20 of 21')
+    expect(w.get('tbody tr').text()).toContain('0 / a')
+  } finally {
+    w.unmount()
+  }
 })
 it('uses stable groups without retaining stale segment IDs or inventing parameters',async()=>{
   const w=mount(BoundarySelectionEditor,{props:{modelValue:{feature_id:'boundary',segment_ids:['old']},segments:['old'],groups:['S2']},global:{plugins:[createI18n({legacy:false,locale:'en-US'})]}})

@@ -391,9 +391,17 @@
     </div>
     <p v-if="stepError" class="training-wizard__error" role="alert">{{ stepError }}</p>
     <slot name="submission-result" />
-    <div class="training-wizard__actions">
-      <Button v-if="step > 1" type="button" variant="secondary" :disabled="trainingSubmitting || trainingSubmissionUncertain" @click="step--; stepError = ''">{{ (zh ? '上一步：' : 'Previous: ') + stepLabels[step - 2] }}</Button><span v-else></span>
-      <div><Button type="button" variant="secondary" @click="$emit('cancel')">{{ trainingSubmissionUncertain ? (locale.startsWith('zh') ? '返回任务列表' : 'Back to tasks') : (locale.startsWith('zh') ? '取消' : 'Cancel') }}</Button>
+    <TaskSubmissionNotice
+      v-if="lastTrainingSubmission"
+      :title="t('modelOps.messages.trainingSubmitted')"
+      :identifier="lastTrainingSubmission.task_id"
+      :detail-to="`/models/${selectedTaskType}/training-tasks/${lastTrainingSubmission.task_id}`"
+    />
+    <WizardFooter class="training-wizard__actions">
+      <template #start>
+        <Button v-if="step > 1" type="button" variant="secondary" :disabled="trainingSubmitting || trainingSubmissionUncertain" @click="step--; stepError = ''">{{ (zh ? '上一步：' : 'Previous: ') + stepLabels[step - 2] }}</Button>
+        <Button type="button" variant="secondary" @click="$emit('cancel')">{{ trainingSubmissionUncertain ? (locale.startsWith('zh') ? '返回任务列表' : 'Back to tasks') : (locale.startsWith('zh') ? '取消' : 'Cancel') }}</Button>
+      </template>
       <Button
         variant="primary"
         type="submit"
@@ -402,14 +410,8 @@
       >
         <Play v-if="step === 5" :size="16" />
         {{ step < 5 ? (zh ? '下一步：' : 'Next: ') + stepLabels[step] : trainingSubmitting ? t('modelOps.actions.submitting') : zh ? '开始训练' : 'Start training' }}
-      </Button></div>
-    </div>
-    <TaskSubmissionNotice
-      v-if="lastTrainingSubmission"
-      :title="t('modelOps.messages.trainingSubmitted')"
-      :identifier="lastTrainingSubmission.task_id"
-      :detail-to="`/models/${selectedTaskType}/training-tasks/${lastTrainingSubmission.task_id}`"
-    />
+      </Button>
+    </WizardFooter>
   </form>
 </template>
 
@@ -442,6 +444,7 @@ import {
 } from '../training-parameter-support'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import WizardFooter from '@/shared/ui/components/WizardFooter.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import TaskSubmissionNotice from '@/modules/tasks/components/TaskSubmissionNotice.vue'
 import TrainingCategoryList from './TrainingCategoryList.vue'
@@ -918,7 +921,7 @@ function normalizeModelParameterNumber(
   .training-splits__counts { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .training-splits__counts div:not(:last-child) { border-right:0; }
 }
-.training-wizard { display:grid; gap:16px; min-width:0; }
+.training-wizard { display:flex; flex-direction:column; gap:16px; min-width:0; }
 .training-wizard__heading { display: flex; align-items: center; gap: 12px; }
 .training-wizard__heading { flex-wrap: wrap; }
 .training-wizard__heading :deep(.submission-resolution--warning) { flex: 0 1 auto; margin: 0 0 0 auto; }
@@ -933,8 +936,7 @@ function normalizeModelParameterNumber(
 .training-wizard__steps li.is-current span { color: white; background: var(--am-action-primary); border-color: var(--am-action-primary); }
 .training-wizard__steps li.is-complete span { color:var(--am-action-primary-strong); border-color:var(--am-action-primary); }
 .training-wizard__steps li.is-complete::after { background:var(--am-action-primary); }
-.training-wizard__actions { position:sticky; bottom:0; z-index:1; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; border-block-start:1px solid var(--am-border); background:var(--am-page); }
-.training-wizard__actions > div { display:flex; flex-wrap:wrap; gap:12px; margin-inline-start:auto; }
+.training-wizard__actions { position:sticky; inset-block-end:0; z-index:1; margin-block-start:auto; }
 .training-wizard__hint { color: var(--am-text-muted); margin: 0; }
 .training-wizard__error { color: var(--am-danger, #d62d2d); margin: 0; }
 .training-parameter-summary { min-width:0; padding:16px 20px; border:1px solid var(--am-border); border-radius:8px; background:var(--am-surface); }

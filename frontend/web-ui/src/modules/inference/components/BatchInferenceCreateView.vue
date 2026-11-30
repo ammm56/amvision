@@ -148,7 +148,7 @@
                 </div>
 
                 <div v-else class="inf-bc-list-box">
-                  <table class="inf-bc-mini-table">
+                  <table class="inf-bc-mini-table pagination-content">
                     <thead>
                       <tr>
                         <th>文件名</th>
@@ -180,20 +180,19 @@
                       </tr>
                     </tbody>
                   </table>
-                  <div v-if="uploadedItems.length > PAGE_SIZE" class="inf-bc-pager">
-                    <PaginationControls
-                      numbered
-                      :offset="uploadOffset"
-                      :limit="PAGE_SIZE"
-                      :item-count="pagedUploads.length"
-                      :total-count="uploadedItems.length"
-                      @previous="uploadOffset = Math.max(0, uploadOffset - PAGE_SIZE)"
-                      @next="uploadOffset = uploadOffset + PAGE_SIZE"
-                      @go="uploadOffset = $event"
-                    >
-                      <template #summary>共 {{ uploadedItems.length }} 张</template>
-                    </PaginationControls>
-                  </div>
+                  <PaginationControls
+                    v-if="uploadedItems.length"
+                    class="inf-bc-pager"
+                    :page-sizes="[5, 10, 20, 50]"
+                    :offset="uploadOffset"
+                    :limit="uploadPageSize"
+                    :item-count="pagedUploads.length"
+                    :total-count="uploadedItems.length"
+                    @previous="uploadOffset = Math.max(0, uploadOffset - uploadPageSize)"
+                    @next="uploadOffset = uploadOffset + uploadPageSize"
+                    @go="uploadOffset = $event"
+                    @update:limit="uploadPageSize = $event; uploadOffset = 0"
+                  />
                 </div>
               </template>
 
@@ -233,7 +232,7 @@
                   <div v-if="datasetLoading" class="inf-bc-state">加载样本中...</div>
                   <div v-else-if="datasetSamples.length === 0" class="inf-bc-state">当前条件下暂无样本</div>
                   <template v-else>
-                    <table class="inf-bc-mini-table">
+                    <table class="inf-bc-mini-table pagination-content">
                       <thead>
                         <tr>
                           <th>文件名</th>
@@ -267,20 +266,20 @@
                         </tr>
                       </tbody>
                     </table>
-                    <div v-if="datasetTotal > PAGE_SIZE" class="inf-bc-pager">
-                      <PaginationControls
-                        numbered
-                        :offset="datasetOffset"
-                        :limit="PAGE_SIZE"
-                        :item-count="datasetSamples.length"
-                        :total-count="datasetTotal"
-                        @previous="goDatasetPage(Math.max(0, datasetOffset - PAGE_SIZE))"
-                        @next="goDatasetPage(datasetOffset + PAGE_SIZE)"
-                        @go="goDatasetPage($event)"
-                      >
-                        <template #summary>共 {{ datasetTotal }} 张</template>
-                      </PaginationControls>
-                    </div>
+                    <PaginationControls
+                      v-if="datasetTotal"
+                      class="inf-bc-pager"
+                      :page-sizes="[5, 10, 20, 50]"
+                      :disabled="datasetLoading"
+                      :offset="datasetOffset"
+                      :limit="datasetPageSize"
+                      :item-count="datasetSamples.length"
+                      :total-count="datasetTotal"
+                      @previous="goDatasetPage(Math.max(0, datasetOffset - datasetPageSize))"
+                      @next="goDatasetPage(datasetOffset + datasetPageSize)"
+                      @go="goDatasetPage($event)"
+                      @update:limit="datasetPageSize = $event; goDatasetPage(0)"
+                    />
                   </template>
                 </div>
               </template>
@@ -334,7 +333,7 @@
                     </Button>
                   </div>
                   <template v-else>
-                    <table class="inf-bc-mini-table">
+                    <table class="inf-bc-mini-table pagination-content">
                       <thead>
                         <tr>
                           <th class="col-check" />
@@ -375,20 +374,19 @@
                         </tr>
                       </tbody>
                     </table>
-                    <div v-if="filteredProjectFiles.length > PAGE_SIZE" class="inf-bc-pager">
-                      <PaginationControls
-                        numbered
-                        :offset="projectOffset"
-                        :limit="PAGE_SIZE"
-                        :item-count="pagedProjectFiles.length"
-                        :total-count="filteredProjectFiles.length"
-                        @previous="projectOffset = Math.max(0, projectOffset - PAGE_SIZE)"
-                        @next="projectOffset = projectOffset + PAGE_SIZE"
-                        @go="projectOffset = $event"
-                      >
-                        <template #summary>共 {{ filteredProjectFiles.length }} 项</template>
-                      </PaginationControls>
-                    </div>
+                    <PaginationControls
+                      v-if="filteredProjectFiles.length"
+                      class="inf-bc-pager"
+                      :page-sizes="[5, 10, 20, 50]"
+                      :offset="projectOffset"
+                      :limit="projectPageSize"
+                      :item-count="pagedProjectFiles.length"
+                      :total-count="filteredProjectFiles.length"
+                      @previous="projectOffset = Math.max(0, projectOffset - projectPageSize)"
+                      @next="projectOffset = projectOffset + projectPageSize"
+                      @go="projectOffset = $event"
+                      @update:limit="projectPageSize = $event; projectOffset = 0"
+                    />
                   </template>
                 </div>
               </template>
@@ -761,6 +759,7 @@ const checkListExpanded = ref(false)
 const uploadInputRef = ref<HTMLInputElement | null>(null)
 const uploadedItems = ref<UploadedEntry[]>([])
 const uploadOffset = ref(0)
+const uploadPageSize = ref(PAGE_SIZE)
 
 const datasets = ref<DatasetItem[]>([])
 const selectedDatasetId = ref('')
@@ -770,6 +769,7 @@ const datasetSplit = ref('')
 const datasetSamples = ref<DatasetSample[]>([])
 const datasetTotal = ref(0)
 const datasetOffset = ref(0)
+const datasetPageSize = ref(PAGE_SIZE)
 const datasetLoading = ref(false)
 const datasetThumbUrls = ref<Record<string, string>>({})
 
@@ -778,6 +778,7 @@ const projectFiles = ref<ProjectPublicFileEntry[]>([])
 const projectFilesLoading = ref(false)
 const projectSearch = ref('')
 const projectOffset = ref(0)
+const projectPageSize = ref(PAGE_SIZE)
 const selectedFileIds = ref<string[]>(props.initialFileIds ? [...props.initialFileIds] : [])
 const projectThumbUrls = ref<Record<string, string>>({})
 
@@ -893,9 +894,9 @@ const filteredProjectFiles = computed(() => {
   })
 })
 
-const pagedUploads = computed(() => uploadedItems.value.slice(uploadOffset.value, uploadOffset.value + PAGE_SIZE))
+const pagedUploads = computed(() => uploadedItems.value.slice(uploadOffset.value, uploadOffset.value + uploadPageSize.value))
 const pagedProjectFiles = computed(() =>
-  filteredProjectFiles.value.slice(projectOffset.value, projectOffset.value + PAGE_SIZE),
+  filteredProjectFiles.value.slice(projectOffset.value, projectOffset.value + projectPageSize.value),
 )
 
 const invalidUploads = computed(() =>
@@ -1157,7 +1158,7 @@ function removeUploadedItem(idx: number): void {
   if (target) URL.revokeObjectURL(target.objectUrl)
   uploadedItems.value = uploadedItems.value.filter((_, i) => i !== idx)
   if (uploadOffset.value >= uploadedItems.value.length) {
-    uploadOffset.value = Math.max(0, uploadOffset.value - PAGE_SIZE)
+    uploadOffset.value = Math.max(0, uploadOffset.value - uploadPageSize.value)
   }
   if (previewIndex.value >= uploadedItems.value.length) {
     previewIndex.value = Math.max(0, uploadedItems.value.length - 1)
@@ -1244,7 +1245,7 @@ async function loadDatasetPreviewSamples(targetPreviewIdx = 0): Promise<void> {
     const page = await listDatasetSamples(selectedDatasetId.value, selectedVersionId.value, {
       split: datasetSplit.value || undefined,
       offset: datasetOffset.value,
-      limit: PAGE_SIZE,
+      limit: datasetPageSize.value,
     })
     datasetSamples.value = page.items
     datasetTotal.value = page.total
@@ -1366,14 +1367,14 @@ async function stepPreview(delta: -1 | 1): Promise<void> {
       if (previewIndex.value < datasetSamples.value.length - 1) {
         previewIndex.value += 1
       } else if (datasetOffset.value + datasetSamples.value.length < datasetTotal.value) {
-        await goDatasetPage(datasetOffset.value + PAGE_SIZE, 0)
+        await goDatasetPage(datasetOffset.value + datasetPageSize.value, 0)
       }
       return
     }
     if (previewIndex.value > 0) {
       previewIndex.value -= 1
     } else if (datasetOffset.value > 0) {
-      await goDatasetPage(Math.max(0, datasetOffset.value - PAGE_SIZE), PAGE_SIZE - 1)
+      await goDatasetPage(Math.max(0, datasetOffset.value - datasetPageSize.value), datasetPageSize.value - 1)
     }
     return
   }
@@ -2046,11 +2047,6 @@ function formatSize(bytes: number): string {
   border-top: 1px solid var(--am-border);
 }
 
-.inf-bc-pager :deep(.pagination-controls) {
-  border: none;
-  padding: 6px 0;
-  background: transparent;
-}
 
 .inf-bc-adv-toggle {
   display: flex;

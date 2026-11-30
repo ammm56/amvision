@@ -1,12 +1,21 @@
 <template>
-  <section class="project-workspace">
-    <div class="project-toolbar"><form class="input-with-icon project-search" @submit.prevent="search"><Search :size="18" /><input v-model="query" :aria-label="text('search')" @input="scheduleSearch" /></form><div class="project-actions"><Button v-if="canSdk" :disabled="!store.selectedProject" @click="open('sdk', store.selectedProject || undefined)"><Package :size="16" />{{ text('sdk') }}</Button><Button :loading="loading" @click="load"><RefreshCw :size="16" />{{ text('refresh') }}</Button><Button v-if="canCreate" variant="primary" @click="open('create')"><Plus :size="16" />{{ text('create') }}</Button></div></div>
+  <section class="project-workspace paged-workbench">
+    <ListToolbar class="project-toolbar">
+      <template #search>
+        <form @submit.prevent="search">
+          <SearchField v-model="query" :aria-label="text('search')" @update:model-value="scheduleSearch" />
+        </form>
+      </template>
+      <Button v-if="canSdk" :disabled="!store.selectedProject" @click="open('sdk', store.selectedProject || undefined)"><Package :size="16" />{{ text('sdk') }}</Button>
+      <Button :loading="loading" @click="load"><RefreshCw :size="16" />{{ text('refresh') }}</Button>
+      <Button v-if="canCreate" variant="primary" @click="open('create')"><Plus :size="16" />{{ text('create') }}</Button>
+    </ListToolbar>
     <InlineError v-if="error" :message="error" />
     <div v-if="hiddenCurrent" class="project-current-location"><span>{{ text('current') }} · {{ projectName(hiddenCurrent) }}</span><Button size="sm" @click="locate(hiddenCurrent)">{{ text('locate') }}</Button></div>
     <div v-for="creation in pendingCreations" :key="creation.request_id" class="project-pending"><span>{{ text('creationPending') }} · {{ creation.display_name }}</span><Button size="sm" @click="dialog = { action: 'create', creation }">{{ text('checkResult') }}</Button></div>
     <div v-for="operation in pending" :key="operation.project.project_id" class="project-pending"><span>{{ text('pendingOperation') }} · {{ projectName(operation.project) }}</span><Button size="sm" @click="open('delete', operation.project, operation.operation_id)">{{ text('view') }}</Button></div>
-    <div class="project-table-panel" :aria-busy="loading">
-      <div class="project-table-scroll"><table class="project-table"><thead><tr><th>{{ text('project') }}</th><th class="project-description-column">{{ text('description') }}</th><th class="project-count-column">{{ text('datasets') }}</th><th class="project-count-column">{{ text('models') }}</th><th class="project-count-column">{{ text('deployments') }}</th><th class="project-count-column">{{ text('apps') }}</th><th class="project-actions-column">{{ text('actions') }}</th></tr></thead>
+    <div class="project-table-panel paged-list" :aria-busy="loading">
+      <div class="project-table-scroll paginated-table"><table class="project-table"><thead><tr><th>{{ text('project') }}</th><th class="project-description-column">{{ text('description') }}</th><th class="project-count-column">{{ text('datasets') }}</th><th class="project-count-column">{{ text('models') }}</th><th class="project-count-column">{{ text('deployments') }}</th><th class="project-count-column">{{ text('apps') }}</th><th class="project-actions-column">{{ text('actions') }}</th></tr></thead>
         <tbody><tr v-for="project in items" :key="project.project_id" :class="{ 'is-current': store.selectedProjectId === project.project_id }" @click="select(project)">
           <td><button class="project-name-button" :title="`${projectName(project)} · ${project.project_id}`" :aria-pressed="store.selectedProjectId === project.project_id" @click.stop="select(project)">{{ projectName(project) }}</button><small v-if="duplicateNames.has(projectName(project).toLocaleLowerCase())" class="project-disambiguation" :title="project.project_id">{{ project.project_id }}</small></td>
           <td class="project-description project-description-column"><span :title="project.description || undefined">{{ project.description || '—' }}</span></td><td class="project-count-column">{{ project.resource_counts?.datasets ?? '—' }}</td><td class="project-count-column">{{ project.resource_counts?.models ?? '—' }}</td><td class="project-count-column">{{ project.resource_counts?.deployments ?? '—' }}</td><td class="project-count-column">{{ project.resource_counts?.apps ?? '—' }}</td>
@@ -16,9 +25,12 @@
               <ProjectMenu :editable="canWrite && !!project.revision" :deletable="session.hasScopes(['projects:delete']) && !isProtected(project)" @action="open($event, project)" />
             </div>
           </td>
-        </tr></tbody></table></div>
-      <div v-if="!items.length" class="project-empty"><Search v-if="query" :size="30" /><FolderOpen v-else :size="32" /><p>{{ loading ? text('loading') : text(error ? 'failedRequest' : query ? 'noMatches' : 'empty') }}</p><Button v-if="query" @click="query = ''; search()">{{ text('clear') }}</Button><Button v-else-if="canCreate && !loading && !error" variant="primary" @click="open('create')">{{ text('create') }}</Button></div>
-      <div v-if="offset > 0 || hasMore || (total !== null && total > limit)" class="project-pagination"><PaginationControls :offset="offset" :limit="limit" :item-count="items.length" :total-count="total" :has-more="hasMore" :disabled="loading" @previous="changePage(-limit)" @next="changePage(limit)" /><SelectField :model-value="limit" :options="[20, 50, 100].map(value => ({ value, label: String(value) }))" :aria-label="text('pageSize')" @update:model-value="changeLimit" /></div>
+        </tr></tbody></table>
+        <div v-if="!items.length" class="project-empty"><Search v-if="query" :size="30" /><FolderOpen v-else :size="32" /><p>{{ loading ? text('loading') : text(error ? 'failedRequest' : query ? 'noMatches' : 'empty') }}</p><Button v-if="query" @click="query = ''; search()">{{ text('clear') }}</Button><Button v-else-if="canCreate && !loading && !error" variant="primary" @click="open('create')">{{ text('create') }}</Button></div>
+      </div>
+      <PaginationControls v-if="items.length || offset > 0 || hasMore" :offset="offset" :limit="limit" :page-sizes="projectPageSizes"
+        :item-count="items.length" :total-count="total" :has-more="hasMore" :disabled="loading"
+        @previous="changePage(offset - limit)" @next="changePage(offset + limit)" @go="changePage" @update:limit="changeLimit" />
     </div>
     <ProjectDialogs v-if="dialog" :key="`${dialog.action}-${dialog.project?.project_id || dialog.creation?.request_id || ''}`" v-bind="dialog" @close="dialog = null" @changed="changed" @created="created" />
   </section>
@@ -33,7 +45,8 @@ import type { ProjectCatalogItem } from '@/shared/contracts'
 import { listProjects } from '../services/project.service'
 import { projectError, projectName, useProjectText } from '../project-workspace'
 import Button from '@/shared/ui/components/Button.vue'
-import SelectField from '@/shared/ui/components/Select.vue'
+import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import ProjectDialogs from '../components/ProjectDialogs.vue'
@@ -44,7 +57,8 @@ import '../project-workspace.css'
 import { canExportProjectSdk } from '../project-access'
 import { ApiError } from '@/shared/api/error'
 const store = useProjectStore(), session = useSessionStore(), router = useRouter(), route = useRoute(), text = useProjectText()
-const items = ref<ProjectCatalogItem[]>([]), query = ref(String(route.query.q || '').slice(0, 200)), offset = ref(Math.max(0, Math.trunc(Number(route.query.offset) || 0))), limit = ref([20, 50, 100].includes(Number(route.query.limit)) ? Number(route.query.limit) : 20), total = ref<number | null>(null), hasMore = ref(false), loading = ref(false), error = ref('')
+const projectPageSizes = [20, 50, 100]
+const items = ref<ProjectCatalogItem[]>([]), query = ref(String(route.query.q || '').slice(0, 200)), offset = ref(Math.max(0, Math.trunc(Number(route.query.offset) || 0))), limit = ref(projectPageSizes.includes(Number(route.query.limit)) ? Number(route.query.limit) : 20), total = ref<number | null>(null), hasMore = ref(false), loading = ref(false), error = ref('')
 const canSdk = computed(() => canExportProjectSdk(session))
 const canWrite = computed(() => session.hasScopes(['datasets:write']) || session.hasScopes(['workflows:write']))
 const canCreate = computed(() => canWrite.value && !session.currentUser?.project_ids?.length)
@@ -74,7 +88,7 @@ function open(action: Action, project?: ProjectCatalogItem, operationId?: string
 function search() { clearTimeout(timer); offset.value = 0; void syncQuery() }
 function scheduleSearch() { clearTimeout(timer); timer = setTimeout(search, 250) }
 function changeLimit(value: unknown) { if (typeof value === 'number') { limit.value = value; search() } }
-function changePage(delta: number) { offset.value = Math.max(0, offset.value + delta); void syncQuery() }
+function changePage(nextOffset: number) { offset.value = Math.max(0, nextOffset); void syncQuery() }
 async function syncQuery(replace = false) { const queryState = { q: query.value || undefined, offset: offset.value || undefined, limit: limit.value === 20 ? undefined : limit.value }; const target = router.resolve({ path: '/projects', query: queryState }); if (target.fullPath === route.fullPath) await load(); else await router[replace ? 'replace' : 'push'](target.fullPath) }
 const scrollRoot = () => document.querySelector<HTMLElement>('.workbench-shell__content') || document.scrollingElement as HTMLElement
 const scrollKey = () => `amvision.projects.scroll.${session.currentUser?.principal_id || ''}.${route.fullPath}`
@@ -106,7 +120,7 @@ async function created(project: ProjectCatalogItem) {
 function readPending() { const principal = session.currentUser?.principal_id || ''; pending.value = session.hasScopes(['projects:delete']) ? readPendingDeletions(principal) : []; pendingCreations.value = canCreate.value ? readPendingCreations(principal) : [] }
 function changed() { readPending(); void load() }
 watch(() => JSON.stringify([session.currentUser?.principal_id, session.currentUser?.scopes, session.currentUser?.project_ids, session.currentUser?.allowed_pages]), () => { dialog.value = null; items.value = []; readPending(); void load() })
-watch(() => route.fullPath, () => { clearTimeout(timer); query.value = String(route.query.q || '').slice(0, 200); offset.value = Math.max(0, Math.trunc(Number(route.query.offset) || 0)); limit.value = [20, 50, 100].includes(Number(route.query.limit)) ? Number(route.query.limit) : 20; items.value = []; total.value = null; hasMore.value = false; void load() }, { immediate: true })
+watch(() => route.fullPath, () => { clearTimeout(timer); query.value = String(route.query.q || '').slice(0, 200); offset.value = Math.max(0, Math.trunc(Number(route.query.offset) || 0)); limit.value = projectPageSizes.includes(Number(route.query.limit)) ? Number(route.query.limit) : 20; items.value = []; total.value = null; hasMore.value = false; void load() }, { immediate: true })
 onMounted(() => { readPending(); window.addEventListener(projectRecoveryEvent, readPending); window.addEventListener('storage', readPending) })
 onBeforeUnmount(() => { generation++; clearTimeout(timer); window.removeEventListener(projectRecoveryEvent, readPending); window.removeEventListener('storage', readPending) })
 </script>

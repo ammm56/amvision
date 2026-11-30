@@ -243,12 +243,12 @@ it('列表只读账号仅保留查看和信息操作，选中行不增加文字'
 
 it.each([
   { totalCount: 0, offset: 0, hasMore: false, visible: false },
-  { totalCount: 20, offset: 0, hasMore: false, visible: false },
+  { totalCount: 20, offset: 0, hasMore: false, visible: true },
   { totalCount: 21, offset: 0, hasMore: true, visible: true },
   { totalCount: null, offset: 0, hasMore: true, visible: true },
   { totalCount: null, offset: 20, hasMore: false, visible: true },
-])('分页仅在存在跨页数据时显示：$totalCount / $offset / $hasMore', async ({ totalCount, offset, hasMore, visible }) => {
+])('有项目时展示统一分页，即使只有一页：$totalCount / $offset / $hasMore', async ({ totalCount, offset, hasMore, visible }) => {
   vi.mocked(listProjects).mockResolvedValue({ items: totalCount === 0 ? [] : [project], pagination: { ...page.pagination, totalCount, offset, hasMore } })
   await open(offset ? `/projects?offset=${offset}` : '/projects')
-  expect(wrapper!.find('.project-pagination').exists()).toBe(visible)
+  expect(wrapper!.find('.pagination-controls').exists()).toBe(visible)
 })

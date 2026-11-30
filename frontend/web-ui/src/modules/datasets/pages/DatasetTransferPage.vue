@@ -286,15 +286,16 @@
                 </tr>
               </tbody></ResourceTable
             ><PaginationControls
-              v-if="sourceTotal > 20"
+              v-if="versions.length || sourceOffset > 0"
               :offset="sourceOffset"
-              :limit="20"
+              :limit="versionLimit"
               :item-count="versions.length"
               :total-count="sourceTotal"
               :disabled="listPending || listFailed"
-              @previous="pageVersions(-20)"
-              @next="pageVersions(20)"
-          />
+              @previous="pageVersions(-versionLimit)"
+              @next="pageVersions(versionLimit)"
+              @go="pageVersions($event - sourceOffset)" @update:limit="versionLimit = $event; pageVersions(-sourceOffset)"
+            />
             <Button v-if="listFailed" @click="retryVersionList">{{ label('重试加载列表','Retry loading list') }}</Button>
             <p v-else-if="!busy && !listPending && !initFailed && !versions.length">{{ label('没有可选的来源版本','No source versions available') }}</p>
           </template>
@@ -1088,6 +1089,7 @@ const exportFormats = ref<DatasetExportFormatCatalog | null>(null),
   versions = ref<DatasetVersion[]>([]),
   sourceDataset = ref(String(route.query.dataset || '')),
   sourceOffset = ref(0),
+  versionLimit = ref(20),
   sourceTotal = ref(0),
   exportClasses = ref<
     {
@@ -1202,7 +1204,7 @@ async function loadVersions() {
       project_id: projectId,
       dataset_id: sourceDataset.value,
       offset: sourceOffset.value,
-      limit: 20,
+      limit: versionLimit.value,
     })
     if (active && id === listGeneration) {
       versions.value = result.items

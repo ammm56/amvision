@@ -186,30 +186,11 @@
         >
           {{ busy ? text('loading') : label('空文件夹', 'Empty folder') }}
         </div>
-        <footer v-if="!error && !busy" class="files-footer">
-          <span
-            >{{
-              cursors.length || page.next_cursor
-                ? label('本页', 'On this page:')
-                : label('共', 'Total:')
-            }}
-            {{ page.items.length }} {{ label('项', 'entries') }}</span
-          >
-          <div
-            v-if="page.next_cursor || cursors.length || pageSize !== 20"
-            class="dataset-actions"
-          >
-            <Button :disabled="busy || !cursors.length" @click="previous">{{
-              label('上一页', 'Previous')
-            }}</Button
-            ><Button :disabled="busy || !page.next_cursor" @click="next">{{
-              label('下一页', 'Next')
-            }}</Button>
-            <SelectField fit-options :model-value="pageSize" :aria-label="label('每页文件数','Files per page')"
-              :options="[20,50,100].map(value=>({value,label:value + label(' 条/页',' / page')}))"
-              @update:model-value="resizePage(Number($event))" />
-          </div>
-        </footer>
+        <PaginationControls v-if="page.items.length || cursors.length" class="files-footer"
+          :offset="cursors.length * pageSize" :limit="pageSize" :item-count="page.items.length"
+          :total-count="!cursors.length && !page.next_cursor ? page.items.length : null"
+          :page-sizes="[20, 50, 100]" :has-more="!!page.next_cursor" :disabled="busy || !!error"
+          @previous="previous" @next="next" @update:limit="resizePage" />
       </div>
     </div>
     <SideDrawer
@@ -247,7 +228,7 @@ import {
   Folder,
   FileText,
 } from '@lucide/vue'
-import SelectField from '@/shared/ui/components/Select.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
@@ -671,10 +652,6 @@ onBeforeUnmount(() => {
     grid-template-columns: 220px minmax(0, 1fr);
   }
 }
-.files-footer :deep(.ui-select__menu) {
-  top: auto;
-  bottom: calc(100% + 4px);
-}
 </style>
 
 <style scoped>
@@ -764,18 +741,12 @@ onBeforeUnmount(() => {
 .crumb:hover {
   text-decoration: underline;
 }
-.location-label,
-.files-footer {
+.location-label {
   font-size: 13px;
   color: var(--am-text-muted);
 }
 .files-footer {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-top: 1px solid var(--am-border);
+  margin-block-start: var(--am-pagination-gap);
 }
 .dataset-file-layout,
 .dataset-file-tree {

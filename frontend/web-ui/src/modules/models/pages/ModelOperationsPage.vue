@@ -1,5 +1,5 @@
 <template>
-  <section class="page-stack model-workspace">
+  <section class="page-stack model-workspace" :class="{ 'model-workspace--training': trainingWizardOpen, 'paged-workbench': !conversionWizardOpen && !packageImportOpen && !trainingWizardOpen && !evaluationFocusMode }">
     <div v-show="!trainingWizardOpen && !conversionWizardOpen && !packageImportOpen && (activeTab !== 'evaluation' || !evaluationFocusMode)" class="model-ops-navigation">
       <TabList v-model="activeTab" variant="underline" :tabs="modelTabs" :label="zh ? '模型管理' : 'Models'" />
       <div class="model-ops-navigation__actions">
@@ -191,25 +191,27 @@
     />
 
 
-    <ModelSubmissionResolution v-if="activeTab === 'conversion' && !conversionWizardOpen && conversionReceipt.visible.value && !conversionSubmitting && !packageImportOpen" :receipt="conversionReceipt" :zh="zh" :can-check="canWriteTasks" @check="checkModelSubmission('conversion')" />
-    <ConversionTaskList
-      v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen"
-      :selected-task-type="selectedTaskType"
-      :conversion-tasks="conversionTasks"
-      :task-type-options="taskTypeOptions"
-      :loading="conversionList.loading.value"
-      :load-error="conversionList.error.value"
-      :updated-at="conversionList.updatedAt.value"
-      :source-names="conversionSourceNames"
-      :can-reuse="canWriteModels && canWriteTasks && sessionStore.hasScopes(['models:read', 'tasks:read'])"
-      @change-task-type="setTaskType"
-      @open-base-models="openCatalogBaseModels"
-      @refresh="refreshPage"
-    />
+    <div v-if="activeTab === 'conversion' || packageImportOpen" class="model-conversion-workspace" :class="{ 'paged-workbench__scroll': !conversionWizardOpen && !packageImportOpen }">
+      <ModelSubmissionResolution v-if="activeTab === 'conversion' && !conversionWizardOpen && conversionReceipt.visible.value && !conversionSubmitting && !packageImportOpen" :receipt="conversionReceipt" :zh="zh" :can-check="canWriteTasks" @check="checkModelSubmission('conversion')" />
+      <ConversionTaskList
+        v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen"
+        :selected-task-type="selectedTaskType"
+        :conversion-tasks="conversionTasks"
+        :task-type-options="taskTypeOptions"
+        :loading="conversionList.loading.value"
+        :load-error="conversionList.error.value"
+        :updated-at="conversionList.updatedAt.value"
+        :source-names="conversionSourceNames"
+        :can-reuse="canWriteModels && canWriteTasks && sessionStore.hasScopes(['models:read', 'tasks:read'])"
+        @change-task-type="setTaskType"
+        @open-base-models="openCatalogBaseModels"
+        @refresh="refreshPage"
+      />
 
 
-    <ModelPackageRecords v-if="canWriteModels && ((activeTab === 'conversion' && !conversionWizardOpen) || packageImportOpen)" v-model:import-open="packageImportOpen" v-model:export-records-open="packageExportRecordsOpen" :project-id="selectedProjectId" :project-name="projectStore.selectedProject?.display_name || selectedProjectId" :zh="zh" :version-names="modelVersionNames" @create-import="startPackageImport" />
-    <ImportedModelAssets v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen && canWriteModels" :project-id="selectedProjectId" />
+      <ModelPackageRecords v-if="canWriteModels && ((activeTab === 'conversion' && !conversionWizardOpen) || packageImportOpen)" v-model:import-open="packageImportOpen" v-model:export-records-open="packageExportRecordsOpen" :project-id="selectedProjectId" :project-name="projectStore.selectedProject?.display_name || selectedProjectId" :zh="zh" :version-names="modelVersionNames" @create-import="startPackageImport" />
+      <ImportedModelAssets v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen && canWriteModels" :project-id="selectedProjectId" />
+    </div>
     <ModelEvaluationPanel v-if="activeTab === 'evaluation'" ref="evaluationPanel" :project-id="selectedProjectId" :can-write="canWriteTasks && sessionStore.hasScopes(['datasets:read'])" :zh="zh" @focus-mode="evaluationFocusMode = $event" />
 
     <PlatformBaseModelPickerDialog
@@ -1417,6 +1419,18 @@ async function refreshPickerCatalog(): Promise<void> {
 </script>
 
 <style scoped>
+.model-workspace--training {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100%;
+}
+.model-workspace--training > .model-ops-grid {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+}
+.model-workspace--training :deep(.training-wizard) { flex: 1 0 auto; }
 .model-ops-grid {
   align-items: start;
   grid-template-columns: minmax(0, 1fr);

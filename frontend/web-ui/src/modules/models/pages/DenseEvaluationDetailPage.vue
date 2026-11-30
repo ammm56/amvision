@@ -88,11 +88,6 @@
         <header>
           <h2>{{ zh ? '检测结果列表' : 'Detection results' }}</h2>
           <Select v-if="activeTab === 'samples'" :model-value="filter" :options="filters.filter(item => item.value !== 'errors')" :aria-label="zh ? '样本筛选' : 'Filter samples'" @update:model-value="setFilter" />
-          <div class="dense-list-pagination">
-            <Button size="sm" :disabled="listPage === 0 || listLoading" :aria-label="zh ? '上一页结果' : 'Previous result page'" @click="listPage--"><ChevronLeft :size="16" /></Button>
-            <span class="dense-result-page" aria-live="polite">{{ listPageCount ? listPage + 1 : 0 }} / {{ listPageCount }} {{ zh ? '页' : 'pages' }}</span>
-            <Button size="sm" :disabled="listPage + 1 >= listPageCount || listLoading" :aria-label="zh ? '下一页结果' : 'Next result page'" @click="listPage++"><ChevronRight :size="16" /></Button>
-          </div>
         </header>
         <InlineError :message="listError" />
         <Button v-if="listError" size="sm" @click="listRevision++">{{ zh ? '重试列表' : 'Retry list' }}</Button>
@@ -106,6 +101,9 @@
             <span class="thumbnail-name">{{ row.name }}</span>
           </button>
         </div>
+        <PaginationControls v-if="listTotal" :offset="listPage * pageSize" :limit="pageSize" :page-sizes="[8, 16, 24]"
+          :item-count="pageSamples.length" :total-count="listTotal" :disabled="listLoading" @previous="listPage--"
+          @next="listPage++" @go="listPage = $event / pageSize" @update:limit="pageSize = $event; listPage = 0" />
       </article>
       </div>
       <TabList v-if="semantic" v-model="activeTab" class="dense-tabs" :tabs="semanticTabs" :label="zh ? '报告内容' : 'Report sections'" />
@@ -159,7 +157,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft, ChevronRight, Download } from '@lucide/vue'
+import { Download } from '@lucide/vue'
 import { useSessionStore } from '@/app/stores/session.store'
 import { cancelTask, getTaskEvents } from '@/modules/tasks/services/task.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
@@ -167,6 +165,7 @@ import type { TaskEvent } from '@/shared/contracts'
 import TaskStateBadge from '@/modules/tasks/components/TaskStateBadge.vue'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import Button from '@/shared/ui/components/Button.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
@@ -216,10 +215,9 @@ const logRevision = ref(0)
 
 interface SamplePosition { filter: DenseSampleFilter; offset: number }
 const filter = ref<DenseSampleFilter>('all')
-const pageSize = 8
+const pageSize = ref(8)
 const listPage = ref(0)
 const listTotal = ref(0)
-const listPageCount = computed(() => Math.ceil(listTotal.value / pageSize))
 const pageSamples = shallowRef<DenseEvaluationSample[]>([])
 const thumbnails = ref<Partial<Record<number, string | null>>>({})
 const listLoading = ref(false)
@@ -279,7 +277,7 @@ function chooseSample(row: DenseEvaluationSample, index: number): void {
     preview.value = { filter: row.label, offset: row.label_index }
     previewTotal.value = classTotal
   } else {
-    preview.value = { filter: filter.value, offset: listPage.value * pageSize + index }
+    preview.value = { filter: filter.value, offset: listPage.value * pageSize.value + index }
     previewTotal.value = listTotal.value
   }
 }
@@ -370,7 +368,7 @@ watch(requestedSample, async (position, _, onCleanup) => {
   finally { if (!controller.signal.aborted) sampleLoading.value = false }
 })
 
-watch([hasReport, taskId, listPage, filter, listRevision], async ([ready, id, page, applied], _, onCleanup) => {
+watch([hasReport, taskId, listPage, filter, listRevision, pageSize], async ([ready, id, page, applied, , limit], _, onCleanup) => {
   pageSamples.value = []
   thumbnails.value = {}
   listError.value = ''
@@ -380,7 +378,7 @@ watch([hasReport, taskId, listPage, filter, listRevision], async ([ready, id, pa
   const urls: string[] = []
   onCleanup(() => { controller.abort(); urls.forEach(url => URL.revokeObjectURL(url)) })
   try {
-    const result = await listDenseSamples('anomaly', id, page * pageSize, applied, controller.signal, pageSize)
+    const result = await listDenseSamples('anomaly', id, page * limit, applied, controller.signal, limit)
     if (controller.signal.aborted) return
     listTotal.value = result.total
     pageSamples.value = result.items
@@ -481,7 +479,7 @@ watch([taskId, activeTab, logRevision], async ([id, tab], _, onCleanup) => {
 .dense-images figcaption { margin-bottom:8px; font-size:13px; }
 .dense-images img { display:block; width:100%; max-height:350px; object-fit:contain; border-radius:4px; }
 .dense-images:not(.dense-images--two) img { max-height:clamp(155px,26dvh,260px); }
-.samples { display:grid; gap:12px; min-width:0; align-content:start; padding:14px 16px; }
+.samples { display:grid; gap:var(--am-pagination-gap); min-width:0; align-content:start; padding:14px 16px; }
 .dense-sample-grid { display:grid; gap:14px; }
 .dense-sample-grid--anomaly { grid-template-columns:minmax(0,3fr) minmax(0,2fr); }
 .dense-thumbnails { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
@@ -490,7 +488,7 @@ watch([taskId, activeTab, logRevision], async ([id, tab], _, onCleanup) => {
 .dense-thumbnails img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:3px; }
 .thumbnail-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
 .thumbnail-placeholder { display:grid; place-items:center; aspect-ratio:1; color:var(--am-text-muted); font-size:var(--am-type-caption); }
-.dense-list-pagination,.dense-layer-status { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; }
+.dense-layer-status { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; }
 .dense-layer-status { margin-top:8px; color:var(--am-text-muted); }
 .dense-log { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
 .dense-log li { display:grid; grid-template-columns:minmax(0,175px) minmax(0,1fr); gap:4px 12px; overflow-wrap:anywhere; }

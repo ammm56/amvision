@@ -66,22 +66,9 @@
             @change="
               choose(Number(($event.target as HTMLInputElement).value))
             " /></label
-        ><button
-          :aria-label="zh ? '上一页' : 'Previous page'"
-          :disabled="page === 0"
-          @click="page--"
         >
-          <ChevronLeft :size="16" /></button
-        ><span>{{ page + 1 }} / {{ pages }}</span
-        ><button
-          :aria-label="zh ? '下一页' : 'Next page'"
-          :disabled="page + 1 >= pages"
-          @click="page++"
-        >
-          <ChevronRight :size="16" />
-        </button>
       </div>
-      <table v-if="current.state === 'ready'">
+      <table class="pagination-content" v-if="current.state === 'ready'">
         <thead>
           <tr>
             <th>{{ zh ? '序号' : 'Index' }}</th>
@@ -110,6 +97,10 @@
           </tr>
         </tbody>
       </table>
+      <PaginationControls v-if="current.state === 'ready' && rowCount > 10"
+        :offset="page * pageSize" :limit="pageSize" :item-count="rows.length" :total-count="rowCount"
+        @previous="page--" @next="page++" @go="page = $event / pageSize"
+        @update:limit="pageSize = $event; page = 0" />
     </template>
   </section>
 </template>
@@ -117,7 +108,7 @@
 import UiSelect from '@/shared/ui/components/Select.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import type {
   DebugEvidence,
   DebugLayers,
@@ -239,11 +230,11 @@ const rowCount = computed(() => {
     ]?.count ?? 0
   )
 })
-const pages = computed(() => Math.max(1, Math.ceil(rowCount.value / 20))),
-  rows = computed(() =>
+const pageSize = ref(20)
+const rows = computed(() =>
     Array.from(
-      { length: Math.min(20, Math.max(0, rowCount.value - page.value * 20)) },
-      (_, i) => page.value * 20 + i,
+      { length: Math.min(pageSize.value, Math.max(0, rowCount.value - page.value * pageSize.value)) },
+      (_, i) => page.value * pageSize.value + i,
     ),
   )
 watch(
@@ -266,7 +257,7 @@ watch(
   (selection) => {
     if (selection) {
       kind.value = selection.kind
-      page.value = Math.floor(selection.index / 20)
+      page.value = Math.floor(selection.index / pageSize.value)
     }
   },
   { flush: 'post' },

@@ -1,5 +1,5 @@
 <template>
-  <section class="deployment-transfer-records">
+  <section class="deployment-transfer-records paged-workbench__region">
     <div v-if="allDirectionRows.length > 0" class="deployment-toolbar">
       <div class="input-with-icon deployment-records-toolbar__search">
         <Search :size="16" aria-hidden="true" />
@@ -63,146 +63,139 @@
       </p>
     </div>
 
-    <div v-else class="resource-table deployment-records-table">
-      <table>
-        <colgroup>
-          <col style="width: 23%" />
-          <col style="width: 20%" />
-          <col style="width: 13%" />
-          <col style="width: 13%" />
-          <col style="width: 15%" />
-          <col style="width: 16%" />
-        </colgroup>
-        <thead>
-          <tr v-if="direction === 'import'">
-            <th :title="t('deploymentWorkspace.columns.fileName')">{{ t('deploymentWorkspace.columns.fileName') }}</th>
-            <th :title="t('deploymentWorkspace.columns.targetDeployment')">{{ t('deploymentWorkspace.columns.targetDeployment') }}</th>
-            <th :title="t('deploymentWorkspace.columns.importResult')">{{ t('deploymentWorkspace.columns.importResult') }}</th>
-            <th :title="t('deploymentWorkspace.columns.serviceStatus')">{{ t('deploymentWorkspace.columns.serviceStatus') }}</th>
-            <th :title="t('deploymentWorkspace.columns.updatedAt')">{{ t('deploymentWorkspace.columns.updatedAt') }} ↓</th>
-            <th :title="t('deploymentWorkspace.columns.actions')">{{ t('deploymentWorkspace.columns.actions') }}</th>
-          </tr>
-          <tr v-else>
-            <th :title="t('deploymentWorkspace.columns.fileName')">{{ t('deploymentWorkspace.columns.fileName') }}</th>
-            <th :title="t('deploymentWorkspace.columns.sourceDeployment')">{{ t('deploymentWorkspace.columns.sourceDeployment') }}</th>
-            <th :title="t('deploymentWorkspace.columns.taskStatus')">{{ t('deploymentWorkspace.columns.taskStatus') }}</th>
-            <th :title="t('deploymentWorkspace.columns.fileStatus')">{{ t('deploymentWorkspace.columns.fileStatus') }}</th>
-            <th :title="t('deploymentWorkspace.columns.createdAt')">{{ t('deploymentWorkspace.columns.createdAt') }} ↓</th>
-            <th :title="t('deploymentWorkspace.columns.actions')">{{ t('deploymentWorkspace.columns.actions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in pagedRows" :key="item.operation_id" :data-transfer-id="item.operation_id">
-            <td :title="item.error ? `${recordTitle(item)} — ${item.error}` : recordTitle(item)">
-              <strong class="transfer-cell-ellipsis">{{ recordTitle(item) }}</strong>
-              <span v-if="item.error" class="transfer-record-error">{{ item.error }}</span>
-            </td>
-            <td :title="deploymentTitleForRecord(item)">{{ deploymentTitleForRecord(item) }}</td>
-            <td :title="transferStateLabel(item.state)">
-              <span class="transfer-status-indicator" :class="`transfer-status-indicator--${stateTone(item.state)}`">
-                <CheckCircle2 v-if="item.state === 'completed'" :size="15" />
-                <XCircle v-else-if="item.state === 'failed'" :size="15" />
-                <Clock v-else-if="transferIsActive(item.state)" :size="15" />
-                <MinusCircle v-else :size="15" />
-                <span>{{ transferStateLabel(item.state) }}</span>
-              </span>
-            </td>
-            <td v-if="direction === 'import'" :title="importServiceState(item).label">
-              <span class="transfer-dot-label" :class="`transfer-dot-label--${importServiceState(item).tone}`">
-                <span class="transfer-dot" aria-hidden="true" />
-                <span>{{ importServiceState(item).label }}</span>
-              </span>
-            </td>
-            <td v-else :title="zipStateLabel(item)">
-              <span class="transfer-dot-label" :class="`transfer-dot-label--${zipStateTone(item)}`">
-                <span class="transfer-dot" aria-hidden="true" />
-                <span>{{ zipStateLabel(item) }}</span>
-              </span>
-            </td>
-            <td class="transfer-time-cell" :title="(item.updated_at || item.created_at) ? formatSystemDateTime(item.updated_at || item.created_at || '') : '—'">
-              {{ (item.updated_at || item.created_at) ? formatSystemDateTime(item.updated_at || item.created_at || '') : '—' }}
-            </td>
-            <td>
-              <div class="transfer-record-actions">
-                <button
-                  v-if="direction === 'export' && canDownloadExport(item)"
-                  type="button"
-                  class="transfer-action-link"
-                  data-transfer-action="download"
-                  :disabled="downloadingId === item.operation_id"
-                  @click="download(item)"
-                >
-                  {{ t('deploymentWorkspace.actions.download') }}
-                </button>
-                <button
-                  type="button"
-                  class="transfer-action-link"
-                  @click="detailItem = item"
-                >
-                  {{ t('deploymentWorkspace.actions.details') }}
-                </button>
-                <Button
-                  v-if="direction === 'export' && canReexport(item) && canWrite"
-                  size="sm"
-                  variant="secondary"
-                  data-transfer-action="reexport"
-                  :loading="reexportingId === item.operation_id"
-                  @click="reexport(item)"
-                >
-                  {{ t('deploymentWorkspace.actions.reexport') }}
-                </Button>
-                <Button
-                  v-if="direction === 'import' && ['ready', 'needs_attention', 'failed'].includes(item.state) && item.plan && canWrite"
-                  size="sm"
-                  variant="secondary"
-                  @click="emit('open-import', item)"
-                >
-                  {{ t('deploymentTransfer.continue') }}
-                </Button>
-                <Button
-                  v-if="direction === 'import' && item.state === 'failed' && canWrite"
-                  size="sm"
-                  variant="ghost"
-                  @click="emit('dismiss', item)"
-                >
-                  {{ t('deploymentTransfer.clear') }}
-                </Button>
-                <Button
-                  v-if="transferIsActive(item.state) && canWrite"
-                  size="sm"
-                  variant="ghost"
-                  @click="emit('cancel', item)"
-                >
-                  {{ t('deploymentTransfer.cancel') }}
-                </Button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div v-if="rows.length > 0" class="deployment-list-pagination">
-        <PaginationControls
-          numbered
-          :offset="(currentPage - 1) * pageSize"
-          :limit="pageSize"
-          :item-count="pagedRows.length"
-          :total-count="rows.length"
-          :disabled="refreshing"
-          @previous="currentPage = Math.max(1, currentPage - 1)"
-          @next="currentPage = Math.min(totalPages, currentPage + 1)"
-          @go="currentPage = Math.floor($event / pageSize) + 1"
-        />
-        <SelectField
-          fit-options
-          floating
-          :model-value="pageSize"
-          :options="pageSizeOptions"
-          :disabled="refreshing"
-          :aria-label="t('deploymentWorkspace.footer.pageSize', { size: pageSize })"
-          @update:model-value="setPageSize"
-        />
+    <div v-else class="paged-list">
+      <div class="resource-table deployment-records-table paginated-table">
+        <table>
+          <colgroup>
+            <col style="width: 23%" />
+            <col style="width: 20%" />
+            <col style="width: 13%" />
+            <col style="width: 13%" />
+            <col style="width: 15%" />
+            <col style="width: 16%" />
+          </colgroup>
+          <thead>
+            <tr v-if="direction === 'import'">
+              <th :title="t('deploymentWorkspace.columns.fileName')">{{ t('deploymentWorkspace.columns.fileName') }}</th>
+              <th :title="t('deploymentWorkspace.columns.targetDeployment')">{{ t('deploymentWorkspace.columns.targetDeployment') }}</th>
+              <th :title="t('deploymentWorkspace.columns.importResult')">{{ t('deploymentWorkspace.columns.importResult') }}</th>
+              <th :title="t('deploymentWorkspace.columns.serviceStatus')">{{ t('deploymentWorkspace.columns.serviceStatus') }}</th>
+              <th :title="t('deploymentWorkspace.columns.updatedAt')">{{ t('deploymentWorkspace.columns.updatedAt') }} ↓</th>
+              <th :title="t('deploymentWorkspace.columns.actions')">{{ t('deploymentWorkspace.columns.actions') }}</th>
+            </tr>
+            <tr v-else>
+              <th :title="t('deploymentWorkspace.columns.fileName')">{{ t('deploymentWorkspace.columns.fileName') }}</th>
+              <th :title="t('deploymentWorkspace.columns.sourceDeployment')">{{ t('deploymentWorkspace.columns.sourceDeployment') }}</th>
+              <th :title="t('deploymentWorkspace.columns.taskStatus')">{{ t('deploymentWorkspace.columns.taskStatus') }}</th>
+              <th :title="t('deploymentWorkspace.columns.fileStatus')">{{ t('deploymentWorkspace.columns.fileStatus') }}</th>
+              <th :title="t('deploymentWorkspace.columns.createdAt')">{{ t('deploymentWorkspace.columns.createdAt') }} ↓</th>
+              <th :title="t('deploymentWorkspace.columns.actions')">{{ t('deploymentWorkspace.columns.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in pagedRows" :key="item.operation_id" :data-transfer-id="item.operation_id">
+              <td :title="item.error ? `${recordTitle(item)} — ${item.error}` : recordTitle(item)">
+                <strong class="transfer-cell-ellipsis">{{ recordTitle(item) }}</strong>
+                <span v-if="item.error" class="transfer-record-error">{{ item.error }}</span>
+              </td>
+              <td :title="deploymentTitleForRecord(item)">{{ deploymentTitleForRecord(item) }}</td>
+              <td :title="transferStateLabel(item.state)">
+                <span class="transfer-status-indicator" :class="`transfer-status-indicator--${stateTone(item.state)}`">
+                  <CheckCircle2 v-if="item.state === 'completed'" :size="15" />
+                  <XCircle v-else-if="item.state === 'failed'" :size="15" />
+                  <Clock v-else-if="transferIsActive(item.state)" :size="15" />
+                  <MinusCircle v-else :size="15" />
+                  <span>{{ transferStateLabel(item.state) }}</span>
+                </span>
+              </td>
+              <td v-if="direction === 'import'" :title="importServiceState(item).label">
+                <span class="transfer-dot-label" :class="`transfer-dot-label--${importServiceState(item).tone}`">
+                  <span class="transfer-dot" aria-hidden="true" />
+                  <span>{{ importServiceState(item).label }}</span>
+                </span>
+              </td>
+              <td v-else :title="zipStateLabel(item)">
+                <span class="transfer-dot-label" :class="`transfer-dot-label--${zipStateTone(item)}`">
+                  <span class="transfer-dot" aria-hidden="true" />
+                  <span>{{ zipStateLabel(item) }}</span>
+                </span>
+              </td>
+              <td class="transfer-time-cell" :title="(item.updated_at || item.created_at) ? formatSystemDateTime(item.updated_at || item.created_at || '') : '—'">
+                {{ (item.updated_at || item.created_at) ? formatSystemDateTime(item.updated_at || item.created_at || '') : '—' }}
+              </td>
+              <td>
+                <div class="transfer-record-actions">
+                  <button
+                    v-if="direction === 'export' && canDownloadExport(item)"
+                    type="button"
+                    class="transfer-action-link"
+                    data-transfer-action="download"
+                    :disabled="downloadingId === item.operation_id"
+                    @click="download(item)"
+                  >
+                    {{ t('deploymentWorkspace.actions.download') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="transfer-action-link"
+                    @click="detailItem = item"
+                  >
+                    {{ t('deploymentWorkspace.actions.details') }}
+                  </button>
+                  <Button
+                    v-if="direction === 'export' && canReexport(item) && canWrite"
+                    size="sm"
+                    variant="secondary"
+                    data-transfer-action="reexport"
+                    :loading="reexportingId === item.operation_id"
+                    @click="reexport(item)"
+                  >
+                    {{ t('deploymentWorkspace.actions.reexport') }}
+                  </Button>
+                  <Button
+                    v-if="direction === 'import' && ['ready', 'needs_attention', 'failed'].includes(item.state) && item.plan && canWrite"
+                    size="sm"
+                    variant="secondary"
+                    @click="emit('open-import', item)"
+                  >
+                    {{ t('deploymentTransfer.continue') }}
+                  </Button>
+                  <Button
+                    v-if="direction === 'import' && item.state === 'failed' && canWrite"
+                    size="sm"
+                    variant="ghost"
+                    @click="emit('dismiss', item)"
+                  >
+                    {{ t('deploymentTransfer.clear') }}
+                  </Button>
+                  <Button
+                    v-if="transferIsActive(item.state) && canWrite"
+                    size="sm"
+                    variant="ghost"
+                    @click="emit('cancel', item)"
+                  >
+                    {{ t('deploymentTransfer.cancel') }}
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
+
+      <PaginationControls
+        v-if="rows.length > 0"
+        :page-sizes="[5, 10, 20, 50]"
+        @update:limit="setPageSize"
+        :offset="(currentPage - 1) * pageSize"
+        :limit="pageSize"
+        :item-count="pagedRows.length"
+        :total-count="rows.length"
+        :disabled="refreshing"
+        @previous="currentPage = Math.max(1, currentPage - 1)"
+        @next="currentPage = Math.min(totalPages, currentPage + 1)"
+        @go="currentPage = Math.floor($event / pageSize) + 1"
+      />
     </div>
 
     <SideDrawer
@@ -462,10 +455,7 @@ const fileStateFilter = ref('all')
 const pageSize = ref(20)
 const currentPage = ref(1)
 
-const pageSizeOptions = computed(() => [5, 10, 20, 50].map(size => ({
-  label: t('deploymentWorkspace.footer.pageSize', { size }),
-  value: size,
-})))
+
 
 const stateFilterOptions = computed(() => [
   { label: props.direction === 'export' ? t('deploymentWorkspace.filters.generationStatus') : t('deploymentWorkspace.filters.allStatuses'), value: 'all' },
@@ -845,26 +835,8 @@ async function reexport(item: DeploymentTransfer): Promise<void> {
 .transfer-action-link:hover { text-decoration: underline; }
 .transfer-action-link:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.deployment-list-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 0 16px;
-  border-top: 1px solid var(--am-border);
-}
 
-.deployment-list-pagination :deep(.pagination-controls) {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  padding-inline: 0;
-  background: transparent;
-}
 
-.deployment-list-pagination > .ui-select {
-  flex: none;
-}
 
 :global(.transfer-detail-drawer.side-drawer) {
   width: min(620px, calc(100vw - 36px));

@@ -112,6 +112,25 @@ describe('Select', () => {
     expect(wrapper.get('.ui-select__sizer').text()).toContain('旋转框目标检测')
   })
 
+  it('shifts an inline menu to keep wider options inside the right viewport edge', async () => {
+    const triggerLeft = window.innerWidth - 100
+    const bounds = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.matches('.ui-select__menu') ? new DOMRect(triggerLeft, 140, 180, 70) : new DOMRect(triggerLeft, 100, 90, 36)
+    })
+    const wrapper = mount(Select, { props: {
+      modelValue: 'all',
+      options: [{ value: 'all', label: 'All' }, { value: 'imported', label: 'Imported project resources' }],
+    } })
+    try {
+      await wrapper.get('button').trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get<HTMLElement>('[role="listbox"]').element.style.left).toBe('-88px')
+    } finally {
+      wrapper.unmount()
+      bounds.mockRestore()
+    }
+  })
+
   it('supports arrow navigation and keyboard selection', async () => {
     const wrapper = mount(Select, {
       props: {

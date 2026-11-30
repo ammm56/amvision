@@ -1,7 +1,7 @@
 <template>
   <section
     class="inf-page"
-    :class="{ 'inf-page--workbench': activeTab === 'workbench', 'inf-page--subview': !showTopTabs }"
+    :class="{ 'paged-workbench': activeTab === 'tasks' && tasksViewMode !== 'create', 'inf-page--workbench': activeTab === 'workbench', 'inf-page--subview': !showTopTabs }"
   >
     <nav v-if="showTopTabs" class="inf-nav" aria-label="在线推理">
       <TabList

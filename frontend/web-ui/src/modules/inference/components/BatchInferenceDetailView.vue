@@ -1,5 +1,5 @@
 <template>
-  <section class="inf-batch-detail">
+  <section class="inf-batch-detail" :class="{ 'paged-workbench__region': activeTab === 'items' }">
     <header class="inf-bd-header">
       <div class="inf-bd-header__left">
         <Button size="sm" variant="secondary" @click="emit('back')">
@@ -98,7 +98,7 @@
       </div>
     </section>
 
-    <section v-if="task" class="inf-bd-main-card">
+    <section v-if="task" class="inf-bd-main-card" :class="{ 'paged-workbench__region': activeTab === 'items' }">
       <TabList v-model="activeTab" class="inf-bd-tabs" :tabs="detailTabs" label="批量推理详情" />
 
       <template v-if="activeTab === 'items'">
@@ -126,63 +126,65 @@
           </div>
         </div>
 
-        <div class="inf-bd-table-wrap">
-          <table class="inf-bd-table">
-            <thead>
-              <tr>
-                <th>文件名</th>
-                <th>状态</th>
-                <th>目标数</th>
-                <th>服务端耗时</th>
-                <th v-if="showFailureReasonColumn">失败原因</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="item in pagedItems"
-                :key="item.item_id"
-                :class="{ 'is-selected': activeFailureItem?.item_id === item.item_id }"
-              >
-                <td class="col-fname">
-                  <strong :title="item.input_label">{{ item.input_label }}</strong>
-                </td>
-                <td class="col-state">
-                  <span class="inf-dot-status">
-                    <span class="inf-dot" :class="`is-${statusTone(item.state)}`" />
-                    <span>{{ formatItemStatus(item.state) }}</span>
-                  </span>
-                </td>
-                <td>{{ typeof item.item_count === 'number' ? item.item_count : '—' }}</td>
-                <td>{{ typeof item.latency_ms === 'number' ? `${item.latency_ms.toFixed(1)} ms` : '—' }}</td>
-                <td v-if="showFailureReasonColumn" class="col-err">
-                  <span :title="item.error_message || ''">{{ item.error_message || '—' }}</span>
-                </td>
-                <td class="col-actions">
-                  <button
-                    v-if="item.state === 'succeeded'"
-                    type="button"
-                    class="inf-link-action is-primary"
-                    @click="openFullscreenForItem(item)"
-                  >
-                    查看结果
-                  </button>
-                  <button
-                    v-else-if="item.state === 'failed'"
-                    type="button"
-                    class="inf-link-action is-primary"
-                    @click="openFailureDrawer(item)"
-                  >
-                    查看原因
-                  </button>
-                  <span v-else class="inf-muted">—</span>
-                </td>
-              </tr>
-              <tr v-if="pagedItems.length === 0">
-                <td :colspan="showFailureReasonColumn ? 6 : 5" class="inf-bd-empty-td">当前筛选条件下暂无样本记录</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="paged-list">
+          <div class="inf-bd-table-wrap paginated-table">
+            <table class="inf-bd-table">
+              <thead>
+                <tr>
+                  <th>文件名</th>
+                  <th>状态</th>
+                  <th>目标数</th>
+                  <th>服务端耗时</th>
+                  <th v-if="showFailureReasonColumn">失败原因</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in pagedItems"
+                  :key="item.item_id"
+                  :class="{ 'is-selected': activeFailureItem?.item_id === item.item_id }"
+                >
+                  <td class="col-fname">
+                    <strong :title="item.input_label">{{ item.input_label }}</strong>
+                  </td>
+                  <td class="col-state">
+                    <span class="inf-dot-status">
+                      <span class="inf-dot" :class="`is-${statusTone(item.state)}`" />
+                      <span>{{ formatItemStatus(item.state) }}</span>
+                    </span>
+                  </td>
+                  <td>{{ typeof item.item_count === 'number' ? item.item_count : '—' }}</td>
+                  <td>{{ typeof item.latency_ms === 'number' ? `${item.latency_ms.toFixed(1)} ms` : '—' }}</td>
+                  <td v-if="showFailureReasonColumn" class="col-err">
+                    <span :title="item.error_message || ''">{{ item.error_message || '—' }}</span>
+                  </td>
+                  <td class="col-actions">
+                    <button
+                      v-if="item.state === 'succeeded'"
+                      type="button"
+                      class="inf-link-action is-primary"
+                      @click="openFullscreenForItem(item)"
+                    >
+                      查看结果
+                    </button>
+                    <button
+                      v-else-if="item.state === 'failed'"
+                      type="button"
+                      class="inf-link-action is-primary"
+                      @click="openFailureDrawer(item)"
+                    >
+                      查看原因
+                    </button>
+                    <span v-else class="inf-muted">—</span>
+                  </td>
+                </tr>
+                <tr v-if="pagedItems.length === 0">
+                  <td :colspan="showFailureReasonColumn ? 6 : 5" class="inf-bd-empty-td">当前筛选条件下暂无样本记录</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
           <div v-if="filteredItems.length > 0 || task.failed_items > 0" class="inf-bd-items-footer">
             <div v-if="task.failed_items > 0" class="inf-bd-items-footer__left">
@@ -200,27 +202,18 @@
               </Button>
             </div>
 
-            <div v-if="filteredItems.length > 0" class="inf-bd-items-footer__pager">
-              <PaginationControls
-                numbered
-                :offset="itemOffset"
-                :limit="itemPageSize"
-                :item-count="pagedItems.length"
-                :total-count="filteredItems.length"
-                @previous="itemOffset = Math.max(0, itemOffset - itemPageSize)"
-                @next="itemOffset = itemOffset + itemPageSize"
-                @go="itemOffset = $event"
-              >
-                <template #summary>共 {{ filteredItems.length }} 项</template>
-              </PaginationControls>
-              <SelectField
-                fit-options
-                floating
-                :model-value="String(itemPageSize)"
-                :options="pageSizeOptions"
-                @update:model-value="changeItemPageSize"
-              />
-            </div>
+            <PaginationControls
+              v-if="filteredItems.length > 0"
+              class="inf-bd-items-footer__pager"
+              :offset="itemOffset"
+              :limit="itemPageSize"
+              :item-count="pagedItems.length"
+              :total-count="filteredItems.length"
+              @previous="itemOffset = Math.max(0, itemOffset - itemPageSize)"
+              @next="itemOffset = itemOffset + itemPageSize"
+              @go="itemOffset = $event"
+              @update:limit="changeItemPageSize"
+            />
           </div>
         </div>
       </template>
@@ -640,7 +633,6 @@ import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { getErrorMessage } from '@/shared/api/error'
 import Button from '@/shared/ui/components/Button.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
-import SelectField from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import {
@@ -733,8 +725,6 @@ let pollTimer: number | undefined
 let refreshRevision = 0
 let refreshing = false
 let fsLoadGen = 0
-
-const pageSizeOptions = [10, 20, 50].map((n) => ({ value: String(n), label: `${n} 条/页` }))
 
 const isActive = computed(() => task.value?.state === 'queued' || task.value?.state === 'running')
 const taskType = computed<ModelTaskType>(
@@ -1469,8 +1459,6 @@ function statusTone(status: string): 'ok' | 'warn' | 'danger' | 'neutral' {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 0 14px;
-  border-top: 1px solid var(--am-border);
 }
 
 .inf-bd-items-footer__left {
@@ -1490,19 +1478,9 @@ function statusTone(status: string): 'ok' | 'warn' | 'danger' | 'neutral' {
 
 .inf-bd-items-footer__pager {
   flex: 1 1 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
   min-width: 0;
 }
 
-.inf-bd-items-footer__pager :deep(.pagination-controls) {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  padding-inline: 0;
-  background: transparent;
-}
 
 .inf-bd-info-sections {
   display: grid;

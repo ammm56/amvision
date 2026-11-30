@@ -7,7 +7,7 @@
       </h2>
       <Select v-if="geometry" :model-value="issue" :aria-label="zh ? '错误样本筛选' : 'Filter sample errors'"
         :options="issueOptions" @update:model-value="changeIssue" />
-      <div v-if="total > 0" class="sample-navigation">
+      <div v-if="!classification && total > 0" class="sample-navigation">
         <Button size="sm" :disabled="offset === 0 || loading" :aria-label="zh ? '上一页样本' : 'Previous samples'" @click="offset -= pageSize"><ChevronLeft :size="16" /></Button>
         <span>{{ offset + 1 }}<template v-if="pageSize > 1 && offset + 1 < total">–{{ Math.min(offset + pageSize, total) }}</template> / {{ total }}</span>
         <Button size="sm" :disabled="offset + pageSize >= total || loading" :aria-label="zh ? '下一页样本' : 'Next samples'" @click="offset += pageSize"><ChevronRight :size="16" /></Button>
@@ -17,21 +17,26 @@
     <Button v-if="error" size="sm" @click="revision++">{{ zh ? '重试' : 'Retry' }}</Button>
     <p v-else-if="loading" role="status">{{ zh ? '正在读取评估样本…' : 'Loading evaluation samples…' }}</p>
     <p v-else-if="!sample" role="status">{{ noSampleText }}</p>
-    <div v-else-if="classification" class="classification-grid">
-      <article v-for="entry in samples" :key="entry.index" class="classification-card">
-        <img v-if="classificationImages[entry.index]" :src="classificationImages[entry.index] ?? undefined" :alt="entry.name" @error="categoryImageFailed(entry.index)" />
-        <div v-else-if="classificationImages[entry.index] === null" class="sample-placeholder" role="alert">
-          {{ zh ? '图片不可用' : 'Image unavailable' }} <Button size="sm" @click="imageRevision++">{{ zh ? '重试' : 'Retry' }}</Button>
-        </div>
-        <div v-else class="sample-placeholder" role="status">{{ zh ? '正在读取图片…' : 'Loading image…' }}</div>
-        <dl>
-          <dt>{{ zh ? '文件名' : 'File name' }}</dt><dd>{{ entry.name }}</dd>
-          <dt>{{ zh ? '标注' : 'Ground truth' }}</dt><dd>{{ entry.ground_truth_class_name ?? '—' }}</dd>
-          <dt>{{ zh ? '预测' : 'Prediction' }}</dt><dd>{{ entry.predicted_top_k?.[0]?.class_name ?? '—' }}</dd>
-          <dt>{{ zh ? '置信度' : 'Confidence' }}</dt><dd>{{ entry.predicted_top_k?.[0]?.probability?.toFixed(3) ?? '—' }}</dd>
-        </dl>
-      </article>
-    </div>
+    <template v-else-if="classification">
+      <div class="classification-grid">
+        <article v-for="entry in samples" :key="entry.index" class="classification-card">
+          <img v-if="classificationImages[entry.index]" :src="classificationImages[entry.index] ?? undefined" :alt="entry.name" @error="categoryImageFailed(entry.index)" />
+          <div v-else-if="classificationImages[entry.index] === null" class="sample-placeholder" role="alert">
+            {{ zh ? '图片不可用' : 'Image unavailable' }} <Button size="sm" @click="imageRevision++">{{ zh ? '重试' : 'Retry' }}</Button>
+          </div>
+          <div v-else class="sample-placeholder" role="status">{{ zh ? '正在读取图片…' : 'Loading image…' }}</div>
+          <dl>
+            <dt>{{ zh ? '文件名' : 'File name' }}</dt><dd>{{ entry.name }}</dd>
+            <dt>{{ zh ? '标注' : 'Ground truth' }}</dt><dd>{{ entry.ground_truth_class_name ?? '—' }}</dd>
+            <dt>{{ zh ? '预测' : 'Prediction' }}</dt><dd>{{ entry.predicted_top_k?.[0]?.class_name ?? '—' }}</dd>
+            <dt>{{ zh ? '置信度' : 'Confidence' }}</dt><dd>{{ entry.predicted_top_k?.[0]?.probability?.toFixed(3) ?? '—' }}</dd>
+          </dl>
+        </article>
+      </div>
+      <PaginationControls v-if="total" :offset="offset" :limit="pageSize" :page-sizes="[2, 4, 8]"
+        :item-count="samples.length" :total-count="total" :disabled="loading" @previous="offset -= pageSize"
+        @next="offset += pageSize" @go="offset = $event" @update:limit="classificationLimit = $event; offset = 0" />
+    </template>
     <template v-else>
       <div class="sample-caption">
         <strong>{{ sample.name }}</strong>
@@ -107,6 +112,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ChevronLeft, ChevronRight, ZoomIn } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
@@ -142,7 +148,8 @@ function changeIssue(value: unknown): void {
 }
 const samples = ref<ModelEvaluationSample[]>([])
 const sample = computed(() => samples.value[0])
-const pageSize = computed(() => classification.value ? 2 : 1)
+const classificationLimit = ref(2)
+const pageSize = computed(() => classification.value ? classificationLimit.value : 1)
 const total = ref(0)
 const offset = ref(0)
 const revision = ref(0)
@@ -185,12 +192,12 @@ function readSize(event: Event): void {
 }
 
 watch(issue, () => { offset.value = 0 }, { flush: 'sync' })
-watch([offset, revision, issue], async ([position, , filter], _, onCleanup) => {
+watch([offset, revision, issue, pageSize], async ([position, , filter, limit], _, onCleanup) => {
   const request = new AbortController()
   onCleanup(() => request.abort())
   loading.value = true; error.value = ''; samples.value = []
   try {
-    const response = await listModelEvaluationSamples(props.kind, props.taskId, position, pageSize.value, filter, request.signal)
+    const response = await listModelEvaluationSamples(props.kind, props.taskId, position, limit, filter, request.signal)
     if (request.signal.aborted) return
     total.value = response.total
     available.value = response.available
@@ -258,7 +265,7 @@ for (const kind of overlayKinds) {
 </script>
 
 <style scoped>
-.sample-report { display:grid; gap:12px; min-width:0; align-content:start; }
+.sample-report { display:grid; gap:var(--am-pagination-gap); min-width:0; align-content:start; }
 .sample-report header, .sample-caption, .sample-navigation, .sample-legend { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 .sample-report header { justify-content:space-between; }
 .sample-report :is(h2,p,figure,dl) { margin:0; }

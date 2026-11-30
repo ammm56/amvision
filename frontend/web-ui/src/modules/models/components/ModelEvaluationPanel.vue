@@ -1,5 +1,5 @@
 <template>
-  <section class="model-evaluations">
+  <section class="model-evaluations paged-workbench__region">
     <DetectionEvaluationPanel v-if="kind === 'detection'" ref="detectionPanelRef" v-bind="props" @focus-mode="setFocusMode">
       <template #task-type>
         <Select :model-value="kind" :options="evaluationTypeOptions(zh)" :aria-label="zh ? '评估任务类型' : 'Evaluation task type'" @update:model-value="changeKind" />

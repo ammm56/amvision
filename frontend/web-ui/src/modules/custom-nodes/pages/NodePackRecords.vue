@@ -42,8 +42,9 @@
           </details>
         </div>
         <p v-else class="muted-note">{{ t(action !== 'all' || status !== 'all' ? 'customNodes.ui.noMatches' : 'customNodes.messages.noAudit') }}</p>
-        <PaginationControls v-if="total" numbered :offset="offset" :limit="limit" :item-count="items.length" :total-count="total"
-          @go="offset = $event" @next="offset += limit" @previous="offset -= limit" />
+        <PaginationControls v-if="total" :disabled="loading" :offset="offset" :limit="limit" :item-count="items.length" :total-count="total"
+          @go="offset = $event" @next="offset += limit" @previous="offset -= limit"
+          @update:limit="limit = $event; offset = 0" />
       </template>
     </section>
     <section>
@@ -76,7 +77,7 @@ import { getNodePackAuditPage, getNodePackLogs, type NodePackAuditRecord, type N
 
 const props = defineProps<{ packId: string; refresh: string }>()
 const { t, te } = useI18n()
-const limit = 10
+const limit = ref(10)
 const offset = ref(0)
 const total = ref(0)
 const action = ref('all')
@@ -120,21 +121,21 @@ function setFilters(nextAction: string, nextStatus: string): void {
   status.value = nextStatus
 }
 
-watch([offset, action, status, () => props.refresh, revision], async (_, __, onCleanup) => {
+watch([offset, limit, action, status, () => props.refresh, revision], async (_, __, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   loading.value = true
   auditError.value = ''
   try {
     const page = await getNodePackAuditPage(props.packId, {
-      offset: offset.value, limit,
+      offset: offset.value, limit: limit.value,
       action: action.value === 'all' ? undefined : action.value,
       status: status.value === 'all' ? undefined : status.value,
     }, controller.signal)
     if (controller.signal.aborted) return
     items.value = page.items
     total.value = page.total
-    if (offset.value >= page.total && offset.value > 0) offset.value = Math.floor(Math.max(0, page.total - 1) / limit) * limit
+    if (offset.value >= page.total && offset.value > 0) offset.value = Math.floor(Math.max(0, page.total - 1) / limit.value) * limit.value
   } catch (error) {
     if (!controller.signal.aborted) auditError.value = error instanceof Error ? error.message : t('customNodes.messages.lifecycleLoadFailed')
   } finally {
@@ -159,7 +160,7 @@ watch([() => props.refresh, revision], async (_, __, onCleanup) => {
 </script>
 
 <style scoped>
-.pack-records, .pack-records section, .pack-records__events { display: grid; gap: 12px; min-width: 0; }
+.pack-records, .pack-records section, .pack-records__events { display: grid; gap: var(--am-pagination-gap); min-width: 0; }
 .pack-records { margin-top: 14px; gap: 20px; }
 .pack-records :is(h3, p, dl, dd, ol) { margin: 0; }
 .pack-records__filters { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 8px; }

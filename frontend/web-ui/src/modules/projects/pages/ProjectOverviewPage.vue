@@ -1,5 +1,5 @@
 <template>
-  <section class="project-workspace">
+  <section class="project-workspace" :class="{ 'paged-workbench': expanded }">
     <InlineError v-if="error" :message="error" />
     <p v-if="loading && !project" role="status">{{ text('loading') }}</p>
     <template v-if="project">
@@ -11,12 +11,15 @@
       <div v-if="metrics.length" class="project-metrics"><button type="button" v-for="metric in metrics" :key="metric.label" :disabled="!canNavigate(metric.path)" @click="navigate(metric.path)"><span>{{ text(metric.label) }}</span><strong>{{ metric.count ?? '—' }}</strong></button></div>
 
       <InlineError v-if="activityError && activityError !== error" :message="activityError" />
-      <section v-if="expanded" class="project-panel">
+      <section v-if="expanded" class="project-panel paged-workbench__region">
         <div class="project-section-heading"><h2>{{ text('recent') }}</h2><Button @click="toggleRecent(false)">{{ text('backOverview') }}</Button></div>
         <form class="project-activity-filters" @submit.prevent="filterRecent"><input v-model="activityQuery" :placeholder="text('searchActivity')" :aria-label="text('searchActivity')" /><SelectField v-model="activityKind" :options="kindOptions" :aria-label="text('allTypes')" @update:model-value="filterRecent" /><Button type="submit">{{ text('searchAction') }}</Button><Button v-if="activityQuery || activityKind" @click="activityQuery = ''; activityKind = ''; filterRecent()">{{ text('clear') }}</Button></form>
-        <ProjectActivityTable v-if="overview?.recent.length" :items="overview.recent" v-bind="tableProps" @open="openItem" />
-        <p v-else class="project-empty-inline">{{ text(loading ? 'loading' : activityError ? 'failedRequest' : activityQuery || activityKind ? 'noMatchesResources' : 'noActivity') }}</p>
-        <PaginationControls v-if="activityOffset > 0 || (overview?.total || 0) > 20" :offset="activityOffset" :limit="20" :item-count="overview?.recent.length || 0" :total-count="overview?.total ?? null" :has-more="activityOffset + 20 < (overview?.total || 0)" :disabled="loading" @previous="pageRecent(-20)" @next="pageRecent(20)" />
+        <div class="paged-list">
+          <ProjectActivityTable class="paginated-table" v-if="overview?.recent.length" :items="overview.recent" v-bind="tableProps" @open="openItem" />
+          <p v-else class="project-empty-inline">{{ text(loading ? 'loading' : activityError ? 'failedRequest' : activityQuery || activityKind ? 'noMatchesResources' : 'noActivity') }}</p>
+          <PaginationControls v-if="activityOffset > 0 || (overview?.total || 0) > 10" :offset="activityOffset" :limit="activityLimit" :item-count="overview?.recent.length || 0" :total-count="overview?.total ?? null" :disabled="loading" @previous="pageRecent(-activityLimit)" @next="pageRecent(activityLimit)"
+          @go="pageRecent($event - activityOffset)" @update:limit="activityLimit = $event; filterRecent()" />
+        </div>
       </section>
       <template v-else>
         <div class="project-overview-panels">
@@ -82,7 +85,7 @@ const shortcuts = computed(() => [
   { label: 'deploy' as const, path: '/deployments', icon: Server, scope: 'models:write', reason: project.value?.resource_counts?.models === 0 ? text('needModel') : '' },
   { label: 'workflow' as const, path: '/workflows/graph/new', icon: Workflow, scope: 'workflows:write', reason: '' },
 ].filter(item => session.hasScopes([item.scope]) && canNavigate(item.path)))
-const expanded = ref(false), activityQuery = ref(''), activityKind = ref(''), activityOffset = ref(0)
+const expanded = ref(false), activityQuery = ref(''), activityKind = ref(''), activityOffset = ref(0), activityLimit = ref(20)
 const kindOptions = computed(() => [{ value: '', label: text('allTypes') }, ...(['datasets', 'models', 'apps', 'deployments', 'tasks', 'runtimes'] as const).filter(kind => lastAccess.value[kind]).map(kind => ({ value: kind, label: kind === 'runtimes' ? 'Workflow Runtime' : text(kind === 'tasks' ? 'taskList' : kind) }))])
 const lastAccess = ref<Record<string, boolean>>({})
 const scrollRoot = () => document.querySelector<HTMLElement>('.workbench-shell__content') || document.scrollingElement as HTMLElement
@@ -92,7 +95,7 @@ async function load() {
   const request = ++generation, id = String(route.params.projectId)
   controller?.abort(); controller = new AbortController()
   loading.value = true; error.value = ''; activityError.value = ''
-  const [metadata, activity] = await Promise.allSettled([getProject(id, controller.signal), getProjectOverview(id, { limit: expanded.value ? 20 : 5, offset: expanded.value ? activityOffset.value : 0, q: expanded.value ? activityQuery.value : '', kind: expanded.value ? activityKind.value : '' }, controller.signal)])
+  const [metadata, activity] = await Promise.allSettled([getProject(id, controller.signal), getProjectOverview(id, { limit: expanded.value ? activityLimit.value : 5, offset: expanded.value ? activityOffset.value : 0, q: expanded.value ? activityQuery.value : '', kind: expanded.value ? activityKind.value : '' }, controller.signal)])
   if (request !== generation) return
   if (metadata.status === 'fulfilled') {
     project.value = metadata.value
@@ -106,7 +109,7 @@ async function load() {
   }
   if (activity.status === 'fulfilled') {
     if (expanded.value && activityOffset.value > 0 && activityOffset.value >= activity.value.total) {
-      activityOffset.value = Math.max(0, Math.floor((activity.value.total - 1) / 20) * 20)
+      activityOffset.value = Math.max(0, Math.floor((activity.value.total - 1) / activityLimit.value) * activityLimit.value)
       return load()
     }
     overview.value = activity.value; lastAccess.value = activity.value.access

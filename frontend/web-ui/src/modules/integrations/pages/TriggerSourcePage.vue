@@ -9,91 +9,87 @@
     @created="onCreated"
     @view-source="viewCreatedSource"
   />
-  <section v-else class="trigger-source-list page-stack" :aria-label="t('triggerSources.title')">
-    <div class="trigger-source-list__toolbar">
-      <label class="input-with-icon trigger-source-list__search">
-        <Search :size="16" aria-hidden="true" />
-        <input v-model="search" type="search" maxlength="200" :aria-label="label('search')" :placeholder="label('search')" />
+  <section v-else class="trigger-source-list page-stack paged-workbench" :aria-label="t('triggerSources.title')">
+    <ListToolbar class="trigger-source-list__toolbar">
+      <template #search>
+        <SearchField v-model="search" maxlength="200" :aria-label="label('search')" :placeholder="label('search')" />
+      </template>
+      <label class="trigger-source-list__filter">
+        <span>{{ t('triggerSources.fields.kind') }}</span>
+        <SelectField v-model="kind" floating :options="kindOptions" :aria-label="t('triggerSources.fields.kind')" />
       </label>
-      <div class="trigger-source-list__filters">
-        <label class="trigger-source-list__filter">
-          <span>{{ t('triggerSources.fields.kind') }}</span>
-          <SelectField v-model="kind" :options="kindOptions" :aria-label="t('triggerSources.fields.kind')" />
-        </label>
-        <label class="trigger-source-list__filter">
-          <span>{{ t('triggerSources.fields.state') }}</span>
-          <SelectField v-model="state" :options="stateOptions" :aria-label="t('triggerSources.fields.state')" />
-        </label>
-      </div>
-      <div class="trigger-source-list__actions">
-        <Button :loading="loading" :variant="listStale ? 'primary' : 'secondary'" @click="refresh">
-          <RefreshCw :size="16" />{{ listStale ? aftercare('reconnect') : t('common.refresh') }}
-        </Button>
-        <Button v-if="canWrite" :variant="listStale ? 'secondary' : 'primary'" :disabled="!projectId || listStale" @click="openCreate">
-          <Plus :size="16" />{{ label('create') }}
-        </Button>
-      </div>
-    </div>
+      <label class="trigger-source-list__filter">
+        <span>{{ t('triggerSources.fields.state') }}</span>
+        <SelectField v-model="state" floating :options="stateOptions" :aria-label="t('triggerSources.fields.state')" />
+      </label>
+      <Button :loading="loading" :variant="listStale ? 'primary' : 'secondary'" @click="refresh">
+        <RefreshCw :size="16" />{{ listStale ? aftercare('reconnect') : t('common.refresh') }}
+      </Button>
+      <Button v-if="canWrite" :variant="listStale ? 'secondary' : 'primary'" :disabled="!projectId || listStale" @click="openCreate">
+        <Plus :size="16" />{{ label('create') }}
+      </Button>
+    </ListToolbar>
 
     <InlineMessage v-if="listStale" tone="warning" :title="aftercare('offline')" :message="listCheckedAt ? aftercare('cachedAt', { time: formatSystemDateTime(listCheckedAt) }) : aftercare('noCache')" />
     <InlineMessage v-else-if="!canWrite" :message="aftercare('readOnly')" />
     <InlineError :message="listStale ? null : errorMessage" />
     <InlineMessage v-if="successMessage" tone="success" :message="successMessage" />
 
-    <ResourceTable v-if="sources.length" :label="t('triggerSources.title')" :aria-busy="loading">
-      <thead>
-        <tr>
-          <th scope="col">{{ label('name') }}</th>
-          <th scope="col">{{ t('triggerSources.fields.kind') }}</th>
-          <th scope="col">{{ t('triggerSources.fields.state') }}</th>
-          <th scope="col">{{ t('triggerSources.fields.triggeredAt') }}</th>
-          <th scope="col">{{ t('triggerSources.fields.actions') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="source in sources" :key="source.trigger_source_id" :class="{ 'is-selected': source.trigger_source_id === detail?.trigger_source_id }">
-          <td><strong class="trigger-source-list__name" :title="sourceName(source)">{{ sourceName(source) }}</strong></td>
-          <td>{{ kindLabel(source.trigger_kind) }}</td>
-          <td>
-            <StatusBadge :tone="stateTone(source)" :class="{ 'trigger-source-list__pending': unconfirmed[source.trigger_source_id] }" with-dot>{{ stateLabel(source) }}</StatusBadge>
-            <small v-if="isUncertain(source) && recordedState(source)" class="trigger-source-list__previous">
-              {{ unconfirmed[source.trigger_source_id] ? label('previousState', { state: recordedState(source) }) : aftercare('lastKnown') }}
-            </small>
-          </td>
-          <td class="trigger-source-list__time">{{ triggerTime(source) }}</td>
-          <td>
-            <div class="trigger-source-list__row-actions">
-              <Button size="sm" variant="ghost" class="ui-button--row-view" @click="openDetail(source)">{{ t('triggerSources.actions.details') }}</Button>
-              <template v-if="canWrite">
-                <Button
-                  size="sm" variant="ghost" :disabled="Boolean(busy) || stateBlocked(source) || (isStopped(source) && source.protocol_available === false)"
-                  :loading="busy?.id === source.trigger_source_id && busy?.action === 'state'"
-                  @click="isStopped(source) ? changeState(source, true) : requestDisable(source)"
-                >{{ t(isStopped(source) ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}</Button>
-                <ResourceMenu :label="label('more')" :items="rowActions(source)" @action="handleRowAction(source, $event)" />
-              </template>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </ResourceTable>
+    <div class="paged-list">
+      <ResourceTable v-if="sources.length" class="paginated-table" :label="t('triggerSources.title')" :aria-busy="loading">
+        <thead>
+          <tr>
+            <th scope="col">{{ label('name') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.kind') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.state') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.triggeredAt') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="source in sources" :key="source.trigger_source_id" :class="{ 'is-selected': source.trigger_source_id === detail?.trigger_source_id }">
+            <td><strong class="trigger-source-list__name" :title="sourceName(source)">{{ sourceName(source) }}</strong></td>
+            <td>{{ kindLabel(source.trigger_kind) }}</td>
+            <td>
+              <StatusBadge :tone="stateTone(source)" :class="{ 'trigger-source-list__pending': unconfirmed[source.trigger_source_id] }" with-dot>{{ stateLabel(source) }}</StatusBadge>
+              <small v-if="isUncertain(source) && recordedState(source)" class="trigger-source-list__previous">
+                {{ unconfirmed[source.trigger_source_id] ? label('previousState', { state: recordedState(source) }) : aftercare('lastKnown') }}
+              </small>
+            </td>
+            <td class="trigger-source-list__time">{{ triggerTime(source) }}</td>
+            <td>
+              <div class="trigger-source-list__row-actions">
+                <Button size="sm" variant="ghost" class="ui-button--row-view" @click="openDetail(source)">{{ t('triggerSources.actions.details') }}</Button>
+                <template v-if="canWrite">
+                  <Button
+                    size="sm" variant="ghost" :disabled="Boolean(busy) || stateBlocked(source) || (isStopped(source) && source.protocol_available === false)"
+                    :loading="busy?.id === source.trigger_source_id && busy?.action === 'state'"
+                    @click="isStopped(source) ? changeState(source, true) : requestDisable(source)"
+                  >{{ t(isStopped(source) ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}</Button>
+                  <ResourceMenu :label="label('more')" :items="rowActions(source)" @action="handleRowAction(source, $event)" />
+                </template>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </ResourceTable>
 
-    <EmptyState
-      v-else-if="!errorMessage || loading"
-      :title="loading ? label('loading') : hasFilters ? label('noMatches') : t('triggerSources.emptyTitle')"
-    >
-      <Button v-if="!loading && hasFilters" size="sm" @click="clearFilters">{{ label('clearFilters') }}</Button>
-    </EmptyState>
+      <EmptyState
+        v-else-if="!errorMessage || loading"
+        :title="loading ? label('loading') : hasFilters ? label('noMatches') : t('triggerSources.emptyTitle')"
+      >
+        <Button v-if="!loading && hasFilters" size="sm" @click="clearFilters">{{ label('clearFilters') }}</Button>
+      </EmptyState>
 
-    <div v-if="sources.length" class="trigger-source-list__paging">
       <PaginationControls
-        numbered :offset="pagination.offset" :limit="pagination.limit" :item-count="sources.length"
+        v-if="sources.length"
+        @update:limit="pageSize = $event"
+        :offset="pagination.offset" :limit="pagination.limit" :item-count="sources.length"
         :total-count="pagination.totalCount" :has-more="pagination.hasMore" :disabled="loading || listStale"
         @previous="loadList(pagination.offset - pagination.limit)"
         @next="loadList(pagination.nextOffset ?? pagination.offset + pagination.limit)"
         @go="loadList"
       />
-      <SelectField v-model="pageSize" :options="pageSizeOptions" :aria-label="label('pageSize')" :disabled="listStale" />
     </div>
 
     <TriggerSourceDetailDrawer
@@ -138,7 +134,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Plus, RefreshCw, Search, Trash2 } from '@lucide/vue'
+import { Plus, RefreshCw, Trash2 } from '@lucide/vue'
 
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
@@ -146,6 +142,8 @@ import { ApiError } from '@/shared/api/error'
 import type { PaginationMeta } from '@/shared/api/pagination'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
@@ -202,7 +200,7 @@ const stateOptions = computed(() => [
   { value: '', label: label('all') },
   ...observedStates.map((value) => ({ value, label: label(value) })),
 ])
-const pageSizeOptions = computed(() => [10, 20, 50].map((value) => ({ value, label: label('perPage', { count: value }) })))
+
 const hasFilters = computed(() => Boolean(searchQuery.value.trim() || kind.value || state.value))
 const sources = ref<WorkflowTriggerSource[]>([])
 const pagination = ref<PaginationMeta>({ offset: 0, limit: 20, totalCount: 0, hasMore: false, nextOffset: null })
@@ -665,22 +663,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.trigger-source-list__toolbar,
-.trigger-source-list__filters,
-.trigger-source-list__actions,
-.trigger-source-list__row-actions,
-.trigger-source-list__paging {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.trigger-source-list__toolbar { flex-wrap: wrap; }
-.trigger-source-list__search { flex: 1 1 190px; max-width: 370px; }
-.trigger-source-list__filters { margin-left: auto; }
 .trigger-source-list__filter { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .trigger-source-list__filter > :deep(.ui-select) { min-width: 118px; }
-.trigger-source-list__row-actions { gap: 4px; }
+.trigger-source-list__row-actions { display: flex; align-items: center; gap: 4px; }
 .trigger-source-list__row-actions :deep(.ui-button) { flex: none; white-space: nowrap; }
 .trigger-source-list__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trigger-source-list__time { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -692,15 +677,11 @@ onBeforeUnmount(() => {
 .trigger-source-list th:nth-child(3) { width: 16%; }
 .trigger-source-list th:nth-child(5) { width: 172px; }
 .trigger-source-list :deep(tbody tr.is-selected) { background: color-mix(in srgb, var(--am-brand-primary) 9%, var(--am-surface)); }
-.trigger-source-list__paging { justify-content: flex-end; padding: 0 12px; }
-.trigger-source-list__paging :deep(.pagination-controls) { flex: 1; border: 0; background: transparent; padding: 0; }
 .trigger-source-confirmation { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; }
 .trigger-source-confirmation dt { color: var(--am-text-muted); }
 .trigger-source-confirmation dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 850px) {
-  .trigger-source-list__filters { margin-left: 0; }
-  .trigger-source-list__toolbar { gap: 8px; }
   .trigger-source-list :deep(table) { min-width: 640px; }
 }
 </style>

@@ -88,9 +88,9 @@
         @compare="submit('compare')" @version="viewVersion" @sample="viewSample"
       >
         <template #versions>
-          <div v-if="versionTotal > 20 || versionQuery || versionOffset > 0" class="dataset-actions">
+          <div v-if="versions.length || versionQuery || versionOffset > 0" class="dataset-actions">
             <label class="field"><input v-model="versionQuery" :aria-label="label('搜索版本', 'Search versions')" @input="searchVersions" /></label>
-            <PaginationControls :offset="versionOffset" :limit="20" :item-count="versions.length" :total-count="versionTotal" @previous="pageVersions(-20)" @next="pageVersions(20)" />
+            <PaginationControls :offset="versionOffset" :limit="versionLimit" :item-count="versions.length" :total-count="versionTotal" @previous="pageVersions(-versionLimit)" @next="pageVersions(versionLimit)" @go="pageVersions($event - versionOffset)" @update:limit="versionLimit = $event; pageVersions(-versionOffset)" />
           </div>
         </template>
         <template #status>
@@ -306,6 +306,7 @@ function mappingOptions(id: number) {
 const compareVersion = ref(String(route.query.compare || '')),
   versions = ref<DatasetVersion[]>([]),
   versionOffset = ref(0),
+  versionLimit = ref(20),
   versionTotal = ref(0),
   versionQuery = ref('')
 function selectCompareSource(id: string) {
@@ -499,7 +500,7 @@ async function loadVersions() {
       dataset_id: dataset,
       q: versionQuery.value,
       offset: versionOffset.value,
-      limit: 20,
+      limit: versionLimit.value,
     })
     if (active && generation === versionGeneration) {
       versions.value = page.items

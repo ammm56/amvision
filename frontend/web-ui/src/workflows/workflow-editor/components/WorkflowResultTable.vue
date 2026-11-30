@@ -10,7 +10,10 @@
         <td v-for="column in table.columns" :key="column.key" :title="String(row[column.key]??'')">{{ formatResultCell(row[column.key],column.format??resultFormats[column.key],zh,reasonLabels) }}</td>
       </tr>
     </tbody></table></div>
-    <PaginationControls v-if="visible.length>100" :offset="offset" :limit="100" :item-count="pageRows.length" :total-count="visible.length" @previous="offset-=100" @next="offset+=100" />
+    <PaginationControls v-if="visible.length > 20" :offset="offset" :limit="pageSize" :page-sizes="[20, 50, 100]"
+        :item-count="pageRows.length" :total-count="visible.length"
+        @previous="offset -= pageSize" @next="offset += pageSize" @go="offset = $event"
+        @update:limit="pageSize = $event; offset = 0" />
     <p v-if="selected && !shape">{{ zh?'此项没有可显示的几何位置。':'No geometry available for this item.' }}</p>
     <p v-if="shape?.kind==='expected-point'">{{ zh?'虚线标记为预期位置，未获得有效实测几何。':'Dashed marker is the expected position; no valid measured geometry is available.' }}</p>
     <details v-if="selected"><summary>{{ zh?'原始数据':'Raw data' }}</summary><pre>{{ JSON.stringify(selected,null,2) }}</pre></details>
@@ -28,10 +31,11 @@ const {locale}=useI18n(),zh=computed(()=>locale.value==='zh-CN')
 const reasonLabels=inject(resultReasonLabelsKey,{})
 const query=ref(''),failedOnly=ref(false)
 const visible=computed(()=>props.table.rows.filter(row=>(!failedOnly.value||row.passed===false)&&String(row.item_id??'').toLowerCase().includes(query.value.toLowerCase())))
-const offset=ref(0),pageRows=computed(()=>visible.value.slice(offset.value,offset.value+100))
+const pageSize=ref(100)
+const offset=ref(0),pageRows=computed(()=>visible.value.slice(offset.value,offset.value+pageSize.value))
 watch([query,failedOnly,()=>props.table.observation_id],()=>{offset.value=0})
 const tableElement=ref<HTMLElement>()
-watch(()=>props.modelValue,async()=>{const index=visible.value.findIndex(row=>row.item_id===props.modelValue);if(index<0)return;offset.value=Math.floor(index/100)*100;await nextTick();tableElement.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({block:'nearest'})},{immediate:true})
+watch(()=>props.modelValue,async()=>{const index=visible.value.findIndex(row=>row.item_id===props.modelValue);if(index<0)return;offset.value=Math.floor(index/pageSize.value)*pageSize.value;await nextTick();tableElement.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({block:'nearest'})},{immediate:true})
 const selected=computed(()=>props.table.rows.find(row=>row.item_id===props.modelValue))
 const shape=computed(()=>selectedResultShape(props.table,props.modelValue))
 watch(()=>props.table.observation_id,()=>{emit('update:modelValue',null)})
@@ -39,7 +43,7 @@ function select(row:Record<string,unknown>){emit('update:modelValue',typeof row.
 const resultFormats:Record<string,ResultColumnFormat>={unit:'unit',passed:'result',valid:'validity',reason:'reason'}
 </script>
 <style scoped>
-.result-table { display:flex;flex-direction:column;gap:6px;min-height:0;max-height:100%;font-size:12px;color:var(--am-text);background:var(--am-surface);padding:8px;overflow:auto; }
+.result-table { display:flex;flex-direction:column;gap:var(--am-pagination-gap);min-height:0;max-height:100%;font-size:12px;color:var(--am-text);background:var(--am-surface);padding:8px;overflow:auto; }
 .result-table__tools { display:flex;gap:12px;align-items:center;flex-wrap:wrap; }
 .result-table__tools label { display:flex;gap:6px;align-items:center; }
 input[type=search] { border:1px solid var(--am-border);color:var(--am-text);background:var(--am-input);border-radius:4px;padding:4px 8px;min-width:0; }
