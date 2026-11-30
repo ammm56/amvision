@@ -1,6 +1,6 @@
-/* Give the list the space left by the actual toolbar and footer heights. */
-.workbench-shell__content > .paged-workbench,
-.paged-workbench .paged-workbench__region,
+/* The shell owns paginated layout even when a lazy route loads its scoped grid styles later. */
+.workbench-shell__main > .workbench-shell__content > .paged-workbench,
+.workbench-shell__content .paged-workbench .paged-workbench__region,
 .paged-list {
   display: flex;
   flex-direction: column;
