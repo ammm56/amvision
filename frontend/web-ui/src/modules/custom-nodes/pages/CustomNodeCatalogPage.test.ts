@@ -60,4 +60,33 @@ describe('CustomNodeCatalogPage', () => {
     expect(dialog.get('[role="alert"]').text()).toContain(issue.message)
     wrapper.unmount()
   })
+
+  it('distinguishes a clean diagnostics result from a failed refresh or an empty search', async () => {
+    const wrapper = await openPacks([pack])
+    wrapper.getComponent(TabList).vm.$emit('update:modelValue', 'diagnostics')
+    await flushPromises()
+
+    const table = wrapper.get('.node-diagnostics-workbench__table')
+    const cleanTitle = i18n.global.t('customNodes.messages.noIssuesTitle')
+    expect(table.get('tbody').text()).toContain(cleanTitle)
+    expect(table.get('tfoot').text()).toBe(i18n.global.t('customNodes.messages.zeroIssues'))
+
+    const refresh = wrapper.get('.custom-node-catalog__nav-actions button')
+    vi.mocked(getNodePackStatus).mockRejectedValueOnce(new Error('The service is unavailable'))
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(table.get('tbody').text()).toContain(i18n.global.t('customNodes.ui.loadFailed'))
+    expect(table.find('tfoot').exists()).toBe(false)
+
+    const issue = { severity: 'warning', code: 'dependency_unsatisfied', message: 'Missing optional package', details: {} }
+    vi.mocked(getNodePackStatus).mockResolvedValueOnce(status([{ ...pack, issues: [issue] }]))
+    await refresh.trigger('click')
+    await flushPromises()
+    await wrapper.get('.node-diagnostics-workbench input').setValue('unmatched')
+    expect(table.get('tbody').text()).toContain(i18n.global.t('customNodes.ui.noMatches'))
+    expect(table.get('tbody').text()).not.toContain(cleanTitle)
+    await table.get('.node-diagnostics-empty button').trigger('click')
+    expect(table.get('tbody').text()).toContain(issue.message)
+    wrapper.unmount()
+  })
 })

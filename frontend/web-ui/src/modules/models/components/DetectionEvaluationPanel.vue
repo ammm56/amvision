@@ -23,7 +23,7 @@
         <tbody>
           <tr v-for="row in pageTasks" :key="row.task_id" :class="{ 'is-selected': selected.includes(row.task_id) }">
             <td><input v-model="selected" type="checkbox" :value="row.task_id" :disabled="row.state !== 'succeeded' || !row.report_object_key || (selected.length >= 4 && !selected.includes(row.task_id))" :aria-label="row.display_name" /></td>
-            <td><strong class="evaluation-table__text" :title="taskModelLabel(row)">{{ taskModelLabel(row) }}</strong><small class="evaluation-table__text" :title="row.display_name">{{ row.display_name }}</small></td>
+            <td><RouterLink class="resource-table__row-action" :title="taskModelLabel(row)" :to="`/models/detection/evaluation-tasks/${encodeURIComponent(row.task_id)}`"><strong>{{ taskModelLabel(row) }}</strong></RouterLink><small class="evaluation-table__text" :title="row.display_name">{{ row.display_name }}</small></td>
             <td><span class="evaluation-table__text" :title="taskDatasetLabel(row)">{{ taskDatasetLabel(row) }}</span><small>{{ [taskSplit(row), row.report_summary.sample_count == null ? '' : `${row.report_summary.sample_count} ${zh ? '张' : 'images'}`].filter(Boolean).join(' · ') || '—' }}</small></td>
             <td>{{ evaluationRuntime({ task: row, report: {} }) }}</td>
             <td><small>mAP50–95</small><strong>{{ evaluationMetric(row.state === 'succeeded' ? row.map50_95 : null) }}</strong></td>
@@ -216,7 +216,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, CircleAlert, RefreshCw, Search, TriangleAlert } from '@lucide/vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { getDatasetExportDetail, listProjectDatasetExports, type DatasetExportSummary } from '@/modules/datasets/services/dataset.service'
 import { getDatasetWorkspace, listDatasetRecordPage } from '@/modules/datasets/services/dataset-workspace.service'
 import TaskStateBadge from '@/modules/tasks/components/TaskStateBadge.vue'

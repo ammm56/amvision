@@ -48,7 +48,7 @@
           <thead><tr><th>{{ zh ? '模型名称' : 'Model' }}</th><th>{{ zh ? '任务' : 'Task' }}</th><th>{{ zh ? '最新版本' : 'Latest version' }}</th><th>{{ zh ? '来源' : 'Source' }}</th><th>{{ zh ? '运行格式' : 'Formats' }}</th><th>{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
           <tbody>
             <tr v-for="model in items" :key="model.model_id" :class="{ 'is-selected': selected?.model_id === model.model_id }">
-              <td :title="displayName(model)"><strong>{{ displayName(model) }}</strong></td><td>{{ modelTaskLabel(model.task_type, zh) }}</td>
+              <td :title="displayName(model)"><button type="button" class="resource-table__row-action" @click="openDetail(model)"><strong>{{ displayName(model) }}</strong></button></td><td>{{ modelTaskLabel(model.task_type, zh) }}</td>
               <td :title="latestVersionLabel(model, false)">{{ latestVersionLabel(model, true) }}</td>
               <td>{{ sources(model) }}</td>
               <td><ModelRuntimeFormats :formats="formats(model)" :fallback-label="model.build_count ? (zh ? `${model.build_count} 个产物` : `${model.build_count} builds`) : undefined" /></td>
@@ -200,14 +200,14 @@
               <td><Button size="sm" variant="ghost" :disabled="checkpointState !== 'present'" :loading="checkpointDownloading" @click="downloadCheckpoint"><Download :size="15" />{{ zh ? '下载' : 'Download' }}</Button></td>
             </tr>
             <tr v-for="build in versionBuilds" :key="build.model_build_id">
-              <td><span class="model-reference__cell"><FileText :size="15" aria-hidden="true" />{{ formatBuild(build) }}</span></td>
+              <td><button type="button" class="resource-table__row-action" @click="selectedBuild = build">{{ formatBuild(build) }}</button></td>
               <td>{{ build.runtime_precision.toUpperCase() }}</td>
               <td><span class="model-reference__cell" :class="{ 'model-artifact__success': modelBuildValidation(build) === true }">
                 <CircleCheck v-if="modelBuildValidation(build) === true" :size="15" aria-hidden="true" />{{ buildStatusLabel(build) }}
               </span></td>
               <td><div class="model-detail__artifact-actions">
-                <Button size="sm" variant="ghost" :data-artifact="build.model_build_id" @click="selectedBuild = build"><List :size="15" />{{ zh ? '详情' : 'Details' }}</Button>
-                <Button v-if="canEdit" size="sm" variant="ghost" icon-only :disabled="error" :aria-label="`${zh ? '删除产物' : 'Delete artifact'} ${formatBuild(build)} ${build.runtime_precision.toUpperCase()}`" @click="buildToDelete = build"><Trash2 :size="15" /></Button>
+                <Button size="sm" variant="ghost" class="ui-button--row-view" :data-artifact="build.model_build_id" @click="selectedBuild = build"><List :size="15" />{{ zh ? '详情' : 'Details' }}</Button>
+                <Button v-if="canEdit" size="sm" variant="ghost" icon-only class="ui-button--row-danger" :disabled="error" :aria-label="`${zh ? '删除产物' : 'Delete artifact'} ${formatBuild(build)} ${build.runtime_precision.toUpperCase()}`" @click="buildToDelete = build"><Trash2 :size="15" /></Button>
               </div></td>
             </tr>
             <tr v-if="!checkpoint && !versionBuilds.length"><td colspan="4">{{ zh ? '暂无产物' : 'No artifacts' }}</td></tr>

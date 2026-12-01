@@ -963,6 +963,11 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
+.ui-button--row-danger,
+.ui-button--row-danger:hover:not(:disabled) {
+  color: var(--am-danger-text);
+}
+
 .ui-button--danger {
   border-color: #dc2626;
   background: #dc2626;

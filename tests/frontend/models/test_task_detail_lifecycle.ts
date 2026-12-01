@@ -108,7 +108,7 @@ it('shows the loading panel before opening conversion details in separate drawer
   const pending = deferred<service.ModelConversionTaskDetail>()
   vi.mocked(service.getModelConversionTaskDetail).mockReturnValueOnce(pending.promise)
   const { wrapper, router } = await openPage('conversion')
-  expect(wrapper.get('.loading-panel').text()).toContain('正在加载转换详情')
+  expect(wrapper.get('.page-loading[role="status"]').text()).toContain('正在加载')
   expect(wrapper.find('.conversion-output').exists()).toBe(false)
 
   pending.resolve({
@@ -118,7 +118,7 @@ it('shows the loading panel before opening conversion details in separate drawer
     events: [{ task_id: 'a', event_id: 'log-1', event_type: 'status', message: 'conversion succeeded', created_at: '2026-10-21T00:00:00Z', payload: {} }],
   })
   await flushPromises()
-  expect(wrapper.find('.loading-panel').exists()).toBe(false)
+  expect(wrapper.find('.page-loading').exists()).toBe(false)
   const output = wrapper.get('.conversion-output')
   expect(output.get('h2').text()).toBe('输出文件')
   expect(output.text()).not.toContain('conversion succeeded')

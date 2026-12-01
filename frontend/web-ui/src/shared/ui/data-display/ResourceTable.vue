@@ -27,20 +27,5 @@ withDefaults(defineProps<{ label?: string; embedded?: boolean }>(), { embedded: 
   outline: 2px solid var(--am-focus-ring);
   outline-offset: -2px;
 }
-.resource-table :deep(.resource-table__row-action) {
-  display: block;
-  width: 100%;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--am-text-strong);
-  font: inherit;
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.resource-table :deep(.resource-table__row-action:focus-visible) { outline: none; }
+.resource-table :deep([data-row-action].resource-table__row-action:focus-visible) { outline: none; }
 </style>

@@ -144,7 +144,10 @@
             @click="selected = rowId(row)"
           >
             <td>
-              <strong :title="rowName(row)">{{ rowName(row) }}</strong>
+              <strong v-if="isDataset(row) && !row.latest_version" :title="rowName(row)">{{ rowName(row) }}</strong>
+              <button v-else type="button" class="resource-table__row-action" :title="rowName(row)" @click.stop="view(row)">
+                <strong>{{ rowName(row) }}</strong>
+              </button>
             </td>
             <template v-if="isDataset(row)"
               ><td :title="text(row.task_type)">{{ text(row.task_type) }}</td>

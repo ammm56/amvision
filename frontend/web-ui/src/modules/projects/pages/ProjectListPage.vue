@@ -18,11 +18,11 @@
     <div class="project-table-panel paged-list" :aria-busy="loading">
       <div class="project-table-scroll paginated-table"><table class="project-table"><thead><tr><th>{{ text('project') }}</th><th class="project-description-column">{{ text('description') }}</th><th class="project-count-column">{{ text('datasets') }}</th><th class="project-count-column">{{ text('models') }}</th><th class="project-count-column">{{ text('deployments') }}</th><th class="project-count-column">{{ text('apps') }}</th><th class="project-actions-column">{{ text('actions') }}</th></tr></thead>
         <tbody><tr v-for="project in items" :key="project.project_id" :class="{ 'is-current': store.selectedProjectId === project.project_id }" @click="select(project)">
-          <td><button class="project-name-button" :title="`${projectName(project)} · ${project.project_id}`" :aria-pressed="store.selectedProjectId === project.project_id" @click.stop="select(project)">{{ projectName(project) }}</button><small v-if="duplicateNames.has(projectName(project).toLocaleLowerCase())" class="project-disambiguation" :title="project.project_id">{{ project.project_id }}</small></td>
+          <td><button class="project-name-button resource-table__row-action" :title="`${projectName(project)} · ${project.project_id}`" :aria-pressed="store.selectedProjectId === project.project_id" @click.stop="select(project)">{{ projectName(project) }}</button><small v-if="duplicateNames.has(projectName(project).toLocaleLowerCase())" class="project-disambiguation" :title="project.project_id">{{ project.project_id }}</small></td>
           <td class="project-description project-description-column"><span :title="project.description || undefined">{{ project.description || '—' }}</span></td><td class="project-count-column">{{ project.resource_counts?.datasets ?? '—' }}</td><td class="project-count-column">{{ project.resource_counts?.models ?? '—' }}</td><td class="project-count-column">{{ project.resource_counts?.deployments ?? '—' }}</td><td class="project-count-column">{{ project.resource_counts?.apps ?? '—' }}</td>
           <td @click.stop>
             <div class="project-row-actions">
-              <Button size="sm" variant="ghost" class="project-row-view" :aria-label="text('view')" :title="text('view')" @click="view(project)">{{ text('view') }}</Button>
+              <Button size="sm" variant="ghost" class="ui-button--row-view" :aria-label="text('view')" :title="text('view')" @click="view(project)">{{ text('view') }}</Button>
               <ProjectMenu :editable="canWrite && !!project.revision" :deletable="session.hasScopes(['projects:delete']) && !isProtected(project)" @action="open($event, project)" />
             </div>
           </td>

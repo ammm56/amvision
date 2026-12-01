@@ -35,7 +35,7 @@
           <tbody>
             <tr v-for="task in taskStore.tasks" :key="task.task_id">
               <td>
-                <RouterLink class="task-list__line" :title="task.task_id" :to="taskDetailPath(task)">{{ task.task_id }}</RouterLink>
+                <RouterLink class="resource-table__row-action" :title="task.task_id" :to="taskDetailPath(task)">{{ task.task_id }}</RouterLink>
               </td>
               <td :title="task.task_kind || task.kind || undefined">{{ formatTaskKind(task.task_kind || task.kind, t) }}</td>
               <td><TaskStatusBadge :task="task" /></td>

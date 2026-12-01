@@ -15,7 +15,7 @@
           <td>{{ item.kind === 'model-version' ? tr('modelVersion') : item.kind === 'model-build' ? tr('modelBuild') : item.kind }}</td>
           <td class="asset-size">{{ (item.byte_size / 1024 / 1024).toFixed(1) }} MB</td>
           <td>{{ tr(item.source_kind === 'model-package-import' ? 'modelPackageOrigin' : 'importOrigin') }}</td>
-          <td><Button variant="danger" size="sm" @click="selected = item; error = ''">{{ tr('delete') }}</Button></td>
+          <td><Button variant="ghost" size="sm" class="ui-button--row-danger" @click="selected = item; error = ''">{{ tr('delete') }}</Button></td>
         </tr></tbody>
       </table>
     </div>

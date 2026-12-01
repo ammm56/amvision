@@ -139,7 +139,7 @@
             >
               <td>
                 <button
-                  class="dataset-file-entry"
+                  class="resource-table__row-action dataset-file-entry"
                   :disabled="!canPreview(item)"
                   :title="
                     item.size == null
@@ -170,6 +170,8 @@
                 <Button
                   v-if="canPreview(item)"
                   size="sm"
+                  variant="ghost"
+                  class="ui-button--row-view"
                   @click="openFile(item)"
                   >{{
                     item.directory ? label('打开', 'Open') : text('view')
@@ -595,8 +597,7 @@ onBeforeUnmount(() => {
   background: var(--am-row-selected);
   color: var(--am-brand-primary);
 }
-.dataset-tree-row button,
-.dataset-file-entry {
+.dataset-tree-row button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -637,8 +638,9 @@ onBeforeUnmount(() => {
   color: var(--am-text-muted);
 }
 .dataset-file-entry {
-  width: 100%;
-  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .dataset-file-image {
   display: block;

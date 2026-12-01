@@ -128,7 +128,7 @@
                 >
                   <td>
                     <div class="app-cell-main">
-                      <strong>{{ rt.display_name || rt.workflow_runtime_id }}</strong>
+                      <button type="button" class="resource-table__row-action" @click.stop="openRuntimeDetails(rt, 'overview')"><strong>{{ rt.display_name || rt.workflow_runtime_id }}</strong></button>
                       <small v-if="rt.last_error" class="app-err-hint" :title="rt.last_error">{{ rt.last_error }}</small>
                     </div>
                   </td>
@@ -143,39 +143,35 @@
                   <td class="app-muted app-nowrap">{{ rt.heartbeat_at ? formatSystemDateTime(rt.heartbeat_at) : '—' }}</td>
                   <td class="col-actions" @click.stop>
                     <div class="app-row-actions">
-                      <button
-                        type="button"
-                        class="app-link-btn"
+                      <Button
+                        size="sm" variant="ghost" class="ui-button--row-view"
                         @click="openRuntimeDetails(rt, 'overview')"
                       >
                         详情
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         v-if="canWriteWorkflows && canStartRuntime(rt)"
-                        type="button"
-                        class="app-link-btn"
+                        size="sm" variant="ghost"
                         :disabled="isRuntimeBusy()"
                         @click="controlRuntime(rt, 'start')"
                       >
                         启动
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         v-else-if="canWriteWorkflows && canStopRuntime(rt)"
-                        type="button"
-                        class="app-link-btn is-danger"
+                        size="sm" variant="ghost" class="ui-button--row-danger"
                         :disabled="isRuntimeBusy()"
                         @click="controlRuntime(rt, 'stop')"
                       >
                         {{ runtimeStopActionLabel(rt) }}
-                      </button>
-                      <button
-                        type="button"
-                        class="app-more-btn"
+                      </Button>
+                      <Button
+                        size="sm" icon-only
                         :aria-label="`实例 ${rt.display_name || rt.workflow_runtime_id} 更多操作`"
                         @click.stop="toggleMenu($event, `rt:${rt.workflow_runtime_id}`)"
                       >
-                        <MoreHorizontal :size="16" />
-                      </button>
+                        <MoreHorizontal :size="18" />
+                      </Button>
                     </div>
                   </td>
                 </tr>
@@ -223,7 +219,7 @@
               </thead>
               <tbody>
                 <tr v-for="src in selectedRuntimeTriggerSources" :key="src.trigger_source_id">
-                  <td><strong>{{ src.display_name || src.trigger_source_id }}</strong></td>
+                  <td><RouterLink class="resource-table__row-action" :to="triggerSourceItemPath(src, 'detail')"><strong>{{ src.display_name || src.trigger_source_id }}</strong></RouterLink></td>
                   <td class="app-muted">{{ triggerKindLabel(src.trigger_kind) }}</td>
                   <td>
                     <span class="app-rt-pill" :class="`is-${triggerDotTone(src)}`">
@@ -234,12 +230,12 @@
                   <td class="app-muted app-nowrap">{{ src.last_triggered_at ? formatSystemDateTime(src.last_triggered_at) : '—' }}</td>
                   <td class="col-actions">
                     <div class="app-row-actions">
-                      <RouterLink class="app-link-btn" :to="triggerSourceItemPath(src, 'detail')">
+                      <ButtonLink size="sm" variant="ghost" class="ui-button--row-view" :to="triggerSourceItemPath(src, 'detail')">
                         详情
-                      </RouterLink>
-                      <RouterLink v-if="canWriteWorkflows" class="app-link-btn" :to="triggerSourceItemPath(src, 'config')">
+                      </ButtonLink>
+                      <ButtonLink v-if="canWriteWorkflows" size="sm" variant="ghost" class="ui-button--row-view" :to="triggerSourceItemPath(src, 'config')">
                         配置
-                      </RouterLink>
+                      </ButtonLink>
                     </div>
                   </td>
                 </tr>
@@ -296,7 +292,7 @@
                   <tr v-for="ver in pagedVersions" :key="ver.workflow_app_version_id">
                     <td class="app-nowrap">
                       <div class="app-ver-cell">
-                        <strong>{{ ver.display_version }}</strong>
+                        <button type="button" class="resource-table__row-action app-version-name" @click="openVersionDetail(ver)"><strong>{{ ver.display_version }}</strong></button>
                         <span
                           v-if="latestVersion && latestVersion.workflow_app_version_id === ver.workflow_app_version_id"
                           class="app-latest-tag"
@@ -315,28 +311,25 @@
                     <td class="app-num">{{ versionReferencingRuntimes(ver.workflow_app_version_id).length }}</td>
                     <td class="col-actions-wide" @click.stop>
                       <div class="app-row-actions">
-                        <button
-                          type="button"
-                          class="app-link-btn"
+                        <Button
+                          size="sm" variant="ghost" class="ui-button--row-view"
                           @click="openVersionDetail(ver)"
                         >
                           查看
-                        </button>
-                        <button
-                          type="button"
-                          class="app-link-btn"
+                        </Button>
+                        <Button
+                          size="sm" variant="ghost" class="ui-button--row-view"
                           @click="openVersionCompare(ver.workflow_app_version_id, 'draft')"
                         >
                           与草稿比较
-                        </button>
-                        <button
-                          type="button"
-                          class="app-more-btn"
+                        </Button>
+                        <Button
+                          size="sm" icon-only
                           :aria-label="`版本 ${ver.display_version} 更多操作`"
                           @click.stop="toggleMenu($event, `ver:${ver.workflow_app_version_id}`)"
                         >
-                          <MoreHorizontal :size="16" />
-                        </button>
+                          <MoreHorizontal :size="18" />
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -858,7 +851,7 @@ import {
   Workflow,
 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 import { useProjectStore } from '@/app/stores/project.store'
@@ -866,6 +859,7 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { getErrorMessage } from '@/shared/api/error'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
@@ -2803,20 +2797,22 @@ async function handleCancelInspectedRun(run: WorkflowRun): Promise<void> {
 }
 
 .col-actions {
-  width: 140px;
+  width: 154px;
   white-space: nowrap;
 }
 
 .col-actions-wide {
-  width: 175px;
+  width: 188px;
   white-space: nowrap;
 }
 
 .app-row-actions {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
+
+.app-version-name { width: auto; }
 
 .app-link-btn {
   border: none;
@@ -2829,31 +2825,10 @@ async function handleCancelInspectedRun(run: WorkflowRun): Promise<void> {
   text-decoration: none;
 }
 
-.app-link-btn.is-danger {
-  color: #dc2626;
-}
-
 .app-tree-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.app-more-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--am-text-strong);
-  cursor: pointer;
-}
-
-.app-more-btn:hover {
-  background: var(--am-hover-surface);
 }
 
 .app-schema-row td {
@@ -3062,6 +3037,6 @@ async function handleCancelInspectedRun(run: WorkflowRun): Promise<void> {
 }
 
 .app-row-menu__item.is-danger {
-  color: #dc2626;
+  color: var(--am-danger-icon);
 }
 </style>

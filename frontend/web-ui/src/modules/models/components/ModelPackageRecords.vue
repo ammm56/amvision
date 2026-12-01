@@ -129,7 +129,9 @@
           <tbody>
             <tr v-for="item in visibleImports" :key="item.operation_id">
               <td :title="item.result?.model_version_id || item.file_name">
-                <strong>{{ item.plan?.name || item.model?.model_name || item.file_name || '—' }}</strong>
+                <button type="button" class="resource-table__row-action" @click="openRecord(item)">
+                  <strong>{{ item.plan?.name || item.model?.model_name || item.file_name || '—' }}</strong>
+                </button>
                 <small v-if="item.result?.model_version_id && versionNames?.get(item.result.model_version_id)">{{ versionNames.get(item.result.model_version_id) }}</small>
               </td>
               <td>{{ zh ? '模型包导入' : 'Model package' }}<small v-if="item.file_name" :title="item.file_name">{{ item.file_name }}</small></td>

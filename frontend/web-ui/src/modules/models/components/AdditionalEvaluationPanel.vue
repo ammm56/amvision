@@ -32,7 +32,7 @@
           <thead><tr><th scope="col">{{ zh ? '任务名称' : 'Task name' }}</th><th scope="col">{{ zh ? '状态' : 'Status' }}</th><th scope="col">{{ headline.label }}</th><th scope="col">{{ zh ? '样本' : 'Samples' }}</th><th scope="col">{{ zh ? '创建时间' : 'Created' }}</th><th scope="col">{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
           <tbody>
             <tr v-for="task in visibleTasks" :key="task.task_id">
-              <td :title="taskName(task)"><span class="task-table__text">{{ taskName(task) }}</span></td>
+              <td :title="taskName(task)"><RouterLink class="resource-table__row-action" :to="`/models/${kind}/evaluation-tasks/${encodeURIComponent(task.task_id)}`">{{ taskName(task) }}</RouterLink></td>
               <td><TaskStateBadge :state="task.state" appearance="icon" /></td>
               <td>{{ task[headline.key]?.toFixed(3) ?? '—' }}</td>
               <td>{{ task.sample_count ?? '—' }}</td>
@@ -81,7 +81,7 @@
 import { RefreshCw, Search } from '@lucide/vue'
 import { modelDisplayName, modelVersionDisplayName, readCatalogVersionNames } from '../model-display-name'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { listProjectDatasetExports, type DatasetExportSummary } from '@/modules/datasets/services/dataset.service'
 import { listDatasetVersionPage } from '@/modules/datasets/services/dataset-workspace.service'
 import TaskStateBadge from '@/modules/tasks/components/TaskStateBadge.vue'
@@ -276,7 +276,6 @@ defineExpose({ openCreate: () => { if (props.canWrite) creating.value = true } }
 .task-table table { width:100%; table-layout:fixed; }
 .task-table th { white-space:nowrap; }
 .task-table td { overflow-wrap:anywhere; }
-.task-table__text { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .task-table th:nth-child(1) { width:28%; }
 .task-table th:nth-child(2) { width:13%; }
 .task-table th:nth-child(3) { width:19%; }

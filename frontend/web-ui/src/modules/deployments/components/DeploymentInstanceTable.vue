@@ -99,7 +99,7 @@
                 <td :title="deploymentCardTitle(item)">
                   <button
                     type="button"
-                    class="resource-table__row-action deployment-name-link"
+                    class="resource-table__row-action"
                     @click="emit('open-details', item.deployment_instance_id)"
                   >
                     <strong>{{ deploymentCardTitle(item) }}</strong>
@@ -625,25 +625,6 @@ async function runRowMenuAction(item: TaskDeploymentInstance, action: string): P
 
 .deployment-table td {
   font-size: 14px;
-}
-
-.deployment-name-link {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--am-text-strong, var(--am-text));
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.deployment-name-link:hover {
-  color: var(--am-action-primary-strong);
 }
 
 .deployment-model-cell {

@@ -37,7 +37,7 @@
     </EmptyState>
     <template v-else>
     <InlineError :message="errorMessage" />
-    <p v-if="ready && stale[readKey]" class="muted-note" role="status">
+    <p v-if="ready && stale[readKey] && (activeTab !== 'diagnostics' || filteredIssues.length)" class="muted-note" role="status">
       {{ t('customNodes.ui.loadFailed') }} {{ checked[readKey] ? t('customNodes.ui.lastRead', { time: formatTimestamp(checked[readKey]) }) : '' }}
     </p>
     <EmptyState v-if="!ready" :title="t('customNodes.ui.loadFailed')">
@@ -113,13 +113,15 @@
                   :aria-selected="selectedNode?.node_type_id === node.node_type_id"
                 >
                   <td>
-                    <strong>{{ readNodeDisplayName(node) || node.node_type_id }}</strong>
+                    <button type="button" class="resource-table__row-action" :title="readNodeDisplayName(node) || node.node_type_id" @click="selectNode(node)">
+                      <strong>{{ readNodeDisplayName(node) || node.node_type_id }}</strong>
+                    </button>
                     <span class="catalog-description">{{ readNodeDescription(node) }}</span>
                   </td>
                   <td>{{ readNodeSource(node) }}</td>
                   <td>{{ node.input_ports.length }} / {{ node.output_ports.length }}</td>
                   <td class="catalog-secondary">{{ node.version || '—' }}</td>
-                  <td><button type="button" class="catalog-link" @click.stop="selectNode(node)">{{ t('customNodes.ui.view') }}</button></td>
+                  <td><Button size="sm" variant="ghost" class="ui-button--row-view" @click.stop="selectNode(node)">{{ t('customNodes.ui.view') }}</Button></td>
                 </tr>
               </tbody>
             </table>
@@ -174,7 +176,7 @@
               :class="{ 'is-selected': selectedNodePackId === pack.id }"
             >
               <td>
-                <strong>{{ pack.displayName }}</strong>
+                <button type="button" class="resource-table__row-action" :title="pack.displayName" @click="selectNodePack(pack.id)"><strong>{{ pack.displayName }}</strong></button>
                 <span v-if="pack.description !== '-'" class="catalog-description">{{ pack.description }}</span>
               </td>
               <td class="catalog-secondary">{{ pack.version }}</td>
@@ -183,7 +185,7 @@
               <td class="catalog-secondary">{{ pack.nodeCount }}</td>
               <td>
                 <div class="node-pack-row-actions">
-                  <button type="button" class="catalog-link" @click="selectNodePack(pack.id)">{{ t('customNodes.ui.view') }}</button>
+                  <Button size="sm" variant="ghost" class="ui-button--row-view" @click="selectNodePack(pack.id)">{{ t('customNodes.ui.view') }}</Button>
                   <NodePackRowMenu :enabled="pack.enabled" :can-change="canWrite && pack.state !== 'unknown'" :busy="loading || actionKey !== null"
                     :can-download="canWrite && canDownloadCurrent(pack)" :download-busy="!!downloadRequest"
                     :operation-pending="operationPending" @action="handlePackMenu(pack, $event)" />
@@ -251,7 +253,7 @@
                       </td>
                       <td v-if="canWrite">
                         <div class="node-pack-version-actions">
-                          <Button v-if="version.download_available" size="sm" variant="ghost" class="node-pack-version-download"
+                          <Button v-if="version.download_available" size="sm" variant="ghost" class="ui-button--row-view"
                             :disabled="!!downloadRequest" :loading="downloadRequest?.packId === selectedNodePackRow.id && downloadRequest.version === version.version"
                             :aria-label="t('customNodes.ui.downloadVersionZip', { version: version.version })"
                             @click="downloadVersion(selectedNodePackRow.id, version.version)">
@@ -280,7 +282,7 @@
                 <thead><tr><th>{{ t('customNodes.fields.nodePack') }}</th><th>{{ t('customNodes.ui.selectedRange') }}</th><th>{{ t('customNodes.ui.installedVersion') }}</th><th>{{ t('customNodes.columns.status') }}</th></tr></thead>
                 <tbody>
                   <tr v-for="dependency in selectedNodePackDependencies" :key="dependency.key">
-                    <td><button v-if="packNames[dependency.nodePackId]" type="button" class="catalog-link" @click="selectNodePack(dependency.nodePackId)">{{ packNames[dependency.nodePackId] }}</button><span v-else>{{ dependency.nodePackId }}</span></td>
+                    <td><button v-if="packNames[dependency.nodePackId]" type="button" class="resource-table__row-action" :title="packNames[dependency.nodePackId]" @click="selectNodePack(dependency.nodePackId)">{{ packNames[dependency.nodePackId] }}</button><span v-else>{{ dependency.nodePackId }}</span></td>
                     <td>{{ dependency.versionRange }}</td>
                     <td>{{ dependency.version ?? '—' }}</td>
                     <td><StatusBadge :tone="dependency.satisfied ? 'success' : dependency.checked ? 'warning' : 'neutral'">{{ dependencyLabel(dependency) }}</StatusBadge></td>
@@ -294,7 +296,7 @@
               <table>
                 <thead><tr><th>{{ t('customNodes.fields.nodePack') }}</th><th>{{ t('customNodes.ui.selectedRange') }}</th><th>{{ t('customNodes.fields.version') }}</th><th>{{ t('customNodes.columns.status') }}</th></tr></thead>
                 <tbody><tr v-for="dependency in reverseDependencies" :key="dependency.key">
-                  <td><button type="button" class="catalog-link" @click="selectNodePack(dependency.pack.id)">{{ dependency.pack.displayName }}</button></td>
+                  <td><button type="button" class="resource-table__row-action" :title="dependency.pack.displayName" @click="selectNodePack(dependency.pack.id)">{{ dependency.pack.displayName }}</button></td>
                   <td>{{ dependency.range }}</td><td>{{ dependency.pack.version }}</td>
                   <td><StatusBadge :tone="dependency.pack.statusTone">{{ dependency.pack.statusLabel }}</StatusBadge></td>
                 </tr></tbody>
@@ -356,14 +358,7 @@
       </div>
       <InlineMessage v-if="validation?.origin === 'diagnostics' && !selectedIssue" class="node-pack-validation"
         :tone="validation.tone" :title="validation.title" :message="validation.message" />
-      <EmptyState
-        v-if="!filteredIssues.length"
-        :title="t(diagnosticIssues.length ? 'customNodes.ui.noMatches' : 'customNodes.messages.noIssuesTitle')"
-      >
-        <Button v-if="diagnosticIssues.length" variant="secondary" @click="search.diagnostics = ''; issueFilter = 'all'">{{ t('customNodes.actions.clearFilters') }}</Button>
-      </EmptyState>
-
-      <div v-else class="resource-table node-diagnostics-workbench__table paginated-table">
+      <div class="resource-table node-diagnostics-workbench__table paginated-table" :class="{ 'node-diagnostics-workbench__table--empty': !filteredIssues.length }" :aria-busy="loading">
         <table>
           <thead>
             <tr>
@@ -374,14 +369,39 @@
             </tr>
           </thead>
           <tbody>
+            <tr v-if="!filteredIssues.length" class="node-diagnostics-empty-row">
+              <td colspan="5">
+                <div class="node-diagnostics-empty" role="status">
+                  <template v-if="loading">
+                    <strong>{{ t('customNodes.ui.loading') }}</strong>
+                  </template>
+                  <template v-else-if="stale.packs">
+                    <strong>{{ t('customNodes.ui.loadFailed') }}</strong>
+                    <small>{{ t('customNodes.ui.lastRead', { time: formatTimestamp(checked.packs) }) }}</small>
+                  </template>
+                  <template v-else-if="diagnosticIssues.length">
+                    <strong>{{ t('customNodes.ui.noMatches') }}</strong>
+                    <Button size="sm" variant="secondary" @click="search.diagnostics = ''; issueFilter = 'all'">{{ t('customNodes.actions.clearFilters') }}</Button>
+                  </template>
+                  <template v-else>
+                    <span class="node-diagnostics-empty__icon"><Check :size="26" aria-hidden="true" /></span>
+                    <strong>{{ t('customNodes.messages.noIssuesTitle') }}</strong>
+                    <small>{{ t('customNodes.ui.scanTime') }} <time :datetime="diagnosticsCheckedAt">{{ formatTimestamp(diagnosticsCheckedAt) }}</time></small>
+                  </template>
+                </div>
+              </td>
+            </tr>
             <tr v-for="issue in pageIssues" :key="issue.id">
               <td><StatusBadge :tone="issue.tone">{{ issue.level }}</StatusBadge></td>
               <td>{{ packNames[issue.packId] || issue.packId || t('customNodes.ui.unknownIssue') }}</td>
               <td>{{ issue.title }}</td>
               <td class="catalog-secondary">{{ formatTimestamp(issue.observedAt) }}</td>
-              <td><button type="button" class="catalog-link" @click="selectedIssue = issue; copyStatus = ''; validation = null">{{ t('customNodes.ui.view') }}</button></td>
+              <td><Button size="sm" variant="ghost" class="ui-button--row-view" @click="selectedIssue = issue; copyStatus = ''; validation = null">{{ t('customNodes.ui.view') }}</Button></td>
             </tr>
           </tbody>
+          <tfoot v-if="!diagnosticIssues.length && !loading && !stale.packs">
+            <tr><td colspan="5">{{ t('customNodes.messages.zeroIssues') }}</td></tr>
+          </tfoot>
         </table>
       </div>
       <PaginationControls v-if="filteredIssues.length" :offset="offsets.diagnostics" :limit="limits.diagnostics" :item-count="pageIssues.length" :total-count="filteredIssues.length"
@@ -430,7 +450,7 @@
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { CircleCheck, Copy, Download, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Upload } from '@lucide/vue'
+import { Check, CircleCheck, Copy, Download, ListFilter, Power, PowerOff, RefreshCw, RotateCcw, Upload } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import type { SupportedLocale } from '@/platform/i18n'
@@ -568,6 +588,7 @@ const pageSection = ref<HTMLElement | null>(null)
 const tabScroll = { nodes: 0, packs: 0, diagnostics: 0 }
 const stale = reactive({ nodes: false, packs: false })
 const checked = reactive({ nodes: '', packs: '' })
+const diagnosticsCheckedAt = computed(() => nodePackStatus.value?.generated_at || checked.packs)
 let readGeneration = 0
 const readKey = computed(() => activeTab.value === 'nodes' ? 'nodes' : 'packs')
 const ready = computed(() => readKey.value === 'nodes' ? !!catalog.value : !!nodePackStatus.value)
@@ -1362,6 +1383,42 @@ function formatListValue(value: unknown): string {
 .custom-node-catalog__table table, .node-pack-workbench__table table, .node-diagnostics-workbench__table table {
   min-width: 0;
 }
+.node-diagnostics-workbench__table--empty .node-diagnostics-empty-row:hover {
+  background: transparent;
+}
+.node-diagnostics-empty-row > td {
+  height: clamp(180px, 48dvh, 480px);
+  vertical-align: middle;
+}
+.node-diagnostics-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.node-diagnostics-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--am-success-surface);
+  color: var(--am-success-icon);
+}
+.node-diagnostics-empty strong {
+  color: var(--am-text-strong);
+  font-size: 16px;
+  font-weight: 600;
+}
+.node-diagnostics-empty small,
+.node-diagnostics-workbench__table tfoot td {
+  color: var(--am-text-muted);
+  font-size: 13px;
+}
+.node-diagnostics-workbench__table tfoot td {
+  border-top: 1px solid var(--am-border);
+}
 .catalog-description {
   display: block;
   color: var(--am-text-muted);
@@ -1401,7 +1458,6 @@ function formatListValue(value: unknown): string {
 .node-pack-dependencies table { width: 100%; min-width: 0; }
 .node-pack-dependencies td, .node-pack-dependencies th { padding: 8px 10px; overflow-wrap: anywhere; }
 .node-pack-dependencies td:first-child { max-width: 185px; }
-.node-pack-dependencies .catalog-link { text-align: start; white-space: normal; }
 .node-detail-panel__section { display: grid; gap: 10px; margin-top: 14px; overflow-wrap: anywhere; }
 .node-detail-panel__section h3 { margin: 4px 0; }
 .node-pack-versions table { width: 100%; min-width: 0; }
@@ -1410,7 +1466,6 @@ function formatListValue(value: unknown): string {
 .node-pack-version-label, .node-pack-version-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .node-pack-version-actions { gap: 4px; }
 .node-pack-version-meta { display: block; margin-top: 3px; color: var(--am-text-muted); font-size: 12px; overflow-wrap: anywhere; }
-.node-pack-version-download { color: var(--am-brand-primary); white-space: nowrap; }
 .node-catalog-inspector__runtime { border: 1px solid var(--am-border); border-radius: 8px; overflow-wrap: anywhere; }
 .node-catalog-inspector__runtime summary {
   display: flex;

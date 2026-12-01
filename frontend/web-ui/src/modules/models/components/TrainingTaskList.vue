@@ -33,7 +33,7 @@
           <tbody>
             <tr v-for="task in visibleTasks" :key="task.task_id">
               <td>
-                <RouterLink :to="detailLocation(selectedTaskType, task.task_id)">
+                <RouterLink class="resource-table__row-action" :to="detailLocation(selectedTaskType, task.task_id)">
                   <strong class="training-list__task-name" :title="task.display_name || task.task_id">{{ task.display_name || task.task_id }}</strong>
                 </RouterLink>
               </td>
@@ -177,7 +177,6 @@ function isFailed(state: string): boolean {
 .resource-table th:nth-child(6) { width:12%; }
 .resource-table th:nth-child(7) { width:12%; }
 .resource-table th:nth-child(8) { width:12%; }
-.resource-table td:first-child a { color:var(--am-text); }
 .resource-table td:nth-child(2) .model-task-list__value,
 .resource-table td:nth-child(3) .model-task-list__value,
 .resource-table td:nth-child(4) .model-task-list__value {

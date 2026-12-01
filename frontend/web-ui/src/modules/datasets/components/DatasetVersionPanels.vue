@@ -155,13 +155,15 @@
               <td>
                 <div class="version-label">
                   <button
-                    class="version-marker"
-                    :class="{ active: isCurrent(version) }"
+                    type="button"
+                    class="resource-table__row-action version-name"
                     :aria-label="label('切换到 v', 'Switch to v') + version.version_number"
                     :aria-pressed="isCurrent(version)"
                     @click="!isCurrent(version) && emit('version', version.dataset_version_id, true)"
-                  />
-                  v{{ version.version_number }}
+                  >
+                    <span class="version-marker" :class="{ active: isCurrent(version) }" aria-hidden="true" />
+                    v{{ version.version_number }}
+                  </button>
                   <small v-if="isCurrent(version)" class="current-tag">{{
                     label('当前', 'Current')
                   }}</small>
@@ -177,19 +179,25 @@
                 {{ referenceLabel(version) }}
               </td>
               <td>
-                <span class="version-row-actions"
-                  ><button
+                <span class="version-row-actions">
+                  <Button
                     v-if="
                       canReadTasks &&
                       (version.task_references?.training ||
                         version.task_references?.evaluation)
                     "
+                    size="sm"
+                    variant="ghost"
+                    class="ui-button--row-view"
                     @click="referenceVersion = version"
                   >
                     {{ label('查看引用', 'References') }}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     v-else
+                    size="sm"
+                    variant="ghost"
+                    class="ui-button--row-view"
                     @click="
                       isCurrent(version)
                         ? emit('samples')
@@ -197,13 +205,15 @@
                     "
                   >
                     {{ text('view') }}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     v-if="canWrite && versionTotal > 1"
+                    size="sm"
+                    variant="ghost"
                     @click="compareWith(version.dataset_version_id)"
                   >
                     {{ label('比较', 'Compare') }}
-                  </button>
+                  </Button>
                   <ResourceMenu
                     v-if="canWrite"
                     :label="label('v' + version.version_number + ' 更多操作', 'More actions for v' + version.version_number)"
@@ -555,21 +565,6 @@ summary {
 .lineage-table :deep(th:nth-child(4)) {
   width: 8%;
 }
-.version-row-actions button {
-  font: inherit;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  color: var(--am-text);
-  padding: 3px 2px;
-}
-.version-row-actions button:first-child,
-.current-tag {
-  color: var(--am-brand-primary);
-}
-.version-row-actions button:hover {
-  text-decoration: underline;
-}
 .version-marker {
   display: inline-block;
   vertical-align: middle;
@@ -578,7 +573,6 @@ summary {
   height: 16px;
   padding: 0;
   flex: none;
-  cursor: pointer;
   background: transparent;
   border-radius: 50%;
 }
@@ -586,10 +580,14 @@ summary {
   border: 4px solid var(--am-brand-primary);
   background: var(--am-surface);
 }
-.version-label {
+.version-label,
+.version-name {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+.version-name {
+  width: auto;
 }
 .lineage-table :deep(td .current-tag) {
   display: inline-block;
@@ -632,7 +630,6 @@ summary {
 .lineage-table :deep(th:first-child) { width: 14%; }
 .lineage-table :deep(th:last-child) { width: 21%; }
 .lineage-table :deep(td:last-child) { overflow: visible; }
-.version-row-actions > button + button { border-left: 1px solid var(--am-border); border-radius: 0; padding-left: 10px; }
 .reference-heading { display: inline-flex; align-items: center; gap: 6px; }
 .reference-heading svg { flex: none; }
 .panel-retry { justify-self: start; }

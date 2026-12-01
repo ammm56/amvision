@@ -35,8 +35,8 @@
       <div class="inf-tasks-table-wrap paginated-table">
         <table class="inf-tasks-table">
           <colgroup>
-            <col style="width:17%" /><col style="width:9%" /><col style="width:21%" />
-            <col style="width:12%" /><col style="width:13%" /><col style="width:17%" /><col style="width:11%" />
+            <col /><col style="width:9%" /><col style="width:21%" />
+            <col style="width:12%" /><col style="width:13%" /><col style="width:17%" /><col class="inf-actions-column" />
           </colgroup>
           <thead>
             <tr>
@@ -51,8 +51,8 @@
           </thead>
           <tbody v-if="pagedRows.length > 0">
             <tr v-for="row in pagedRows" :key="`${row.kind}-${row.id}`">
-              <td class="col-name">
-                <strong :title="row.title">{{ row.title }}</strong>
+              <td>
+                <button type="button" class="resource-table__row-action" :title="row.title" @click="inspectRow(row)">{{ row.title }}</button>
               </td>
               <td class="col-kind">{{ row.kindLabel }}</td>
               <td class="col-deploy">
@@ -78,25 +78,26 @@
               <td class="col-time"><span :title="formatSystemDateTime(row.createdAt)">{{ formatSystemDateTime(row.createdAt) }}</span></td>
               <td class="col-actions">
                 <div class="inf-row-actions">
-                  <button type="button" class="inf-link-action is-primary" @click="inspectRow(row)">
+                  <Button size="sm" variant="ghost" class="ui-button--row-view" @click="inspectRow(row)">
                     查看
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     v-if="row.canCancel"
-                    type="button"
-                    class="inf-link-action is-warn"
+                    size="sm"
+                    variant="ghost"
                     @click="pendingCancelRow = row"
                   >
                     取消
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     v-if="row.canDelete"
-                    type="button"
-                    class="inf-link-action is-danger"
+                    size="sm"
+                    variant="ghost"
+                    class="ui-button--row-danger"
                     @click="pendingDeleteRow = row"
                   >
                     删除
-                  </button>
+                  </Button>
                 </div>
               </td>
             </tr>
@@ -626,7 +627,6 @@ defineExpose({ loadAll })
   background: var(--am-row-hover);
 }
 
-.col-name strong,
 .col-deploy span,
 .col-time span,
 .col-kind,
@@ -639,7 +639,6 @@ defineExpose({ loadAll })
   white-space: nowrap;
 }
 
-.col-name strong { display: block; color: var(--am-text-strong); }
 .col-deploy span, .col-time span { display: block; }
 
 .inf-progress-cell {
@@ -710,37 +709,15 @@ defineExpose({ loadAll })
   color: var(--am-text-muted);
 }
 
-.col-actions {
-  white-space: nowrap;
+.inf-actions-column {
+  width: 124px;
 }
 
 .inf-row-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  column-gap: clamp(4px, 1vw, 12px);
+  gap: 4px;
   white-space: nowrap;
-}
-
-.inf-link-action {
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.inf-link-action.is-primary {
-  color: var(--am-action-primary);
-}
-
-.inf-link-action.is-warn {
-  color: #d97706;
-}
-
-.inf-link-action.is-danger {
-  color: #dc2626;
 }
 
 .inf-tasks-empty {

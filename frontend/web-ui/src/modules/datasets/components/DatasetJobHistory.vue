@@ -20,7 +20,7 @@
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.task_id">
-            <td>{{ operationName(row.operation) }}</td>
+            <td><button type="button" class="resource-table__row-action" @click="view(row)">{{ operationName(row.operation) }}</button></td>
             <td>{{ datasetDate(row.created_at) }}</td>
             <td>
               <StatusBadge
@@ -30,7 +30,7 @@
               />
             </td>
             <td>
-              <Button size="sm" @click="view(row)">{{ text('view') }}</Button>
+              <Button size="sm" variant="ghost" class="ui-button--row-view" @click="view(row)">{{ text('view') }}</Button>
             </td>
           </tr>
         </tbody></ResourceTable

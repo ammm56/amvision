@@ -49,7 +49,7 @@
         </thead>
         <tbody>
           <tr v-for="source in sources" :key="source.trigger_source_id" :class="{ 'is-selected': source.trigger_source_id === detail?.trigger_source_id }">
-            <td><strong class="trigger-source-list__name" :title="sourceName(source)">{{ sourceName(source) }}</strong></td>
+            <td :title="sourceName(source)"><button type="button" class="resource-table__row-action" @click="openDetail(source)"><strong>{{ sourceName(source) }}</strong></button></td>
             <td>{{ kindLabel(source.trigger_kind) }}</td>
             <td>
               <StatusBadge :tone="stateTone(source)" :class="{ 'trigger-source-list__pending': unconfirmed[source.trigger_source_id] }" with-dot>{{ stateLabel(source) }}</StatusBadge>
@@ -669,7 +669,6 @@ onBeforeUnmount(() => {
 .trigger-source-list__filter > :deep(.ui-select) { min-width: 118px; }
 .trigger-source-list__row-actions { display: flex; align-items: center; gap: 4px; }
 .trigger-source-list__row-actions :deep(.ui-button) { flex: none; white-space: nowrap; }
-.trigger-source-list__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trigger-source-list__time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trigger-source-list__previous { display: block; margin-top: 4px; color: var(--am-text-muted); }
 .trigger-source-list__pending :deep(.status-badge__label) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }

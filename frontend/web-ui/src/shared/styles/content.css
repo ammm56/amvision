@@ -311,6 +311,31 @@ input[type='radio']:disabled {
   border-bottom: 0;
 }
 
+.resource-table__row-action {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--am-text-strong);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.resource-table__row-action:hover:not(:disabled) {
+  color: var(--am-action-primary-strong);
+  text-decoration: none;
+}
+
+.resource-table__row-action:disabled {
+  cursor: default;
+}
+
 .summary-grid {
   gap: var(--am-space-md);
 }

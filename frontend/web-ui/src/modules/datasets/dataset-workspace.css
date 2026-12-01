@@ -446,14 +446,6 @@
   justify-content: center;
   gap: 4px;
 }
-.dataset-catalog .dataset-table .ui-button--icon-only {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.dataset-catalog .dataset-table .ui-button--icon-only:hover:not(:disabled) {
-  background: var(--am-hover-surface);
-}
 @media (max-width: 1200px) {
   .dataset-catalog > .dataset-toolbar {
     gap: 10px;

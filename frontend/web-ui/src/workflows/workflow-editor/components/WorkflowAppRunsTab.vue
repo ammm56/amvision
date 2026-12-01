@@ -144,7 +144,7 @@
               :class="{ 'is-selected': selectedRunId === run.workflow_run_id }"
               @click="emit('inspect-run', run)"
             >
-              <td class="runs-nowrap">{{ formatSystemDateTime(run.started_at || run.created_at) }}</td>
+              <td class="runs-nowrap"><button type="button" class="resource-table__row-action" @click.stop="emit('inspect-run', run)">{{ formatSystemDateTime(run.started_at || run.created_at) }}</button></td>
               <td><span class="runs-instance-name" :title="runtimeNameById(run.workflow_runtime_id)">{{ runtimeNameById(run.workflow_runtime_id) }}</span></td>
               <td class="runs-nowrap">{{ versionLabelById(run.workflow_app_version_id) }}</td>
               <td>
@@ -166,9 +166,9 @@
               </td>
               <td class="runs-muted">{{ formatRecordModeLabel(readRunRecordMode(run)) }}</td>
               <td class="col-actions" @click.stop>
-                <button type="button" class="runs-link-btn" @click="emit('inspect-run', run)">
+                <Button size="sm" variant="ghost" class="ui-button--row-view" @click="emit('inspect-run', run)">
                   查看
-                </button>
+                </Button>
               </td>
             </tr>
           </tbody>
@@ -623,23 +623,6 @@ defineExpose({ refresh })
   width: 88px;
   white-space: nowrap;
 }
-
-.runs-link-btn {
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--am-action-primary);
-  cursor: pointer;
-}
-
-.runs-link-btn:hover {
-  color: var(--am-action-primary-hover);
-}
-
-
-
 
 @media (prefers-reduced-motion: reduce) {
   .runs-mini-spinner { animation: none; }

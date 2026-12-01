@@ -5,7 +5,8 @@ import { i18n } from '@/platform/i18n'
 import DetectionEvaluationPanel from '@/modules/models/components/DetectionEvaluationPanel.vue'
 import { listDetectionEvaluations, type DetectionEvaluationTask } from '@/modules/models/services/model-evaluation.service'
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async () => ({
+  RouterLink: (await import('@vue/test-utils')).RouterLinkStub,
   useRoute: () => ({ query: {} }),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))

@@ -10,7 +10,7 @@
       <table><thead><tr><th scope="col">{{ zh ? '文件' : 'File' }}</th><th scope="col">{{ zh ? '状态' : 'Status' }}</th><th scope="col">{{ zh ? '生成时间' : 'Generated' }}</th><th scope="col">{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
         <tbody>
           <tr v-for="row in visible" :key="row.operation_id">
-            <td :title="fileName(row)">{{ fileName(row) }}</td>
+            <td :title="fileName(row)"><button type="button" class="resource-table__row-action" @click="$emit('open', row)">{{ fileName(row) }}</button></td>
             <td><ModelPackageExportStatus :record="row" :zh="zh" /></td>
             <td>{{ row.completed_at ? formatSystemDateTime(row.completed_at, 'minutes') : '—' }}<small v-if="!row.completed_at && row.created_at" class="package-history__time">{{ zh ? '提交' : 'Submitted' }} {{ formatSystemDateTime(row.created_at, 'minutes') }}</small></td>
             <td><div class="package-history__actions">

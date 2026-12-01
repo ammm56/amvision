@@ -86,7 +86,7 @@
               <td class="col-name">
                 <RouterLink
                   :to="detailPath(row.application.application_id)"
-                  class="app-name-link"
+                  class="resource-table__row-action"
                   :title="row.application.display_name || row.application.application_id"
                   @click.stop
                 >
@@ -124,29 +124,26 @@
               <td class="col-time">{{ formatSystemDateTime(row.application.updated_at) }}</td>
               <td class="col-actions" @click.stop>
                 <div class="app-row-actions">
-                  <button
-                    type="button"
-                    class="app-link-btn is-primary"
+                  <Button
+                    size="sm" variant="ghost" class="ui-button--row-view"
                     @click="openDetail(row.application.application_id)"
                   >
                     查看
-                  </button>
-                  <button
-                    type="button"
-                    class="app-link-btn is-primary"
+                  </Button>
+                  <Button
+                    size="sm" variant="ghost" class="ui-button--row-view"
                     @click="openGraphEditor(row.application.application_id)"
                   >
                     图编辑
-                  </button>
-                  <button
-                    type="button"
-                    class="app-more-btn"
+                  </Button>
+                  <Button
+                    size="sm" icon-only
                     :aria-expanded="openMenuAppId === row.application.application_id"
                     aria-label="更多操作"
                     @click="toggleRowMenu($event, row.application.application_id)"
                   >
-                    <MoreHorizontal :size="16" />
-                  </button>
+                    <MoreHorizontal :size="18" />
+                  </Button>
                 </div>
               </td>
             </tr>
@@ -655,16 +652,6 @@ async function refreshPage(): Promise<void> {
   background: var(--am-row-selected);
 }
 
-.app-name-link {
-  color: var(--am-text-strong);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.app-name-link:hover {
-  color: var(--am-action-primary);
-}
-
 .app-muted {
   color: var(--am-text-muted);
 }
@@ -732,41 +719,14 @@ async function refreshPage(): Promise<void> {
 
 .col-actions-th,
 .col-actions {
-  width: 150px;
+  width: 176px;
   white-space: nowrap;
 }
 
 .app-row-actions {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
-}
-
-.app-link-btn {
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--am-action-primary);
-  cursor: pointer;
-}
-
-.app-more-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--am-text);
-  cursor: pointer;
-}
-
-.app-more-btn:hover {
-  background: var(--am-hover-surface);
+  gap: 6px;
 }
 
 .app-list-empty {
@@ -819,7 +779,7 @@ async function refreshPage(): Promise<void> {
 }
 
 .app-row-menu button.is-danger {
-  color: #dc2626;
+  color: var(--am-danger-icon);
 }
 
 .app-delete-block-list {

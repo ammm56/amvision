@@ -22,8 +22,8 @@
             <h3>{{ text('sampleInfo') }}</h3>
             <template v-if="sampleMedia(selected)"><DatasetMediaDetails :key="selected.sample_id" :dataset="workspace.dataset_id" :sample="selected" :media="sampleMedia(selected)!"/><Button @click="emit('sample', selected)">{{ text('view') }}</Button></template>
             <ResourceTable v-else class="dataset-table" :label="text('sampleInfo')"><thead><tr><th style="width:70px">{{ label('内容', 'Content') }}</th><th>{{ label('样本数据', 'Sample data') }}</th><th style="width:92px">{{ text('actions') }}</th></tr></thead><tbody>
-              <tr><td>{{ text('image') }}</td><td :title="selected.file_name">{{ selected.file_name }}<small>{{ selected.width }} × {{ selected.height }} px · {{ selected.split }}</small></td><td><button class="dataset-object-name dataset-structure-link" @click="emit('sample', selected)">{{ label('查看大图', 'View image') }}</button></td></tr>
-              <tr><td>{{ label('标注', 'Annotations') }}</td><td>{{ selected.annotations.length }} {{ text('object') }}<small>{{ typeof workspace.metadata.format_type === 'string' ? workspace.metadata.format_type.toUpperCase() : workspace.task_type }}</small></td><td><button class="dataset-object-name dataset-structure-link" @click="rawOpen = !rawOpen">{{ text('view') }}</button></td></tr>
+              <tr><td>{{ text('image') }}</td><td :title="selected.file_name">{{ selected.file_name }}<small>{{ selected.width }} × {{ selected.height }} px · {{ selected.split }}</small></td><td><Button size="sm" variant="ghost" class="ui-button--row-view" @click="emit('sample', selected)">{{ label('查看大图', 'View image') }}</Button></td></tr>
+              <tr><td>{{ label('标注', 'Annotations') }}</td><td>{{ selected.annotations.length }} {{ text('object') }}<small>{{ typeof workspace.metadata.format_type === 'string' ? workspace.metadata.format_type.toUpperCase() : workspace.task_type }}</small></td><td><Button size="sm" variant="ghost" class="ui-button--row-view" :aria-expanded="rawOpen" @click="rawOpen = !rawOpen">{{ text('view') }}</Button></td></tr>
             </tbody></ResourceTable>
             <pre v-if="rawOpen" class="dataset-json">{{ JSON.stringify(selected.annotations, null, 2) }}</pre>
           </div>
@@ -116,7 +116,6 @@ onBeforeUnmount(() => { generation++; controller.abort() })
 @media(max-width:1200px) { .dataset-sample-structure { grid-template-columns:220px minmax(0,1fr); gap:14px; } .dataset-structure-summary { gap:12px; padding:12px; } }
 .dataset-structure-summary-info :deep(td) { padding:16px 10px; }
 .dataset-structure-summary-info small { display:block; margin-top:8px; color:var(--am-text-muted); font-size:12px; }
-.dataset-structure-link { color:var(--am-brand-primary); }
 .dataset-structure-objects { display:grid; gap:16px; }
 .dataset-structure-objects h3 { line-height:1.7; overflow-wrap:anywhere; }
 .dataset-object-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }

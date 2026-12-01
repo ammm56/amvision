@@ -34,7 +34,7 @@
             <tbody>
               <tr v-for="task in visibleTasks" :key="task.task_id">
                 <td :title="task.source_model_version_id">
-                  <RouterLink :to="detailLocation(task.task_type || selectedTaskType, task.task_id)">
+                  <RouterLink class="resource-table__row-action" :to="detailLocation(task.task_type || selectedTaskType, task.task_id)">
                     <strong class="model-task-list__value">{{ sourceLabel(task) }}</strong>
                   </RouterLink>
                   <small v-if="customTaskName(task)" class="model-task-list__value" :title="customTaskName(task)">{{ customTaskName(task) }}</small>
@@ -142,6 +142,5 @@ function targetPrecision(task: ModelConversionTaskSummary): string {
 .resource-table th:nth-child(4) { width:13%; }
 .resource-table th:nth-child(5) { width:19%; }
 .resource-table th:last-child { width:12%; }
-.resource-table td:first-child a { color:var(--am-text); }
 .resource-table td:first-child small { color:var(--am-text-muted); }
 </style>

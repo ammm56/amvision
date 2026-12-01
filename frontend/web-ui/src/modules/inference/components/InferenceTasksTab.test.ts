@@ -124,19 +124,21 @@ describe('InferenceTasksTab', () => {
 
     expect(wrapper.text()).toContain('零件抽检-1023')
     expect(wrapper.text()).toContain('sample.jpg')
+    await wrapper.get('button[title="零件抽检-1023"]').trigger('click')
+    expect(wrapper.emitted('open-batch')).toEqual([['batch-1']])
 
     await wrapper.find('input[placeholder="搜索任务名称"]').setValue('抽检')
     expect(wrapper.text()).toContain('零件抽检-1023')
     expect(wrapper.text()).not.toContain('sample.jpg')
 
     await wrapper.find('button[aria-label="清空搜索"]').trigger('click')
-    await wrapper.find('.inf-link-action.is-warn').trigger('click')
+    await wrapper.get('.col-actions button:nth-child(2)').trigger('click')
     expect(wrapper.text()).toContain('取消推理任务?')
     await wrapper.findAll('button').find((b) => b.text() === '确认取消')?.trigger('click')
     await flushPromises()
     expect(cancelBatchInferenceTask).toHaveBeenCalledWith('batch-1')
 
-    await wrapper.find('.inf-link-action.is-danger').trigger('click')
+    await wrapper.get('.col-actions .ui-button--row-danger').trigger('click')
     expect(wrapper.text()).toContain('删除推理记录?')
     await wrapper.findAll('button').find((b) => b.text() === '确认删除')?.trigger('click')
     await flushPromises()
