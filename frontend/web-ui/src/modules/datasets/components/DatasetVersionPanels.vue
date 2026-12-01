@@ -130,104 +130,107 @@
       @categories="emit('categories')"
     />
     <template v-else-if="tab === 'lineage'">
-      <ResourceTable
-        class="dataset-table lineage-table"
-        :label="text('versions')"
-      >
-        <thead>
-          <tr>
-            <th>{{ text('version') }}</th>
-            <th>{{ text('source') }}</th>
-            <th>{{ label('图像', 'Images') }}</th>
-            <th>{{ text('object') }}</th>
-            <th>{{ text('created') }}</th>
-            <th><span class="reference-heading">{{ label('引用', 'References') }}<Info :size="14" :aria-label="label('外部引用固定版本，不随最新版本切换。', 'References remain linked to a fixed version.')"><title>{{ label('外部引用固定版本，不随最新版本切换。', 'References remain linked to a fixed version.') }}</title></Info></span></th>
-            <th>{{ text('actions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="version in versions"
-            :key="version.dataset_version_id"
-            :class="{ 'is-selected': isCurrent(version) }"
-          >
-            <td>
-              <div class="version-label">
-                <button
-                  class="version-marker"
-                  :class="{ active: isCurrent(version) }"
-                  :aria-label="label('切换到 v', 'Switch to v') + version.version_number"
-                  :aria-pressed="isCurrent(version)"
-                  @click="!isCurrent(version) && emit('version', version.dataset_version_id, true)"
-                />
-                v{{ version.version_number }}
-                <small v-if="isCurrent(version)" class="current-tag">{{
-                  label('当前', 'Current')
-                }}</small>
-              </div>
-            </td>
-            <td :title="sourceLabel(version)">{{ sourceLabel(version) }}</td>
-            <td>{{ number(version.sample_count) }}</td>
-            <td>{{ number(version.object_count) }}</td>
-            <td :title="datasetDate(version.created_at)">
-              {{ datasetDate(version.created_at) }}
-            </td>
-            <td :title="referenceLabel(version)">
-              {{ referenceLabel(version) }}
-            </td>
-            <td>
-              <span class="version-row-actions"
-                ><button
-                  v-if="
-                    canReadTasks &&
-                    (version.task_references?.training ||
-                      version.task_references?.evaluation)
-                  "
-                  @click="referenceVersion = version"
-                >
-                  {{ label('查看引用', 'References') }}
-                </button>
-                <button
-                  v-else
-                  @click="
-                    isCurrent(version)
-                      ? emit('samples')
-                      : emit('version', version.dataset_version_id)
-                  "
-                >
-                  {{ text('view') }}
-                </button>
-                <button
-                  v-if="canWrite && versionTotal > 1"
-                  @click="compareWith(version.dataset_version_id)"
-                >
-                  {{ label('比较', 'Compare') }}
-                </button>
-                <ResourceMenu
-                  v-if="canWrite"
-                  :label="label('v' + version.version_number + ' 更多操作', 'More actions for v' + version.version_number)"
-                  :items="[
-                    { id: 'samples', label: label('查看样本', 'View samples'), icon: Images },
-                    { id: 'derive', label: label('创建新版本', 'Create version'), icon: Plus },
-                    { id: 'export', label: text('export'), icon: Download },
-                  ]"
-                  @action="versionAction(version, $event)"
-                />
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </ResourceTable>
-      <PaginationControls
-        v-if="versionTotal > 20"
-        :offset="versionOffset"
-        :limit="20"
-        :item-count="versions.length"
-        :total-count="versionTotal"
-        :disabled="loading"
-        @previous="pageVersions(-20)"
-        @next="pageVersions(20)"
-      />
+      <div class="paged-list">
+        <ResourceTable
+          class="dataset-table lineage-table"
+          :label="text('versions')"
+        >
+          <thead>
+            <tr>
+              <th>{{ text('version') }}</th>
+              <th>{{ text('source') }}</th>
+              <th>{{ label('图像', 'Images') }}</th>
+              <th>{{ text('object') }}</th>
+              <th>{{ text('created') }}</th>
+              <th><span class="reference-heading">{{ label('引用', 'References') }}<Info :size="14" :aria-label="label('外部引用固定版本，不随最新版本切换。', 'References remain linked to a fixed version.')"><title>{{ label('外部引用固定版本，不随最新版本切换。', 'References remain linked to a fixed version.') }}</title></Info></span></th>
+              <th>{{ text('actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="version in versions"
+              :key="version.dataset_version_id"
+              :class="{ 'is-selected': isCurrent(version) }"
+            >
+              <td>
+                <div class="version-label">
+                  <button
+                    class="version-marker"
+                    :class="{ active: isCurrent(version) }"
+                    :aria-label="label('切换到 v', 'Switch to v') + version.version_number"
+                    :aria-pressed="isCurrent(version)"
+                    @click="!isCurrent(version) && emit('version', version.dataset_version_id, true)"
+                  />
+                  v{{ version.version_number }}
+                  <small v-if="isCurrent(version)" class="current-tag">{{
+                    label('当前', 'Current')
+                  }}</small>
+                </div>
+              </td>
+              <td :title="sourceLabel(version)">{{ sourceLabel(version) }}</td>
+              <td>{{ number(version.sample_count) }}</td>
+              <td>{{ number(version.object_count) }}</td>
+              <td :title="datasetDate(version.created_at)">
+                {{ datasetDate(version.created_at) }}
+              </td>
+              <td :title="referenceLabel(version)">
+                {{ referenceLabel(version) }}
+              </td>
+              <td>
+                <span class="version-row-actions"
+                  ><button
+                    v-if="
+                      canReadTasks &&
+                      (version.task_references?.training ||
+                        version.task_references?.evaluation)
+                    "
+                    @click="referenceVersion = version"
+                  >
+                    {{ label('查看引用', 'References') }}
+                  </button>
+                  <button
+                    v-else
+                    @click="
+                      isCurrent(version)
+                        ? emit('samples')
+                        : emit('version', version.dataset_version_id)
+                    "
+                  >
+                    {{ text('view') }}
+                  </button>
+                  <button
+                    v-if="canWrite && versionTotal > 1"
+                    @click="compareWith(version.dataset_version_id)"
+                  >
+                    {{ label('比较', 'Compare') }}
+                  </button>
+                  <ResourceMenu
+                    v-if="canWrite"
+                    :label="label('v' + version.version_number + ' 更多操作', 'More actions for v' + version.version_number)"
+                    :items="[
+                      { id: 'samples', label: label('查看样本', 'View samples'), icon: Images },
+                      { id: 'derive', label: label('创建新版本', 'Create version'), icon: Plus },
+                      { id: 'export', label: text('export'), icon: Download },
+                    ]"
+                    @action="versionAction(version, $event)"
+                  />
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </ResourceTable>
+        <PaginationControls
+          v-if="versions.length || versionOffset > 0"
+          :offset="versionOffset"
+          :limit="versionLimit"
+          :item-count="versions.length"
+          :total-count="versionTotal"
+          :disabled="loading"
+          @previous="pageVersions(-versionLimit)"
+          @next="pageVersions(versionLimit)"
+          @go="pageVersions($event - versionOffset)" @update:limit="versionLimit = $event; pageVersions(-versionOffset)"
+        />
+      </div>
       <DatasetVersionReferences
         v-if="referenceVersion"
         :dataset-id="workspace.dataset_id"
@@ -346,6 +349,7 @@ const splits = ['train', 'val', 'test'],
   categories = ref<CategoryStatistic[]>([]),
   versions = ref<DatasetVersion[]>([]),
   versionOffset = ref(0),
+  versionLimit = ref(20),
   versionTotal = ref(0)
 const structureVisited = ref(false),
   structureMode = ref('files'),
@@ -407,7 +411,7 @@ async function load() {
   const id = ++generation
   loading.value = false
   error.value = ''
-  const key = `${props.tab}:${versionOffset.value}`
+  const key = `${props.tab}:${versionOffset.value}:${versionLimit.value}`
   if (
     !['categories', 'lineage'].includes(props.tab) ||
     (props.tab !== 'lineage' && loaded.has(key))
@@ -434,7 +438,7 @@ async function load() {
           project_id: w.project_id,
           dataset_id: w.dataset_id,
           offset: versionOffset.value,
-          limit: 20,
+          limit: versionLimit.value,
           include_references: 1,
         },
         controller.signal,

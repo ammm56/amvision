@@ -416,6 +416,12 @@ class TriggerSourceSupervisor(WorkflowTriggerEventHandler):
         adapter_health = state.adapter.get_health(
             trigger_source_id=normalized_trigger_source_id
         )
+        if adapter_health.get("stop_completed") is True:
+            with self._lock:
+                if self._states.get(normalized_trigger_source_id) is state:
+                    state.adapter.stop(trigger_source_id=normalized_trigger_source_id)
+                    self._states.pop(normalized_trigger_source_id, None)
+            return {"managed": False, "trigger_source_id": normalized_trigger_source_id}
         return {
             "managed": True,
             "trigger_source_id": normalized_trigger_source_id,

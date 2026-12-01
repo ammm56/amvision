@@ -948,7 +948,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(12)
     expect(wrapper.find('.pagination-controls').exists()).toBe(true)
 
-    const selectTrigger = wrapper.get('.deployment-list-pagination .ui-select__button')
+    const selectTrigger = wrapper.get('.pagination-controls button[aria-label="每页条数"]')
     await selectTrigger.trigger('click')
     await nextTick()
     const option5 = Array.from(document.body.querySelectorAll('.ui-select__option')).find(el => el.textContent?.includes('5 条/页')) as HTMLElement
@@ -967,9 +967,15 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(5)
     expect(wrapper.find('tbody tr').text()).toContain('部署-06')
 
-    const prevButton = Array.from(wrapper.findAll('.pagination-controls__buttons button')).find(btn => btn.text().includes('上一页'))!
-    await prevButton.trigger('click')
+    await selectTrigger.trigger('click')
     await nextTick()
+    const option10 = Array.from(document.body.querySelectorAll<HTMLElement>('.ui-select__option'))
+      .find(el => el.textContent?.trim() === '10 条/页')
+    expect(option10).toBeDefined()
+    option10?.click()
+    await nextTick()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(10)
+    expect(wrapper.get('.pagination-controls [aria-current="page"]').text()).toBe('1')
     expect(wrapper.find('tbody tr').text()).toContain('部署-01')
   })
 

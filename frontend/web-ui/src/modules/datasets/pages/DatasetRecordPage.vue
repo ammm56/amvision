@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !detail" />
   <section
     class="dataset-workspace dataset-record"
     :class="{ 'dataset-record--export': !importing, 'dataset-record--import': importing }"
@@ -34,7 +35,6 @@
       </div>
     </div>
     <InlineError v-if="error" :message="error" />
-    <div v-if="!detail && loading" role="status">{{ text('loading') }}</div>
     <template v-if="detail">
       <div class="dataset-record-heading">
         <strong v-if="exportDetail" class="dataset-record-subject">{{ name }} · {{ datasetFormatLabel(exportDetail.format_id) }}</strong>
@@ -435,7 +435,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { useRoute, useRouter } from 'vue-router'

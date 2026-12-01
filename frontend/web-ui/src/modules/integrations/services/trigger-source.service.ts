@@ -42,6 +42,17 @@ export interface WorkflowTriggerSource {
   metadata: WorkflowJsonObject
   created_at: string
   updated_at: string
+  runtime_summary?: {
+    application_id: string
+    display_name: string
+    observed_state: string
+  } | null
+  runtime_reference_state?: 'present' | 'missing' | 'unavailable' | null
+  protocol_available?: boolean | null
+  application_summary?: {
+    application_id: string
+    display_name: string
+  } | null
 }
 
 export interface WorkflowTriggerSourceHealthSummary {
@@ -80,6 +91,7 @@ export interface WorkflowTriggerSourceCreateInput {
   displayName: string
   triggerKind: string
   workflowRuntimeId: string
+  expectedRuntimeRevisionId?: string
   submitMode: string
   enabled?: boolean
   transportConfig?: WorkflowJsonObject
@@ -95,6 +107,45 @@ export interface WorkflowTriggerSourceCreateInput {
   metadata?: WorkflowJsonObject
 }
 
+export interface TriggerConfigurationUpdate {
+  expected_updated_at: string
+  expected_runtime_revision_id: string
+  workflow_runtime_id?: string
+  operation_id: string
+  display_name: string
+  transport_config: WorkflowJsonObject
+  input_binding_mapping: Record<string, InputBindingMappingItem>
+  result_mapping: TriggerResultMapping
+  default_execution_metadata: WorkflowJsonObject
+  result_mode: string
+  reply_timeout_seconds: number | null
+  rescan_confirmed: boolean
+}
+
+export type ScanProgressAction = 'restore' | 'rescan'
+
+export interface DirectoryPollProgress {
+  state: 'initial' | 'ready' | 'missing' | 'invalid' | 'incompatible' | 'disabled'
+  updated_at: string
+  enabled: boolean
+  confirmed_stopped: boolean
+  scanning: boolean
+  last_scan: {
+    last_scan_at: string
+    last_visible_count: number
+    last_new_candidate_count: number
+    last_batch_file_count: number
+  } | null
+  last_error: string | null
+  checkpoint_path?: string | null
+  checkpoint_sequence?: number | null
+  checkpoint_from_backup?: boolean
+  recorded_count: number | null
+  checkpoint_updated_at: string | null
+  restore_available: boolean
+  operation: { action: ScanProgressAction; operation_id: string } | null
+}
+
 export interface WorkflowTriggerSourceStatusRefreshResult {
   items: WorkflowTriggerSource[]
   healthByTriggerSourceId: Record<string, WorkflowTriggerSourceHealth>
@@ -106,6 +157,12 @@ export interface WorkflowTriggerSourceListQuery {
   workflowRuntimeId?: string
   offset?: number
   limit?: number
+  search?: string
+  triggerKind?: string
+  observedState?: string
+  includeReferences?: boolean
+  liveTriggerTimes?: boolean
+  signal?: AbortSignal
 }
 
 function encodePathPart(value: string): string {
@@ -114,9 +171,15 @@ function encodePathPart(value: string): string {
 
 export async function listWorkflowTriggerSources(query: WorkflowTriggerSourceListQuery): Promise<PaginatedResult<WorkflowTriggerSource>> {
   const { payload, headers } = await apiRequestWithHeaders<WorkflowTriggerSource[]>('/workflows/trigger-sources', {
+    signal: query.signal,
     query: {
       project_id: query.projectId,
       ...(query.workflowRuntimeId ? { workflow_runtime_id: query.workflowRuntimeId } : {}),
+      search: query.search || undefined,
+      trigger_kind: query.triggerKind || undefined,
+      observed_state: query.observedState || undefined,
+      include_references: query.includeReferences,
+      live_trigger_times: query.liveTriggerTimes,
       offset: query.offset ?? 0,
       limit: query.limit ?? 100,
     },
@@ -144,19 +207,64 @@ export async function listAllWorkflowTriggerSourcesForRuntime(
   return sources
 }
 
-export async function getWorkflowTriggerSource(triggerSourceId: string): Promise<WorkflowTriggerSource> {
-  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`)
+export async function getWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`, { signal })
 }
 
-export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCreateInput): Promise<WorkflowTriggerSource> {
+export function updateTriggerConfiguration(id: string, body: TriggerConfigurationUpdate, signal: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest(`/workflows/trigger-sources/${encodePathPart(id)}/configuration`, { method: 'PATCH', body, signal })
+}
+
+export function getDirectoryPollProgress(id: string, signal: AbortSignal): Promise<DirectoryPollProgress> {
+  return apiRequest(`/workflows/trigger-sources/${encodePathPart(id)}/scan-progress`, { signal })
+}
+
+export function changeDirectoryPollProgress(
+  id: string, action: ScanProgressAction, expectedUpdatedAt: string, operationId: string, signal: AbortSignal,
+): Promise<DirectoryPollProgress> {
+  return apiRequest(`/workflows/trigger-sources/${encodePathPart(id)}/scan-progress`, {
+    method: 'POST', body: { action, expected_updated_at: expectedUpdatedAt, operation_id: operationId }, signal,
+  })
+}
+
+export interface WorkflowTriggerCapabilities {
+  trigger_kinds: string[]
+  zeromq_image_ref: boolean
+}
+
+export function getWorkflowTriggerCapabilities(projectId: string): Promise<WorkflowTriggerCapabilities> {
+  return apiRequest('/workflows/trigger-sources/configuration/capabilities', { query: { project_id: projectId } })
+}
+
+export function resolveTriggerCreation(
+  projectId: string, sourceId: string, requestId: string, signal: AbortSignal,
+): Promise<{ state: 'created' | 'not_created' | 'removed'; checked_at: string; source: WorkflowTriggerSource | null }> {
+  return apiRequest('/workflows/trigger-sources/configuration/creation-result', {
+    method: 'POST', body: { project_id: projectId, trigger_source_id: sourceId, creation_request_id: requestId }, signal,
+  })
+}
+
+export type TriggerDirectoryState = 'available' | 'invalid' | 'missing' | 'denied' | 'unavailable'
+
+export function checkTriggerDirectory(
+  projectId: string, directoryPath: string, signal: AbortSignal,
+): Promise<{ state: TriggerDirectoryState; directory_path: string }> {
+  return apiRequest('/workflows/trigger-sources/configuration/directory-check', {
+    method: 'POST', body: { project_id: projectId, directory_path: directoryPath }, signal,
+  })
+}
+
+export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCreateInput, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
   return apiRequest<WorkflowTriggerSource>('/workflows/trigger-sources', {
     method: 'POST',
+    signal,
     body: {
       trigger_source_id: input.triggerSourceId,
       project_id: input.projectId,
       display_name: input.displayName,
       trigger_kind: input.triggerKind,
       workflow_runtime_id: input.workflowRuntimeId,
+      expected_runtime_revision_id: input.expectedRuntimeRevisionId,
       submit_mode: input.submitMode,
       enabled: input.enabled ?? false,
       transport_config: input.transportConfig ?? {},
@@ -174,20 +282,22 @@ export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCr
   })
 }
 
-export async function enableWorkflowTriggerSource(triggerSourceId: string): Promise<WorkflowTriggerSource> {
-  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/enable`, { method: 'POST' })
+export async function enableWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/enable`, { method: 'POST', signal })
 }
 
-export async function disableWorkflowTriggerSource(triggerSourceId: string): Promise<WorkflowTriggerSource> {
-  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/disable`, { method: 'POST' })
+export async function disableWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSource> {
+  return apiRequest<WorkflowTriggerSource>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/disable`, { method: 'POST', signal })
 }
 
-export async function deleteWorkflowTriggerSource(triggerSourceId: string): Promise<void> {
-  return apiRequest<void>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}`, { method: 'DELETE', responseType: 'void' })
+export async function deleteWorkflowTriggerSource(triggerSourceId: string, signal?: AbortSignal): Promise<void> {
+  return apiRequest<void>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/stopped`, {
+    method: 'DELETE', responseType: 'void', signal,
+  })
 }
 
-export async function getWorkflowTriggerSourceHealth(triggerSourceId: string): Promise<WorkflowTriggerSourceHealth> {
-  return apiRequest<WorkflowTriggerSourceHealth>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/health`)
+export async function getWorkflowTriggerSourceHealth(triggerSourceId: string, signal?: AbortSignal): Promise<WorkflowTriggerSourceHealth> {
+  return apiRequest<WorkflowTriggerSourceHealth>(`/workflows/trigger-sources/${encodePathPart(triggerSourceId)}/health`, { signal })
 }
 
 /** 主动读取 TriggerSource 适配器状态；刷新失败项显式标为 unknown，避免沿用过期状态。 */

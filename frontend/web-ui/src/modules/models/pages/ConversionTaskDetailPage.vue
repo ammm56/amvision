@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="!task && loading" />
   <section class="page-stack conversion-detail model-workspace">
     <PageHeader :title="detailTitle">
       <template #heading>
@@ -40,8 +41,6 @@
 
     <InlineError v-if="!failureDetails" :message="reportError" />
     <InlineError :message="errorMessage" />
-    <LoadingPanel v-if="!task && loading" compact :title="label('正在加载转换详情', 'Loading conversion details')" />
-
     <dl v-if="task" class="conversion-terminal-summary">
       <div><dt>{{ label('来源模型', 'Source model') }}</dt><dd><Box :size="16" />{{ terminalSourceName }}</dd></div>
       <div v-if="failureDetails"><dt>{{ label('参考运行时', 'Reference runtime') }}</dt><dd>{{ failureDetails.source_runtime }}</dd></div>
@@ -275,7 +274,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
 import { computed, ref, watch } from 'vue'
 import { Activity, ArrowLeft, Box, Check, CircleAlert, Copy, Database, Download, FileCode, FileText, LoaderCircle, Monitor, RefreshCw, ScrollText, SlidersHorizontal, Trash2, X } from '@lucide/vue'
@@ -303,7 +303,6 @@ import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
-import LoadingPanel from '@/shared/ui/feedback/LoadingPanel.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import PageHeader from '@/shared/ui/layout/PageHeader.vue'

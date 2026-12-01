@@ -1,5 +1,5 @@
 <template>
-  <section class="runs-card">
+  <section class="runs-card paged-workbench__region">
     <!-- Filter bar -->
     <div class="runs-toolbar">
       <div class="runs-filters">
@@ -53,24 +53,7 @@
       </div>
 
       <div class="runs-toolbar__right">
-        <div class="runs-search">
-          <Search :size="14" />
-          <input
-            v-model="searchQuery"
-            type="search"
-            maxlength="200"
-            placeholder="搜索执行编号"
-            aria-label="搜索执行编号"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            aria-label="清空执行编号搜索"
-            @click="searchQuery = ''"
-          >
-            <X :size="13" />
-          </button>
-        </div>
+        <SearchField v-model="searchQuery" class="runs-search" maxlength="200" placeholder="搜索执行编号" aria-label="搜索执行编号" clear-label="清空执行编号搜索" />
 
         <Button
           variant="secondary"
@@ -140,8 +123,8 @@
     </div>
 
     <!-- Table -->
-    <template v-else>
-      <div class="runs-table-wrap">
+    <div v-else class="paged-list">
+      <div class="runs-table-wrap paginated-table">
         <table class="runs-table">
           <thead>
             <tr>
@@ -192,40 +175,30 @@
         </table>
       </div>
 
-      <div class="runs-pagination">
-        <div class="runs-page-meta">
-          <SelectField
-            fit-options
-            floating
-            :model-value="String(limit)"
-            :options="pageSizeOptions"
-            aria-label="每页显示条数"
-            @update:model-value="onPageSizeChange"
-          />
-        </div>
-        <PaginationControls
-          numbered
-          :offset="offset"
-          :limit="limit"
-          :item-count="rawRuns.length"
-          :total-count="backendTotalCount"
-          :has-more="backendHasMore"
-          @previous="goToOffset(Math.max(0, offset - limit))"
-          @next="goToOffset(offset + limit)"
-          @go="goToOffset"
-        />
-      </div>
-    </template>
+      <PaginationControls
+        @update:limit="onPageSizeChange"
+        :disabled="loading"
+        :offset="offset"
+        :limit="limit"
+        :item-count="rawRuns.length"
+        :total-count="backendTotalCount"
+        :has-more="backendHasMore"
+        @previous="goToOffset(Math.max(0, offset - limit))"
+        @next="goToOffset(offset + limit)"
+        @go="goToOffset"
+      />
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { RefreshCw, Search, X } from '@lucide/vue'
+import { RefreshCw } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { getErrorMessage } from '@/shared/api/error'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
@@ -301,11 +274,7 @@ const timeFilterOptions = [
   { value: '30d', label: '近 30 天' },
 ]
 
-const pageSizeOptions = [
-  { value: '10', label: '10 条/页' },
-  { value: '20', label: '20 条/页' },
-  { value: '50', label: '50 条/页' },
-]
+
 
 const selectedFilterRuntime = computed(
   () => props.runtimes.find((rt) => rt.workflow_runtime_id === filterRuntimeId.value) ?? null,
@@ -492,51 +461,7 @@ defineExpose({ refresh })
   margin-inline-start: auto;
 }
 
-.runs-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: clamp(144px, 17vw, 210px);
-  max-width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-input);
-  color: var(--am-text-muted);
-}
-
-.runs-search:focus-within {
-  border-color: var(--am-input-focus-ring);
-  box-shadow: inset 0 0 0 1px var(--am-input-focus-ring);
-}
-
-.runs-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-  color: var(--am-text-strong);
-  font-size: 13px;
-}
-
-.runs-search input:focus-visible {
-  border-color: transparent;
-  outline: none;
-  box-shadow: none;
-}
-
-.runs-search input::-webkit-search-cancel-button { display: none; }
-
-.runs-search button {
-  border: none;
-  background: transparent;
-  color: var(--am-text-muted);
-  cursor: pointer;
-  padding: 2px;
-}
+.runs-search { width: clamp(144px, 17vw, 210px); max-width: 100%; }
 
 .runs-context-bar {
   display: flex;
@@ -713,28 +638,8 @@ defineExpose({ refresh })
   color: var(--am-action-primary-hover);
 }
 
-.runs-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--am-border);
-}
 
-.runs-page-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
 
-.runs-pagination :deep(.pagination-controls) {
-  border: none;
-  padding: 0;
-  background: transparent;
-  flex: 1;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .runs-mini-spinner { animation: none; }

@@ -1,1532 +1,689 @@
 <template>
-  <section class="page-stack">
-    <PageHeader :title="t('triggerSources.title')">
-      <template #actions>
-        <ButtonLink v-if="selectedRuntime" :to="appDetailPath">
-          <Workflow :size="16" />
-          {{ t('triggerSources.actions.backToApp') }}
-        </ButtonLink>
-        <Button variant="secondary" :disabled="loading" :loading="loading" @click="loadPage">
-          <RefreshCw :size="16" />
-          {{ t('common.refresh') }}
-        </Button>
+  <PageLoading v-if="!showCreate && loading && !listCheckedAt" />
+  <TriggerSourceCreatePage
+    v-if="showCreate"
+    :key="editId || 'create'"
+    :runtime-id="queryValue('runtime_id')"
+    :application-id="queryValue('application_id')"
+    :edit-id="editId"
+    @cancel="leaveCreate"
+    @created="onCreated"
+    @view-source="viewCreatedSource"
+  />
+  <section v-else class="trigger-source-list page-stack paged-workbench" :aria-label="t('triggerSources.title')">
+    <ListToolbar class="trigger-source-list__toolbar">
+      <template #search>
+        <SearchField v-model="search" maxlength="200" :aria-label="label('search')" :placeholder="label('search')" />
       </template>
-    </PageHeader>
+      <label class="trigger-source-list__filter">
+        <span>{{ t('triggerSources.fields.kind') }}</span>
+        <SelectField v-model="kind" floating :options="kindOptions" :aria-label="t('triggerSources.fields.kind')" />
+      </label>
+      <label class="trigger-source-list__filter">
+        <span>{{ t('triggerSources.fields.state') }}</span>
+        <SelectField v-model="state" floating :options="stateOptions" :aria-label="t('triggerSources.fields.state')" />
+      </label>
+      <Button :loading="loading" :variant="listStale ? 'primary' : 'secondary'" @click="refresh">
+        <RefreshCw :size="16" />{{ listStale ? aftercare('reconnect') : t('common.refresh') }}
+      </Button>
+      <Button v-if="canWrite" :variant="listStale ? 'secondary' : 'primary'" :disabled="!projectId || listStale" @click="openCreate">
+        <Plus :size="16" />{{ label('create') }}
+      </Button>
+    </ListToolbar>
 
-    <InlineError :message="errorMessage" />
-    <InlineMessage v-if="statusMessage" tone="success" :message="statusMessage" />
+    <InlineMessage v-if="listStale" tone="warning" :title="aftercare('offline')" :message="listCheckedAt ? aftercare('cachedAt', { time: formatSystemDateTime(listCheckedAt) }) : aftercare('noCache')" />
+    <InlineMessage v-else-if="!canWrite" :message="aftercare('readOnly')" />
+    <InlineError :message="listStale ? null : errorMessage" />
+    <InlineMessage v-if="successMessage" tone="success" :message="successMessage" />
 
-    <form class="form-panel" @submit.prevent="submitTriggerSource">
-      <div class="section-heading">
-        <div>
-          <h2>{{ t('triggerSources.createTitle') }}</h2>
-        </div>
-        <Button variant="primary" type="submit" :disabled="saving || !selectedRuntime" :loading="saving">
-          <Save :size="16" />
-          {{ t('triggerSources.actions.create') }}
-        </Button>
-      </div>
-
-      <EmptyState
-        v-if="runtimes.length === 0"
-        class="trigger-source-runtime-empty"
-        :title="t('triggerSources.emptyRuntimeTitle')"
-        :description="t('triggerSources.emptyRuntimeDescription')"
-      />
-
-      <template v-else>
-        <div class="form-grid">
-          <label class="field field--wide">
-            <span>{{ t('triggerSources.fields.runtimeInstance') }}</span>
-            <SelectField :model-value="selectedRuntimeId" :options="runtimeOptions" :placeholder="t('triggerSources.placeholders.selectRuntime')" @update:model-value="selectRuntime" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.protocolTemplate') }}</span>
-            <SelectField :model-value="protocolTemplateId" :options="protocolTemplateOptions" @update:model-value="selectProtocolTemplate" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.enableAfterCreate') }}</span>
-            <SelectField :model-value="enableAfterCreate" :options="enableAfterCreateOptions" @update:model-value="setEnableAfterCreate" />
-          </label>
-        </div>
-
-        <div v-if="selectedRuntime" class="summary-grid">
-          <div>
-            <span>{{ t('triggerSources.fields.runtime') }}</span>
-            <strong>{{ selectedRuntime.workflow_runtime_id }}</strong>
-          </div>
-          <div>
-            <span>{{ t('triggerSources.fields.application') }}</span>
-            <strong>{{ selectedRuntime.application_id }}</strong>
-          </div>
-          <div>
-            <span>{{ t('triggerSources.fields.state') }}</span>
-            <strong>{{ selectedRuntime.desired_state }} / {{ selectedRuntime.observed_state }}</strong>
-          </div>
-          <div>
-            <span>{{ t('triggerSources.fields.bindings') }}</span>
-            <strong>{{ appInputBindings.length }} {{ t('triggerSources.values.input') }} / {{ appOutputBindings.length }} {{ t('triggerSources.values.output') }}</strong>
-          </div>
-        </div>
-
-        <div class="form-grid">
-          <label class="field">
-            <span>{{ t('triggerSources.fields.triggerSourceId') }}</span>
-            <input v-model="triggerSourceId" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.displayName') }}</span>
-            <input v-model="displayName" />
-          </label>
-          <label v-if="selectedProtocolTemplate.requiresEndpoint" class="field">
-            <span>{{ t(selectedProtocolTemplate.endpointLabelKey) }}</span>
-            <input v-model="endpoint" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field field--wide">
-            <span>{{ t('triggerSources.fields.directoryPath') }}</span>
-            <input v-model="directoryPath" placeholder="W:\\results" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.recursive') }}</span>
-            <SelectField :model-value="directoryRecursive" :options="booleanOptions" @update:model-value="directoryRecursive = selectValueToBooleanString($event)" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.includeHidden') }}</span>
-            <SelectField :model-value="directoryIncludeHidden" :options="booleanOptions" @update:model-value="directoryIncludeHidden = selectValueToBooleanString($event)" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.globPattern') }}</span>
-            <input v-model="directoryGlobPattern" placeholder="*" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field">
-            <span>{{ t('triggerSources.fields.extensions') }}</span>
-            <input v-model="directoryExtensions" placeholder=".jpg, .png, .json" />
-          </label>
-          <label v-if="isDirectoryWatch" class="field field--wide">
-            <span>{{ t('triggerSources.fields.eventTypes') }}</span>
-            <MultiSelect :model-value="directoryEventTypes" :options="directoryEventTypeOptions" @update:model-value="directoryEventTypes = $event" />
-          </label>
-          <label class="field">
-            <span>{{ t('triggerSources.fields.resultBindings') }}</span>
-            <MultiSelect
-              :model-value="resultBindings"
-              :options="resultBindingOptions"
-              :placeholder="resultBindingOptions.length === 0 ? t('triggerSources.values.none') : undefined"
-              :disabled="resultBindingOptions.length === 0"
-              @update:model-value="setResultBindings"
-            />
-          </label>
-        </div>
-
-        <div v-if="!isDirectoryWatch" class="trigger-source-inference">
-          <div class="section-heading">
-            <div>
-              <h2>{{ t('triggerSources.inferenceTitle') }}</h2>
-            </div>
-            <StatusBadge tone="brand">{{ protocolTemplateDisplayName(selectedProtocolTemplate) }}</StatusBadge>
-          </div>
-          <div class="summary-grid">
-            <div>
-              <span>{{ t('triggerSources.fields.imageInput') }}</span>
-              <strong>{{ inferredImageBindingText }}</strong>
-            </div>
-            <div>
-              <span>{{ t('triggerSources.fields.requestParameters') }}</span>
-              <strong>{{ inferredRequestBinding?.binding_id ?? t('triggerSources.values.notFound') }}</strong>
-            </div>
-            <div>
-              <span>{{ t('triggerSources.fields.httpReceipt') }}</span>
-              <strong>{{ resultBindingDeliverySummary || t('triggerSources.values.notFound') }}</strong>
-            </div>
-            <div>
-              <span>{{ t('triggerSources.fields.submitAndAck') }}</span>
-              <strong>{{ submitMode }} / {{ ackPolicy }}</strong>
-            </div>
-          </div>
-        </div>
-
-        <div v-else class="trigger-source-inference">
-          <div class="section-heading">
-            <div><h2>{{ t('triggerSources.directorySummaryTitle') }}</h2></div>
-            <StatusBadge tone="brand">{{ protocolTemplateDisplayName(selectedProtocolTemplate) }}</StatusBadge>
-          </div>
-          <div class="summary-grid">
-            <div><span>{{ t('triggerSources.fields.directory') }}</span><strong>{{ directoryPath || '-' }}</strong></div>
-            <div><span>{{ t('triggerSources.fields.fileFilter') }}</span><strong>{{ directoryGlobPattern }} / {{ directoryExtensions || '*' }}</strong></div>
-            <div><span>{{ t('triggerSources.fields.eventTypes') }}</span><strong>{{ directoryEventTypes.join(' / ') }}</strong></div>
-            <div><span>{{ t('triggerSources.fields.intervalAndSamples') }}</span><strong>{{ directoryMinTriggerIntervalSeconds }}s / {{ directoryEventSampleLimit }}</strong></div>
-          </div>
-        </div>
-
-        <details class="trigger-source-advanced">
-          <summary class="section-heading trigger-source-advanced__summary">
-            <strong>{{ t('triggerSources.advancedTitle') }}</strong>
-            <Settings2 :size="16" />
-          </summary>
-
-          <div class="trigger-source-advanced__content">
-            <div class="form-grid">
-              <label class="field">
-                <span>{{ t('triggerSources.fields.submitMode') }}</span>
-                <SelectField :model-value="submitMode" :options="submitModeOptions" :disabled="selectedProtocolTemplate.triggerKind === 'local-shared-memory' || isDirectoryWatch" @update:model-value="setSubmitMode" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.resultMode') }}</span>
-                <SelectField :model-value="resultMode" :options="resultModeOptions" :disabled="selectedProtocolTemplate.triggerKind === 'local-shared-memory' || isDirectoryWatch" @update:model-value="setResultMode" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.ackPolicy') }}</span>
-                <SelectField :model-value="ackPolicy" :options="ackPolicyOptions" :disabled="selectedProtocolTemplate.triggerKind === 'local-shared-memory' || isDirectoryWatch" @update:model-value="setAckPolicy" />
-              </label>
-              <label v-if="!isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.replyTimeoutSeconds') }}</span>
-                <input v-model="replyTimeoutSeconds" inputmode="numeric" :placeholder="t('triggerSources.placeholders.emptyDefault')" />
-              </label>
-              <label v-if="!isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.debounceWindowMs') }}</span>
-                <input v-model="debounceWindowMs" inputmode="numeric" :placeholder="t('triggerSources.placeholders.emptyDisabled')" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.minTriggerIntervalSeconds') }}</span>
-                <input v-model="directoryMinTriggerIntervalSeconds" inputmode="decimal" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.eventSampleLimit') }}</span>
-                <input v-model="directoryEventSampleLimit" inputmode="numeric" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.forcePolling') }}</span>
-                <SelectField :model-value="directoryForcePolling" :options="forcePollingOptions" @update:model-value="directoryForcePolling = selectValueToString($event)" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.pollDelayMs') }}</span>
-                <input v-model="directoryPollDelayMs" inputmode="numeric" :disabled="directoryForcePolling !== 'true'" />
-              </label>
-              <label v-if="isDirectoryWatch" class="field">
-                <span>{{ t('triggerSources.fields.ignorePermissionDenied') }}</span>
-                <SelectField :model-value="directoryIgnorePermissionDenied" :options="booleanOptions" @update:model-value="directoryIgnorePermissionDenied = selectValueToBooleanString($event)" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.idempotencyKeyPath') }}</span>
-                <input v-model="idempotencyKeyPath" placeholder="payload.request_id" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.workflowRunRecord') }}</span>
-                <SelectField :model-value="workflowRunRecordMode" :options="workflowRunRecordModeOptions" @update:model-value="setWorkflowRunRecordMode" />
-              </label>
-              <label class="field">
-                <span>{{ t('triggerSources.fields.returnDiagnostics') }}</span>
-                <SelectField :model-value="returnDiagnostics" :options="returnDiagnosticsOptions" @update:model-value="setReturnDiagnostics" />
-              </label>
-            </div>
-
-            <div class="trigger-mapping-list">
-              <article v-for="row in mappingRows" :key="row.bindingId" class="trigger-mapping-row">
-                <div class="trigger-mapping-row__target">
-                  <strong>{{ row.bindingId }}</strong>
-                  <span>
-                    {{ row.payloadTypeId || 'unknown' }} /
-                    {{ row.required ? t('triggerSources.values.required') : t('triggerSources.values.optional') }} /
-                    {{ !row.supported ? t('triggerSources.values.httpRuntimeOnly') : row.inferred ? t('triggerSources.values.inferred') : t('triggerSources.values.manual') }}
-                  </span>
-                </div>
-                <label v-if="row.supported" class="field">
-                  <span>{{ t('triggerSources.fields.mappingMode') }}</span>
-                  <SelectField :model-value="row.mode" :options="mappingModeOptions" @update:model-value="setMappingMode(row, $event)" />
-                </label>
-                <label v-if="row.supported && row.mode === 'source'" class="field trigger-mapping-row__source">
-                  <span>{{ t('triggerSources.fields.sourcePath') }}</span>
-                  <input v-model="row.sourcePath" placeholder="payload.request_image_ref" />
-                </label>
-                <label v-else-if="row.supported && row.mode === 'static'" class="field trigger-mapping-row__source">
-                  <span>{{ t('triggerSources.fields.staticValue') }}</span>
-                  <input v-model="row.staticValue" :placeholder="t('triggerSources.placeholders.staticValue')" />
-                </label>
-                <p v-else-if="row.supported" class="trigger-mapping-row__hint">{{ t('triggerSources.mappingSkipped') }}</p>
-                <p v-else class="trigger-mapping-row__hint">{{ t('triggerSources.highPerformanceInputUnsupported') }}</p>
-              </article>
-            </div>
-          </div>
-        </details>
-      </template>
-    </form>
-
-    <section class="resource-section">
-      <div class="section-heading">
-        <div>
-          <h2>{{ t('triggerSources.listTitle') }}</h2>
-        </div>
-
-        <StatusBadge tone="neutral">{{ totalTriggerSourceCount }}</StatusBadge>
-      </div>
-      <EmptyState
-        v-if="triggerSources.length === 0"
-        :title="t('triggerSources.emptyTitle')"
-        :description="t('triggerSources.emptyDescription')"
-      />
-      <ResourceTable v-else :label="t('triggerSources.listTitle')">
-          <thead>
-            <tr>
-              <th>{{ t('triggerSources.fields.triggerSource') }}</th>
-              <th>{{ t('triggerSources.fields.kind') }}</th>
-              <th>{{ t('triggerSources.fields.state') }}</th>
-              <th>{{ t('triggerSources.fields.triggeredAt') }}</th>
-              <th>{{ t('triggerSources.fields.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="source in triggerSources" :key="source.trigger_source_id">
-              <td>
-                <strong>{{ source.display_name || source.trigger_source_id }}</strong>
-              </td>
-              <td>{{ source.trigger_kind }}</td>
-              <td>
-                <StatusBadge :tone="sourceStateTone(source)">{{ source.enabled ? t('triggerSources.values.enabled') : t('triggerSources.values.disabled') }} / {{ source.observed_state }}</StatusBadge>
-              </td>
-              <td>
-                {{ formatLastTriggered(sourceHealth(source) ? sourceHealth(source)?.last_triggered_at : source.last_triggered_at) }}
-              </td>
-              <td>
-                <div class="table-actions table-actions--wrap">
-                  <Button size="sm" variant="secondary" @click="detailSourceId = source.trigger_source_id">
-                    {{ t('triggerSources.actions.details') }}
-                  </Button>
-                  <Button v-if="!source.enabled" size="sm" variant="secondary" :disabled="busyTriggerSourceId === source.trigger_source_id" :loading="isTriggerSourceAction(source, 'state')" @click="setTriggerSourceEnabled(source, true)">
-                    <Power :size="14" />
-                    {{ t('triggerSources.actions.enable') }}
-                  </Button>
-                  <Button v-else size="sm" variant="secondary" :disabled="busyTriggerSourceId === source.trigger_source_id" :loading="isTriggerSourceAction(source, 'state')" @click="setTriggerSourceEnabled(source, false)">
-                    <PowerOff :size="14" />
-                    {{ t('triggerSources.actions.disable') }}
-                  </Button>
-                  <Button size="sm" variant="secondary" :disabled="busyTriggerSourceId === source.trigger_source_id" :loading="isTriggerSourceAction(source, 'health')" @click="refreshTriggerSourceHealth(source)">
-                    <Activity :size="14" />
-                    {{ t('triggerSources.actions.refreshHealth') }}
-                  </Button>
-                  <Button size="sm" variant="danger" :disabled="busyTriggerSourceId === source.trigger_source_id" :loading="isTriggerSourceAction(source, 'delete')" @click="requestDeleteTriggerSource(source)">
-                    <Trash2 :size="14" />
-                    {{ t('triggerSources.actions.delete') }}
-                  </Button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
+    <div class="paged-list">
+      <ResourceTable v-if="sources.length" class="paginated-table" :label="t('triggerSources.title')" :aria-busy="loading">
+        <thead>
+          <tr>
+            <th scope="col">{{ label('name') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.kind') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.state') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.triggeredAt') }}</th>
+            <th scope="col">{{ t('triggerSources.fields.actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="source in sources" :key="source.trigger_source_id" :class="{ 'is-selected': source.trigger_source_id === detail?.trigger_source_id }">
+            <td><strong class="trigger-source-list__name" :title="sourceName(source)">{{ sourceName(source) }}</strong></td>
+            <td>{{ kindLabel(source.trigger_kind) }}</td>
+            <td>
+              <StatusBadge :tone="stateTone(source)" :class="{ 'trigger-source-list__pending': unconfirmed[source.trigger_source_id] }" with-dot>{{ stateLabel(source) }}</StatusBadge>
+              <small v-if="isUncertain(source) && recordedState(source)" class="trigger-source-list__previous">
+                {{ unconfirmed[source.trigger_source_id] ? label('previousState', { state: recordedState(source) }) : aftercare('lastKnown') }}
+              </small>
+            </td>
+            <td class="trigger-source-list__time">{{ triggerTime(source) }}</td>
+            <td>
+              <div class="trigger-source-list__row-actions">
+                <Button size="sm" variant="ghost" class="ui-button--row-view" @click="openDetail(source)">{{ t('triggerSources.actions.details') }}</Button>
+                <template v-if="canWrite">
+                  <Button
+                    size="sm" variant="ghost" :disabled="Boolean(busy) || stateBlocked(source) || (isStopped(source) && source.protocol_available === false)"
+                    :loading="busy?.id === source.trigger_source_id && busy?.action === 'state'"
+                    @click="isStopped(source) ? changeState(source, true) : requestDisable(source)"
+                  >{{ t(isStopped(source) ? 'triggerSources.actions.enable' : 'triggerSources.actions.disable') }}</Button>
+                  <ResourceMenu :label="label('more')" :items="rowActions(source)" @action="handleRowAction(source, $event)" />
+                </template>
+              </div>
+            </td>
+          </tr>
+        </tbody>
       </ResourceTable>
+
+      <EmptyState
+        v-else-if="!errorMessage || loading"
+        :title="loading ? label('loading') : hasFilters ? label('noMatches') : t('triggerSources.emptyTitle')"
+      >
+        <Button v-if="!loading && hasFilters" size="sm" @click="clearFilters">{{ label('clearFilters') }}</Button>
+      </EmptyState>
+
       <PaginationControls
-        v-if="triggerSources.length > 0"
-        class="trigger-source-page__pagination"
-        :offset="triggerSourcePagination.offset"
-        :limit="triggerSourcePagination.limit"
-        :item-count="triggerSources.length"
-        :total-count="triggerSourcePagination.totalCount"
-        :has-more="triggerSourcePagination.hasMore"
-        :disabled="loading"
-        @previous="loadPreviousTriggerSourcePage"
-        @next="loadNextTriggerSourcePage"
+        v-if="sources.length"
+        @update:limit="pageSize = $event"
+        :offset="pagination.offset" :limit="pagination.limit" :item-count="sources.length"
+        :total-count="pagination.totalCount" :has-more="pagination.hasMore" :disabled="loading || listStale"
+        @previous="loadList(pagination.offset - pagination.limit)"
+        @next="loadList(pagination.nextOffset ?? pagination.offset + pagination.limit)"
+        @go="loadList"
       />
-    </section>
+    </div>
 
-    <SideDrawer
-      :open="detailSource !== null"
-      :title="t(configureLinkedSource ? 'triggerSources.configTitle' : 'triggerSources.detailTitle')"
-      :close-label="t('common.close')"
-      @close="closeSourceDetail"
-    >
-      <template v-if="detailSource">
-        <InlineError v-if="configureLinkedSource" :message="errorMessage" />
-        <dl class="resource-details">
-          <div v-for="field in (configureLinkedSource ? configFields : detailFields)" :key="field.label">
-            <dt>{{ field.label }}</dt>
-            <dd>{{ field.value }}</dd>
-          </div>
-        </dl>
-        <section v-if="!configureLinkedSource" class="resource-details__section">
-          <h3>{{ t('workflowEditor.appDetail.fields.healthSummary') }}</h3>
-          <pre class="json-view">{{ JSON.stringify(detailHealth?.health_summary ?? detailSource.health_summary, null, 2) }}</pre>
-        </section>
-        <section v-if="!configureLinkedSource" class="resource-details__section">
-          <h3>{{ t('triggerSources.fields.lastError') }}</h3>
-          <pre class="json-view">{{ formatError(detailHealth ? detailHealth.last_error : detailSource.last_error) || '-' }}</pre>
-        </section>
-      </template>
-      <template v-if="configureLinkedSource && detailSource && canWriteWorkflows" #footer>
-        <Button variant="secondary" @click="closeSourceDetail">{{ t('common.close') }}</Button>
-        <Button
-          variant="secondary"
-          :loading="isTriggerSourceAction(detailSource, 'state')"
-          :disabled="busyTriggerSourceId === detailSource.trigger_source_id"
-          @click="setTriggerSourceEnabled(detailSource, !detailSource.enabled)"
-        >
-          {{ t(detailSource.enabled ? 'triggerSources.actions.disable' : 'triggerSources.actions.enable') }}
-        </Button>
-      </template>
-    </SideDrawer>
-
-    <ConfirmDialog
-      v-if="pendingDeleteTriggerSource"
-      :title="t('common.confirmDelete')"
-      :message="t('triggerSources.messages.confirmDelete', { triggerSourceId: pendingDeleteTriggerSource.trigger_source_id })"
-      :confirm-label="t('triggerSources.actions.delete')"
-      :cancel-label="t('common.cancel')"
-      :busy="isTriggerSourceAction(pendingDeleteTriggerSource, 'delete')"
-      @cancel="pendingDeleteTriggerSource = null"
-      @confirm="deleteTriggerSource"
+    <TriggerSourceDetailDrawer
+      :source="detail" :health="detailHealth" :checked-at="detailCheckedAt" :tab="detailTab"
+      :state-label="detail ? stateLabel(detail) : ''" :state-tone="detail ? stateTone(detail) : 'neutral'"
+      :previous-state="detail && isUncertain(detail) ? recordedState(detail) : ''"
+      :trigger-time="detail ? triggerTime(detail) : ''" :kind-label="detail ? kindLabel(detail.trigger_kind) : ''"
+      :error="detailError" :loading="detailLoading" :can-write="canWrite" :state-blocked="!detail || stateBlocked(detail) || Boolean(busy)"
+      :can-enable="detail !== null && isStopped(detail)"
+      :can-edit="detail !== null && canEdit(detail)"
+      :can-rebind="detail !== null && canRebind(detail)"
+      @update:tab="detailTab = $event" @close="closeDetail" @refresh="refreshDetail"
+      @edit="detail && openEdit(detail)"
+      @rebind="detail && openEdit(detail, true)"
+      @change-state="detail && (isStopped(detail) ? changeState(detail, true) : requestDisable(detail))"
     />
+
+    <Teleport to="body">
+      <ConfirmDialog
+        v-if="canWrite && confirmation"
+        :title="confirmation.kind === 'disable' ? label('disableTitle') : deleteBlock ? label('deleteBlocked') : label('deleteTitle')"
+        :message="confirmation.kind === 'disable' ? label('disableMessage') : deleteBlock ? label(deleteBlock) : label('deleteMessage')"
+        :confirm-label="confirmation.kind === 'disable' ? t('triggerSources.actions.disable') : deleteBlock ? label('viewSource') : t('triggerSources.actions.delete')"
+        :cancel-label="deleteBlock ? t('common.close') : t('common.cancel')"
+        :confirm-variant="confirmation.kind === 'disable' || deleteBlock ? 'primary' : 'danger'"
+        :confirm-disabled="confirmation.kind === 'disable' && stateBlocked(confirmation.source)"
+        :busy="busy?.id === confirmation.source.trigger_source_id"
+        @cancel="confirmation = null"
+        @confirm="confirmAction"
+      >
+        <dl class="trigger-source-confirmation">
+          <dt>{{ label('name') }}</dt><dd>{{ sourceName(confirmation.source) }}</dd>
+          <dt>{{ t('triggerSources.fields.state') }}</dt><dd><StatusBadge :tone="stateTone(confirmation.source)" with-dot>{{ stateLabel(confirmation.source) }}</StatusBadge></dd>
+        </dl>
+      </ConfirmDialog>
+    </Teleport>
   </section>
 </template>
 
-<script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { refDebounced } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Activity, Power, PowerOff, RefreshCw, Save, Settings2, Trash2, Workflow } from '@lucide/vue'
+import { Plus, RefreshCw, Trash2 } from '@lucide/vue'
 
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
+import { ApiError } from '@/shared/api/error'
 import type { PaginationMeta } from '@/shared/api/pagination'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
-import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
+import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
-import MultiSelect from '@/shared/ui/components/MultiSelect.vue'
+import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
-import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
-import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
-import PageHeader from '@/shared/ui/layout/PageHeader.vue'
-import { getWorkflowApp, type WorkflowAppDocument } from '@/workflows/workflow-editor/services/workflow-app.service'
+import TriggerSourceCreatePage from './TriggerSourceCreatePage.vue'
+import TriggerSourceDetailDrawer from './TriggerSourceDetailDrawer.vue'
 import {
-  listWorkflowAppRuntimes,
-  refreshWorkflowAppRuntimeStatuses,
-} from '@/workflows/workflow-editor/services/workflow-runtime.service'
-import type { FlowApplicationBinding, WorkflowAppRuntime, WorkflowJsonObject } from '@/workflows/workflow-editor/types'
-import { supportsTriggerInputPayloadType } from '../trigger-input-capabilities'
-import {
-  createWorkflowTriggerSource,
   deleteWorkflowTriggerSource,
   disableWorkflowTriggerSource,
   enableWorkflowTriggerSource,
   getWorkflowTriggerSource,
   getWorkflowTriggerSourceHealth,
   listWorkflowTriggerSources,
-  refreshWorkflowTriggerSourceStatuses,
-  type InputBindingMappingItem,
   type WorkflowTriggerSource,
   type WorkflowTriggerSourceHealth,
 } from '../services/trigger-source.service'
+import { wizardProtocols } from '../trigger-create-draft'
 
-type MappingMode = 'source' | 'static' | 'skip'
-type ProtocolTemplateId = 'local-shared-memory' | 'zeromq-image-trigger' | 'webhook-json' | 'directory-watch'
-type WorkflowRunRecordMode = 'full' | 'minimal' | 'none'
-type TriggerSourceAction = 'state' | 'health' | 'delete'
-type SelectValue = string | number | boolean | null
+type DetailTab = 'overview' | 'configuration' | 'diagnostics'
+type Unconfirmed = 'enable' | 'disable' | 'delete'
+type DeleteBlock = 'deleteRunning' | 'deleteUncertain'
+type SourceState = Pick<WorkflowTriggerSource, 'enabled' | 'desired_state' | 'observed_state'>
 
-interface SelectOption {
-  label: string
-  value: SelectValue
-  description?: string
-}
-
-interface MappingRow {
-  bindingId: string
-  payloadTypeId: string
-  required: boolean
-  mode: MappingMode
-  sourcePath: string
-  staticValue: string
-  inferred: boolean
-  supported: boolean
-}
-
-interface ProtocolTemplateOption {
-  templateId: ProtocolTemplateId
-  displayNameKey: string
-  triggerKind: string
-  defaultEndpoint: string
-  endpointLabelKey: string
-  requiresEndpoint: boolean
-  submitMode: 'async' | 'sync'
-  resultMode: string
-  ackPolicy: string
-  imageBase64SourcePath: string
-  imageRefSourcePath: string
-  fallbackImageSourcePath: string
-  requestSourcePath: string
-  defaultInputBinding: string
-  defaultReplyTimeoutSeconds: number
-  defaultIdempotencyKeyPath: string
-}
-
+const triggerKinds = [
+  'zeromq-topic', 'local-shared-memory', 'directory-watch', 'directory-poll',
+  'plc-register', 'mqtt-topic', 'webhook', 'http-api', 'io-change', 'sensor-read', 'schedule',
+] as const
+const observedStates = ['running', 'stopped', 'starting', 'stopping', 'failed']
 const { t } = useI18n()
-
-const protocolTemplates: ProtocolTemplateOption[] = [
-  {
-    templateId: 'local-shared-memory',
-    displayNameKey: 'triggerSources.protocols.localSharedMemory',
-    triggerKind: 'local-shared-memory',
-    defaultEndpoint: '',
-    endpointLabelKey: 'triggerSources.fields.bindEndpoint',
-    requiresEndpoint: false,
-    submitMode: 'sync',
-    resultMode: 'sync-reply',
-    ackPolicy: 'ack-after-run-finished',
-    imageBase64SourcePath: 'payload.request_image_base64',
-    imageRefSourcePath: 'payload.request_image_ref',
-    fallbackImageSourcePath: 'payload.request_image_ref',
-    requestSourcePath: 'payload.deployment_request',
-    defaultInputBinding: 'request_image_ref',
-    defaultReplyTimeoutSeconds: 30,
-    defaultIdempotencyKeyPath: 'payload.idempotency_key',
-  },
-  {
-    templateId: 'zeromq-image-trigger',
-    displayNameKey: 'triggerSources.protocols.zeromqImage',
-    triggerKind: 'zeromq-topic',
-    defaultEndpoint: 'tcp://127.0.0.1:5555',
-    endpointLabelKey: 'triggerSources.fields.bindEndpoint',
-    requiresEndpoint: true,
-    submitMode: 'sync',
-    resultMode: 'sync-reply',
-    ackPolicy: 'ack-after-run-finished',
-    imageBase64SourcePath: 'payload.request_image_base64',
-    imageRefSourcePath: 'payload.request_image_ref',
-    fallbackImageSourcePath: 'payload.request_image_ref',
-    requestSourcePath: 'payload.deployment_request',
-    defaultInputBinding: 'request_image_ref',
-    defaultReplyTimeoutSeconds: 30,
-    defaultIdempotencyKeyPath: 'payload.idempotency_key',
-  },
-  {
-    templateId: 'webhook-json',
-    displayNameKey: 'triggerSources.protocols.webhookJson',
-    triggerKind: 'webhook',
-    defaultEndpoint: '/workflow-triggers/{trigger_source_id}',
-    endpointLabelKey: 'triggerSources.fields.webhookPath',
-    requiresEndpoint: true,
-    submitMode: 'sync',
-    resultMode: 'sync-reply',
-    ackPolicy: 'ack-after-run-finished',
-    imageBase64SourcePath: 'payload.request_image_base64',
-    imageRefSourcePath: 'payload.request_image_ref',
-    fallbackImageSourcePath: 'payload.request_image_base64',
-    requestSourcePath: 'payload.deployment_request',
-    defaultInputBinding: 'request_image_base64',
-    defaultReplyTimeoutSeconds: 30,
-    defaultIdempotencyKeyPath: 'payload.idempotency_key',
-  },
-  {
-    templateId: 'directory-watch',
-    displayNameKey: 'triggerSources.protocols.directoryWatch',
-    triggerKind: 'directory-watch',
-    defaultEndpoint: '',
-    endpointLabelKey: 'triggerSources.fields.bindEndpoint',
-    requiresEndpoint: false,
-    submitMode: 'async',
-    resultMode: 'event-only',
-    ackPolicy: 'ack-after-run-created',
-    imageBase64SourcePath: '',
-    imageRefSourcePath: '',
-    fallbackImageSourcePath: '',
-    requestSourcePath: 'payload.directory_event_value',
-    defaultInputBinding: 'request_json',
-    defaultReplyTimeoutSeconds: 0,
-    defaultIdempotencyKeyPath: 'payload.directory_event_value.value.event_id',
-  },
-]
-
-const enableAfterCreateOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.saveDisabled'), value: 'false' },
-  { label: t('triggerSources.options.createEnabled'), value: 'true' },
-])
-
-const submitModeOptions = computed<SelectOption[]>(() => [
-  { label: 'sync', value: 'sync', description: t('triggerSources.options.submitSync') },
-  { label: 'async', value: 'async', description: t('triggerSources.options.submitAsync') },
-])
-
-const ackPolicyOptions = computed<SelectOption[]>(() => [
-  { label: 'ack-after-run-finished', value: 'ack-after-run-finished', description: t('triggerSources.options.ackFinished') },
-  { label: 'ack-after-run-created', value: 'ack-after-run-created', description: t('triggerSources.options.ackCreated') },
-])
-
-const workflowRunRecordModeOptions = computed<SelectOption[]>(() => {
-  const options: SelectOption[] = [
-    { label: 'none', value: 'none', description: t('triggerSources.options.recordNone') },
-    { label: 'minimal', value: 'minimal', description: t('triggerSources.options.recordMinimal') },
-    { label: 'full', value: 'full', description: t('triggerSources.options.recordFull') },
-  ]
-  return submitMode.value === 'async' && resultMode.value !== 'event-only'
-    ? options.filter((option) => option.value !== 'none')
-    : options
-})
-
-const returnDiagnosticsOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.no'), value: 'false', description: t('triggerSources.options.diagnosticsOff') },
-  { label: t('triggerSources.options.yes'), value: 'true', description: t('triggerSources.options.diagnosticsOn') },
-])
-
-const booleanOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.no'), value: 'false' },
-  { label: t('triggerSources.options.yes'), value: 'true' },
-])
-
-const forcePollingOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.automatic'), value: 'auto' },
-  { label: t('triggerSources.options.yes'), value: 'true' },
-  { label: t('triggerSources.options.no'), value: 'false' },
-])
-
-const directoryEventTypeOptions = computed(() => [
-  { label: t('triggerSources.options.directoryCreated'), value: 'created' },
-  { label: t('triggerSources.options.directoryModified'), value: 'modified' },
-  { label: t('triggerSources.options.directoryDeleted'), value: 'deleted' },
-])
-
-const mappingModeOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.options.eventField'), value: 'source', description: t('triggerSources.options.eventFieldDescription') },
-  { label: t('triggerSources.options.staticValue'), value: 'static', description: t('triggerSources.options.staticValueDescription') },
-  { label: t('triggerSources.options.skip'), value: 'skip', description: t('triggerSources.options.skipDescription') },
-])
-
 const route = useRoute()
 const router = useRouter()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
-const canWriteWorkflows = computed(() => sessionStore.hasScopes(['workflows:write']))
+const projectId = computed(() => projectStore.selectedProjectId)
+const canWrite = computed(() => sessionStore.hasScopes(['workflows:write']))
+const editId = computed(() => canWrite.value && queryValue('mode') === 'edit' ? queryValue('trigger_source_id') : '')
+const showCreate = computed(() => Boolean(editId.value) || (canWrite.value && queryValue('mode') === 'create'))
 
+const search = ref('')
+const searchQuery = refDebounced(search, 220)
+const kind = ref<string | number | boolean | null>('')
+const state = ref<string | number | boolean | null>('')
+const pageSize = ref<string | number | boolean | null>(20)
+const kindOptions = computed(() => [
+  { value: '', label: label('all') },
+  ...triggerKinds.map((value) => ({ value, label: kindLabel(value) })),
+])
+const stateOptions = computed(() => [
+  { value: '', label: label('all') },
+  ...observedStates.map((value) => ({ value, label: label(value) })),
+])
+
+const hasFilters = computed(() => Boolean(searchQuery.value.trim() || kind.value || state.value))
+const sources = ref<WorkflowTriggerSource[]>([])
+const pagination = ref<PaginationMeta>({ offset: 0, limit: 20, totalCount: 0, hasMore: false, nextOffset: null })
 const loading = ref(false)
-const saving = ref(false)
+const listStale = ref(false)
+const listCheckedAt = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
-const statusMessage = ref<string | null>(null)
-const runtimes = ref<WorkflowAppRuntime[]>([])
-const triggerSources = ref<WorkflowTriggerSource[]>([])
-const detailSourceId = ref<string | null>(null)
-const linkedTriggerSource = ref<WorkflowTriggerSource | null>(null)
-const linkedTriggerId = computed(() => readQueryString('trigger_source_id'))
-const configureLinkedSource = computed(() => Boolean(detailSourceId.value)
-  && detailSourceId.value === linkedTriggerId.value && readQueryString('mode') === 'config')
-const detailSource = computed(() => {
-  if (linkedTriggerSource.value?.trigger_source_id === detailSourceId.value) return linkedTriggerSource.value
-  return triggerSources.value.find((source) => source.trigger_source_id === detailSourceId.value) ?? null
-})
-const detailHealth = computed(() => detailSource.value ? sourceHealth(detailSource.value) : null)
-const detailFields = computed(() => {
-  const source = detailSource.value
-  if (!source) return []
-  const health = detailHealth.value
-  return [
-    { label: t('triggerSources.fields.displayName'), value: source.display_name || '-' },
-    { label: t('triggerSources.fields.triggerSourceId'), value: source.trigger_source_id },
-    { label: t('triggerSources.fields.runtime'), value: source.workflow_runtime_id },
-    { label: t('triggerSources.fields.kind'), value: source.trigger_kind },
-    { label: t('workflowEditor.appDetail.fields.desiredState'), value: health?.desired_state ?? source.desired_state },
-    { label: t('workflowEditor.appDetail.fields.observedState'), value: health?.observed_state ?? source.observed_state },
-    { label: t('triggerSources.fields.state'), value: (health?.enabled ?? source.enabled) ? t('triggerSources.values.enabled') : t('triggerSources.values.disabled') },
-    { label: t('triggerSources.fields.triggeredAt'), value: formatLastTriggered(health ? health.last_triggered_at : source.last_triggered_at) },
-    { label: t('workflowEditor.appDetail.fields.updatedAt'), value: formatSystemDateTime(source.updated_at) },
-    { label: t('workflowEditor.appDetail.fields.createdAt'), value: formatSystemDateTime(source.created_at) },
-  ]
-})
-const configFields = computed(() => {
-  const source = detailSource.value
-  if (!source) return []
-  const transport = source.transport_config
-  return [
-    { label: t('triggerSources.fields.displayName'), value: source.display_name || source.trigger_source_id },
-    { label: t('triggerSources.fields.kind'), value: source.trigger_kind },
-    ...[
-      { label: t('triggerSources.fields.bindEndpoint'), value: transport.bind_endpoint },
-      { label: t('triggerSources.fields.webhookPath'), value: transport.path },
-      { label: t('triggerSources.fields.directoryPath'), value: transport.directory_path },
-    ].filter((field) => typeof field.value === 'string' && field.value),
-    { label: t('triggerSources.fields.state'), value: t(source.enabled ? 'triggerSources.values.enabled' : 'triggerSources.values.disabled') },
-    { label: t('triggerSources.fields.submitMode'), value: source.submit_mode === 'async' ? '异步' : '同步' },
-    { label: t('triggerSources.fields.resultMode'), value: source.result_mode || '—' },
-    { label: t('triggerSources.fields.ackPolicy'), value: source.ack_policy || '—' },
-    { label: t('triggerSources.fields.replyTimeoutSeconds'), value: source.reply_timeout_seconds ?? '—' },
-    { label: t('triggerSources.fields.resultBindings'), value: source.result_mapping?.result_bindings?.join('、') || '—' },
-  ]
-})
-const triggerSourcePagination = ref<PaginationMeta>(createPaginationState())
-const workflowApp = ref<WorkflowAppDocument | null>(null)
-const selectedRuntimeId = ref('')
-const protocolTemplateId = ref<ProtocolTemplateId>('local-shared-memory')
-const triggerSourceId = ref('')
-const displayName = ref('')
-const endpoint = ref('')
-const submitMode = ref<'async' | 'sync'>('sync')
-const resultBindings = ref<string[]>([])
-const resultMode = ref('sync-reply')
-const ackPolicy = ref('ack-after-run-finished')
-const replyTimeoutSeconds = ref('30')
-const debounceWindowMs = ref('')
-const idempotencyKeyPath = ref('')
-const workflowRunRecordMode = ref<WorkflowRunRecordMode>('none')
-const returnDiagnostics = ref('false')
-const directoryPath = ref('')
-const directoryRecursive = ref('false')
-const directoryIncludeHidden = ref('false')
-const directoryGlobPattern = ref('*')
-const directoryExtensions = ref('')
-const directoryEventTypes = ref<string[]>(['created', 'modified', 'deleted'])
-const directoryMinTriggerIntervalSeconds = ref('3')
-const directoryEventSampleLimit = ref('10')
-const directoryForcePolling = ref('auto')
-const directoryPollDelayMs = ref('300')
-const directoryIgnorePermissionDenied = ref('false')
-const enableAfterCreate = ref('false')
-const mappingRows = ref<MappingRow[]>([])
-const busyTriggerSourceId = ref<string | null>(null)
-const busyTriggerSourceAction = ref<TriggerSourceAction | null>(null)
-const pendingDeleteTriggerSource = ref<WorkflowTriggerSource | null>(null)
-const healthByTriggerSourceId = ref<Record<string, WorkflowTriggerSourceHealth>>({})
+const successMessage = ref<string | null>(null)
+let listRequest: AbortController | undefined
 
-const selectedProjectId = computed(() => projectStore.selectedProjectId)
-const selectedProtocolTemplate = computed(() => protocolTemplates.find((template) => template.templateId === protocolTemplateId.value) ?? protocolTemplates[0])
-const isDirectoryWatch = computed(() => selectedProtocolTemplate.value.templateId === 'directory-watch')
-const resultModeOptions = computed<SelectOption[]>(() => isDirectoryWatch.value
-  ? [
-      { label: 'event-only', value: 'event-only', description: t('triggerSources.options.resultEventOnly') },
-    ]
-  : [
-      { label: 'sync-reply', value: 'sync-reply', description: t('triggerSources.options.resultSyncReply') },
-      { label: 'accepted-then-query', value: 'accepted-then-query', description: t('triggerSources.options.resultAccepted') },
-      { label: 'event-only', value: 'event-only', description: t('triggerSources.options.resultEventOnly') },
-    ])
-const selectedRuntime = computed(() => runtimes.value.find((runtime) => runtime.workflow_runtime_id === selectedRuntimeId.value) ?? null)
-const appDetailPath = computed(() => selectedRuntime.value ? `/workflows/apps/${encodeURIComponent(selectedRuntime.value.application_id)}?runtime_id=${encodeURIComponent(selectedRuntime.value.workflow_runtime_id)}` : '/workflows/apps')
-const application = computed(() => workflowApp.value?.applicationDocument.application ?? null)
-const graph = computed(() => workflowApp.value?.graphDocument.template ?? null)
-const appBindings = computed(() => application.value?.bindings ?? [])
-const appInputBindings = computed(() => appBindings.value.filter((binding) => binding.direction === 'input'))
-const appOutputBindings = computed(() => appBindings.value.filter((binding) => binding.direction === 'output'))
-const templateInputById = computed(() => new Map((graph.value?.template_inputs ?? []).map((input) => [input.input_id, input])))
-const templateOutputById = computed(() => new Map((graph.value?.template_outputs ?? []).map((output) => [output.output_id, output])))
-const inferredImageBindings = computed(() => findImageInputBindings())
-const inferredImageBinding = computed(() => inferredImageBindings.value[0] ?? null)
-const inferredImageBindingText = computed(() => {
-  if (appInputBindings.value.length === 0) return t('triggerSources.values.noExternalInput')
-  const bindingIds = inferredImageBindings.value.map((binding) => binding.binding_id)
-  return bindingIds.length > 0 ? bindingIds.join(' / ') : t('triggerSources.values.notFound')
+const detail = ref<WorkflowTriggerSource | null>(null)
+const detailHealth = ref<WorkflowTriggerSourceHealth | null>(null)
+const detailTab = ref<DetailTab>('overview')
+const detailCheckedAt = ref<string | null>(null)
+const detailError = ref<string | null>(null)
+const detailLoading = ref(false)
+let detailRequest: AbortController | undefined
+const unconfirmed = ref<Record<string, Unconfirmed | undefined>>({})
+const failedChecks = ref<Record<string, boolean>>({})
+const busy = ref<{ id: string; action: 'state' | 'check' | 'delete' } | null>(null)
+const confirmation = ref<{ kind: 'disable' | 'delete'; source: WorkflowTriggerSource; block?: DeleteBlock } | null>(null)
+const rowActions = (source: WorkflowTriggerSource) => [
+  ...(canEdit(source) ? [{ id: 'edit', label: t('triggerSources.configuration.edit'), disabled: Boolean(busy.value) }] : []),
+  { id: 'diagnostics', label: label('diagnostics') },
+  { id: 'delete', label: t('triggerSources.actions.delete'), icon: Trash2, danger: true, disabled: Boolean(busy.value) || listStale.value },
+]
+const deleteBlock = computed(() => {
+  const dialog = confirmation.value
+  if (!dialog || dialog.kind !== 'delete') return null
+  if (dialog.block) return dialog.block
+  if (isUncertain(dialog.source)) return 'deleteUncertain'
+  return isStopped(dialog.source) ? null : 'deleteRunning'
 })
-const inferredRequestBinding = computed(() => findRequestInputBinding())
-const runtimeOptions = computed<SelectOption[]>(() => [
-  { label: t('triggerSources.placeholders.selectRuntime'), value: '' },
-  ...runtimes.value.map((runtime) => ({
-    label: `${runtime.display_name || runtime.workflow_runtime_id} / ${runtime.application_id} / ${runtime.observed_state}`,
-    value: runtime.workflow_runtime_id,
-  })),
-])
-const protocolTemplateOptions = computed<SelectOption[]>(() => protocolTemplates.map((template) => ({
-  label: protocolTemplateDisplayName(template),
-  value: template.templateId,
-  description: protocolTemplateDescription(template),
-})))
-const resultBindingOptions = computed(() => [
-  ...appOutputBindings.value.map((binding) => ({
-    label: `${binding.binding_id} / ${getBindingPayloadTypeId(binding) || 'unknown'}`,
-    value: binding.binding_id,
-    description: describeResultBindingDelivery(getBindingPayloadTypeId(binding)),
-  })),
-])
-const resultBindingDeliverySummary = computed(() => resultBindings.value.map((bindingId) => {
-  const binding = appOutputBindings.value.find((item) => item.binding_id === bindingId)
-  const delivery = describeResultBindingDelivery(binding ? getBindingPayloadTypeId(binding) : '')
-  return `${bindingId} → ${delivery}`
-}).join(' · '))
-const totalTriggerSourceCount = computed(() => triggerSourcePagination.value.totalCount ?? triggerSources.value.length)
-function protocolTemplateDisplayName(template: ProtocolTemplateOption): string {
-  return t(template.displayNameKey)
+
+function label(key: string, values: Record<string, string | number> = {}): string {
+  return t(`triggerSources.workspace.${key}`, values)
 }
 
-function protocolTemplateDescription(template: ProtocolTemplateOption): string {
-  if (template.triggerKind === 'local-shared-memory') return t('triggerSources.protocols.localSharedMemoryDescription')
-  if (template.triggerKind === 'zeromq-topic') return t('triggerSources.protocols.zeromqImageDescription')
-  if (template.triggerKind === 'directory-watch') return t('triggerSources.protocols.directoryWatchDescription')
-  return t('triggerSources.protocols.webhookJsonDescription')
+function aftercare(key: string, values: Record<string, string> = {}): string {
+  return t(`triggerSources.aftercare.${key}`, values)
 }
 
-function usesImageRefTransport(template: ProtocolTemplateOption): boolean {
-  return template.triggerKind === 'local-shared-memory' || template.triggerKind === 'zeromq-topic'
+function kindLabel(value: string): string {
+  return triggerKinds.some((type) => type === value) ? label(value) : value
 }
 
-function readQueryString(name: string): string {
+function queryValue(name: string): string {
   const value = route.query[name]
-  if (Array.isArray(value)) return value[0] ?? ''
-  return typeof value === 'string' ? value : ''
+  return (Array.isArray(value) ? value[0] : value) ?? ''
 }
 
-function selectValueToString(value: SelectValue): string {
-  return typeof value === 'string' ? value : String(value ?? '')
+function sourceName(source: WorkflowTriggerSource): string {
+  return source.display_name || source.trigger_source_id
 }
 
-async function selectRuntime(value: SelectValue): Promise<void> {
-  selectedRuntimeId.value = selectValueToString(value)
-  await loadSelectedRuntimeApp()
+function recordedState(source: WorkflowTriggerSource): string {
+  if (!observedStates.includes(source.observed_state)) return ''
+  return label(source.observed_state === 'stopped' && isStopped(source) ? 'disabled' : source.observed_state)
 }
 
-function selectProtocolTemplate(value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  protocolTemplateId.value = nextValue === 'webhook-json' || nextValue === 'zeromq-image-trigger' || nextValue === 'directory-watch'
-    ? nextValue
-    : 'local-shared-memory'
-  applyProtocolTemplateDefaults()
+function isStopped(source: SourceState): boolean {
+  return !source.enabled && source.desired_state === 'stopped' && source.observed_state === 'stopped'
 }
 
-function setEnableAfterCreate(value: SelectValue): void {
-  enableAfterCreate.value = selectValueToString(value) === 'true' ? 'true' : 'false'
+function canEdit(source: WorkflowTriggerSource): boolean {
+  return canWrite.value && wizardProtocols.some(kind => kind === source.trigger_kind)
+    && isStopped(source) && !stateBlocked(source) && source.protocol_available !== false
+    && source.runtime_reference_state !== 'missing' && source.runtime_reference_state !== 'unavailable'
 }
 
-function setResultBindings(value: string[]): void {
-  resultBindings.value = [...value]
+function canRebind(source: WorkflowTriggerSource): boolean {
+  return source.runtime_reference_state === 'missing' && Boolean(detailCheckedAt.value)
+    && canEdit({ ...source, runtime_reference_state: 'present' })
 }
 
-function setSubmitMode(value: SelectValue): void {
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory' || isDirectoryWatch.value) return
-  submitMode.value = selectValueToString(value) === 'async' ? 'async' : 'sync'
-  resultMode.value = submitMode.value === 'sync' ? 'sync-reply' : 'accepted-then-query'
-  ackPolicy.value = submitMode.value === 'sync' ? 'ack-after-run-finished' : 'ack-after-run-created'
-  if (submitMode.value === 'async' && workflowRunRecordMode.value === 'none') {
-    workflowRunRecordMode.value = 'minimal'
-  }
+function isUncertain(source: WorkflowTriggerSource): boolean {
+  return Boolean(unconfirmed.value[source.trigger_source_id] || failedChecks.value[source.trigger_source_id] || listStale.value)
+    || !observedStates.includes(source.observed_state)
 }
 
-function setResultMode(value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  if (isDirectoryWatch.value) {
-    resultMode.value = 'event-only'
-    resultBindings.value = []
-    return
-  }
-  resultMode.value = nextValue || 'sync-reply'
-  if (submitMode.value === 'async' && resultMode.value !== 'event-only' && workflowRunRecordMode.value === 'none') {
-    workflowRunRecordMode.value = 'minimal'
-  }
+function stateLabel(source: WorkflowTriggerSource): string {
+  const pending = unconfirmed.value[source.trigger_source_id]
+  return pending ? aftercare(`${pending}Pending`) : recordedState(source) || label('pendingState')
 }
 
-function setAckPolicy(value: SelectValue): void {
-  if (isDirectoryWatch.value) return
-  ackPolicy.value = selectValueToString(value) || 'ack-after-run-finished'
+function stateTone(source: WorkflowTriggerSource): 'success' | 'neutral' | 'warning' | 'danger' {
+  if (isUncertain(source)) return unconfirmed.value[source.trigger_source_id] ? 'warning' : 'neutral'
+  if (source.observed_state === 'running') return 'success'
+  if (source.observed_state === 'failed') return 'danger'
+  return source.observed_state === 'stopped' ? 'neutral' : 'warning'
 }
 
-function selectValueToBooleanString(value: SelectValue): string {
-  return selectValueToString(value) === 'true' ? 'true' : 'false'
+function stateBlocked(source: WorkflowTriggerSource): boolean {
+  return isUncertain(source) || ['starting', 'stopping'].includes(source.observed_state)
 }
 
-function setWorkflowRunRecordMode(value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  workflowRunRecordMode.value = nextValue === 'full' || nextValue === 'none' ? nextValue : 'minimal'
+function triggerTime(source: WorkflowTriggerSource): string {
+  if (source.last_triggered_at) return formatSystemDateTime(source.last_triggered_at)
+  return isUncertain(source) ? aftercare('lastUntriggered') : t('triggerSources.values.neverTriggered')
 }
 
-function setReturnDiagnostics(value: SelectValue): void {
-  returnDiagnostics.value = selectValueToString(value) === 'true' ? 'true' : 'false'
+function clearFilters(): void {
+  search.value = ''
+  kind.value = ''
+  state.value = ''
 }
 
-function setMappingMode(row: MappingRow, value: SelectValue): void {
-  const nextValue = selectValueToString(value)
-  row.mode = nextValue === 'static' || nextValue === 'skip' ? nextValue : 'source'
-}
-
-function getBindingPayloadTypeId(binding: FlowApplicationBinding): string {
-  const configPayloadType = binding.config.payload_type_id
-  if (typeof configPayloadType === 'string' && configPayloadType.trim()) return configPayloadType.trim()
-  const metadataPayloadType = binding.metadata.payload_type_id
-  if (typeof metadataPayloadType === 'string' && metadataPayloadType.trim()) return metadataPayloadType.trim()
-  const templatePort = binding.direction === 'input' ? templateInputById.value.get(binding.template_port_id) : templateOutputById.value.get(binding.template_port_id)
-  return templatePort?.payload_type_id ?? ''
-}
-
-function sanitizeIdentifier(value: string): string {
-  return value.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'trigger-source'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function parseOptionalNumber(value: string): number | null {
-  const trimmedValue = value.trim()
-  if (!trimmedValue) return null
-  const parsedValue = Number(trimmedValue)
-  return Number.isFinite(parsedValue) ? parsedValue : null
-}
-
-function readMetadataBindingId(metadata: WorkflowJsonObject | undefined, key: string): string {
-  const value = metadata?.[key]
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-function findInputBindingById(bindingId: string): FlowApplicationBinding | null {
-  if (!bindingId) return null
-  return appInputBindings.value.find((binding) => binding.binding_id === bindingId) ?? null
-}
-
-function findBindingFromMetadata(key: string): FlowApplicationBinding | null {
-  const appMetadataBinding = findInputBindingById(readMetadataBindingId(application.value?.metadata, key))
-  if (appMetadataBinding) return appMetadataBinding
-  const runtimeMetadataBinding = findInputBindingById(readMetadataBindingId(selectedRuntime.value?.metadata, key))
-  if (runtimeMetadataBinding) return runtimeMetadataBinding
-  for (const binding of appInputBindings.value) {
-    const metadataValue = binding.metadata[key]
-    if (metadataValue === true) return binding
-    if (typeof metadataValue === 'string') {
-      const matchedBinding = findInputBindingById(metadataValue)
-      if (matchedBinding) return matchedBinding
-    }
-  }
-  return null
-}
-
-function describeResultBindingDelivery(payloadTypeId: string): string {
-  if (resultMode.value === 'event-only') return 'ignored'
-  const isImageAttachment = payloadTypeId === 'image-ref.v1' || payloadTypeId === 'image-refs.v1'
-  if (!isImageAttachment) return 'JSON'
-  if (resultMode.value === 'accepted-then-query') return 'ObjectStore'
-  if (selectedProtocolTemplate.value.triggerKind === 'zeromq-topic') return 'ZeroMQ binary attachment'
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory') return 'LocalBuffer'
-  return 'unsupported image attachment'
-}
-
-function isImageBase64Binding(binding: FlowApplicationBinding): boolean {
-  const payloadTypeId = getBindingPayloadTypeId(binding)
-  return binding.binding_id === 'request_image_base64' || payloadTypeId.includes('image-base64')
-}
-
-function isImageRefBinding(binding: FlowApplicationBinding): boolean {
-  const payloadTypeId = getBindingPayloadTypeId(binding)
-  return binding.binding_id === 'request_image_ref' || payloadTypeId.includes('image-ref')
-}
-
-function isImageInputBinding(binding: FlowApplicationBinding): boolean {
-  return isImageBase64Binding(binding) || isImageRefBinding(binding) || binding.binding_id.includes('image')
-}
-
-function addUniqueBinding(bindings: FlowApplicationBinding[], binding: FlowApplicationBinding | null): void {
-  if (!binding || bindings.some((item) => item.binding_id === binding.binding_id)) return
-  bindings.push(binding)
-}
-
-function findImageInputBindings(): FlowApplicationBinding[] {
-  const bindings: FlowApplicationBinding[] = []
-  const metadataBinding = findBindingFromMetadata('trigger_source_input_binding')
-  const imageBase64Binding = appInputBindings.value.find(isImageBase64Binding) ?? null
-  const imageRefBinding = appInputBindings.value.find(isImageRefBinding) ?? null
-  if (usesImageRefTransport(selectedProtocolTemplate.value)) {
-    addUniqueBinding(bindings, imageRefBinding)
-    if (metadataBinding && isImageRefBinding(metadataBinding)) addUniqueBinding(bindings, metadataBinding)
-  } else {
-    addUniqueBinding(bindings, imageBase64Binding)
-    addUniqueBinding(bindings, metadataBinding)
-    addUniqueBinding(bindings, imageRefBinding)
-  }
-  if (bindings.length === 0 && !usesImageRefTransport(selectedProtocolTemplate.value)) {
-    addUniqueBinding(bindings, appInputBindings.value.find(isImageInputBinding) ?? null)
-  }
-  return bindings
-}
-
-function findRequestInputBinding(): FlowApplicationBinding | null {
-  const metadataBinding = findBindingFromMetadata('deployment_instance_id_binding')
-  if (metadataBinding) return metadataBinding
-  return appInputBindings.value.find((binding) => binding.binding_id === 'deployment_request' || binding.binding_id.includes('deployment_request')) ?? null
-}
-
-function findDefaultResultBindings(): string[] {
-  const coreHttpResponse = appOutputBindings.value.find((binding) => binding.binding_id === 'core_output_http_response')
-  if (coreHttpResponse) return [coreHttpResponse.binding_id]
-  const httpResponse = appOutputBindings.value.find((binding) => binding.binding_id === 'http_response')
-  if (httpResponse) return [httpResponse.binding_id]
-  const firstOutput = appOutputBindings.value[0]
-  return firstOutput ? [firstOutput.binding_id] : []
-}
-
-function defaultSourcePath(binding: FlowApplicationBinding): string {
-  if (isDirectoryWatch.value && binding.binding_id === 'request_json' && getBindingPayloadTypeId(binding) === 'value.v1') {
-    return 'payload.directory_event_value'
-  }
-  if (isImageBase64Binding(binding)) return selectedProtocolTemplate.value.imageBase64SourcePath
-  if (isImageRefBinding(binding)) return selectedProtocolTemplate.value.imageRefSourcePath
-  if (inferredImageBindings.value.some((item) => item.binding_id === binding.binding_id)) return selectedProtocolTemplate.value.fallbackImageSourcePath
-  if (inferredRequestBinding.value?.binding_id === binding.binding_id) return selectedProtocolTemplate.value.requestSourcePath
-  if (binding.binding_id === 'deployment_request') return 'payload.deployment_request'
-  return `payload.${binding.binding_id}`
-}
-
-function buildDefaultEndpoint(template: ProtocolTemplateOption): string {
-  if (!template.requiresEndpoint) return ''
-  const baseEndpoint = template.defaultEndpoint.replace('{trigger_source_id}', triggerSourceId.value)
-  if (template.templateId !== 'zeromq-image-trigger') return baseEndpoint
-  return allocateZeroMqTcpEndpoint(baseEndpoint, collectUsedZeroMqBindEndpoints())
-}
-
-function collectUsedZeroMqBindEndpoints(): string[] {
-  return triggerSources.value
-    .filter((source) => source.trigger_kind === 'zeromq-topic')
-    .map((source) => source.transport_config?.bind_endpoint)
-    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-}
-
-function allocateZeroMqTcpEndpoint(baseEndpoint: string, usedEndpoints: string[]): string {
-  const parsedBase = parseZeroMqTcpEndpoint(baseEndpoint)
-  if (!parsedBase) return baseEndpoint
-  const usedPorts = new Set<number>()
-  for (const usedEndpoint of usedEndpoints) {
-    const parsedUsed = parseZeroMqTcpEndpoint(usedEndpoint)
-    if (!parsedUsed) continue
-    if (!zeroMqTcpHostsCanConflict(parsedBase.host, parsedUsed.host)) continue
-    usedPorts.add(parsedUsed.port)
-  }
-  let candidatePort = parsedBase.port
-  while (usedPorts.has(candidatePort) && candidatePort < 65535) {
-    candidatePort += 1
-  }
-  return `${parsedBase.prefix}${candidatePort}`
-}
-
-function parseZeroMqTcpEndpoint(endpoint: string): { prefix: string; host: string; port: number } | null {
-  const trimmedEndpoint = endpoint.trim()
-  const match = /^tcp:\/\/(.+):(\d+)$/i.exec(trimmedEndpoint)
-  if (!match) return null
-  const port = Number.parseInt(match[2], 10)
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null
-  const host = match[1].trim().toLowerCase()
-  if (!host) return null
-  return {
-    prefix: trimmedEndpoint.slice(0, trimmedEndpoint.length - match[2].length),
-    host,
-    port,
-  }
-}
-
-function zeroMqTcpHostsCanConflict(leftHost: string, rightHost: string): boolean {
-  return leftHost === rightHost || isZeroMqTcpWildcardHost(leftHost) || isZeroMqTcpWildcardHost(rightHost)
-}
-
-function isZeroMqTcpWildcardHost(host: string): boolean {
-  return host === '*' || host === '0.0.0.0' || host === '::' || host === '[::]'
-}
-
-function buildMappingRows(): void {
-  mappingRows.value = appInputBindings.value.map((binding) => {
-    const inferred = inferredImageBindings.value.some((item) => item.binding_id === binding.binding_id) || binding.binding_id === inferredRequestBinding.value?.binding_id
-    const payloadTypeId = getBindingPayloadTypeId(binding)
-    const supported = supportsTriggerInputPayloadType(
-      selectedProtocolTemplate.value.triggerKind,
-      payloadTypeId,
-    )
-    const standardHighPerformanceInput = usesImageRefTransport(selectedProtocolTemplate.value)
-      && ['request_image_ref', 'request_json', 'request_text'].includes(binding.binding_id)
-    const standardDirectoryInput = isDirectoryWatch.value
-      && binding.binding_id === 'request_json'
-      && payloadTypeId === 'value.v1'
-    return {
-      bindingId: binding.binding_id,
-      payloadTypeId,
-      required: binding.required,
-      mode: supported && (standardDirectoryInput || (!isDirectoryWatch.value && (inferred || standardHighPerformanceInput || binding.required))) ? 'source' : 'skip',
-      sourcePath: defaultSourcePath(binding),
-      staticValue: '',
-      inferred,
-      supported,
-    }
-  })
-}
-
-function applyProtocolTemplateDefaults(): void {
-  const runtime = selectedRuntime.value
-  const template = selectedProtocolTemplate.value
-  submitMode.value = template.submitMode
-  resultMode.value = template.resultMode
-  ackPolicy.value = template.ackPolicy
-  const runtimeSuffix = sanitizeIdentifier(runtime?.workflow_runtime_id || runtime?.application_id || 'runtime')
-  const templatePrefix = template.templateId === 'webhook-json'
-    ? 'webhook'
-    : template.templateId === 'zeromq-image-trigger'
-      ? 'zeromq'
-      : template.templateId === 'directory-watch' ? 'directory-watch' : 'local-shared-memory'
-  triggerSourceId.value = template.templateId === 'directory-watch'
-    ? `${templatePrefix}-${runtimeSuffix}-${createShortUuid()}`
-    : `${templatePrefix}-${runtimeSuffix}`
-  displayName.value = `${protocolTemplateDisplayName(template)} ${runtime?.display_name || runtime?.application_id || ''}`.trim()
-  endpoint.value = buildDefaultEndpoint(template)
-  resultBindings.value = findDefaultResultBindings()
-  replyTimeoutSeconds.value = template.defaultReplyTimeoutSeconds > 0 ? String(template.defaultReplyTimeoutSeconds) : ''
-  debounceWindowMs.value = ''
-  idempotencyKeyPath.value = template.defaultIdempotencyKeyPath
-  workflowRunRecordMode.value = 'none'
-  returnDiagnostics.value = 'false'
-  directoryPath.value = ''
-  directoryRecursive.value = 'false'
-  directoryIncludeHidden.value = 'false'
-  directoryGlobPattern.value = '*'
-  directoryExtensions.value = ''
-  directoryEventTypes.value = ['created', 'modified', 'deleted']
-  directoryMinTriggerIntervalSeconds.value = '3'
-  directoryEventSampleLimit.value = '10'
-  directoryForcePolling.value = 'auto'
-  directoryPollDelayMs.value = '300'
-  directoryIgnorePermissionDenied.value = 'false'
-  buildMappingRows()
-}
-
-function createShortUuid(): string {
-  return crypto.randomUUID().replaceAll('-', '').slice(0, 8)
-}
-
-async function loadSelectedRuntimeApp(): Promise<void> {
-  const runtime = selectedRuntime.value
-  workflowApp.value = null
-  mappingRows.value = []
-  if (!runtime) return
-  try {
-    workflowApp.value = await getWorkflowApp(selectedProjectId.value, runtime.application_id)
-    applyProtocolTemplateDefaults()
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.loadAppFailed')
-  }
-}
-
-async function loadPage(options: { triggerSourceOffset?: number; resetTriggerSourcePage?: boolean; preserveStatusMessage?: boolean } = {}): Promise<void> {
-  if (!selectedProjectId.value) {
-    runtimes.value = []
-    triggerSources.value = []
-    workflowApp.value = null
-    triggerSourcePagination.value = createPaginationState()
-    return
-  }
+async function loadList(offset = 0): Promise<void> {
+  listRequest?.abort()
+  const project = projectId.value
+  if (!project || showCreate.value) return
+  const request = new AbortController()
+  listRequest = request
+  const limit = Number(pageSize.value)
   loading.value = true
   errorMessage.value = null
-  if (!options.preserveStatusMessage) {
-    statusMessage.value = null
-  }
   try {
-    const triggerSourceOffset = options.resetTriggerSourcePage ? 0 : options.triggerSourceOffset ?? triggerSourcePagination.value.offset
-    const [runtimeResult, triggerSourceResult] = await Promise.all([
-      listWorkflowAppRuntimes({ projectId: selectedProjectId.value, limit: 100 }),
-      listWorkflowTriggerSources({
-        projectId: selectedProjectId.value,
-        offset: triggerSourceOffset,
-        limit: triggerSourcePagination.value.limit,
-      }),
-    ])
-    const [runtimeStatusResult, triggerStatusResult] = await Promise.all([
-      refreshWorkflowAppRuntimeStatuses(runtimeResult.items),
-      refreshWorkflowTriggerSourceStatuses(triggerSourceResult.items),
-    ])
-    runtimes.value = runtimeStatusResult.items
-    triggerSources.value = triggerStatusResult.items
-    healthByTriggerSourceId.value = triggerStatusResult.healthByTriggerSourceId
-    triggerSourcePagination.value = triggerSourceResult.pagination
-    const queryRuntimeId = readQueryString('runtime_id')
-    const queryApplicationId = readQueryString('application_id')
-    const contextRuntime = runtimes.value.find((runtime) => runtime.workflow_runtime_id === queryRuntimeId)
-      ?? runtimes.value.find((runtime) => runtime.application_id === queryApplicationId)
-      ?? runtimes.value.find((runtime) => runtime.workflow_runtime_id === selectedRuntimeId.value)
-      ?? runtimes.value[0]
-    selectedRuntimeId.value = contextRuntime?.workflow_runtime_id ?? ''
-    await loadSelectedRuntimeApp()
-    const failedIds = [...runtimeStatusResult.failedRuntimeIds, ...triggerStatusResult.failedTriggerSourceIds]
-    if (failedIds.length > 0) {
-      errorMessage.value = t('triggerSources.messages.partialRuntimeRefreshFailed', { runtimeIds: failedIds.join(', ') })
+    const result = await listWorkflowTriggerSources({
+      projectId: project, offset, limit, search: searchQuery.value.trim(), triggerKind: String(kind.value || ''),
+      observedState: String(state.value || ''), includeReferences: false, liveTriggerTimes: true,
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
+    })
+    if (request.signal.aborted) return
+    const lastOffset = Math.floor(Math.max(0, (result.pagination.totalCount ?? 0) - 1) / limit) * limit
+    if (result.items.length === 0 && result.pagination.totalCount !== null && lastOffset < offset) {
+      await loadList(lastOffset)
+      return
     }
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.loadFailed')
+    sources.value = result.items
+    pagination.value = result.pagination
+    listStale.value = false
+    listCheckedAt.value = new Date().toISOString()
+  } catch {
+    if (request.signal.aborted) return
+    listStale.value = true
+    errorMessage.value = label('listUnavailable')
   } finally {
-    loading.value = false
+    if (listRequest === request) loading.value = false
   }
 }
 
-function buildTransportConfig(): WorkflowJsonObject {
-  const normalizedEndpoint = endpoint.value.trim().replace('{trigger_source_id}', triggerSourceId.value.trim())
-  if (isDirectoryWatch.value) {
-    const forcePolling = directoryForcePolling.value === 'auto'
-      ? null
-      : directoryForcePolling.value === 'true'
-    return {
-      directory_path: directoryPath.value.trim(),
-      recursive: directoryRecursive.value === 'true',
-      include_hidden: directoryIncludeHidden.value === 'true',
-      glob_pattern: directoryGlobPattern.value.trim(),
-      extensions: parseDirectoryExtensions(directoryExtensions.value),
-      event_types: [...directoryEventTypes.value],
-      min_trigger_interval_seconds: Number(directoryMinTriggerIntervalSeconds.value),
-      event_sample_limit: Number(directoryEventSampleLimit.value),
-      force_polling: forcePolling,
-      poll_delay_ms: Number(directoryPollDelayMs.value),
-      ignore_permission_denied: directoryIgnorePermissionDenied.value === 'true',
-    }
-  }
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory') {
-    return {
-      default_input_binding: selectedProtocolTemplate.value.defaultInputBinding,
-    }
-  }
-  if (selectedProtocolTemplate.value.templateId === 'zeromq-image-trigger') {
-    return {
-      bind_endpoint: normalizedEndpoint,
-      default_input_binding: selectedProtocolTemplate.value.defaultInputBinding,
-      content_transport: 'local-buffer',
-    }
-  }
-  return { path: normalizedEndpoint, method: 'POST' }
-}
-
-function buildDefaultExecutionMetadata(): WorkflowJsonObject {
-  const metadata: WorkflowJsonObject = {
-    workflow_run_record_mode: workflowRunRecordMode.value,
-    return_timing_metadata_enabled: returnDiagnostics.value === 'true',
-    return_node_timings_enabled: returnDiagnostics.value === 'true',
-    trace_level: 'none',
-    retain_trace_enabled: false,
-    retain_node_records_enabled: false,
-  }
-  if (selectedProtocolTemplate.value.triggerKind === 'local-shared-memory' || selectedProtocolTemplate.value.triggerKind === 'zeromq-topic') {
-    return {
-      ...metadata,
-      retain_input_payload_enabled: false,
-      retain_outputs_enabled: false,
-    }
-  }
-  return metadata
-}
-
-function buildMatchRule(): WorkflowJsonObject {
-  if (selectedProtocolTemplate.value.templateId === 'webhook-json') return { method: 'POST' }
-  return {}
-}
-
-function buildInputBindingMapping(): Record<string, InputBindingMappingItem> {
-  const mapping: Record<string, InputBindingMappingItem> = {}
-  for (const row of mappingRows.value) {
-    if (!row.supported || row.mode === 'skip') continue
-    if (row.mode === 'static') {
-      mapping[row.bindingId] = {
-        value: parseScalarValue(row.staticValue),
-        required: row.required,
-        payload_type_id: row.payloadTypeId || null,
-        metadata: { inferred: row.inferred },
-      }
-    } else if (row.sourcePath.trim()) {
-      mapping[row.bindingId] = {
-        source: row.sourcePath.trim(),
-        required: row.required,
-        payload_type_id: row.payloadTypeId || null,
-        metadata: { inferred: row.inferred },
-      }
-    }
-  }
-  return mapping
-}
-
-function parseScalarValue(value: string): unknown {
-  const trimmedValue = value.trim()
-  if (trimmedValue === 'true') return true
-  if (trimmedValue === 'false') return false
-  if (trimmedValue === 'null') return null
-  if (trimmedValue !== '' && !Number.isNaN(Number(trimmedValue))) return Number(trimmedValue)
-  if ((trimmedValue.startsWith('{') && trimmedValue.endsWith('}')) || (trimmedValue.startsWith('[') && trimmedValue.endsWith(']'))) {
+async function refresh(): Promise<void> {
+  successMessage.value = null
+  const project = projectId.value
+  const previous = sources.value.filter(source => unconfirmed.value[source.trigger_source_id])
+  await loadList(pagination.value.offset)
+  if (projectId.value !== project || listStale.value) return
+  if (detail.value) void refreshDetail()
+  await Promise.all(previous.filter(source => source.trigger_source_id !== detail.value?.trigger_source_id).map(async source => {
+    const id = source.trigger_source_id
     try {
-      const parsedValue = JSON.parse(trimmedValue) as unknown
-      if (isRecord(parsedValue) || Array.isArray(parsedValue)) return parsedValue
-    } catch {
-      return value
+      const health = await getWorkflowTriggerSourceHealth(id, AbortSignal.timeout(10000))
+      if (projectId.value === project) applyHealth(sources.value.find(item => item.trigger_source_id === id) ?? source, health)
+    } catch (error) {
+      if (projectId.value === project && unconfirmed.value[id] === 'delete' && error instanceof ApiError && error.status === 404) {
+        delete unconfirmed.value[id]
+      }
     }
+  }))
+}
+
+function openCreate(): void {
+  if (!canWrite.value || !projectId.value || listStale.value) return
+  void router.push({ query: { mode: 'create' } })
+}
+
+async function leaveCreate(): Promise<void> {
+  const query = { ...route.query }
+  if (editId.value) query.mode = 'config'
+  else delete query.mode
+  delete query.runtime_id
+  delete query.application_id
+  await router.replace({ query })
+}
+
+async function onCreated(source: WorkflowTriggerSource): Promise<void> {
+  await leaveCreate()
+  successMessage.value = label('created', { name: sourceName(source) })
+}
+
+function viewCreatedSource(source: WorkflowTriggerSource): void {
+  void router.replace({ query: {
+    trigger_source_id: source.trigger_source_id,
+    ...(editId.value ? { mode: 'config' } : {}),
+  } })
+}
+
+function openEdit(source: WorkflowTriggerSource, rebind = false): void {
+  if ((rebind ? !canRebind(source) : !canEdit(source)) || busy.value) return
+  detailRequest?.abort()
+  detail.value = null
+  void router.push({ query: { mode: 'edit', trigger_source_id: source.trigger_source_id } })
+}
+
+function updateSource(source: WorkflowTriggerSource): void {
+  const index = sources.value.findIndex((item) => item.trigger_source_id === source.trigger_source_id)
+  if (index >= 0) sources.value[index] = source
+  if (detail.value?.trigger_source_id === source.trigger_source_id) detail.value = source
+  if (confirmation.value?.source.trigger_source_id === source.trigger_source_id) confirmation.value.source = source
+}
+
+function applyHealth(source: WorkflowTriggerSource, health: WorkflowTriggerSourceHealth): WorkflowTriggerSource {
+  const updated = {
+    ...source, enabled: health.enabled, desired_state: health.desired_state, observed_state: health.observed_state,
+    last_triggered_at: health.last_triggered_at ?? null, last_error: health.last_error ?? null,
+    health_summary: { ...health.health_summary },
   }
-  return value
+  const id = source.trigger_source_id
+  if ((unconfirmed.value[id] === 'disable' && isStopped(updated) && health.health_summary.adapter_running === false)
+    || (unconfirmed.value[id] === 'enable' && updated.enabled && updated.observed_state === 'running' && updated.desired_state === 'running')) {
+    delete unconfirmed.value[id]
+  }
+  if (unconfirmed.value[id] === 'enable' && updated.observed_state === 'failed' && updated.desired_state === 'running') delete unconfirmed.value[id]
+  delete failedChecks.value[id]
+  updateSource(updated)
+  return updated
 }
 
-function replaceTriggerSource(updatedSource: WorkflowTriggerSource): void {
-  const sourceIndex = triggerSources.value.findIndex((source) => source.trigger_source_id === updatedSource.trigger_source_id)
-  if (sourceIndex >= 0) triggerSources.value.splice(sourceIndex, 1, updatedSource)
-  if (linkedTriggerSource.value?.trigger_source_id === updatedSource.trigger_source_id) linkedTriggerSource.value = updatedSource
+function openDetail(source: WorkflowTriggerSource, tab: DetailTab = 'overview'): void {
+  detail.value = source
+  detailHealth.value = null
+  detailCheckedAt.value = null
+  detailTab.value = tab
+  void fetchDetail(source.trigger_source_id)
 }
 
-function closeSourceDetail(): void {
-  detailSourceId.value = null
-  if (!linkedTriggerId.value) return
+function refreshDetail(): void {
+  if (detail.value) void fetchDetail(detail.value.trigger_source_id)
+}
+
+async function fetchDetail(id: string, runtimeId = ''): Promise<void> {
+  detailRequest?.abort()
+  const request = new AbortController()
+  detailRequest = request
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10000)])
+  const project = projectId.value
+  detailLoading.value = true
+  detailError.value = null
+  try {
+    const source = await getWorkflowTriggerSource(id, signal)
+    if (request.signal.aborted) return
+    if (source.project_id !== project || (runtimeId && source.workflow_runtime_id !== runtimeId)) {
+      throw new ApiError(404, { message: '' })
+    }
+    detail.value = source
+    const health = await getWorkflowTriggerSourceHealth(id, signal)
+    if (request.signal.aborted) return
+    if (busy.value?.id === id) return
+    detailHealth.value = health
+    detailCheckedAt.value = new Date().toISOString()
+    applyHealth(source, health)
+  } catch (error) {
+    if (request.signal.aborted) return
+    if (error instanceof ApiError && error.status === 404 && unconfirmed.value[id] === 'delete') {
+      delete unconfirmed.value[id]
+      sources.value = sources.value.filter((source) => source.trigger_source_id !== id)
+      closeDetail()
+      void loadList(pagination.value.offset)
+      return
+    }
+    failedChecks.value[id] = true
+    if (detail.value?.trigger_source_id === id) detailError.value = label('detailUnavailable')
+    else errorMessage.value = label('detailUnavailable')
+  } finally {
+    if (detailRequest === request) detailLoading.value = false
+  }
+}
+
+function closeDetail(): void {
+  detailRequest?.abort()
+  detail.value = null
+  if (!queryValue('trigger_source_id')) return
   const query = { ...route.query }
   delete query.trigger_source_id
   delete query.mode
   void router.replace({ query })
 }
 
-function sourceHealth(source: WorkflowTriggerSource): WorkflowTriggerSourceHealth | null {
-  return healthByTriggerSourceId.value[source.trigger_source_id] ?? null
+function handleRowAction(source: WorkflowTriggerSource, action: string): void {
+  if (action === 'edit') openEdit(source)
+  else if (action === 'diagnostics') openDetail(source, 'diagnostics')
+  else void prepareDelete(source)
 }
 
-function sourceStateTone(source: WorkflowTriggerSource): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
-  if (source.last_error) return 'danger'
-  if (source.observed_state === 'running') return 'success'
-  if (source.observed_state === 'failed') return 'danger'
-  if (source.desired_state === 'running' || source.enabled) return 'warning'
-  return 'neutral'
+function requestDisable(source: WorkflowTriggerSource): void {
+  if (!canWrite.value || busy.value || stateBlocked(source)) return
+  confirmation.value = { kind: 'disable', source }
 }
 
-function formatError(value: unknown): string {
-  if (value === null || value === undefined || value === '') return ''
-  if (typeof value === 'string') return value
-  return JSON.stringify(value)
-}
-
-function formatLastTriggered(value: string | null | undefined): string {
-  return value ? formatSystemDateTime(value) : t('triggerSources.values.neverTriggered')
-}
-
-async function submitTriggerSource(): Promise<void> {
-  const runtime = selectedRuntime.value
-  if (!runtime) return
-  saving.value = true
-  errorMessage.value = null
-  statusMessage.value = null
-  try {
-    const normalizedTriggerSourceId = triggerSourceId.value.trim()
-    if (!normalizedTriggerSourceId) throw new Error(t('triggerSources.messages.idRequired'))
-    if (isDirectoryWatch.value) validateDirectoryWatchForm()
-    if (submitMode.value === 'async' && resultMode.value !== 'event-only' && workflowRunRecordMode.value === 'none') {
-      throw new Error(t('triggerSources.messages.asyncQueryableRecordNone'))
+async function prepareDelete(source: WorkflowTriggerSource): Promise<void> {
+  if (!canWrite.value || busy.value) return
+  if (isUncertain(source) || !isStopped(source)) {
+    confirmation.value = {
+      kind: 'delete', source,
+      block: isUncertain(source) || ['starting', 'stopping'].includes(source.observed_state) ? 'deleteUncertain' : 'deleteRunning',
     }
-    const triggerSource = await createWorkflowTriggerSource({
-      projectId: selectedProjectId.value,
-      triggerSourceId: normalizedTriggerSourceId,
-      displayName: displayName.value.trim() || normalizedTriggerSourceId,
-      triggerKind: selectedProtocolTemplate.value.triggerKind,
-      workflowRuntimeId: runtime.workflow_runtime_id,
-      submitMode: submitMode.value,
-      enabled: enableAfterCreate.value === 'true',
-      transportConfig: buildTransportConfig(),
-      matchRule: buildMatchRule(),
-      inputBindingMapping: buildInputBindingMapping(),
-      resultMapping: {
-        result_bindings: [...resultBindings.value],
-      },
-      defaultExecutionMetadata: buildDefaultExecutionMetadata(),
-      ackPolicy: ackPolicy.value,
-      resultMode: resultMode.value,
-      replyTimeoutSeconds: parseOptionalNumber(replyTimeoutSeconds.value),
-      debounceWindowMs: isDirectoryWatch.value ? null : parseOptionalNumber(debounceWindowMs.value),
-      idempotencyKeyPath: idempotencyKeyPath.value.trim() || null,
-      metadata: {
-        source: 'web-ui-trigger-source-wizard',
-        protocol_template: protocolTemplateId.value,
-        application_id: runtime.application_id,
-        default_input_binding: selectedProtocolTemplate.value.defaultInputBinding,
-        image_transport: selectedProtocolTemplate.value.triggerKind === 'local-shared-memory'
-          ? 'local-buffer-arena'
-          : selectedProtocolTemplate.value.triggerKind === 'zeromq-topic'
-            ? 'zeromq-multipart'
-            : isDirectoryWatch.value ? 'none' : 'json',
-        inferred_image_binding: inferredImageBinding.value?.binding_id ?? null,
-        inferred_image_bindings: inferredImageBindings.value.map((binding) => binding.binding_id),
-        inferred_request_binding: inferredRequestBinding.value?.binding_id ?? null,
-        manual_mapping_available: true,
-      },
-    })
-    await loadPage({ triggerSourceOffset: 0, preserveStatusMessage: true })
-    statusMessage.value = t('triggerSources.messages.created', { triggerSourceId: triggerSource.trigger_source_id })
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.createFailed')
-  } finally {
-    saving.value = false
+    return
   }
-}
 
-async function setTriggerSourceEnabled(source: WorkflowTriggerSource, enabled: boolean): Promise<void> {
-  busyTriggerSourceId.value = source.trigger_source_id
-  busyTriggerSourceAction.value = 'state'
-  errorMessage.value = null
+  const id = source.trigger_source_id
+  busy.value = { id, action: 'check' }
+  if (detail.value?.trigger_source_id === id) detailRequest?.abort()
+  let result = source
+  let block: DeleteBlock | undefined
   try {
-    const updatedSource = enabled
-      ? await enableWorkflowTriggerSource(source.trigger_source_id)
-      : await disableWorkflowTriggerSource(source.trigger_source_id)
-    replaceTriggerSource(updatedSource)
-    statusMessage.value = t(
-      enabled ? 'triggerSources.messages.enabled' : 'triggerSources.messages.disabled',
-      { triggerSourceId: source.trigger_source_id },
-    )
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.updateStateFailed')
+    const health = await getWorkflowTriggerSourceHealth(id, AbortSignal.timeout(10000))
+    if (projectId.value !== source.project_id) return
+    result = applyHealth(source, health)
+    if (!isStopped(result) || health.health_summary.adapter_running !== false) block = 'deleteRunning'
+  } catch {
+    failedChecks.value[id] = true
+    block = 'deleteUncertain'
   } finally {
-    busyTriggerSourceId.value = null
-    busyTriggerSourceAction.value = null
+    busy.value = null
   }
+  if (canWrite.value && projectId.value === source.project_id) confirmation.value = { kind: 'delete', source: result, block }
 }
 
-function validateDirectoryWatchForm(): void {
-  const interval = Number(directoryMinTriggerIntervalSeconds.value)
-  const sampleLimit = Number(directoryEventSampleLimit.value)
-  const pollDelay = Number(directoryPollDelayMs.value)
-  if (!directoryPath.value.trim()) throw new Error(t('triggerSources.messages.directoryPathRequired'))
-  if (!directoryGlobPattern.value.trim()) throw new Error(t('triggerSources.messages.directoryGlobRequired'))
-  if (directoryEventTypes.value.length === 0) throw new Error(t('triggerSources.messages.directoryEventTypeRequired'))
-  if (!Number.isFinite(interval) || interval < 1 || interval > 3600) {
-    throw new Error(t('triggerSources.messages.directoryIntervalInvalid'))
+async function confirmAction(): Promise<void> {
+  const dialog = confirmation.value
+  if (!dialog || !canWrite.value || busy.value) return
+  if (dialog.kind === 'disable') {
+    if (stateBlocked(dialog.source)) return
+    await changeState(dialog.source, false)
+    return
   }
-  if (!Number.isInteger(sampleLimit) || sampleLimit < 0 || sampleLimit > 100) {
-    throw new Error(t('triggerSources.messages.directorySampleLimitInvalid'))
+  if (deleteBlock.value) {
+    confirmation.value = null
+    openDetail(dialog.source, 'diagnostics')
+    return
   }
-  if (!Number.isInteger(pollDelay) || pollDelay < 50 || pollDelay > 60000) {
-    throw new Error(t('triggerSources.messages.directoryPollDelayInvalid'))
-  }
+  await removeSource(dialog.source)
 }
 
-function parseDirectoryExtensions(value: string): string[] {
-  return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
+function uncertainMutation(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status >= 500 || error.status === 408
 }
 
-async function refreshTriggerSourceHealth(source: WorkflowTriggerSource): Promise<void> {
-  busyTriggerSourceId.value = source.trigger_source_id
-  busyTriggerSourceAction.value = 'health'
+async function changeState(source: WorkflowTriggerSource, enable: boolean): Promise<void> {
+  if (!canWrite.value || busy.value || stateBlocked(source)) return
+  const id = source.trigger_source_id
+  busy.value = { id, action: 'state' }
+  if (detail.value?.trigger_source_id === id) detailRequest?.abort()
   errorMessage.value = null
+  successMessage.value = null
+  let submitted = false
   try {
-    const health = await getWorkflowTriggerSourceHealth(source.trigger_source_id)
-    healthByTriggerSourceId.value = { ...healthByTriggerSourceId.value, [source.trigger_source_id]: health }
-    source.health_summary = { ...health.health_summary } as WorkflowJsonObject
-    source.last_error = health.last_error ?? null
-    source.last_triggered_at = health.last_triggered_at ?? null
-    statusMessage.value = t('triggerSources.messages.healthUpdated', { triggerSourceId: source.trigger_source_id })
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.healthFailed')
-  } finally {
-    busyTriggerSourceId.value = null
-    busyTriggerSourceAction.value = null
-  }
-}
-
-function requestDeleteTriggerSource(source: WorkflowTriggerSource): void {
-  if (busyTriggerSourceId.value === source.trigger_source_id) return
-  pendingDeleteTriggerSource.value = source
-}
-
-async function deleteTriggerSource(): Promise<void> {
-  const source = pendingDeleteTriggerSource.value
-  if (!source) return
-  busyTriggerSourceId.value = source.trigger_source_id
-  busyTriggerSourceAction.value = 'delete'
-  errorMessage.value = null
-  try {
-    await deleteWorkflowTriggerSource(source.trigger_source_id)
-    const nextOffset = triggerSources.value.length === 1
-      ? Math.max(0, triggerSourcePagination.value.offset - triggerSourcePagination.value.limit)
-      : triggerSourcePagination.value.offset
-    await loadPage({ triggerSourceOffset: nextOffset, preserveStatusMessage: true })
-    const nextHealth = { ...healthByTriggerSourceId.value }
-    delete nextHealth[source.trigger_source_id]
-    healthByTriggerSourceId.value = nextHealth
-    statusMessage.value = t('triggerSources.messages.deleted', { triggerSourceId: source.trigger_source_id })
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('triggerSources.messages.deleteFailed')
-  } finally {
-    busyTriggerSourceId.value = null
-    busyTriggerSourceAction.value = null
-    pendingDeleteTriggerSource.value = null
-  }
-}
-
-function isTriggerSourceAction(source: WorkflowTriggerSource, action: TriggerSourceAction): boolean {
-  return busyTriggerSourceId.value === source.trigger_source_id && busyTriggerSourceAction.value === action
-}
-
-function loadPreviousTriggerSourcePage(): void {
-  void loadPage({ triggerSourceOffset: Math.max(0, triggerSourcePagination.value.offset - triggerSourcePagination.value.limit) })
-}
-
-function loadNextTriggerSourcePage(): void {
-  if (!triggerSourcePagination.value.hasMore) return
-  void loadPage({
-    triggerSourceOffset: triggerSourcePagination.value.nextOffset ?? triggerSourcePagination.value.offset + triggerSourcePagination.value.limit,
-  })
-}
-
-function createPaginationState(): PaginationMeta {
-  return {
-    offset: 0,
-    limit: 50,
-    totalCount: 0,
-    hasMore: false,
-    nextOffset: null,
-  }
-}
-
-watch(
-  () => [selectedProjectId.value, route.query.runtime_id, route.query.application_id] as const,
-  (currentValue, previousValue) => {
-    if (!linkedTriggerId.value) detailSourceId.value = null
-    const [projectId] = currentValue
-    const previousProjectId = previousValue?.[0]
-    void loadPage({ resetTriggerSourcePage: projectId !== previousProjectId })
-  },
-  { immediate: true },
-)
-
-watch(
-  () => [selectedProjectId.value, linkedTriggerId.value, readQueryString('runtime_id')] as const,
-  async ([projectId, triggerId, runtimeId], _, onCleanup) => {
-    linkedTriggerSource.value = null
-    if (!projectId || !triggerId) return
-    detailSourceId.value = null
-    let current = true
-    onCleanup(() => { current = false })
-    try {
-      const source = await getWorkflowTriggerSource(triggerId)
-      if (!current) return
-      if (source.project_id !== projectId || (runtimeId && source.workflow_runtime_id !== runtimeId)) {
-        errorMessage.value = t('triggerSources.values.notFound')
+    if (enable) {
+      const current = await getWorkflowTriggerSource(id, AbortSignal.timeout(10000))
+      if (projectId.value !== source.project_id || !canWrite.value) return
+      updateSource(current)
+      const runtimeState = current.runtime_summary?.observed_state
+      const reason = current.protocol_available === false ? 'protocolUnavailable'
+        : current.runtime_reference_state === 'missing' ? 'runtimeMissing'
+        : current.runtime_reference_state === 'unavailable' ? 'runtimeUnknown'
+        : runtimeState && runtimeState !== 'running' ? runtimeState === 'stopped' ? 'runtimeStopped' : 'runtimeUnknown'
+        : null
+      if (reason) {
+        openDetail(current, 'diagnostics')
+        errorMessage.value = `${aftercare(reason)} · ${aftercare(`${reason}Hint`)}`
         return
       }
-      linkedTriggerSource.value = source
-      detailSourceId.value = triggerId
-    } catch (error) {
-      if (current) errorMessage.value = error instanceof Error ? error.message : t('triggerSources.values.notFound')
+      if (!isStopped(current)) return
     }
+    const request = enable ? enableWorkflowTriggerSource : disableWorkflowTriggerSource
+    submitted = true
+    const updated = await request(id, AbortSignal.timeout(12000))
+    if (projectId.value !== source.project_id) return
+    updateSource(updated)
+    if (enable ? updated.enabled && updated.observed_state === 'running' : isStopped(updated)) {
+      successMessage.value = label(enable ? 'enabledNotice' : 'disabledNotice', { name: sourceName(updated) })
+    } else {
+      unconfirmed.value[id] = enable ? 'enable' : 'disable'
+    }
+    void loadList(pagination.value.offset)
+  } catch (error) {
+    if (projectId.value !== source.project_id) return
+    if (!submitted) {
+      errorMessage.value = `${aftercare('runtimeUnknown')} · ${aftercare('runtimeUnknownHint')}`
+    } else if (uncertainMutation(error)) {
+      unconfirmed.value[id] = enable ? 'enable' : 'disable'
+      errorMessage.value = label('operationUncertain')
+    } else {
+      errorMessage.value = error instanceof ApiError ? error.message : t('triggerSources.messages.updateStateFailed')
+      if (error instanceof ApiError && error.status === 409) void loadList(pagination.value.offset)
+    }
+  } finally {
+    confirmation.value = null
+    busy.value = null
+    if (detail.value?.trigger_source_id === id && !unconfirmed.value[id]) refreshDetail()
+  }
+}
+
+async function removeSource(source: WorkflowTriggerSource): Promise<void> {
+  if (!canWrite.value || busy.value || isUncertain(source) || !isStopped(source)) return
+  const id = source.trigger_source_id
+  busy.value = { id, action: 'delete' }
+  errorMessage.value = null
+  successMessage.value = null
+  try {
+    await deleteWorkflowTriggerSource(id, AbortSignal.timeout(12000))
+    if (projectId.value !== source.project_id) return
+    sources.value = sources.value.filter((item) => item.trigger_source_id !== id)
+    if (detail.value?.trigger_source_id === id) closeDetail()
+    successMessage.value = label('deleted', { name: sourceName(source) })
+    void loadList(pagination.value.offset)
+  } catch (error) {
+    if (projectId.value !== source.project_id) return
+    if (uncertainMutation(error)) {
+      unconfirmed.value[id] = 'delete'
+      errorMessage.value = label('operationUncertain')
+    } else if (error instanceof ApiError && error.status === 409) {
+      failedChecks.value[id] = true
+      confirmation.value = { kind: 'delete', source, block: 'deleteUncertain' }
+      void loadList(pagination.value.offset)
+      return
+    } else {
+      errorMessage.value = error instanceof ApiError ? error.message : t('triggerSources.messages.deleteFailed')
+    }
+  } finally {
+    busy.value = null
+  }
+  confirmation.value = null
+}
+
+watch(projectId, () => {
+  sources.value = []
+  listStale.value = false
+  listCheckedAt.value = null
+  failedChecks.value = {}
+  unconfirmed.value = {}
+  confirmation.value = null
+  detail.value = null
+  detailRequest?.abort()
+  successMessage.value = null
+})
+
+watch([projectId, showCreate, searchQuery, kind, state, pageSize], () => void loadList(), { immediate: true })
+
+watch(
+  () => [projectId.value, queryValue('trigger_source_id'), queryValue('runtime_id'), queryValue('mode')] as const,
+  ([project, id, runtimeId, mode]) => {
+    if (!project || !id || editId.value) return
+    detailHealth.value = null
+    detailCheckedAt.value = null
+    detailTab.value = mode === 'config' ? 'configuration' : 'overview'
+    void fetchDetail(id, runtimeId)
   },
   { immediate: true },
 )
+
+watch(canWrite, (allowed) => {
+  if (!allowed) confirmation.value = null
+})
+
+onBeforeUnmount(() => {
+  listRequest?.abort()
+  detailRequest?.abort()
+})
 </script>
 
 <style scoped>
-.trigger-source-runtime-empty {
-  border: 0;
-  background: transparent;
-}
+.trigger-source-list__filter { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.trigger-source-list__filter > :deep(.ui-select) { min-width: 118px; }
+.trigger-source-list__row-actions { display: flex; align-items: center; gap: 4px; }
+.trigger-source-list__row-actions :deep(.ui-button) { flex: none; white-space: nowrap; }
+.trigger-source-list__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trigger-source-list__time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trigger-source-list__previous { display: block; margin-top: 4px; color: var(--am-text-muted); }
+.trigger-source-list__pending :deep(.status-badge__label) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.trigger-source-list :deep(table) { table-layout: fixed; }
+.trigger-source-list th:nth-child(1) { width: 29%; }
+.trigger-source-list th:nth-child(2) { width: 15%; }
+.trigger-source-list th:nth-child(3) { width: 16%; }
+.trigger-source-list th:nth-child(5) { width: 172px; }
+.trigger-source-list :deep(tbody tr.is-selected) { background: color-mix(in srgb, var(--am-brand-primary) 9%, var(--am-surface)); }
+.trigger-source-confirmation { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; }
+.trigger-source-confirmation dt { color: var(--am-text-muted); }
+.trigger-source-confirmation dd { margin: 0; overflow-wrap: anywhere; }
 
-.trigger-source-inference {
-  display: grid;
-  gap: 12px;
-}
-
-.trigger-source-advanced {
-  overflow: visible;
-  border: 1px solid var(--am-border);
-  border-radius: 8px;
-  background: var(--am-surface-soft);
-}
-
-.trigger-source-advanced__summary {
-  min-height: 42px;
-  padding: 10px 12px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.trigger-source-advanced__summary::-webkit-details-marker {
-  display: none;
-}
-
-.trigger-source-advanced[open] .trigger-source-advanced__summary {
-  border-bottom: 1px solid var(--am-border);
-}
-
-.trigger-source-advanced__content {
-  display: grid;
-  gap: 16px;
-  padding: 14px 12px 12px;
-}
-
-.trigger-source-page__pagination {
-  margin-top: 16px;
+@media (max-width: 850px) {
+  .trigger-source-list :deep(table) { min-width: 640px; }
 }
 </style>

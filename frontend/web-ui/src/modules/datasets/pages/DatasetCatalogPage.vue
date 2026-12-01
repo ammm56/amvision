@@ -1,5 +1,6 @@
 <template>
-  <section class="dataset-workspace dataset-catalog">
+  <PageLoading v-if="loading && !lastLoadedAt" />
+  <section class="dataset-workspace dataset-catalog paged-workbench">
     <div class="dataset-heading">
       <div class="dataset-tabs" role="tablist">
         <button
@@ -20,13 +21,10 @@
       >
     </div>
     <div class="dataset-toolbar">
-      <form class="input-with-icon dataset-search" @submit.prevent="search">
-        <Search :size="18" /><input
-          v-model="q"
-          :aria-label="text('search')"
+      <form class="dataset-search" @submit.prevent="search">
+        <SearchField v-model="q" :aria-label="text('search')"
           :placeholder="text(tab === 'imports' || tab === 'exports' ? 'searchRecords' : 'searchName')"
-          @input="scheduleSearch"
-        />
+          @update:model-value="scheduleSearch" />
       </form>
       <label
         v-if="tab === 'datasets' || tab === 'versions'"
@@ -59,188 +57,192 @@
       @status="cleanupOperations = $event"
       @settled="load"
     />
-    <ResourceTable
-      v-if="rowsTab === tab && (rows.length || (!loading && !error))"
-      :aria-busy="loading"
-      :inert="loading"
-      class="dataset-table dataset-catalog-table"
-      :class="`dataset-catalog-table--${rowsTab}`"
-      :label="text(rowsTab)"
-    >
-      <colgroup v-if="rowsTab === 'datasets'">
-        <col class="catalog-col-name" />
-        <col class="catalog-col-task" />
-        <col class="catalog-col-version" />
-        <col class="catalog-col-samples" />
-        <col class="catalog-col-split" />
-        <col class="catalog-col-time" />
-        <col class="catalog-col-actions" />
-      </colgroup>
-      <colgroup v-else>
-        <col class="record-col-name" />
-        <col class="record-col-primary" />
-        <col class="record-col-secondary" />
-        <col v-if="rowsTab !== 'exports'" class="record-col-samples" />
-        <col class="record-col-source" />
-        <col v-if="rowsTab === 'exports'" class="record-col-file" />
-        <col class="record-col-time" />
-        <col v-if="rowsTab === 'versions'" class="record-col-state" />
-        <col class="catalog-col-actions" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th scope="col" class="dataset-name-column">{{ text(rowsTab === 'versions' ? 'datasets' : rowsTab === 'imports' ? 'targetDataset' : rowsTab === 'exports' ? 'sourceDataset' : 'name') }}</th>
-          <th scope="col" :class="{ 'dataset-version-cell': rowsTab === 'versions' || rowsTab === 'exports' }">
-            {{
-              text(
-                rowsTab === 'datasets'
-                  ? 'taskColumn'
-                  : rowsTab === 'versions'
-                    ? 'version'
-                    : rowsTab === 'imports' ? 'sourcePackage' : 'version',
-              )
-            }}
-          </th>
-          <th scope="col" :class="{ 'dataset-version-cell': rowsTab === 'datasets' }">
-            {{
-              text(
-                rowsTab === 'datasets'
-                  ? 'version'
-                  : rowsTab === 'versions'
+    <div class="paged-list">
+      <ResourceTable
+        v-if="rowsTab === tab && (rows.length || (!loading && !error))"
+        :aria-busy="loading"
+        :inert="loading"
+        class="dataset-table dataset-catalog-table paginated-table"
+        :class="`dataset-catalog-table--${rowsTab}`"
+        :label="text(rowsTab)"
+      >
+        <colgroup v-if="rowsTab === 'datasets'">
+          <col class="catalog-col-name" />
+          <col class="catalog-col-task" />
+          <col class="catalog-col-version" />
+          <col class="catalog-col-samples" />
+          <col class="catalog-col-split" />
+          <col class="catalog-col-time" />
+          <col class="catalog-col-actions" />
+        </colgroup>
+        <colgroup v-else>
+          <col class="record-col-name" />
+          <col class="record-col-primary" />
+          <col class="record-col-secondary" />
+          <col v-if="rowsTab !== 'exports'" class="record-col-samples" />
+          <col class="record-col-source" />
+          <col v-if="rowsTab === 'exports'" class="record-col-file" />
+          <col class="record-col-time" />
+          <col v-if="rowsTab === 'versions'" class="record-col-state" />
+          <col class="catalog-col-actions" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col" class="dataset-name-column">{{ text(rowsTab === 'versions' ? 'datasets' : rowsTab === 'imports' ? 'targetDataset' : rowsTab === 'exports' ? 'sourceDataset' : 'name') }}</th>
+            <th scope="col" :class="{ 'dataset-version-cell': rowsTab === 'versions' || rowsTab === 'exports' }">
+              {{
+                text(
+                  rowsTab === 'datasets'
                     ? 'taskColumn'
-                    : rowsTab === 'imports' ? 'status' : 'format',
-              )
-            }}
-          </th>
-          <th v-if="rowsTab !== 'exports'" scope="col">
-            {{ text('samples') }}<template v-if="rowsTab === 'datasets'"> / {{ text('classes') }}</template>
-          </th>
-          <th v-if="rowsTab === 'datasets'" scope="col">{{ text('splits') }}</th>
-          <th v-else scope="col">{{ text(rowsTab === 'versions' ? 'source' : rowsTab === 'imports' ? 'importedVersion' : 'status') }}</th>
-          <th v-if="rowsTab === 'exports'" scope="col">{{ text('file') }}</th>
-          <th scope="col" class="dataset-time-column">
-            {{ text(rowsTab === 'datasets' ? 'updated' : rowsTab === 'imports' ? 'submitted' : 'created') }}
-          </th>
-          <th v-if="rowsTab === 'versions'" scope="col">{{ text('status') }}</th>
-          <th scope="col" class="dataset-action-column">{{ text('actions') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-if="!rows.length"><td :colspan="rowsTab === 'versions' ? 8 : 7" class="dataset-catalog-empty-cell">
-          <div class="dataset-catalog-empty" role="status">
-            <FileSearch v-if="hasFilters" :size="32" aria-hidden="true" /><Database v-else :size="32" aria-hidden="true" />
-            <strong>{{ hasFilters ? (tab === 'datasets' ? label('未找到匹配的数据集', 'No matching datasets') : text('noMatches')) : tab === 'imports' || tab === 'exports' ? text('noRecords') : text('noData') }}</strong>
-            <span v-if="hasFilters">{{ label('请尝试调整关键词或筛选条件', 'Try adjusting the search or filters') }}</span>
-            <Button v-if="hasFilters" @click="clearFilters">{{ text('clear') }}</Button>
-            <Button v-else-if="tab === 'datasets' && canWrite" variant="primary" @click="router.push('/datasets/import')"><Upload :size="16" />{{ text('import') }}</Button>
-          </div>
-        </td></tr>
-        <tr
-          v-for="row in rows"
-          :key="rowId(row)"
-          :class="{
-            'is-selected': selected === rowId(row),
-            'is-clickable': true,
-          }"
-          @click="selected = rowId(row)"
-        >
-          <td>
-            <strong :title="rowName(row)">{{ rowName(row) }}</strong>
-          </td>
-          <template v-if="isDataset(row)"
-            ><td :title="text(row.task_type)">{{ text(row.task_type) }}</td>
-            <td class="dataset-version-cell">
-              <span :title="row.latest_version?.dataset_version_id">{{
-                row.latest_version
-                  ? `v${row.latest_version.version_number}`
-                  : text('emptyVersion')
-              }}</span>
-            </td>
-            <td><DatasetCounts :items="sampleColumns(row.latest_version?.sample_count, row.latest_version?.category_count)" summary /></td>
-            <td><DatasetCounts :items="splitColumns(row.latest_version?.split_counts)" summary /></td>
-          </template>
-          <template v-else-if="isVersion(row)"
-            ><td class="dataset-version-cell">
-              <span :title="row.dataset_version_id">{{
-                `v${row.version_number}`
-              }}</span>
-            </td>
-            <td :title="text(row.task_type)">{{ text(row.task_type) }}</td>
-            <td><DatasetCounts :items="sampleColumns(row.sample_count, null).slice(0, 1)" summary /></td>
-            <td :title="versionSource(row)">{{ versionSource(row) }}</td></template
-          >
-          <template v-else-if="'dataset_import_id' in row">
-            <td :title="row.source_file_name || ''">{{ row.source_file_name || '—' }}</td>
-            <td class="dataset-record-status"><TaskStateBadge :state="row.status" appearance="icon" /></td>
-            <td><DatasetCounts :items="sampleColumns(row.sample_count, null).slice(0, 1)" summary /></td>
-            <td class="dataset-version-cell"><Button v-if="row.version_number && row.dataset_version_id" size="sm" variant="ghost" class="ui-button--row-view" @click.stop="openRecordVersion(row)">{{ `v${row.version_number}` }}</Button><span v-else>—</span></td>
-          </template>
-          <template v-else>
-            <td class="dataset-version-cell">{{ row.version_number ? `v${row.version_number}` : '—' }}</td>
-            <td :title="row.format_id">{{ row.format_id }}</td>
-            <td class="dataset-record-status"><TaskStateBadge :state="row.status" appearance="icon" /></td>
-            <td :title="[exportFileLabel(row), row.package_file_name].filter(Boolean).join('\n')">{{ exportFileLabel(row) }}</td>
-          </template>
-          <td
-            :title="
-              datasetDate('updated_at' in row ? row.updated_at : row.created_at)
-            "
-          >
-            {{
-              datasetDate('updated_at' in row ? row.updated_at : row.created_at)
-            }}
-          </td>
-          <td v-if="isVersion(row)" class="dataset-availability" :title="text(`availabilityReason_${row.availability?.reason || 'unchecked'}`)">
-            <StatusBadge with-dot :status="row.availability?.state || 'unknown'" :label="text(`versionState_${row.availability?.state || 'unknown'}`)" />
-          </td>
-          <td @click.stop>
-            <div class="dataset-actions">
-              <Button
-                size="sm"
-                variant="ghost"
-                class="ui-button--row-view"
-                :disabled="isDataset(row) && !row.latest_version"
-                @click="view(row)"
-                >{{
-                  text(isDataset(row) || isVersion(row) ? 'view' : 'details')
-                }}</Button
-              ><Button v-if="isExport(row) && canDownload(row)" size="sm" variant="ghost" class="dataset-record-download" :loading="downloading === row.dataset_export_id" :disabled="!!downloading" @click="downloadRow(row)"><Download :size="14" />{{ text('download') }}</Button><ResourceMenu
-                :label="text('more')"
-                :items="menu(row)"
-                @action="action($event, row)"
-              />
+                    : rowsTab === 'versions'
+                      ? 'version'
+                      : rowsTab === 'imports' ? 'sourcePackage' : 'version',
+                )
+              }}
+            </th>
+            <th scope="col" :class="{ 'dataset-version-cell': rowsTab === 'datasets' }">
+              {{
+                text(
+                  rowsTab === 'datasets'
+                    ? 'version'
+                    : rowsTab === 'versions'
+                      ? 'taskColumn'
+                      : rowsTab === 'imports' ? 'status' : 'format',
+                )
+              }}
+            </th>
+            <th v-if="rowsTab !== 'exports'" scope="col">
+              {{ text('samples') }}<template v-if="rowsTab === 'datasets'"> / {{ text('classes') }}</template>
+            </th>
+            <th v-if="rowsTab === 'datasets'" scope="col">{{ text('splits') }}</th>
+            <th v-else scope="col">{{ text(rowsTab === 'versions' ? 'source' : rowsTab === 'imports' ? 'importedVersion' : 'status') }}</th>
+            <th v-if="rowsTab === 'exports'" scope="col">{{ text('file') }}</th>
+            <th scope="col" class="dataset-time-column">
+              {{ text(rowsTab === 'datasets' ? 'updated' : rowsTab === 'imports' ? 'submitted' : 'created') }}
+            </th>
+            <th v-if="rowsTab === 'versions'" scope="col">{{ text('status') }}</th>
+            <th scope="col" class="dataset-action-column">{{ text('actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="!rows.length"><td :colspan="rowsTab === 'versions' ? 8 : 7" class="dataset-catalog-empty-cell">
+            <div class="dataset-catalog-empty" role="status">
+              <FileSearch v-if="hasFilters" :size="32" aria-hidden="true" /><Database v-else :size="32" aria-hidden="true" />
+              <strong>{{ hasFilters ? (tab === 'datasets' ? label('未找到匹配的数据集', 'No matching datasets') : text('noMatches')) : tab === 'imports' || tab === 'exports' ? text('noRecords') : text('noData') }}</strong>
+              <span v-if="hasFilters">{{ label('请尝试调整关键词或筛选条件', 'Try adjusting the search or filters') }}</span>
+              <Button v-if="hasFilters" @click="clearFilters">{{ text('clear') }}</Button>
+              <Button v-else-if="tab === 'datasets' && canWrite" variant="primary" @click="router.push('/datasets/import')"><Upload :size="16" />{{ text('import') }}</Button>
             </div>
-          </td>
-        </tr>
-      </tbody>
-    </ResourceTable>
-    <div v-else-if="!error" class="dataset-empty">
-      <Database :size="32" />
-      <p>
-        {{
-          text(
-            loading
-              ? 'loading'
-              : q || taskType || availability || period || fileState
-                ? 'noMatches'
-                : tab === 'imports' || tab === 'exports' ? 'noRecords' : 'noData',
-          )
-        }}
-      </p>
-      <Button v-if="!loading && (q || taskType || availability || period || fileState)" @click="clearFilters">{{
-        text('clear')
-      }}</Button>
+          </td></tr>
+          <tr
+            v-for="row in rows"
+            :key="rowId(row)"
+            :class="{
+              'is-selected': selected === rowId(row),
+              'is-clickable': true,
+            }"
+            @click="selected = rowId(row)"
+          >
+            <td>
+              <strong :title="rowName(row)">{{ rowName(row) }}</strong>
+            </td>
+            <template v-if="isDataset(row)"
+              ><td :title="text(row.task_type)">{{ text(row.task_type) }}</td>
+              <td class="dataset-version-cell">
+                <span :title="row.latest_version?.dataset_version_id">{{
+                  row.latest_version
+                    ? `v${row.latest_version.version_number}`
+                    : text('emptyVersion')
+                }}</span>
+              </td>
+              <td><DatasetCounts :items="sampleColumns(row.latest_version?.sample_count, row.latest_version?.category_count)" summary /></td>
+              <td><DatasetCounts :items="splitColumns(row.latest_version?.split_counts)" summary /></td>
+            </template>
+            <template v-else-if="isVersion(row)"
+              ><td class="dataset-version-cell">
+                <span :title="row.dataset_version_id">{{
+                  `v${row.version_number}`
+                }}</span>
+              </td>
+              <td :title="text(row.task_type)">{{ text(row.task_type) }}</td>
+              <td><DatasetCounts :items="sampleColumns(row.sample_count, null).slice(0, 1)" summary /></td>
+              <td :title="versionSource(row)">{{ versionSource(row) }}</td></template
+            >
+            <template v-else-if="'dataset_import_id' in row">
+              <td :title="row.source_file_name || ''">{{ row.source_file_name || '—' }}</td>
+              <td class="dataset-record-status"><TaskStateBadge :state="row.status" appearance="icon" /></td>
+              <td><DatasetCounts :items="sampleColumns(row.sample_count, null).slice(0, 1)" summary /></td>
+              <td class="dataset-version-cell"><Button v-if="row.version_number && row.dataset_version_id" size="sm" variant="ghost" class="ui-button--row-view" @click.stop="openRecordVersion(row)">{{ `v${row.version_number}` }}</Button><span v-else>—</span></td>
+            </template>
+            <template v-else>
+              <td class="dataset-version-cell">{{ row.version_number ? `v${row.version_number}` : '—' }}</td>
+              <td :title="row.format_id">{{ row.format_id }}</td>
+              <td class="dataset-record-status"><TaskStateBadge :state="row.status" appearance="icon" /></td>
+              <td :title="[exportFileLabel(row), row.package_file_name].filter(Boolean).join('\n')">{{ exportFileLabel(row) }}</td>
+            </template>
+            <td
+              :title="
+                datasetDate('updated_at' in row ? row.updated_at : row.created_at)
+              "
+            >
+              {{
+                datasetDate('updated_at' in row ? row.updated_at : row.created_at)
+              }}
+            </td>
+            <td v-if="isVersion(row)" class="dataset-availability" :title="text(`availabilityReason_${row.availability?.reason || 'unchecked'}`)">
+              <StatusBadge with-dot :status="row.availability?.state || 'unknown'" :label="text(`versionState_${row.availability?.state || 'unknown'}`)" />
+            </td>
+            <td @click.stop>
+              <div class="dataset-actions">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="ui-button--row-view"
+                  :disabled="isDataset(row) && !row.latest_version"
+                  @click="view(row)"
+                  >{{
+                    text(isDataset(row) || isVersion(row) ? 'view' : 'details')
+                  }}</Button
+                ><Button v-if="isExport(row) && canDownload(row)" size="sm" variant="ghost" class="dataset-record-download" :loading="downloading === row.dataset_export_id" :disabled="!!downloading" @click="downloadRow(row)"><Download :size="14" />{{ text('download') }}</Button><ResourceMenu
+                  :label="text('more')"
+                  :items="menu(row)"
+                  @action="action($event, row)"
+                />
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </ResourceTable>
+      <div v-else-if="!error" class="dataset-empty">
+        <Database :size="32" />
+        <p>
+          {{
+            text(
+              loading
+                ? 'loading'
+                : q || taskType || availability || period || fileState
+                  ? 'noMatches'
+                  : tab === 'imports' || tab === 'exports' ? 'noRecords' : 'noData',
+            )
+          }}
+        </p>
+        <Button v-if="!loading && (q || taskType || availability || period || fileState)" @click="clearFilters">{{
+          text('clear')
+        }}</Button>
+      </div>
+      <PaginationControls
+        v-if="rowsTab === tab && (rows.length || offset > 0)"
+        :offset="offset"
+        :limit="limit"
+        :item-count="rows.length"
+        :total-count="total"
+        :disabled="loading"
+        @previous="page(-limit)"
+        @next="page(limit)"
+        @go="page($event - offset)"
+        @update:limit="limit = $event; search()"
+      />
     </div>
-    <PaginationControls
-      v-if="rowsTab === tab && (total > limit || offset > 0)"
-      :offset="offset"
-      :limit="limit"
-      :item-count="rows.length"
-      :total-count="total"
-      :disabled="loading"
-      @previous="page(-limit)"
-      @next="page(limit)"
-    />
     <DatasetInfoDrawer
       v-if="drawer"
       :key="drawer.info.dataset_id"
@@ -290,7 +292,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/shared/api/error'
@@ -302,7 +305,7 @@ import {
   Info,
   Pencil,
   RefreshCw,
-  Search,
+
   Trash2,
   TriangleAlert,
   Upload,
@@ -311,6 +314,7 @@ import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import Button from '@/shared/ui/components/Button.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import {isMediaTask} from '../sample-media'
@@ -361,7 +365,7 @@ const tab = ref<Tab>('datasets'),
   taskType = ref(''),
   availability = ref(''),
   offset = ref(0),
-  limit = 20,
+  limit = ref(20),
   total = ref(0),
   rows = ref<Row[]>([]),
   loading = ref(false),
@@ -462,7 +466,7 @@ async function load() {
   controller = new AbortController()
   const request = ++generation
   const requestedTab = tab.value
-  const requestedQuery = JSON.stringify([requestedTab, project.selectedProjectId, q.value, offset.value, taskType.value, availability.value, period.value, fileState.value])
+  const requestedQuery = JSON.stringify([requestedTab, project.selectedProjectId, q.value, offset.value, limit.value, taskType.value, availability.value, period.value, fileState.value])
   loading.value = true
   error.value = ''
   try {
@@ -470,7 +474,7 @@ async function load() {
       project_id: project.selectedProjectId,
       q: q.value,
       offset: offset.value,
-      limit,
+      limit: limit.value,
       task_type: taskType.value,
       state: availability.value,
       days: tab.value === 'imports' ? Number(period.value || 0) : undefined,
@@ -492,7 +496,7 @@ async function load() {
     loadedQuery = requestedQuery
     lastLoadedAt.value = new Date().toISOString()
     if (offset.value && rows.value.length === 0) {
-      offset.value = Math.max(0, offset.value - limit)
+      offset.value = Math.max(0, offset.value - limit.value)
       await sync()
     }
   } catch (e) {
@@ -518,6 +522,7 @@ function sync() {
       days: period.value || undefined,
       file_state: fileState.value || undefined,
       offset: offset.value || undefined,
+      limit: limit.value === 20 ? undefined : limit.value,
     },
   })
 }
@@ -723,6 +728,7 @@ watch(
     route.query.tab,
     route.query.q,
     route.query.offset,
+    route.query.limit,
     route.query.task,
     route.query.state,
     route.query.days,
@@ -738,6 +744,8 @@ watch(
     availability.value = String(route.query.state || '')
     period.value = ['7', '30'].includes(String(route.query.days)) ? String(route.query.days) : ''
     fileState.value = ['ready', 'generating', 'not_generated', 'cleaned'].includes(String(route.query.file_state)) ? String(route.query.file_state) : ''
+    const size = Number(route.query.limit)
+    limit.value = [10, 20, 50].includes(size) ? size : 20
     offset.value = Math.min(
       10000000,
       Math.max(0, Math.floor(Number(route.query.offset) || 0)),

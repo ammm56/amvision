@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="!task && loading" />
   <section class="page-stack training-detail model-workspace">
     <PageHeader :title="detailTitle">
       <template #heading>
@@ -59,7 +60,6 @@
 
     <InlineError :message="errorMessage" />
     <InlineError :message="linkedModelError" />
-    <LoadingPanel v-if="!task && loading" compact :title="t('tasks.loadingDetailTitle')" />
     <InlineMessage v-if="outputVersionDeleted" tone="info" :message="zh
       ? '输出模型版本已删除。训练记录和任务目录中的文件继续保留。'
       : 'The output model version was deleted. Training history and task-owned files are retained.'" />
@@ -457,7 +457,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
 import { formatLearningRate, formatModelNumber, formatTrainingMetric } from '../model-number-format'
 import { estimateTrainingRemainingSeconds, readCompletedTrainingEpoch } from '../training-remaining-time'
@@ -493,7 +494,6 @@ import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import { ApiError } from '@/shared/api/error'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
-import LoadingPanel from '@/shared/ui/feedback/LoadingPanel.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import PageHeader from '@/shared/ui/layout/PageHeader.vue'

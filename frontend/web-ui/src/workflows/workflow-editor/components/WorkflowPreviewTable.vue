@@ -18,7 +18,10 @@
     <small v-if="truncatedCount > 0" class="workflow-preview-table__summary">
       {{ t('workflowEditor.editor.tableTruncated', { shown: displayRows.length, total: rows.length }) }}
     </small>
-    <PaginationControls v-if="maxRows<=0 && rows.length>100" :offset="offset" :limit="100" :item-count="displayRows.length" :total-count="rows.length" @previous="offset-=100" @next="offset+=100" />
+    <PaginationControls v-if="maxRows <= 0 && rows.length > 20" :offset="offset" :limit="pageSize" :page-sizes="[20, 50, 100]"
+        :item-count="displayRows.length" :total-count="rows.length"
+        @previous="offset -= pageSize" @next="offset += pageSize" @go="offset = $event"
+        @update:limit="pageSize = $event; offset = 0" />
   </div>
 </template>
 
@@ -49,9 +52,10 @@ const { t } = useTranslation()
 const {locale}=useI18n()
 const reasonLabels=inject(resultReasonLabelsKey,{})
 const emit=defineEmits<{select:[index:number]}>()
+const pageSize=ref(100)
 const offset=ref(0)
 watch(()=>props.rows,()=>{offset.value=0})
-const displayRows = computed(() => props.maxRows > 0 ? props.rows.slice(0, props.maxRows) : props.rows.slice(offset.value,offset.value+100))
+const displayRows = computed(() => props.maxRows > 0 ? props.rows.slice(0, props.maxRows) : props.rows.slice(offset.value,offset.value+pageSize.value))
 const truncatedCount = computed(() => props.maxRows>0?Math.max(props.rows.length - displayRows.value.length, 0):0)
 const rowOffset=computed(()=>props.maxRows>0?0:offset.value)
 
@@ -60,7 +64,7 @@ const rowOffset=computed(()=>props.maxRows>0?0:offset.value)
 <style scoped>
 .workflow-preview-table {
   display: grid;
-  gap: 6px;
+  gap: var(--am-pagination-gap);
   min-height: 0;
   --workflow-preview-table-line: var(--am-graph-node-border);
   --workflow-preview-table-surface: var(--am-graph-panel);

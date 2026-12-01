@@ -1,152 +1,132 @@
 <template>
-  <section class="inf-tasks-panel">
-    <div class="inf-tasks-toolbar">
-      <div class="inf-tasks-search">
-        <Search :size="15" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          placeholder="搜索任务名称"
-          aria-label="搜索任务名称"
-          @input="offset = 0"
-        />
-        <button v-if="searchQuery" type="button" aria-label="清空搜索" @click="searchQuery = ''; offset = 0">
-          <X :size="13" />
-        </button>
-      </div>
+  <section class="inf-tasks-panel paged-workbench__region">
+    <ListToolbar class="inf-tasks-toolbar">
+      <template #search>
+        <SearchField v-model="searchQuery" placeholder="搜索任务名称" aria-label="搜索任务名称" clear-label="清空搜索" @update:model-value="offset = 0" />
+      </template>
 
-      <div class="inf-tasks-toolbar__filters">
-        <SelectField
-          fit-options
-          :model-value="typeFilter"
-          :options="typeFilterOptions"
-          aria-label="任务来源类型"
-          floating
-          @update:model-value="selectTypeFilter"
-        />
+      <SelectField
+        fit-options
+        :model-value="typeFilter"
+        :options="typeFilterOptions"
+        aria-label="任务来源类型"
+        floating
+        @update:model-value="selectTypeFilter"
+      />
 
-        <SelectField
-          fit-options
-          :model-value="statusFilter"
-          :options="statusFilterOptions"
-          aria-label="任务状态"
-          floating
-          @update:model-value="selectStatusFilter"
-        />
+      <SelectField
+        fit-options
+        :model-value="statusFilter"
+        :options="statusFilterOptions"
+        aria-label="任务状态"
+        floating
+        @update:model-value="selectStatusFilter"
+      />
 
-        <Button variant="secondary" :loading="loading" @click="loadAll">
-          <RefreshCw v-if="!loading" :size="14" />
-          刷新
-        </Button>
-      </div>
-    </div>
+      <Button variant="secondary" :loading="loading" @click="loadAll">
+        <RefreshCw v-if="!loading" :size="14" />
+        刷新
+      </Button>
+    </ListToolbar>
 
     <InlineError :message="errorMessage" />
 
-    <div class="inf-tasks-table-wrap">
-      <table class="inf-tasks-table">
-        <thead>
-          <tr>
-            <th>任务名称</th>
-            <th>类型</th>
-            <th>部署</th>
-            <th>进度</th>
-            <th>结果</th>
-            <th>创建时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody v-if="pagedRows.length > 0">
-          <tr v-for="row in pagedRows" :key="`${row.kind}-${row.id}`">
-            <td class="col-name">
-              <strong :title="row.title">{{ row.title }}</strong>
-            </td>
-            <td class="col-kind">{{ row.kindLabel }}</td>
-            <td class="col-deploy">
-              <span :title="row.deploymentName">{{ row.deploymentName }}</span>
-            </td>
-            <td class="col-progress">
-              <div class="inf-progress-cell">
-                <span>{{ row.completedItems }} / {{ row.totalItems }}</span>
-                <div class="inf-progress-track">
-                  <div class="inf-progress-fill" :style="{ width: `${row.progressPercent}%` }" />
+    <div class="paged-list">
+      <div class="inf-tasks-table-wrap paginated-table">
+        <table class="inf-tasks-table">
+          <colgroup>
+            <col style="width:17%" /><col style="width:9%" /><col style="width:21%" />
+            <col style="width:12%" /><col style="width:13%" /><col style="width:17%" /><col style="width:11%" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>任务名称</th>
+              <th>类型</th>
+              <th>部署</th>
+              <th>进度</th>
+              <th>结果</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody v-if="pagedRows.length > 0">
+            <tr v-for="row in pagedRows" :key="`${row.kind}-${row.id}`">
+              <td class="col-name">
+                <strong :title="row.title">{{ row.title }}</strong>
+              </td>
+              <td class="col-kind">{{ row.kindLabel }}</td>
+              <td class="col-deploy">
+                <span :title="row.deploymentName">{{ row.deploymentName }}</span>
+              </td>
+              <td class="col-progress">
+                <div class="inf-progress-cell">
+                  <span>{{ row.completedItems }} / {{ row.totalItems }}</span>
+                  <div class="inf-progress-track">
+                    <div class="inf-progress-fill" :style="{ width: `${row.progressPercent}%` }" />
+                  </div>
                 </div>
-              </div>
-            </td>
-            <td class="col-result">
-              <div class="inf-result-cell">
-                <span class="inf-dot-status">
-                  <span class="inf-dot" :class="`is-${statusTone(row.status)}`" />
-                  <span>{{ formatStatusLabel(row.status) }}</span>
-                </span>
-                <small v-if="row.subSummary">{{ row.subSummary }}</small>
-              </div>
-            </td>
-            <td class="col-time">{{ formatSystemDateTime(row.createdAt) }}</td>
-            <td class="col-actions">
-              <div class="inf-row-actions">
-                <button type="button" class="inf-link-action is-primary" @click="inspectRow(row)">
-                  查看
-                </button>
-                <button
-                  v-if="row.canCancel"
-                  type="button"
-                  class="inf-link-action is-warn"
-                  @click="pendingCancelRow = row"
-                >
-                  取消
-                </button>
-                <button
-                  v-if="row.canDelete"
-                  type="button"
-                  class="inf-link-action is-danger"
-                  @click="pendingDeleteRow = row"
-                >
-                  删除
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              </td>
+              <td class="col-result">
+                <div class="inf-result-cell">
+                  <span class="inf-dot-status">
+                    <span class="inf-dot" :class="`is-${statusTone(row.status)}`" />
+                    <span :title="formatStatusLabel(row.status)">{{ formatStatusLabel(row.status) }}</span>
+                  </span>
+                  <small v-if="row.subSummary" :title="row.subSummary">{{ row.subSummary }}</small>
+                </div>
+              </td>
+              <td class="col-time"><span :title="formatSystemDateTime(row.createdAt)">{{ formatSystemDateTime(row.createdAt) }}</span></td>
+              <td class="col-actions">
+                <div class="inf-row-actions">
+                  <button type="button" class="inf-link-action is-primary" @click="inspectRow(row)">
+                    查看
+                  </button>
+                  <button
+                    v-if="row.canCancel"
+                    type="button"
+                    class="inf-link-action is-warn"
+                    @click="pendingCancelRow = row"
+                  >
+                    取消
+                  </button>
+                  <button
+                    v-if="row.canDelete"
+                    type="button"
+                    class="inf-link-action is-danger"
+                    @click="pendingDeleteRow = row"
+                  >
+                    删除
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-      <div v-if="!loading && filteredRows.length === 0" class="inf-tasks-empty">
-        <FileText :size="36" class="inf-tasks-empty__icon" />
-        <p>{{ allRows.length === 0 ? '暂无推理任务' : '无匹配的推理任务' }}</p>
-        <Button v-if="allRows.length === 0" size="sm" variant="secondary" @click="emit('back-workbench')">
-          返回工作台
-        </Button>
-        <Button v-else size="sm" variant="secondary" @click="resetFilters">
-          清空筛选
-        </Button>
-      </div>
-
-      <div v-if="filteredRows.length > 0" class="inf-tasks-pagination">
-        <PaginationControls
-          numbered
-          :offset="offset"
-          :limit="pageSize"
-          :item-count="pagedRows.length"
-          :total-count="filteredRows.length"
-          :disabled="loading"
-          @previous="offset = Math.max(0, offset - pageSize)"
-          @next="offset = offset + pageSize"
-          @go="offset = $event"
-        >
-          <template #summary>共 {{ filteredRows.length }} 项</template>
-        </PaginationControls>
-
-        <div class="inf-tasks-pagesize">
-          <SelectField
-            fit-options
-            floating
-            :model-value="String(pageSize)"
-            :options="pageSizeOptions"
-            aria-label="每页条数"
-            @update:model-value="changePageSize"
-          />
+        <div v-if="!loading && filteredRows.length === 0" class="inf-tasks-empty">
+          <FileText :size="36" class="inf-tasks-empty__icon" />
+          <p>{{ allRows.length === 0 ? '暂无推理任务' : '无匹配的推理任务' }}</p>
+          <Button v-if="allRows.length === 0" size="sm" variant="secondary" @click="emit('back-workbench')">
+            返回工作台
+          </Button>
+          <Button v-else size="sm" variant="secondary" @click="resetFilters">
+            清空筛选
+          </Button>
         </div>
       </div>
+
+      <PaginationControls
+        v-if="filteredRows.length > 0"
+        :offset="offset"
+        :limit="pageSize"
+        :item-count="pagedRows.length"
+        :total-count="filteredRows.length"
+        :disabled="loading"
+        @previous="offset = Math.max(0, offset - pageSize)"
+        @next="offset = offset + pageSize"
+        @go="offset = $event"
+        @update:limit="changePageSize"
+      />
     </div>
 
     <Teleport to="body">
@@ -232,12 +212,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AlertCircle, AlertTriangle, FileText, RefreshCw, Search, X } from '@lucide/vue'
+import { AlertCircle, AlertTriangle, FileText, RefreshCw, X } from '@lucide/vue'
 
 import type { ModelTaskType, TaskDeploymentInstance } from '@/modules/deployments/services/deployment.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { getErrorMessage } from '@/shared/api/error'
 import Button from '@/shared/ui/components/Button.vue'
+import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
@@ -325,10 +307,7 @@ const statusFilterOptions = [
   { label: '已取消', value: 'cancelled' },
 ]
 
-const pageSizeOptions = [10, 20, 50].map((n) => ({
-  value: String(n),
-  label: `${n} 条/页`,
-}))
+
 
 const deploymentNameMap = computed(() => {
   const map = new Map<string, string>()
@@ -604,60 +583,8 @@ defineExpose({ loadAll })
   min-width: 0;
 }
 
-.inf-tasks-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-}
-
-.inf-tasks-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  width: clamp(200px, 20vw, 250px);
-  max-width: 100%;
-  margin-inline-end: auto;
-  padding: 0 10px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface);
-  color: var(--am-text-muted);
-}
-
-.inf-tasks-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  color: var(--am-text-strong);
-  font-size: 13px;
-  outline: none;
-}
-
-.inf-tasks-search button {
-  border: none;
-  background: transparent;
-  color: var(--am-text-muted);
-  cursor: pointer;
-}
-
-.inf-tasks-toolbar__filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.inf-tasks-toolbar__filters :deep(.ui-select__button) {
-  min-height: 36px;
-  height: 36px;
-}
-
 .inf-tasks-table-wrap {
   width: 100%;
-  overflow-x: auto;
   border: 1px solid var(--am-border);
   border-radius: 8px;
   background: var(--am-surface-raised);
@@ -665,23 +592,26 @@ defineExpose({ loadAll })
 
 .inf-tasks-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   background: var(--am-surface-raised);
 }
 
 .inf-tasks-table th {
-  padding: 12px 14px;
+  padding: 12px clamp(6px, 1vw, 14px);
   text-align: left;
   font-size: 14px;
   font-weight: 600;
   color: var(--am-text);
   background: var(--am-surface);
   border-bottom: 1px solid var(--am-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .inf-tasks-table td {
-  padding: 12px 14px;
+  padding: 12px clamp(6px, 1vw, 14px);
   font-size: 14px;
   color: var(--am-text);
   border-bottom: 1px solid var(--am-border);
@@ -696,31 +626,26 @@ defineExpose({ loadAll })
   background: var(--am-row-hover);
 }
 
-.col-name strong {
-  display: block;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--am-text-strong);
-}
-
-.col-kind {
-  white-space: nowrap;
-}
-
-.col-deploy span {
-  display: block;
-  max-width: 200px;
+.col-name strong,
+.col-deploy span,
+.col-time span,
+.col-kind,
+.inf-result-cell small,
+.inf-dot-status > span:last-child,
+.inf-progress-cell > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.col-name strong { display: block; color: var(--am-text-strong); }
+.col-deploy span, .col-time span { display: block; }
 
 .inf-progress-cell {
   display: grid;
   gap: 6px;
-  min-width: 110px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -739,6 +664,7 @@ defineExpose({ loadAll })
 
 .inf-result-cell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
@@ -789,9 +715,10 @@ defineExpose({ loadAll })
 }
 
 .inf-row-actions {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  column-gap: clamp(4px, 1vw, 12px);
   white-space: nowrap;
 }
 
@@ -836,30 +763,9 @@ defineExpose({ loadAll })
   font-size: 14px;
 }
 
-.inf-tasks-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 0 14px;
-  border-top: 1px solid var(--am-border);
-}
 
-.inf-tasks-pagination :deep(.pagination-controls) {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  padding-inline: 0;
-  background: transparent;
-}
 
-.inf-tasks-pagesize {
-  flex: none;
-}
 
-.inf-tasks-pagesize :deep(.ui-select) {
-  min-width: 104px;
-}
 
 .inf-modal-backdrop {
   position: fixed;

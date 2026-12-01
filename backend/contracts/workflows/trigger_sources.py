@@ -476,6 +476,10 @@ class WorkflowTriggerSourceContract(BaseModel):
     updated_by: str | None = None
     runtime_summary: WorkflowRuntimeReferenceSummaryContract | None = None
     application_summary: WorkflowApplicationReferenceSummaryContract | None = None
+    runtime_reference_state: Literal["present", "missing", "unavailable"] | None = Field(
+        default=None, description="关联实例状态，列表未加载引用时为空"
+    )
+    protocol_available: bool | None = Field(default=None, description="当前服务是否注册该协议")
 
     @model_validator(mode="after")
     def validate_contract(self) -> WorkflowTriggerSourceContract:

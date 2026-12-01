@@ -12,6 +12,26 @@ from backend.nodes.node_pack_loader import NodePackStatusItem, NodePackStatusSna
 from backend.service.application.errors import InvalidRequestError
 
 
+def test_status_reports_both_sources_of_a_conflicting_node(tmp_path: Path) -> None:
+    """诊断列出冲突的节点标识及两个来源。"""
+    root = _create_node_pack_fixture(tmp_path, enabled_by_default=True)
+    _create_dependent_node_pack_fixture(tmp_path, dependency_node_pack_id="opencv.nodes")
+    first_catalog = json.loads((root / "opencv_basic_nodes" / "workflow" / "catalog.json").read_text(encoding="utf-8"))
+    second_path = root / "barcode_nodes" / "workflow" / "catalog.json"
+    second_catalog = json.loads(second_path.read_text(encoding="utf-8"))
+    node_type_id = first_catalog["node_definitions"][0]["node_type_id"]
+    second_catalog["node_definitions"][0]["node_type_id"] = node_type_id
+    second_path.write_text(json.dumps(second_catalog), encoding="utf-8")
+
+    snapshot = LocalNodePackLoader(root).get_node_pack_status_snapshot()
+    for pack_id in ("opencv.nodes", "barcode.nodes"):
+        item = _find_status_item(snapshot, pack_id)
+        assert item.state == "failed"
+        issue = next(issue for issue in item.issues if issue.code == "node_registration_conflict")
+        assert issue.details["node_type_id"] == node_type_id
+        assert set(issue.details["source_node_pack_ids"]) == {"opencv.nodes", "barcode.nodes"}
+
+
 def test_local_node_pack_loader_loads_enabled_custom_node_pack(tmp_path: Path) -> None:
     """验证 LocalNodePackLoader 可以从本地目录加载启用的自定义节点包。"""
 

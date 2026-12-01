@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading && !snapshot" />
   <section class="runtime-app-mode">
     <header class="runtime-app-mode__toolbar">
       <div>
@@ -63,7 +64,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api/error'
 import { useSessionStore } from '@/app/stores/session.store'

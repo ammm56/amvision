@@ -31,13 +31,10 @@
     <p v-else>
       {{ label('无训练或评估引用', 'No training or evaluation references') }}
     </p>
-    <template #footer v-if="offset || more">
-      <Button size="sm" :disabled="loading || !offset" @click="offset -= 20">{{
-        label('上一页', 'Previous')
-      }}</Button>
-      <Button size="sm" :disabled="loading || !more" @click="offset += 20">{{
-        label('下一页', 'Next')
-      }}</Button>
+    <template #footer v-if="items.length || offset || more">
+      <PaginationControls class="reference-pagination" :offset="offset" :limit="limit"
+        :item-count="items.length" :has-more="more" :disabled="loading || !!error"
+        @previous="offset -= limit" @next="offset += limit" @update:limit="limit = $event; offset = 0" />
     </template>
   </SideDrawer>
 </template>
@@ -47,6 +44,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import Button from '@/shared/ui/components/Button.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import { datasetDate, datasetError, useDatasetText } from '../dataset-workspace'
 import {
@@ -62,13 +60,14 @@ const label = (zh: string, en: string) =>
   locale.value.startsWith('zh') ? zh : en
 const open = ref(true),
   offset = ref(0),
+  limit = ref(20),
   more = ref(false),
   retry = ref(0)
 const items = ref<VersionTaskReference[]>([]),
   loading = ref(false),
   error = ref('')
 watch(
-  () => [props.version.dataset_version_id, offset.value, retry.value],
+  () => [props.version.dataset_version_id, offset.value, limit.value, retry.value],
   async (_, __, cleanup) => {
     const abort = new AbortController()
     cleanup(() => abort.abort())
@@ -81,6 +80,7 @@ watch(
         props.version.dataset_version_id,
         offset.value,
         abort.signal,
+        limit.value,
       )
       if (!abort.signal.aborted) {
         items.value = result.items
@@ -96,6 +96,7 @@ watch(
 )
 </script>
 <style scoped>
+.reference-pagination { width: 100%; }
 .reference-list {
   list-style: none;
   display: grid;

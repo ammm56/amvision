@@ -15,6 +15,18 @@ from backend.nodes.node_pack_lifecycle import LocalNodePackLifecycleManager
 from backend.service.application.errors import InvalidRequestError
 
 
+def test_lifecycle_control_lock_serializes_separate_clients(tmp_path: Path) -> None:
+    """运行实例和节点包管理器持有同一跨进程锁。"""
+
+    loader, changes = _build_manager(tmp_path)
+    runtime = LocalNodePackLifecycleManager(loader)
+    with changes.control_guard():
+        with pytest.raises(InvalidRequestError, match="等待超时"), runtime.control_guard(wait_seconds=0):
+            pytest.fail("并发客户端在节点包变更期间获取了控制锁")
+    with runtime.control_guard(wait_seconds=0):
+        assert runtime.control_lock_path == changes.control_lock_path
+
+
 def test_lifecycle_installs_upgrades_and_rolls_back_immutable_versions(tmp_path: Path) -> None:
     """验证两个版本完整安装后可回滚，且版本库和审计记录保持完整。"""
 

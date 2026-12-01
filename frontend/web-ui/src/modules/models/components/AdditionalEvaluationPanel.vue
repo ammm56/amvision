@@ -1,5 +1,5 @@
 <template>
-  <div class="additional-evaluations">
+  <div class="additional-evaluations paged-workbench__region">
     <header v-if="creating">
       <h2>{{ zh ? '创建评估' : 'Create evaluation' }}</h2>
     </header>
@@ -26,27 +26,28 @@
       </div>
     </header>
     <InlineError :message="error" />
-    <div v-if="!creating" class="resource-table task-table">
-      <table>
-        <thead><tr><th scope="col">{{ zh ? '任务名称' : 'Task name' }}</th><th scope="col">{{ zh ? '状态' : 'Status' }}</th><th scope="col">{{ headline.label }}</th><th scope="col">{{ zh ? '样本' : 'Samples' }}</th><th scope="col">{{ zh ? '创建时间' : 'Created' }}</th><th scope="col">{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
-        <tbody>
-          <tr v-for="task in visibleTasks" :key="task.task_id">
-            <td :title="taskName(task)"><span class="task-table__text">{{ taskName(task) }}</span></td>
-            <td><TaskStateBadge :state="task.state" appearance="icon" /></td>
-            <td>{{ task[headline.key]?.toFixed(3) ?? '—' }}</td>
-            <td>{{ task.sample_count ?? '—' }}</td>
-            <td>{{ formatSystemDateTime(task.created_at, 'minutes') }}</td>
-            <td><ButtonLink size="sm" variant="ghost" class="ui-button--row-view" :to="`/models/${kind}/evaluation-tasks/${encodeURIComponent(task.task_id)}`">{{ zh ? '查看' : 'View' }}</ButtonLink></td>
-          </tr>
-          <tr v-if="!visibleTasks.length && !error"><td colspan="6" role="status">{{ loading ? (zh ? '加载中…' : 'Loading…') : tasks.length ? (zh ? '没有符合筛选条件的评估任务' : 'No matching evaluation tasks') : (zh ? '暂无评估任务' : 'No evaluation tasks') }}</td></tr>
-        </tbody>
-      </table>
+    <div v-if="!creating" class="paged-list">
+      <div class="resource-table task-table paginated-table">
+        <table>
+          <thead><tr><th scope="col">{{ zh ? '任务名称' : 'Task name' }}</th><th scope="col">{{ zh ? '状态' : 'Status' }}</th><th scope="col">{{ headline.label }}</th><th scope="col">{{ zh ? '样本' : 'Samples' }}</th><th scope="col">{{ zh ? '创建时间' : 'Created' }}</th><th scope="col">{{ zh ? '操作' : 'Actions' }}</th></tr></thead>
+          <tbody>
+            <tr v-for="task in visibleTasks" :key="task.task_id">
+              <td :title="taskName(task)"><span class="task-table__text">{{ taskName(task) }}</span></td>
+              <td><TaskStateBadge :state="task.state" appearance="icon" /></td>
+              <td>{{ task[headline.key]?.toFixed(3) ?? '—' }}</td>
+              <td>{{ task.sample_count ?? '—' }}</td>
+              <td>{{ formatSystemDateTime(task.created_at, 'minutes') }}</td>
+              <td><ButtonLink size="sm" variant="ghost" class="ui-button--row-view" :to="`/models/${kind}/evaluation-tasks/${encodeURIComponent(task.task_id)}`">{{ zh ? '查看' : 'View' }}</ButtonLink></td>
+            </tr>
+            <tr v-if="!visibleTasks.length && !error"><td colspan="6" role="status">{{ loading ? (zh ? '加载中…' : 'Loading…') : tasks.length ? (zh ? '没有符合筛选条件的评估任务' : 'No matching evaluation tasks') : (zh ? '暂无评估任务' : 'No evaluation tasks') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
       <ModelListPagination
         :page="currentPage"
         :page-size="pageSize"
         :item-count="visibleTasks.length"
         :total="filteredTasks.length"
-        :zh="zh"
         :loading="loading"
         @page="page = $event"
         @page-size="pageSize = $event; page = 1"

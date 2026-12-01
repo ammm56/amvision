@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import os
+import re
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Literal
@@ -24,6 +25,7 @@ from backend.service.domain.workflows.workflow_trigger_source_records import (
 
 DirectorySortBy = Literal["name", "modified_time"]
 DirectoryDedupeBy = Literal["path", "file_name", "file_name_and_size"]
+DIRECTORY_POLL_PROGRESS_KEY = "directory_poll_progress"
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ def parse_directory_poll_trigger_config(
     *,
     trigger_source: WorkflowTriggerSource,
     dataset_storage_root_dir: Path,
+    require_directory: bool = True,
 ) -> DirectoryPollTriggerConfig:
     """把 TriggerSource 配置解析为目录轮询运行配置。"""
 
@@ -73,12 +76,17 @@ def parse_directory_poll_trigger_config(
     directory_path = _read_required_directory_path(
         transport_config.get("directory_path"),
         "transport_config.directory_path",
+        require_exists=require_directory,
     )
     checkpoint_path = _build_default_checkpoint_path(
         dataset_storage_root_dir=dataset_storage_root_dir,
         trigger_source_id=trigger_source.trigger_source_id,
         checkpoint_file_name="directory-poll-checkpoint.json",
     )
+    progress = trigger_source.metadata.get(DIRECTORY_POLL_PROGRESS_KEY)
+    epoch = progress.get("epoch") if isinstance(progress, dict) else None
+    if isinstance(epoch, str) and re.fullmatch(r"[a-f0-9]{32}", epoch):
+        checkpoint_path = checkpoint_path.parent / "scan-progress" / epoch / checkpoint_path.name
     return DirectoryPollTriggerConfig(
         directory_path=directory_path,
         recursive=_read_bool(
@@ -411,14 +419,38 @@ def _dedupe_records(
     return deduped_records, deduped_count
 
 
-def _read_required_directory_path(raw_value: object, field_name: str) -> Path:
+def check_trigger_directory(raw_path: str) -> tuple[str, str]:
+    """用服务进程权限检查目录能否读取，返回状态和完整路径。"""
+
+    try:
+        directory = Path(raw_path).expanduser()
+        if not directory.is_absolute():
+            return "invalid", raw_path
+        with os.scandir(directory) as entries:
+            next(entries, None)
+        return "available", str(directory)
+    except (ValueError, RuntimeError):
+        return "invalid", raw_path
+    except FileNotFoundError:
+        return "missing", raw_path
+    except NotADirectoryError:
+        return "invalid", raw_path
+    except PermissionError:
+        return "denied", raw_path
+    except OSError:
+        return "unavailable", raw_path
+
+
+def _read_required_directory_path(
+    raw_value: object, field_name: str, *, require_exists: bool = True
+) -> Path:
     """读取必填本地目录路径。"""
 
     normalized_text = _read_text(raw_value, field_name, default_value=None)
     if normalized_text is None:
         raise InvalidRequestError(f"{field_name} 必须是非空字符串")
     directory_path = Path(normalized_text).expanduser().resolve()
-    if not directory_path.is_dir():
+    if require_exists and not directory_path.is_dir():
         raise InvalidRequestError(
             f"{field_name} 指向的目录不存在",
             details={"field_name": field_name, "directory_path": str(directory_path)},

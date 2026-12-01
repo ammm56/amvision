@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initializing" />
   <section class="dataset-workspace transfer-workspace" :class="{ 'import-workspace': importing }">
     <div class="dataset-heading">
       <div class="dataset-actions">
@@ -286,15 +287,16 @@
                 </tr>
               </tbody></ResourceTable
             ><PaginationControls
-              v-if="sourceTotal > 20"
+              v-if="versions.length || sourceOffset > 0"
               :offset="sourceOffset"
-              :limit="20"
+              :limit="versionLimit"
               :item-count="versions.length"
               :total-count="sourceTotal"
               :disabled="listPending || listFailed"
-              @previous="pageVersions(-20)"
-              @next="pageVersions(20)"
-          />
+              @previous="pageVersions(-versionLimit)"
+              @next="pageVersions(versionLimit)"
+              @go="pageVersions($event - sourceOffset)" @update:limit="versionLimit = $event; pageVersions(-sourceOffset)"
+            />
             <Button v-if="listFailed" @click="retryVersionList">{{ label('重试加载列表','Retry loading list') }}</Button>
             <p v-else-if="!busy && !listPending && !initFailed && !versions.length">{{ label('没有可选的来源版本','No source versions available') }}</p>
           </template>
@@ -534,7 +536,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
@@ -1088,6 +1091,7 @@ const exportFormats = ref<DatasetExportFormatCatalog | null>(null),
   versions = ref<DatasetVersion[]>([]),
   sourceDataset = ref(String(route.query.dataset || '')),
   sourceOffset = ref(0),
+  versionLimit = ref(20),
   sourceTotal = ref(0),
   exportClasses = ref<
     {
@@ -1103,6 +1107,7 @@ type VersionKey = Pick<DatasetVersion, 'dataset_id' | 'dataset_version_id'>
 const requestedVersion = ref<VersionKey | null>(null)
 const versionPending = ref(false), versionFailed = ref(false)
 const listPending = ref(false), listFailed = ref(false), initFailed = ref(false)
+const initializing = ref(true)
 let restoreRouteSource = true
 let versionController: AbortController | undefined
 const sourceReady = computed(() => !!selected.value && !versionPending.value && !versionFailed.value &&
@@ -1202,7 +1207,7 @@ async function loadVersions() {
       project_id: projectId,
       dataset_id: sourceDataset.value,
       offset: sourceOffset.value,
-      limit: 20,
+      limit: versionLimit.value,
     })
     if (active && id === listGeneration) {
       versions.value = result.items
@@ -1513,6 +1518,7 @@ async function next() {
   }
 }
 async function initialize() {
+  initializing.value = true
   initFailed.value = false
   error.value = ''
   busy.value = true
@@ -1536,7 +1542,10 @@ async function initialize() {
       error.value = datasetError(e)
     }
   } finally {
-    if (active) busy.value = false
+    if (active) {
+      busy.value = false
+      initializing.value = false
+    }
   }
 }
 onMounted(initialize)

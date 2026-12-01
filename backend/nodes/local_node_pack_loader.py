@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowPayloadContract,
 )
+from backend.nodes.core_catalog import get_core_workflow_node_definitions
 from backend.nodes.node_pack_loader import NodeCatalogSnapshot
 from backend.nodes.node_pack_loader import (
     NodePackDependencyStatus,
@@ -170,12 +172,15 @@ class LocalNodePackLoader:
         snapshot = self.validate(node_pack_id)
         return snapshot.items[0].logs
 
-    def set_node_pack_enabled(self, node_pack_id: str, enabled: bool) -> NodePackStatusSnapshot:
+    def set_node_pack_enabled(
+        self, node_pack_id: str, enabled: bool, *, allow_affected_dependents: bool = False,
+    ) -> NodePackStatusSnapshot:
         """启用或禁用本地 JSON manifest 中的 node pack。
 
         参数：
         - node_pack_id：目标 node pack id。
         - enabled：是否启用。
+        - allow_affected_dependents：已确认依赖影响时允许禁用被依赖包。
 
         返回：
         - NodePackStatusSnapshot：操作后的状态快照。
@@ -193,7 +198,7 @@ class LocalNodePackLoader:
                 "当前只支持修改 JSON manifest 的启用状态",
                 details={"node_pack_id": node_pack_id, "manifest_path": str(manifest_path)},
             )
-        if not enabled:
+        if not enabled and not allow_affected_dependents:
             blocking_dependents = [
                 item.node_pack_id
                 for item in snapshot.items
@@ -206,7 +211,7 @@ class LocalNodePackLoader:
                     "存在已启用节点包依赖当前节点包，无法禁用",
                     details={"node_pack_id": node_pack_id, "dependent_node_pack_ids": blocking_dependents},
                 )
-        else:
+        elif enabled:
             compatibility_issue = next(
                 (issue for issue in target.issues if issue.code == "compatibility_unsatisfied"),
                 None,
@@ -393,6 +398,9 @@ class LocalNodePackLoader:
                 and not manifest.compatibility.current_incompatibilities()
             )
         }
+        node_sources: dict[str, list[str | None]] = {
+            node.node_type_id: [None] for node in get_core_workflow_node_definitions()
+        }
         items = tuple(
             self._build_node_pack_status_item(
                 node_pack_dir=node_pack_dir,
@@ -403,8 +411,29 @@ class LocalNodePackLoader:
                 enabled_manifest_index=enabled_manifest_index,
                 duplicated_manifest_ids=duplicated_manifest_ids,
                 generated_at=generated_at,
+                node_sources=node_sources,
             )
             for node_pack_dir, manifest_path, manifest, manifest_issue in raw_items
+        )
+        conflicts: dict[str, list[NodePackStatusIssue]] = {}
+        for node_type_id, sources in node_sources.items():
+            unique_sources = tuple(dict.fromkeys(sources))
+            if len(unique_sources) < 2:
+                continue
+            issue = NodePackStatusIssue(
+                severity="error", code="node_registration_conflict", message="多个来源注册了相同的节点标识",
+                details={"node_type_id": node_type_id, "source_node_pack_ids": list(unique_sources)},
+            )
+            for source in unique_sources:
+                if source is not None:
+                    conflicts.setdefault(source, []).append(issue)
+        items = tuple(
+            replace(
+                item, state="failed", issues=(*item.issues, *conflicts[item.node_pack_id]),
+                logs=(*item.logs, *(self._build_log_from_issue(issue=issue, created_at=generated_at)
+                                   for issue in conflicts[item.node_pack_id])),
+            ) if item.node_pack_id in conflicts else item
+            for item in items
         )
         logs = tuple(log for item in items for log in item.logs)
         return NodePackStatusSnapshot(
@@ -425,6 +454,7 @@ class LocalNodePackLoader:
         enabled_manifest_index: Mapping[str, NodePackManifest],
         duplicated_manifest_ids: set[str],
         generated_at: str,
+        node_sources: dict[str, list[str | None]],
     ) -> NodePackStatusItem:
         """构造单个 node pack 的状态项。"""
 
@@ -523,6 +553,8 @@ class LocalNodePackLoader:
                             custom_node_catalog_path=custom_node_catalog_path,
                         )
                         node_count = len(custom_node_catalog.node_definitions)
+                        for definition in custom_node_catalog.node_definitions:
+                            node_sources.setdefault(definition.node_type_id, []).append(manifest.node_pack_id)
                         if node_count == 0:
                             issues.append(
                                 NodePackStatusIssue(
@@ -630,6 +662,20 @@ class LocalNodePackLoader:
     ) -> tuple[NodePackDependencyStatus, ...]:
         """构造当前 node pack 的依赖状态列表。"""
 
+        def available(pack_id: str, checked: frozenset[str]) -> bool:
+            """同时检查每一级已启用的版本，循环引用视为不可用。"""
+            if pack_id in checked:
+                return False
+            package = enabled_manifest_index.get(pack_id)
+            if package is None:
+                return False
+            return all(
+                (required := enabled_manifest_index.get(dependency.node_pack_id)) is not None
+                and dependency.matches_version(required.version)
+                and available(dependency.node_pack_id, checked | {pack_id})
+                for dependency in package.dependencies
+            )
+
         dependency_statuses: list[NodePackDependencyStatus] = []
         for dependency in manifest.dependencies:
             dependency_manifest = manifest_index.get(dependency.node_pack_id)
@@ -642,7 +688,11 @@ class LocalNodePackLoader:
                     installed=dependency_manifest is not None,
                     enabled=enabled,
                     version=version,
-                    satisfied=dependency_manifest is not None and enabled and dependency.matches_version(dependency_manifest.version),
+                    satisfied=(
+                        dependency_manifest is not None
+                        and dependency.matches_version(dependency_manifest.version)
+                        and available(dependency.node_pack_id, frozenset({manifest.node_pack_id}))
+                    ),
                 )
             )
         return tuple(dependency_statuses)

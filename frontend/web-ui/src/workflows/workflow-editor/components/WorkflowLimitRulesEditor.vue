@@ -16,7 +16,10 @@
           <td><button type="button" :aria-label="`${text.remove} ${index+1}`" @click="remove(index)">×</button></td>
         </tr>
       </tbody></table></div>
-      <PaginationControls v-if="visible.length>100" :offset="offset" :limit="100" :item-count="pageRows.length" :total-count="visible.length" @previous="offset-=100" @next="offset+=100" />
+      <PaginationControls v-if="visible.length > 20" :offset="offset" :limit="pageSize" :page-sizes="[20, 50, 100]"
+        :item-count="pageRows.length" :total-count="visible.length"
+        @previous="offset -= pageSize" @next="offset += pageSize" @go="offset = $event"
+        @update:limit="pageSize = $event; offset = 0" />
       <Button variant="secondary" :disabled="draft.length>=8192" @click="draft.push(normalizeLimitRule({item_id:'',unit:'millimeter'}))">{{ text.add }}</Button>
       <fieldset v-if="selection.length"><legend>{{ text.batch }} · {{ selection.length }}</legend>
         <label v-for="bound in bounds" :key="bound"><input v-model="batchEnabled[bound]" type="checkbox">{{ text[bound] }}<input :value="batch[bound] ?? ''" type="number" step="any" placeholder="—" :disabled="!batchEnabled[bound]" @input="setBatchBound(bound,$event)"></label>
@@ -61,10 +64,11 @@ const batchValid=computed(()=>bounds.every(bound=>!batchEnabled.value[bound]||ba
 const count=computed(()=>Array.isArray(props.modelValue)?props.modelValue.length:0)
 const groups=computed(()=>[...new Set(draft.value.map(r=>r.item_id.split(':')[0]!))])
 const visible=computed(()=>draft.value.flatMap((r,i)=>`${r.item_id} ${availableIndex.value.get(r.item_id)?.label??''}`.toLowerCase().includes(search.value.toLowerCase())&&(!group.value||r.item_id.split(':')[0]===group.value)?[i]:[]))
-const offset=ref(0),pageRows=computed(()=>visible.value.slice(offset.value,offset.value+100))
+const pageSize=ref(100)
+const offset=ref(0),pageRows=computed(()=>visible.value.slice(offset.value,offset.value+pageSize.value))
 watch([search,group],()=>{selection.value=[];offset.value=0},{flush:'sync'})
 watch(offset,()=>{selection.value=[]},{flush:'sync'})
-watch(()=>visible.value.length,()=>{if(offset.value>=visible.value.length)offset.value=Math.max(0,Math.floor((visible.value.length-1)/100)*100)})
+watch(()=>visible.value.length,()=>{if(offset.value>=visible.value.length)offset.value=Math.max(0,Math.floor((visible.value.length-1)/pageSize.value)*pageSize.value)})
 const rowErrors=computed(()=>{
   const counts=new Map<string,number>();for(const r of draft.value)counts.set(r.item_id,(counts.get(r.item_id)??0)+1)
   return draft.value.map(r=>{const problem=counts.get(r.item_id)!>1?'duplicate':limitRuleError(r);if(problem)return text.value[problem as keyof typeof text.value];if(r.enabled&&available.value){const item=availableIndex.value.get(r.item_id);if(!item)return locale.value==='zh-CN'?'当前方法或上游配方缺少该项':'Missing from the method or upstream recipe';if(item.unit!==undefined&&item.unit!==r.unit||item.unitOptions&&!item.unitOptions.includes(r.unit))return locale.value==='zh-CN'?'单位与检查项不一致，请重新选择':'Unit differs from the check; select the item again'}return ''})
@@ -84,7 +88,7 @@ function applyBatch(){if(!batchValid.value)return;undo.value=structuredClone(dra
 <style scoped>
 .limits-dialog :deep(.confirm-dialog) { width:min(1100px,calc(100vw - 36px)); }
 .limits-summary { width:100%; text-align:left; padding:6px 8px; border:1px solid var(--am-border); border-radius:var(--am-radius-sm); background:var(--am-input); color:var(--am-text); font:inherit; cursor:pointer; }
-.limits-workspace { display:grid; gap:12px; font-size:13px; }
+.limits-workspace { display:grid; gap:var(--am-pagination-gap); font-size:13px; }
 .limits-workspace p { margin:0; }
 .limits-tools,fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
 label { display:grid; gap:6px; }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import Request
 
 from backend.service.application.errors import ResourceNotFoundError
@@ -17,21 +19,22 @@ def try_build_runtime_reference_summary(
     request: Request,
     workflow_runtime_id: str,
     project_id: str,
-) -> dict[str, object] | None:
+) -> tuple[dict[str, object] | None, Literal["present", "missing", "unavailable"]]:
     """在 TriggerSource 所属 Project 内按需读取 runtime 一跳摘要。"""
 
-    unit_of_work = SqlAlchemyUnitOfWork(require_session_factory(request).create_session())
+    unit_of_work = SqlAlchemyUnitOfWork(
+        require_session_factory(request).create_session()
+    )
     try:
-        workflow_runtime = (
-            unit_of_work.workflow_runtime.get_visible_workflow_app_runtime(
-                workflow_runtime_id,
-                visible_project_ids=(project_id,),
-            )
+        workflow_runtime = unit_of_work.workflow_runtime.get_workflow_app_runtime(
+            workflow_runtime_id
         )
     finally:
         unit_of_work.close()
     if workflow_runtime is None:
-        return None
+        return None, "missing"
+    if workflow_runtime.project_id != project_id:
+        return None, "unavailable"
     return {
         "workflow_runtime_id": workflow_runtime.workflow_runtime_id,
         "project_id": workflow_runtime.project_id,
@@ -43,7 +46,7 @@ def try_build_runtime_reference_summary(
         "updated_at": workflow_runtime.updated_at,
         "created_by": workflow_runtime.created_by,
         "updated_by": read_resource_updated_by(workflow_runtime.metadata),
-    }
+    }, "present"
 
 
 def try_build_application_reference_summary(

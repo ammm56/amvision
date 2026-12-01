@@ -1,5 +1,6 @@
 <template>
-  <section class="dataset-workspace dataset-version-workspace">
+  <PageLoading v-if="loading && !workspace" />
+  <section class="dataset-workspace dataset-version-workspace" :class="{ 'paged-workbench': tab === 'sampleTab' && !viewer }">
     <div v-show="!viewer" class="dataset-heading">
       <div class="dataset-actions">
         <Button @click="backToCatalog"
@@ -39,7 +40,7 @@
     <div
       v-if="workspace"
       v-show="!viewer"
-      class="dataset-version-content"
+      class="dataset-version-content" :class="{ 'paged-workbench__region': tab === 'sampleTab' }"
       :aria-busy="loading"
       :inert="loading || !currentWorkspace"
     >
@@ -169,95 +170,25 @@
             <Button v-else size="sm" @click="addSamples"><Plus :size="15" />{{ label('添加样本', 'Add samples') }}</Button>
           </div>
         </div>
-        <div v-if="samples.length && grid" class="dataset-sample-grid">
-          <article
-            v-for="sample in samples"
-            :key="sample.sample_id"
-            class="dataset-sample-card"
-            :class="{
-              'is-selected': allFiltered || checked.has(sample.sample_id),
-              'is-focused': selected === sample.sample_id,
-            }"
-            @click="selected = sample.sample_id"
-            @dblclick="showImage(sample)"
-          >
-            <label
-              v-if="canWrite"
-              class="dataset-card-selection"
-              @click.stop
-              @dblclick.stop
-            >
-              <input
-                type="checkbox"
-                :disabled="allFiltered"
-                :aria-label="`${text('selection')} ${sample.file_name}`"
-                :checked="allFiltered || checked.has(sample.sample_id)"
-                @change="toggleSample(sample.sample_id)"
-              />
-            </label>
-            <div
-              role="button"
-              tabindex="0"
-              class="dataset-image-button"
-              :aria-label="`${text('view')} ${sample.file_name}`"
-              @click.stop="showImage(sample)"
-              @dblclick.stop
-              @keydown.enter.prevent="showImage(sample)"
-              @keydown.space.prevent="showImage(sample)"
-            >
-              <DatasetSampleImage
-                :dataset-id="datasetId"
-                :sample="sample"
-                :categories="workspace.categories"
-                :show-annotations="annotations"
-                :pose-schemas="poseSchemas"
-              />
-            </div>
-            <div class="dataset-sample-caption">
-              <div>
-                <strong :title="sample.file_name">{{ sample.file_name }}</strong
-                ><small
-                  >{{ sample.split }} · {{ mediaCaption(sample) }}</small
-                >
-              </div>
-              <ResourceMenu
-                :label="text('more')"
-                :items="[
-                  { id: 'image', label: text('view'), icon: Maximize2 },
-                  { id: 'info', label: text('sampleInfo'), icon: Info },
-                ]"
-                @action="
-                  $event === 'image' ? showImage(sample) : showInfo(sample)
-                "
-              />
-            </div>
-          </article>
-        </div>
-        <ResourceTable
-          v-else-if="samples.length"
-          class="dataset-table dataset-sample-list"
-          :label="text('samples')"
-          ><thead>
-            <tr>
-              <th v-if="canWrite" style="width: 48px"></th>
-              <th style="width:80px">{{ label('缩略图', 'Thumbnail') }}</th><th style="width:28%">{{ text('fileName') }}</th>
-              <th>{{ label('划分', 'Split') }}</th>
-              <th>{{ isMediaTask(workspace.task_type) ? text('sampleInfo') : label('对象数量', 'Objects') }}</th>
-              <th v-if="!isMediaTask(workspace.task_type)">{{ text('annotation') }}</th>
-              <th style="width:140px">{{ text('actions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
+        <div class="paged-list">
+          <div v-if="samples.length && grid" class="dataset-sample-grid paged-list__scroll">
+            <article
               v-for="sample in samples"
               :key="sample.sample_id"
-              class="is-clickable"
+              class="dataset-sample-card"
               :class="{
                 'is-selected': allFiltered || checked.has(sample.sample_id),
+                'is-focused': selected === sample.sample_id,
               }"
-              @click="showInfo(sample)"
+              @click="selected = sample.sample_id"
+              @dblclick="showImage(sample)"
             >
-              <td v-if="canWrite" @click.stop>
+              <label
+                v-if="canWrite"
+                class="dataset-card-selection"
+                @click.stop
+                @dblclick.stop
+              >
                 <input
                   type="checkbox"
                   :disabled="allFiltered"
@@ -265,37 +196,107 @@
                   :checked="allFiltered || checked.has(sample.sample_id)"
                   @change="toggleSample(sample.sample_id)"
                 />
-              </td>
-              <td><DatasetSampleImage class="dataset-list-thumbnail" :dataset-id="datasetId" :sample="sample" :categories="workspace.categories" :show-annotations="annotations" :pose-schemas="poseSchemas" /></td>
-              <td>
-                <span class="dataset-sample-filename" :title="sample.file_name">{{ sample.file_name }}</span>
-              </td>
-              <td><span class="dataset-task-label">{{ sample.split }}</span></td>
-              <td>{{ isMediaTask(workspace.task_type) ? mediaCaption(sample) : sample.annotations.length }}</td>
-              <td v-if="!isMediaTask(workspace.task_type)"><span class="dataset-annotation-status" :class="{ 'is-annotated': sample.annotations.length > 0 }"><Circle :size="8" fill="currentColor" />{{ sample.annotations.length ? label('已标注', 'Annotated') : text('unannotated') }}</span></td>
-              <td>
-                <div class="dataset-actions"><Button size="sm" variant="ghost" class="dataset-sample-view" @click.stop="showImage(sample)">{{ text('view') }}</Button><Button size="sm" variant="ghost" @click.stop="showInfo(sample)">{{ label('信息', 'Info') }}</Button></div>
-              </td>
-            </tr>
-          </tbody></ResourceTable
-        >
-        <div v-else class="dataset-empty">
-          {{ text(loading ? 'loading' : 'noMatches') }}
-          <Button v-if="q || split || category || annotationState" @click="q = ''; split = ''; category = ''; annotationState = ''; search()">{{ text('clear') }}</Button>
-        </div>
-        <div v-if="total > limit || offset > 0" class="dataset-sample-pagination">
-        <PaginationControls
-          numbered
-          :offset="offset"
-          :limit="limit"
-          :item-count="samples.length"
-          :total-count="total"
-          :disabled="loading"
-          @previous="page(-limit)"
-          @next="page(limit)"
-          @go="page($event - offset)"
-        ><template #summary>{{ label(`共 ${total.toLocaleString()} ${isMediaTask(workspace.task_type)?'个样本':'张图像'}，每页 ${limit} 条`, `${total.toLocaleString()} images, ${limit} per page`) }}</template></PaginationControls>
-        <SelectField :model-value="String(limit)" :aria-label="label('每页样本', 'Samples per page')" :options="[8, 16, 24, 48].map(n => ({ value: String(n), label: `${n} ${label('条/页', '/ page')}` }))" @update:model-value="limit = Number($event); search()" />
+              </label>
+              <div
+                role="button"
+                tabindex="0"
+                class="dataset-image-button"
+                :aria-label="`${text('view')} ${sample.file_name}`"
+                @click.stop="showImage(sample)"
+                @dblclick.stop
+                @keydown.enter.prevent="showImage(sample)"
+                @keydown.space.prevent="showImage(sample)"
+              >
+                <DatasetSampleImage
+                  :dataset-id="datasetId"
+                  :sample="sample"
+                  :categories="workspace.categories"
+                  :show-annotations="annotations"
+                  :pose-schemas="poseSchemas"
+                />
+              </div>
+              <div class="dataset-sample-caption">
+                <div>
+                  <strong :title="sample.file_name">{{ sample.file_name }}</strong
+                  ><small
+                    >{{ sample.split }} · {{ mediaCaption(sample) }}</small
+                  >
+                </div>
+                <ResourceMenu
+                  :label="text('more')"
+                  :items="[
+                    { id: 'image', label: text('view'), icon: Maximize2 },
+                    { id: 'info', label: text('sampleInfo'), icon: Info },
+                  ]"
+                  @action="
+                    $event === 'image' ? showImage(sample) : showInfo(sample)
+                  "
+                />
+              </div>
+            </article>
+          </div>
+          <ResourceTable
+            v-else-if="samples.length"
+            class="dataset-table dataset-sample-list paginated-table"
+            :label="text('samples')"
+            ><thead>
+              <tr>
+                <th v-if="canWrite" style="width: 48px"></th>
+                <th style="width:80px">{{ label('缩略图', 'Thumbnail') }}</th><th style="width:28%">{{ text('fileName') }}</th>
+                <th>{{ label('划分', 'Split') }}</th>
+                <th>{{ isMediaTask(workspace.task_type) ? text('sampleInfo') : label('对象数量', 'Objects') }}</th>
+                <th v-if="!isMediaTask(workspace.task_type)">{{ text('annotation') }}</th>
+                <th style="width:140px">{{ text('actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="sample in samples"
+                :key="sample.sample_id"
+                class="is-clickable"
+                :class="{
+                  'is-selected': allFiltered || checked.has(sample.sample_id),
+                }"
+                @click="showInfo(sample)"
+              >
+                <td v-if="canWrite" @click.stop>
+                  <input
+                    type="checkbox"
+                    :disabled="allFiltered"
+                    :aria-label="`${text('selection')} ${sample.file_name}`"
+                    :checked="allFiltered || checked.has(sample.sample_id)"
+                    @change="toggleSample(sample.sample_id)"
+                  />
+                </td>
+                <td><DatasetSampleImage class="dataset-list-thumbnail" :dataset-id="datasetId" :sample="sample" :categories="workspace.categories" :show-annotations="annotations" :pose-schemas="poseSchemas" /></td>
+                <td>
+                  <span class="dataset-sample-filename" :title="sample.file_name">{{ sample.file_name }}</span>
+                </td>
+                <td><span class="dataset-task-label">{{ sample.split }}</span></td>
+                <td>{{ isMediaTask(workspace.task_type) ? mediaCaption(sample) : sample.annotations.length }}</td>
+                <td v-if="!isMediaTask(workspace.task_type)"><span class="dataset-annotation-status" :class="{ 'is-annotated': sample.annotations.length > 0 }"><Circle :size="8" fill="currentColor" />{{ sample.annotations.length ? label('已标注', 'Annotated') : text('unannotated') }}</span></td>
+                <td>
+                  <div class="dataset-actions"><Button size="sm" variant="ghost" class="dataset-sample-view" @click.stop="showImage(sample)">{{ text('view') }}</Button><Button size="sm" variant="ghost" @click.stop="showInfo(sample)">{{ label('信息', 'Info') }}</Button></div>
+                </td>
+              </tr>
+            </tbody></ResourceTable
+          >
+          <div v-else class="dataset-empty">
+            {{ text(loading ? 'loading' : 'noMatches') }}
+            <Button v-if="q || split || category || annotationState" @click="q = ''; split = ''; category = ''; annotationState = ''; search()">{{ text('clear') }}</Button>
+          </div>
+          <PaginationControls
+            v-if="samples.length || offset > 0"
+            :page-sizes="[8, 16, 24, 48]"
+            @update:limit="limit = $event; search()"
+            :offset="offset"
+            :limit="limit"
+            :item-count="samples.length"
+            :total-count="total"
+            :disabled="loading"
+            @previous="page(-limit)"
+            @next="page(limit)"
+            @go="page($event - offset)" />
         </div>
       </template>
       <DatasetVersionPanels
@@ -355,7 +356,8 @@
 
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DatasetVersionSelect from '../components/DatasetVersionSelect.vue'
@@ -1041,13 +1043,6 @@ function selectFiltered() {
 .dataset-annotation-toggle input[type='checkbox']:checked::after {
   transform: translateX(12px);
 }
-.dataset-sample-pagination { display:flex; align-items:center; gap:12px; min-width:0; }
-.dataset-sample-pagination :deep(.pagination-controls) { flex:1; min-width:0; }
-.dataset-sample-pagination > :last-child { width:105px; flex-shrink:0; }
-.dataset-sample-pagination :deep(.ui-select__menu) {
-  top: auto;
-  bottom: calc(100% + 4px);
-}
 .dataset-sample-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1124,7 +1119,6 @@ function selectFiltered() {
 .dataset-sample-view { color:var(--am-brand-primary); }
 .dataset-sort-value { display:flex; align-items:center; gap:6px; }
 .dataset-selection-bar strong { color:var(--am-brand-primary); font-weight:500; }
-.dataset-sample-pagination :deep(.pagination-controls__summary) { color:var(--am-text-muted); font-weight:400; font-size:13px; }
 .dataset-image-button {
   display: block;
   width: 100%;
@@ -1262,7 +1256,6 @@ function selectFiltered() {
 .dataset-list-thumbnail { height:44px; width:60px; border-radius:var(--am-radius-sm); }
 .dataset-selection-actions { margin-left:auto; }
 .dataset-card-selection input:not(:checked) { border-color:var(--am-text-muted); }
-.dataset-sample-pagination :deep(.pagination-controls) { padding:8px 0; border:0; background:transparent; }
 .dataset-view-controls :deep(.ui-button.is-active) { color:var(--am-brand-on-primary); background:var(--am-brand-primary); }
 .dataset-sample-filters .dataset-sort-filter { margin-left:auto; display:flex; align-items:center; flex:0 1 130px; max-width:130px; }
 .dataset-sample-filters .dataset-sort-filter > div { flex:1; }

@@ -379,6 +379,7 @@ class WorkflowNodePackVersionResponse(BaseModel):
     installed_by: str = Field(description="版本登记主体 id")
     source_file_name: str | None = Field(default=None, description="安装 ZIP 文件名")
     active: bool = Field(description="是否为当前激活版本")
+    download_available: bool = Field(default=False, description="版本库是否保留可供打包的文件")
 
 
 class WorkflowNodePackAuditResponse(BaseModel):

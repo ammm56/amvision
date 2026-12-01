@@ -175,15 +175,15 @@
         <InlineMessage v-if="unavailableReason" tone="warning">{{ unavailableReason }}</InlineMessage>
       </div>
 
-      <footer class="deployment-wizard__footer">
-        <Button type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
-        <div class="deployment-wizard__footer-right">
-          <Button type="button" variant="secondary" disabled>← {{ t('deploymentWorkspace.actions.previousStep') }}</Button>
-          <Button type="button" variant="primary" :disabled="!selectedDeploymentSource" @click="step = 2">
-            {{ t('deploymentWorkspace.actions.nextStep') }} →
-          </Button>
-        </div>
-      </footer>
+      <WizardFooter class="deployment-wizard__footer">
+        <template #start>
+          <Button type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
+        </template>
+        <Button type="button" variant="secondary" disabled>← {{ t('deploymentWorkspace.actions.previousStep') }}</Button>
+        <Button type="button" variant="primary" :disabled="!selectedDeploymentSource" @click="step = 2">
+          {{ t('deploymentWorkspace.actions.nextStep') }} →
+        </Button>
+      </WizardFooter>
     </div>
 
     <!-- Step 2: Runtime Configuration -->
@@ -392,22 +392,20 @@
         </section>
       </div>
 
-      <footer class="deployment-wizard__footer">
-        <div class="deployment-wizard__footer-left">
+      <WizardFooter class="deployment-wizard__footer">
+        <template #start>
           <span v-if="validationErrorCount > 0" class="wizard-error-count">
             <AlertCircle :size="15" aria-hidden="true" />
             <span>{{ t('deploymentWorkspace.wizard.fields.validationFixCount', { count: validationErrorCount }) }}</span>
           </span>
           <Button v-else type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
-        </div>
-        <div class="deployment-wizard__footer-right">
-          <Button v-if="validationErrorCount > 0" type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
-          <Button type="button" variant="secondary" @click="step = 1">← {{ t('deploymentWorkspace.actions.previousStep') }}</Button>
-          <Button type="button" variant="primary" :disabled="hasValidationError" @click="goToReview">
-            {{ t('deploymentWorkspace.actions.checkAndContinue') }} →
-          </Button>
-        </div>
-      </footer>
+        </template>
+        <Button v-if="validationErrorCount > 0" type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
+        <Button type="button" variant="secondary" @click="step = 1">← {{ t('deploymentWorkspace.actions.previousStep') }}</Button>
+        <Button type="button" variant="primary" :disabled="hasValidationError" @click="goToReview">
+          {{ t('deploymentWorkspace.actions.checkAndContinue') }} →
+        </Button>
+      </WizardFooter>
     </div>
 
     <!-- Step 3: Check & Create -->
@@ -473,28 +471,28 @@
         <InlineError v-if="startFailureMessage" :message="startFailureMessage" />
       </div>
 
-      <footer class="deployment-wizard__footer">
-        <Button type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
-        <div class="deployment-wizard__footer-right">
-          <Button type="button" variant="secondary" :disabled="creating || !!createdDeployment" @click="step = 2">
-            ← {{ t('deploymentWorkspace.actions.previousStep') }}
-          </Button>
-          <Button
-            v-if="!createdDeployment"
-            variant="primary"
-            type="submit"
-            :disabled="!canWriteModels || creating || !!unavailableReason || hasValidationError"
-            :loading="creating"
-          >
-            <template v-if="creating">{{ t('deploymentOps.actions.creating') }}</template>
-            <template v-else-if="startAfterCreate">{{ t('deploymentWorkspace.actions.createAndStart') }} →</template>
-            <template v-else>{{ t('deploymentWorkspace.actions.createOnly') }} →</template>
-          </Button>
-          <Button v-else type="button" variant="primary" @click="emit('done')">
-            {{ t('deploymentTransfer.done') }}
-          </Button>
-        </div>
-      </footer>
+      <WizardFooter class="deployment-wizard__footer">
+        <template #start>
+          <Button type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
+        </template>
+        <Button type="button" variant="secondary" :disabled="creating || !!createdDeployment" @click="step = 2">
+          ← {{ t('deploymentWorkspace.actions.previousStep') }}
+        </Button>
+        <Button
+          v-if="!createdDeployment"
+          variant="primary"
+          type="submit"
+          :disabled="!canWriteModels || creating || !!unavailableReason || hasValidationError"
+          :loading="creating"
+        >
+          <template v-if="creating">{{ t('deploymentOps.actions.creating') }}</template>
+          <template v-else-if="startAfterCreate">{{ t('deploymentWorkspace.actions.createAndStart') }} →</template>
+          <template v-else>{{ t('deploymentWorkspace.actions.createOnly') }} →</template>
+        </Button>
+        <Button v-else type="button" variant="primary" @click="emit('done')">
+          {{ t('deploymentTransfer.done') }}
+        </Button>
+      </WizardFooter>
     </form>
   </section>
 </template>
@@ -513,6 +511,7 @@ import type {
 } from '@/modules/models/services/model.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import WizardFooter from '@/shared/ui/components/WizardFooter.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
@@ -1252,23 +1251,6 @@ const staticChecks = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.deployment-wizard__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--am-border);
-}
-
-.deployment-wizard__footer-left,
-.deployment-wizard__footer-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .deployment-wizard__footer :deep(.ui-button:disabled) {

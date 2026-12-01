@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section class="workflow-graph-workbench" :class="[`workflow-graph-workbench--${graphTheme}`, { 'workflow-graph-workbench--history-open': history.open.value, 'workflow-graph-workbench--side-panel-open': history.open.value || !inspectorCollapsed }]">
     <div
       ref="canvasRef"
@@ -351,7 +352,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { arrayStepUpdates } from '@/shared/ui/image-viewer/arrayInteraction'
 import { useWorkflowBoxSelection } from '../canvas/useWorkflowBoxSelection'
 import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
@@ -510,6 +512,7 @@ const currentLocale = computed<SupportedLocale>(() => {
 })
 
 const loading = ref(false)
+const initialLoad = ref(true)
 const publishingVersion = ref(false)
 const publishDialogOpen = ref(false)
 const publishDialogError = ref<string | null>(null)
@@ -560,6 +563,23 @@ const editorTitleSaving = ref(false)
 const editorTitleDraft = ref('')
 const canvasRef = ref<HTMLElement | null>(null)
 const toolbarRef = ref<{ $el: HTMLElement } | null>(null)
+
+function readGraphFitArea() {
+  const stage = canvasRef.value
+  if (!stage) return null
+
+  const bounds = stage.getBoundingClientRect()
+  const toolbar = toolbarRef.value?.$el.getBoundingClientRect()
+  const panel = stage.querySelector('.workflow-editor-side-panel')?.getBoundingClientRect()
+  const dock = stage.querySelector('.workflow-graph-navigation-dock')?.getBoundingClientRect()
+  const top = Math.max(bounds.top, toolbar?.bottom ?? bounds.top)
+  const right = Math.min(bounds.right, panel?.left ?? bounds.right)
+  const bottom = dock && dock.left < right ? Math.min(bounds.bottom, dock.top) : bounds.bottom
+  const width = right - bounds.left
+  const height = bottom - top
+  return width > 0 && height > 0 ? { x: 0, y: top - bounds.top, width, height } : null
+}
+
 const {
   shouldIgnoreStagePointer,
   shouldIgnoreStageWheelTarget,
@@ -650,6 +670,7 @@ const {
   readNodeId: (node) => node.node.node_id,
   readNodeHeight: (node) => nodeVisualHeight(node),
   readBoundaryHeight: (boundary) => boundaryNodeHeight(boundary),
+  readFitArea: readGraphFitArea,
   readResetTarget: () => {
     const entryBoundary = appBoundaryNodes.value.find((boundary) => boundary.kind === 'entry')
     if (!entryBoundary) return null
@@ -2580,7 +2601,13 @@ async function loadPageWithQueryVersion(): Promise<void> {
 useWorkflowEditorLifecycle({
   canvasRef,
   toolbarRef,
-  loadPage: loadPageWithQueryVersion,
+  loadPage: async () => {
+    try {
+      await loadPageWithQueryVersion()
+    } finally {
+      initialLoad.value = false
+    }
+  },
   handleKeydown,
   updateStageSize,
   stopNodeDrag,
@@ -2594,17 +2621,9 @@ useWorkflowEditorLifecycle({
 </script>
 
 <style scoped>
-/* 导航小地图避开属性和历史栏，防止遮挡保存表单与版本列表。 */
 .workflow-editor-side-panel { top: var(--workflow-toolbar-bottom, 104px); right: 14px; bottom: 64px; width: 360px; max-width: calc(100% - 20px); padding: 0; gap: 0; overflow: hidden; transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .workflow-editor-side-panel--versions { width: 320px; }
 .workflow-editor-side-panel :deep(aside.workflow-graph-floating-panel) { position: relative; inset: auto; width: 100%; max-width: none; height: 100%; min-height: 0; box-sizing: border-box; border: 0; box-shadow: none; animation: workflow-panel-content 140ms ease; }
-@media (min-width: 1000px) {
-  .workflow-graph-workbench--side-panel-open :deep(.workflow-graph-navigation-dock) { right: 388px; }
-  .workflow-graph-workbench--history-open :deep(.workflow-graph-navigation-dock) { right: 348px; }
-}
-@media (max-width: 999px) {
-  .workflow-graph-workbench--side-panel-open :deep(.workflow-graph-minimap) { display: none; }
-}
 @keyframes workflow-panel-content { from { opacity: 0.6; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .workflow-editor-side-panel { transition: none; } .workflow-editor-side-panel :deep(aside.workflow-graph-floating-panel) { animation: none; } }
 </style>

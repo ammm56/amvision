@@ -101,7 +101,7 @@ describe('ExistingFilePickerDrawer', () => {
 
     expect(wrapper.find('.inf-picker-modal').exists()).toBe(true)
     expect(wrapper.findAll('.inf-sample-card')).toHaveLength(16)
-    expect(wrapper.text()).toContain('共 32 张图像')
+    expect(wrapper.text()).toContain('显示 1-16 / 共 32 条')
 
     const nextBtn = wrapper
       .findAll('.inf-picker-modal__pagination button')
@@ -154,6 +154,6 @@ describe('ExistingFilePickerDrawer', () => {
       limit: 200,
     })
     expect(wrapper.findAll('.inf-sample-card')).toHaveLength(16)
-    expect(wrapper.text()).toContain('共 20 个图像文件')
+    expect(wrapper.text()).toContain('显示 1-16 / 共 20 条')
   })
 })

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="isTaskDetailLoading && !taskStore.selectedTask" />
   <section class="page-stack">
     <PageHeader :title="taskStore.selectedTask?.task_id || taskId">
       <template #actions>
@@ -21,14 +22,8 @@
       :message="t('tasks.streamInterruptedDescription')"
     />
 
-    <LoadingPanel
-      v-if="isTaskDetailLoading && !taskStore.selectedTask"
-      :title="t('tasks.loadingDetailTitle')"
-      :description="t('tasks.loadingDetailDescription')"
-    />
-
     <div
-      v-else-if="taskStore.selectedTask"
+      v-if="taskStore.selectedTask"
       class="detail-layout task-detail-layout"
       :class="{ 'task-detail-layout--with-error': hasTaskError }"
     >
@@ -85,7 +80,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Ban, RefreshCw } from '@lucide/vue'

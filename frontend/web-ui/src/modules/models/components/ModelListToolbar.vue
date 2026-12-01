@@ -4,20 +4,17 @@
       <Database :size="17" aria-hidden="true" />{{ zh ? '基础模型' : 'Base models' }}
     </Button>
     <slot name="leading" />
-    <div v-if="search !== undefined" class="input-with-icon model-list-toolbar__search">
-      <Search :size="16" aria-hidden="true" />
-      <input :value="search" :aria-label="searchLabel" :placeholder="searchLabel" @input="$emit('update:search', ($event.target as HTMLInputElement).value)" />
-      <Button v-if="search" variant="ghost" size="sm" icon-only :aria-label="zh ? '清除搜索关键词' : 'Clear search term'" @click="$emit('update:search', '')">
-        <X :size="15" aria-hidden="true" />
-      </Button>
-    </div>
+    <SearchField v-if="search !== undefined" class="model-list-toolbar__search" :model-value="search"
+      :aria-label="searchLabel" :placeholder="searchLabel" :clear-label="zh ? '清除搜索关键词' : 'Clear search term'"
+      @update:model-value="$emit('update:search', $event)" />
     <slot />
   </div>
 </template>
 
 <script setup lang="ts">
-import { Database, Search, X } from '@lucide/vue'
+import { Database } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
 
 defineProps<{ zh: boolean; search?: string; searchLabel?: string }>()
 defineEmits<{ 'open-base-models': []; 'update:search': [value: string] }>()

@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="loading" />
   <section class="dataset-workspace dataset-operation" :class="{ 'dataset-operation--derive': operation === 'derive', 'dataset-operation--compare': operation === 'compare' }">
     <div class="dataset-heading">
       <div class="dataset-actions">
@@ -17,7 +18,6 @@
     <Button v-if="error && !loading && (!workspace || (initializationFailed && !staleSelection) || (pollFailed && !job))" @click="initialize">{{
       text('retry')
     }}</Button>
-    <p v-if="loading">{{ text('loading') }}</p>
     <template v-if="workspace && !loading && (!initializationFailed || staleSelection)">
       <form
         v-if="operation === 'derive' && !checked && !job && !route.query.task"
@@ -88,9 +88,9 @@
         @compare="submit('compare')" @version="viewVersion" @sample="viewSample"
       >
         <template #versions>
-          <div v-if="versionTotal > 20 || versionQuery || versionOffset > 0" class="dataset-actions">
+          <div v-if="versions.length || versionQuery || versionOffset > 0" class="dataset-actions">
             <label class="field"><input v-model="versionQuery" :aria-label="label('搜索版本', 'Search versions')" @input="searchVersions" /></label>
-            <PaginationControls :offset="versionOffset" :limit="20" :item-count="versions.length" :total-count="versionTotal" @previous="pageVersions(-20)" @next="pageVersions(20)" />
+            <PaginationControls :offset="versionOffset" :limit="versionLimit" :item-count="versions.length" :total-count="versionTotal" @previous="pageVersions(-versionLimit)" @next="pageVersions(versionLimit)" @go="pageVersions($event - versionOffset)" @update:limit="versionLimit = $event; pageVersions(-versionOffset)" />
           </div>
         </template>
         <template #status>
@@ -202,7 +202,8 @@
     />
   </section>
 </template>
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
@@ -306,6 +307,7 @@ function mappingOptions(id: number) {
 const compareVersion = ref(String(route.query.compare || '')),
   versions = ref<DatasetVersion[]>([]),
   versionOffset = ref(0),
+  versionLimit = ref(20),
   versionTotal = ref(0),
   versionQuery = ref('')
 function selectCompareSource(id: string) {
@@ -499,7 +501,7 @@ async function loadVersions() {
       dataset_id: dataset,
       q: versionQuery.value,
       offset: versionOffset.value,
-      limit: 20,
+      limit: versionLimit.value,
     })
     if (active && generation === versionGeneration) {
       versions.value = page.items

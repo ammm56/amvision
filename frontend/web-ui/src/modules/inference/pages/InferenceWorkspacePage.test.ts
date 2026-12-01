@@ -12,6 +12,7 @@ import {
   runTaskDeploymentStatusAction,
   type DeploymentRuntimeConfiguration,
   type TaskDeploymentInstance,
+  type TaskDeploymentProcessStatus,
 } from '@/modules/deployments/services/deployment.service'
 import {
   createTaskInferenceTask,
@@ -83,6 +84,20 @@ const deployment: TaskDeploymentInstance = {
   created_at: '2026-11-27T01:00:00Z',
   updated_at: '2026-11-27T01:00:00Z',
   metadata: {},
+}
+
+const runningStatus: TaskDeploymentProcessStatus = {
+  deployment_instance_id: 'deploy-det-1',
+  display_name: 'YOLO11 检测实例',
+  runtime_mode: 'sync',
+  desired_state: 'running',
+  observed_state: 'running',
+  generation: 1,
+  process_state: 'running',
+  auto_restart: true,
+  restart_count: 0,
+  restart_count_rollover_count: 0,
+  instance_count: 1,
 }
 
 function makeResult(): TaskInferencePayload {
@@ -157,19 +172,7 @@ describe('InferenceWorkspacePage', () => {
           ]
         : [],
     )
-    vi.mocked(runTaskDeploymentStatusAction).mockResolvedValue({
-      deployment_instance_id: 'deploy-det-1',
-      display_name: 'YOLO11 检测实例',
-      runtime_mode: 'sync',
-      desired_state: 'running',
-      observed_state: 'running',
-      generation: 1,
-      process_state: 'running',
-      auto_restart: true,
-      restart_count: 0,
-      restart_count_rollover_count: 0,
-      instance_count: 1,
-    })
+    vi.mocked(runTaskDeploymentStatusAction).mockResolvedValue(runningStatus)
     vi.mocked(listDirectInferenceRecords).mockResolvedValue([])
   })
 
@@ -189,6 +192,21 @@ describe('InferenceWorkspacePage', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('shows a concise Chinese sync status without repeating the deployment summary', async () => {
+    vi.mocked(runTaskDeploymentStatusAction).mockResolvedValue({
+      ...runningStatus,
+      observed_state: 'degraded',
+      process_state: 'unavailable',
+    })
+    const wrapper = await mountPage()
+    const targetBar = wrapper.get('.inf-target-bar')
+
+    expect(targetBar.get('.inf-deploy-select__trigger').text()).toContain(deployment.display_name)
+    expect(targetBar.get('.inf-status-dot-label').text()).toBe('同步不可用')
+    expect(targetBar.text()).not.toContain(deployment.model_name)
+    wrapper.unmount()
+  })
 
   it('switches input source dropdown, runs sync inference, and switches all 4 non-modal inspector tabs without re-inferring', async () => {
     vi.mocked(inferTaskDeployment).mockResolvedValue(makeResult())

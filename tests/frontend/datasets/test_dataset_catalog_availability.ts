@@ -25,7 +25,7 @@ it('数据集为空时保留表头和导入入口，搜索无结果时允许清�
   api.listDatasetCatalog.mockResolvedValue({ total: 0, items: [] })
   const wrapper = shallowMount(DatasetCatalogPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'zh-CN', messages: {} })],
-    stubs: { ResourceTable: { template: '<table><slot /></table>' }, Button: { template: '<button><slot /></button>' } },
+    stubs: { SearchField: false, ResourceTable: { template: '<table><slot /></table>' }, Button: { template: '<button><slot /></button>' } },
   } })
   await flushPromises()
   expect(wrapper.text()).toContain('数据集名称')

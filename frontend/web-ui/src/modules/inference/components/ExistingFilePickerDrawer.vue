@@ -346,38 +346,19 @@
           </template>
         </div>
 
-        <div v-if="showPaginationBar" class="inf-picker-modal__pagination">
-          <PaginationControls
-            numbered
-            :offset="activeKind === 'dataset' ? datasetOffset : projectOffset"
-            :limit="pageSize"
-            :item-count="activeKind === 'dataset' ? samples.length : pagedProjectFiles.length"
-            :total-count="activeKind === 'dataset' ? datasetTotal : filteredProjectFiles.length"
-            :disabled="loadingList"
-            @previous="goPage(activeKind === 'dataset' ? datasetOffset - pageSize : projectOffset - pageSize)"
-            @next="goPage(activeKind === 'dataset' ? datasetOffset + pageSize : projectOffset + pageSize)"
-            @go="goPage($event)"
-          >
-            <template #summary>
-              <template v-if="activeKind === 'dataset'">
-                共 {{ datasetTotal.toLocaleString() }} 张图像，每页 {{ pageSize }} 条
-              </template>
-              <template v-else>
-                共 {{ filteredProjectFiles.length.toLocaleString() }} 个图像文件，每页 {{ pageSize }} 条
-              </template>
-            </template>
-          </PaginationControls>
-
-          <div class="inf-picker-pagesize">
-            <SelectField
-              :model-value="String(pageSize)"
-              :options="pageSizeOptions"
-              aria-label="每页数量"
-              floating
-              @update:model-value="changePageSize"
-            />
-          </div>
-        </div>
+        <PaginationControls
+          v-if="showPaginationBar"
+          class="inf-picker-modal__pagination"
+          :page-sizes="[12, 16, 24, 48]"
+          @update:limit="changePageSize"
+          :offset="activeKind === 'dataset' ? datasetOffset : projectOffset"
+          :limit="pageSize"
+          :item-count="activeKind === 'dataset' ? samples.length : pagedProjectFiles.length"
+          :total-count="activeKind === 'dataset' ? datasetTotal : filteredProjectFiles.length"
+          :disabled="loadingList"
+          @previous="goPage(activeKind === 'dataset' ? datasetOffset - pageSize : projectOffset - pageSize)"
+          @next="goPage(activeKind === 'dataset' ? datasetOffset + pageSize : projectOffset + pageSize)"
+          @go="goPage($event)" />
 
         <footer class="inf-picker-modal__footer">
           <span class="inf-picker-modal__selection">{{ selectionSummaryText }}</span>
@@ -515,10 +496,7 @@ const projectScopeOptions = [
   { label: '全部公开文件', value: 'all' },
 ]
 
-const pageSizeOptions = [12, 16, 24, 48].map((n) => ({
-  value: String(n),
-  label: `${n} 条/页`,
-}))
+
 
 const filteredProjectFiles = computed(() => {
   const kw = projectQuery.value.trim().toLowerCase()
@@ -1269,24 +1247,8 @@ function formatSize(bytes: number): string {
   color: var(--am-text-muted);
 }
 
-.inf-picker-modal__pagination {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 20px;
-  border-top: 1px solid var(--am-border);
-  background: var(--am-surface);
-}
 
-.inf-picker-modal__pagination :deep(.pagination-controls) {
-  flex: 1 1 auto;
-  border: none;
-  padding: 0;
-}
 
-.inf-picker-pagesize :deep(.ui-select) {
-  min-width: 104px;
-}
 
 .inf-picker-modal__footer {
   display: flex;

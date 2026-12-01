@@ -12,13 +12,13 @@
       <div class="sdk-selection-tools"><span>{{ text('selected') }} {{ selectedCount }}</span><Button size="sm" variant="ghost" @click="toggleVisible(true)">{{ text('selectVisible') }}</Button><Button size="sm" variant="ghost" @click="toggleVisible(false)">{{ text('unselect') }}</Button></div>
       <div class="sdk-resource-list"><template v-for="group in resourceGroups" :key="group.kind"><h4 v-if="group.items.length" class="sdk-group-heading">{{ group.label }} <span>{{ group.selected }} / {{ group.total }}</span></h4><label v-for="resource in group.items" :key="resource.id" class="sdk-resource"><input type="checkbox" :checked="selected.has(resource.id) || requiredRuntimes.has(resource.id)" :disabled="requiredRuntimes.has(resource.id)" @change="toggle(resource.id, ($event.target as HTMLInputElement).checked)" /><span><strong>{{ resource.name }}</strong><small>{{ resource.id }}</small><small v-if="requiredRuntimes.has(resource.id)">{{ text('dependency') }}</small></span><span class="resource-kind">{{ resource.kind === 'runtime' ? 'Runtime' : resource.kind === 'trigger' ? 'Trigger' : text('deployments') }}</span></label></template>
       <p v-if="!visibleResources.length" class="sdk-note">{{ text(query ? 'noMatchesResources' : 'noResources') }} <Button v-if="query" size="sm" @click="query = ''">{{ text('clear') }}</Button></p></div>
-      <PaginationControls v-if="visibleResources.length > 50" :offset="resourceOffset" :limit="50" :item-count="pageResources.length" :total-count="visibleResources.length" :has-more="resourceOffset + 50 < visibleResources.length" @previous="resourceOffset -= 50" @next="resourceOffset += 50" />
+      <PaginationControls v-if="visibleResources.length" :offset="resourceOffset" :limit="resourceLimit" :page-sizes="[20, 50, 100]" :item-count="pageResources.length" :total-count="visibleResources.length" :has-more="resourceOffset + resourceLimit < visibleResources.length" @previous="resourceOffset -= resourceLimit" @next="resourceOffset += resourceLimit" @go="resourceOffset = $event" @update:limit="resourceLimit = $event; resourceOffset = 0" />
     </template>
     <template v-else><p v-if="resourcesReady" class="sdk-note">{{ !selectedCount ? text('noResources') : selectedCount === resources.length ? text('allResources') : `${text('selected')} ${selectedCount}` }}</p>
       <div v-if="resourcesReady && !resources.length" class="project-actions"><Button v-if="canOpenApps" @click="openResource('/workflows/apps')">{{ text('openApps') }}</Button><Button v-if="canOpenDeployments" @click="openResource('/deployments')">{{ text('openDeployments') }}</Button></div>
       <div class="sdk-options"><label><input v-model="includeDisabled" :disabled="busy" type="checkbox" @change="refreshPreview" />{{ text('disabledTriggers') }}</label><label><input v-model="includeToken" :disabled="busy" type="checkbox" @change="refreshPreview" />{{ text('token') }}</label><label>{{ text('modelMode') }}<SelectField v-model="modelMode" :disabled="busy" :options="modeOptions" @update:model-value="refreshPreview" /></label></div>
-      <h3>{{ text('files') }}</h3><div v-for="file in preview?.files.slice(fileOffset, fileOffset + 50)" :key="file.path" class="sdk-file"><FileText :size="18" /><span>{{ file.path }}</span><small>{{ file.count }}</small></div>
-      <PaginationControls v-if="(preview?.files.length || 0) > 50" :offset="fileOffset" :limit="50" :item-count="preview!.files.slice(fileOffset, fileOffset + 50).length" :total-count="preview!.files.length" :has-more="fileOffset + 50 < preview!.files.length" @previous="fileOffset -= 50" @next="fileOffset += 50" />
+      <h3>{{ text('files') }}</h3><div v-for="file in preview?.files.slice(fileOffset, fileOffset + fileLimit)" :key="file.path" class="sdk-file"><FileText :size="18" /><span>{{ file.path }}</span><small>{{ file.count }}</small></div>
+      <PaginationControls v-if="preview?.files.length" :offset="fileOffset" :limit="fileLimit" :page-sizes="[20, 50, 100]" :item-count="preview!.files.slice(fileOffset, fileOffset + fileLimit).length" :total-count="preview!.files.length" :has-more="fileOffset + fileLimit < preview!.files.length" @previous="fileOffset -= fileLimit" @next="fileOffset += fileLimit" @go="fileOffset = $event" @update:limit="fileLimit = $event; fileOffset = 0" />
       <p v-for="note in preview?.notes" :key="note" class="sdk-note">{{ note }}</p><p v-for="warning in preview?.warnings" :key="warning" class="sdk-warning">{{ warning }}</p>
     </template>
   </ConfirmDialog>
@@ -50,7 +50,7 @@ function openResource(path: string) { if (!canAccessPath(session.currentUser, pa
 const resources = ref<SdkResource[]>([]), selected = ref(new Set<string>()), query = ref(''), selecting = ref(false)
 const busy = ref(false), error = ref(''), preview = ref<SdkConfigPackagePreview | null>(null), includeToken = ref(true), includeDisabled = ref(true)
 const generating = ref(false)
-const resourcesReady = ref(false), resourceOffset = ref(0), fileOffset = ref(0)
+const resourcesReady = ref(false), resourceOffset = ref(0), resourceLimit = ref(50), fileOffset = ref(0), fileLimit = ref(50)
 const controller = new AbortController()
 watch(query, () => { resourceOffset.value = 0 })
 let appliedSelection = new Set<string>(), active = true
@@ -67,7 +67,7 @@ const requiredRuntimes = computed(() => new Set(resources.value.filter(item => i
 const effectiveSelected = computed(() => new Set([...selected.value, ...requiredRuntimes.value]))
 const selectedCount = computed(() => effectiveSelected.value.size)
 const visibleResources = computed(() => resources.value.filter(item => `${item.name} ${item.id}`.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase())))
-const pageResources = computed(() => visibleResources.value.slice(resourceOffset.value, resourceOffset.value + 50))
+const pageResources = computed(() => visibleResources.value.slice(resourceOffset.value, resourceOffset.value + resourceLimit.value))
 const resourceGroups = computed(() => (['runtime', 'trigger', 'deployment'] as const).map(kind => ({ kind, label: kind === 'runtime' ? 'Workflow Runtime' : kind === 'trigger' ? 'Trigger' : text('deployments'), items: pageResources.value.filter(item => item.kind === kind), total: resources.value.filter(item => item.kind === kind).length, selected: resources.value.filter(item => item.kind === kind && effectiveSelected.value.has(item.id)).length })))
 function toggle(id: string, checked: boolean) { const next = new Set(selected.value); checked ? next.add(id) : next.delete(id); selected.value = next }
 function toggleVisible(checked: boolean) { for (const item of pageResources.value) toggle(item.id, checked) }

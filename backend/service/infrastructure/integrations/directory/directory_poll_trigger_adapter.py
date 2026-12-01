@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, RLock, Thread
+from uuid import uuid4
 
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -35,9 +35,14 @@ from backend.service.infrastructure.integrations.directory._directory_trigger_su
     parse_directory_poll_trigger_config,
     scan_directory_records,
 )
-
-
-CHECKPOINT_FORMAT_ID = "amvision.directory-poll-checkpoint.v1"
+from backend.service.infrastructure.integrations.directory.directory_poll_progress import (
+    batch_namespace,
+    progress_metadata,
+    read_checkpoint,
+    read_scan_summary,
+    save_checkpoint,
+    save_scan_summary,
+)
 
 
 @dataclass
@@ -47,9 +52,12 @@ class _DirectoryPollAdapterState:
     trigger_source_id: str
     config: DirectoryPollTriggerConfig
     stop_event: Event
+    batch_namespace: str = ""
     startup_event: Event = field(default_factory=Event)
     thread: Thread | None = None
     running: bool = False
+    scanning: bool = False
+    last_scan: dict[str, object] = field(default_factory=dict)
     poll_count: SafeCounterState = field(default_factory=SafeCounterState)
     submitted_count: SafeCounterState = field(default_factory=SafeCounterState)
     error_count: SafeCounterState = field(default_factory=SafeCounterState)
@@ -107,16 +115,39 @@ class DirectoryPollTriggerAdapter:
             trigger_source=trigger_source,
             dataset_storage_root_dir=self.dataset_storage_root_dir,
         )
-        checkpoint_state = _load_checkpoint_state(
-            checkpoint_path=config.checkpoint_path,
-            trigger_source=trigger_source,
-        )
+        source_id = trigger_source.trigger_source_id
+        checkpoint_state: dict[str, object] = {}
+        last_scan = read_scan_summary(config)
+        progress = progress_metadata(trigger_source.metadata)
+        if config.persist_checkpoint:
+            checkpoint_status, checkpoint_state = read_checkpoint(
+                config, source_id, allow_legacy=True
+            )
+            if checkpoint_status != "ready" and (
+                checkpoint_status != "missing"
+                or progress.get("initialized") is True
+                or last_scan
+                or config.checkpoint_path.with_suffix(".backup.json").exists()
+            ):
+                raise ServiceConfigurationError(
+                    "目录轮询进度不可用，请先停用并处理扫描进度。",
+                    details={
+                        "trigger_source_id": source_id,
+                        "progress_state": checkpoint_status,
+                    },
+                )
+        sequence_id = int(checkpoint_state.get("sequence_id", 0))
+        identities = set(checkpoint_state.get("seen_identity_keys", []))
         state = _DirectoryPollAdapterState(
             trigger_source_id=trigger_source.trigger_source_id,
             config=config,
             stop_event=Event(),
-            sequence_id=checkpoint_state["sequence_id"],
-            known_identity_keys=set(checkpoint_state["seen_identity_keys"]),
+            batch_namespace=batch_namespace(progress)
+            if config.persist_checkpoint
+            else uuid4().hex,
+            last_scan=last_scan,
+            sequence_id=sequence_id,
+            known_identity_keys=identities,
         )
         with self._lock:
             if trigger_source.trigger_source_id in self._states:
@@ -124,6 +155,8 @@ class DirectoryPollTriggerAdapter:
                     "Directory Poll TriggerSource 已经启动",
                     details={"trigger_source_id": trigger_source.trigger_source_id},
                 )
+            if config.persist_checkpoint:
+                save_checkpoint(config, source_id, sequence_id, identities)
             self._states[trigger_source.trigger_source_id] = state
         thread = Thread(
             target=self._poll_trigger_source,
@@ -161,12 +194,17 @@ class DirectoryPollTriggerAdapter:
             trigger_source_id, "trigger_source_id"
         )
         with self._lock:
-            state = self._states.pop(normalized_trigger_source_id, None)
+            state = self._states.get(normalized_trigger_source_id)
         if state is None:
             return
         state.stop_event.set()
         if state.thread is not None:
             state.thread.join(timeout=2.0)
+            if state.thread.is_alive():
+                raise OperationTimeoutError("目录轮询仍在停止，请稍后再次确认停用。")
+        with self._lock:
+            if self._states.get(normalized_trigger_source_id) is state:
+                self._states.pop(normalized_trigger_source_id, None)
 
     def get_health(self, *, trigger_source_id: str) -> dict[str, object]:
         """读取目录轮询 adapter 的健康状态。"""
@@ -212,6 +250,11 @@ class DirectoryPollTriggerAdapter:
             "last_visible_count": state.last_visible_count,
             "last_new_candidate_count": state.last_new_candidate_count,
             "last_batch_file_count": state.last_batch_file_count,
+            "scanning": state.scanning,
+            "stop_completed": state.stop_event.is_set()
+            and state.thread is not None
+            and not state.thread.is_alive(),
+            "last_scan": state.last_scan,
             "sequence_id": state.sequence_id,
             "known_identity_count": len(state.known_identity_keys),
             **_counter_fields("poll_count", state.poll_count),
@@ -232,6 +275,7 @@ class DirectoryPollTriggerAdapter:
             state.running = True
             state.startup_event.set()
             while not state.stop_event.is_set():
+                state.scanning = True
                 try:
                     self._poll_once(
                         trigger_source=trigger_source,
@@ -240,6 +284,8 @@ class DirectoryPollTriggerAdapter:
                     )
                 except Exception as error:  # pragma: no cover - 线程异常由 health 暴露
                     _record_adapter_error(state, error)
+                finally:
+                    state.scanning = False
                 if state.stop_event.wait(state.config.scan_interval_seconds):
                     break
         except Exception as error:  # pragma: no cover - 启动阶段异常极少
@@ -265,6 +311,7 @@ class DirectoryPollTriggerAdapter:
         increment_safe_counter(state.poll_count)
         state.last_scan_at = _now_isoformat()
         state.last_visible_count = len(records)
+        state.last_batch_file_count = 0
 
         current_identity_keys = {
             build_record_identity_key(record, dedupe_by=state.config.dedupe_by)
@@ -285,9 +332,29 @@ class DirectoryPollTriggerAdapter:
             not in state.known_identity_keys
         ]
         state.last_new_candidate_count = len(new_records)
-        if not new_records:
-            state.last_batch_file_count = 0
-            return
+        try:
+            if new_records and not state.stop_event.is_set():
+                self._submit_batch(
+                    trigger_source, event_handler, state, scan_summary, new_records
+                )
+        finally:
+            state.last_scan = {
+                "last_scan_at": state.last_scan_at,
+                "last_visible_count": state.last_visible_count,
+                "last_new_candidate_count": state.last_new_candidate_count,
+                "last_batch_file_count": state.last_batch_file_count,
+            }
+            save_scan_summary(state.config, state.last_scan)
+
+    def _submit_batch(
+        self,
+        trigger_source: WorkflowTriggerSource,
+        event_handler: WorkflowTriggerEventHandler,
+        state: _DirectoryPollAdapterState,
+        scan_summary: dict[str, object],
+        new_records: list[dict[str, object]],
+    ) -> None:
+        """提交本轮选中的文件并更新去重进度。"""
 
         batch_records = new_records[: state.config.batch_size]
         next_sequence_id = state.sequence_id + 1
@@ -316,7 +383,11 @@ class DirectoryPollTriggerAdapter:
         state.last_error = None
         state.sequence_id = next_sequence_id
         state.last_emit_at = raw_event.occurred_at
-        state.last_batch_file_count = len(batch_records)
+        if (
+            result.workflow_run_id is not None
+            and result.metadata.get("idempotent_replay") is not True
+        ):
+            state.last_batch_file_count = len(batch_records)
         for record in batch_records:
             state.known_identity_keys.add(
                 build_record_identity_key(record, dedupe_by=state.config.dedupe_by)
@@ -329,11 +400,11 @@ class DirectoryPollTriggerAdapter:
         if not state.config.persist_checkpoint:
             return
         try:
-            _save_checkpoint_state(
-                checkpoint_path=state.config.checkpoint_path,
-                trigger_source_id=state.trigger_source_id,
-                sequence_id=state.sequence_id,
-                seen_identity_keys=state.known_identity_keys,
+            save_checkpoint(
+                state.config,
+                state.trigger_source_id,
+                state.sequence_id,
+                state.known_identity_keys,
             )
         except Exception as error:  # pragma: no cover - 保护长跑线程
             increment_safe_counter(state.error_count)
@@ -362,7 +433,14 @@ def _build_raw_event(
         for item in batch_records
         if isinstance(item.get("path"), str)
     ]
-    batch_id = f"{trigger_source.trigger_source_id}:{sequence_id}"
+    source_id = trigger_source.trigger_source_id
+    batch_parts = (
+        (source_id, state.batch_namespace, str(sequence_id))
+        if state.batch_namespace
+        else (source_id, str(sequence_id))
+    )
+    batch_id = ":".join(batch_parts)
+    event_id = "directory-poll-" + "-".join(batch_parts)
     payload: dict[str, object] = {
         "directory_path": str(state.config.directory_path),
         "directory_path_value": {"value": str(state.config.directory_path)},
@@ -389,8 +467,8 @@ def _build_raw_event(
         payload["primary_file_path_value"] = {"value": primary_file_path}
     return RawTriggerEvent(
         payload=payload,
-        event_id=f"directory-poll-{trigger_source.trigger_source_id}-{sequence_id}",
-        trace_id=f"directory-poll-{trigger_source.trigger_source_id}-{sequence_id}",
+        event_id=event_id,
+        trace_id=event_id,
         occurred_at=occurred_at,
         metadata={
             "transport": "directory-poll",
@@ -398,103 +476,6 @@ def _build_raw_event(
             "batch_id": batch_id,
             "file_count": len(batch_records),
         },
-    )
-
-
-def _load_checkpoint_state(
-    *,
-    checkpoint_path: Path,
-    trigger_source: WorkflowTriggerSource,
-) -> dict[str, object]:
-    """读取目录轮询 checkpoint。"""
-
-    if not checkpoint_path.is_file():
-        return {"sequence_id": 0, "seen_identity_keys": []}
-    try:
-        payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-    except Exception as error:  # noqa: BLE001
-        raise ServiceConfigurationError(
-            "Directory Poll checkpoint 读取失败",
-            details={
-                "trigger_source_id": trigger_source.trigger_source_id,
-                "checkpoint_path": str(checkpoint_path),
-                "error": str(error).strip() or error.__class__.__name__,
-            },
-        ) from error
-    if not isinstance(payload, dict):
-        raise ServiceConfigurationError(
-            "Directory Poll checkpoint 格式不正确",
-            details={
-                "trigger_source_id": trigger_source.trigger_source_id,
-                "checkpoint_path": str(checkpoint_path),
-            },
-        )
-    if payload.get("format_id") != CHECKPOINT_FORMAT_ID:
-        raise ServiceConfigurationError(
-            "Directory Poll checkpoint format_id 不受支持",
-            details={
-                "trigger_source_id": trigger_source.trigger_source_id,
-                "checkpoint_path": str(checkpoint_path),
-                "format_id": payload.get("format_id"),
-            },
-        )
-    stored_trigger_source_id = payload.get("trigger_source_id")
-    if stored_trigger_source_id != trigger_source.trigger_source_id:
-        raise ServiceConfigurationError(
-            "Directory Poll checkpoint 与当前 trigger_source_id 不匹配",
-            details={
-                "trigger_source_id": trigger_source.trigger_source_id,
-                "checkpoint_path": str(checkpoint_path),
-                "stored_trigger_source_id": stored_trigger_source_id,
-            },
-        )
-    sequence_id = payload.get("sequence_id", 0)
-    seen_identity_keys = payload.get("seen_identity_keys", [])
-    if isinstance(sequence_id, bool) or not isinstance(sequence_id, int) or sequence_id < 0:
-        raise ServiceConfigurationError(
-            "Directory Poll checkpoint.sequence_id 非法",
-            details={
-                "trigger_source_id": trigger_source.trigger_source_id,
-                "checkpoint_path": str(checkpoint_path),
-            },
-        )
-    if not isinstance(seen_identity_keys, list) or any(
-        not isinstance(item, str) or not item.strip() for item in seen_identity_keys
-    ):
-        raise ServiceConfigurationError(
-            "Directory Poll checkpoint.seen_identity_keys 非法",
-            details={
-                "trigger_source_id": trigger_source.trigger_source_id,
-                "checkpoint_path": str(checkpoint_path),
-            },
-        )
-    return {
-        "sequence_id": sequence_id,
-        "seen_identity_keys": [item.strip() for item in seen_identity_keys],
-    }
-
-
-def _save_checkpoint_state(
-    *,
-    checkpoint_path: Path,
-    trigger_source_id: str,
-    sequence_id: int,
-    seen_identity_keys: set[str],
-) -> None:
-    """把目录轮询状态写入本地 checkpoint。"""
-
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    checkpoint_payload = {
-        "format_id": CHECKPOINT_FORMAT_ID,
-        "trigger_source_id": trigger_source_id,
-        "adapter_kind": "directory-poll",
-        "sequence_id": sequence_id,
-        "seen_identity_keys": sorted(seen_identity_keys),
-        "updated_at": _now_isoformat(),
-    }
-    checkpoint_path.write_text(
-        json.dumps(checkpoint_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
     )
 
 

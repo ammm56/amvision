@@ -31,7 +31,7 @@
       <ChevronDown :size="16" />
     </button>
     <Teleport to="body" :disabled="!floating">
-    <div v-if="open" ref="menuElement" :id="menuId" class="ui-select__menu" :class="{ 'ui-select__menu--floating': floating }" :style="floating ? menuStyle : undefined" role="listbox" :aria-label="ariaLabel" @click.prevent.stop>
+    <div v-if="open" ref="menuElement" :id="menuId" class="ui-select__menu" :class="{ 'ui-select__menu--floating': floating }" :style="menuStyle" role="listbox" :aria-label="ariaLabel" @click.prevent.stop>
       <button
         v-for="(option, index) in options"
         :key="optionKey(option.value)"
@@ -135,6 +135,7 @@ function toggleOpen(): void {
 function close(): void {
   open.value = false
   activeIndex.value = -1
+  menuStyle.value = {}
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
   window.removeEventListener('scroll', handleViewportChange, true)
   window.removeEventListener('resize', close)
@@ -157,29 +158,30 @@ function openMenu(direction: 1 | -1 = 1): void {
       left: `${Math.max(8, Math.min(rect.left, window.innerWidth - minWidth - 8))}px`,
       minWidth: `${minWidth}px`,
       width: 'max-content',
-      maxWidth: `${Math.min(360, window.innerWidth - 16)}px`,
+      maxWidth: `${window.innerWidth - 16}px`,
       maxHeight: `${Math.max(40, Math.min(280, upwards ? above : below))}px`,
       top: upwards ? 'auto' : `${rect.bottom + 4}px`,
       bottom: upwards ? `${window.innerHeight - rect.top + 4}px` : 'auto',
     }
-    void nextTick(() => {
-      if (!open.value || !menuElement.value || !triggerElement.value) return
-      const triggerRect = triggerElement.value.getBoundingClientRect()
-      const menuRect = menuElement.value.getBoundingClientRect()
-      menuStyle.value = {
-        ...menuStyle.value,
-        left: `${Math.max(8, Math.min(triggerRect.left, window.innerWidth - menuRect.width - 8))}px`,
-      }
-    })
     window.addEventListener('scroll', handleViewportChange, true)
     window.addEventListener('resize', close)
   }
   open.value = true
+  void nextTick(alignMenu)
   document.addEventListener('pointerdown', handleDocumentPointerDown)
   const selectedIndex = props.options.findIndex((option) => isSelected(option.value))
   activeIndex.value = selectedIndex >= 0 && !props.options[selectedIndex]?.disabled
     ? selectedIndex : enabledIndex(direction > 0 ? -1 : 0, direction)
   scrollActiveOption()
+}
+
+function alignMenu(): void {
+  if (!open.value || !menuElement.value || !rootElement.value || !triggerElement.value) return
+  const rootLeft = rootElement.value.getBoundingClientRect().left
+  const triggerLeft = triggerElement.value.getBoundingClientRect().left
+  const menuWidth = menuElement.value.getBoundingClientRect().width
+  const viewportLeft = Math.max(8, Math.min(triggerLeft, window.innerWidth - menuWidth - 8))
+  menuStyle.value = { ...menuStyle.value, left: `${props.floating ? viewportLeft : viewportLeft - rootLeft}px` }
 }
 
 function enabledIndex(start: number, direction: 1 | -1): number {
@@ -288,9 +290,8 @@ watch(optionsSignature, (next, previous) => {
 .ui-select__button { min-width: 0; width: 100%; }
 .ui-select__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select__option:disabled { opacity: .5; cursor: not-allowed; }
-.ui-select__menu--floating { position: fixed; right: auto; box-sizing: border-box; overflow-x: hidden; z-index: calc(var(--am-z-modal) + 1); font-family: var(--am-font-sans); font-size: 13px; }
-.ui-select__menu--floating .ui-select__option { position: relative; min-width: 0; width: 100%; padding-right: 30px; font: inherit; }
-.ui-select__menu--floating .ui-select__option > span,
-.ui-select__menu--floating .ui-select__option > small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select__menu--floating { position: fixed; right: auto; box-sizing: border-box; z-index: calc(var(--am-z-modal) + 1); font-family: var(--am-font-sans); font-size: 13px; }
+.ui-select__menu--floating .ui-select__option { position: relative; min-width: max-content; width: 100%; padding-right: 30px; font: inherit; }
+.ui-select__menu--floating .ui-select__option > span { display: block; white-space: nowrap; }
 .ui-select__check { position: absolute; right: 8px; top: 10px; color: var(--am-action-primary); }
 </style>

@@ -23,6 +23,96 @@ from tests.test_workflow_runtime_invoke_api import (
 )
 
 
+def test_wizard_creation_pins_runtime_revision(tmp_path: Path) -> None:
+    """向导查询已注册协议，并在保存时拒绝已失效的实例版本。"""
+
+    client, session_factory, dataset_storage = _create_runtime_api_client(
+        tmp_path,
+        database_name="workflow-trigger-wizard.db",
+        enable_local_buffer_broker=False,
+    )
+    headers = build_test_headers(scopes="workflows:read,workflows:write")
+    base = "/api/v1/workflows/trigger-sources"
+    try:
+        with client:
+            capabilities = client.get(
+                f"{base}/configuration/capabilities",
+                headers=headers,
+                params={"project_id": "project-1"},
+            )
+            assert capabilities.status_code == 200
+            assert set(capabilities.json()["trigger_kinds"]) >= {
+                "directory-watch", "directory-poll", "zeromq-topic",
+            }
+            assert "local-shared-memory" not in capabilities.json()["trigger_kinds"]
+            assert capabilities.json()["zeromq_image_ref"] is False
+
+            _, application = _save_example_documents(
+                client=client,
+                dataset_storage=dataset_storage,
+                example_name="barcode_result_display",
+            )
+            version_id = _publish_current_draft(
+                client=client,
+                headers=headers,
+                application_id=application.application_id,
+                release_notes="向导测试",
+            )
+            runtime_id = _create_versioned_runtime(
+                client=client, headers=headers, version_id=version_id
+            )
+            runtime = client.get(
+                f"/api/v1/workflows/app-runtimes/{runtime_id}", headers=headers
+            ).json()
+            revision_id = runtime["desired_revision_id"]
+            incoming = tmp_path / "incoming"
+            incoming.mkdir()
+            payload = {
+                "trigger_source_id": "directory-poll-wizard-test",
+                "project_id": "project-1",
+                "display_name": "目录轮询",
+                "trigger_kind": "directory-poll",
+                "workflow_runtime_id": runtime_id,
+                "submit_mode": "async",
+                "result_mode": "accepted-then-query",
+                "transport_config": {"directory_path": str(incoming)},
+                "input_binding_mapping": {
+                    "request_image_base64": {"source": "payload.image"},
+                },
+                "result_mapping": {"result_bindings": ["http_response"]},
+                "metadata": {"creation_request_id": "wizard-attempt"},
+            }
+            conflict = client.post(
+                base, headers=headers, json={
+                    **payload, "expected_runtime_revision_id": "revision-before-refresh",
+                },
+            )
+            assert conflict.status_code == 409
+            assert conflict.json()["error"]["details"]["reason"] == "trigger_runtime_revision_changed"
+            assert client.get(f"{base}/{payload['trigger_source_id']}", headers=headers).status_code == 404
+            unavailable = client.post(
+                base, headers=headers, json={
+                    **payload, "trigger_kind": "webhook", "expected_runtime_revision_id": revision_id,
+                },
+            )
+            assert unavailable.status_code == 409
+            assert unavailable.json()["error"]["details"]["reason"] == "trigger_protocol_unavailable"
+            created = client.post(
+                base, headers=headers, json={
+                    **payload, "expected_runtime_revision_id": revision_id,
+                },
+            )
+            assert created.status_code == 201, created.text
+            found = client.get(f"{base}/{payload['trigger_source_id']}", headers=headers).json()
+            assert found["enabled"] is False
+            assert found["observed_state"] == "stopped"
+            assert found["result_mapping"]["result_bindings"] == ["http_response"]
+            assert found["metadata"]["creation_request_id"] == "wizard-attempt"
+            assert found["metadata"]["validated_workflow_runtime_revision_id"] == revision_id
+    finally:
+        session_factory.engine.dispose()
+
+
 class _RecordingTriggerSourceSupervisor:
     """记录恢复启动且不创建真实协议监听的测试 supervisor。"""
 

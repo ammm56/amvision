@@ -124,12 +124,20 @@ it('列表尚未返回或请求失败时不误报当前项目位于结果外', a
   let finish!: (value: typeof page) => void
   vi.mocked(listProjects).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   await open('/projects')
-  expect(wrapper!.text()).toContain('正在加载')
+  const loading = wrapper!.get('.page-loading[role="status"]')
+  expect(loading.text()).toBe('正在加载…')
+  expect(loading.get('.page-loading__skeleton').attributes('aria-hidden')).toBe('true')
+  expect(loading.find('img').exists()).toBe(false)
   expect(wrapper!.find('.project-current-location').exists()).toBe(false)
   finish(page); await flushPromises()
+  expect(wrapper!.find('.page-loading').exists()).toBe(false)
   expect(wrapper!.find('.project-current-location').exists()).toBe(false)
-  vi.mocked(listProjects).mockRejectedValueOnce(new ApiError(403, { message: '无权访问' }))
-  await wrapper!.findAll('button').find(button => button.text() === '刷新')!.trigger('click'); await flushPromises()
+  let fail!: (reason: ApiError) => void
+  vi.mocked(listProjects).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+  await wrapper!.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
+  expect(wrapper!.find('.page-loading').exists()).toBe(false)
+  expect(wrapper!.text()).toContain('真实项目')
+  fail(new ApiError(403, { message: '无权访问' })); await flushPromises()
   expect(wrapper!.find('.project-current-location').exists()).toBe(false)
   expect(wrapper!.find('[role="alert"]').exists()).toBe(true)
 })
@@ -243,12 +251,12 @@ it('列表只读账号仅保留查看和信息操作，选中行不增加文字'
 
 it.each([
   { totalCount: 0, offset: 0, hasMore: false, visible: false },
-  { totalCount: 20, offset: 0, hasMore: false, visible: false },
+  { totalCount: 20, offset: 0, hasMore: false, visible: true },
   { totalCount: 21, offset: 0, hasMore: true, visible: true },
   { totalCount: null, offset: 0, hasMore: true, visible: true },
   { totalCount: null, offset: 20, hasMore: false, visible: true },
-])('分页仅在存在跨页数据时显示：$totalCount / $offset / $hasMore', async ({ totalCount, offset, hasMore, visible }) => {
+])('有项目时展示统一分页，即使只有一页：$totalCount / $offset / $hasMore', async ({ totalCount, offset, hasMore, visible }) => {
   vi.mocked(listProjects).mockResolvedValue({ items: totalCount === 0 ? [] : [project], pagination: { ...page.pagination, totalCount, offset, hasMore } })
   await open(offset ? `/projects?offset=${offset}` : '/projects')
-  expect(wrapper!.find('.project-pagination').exists()).toBe(visible)
+  expect(wrapper!.find('.pagination-controls').exists()).toBe(visible)
 })

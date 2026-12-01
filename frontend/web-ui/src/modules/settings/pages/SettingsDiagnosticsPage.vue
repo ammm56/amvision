@@ -1,4 +1,5 @@
 <template>
+  <PageLoading v-if="initialLoad" />
   <section class="settings-workspace">
     <aside class="settings-workspace__sidebar">
       <div class="settings-workspace__sidebar-title">{{ t('settingsDiagnostics.title') }}</div>
@@ -377,7 +378,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, defineComponent, h, onMounted, ref, watch } from 'vue'
 import AnimatedBrand from '@/shared/ui/components/AnimatedBrand.vue'
 import { Cpu, HardDrive, Info, MonitorPlay, Moon, ServerCog, Settings2, ShieldCheck, Sun, UsersRound, Wrench } from '@lucide/vue'
@@ -453,6 +455,7 @@ const runtimeConfig = getRuntimeConfig()
 const frontendVersion = __AMVISION_FRONTEND_VERSION__
 
 const diagnostics = ref<SystemDiagnosticsResponse | null>(null)
+const initialLoad = ref(true)
 const errorMessage = ref<string | null>(null)
 const activeCategory = ref<SettingsCategoryId>((route.query.category as SettingsCategoryId) || 'system')
 const activeSystemSection = ref<SystemSectionId>('about')
@@ -544,9 +547,13 @@ function selectCategory(categoryId: string): void {
   }
 }
 
-onMounted(() => {
-  restoreSettingsLocation()
-  if (['system', 'services'].includes(activeCategory.value)) void loadDiagnostics()
+onMounted(async () => {
+  try {
+    restoreSettingsLocation()
+    if (['system', 'services'].includes(activeCategory.value)) await loadDiagnostics()
+  } finally {
+    initialLoad.value = false
+  }
 })
 
 watch(

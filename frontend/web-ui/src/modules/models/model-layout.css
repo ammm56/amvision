@@ -16,6 +16,7 @@
   overflow-wrap: anywhere;
 }
 
+.model-conversion-workspace { display:grid; align-content:start; gap:var(--am-space-xl); }
 .model-task-list { display:grid; gap:14px; min-width:0; }
 .model-task-list__toolbar label { display:flex; align-items:center; gap:10px; }
 .model-task-list__toolbar :is(label > span,.ui-button) { white-space:nowrap; }

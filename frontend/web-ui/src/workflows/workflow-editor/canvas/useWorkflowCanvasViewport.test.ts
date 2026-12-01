@@ -44,6 +44,33 @@ describe('useWorkflowCanvasViewport', () => {
     expect(clearTransientUi).toHaveBeenCalledOnce()
   })
 
+  it('按工具栏和右侧面板剩余的画布区域缩放并居中', () => {
+    const graphNodes = ref<TestNode[]>([
+      { id: 'node-1', x: -100, y: 0, width: 200, height: 100 },
+      { id: 'node-2', x: 600, y: 400, width: 200, height: 100 },
+    ])
+    const viewport = useWorkflowCanvasViewport({
+      canvasRef: ref(null),
+      graphNodes,
+      graphNotes: ref([]),
+      readFitArea: () => ({ x: 0, y: 90, width: 620, height: 630 }),
+      readBoundaryNodes: () => [],
+      readNodeId: (node) => node.id,
+      readNodeHeight: (node) => node.height,
+      readBoundaryHeight: () => 0,
+      selectNode: vi.fn(),
+      shouldIgnoreWheelTarget: () => false,
+      clearTransientUi: vi.fn(),
+    })
+
+    viewport.fitView()
+
+    const scale = viewport.viewportScale.value
+    expect(scale).toBeCloseTo((620 - 64) / (900 + 320))
+    expect(viewport.viewportX.value + 350 * scale).toBeCloseTo(310)
+    expect(viewport.viewportY.value + 250 * scale).toBeCloseTo(405)
+  })
+
   it('以画布中心执行分级缩放并可重置到 100%', () => {
     const canvasRef = ref({
       getBoundingClientRect: () => ({ left: 20, top: 30, width: 800, height: 600 }),

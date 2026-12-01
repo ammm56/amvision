@@ -1,5 +1,6 @@
 <template>
-  <section class="page-stack model-workspace">
+  <PageLoading v-if="initialLoad" />
+  <section class="page-stack model-workspace" :class="{ 'model-workspace--training': trainingWizardOpen, 'paged-workbench': !conversionWizardOpen && !packageImportOpen && !trainingWizardOpen && !evaluationFocusMode }">
     <div v-show="!trainingWizardOpen && !conversionWizardOpen && !packageImportOpen && (activeTab !== 'evaluation' || !evaluationFocusMode)" class="model-ops-navigation">
       <TabList v-model="activeTab" variant="underline" :tabs="modelTabs" :label="zh ? '模型管理' : 'Models'" />
       <div class="model-ops-navigation__actions">
@@ -191,25 +192,27 @@
     />
 
 
-    <ModelSubmissionResolution v-if="activeTab === 'conversion' && !conversionWizardOpen && conversionReceipt.visible.value && !conversionSubmitting && !packageImportOpen" :receipt="conversionReceipt" :zh="zh" :can-check="canWriteTasks" @check="checkModelSubmission('conversion')" />
-    <ConversionTaskList
-      v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen"
-      :selected-task-type="selectedTaskType"
-      :conversion-tasks="conversionTasks"
-      :task-type-options="taskTypeOptions"
-      :loading="conversionList.loading.value"
-      :load-error="conversionList.error.value"
-      :updated-at="conversionList.updatedAt.value"
-      :source-names="conversionSourceNames"
-      :can-reuse="canWriteModels && canWriteTasks && sessionStore.hasScopes(['models:read', 'tasks:read'])"
-      @change-task-type="setTaskType"
-      @open-base-models="openCatalogBaseModels"
-      @refresh="refreshPage"
-    />
+    <div v-if="activeTab === 'conversion' || packageImportOpen" class="model-conversion-workspace" :class="{ 'paged-workbench__scroll': !conversionWizardOpen && !packageImportOpen }">
+      <ModelSubmissionResolution v-if="activeTab === 'conversion' && !conversionWizardOpen && conversionReceipt.visible.value && !conversionSubmitting && !packageImportOpen" :receipt="conversionReceipt" :zh="zh" :can-check="canWriteTasks" @check="checkModelSubmission('conversion')" />
+      <ConversionTaskList
+        v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen"
+        :selected-task-type="selectedTaskType"
+        :conversion-tasks="conversionTasks"
+        :task-type-options="taskTypeOptions"
+        :loading="conversionList.loading.value"
+        :load-error="conversionList.error.value"
+        :updated-at="conversionList.updatedAt.value"
+        :source-names="conversionSourceNames"
+        :can-reuse="canWriteModels && canWriteTasks && sessionStore.hasScopes(['models:read', 'tasks:read'])"
+        @change-task-type="setTaskType"
+        @open-base-models="openCatalogBaseModels"
+        @refresh="refreshPage"
+      />
 
 
-    <ModelPackageRecords v-if="canWriteModels && ((activeTab === 'conversion' && !conversionWizardOpen) || packageImportOpen)" v-model:import-open="packageImportOpen" v-model:export-records-open="packageExportRecordsOpen" :project-id="selectedProjectId" :project-name="projectStore.selectedProject?.display_name || selectedProjectId" :zh="zh" :version-names="modelVersionNames" @create-import="startPackageImport" />
-    <ImportedModelAssets v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen && canWriteModels" :project-id="selectedProjectId" />
+      <ModelPackageRecords v-if="canWriteModels && ((activeTab === 'conversion' && !conversionWizardOpen) || packageImportOpen)" v-model:import-open="packageImportOpen" v-model:export-records-open="packageExportRecordsOpen" :project-id="selectedProjectId" :project-name="projectStore.selectedProject?.display_name || selectedProjectId" :zh="zh" :version-names="modelVersionNames" @create-import="startPackageImport" />
+      <ImportedModelAssets v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen && canWriteModels" :project-id="selectedProjectId" />
+    </div>
     <ModelEvaluationPanel v-if="activeTab === 'evaluation'" ref="evaluationPanel" :project-id="selectedProjectId" :can-write="canWriteTasks && sessionStore.hasScopes(['datasets:read'])" :zh="zh" @focus-mode="evaluationFocusMode = $event" />
 
     <PlatformBaseModelPickerDialog
@@ -281,7 +284,8 @@
   </section>
 </template>
 
-<script setup lang="ts">
+<script setup lang='ts'>
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
@@ -481,6 +485,7 @@ const projectSourceModels = ref<DeploymentSourceModelSummary[]>([])
 const trainingDatasetExports = ref<DatasetExportSummary[]>([])
 const trainingParameterSchemas = ref<TrainingParameterSchemaItem[]>([])
 const loading = ref(true)
+const initialLoad = ref(true)
 const errorMessage = ref<string | null>(null)
 const selectedTaskType = ref<ModelTaskType>('detection')
 const pickerTaskType = ref<ModelTaskType | null>(null)
@@ -1004,26 +1009,30 @@ async function checkModelSubmission(kind: 'training' | 'conversion'): Promise<vo
 }
 
 onMounted(async () => {
-  const deviceBootstrap = sessionStore.ensureDeviceBootstrap()
-  if (projectStore.projects.length === 0) {
-    await projectStore.loadProjects()
+  try {
+    const deviceBootstrap = sessionStore.ensureDeviceBootstrap()
+    if (projectStore.projects.length === 0) {
+      await projectStore.loadProjects()
+    }
+    const task=transferRoute?.query.task, id=transferRoute?.query.datasetExport
+    const trainingFrom = transferRoute?.query.trainingFrom
+    const conversionFrom = transferRoute?.query.conversionFrom
+    if ((typeof id === 'string' || typeof trainingFrom === 'string' || typeof conversionFrom === 'string' || transferRoute?.query.tab === 'training' || transferRoute?.query.tab === 'conversion') && taskTypeOptions.value.some(item => item.value === task)) selectedTaskType.value = task as ModelTaskType
+    const pageReady = refreshPage()
+    if (typeof conversionFrom === 'string' && conversionFrom) {
+      await loadConversionCopy(conversionFrom, pageReady, deviceBootstrap)
+      return
+    }
+    if (typeof trainingFrom === 'string' && trainingFrom) {
+      await loadTrainingCopy(trainingFrom, pageReady, deviceBootstrap)
+      return
+    }
+    await pageReady
+    const resource=trainingDatasetExports.value.find(item=>item.dataset_export_id===id && !item.metadata.files_cleaned_at)
+    if(resource)applyTrainingDatasetExport(resource)
+  } finally {
+    initialLoad.value = false
   }
-  const task=transferRoute?.query.task, id=transferRoute?.query.datasetExport
-  const trainingFrom = transferRoute?.query.trainingFrom
-  const conversionFrom = transferRoute?.query.conversionFrom
-  if ((typeof id === 'string' || typeof trainingFrom === 'string' || typeof conversionFrom === 'string' || transferRoute?.query.tab === 'training' || transferRoute?.query.tab === 'conversion') && taskTypeOptions.value.some(item => item.value === task)) selectedTaskType.value = task as ModelTaskType
-  const pageReady = refreshPage()
-  if (typeof conversionFrom === 'string' && conversionFrom) {
-    await loadConversionCopy(conversionFrom, pageReady, deviceBootstrap)
-    return
-  }
-  if (typeof trainingFrom === 'string' && trainingFrom) {
-    await loadTrainingCopy(trainingFrom, pageReady, deviceBootstrap)
-    return
-  }
-  await pageReady
-  const resource=trainingDatasetExports.value.find(item=>item.dataset_export_id===id && !item.metadata.files_cleaned_at)
-  if(resource)applyTrainingDatasetExport(resource)
 })
 
 function startConversionWizard(): void {
@@ -1417,15 +1426,26 @@ async function refreshPickerCatalog(): Promise<void> {
 </script>
 
 <style scoped>
+.model-workspace--training {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100%;
+}
+.model-workspace--training > .model-ops-grid {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+}
+.model-workspace--training :deep(.training-wizard) { flex: 1 0 auto; }
 .model-ops-grid {
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
 }
-.model-ops-navigation { display:flex; justify-content:space-between; align-items:flex-end; gap:10px 24px; margin-block-end:4px; box-shadow:inset 0 -1px var(--am-border); }
+.model-ops-navigation { display:flex; justify-content:space-between; align-items:flex-end; gap:10px 24px; margin-block-end:4px; }
 .model-ops-navigation__actions { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:12px; margin-inline-start:auto; padding-block:4px 8px; }
 .model-ops-navigation__actions:empty { display:none; }
 @media (max-width:767px) {
-  .model-ops-navigation { flex-wrap:wrap; box-shadow:none; }
-  .model-ops-navigation :deep(.local-tabs) { box-shadow:inset 0 -1px var(--am-border); }
+  .model-ops-navigation { flex-wrap:wrap; }
 }
 </style>

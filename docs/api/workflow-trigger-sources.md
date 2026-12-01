@@ -24,15 +24,26 @@ schema 可以识别其他预留 kind，但未注册 adapter 的 TriggerSource �
 
 ```text
 POST   /api/v1/workflows/trigger-sources
+GET    /api/v1/workflows/trigger-sources/configuration/capabilities?project_id=...
+POST   /api/v1/workflows/trigger-sources/configuration/directory-check
+POST   /api/v1/workflows/trigger-sources/configuration/creation-result
 GET    /api/v1/workflows/trigger-sources?project_id=...&workflow_runtime_id=...&offset=0&limit=100
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}
+PATCH  /api/v1/workflows/trigger-sources/{trigger_source_id}/configuration
+GET    /api/v1/workflows/trigger-sources/{trigger_source_id}/scan-progress
+POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/scan-progress
 POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/enable
 POST   /api/v1/workflows/trigger-sources/{trigger_source_id}/disable
 GET    /api/v1/workflows/trigger-sources/{trigger_source_id}/health
 DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}
+DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 ```
 
 读取需要 `workflows:read`，创建、启停和删除需要 `workflows:write`；所有操作同时校验 Project 可见性。删除会先停止 adapter，再同步物理删除数据库行和 `workflows/runtime/trigger-sources/{trigger_source_id}/` 状态目录；数据库提交失败时恢复目录并尽力恢复原 enabled adapter，下次启动会收敛中断的文件清理。
+
+列表可按 `search`（名称子串，不区分大小写）、`trigger_kind`（入口类型）、`observed_state`（已记录的运行状态）筛选。多个条件同时生效，先筛选再分页，`X-Total-Count` 返回筛选后的总数。集成列表使用 `include_references=false` 跳过关联应用和实例摘要，并用 `live_trigger_times=true` 读取当前页入口的触发时间。详情仍提供关联资源摘要和独立的实时健康查询。
+
+集成页面使用 `DELETE /{trigger_source_id}/stopped`。服务在运行实例生命周期锁内确认入口已停用、已停止，且适配器已从 supervisor 移除，再清除记录与状态目录。运行中、启停中和状态无法确认时返回冲突或查询错误并保留资源。原删除路径保留先停止适配器再清除的行为，供现有调用方兼容。
 
 高性能 TriggerSource id 使用绑定 Runtime 的完整资源 id，不再使用场景名、测试名或随机短后缀：
 
@@ -41,9 +52,35 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}
 
 例如 Runtime 为 `workflow-runtime-0123456789abcdef0123456789abcdef` 时，两种 id 分别为 `zeromq-workflow-runtime-0123456789abcdef0123456789abcdef` 和 `local-shared-memory-workflow-runtime-0123456789abcdef0123456789abcdef`。
 
+## 编辑已停用的触发入口
+
+`PATCH /{trigger_source_id}/configuration` 需要 `workflows:write`。请求包含 `expected_updated_at`、`expected_runtime_revision_id`、`operation_id`，以及完整的可编辑字段 `display_name`、`transport_config`、`input_binding_mapping`、`result_mapping`、`default_execution_metadata`、`result_mode` 和 `reply_timeout_seconds`。入口 ID、项目、协议及启停状态在该接口中固定。
+
+服务在入口和实例的生命周期锁内复核停用状态、入口更新时间及已发布输入输出定义。入口变化返回 409，`details.reason` 为 `trigger_configuration_changed`。实例版本变化返回 `trigger_runtime_revision_changed`。保存结果不明时，查询入口详情并核对 `metadata.configuration_operation_id`。
+
+详情返回 `runtime_reference_state` 和 `protocol_available`，分别表示关联实例状态和当前协议是否注册。原实例明确不存在时，可在停用后传入同项目的新 `workflow_runtime_id` 并核对新版本映射。旧实例仍存在或不可见时拒绝改绑。
+
+`POST /configuration/directory-check` 需要 `workflows:write`。请求提供项目和服务端绝对目录路径，响应区分可读取、路径无效、目录缺失、访问被拒与其他读取错误。检查只验证当前服务进程的读取能力，不返回目录内容，也不启用入口。
+
+目录轮询的目录路径、隐藏文件、子目录、匹配规则、扩展名、去重依据、最短稳定时间或进度保存设置变化时，接口返回 409，`details.reason` 为 `directory_poll_rules_changed`，并返回 `changes` 和已记录文件数 `recorded_count`。确认使用新规则后，以原版本条件重提并传 `rescan_confirmed: true`。确认后进度复位，下次启用时按新规则扫描。
+
+## 目录轮询的扫描和进度
+
+`GET /{trigger_source_id}/scan-progress` 需要 `workflows:read`。响应包含最近完成扫描的时间、可见文件数、新候选文件数和实际提交文件数，以及扫描进度、已记录文件数和备份可用性。扫描统计独立于工作流运行成功和失败计数。停用后可查询最后完成的扫描。启用进度保存时，`checkpoint_path` 返回当前入口进度文件的完整路径。存在有效进度时，`checkpoint_sequence` 返回已记录的批次序号。当前进度文件不可用且数值来自有效备份时，`checkpoint_from_backup` 为 `true`。
+
+`POST /{trigger_source_id}/scan-progress` 需要 `workflows:write` 和已确认停用状态。提交 `expected_updated_at`、`operation_id`，以及 `action: "restore"` 或 `action: "rescan"`。恢复只接受属于当前入口且规则匹配的服务端备份。重新扫描会重置去重进度，下次启用时已有文件可能再次触发。两种操作完成后入口均保持停用。操作结果待确认时，通过 GET 核对 `operation.operation_id`。
+
+进度沿用入口的本地存储。旧进度文件可在原配置下继续使用，首次写入会补充规则指纹并生成备份。规则变更、恢复和重扫会切换到新的进度目录，旧文件随入口删除。重扫使用独立的批次标识，恢复沿用原批次标识。数据库沿用已有元数据字段。
+
 ## 创建请求
 
 以下是当前可运行 schema。`result_mapping` 只保存有序 `result_bindings`；提交模式、结果模式、回复超时和确认策略只使用顶层字段。
+
+新建向导按能力接口返回的 `trigger_kinds` 显示已注册的 ZeroMQ、本机共享内存、目录监听和目录轮询协议。ZeroMQ 图片映射还要求 `zeromq_image_ref=true`。
+
+向导读取运行实例目标 revision 的已发布输入输出定义，目标版本为空时使用当前 revision。创建请求传 `enabled=false` 和可选的 `expected_runtime_revision_id`。服务在 Runtime 生命周期锁内复核版本与协议，变化时返回 HTTP 409，保留表单供重新核对。未传该字段的客户端沿用既有创建规则。
+
+保存结果待确认时，向导用 `POST /configuration/creation-result` 核对原项目、入口和 `creation_request_id`，并验证返回的实例、协议和版本。接口需要 `workflows:write`。入口的创建锁仍被占用时继续显示待确认，客户端只核对原请求。服务确认原请求未创建入口后会保存终态，随后到达的同主体、同入口、同 UUID 请求返回 409。创建后已删除的入口返回 `removed`。用户可用保留的草稿发起新请求。已确认创建的入口保持停用，可在详情中独立启用。
 
 ```json
 {
@@ -96,7 +133,7 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}
 | `submit_mode` | `ack_policy` | `result_mode` |
 | --- | --- | --- |
 | `sync` | `ack-after-run-finished` | `sync-reply` |
-| `async` | `ack-after-run-created` | 普通异步 Trigger 可使用 `accepted-then-query` 或 `event-only`；`directory-watch` 固定使用 `event-only` |
+| `async` | `ack-after-run-created` | 普通异步 Trigger 可使用 `accepted-then-query` 或 `event-only`，`directory-watch` 固定使用 `event-only`。目录轮询向导选择通过执行记录查询时需保存执行记录。 |
 
 不支持的组合在创建或 enable 时拒绝。同步调用不排队、不自动重试；Runtime 满载、停止、版本不一致或超时直接返回结构化错误。
 
