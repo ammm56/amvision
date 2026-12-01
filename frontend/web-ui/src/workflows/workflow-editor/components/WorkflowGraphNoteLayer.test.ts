@@ -71,7 +71,10 @@ describe('WorkflowGraphNoteLayer', () => {
     await wrapper.get('.ui-select__button').trigger('click')
     expect(wrapper.findAll('.ui-select__option')).toHaveLength(5)
 
-    await wrapper.findAll('.ui-select__option')[3]!.trigger('pointerdown')
+    const warning = wrapper.findAll('.ui-select__option')[3]!
+    await warning.trigger('pointerdown')
+    expect(wrapper.emitted('updateTone')).toBeUndefined()
+    await warning.trigger('click')
     expect(wrapper.emitted('updateTone')?.[0]).toEqual([note, 'warning'])
     expect(wrapper.find('.ui-select__menu').exists()).toBe(false)
   })

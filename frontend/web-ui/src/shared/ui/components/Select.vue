@@ -24,13 +24,14 @@
       aria-haspopup="listbox"
       @click="toggleOpen"
       @keydown="handleTriggerKeydown"
+        @blur="close"
     >
       <span class="ui-select__value" :class="{ 'is-placeholder': !selectedOption }">
         <slot name="value" :option="selectedOption">{{ selectedOption?.label ?? resolvedPlaceholder }}</slot>
       </span>
       <ChevronDown :size="16" />
     </button>
-    <Teleport to="body" :disabled="!floating">
+    <Teleport :to="menuHost" :disabled="!floating">
     <div v-if="open" ref="menuElement" :id="menuId" class="ui-select__menu" :class="{ 'ui-select__menu--floating': floating }" :style="menuStyle" role="listbox" :aria-label="ariaLabel" @click.prevent.stop>
       <button
         v-for="(option, index) in options"
@@ -44,7 +45,7 @@
         :aria-selected="isSelected(option.value)"
         :disabled="option.disabled"
         :aria-disabled="option.disabled || undefined"
-        @pointerdown.prevent.stop="selectOption(option.value)"
+        @mousedown.prevent
         @click.prevent.stop="selectOption(option.value)"
         @mouseenter="activeIndex = index"
       >
@@ -58,9 +59,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useAttrs, useId, watch, type CSSProperties } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useAttrs, useId, watch, type CSSProperties } from 'vue'
 import { Check, ChevronDown } from '@lucide/vue'
 import { useTranslation } from '@/platform/i18n'
+import { revealSelectOption, selectMenuHost } from './select-menu'
 
 type SelectValue = string | number | boolean | null
 
@@ -108,6 +110,7 @@ const rootElement = ref<HTMLElement | null>(null)
 const triggerElement = ref<HTMLButtonElement | null>(null)
 const menuElement = ref<HTMLElement | null>(null)
 const menuStyle = ref<CSSProperties>({})
+const menuHost = shallowRef<HTMLElement | string>('body')
 const open = ref(false)
 const activeIndex = ref(-1)
 const menuId = `${useId()}-listbox`
@@ -148,6 +151,8 @@ function optionId(index: number): string {
 function openMenu(direction: 1 | -1 = 1): void {
   if (props.options.length === 0) return
   if (props.floating && triggerElement.value) {
+    // 菜单脱离滚动容器，仍归属当前对话框的层级和无障碍范围。
+    menuHost.value = selectMenuHost(triggerElement.value)
     // 弹窗中的菜单独立定位；只在打开期间监听滚动，避免长期布局计算。
     const rect = triggerElement.value.getBoundingClientRect()
     const below = window.innerHeight - rect.bottom - 12
@@ -195,13 +200,7 @@ function enabledIndex(start: number, direction: 1 | -1): number {
 function scrollActiveOption(): void {
   void nextTick(() => {
     if (!open.value || activeIndex.value < 0) return
-    const menu = menuElement.value
-    const option = document.getElementById(optionId(activeIndex.value))
-    if (!menu || !option) return
-    const menuBounds = menu.getBoundingClientRect()
-    const optionBounds = option.getBoundingClientRect()
-    if (optionBounds.top < menuBounds.top) menu.scrollTop -= menuBounds.top - optionBounds.top
-    else if (optionBounds.bottom > menuBounds.bottom) menu.scrollTop += optionBounds.bottom - menuBounds.bottom
+    revealSelectOption(menuElement.value, document.getElementById(optionId(activeIndex.value)))
   })
 }
 

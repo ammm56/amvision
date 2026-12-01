@@ -6,10 +6,13 @@
       type="button"
       :disabled="disabled"
       :aria-expanded="open"
-      :aria-controls="menuId"
+      :aria-controls="open ? menuId : undefined"
+      :aria-label="ariaLabel"
+      :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
       aria-haspopup="listbox"
       @click="toggleOpen"
       @keydown="handleTriggerKeydown"
+      @blur="close"
     >
       <span v-if="selectedOptions.length === 0" class="ui-multi-select__placeholder">{{ resolvedPlaceholder }}</span>
       <span v-else class="ui-multi-select__chips">
@@ -19,7 +22,7 @@
       </span>
       <ChevronDown :size="16" />
     </button>
-    <Teleport to="body">
+    <Teleport :to="menuHost">
       <div
         v-if="open"
         :id="menuId"
@@ -27,6 +30,7 @@
         class="ui-multi-select__menu"
         :style="menuStyle"
         role="listbox"
+        :aria-label="ariaLabel"
         aria-multiselectable="true"
         @click.prevent.stop
       >
@@ -37,8 +41,10 @@
           class="ui-multi-select__option"
           :class="{ 'is-selected': isSelected(option.value), 'is-active': activeIndex === index }"
           type="button"
+          tabindex="-1"
           role="option"
           :aria-selected="isSelected(option.value)"
+          @mousedown.prevent
           @click.prevent.stop="toggleOption(option.value)"
           @mouseenter="activeIndex = index"
         >
@@ -56,9 +62,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, type CSSProperties } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch, type CSSProperties } from 'vue'
 import { Check, ChevronDown } from '@lucide/vue'
 import { useTranslation } from '@/platform/i18n'
+import { revealSelectOption, selectMenuHost } from './select-menu'
 
 type MultiSelectValue = string
 
@@ -74,6 +81,7 @@ const props = withDefaults(
     options: MultiSelectOption[]
     placeholder?: string
     disabled?: boolean
+    ariaLabel?: string
   }>(),
   {
     placeholder: '',
@@ -93,6 +101,7 @@ const menuElement = ref<HTMLElement | null>(null)
 const open = ref(false)
 const activeIndex = ref(-1)
 const menuStyle = ref<CSSProperties>({})
+const menuHost = shallowRef<HTMLElement | string>('body')
 const menuId = `${useId()}-listbox`
 const menuGap = 4
 const menuMaxHeight = 220
@@ -122,6 +131,9 @@ function close(): void {
   open.value = false
   activeIndex.value = -1
   menuStyle.value = {}
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  window.removeEventListener('resize', updateMenuPosition)
+  window.removeEventListener('scroll', updateMenuPosition, true)
 }
 
 function optionId(index: number): string {
@@ -129,15 +141,21 @@ function optionId(index: number): string {
 }
 
 function openMenu(direction: 1 | -1 = 1): void {
-  if (props.options.length === 0) return
+  if (props.disabled || props.options.length === 0) return
+  menuHost.value = selectMenuHost(triggerElement.value)
   open.value = true
   const selectedIndex = props.options.findIndex((option) => isSelected(option.value))
   activeIndex.value = selectedIndex >= 0 ? selectedIndex : direction > 0 ? 0 : props.options.length - 1
   void nextTick(updateMenuPosition)
+  scrollActiveOption()
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+  window.addEventListener('resize', updateMenuPosition)
+  window.addEventListener('scroll', updateMenuPosition, true)
 }
 
-function updateMenuPosition(): void {
+function updateMenuPosition(event?: Event): void {
   if (!open.value || !rootElement.value) return
+  if (event?.type === 'scroll' && event.target instanceof Node && menuElement.value?.contains(event.target)) return
   const triggerRect = rootElement.value.getBoundingClientRect()
   const viewportWidth = window.innerWidth
   const viewportHeight = window.innerHeight
@@ -191,9 +209,17 @@ function moveActiveOption(direction: 1 | -1): void {
   const optionCount = props.options.length
   if (optionCount === 0) return
   activeIndex.value = (activeIndex.value + direction + optionCount) % optionCount
+  scrollActiveOption()
+}
+
+function scrollActiveOption(): void {
+  void nextTick(() => {
+    if (open.value && activeIndex.value >= 0) revealSelectOption(menuElement.value, document.getElementById(optionId(activeIndex.value)))
+  })
 }
 
 function handleTriggerKeydown(event: KeyboardEvent): void {
+  if (props.disabled) return
   if (event.key === 'Escape') {
     if (open.value) {
       event.preventDefault()
@@ -202,6 +228,7 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
     close()
     return
   }
+  if (event.key === 'Tab') { close(); return }
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     moveActiveOption(event.key === 'ArrowDown' ? 1 : -1)
@@ -215,6 +242,7 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
 }
 
 function toggleOption(value: MultiSelectValue): void {
+  if (!open.value || props.disabled || !props.options.some(option => option.value === value)) return
   const nextValue = isSelected(value)
     ? props.modelValue.filter((item) => item !== value)
     : [...props.modelValue, value]
@@ -234,15 +262,9 @@ function handleDocumentPointerDown(event: PointerEvent): void {
   close()
 }
 
-onMounted(() => {
-  document.addEventListener('pointerdown', handleDocumentPointerDown)
-  window.addEventListener('resize', updateMenuPosition)
-  window.addEventListener('scroll', updateMenuPosition, true)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', handleDocumentPointerDown)
-  window.removeEventListener('resize', updateMenuPosition)
-  window.removeEventListener('scroll', updateMenuPosition, true)
+onBeforeUnmount(close)
+watch(() => props.disabled, disabled => { if (disabled) close() })
+watch(() => props.options.map(({ label, value, description }) => JSON.stringify([label, value, description])).join('\n'), () => {
+  if (open.value) close()
 })
 </script>

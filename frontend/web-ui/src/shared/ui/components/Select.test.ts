@@ -37,7 +37,8 @@ describe('Select', () => {
     expect(wrapper.emitted('change')).toEqual([[true]])
     await trigger.trigger('click')
     await wrapper.findAll('[role=option]')[1]!.trigger('pointerdown')
-    await wrapper.findAll('[role=option]')[1]?.trigger('click')
+    expect(wrapper.emitted('change')).toEqual([[true]])
+    await wrapper.findAll('[role=option]')[1]!.trigger('click')
     expect(wrapper.emitted('change')).toEqual([[true], [0]])
     wrapper.unmount()
   })
@@ -70,14 +71,18 @@ describe('Select', () => {
     wrapper.unmount()
   })
   it('keeps a floating menu outside the scroll container and Escape inside the dialog', async () => {
-    const wrapper = mount(Select, { attachTo: document.body, props: {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    const content = dialog.appendChild(document.createElement('div'))
+    document.body.appendChild(dialog)
+    const wrapper = mount(Select, { attachTo: content, props: {
       floating: true, ariaLabel: 'Operation', modelValue: 'sum',
       options: [{ label: 'Sum', value: 'sum' }, { label: 'Count', value: 'count' }],
     } })
     const trigger = wrapper.get('.ui-select__button')
     await trigger.trigger('click')
     const menu = document.body.querySelector('.ui-select__menu--floating')!
-    expect(menu.parentElement).toBe(document.body)
+    expect(menu.parentElement).toBe(dialog)
     expect(menu.querySelector('[aria-selected="true"]')?.textContent).toContain('Sum')
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     trigger.element.dispatchEvent(escape)
@@ -94,6 +99,7 @@ describe('Select', () => {
     await wrapper.vm.$nextTick()
     expect(document.body.querySelector('.ui-select__menu--floating')).toBeNull()
     wrapper.unmount()
+    dialog.remove()
   })
 
   it('can size a compact select from its longest option', () => {

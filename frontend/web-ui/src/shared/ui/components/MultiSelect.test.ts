@@ -44,9 +44,12 @@ describe('MultiSelect', () => {
   })
 
   it('keeps a teleported menu inside a scrollable dialog and closes it when the trigger scrolls away', async () => {
+    const dialog = document.createElement('section')
+    dialog.setAttribute('role', 'dialog')
     const dialogContent = document.createElement('div')
     dialogContent.className = 'confirm-dialog__content'
-    document.body.appendChild(dialogContent)
+    dialog.appendChild(dialogContent)
+    document.body.appendChild(dialog)
     vi.spyOn(dialogContent, 'getBoundingClientRect').mockReturnValue({
       top: 100,
       right: 700,
@@ -82,6 +85,7 @@ describe('MultiSelect', () => {
     await flushPromises()
 
     const menu = document.body.querySelector<HTMLElement>('.ui-multi-select__menu')
+    expect(menu?.parentElement).toBe(dialog)
     expect(menu?.style.top).toBe('auto')
     expect(Number.parseFloat(menu?.style.maxHeight ?? '0')).toBeLessThanOrEqual(220)
     expect(Number.parseFloat(menu?.style.left ?? '0')).toBeGreaterThanOrEqual(100)
@@ -102,6 +106,28 @@ describe('MultiSelect', () => {
     expect(document.body.querySelector('.ui-multi-select__menu')).toBeNull()
 
     wrapper.unmount()
-    dialogContent.remove()
+    dialog.remove()
+  })
+
+  it('uses one Tab stop and discards the open list when its options change', async () => {
+    const wrapper = mount(MultiSelect, {
+      attachTo: document.body,
+      props: { modelValue: [], options: [{ label: 'Created', value: 'created' }, { label: 'Changed', value: 'changed' }], ariaLabel: 'Events' },
+    })
+    vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 100, 240, 40))
+    const trigger = wrapper.get('button')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    const activeOption = document.getElementById(trigger.attributes('aria-activedescendant') ?? '')
+    expect(activeOption?.textContent).toContain('Changed')
+    expect(activeOption?.tabIndex).toBe(-1)
+    await trigger.trigger('keydown', { key: ' ' })
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['changed']]])
+    await trigger.trigger('keydown', { key: 'Tab' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    await trigger.trigger('click')
+    await wrapper.setProps({ options: [] })
+    expect(document.querySelector('.ui-multi-select__menu')).toBeNull()
+    wrapper.unmount()
   })
 })
