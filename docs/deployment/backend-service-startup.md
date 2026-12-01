@@ -139,6 +139,10 @@ launchers/service/start-backend-service.bat
 
 ## 诊断
 
+设置页的运行状态同时读取 `GET /api/v1/system/status` 与需要 `auth:read` 的 `GET /api/v1/system/diagnostics`。前者的结构化 503 正文描述未就绪状态，繁忙和长任务本身不代表未就绪。刷新失败时页面保留各自最后一次快照和检查时间。
+
+Python 运行时的「重新检查」请求 `GET /api/v1/system/diagnostics?probe_imports=true`。它使用服务自己的解释器（开发环境为 conda，发行环境为同目录 Python），逐个检查已安装的 `torch` 和 `tensorrt`，单项限时 20 秒。同一服务进程只并行处理一组导入检查，其余请求返回 `busy`。依赖记录可附带 `required`、`import_status` 和 `import_error`。普通诊断只读取依赖安装信息。GPU 和 CUDA 状态独立报告 `probe_state`，区分可用、未检测到设备、未探测和探测失败。检查不安装依赖，显卡驱动仍由操作系统提供。
+
 ### health 不通
 
 - 检查端口占用。

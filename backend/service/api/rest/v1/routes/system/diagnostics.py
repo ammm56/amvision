@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from importlib import metadata, util
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
+import json
 import os
 import platform as platform_module
 import shutil
@@ -34,6 +36,8 @@ system_diagnostics_router = APIRouter()
 
 AMVISION_LICENSE_NAME = "PolyForm Noncommercial License 1.0.0"
 AMVISION_LICENSE_SPDX = "PolyForm-Noncommercial-1.0.0"
+_DEPENDENCY_IMPORT_LOCK = Lock()
+_CHECKED_IMPORT_NAMES = frozenset({"torch", "tensorrt"})
 
 
 @system_diagnostics_router.get("/diagnostics", response_model=SystemDiagnosticsResponse)
@@ -41,6 +45,7 @@ def get_system_diagnostics(
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("auth:read"))],
     unit_of_work: Annotated[UnitOfWork, Depends(get_unit_of_work)],
+    probe_imports: bool = False,
 ) -> SystemDiagnosticsResponse:
     """返回设置页使用的只读系统诊断摘要。
 
@@ -48,6 +53,7 @@ def get_system_diagnostics(
     - request：当前 HTTP 请求。
     - principal：具备 auth:read scope 的调用主体。
     - unit_of_work：当前请求级 Unit of Work，用于轻量数据库连通性检查。
+    - probe_imports：显式检查服务解释器能否导入指定模型依赖。
 
     返回：
     - SystemDiagnosticsResponse：系统诊断摘要。
@@ -59,7 +65,7 @@ def get_system_diagnostics(
         request_id=request.state.request_id,
         about=_build_about_diagnostics(settings),
         system=_build_system_diagnostics(settings),
-        python_runtime=_build_python_runtime_diagnostics(),
+        python_runtime=_build_python_runtime_diagnostics(probe_imports=probe_imports),
         devices=build_device_diagnostics(),
         services=_build_service_diagnostics(
             request=request,
@@ -133,12 +139,29 @@ def _build_system_diagnostics(settings: BackendServiceSettings) -> dict[str, obj
     }
 
 
-def _build_python_runtime_diagnostics() -> dict[str, object]:
+def _build_python_runtime_diagnostics(*, probe_imports: bool = False) -> dict[str, object]:
     """构造 Python 运行时与关键依赖摘要。
 
     返回：
     - dict[str, object]：Python 运行时诊断摘要。
     """
+
+    dependencies = [
+        _build_dependency_status(package, module)
+        for package, module in (
+            ("fastapi", "fastapi"), ("pydantic", "pydantic"),
+            ("sqlalchemy", "sqlalchemy"), ("opencv-python", "cv2"),
+            ("numpy", "numpy"), ("torch", "torch"),
+            ("onnxruntime", "onnxruntime"), ("openvino", "openvino"),
+            ("tensorrt", "tensorrt"), ("pyzmq", "zmq"),
+        )
+    ]
+    accelerator = _read_release_accelerator()
+    for dependency in dependencies:
+        if accelerator is not None and dependency["import_name"] in _CHECKED_IMPORT_NAMES:
+            dependency["required"] = accelerator == "nvidia"
+    if probe_imports:
+        _check_runtime_imports(dependencies)
 
     return {
         "python_version": sys.version,
@@ -150,19 +173,64 @@ def _build_python_runtime_diagnostics() -> dict[str, object]:
         "conda_prefix": os.environ.get("CONDA_PREFIX"),
         "virtual_env": os.environ.get("VIRTUAL_ENV"),
         "bundled_python": _is_bundled_python(sys.executable),
-        "dependencies": [
-            _build_dependency_status("fastapi", "fastapi"),
-            _build_dependency_status("pydantic", "pydantic"),
-            _build_dependency_status("sqlalchemy", "sqlalchemy"),
-            _build_dependency_status("opencv-python", "cv2"),
-            _build_dependency_status("numpy", "numpy"),
-            _build_dependency_status("torch", "torch"),
-            _build_dependency_status("onnxruntime", "onnxruntime"),
-            _build_dependency_status("openvino", "openvino"),
-            _build_dependency_status("tensorrt", "tensorrt"),
-            _build_dependency_status("pyzmq", "zmq"),
-        ],
+        "dependencies": dependencies,
     }
+
+
+def _read_release_accelerator() -> str | None:
+    """仅在当前发行目录具有唯一发布清单时读取其加速器类型。"""
+
+    manifests = sorted((Path.cwd() / "manifests" / "release-profiles").glob("*.json"))
+    if len(manifests) != 1:
+        return None
+    try:
+        manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+        kind = manifest["accelerator"]["kind"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return kind if isinstance(kind, str) else None
+
+
+def _check_runtime_imports(dependencies: list[dict[str, object]]) -> None:
+    """用单独解释器检查固定依赖，防止原生库异常中断服务。"""
+
+    candidates = [
+        dependency for dependency in dependencies
+        if dependency["import_name"] in _CHECKED_IMPORT_NAMES and dependency["installed"]
+    ]
+    if not _DEPENDENCY_IMPORT_LOCK.acquire(blocking=False):
+        for dependency in candidates:
+            dependency["import_status"] = "busy"
+        return
+    try:
+        for dependency in candidates:
+            _check_runtime_import(dependency)
+    finally:
+        _DEPENDENCY_IMPORT_LOCK.release()
+
+
+def _check_runtime_import(dependency: dict[str, object]) -> None:
+    """更新一条依赖的导入检查状态及可供排查的简短详情。"""
+
+    module = dependency["import_name"]
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", f"import {module}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=20,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        dependency["import_status"] = "timeout"
+    except OSError as error:
+        dependency.update(import_status="failed", import_error=str(error)[:400])
+    else:
+        dependency["import_status"] = "passed" if result.returncode == 0 else "failed"
+        if result.returncode != 0:
+            lines = result.stderr.decode(errors="replace").strip().splitlines()
+            dependency["import_error"] = lines[-1][:400] if lines else f"Exit code {result.returncode}"
 
 
 def build_device_diagnostics() -> dict[str, object]:
@@ -173,9 +241,19 @@ def build_device_diagnostics() -> dict[str, object]:
     """
 
     onnxruntime_summary = _build_onnxruntime_summary()
-    nvidia_smi_devices = _probe_nvidia_smi_devices()
-    torch_cuda_devices = _probe_torch_cuda_devices()
+    tensorrt_summary = _build_dependency_status("tensorrt", "tensorrt")
+    requires_nvidia = _read_release_accelerator() == "nvidia"
+    if requires_nvidia:
+        tensorrt_summary["required"] = True
+    nvidia_smi_devices, nvidia_probe = _probe_nvidia_smi_devices()
+    torch_cuda_devices, torch_probe = _probe_torch_cuda_devices()
     gpu_devices = nvidia_smi_devices or torch_cuda_devices
+    gpu_probe_state = (
+        "available" if gpu_devices
+        else "not_detected" if "not_detected" in (nvidia_probe, torch_probe)
+        else "failed" if "failed" in (nvidia_probe, torch_probe)
+        else "not_probed"
+    )
     return {
         "host": _build_host_summary(),
         "cpu": _build_cpu_summary(),
@@ -183,16 +261,19 @@ def build_device_diagnostics() -> dict[str, object]:
             "available": bool(gpu_devices),
             "devices": gpu_devices,
             "probe": _select_gpu_probe(nvidia_smi_devices, torch_cuda_devices),
+            "probe_state": gpu_probe_state,
         },
         "cuda": {
             "available": bool(gpu_devices),
             "device_count": len(gpu_devices),
+            "probe_state": torch_probe,
+            **({"required": True} if requires_nvidia else {}),
             "cuda_path": os.environ.get("CUDA_PATH"),
             "toolkit_configured": bool(os.environ.get("CUDA_PATH")),
             "visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
         },
         "openvino": _build_openvino_summary(),
-        "tensorrt": _build_dependency_status("tensorrt", "tensorrt"),
+        "tensorrt": tensorrt_summary,
         "onnxruntime": onnxruntime_summary,
         "npu_runtime": {
             "available": bool(
@@ -851,15 +932,15 @@ def _build_disk_summary(path: Path) -> dict[str, object]:
     }
 
 
-def _probe_nvidia_smi_devices() -> list[dict[str, object]]:
+def _probe_nvidia_smi_devices() -> tuple[list[dict[str, object]], str]:
     """通过 nvidia-smi 读取 GPU 摘要。
 
     返回：
-    - list[dict[str, object]]：检测到的 NVIDIA GPU 摘要列表；不可用时为空列表。
+    - GPU 摘要和探测状态。
     """
 
     if shutil.which("nvidia-smi") is None:
-        return []
+        return [], "not_probed"
     try:
         result = subprocess.run(
             [
@@ -873,9 +954,11 @@ def _probe_nvidia_smi_devices() -> list[dict[str, object]]:
             timeout=2.0,
         )
     except (OSError, subprocess.SubprocessError):
-        return []
+        return [], "failed"
+    if result.returncode == 6:
+        return [], "not_detected"
     if result.returncode != 0:
-        return []
+        return [], "failed"
     devices: list[dict[str, object]] = []
     for line in result.stdout.splitlines():
         parts = [part.strip() for part in line.split(",")]
@@ -893,23 +976,23 @@ def _probe_nvidia_smi_devices() -> list[dict[str, object]]:
                 "memory_total_mib": memory_total_mib,
             }
         )
-    return devices
+    return devices, "available" if devices else "not_detected"
 
 
-def _probe_torch_cuda_devices() -> list[dict[str, object]]:
+def _probe_torch_cuda_devices() -> tuple[list[dict[str, object]], str]:
     """通过 PyTorch 读取 CUDA GPU 摘要。
 
     返回：
-    - list[dict[str, object]]：PyTorch 可见的 CUDA GPU 摘要列表；不可用时为空列表。
+    - CUDA GPU 摘要和探测状态。
     """
 
     if util.find_spec("torch") is None:
-        return []
+        return [], "not_probed"
     try:
         import torch
 
         if not torch.cuda.is_available():
-            return []
+            return [], "not_detected"
         devices: list[dict[str, object]] = []
         for index in range(torch.cuda.device_count()):
             memory_total_mib: int | None = None
@@ -926,9 +1009,9 @@ def _probe_torch_cuda_devices() -> list[dict[str, object]]:
                     "memory_total_mib": memory_total_mib,
                 }
             )
-        return devices
+        return devices, "available" if devices else "not_detected"
     except Exception:
-        return []
+        return [], "failed"
 
 
 def _select_gpu_probe(

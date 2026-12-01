@@ -742,7 +742,7 @@ def test_local_auth_admin_can_reset_password_and_delete_user(tmp_path: Path) -> 
                 f"/api/v1/auth/users/{viewer_user_id}/reset-password",
                 headers=admin_headers,
                 json={
-                    "new_password": "Viewer22345",
+                    "new_password": "p",
                     "revoke_sessions": True,
                     "revoke_user_tokens": False,
                 },
@@ -758,7 +758,7 @@ def test_local_auth_admin_can_reset_password_and_delete_user(tmp_path: Path) -> 
                 "/api/v1/auth/login",
                 json={
                     "username": "viewer",
-                    "password": "Viewer22345",
+                    "password": "p",
                 },
             )
             user_token_me_response = client.get(
@@ -777,7 +777,7 @@ def test_local_auth_admin_can_reset_password_and_delete_user(tmp_path: Path) -> 
                 "/api/v1/auth/login",
                 json={
                     "username": "viewer",
-                    "password": "Viewer22345",
+                    "password": "p",
                 },
             )
     finally:

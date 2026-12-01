@@ -3,10 +3,65 @@
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
+import subprocess
 
 import pytest
 
 from backend.service.api.rest.v1.routes.system import diagnostics
+
+
+def test_runtime_import_check_is_opt_in_and_keeps_install_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """普通诊断只读安装信息，显式检查才启动独立解释器。"""
+
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        assert kwargs["timeout"] == 20
+        return subprocess.CompletedProcess(command, 1, stderr=b"ImportError: missing runtime")
+
+    monkeypatch.setattr(diagnostics, "_read_release_accelerator", lambda: "nvidia")
+    monkeypatch.setattr(
+        diagnostics,
+        "_build_dependency_status",
+        lambda package, name: {
+            "package_name": package, "import_name": name, "installed": name != "tensorrt",
+        },
+    )
+    monkeypatch.setattr(diagnostics.subprocess, "run", run)
+
+    baseline = diagnostics._build_python_runtime_diagnostics()
+    assert not commands
+    assert all("import_status" not in item for item in baseline["dependencies"])
+
+    result = diagnostics._build_python_runtime_diagnostics(probe_imports=True)
+    dependencies = {item["import_name"]: item for item in result["dependencies"]}
+    assert commands == [[diagnostics.sys.executable, "-I", "-c", "import torch"]]
+    assert dependencies["torch"]["installed"] is True
+    assert dependencies["torch"]["import_status"] == "failed"
+    assert dependencies["torch"]["import_error"] == "ImportError: missing runtime"
+    assert dependencies["tensorrt"]["installed"] is False
+    assert dependencies["tensorrt"]["required"] is True
+
+
+@pytest.mark.parametrize("state", ["failed", "not_detected", "not_probed"])
+def test_gpu_diagnostics_reports_probe_state(
+    monkeypatch: pytest.MonkeyPatch, state: str,
+) -> None:
+    """空设备列表区分检测失败、无设备与未探测。"""
+
+    monkeypatch.setattr(diagnostics, "_probe_nvidia_smi_devices", lambda: ([], state))
+    monkeypatch.setattr(diagnostics, "_probe_torch_cuda_devices", lambda: ([], "not_probed"))
+    monkeypatch.setattr(diagnostics, "_build_onnxruntime_summary", lambda: {})
+    monkeypatch.setattr(diagnostics, "_build_openvino_summary", lambda: {})
+    monkeypatch.setattr(diagnostics, "_build_dependency_status", lambda *_args: {})
+
+    result = diagnostics.build_device_diagnostics()
+    assert result["gpu"]["devices"] == []
+    assert result["gpu"]["probe_state"] == state
+    assert result["cuda"]["probe_state"] == "not_probed"
 
 
 def test_bundled_python_detection_accepts_release_python_directory(

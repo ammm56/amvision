@@ -93,4 +93,23 @@ describe('SettingsStartupPagePanel', () => {
     expect(usePreferencesStore().startupPage).toEqual({ mode: 'default' })
     wrapper.unmount()
   })
+
+  it('keeps the unsaved selection when browser storage fails', async () => {
+    const wrapper = mount(SettingsStartupPagePanel, { global: { plugins: [i18n] } })
+    await flushPromises()
+    await wrapper.findAll('.settings-segmented-control button')[0]!.trigger('click')
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Storage unavailable', 'QuotaExceededError')
+    })
+    try {
+      await wrapper.get('.ui-button--primary').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('无法保存到此浏览器')
+      expect(usePreferencesStore().startupPage).toEqual({ mode: 'default' })
+      expect(wrapper.get('.ui-button--primary').attributes('disabled')).toBeUndefined()
+    } finally {
+      write.mockRestore()
+      wrapper.unmount()
+    }
+  })
 })

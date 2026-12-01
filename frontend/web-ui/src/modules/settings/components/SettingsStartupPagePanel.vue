@@ -7,13 +7,15 @@
     <div class="settings-preference-list settings-startup-page-form">
       <div class="settings-preference-row">
         <strong>{{ t('startupPage.openMode') }}</strong>
-        <div class="settings-segmented-control" :aria-label="t('startupPage.openMode')">
-          <button v-if="canAccessPage(sessionStore.currentUser, 'projects')" type="button" :class="{ 'is-active': draftMode === 'projects' }" @click="setMode('projects')">
+        <div class="settings-segmented-control" role="group" :aria-label="t('startupPage.openMode')">
+          <button v-if="canOpenProjects" type="button" :aria-pressed="projectsSelected" :class="{ 'is-active': projectsSelected }" :disabled="saving" @click="setMode('projects')">
             {{ t('startupPage.projects') }}
           </button>
           <button
-            v-if="canAccessPage(sessionStore.currentUser, 'workflow-app-mode')"
+            v-if="canOpenApp"
             type="button"
+            :aria-pressed="draftMode === 'workflow-runtime-app-mode'"
+            :disabled="saving"
             :class="{ 'is-active': draftMode === 'workflow-runtime-app-mode' }"
             @click="setMode('workflow-runtime-app-mode')"
           >
@@ -22,10 +24,11 @@
         </div>
       </div>
 
-      <template v-if="draftMode === 'workflow-runtime-app-mode'">
+      <template v-if="draftMode === 'workflow-runtime-app-mode' && canOpenApp">
         <div class="settings-preference-row">
           <strong>{{ t('startupPage.project') }}</strong>
           <SelectField
+            :aria-label="t('startupPage.project')"
             :model-value="selectedProjectId"
             :options="projectOptions"
             :disabled="loadingProjects || saving"
@@ -33,9 +36,10 @@
           />
         </div>
         <div class="settings-preference-row settings-startup-page-runtime-row">
-          <strong>{{ t('startupPage.runtime') }}</strong>
+          <strong>{{ t('settingsDiagnostics.plan.runtime') }}</strong>
           <div class="settings-startup-page-runtime-field">
             <SelectField
+              :aria-label="t('settingsDiagnostics.plan.runtime')"
               :model-value="selectedRuntimeId"
               :options="runtimeOptions"
               :placeholder="runtimePlaceholder"
@@ -48,12 +52,14 @@
               :label="runtimeStateLabel(validatedRuntime.observed_state)"
               with-dot
             />
+            <small v-if="validatedRuntime?.observed_state === 'stopped'" class="settings-startup-page-empty">{{ t('settingsDiagnostics.plan.stoppedTarget') }}</small>
             <span v-else-if="showEmptyRuntimes" class="settings-startup-page-empty">
               {{ t('startupPage.noRuntimes') }}
             </span>
           </div>
         </div>
       </template>
+      <small v-if="!canOpenProjects && !canOpenApp" class="settings-panel__meta">{{ t('settingsDiagnostics.plan.noStartupAccess') }}</small>
     </div>
 
     <InlineError :message="errorMessage" />
@@ -76,10 +82,10 @@ import { useI18n } from 'vue-i18n'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { usePreferencesStore } from '@/app/stores/preferences.store'
 import { useSessionStore } from '@/app/stores/session.store'
-import { canAccessPage } from '@/platform/auth/page-access'
+import { canAccessPage, firstAccessiblePath } from '@/platform/auth/page-access'
 import { useProjectStore } from '@/app/stores/project.store'
 import type { StartupPagePreference } from '@/app/startup/startup-page-preference'
-import { getErrorMessage } from '@/shared/api/error'
+import { ApiError, getErrorMessage } from '@/shared/api/error'
 import Button from '@/shared/ui/components/Button.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
@@ -109,6 +115,10 @@ const selectedRuntimeId = ref(preferencesStore.startupPage.mode === 'workflow-ru
 const runtimes = ref<WorkflowAppRuntime[]>([])
 const loadedRuntimeProjectId = ref('')
 const validatedRuntime = ref<WorkflowAppRuntime | null>(null)
+const canOpenProjects = computed(() => canAccessPage(sessionStore.currentUser, 'projects'))
+const canOpenApp = computed(() => canAccessPage(sessionStore.currentUser, 'workflow-app-mode'))
+const projectsSelected = computed(() => draftMode.value === 'projects'
+  || draftMode.value === 'default' && firstAccessiblePath(sessionStore.currentUser) === '/projects')
 const loadingProjects = ref(false)
 const loadingRuntimes = ref(false)
 const validatingRuntime = ref(false)
@@ -152,7 +162,11 @@ const canSave = computed(() => !saving.value
   && !loadingRuntimes.value
   && !validatingRuntime.value
   && isDirty.value
-  && (draftMode.value === 'projects' || Boolean(selectedProjectId.value && selectedRuntimeId.value && validatedRuntime.value)))
+  && (draftMode.value === 'projects' && canOpenProjects.value
+    || draftMode.value === 'workflow-runtime-app-mode' && canOpenApp.value
+      && Boolean(selectedProjectId.value && selectedRuntimeId.value && validatedRuntime.value)))
+
+defineExpose({ isDirty, saving })
 
 onMounted(() => {
   void initialize()
@@ -164,9 +178,12 @@ async function initialize(): Promise<void> {
   try {
     if (!sessionStore.bootstrap) await sessionStore.loadBootstrap({ includeDevices: false })
     const projects = sessionStore.bootstrap?.visible_projects ?? []
-    if (!selectedProjectId.value || !projects.some((project) => project.project_id === selectedProjectId.value)) {
+    if (draftMode.value === 'workflow-runtime-app-mode' && selectedProjectId.value && !projects.some((project) => project.project_id === selectedProjectId.value)) {
+      errorMessage.value = t('startupPage.targetUnavailable')
+      return
+    }
+    if (!projects.some((project) => project.project_id === selectedProjectId.value)) {
       selectedProjectId.value = projects[0]?.project_id || ''
-      selectedRuntimeId.value = ''
     }
   } catch (error) {
     projectsReady = false
@@ -175,15 +192,19 @@ async function initialize(): Promise<void> {
     loadingProjects.value = false
   }
   if (!projectsReady) return
-  if (canAccessPage(sessionStore.currentUser, 'workflow-app-mode')) await loadRuntimes(selectedProjectId.value)
+  if (!canOpenApp.value && draftMode.value === 'workflow-runtime-app-mode') {
+    errorMessage.value = t('startupPage.targetUnavailable')
+    return
+  }
+  if (draftMode.value === 'workflow-runtime-app-mode' && canOpenApp.value) await loadRuntimes(selectedProjectId.value)
   if (selectedRuntimeId.value) await validateRuntime(selectedRuntimeId.value)
 }
 
 function setMode(mode: StartupPageMode): void {
-  if (mode === 'projects' && !canAccessPage(sessionStore.currentUser, 'projects') || mode === 'workflow-runtime-app-mode' && !canAccessPage(sessionStore.currentUser, 'workflow-app-mode')) return
+  if (saving.value || mode === 'projects' && !canOpenProjects.value || mode === 'workflow-runtime-app-mode' && !canOpenApp.value) return
   draftMode.value = mode
   errorMessage.value = ''
-  if (mode === 'workflow-runtime-app-mode' && selectedProjectId.value && runtimes.value.length === 0) {
+  if (mode === 'workflow-runtime-app-mode' && selectedProjectId.value && loadedRuntimeProjectId.value !== selectedProjectId.value) {
     void loadRuntimes(selectedProjectId.value)
   }
 }
@@ -191,6 +212,8 @@ function setMode(mode: StartupPageMode): void {
 async function selectProject(value: SelectValue): Promise<void> {
   if (typeof value !== 'string' || value === selectedProjectId.value) return
   selectedProjectId.value = value
+  validationGeneration++
+  validatingRuntime.value = false
   selectedRuntimeId.value = ''
   validatedRuntime.value = null
   errorMessage.value = ''
@@ -210,7 +233,10 @@ async function loadRuntimes(projectId: string): Promise<void> {
   runtimes.value = []
   loadedRuntimeProjectId.value = ''
   validatedRuntime.value = null
-  if (!projectId) return
+  if (!projectId) {
+    loadingRuntimes.value = false
+    return
+  }
   loadingRuntimes.value = true
   errorMessage.value = ''
   try {
@@ -268,7 +294,8 @@ async function validateRuntime(runtimeId: string): Promise<RuntimePreviewSnapsho
   } catch (error) {
     if (requestGeneration === validationGeneration) {
       validatedRuntime.value = null
-      errorMessage.value = getErrorMessage(error)
+      errorMessage.value = error instanceof ApiError && [403, 404].includes(error.status)
+        ? t('startupPage.targetUnavailable') : getErrorMessage(error)
     }
     return null
   } finally {
@@ -286,7 +313,7 @@ async function save(): Promise<void> {
       return
     }
     const snapshot = await validateRuntime(selectedRuntimeId.value)
-    if (!snapshot) return
+    if (!snapshot || !canOpenApp.value) return
     preferencesStore.setStartupPage({
       mode: 'workflow-runtime-app-mode',
       projectId: snapshot.project_id,
@@ -294,13 +321,18 @@ async function save(): Promise<void> {
       workflowRuntimeId: snapshot.workflow_runtime_id,
     })
     feedbackStore.success(t('startupPage.saved'))
+  } catch {
+    errorMessage.value = t('settingsDiagnostics.plan.storageFailed')
   } finally {
     saving.value = false
   }
 }
 
 function restoreDefault(): void {
-  preferencesStore.resetStartupPage()
+  try { preferencesStore.resetStartupPage() }
+  catch { errorMessage.value = t('settingsDiagnostics.plan.storageFailed'); return }
+  validationGeneration++
+  validatingRuntime.value = false
   draftMode.value = 'default'
   errorMessage.value = ''
   feedbackStore.success(t('startupPage.restored'))

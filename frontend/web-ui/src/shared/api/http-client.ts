@@ -17,6 +17,8 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   /** 只读请求重试的基础退避时间，单位为毫秒。 */
   transientRetryBaseDelayMs?: number
   responseType?: ResponseType
+  /** 明确以结构化正文表达业务状态的非 2xx 响应。 */
+  acceptStatus?: readonly number[]
 }
 
 const TRANSIENT_READ_STATUSES = new Set([429, 502, 503, 504])
@@ -84,8 +86,8 @@ async function parseErrorPayload(response: Response): Promise<{ message: string;
   }
 }
 
-async function handleResponse<T>(response: Response, responseType: ResponseType): Promise<T> {
-  if (!response.ok) {
+async function handleResponse<T>(response: Response, responseType: ResponseType, acceptStatus?: readonly number[]): Promise<T> {
+  if (!response.ok && !acceptStatus?.includes(response.status)) {
     const payload = await parseErrorPayload(response)
     throw new ApiError(response.status, {
       ...payload,
@@ -148,6 +150,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     transientRetryCount,
     transientRetryBaseDelayMs,
     responseType = 'json',
+    acceptStatus,
     ...requestInit
   } = options
   const headers = new Headers(requestInit.headers)
@@ -185,7 +188,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     hooks.onUnauthorized()
   }
 
-  return handleResponse<T>(response, responseType)
+  return handleResponse<T>(response, responseType, acceptStatus)
 }
 
 export async function apiRequestWithHeaders<T>(
@@ -200,6 +203,7 @@ export async function apiRequestWithHeaders<T>(
     transientRetryCount,
     transientRetryBaseDelayMs,
     responseType = 'json',
+    acceptStatus,
     ...requestInit
   } = options
   const headers = new Headers(requestInit.headers)
@@ -229,7 +233,7 @@ export async function apiRequestWithHeaders<T>(
     },
     { retryTransientRead, transientRetryCount, transientRetryBaseDelayMs },
   )
-  const payload = await handleResponse<T>(response, responseType)
+  const payload = await handleResponse<T>(response, responseType, acceptStatus)
   return { payload, headers: response.headers }
 }
 

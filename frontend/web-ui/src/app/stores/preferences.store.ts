@@ -61,15 +61,15 @@ export const usePreferencesStore = defineStore('preferences', {
       applyDocumentTheme(this.theme)
     },
     setLocale(locale: SupportedLocale): void {
+      writeStoredValue(LOCALE_STORAGE_KEY, locale)
       this.locale = locale
       setI18nLocale(locale)
       applyDocumentLocale(locale)
-      writeStoredValue(LOCALE_STORAGE_KEY, locale)
     },
     setTheme(theme: ThemeMode): void {
+      writeStoredValue(THEME_STORAGE_KEY, theme)
       this.theme = theme
       applyDocumentTheme(theme)
-      writeStoredValue(THEME_STORAGE_KEY, theme)
     },
     setStartupPrincipal(user: CurrentUser | null): void {
       if (this.startupPrincipalId === (user?.principal_id ?? null)) return
@@ -91,8 +91,8 @@ export const usePreferencesStore = defineStore('preferences', {
       }
     },
     setStartupPage(preference: StartupPagePreference): void {
-      this.startupPage = preference
       if (this.startupPrincipalId) writeStartupPagePreference(preference, this.startupPrincipalId)
+      this.startupPage = preference
     },
     resetStartupPage(): void {
       this.setStartupPage(createDefaultStartupPagePreference())

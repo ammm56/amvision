@@ -6,6 +6,7 @@ export interface BackendWorkerProfileDiagnostics {
   workerInstanceId: string | null
   processId: number | null
   heartbeatAgeSeconds: number | null
+  heartbeatAt: string | null
   enabledConsumerKinds: string[]
   maxConcurrentTasks: number | null
 }
@@ -42,6 +43,7 @@ export function parseBackendWorkerDiagnostics(value: unknown): BackendWorkerTopo
       workerInstanceId: readString(worker.worker_instance_id),
       processId: readNumber(worker.process_id),
       heartbeatAgeSeconds: readNumber(worker.heartbeat_age_seconds),
+      heartbeatAt: readString(worker.heartbeat_at),
       enabledConsumerKinds: Array.isArray(worker.enabled_consumer_kinds)
         ? worker.enabled_consumer_kinds.filter((item): item is string => typeof item === 'string' && item.length > 0)
         : [],
