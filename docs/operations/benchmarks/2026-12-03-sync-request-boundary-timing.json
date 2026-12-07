@@ -1,0 +1,615 @@
+{
+  "scope": "Isolated API synchronous request thread boundary timing; nested phases overlap, do not sum all phase durations. No production profiling.",
+  "instrumentation": "\n# 仅隔离基准副本：当前请求线程的边界计时，不记录参数、凭据或响应。\ndef _install_benchmark_sync_timing():\n    import functools\n    import itertools\n    import json\n    import os\n    from pathlib import Path\n    from threading import local\n    from time import perf_counter\n    state = local()\n    sequence = itertools.count()\n    def timed(name, function):\n        @functools.wraps(function)\n        def measured(*args, **kwargs):\n            rows = getattr(state, 'rows', None)\n            if rows is None:\n                return function(*args, **kwargs)\n            before = perf_counter()\n            try:\n                return function(*args, **kwargs)\n            finally:\n                rows.append(dict(phase=name,ms=(perf_counter()-before)*1000))\n        return measured\n    for name in ('build_detection_deployment_service', 'require_running_detection_deployment_process',\n                 'normalize_detection_inference_input', 'build_detection_prediction_request',\n                 'run_detection_inference_task', 'build_detection_inference_payload',\n                 'serialize_detection_inference_payload', 'attach_detection_inference_serialize_timing'):\n        globals()[name] = timed(name, globals()[name])\n    for name in ('write_bytes','write_json'):\n        setattr(LocalDatasetStorage,name,timed('storage.'+name,getattr(LocalDatasetStorage,name)))\n    import mimetypes\n    mimetypes.guess_type = timed('mimetypes.guess_type',mimetypes.guess_type)\n    from backend.service.application.runtime.deployment.inference_control import QueueBackedInferenceControlClient\n    for name in ('_release_owned_input_buffer',):\n        setattr(QueueBackedInferenceControlClient,name,timed(name,getattr(QueueBackedInferenceControlClient,name)))\n    original = _execute_detection_direct_inference\n    @functools.wraps(original)\n    def measured(**kwargs):\n        index = next(sequence)\n        if index >= 6:\n            return original(**kwargs)\n        state.rows = []\n        before = perf_counter()\n        try:\n            return original(**kwargs)\n        finally:\n            total_ms = (perf_counter()-before)*1000\n            rows,state.rows = state.rows,None\n            output = Path(__file__).resolve().parents[8] / 'logs' / 'sync-request-timing'\n            output.mkdir(parents=True,exist_ok=True)\n            (output/f'{os.getpid()}-{index}.json').write_text(json.dumps(dict(index=index,pid=os.getpid(),total_ms=total_ms,rows=rows),indent=2),encoding='utf-8')\n    return measured\n_execute_detection_direct_inference = _install_benchmark_sync_timing()\n",
+  "samples": [
+    {
+      "index": 0,
+      "pid": 30736,
+      "total_ms": 64.18390000180807,
+      "rows": [
+        {
+          "phase": "build_detection_deployment_service",
+          "ms": 0.0092999980552122
+        },
+        {
+          "phase": "require_running_detection_deployment_process",
+          "ms": 3.3248999970965087
+        },
+        {
+          "phase": "storage.write_bytes",
+          "ms": 5.052100008470006
+        },
+        {
+          "phase": "normalize_detection_inference_input",
+          "ms": 5.5084000050555915
+        },
+        {
+          "phase": "build_detection_prediction_request",
+          "ms": 0.010700008715502918
+        },
+        {
+          "phase": "mimetypes.guess_type",
+          "ms": 37.732600001618266
+        },
+        {
+          "phase": "_release_owned_input_buffer",
+          "ms": 1.0187000007135794
+        },
+        {
+          "phase": "run_detection_inference_task",
+          "ms": 51.28010000044014
+        },
+        {
+          "phase": "build_detection_inference_payload",
+          "ms": 0.025500004994682968
+        },
+        {
+          "phase": "serialize_detection_inference_payload",
+          "ms": 0.0049000082071870565
+        },
+        {
+          "phase": "attach_detection_inference_serialize_timing",
+          "ms": 0.004899993655271828
+        },
+        {
+          "phase": "storage.write_json",
+          "ms": 2.859200001694262
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "pid": 30736,
+      "total_ms": 19.81359999626875,
+      "rows": [
+        {
+          "phase": "build_detection_deployment_service",
+          "ms": 0.011500000255182385
+        },
+        {
+          "phase": "require_running_detection_deployment_process",
+          "ms": 3.1205999985104427
+        },
+        {
+          "phase": "storage.write_bytes",
+          "ms": 2.878300001611933
+        },
+        {
+          "phase": "normalize_detection_inference_input",
+          "ms": 3.0600000027334318
+        },
+        {
+          "phase": "build_detection_prediction_request",
+          "ms": 0.008499991963617504
+        },
+        {
+          "phase": "mimetypes.guess_type",
+          "ms": 0.03229999856557697
+        },
+        {
+          "phase": "_release_owned_input_buffer",
+          "ms": 0.9963000047719106
+        },
+        {
+          "phase": "run_detection_inference_task",
+          "ms": 10.2513000019826
+        },
+        {
+          "phase": "build_detection_inference_payload",
+          "ms": 0.021500003640539944
+        },
+        {
+          "phase": "serialize_detection_inference_payload",
+          "ms": 0.006000002031214535
+        },
+        {
+          "phase": "attach_detection_inference_serialize_timing",
+          "ms": 0.00650000583846122
+        },
+        {
+          "phase": "storage.write_json",
+          "ms": 2.0927000005031005
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "pid": 30736,
+      "total_ms": 19.38529999461025,
+      "rows": [
+        {
+          "phase": "build_detection_deployment_service",
+          "ms": 0.0092999980552122
+        },
+        {
+          "phase": "require_running_detection_deployment_process",
+          "ms": 1.6768999921623617
+        },
+        {
+          "phase": "storage.write_bytes",
+          "ms": 2.8002000035485253
+        },
+        {
+          "phase": "normalize_detection_inference_input",
+          "ms": 2.9646000039065257
+        },
+        {
+          "phase": "build_detection_prediction_request",
+          "ms": 0.00960000033956021
+        },
+        {
+          "phase": "mimetypes.guess_type",
+          "ms": 0.03239999932702631
+        },
+        {
+          "phase": "_release_owned_input_buffer",
+          "ms": 1.0156999924220145
+        },
+        {
+          "phase": "run_detection_inference_task",
+          "ms": 11.138100002426654
+        },
+        {
+          "phase": "build_detection_inference_payload",
+          "ms": 0.019400002202019095
+        },
+        {
+          "phase": "serialize_detection_inference_payload",
+          "ms": 0.0045000051613897085
+        },
+        {
+          "phase": "attach_detection_inference_serialize_timing",
+          "ms": 0.005399997462518513
+        },
+        {
+          "phase": "storage.write_json",
+          "ms": 2.41650000680238
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "pid": 30736,
+      "total_ms": 23.732800007564947,
+      "rows": [
+        {
+          "phase": "build_detection_deployment_service",
+          "ms": 0.009199997293762863
+        },
+        {
+          "phase": "require_running_detection_deployment_process",
+          "ms": 3.3792999893194064
+        },
+        {
+          "phase": "storage.write_bytes",
+          "ms": 3.384399999049492
+        },
+        {
+          "phase": "normalize_detection_inference_input",
+          "ms": 3.551499990862794
+        },
+        {
+          "phase": "build_detection_prediction_request",
+          "ms": 0.00829999044071883
+        },
+        {
+          "phase": "mimetypes.guess_type",
+          "ms": 0.02890000178012997
+        },
+        {
+          "phase": "_release_owned_input_buffer",
+          "ms": 1.0523999953875318
+        },
+        {
+          "phase": "run_detection_inference_task",
+          "ms": 12.74560000456404
+        },
+        {
+          "phase": "build_detection_inference_payload",
+          "ms": 0.020099992980249226
+        },
+        {
+          "phase": "serialize_detection_inference_payload",
+          "ms": 0.0043000036384910345
+        },
+        {
+          "phase": "attach_detection_inference_serialize_timing",
+          "ms": 0.006000002031214535
+        },
+        {
+          "phase": "storage.write_json",
+          "ms": 2.820800000336021
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "pid": 30736,
+      "total_ms": 22.771499992813915,
+      "rows": [
+        {
+          "phase": "build_detection_deployment_service",
+          "ms": 0.010200004908256233
+        },
+        {
+          "phase": "require_running_detection_deployment_process",
+          "ms": 3.617199996369891
+        },
+        {
+          "phase": "storage.write_bytes",
+          "ms": 3.344700002344325
+        },
+        {
+          "phase": "normalize_detection_inference_input",
+          "ms": 3.5198999976273626
+        },
+        {
+          "phase": "build_detection_prediction_request",
+          "ms": 0.011299998732283711
+        },
+        {
+          "phase": "mimetypes.guess_type",
+          "ms": 0.031499992473982275
+        },
+        {
+          "phase": "_release_owned_input_buffer",
+          "ms": 1.0164999985136092
+        },
+        {
+          "phase": "run_detection_inference_task",
+          "ms": 11.428499987232499
+        },
+        {
+          "phase": "build_detection_inference_payload",
+          "ms": 0.02239999594166875
+        },
+        {
+          "phase": "serialize_detection_inference_payload",
+          "ms": 0.005299996701069176
+        },
+        {
+          "phase": "attach_detection_inference_serialize_timing",
+          "ms": 0.006200003554113209
+        },
+        {
+          "phase": "storage.write_json",
+          "ms": 2.9076999926473945
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "pid": 30736,
+      "total_ms": 22.15269999578595,
+      "rows": [
+        {
+          "phase": "build_detection_deployment_service",
+          "ms": 0.008200004231184721
+        },
+        {
+          "phase": "require_running_detection_deployment_process",
+          "ms": 3.247700005886145
+        },
+        {
+          "phase": "storage.write_bytes",
+          "ms": 2.9924999980721623
+        },
+        {
+          "phase": "normalize_detection_inference_input",
+          "ms": 3.15509999927599
+        },
+        {
+          "phase": "build_detection_prediction_request",
+          "ms": 0.01409999094903469
+        },
+        {
+          "phase": "mimetypes.guess_type",
+          "ms": 0.025500004994682968
+        },
+        {
+          "phase": "_release_owned_input_buffer",
+          "ms": 1.1112999927718192
+        },
+        {
+          "phase": "run_detection_inference_task",
+          "ms": 11.719700007233769
+        },
+        {
+          "phase": "build_detection_inference_payload",
+          "ms": 0.03530000685714185
+        },
+        {
+          "phase": "serialize_detection_inference_payload",
+          "ms": 0.008800008799880743
+        },
+        {
+          "phase": "attach_detection_inference_serialize_timing",
+          "ms": 0.005800000508315861
+        },
+        {
+          "phase": "storage.write_json",
+          "ms": 2.579899999545887
+        }
+      ]
+    }
+  ],
+  "full_stack_result": {
+    "milestones_seconds": {
+      "spawn:database-migration": 1.299,
+      "spawn:backend-service": 4.67,
+      "spawn:inference-daemon": 15.2,
+      "http_ready": 22.884,
+      "spawn:backend-worker:dataset-import": 26.341,
+      "spawn:backend-worker:dataset-export": 26.341,
+      "spawn:backend-worker:training": 30.712,
+      "spawn:backend-worker:conversion": 31.363,
+      "spawn:backend-worker:evaluation": 33.087,
+      "spawn:backend-worker:inference": 33.731,
+      "full_ready": 36.774
+    },
+    "peak_rss_mib": 2180.77,
+    "system_cpu_samples": [
+      {
+        "seconds": 10.1,
+        "percent": 34.8
+      },
+      {
+        "seconds": 20.3,
+        "percent": 39.1
+      },
+      {
+        "seconds": 30.3,
+        "percent": 57.0
+      }
+    ],
+    "shutdown_seconds": 2.677,
+    "exit_code": 0,
+    "remaining_pids": [],
+    "worker_final_status": {
+      "dataset-import": "stopped",
+      "dataset-export": "stopped",
+      "training": "stopped",
+      "conversion": "stopped",
+      "evaluation": "stopped",
+      "inference": "stopped"
+    },
+    "error": null,
+    "process_reap_seconds": 0.005,
+    "runtime": {
+      "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+      "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+      "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+      "dependencies": {
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "openvino": "2026.2.0",
+        "torch": "2.12.1+cu126"
+      }
+    },
+    "model_recovery": {
+      "deployments": {
+        "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+          "async_ready_seconds": 38.283,
+          "sync_ready_seconds": 38.297,
+          "sync_samples": [
+            {
+              "http_ms": 72.431,
+              "runtime_ms": 2.789,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 27.46,
+              "runtime_ms": 2.237,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 26.434,
+              "runtime_ms": 2.333,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 31.418,
+              "runtime_ms": 2.61,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 30.507,
+              "runtime_ms": 2.495,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 30.266,
+              "runtime_ms": 2.57,
+              "detection_count": 0
+            }
+          ],
+          "async_samples": [
+            {
+              "total_ms": 274.012,
+              "submit_http_ms": 44.43,
+              "observe_after_submit_ms": 224.073,
+              "result_http_ms": 5.51,
+              "poll_sleep_ms": 200.685,
+              "polls": [
+                {
+                  "state": "queued",
+                  "http_ms": 8.54
+                },
+                {
+                  "state": "running",
+                  "http_ms": 8.251
+                },
+                {
+                  "state": "succeeded",
+                  "http_ms": 6.568
+                }
+              ],
+              "server_timestamps": {
+                "created_at": "2026-12-03T13:19:23.951454+00:00",
+                "started_at": "2026-12-03T13:19:24.022134+00:00",
+                "finished_at": "2026-12-03T13:19:24.144450+00:00"
+              },
+              "server_created_to_started_ms": 70.68,
+              "server_started_to_finished_ms": 122.316,
+              "runtime_ms": 3.566
+            },
+            {
+              "total_ms": 183.557,
+              "submit_http_ms": 31.07,
+              "observe_after_submit_ms": 145.083,
+              "result_http_ms": 7.404,
+              "poll_sleep_ms": 100.335,
+              "polls": [
+                {
+                  "state": "queued",
+                  "http_ms": 20.572
+                },
+                {
+                  "state": "succeeded",
+                  "http_ms": 24.156
+                }
+              ],
+              "server_timestamps": {
+                "created_at": "2026-12-03T13:19:24.223695+00:00",
+                "started_at": "2026-12-03T13:19:24.279633+00:00",
+                "finished_at": "2026-12-03T13:19:24.354567+00:00"
+              },
+              "server_created_to_started_ms": 55.938,
+              "server_started_to_finished_ms": 74.934,
+              "runtime_ms": 3.203
+            },
+            {
+              "total_ms": 265.214,
+              "submit_http_ms": 38.024,
+              "observe_after_submit_ms": 220.724,
+              "result_http_ms": 6.466,
+              "poll_sleep_ms": 200.725,
+              "polls": [
+                {
+                  "state": "queued",
+                  "http_ms": 6.355
+                },
+                {
+                  "state": "running",
+                  "http_ms": 6.985
+                },
+                {
+                  "state": "succeeded",
+                  "http_ms": 6.626
+                }
+              ],
+              "server_timestamps": {
+                "created_at": "2026-12-03T13:19:24.411491+00:00",
+                "started_at": "2026-12-03T13:19:24.463434+00:00",
+                "finished_at": "2026-12-03T13:19:24.537984+00:00"
+              },
+              "server_created_to_started_ms": 51.943,
+              "server_started_to_finished_ms": 74.55,
+              "runtime_ms": 2.653
+            },
+            {
+              "total_ms": 260.511,
+              "submit_http_ms": 33.648,
+              "observe_after_submit_ms": 222.47,
+              "result_http_ms": 4.393,
+              "poll_sleep_ms": 201.021,
+              "polls": [
+                {
+                  "state": "queued",
+                  "http_ms": 8.165
+                },
+                {
+                  "state": "running",
+                  "http_ms": 7.835
+                },
+                {
+                  "state": "succeeded",
+                  "http_ms": 5.424
+                }
+              ],
+              "server_timestamps": {
+                "created_at": "2026-12-03T13:19:24.675167+00:00",
+                "started_at": "2026-12-03T13:19:24.727660+00:00",
+                "finished_at": "2026-12-03T13:19:24.801948+00:00"
+              },
+              "server_created_to_started_ms": 52.493,
+              "server_started_to_finished_ms": 74.288,
+              "runtime_ms": 2.911
+            },
+            {
+              "total_ms": 256.151,
+              "submit_http_ms": 32.172,
+              "observe_after_submit_ms": 218.203,
+              "result_http_ms": 5.776,
+              "poll_sleep_ms": 200.567,
+              "polls": [
+                {
+                  "state": "queued",
+                  "http_ms": 5.405
+                },
+                {
+                  "state": "running",
+                  "http_ms": 5.745
+                },
+                {
+                  "state": "succeeded",
+                  "http_ms": 6.446
+                }
+              ],
+              "server_timestamps": {
+                "created_at": "2026-12-03T13:19:24.932726+00:00",
+                "started_at": "2026-12-03T13:19:24.971618+00:00",
+                "finished_at": "2026-12-03T13:19:25.092842+00:00"
+              },
+              "server_created_to_started_ms": 38.892,
+              "server_started_to_finished_ms": 121.224,
+              "runtime_ms": 3.245
+            },
+            {
+              "total_ms": 260.016,
+              "submit_http_ms": 37.837,
+              "observe_after_submit_ms": 217.799,
+              "result_http_ms": 4.38,
+              "poll_sleep_ms": 200.12,
+              "polls": [
+                {
+                  "state": "queued",
+                  "http_ms": 5.151
+                },
+                {
+                  "state": "running",
+                  "http_ms": 7.117
+                },
+                {
+                  "state": "succeeded",
+                  "http_ms": 5.388
+                }
+              ],
+              "server_timestamps": {
+                "created_at": "2026-12-03T13:19:25.190399+00:00",
+                "started_at": "2026-12-03T13:19:25.236446+00:00",
+                "finished_at": "2026-12-03T13:19:25.366072+00:00"
+              },
+              "server_created_to_started_ms": 46.047,
+              "server_started_to_finished_ms": 129.626,
+              "runtime_ms": 2.675
+            }
+          ],
+          "first_async_task_ms": 274.012
+        }
+      },
+      "startup_actions_sent": [],
+      "observation_started_seconds": 38.003
+    }
+  },
+  "excluded_exploratory_profile": {
+    "reason": "cProfile nested cumulative durations and call counts were inconsistent with the enclosing request; not used for attribution.",
+    "example": "First profile reported total 124.97 ms while HTTP was 120.602 ms and outer function cumulative was 4.45 ms.",
+    "shutdown": "Separate isolated profiler run exited 0, six Workers stopped, no remaining processes."
+  },
+  "limits": [
+    "One diagnostic run, timings have measurement overhead and shared-host variance.",
+    "Explains a cold path, not the entire 8 ms difference from the earlier startup scheduling comparison.",
+    "Common image media types now use fixed standard values; unknown suffixes still use system lookup."
+  ]
+}

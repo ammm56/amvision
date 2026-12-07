@@ -1,0 +1,204 @@
+{
+  "checked_at": "2026-12-02T12:13:02.438601+00:00",
+  "scope": "live restored deployments snapshot; not controlled startup A/B; RFDETR tests running concurrently",
+  "daemon_pid": 2904,
+  "processes": [
+    {
+      "pid": 2904,
+      "rss_mib": 744.547,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 18004,
+      "rss_mib": 748.617,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 27864,
+      "rss_mib": 281.418,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 9392,
+      "rss_mib": 332.961,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 25048,
+      "rss_mib": 506.996,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 5696,
+      "rss_mib": 334.234,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 28172,
+      "rss_mib": 480.973,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 18436,
+      "rss_mib": 332.031,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 15208,
+      "rss_mib": 425.648,
+      "torch_library_mapped": false
+    },
+    {
+      "pid": 7224,
+      "rss_mib": 334.848,
+      "torch_library_mapped": false
+    }
+  ],
+  "health_http": 200,
+  "status_http": 503,
+  "status": {
+    "ready": false,
+    "state": "starting",
+    "summary": {
+      "deployments": {
+        "expected": 9,
+        "ready": 9
+      },
+      "runtimes": {
+        "expected": 11,
+        "ready": 5
+      },
+      "triggers": {
+        "expected": 8,
+        "ready": 2
+      }
+    },
+    "blockers": [
+      {
+        "kind": "runtimes",
+        "code": "model_dependency_unavailable"
+      },
+      {
+        "kind": "triggers",
+        "code": "runtime_dependency_unavailable"
+      }
+    ]
+  },
+  "backend_worker": {
+    "health": "running",
+    "topology_generation": 105,
+    "worker_count": 6,
+    "running_count": 6,
+    "failed_count": 0,
+    "stale_count": 0,
+    "processes": [
+      {
+        "profile_id": "dataset-import",
+        "process_id": 4396,
+        "health": "running"
+      },
+      {
+        "profile_id": "dataset-export",
+        "process_id": 27428,
+        "health": "running"
+      },
+      {
+        "profile_id": "training",
+        "process_id": 28960,
+        "health": "running"
+      },
+      {
+        "profile_id": "conversion",
+        "process_id": 27808,
+        "health": "running"
+      },
+      {
+        "profile_id": "evaluation",
+        "process_id": 13004,
+        "health": "running"
+      },
+      {
+        "profile_id": "inference",
+        "process_id": 26692,
+        "health": "running"
+      }
+    ]
+  },
+  "local_buffer_broker": {
+    "health": null,
+    "status": {
+      "process_id": 25072,
+      "state": "healthy",
+      "arena_id": "local-buffer-main",
+      "broker_epoch": "ad6a5613e16f4ded98364f618a6ed276",
+      "lifecycle_state": "open",
+      "active_borrow_count": 0,
+      "close_blocked_count": 0,
+      "layout_version": 1,
+      "layout_fingerprint": "10e599c65d9b0c7588aa752bc03c9d3520e45ce0e7f48ea026d05f6288a06577",
+      "arena_total_bytes": 2147483648,
+      "general_total_bytes": 2147483648,
+      "huge_reserved_total_bytes": 0,
+      "general": {
+        "reserved_writing": 0,
+        "active": 0,
+        "frame_reserved": 0,
+        "revoking": 0,
+        "quarantined": 0,
+        "free": 2147483648
+      },
+      "huge_reserve": {
+        "reserved_writing": 0,
+        "active": 0,
+        "frame_reserved": 0,
+        "revoking": 0,
+        "quarantined": 0,
+        "free": 0
+      },
+      "free_capacity_bytes": 2147483648,
+      "allocated_capacity_bytes": 0,
+      "published_content_bytes": 0,
+      "rounding_waste_bytes": 0,
+      "frame_reserved_capacity_bytes": 0,
+      "revoking_capacity_bytes": 0,
+      "quarantined_capacity_bytes": 0,
+      "largest_general_free_block_bytes": 1073741824,
+      "general_external_fragmentation": 0.5,
+      "free_blocks_by_order": {
+        "20": 0,
+        "21": 0,
+        "22": 0,
+        "23": 0,
+        "24": 0,
+        "25": 0,
+        "26": 0,
+        "27": 0,
+        "28": 0,
+        "29": 0,
+        "30": 2
+      },
+      "allocation_failure_counts": {
+        "total_capacity": 0,
+        "contiguous_capacity": 0,
+        "maximum_allocation": 0,
+        "huge_reserve": 0,
+        "integrity": 0
+      },
+      "active_lease_count": 0,
+      "frame_channel_count": 0,
+      "stale_fence_count": 0,
+      "frame_channels": [],
+      "housekeeping": {
+        "owner": "broker",
+        "expire_enabled": true,
+        "last_success_at": "2026-12-02T12:15:21.511659+00:00",
+        "duration_ms": 0.0,
+        "error": null,
+        "last_error": null
+      }
+    },
+    "process_id": null
+  },
+  "frontend_http": 200,
+  "browser_observation": "fresh deployments tab redirected to login; authenticated UI not verified in this round"
+}

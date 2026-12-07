@@ -1,0 +1,17 @@
+{
+  "directory": {
+    "node_count": 530,
+    "group_count": 87,
+    "legacy_bytes": 4116361,
+    "compact_bytes": 2547616,
+    "reduction_percent": 38.11
+  },
+  "editor": {
+    "node_count": 530,
+    "group_count": 87,
+    "legacy_bytes": 7300533,
+    "compact_bytes": 4139702,
+    "reduction_percent": 43.3
+  },
+  "scope": "response serialization size only; not HTTP or navigation latency"
+}

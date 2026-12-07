@@ -1,0 +1,85 @@
+{
+  "profile": "evaluation",
+  "scope": "fresh-process consumer assembly only; no model/task execution or OS-cache reset",
+  "baseline_ref": "32218328b47b68574c647c72f1c9ee4fc62b8903",
+  "overridden_modules": [
+    "backend.workers.evaluation.dense_evaluation_worker",
+    "backend.workers.evaluation.model_evaluation_queue_worker"
+  ],
+  "samples": {
+    "before": [
+      {
+        "elapsed_ms": 30199.596,
+        "rss_mib": 648.391,
+        "torch_imported": true,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 27027.206,
+        "rss_mib": 647.98,
+        "torch_imported": true,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 36538.113,
+        "rss_mib": 647.418,
+        "torch_imported": true,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 29736.565,
+        "rss_mib": 646.426,
+        "torch_imported": true,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 37927.459,
+        "rss_mib": 647.398,
+        "torch_imported": true,
+        "consumer_count": 6
+      }
+    ],
+    "after": [
+      {
+        "elapsed_ms": 3869.536,
+        "rss_mib": 67.609,
+        "torch_imported": false,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 7901.902,
+        "rss_mib": 67.387,
+        "torch_imported": false,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 7210.675,
+        "rss_mib": 67.105,
+        "torch_imported": false,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 12281.67,
+        "rss_mib": 67.176,
+        "torch_imported": false,
+        "consumer_count": 6
+      },
+      {
+        "elapsed_ms": 8134.798,
+        "rss_mib": 67.16,
+        "torch_imported": false,
+        "consumer_count": 6
+      }
+    ]
+  },
+  "median": {
+    "before": {
+      "elapsed_ms": 30199.596,
+      "rss_mib": 647.418
+    },
+    "after": {
+      "elapsed_ms": 7901.902,
+      "rss_mib": 67.176
+    }
+  }
+}

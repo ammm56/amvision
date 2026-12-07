@@ -1,0 +1,55 @@
+{
+  "scope": "isolated production frontend, two real imported dataset versions; no production frontend change in round 63",
+  "fixture": {
+    "port": 15713,
+    "dataset_id": "version-navigation",
+    "samples_per_version": 1,
+    "versions": [
+      "dataset-version-f8a8140ec452",
+      "dataset-version-84f711fca132"
+    ]
+  },
+  "browser_checks": {
+    "v1_sample": "version-1.jpg",
+    "v2_sample": "version-2.jpg",
+    "v2_viewer": {
+      "category": "category-2",
+      "dimensions": [
+        100,
+        80
+      ],
+      "bbox": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "rename_saved": "version-navigation-updated",
+    "detail_after_rename": true,
+    "catalog_return_after_rename": true,
+    "console_errors": []
+  },
+  "initial_direct_load_ms": {
+    "controls": 640.6,
+    "image_ready": 817.1,
+    "painted": 929.5
+  },
+  "limitations": [
+    "Single cold navigation with concurrent full-stack load; not a before/after speed comparison.",
+    "Version switching is functionally checked; browser tool wall time is not navigation timing.",
+    "v1 category validated by seed script, v2 category additionally verified in the browser.",
+    "No claim of refresh persistence or all page coverage."
+  ],
+  "validation": {
+    "vitest_files": 2,
+    "vitest_passed": 11,
+    "fixture_server_graceful_shutdown": true,
+    "fixture_port_closed": true,
+    "temporary_tab_closed": true
+  },
+  "source_sha256": {
+    "frontend/web-ui/e2e/navigation-probe.js": "20dec0cae6564988ac5a400ceae3ad349b17a3b9f9673ffae2d0841921994f71",
+    "scripts/benchmark_dataset_version_seed.py": "cd797b24fd755e619857b74eaff22344d0f53b3c4e3785ef69227426289cf812"
+  }
+}

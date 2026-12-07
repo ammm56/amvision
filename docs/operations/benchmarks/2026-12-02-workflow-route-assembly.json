@@ -1,0 +1,90 @@
+{
+  "scope": "REST registration only; identical imported leaf routers; no lifespan or OpenAPI generation",
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:16:45) [MSC v.1942 64 bit (AMD64)]",
+  "fastapi": "0.136.3",
+  "pydantic": "2.13.4",
+  "samples": [
+    {
+      "mode": "legacy",
+      "elapsed_ms": 18119.417,
+      "rss_mib": 595.234,
+      "rss_delta_mib": 192.031,
+      "route_count": 495
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 9263.015,
+      "rss_mib": 507.641,
+      "rss_delta_mib": 105.145,
+      "route_count": 495
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 8504.73,
+      "rss_mib": 508.227,
+      "rss_delta_mib": 104.586,
+      "route_count": 495
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 15626.139,
+      "rss_mib": 595.77,
+      "rss_delta_mib": 192.215,
+      "route_count": 495
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 14462.401,
+      "rss_mib": 595.613,
+      "rss_delta_mib": 193.027,
+      "route_count": 495
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 8254.806,
+      "rss_mib": 506.938,
+      "rss_delta_mib": 105.199,
+      "route_count": 495
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 11653.848,
+      "rss_mib": 507.957,
+      "rss_delta_mib": 104.93,
+      "route_count": 495
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 18305.96,
+      "rss_mib": 595.73,
+      "rss_delta_mib": 192.363,
+      "route_count": 495
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 26615.002,
+      "rss_mib": 595.23,
+      "rss_delta_mib": 192.648,
+      "route_count": 495
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 26878.278,
+      "rss_mib": 508.543,
+      "rss_delta_mib": 105.383,
+      "route_count": 495
+    }
+  ],
+  "median": {
+    "legacy": {
+      "elapsed_ms": 18119.417,
+      "rss_mib": 595.613,
+      "rss_delta_mib": 192.363
+    },
+    "current": {
+      "elapsed_ms": 9263.015,
+      "rss_mib": 507.957,
+      "rss_delta_mib": 105.145
+    }
+  }
+}

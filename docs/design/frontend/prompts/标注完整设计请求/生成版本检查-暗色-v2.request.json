@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. 仅将附件完整UI转换为暗色配对。逐字保留所有内容、布局、照片、选中状态、不可用控件、遮罩与对象位置。不得添加或删除任何功能。特别保留灰色禁用按钮，不能把它改为绿色启用状态。模态遮罩继续覆盖整个导航和底层页面。图片不加滤镜。页面#101010，表面#171918，文字白色，普通图标中性灰#A7A7A7，边框#3D3A39，品牌#00D992，主按钮白字。单页清晰中文，不要渐变发光。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/生成版本检查-亮色-v2.png"
+  ],
+  "transparent_background": false
+}

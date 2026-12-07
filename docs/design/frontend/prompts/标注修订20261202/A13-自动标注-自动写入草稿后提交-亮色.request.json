@@ -1,0 +1,7 @@
+{
+  "prompt": "仅修改最底部操作条，其他所有内容尤其4×6图片和34个对象完全保持。底部“撤销保护”改成“撤销本次应用”。右侧说明完整替换为“仅撤销本次自动写入；检测到后续人工修改时保留并提示冲突。” 左侧“查看应用记录”保持。不能出现撤销保护、解除保护等字样。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-4d1f4e88-46dd-425a-b990-1436a8cddb51.png"
+  ],
+  "transparent_background": false
+}

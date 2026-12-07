@@ -1,0 +1,3172 @@
+{
+  "milestones_seconds": {
+    "spawn:database-migration": 1.314,
+    "spawn:backend-service": 4.268,
+    "spawn:inference-daemon": 14.003,
+    "http_ready": 19.553,
+    "spawn:backend-worker:dataset-import": 22.34,
+    "spawn:backend-worker:dataset-export": 22.34,
+    "spawn:backend-worker:training": 25.166,
+    "spawn:backend-worker:conversion": 25.6,
+    "spawn:backend-worker:evaluation": 27.34,
+    "spawn:backend-worker:inference": 27.774,
+    "full_ready": 30.157
+  },
+  "peak_rss_mib": 2182.863,
+  "system_cpu_samples": [
+    {
+      "seconds": 10.2,
+      "percent": 26.2
+    },
+    {
+      "seconds": 20.4,
+      "percent": 27.8
+    },
+    {
+      "seconds": 30.6,
+      "percent": 22.6
+    }
+  ],
+  "shutdown_seconds": 2.343,
+  "exit_code": 0,
+  "remaining_pids": [],
+  "worker_final_status": {
+    "dataset-import": "stopped",
+    "dataset-export": "stopped",
+    "training": "stopped",
+    "conversion": "stopped",
+    "evaluation": "stopped",
+    "inference": "stopped"
+  },
+  "error": null,
+  "process_reap_seconds": 0.006,
+  "runtime": {
+    "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+    "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+    "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+    "dependencies": {
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "openvino": "2026.2.0",
+      "torch": "2.12.1+cu126"
+    }
+  },
+  "model_recovery": {
+    "deployments": {
+      "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+        "async_ready_seconds": 40.713,
+        "sync_ready_seconds": 40.727,
+        "sync_samples": [
+          {
+            "http_ms": 70.116,
+            "runtime_ms": 2.92,
+            "detection_count": 0
+          },
+          {
+            "http_ms": 30.718,
+            "runtime_ms": 2.65,
+            "detection_count": 0
+          },
+          {
+            "http_ms": 29.566,
+            "runtime_ms": 2.634,
+            "detection_count": 0
+          },
+          {
+            "http_ms": 30.246,
+            "runtime_ms": 2.703,
+            "detection_count": 0
+          },
+          {
+            "http_ms": 30.221,
+            "runtime_ms": 3.106,
+            "detection_count": 0
+          },
+          {
+            "http_ms": 31.892,
+            "runtime_ms": 2.981,
+            "detection_count": 0
+          }
+        ],
+        "async_samples": [
+          {
+            "total_ms": 381.76,
+            "submit_http_ms": 44.961,
+            "observe_after_submit_ms": 330.174,
+            "result_http_ms": 6.626,
+            "poll_sleep_ms": 300.747,
+            "polls": [
+              {
+                "state": "queued",
+                "http_ms": 6.431
+              },
+              {
+                "state": "running",
+                "http_ms": 9.148
+              },
+              {
+                "state": "running",
+                "http_ms": 6.265
+              },
+              {
+                "state": "succeeded",
+                "http_ms": 7.544
+              }
+            ],
+            "server_timestamps": {
+              "created_at": "2026-12-03T12:26:37.878413+00:00",
+              "started_at": "2026-12-03T12:26:37.947205+00:00",
+              "finished_at": "2026-12-03T12:26:38.127336+00:00"
+            },
+            "server_created_to_started_ms": 68.792,
+            "server_started_to_finished_ms": 180.131,
+            "runtime_ms": 2.983
+          },
+          {
+            "total_ms": 262.432,
+            "submit_http_ms": 33.406,
+            "observe_after_submit_ms": 223.208,
+            "result_http_ms": 5.818,
+            "poll_sleep_ms": 200.663,
+            "polls": [
+              {
+                "state": "queued",
+                "http_ms": 7.424
+              },
+              {
+                "state": "running",
+                "http_ms": 8.215
+              },
+              {
+                "state": "succeeded",
+                "http_ms": 6.874
+              }
+            ],
+            "server_timestamps": {
+              "created_at": "2026-12-03T12:26:38.255992+00:00",
+              "started_at": "2026-12-03T12:26:38.324989+00:00",
+              "finished_at": "2026-12-03T12:26:38.452275+00:00"
+            },
+            "server_created_to_started_ms": 68.997,
+            "server_started_to_finished_ms": 127.286,
+            "runtime_ms": 2.978
+          },
+          {
+            "total_ms": 277.212,
+            "submit_http_ms": 47.161,
+            "observe_after_submit_ms": 223.372,
+            "result_http_ms": 6.679,
+            "poll_sleep_ms": 200.951,
+            "polls": [
+              {
+                "state": "queued",
+                "http_ms": 6.774
+              },
+              {
+                "state": "running",
+                "http_ms": 8.899
+              },
+              {
+                "state": "succeeded",
+                "http_ms": 6.725
+              }
+            ],
+            "server_timestamps": {
+              "created_at": "2026-12-03T12:26:38.532020+00:00",
+              "started_at": "2026-12-03T12:26:38.587159+00:00",
+              "finished_at": "2026-12-03T12:26:38.712265+00:00"
+            },
+            "server_created_to_started_ms": 55.139,
+            "server_started_to_finished_ms": 125.106,
+            "runtime_ms": 3.235
+          },
+          {
+            "total_ms": 162.718,
+            "submit_http_ms": 44.534,
+            "observe_after_submit_ms": 112.956,
+            "result_http_ms": 5.228,
+            "poll_sleep_ms": 100.197,
+            "polls": [
+              {
+                "state": "queued",
+                "http_ms": 6.205
+              },
+              {
+                "state": "succeeded",
+                "http_ms": 6.536
+              }
+            ],
+            "server_timestamps": {
+              "created_at": "2026-12-03T12:26:38.794975+00:00",
+              "started_at": "2026-12-03T12:26:38.829796+00:00",
+              "finished_at": "2026-12-03T12:26:38.902866+00:00"
+            },
+            "server_created_to_started_ms": 34.821,
+            "server_started_to_finished_ms": 73.07,
+            "runtime_ms": 3.216
+          },
+          {
+            "total_ms": 260.437,
+            "submit_http_ms": 31.841,
+            "observe_after_submit_ms": 223.378,
+            "result_http_ms": 5.218,
+            "poll_sleep_ms": 200.447,
+            "polls": [
+              {
+                "state": "queued",
+                "http_ms": 6.308
+              },
+              {
+                "state": "running",
+                "http_ms": 7.912
+              },
+              {
+                "state": "succeeded",
+                "http_ms": 8.689
+              }
+            ],
+            "server_timestamps": {
+              "created_at": "2026-12-03T12:26:38.962241+00:00",
+              "started_at": "2026-12-03T12:26:39.013153+00:00",
+              "finished_at": "2026-12-03T12:26:39.082633+00:00"
+            },
+            "server_created_to_started_ms": 50.912,
+            "server_started_to_finished_ms": 69.48,
+            "runtime_ms": 3.328
+          },
+          {
+            "total_ms": 266.707,
+            "submit_http_ms": 33.928,
+            "observe_after_submit_ms": 225.969,
+            "result_http_ms": 6.81,
+            "poll_sleep_ms": 200.906,
+            "polls": [
+              {
+                "state": "queued",
+                "http_ms": 9.252
+              },
+              {
+                "state": "running",
+                "http_ms": 8.915
+              },
+              {
+                "state": "succeeded",
+                "http_ms": 6.867
+              }
+            ],
+            "server_timestamps": {
+              "created_at": "2026-12-03T12:26:39.223253+00:00",
+              "started_at": "2026-12-03T12:26:39.280624+00:00",
+              "finished_at": "2026-12-03T12:26:39.355393+00:00"
+            },
+            "server_created_to_started_ms": 57.371,
+            "server_started_to_finished_ms": 74.769,
+            "runtime_ms": 3.185
+          }
+        ],
+        "first_async_task_ms": 381.76
+      }
+    },
+    "startup_actions_sent": [],
+    "observation_started_seconds": 40.432
+  },
+  "api_allocations": {
+    "scope": "API-only allocation tracing in a real isolated full stack; not latency evidence",
+    "owner": {
+      "pid": 26060,
+      "birth": 1796300761.2172313
+    },
+    "batches": [
+      {
+        "batch": 1,
+        "counts": {
+          "sync": 256,
+          "async": 64,
+          "status": 512,
+          "health": 256
+        },
+        "allocation": {
+          "pid": 26060,
+          "sequence": 2,
+          "snapshot": "api-26060-2.snapshot",
+          "traced_bytes": 215900,
+          "tracer_bytes": 829344,
+          "rss_mib": 574.99609375,
+          "top_allocations": [
+            {
+              "file": "<runtime>/Lib/urllib/parse.py",
+              "line": 395,
+              "size": 23824,
+              "count": 190
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 1494,
+              "size": 19152,
+              "count": 220
+            },
+            {
+              "file": "backend/service/infrastructure/object_store/object_key_layout.py",
+              "line": 69,
+              "size": 16125,
+              "count": 125
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 68,
+              "size": 12137,
+              "count": 202
+            },
+            {
+              "file": "<string>",
+              "line": 1,
+              "size": 11064,
+              "count": 126
+            },
+            {
+              "file": "<runtime>/Lib/pathlib.py",
+              "line": 1013,
+              "size": 9794,
+              "count": 166
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/streams/memory.py",
+              "line": 121,
+              "size": 6804,
+              "count": 108
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/_core/_streams.py",
+              "line": 51,
+              "size": 6615,
+              "count": 105
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 251,
+              "size": 5628,
+              "count": 81
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 952,
+              "size": 5621,
+              "count": 66
+            },
+            {
+              "file": "backend/_benchmark_api_allocations.py",
+              "line": 59,
+              "size": 4984,
+              "count": 54
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 487,
+              "size": 4129,
+              "count": 1
+            },
+            {
+              "file": "backend/service/application/auth/local_auth_service.py",
+              "line": 1604,
+              "size": 3850,
+              "count": 77
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 151,
+              "size": 3200,
+              "count": 50
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 165,
+              "size": 2776,
+              "count": 47
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/type_api.py",
+              "line": 210,
+              "size": 2496,
+              "count": 25
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 322,
+              "size": 2280,
+              "count": 19
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 293,
+              "size": 2280,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/contextlib.py",
+              "line": 482,
+              "size": 2280,
+              "count": 6
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 165,
+              "size": 2050,
+              "count": 41
+            },
+            {
+              "file": "backend/service/application/runtime/deployment/deployment_runtime_state_service.py",
+              "line": 421,
+              "size": 1950,
+              "count": 39
+            },
+            {
+              "file": "<runtime>/Lib/ctypes/__init__.py",
+              "line": 64,
+              "size": 1496,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 369,
+              "size": 1296,
+              "count": 15
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 284,
+              "size": 1200,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+              "line": 957,
+              "size": 1152,
+              "count": 16
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 301,
+              "size": 1072,
+              "count": 11
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/context.py",
+              "line": 2786,
+              "size": 1000,
+              "count": 25
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+              "line": 514,
+              "size": 864,
+              "count": 27
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/schema.py",
+              "line": 417,
+              "size": 864,
+              "count": 18
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 382,
+              "size": 864,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/fastapi/routing.py",
+              "line": 399,
+              "size": 794,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/email/utils.py",
+              "line": 278,
+              "size": 784,
+              "count": 16
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 76,
+              "size": 779,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/fastapi/routing.py",
+              "line": 119,
+              "size": 768,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/state_changes.py",
+              "line": 137,
+              "size": 760,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/queue.py",
+              "line": 207,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/locks.py",
+              "line": 167,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "backend/service/application/workflows/application_lifecycle.py",
+              "line": 529,
+              "size": 750,
+              "count": 15
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/cursor.py",
+              "line": 1195,
+              "size": 747,
+              "count": 10
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 162,
+              "size": 700,
+              "count": 14
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1601,
+              "size": 664,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3946,
+              "size": 648,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/pathlib.py",
+              "line": 840,
+              "size": 648,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 368,
+              "size": 640,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/events.py",
+              "line": 88,
+              "size": 633,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/cursor.py",
+              "line": 1550,
+              "size": 616,
+              "count": 9
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 743,
+              "size": 600,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 5142,
+              "size": 600,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 291,
+              "size": 592,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/_weakrefset.py",
+              "line": 88,
+              "size": 592,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 381,
+              "size": 560,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 301,
+              "size": 544,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/event/base.py",
+              "line": 182,
+              "size": 520,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 348,
+              "size": 480,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+              "line": 278,
+              "size": 472,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 303,
+              "size": 456,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 720,
+              "size": 432,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 2357,
+              "size": 424,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 245,
+              "size": 400,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+              "line": 208,
+              "size": 400,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+              "line": 1068,
+              "size": 400,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 1348,
+              "size": 400,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 246,
+              "size": 379,
+              "count": 9
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 173,
+              "size": 362,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 2258,
+              "size": 360,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1796,
+              "size": 360,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1817,
+              "size": 360,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/context.py",
+              "line": 204,
+              "size": 352,
+              "count": 4
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 67,
+              "size": 350,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 1072,
+              "size": 348,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 334,
+              "size": 344,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 293,
+              "size": 336,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+              "line": 337,
+              "size": 336,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/context.py",
+              "line": 606,
+              "size": 328,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2175,
+              "size": 320,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3691,
+              "size": 312,
+              "count": 6
+            },
+            {
+              "file": "backend/service/infrastructure/http/windows_event_loop.py",
+              "line": 52,
+              "size": 312,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1254,
+              "size": 304,
+              "count": 3
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 296,
+              "size": 300,
+              "count": 6
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 73,
+              "size": 297,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 428,
+              "size": 288,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 167,
+              "size": 288,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 198,
+              "size": 288,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 457,
+              "size": 284,
+              "count": 3
+            },
+            {
+              "file": "backend/_benchmark_api_allocations.py",
+              "line": 54,
+              "size": 272,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 448,
+              "size": 264,
+              "count": 2
+            },
+            {
+              "file": "backend/service/infrastructure/ipc/training_telemetry.py",
+              "line": 231,
+              "size": 264,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 242,
+              "size": 256,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 291,
+              "size": 256,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 197,
+              "size": 256,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 310,
+              "size": 256,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 103,
+              "size": 256,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 1060,
+              "size": 252,
+              "count": 3
+            },
+            {
+              "file": "backend/service/application/tasks/task_service.py",
+              "line": 2665,
+              "size": 250,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/server.py",
+              "line": 238,
+              "size": 248,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+              "line": 283,
+              "size": 240,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 1339,
+              "size": 240,
+              "count": 3
+            },
+            {
+              "file": "backend/service/application/service_status_collector.py",
+              "line": 83,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/_backends/_asyncio.py",
+              "line": 1002,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 782,
+              "size": 240,
+              "count": 2
+            }
+          ]
+        },
+        "workers": {
+          "conversion": {
+            "status": "running",
+            "file_age_seconds": 1.608
+          },
+          "dataset-export": {
+            "status": "running",
+            "file_age_seconds": 0.945
+          },
+          "dataset-import": {
+            "status": "running",
+            "file_age_seconds": 0.946
+          },
+          "evaluation": {
+            "status": "running",
+            "file_age_seconds": 1.856
+          },
+          "inference": {
+            "status": "running",
+            "file_age_seconds": 1.516
+          },
+          "training": {
+            "status": "running",
+            "file_age_seconds": 1.949
+          }
+        }
+      },
+      {
+        "batch": 2,
+        "counts": {
+          "sync": 256,
+          "async": 64,
+          "status": 512,
+          "health": 256
+        },
+        "allocation": {
+          "pid": 26060,
+          "sequence": 3,
+          "snapshot": "api-26060-3.snapshot",
+          "traced_bytes": 237817,
+          "tracer_bytes": 827872,
+          "rss_mib": 575.85546875,
+          "top_allocations": [
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 1494,
+              "size": 44632,
+              "count": 509
+            },
+            {
+              "file": "<runtime>/Lib/urllib/parse.py",
+              "line": 395,
+              "size": 23824,
+              "count": 190
+            },
+            {
+              "file": "backend/service/infrastructure/object_store/object_key_layout.py",
+              "line": 69,
+              "size": 16125,
+              "count": 125
+            },
+            {
+              "file": "backend/_benchmark_api_allocations.py",
+              "line": 59,
+              "size": 12960,
+              "count": 149
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 68,
+              "size": 12550,
+              "count": 206
+            },
+            {
+              "file": "<string>",
+              "line": 1,
+              "size": 11064,
+              "count": 126
+            },
+            {
+              "file": "<runtime>/Lib/pathlib.py",
+              "line": 1013,
+              "size": 10679,
+              "count": 181
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/_core/_streams.py",
+              "line": 51,
+              "size": 6930,
+              "count": 110
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/streams/memory.py",
+              "line": 121,
+              "size": 6804,
+              "count": 108
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 251,
+              "size": 5652,
+              "count": 82
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 487,
+              "size": 4129,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 952,
+              "size": 4128,
+              "count": 66
+            },
+            {
+              "file": "backend/service/application/auth/local_auth_service.py",
+              "line": 1604,
+              "size": 3700,
+              "count": 74
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 165,
+              "size": 3306,
+              "count": 56
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 151,
+              "size": 3264,
+              "count": 51
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/type_api.py",
+              "line": 210,
+              "size": 2896,
+              "count": 26
+            },
+            {
+              "file": "backend/service/application/runtime/deployment/deployment_runtime_state_service.py",
+              "line": 421,
+              "size": 2650,
+              "count": 53
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 165,
+              "size": 2473,
+              "count": 49
+            },
+            {
+              "file": "<runtime>/Lib/tracemalloc.py",
+              "line": 502,
+              "size": 2464,
+              "count": 77
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 293,
+              "size": 2280,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/contextlib.py",
+              "line": 482,
+              "size": 2280,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/re/__init__.py",
+              "line": 186,
+              "size": 1946,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 369,
+              "size": 1152,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/ctypes/__init__.py",
+              "line": 64,
+              "size": 1136,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/email/utils.py",
+              "line": 278,
+              "size": 1096,
+              "count": 24
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1601,
+              "size": 904,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+              "line": 514,
+              "size": 864,
+              "count": 27
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 382,
+              "size": 864,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 2258,
+              "size": 840,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/fastapi/routing.py",
+              "line": 399,
+              "size": 794,
+              "count": 8
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 76,
+              "size": 779,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/fastapi/routing.py",
+              "line": 119,
+              "size": 768,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2913,
+              "size": 760,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 675,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/queue.py",
+              "line": 207,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/locks.py",
+              "line": 167,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 322,
+              "size": 720,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 5142,
+              "size": 720,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1817,
+              "size": 720,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 4668,
+              "size": 704,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 246,
+              "size": 680,
+              "count": 16
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 5318,
+              "size": 658,
+              "count": 10
+            },
+            {
+              "file": "backend/service/application/workflows/application_lifecycle.py",
+              "line": 529,
+              "size": 600,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 348,
+              "size": 600,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 743,
+              "size": 600,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 284,
+              "size": 600,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/state_changes.py",
+              "line": 137,
+              "size": 600,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/_weakrefset.py",
+              "line": 88,
+              "size": 592,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/events.py",
+              "line": 88,
+              "size": 586,
+              "count": 9
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 162,
+              "size": 523,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/event/base.py",
+              "line": 182,
+              "size": 520,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+              "line": 278,
+              "size": 480,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3946,
+              "size": 440,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 720,
+              "size": 432,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 245,
+              "size": 400,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2175,
+              "size": 400,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/selectable.py",
+              "line": 4242,
+              "size": 400,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 1348,
+              "size": 400,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 630,
+              "size": 368,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 173,
+              "size": 362,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1796,
+              "size": 360,
+              "count": 3
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 67,
+              "size": 350,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 1072,
+              "size": 348,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 334,
+              "size": 336,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+              "line": 337,
+              "size": 336,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 389,
+              "size": 336,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3158,
+              "size": 312,
+              "count": 6
+            },
+            {
+              "file": "backend/service/infrastructure/http/windows_event_loop.py",
+              "line": 52,
+              "size": 312,
+              "count": 1
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 73,
+              "size": 297,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/schema.py",
+              "line": 417,
+              "size": 288,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 428,
+              "size": 288,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 457,
+              "size": 284,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/functools.py",
+              "line": 523,
+              "size": 280,
+              "count": 3
+            },
+            {
+              "file": "backend/_benchmark_api_allocations.py",
+              "line": 54,
+              "size": 272,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 301,
+              "size": 264,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 448,
+              "size": 264,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/pathlib.py",
+              "line": 1311,
+              "size": 258,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 242,
+              "size": 256,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 368,
+              "size": 256,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 652,
+              "size": 256,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 310,
+              "size": 256,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 103,
+              "size": 256,
+              "count": 1
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 296,
+              "size": 250,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/server.py",
+              "line": 238,
+              "size": 248,
+              "count": 1
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 166,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/traversals.py",
+              "line": 254,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/base.py",
+              "line": 284,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/contextlib.py",
+              "line": 105,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 782,
+              "size": 240,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1254,
+              "size": 232,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/functools.py",
+              "line": 522,
+              "size": 232,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 381,
+              "size": 224,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 277,
+              "size": 224,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 728,
+              "size": 224,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 283,
+              "size": 216,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 282,
+              "size": 216,
+              "count": 3
+            },
+            {
+              "file": "backend/service/infrastructure/http/windows_event_loop.py",
+              "line": 34,
+              "size": 216,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/langhelpers.py",
+              "line": 1255,
+              "size": 216,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/identity.py",
+              "line": 45,
+              "size": 216,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 1048,
+              "size": 216,
+              "count": 1
+            }
+          ]
+        },
+        "workers": {
+          "conversion": {
+            "status": "running",
+            "file_age_seconds": 1.464
+          },
+          "dataset-export": {
+            "status": "running",
+            "file_age_seconds": 0.816
+          },
+          "dataset-import": {
+            "status": "running",
+            "file_age_seconds": 0.816
+          },
+          "evaluation": {
+            "status": "running",
+            "file_age_seconds": 1.743
+          },
+          "inference": {
+            "status": "running",
+            "file_age_seconds": 1.385
+          },
+          "training": {
+            "status": "running",
+            "file_age_seconds": 1.835
+          }
+        }
+      },
+      {
+        "batch": 3,
+        "counts": {
+          "sync": 256,
+          "async": 64,
+          "status": 512,
+          "health": 256
+        },
+        "allocation": {
+          "pid": 26060,
+          "sequence": 4,
+          "snapshot": "api-26060-4.snapshot",
+          "traced_bytes": 249787,
+          "tracer_bytes": 836640,
+          "rss_mib": 576.16015625,
+          "top_allocations": [
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 1494,
+              "size": 33904,
+              "count": 388
+            },
+            {
+              "file": "<runtime>/Lib/urllib/parse.py",
+              "line": 395,
+              "size": 23824,
+              "count": 190
+            },
+            {
+              "file": "backend/_benchmark_api_allocations.py",
+              "line": 59,
+              "size": 16440,
+              "count": 178
+            },
+            {
+              "file": "backend/service/infrastructure/object_store/object_key_layout.py",
+              "line": 69,
+              "size": 16125,
+              "count": 125
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 68,
+              "size": 14916,
+              "count": 249
+            },
+            {
+              "file": "<runtime>/Lib/pathlib.py",
+              "line": 1013,
+              "size": 12223,
+              "count": 207
+            },
+            {
+              "file": "<string>",
+              "line": 1,
+              "size": 11128,
+              "count": 127
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/streams/memory.py",
+              "line": 121,
+              "size": 7245,
+              "count": 115
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/anyio/_core/_streams.py",
+              "line": 51,
+              "size": 6678,
+              "count": 106
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 251,
+              "size": 5652,
+              "count": 82
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 952,
+              "size": 4264,
+              "count": 69
+            },
+            {
+              "file": "<runtime>/Lib/ctypes/__init__.py",
+              "line": 64,
+              "size": 4130,
+              "count": 22
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 487,
+              "size": 4129,
+              "count": 1
+            },
+            {
+              "file": "backend/service/application/auth/local_auth_service.py",
+              "line": 1604,
+              "size": 4000,
+              "count": 80
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 151,
+              "size": 2496,
+              "count": 39
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 165,
+              "size": 2373,
+              "count": 47
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 369,
+              "size": 2304,
+              "count": 24
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 293,
+              "size": 2280,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/contextlib.py",
+              "line": 482,
+              "size": 2280,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+              "line": 165,
+              "size": 2243,
+              "count": 38
+            },
+            {
+              "file": "backend/service/application/runtime/deployment/deployment_runtime_state_service.py",
+              "line": 421,
+              "size": 2200,
+              "count": 44
+            },
+            {
+              "file": "<runtime>/Lib/tracemalloc.py",
+              "line": 502,
+              "size": 2176,
+              "count": 68
+            },
+            {
+              "file": "<runtime>/Lib/re/__init__.py",
+              "line": 186,
+              "size": 1946,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 382,
+              "size": 1728,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/type_api.py",
+              "line": 210,
+              "size": 1400,
+              "count": 14
+            },
+            {
+              "file": "<runtime>/Lib/email/utils.py",
+              "line": 278,
+              "size": 1256,
+              "count": 28
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 322,
+              "size": 1200,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 246,
+              "size": 1059,
+              "count": 25
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/event/base.py",
+              "line": 182,
+              "size": 1040,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2913,
+              "size": 912,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 4668,
+              "size": 880,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+              "line": 514,
+              "size": 864,
+              "count": 27
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/state_changes.py",
+              "line": 137,
+              "size": 840,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 5142,
+              "size": 840,
+              "count": 7
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 162,
+              "size": 823,
+              "count": 16
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 1348,
+              "size": 800,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 5318,
+              "size": 794,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/fastapi/routing.py",
+              "line": 399,
+              "size": 794,
+              "count": 8
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 76,
+              "size": 779,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/fastapi/routing.py",
+              "line": 119,
+              "size": 768,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 675,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/queue.py",
+              "line": 207,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/locks.py",
+              "line": 167,
+              "size": 760,
+              "count": 2
+            },
+            {
+              "file": "backend/service/infrastructure/ipc/mmap_primitives.py",
+              "line": 423,
+              "size": 732,
+              "count": 15
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/events.py",
+              "line": 88,
+              "size": 727,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 284,
+              "size": 720,
+              "count": 6
+            },
+            {
+              "file": "backend/service/application/workflows/application_lifecycle.py",
+              "line": 529,
+              "size": 700,
+              "count": 14
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+              "line": 337,
+              "size": 672,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1601,
+              "size": 608,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 743,
+              "size": 600,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 2258,
+              "size": 600,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/_weakrefset.py",
+              "line": 88,
+              "size": 592,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3946,
+              "size": 528,
+              "count": 12
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 301,
+              "size": 528,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 368,
+              "size": 512,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 334,
+              "size": 496,
+              "count": 9
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/schema.py",
+              "line": 417,
+              "size": 480,
+              "count": 10
+            },
+            {
+              "file": "<runtime>/Lib/threading.py",
+              "line": 348,
+              "size": 480,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2175,
+              "size": 480,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1796,
+              "size": 480,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1817,
+              "size": 480,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1254,
+              "size": 464,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 381,
+              "size": 448,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 728,
+              "size": 448,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/windows_events.py",
+              "line": 720,
+              "size": 432,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/langhelpers.py",
+              "line": 1255,
+              "size": 432,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/identity.py",
+              "line": 45,
+              "size": 432,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/util/langhelpers.py",
+              "line": 1249,
+              "size": 416,
+              "count": 4
+            },
+            {
+              "file": "backend/service/infrastructure/queue/local_file.py",
+              "line": 994,
+              "size": 400,
+              "count": 8
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 245,
+              "size": 400,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/event/base.py",
+              "line": 197,
+              "size": 400,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/selectable.py",
+              "line": 4242,
+              "size": 400,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 3295,
+              "size": 384,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+              "line": 1883,
+              "size": 368,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+              "line": 630,
+              "size": 368,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 173,
+              "size": 362,
+              "count": 7
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 67,
+              "size": 350,
+              "count": 7
+            },
+            {
+              "file": "<runtime>/Lib/multiprocessing/connection.py",
+              "line": 1072,
+              "size": 348,
+              "count": 5
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+              "line": 291,
+              "size": 336,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 389,
+              "size": 336,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3691,
+              "size": 312,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 3158,
+              "size": 312,
+              "count": 6
+            },
+            {
+              "file": "backend/service/infrastructure/http/windows_event_loop.py",
+              "line": 52,
+              "size": 312,
+              "count": 1
+            },
+            {
+              "file": "backend/service/application/service_status.py",
+              "line": 73,
+              "size": 297,
+              "count": 1
+            },
+            {
+              "file": "backend/service/infrastructure/ipc/mmap_primitives.py",
+              "line": 443,
+              "size": 296,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/base.py",
+              "line": 673,
+              "size": 288,
+              "count": 4
+            },
+            {
+              "file": "<runtime>/Lib/weakref.py",
+              "line": 428,
+              "size": 288,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/asyncio/base_events.py",
+              "line": 457,
+              "size": 284,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/functools.py",
+              "line": 523,
+              "size": 280,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+              "line": 1643,
+              "size": 272,
+              "count": 4
+            },
+            {
+              "file": "backend/_benchmark_api_allocations.py",
+              "line": 54,
+              "size": 272,
+              "count": 2
+            },
+            {
+              "file": "<runtime>/Lib/pathlib.py",
+              "line": 404,
+              "size": 268,
+              "count": 3
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 242,
+              "size": 256,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2179,
+              "size": 256,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+              "line": 2168,
+              "size": 256,
+              "count": 6
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 310,
+              "size": 256,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/protocols/http/httptools_impl.py",
+              "line": 103,
+              "size": 256,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/uvicorn/server.py",
+              "line": 238,
+              "size": 248,
+              "count": 1
+            },
+            {
+              "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+              "line": 1272,
+              "size": 240,
+              "count": 6
+            },
+            {
+              "file": "backend/service/application/tasks/queue_outbox.py",
+              "line": 166,
+              "size": 240,
+              "count": 2
+            }
+          ]
+        },
+        "workers": {
+          "conversion": {
+            "status": "running",
+            "file_age_seconds": 1.116
+          },
+          "dataset-export": {
+            "status": "running",
+            "file_age_seconds": 0.511
+          },
+          "dataset-import": {
+            "status": "running",
+            "file_age_seconds": 0.511
+          },
+          "evaluation": {
+            "status": "running",
+            "file_age_seconds": 1.426
+          },
+          "inference": {
+            "status": "running",
+            "file_age_seconds": 1.055
+          },
+          "training": {
+            "status": "running",
+            "file_age_seconds": 1.534
+          }
+        }
+      }
+    ],
+    "errors": [],
+    "expected_result_sha256": "0c267f9903c9b24a581fd11130ad147b9290936d995c4fdf105a8d73b2ed7057",
+    "warmup": {
+      "sync": 9,
+      "async": 8,
+      "status": 16,
+      "health": 8
+    },
+    "baseline": {
+      "pid": 26060,
+      "sequence": 1,
+      "snapshot": "api-26060-1.snapshot",
+      "traced_bytes": 3884,
+      "tracer_bytes": 59120,
+      "rss_mib": 570.5078125,
+      "top_allocations": [
+        {
+          "file": "<runtime>/Lib/threading.py",
+          "line": 348,
+          "size": 360,
+          "count": 6
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+          "line": 736,
+          "size": 288,
+          "count": 1
+        },
+        {
+          "file": "backend/service/infrastructure/ipc/training_telemetry.py",
+          "line": 231,
+          "size": 264,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 840,
+          "size": 258,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/uvicorn/server.py",
+          "line": 238,
+          "size": 248,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/asyncio/events.py",
+          "line": 88,
+          "size": 232,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1049,
+          "size": 216,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1048,
+          "size": 216,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1060,
+          "size": 196,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/threading.py",
+          "line": 652,
+          "size": 192,
+          "count": 3
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1067,
+          "size": 188,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+          "line": 1494,
+          "size": 160,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/weakref.py",
+          "line": 167,
+          "size": 160,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/asyncio/base_events.py",
+          "line": 448,
+          "size": 144,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/asyncio/base_events.py",
+          "line": 782,
+          "size": 120,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1045,
+          "size": 72,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1013,
+          "size": 72,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+          "line": 514,
+          "size": 64,
+          "count": 2
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1054,
+          "size": 64,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/tracemalloc.py",
+          "line": 558,
+          "size": 56,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1014,
+          "size": 56,
+          "count": 1
+        },
+        {
+          "file": "backend/service/application/tasks/queue_outbox.py",
+          "line": 165,
+          "size": 50,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1084,
+          "size": 40,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 346,
+          "size": 40,
+          "count": 1
+        },
+        {
+          "file": "backend/service/application/workflows/trigger_sources/local_shared_mailbox_supervisor.py",
+          "line": 512,
+          "size": 32,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 404,
+          "size": 32,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 1066,
+          "size": 32,
+          "count": 1
+        },
+        {
+          "file": "<runtime>/Lib/asyncio/base_events.py",
+          "line": 1972,
+          "size": 32,
+          "count": 1
+        }
+      ]
+    }
+  },
+  "snapshot_differences": [
+    {
+      "from": "api-26060-1.snapshot",
+      "to": "api-26060-2.snapshot",
+      "total_delta_bytes": 212016,
+      "top_changes": [
+        {
+          "file": "<runtime>/Lib/urllib/parse.py",
+          "line": 395,
+          "size": 23824,
+          "size_diff": 23824,
+          "count": 190,
+          "count_diff": 190
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+          "line": 1494,
+          "size": 19152,
+          "size_diff": 18992,
+          "count": 220,
+          "count_diff": 218
+        },
+        {
+          "file": "backend/service/infrastructure/object_store/object_key_layout.py",
+          "line": 69,
+          "size": 16125,
+          "size_diff": 16125,
+          "count": 125,
+          "count_diff": 125
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 68,
+          "size": 12137,
+          "size_diff": 12137,
+          "count": 202,
+          "count_diff": 202
+        },
+        {
+          "file": "<string>",
+          "line": 1,
+          "size": 11064,
+          "size_diff": 11064,
+          "count": 126,
+          "count_diff": 126
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 1013,
+          "size": 9794,
+          "size_diff": 9794,
+          "count": 166,
+          "count_diff": 166
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/anyio/streams/memory.py",
+          "line": 121,
+          "size": 6804,
+          "size_diff": 6804,
+          "count": 108,
+          "count_diff": 108
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/anyio/_core/_streams.py",
+          "line": 51,
+          "size": 6615,
+          "size_diff": 6615,
+          "count": 105,
+          "count_diff": 105
+        },
+        {
+          "file": "<runtime>/Lib/multiprocessing/connection.py",
+          "line": 251,
+          "size": 5628,
+          "size_diff": 5628,
+          "count": 81,
+          "count_diff": 81
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+          "line": 952,
+          "size": 5621,
+          "size_diff": 5621,
+          "count": 66,
+          "count_diff": 66
+        },
+        {
+          "file": "backend/_benchmark_api_allocations.py",
+          "line": 59,
+          "size": 4984,
+          "size_diff": 4984,
+          "count": 54,
+          "count_diff": 54
+        },
+        {
+          "file": "<runtime>/Lib/asyncio/windows_events.py",
+          "line": 487,
+          "size": 4129,
+          "size_diff": 4129,
+          "count": 1,
+          "count_diff": 1
+        },
+        {
+          "file": "backend/service/application/auth/local_auth_service.py",
+          "line": 1604,
+          "size": 3850,
+          "size_diff": 3850,
+          "count": 77,
+          "count_diff": 77
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 151,
+          "size": 3200,
+          "size_diff": 3200,
+          "count": 50,
+          "count_diff": 50
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 165,
+          "size": 2776,
+          "size_diff": 2776,
+          "count": 47,
+          "count_diff": 47
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/type_api.py",
+          "line": 210,
+          "size": 2496,
+          "size_diff": 2496,
+          "count": 25,
+          "count_diff": 25
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 322,
+          "size": 2280,
+          "size_diff": 2280,
+          "count": 19,
+          "count_diff": 19
+        },
+        {
+          "file": "<runtime>/Lib/threading.py",
+          "line": 293,
+          "size": 2280,
+          "size_diff": 2280,
+          "count": 6,
+          "count_diff": 6
+        },
+        {
+          "file": "<runtime>/Lib/contextlib.py",
+          "line": 482,
+          "size": 2280,
+          "size_diff": 2280,
+          "count": 6,
+          "count_diff": 6
+        },
+        {
+          "file": "backend/service/application/tasks/queue_outbox.py",
+          "line": 165,
+          "size": 2050,
+          "size_diff": 2000,
+          "count": 41,
+          "count_diff": 40
+        },
+        {
+          "file": "backend/service/application/runtime/deployment/deployment_runtime_state_service.py",
+          "line": 421,
+          "size": 1950,
+          "size_diff": 1950,
+          "count": 39,
+          "count_diff": 39
+        },
+        {
+          "file": "<runtime>/Lib/ctypes/__init__.py",
+          "line": 64,
+          "size": 1496,
+          "size_diff": 1496,
+          "count": 5,
+          "count_diff": 5
+        },
+        {
+          "file": "<runtime>/Lib/weakref.py",
+          "line": 369,
+          "size": 1296,
+          "size_diff": 1296,
+          "count": 15,
+          "count_diff": 15
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 284,
+          "size": 1200,
+          "size_diff": 1200,
+          "count": 10,
+          "count_diff": 10
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+          "line": 957,
+          "size": 1152,
+          "size_diff": 1152,
+          "count": 16,
+          "count_diff": 16
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 301,
+          "size": 1072,
+          "size_diff": 1072,
+          "count": 11,
+          "count_diff": 11
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/context.py",
+          "line": 2786,
+          "size": 1000,
+          "size_diff": 1000,
+          "count": 25,
+          "count_diff": 25
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/schema.py",
+          "line": 417,
+          "size": 864,
+          "size_diff": 864,
+          "count": 18,
+          "count_diff": 18
+        },
+        {
+          "file": "<runtime>/Lib/weakref.py",
+          "line": 382,
+          "size": 864,
+          "size_diff": 864,
+          "count": 4,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+          "line": 514,
+          "size": 864,
+          "size_diff": 800,
+          "count": 27,
+          "count_diff": 25
+        }
+      ]
+    },
+    {
+      "from": "api-26060-2.snapshot",
+      "to": "api-26060-3.snapshot",
+      "total_delta_bytes": 21917,
+      "top_changes": [
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+          "line": 1494,
+          "size": 44632,
+          "size_diff": 25480,
+          "count": 509,
+          "count_diff": 289
+        },
+        {
+          "file": "backend/_benchmark_api_allocations.py",
+          "line": 59,
+          "size": 12960,
+          "size_diff": 7976,
+          "count": 149,
+          "count_diff": 95
+        },
+        {
+          "file": "<runtime>/Lib/tracemalloc.py",
+          "line": 502,
+          "size": 2464,
+          "size_diff": 2432,
+          "count": 77,
+          "count_diff": 76
+        },
+        {
+          "file": "<runtime>/Lib/re/__init__.py",
+          "line": 186,
+          "size": 1946,
+          "size_diff": 1946,
+          "count": 5,
+          "count_diff": 5
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 322,
+          "size": 720,
+          "size_diff": -1560,
+          "count": 6,
+          "count_diff": -13
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+          "line": 952,
+          "size": 4128,
+          "size_diff": -1493,
+          "count": 66,
+          "count_diff": 0
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/loading.py",
+          "line": 957,
+          "size": 0,
+          "size_diff": -1152,
+          "count": 0,
+          "count_diff": -16
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/context.py",
+          "line": 2786,
+          "size": 0,
+          "size_diff": -1000,
+          "count": 0,
+          "count_diff": -25
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 1013,
+          "size": 10679,
+          "size_diff": 885,
+          "count": 181,
+          "count_diff": 15
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 301,
+          "size": 264,
+          "size_diff": -808,
+          "count": 3,
+          "count_diff": -8
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+          "line": 675,
+          "size": 760,
+          "size_diff": 760,
+          "count": 2,
+          "count_diff": 2
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/cursor.py",
+          "line": 1195,
+          "size": 0,
+          "size_diff": -747,
+          "count": 0,
+          "count_diff": -10
+        },
+        {
+          "file": "backend/service/application/runtime/deployment/deployment_runtime_state_service.py",
+          "line": 421,
+          "size": 2650,
+          "size_diff": 700,
+          "count": 53,
+          "count_diff": 14
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 840,
+          "size": 0,
+          "size_diff": -648,
+          "count": 0,
+          "count_diff": -5
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/cursor.py",
+          "line": 1550,
+          "size": 0,
+          "size_diff": -616,
+          "count": 0,
+          "count_diff": -9
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+          "line": 2913,
+          "size": 760,
+          "size_diff": 608,
+          "count": 10,
+          "count_diff": 8
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 284,
+          "size": 600,
+          "size_diff": -600,
+          "count": 5,
+          "count_diff": -5
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/schema.py",
+          "line": 417,
+          "size": 288,
+          "size_diff": -576,
+          "count": 6,
+          "count_diff": -12
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+          "line": 301,
+          "size": 0,
+          "size_diff": -544,
+          "count": 0,
+          "count_diff": -5
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 165,
+          "size": 3306,
+          "size_diff": 530,
+          "count": 56,
+          "count_diff": 9
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+          "line": 4668,
+          "size": 704,
+          "size_diff": 528,
+          "count": 8,
+          "count_diff": 6
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+          "line": 5318,
+          "size": 658,
+          "size_diff": 522,
+          "count": 10,
+          "count_diff": 8
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/session.py",
+          "line": 2258,
+          "size": 840,
+          "size_diff": 480,
+          "count": 7,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 303,
+          "size": 0,
+          "size_diff": -456,
+          "count": 0,
+          "count_diff": -3
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/result.py",
+          "line": 2357,
+          "size": 0,
+          "size_diff": -424,
+          "count": 0,
+          "count_diff": -2
+        },
+        {
+          "file": "backend/service/application/tasks/queue_outbox.py",
+          "line": 165,
+          "size": 2473,
+          "size_diff": 423,
+          "count": 49,
+          "count_diff": 8
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 291,
+          "size": 176,
+          "size_diff": -416,
+          "count": 1,
+          "count_diff": -3
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 68,
+          "size": 12550,
+          "size_diff": 413,
+          "count": 206,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/type_api.py",
+          "line": 210,
+          "size": 2896,
+          "size_diff": 400,
+          "count": 26,
+          "count_diff": 1
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/selectable.py",
+          "line": 4242,
+          "size": 400,
+          "size_diff": 400,
+          "count": 1,
+          "count_diff": 1
+        }
+      ]
+    },
+    {
+      "from": "api-26060-3.snapshot",
+      "to": "api-26060-4.snapshot",
+      "total_delta_bytes": 11970,
+      "top_changes": [
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/pool/base.py",
+          "line": 1494,
+          "size": 33904,
+          "size_diff": -10728,
+          "count": 388,
+          "count_diff": -121
+        },
+        {
+          "file": "backend/_benchmark_api_allocations.py",
+          "line": 59,
+          "size": 16440,
+          "size_diff": 3480,
+          "count": 178,
+          "count_diff": 29
+        },
+        {
+          "file": "<runtime>/Lib/ctypes/__init__.py",
+          "line": 64,
+          "size": 4130,
+          "size_diff": 2994,
+          "count": 22,
+          "count_diff": 20
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 68,
+          "size": 14916,
+          "size_diff": 2366,
+          "count": 249,
+          "count_diff": 43
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 1013,
+          "size": 12223,
+          "size_diff": 1544,
+          "count": 207,
+          "count_diff": 26
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/type_api.py",
+          "line": 210,
+          "size": 1400,
+          "size_diff": -1496,
+          "count": 14,
+          "count_diff": -12
+        },
+        {
+          "file": "<runtime>/Lib/weakref.py",
+          "line": 369,
+          "size": 2304,
+          "size_diff": 1152,
+          "count": 24,
+          "count_diff": 12
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 165,
+          "size": 2243,
+          "size_diff": -1063,
+          "count": 38,
+          "count_diff": -18
+        },
+        {
+          "file": "<runtime>/Lib/weakref.py",
+          "line": 382,
+          "size": 1728,
+          "size_diff": 864,
+          "count": 8,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/orm/evaluator.py",
+          "line": 151,
+          "size": 2496,
+          "size_diff": -768,
+          "count": 39,
+          "count_diff": -12
+        },
+        {
+          "file": "backend/service/infrastructure/ipc/mmap_primitives.py",
+          "line": 423,
+          "size": 732,
+          "size_diff": 732,
+          "count": 15,
+          "count_diff": 15
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/event/base.py",
+          "line": 182,
+          "size": 1040,
+          "size_diff": 520,
+          "count": 8,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 322,
+          "size": 1200,
+          "size_diff": 480,
+          "count": 10,
+          "count_diff": 4
+        },
+        {
+          "file": "backend/service/application/runtime/deployment/deployment_runtime_state_service.py",
+          "line": 421,
+          "size": 2200,
+          "size_diff": -450,
+          "count": 44,
+          "count_diff": -9
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/anyio/streams/memory.py",
+          "line": 121,
+          "size": 7245,
+          "size_diff": 441,
+          "count": 115,
+          "count_diff": 7
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/default.py",
+          "line": 1348,
+          "size": 800,
+          "size_diff": 400,
+          "count": 2,
+          "count_diff": 1
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 246,
+          "size": 1059,
+          "size_diff": 379,
+          "count": 25,
+          "count_diff": 9
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/util/_collections.py",
+          "line": 337,
+          "size": 672,
+          "size_diff": 336,
+          "count": 4,
+          "count_diff": 2
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/elements.py",
+          "line": 3691,
+          "size": 312,
+          "size_diff": 312,
+          "count": 6,
+          "count_diff": 6
+        },
+        {
+          "file": "backend/service/application/auth/local_auth_service.py",
+          "line": 1604,
+          "size": 4000,
+          "size_diff": 300,
+          "count": 80,
+          "count_diff": 6
+        },
+        {
+          "file": "backend/service/application/tasks/queue_outbox.py",
+          "line": 162,
+          "size": 823,
+          "size_diff": 300,
+          "count": 16,
+          "count_diff": 6
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/engine/base.py",
+          "line": 1601,
+          "size": 608,
+          "size_diff": -296,
+          "count": 6,
+          "count_diff": -2
+        },
+        {
+          "file": "backend/service/infrastructure/ipc/mmap_primitives.py",
+          "line": 443,
+          "size": 296,
+          "size_diff": 296,
+          "count": 4,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/tracemalloc.py",
+          "line": 502,
+          "size": 2176,
+          "size_diff": -288,
+          "count": 68,
+          "count_diff": -9
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 404,
+          "size": 268,
+          "size_diff": 268,
+          "count": 3,
+          "count_diff": 3
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/sqlalchemy/sql/cache_key.py",
+          "line": 301,
+          "size": 528,
+          "size_diff": 264,
+          "count": 6,
+          "count_diff": 3
+        },
+        {
+          "file": "<runtime>/Lib/pathlib.py",
+          "line": 1311,
+          "size": 0,
+          "size_diff": -258,
+          "count": 0,
+          "count_diff": -1
+        },
+        {
+          "file": "<runtime>/Lib/weakref.py",
+          "line": 368,
+          "size": 512,
+          "size_diff": 256,
+          "count": 8,
+          "count_diff": 4
+        },
+        {
+          "file": "<runtime>/Lib/site-packages/anyio/_core/_streams.py",
+          "line": 51,
+          "size": 6678,
+          "size_diff": -252,
+          "count": 106,
+          "count_diff": -4
+        },
+        {
+          "file": "backend/service/infrastructure/queue/local_file.py",
+          "line": 994,
+          "size": 400,
+          "size_diff": 250,
+          "count": 8,
+          "count_diff": 5
+        }
+      ]
+    }
+  ],
+  "scope": "Fixed-count API allocation diagnosis in isolated official full stack. Tracing begins after warmup; GC runs before every snapshot. Not a latency or no-leak certification.",
+  "limitations": [
+    "Only Python allocations since warmup are traced; native allocations and pre-existing objects are not attributed.",
+    "Serial fixed counts differ from previous concurrent 10-minute load.",
+    "GC and tracing change resource behavior; no direct RSS/performance comparison with untraced runs.",
+    "Probe report objects are included in totals; last snapshot contains about 16 KiB at the probe report construction line.",
+    "Three finite batches do not prove all API workloads or long-term memory stability."
+  ],
+  "source_sha256": {
+    "app\\backend\\_benchmark_api_allocations.py": "124e71d4b80b62a93450f7f3e82b0d0fd66507f9d7095410ba516889d4d0a886",
+    "app\\backend\\service\\api\\app.py": "d8d85c731234ca4dbfe653a7e41aeed809706bf72f1d84d65dcb84fe0dec48c6",
+    "app\\backend\\service\\infrastructure\\ipc\\inference_mailbox.py": "863dfb980c5344ff3896c19f6694273fe62f73bb9ca115fb22ddad427192f70b"
+  },
+  "probe_dependencies": {
+    "sqlalchemy": "2.0.50",
+    "anyio": "4.13.0",
+    "uvicorn": "0.48.0",
+    "psutil": "7.2.2",
+    "httpx": "0.28.1"
+  },
+  "validation": {
+    "unit_tests_passed": 5,
+    "ruff": "passed",
+    "isolated_port": 15714,
+    "port_closed": true
+  }
+}

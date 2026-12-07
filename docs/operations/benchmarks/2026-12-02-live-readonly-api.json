@@ -1,0 +1,114 @@
+{
+  "status": {
+    "status": 503,
+    "bytes": 386,
+    "content_encoding": null,
+    "samples_ms": [
+      23.022,
+      8.742,
+      8.465,
+      7.39,
+      7.232,
+      10.292
+    ],
+    "warm_median_ms": 8.465
+  },
+  "projects": {
+    "status": 200,
+    "bytes": 1317,
+    "content_encoding": null,
+    "samples_ms": [
+      43.692,
+      28.414,
+      28.384,
+      31.242,
+      28.575,
+      24.238
+    ],
+    "warm_median_ms": 28.414
+  },
+  "tasks": {
+    "status": 200,
+    "bytes": 473062,
+    "content_encoding": null,
+    "samples_ms": [
+      234.826,
+      119.666,
+      103.792,
+      117.362,
+      141.903,
+      148.504
+    ],
+    "warm_median_ms": 119.666
+  },
+  "datasets": {
+    "status": 200,
+    "bytes": 24162,
+    "content_encoding": null,
+    "samples_ms": [
+      123.919,
+      126.343,
+      185.675,
+      137.071,
+      128.193,
+      149.013
+    ],
+    "warm_median_ms": 137.071
+  },
+  "apps": {
+    "status": 200,
+    "bytes": 102577,
+    "content_encoding": null,
+    "samples_ms": [
+      2908.272,
+      426.316,
+      372.693,
+      364.889,
+      437.44,
+      427.944
+    ],
+    "warm_median_ms": 426.316
+  },
+  "node_list": {
+    "status": 200,
+    "bytes": 4116092,
+    "content_encoding": null,
+    "samples_ms": [
+      258.318,
+      256.777,
+      209.877,
+      229.775,
+      265.766,
+      336.265
+    ],
+    "warm_median_ms": 256.777
+  },
+  "node_editor": {
+    "status": 200,
+    "bytes": 7300264,
+    "content_encoding": null,
+    "samples_ms": [
+      616.2,
+      599.514,
+      622.13,
+      548.351,
+      473.76,
+      559.488
+    ],
+    "warm_median_ms": 559.488
+  },
+  "services": {
+    "status": 200,
+    "bytes": 19807,
+    "content_encoding": null,
+    "samples_ms": [
+      575.228,
+      504.706,
+      424.099,
+      312.37,
+      307.324,
+      368.773
+    ],
+    "warm_median_ms": 368.773
+  }
+}

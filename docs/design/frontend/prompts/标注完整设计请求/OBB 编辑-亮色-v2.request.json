@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. 输出一张修正版完整UI，严格按以下修改，未提及内容保留。\n\n精确修正OBB编辑器：作业名改为“条形零件OBB01”，两根长条零件的类别均为bar，类别列表只保留bar蓝色。左侧对象bar 1、右侧bar 2；画布两个标签和右侧两行对象、当前对象、类别输入均对应改名。右边框由橙色改为同类蓝色。保留两根条形零件照片、旋转矩形、四角手柄、旋转控制、角度63.2°、边长和窄导航。不能出现bolt或nut文字，不改为检测框或任意四边形。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/OBB 编辑-亮色.png"
+  ],
+  "transparent_background": false
+}

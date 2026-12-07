@@ -1,0 +1,7 @@
+{
+  "prompt": "把参考图转换成暗色主题，包括中央弹窗及所有内嵌卡片均为#202322底浅色字；不得留白色弹窗。底层页面#101010，上面保留全页50%黑色模态遮罩，中央弹窗在遮罩之上。精确保留文字、按钮状态、计数、坐标、尺寸、照片，不新增元素。主按钮绿色黑字，次级按钮深灰。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-bcab3965-9c46-4791-8993-23ad41a13c3d.png"
+  ],
+  "transparent_background": false
+}

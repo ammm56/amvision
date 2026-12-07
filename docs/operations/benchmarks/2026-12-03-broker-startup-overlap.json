@@ -1,0 +1,850 @@
+{
+  "scope": "Fresh source-copy full stack with one CPU model; alternating isolated runtimes/sources, no OS cache flush. Optional closed-loop mixed load does not exercise all six generic Worker task types.",
+  "mixed_load_seconds": 0,
+  "samples": [
+    {
+      "round": 1,
+      "variant": "candidate",
+      "runner_exit_code": 0,
+      "source_sha256": "6b26eeae629e1a38055dd5315c8d04cb383bf4b888420e6064ae44a25d6aa81d",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 5.319,
+          "spawn:backend-service": 20.083,
+          "spawn:inference-daemon": 77.627,
+          "http_ready": 104.988,
+          "spawn:backend-worker:dataset-import": 117.409,
+          "spawn:backend-worker:dataset-export": 117.409,
+          "spawn:backend-worker:training": 127.499,
+          "spawn:backend-worker:conversion": 129.206,
+          "spawn:backend-worker:evaluation": 134.116,
+          "spawn:backend-worker:inference": 136.107,
+          "full_ready": 144.257
+        },
+        "peak_rss_mib": 2188.031,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.1,
+            "percent": 84.0
+          },
+          {
+            "seconds": 20.6,
+            "percent": 79.9
+          },
+          {
+            "seconds": 30.6,
+            "percent": 85.8
+          },
+          {
+            "seconds": 40.8,
+            "percent": 92.5
+          },
+          {
+            "seconds": 50.9,
+            "percent": 85.7
+          },
+          {
+            "seconds": 61.2,
+            "percent": 95.2
+          },
+          {
+            "seconds": 71.4,
+            "percent": 93.9
+          },
+          {
+            "seconds": 81.5,
+            "percent": 90.1
+          },
+          {
+            "seconds": 91.8,
+            "percent": 96.2
+          },
+          {
+            "seconds": 101.9,
+            "percent": 95.0
+          },
+          {
+            "seconds": 112.0,
+            "percent": 94.8
+          },
+          {
+            "seconds": 122.1,
+            "percent": 72.0
+          },
+          {
+            "seconds": 132.1,
+            "percent": 73.1
+          },
+          {
+            "seconds": 142.3,
+            "percent": 80.4
+          }
+        ],
+        "shutdown_seconds": 4.403,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.011,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 147.002,
+              "sync_ready_seconds": 147.061,
+              "sync_samples": [
+                {
+                  "http_ms": 196.9,
+                  "runtime_ms": 5.403,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 81.393,
+                  "runtime_ms": 6.337,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 89.523,
+                  "runtime_ms": 11.968,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 85.307,
+                  "runtime_ms": 7.117,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 92.723,
+                  "runtime_ms": 3.838,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 92.546,
+                  "runtime_ms": 7.149,
+                  "detection_count": 0
+                }
+              ],
+              "first_async_task_ms": 1227.336
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 146.104
+        }
+      }
+    },
+    {
+      "round": 1,
+      "variant": "baseline",
+      "runner_exit_code": 0,
+      "source_sha256": "3b7df1d54086c2ecbfa466454e677d0ca016a5b1d9a93c7d09c78f69a275f2c8",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 3.215,
+          "spawn:backend-service": 11.762,
+          "spawn:inference-daemon": 51.485,
+          "http_ready": 52.001,
+          "spawn:backend-worker:dataset-import": 67.992,
+          "spawn:backend-worker:dataset-export": 67.992,
+          "spawn:backend-worker:training": 73.885,
+          "spawn:backend-worker:conversion": 75.078,
+          "spawn:backend-worker:evaluation": 78.67,
+          "spawn:backend-worker:inference": 80.351,
+          "full_ready": 87.271
+        },
+        "peak_rss_mib": 2186.32,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.4,
+            "percent": 72.5
+          },
+          {
+            "seconds": 20.7,
+            "percent": 62.8
+          },
+          {
+            "seconds": 31.1,
+            "percent": 71.0
+          },
+          {
+            "seconds": 41.5,
+            "percent": 72.1
+          },
+          {
+            "seconds": 51.9,
+            "percent": 67.2
+          },
+          {
+            "seconds": 62.1,
+            "percent": 56.7
+          },
+          {
+            "seconds": 72.2,
+            "percent": 53.5
+          },
+          {
+            "seconds": 82.4,
+            "percent": 65.3
+          }
+        ],
+        "shutdown_seconds": 4.928,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.014,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 89.831,
+              "sync_ready_seconds": 89.902,
+              "sync_samples": [
+                {
+                  "http_ms": 238.561,
+                  "runtime_ms": 29.231,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 134.089,
+                  "runtime_ms": 31.266,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 112.624,
+                  "runtime_ms": 13.533,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 86.373,
+                  "runtime_ms": 8.811,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 100.102,
+                  "runtime_ms": 8.057,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 158.53,
+                  "runtime_ms": 14.558,
+                  "detection_count": 0
+                }
+              ],
+              "first_async_task_ms": 1640.945
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 89.106
+        }
+      }
+    },
+    {
+      "round": 2,
+      "variant": "baseline",
+      "runner_exit_code": 0,
+      "source_sha256": "3b7df1d54086c2ecbfa466454e677d0ca016a5b1d9a93c7d09c78f69a275f2c8",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 4.203,
+          "spawn:backend-service": 13.282,
+          "spawn:inference-daemon": 51.073,
+          "http_ready": 51.544,
+          "spawn:backend-worker:dataset-import": 61.389,
+          "spawn:backend-worker:dataset-export": 61.389,
+          "spawn:backend-worker:training": 65.797,
+          "spawn:backend-worker:conversion": 66.683,
+          "spawn:backend-worker:evaluation": 69.149,
+          "spawn:backend-worker:inference": 70.266,
+          "full_ready": 73.593
+        },
+        "peak_rss_mib": 2186.977,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.1,
+            "percent": 84.0
+          },
+          {
+            "seconds": 20.4,
+            "percent": 83.1
+          },
+          {
+            "seconds": 30.7,
+            "percent": 70.4
+          },
+          {
+            "seconds": 40.9,
+            "percent": 59.0
+          },
+          {
+            "seconds": 51.1,
+            "percent": 68.1
+          },
+          {
+            "seconds": 61.2,
+            "percent": 47.2
+          },
+          {
+            "seconds": 71.4,
+            "percent": 50.0
+          }
+        ],
+        "shutdown_seconds": 3.039,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.007,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 75.296,
+              "sync_ready_seconds": 75.317,
+              "sync_samples": [
+                {
+                  "http_ms": 150.111,
+                  "runtime_ms": 3.183,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 45.253,
+                  "runtime_ms": 2.901,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 47.395,
+                  "runtime_ms": 2.803,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 42.994,
+                  "runtime_ms": 2.583,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 40.046,
+                  "runtime_ms": 2.63,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 43.782,
+                  "runtime_ms": 3.048,
+                  "detection_count": 0
+                }
+              ],
+              "first_async_task_ms": 642.317
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 74.921
+        }
+      }
+    },
+    {
+      "round": 2,
+      "variant": "candidate",
+      "runner_exit_code": 0,
+      "source_sha256": "6b26eeae629e1a38055dd5315c8d04cb383bf4b888420e6064ae44a25d6aa81d",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.769,
+          "spawn:backend-service": 5.641,
+          "spawn:inference-daemon": 19.315,
+          "http_ready": 26.675,
+          "spawn:backend-worker:dataset-import": 29.499,
+          "spawn:backend-worker:dataset-export": 29.499,
+          "spawn:backend-worker:training": 33.484,
+          "spawn:backend-worker:conversion": 34.376,
+          "spawn:backend-worker:evaluation": 36.592,
+          "spawn:backend-worker:inference": 37.467,
+          "full_ready": 40.546
+        },
+        "peak_rss_mib": 2186.742,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.3,
+            "percent": 42.0
+          },
+          {
+            "seconds": 20.6,
+            "percent": 34.9
+          },
+          {
+            "seconds": 30.6,
+            "percent": 50.3
+          },
+          {
+            "seconds": 40.8,
+            "percent": 40.7
+          }
+        ],
+        "shutdown_seconds": 3.06,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.008,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 42.319,
+              "sync_ready_seconds": 42.344,
+              "sync_samples": [
+                {
+                  "http_ms": 110.021,
+                  "runtime_ms": 3.989,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 46.229,
+                  "runtime_ms": 3.257,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 53.151,
+                  "runtime_ms": 3.809,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 49.86,
+                  "runtime_ms": 3.404,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 46.454,
+                  "runtime_ms": 3.445,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 46.968,
+                  "runtime_ms": 2.972,
+                  "detection_count": 0
+                }
+              ],
+              "first_async_task_ms": 973.527
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 41.889
+        }
+      }
+    }
+  ],
+  "median": {
+    "baseline": {
+      "full_ready_seconds": 80.432,
+      "http_ready_seconds": 51.772499999999994,
+      "first_sync_http_ms": 194.336,
+      "first_async_task_ms": 1141.6309999999999,
+      "shutdown_seconds": 3.9835000000000003
+    },
+    "candidate": {
+      "full_ready_seconds": 92.4015,
+      "http_ready_seconds": 65.8315,
+      "first_sync_http_ms": 153.4605,
+      "first_async_task_ms": 1100.4315000000001,
+      "shutdown_seconds": 3.7314999999999996
+    }
+  },
+  "methodology": {
+    "design": "Two alternating pairs, candidate/baseline then baseline/candidate. Same explicit Python, fixed CPU test model and input, fresh isolated directories, no OS cache flush.",
+    "acceptance": "Unequal high CPU contention; no stable end-to-end speed claim. No frontend timing claim. All readiness and first-operation/exit checks must pass.",
+    "profile_scope": "One cProfile process: imports for node registry, real pack discovery/catalog merge/handler registration, plus result digest calculation. Not full API process startup; profiler overhead included.",
+    "no_deferral": "Handlers remain fully registered before HTTP ready. No work is moved into the first inference request; Broker initialization overlaps daemon startup with API catalog preparation."
+  },
+  "summary": [
+    {
+      "round": 1,
+      "variant": "candidate",
+      "full_ready_seconds": 144.257,
+      "http_ready_seconds": 104.988,
+      "daemon_spawn_seconds": 77.627,
+      "first_sync_http_ms": 196.9,
+      "first_async_task_ms": 1227.336,
+      "cpu_percent": {
+        "min": 72.0,
+        "median": 87.94999999999999,
+        "max": 96.2
+      },
+      "api_phase_completed_ms": {
+        "backend-service.load-settings": 31.0,
+        "backend-service.build-runtime": 281.0,
+        "backend-service.router-assembly": 7609.0,
+        "initialize-database-schema": 31.0,
+        "run-service-seeders": 829.0,
+        "backend-service.local-buffer-broker": 4046.0,
+        "backend-service.node-pack-catalog": 532.0,
+        "backend-service.node-handlers": 24625.0,
+        "load-service-node-catalog": 25157.0,
+        "recover-incomplete-workflow-app-versions": 93.0,
+        "migrate-legacy-workflow-app-runtime-versions": 47.0,
+        "cleanup-interrupted-workflow-runtime-inputs": 0.0,
+        "cleanup-expired-dataset-upload-drafts": 16.0,
+        "backend-service.workflow-runtime": 31.0,
+        "backend-service.trigger-sources": 16.0
+      },
+      "api_phase_events": [
+        "startup_phase_started=backend-service.load-settings",
+        "startup_phase=backend-service.load-settings elapsed_ms=31.0",
+        "startup_phase_started=backend-service.build-runtime",
+        "startup_phase=backend-service.build-runtime elapsed_ms=281.0",
+        "startup_phase_started=backend-service.router-assembly",
+        "startup_phase=backend-service.router-assembly elapsed_ms=7609.0",
+        "startup_phase_started=initialize-database-schema",
+        "startup_phase=initialize-database-schema elapsed_ms=31.0",
+        "startup_phase_started=run-service-seeders",
+        "startup_phase=run-service-seeders elapsed_ms=829.0",
+        "startup_phase_started=backend-service.local-buffer-broker",
+        "startup_phase=backend-service.local-buffer-broker elapsed_ms=4046.0",
+        "startup_phase_started=load-service-node-catalog",
+        "startup_phase_started=backend-service.node-pack-catalog",
+        "startup_phase=backend-service.node-pack-catalog elapsed_ms=532.0",
+        "startup_phase_started=backend-service.node-handlers",
+        "startup_phase=backend-service.node-handlers elapsed_ms=24625.0",
+        "startup_phase=load-service-node-catalog elapsed_ms=25157.0",
+        "startup_phase_started=recover-incomplete-workflow-app-versions",
+        "startup_phase=recover-incomplete-workflow-app-versions elapsed_ms=93.0",
+        "startup_phase_started=migrate-legacy-workflow-app-runtime-versions",
+        "startup_phase=migrate-legacy-workflow-app-runtime-versions elapsed_ms=47.0",
+        "startup_phase_started=cleanup-interrupted-workflow-runtime-inputs",
+        "startup_phase=cleanup-interrupted-workflow-runtime-inputs elapsed_ms=0.0",
+        "startup_phase_started=cleanup-expired-dataset-upload-drafts",
+        "startup_phase=cleanup-expired-dataset-upload-drafts elapsed_ms=16.0",
+        "startup_phase_started=backend-service.workflow-runtime",
+        "startup_phase=backend-service.workflow-runtime elapsed_ms=31.0",
+        "startup_phase_started=backend-service.trigger-sources",
+        "startup_phase=backend-service.trigger-sources elapsed_ms=16.0"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "baseline",
+      "full_ready_seconds": 87.271,
+      "http_ready_seconds": 52.001,
+      "daemon_spawn_seconds": 51.485,
+      "first_sync_http_ms": 238.561,
+      "first_async_task_ms": 1640.945,
+      "cpu_percent": {
+        "min": 53.5,
+        "median": 66.25,
+        "max": 72.5
+      },
+      "api_phase_completed_ms": {
+        "backend-service.load-settings": 16.0,
+        "backend-service.build-runtime": 125.0,
+        "backend-service.router-assembly": 3172.0,
+        "initialize-database-schema": 31.0,
+        "run-service-seeders": 485.0,
+        "backend-service.node-pack-catalog": 296.0,
+        "backend-service.node-handlers": 11344.0,
+        "load-service-node-catalog": 11640.0,
+        "recover-incomplete-workflow-app-versions": 47.0,
+        "migrate-legacy-workflow-app-runtime-versions": 16.0,
+        "cleanup-interrupted-workflow-runtime-inputs": 0.0,
+        "cleanup-expired-dataset-upload-drafts": 15.0,
+        "backend-service.local-buffer-broker": 2016.0,
+        "backend-service.workflow-runtime": 31.0,
+        "backend-service.trigger-sources": 15.0
+      },
+      "api_phase_events": [
+        "startup_phase_started=backend-service.load-settings",
+        "startup_phase=backend-service.load-settings elapsed_ms=16.0",
+        "startup_phase_started=backend-service.build-runtime",
+        "startup_phase=backend-service.build-runtime elapsed_ms=125.0",
+        "startup_phase_started=backend-service.router-assembly",
+        "startup_phase=backend-service.router-assembly elapsed_ms=3172.0",
+        "startup_phase_started=initialize-database-schema",
+        "startup_phase=initialize-database-schema elapsed_ms=31.0",
+        "startup_phase_started=run-service-seeders",
+        "startup_phase=run-service-seeders elapsed_ms=485.0",
+        "startup_phase_started=load-service-node-catalog",
+        "startup_phase_started=backend-service.node-pack-catalog",
+        "startup_phase=backend-service.node-pack-catalog elapsed_ms=296.0",
+        "startup_phase_started=backend-service.node-handlers",
+        "startup_phase=backend-service.node-handlers elapsed_ms=11344.0",
+        "startup_phase=load-service-node-catalog elapsed_ms=11640.0",
+        "startup_phase_started=recover-incomplete-workflow-app-versions",
+        "startup_phase=recover-incomplete-workflow-app-versions elapsed_ms=47.0",
+        "startup_phase_started=migrate-legacy-workflow-app-runtime-versions",
+        "startup_phase=migrate-legacy-workflow-app-runtime-versions elapsed_ms=16.0",
+        "startup_phase_started=cleanup-interrupted-workflow-runtime-inputs",
+        "startup_phase=cleanup-interrupted-workflow-runtime-inputs elapsed_ms=0.0",
+        "startup_phase_started=cleanup-expired-dataset-upload-drafts",
+        "startup_phase=cleanup-expired-dataset-upload-drafts elapsed_ms=15.0",
+        "startup_phase_started=backend-service.local-buffer-broker",
+        "startup_phase=backend-service.local-buffer-broker elapsed_ms=2016.0",
+        "startup_phase_started=backend-service.workflow-runtime",
+        "startup_phase=backend-service.workflow-runtime elapsed_ms=31.0",
+        "startup_phase_started=backend-service.trigger-sources",
+        "startup_phase=backend-service.trigger-sources elapsed_ms=15.0"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "baseline",
+      "full_ready_seconds": 73.593,
+      "http_ready_seconds": 51.544,
+      "daemon_spawn_seconds": 51.073,
+      "first_sync_http_ms": 150.111,
+      "first_async_task_ms": 642.317,
+      "cpu_percent": {
+        "min": 47.2,
+        "median": 68.1,
+        "max": 84.0
+      },
+      "api_phase_completed_ms": {
+        "backend-service.load-settings": 0.0,
+        "backend-service.build-runtime": 94.0,
+        "backend-service.router-assembly": 2375.0,
+        "initialize-database-schema": 16.0,
+        "run-service-seeders": 390.0,
+        "backend-service.node-pack-catalog": 235.0,
+        "backend-service.node-handlers": 10187.0,
+        "load-service-node-catalog": 10422.0,
+        "recover-incomplete-workflow-app-versions": 31.0,
+        "migrate-legacy-workflow-app-runtime-versions": 0.0,
+        "cleanup-interrupted-workflow-runtime-inputs": 0.0,
+        "cleanup-expired-dataset-upload-drafts": 16.0,
+        "backend-service.local-buffer-broker": 1422.0,
+        "backend-service.workflow-runtime": 0.0,
+        "backend-service.trigger-sources": 15.0
+      },
+      "api_phase_events": [
+        "startup_phase_started=backend-service.load-settings",
+        "startup_phase=backend-service.load-settings elapsed_ms=0.0",
+        "startup_phase_started=backend-service.build-runtime",
+        "startup_phase=backend-service.build-runtime elapsed_ms=94.0",
+        "startup_phase_started=backend-service.router-assembly",
+        "startup_phase=backend-service.router-assembly elapsed_ms=2375.0",
+        "startup_phase_started=initialize-database-schema",
+        "startup_phase=initialize-database-schema elapsed_ms=16.0",
+        "startup_phase_started=run-service-seeders",
+        "startup_phase=run-service-seeders elapsed_ms=390.0",
+        "startup_phase_started=load-service-node-catalog",
+        "startup_phase_started=backend-service.node-pack-catalog",
+        "startup_phase=backend-service.node-pack-catalog elapsed_ms=235.0",
+        "startup_phase_started=backend-service.node-handlers",
+        "startup_phase=backend-service.node-handlers elapsed_ms=10187.0",
+        "startup_phase=load-service-node-catalog elapsed_ms=10422.0",
+        "startup_phase_started=recover-incomplete-workflow-app-versions",
+        "startup_phase=recover-incomplete-workflow-app-versions elapsed_ms=31.0",
+        "startup_phase_started=migrate-legacy-workflow-app-runtime-versions",
+        "startup_phase=migrate-legacy-workflow-app-runtime-versions elapsed_ms=0.0",
+        "startup_phase_started=cleanup-interrupted-workflow-runtime-inputs",
+        "startup_phase=cleanup-interrupted-workflow-runtime-inputs elapsed_ms=0.0",
+        "startup_phase_started=cleanup-expired-dataset-upload-drafts",
+        "startup_phase=cleanup-expired-dataset-upload-drafts elapsed_ms=16.0",
+        "startup_phase_started=backend-service.local-buffer-broker",
+        "startup_phase=backend-service.local-buffer-broker elapsed_ms=1422.0",
+        "startup_phase_started=backend-service.workflow-runtime",
+        "startup_phase=backend-service.workflow-runtime elapsed_ms=0.0",
+        "startup_phase_started=backend-service.trigger-sources",
+        "startup_phase=backend-service.trigger-sources elapsed_ms=15.0"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "candidate",
+      "full_ready_seconds": 40.546,
+      "http_ready_seconds": 26.675,
+      "daemon_spawn_seconds": 19.315,
+      "first_sync_http_ms": 110.021,
+      "first_async_task_ms": 973.527,
+      "cpu_percent": {
+        "min": 34.9,
+        "median": 41.35,
+        "max": 50.3
+      },
+      "api_phase_completed_ms": {
+        "backend-service.load-settings": 0.0,
+        "backend-service.build-runtime": 47.0,
+        "backend-service.router-assembly": 1547.0,
+        "initialize-database-schema": 16.0,
+        "run-service-seeders": 266.0,
+        "backend-service.local-buffer-broker": 1000.0,
+        "backend-service.node-pack-catalog": 140.0,
+        "backend-service.node-handlers": 6719.0,
+        "load-service-node-catalog": 6859.0,
+        "recover-incomplete-workflow-app-versions": 16.0,
+        "migrate-legacy-workflow-app-runtime-versions": 0.0,
+        "cleanup-interrupted-workflow-runtime-inputs": 0.0,
+        "cleanup-expired-dataset-upload-drafts": 15.0,
+        "backend-service.workflow-runtime": 16.0,
+        "backend-service.trigger-sources": 0.0
+      },
+      "api_phase_events": [
+        "startup_phase_started=backend-service.load-settings",
+        "startup_phase=backend-service.load-settings elapsed_ms=0.0",
+        "startup_phase_started=backend-service.build-runtime",
+        "startup_phase=backend-service.build-runtime elapsed_ms=47.0",
+        "startup_phase_started=backend-service.router-assembly",
+        "startup_phase=backend-service.router-assembly elapsed_ms=1547.0",
+        "startup_phase_started=initialize-database-schema",
+        "startup_phase=initialize-database-schema elapsed_ms=16.0",
+        "startup_phase_started=run-service-seeders",
+        "startup_phase=run-service-seeders elapsed_ms=266.0",
+        "startup_phase_started=backend-service.local-buffer-broker",
+        "startup_phase=backend-service.local-buffer-broker elapsed_ms=1000.0",
+        "startup_phase_started=load-service-node-catalog",
+        "startup_phase_started=backend-service.node-pack-catalog",
+        "startup_phase=backend-service.node-pack-catalog elapsed_ms=140.0",
+        "startup_phase_started=backend-service.node-handlers",
+        "startup_phase=backend-service.node-handlers elapsed_ms=6719.0",
+        "startup_phase=load-service-node-catalog elapsed_ms=6859.0",
+        "startup_phase_started=recover-incomplete-workflow-app-versions",
+        "startup_phase=recover-incomplete-workflow-app-versions elapsed_ms=16.0",
+        "startup_phase_started=migrate-legacy-workflow-app-runtime-versions",
+        "startup_phase=migrate-legacy-workflow-app-runtime-versions elapsed_ms=0.0",
+        "startup_phase_started=cleanup-interrupted-workflow-runtime-inputs",
+        "startup_phase=cleanup-interrupted-workflow-runtime-inputs elapsed_ms=0.0",
+        "startup_phase_started=cleanup-expired-dataset-upload-drafts",
+        "startup_phase=cleanup-expired-dataset-upload-drafts elapsed_ms=15.0",
+        "startup_phase_started=backend-service.workflow-runtime",
+        "startup_phase=backend-service.workflow-runtime elapsed_ms=16.0",
+        "startup_phase_started=backend-service.trigger-sources",
+        "startup_phase=backend-service.trigger-sources elapsed_ms=0.0"
+      ]
+    }
+  ],
+  "source_changes": [
+    {
+      "path": "app/backend/service/api/app.py",
+      "baseline_sha256": "329989a1438724b97be6bd7d6266430363ce4fb41dfa7b930cf8437b19e99395",
+      "candidate_sha256": "8e063f8826208e0a08a17de1f59d1d00fc0312f4518dbae71fa5f64c7ef2c2fc"
+    },
+    {
+      "path": "app/backend/service/api/bootstrap.py",
+      "baseline_sha256": "8dd9a76af038289466371e263c145abb0ea29973538031af063f67f9db182c53",
+      "candidate_sha256": "beec94be9c242e5f5b0aacb4a9f64bc6f00680e94233f1832f960c7600c4f022"
+    },
+    {
+      "path": "launchers/full/start_amvision_full.py",
+      "baseline_sha256": "3342dd4c02e2fcfee2789075d2881954d144e99834cd535b466fe819db75051a",
+      "candidate_sha256": "56b8ede562cfee93f0e399c1750a5a4717306bd0c5a431ef3ba4d1daf74ebfc3"
+    }
+  ],
+  "profile": {
+    "total_seconds": 29.695507200000073,
+    "total_calls": 5903038,
+    "selected_functions": [
+      {
+        "path": "backend\\nodes\\local_node_pack_loader.py",
+        "function": "refresh",
+        "calls": 1,
+        "internal_seconds": 0.0022452,
+        "cumulative_seconds": 0.7107579
+      },
+      {
+        "path": "backend\\service\\application\\workflows\\runtime_registry_loader.py",
+        "function": "refresh",
+        "calls": 1,
+        "internal_seconds": 0.0010167000000000002,
+        "cumulative_seconds": 26.1608786
+      },
+      {
+        "path": "backend\\service\\application\\workflows\\runtime_registry_loader.py",
+        "function": "_register_node_pack_handlers",
+        "calls": 11,
+        "internal_seconds": 0.0012569,
+        "cumulative_seconds": 20.7114052
+      },
+      {
+        "path": "custom_nodes\\metrology3d_nodes\\backend\\entry.py",
+        "function": "<module>",
+        "calls": 1,
+        "internal_seconds": 0.00015000000000000001,
+        "cumulative_seconds": 13.710076
+      }
+    ]
+  },
+  "validation": {
+    "tests_passed": 48,
+    "ruff": "passed",
+    "full_stack_runs_completed": 4,
+    "broker_before_catalog": true,
+    "first_sync_and_async_requests": "passed for all four fresh stacks",
+    "worker_final_status": "six stopped per stack",
+    "remaining_pids": [],
+    "ports": [
+      15690,
+      15691,
+      15692,
+      15693
+    ]
+  },
+  "diagnostic_limits": [
+    "One small OpenVINO CPU model does not cover all customer models or GPU backends.",
+    "CPU scheduling contention varies between sequential runs.",
+    "Startup tests cover original 120-second readiness budgets but do not prove no timeout under arbitrary contention.",
+    "Live services were not restarted; runtime changes remain in source."
+  ]
+}

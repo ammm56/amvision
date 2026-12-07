@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. 输出一张修正版完整UI，严格按以下修改，未提及内容保留。\n\n精确修正关键点编辑器：顶部作业名改为“板件关键点01”，类型pose固定不可切换。照片矩形板左下角的第4点确实被一小段灰色遮挡材料挡住，保留推测位置的虚线空心第4点与“4（遮挡）”标签，其他3角可见、四点顺序不变。右侧只有plate 1一个对象、4行关键点，第四行遮挡选中。保留窄图标导航、样本队列、图片比例和其他工具，不添加第5个点或人体骨架。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/关键点编辑-亮色.png"
+  ],
+  "transparent_background": false
+}

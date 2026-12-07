@@ -1,0 +1,143 @@
+{
+  "measured_at": "2026-12-02T10:36:43.982990+00:00",
+  "scope": "loopback HTTP, alternating order, one warmup per variant; not browser navigation latency",
+  "rounds": 5,
+  "catalogs": {
+    "directory": {
+      "node_count": 530,
+      "group_count": 87,
+      "content_equal": true,
+      "variants": {
+        "full": {
+          "samples": [
+            {
+              "http_ms": 596.286,
+              "python_json_parse_ms": 687.57,
+              "bytes": 4116092
+            },
+            {
+              "http_ms": 315.223,
+              "python_json_parse_ms": 180.441,
+              "bytes": 4116092
+            },
+            {
+              "http_ms": 344.793,
+              "python_json_parse_ms": 156.482,
+              "bytes": 4116092
+            },
+            {
+              "http_ms": 213.834,
+              "python_json_parse_ms": 159.224,
+              "bytes": 4116092
+            },
+            {
+              "http_ms": 210.145,
+              "python_json_parse_ms": 152.7,
+              "bytes": 4116092
+            }
+          ],
+          "median_http_ms": 315.223
+        },
+        "compact": {
+          "samples": [
+            {
+              "http_ms": 126.885,
+              "python_json_parse_ms": 150.983,
+              "bytes": 2547347
+            },
+            {
+              "http_ms": 160.875,
+              "python_json_parse_ms": 86.94,
+              "bytes": 2547347
+            },
+            {
+              "http_ms": 166.538,
+              "python_json_parse_ms": 106.849,
+              "bytes": 2547347
+            },
+            {
+              "http_ms": 150.491,
+              "python_json_parse_ms": 142.106,
+              "bytes": 2547347
+            },
+            {
+              "http_ms": 232.058,
+              "python_json_parse_ms": 126.946,
+              "bytes": 2547347
+            }
+          ],
+          "median_http_ms": 160.875
+        }
+      },
+      "byte_reduction_percent": 38.11
+    },
+    "editor": {
+      "node_count": 530,
+      "group_count": 87,
+      "content_equal": true,
+      "variants": {
+        "full": {
+          "samples": [
+            {
+              "http_ms": 480.804,
+              "python_json_parse_ms": 338.213,
+              "bytes": 7300264
+            },
+            {
+              "http_ms": 479.139,
+              "python_json_parse_ms": 300.218,
+              "bytes": 7300264
+            },
+            {
+              "http_ms": 474.452,
+              "python_json_parse_ms": 395.755,
+              "bytes": 7300264
+            },
+            {
+              "http_ms": 880.754,
+              "python_json_parse_ms": 252.518,
+              "bytes": 7300264
+            },
+            {
+              "http_ms": 473.741,
+              "python_json_parse_ms": 306.854,
+              "bytes": 7300264
+            }
+          ],
+          "median_http_ms": 479.139
+        },
+        "compact": {
+          "samples": [
+            {
+              "http_ms": 353.49,
+              "python_json_parse_ms": 168.468,
+              "bytes": 4139433
+            },
+            {
+              "http_ms": 436.066,
+              "python_json_parse_ms": 132.258,
+              "bytes": 4139433
+            },
+            {
+              "http_ms": 337.882,
+              "python_json_parse_ms": 169.004,
+              "bytes": 4139433
+            },
+            {
+              "http_ms": 402.472,
+              "python_json_parse_ms": 260.592,
+              "bytes": 4139433
+            },
+            {
+              "http_ms": 531.882,
+              "python_json_parse_ms": 244.795,
+              "bytes": 4139433
+            }
+          ],
+          "median_http_ms": 402.472
+        }
+      },
+      "byte_reduction_percent": 43.3
+    }
+  }
+}

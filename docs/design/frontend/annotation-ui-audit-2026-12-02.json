@@ -1,0 +1,1576 @@
+{
+  "date": "2026-12-02",
+  "scope": "基础01–23与自动A01–A15共76张（含2张已撤下归档图），另加V01亮暗2张；不含history中的旧修订或其他产品分类",
+  "method": "静态逐图目视审查；非产品截图，未运行交互、模型或GPU验收",
+  "source_of_truth": "用户最新决定：本地模型经可选独立节点包→Workflow→Node App；用户在应用页手动启停；训练模型走原部署；标注无归档、使用版本管理",
+  "images": 78,
+  "scenes": 39,
+  "scene_priority_counts": {
+    "优化": 3,
+    "需修订": 21,
+    "必须修复": 14,
+    "撤下": 1
+  },
+  "records": [
+    {
+      "index": 1,
+      "scene_id": "01",
+      "name": "标注工作台-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/标注工作台-亮色.png",
+      "sha256": "1b64b54ccf4e72836e4aac018f30d45952648ac123536649617b115abee1d919",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "优化",
+      "shared_findings": "120=50+30+40、50=28+12+10，60/80两行合计正确；待标注明细与无目标子集清楚。类型建议中文显示，技术标识放详情；补充版本发布状态入口，不将处理完成等同已发布。",
+      "theme_findings": "主按钮白字与亮绿、继续标注绿字对比偏弱；阴影/渐变应回到纯色组件。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 2,
+      "scene_id": "01",
+      "name": "标注工作台-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/标注工作台-暗色.png",
+      "sha256": "b04c0034d0c60246a0156adc559199d6e948914615a36d3e9f4851ad36664527",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "优化",
+      "shared_findings": "120=50+30+40、50=28+12+10，60/80两行合计正确；待标注明细与无目标子集清楚。类型建议中文显示，技术标识放详情；补充版本发布状态入口，不将处理完成等同已发布。",
+      "theme_findings": "数据与亮色一致；背景有渐变，选中行底色过大，可减弱。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 3,
+      "scene_id": "02",
+      "name": "新建作业-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/新建作业-亮色-v2.png",
+      "sha256": "f35d340f0397a2a21bc4256da56882422ef12ae6fdfd108695014a42f5926878",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "120=96+24，两类颜色与快捷键一致。复制已有标注后应明确初始为待复核内容；逐张复核复选框的关闭含义不清，不能允许绕过审核直接发布。类型固定、目标数据集兼容性需体现检查。",
+      "theme_findings": "只展示向导第二步，缺来源和确认步骤的独立状态。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 4,
+      "scene_id": "02",
+      "name": "新建作业-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/新建作业-暗色-v2.png",
+      "sha256": "d56cce80d505d6d1d6c8464889672f746c29e3334c882c6961ca7a2e270b374c",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "120=96+24，两类颜色与快捷键一致。复制已有标注后应明确初始为待复核内容；逐张复核复选框的关闭含义不清，不能允许绕过审核直接发布。类型固定、目标数据集兼容性需体现检查。",
+      "theme_findings": "第三步未到达状态使用实心圆，与亮色描边不一致；类别照片保持原亮度。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 5,
+      "scene_id": "03",
+      "name": "作业样本网格-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/作业样本网格-亮色-v2.png",
+      "sha256": "a133e7377d8ef59b6f7573dbffce0058194ded22af74070f42eb5acfef7afa5e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "五项状态28+12+30+40+10=120，8张/页共15页正确。缺版本页签；顶部生成版本未区分保存标注版本与生成数据集版本，需改为固定标注版本发布路径。",
+      "theme_findings": "已选1张与卡片选择一致；批量提交需显示可提交资格和排除数。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 6,
+      "scene_id": "03",
+      "name": "作业样本网格-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/作业样本网格-暗色-v2.png",
+      "sha256": "55dd993f29e8b3b67742aaada3b151f9dcf1b148641b7a492c36470613bd8981",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "五项状态28+12+30+40+10=120，8张/页共15页正确。缺版本页签；顶部生成版本未区分保存标注版本与生成数据集版本，需改为固定标注版本发布路径。",
+      "theme_findings": "数据集与模型导航图标互换；卡片部分徽标对比不足，保持照片不随主题变化。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 7,
+      "scene_id": "04",
+      "name": "检测框编辑器-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/检测框编辑器-亮色-v2.png",
+      "sha256": "a70b00d34a3076b4b51010e700be7e6ddfc7c4dda9785bd823233e82fd0140bb",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "画布2 bolt+1 nut与对象列表3一致。草稿/待复核颜色与03不一致；对象已存在时无目标勾选必须先处理冲突；100%缩放与整张1600×1200图缩入画布的表达需校准，原图比例不可拉伸。",
+      "theme_findings": "草稿行同时出现绿/蓝，统一状态token；添加类别需受权限及规则变更约束。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 8,
+      "scene_id": "04",
+      "name": "检测框编辑器-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/检测框编辑器-暗色-v2.png",
+      "sha256": "f3c51040acd53d37e728f0665ac5e613cbd38d932ea94f3f025a80420da4592f",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "画布2 bolt+1 nut与对象列表3一致。草稿/待复核颜色与03不一致；对象已存在时无目标勾选必须先处理冲突；100%缩放与整张1600×1200图缩入画布的表达需校准，原图比例不可拉伸。",
+      "theme_findings": "照片基本保持亮度；对象行框线更重，统一选中与可编辑表达。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 9,
+      "scene_id": "05",
+      "name": "分类编辑器-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/分类编辑器-亮色-v2.png",
+      "sha256": "db383c598195c1116dd93396800fb38603e77c113bb9404c97b9da5ca79f5cc1",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "47/80、前46后48和单标签nut一致。两张草稿分别绿/黄，待复核也黄，需统一；补清除标签/撤销入口，不能将跳过当作清除。原图1920×1280与画布可见图比例需校正。",
+      "theme_findings": "已保存和提交可用逻辑合理；提交图标与04不同。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 10,
+      "scene_id": "05",
+      "name": "分类编辑器-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/分类编辑器-暗色-v2.png",
+      "sha256": "e0fafea54168572908b6ab183bf97804ea9b83d5c933d26f6ca2ffce123cb51b",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "47/80、前46后48和单标签nut一致。两张草稿分别绿/黄，待复核也黄，需统一；补清除标签/撤销入口，不能将跳过当作清除。原图1920×1280与画布可见图比例需校正。",
+      "theme_findings": "原照片未整体变暗；状态黄绿混用同亮色，需要共同修正。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 11,
+      "scene_id": "06",
+      "name": "复核与退回-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/复核与退回-亮色-v2.png",
+      "sha256": "7a73b2549647fa841d05a5e44f85077be1c18a90d070de33c6b0e3f120d653ae",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "已进入只读复核，却仍显示可用撤销/重做、无目标勾选和跳过；应禁用写操作或明确进入编辑。退回原因与对象定位一致，但缺审核的草稿修订标识。",
+      "theme_findings": "折叠导航从模型之后换了一套图标，与04不同；只读工具的禁用应统一。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 12,
+      "scene_id": "06",
+      "name": "复核与退回-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/复核与退回-暗色-v2.png",
+      "sha256": "7f5f252e277ed3d792fd074dd3942b9abffc571083abe82a48c72eb492728173",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "已进入只读复核，却仍显示可用撤销/重做、无目标勾选和跳过；应禁用写操作或明确进入编辑。退回原因与对象定位一致，但缺审核的草稿修订标识。",
+      "theme_findings": "同样保留可编辑外观；待复核仍使用蓝色，与03黄色不一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 13,
+      "scene_id": "07",
+      "name": "生成版本检查-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/生成版本检查-亮色-v2.png",
+      "sha256": "0be7a37fefbff47a72ddabeeba72bee11b980579191e01488c424f0e81c7d724",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "40=36+4，排除80=28+12+30+10，划分32+8正确。缺固定标注版本、目标数据集确认及发布来源；不得直接按可变作业生成。编辑映射后应让检查结果失效并重新校验。",
+      "theme_findings": "底部生成版本应命名生成数据集版本；缺发布中/失败/完成图。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 14,
+      "scene_id": "07",
+      "name": "生成版本检查-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/生成版本检查-暗色-v2.png",
+      "sha256": "53c2517d7d93a246e9bbba056f9982331f11b2059aea39be5b9615453b846417",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "40=36+4，排除80=28+12+30+10，划分32+8正确。缺固定标注版本、目标数据集确认及发布来源；不得直接按可变作业生成。编辑映射后应让检查结果失效并重新校验。",
+      "theme_findings": "数字与亮色一致；暗色检查摘要对比可读，仍需补版本固定信息。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 15,
+      "scene_id": "08",
+      "name": "类别与标注规则-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/类别与标注规则-亮色-v2.png",
+      "sha256": "3ae20edbc5e534068d9d6938356d42ccf19a8a043b9d9857ad183a0f4f042e9d",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "缺版本页签，样本页签误写标签样本；bolt类别蓝色而示例框绿色，示例框还包住明显阴影，与不包含投影说明相矛盾；表格说明为横线但抽屉有规则，摘要需一致。",
+      "theme_findings": "全页遮罩与抽屉层级清楚；示例需贴合对象且沿用类别色。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 16,
+      "scene_id": "08",
+      "name": "类别与标注规则-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/类别与标注规则-暗色-v2.png",
+      "sha256": "a282b19dc175b8095c60b24325379d26c5dcbdba9cd56072d3c70f83dadc2761",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "缺版本页签，样本页签误写标签样本；bolt类别蓝色而示例框绿色，示例框还包住明显阴影，与不包含投影说明相矛盾；表格说明为横线但抽屉有规则，摘要需一致。",
+      "theme_findings": "背景遮罩不明显；示例照片变成更紧的裁切，亮暗对照不一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 17,
+      "scene_id": "09",
+      "name": "多边形实例编辑-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/多边形实例编辑-亮色-v2.png",
+      "sha256": "a1f36b9ec89be0b53fef9a4381499e5e2f0c4e1dd018a488c7a026803d03d957",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "2个实例与画布一致，顶点和对象选择可对应。顶部多边形与左侧选择同时高亮，工具模式不清；实例ID像可编辑文本，应只读；补孔洞/多连通区域操作的设计证据。",
+      "theme_findings": "撤销在顶部与左工具条重复；统一导航图标和状态色。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 18,
+      "scene_id": "09",
+      "name": "多边形实例编辑-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/多边形实例编辑-暗色-v2.png",
+      "sha256": "4a6dc95b80160f089e0f022d046f14e9c8a7e616ff0ab06d88a9506f96a863a4",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "2个实例与画布一致，顶点和对象选择可对应。顶部多边形与左侧选择同时高亮，工具模式不清；实例ID像可编辑文本，应只读；补孔洞/多连通区域操作的设计证据。",
+      "theme_findings": "照片与实例数量保持一致；蓝色细轮廓在灰底上应提供描边辅助。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 19,
+      "scene_id": "10",
+      "name": "语义分割掩膜-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/语义分割掩膜-亮色-v2.png",
+      "sha256": "3f41769434e2a35453501b07e21c6e45813b76c536dd5bdb96c3a1fb0793252d",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "保存中禁用提交正确，背景/零件/缺陷与ignore入口齐全。缺陷绘在已锁零件层上，需明确语义像素互斥和锁定规则，不能暗示两个类别叠加；重复画笔大小/透明度控件需同步或合并。",
+      "theme_findings": "笔刷24px须说明原图像素尺度；无目标与已有掩膜要有冲突保护。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 20,
+      "scene_id": "10",
+      "name": "语义分割掩膜-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/语义分割掩膜-暗色-v2.png",
+      "sha256": "f5e64efe03760c1f7a17ad84183cb5e552023067ba3486037c89d08afcebff7e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "保存中禁用提交正确，背景/零件/缺陷与ignore入口齐全。缺陷绘在已锁零件层上，需明确语义像素互斥和锁定规则，不能暗示两个类别叠加；重复画笔大小/透明度控件需同步或合并。",
+      "theme_findings": "照片底板纹理与亮色不完全一致，应共用同一原图；保存中按钮出现发光渐变，改纯色禁用样式。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 21,
+      "scene_id": "11",
+      "name": "OBB 编辑-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/OBB 编辑-亮色-v2.png",
+      "sha256": "ff75ee092daf376fe033bf3705d1a54b57b6d22531f6dc5db841c1e99ebb23cc",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "优化",
+      "shared_findings": "2个条形对象和列表一致，角度63.2°两处一致。补角度基准/方向、中心坐标和四点编辑规则；统一100%缩放读数、侧栏图标与样本状态颜色。",
+      "theme_findings": "作业名与文件框间距偏小；角度标记不能遮挡拖拽手柄。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 22,
+      "scene_id": "11",
+      "name": "OBB 编辑-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/OBB 编辑-暗色-v2.png",
+      "sha256": "0b1799b8a74752fbfd6189b4d88b98a52d4470f80b512768780c9f3e3b20f112",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "优化",
+      "shared_findings": "2个条形对象和列表一致，角度63.2°两处一致。补角度基准/方向、中心坐标和四点编辑规则；统一100%缩放读数、侧栏图标与样本状态颜色。",
+      "theme_findings": "与亮色主要几何一致；输入框/对象行边界应统一现有组件。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 23,
+      "scene_id": "12",
+      "name": "关键点编辑-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/关键点编辑-亮色-v2.png",
+      "sha256": "385ca3088d335e37a68c783e60bdb718532548c3a8c5c327a48220e99b519898",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "1对象、4点、第四点遮挡和表格对应。仅显示点序未显示骨架版本和点名，需补稳定语义；矩形工具与选择工具同时高亮，缺明确关键点放置模式。",
+      "theme_findings": "第4点的遮挡示例应更明确，避免把缺孔或可见边角误作遮挡；缩放和图像比例同全局问题。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 24,
+      "scene_id": "12",
+      "name": "关键点编辑-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/关键点编辑-暗色-v2.png",
+      "sha256": "0f14771b73b187fef95e307f4a7b0c0b08579e368d89d00b437dbf6b3964673b",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "1对象、4点、第四点遮挡和表格对应。仅显示点序未显示骨架版本和点名，需补稳定语义；矩形工具与选择工具同时高亮，缺明确关键点放置模式。",
+      "theme_findings": "表格数字可读；末列紧靠边缘，需短屏下固定状态编辑布局。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 25,
+      "scene_id": "13",
+      "name": "异常与缺陷区域-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/异常与缺陷区域-亮色-v2.png",
+      "sha256": "0c35a380b93b33cfa40ab5b914eaa4d830186adeb2f1afeb6cd9e8cc797c8ba8",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "异常结论与缺陷区域1分开正确。画笔模式却显示多边形顶点手柄，且选择工具同时高亮；需要明确编辑模式。已有区域切换正常应设计确认及区域处置，不能直接清空。",
+      "theme_findings": "顶部候选接受说明与当前人工编辑无关，移到候选操作旁；类型只读建议改类型固定避免误解整个编辑器只读。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 26,
+      "scene_id": "13",
+      "name": "异常与缺陷区域-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/异常与缺陷区域-暗色-v2.png",
+      "sha256": "afd29ee9c37d1e400279dc16ea06f3b3d137e00cd5059f98a179e723e8eb3268",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "异常结论与缺陷区域1分开正确。画笔模式却显示多边形顶点手柄，且选择工具同时高亮；需要明确编辑模式。已有区域切换正常应设计确认及区域处置，不能直接清空。",
+      "theme_findings": "照片主体与亮色一致；导航图标再次换样，需要统一。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 27,
+      "scene_id": "14",
+      "name": "SAM 交互辅助-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/SAM 交互辅助-亮色-v2.png",
+      "sha256": "8d01bd6dc38a66b60be5f47e8530151f96f2acf32b892598ec09b8cd5a9ec47e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "候选1、已保存0、禁用提交及正负提示符合候选未接受状态，孔洞保留。来源仍直接选择本地权重，必须改选Node App/固定Workflow版本及运行状态；提供前往应用、结束当前辅助，后者不停止应用。未启动禁用生成候选，不能在标注页自动启动/回收。",
+      "theme_findings": "两个绿色主要动作生成/接受并列，当前有候选时突出接受；补清除/撤销提示。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 28,
+      "scene_id": "14",
+      "name": "SAM 交互辅助-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/SAM 交互辅助-暗色-v2.png",
+      "sha256": "98b56359221674346787eecd502705b42826db47d1e4644a8f29b61f61a9e344",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "候选1、已保存0、禁用提交及正负提示符合候选未接受状态，孔洞保留。来源仍直接选择本地权重，必须改选Node App/固定Workflow版本及运行状态；提供前往应用、结束当前辅助，后者不停止应用。未启动禁用生成候选，不能在标注页自动启动/回收。",
+      "theme_findings": "照片未明显全局压暗，状态徽标仍需统一；原图比例与缩放读数待校正。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 29,
+      "scene_id": "15",
+      "name": "批量预标注-亮色-v3",
+      "theme": "亮色",
+      "path": "generated/标注/批量预标注-亮色-v3.png",
+      "sha256": "77194c7c043c4476b303bfb69236a0f1b92b0712633a09000e94b7517a8ce335",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "28张、映射和阈值0.45只针对检测模型合理。部署实例版本不能像独立下拉随意改，改显示固定运行版本，切版本去部署管理；人工标注保留不应是可随手关闭的覆盖开关。补实例就绪状态和试跑/已验证配置入口。",
+      "theme_findings": "项目已部署模型路径保留；与A05配置页应合并复用，不形成两套规则。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 30,
+      "scene_id": "15",
+      "name": "批量预标注-暗色-v3",
+      "theme": "暗色",
+      "path": "generated/标注/批量预标注-暗色-v3.png",
+      "sha256": "ef1f6dd831238b8a2141c70edbe090d9e6630c55b6b91c3b20892d9c69a68d1c",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "28张、映射和阈值0.45只针对检测模型合理。部署实例版本不能像独立下拉随意改，改显示固定运行版本，切版本去部署管理；人工标注保留不应是可随手关闭的覆盖开关。补实例就绪状态和试跑/已验证配置入口。",
+      "theme_findings": "主按钮字变黑，与亮色白字不一致；照片近似一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 31,
+      "scene_id": "16",
+      "name": "批量预标注部分失败-亮色-v3",
+      "theme": "亮色",
+      "path": "generated/标注/批量预标注部分失败-亮色-v3.png",
+      "sha256": "5446b22051e2633cf0b0831b066cce6a80b1b9d5fd46a5ba35558c68f301ccdb",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "28=25+3，失败3行、每页6张共5页正确。生成的候选使用实线框，容易被当作已接受标注，改虚线/候选标签；重试3张需区分可重试超时与需修正的损坏/尺寸错误。",
+      "theme_findings": "部分失败状态表达清楚；补候选应用状态与运行标识入口。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 32,
+      "scene_id": "16",
+      "name": "批量预标注部分失败-暗色-v3",
+      "theme": "暗色",
+      "path": "generated/标注/批量预标注部分失败-暗色-v3.png",
+      "sha256": "c1b8e44a3935d3673ca8cccfa3e415fa57ca41825bd013dcb64bf01c8bb519db",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "28=25+3，失败3行、每页6张共5页正确。生成的候选使用实线框，容易被当作已接受标注，改虚线/候选标签；重试3张需区分可重试超时与需修正的损坏/尺寸错误。",
+      "theme_findings": "数值与亮色一致，进度条有文字辅助；成功绿徽标不能等同审核通过。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 33,
+      "scene_id": "17",
+      "name": "保存失败与重连-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/保存失败与重连-亮色.png",
+      "sha256": "b51f8a6b6b65ad7d4f79b743696468f12692eb224bd7c8b01038cccabd39e28f",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "保存失败、断线、未同步修改及禁用提交相互一致。下一张/跳过/返回仍显可用，须补离页保护状态与保留本地副本流程，不能只给需先处理保存提示；重试成功/冲突分流缺图。",
+      "theme_findings": "提交禁用为浅绿而06为灰，统一；蓝色重试按钮与整体普通操作色不一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 34,
+      "scene_id": "17",
+      "name": "保存失败与重连-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/保存失败与重连-暗色-v2.png",
+      "sha256": "ccb4e8f63095f045308b2c0413be9d2e1581f94419efa3f8d92e1583f491f89f",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "保存失败、断线、未同步修改及禁用提交相互一致。下一张/跳过/返回仍显可用，须补离页保护状态与保留本地副本流程，不能只给需先处理保存提示；重试成功/冲突分流缺图。",
+      "theme_findings": "禁用改灰与亮色不一致；图像内容较亮色软化，主题图必须复用同原图。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 35,
+      "scene_id": "18",
+      "name": "并发修改冲突-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/并发修改冲突-亮色-v2.png",
+      "sha256": "6a93754880511d1f8aec3068b326aa872e3d00e08e9c880024754b315bd4e12e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "本地修改和服务端修改已分栏说明。推荐项包含保存副本和重新载入，但主按钮为“查看差异”，动作含义不匹配；查看差异应无副作用，另设明确的保留副本并载入动作。补充双方修订号、修改人和时间；关闭弹窗后仍须保留冲突与未保存内容。",
+      "theme_findings": "遮罩和冲突分栏清楚；避免将本地恢复副本与正式标注版本混称。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 36,
+      "scene_id": "18",
+      "name": "并发修改冲突-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/并发修改冲突-暗色-v2.png",
+      "sha256": "3dc59f27d8b9da7cd72c0e6587bbf38a05ce8cd12b92dd5a232fcdfa59adfc14",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "本地修改和服务端修改已分栏说明。推荐项包含保存副本和重新载入，但主按钮为“查看差异”，动作含义不匹配；查看差异应无副作用，另设明确的保留副本并载入动作。补充双方修订号、修改人和时间；关闭弹窗后仍须保留冲突与未保存内容。",
+      "theme_findings": "弹窗与背景分离较弱，需增强遮罩或边界。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 37,
+      "scene_id": "19",
+      "name": "空状态-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/空状态-亮色.png",
+      "sha256": "f0f04841c63866acce66dfc86060bf1c1ef53b641f6903a45c984b99300f7056",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "优化",
+      "shared_findings": "空作业入口清楚。需保留当前项目上下文；区分真正空状态、筛选无结果、加载失败和无创建权限，不统一展示新建按钮。",
+      "theme_findings": "次级查看数据集链接颜色需统一组件规范。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 38,
+      "scene_id": "19",
+      "name": "空状态-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/空状态-暗色.png",
+      "sha256": "ef10426f827956b4982271ce26b2f0085cde511ef7e0aa27e70c90ed61d83a07",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "优化",
+      "shared_findings": "空作业入口清楚。需保留当前项目上下文；区分真正空状态、筛选无结果、加载失败和无创建权限，不统一展示新建按钮。",
+      "theme_findings": "内容与亮色一致；按钮和链接视觉层级可保留。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 39,
+      "scene_id": "20",
+      "name": "短屏编辑器-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/短屏编辑器-亮色.png",
+      "sha256": "3aa7caf2d51e6ff659c3be90eef83d04021a3c098d9c4da0c6dadb0095933aa5",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "压缩导航和底部操作条方向合理，但静态大图不能证明1366×768可用；需在原型验证底部固定、属性区滚动、键盘焦点和隐藏工具提示。适应窗口与100%同时显示易误解，缩放值应反映真实比例；有3个对象时勾选无目标应明确冲突处理。",
+      "theme_findings": "工具栏与对象数一致；避免顶部类别和右侧类别产生不一致的选中状态。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 40,
+      "scene_id": "20",
+      "name": "短屏编辑器-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/短屏编辑器-暗色.png",
+      "sha256": "852d975f9dd0bf068c7484deae82ae9a51bc2317568b0b2faeeadeda2be53c47",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "压缩导航和底部操作条方向合理，但静态大图不能证明1366×768可用；需在原型验证底部固定、属性区滚动、键盘焦点和隐藏工具提示。适应窗口与100%同时显示易误解，缩放值应反映真实比例；有3个对象时勾选无目标应明确冲突处理。",
+      "theme_findings": "样本照片亮度基本保留，可作为后续暗色基线；导航图标须与完整导航对应。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 41,
+      "scene_id": "21",
+      "name": "未标注图片导入-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/未标注图片导入-亮色.png",
+      "sha256": "893c5c78433796a5ed515c6d8a9629d86c7cfc0d98dd713144244badf40480fc",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "8张预览与120张批次计数一致。任务类型等必填尚未设置但下一步已启用：应明确这些字段归属下一步并移除当前必填，或禁用下一步并提示。补充上传中、校验失败、部分可用、重新选择文件。数据划分不应在无规则时强制预设。",
+      "theme_findings": "类别和划分禁用态与任务类型依赖较清楚。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 42,
+      "scene_id": "21",
+      "name": "未标注图片导入-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/未标注图片导入-暗色.png",
+      "sha256": "248092121dabae8e4a25e77fcb02be633d9362010b24dc28beaa04712d503595",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "8张预览与120张批次计数一致。任务类型等必填尚未设置但下一步已启用：应明确这些字段归属下一步并移除当前必填，或禁用下一步并提示。补充上传中、校验失败、部分可用、重新选择文件。数据划分不应在无规则时强制预设。",
+      "theme_findings": "类别和划分看似可用，与亮色禁用态不一致；预览照片与亮色有纹理差异，应复用同一图片资产。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 43,
+      "scene_id": "22",
+      "name": "保留来源全集生成版本-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/保留来源全集生成版本-亮色.png",
+      "sha256": "af9323e43f857adf7ee17d281535d088f9fb0b1223020ff94438d2d5f6fc3e8e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "40+1160=1200，32+928=960，8+232=240，计数正确；必须固定标注版本后生成数据集版本，不能直接读可变作业。继承来源的1160张包含作业内未通过80张，应明确继承的是旧来源标注，非新草稿。类型不能任意切换后继续发布；补充规则兼容与输出摘要检查。",
+      "theme_findings": "来源全集与仅已通过两种模式说明清楚，可保留。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 44,
+      "scene_id": "22",
+      "name": "保留来源全集生成版本-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/保留来源全集生成版本-暗色.png",
+      "sha256": "60bd27e8536d6112c3f5356dc8974f87b257f17545c56bc9f400967db46c3bbd",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "40+1160=1200，32+928=960，8+232=240，计数正确；必须固定标注版本后生成数据集版本，不能直接读可变作业。继承来源的1160张包含作业内未通过80张，应明确继承的是旧来源标注，非新草稿。类型不能任意切换后继续发布；补充规则兼容与输出摘要检查。",
+      "theme_findings": "计数与亮色一致；继承来源说明对比度偏弱，应突出其审核范围。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 45,
+      "scene_id": "23",
+      "name": "作业快照与归档-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/作业快照与归档-亮色-v2.png",
+      "sha256": "18119459c5484c51c6df9679de5a3a5552efd72e3dea310819bfc3c380bb426c",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": true,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "撤下",
+      "shared_findings": "已撤下状态正确。整页归档入口、归档状态、恢复归档流程均不再适用；保留历史文件，不作为实现依据。替换为版本列表、保存、对比和恢复草稿流程；不能仅将归档按钮更名为保存版本。",
+      "theme_findings": "作业进度合计120正确，来源快照不被静默改写原则可复用。",
+      "fix_status": "已撤出当前入口，历史保留",
+      "actual_model": null
+    },
+    {
+      "index": 46,
+      "scene_id": "23",
+      "name": "作业快照与归档-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/作业快照与归档-暗色-v2.png",
+      "sha256": "c2d99fe1dc4236d5c922902264bf400cb8cc5985b8feb19f8b0283094e639d5d",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": true,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "撤下",
+      "shared_findings": "已撤下状态正确。整页归档入口、归档状态、恢复归档流程均不再适用；保留历史文件，不作为实现依据。替换为版本列表、保存、对比和恢复草稿流程；不能仅将归档按钮更名为保存版本。",
+      "theme_findings": "与亮色相同的过期业务流程，继续排除在当前入口之外。",
+      "fix_status": "已撤出当前入口，历史保留",
+      "actual_model": null
+    },
+    {
+      "index": 47,
+      "scene_id": "A01",
+      "name": "自动标注-模型来源选择-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-模型来源选择-亮色.png",
+      "sha256": "1984c1c4bd137098196cd98c90086e6e06f0839fe085bd0d37df7db3752d72fb",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "仍直接选择SAM3/LocateAnything权重和GPU，违反最新扩展节点方案。来源仅保留项目已部署模型、本地Workflow应用；本地项选择App Runtime及固定Workflow版本、输入输出契约与就绪状态，未启动引导前往应用页手动启动。组合应引用已编排Workflow。规则应针对当前标注作业，目标数据集留在发布阶段。",
+      "theme_findings": "表格易读可复用；面积单位建议像素²，避免面积与边长混淆。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 48,
+      "scene_id": "A01",
+      "name": "自动标注-模型来源选择-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-模型来源选择-暗色.png",
+      "sha256": "74eecaf30fc3104a73e9e983d5b840f4f2e73bd7fcfa616327846c76f98786a7",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "仍直接选择SAM3/LocateAnything权重和GPU，违反最新扩展节点方案。来源仅保留项目已部署模型、本地Workflow应用；本地项选择App Runtime及固定Workflow版本、输入输出契约与就绪状态，未启动引导前往应用页手动启动。组合应引用已编排Workflow。规则应针对当前标注作业，目标数据集留在发布阶段。",
+      "theme_findings": "结构与亮色一致；不得将资产存在的可用状态等同Runtime已就绪。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 49,
+      "scene_id": "A02",
+      "name": "自动标注-SAM3 文本自动分割-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-SAM3 文本自动分割-亮色-v2.png",
+      "sha256": "a3408fddc4afba587ece90c4c936da27a0219522d448ea1090bb270034f189c1",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "删除本地权重选择，改为Workflow应用绑定及契约驱动参数。标题称试跑样本原图但图中已有彩色覆盖，应提供原图/结果开关。排除描述等参数仅在所选Workflow声明支持时显示，不能按SAM名称假定能力。",
+      "theme_findings": "模型来源文字生成失真；小批试跑按钮像禁用但无原因，须明确可用条件。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 50,
+      "scene_id": "A02",
+      "name": "自动标注-SAM3 文本自动分割-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-SAM3 文本自动分割-暗色-v2.png",
+      "sha256": "ec64b18c1f96cee895b297598b458c298422b0d9bdfdc9498eab7f95931c4689",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "删除本地权重选择，改为Workflow应用绑定及契约驱动参数。标题称试跑样本原图但图中已有彩色覆盖，应提供原图/结果开关。排除描述等参数仅在所选Workflow声明支持时显示，不能按SAM名称假定能力。",
+      "theme_findings": "上一步禁用、试跑启用与亮色不一致；输出类型可编辑外观也与亮色不同。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 51,
+      "scene_id": "A03",
+      "name": "自动标注-LocateAnything 文本定位-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-LocateAnything 文本定位-亮色-v2.png",
+      "sha256": "d772901dee9d15c94133d0148d5f936b00fe3c1cbd9c1f89b7f7487b2ef7f038",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "保留未提供对象分数的真实表达、候选不等于审核通过说明及正确120张状态合计。模型改选Workflow应用；hybrid/fast/slow等只由节点配置契约提供，平台不硬编码模型参数。试跑8张应有选择来源与只读应用版本。",
+      "theme_findings": "试跑按钮浅色似禁用，应显示具体未满足条件。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 52,
+      "scene_id": "A03",
+      "name": "自动标注-LocateAnything 文本定位-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-LocateAnything 文本定位-暗色-v2.png",
+      "sha256": "03595c7fae558b498480e518adbf3eb0f09a199d9e7e368dbbca2d8b54178e7b",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "保留未提供对象分数的真实表达、候选不等于审核通过说明及正确120张状态合计。模型改选Workflow应用；hybrid/fast/slow等只由节点配置契约提供，平台不硬编码模型参数。试跑8张应有选择来源与只读应用版本。",
+      "theme_findings": "未执行且第1张时上一张仍似可点击，与亮色不一致；保存状态使用循环箭头易误解为正在同步。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 53,
+      "scene_id": "A04",
+      "name": "自动标注-定位后分割组合-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-定位后分割组合-亮色-v2.png",
+      "sha256": "fd1d0c34618588da84063ed9f478825ea50e91c230572ca270e3453f4a8c99e3",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "组合编排应在Workflow完成，此页选择组合App及固定版本、展示只读步骤摘要和允许暴露参数，不在标注页创建第二套模型运行链。保留定位类别继承、失败转人工和已有人工标注保护。统一作业五页签。",
+      "theme_findings": "第1/8张时向前按钮似可用；6个可见缩略图需明确横向滚动余下2张。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 54,
+      "scene_id": "A04",
+      "name": "自动标注-定位后分割组合-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-定位后分割组合-暗色-v2.png",
+      "sha256": "1cd1ba94d025214d1bfa9818eba9865bddb6afa7eb6ff415a1860b801a54221d",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "组合编排应在Workflow完成，此页选择组合App及固定版本、展示只读步骤摘要和允许暴露参数，不在标注页创建第二套模型运行链。保留定位类别继承、失败转人工和已有人工标注保护。统一作业五页签。",
+      "theme_findings": "保存按钮禁用而亮色可用，需统一脏数据条件；原图纹理有变化，须复用资产。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 55,
+      "scene_id": "A05",
+      "name": "自动标注-已部署模型与类别映射-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-已部署模型与类别映射-亮色-v2.png",
+      "sha256": "9288560a19d64dcb89d58dccee192ebf65d5ebc72f0ff171384de7683fa32450",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "训练部署选择、固定v5信息、类别忽略映射、0.45阈值方向正确。链接宜为部署详情。人工标注保护不应被随意取消；明确去重阈值与作用范围。未试跑时继续批量配置是否允许需说明，变更映射应使旧试跑失效。",
+      "theme_findings": "写入草稿后待复核用勾号易被理解为已通过，可换待处理图标；需明确草稿和待复核是两个状态。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 56,
+      "scene_id": "A05",
+      "name": "自动标注-已部署模型与类别映射-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-已部署模型与类别映射-暗色-v2.png",
+      "sha256": "84d3b13f92bfe8e914873a960e725ba975e3dc1ca0aff6316bef2e9427aeba62",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "训练部署选择、固定v5信息、类别忽略映射、0.45阈值方向正确。链接宜为部署详情。人工标注保护不应被随意取消；明确去重阈值与作用范围。未试跑时继续批量配置是否允许需说明，变更映射应使旧试跑失效。",
+      "theme_findings": "继续批量配置看似禁用，与亮色不同；固定版本信息字号偏小。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 57,
+      "scene_id": "A06",
+      "name": "自动标注-小批试跑对比-亮色-v3",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-小批试跑对比-亮色-v3.png",
+      "sha256": "1070f0b59b37b9163e9009bafb30475da099104dcfb1319131e2d07376b4b546",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "双方案各3个候选、8张成功计数正确；质量未配置、耗时暂无数据表达真实。来源改为两个Workflow配置快照；试跑结果旁不应直接更改模型版本而仍保留原结果。第1/8张上一张应禁用；候选轮廓与正式标注视觉区分，统一样本页签与导航图标。",
+      "theme_findings": "修改规则禁用而暗色启用；右侧选项也存在亮暗禁用差异。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 58,
+      "scene_id": "A06",
+      "name": "自动标注-小批试跑对比-暗色-v3",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-小批试跑对比-暗色-v3.png",
+      "sha256": "ed489e8e0421efa60e2737ea9fe252facbb2b7698f9dca51931509bc8986e742",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "双方案各3个候选、8张成功计数正确；质量未配置、耗时暂无数据表达真实。来源改为两个Workflow配置快照；试跑结果旁不应直接更改模型版本而仍保留原结果。第1/8张上一张应禁用；候选轮廓与正式标注视觉区分，统一样本页签与导航图标。",
+      "theme_findings": "保留照片可见性；顶部nut色块黄色与画布橙色不一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 59,
+      "scene_id": "A07",
+      "name": "自动标注-批量运行与阶段进度-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-批量运行与阶段进度-亮色-v2.png",
+      "sha256": "66b6f4219761316a14765de4001c7367fc88fc497f11dcf1be00e333dab2d1c5",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "21/28=75%，18成功+2失败+1跳过+7未完成=28，零候选3是成功子集，计数正确。模型组合改为Workflow应用/版本/运行记录摘要；阶段来源于执行事件，不能全局显示定位完成而未处理样本仍待定位。取消只停止本标注任务派发并保留结果，不停止App；明确在途调用处理及任务完成不自动回收应用。",
+      "theme_findings": "目标数据集易与发布混淆；处理明细仅4行应有滚动或分页入口。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 60,
+      "scene_id": "A07",
+      "name": "自动标注-批量运行与阶段进度-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-批量运行与阶段进度-暗色-v2.png",
+      "sha256": "4ccd3a1151620ec82ce63ff7927d30c08f4fc51d87668448dc120628dbbecd7d",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "21/28=75%，18成功+2失败+1跳过+7未完成=28，零候选3是成功子集，计数正确。模型组合改为Workflow应用/版本/运行记录摘要；阶段来源于执行事件，不能全局显示定位完成而未处理样本仍待定位。取消只停止本标注任务派发并保留结果，不停止App；明确在途调用处理及任务完成不自动回收应用。",
+      "theme_findings": "计数一致；成功行当前阶段宜写已保存而非保存，避免仍在写入的歧义。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 61,
+      "scene_id": "A08",
+      "name": "自动标注-批量候选审阅-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-批量候选审阅-亮色-v2.png",
+      "sha256": "3d7e8a732062546dff74cf2c0b676b2ba13eea0fa4ce553f9fc5ba3246236bf2",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "24张60候选、当前3对象和虚线候选表达正确。跨24张批量接受为主按钮，需确认范围、过滤条件、冲突和人工标注保护；未勾选对象时拒绝所选应禁用，区分画布当前对象与复选选择。来源补Workflow应用版本及任务记录；缺返回作业入口。",
+      "theme_findings": "右侧bolt1高亮但复选框空容易混淆；候选删除和拒绝应统一语义。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 62,
+      "scene_id": "A08",
+      "name": "自动标注-批量候选审阅-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-批量候选审阅-暗色-v2.png",
+      "sha256": "25b5e2fc35e55c14a888034a0df4bf2b53c97189aaec6aec6668a06c907fceb5",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "24张60候选、当前3对象和虚线候选表达正确。跨24张批量接受为主按钮，需确认范围、过滤条件、冲突和人工标注保护；未勾选对象时拒绝所选应禁用，区分画布当前对象与复选选择。来源补Workflow应用版本及任务记录；缺返回作业入口。",
+      "theme_findings": "布局与亮色一致；导航图标与前面页面不同，需统一母版。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 63,
+      "scene_id": "A09",
+      "name": "自动标注-未发现目标-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-未发现目标-亮色-v2.png",
+      "sha256": "2dabc5fccf4307bcef8e9265f28cde3af8c69dd3c9e3548f02f70c57043becbf",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "正确区分模型未发现目标与人工确认无目标，并展示漏检提醒。应优先人工核查或调整配置后重跑，避免无变化重复运行成为主动作。补应用/Workflow版本，标为无目标只写草稿，后续仍需复核；工具栏与人工标注入口模式需一致。",
+      "theme_findings": "无对象时删除禁用正确。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 64,
+      "scene_id": "A09",
+      "name": "自动标注-未发现目标-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-未发现目标-暗色-v2.png",
+      "sha256": "02f9a3c4967168a27344b27ebfab96d6057206656b65e7e19a4b53f0f01ce2d3",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "正确区分模型未发现目标与人工确认无目标，并展示漏检提醒。应优先人工核查或调整配置后重跑，避免无变化重复运行成为主动作。补应用/Workflow版本，标为无目标只写草稿，后续仍需复核；工具栏与人工标注入口模式需一致。",
+      "theme_findings": "无对象时删除图标仍亮白似可用，与亮色不一致；照片尺寸/构图应与亮色相同。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 65,
+      "scene_id": "A10",
+      "name": "自动标注-部署繁忙等待-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-部署繁忙等待-亮色.png",
+      "sha256": "2178237dee1e039ecb402af8fd14f68e78c51d45a2712340c1812cd2c8516b89",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "6完成+22未完成=28正确。繁忙由自动标注任务层有界重试，应展示下次重试/截止条件，不能表达部署隐藏排队或无限等待。当前未执行不意味着没有已保存结果；预览候选用虚线或明确来源。第1/28张上一张禁用。",
+      "theme_findings": "照片可作为保留原始亮度基线；没有选中对象时删除不应可操作。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 66,
+      "scene_id": "A10",
+      "name": "自动标注-部署繁忙等待-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-部署繁忙等待-暗色.png",
+      "sha256": "19717407a6e1948b145861f74c4a3557df80779a71eed2962a74e3ed42e756b6",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "6完成+22未完成=28正确。繁忙由自动标注任务层有界重试，应展示下次重试/截止条件，不能表达部署隐藏排队或无限等待。当前未执行不意味着没有已保存结果；预览候选用虚线或明确来源。第1/28张上一张禁用。",
+      "theme_findings": "原图及缩略图背景被明显改暗，这是图像内容变更，必须替换为与亮色相同照片；模型/部署/推理导航图标错位。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 67,
+      "scene_id": "A11",
+      "name": "自动标注-来源版本变化-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-来源版本变化-亮色.png",
+      "sha256": "d76df936c6ad3a888638e64b5d0e7c3a227f2b15a66ce9911854f0ec8c20763e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "固定v5和当前v6、6完成22剩余、暂停派发方向正确。对象数（类别）实为类别数，应更名。新建运行前必须重新检查类别映射和契约，按钮应进入检查而非直接运行；默认明确仅剩余22张，旧6张结果保留来源。扩展Workflow版本变化状态，不静默重绑。",
+      "theme_findings": "详情（可复制）混合查看和复制动作，应拆分；候选框改虚线。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 68,
+      "scene_id": "A11",
+      "name": "自动标注-来源版本变化-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-来源版本变化-暗色.png",
+      "sha256": "862df5d287d686a0fc0c0bf1829ab5d192a7c579e8e5ffbd9d1bcf983f587cb2",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "固定v5和当前v6、6完成22剩余、暂停派发方向正确。对象数（类别）实为类别数，应更名。新建运行前必须重新检查类别映射和契约，按钮应进入检查而非直接运行；默认明确仅剩余22张，旧6张结果保留来源。扩展Workflow版本变化状态，不静默重绑。",
+      "theme_findings": "照片亮度保留较好；状态文字与亮色一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 69,
+      "scene_id": "A12",
+      "name": "自动标注-配置模板与运行历史-亮色-v2",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-配置模板与运行历史-亮色-v2.png",
+      "sha256": "9e9a616254612fcaa2f016f8d353eb7d3d623fff2bb806882931c27d7211ac0e",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "模板编辑生成新版本、25+3=28正确。对象数2（bolt,nut）应为类别数；缺统一五页签。模板应引用Deployment或Workflow App/版本与配置摘要；运行列表记录实际执行版本、重试父任务和接受情况。重试失败3张需要区分可重试故障，不重复接受旧候选。",
+      "theme_findings": "大型头图压缩有效信息区；日期应包含时间以区分多次运行。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 70,
+      "scene_id": "A12",
+      "name": "自动标注-配置模板与运行历史-暗色-v2",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-配置模板与运行历史-暗色-v2.png",
+      "sha256": "23eb373ca0bcf6821e5aabfc1ed4dc6ba915f3d6766a030d5df37b32556c31a8",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "模板编辑生成新版本、25+3=28正确。对象数2（bolt,nut）应为类别数；缺统一五页签。模板应引用Deployment或Workflow App/版本与配置摘要；运行列表记录实际执行版本、重试父任务和接受情况。重试失败3张需要区分可重试故障，不重复接受旧候选。",
+      "theme_findings": "Logo后半文字变黑与其他页面不一致；运行操作列较挤，需要短屏折叠菜单。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 71,
+      "scene_id": "A13",
+      "name": "自动标注-自动写入草稿后提交-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-自动写入草稿后提交-亮色.png",
+      "sha256": "77c5e49a041055a882c818927486b5ae35ecfd78e31d1b3d1d9a0a9c85ba666c",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "24张成功+4冲突=28正确；但24张缩略图可见框逐行8/9/8/9，共34，与已接受60个不一致；需同源数据或明确缩略图仅展示部分对象。待处理0不能掩盖4张冲突未解决。提交应明确提交复核，不是直接通过；撤销须展示受影响修订，禁止覆盖后续人工修改。",
+      "theme_findings": "缺样本文件名和打开大图核查入口；批量默认全选需明确范围。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 72,
+      "scene_id": "A13",
+      "name": "自动标注-自动写入草稿后提交-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-自动写入草稿后提交-暗色.png",
+      "sha256": "66a007a48a43c535369b2fe426ae0bf3fb94742ec0dfaa524b52e5a24532972a",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "24张成功+4冲突=28正确；但24张缩略图可见框逐行8/9/8/9，共34，与已接受60个不一致；需同源数据或明确缩略图仅展示部分对象。待处理0不能掩盖4张冲突未解决。提交应明确提交复核，不是直接通过；撤销须展示受影响修订，禁止覆盖后续人工修改。",
+      "theme_findings": "与亮色相同的计数冲突；照片保留亮色背景是正确方向。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 73,
+      "scene_id": "A14",
+      "name": "自动标注-辅助模型不可用-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-辅助模型不可用-亮色.png",
+      "sha256": "bd6ac13652ee1d7ed317b81285953db501081c5a137ab72f8027012e0d828d43",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "试跑禁用及诊断入口合理，但本地模型列表改为Workflow应用状态。分别覆盖未安装扩展/资产缺失/依赖不兼容/应用未启动/启动失败/契约不匹配，动作指向应用页或节点配置，不在标注页管理模型。版本号须区分包版本、Workflow版本、模型版本，不能虚构。",
+      "theme_findings": "画布已有6个框需标明是人工草稿或旧运行结果，避免误以为不可用模型刚产生结果。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 74,
+      "scene_id": "A14",
+      "name": "自动标注-辅助模型不可用-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-辅助模型不可用-暗色.png",
+      "sha256": "38728232784307734fd25424b6749cb33601e1a157b3f58034b8dbd403b421a1",
+      "actual_pixels": [
+        1717,
+        916
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "必须修复",
+      "shared_findings": "试跑禁用及诊断入口合理，但本地模型列表改为Workflow应用状态。分别覆盖未安装扩展/资产缺失/依赖不兼容/应用未启动/启动失败/契约不匹配，动作指向应用页或节点配置，不在标注页管理模型。版本号须区分包版本、Workflow版本、模型版本，不能虚构。",
+      "theme_findings": "缩略图背景随主题改变，需保持原始图像；图编辑、集成、节点图标与亮色不一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 75,
+      "scene_id": "A15",
+      "name": "自动标注-取消后继续剩余范围-亮色",
+      "theme": "亮色",
+      "path": "generated/标注/自动标注-取消后继续剩余范围-亮色.png",
+      "sha256": "83587389b647b294b2bef2ca9ba844cd4c4a9aafd622688644dbe4f693c7e343",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "10成功+2失败+16取消=28，10缩略图正确；恢复关联记录和不重复应用原则可保留。补取消中状态及在途结果落盘；继续应新建关联运行并重新检查版本、样本修订与App就绪。明确取消或完成均不停止Workflow应用，应用由用户手动管理。",
+      "theme_findings": "需增加失败原因入口和返回作业导航；成功不等于已复核，结果需注明候选/草稿。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 76,
+      "scene_id": "A15",
+      "name": "自动标注-取消后继续剩余范围-暗色",
+      "theme": "暗色",
+      "path": "generated/标注/自动标注-取消后继续剩余范围-暗色.png",
+      "sha256": "e55a38fedb785c93548713a03ffae21a6c00155dce8fa8cb0c8d3c7ae99fa7d3",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "10成功+2失败+16取消=28，10缩略图正确；恢复关联记录和不重复应用原则可保留。补取消中状态及在途结果落盘；继续应新建关联运行并重新检查版本、样本修订与App就绪。明确取消或完成均不停止Workflow应用，应用由用户手动管理。",
+      "theme_findings": "缩略图背景被改暗，违反主题不改变原图原则；保持与亮色相同照片。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 77,
+      "scene_id": "V01",
+      "name": "V01-标注版本列表-亮色",
+      "theme": "亮色",
+      "path": "generated/统一部署修订/V01-标注版本列表-亮色.png",
+      "sha256": "fe2771cb2c035ccdfea68da4294b9fd48e3946a05a4b4d24f3de59fbb7603679",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "五页签、无归档、固定快照和恢复生成新草稿方向正确；版本列表缺对象统计与当前草稿修订/未保存提示。v1关联工业零件检测v3与本作业来源v3相同，需明确这是输入来源还是发布输出，避免循环溯源。补保存版本、对比基准、恢复前自动保留版本、写入中阻止及重新复核等配套状态。",
+      "theme_findings": "行操作蓝色与暗色中性色不一致；保存按钮黑字较其他页面白字更清楚，应统一实测后的按钮规范。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    },
+    {
+      "index": 78,
+      "scene_id": "V01",
+      "name": "V01-标注版本列表-暗色",
+      "theme": "暗色",
+      "path": "generated/统一部署修订/V01-标注版本列表-暗色.png",
+      "sha256": "c3a6ed2d52812f38673c62a413e9e7ea9ea7e9aa7dfb24fb1321924947a24e35",
+      "actual_pixels": [
+        1672,
+        941
+      ],
+      "withdrawn": false,
+      "reviewed": true,
+      "review_method": "逐张目视，亮暗配对及跨页面核对",
+      "scene_priority": "需修订",
+      "shared_findings": "五页签、无归档、固定快照和恢复生成新草稿方向正确；版本列表缺对象统计与当前草稿修订/未保存提示。v1关联工业零件检测v3与本作业来源v3相同，需明确这是输入来源还是发布输出，避免循环溯源。补保存版本、对比基准、恢复前自动保留版本、写入中阻止及重新复核等配套状态。",
+      "theme_findings": "弹出菜单右侧被画布截断，须靠右对齐或自动翻转，保证生成数据集版本全文可见；Logo字色与其他暗色页不一致。",
+      "fix_status": "未修图，修订要求已记录",
+      "actual_model": null
+    }
+  ]
+}

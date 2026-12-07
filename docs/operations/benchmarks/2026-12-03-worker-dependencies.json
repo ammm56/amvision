@@ -1,0 +1,1714 @@
+{
+  "measured_at": "2026-12-02T17:40:31.556698+00:00",
+  "fixture": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\worker-dependencies-d8b93e81e05f440d82f021c589543b5f",
+  "candidate_dependencies": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\pydantic-2.14.4-r39",
+  "scope": "fresh-process official worker runtime/consumer assembly; DB initialization and empty polling outside assembly timing; no topology heartbeat, model, real task or OS-cache reset",
+  "samples": [
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 5028.373,
+      "cpu_ms": 4093.75,
+      "rss_mib": 115.848,
+      "first_empty_poll_ms": 3.489,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 5442.55,
+      "cpu_ms": 4359.375,
+      "rss_mib": 116.367,
+      "first_empty_poll_ms": 2.778,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 12479.571,
+      "cpu_ms": 10125.0,
+      "rss_mib": 221.703,
+      "first_empty_poll_ms": 112.874,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 9288.882,
+      "cpu_ms": 7625.0,
+      "rss_mib": 211.078,
+      "first_empty_poll_ms": 155.164,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 4160.632,
+      "cpu_ms": 3125.0,
+      "rss_mib": 71.02,
+      "first_empty_poll_ms": 38.442,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3361.68,
+      "cpu_ms": 2765.625,
+      "rss_mib": 71.074,
+      "first_empty_poll_ms": 29.345,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3632.839,
+      "cpu_ms": 2906.25,
+      "rss_mib": 72.43,
+      "first_empty_poll_ms": 5.63,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3552.615,
+      "cpu_ms": 3000.0,
+      "rss_mib": 72.672,
+      "first_empty_poll_ms": 7.93,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 4666.022,
+      "cpu_ms": 3171.875,
+      "rss_mib": 70.035,
+      "first_empty_poll_ms": 71.114,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 7988.646,
+      "cpu_ms": 3375.0,
+      "rss_mib": 70.066,
+      "first_empty_poll_ms": 22.956,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 6988.219,
+      "cpu_ms": 4609.375,
+      "rss_mib": 82.406,
+      "first_empty_poll_ms": 9.325,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 4426.068,
+      "cpu_ms": 3593.75,
+      "rss_mib": 82.164,
+      "first_empty_poll_ms": 9.742,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 6432.571,
+      "cpu_ms": 5078.125,
+      "rss_mib": 115.984,
+      "first_empty_poll_ms": 4.72,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 5950.432,
+      "cpu_ms": 4453.125,
+      "rss_mib": 116.121,
+      "first_empty_poll_ms": 3.056,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 8689.405,
+      "cpu_ms": 6812.5,
+      "rss_mib": 210.875,
+      "first_empty_poll_ms": 174.578,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 10068.591,
+      "cpu_ms": 8453.125,
+      "rss_mib": 221.723,
+      "first_empty_poll_ms": 125.232,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3482.547,
+      "cpu_ms": 2765.625,
+      "rss_mib": 70.984,
+      "first_empty_poll_ms": 25.232,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3498.448,
+      "cpu_ms": 2703.125,
+      "rss_mib": 71.078,
+      "first_empty_poll_ms": 18.899,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3143.734,
+      "cpu_ms": 2671.875,
+      "rss_mib": 72.633,
+      "first_empty_poll_ms": 8.434,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3399.008,
+      "cpu_ms": 2859.375,
+      "rss_mib": 72.438,
+      "first_empty_poll_ms": 5.594,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 2968.796,
+      "cpu_ms": 2500.0,
+      "rss_mib": 69.836,
+      "first_empty_poll_ms": 6.121,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 2794.023,
+      "cpu_ms": 2328.125,
+      "rss_mib": 69.777,
+      "first_empty_poll_ms": 6.488,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 4477.922,
+      "cpu_ms": 3765.625,
+      "rss_mib": 82.016,
+      "first_empty_poll_ms": 5.452,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 5586.465,
+      "cpu_ms": 3656.25,
+      "rss_mib": 82.219,
+      "first_empty_poll_ms": 34.276,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 7632.781,
+      "cpu_ms": 5062.5,
+      "rss_mib": 116.176,
+      "first_empty_poll_ms": 5.259,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 6921.325,
+      "cpu_ms": 5359.375,
+      "rss_mib": 116.438,
+      "first_empty_poll_ms": 5.514,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 12983.034,
+      "cpu_ms": 10734.375,
+      "rss_mib": 221.523,
+      "first_empty_poll_ms": 206.054,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 11050.045,
+      "cpu_ms": 8687.5,
+      "rss_mib": 210.414,
+      "first_empty_poll_ms": 177.621,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3725.991,
+      "cpu_ms": 2984.375,
+      "rss_mib": 71.332,
+      "first_empty_poll_ms": 35.444,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3837.375,
+      "cpu_ms": 3078.125,
+      "rss_mib": 71.48,
+      "first_empty_poll_ms": 23.716,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 4173.772,
+      "cpu_ms": 3328.125,
+      "rss_mib": 72.176,
+      "first_empty_poll_ms": 10.823,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3685.954,
+      "cpu_ms": 3031.25,
+      "rss_mib": 72.34,
+      "first_empty_poll_ms": 11.463,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 3755.692,
+      "cpu_ms": 2921.875,
+      "rss_mib": 70.176,
+      "first_empty_poll_ms": 9.09,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 3593.133,
+      "cpu_ms": 2890.625,
+      "rss_mib": 70.043,
+      "first_empty_poll_ms": 13.476,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 4871.493,
+      "cpu_ms": 4203.125,
+      "rss_mib": 82.34,
+      "first_empty_poll_ms": 6.706,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 5050.536,
+      "cpu_ms": 4250.0,
+      "rss_mib": 82.305,
+      "first_empty_poll_ms": 6.789,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 6016.066,
+      "cpu_ms": 4625.0,
+      "rss_mib": 115.453,
+      "first_empty_poll_ms": 3.909,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 6694.552,
+      "cpu_ms": 4906.25,
+      "rss_mib": 115.645,
+      "first_empty_poll_ms": 2.576,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 8906.374,
+      "cpu_ms": 7578.125,
+      "rss_mib": 211.195,
+      "first_empty_poll_ms": 132.953,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 10248.191,
+      "cpu_ms": 8890.625,
+      "rss_mib": 221.766,
+      "first_empty_poll_ms": 118.841,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3259.285,
+      "cpu_ms": 2625.0,
+      "rss_mib": 71.188,
+      "first_empty_poll_ms": 28.884,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3852.985,
+      "cpu_ms": 3234.375,
+      "rss_mib": 71.199,
+      "first_empty_poll_ms": 28.7,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3503.416,
+      "cpu_ms": 3031.25,
+      "rss_mib": 72.461,
+      "first_empty_poll_ms": 10.661,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 3530.726,
+      "cpu_ms": 2765.625,
+      "rss_mib": 72.547,
+      "first_empty_poll_ms": 11.321,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 3674.727,
+      "cpu_ms": 2937.5,
+      "rss_mib": 70.18,
+      "first_empty_poll_ms": 10.328,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 3534.663,
+      "cpu_ms": 2859.375,
+      "rss_mib": 70.184,
+      "first_empty_poll_ms": 7.585,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 4967.528,
+      "cpu_ms": 4171.875,
+      "rss_mib": 82.219,
+      "first_empty_poll_ms": 10.291,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 4468.172,
+      "cpu_ms": 3593.75,
+      "rss_mib": 82.266,
+      "first_empty_poll_ms": 4.467,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 4297.716,
+      "cpu_ms": 3500.0,
+      "rss_mib": 116.09,
+      "first_empty_poll_ms": 2.444,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-import",
+      "elapsed_ms": 4745.78,
+      "cpu_ms": 3906.25,
+      "rss_mib": 116.258,
+      "first_empty_poll_ms": 4.078,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "dataset-import"
+      ],
+      "consumer_classes": [
+        "backend.workers.datasets.dataset_import_queue_worker.DatasetImportQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 9455.925,
+      "cpu_ms": 8109.375,
+      "rss_mib": 221.48,
+      "first_empty_poll_ms": 84.799,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 7128.544,
+      "cpu_ms": 5906.25,
+      "rss_mib": 210.66,
+      "first_empty_poll_ms": 119.844,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "variant": "candidate"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 3011.803,
+      "cpu_ms": 2515.625,
+      "rss_mib": 71.293,
+      "first_empty_poll_ms": 29.421,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "profile": "training",
+      "elapsed_ms": 7281.649,
+      "cpu_ms": 3281.25,
+      "rss_mib": 71.176,
+      "first_empty_poll_ms": 83.134,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-training",
+        "yolov8-training",
+        "yolo11-training",
+        "yolo26-training",
+        "rfdetr-training",
+        "classification-training",
+        "segmentation-training",
+        "pose-training",
+        "obb-training"
+      ],
+      "consumer_classes": [
+        "backend.workers.training.yolox_training_queue_worker.YoloXTrainingQueueWorker",
+        "backend.workers.training.yolov8_training_queue_worker.YoloV8TrainingQueueWorker",
+        "backend.workers.training.yolo11_training_queue_worker.Yolo11TrainingQueueWorker",
+        "backend.workers.training.yolo26_training_queue_worker.Yolo26TrainingQueueWorker",
+        "backend.workers.training.rfdetr_training_queue_worker.RfdetrTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ClassificationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.SegmentationTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.PoseTrainingQueueWorker",
+        "backend.workers.training.yolo_training_queue_worker.ObbTrainingQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "variant": "candidate"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 5084.516,
+      "cpu_ms": 3703.125,
+      "rss_mib": 72.27,
+      "first_empty_poll_ms": 9.306,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "profile": "conversion",
+      "elapsed_ms": 4031.026,
+      "cpu_ms": 3390.625,
+      "rss_mib": 72.359,
+      "first_empty_poll_ms": 10.262,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "yolox-conversion",
+        "yolov8-conversion",
+        "yolo11-conversion",
+        "yolo26-conversion",
+        "rfdetr-conversion"
+      ],
+      "consumer_classes": [
+        "backend.workers.conversion.yolox_conversion_queue_worker.YoloXConversionQueueWorker",
+        "backend.workers.conversion.yolov8_conversion_queue_worker.YoloV8ConversionQueueWorker",
+        "backend.workers.conversion.yolo11_conversion_queue_worker.Yolo11ConversionQueueWorker",
+        "backend.workers.conversion.yolo26_conversion_queue_worker.Yolo26ConversionQueueWorker",
+        "backend.workers.conversion.rfdetr_conversion_queue_worker.RfdetrConversionQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "variant": "candidate"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 3523.664,
+      "cpu_ms": 2921.875,
+      "rss_mib": 69.812,
+      "first_empty_poll_ms": 6.064,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "profile": "evaluation",
+      "elapsed_ms": 3412.734,
+      "cpu_ms": 2843.75,
+      "rss_mib": 70.047,
+      "first_empty_poll_ms": 9.607,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-evaluation",
+        "classification-evaluation",
+        "segmentation-evaluation",
+        "pose-evaluation",
+        "obb-evaluation",
+        "dense-model-evaluation"
+      ],
+      "consumer_classes": [
+        "backend.workers.evaluation.model_evaluation_queue_worker.DetectionEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ClassificationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.SegmentationEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.PoseEvaluationQueueWorker",
+        "backend.workers.evaluation.model_evaluation_queue_worker.ObbEvaluationQueueWorker",
+        "backend.workers.evaluation.dense_evaluation_worker.DenseEvaluationQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "variant": "candidate"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 4303.376,
+      "cpu_ms": 3531.25,
+      "rss_mib": 82.418,
+      "first_empty_poll_ms": 7.947,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "profile": "inference",
+      "elapsed_ms": 3754.535,
+      "cpu_ms": 3250.0,
+      "rss_mib": 82.27,
+      "first_empty_poll_ms": 7.904,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "detection-inference",
+        "classification-inference",
+        "segmentation-inference",
+        "pose-inference",
+        "obb-inference"
+      ],
+      "consumer_classes": [
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker",
+        "backend.workers.inference.inference_queue_worker.InferenceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "variant": "candidate"
+    }
+  ],
+  "medians": {
+    "dataset-import": {
+      "current": {
+        "elapsed_ms": 5950.432,
+        "cpu_ms": 4453.125,
+        "rss_mib": 116.09,
+        "first_empty_poll_ms": 3.056
+      },
+      "candidate": {
+        "elapsed_ms": 6016.066,
+        "cpu_ms": 4625.0,
+        "rss_mib": 116.258,
+        "first_empty_poll_ms": 4.078
+      }
+    },
+    "dataset-export": {
+      "current": {
+        "elapsed_ms": 10248.191,
+        "cpu_ms": 8890.625,
+        "rss_mib": 221.703,
+        "first_empty_poll_ms": 118.841
+      },
+      "candidate": {
+        "elapsed_ms": 8906.374,
+        "cpu_ms": 7578.125,
+        "rss_mib": 210.875,
+        "first_empty_poll_ms": 155.164
+      }
+    },
+    "training": {
+      "current": {
+        "elapsed_ms": 3725.991,
+        "cpu_ms": 2984.375,
+        "rss_mib": 71.199,
+        "first_empty_poll_ms": 29.421
+      },
+      "candidate": {
+        "elapsed_ms": 3482.547,
+        "cpu_ms": 2765.625,
+        "rss_mib": 71.176,
+        "first_empty_poll_ms": 28.884
+      }
+    },
+    "conversion": {
+      "current": {
+        "elapsed_ms": 3632.839,
+        "cpu_ms": 2906.25,
+        "rss_mib": 72.43,
+        "first_empty_poll_ms": 9.306
+      },
+      "candidate": {
+        "elapsed_ms": 3552.615,
+        "cpu_ms": 3031.25,
+        "rss_mib": 72.461,
+        "first_empty_poll_ms": 10.262
+      }
+    },
+    "evaluation": {
+      "current": {
+        "elapsed_ms": 3534.663,
+        "cpu_ms": 2921.875,
+        "rss_mib": 70.035,
+        "first_empty_poll_ms": 7.585
+      },
+      "candidate": {
+        "elapsed_ms": 3593.133,
+        "cpu_ms": 2890.625,
+        "rss_mib": 70.047,
+        "first_empty_poll_ms": 10.328
+      }
+    },
+    "inference": {
+      "current": {
+        "elapsed_ms": 4871.493,
+        "cpu_ms": 3656.25,
+        "rss_mib": 82.34,
+        "first_empty_poll_ms": 7.947
+      },
+      "candidate": {
+        "elapsed_ms": 4477.922,
+        "cpu_ms": 3765.625,
+        "rss_mib": 82.219,
+        "first_empty_poll_ms": 7.904
+      }
+    }
+  }
+}

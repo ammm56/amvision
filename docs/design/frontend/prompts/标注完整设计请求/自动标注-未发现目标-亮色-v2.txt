@@ -1,0 +1,1 @@
+Edit the supplied UI image with exact text substitutions only. 保留原有亮色主题、图片、布局、所有状态。只修正文案：上方“模型：detection”改为不可编辑“类型：detection”；右侧“模型名称”值改“LocateAnything-3B”，右侧“来源”值改“本地辅助模型”。来源数据集仍工业零件检测v3。其余照片、0候选、未发现目标及三个处置按钮不变。

@@ -1,0 +1,376 @@
+{
+  "measured_at": "2026-12-02T17:14:16.977120+00:00",
+  "scope": "fresh API processes and databases; real custom nodes; isolated 64 MiB Broker; OS caches uncontrolled; no daemon, workers, deployments or frontend",
+  "fixture": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\api-startup-caf69bcdc7204283b119714df7de0ee7",
+  "profile_imports": true,
+  "samples": [
+    {
+      "ready_ms": 42559.45,
+      "shutdown_ms": 3827.755,
+      "pid": 11324,
+      "port": 51056,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 78.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 5563.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 125.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 359.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 6250.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 31.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1719.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 16.0
+        }
+      ],
+      "top_import_self": [
+        {
+          "module": "backend.contracts.workflows.measurement_resources",
+          "self_us": 3875887,
+          "cumulative_us": 3875887
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflows.measurement_resources",
+          "self_us": 2667050,
+          "cumulative_us": 6552418
+        },
+        {
+          "module": "backend.contracts.workflows.point_cloud_assets",
+          "self_us": 1228835,
+          "cumulative_us": 5782393
+        },
+        {
+          "module": "backend.contracts.workflows.boundary3d_observations",
+          "self_us": 818054,
+          "cumulative_us": 836607
+        },
+        {
+          "module": "backend.contracts.workflows.measurement3d_evidence",
+          "self_us": 754906,
+          "cumulative_us": 965668
+        },
+        {
+          "module": "backend.contracts.workflows.dimension3d_evidence",
+          "self_us": 731338,
+          "cumulative_us": 776351
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflows.cloud_resource_transfers",
+          "self_us": 730028,
+          "cumulative_us": 730028
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflow_runtime.runs",
+          "self_us": 433201,
+          "cumulative_us": 434435
+        },
+        {
+          "module": "backend.contracts.workflows.relation3d_assets",
+          "self_us": 355005,
+          "cumulative_us": 355005
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.detection_training_tasks.create",
+          "self_us": 354246,
+          "cumulative_us": 354246
+        },
+        {
+          "module": "backend.contracts.workflows.arc3d_evidence",
+          "self_us": 261394,
+          "cumulative_us": 261394
+        },
+        {
+          "module": "fastapi.openapi.models",
+          "self_us": 254928,
+          "cumulative_us": 365746
+        },
+        {
+          "module": "numpy.f2py.rules",
+          "self_us": 253432,
+          "cumulative_us": 257046
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.datasets.router",
+          "self_us": 247206,
+          "cumulative_us": 2303236
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.detection_training_tasks.router",
+          "self_us": 244748,
+          "cumulative_us": 686638
+        },
+        {
+          "module": "backend.service.api.bootstrap",
+          "self_us": 228939,
+          "cumulative_us": 9698099
+        },
+        {
+          "module": "backend.contracts.workflows.point_cloud_runtime",
+          "self_us": 174554,
+          "cumulative_us": 1257567
+        },
+        {
+          "module": "backend.contracts.datasets.sample_media",
+          "self_us": 151558,
+          "cumulative_us": 151558
+        },
+        {
+          "module": "sqlalchemy.util.compat",
+          "self_us": 132041,
+          "cumulative_us": 132041
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.datasets.catalog",
+          "self_us": 124281,
+          "cumulative_us": 127643
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflows.applications",
+          "self_us": 123368,
+          "cumulative_us": 255361
+        },
+        {
+          "module": "backend.contracts.workflows.relation3d_evidence",
+          "self_us": 121470,
+          "cumulative_us": 176617
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflows.schemas",
+          "self_us": 121122,
+          "cumulative_us": 121122
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflow_runtime.router",
+          "self_us": 120262,
+          "cumulative_us": 689073
+        },
+        {
+          "module": "backend.contracts.workflows.measurement3d_directional",
+          "self_us": 113804,
+          "cumulative_us": 206142
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.segmentation_deployments.router",
+          "self_us": 107921,
+          "cumulative_us": 134781
+        },
+        {
+          "module": "backend.contracts.workflows.pose3d_operations",
+          "self_us": 106823,
+          "cumulative_us": 219020
+        },
+        {
+          "module": "backend.contracts.workflows.runtime",
+          "self_us": 104178,
+          "cumulative_us": 105884
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.projects.router",
+          "self_us": 102560,
+          "cumulative_us": 224295
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.training_parameter_schemas",
+          "self_us": 95347,
+          "cumulative_us": 95347
+        }
+      ],
+      "top_import_cumulative": [
+        {
+          "module": "backend.service.api.rest.router",
+          "self_us": 816,
+          "cumulative_us": 15676448
+        },
+        {
+          "module": "backend.service.api.rest.v1.router",
+          "self_us": 6235,
+          "cumulative_us": 15674792
+        },
+        {
+          "module": "backend.service.api.bootstrap",
+          "self_us": 228939,
+          "cumulative_us": 9698099
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflows.router",
+          "self_us": 2109,
+          "cumulative_us": 7801579
+        },
+        {
+          "module": "backend.service.application.auth.default_local_auth_seeder",
+          "self_us": 2036,
+          "cumulative_us": 7667208
+        },
+        {
+          "module": "backend.service.application.auth.local_auth_service",
+          "self_us": 25394,
+          "cumulative_us": 7663486
+        },
+        {
+          "module": "backend.service.settings",
+          "self_us": 67804,
+          "cumulative_us": 6661545
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.workflows.measurement_resources",
+          "self_us": 2667050,
+          "cumulative_us": 6552418
+        },
+        {
+          "module": "backend.service.application.workflows.point_cloud.execution_policy",
+          "self_us": 7334,
+          "cumulative_us": 5795864
+        },
+        {
+          "module": "backend.service.application.workflows.documents.cloud_resource_blobs",
+          "self_us": 3172,
+          "cumulative_us": 5785565
+        },
+        {
+          "module": "backend.contracts.workflows.point_cloud_assets",
+          "self_us": 1228835,
+          "cumulative_us": 5782393
+        },
+        {
+          "module": "backend.contracts.workflows.measurement_resources",
+          "self_us": 3875887,
+          "cumulative_us": 3875887
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.datasets.router",
+          "self_us": 247206,
+          "cumulative_us": 2303236
+        },
+        {
+          "module": "backend.service.api.rest.v1.routes.datasets.exports",
+          "self_us": 42029,
+          "cumulative_us": 1864088
+        },
+        {
+          "module": "backend.service.application.datasets.tasks",
+          "self_us": 875,
+          "cumulative_us": 1633146
+        },
+        {
+          "module": "backend.service.application.datasets.tasks.imports",
+          "self_us": 506,
+          "cumulative_us": 1630426
+        },
+        {
+          "module": "backend.service.application.datasets.imports",
+          "self_us": 721,
+          "cumulative_us": 1629920
+        },
+        {
+          "module": "backend.service.application.datasets.imports.service",
+          "self_us": 3828,
+          "cumulative_us": 1620910
+        },
+        {
+          "module": "backend.service.application.datasets.imports.formats.voc_segmentation",
+          "self_us": 4813,
+          "cumulative_us": 1511632
+        },
+        {
+          "module": "scipy.optimize",
+          "self_us": 3106,
+          "cumulative_us": 1506820
+        },
+        {
+          "module": "backend.contracts.workflows.point_cloud_runtime",
+          "self_us": 174554,
+          "cumulative_us": 1257567
+        },
+        {
+          "module": "backend.contracts.workflows.measurement3d_evidence",
+          "self_us": 754906,
+          "cumulative_us": 965668
+        },
+        {
+          "module": "fastapi",
+          "self_us": 4080,
+          "cumulative_us": 947049
+        },
+        {
+          "module": "fastapi.applications",
+          "self_us": 6429,
+          "cumulative_us": 932587
+        },
+        {
+          "module": "scipy.optimize._optimize",
+          "self_us": 5567,
+          "cumulative_us": 917837
+        },
+        {
+          "module": "fastapi.routing",
+          "self_us": 7326,
+          "cumulative_us": 880358
+        },
+        {
+          "module": "backend.contracts.workflows.boundary3d_observations",
+          "self_us": 818054,
+          "cumulative_us": 836607
+        },
+        {
+          "module": "backend.nodes.local_node_pack_loader",
+          "self_us": 2798,
+          "cumulative_us": 788255
+        },
+        {
+          "module": "backend.contracts.workflows.dimension3d_evidence",
+          "self_us": 731338,
+          "cumulative_us": 776351
+        },
+        {
+          "module": "fastapi.params",
+          "self_us": 10322,
+          "cumulative_us": 750230
+        }
+      ]
+    }
+  ],
+  "median_ready_ms": 42559.45
+}

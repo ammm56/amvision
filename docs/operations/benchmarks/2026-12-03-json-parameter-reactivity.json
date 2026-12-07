@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-03",
+  "round": 52,
+  "source_sha256": {
+    "before": "8a341cae9030b112cbfd03a4466196eb18ca221ddd13cc432749680a7c3a8f2d",
+    "after": "18900aac85d566335851afa6000247751bc75e4eaae122e74d13f2bc386c2e0c"
+  },
+  "reactivity_regression": {
+    "nodes": 500,
+    "baseline_initial_synchronous_effect_reads": 125250,
+    "candidate_initial_synchronous_effect_reads": 500,
+    "candidate_total_reads_after_editing_one_field": 501,
+    "note": "Synchronous Vue effects, not DOM renders or measured browser speedup; assertion passed in candidate regression suite."
+  },
+  "verification": {
+    "tests": 29,
+    "full_vue_typecheck_exit": 0,
+    "production_build_exit": 0,
+    "production_build_reported_seconds": 8.46,
+    "existing_chunk_size_warning": true,
+    "diff_check_exit": 0
+  },
+  "browser": {
+    "url": "http://127.0.0.1:15682/workflows/graph/apps/benchmark-json-500",
+    "title": "amvision",
+    "real_api_and_production_build": true,
+    "fixtures": [
+      5,
+      500
+    ],
+    "node_type": "core.logic.coalesce",
+    "invalid_json_save": "blocked with visible error; pending retained",
+    "valid_json_save": "first node index=42 persisted; other four nodes unchanged",
+    "large_graph_dom": {
+      "nodes": 500,
+      "textareas": 500,
+      "first_value": {
+        "index": 0
+      },
+      "last_value": {
+        "index": 499
+      },
+      "saved": true,
+      "vite_error_overlays": 0
+    },
+    "console_warnings": [],
+    "console_errors": [],
+    "screenshot_inspected": true,
+    "temporary_tab_closed": true,
+    "timing_comparison": "not measured in this round"
+  },
+  "shutdown": {
+    "api_exit_code": 0,
+    "port_15682_closed": true,
+    "live_services_restarted": false,
+    "cleanup": "not retried after prior automatic approval rejection"
+  },
+  "logs": {
+    "baseline-test.log": {
+      "sha256": "05ea41e69f9cc7a0c8c643d6d6b59251b4c558fd6708ad6c57eef5703095ea6f",
+      "tail": [
+        "       |                                                            ^",
+        "    141|       expect(Object.keys(drafts.value)).toHaveLength(0)",
+        "    142|       expect(parameters.hasPendingNodeParameterDrafts()).toBe(false)",
+        "",
+        "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯",
+        "",
+        "",
+        " Test Files  1 failed (1)",
+        "      Tests  1 failed | 21 skipped (22)",
+        "   Start at  16:08:04",
+        "   Duration  18.71s (transform 1.41s, setup 1.35s, import 423ms, tests 1.12s, environment 13.53s)",
+        ""
+      ]
+    },
+    "candidate-tests.log": {
+      "sha256": "dde3c807cf9bef0a5e8d4b421f8d3f489ed0a117feb3b78a55a54ee49e9e5be6",
+      "tail": [
+        "",
+        " RUN  v4.1.11 W:/workspace/codex/python/amvision",
+        "",
+        "",
+        " Test Files  4 passed (4)",
+        "      Tests  29 passed (29)",
+        "   Start at  16:09:23",
+        "   Duration  7.78s (transform 7.28s, setup 2.98s, import 9.21s, tests 233ms, environment 9.59s)",
+        ""
+      ]
+    },
+    "typecheck.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tail": []
+    },
+    "build.log": {
+      "sha256": "c164122d591c2f4d4be291b6aada8e200d0747dbd84565f9552bd298904c3441",
+      "tail": [
+        ".tmp/performance/json-drafts-r52/frontend/assets/ja-JP-rlr8ediO.js                                    169.78 kB │ gzip:  49.38 kB",
+        ".tmp/performance/json-drafts-r52/frontend/assets/vendor-vue-_Df0wDtS.js                               199.76 kB │ gzip:  72.99 kB",
+        ".tmp/performance/json-drafts-r52/frontend/assets/index-C-3zY5Ze.js                                    200.99 kB │ gzip:  65.07 kB",
+        ".tmp/performance/json-drafts-r52/frontend/assets/WorkflowEditorPage-Cm4g4Euu.js                       399.49 kB │ gzip: 109.88 kB",
+        ".tmp/performance/json-drafts-r52/frontend/assets/renderer-CZsabgvN.js                                 641.20 kB │ gzip: 163.72 kB",
+        "",
+        "✓ built in 8.46s",
+        "[plugin builtin:vite-reporter] ",
+        "(!) Some chunks are larger than 500 kB after minification. Consider:",
+        "- Using dynamic import() to code-split the application",
+        "- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting",
+        "- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit."
+      ]
+    },
+    "api.log": {
+      "sha256": "87bb2b72b9e36442c6ea49306ab33c159b514bf7cddb1b02df13937d064135b3",
+      "tail": [
+        "startup_phase=migrate-legacy-workflow-app-runtime-versions elapsed_ms=16.0",
+        "startup_phase=cleanup-interrupted-workflow-runtime-inputs elapsed_ms=0.0",
+        "startup_phase=cleanup-expired-dataset-upload-drafts elapsed_ms=0.0",
+        "startup_phase=backend-service.local-buffer-broker elapsed_ms=1438.0",
+        "startup_phase=backend-service.workflow-runtime elapsed_ms=0.0",
+        "startup_phase=backend-service.trigger-sources elapsed_ms=0.0",
+        "INFO:     Application startup complete.",
+        "INFO:     Uvicorn running on http://127.0.0.1:15682 (Press CTRL+C to quit)",
+        "INFO:     Shutting down",
+        "INFO:     Waiting for application shutdown.",
+        "INFO:     Application shutdown complete.",
+        "INFO:     Finished server process [17184]"
+      ]
+    }
+  }
+}

@@ -1,0 +1,238 @@
+{
+  "samples": 5000,
+  "rounds": 5,
+  "results": [
+    {
+      "occupied": 0,
+      "descriptor_count": 128,
+      "measurements": {
+        "full_headers": [
+          {
+            "cpu_us": 125.0,
+            "wall_us": 128.30144
+          },
+          {
+            "cpu_us": 137.5,
+            "wall_us": 141.23254
+          },
+          {
+            "cpu_us": 109.375,
+            "wall_us": 108.31219999999999
+          },
+          {
+            "cpu_us": 100.0,
+            "wall_us": 101.06110000000001
+          },
+          {
+            "cpu_us": 106.25,
+            "wall_us": 106.92926
+          }
+        ],
+        "state_candidates": [
+          {
+            "cpu_us": 9.375,
+            "wall_us": 8.7569
+          },
+          {
+            "cpu_us": 9.375,
+            "wall_us": 7.74326
+          },
+          {
+            "cpu_us": 6.25,
+            "wall_us": 6.019819999999999
+          },
+          {
+            "cpu_us": 3.125,
+            "wall_us": 5.49688
+          },
+          {
+            "cpu_us": 6.25,
+            "wall_us": 5.64828
+          }
+        ]
+      },
+      "median_cpu_us": {
+        "full_headers": 109.375,
+        "state_candidates": 6.25
+      },
+      "median_wall_us": {
+        "full_headers": 108.31219999999999,
+        "state_candidates": 6.019819999999999
+      }
+    },
+    {
+      "occupied": 1,
+      "descriptor_count": 128,
+      "measurements": {
+        "full_headers": [
+          {
+            "cpu_us": 115.625,
+            "wall_us": 120.53228
+          },
+          {
+            "cpu_us": 118.75,
+            "wall_us": 117.64412
+          },
+          {
+            "cpu_us": 96.875,
+            "wall_us": 97.83358
+          },
+          {
+            "cpu_us": 96.875,
+            "wall_us": 99.0739
+          },
+          {
+            "cpu_us": 106.25,
+            "wall_us": 105.21452000000001
+          }
+        ],
+        "state_candidates": [
+          {
+            "cpu_us": 12.5,
+            "wall_us": 13.92208
+          },
+          {
+            "cpu_us": 18.75,
+            "wall_us": 16.31216
+          },
+          {
+            "cpu_us": 9.375,
+            "wall_us": 10.753639999999999
+          },
+          {
+            "cpu_us": 15.625,
+            "wall_us": 12.7068
+          },
+          {
+            "cpu_us": 12.5,
+            "wall_us": 12.581100000000001
+          }
+        ]
+      },
+      "median_cpu_us": {
+        "full_headers": 106.25,
+        "state_candidates": 12.5
+      },
+      "median_wall_us": {
+        "full_headers": 105.21452000000001,
+        "state_candidates": 12.7068
+      }
+    },
+    {
+      "occupied": 16,
+      "descriptor_count": 128,
+      "measurements": {
+        "full_headers": [
+          {
+            "cpu_us": 115.625,
+            "wall_us": 114.07366
+          },
+          {
+            "cpu_us": 115.625,
+            "wall_us": 114.5991
+          },
+          {
+            "cpu_us": 112.5,
+            "wall_us": 112.20682000000001
+          },
+          {
+            "cpu_us": 146.875,
+            "wall_us": 148.8504
+          },
+          {
+            "cpu_us": 128.125,
+            "wall_us": 127.44211999999999
+          }
+        ],
+        "state_candidates": [
+          {
+            "cpu_us": 34.375,
+            "wall_us": 37.03678
+          },
+          {
+            "cpu_us": 40.625,
+            "wall_us": 38.948519999999995
+          },
+          {
+            "cpu_us": 37.5,
+            "wall_us": 37.36146
+          },
+          {
+            "cpu_us": 59.375,
+            "wall_us": 72.64189999999999
+          },
+          {
+            "cpu_us": 43.75,
+            "wall_us": 43.30022
+          }
+        ]
+      },
+      "median_cpu_us": {
+        "full_headers": 115.625,
+        "state_candidates": 40.625
+      },
+      "median_wall_us": {
+        "full_headers": 114.5991,
+        "state_candidates": 38.948519999999995
+      }
+    },
+    {
+      "occupied": 128,
+      "descriptor_count": 128,
+      "measurements": {
+        "full_headers": [
+          {
+            "cpu_us": 240.625,
+            "wall_us": 254.78457999999998
+          },
+          {
+            "cpu_us": 243.75,
+            "wall_us": 250.71929999999998
+          },
+          {
+            "cpu_us": 206.25,
+            "wall_us": 207.84832
+          },
+          {
+            "cpu_us": 256.25,
+            "wall_us": 274.82820000000004
+          },
+          {
+            "cpu_us": 200.0,
+            "wall_us": 198.81006
+          }
+        ],
+        "state_candidates": [
+          {
+            "cpu_us": 231.25,
+            "wall_us": 236.12528
+          },
+          {
+            "cpu_us": 337.5,
+            "wall_us": 385.61464
+          },
+          {
+            "cpu_us": 221.875,
+            "wall_us": 229.68789999999998
+          },
+          {
+            "cpu_us": 234.375,
+            "wall_us": 233.27146
+          },
+          {
+            "cpu_us": 225.0,
+            "wall_us": 224.79632
+          }
+        ]
+      },
+      "median_cpu_us": {
+        "full_headers": 240.625,
+        "state_candidates": 231.25
+      },
+      "median_wall_us": {
+        "full_headers": 250.71929999999998,
+        "state_candidates": 233.27146
+      }
+    }
+  ]
+}

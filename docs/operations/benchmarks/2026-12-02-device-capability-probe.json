@@ -1,0 +1,64 @@
+{
+  "scope": "fresh interpreter availability probe only; excludes lease UUID resolution, model loading and full service startup; OS caches not cleared",
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:16:45) [MSC v.1942 64 bit (AMD64)]",
+  "samples": {
+    "legacy": [
+      {
+        "available": true,
+        "probe_ms": 4101.438,
+        "rss_mib": 518.57,
+        "rss_delta_mib": 497.605,
+        "torch_loaded": true
+      },
+      {
+        "available": true,
+        "probe_ms": 3955.792,
+        "rss_mib": 518.648,
+        "rss_delta_mib": 497.754,
+        "torch_loaded": true
+      },
+      {
+        "available": true,
+        "probe_ms": 3962.294,
+        "rss_mib": 518.852,
+        "rss_delta_mib": 497.957,
+        "torch_loaded": true
+      }
+    ],
+    "system-first": [
+      {
+        "available": true,
+        "probe_ms": 87.49,
+        "rss_mib": 21.0,
+        "rss_delta_mib": 0.309,
+        "torch_loaded": false
+      },
+      {
+        "available": true,
+        "probe_ms": 87.777,
+        "rss_mib": 21.172,
+        "rss_delta_mib": 0.277,
+        "torch_loaded": false
+      },
+      {
+        "available": true,
+        "probe_ms": 105.392,
+        "rss_mib": 20.988,
+        "rss_delta_mib": 0.305,
+        "torch_loaded": false
+      }
+    ]
+  },
+  "medians": {
+    "legacy": {
+      "probe_ms": 3962.294,
+      "rss_mib": 518.648,
+      "rss_delta_mib": 497.754
+    },
+    "system-first": {
+      "probe_ms": 87.777,
+      "rss_mib": 21.0,
+      "rss_delta_mib": 0.305
+    }
+  }
+}

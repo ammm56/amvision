@@ -1,0 +1,7 @@
+{
+  "prompt": "精确修改此UI：背景页签当前只有四项，必须补为五项，依次“样本、自动标注、类别与规则、版本、记录”，类别与规则选中。在右侧抽屉以外的全部背景（包括左导航和主内容）覆盖统一半透明黑色遮罩，表明模态抽屉，抽屉本身不变。删除顶部项目/搜索/状态筛选整行，不需要全局工具栏。其余规则、蓝色bolt框、照片和表格保留。只做这些指定修改，不增加其他字段。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-63d8aef7-514c-47e8-bb24-4ebd78c6b2fd.png"
+  ],
+  "transparent_background": false
+}

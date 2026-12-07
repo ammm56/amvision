@@ -1,0 +1,7 @@
+{
+  "prompt": "将参考图改为相同布局、相同内容的暗色主题，AMVAR Vision工业工作台，新建部署本地预置模型来源，所有文字、数据、模型版本、表格顺序、单选项、按钮状态与参考图完全保持。仅主题改为页面#101010，导航和主表面#171918，弱化区域#242825，文字#FFFFFF/辅助#A7A7A7，边框#3D3A39，中性普通图标。品牌绿#00D992，主按钮保持绿底深色字。不能增加渐变、霓虹、蓝紫背景。必须保留12项导航含标注，仅部署选中。完整单页16:9，无浏览器边框，全部文字清晰，图像不可裁切。SAM3选中、LocateAnything未选，资产状态仅已登记，运行环境检查待执行，不添加虚构运行状态。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/统一部署修订/D01-本地模型来源-亮色.png"
+  ],
+  "transparent_background": false
+}

@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. Produce one corrected complete UI image, no commentary or exterior caption.\n\n精确编辑附件中的亮色新建作业页面：仅将字段标题“目标项目”改为“目标数据集”；该字段值仍为工业零件检测。将作业类型detection显示为只读控件，移除下拉箭头。其余所有文字、布局、照片、导航、颜色和数字保持不变。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/新建作业-亮色.png"
+  ],
+  "transparent_background": false
+}

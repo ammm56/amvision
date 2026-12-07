@@ -100,11 +100,15 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
   - node_pack_id：按节点包 id 过滤
   - payload_type_id：按端口 payload 类型过滤
   - q：按 node_type_id、display_name、description、category 搜索
+  - resolve_parameter_ui：默认 true，补齐编辑器参数 UI；只读目录可设为 false
+  - include_palette_definitions：默认 true，保持原有完整分组响应；设为 false 时，`palette_groups[].node_definitions` 为空数组，分类、名称及 `item_count` 保持完整。全部节点定义仍在顶层 `node_definitions` 中，不影响筛选、端口规则或参数 UI
 - 返回字段：
   - node_pack_manifests
   - payload_contracts
   - node_definitions
   - palette_groups：按 category 整理后的前端可直接消费分组结果
+- `resolve_parameter_ui=false` 的响应带 `ETag`、`Cache-Control: private, no-cache` 和 `Vary: Authorization`。客户端可用 `If-None-Match` 校验；目录版本及全部筛选参数、分组表示一致时返回 `304`，无响应体，客户端复用原响应。每次请求仍执行认证和 `workflows:read` 权限校验。
+- 节点包重载、启用、禁用或服务重启后旧校验值失效；不同筛选和分组表示不共用校验值。默认的动态参数 UI 响应使用 `no-store`，不应用此条件缓存。响应字段及不带条件头时的 `200` 行为不变。
 
 ### GET /api/v1/workflows/node-pack-status
 
@@ -415,3 +419,14 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 - [docs/architecture/platform/websocket.md](../architecture/platform/websocket.md)
 
 
+
+## 调用来源前置条件
+
+现有 Runtime JSON 与 multipart 的 `/runs`、`/invoke` 入口支持两个可选头：
+
+- `X-Amvision-Expected-App-Version`：预期应用版本 ID（1–128 字符）。
+- `X-Amvision-Expected-Runtime-Generation`：预期运行代次（非负整数）。
+
+两个条件均在生命周期锁内、固定实际执行快照时校验，冲突返回 409，`details.reason=workflow_source_changed`，不创建新的运行记录或占用执行槽位。请求不传条件时保持原行为；不在 JSON 顶层新增保留字段，既有同名公开输入仍按业务输入处理。
+
+内部 `WorkflowRuntimeInvokeRequest` 对应可选字段为 `expected_app_version_id` 和 `expected_runtime_generation`。这些前置条件不启动、停止或唤醒 Runtime；不可用应用仍要求通过应用管理入口处理。标注使用固定来源时必须传递前置条件，并在冲突后重新选择和试跑。

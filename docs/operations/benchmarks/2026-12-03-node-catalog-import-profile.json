@@ -1,0 +1,1114 @@
+{
+  "scope": "Diagnostic cProfile samples, one per dependency combination; profiler overhead, host contention and filesystem caches prevent treating this as a speedup benchmark.",
+  "catalog_equal": true,
+  "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+  "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+  "nodes": 530,
+  "packs": 11,
+  "registered_handlers": 530,
+  "samples": {
+    "conda_2_13_4": {
+      "total_calls": 15110910,
+      "primitive_calls": 12129017,
+      "total_seconds": 47.547412299999884,
+      "selected_functions": [
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 167,
+          "function": "refresh",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.00141,
+          "cumulative_seconds": 42.650578
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 239,
+          "function": "_register_node_pack_handlers",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.001574,
+          "cumulative_seconds": 37.174797
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 303,
+          "function": "_load_backend_entrypoint",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.001178,
+          "cumulative_seconds": 36.687133
+        },
+        {
+          "file": "custom_nodes/metrology3d_nodes/backend/entry.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.00017,
+          "cumulative_seconds": 30.32394
+        },
+        {
+          "file": "backend/service/application/workflows/documents/measurement_resources.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.00026,
+          "cumulative_seconds": 14.82304
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000157,
+          "cumulative_seconds": 14.768478
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 195,
+          "function": "gather_schemas_for_cleaning",
+          "primitive_calls": 503,
+          "calls": 503,
+          "self_seconds": 0.009303,
+          "cumulative_seconds": 13.348287
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 96,
+          "function": "traverse_schema",
+          "primitive_calls": 503,
+          "calls": 2829048,
+          "self_seconds": 9.759862,
+          "cumulative_seconds": 13.337691
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 75,
+          "function": "traverse_definition_ref",
+          "primitive_calls": 490,
+          "calls": 18806,
+          "self_seconds": 0.038404,
+          "cumulative_seconds": 13.334424
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000222,
+          "cumulative_seconds": 3.626371
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 69,
+          "function": "traverse_metadata",
+          "primitive_calls": 2811871,
+          "calls": 2811871,
+          "self_seconds": 1.999593,
+          "cumulative_seconds": 3.376315
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 46,
+          "function": "refresh",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.004171,
+          "cumulative_seconds": 0.826607
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 78,
+          "function": "register_python_callable",
+          "primitive_calls": 300,
+          "calls": 300,
+          "self_seconds": 0.001167,
+          "cumulative_seconds": 0.359665
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 918,
+          "function": "_load_custom_node_catalog",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.003108,
+          "cumulative_seconds": 0.322714
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 983,
+          "function": "_load_structured_document",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 0.001667,
+          "cumulative_seconds": 0.212028
+        },
+        {
+          "file": "custom_nodes/metrology3d_nodes/backend/entry.py",
+          "line": 49,
+          "function": "register",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000266,
+          "cumulative_seconds": 0.137507
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 387,
+          "function": "_prepend_runtime_module_search_paths",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 0.000907,
+          "cumulative_seconds": 0.066418
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 851,
+          "function": "_load_manifest",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000598,
+          "cumulative_seconds": 0.057338
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 363,
+          "function": "_clear_cached_runtime_modules",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.024896,
+          "cumulative_seconds": 0.03545
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 870,
+          "function": "_resolve_custom_node_catalog_path",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000636,
+          "cumulative_seconds": 0.035089
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 825,
+          "function": "_resolve_manifest_path",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 0.000432,
+          "cumulative_seconds": 0.01013
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 784,
+          "function": "_discover_node_pack_directories",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2.9e-05,
+          "cumulative_seconds": 0.008123
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 789,
+          "function": "<genexpr>",
+          "primitive_calls": 12,
+          "calls": 12,
+          "self_seconds": 0.000111,
+          "cumulative_seconds": 0.007891
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000122,
+          "cumulative_seconds": 0.006232
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 794,
+          "function": "_is_node_pack_candidate_dir",
+          "primitive_calls": 13,
+          "calls": 13,
+          "self_seconds": 0.000114,
+          "cumulative_seconds": 0.004379
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 6.7e-05,
+          "cumulative_seconds": 0.002185
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 225,
+          "function": "_build_node_pack_definition_index",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.001208,
+          "cumulative_seconds": 0.001742
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 652,
+          "function": "_build_dependency_statuses",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000229,
+          "cumulative_seconds": 0.001688
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 18,
+          "function": "LocalizationTemplate",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000143,
+          "cumulative_seconds": 0.00163
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 45,
+          "function": "MeasurementResourceContent",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000148,
+          "cumulative_seconds": 0.001495
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 268,
+          "function": "get_runtime_module_search_paths",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000218,
+          "cumulative_seconds": 0.001311
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 34,
+          "function": "__init__",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4.7e-05,
+          "cumulative_seconds": 0.00108
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 74,
+          "function": "MeasurementResourceDocument",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 7.9e-05,
+          "cumulative_seconds": 0.000937
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 57,
+          "function": "get_node_definition",
+          "primitive_calls": 301,
+          "calls": 301,
+          "self_seconds": 0.000349,
+          "cumulative_seconds": 0.000923
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 1024,
+          "function": "_merge_payload_contracts",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000435,
+          "cumulative_seconds": 0.000507
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 248,
+          "function": "<genexpr>",
+          "primitive_calls": 311,
+          "calls": 311,
+          "self_seconds": 0.0003,
+          "cumulative_seconds": 0.0003
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 837,
+          "function": "_build_runtime_module_prefix",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 9.8e-05,
+          "cumulative_seconds": 0.000296
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 1004,
+          "function": "_utc_now",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 5.5e-05,
+          "cumulative_seconds": 0.000216
+        },
+        {
+          "file": "backend/service/application/workflows/documents/measurement_resources.py",
+          "line": 128,
+          "function": "MeasurementResourceService",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 7.4e-05,
+          "cumulative_seconds": 0.000122
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 273,
+          "function": "get_node_pack_runtime_module_prefix",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 8.3e-05,
+          "cumulative_seconds": 0.000115
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 790,
+          "function": "<lambda>",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 5.8e-05,
+          "cumulative_seconds": 8.4e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 841,
+          "function": "<genexpr>",
+          "primitive_calls": 33,
+          "calls": 33,
+          "self_seconds": 4.3e-05,
+          "cumulative_seconds": 8e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 140,
+          "function": "__init__",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 5.8e-05,
+          "cumulative_seconds": 7.6e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 630,
+          "function": "_build_non_throwing_manifest_index",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 6.1e-05,
+          "cumulative_seconds": 6.1e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 661,
+          "function": "available",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.7e-05,
+          "cumulative_seconds": 4.7e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 31,
+          "function": "LocalNodePackLoader",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4.4e-05,
+          "cumulative_seconds": 4.4e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 137,
+          "function": "WorkflowNodeRuntimeRegistryLoader",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.1e-05,
+          "cumulative_seconds": 3.6e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 48,
+          "function": "list_node_definitions",
+          "primitive_calls": 2,
+          "calls": 2,
+          "self_seconds": 3.2e-05,
+          "cumulative_seconds": 3.4e-05
+        },
+        {
+          "file": "backend/nodes/measurement_resources.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2.8e-05,
+          "cumulative_seconds": 2.8e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 114,
+          "function": "register_model_session_provider",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1e-05,
+          "cumulative_seconds": 2.7e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 392,
+          "function": "<genexpr>",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 1.6e-05,
+          "cumulative_seconds": 1.6e-05
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 41,
+          "function": "GatherContext",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 7e-06,
+          "cumulative_seconds": 1.5e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 102,
+          "function": "<genexpr>",
+          "primitive_calls": 12,
+          "calls": 12,
+          "self_seconds": 1.3e-05,
+          "cumulative_seconds": 1.3e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 34,
+          "function": "NodePackEntrypointRegistrationContext",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.1e-05,
+          "cumulative_seconds": 1.1e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 263,
+          "function": "get_workflow_node_definitions",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 8e-06,
+          "cumulative_seconds": 8e-06
+        },
+        {
+          "file": "backend/service/application/workflows/documents/measurement_resources.py",
+          "line": 642,
+          "function": "PreparedMeasurementResources",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 7e-06,
+          "cumulative_seconds": 7e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 253,
+          "function": "get_node_pack_manifests",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4e-06,
+          "cumulative_seconds": 4e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 248,
+          "function": "get_catalog_snapshot",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2e-06,
+          "cumulative_seconds": 2e-06
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 19,
+          "function": "GatherResult",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2e-06,
+          "cumulative_seconds": 2e-06
+        },
+        {
+          "file": "Lib/site-packages/pydantic/_internal/_schema_gather.py",
+          "line": 34,
+          "function": "MissingDefinitionError",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2e-06,
+          "cumulative_seconds": 2e-06
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 220,
+          "function": "get_runtime_registry",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2e-06,
+          "cumulative_seconds": 2e-06
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 128,
+          "function": "NodePackBackendEntrypoint",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2e-06,
+          "cumulative_seconds": 2e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 668,
+          "function": "<genexpr>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1e-06,
+          "cumulative_seconds": 1e-06
+        }
+      ]
+    },
+    "isolated_2_14_4": {
+      "total_calls": 5881457,
+      "primitive_calls": 5756621,
+      "total_seconds": 17.095369499999943,
+      "selected_functions": [
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 167,
+          "function": "refresh",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000809,
+          "cumulative_seconds": 14.761368
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 239,
+          "function": "_register_node_pack_handlers",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.001556,
+          "cumulative_seconds": 12.659642
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 303,
+          "function": "_load_backend_entrypoint",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.001064,
+          "cumulative_seconds": 12.394295
+        },
+        {
+          "file": "custom_nodes/metrology3d_nodes/backend/entry.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000194,
+          "cumulative_seconds": 8.587004
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000259,
+          "cumulative_seconds": 1.677051
+        },
+        {
+          "file": "backend/service/application/workflows/documents/measurement_resources.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000118,
+          "cumulative_seconds": 1.328693
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000136,
+          "cumulative_seconds": 1.274798
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 46,
+          "function": "refresh",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.002481,
+          "cumulative_seconds": 0.442208
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 78,
+          "function": "register_python_callable",
+          "primitive_calls": 300,
+          "calls": 300,
+          "self_seconds": 0.000809,
+          "cumulative_seconds": 0.223596
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 918,
+          "function": "_load_custom_node_catalog",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.001906,
+          "cumulative_seconds": 0.160671
+        },
+        {
+          "file": ".tmp/performance/pydantic-2.14.4-r39/pydantic/_internal/_schema_gather.py",
+          "line": 32,
+          "function": "gather_schemas_for_cleaning",
+          "primitive_calls": 503,
+          "calls": 503,
+          "self_seconds": 0.002155,
+          "cumulative_seconds": 0.120891
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 983,
+          "function": "_load_structured_document",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 0.000742,
+          "cumulative_seconds": 0.10621
+        },
+        {
+          "file": "custom_nodes/metrology3d_nodes/backend/entry.py",
+          "line": 49,
+          "function": "register",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.000176,
+          "cumulative_seconds": 0.075561
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 387,
+          "function": "_prepend_runtime_module_search_paths",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 0.000667,
+          "cumulative_seconds": 0.047504
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 851,
+          "function": "_load_manifest",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000168,
+          "cumulative_seconds": 0.02294
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 363,
+          "function": "_clear_cached_runtime_modules",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.014623,
+          "cumulative_seconds": 0.020766
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 870,
+          "function": "_resolve_custom_node_catalog_path",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000345,
+          "cumulative_seconds": 0.017364
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 825,
+          "function": "_resolve_manifest_path",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 0.000168,
+          "cumulative_seconds": 0.005317
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 784,
+          "function": "_discover_node_pack_directories",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.4e-05,
+          "cumulative_seconds": 0.003682
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 789,
+          "function": "<genexpr>",
+          "primitive_calls": 12,
+          "calls": 12,
+          "self_seconds": 5.3e-05,
+          "cumulative_seconds": 0.003581
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 9.1e-05,
+          "cumulative_seconds": 0.002763
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 794,
+          "function": "_is_node_pack_candidate_dir",
+          "primitive_calls": 13,
+          "calls": 13,
+          "self_seconds": 7.2e-05,
+          "cumulative_seconds": 0.002166
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 225,
+          "function": "_build_node_pack_definition_index",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.001209,
+          "cumulative_seconds": 0.001461
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 268,
+          "function": "get_runtime_module_search_paths",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 0.000183,
+          "cumulative_seconds": 0.001118
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 18,
+          "function": "LocalizationTemplate",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 5.9e-05,
+          "cumulative_seconds": 0.000827
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 74,
+          "function": "MeasurementResourceDocument",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 7.5e-05,
+          "cumulative_seconds": 0.000792
+        },
+        {
+          "file": ".tmp/performance/pydantic-2.14.4-r39/pydantic/_internal/_schema_gather.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4.7e-05,
+          "cumulative_seconds": 0.000755
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 57,
+          "function": "get_node_definition",
+          "primitive_calls": 301,
+          "calls": 301,
+          "self_seconds": 0.00023,
+          "cumulative_seconds": 0.000682
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 34,
+          "function": "__init__",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.9e-05,
+          "cumulative_seconds": 0.000596
+        },
+        {
+          "file": "backend/contracts/workflows/measurement_resources.py",
+          "line": 45,
+          "function": "MeasurementResourceContent",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 3.8e-05,
+          "cumulative_seconds": 0.000573
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 652,
+          "function": "_build_dependency_statuses",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 9e-05,
+          "cumulative_seconds": 0.000501
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 248,
+          "function": "<genexpr>",
+          "primitive_calls": 311,
+          "calls": 311,
+          "self_seconds": 0.000276,
+          "cumulative_seconds": 0.000276
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 837,
+          "function": "_build_runtime_module_prefix",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 7.7e-05,
+          "cumulative_seconds": 0.000234
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 1024,
+          "function": "_merge_payload_contracts",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 5.4e-05,
+          "cumulative_seconds": 7.6e-05
+        },
+        {
+          "file": "backend/service/application/workflows/documents/measurement_resources.py",
+          "line": 128,
+          "function": "MeasurementResourceService",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4.4e-05,
+          "cumulative_seconds": 7.3e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 1004,
+          "function": "_utc_now",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2.1e-05,
+          "cumulative_seconds": 6.6e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 273,
+          "function": "get_node_pack_runtime_module_prefix",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 2.6e-05,
+          "cumulative_seconds": 5e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 841,
+          "function": "<genexpr>",
+          "primitive_calls": 33,
+          "calls": 33,
+          "self_seconds": 3e-05,
+          "cumulative_seconds": 4.9e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 31,
+          "function": "LocalNodePackLoader",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 3.6e-05,
+          "cumulative_seconds": 3.6e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 137,
+          "function": "WorkflowNodeRuntimeRegistryLoader",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 9e-06,
+          "cumulative_seconds": 2.8e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 630,
+          "function": "_build_non_throwing_manifest_index",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2.5e-05,
+          "cumulative_seconds": 2.5e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 48,
+          "function": "list_node_definitions",
+          "primitive_calls": 2,
+          "calls": 2,
+          "self_seconds": 2.3e-05,
+          "cumulative_seconds": 2.5e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 790,
+          "function": "<lambda>",
+          "primitive_calls": 11,
+          "calls": 11,
+          "self_seconds": 1.1e-05,
+          "cumulative_seconds": 2.2e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 140,
+          "function": "__init__",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.6e-05,
+          "cumulative_seconds": 2.1e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 114,
+          "function": "register_model_session_provider",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 8e-06,
+          "cumulative_seconds": 1.8e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 263,
+          "function": "get_workflow_node_definitions",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.5e-05,
+          "cumulative_seconds": 1.5e-05
+        },
+        {
+          "file": "backend/nodes/measurement_resources.py",
+          "line": 1,
+          "function": "<module>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.4e-05,
+          "cumulative_seconds": 1.4e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 34,
+          "function": "NodePackEntrypointRegistrationContext",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1.1e-05,
+          "cumulative_seconds": 1.1e-05
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 392,
+          "function": "<genexpr>",
+          "primitive_calls": 22,
+          "calls": 22,
+          "self_seconds": 1e-05,
+          "cumulative_seconds": 1e-05
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 661,
+          "function": "available",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4e-06,
+          "cumulative_seconds": 8e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 102,
+          "function": "<genexpr>",
+          "primitive_calls": 12,
+          "calls": 12,
+          "self_seconds": 6e-06,
+          "cumulative_seconds": 6e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 253,
+          "function": "get_node_pack_manifests",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4e-06,
+          "cumulative_seconds": 4e-06
+        },
+        {
+          "file": "backend/service/application/workflows/documents/measurement_resources.py",
+          "line": 642,
+          "function": "PreparedMeasurementResources",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 4e-06,
+          "cumulative_seconds": 4e-06
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 220,
+          "function": "get_runtime_registry",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 3e-06,
+          "cumulative_seconds": 3e-06
+        },
+        {
+          "file": ".tmp/performance/pydantic-2.14.4-r39/pydantic/_internal/_schema_gather.py",
+          "line": 17,
+          "function": "GatherResult",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 2e-06,
+          "cumulative_seconds": 2e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 248,
+          "function": "get_catalog_snapshot",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1e-06,
+          "cumulative_seconds": 1e-06
+        },
+        {
+          "file": "backend/service/application/workflows/runtime_registry_loader.py",
+          "line": 128,
+          "function": "NodePackBackendEntrypoint",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 1e-06,
+          "cumulative_seconds": 1e-06
+        },
+        {
+          "file": "backend/nodes/local_node_pack_loader.py",
+          "line": 668,
+          "function": "<genexpr>",
+          "primitive_calls": 1,
+          "calls": 1,
+          "self_seconds": 0.0,
+          "cumulative_seconds": 0.0
+        }
+      ]
+    }
+  }
+}

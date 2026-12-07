@@ -1,0 +1,417 @@
+{
+  "measured_at": "2026-12-02T17:52:30.257518+00:00",
+  "baseline_sources": {
+    "backend.service.application.workflows.point_cloud.policy": "7540e9e2e088be32eddae5baa2e049b1266dace3681965503572d1a24249fd2d",
+    "backend.service.application.workflows.point_cloud.execution_policy": "d5d1ccbc3d92f1bfa900360c9b7e2e4adb6121fff29a272c6143ff38f39d41af",
+    "backend.service.application.workflows.documents.cloud_resource_blobs": "d721eca331e8a6576b2f2848c93cea55b19398d742eda6993b7caa1688bcea05"
+  },
+  "scope": "fresh-process import or worker assembly; same dependency environment; not full service readiness; OS cache not reset",
+  "samples": [
+    {
+      "elapsed_ms": 7259.295200001361,
+      "cpu_ms": 5453.125,
+      "rss_mib": 156.26953125,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": true,
+      "blob_service_imported": true,
+      "round": 1,
+      "target": "settings",
+      "variant": "baseline"
+    },
+    {
+      "elapsed_ms": 6012.550199997349,
+      "cpu_ms": 3765.625,
+      "rss_mib": 76.87109375,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": false,
+      "blob_service_imported": false,
+      "round": 1,
+      "target": "settings",
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 31373.659,
+      "cpu_ms": 8968.75,
+      "rss_mib": 210.445,
+      "first_empty_poll_ms": 1309.543,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "target": "dataset-export",
+      "variant": "baseline"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 17976.882,
+      "cpu_ms": 5843.75,
+      "rss_mib": 131.676,
+      "first_empty_poll_ms": 279.357,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 1,
+      "target": "dataset-export",
+      "variant": "candidate"
+    },
+    {
+      "elapsed_ms": 4095.0723999994807,
+      "cpu_ms": 3265.625,
+      "rss_mib": 76.546875,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": false,
+      "blob_service_imported": false,
+      "round": 2,
+      "target": "settings",
+      "variant": "candidate"
+    },
+    {
+      "elapsed_ms": 4956.03409999967,
+      "cpu_ms": 4000.0,
+      "rss_mib": 156.01953125,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": true,
+      "blob_service_imported": true,
+      "round": 2,
+      "target": "settings",
+      "variant": "baseline"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 6666.051,
+      "cpu_ms": 5265.625,
+      "rss_mib": 131.527,
+      "first_empty_poll_ms": 335.213,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "target": "dataset-export",
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 10211.31,
+      "cpu_ms": 8406.25,
+      "rss_mib": 211.215,
+      "first_empty_poll_ms": 144.725,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 2,
+      "target": "dataset-export",
+      "variant": "baseline"
+    },
+    {
+      "elapsed_ms": 5922.186300002068,
+      "cpu_ms": 5000.0,
+      "rss_mib": 156.1875,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": true,
+      "blob_service_imported": true,
+      "round": 3,
+      "target": "settings",
+      "variant": "baseline"
+    },
+    {
+      "elapsed_ms": 3391.324000000168,
+      "cpu_ms": 2781.25,
+      "rss_mib": 77.09375,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": false,
+      "blob_service_imported": false,
+      "round": 3,
+      "target": "settings",
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 8113.48,
+      "cpu_ms": 6718.75,
+      "rss_mib": 211.371,
+      "first_empty_poll_ms": 160.824,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "target": "dataset-export",
+      "variant": "baseline"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 7188.928,
+      "cpu_ms": 5578.125,
+      "rss_mib": 131.281,
+      "first_empty_poll_ms": 306.472,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 3,
+      "target": "dataset-export",
+      "variant": "candidate"
+    },
+    {
+      "elapsed_ms": 4247.841299998981,
+      "cpu_ms": 3312.5,
+      "rss_mib": 76.6796875,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": false,
+      "blob_service_imported": false,
+      "round": 4,
+      "target": "settings",
+      "variant": "candidate"
+    },
+    {
+      "elapsed_ms": 4701.508899997862,
+      "cpu_ms": 3828.125,
+      "rss_mib": 156.015625,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": true,
+      "blob_service_imported": true,
+      "round": 4,
+      "target": "settings",
+      "variant": "baseline"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 17520.255,
+      "cpu_ms": 7312.5,
+      "rss_mib": 131.379,
+      "first_empty_poll_ms": 435.919,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "target": "dataset-export",
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 14030.029,
+      "cpu_ms": 8812.5,
+      "rss_mib": 211.113,
+      "first_empty_poll_ms": 138.09,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 4,
+      "target": "dataset-export",
+      "variant": "baseline"
+    },
+    {
+      "elapsed_ms": 6394.424300000537,
+      "cpu_ms": 5156.25,
+      "rss_mib": 156.39453125,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": true,
+      "blob_service_imported": true,
+      "round": 5,
+      "target": "settings",
+      "variant": "baseline"
+    },
+    {
+      "elapsed_ms": 3929.4135000018287,
+      "cpu_ms": 3156.25,
+      "rss_mib": 76.890625,
+      "schema_sha256": "f66921f4d15887c9d0748b950e18d66ba7dd030ff0ddff31262a7835333a2f3f",
+      "pydantic": "2.14.4",
+      "cloud_assets_imported": false,
+      "blob_service_imported": false,
+      "round": 5,
+      "target": "settings",
+      "variant": "candidate"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 8851.417,
+      "cpu_ms": 7437.5,
+      "rss_mib": 211.133,
+      "first_empty_poll_ms": 186.927,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "target": "dataset-export",
+      "variant": "baseline"
+    },
+    {
+      "profile": "dataset-export",
+      "elapsed_ms": 7481.028,
+      "cpu_ms": 6156.25,
+      "rss_mib": 131.414,
+      "first_empty_poll_ms": 309.929,
+      "claimed": 0,
+      "torch_imported_at_ready": false,
+      "consumer_kinds": [
+        "resource-cleanup",
+        "model-deployment-transfer",
+        "dataset-export",
+        "dataset-workspace"
+      ],
+      "consumer_classes": [
+        "backend.workers.resource_cleanup.ResourceCleanupWorker",
+        "backend.workers.model_deployment_transfers.ModelDeploymentTransferWorker",
+        "backend.workers.datasets.dataset_export_queue_worker.DatasetExportQueueWorker",
+        "backend.workers.datasets.workspace_queue_worker.DatasetWorkspaceQueueWorker"
+      ],
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "round": 5,
+      "target": "dataset-export",
+      "variant": "candidate"
+    }
+  ],
+  "medians": {
+    "settings": {
+      "baseline": {
+        "elapsed_ms": 5922.186300002068,
+        "cpu_ms": 5000.0,
+        "rss_mib": 156.1875
+      },
+      "candidate": {
+        "elapsed_ms": 4095.0723999994807,
+        "cpu_ms": 3265.625,
+        "rss_mib": 76.87109375
+      }
+    },
+    "dataset-export": {
+      "baseline": {
+        "elapsed_ms": 10211.31,
+        "cpu_ms": 8406.25,
+        "rss_mib": 211.133
+      },
+      "candidate": {
+        "elapsed_ms": 7481.028,
+        "cpu_ms": 5843.75,
+        "rss_mib": 131.414
+      }
+    }
+  }
+}

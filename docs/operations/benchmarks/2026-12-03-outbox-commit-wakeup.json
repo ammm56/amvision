@@ -1,0 +1,1284 @@
+{
+  "scope": "post-commit outbox wakeup; one full-stack pair and two idle-boundary pairs",
+  "full_stack": {
+    "baseline": {
+      "milestones_seconds": {
+        "spawn:database-migration": 1.317,
+        "spawn:backend-service": 4.289,
+        "spawn:inference-daemon": 18.318,
+        "http_ready": 28.638,
+        "spawn:backend-worker:dataset-import": 33.793,
+        "spawn:backend-worker:dataset-export": 33.793,
+        "spawn:backend-worker:training": 40.662,
+        "spawn:backend-worker:conversion": 41.833,
+        "spawn:backend-worker:evaluation": 45.758,
+        "spawn:backend-worker:inference": 47.449,
+        "full_ready": 52.511
+      },
+      "peak_rss_mib": 2188.023,
+      "system_cpu_samples": [
+        {
+          "seconds": 10.2,
+          "percent": 35.6
+        },
+        {
+          "seconds": 20.6,
+          "percent": 46.1
+        },
+        {
+          "seconds": 30.7,
+          "percent": 57.9
+        },
+        {
+          "seconds": 40.9,
+          "percent": 63.5
+        },
+        {
+          "seconds": 51.1,
+          "percent": 62.0
+        },
+        {
+          "seconds": 61.1,
+          "percent": 39.8
+        }
+      ],
+      "shutdown_seconds": 3.82,
+      "exit_code": 0,
+      "remaining_pids": [],
+      "worker_final_status": {
+        "dataset-import": "stopped",
+        "dataset-export": "stopped",
+        "training": "stopped",
+        "conversion": "stopped",
+        "evaluation": "stopped",
+        "inference": "stopped"
+      },
+      "error": null,
+      "process_reap_seconds": 0.008,
+      "runtime": {
+        "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+        "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+        "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+        "dependencies": {
+          "pydantic": "2.14.4",
+          "pydantic_core": "2.50.5",
+          "openvino": "2026.2.0",
+          "torch": "2.12.1+cu126"
+        }
+      },
+      "model_recovery": {
+        "deployments": {
+          "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+            "async_ready_seconds": 63.761,
+            "sync_ready_seconds": 63.807,
+            "sync_samples": [
+              {
+                "http_ms": 178.305,
+                "runtime_ms": 4.255,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 90.486,
+                "runtime_ms": 8.852,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 76.036,
+                "runtime_ms": 5.822,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 103.239,
+                "runtime_ms": 5.381,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 64.844,
+                "runtime_ms": 5.223,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 73.143,
+                "runtime_ms": 4.961,
+                "detection_count": 0
+              }
+            ],
+            "async_samples": [
+              {
+                "total_ms": 1217.0,
+                "submit_http_ms": 94.619,
+                "observe_after_submit_ms": 1100.326,
+                "result_http_ms": 22.054,
+                "poll_sleep_ms": 903.757,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 27.082
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 32.906
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 21.14
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 21.332
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 13.201
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 13.988
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 11.825
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 12.144
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 16.68
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 25.997
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:11:04.127374+00:00",
+                  "started_at": "2026-12-03T10:11:04.769428+00:00",
+                  "finished_at": "2026-12-03T10:11:05.168588+00:00"
+                },
+                "server_created_to_started_ms": 642.054,
+                "server_started_to_finished_ms": 399.16,
+                "runtime_ms": 10.723
+              },
+              {
+                "total_ms": 718.269,
+                "submit_http_ms": 83.867,
+                "observe_after_submit_ms": 613.853,
+                "result_http_ms": 20.549,
+                "poll_sleep_ms": 502.302,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 26.122
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 17.69
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 13.339
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 11.43
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 26.058
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 16.732
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:11:05.359781+00:00",
+                  "started_at": "2026-12-03T10:11:05.713888+00:00",
+                  "finished_at": "2026-12-03T10:11:05.876658+00:00"
+                },
+                "server_created_to_started_ms": 354.107,
+                "server_started_to_finished_ms": 162.77,
+                "runtime_ms": 6.551
+              },
+              {
+                "total_ms": 566.849,
+                "submit_http_ms": 75.788,
+                "observe_after_submit_ms": 470.538,
+                "result_http_ms": 20.523,
+                "poll_sleep_ms": 401.774,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 19.855
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 14.221
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 7.591
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 13.998
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 13.011
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:11:06.080838+00:00",
+                  "started_at": "2026-12-03T10:11:06.411963+00:00",
+                  "finished_at": "2026-12-03T10:11:06.493292+00:00"
+                },
+                "server_created_to_started_ms": 331.125,
+                "server_started_to_finished_ms": 81.329,
+                "runtime_ms": 6.725
+              },
+              {
+                "total_ms": 556.886,
+                "submit_http_ms": 68.902,
+                "observe_after_submit_ms": 476.704,
+                "result_http_ms": 11.28,
+                "poll_sleep_ms": 401.845,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 15.287
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 16.512
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 13.77
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 10.813
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 18.397
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:11:06.645278+00:00",
+                  "started_at": "2026-12-03T10:11:07.024268+00:00",
+                  "finished_at": "2026-12-03T10:11:07.113173+00:00"
+                },
+                "server_created_to_started_ms": 378.99,
+                "server_started_to_finished_ms": 88.905,
+                "runtime_ms": 9.668
+              },
+              {
+                "total_ms": 706.44,
+                "submit_http_ms": 74.594,
+                "observe_after_submit_ms": 617.617,
+                "result_http_ms": 14.229,
+                "poll_sleep_ms": 502.169,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 9.964
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 16.925
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 21.368
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 14.535
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 8.069
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 44.514
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:11:07.201163+00:00",
+                  "started_at": "2026-12-03T10:11:07.657772+00:00",
+                  "finished_at": "2026-12-03T10:11:07.795169+00:00"
+                },
+                "server_created_to_started_ms": 456.609,
+                "server_started_to_finished_ms": 137.397,
+                "runtime_ms": 4.087
+              },
+              {
+                "total_ms": 722.586,
+                "submit_http_ms": 79.105,
+                "observe_after_submit_ms": 626.251,
+                "result_http_ms": 17.23,
+                "poll_sleep_ms": 502.135,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 10.509
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 31.175
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 24.815
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 14.434
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 18.466
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 24.595
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:11:07.913064+00:00",
+                  "started_at": "2026-12-03T10:11:08.343525+00:00",
+                  "finished_at": "2026-12-03T10:11:08.506023+00:00"
+                },
+                "server_created_to_started_ms": 430.461,
+                "server_started_to_finished_ms": 162.498,
+                "runtime_ms": 4.406
+              }
+            ],
+            "first_async_task_ms": 1217.0
+          }
+        },
+        "startup_actions_sent": [],
+        "observation_started_seconds": 63.201
+      },
+      "persisted_queue_phases": [
+        {
+          "created_at": "2026-12-03T10:11:04.127374+00:00",
+          "outbox_to_dispatched_ms": 210.736,
+          "outbox_to_queue_created_ms": 207.502,
+          "queue_to_leased_ms": 432.467,
+          "leased_to_task_started_ms": 2.085
+        },
+        {
+          "created_at": "2026-12-03T10:11:05.359781+00:00",
+          "outbox_to_dispatched_ms": 58.777,
+          "outbox_to_queue_created_ms": 56.651,
+          "queue_to_leased_ms": 295.896,
+          "leased_to_task_started_ms": 1.56
+        },
+        {
+          "created_at": "2026-12-03T10:11:06.080838+00:00",
+          "outbox_to_dispatched_ms": 215.723,
+          "outbox_to_queue_created_ms": 210.631,
+          "queue_to_leased_ms": 116.943,
+          "leased_to_task_started_ms": 3.551
+        },
+        {
+          "created_at": "2026-12-03T10:11:06.645278+00:00",
+          "outbox_to_dispatched_ms": 93.742,
+          "outbox_to_queue_created_ms": 90.695,
+          "queue_to_leased_ms": 286.739,
+          "leased_to_task_started_ms": 1.556
+        },
+        {
+          "created_at": "2026-12-03T10:11:07.201163+00:00",
+          "outbox_to_dispatched_ms": 199.127,
+          "outbox_to_queue_created_ms": 195.067,
+          "queue_to_leased_ms": 260.026,
+          "leased_to_task_started_ms": 1.516
+        },
+        {
+          "created_at": "2026-12-03T10:11:07.913064+00:00",
+          "outbox_to_dispatched_ms": 167.752,
+          "outbox_to_queue_created_ms": 158.457,
+          "queue_to_leased_ms": 268.198,
+          "leased_to_task_started_ms": 3.806
+        }
+      ],
+      "phase_summary": {
+        "outbox_to_dispatched_median_ms": 183.4395,
+        "queue_to_leased_median_ms": 277.46849999999995,
+        "warm_async_median_ms": 706.44,
+        "cpu_median_percent": 52.0
+      }
+    },
+    "candidate": {
+      "milestones_seconds": {
+        "spawn:database-migration": 2.268,
+        "spawn:backend-service": 7.536,
+        "spawn:inference-daemon": 29.647,
+        "http_ready": 39.462,
+        "spawn:backend-worker:dataset-import": 44.616,
+        "spawn:backend-worker:dataset-export": 44.616,
+        "spawn:backend-worker:training": 51.271,
+        "spawn:backend-worker:conversion": 52.457,
+        "spawn:backend-worker:evaluation": 57.134,
+        "spawn:backend-worker:inference": 59.117,
+        "full_ready": 68.448
+      },
+      "peak_rss_mib": 2190.066,
+      "system_cpu_samples": [
+        {
+          "seconds": 10.2,
+          "percent": 42.5
+        },
+        {
+          "seconds": 20.4,
+          "percent": 44.6
+        },
+        {
+          "seconds": 30.5,
+          "percent": 48.8
+        },
+        {
+          "seconds": 40.6,
+          "percent": 57.6
+        },
+        {
+          "seconds": 50.8,
+          "percent": 58.3
+        },
+        {
+          "seconds": 60.8,
+          "percent": 73.7
+        },
+        {
+          "seconds": 70.9,
+          "percent": 81.9
+        }
+      ],
+      "shutdown_seconds": 4.955,
+      "exit_code": 0,
+      "remaining_pids": [],
+      "worker_final_status": {
+        "dataset-import": "stopped",
+        "dataset-export": "stopped",
+        "training": "stopped",
+        "conversion": "stopped",
+        "evaluation": "stopped",
+        "inference": "stopped"
+      },
+      "error": null,
+      "process_reap_seconds": 0.019,
+      "runtime": {
+        "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+        "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+        "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+        "dependencies": {
+          "pydantic": "2.14.4",
+          "pydantic_core": "2.50.5",
+          "openvino": "2026.2.0",
+          "torch": "2.12.1+cu126"
+        }
+      },
+      "model_recovery": {
+        "deployments": {
+          "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+            "async_ready_seconds": 80.818,
+            "sync_ready_seconds": 80.925,
+            "sync_samples": [
+              {
+                "http_ms": 349.632,
+                "runtime_ms": 14.807,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 191.937,
+                "runtime_ms": 14.898,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 159.928,
+                "runtime_ms": 18.284,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 166.59,
+                "runtime_ms": 23.791,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 132.432,
+                "runtime_ms": 14.678,
+                "detection_count": 0
+              },
+              {
+                "http_ms": 182.619,
+                "runtime_ms": 13.915,
+                "detection_count": 0
+              }
+            ],
+            "async_samples": [
+              {
+                "total_ms": 1501.11,
+                "submit_http_ms": 336.905,
+                "observe_after_submit_ms": 1106.771,
+                "result_http_ms": 57.433,
+                "poll_sleep_ms": 803.251,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 32.873
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 21.283
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 33.544
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 33.197
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 34.902
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 35.825
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 38.651
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 39.385
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 33.484
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:15:43.528226+00:00",
+                  "started_at": "2026-12-03T10:15:44.183268+00:00",
+                  "finished_at": "2026-12-03T10:15:44.635451+00:00"
+                },
+                "server_created_to_started_ms": 655.042,
+                "server_started_to_finished_ms": 452.183,
+                "runtime_ms": 11.76
+              },
+              {
+                "total_ms": 830.689,
+                "submit_http_ms": 191.453,
+                "observe_after_submit_ms": 604.816,
+                "result_http_ms": 34.42,
+                "poll_sleep_ms": 401.877,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 40.509
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 28.625
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 36.416
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 50.343
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 46.821
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:15:44.974511+00:00",
+                  "started_at": "2026-12-03T10:15:45.204613+00:00",
+                  "finished_at": "2026-12-03T10:15:45.491685+00:00"
+                },
+                "server_created_to_started_ms": 230.102,
+                "server_started_to_finished_ms": 287.072,
+                "runtime_ms": 51.789
+              },
+              {
+                "total_ms": 680.503,
+                "submit_http_ms": 169.374,
+                "observe_after_submit_ms": 465.945,
+                "result_http_ms": 45.184,
+                "poll_sleep_ms": 301.486,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 50.822
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 30.784
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 36.644
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 46.074
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:15:45.800883+00:00",
+                  "started_at": "2026-12-03T10:15:46.047918+00:00",
+                  "finished_at": "2026-12-03T10:15:46.193883+00:00"
+                },
+                "server_created_to_started_ms": 247.035,
+                "server_started_to_finished_ms": 145.965,
+                "runtime_ms": 9.87
+              },
+              {
+                "total_ms": 662.259,
+                "submit_http_ms": 182.966,
+                "observe_after_submit_ms": 439.842,
+                "result_http_ms": 39.451,
+                "poll_sleep_ms": 300.701,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 33.883
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 40.538
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 27.5
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 37.131
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:15:46.477513+00:00",
+                  "started_at": "2026-12-03T10:15:46.775804+00:00",
+                  "finished_at": "2026-12-03T10:15:46.915208+00:00"
+                },
+                "server_created_to_started_ms": 298.291,
+                "server_started_to_finished_ms": 139.404,
+                "runtime_ms": 14.454
+              },
+              {
+                "total_ms": 743.107,
+                "submit_http_ms": 156.582,
+                "observe_after_submit_ms": 551.352,
+                "result_http_ms": 35.173,
+                "poll_sleep_ms": 401.794,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 33.257
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 31.912
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 30.993
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 27.585
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 25.611
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:15:47.131452+00:00",
+                  "started_at": "2026-12-03T10:15:47.486627+00:00",
+                  "finished_at": "2026-12-03T10:15:47.668830+00:00"
+                },
+                "server_created_to_started_ms": 355.175,
+                "server_started_to_finished_ms": 182.203,
+                "runtime_ms": 21.306
+              },
+              {
+                "total_ms": 778.922,
+                "submit_http_ms": 186.721,
+                "observe_after_submit_ms": 573.959,
+                "result_http_ms": 18.242,
+                "poll_sleep_ms": 401.263,
+                "polls": [
+                  {
+                    "state": "queued",
+                    "http_ms": 47.95
+                  },
+                  {
+                    "state": "queued",
+                    "http_ms": 27.365
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 31.331
+                  },
+                  {
+                    "state": "running",
+                    "http_ms": 33.813
+                  },
+                  {
+                    "state": "succeeded",
+                    "http_ms": 32.116
+                  }
+                ],
+                "server_timestamps": {
+                  "created_at": "2026-12-03T10:15:47.915677+00:00",
+                  "started_at": "2026-12-03T10:15:48.232822+00:00",
+                  "finished_at": "2026-12-03T10:15:48.399400+00:00"
+                },
+                "server_created_to_started_ms": 317.145,
+                "server_started_to_finished_ms": 166.578,
+                "runtime_ms": 9.9
+              }
+            ],
+            "first_async_task_ms": 1501.11
+          }
+        },
+        "startup_actions_sent": [],
+        "observation_started_seconds": 79.61
+      },
+      "persisted_queue_phases": [
+        {
+          "created_at": "2026-12-03T10:15:43.528226+00:00",
+          "outbox_to_dispatched_ms": 143.646,
+          "outbox_to_queue_created_ms": 139.884,
+          "queue_to_leased_ms": 344.266,
+          "leased_to_task_started_ms": 170.892
+        },
+        {
+          "created_at": "2026-12-03T10:15:44.974511+00:00",
+          "outbox_to_dispatched_ms": 76.291,
+          "outbox_to_queue_created_ms": 65.346,
+          "queue_to_leased_ms": 162.644,
+          "leased_to_task_started_ms": 2.112
+        },
+        {
+          "created_at": "2026-12-03T10:15:45.800883+00:00",
+          "outbox_to_dispatched_ms": 104.694,
+          "outbox_to_queue_created_ms": 96.904,
+          "queue_to_leased_ms": 146.828,
+          "leased_to_task_started_ms": 3.303
+        },
+        {
+          "created_at": "2026-12-03T10:15:46.477513+00:00",
+          "outbox_to_dispatched_ms": 97.49,
+          "outbox_to_queue_created_ms": 71.596,
+          "queue_to_leased_ms": 218.744,
+          "leased_to_task_started_ms": 7.951
+        },
+        {
+          "created_at": "2026-12-03T10:15:47.131452+00:00",
+          "outbox_to_dispatched_ms": 54.645,
+          "outbox_to_queue_created_ms": 50.596,
+          "queue_to_leased_ms": 300.939,
+          "leased_to_task_started_ms": 3.64
+        },
+        {
+          "created_at": "2026-12-03T10:15:47.915677+00:00",
+          "outbox_to_dispatched_ms": 63.29,
+          "outbox_to_queue_created_ms": 55.43,
+          "queue_to_leased_ms": 260.2,
+          "leased_to_task_started_ms": 1.515
+        }
+      ],
+      "phase_summary": {
+        "outbox_to_dispatched_median_ms": 86.8905,
+        "queue_to_leased_median_ms": 239.47199999999998,
+        "warm_async_median_ms": 743.107,
+        "cpu_median_percent": 57.6
+      }
+    }
+  },
+  "idle_boundary": {
+    "baseline1": {
+      "scope": "idle_wait_boundary",
+      "poll_interval_seconds": 0.2,
+      "samples": [
+        {
+          "idle_wait_age_ms": 0.598,
+          "commit_to_enqueue_ms": 224.07,
+          "commit_ms": 2.566
+        },
+        {
+          "idle_wait_age_ms": 0.274,
+          "commit_to_enqueue_ms": 205.623,
+          "commit_ms": 0.536
+        },
+        {
+          "idle_wait_age_ms": 0.484,
+          "commit_to_enqueue_ms": 218.07,
+          "commit_ms": 0.62
+        },
+        {
+          "idle_wait_age_ms": 0.666,
+          "commit_to_enqueue_ms": 216.692,
+          "commit_ms": 1.477
+        },
+        {
+          "idle_wait_age_ms": 0.252,
+          "commit_to_enqueue_ms": 214.447,
+          "commit_ms": 0.521
+        },
+        {
+          "idle_wait_age_ms": 0.23,
+          "commit_to_enqueue_ms": 217.704,
+          "commit_ms": 0.405
+        },
+        {
+          "idle_wait_age_ms": 0.386,
+          "commit_to_enqueue_ms": 224.673,
+          "commit_ms": 0.654
+        },
+        {
+          "idle_wait_age_ms": 0.236,
+          "commit_to_enqueue_ms": 205.859,
+          "commit_ms": 0.435
+        },
+        {
+          "idle_wait_age_ms": 0.509,
+          "commit_to_enqueue_ms": 222.388,
+          "commit_ms": 0.905
+        },
+        {
+          "idle_wait_age_ms": 0.27,
+          "commit_to_enqueue_ms": 213.339,
+          "commit_ms": 0.727
+        },
+        {
+          "idle_wait_age_ms": 1.235,
+          "commit_to_enqueue_ms": 222.445,
+          "commit_ms": 1.999
+        },
+        {
+          "idle_wait_age_ms": 0.443,
+          "commit_to_enqueue_ms": 221.066,
+          "commit_ms": 0.862
+        },
+        {
+          "idle_wait_age_ms": 0.525,
+          "commit_to_enqueue_ms": 224.051,
+          "commit_ms": 0.992
+        },
+        {
+          "idle_wait_age_ms": 0.548,
+          "commit_to_enqueue_ms": 218.308,
+          "commit_ms": 1.177
+        },
+        {
+          "idle_wait_age_ms": 0.72,
+          "commit_to_enqueue_ms": 230.594,
+          "commit_ms": 1.778
+        },
+        {
+          "idle_wait_age_ms": 0.464,
+          "commit_to_enqueue_ms": 225.077,
+          "commit_ms": 0.952
+        },
+        {
+          "idle_wait_age_ms": 0.922,
+          "commit_to_enqueue_ms": 208.882,
+          "commit_ms": 3.036
+        },
+        {
+          "idle_wait_age_ms": 1.207,
+          "commit_to_enqueue_ms": 213.682,
+          "commit_ms": 2.024
+        },
+        {
+          "idle_wait_age_ms": 0.387,
+          "commit_to_enqueue_ms": 220.079,
+          "commit_ms": 0.777
+        },
+        {
+          "idle_wait_age_ms": 1.486,
+          "commit_to_enqueue_ms": 231.163,
+          "commit_ms": 2.546
+        }
+      ],
+      "median_ms": 219.1935,
+      "idle_wait_age_max_ms": 1.486,
+      "p95_ms": 230.594
+    },
+    "candidate1": {
+      "scope": "idle_wait_boundary",
+      "poll_interval_seconds": 0.2,
+      "samples": [
+        {
+          "idle_wait_age_ms": 0.639,
+          "commit_to_enqueue_ms": 28.117,
+          "commit_ms": 5.94
+        },
+        {
+          "idle_wait_age_ms": 0.51,
+          "commit_to_enqueue_ms": 7.65,
+          "commit_ms": 0.762
+        },
+        {
+          "idle_wait_age_ms": 0.337,
+          "commit_to_enqueue_ms": 14.413,
+          "commit_ms": 0.681
+        },
+        {
+          "idle_wait_age_ms": 0.635,
+          "commit_to_enqueue_ms": 7.102,
+          "commit_ms": 1.156
+        },
+        {
+          "idle_wait_age_ms": 0.566,
+          "commit_to_enqueue_ms": 7.21,
+          "commit_ms": 1.253
+        },
+        {
+          "idle_wait_age_ms": 0.649,
+          "commit_to_enqueue_ms": 15.213,
+          "commit_ms": 1.628
+        },
+        {
+          "idle_wait_age_ms": 0.685,
+          "commit_to_enqueue_ms": 5.67,
+          "commit_ms": 0.656
+        },
+        {
+          "idle_wait_age_ms": 0.558,
+          "commit_to_enqueue_ms": 7.935,
+          "commit_ms": 0.897
+        },
+        {
+          "idle_wait_age_ms": 1.619,
+          "commit_to_enqueue_ms": 10.83,
+          "commit_ms": 2.856
+        },
+        {
+          "idle_wait_age_ms": 0.42,
+          "commit_to_enqueue_ms": 8.866,
+          "commit_ms": 1.102
+        },
+        {
+          "idle_wait_age_ms": 1.176,
+          "commit_to_enqueue_ms": 17.212,
+          "commit_ms": 2.572
+        },
+        {
+          "idle_wait_age_ms": 0.355,
+          "commit_to_enqueue_ms": 11.016,
+          "commit_ms": 0.706
+        },
+        {
+          "idle_wait_age_ms": 0.641,
+          "commit_to_enqueue_ms": 16.719,
+          "commit_ms": 2.438
+        },
+        {
+          "idle_wait_age_ms": 0.426,
+          "commit_to_enqueue_ms": 11.706,
+          "commit_ms": 0.775
+        },
+        {
+          "idle_wait_age_ms": 0.87,
+          "commit_to_enqueue_ms": 15.202,
+          "commit_ms": 2.49
+        },
+        {
+          "idle_wait_age_ms": 0.427,
+          "commit_to_enqueue_ms": 7.37,
+          "commit_ms": 0.683
+        },
+        {
+          "idle_wait_age_ms": 0.504,
+          "commit_to_enqueue_ms": 9.683,
+          "commit_ms": 0.813
+        },
+        {
+          "idle_wait_age_ms": 1.003,
+          "commit_to_enqueue_ms": 9.302,
+          "commit_ms": 1.938
+        },
+        {
+          "idle_wait_age_ms": 0.677,
+          "commit_to_enqueue_ms": 7.792,
+          "commit_ms": 1.169
+        },
+        {
+          "idle_wait_age_ms": 1.014,
+          "commit_to_enqueue_ms": 13.54,
+          "commit_ms": 1.13
+        }
+      ],
+      "median_ms": 10.256499999999999,
+      "idle_wait_age_max_ms": 1.619,
+      "p95_ms": 17.212
+    },
+    "candidate2": {
+      "scope": "idle_wait_boundary",
+      "poll_interval_seconds": 0.2,
+      "samples": [
+        {
+          "idle_wait_age_ms": 0.626,
+          "commit_to_enqueue_ms": 14.013,
+          "commit_ms": 2.709
+        },
+        {
+          "idle_wait_age_ms": 0.608,
+          "commit_to_enqueue_ms": 7.882,
+          "commit_ms": 1.447
+        },
+        {
+          "idle_wait_age_ms": 0.375,
+          "commit_to_enqueue_ms": 5.143,
+          "commit_ms": 0.578
+        },
+        {
+          "idle_wait_age_ms": 0.439,
+          "commit_to_enqueue_ms": 5.834,
+          "commit_ms": 0.672
+        },
+        {
+          "idle_wait_age_ms": 0.48,
+          "commit_to_enqueue_ms": 5.187,
+          "commit_ms": 0.682
+        },
+        {
+          "idle_wait_age_ms": 0.315,
+          "commit_to_enqueue_ms": 5.675,
+          "commit_ms": 0.55
+        },
+        {
+          "idle_wait_age_ms": 0.379,
+          "commit_to_enqueue_ms": 5.116,
+          "commit_ms": 0.623
+        },
+        {
+          "idle_wait_age_ms": 0.37,
+          "commit_to_enqueue_ms": 5.666,
+          "commit_ms": 0.647
+        },
+        {
+          "idle_wait_age_ms": 0.443,
+          "commit_to_enqueue_ms": 5.642,
+          "commit_ms": 0.648
+        },
+        {
+          "idle_wait_age_ms": 0.38,
+          "commit_to_enqueue_ms": 5.825,
+          "commit_ms": 0.946
+        },
+        {
+          "idle_wait_age_ms": 0.569,
+          "commit_to_enqueue_ms": 8.675,
+          "commit_ms": 0.999
+        },
+        {
+          "idle_wait_age_ms": 0.419,
+          "commit_to_enqueue_ms": 6.327,
+          "commit_ms": 0.725
+        },
+        {
+          "idle_wait_age_ms": 0.359,
+          "commit_to_enqueue_ms": 5.943,
+          "commit_ms": 0.63
+        },
+        {
+          "idle_wait_age_ms": 0.312,
+          "commit_to_enqueue_ms": 7.23,
+          "commit_ms": 0.584
+        },
+        {
+          "idle_wait_age_ms": 0.487,
+          "commit_to_enqueue_ms": 5.567,
+          "commit_ms": 0.764
+        },
+        {
+          "idle_wait_age_ms": 0.401,
+          "commit_to_enqueue_ms": 7.827,
+          "commit_ms": 0.697
+        },
+        {
+          "idle_wait_age_ms": 0.411,
+          "commit_to_enqueue_ms": 5.701,
+          "commit_ms": 0.661
+        },
+        {
+          "idle_wait_age_ms": 0.339,
+          "commit_to_enqueue_ms": 5.544,
+          "commit_ms": 0.66
+        },
+        {
+          "idle_wait_age_ms": 0.422,
+          "commit_to_enqueue_ms": 5.26,
+          "commit_ms": 0.591
+        },
+        {
+          "idle_wait_age_ms": 0.324,
+          "commit_to_enqueue_ms": 5.601,
+          "commit_ms": 0.576
+        }
+      ],
+      "median_ms": 5.688,
+      "idle_wait_age_max_ms": 0.626,
+      "p95_ms": 8.675
+    },
+    "baseline2": {
+      "scope": "idle_wait_boundary",
+      "poll_interval_seconds": 0.2,
+      "samples": [
+        {
+          "idle_wait_age_ms": 0.616,
+          "commit_to_enqueue_ms": 221.764,
+          "commit_ms": 3.048
+        },
+        {
+          "idle_wait_age_ms": 0.362,
+          "commit_to_enqueue_ms": 209.224,
+          "commit_ms": 0.636
+        },
+        {
+          "idle_wait_age_ms": 0.485,
+          "commit_to_enqueue_ms": 211.959,
+          "commit_ms": 0.649
+        },
+        {
+          "idle_wait_age_ms": 0.624,
+          "commit_to_enqueue_ms": 210.545,
+          "commit_ms": 1.256
+        },
+        {
+          "idle_wait_age_ms": 0.45,
+          "commit_to_enqueue_ms": 214.53,
+          "commit_ms": 0.796
+        },
+        {
+          "idle_wait_age_ms": 0.374,
+          "commit_to_enqueue_ms": 219.075,
+          "commit_ms": 0.655
+        },
+        {
+          "idle_wait_age_ms": 0.381,
+          "commit_to_enqueue_ms": 214.996,
+          "commit_ms": 0.624
+        },
+        {
+          "idle_wait_age_ms": 0.37,
+          "commit_to_enqueue_ms": 213.65,
+          "commit_ms": 0.648
+        },
+        {
+          "idle_wait_age_ms": 0.492,
+          "commit_to_enqueue_ms": 213.523,
+          "commit_ms": 0.979
+        },
+        {
+          "idle_wait_age_ms": 0.397,
+          "commit_to_enqueue_ms": 219.331,
+          "commit_ms": 0.764
+        },
+        {
+          "idle_wait_age_ms": 0.46,
+          "commit_to_enqueue_ms": 214.925,
+          "commit_ms": 0.91
+        },
+        {
+          "idle_wait_age_ms": 0.416,
+          "commit_to_enqueue_ms": 216.452,
+          "commit_ms": 0.609
+        },
+        {
+          "idle_wait_age_ms": 0.338,
+          "commit_to_enqueue_ms": 218.304,
+          "commit_ms": 0.77
+        },
+        {
+          "idle_wait_age_ms": 0.34,
+          "commit_to_enqueue_ms": 216.699,
+          "commit_ms": 0.535
+        },
+        {
+          "idle_wait_age_ms": 0.439,
+          "commit_to_enqueue_ms": 207.39,
+          "commit_ms": 0.911
+        },
+        {
+          "idle_wait_age_ms": 0.295,
+          "commit_to_enqueue_ms": 219.498,
+          "commit_ms": 0.716
+        },
+        {
+          "idle_wait_age_ms": 0.362,
+          "commit_to_enqueue_ms": 217.788,
+          "commit_ms": 0.681
+        },
+        {
+          "idle_wait_age_ms": 0.381,
+          "commit_to_enqueue_ms": 215.07,
+          "commit_ms": 0.581
+        },
+        {
+          "idle_wait_age_ms": 0.484,
+          "commit_to_enqueue_ms": 218.611,
+          "commit_ms": 0.79
+        },
+        {
+          "idle_wait_age_ms": 0.274,
+          "commit_to_enqueue_ms": 218.293,
+          "commit_ms": 0.554
+        }
+      ],
+      "median_ms": 215.761,
+      "idle_wait_age_max_ms": 0.624,
+      "p95_ms": 219.498
+    }
+  },
+  "validation": {
+    "tests_passed": 72,
+    "ruff": "passed",
+    "live_services_restarted": false
+  },
+  "limitations": [
+    "Full-stack samples ran under different host contention; no stable end-to-end speedup established.",
+    "Idle-boundary samples intentionally submit at the start of the 200ms wait; they are not normal request percentiles.",
+    "Client poll sleeps overlap server execution; never subtract their sum to estimate service overhead.",
+    "Wall-clock queue phases can be affected by clock adjustments; dispatched confirmation overlaps queue lease timing.",
+    "Only one small OpenVINO CPU model and detection task were exercised in full-stack samples.",
+    "Existing policy rejection prevents live restart and temporary-directory cleanup; neither retried."
+  ],
+  "changed_backend_sources": {
+    "service/application/tasks/queue_outbox.py": {
+      "baseline": "276ead381b5f5755118072ce5347e3e4649b7da46dc8ee78c08e3c02e6205cfe",
+      "candidate": "4ba388912f4a6ba8481fc572e423c6ed93cbc25c9c220414279066247e179a91"
+    },
+    "service/infrastructure/db/session.py": {
+      "baseline": "6b01df2928786b321f792a49125062544417b5957eb5a888e75fb1bef4315d71",
+      "candidate": "78fc98ceffc423ceeac50d52f1732de9e8f46353721318f0282ac556a0218369"
+    },
+    "service/infrastructure/db/unit_of_work.py": {
+      "baseline": "257a776b9b0856ced6d7a8a78ecbd2b745916bfef6eead6d1cb4a9d4f496c1ce",
+      "candidate": "c19d592b0f225b01401558f4d9f86c247587d98a0bb7261230cecf1b4776d779"
+    },
+    "service/infrastructure/persistence/queue_outbox_repository.py": {
+      "baseline": "73c9de91677eb25dcf75fdd60d2ab0b0572b70e508ac9d78a486fe0d320f4c63",
+      "candidate": "5d93e19a66110088acca2dcf176ead8efc818eb8fdd84275d31b4e3079c8f6c9"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+Use case: ui-mockup. Produce one corrected complete UI image, no commentary or exterior caption.
+
+精确编辑附件中的亮色作业样本网格：删除顶部虚构的“生成版本：v3.2”，改为普通次级文字按钮“生成版本”，不得出现任何已生成版本号。part_0047.jpg与part_0049.jpg状态为未标注，只移除这两张缩略图上的全部蓝橙框及bolt/nut标签，保留原始零件照片和未标注文字；其他6张缩略图全部保持原状。保留8张网格、导航12项、所有统计、分页和选择状态。

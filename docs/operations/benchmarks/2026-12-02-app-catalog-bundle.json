@@ -1,0 +1,49 @@
+{
+  "scope": "production JS static dependency closure for application catalog, excluding bootstrap; not browser navigation timing",
+  "variants": {
+    "before": {
+      "route_js_bytes": 18566,
+      "additional_static_js_bytes": 64811,
+      "additional_files": [
+        "assets/ConfirmDialog-Cn_YUmpF.js",
+        "assets/ListToolbar-CgVIhaZm.js",
+        "assets/PageLoading-B19LxE83.js",
+        "assets/PaginationControls-B7IUb24l.js",
+        "assets/SearchField-BWaNjTMB.js",
+        "assets/Select-DR35B85A.js",
+        "assets/SideDrawer-nUsojIQr.js",
+        "assets/WorkflowAppInfoDrawer-D0ap_EuW.js",
+        "assets/WorkflowAppListPage-B8pF6kHF.js",
+        "assets/date-time-CXJOVIhd.js",
+        "assets/node-catalog.service-BzjOO6GK.js",
+        "assets/workflow-app-document-CA9QSUoL.js",
+        "assets/workflow-app.service-D7PgeWwD.js",
+        "assets/workflow-application.service-CqrUSKLN.js",
+        "assets/workflow-runtime.service-My7prHRo.js"
+      ],
+      "dynamic_imports": []
+    },
+    "final": {
+      "route_js_bytes": 13965,
+      "additional_static_js_bytes": 41477,
+      "additional_files": [
+        "assets/ConfirmDialog-krj-RNt7.js",
+        "assets/ListToolbar-CgVIhaZm.js",
+        "assets/PageLoading-CMM3aW7K.js",
+        "assets/PaginationControls-DLuD81Nn.js",
+        "assets/SearchField-BWaNjTMB.js",
+        "assets/Select-DR35B85A.js",
+        "assets/WorkflowAppListPage-CBcA_FGH.js",
+        "assets/date-time-CXJOVIhd.js",
+        "assets/workflow-app.service-BtQhAnCJ.js",
+        "assets/workflow-application.service-0VMeZqW6.js",
+        "assets/workflow-runtime.service-CX8qAn0F.js"
+      ],
+      "dynamic_imports": [
+        "_WorkflowAppCopyDialog-Dh4xeuYv.js",
+        "src/workflows/workflow-editor/components/WorkflowAppImportDialog.vue",
+        "_WorkflowAppInfoDrawer-BgpCHovh.js"
+      ]
+    }
+  }
+}

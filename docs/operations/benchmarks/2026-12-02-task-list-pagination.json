@@ -1,0 +1,208 @@
+{
+  "database": "isolated in-memory SQLite",
+  "payload_bytes_per_task": 4096,
+  "scope": "repository/application query; excludes HTTP, frontend and cold startup",
+  "rounds": 5,
+  "results": [
+    {
+      "stored_tasks": 1000,
+      "dataset_filter": null,
+      "offset": 0,
+      "limit": 50,
+      "total_count": 667,
+      "page_count": 50,
+      "result_equal": true,
+      "legacy_ms": [
+        36.413,
+        38.467,
+        39.455,
+        43.688,
+        42.112
+      ],
+      "database_page_ms": [
+        5.787,
+        4.589,
+        5.902,
+        6.233,
+        4.942
+      ],
+      "legacy_median_ms": 39.455,
+      "database_page_median_ms": 5.787
+    },
+    {
+      "stored_tasks": 1000,
+      "dataset_filter": null,
+      "offset": 333,
+      "limit": 50,
+      "total_count": 667,
+      "page_count": 50,
+      "result_equal": true,
+      "legacy_ms": [
+        38.513,
+        74.037,
+        42.713,
+        45.519,
+        43.667
+      ],
+      "database_page_ms": [
+        6.137,
+        5.781,
+        7.863,
+        7.398,
+        7.022
+      ],
+      "legacy_median_ms": 43.667,
+      "database_page_median_ms": 7.022
+    },
+    {
+      "stored_tasks": 1000,
+      "dataset_filter": "dataset-1",
+      "offset": 0,
+      "limit": 50,
+      "total_count": 334,
+      "page_count": 50,
+      "result_equal": true,
+      "legacy_ms": [
+        40.368,
+        42.678,
+        38.989,
+        44.397,
+        83.993
+      ],
+      "database_page_ms": [
+        9.133,
+        8.828,
+        8.392,
+        8.127,
+        9.207
+      ],
+      "legacy_median_ms": 42.678,
+      "database_page_median_ms": 8.828
+    },
+    {
+      "stored_tasks": 1000,
+      "dataset_filter": "dataset-1",
+      "offset": 333,
+      "limit": 50,
+      "total_count": 334,
+      "page_count": 1,
+      "result_equal": true,
+      "legacy_ms": [
+        43.306,
+        36.286,
+        35.441,
+        38.738,
+        34.15
+      ],
+      "database_page_ms": [
+        6.32,
+        5.129,
+        5.148,
+        3.951,
+        5.075
+      ],
+      "legacy_median_ms": 36.286,
+      "database_page_median_ms": 5.129
+    },
+    {
+      "stored_tasks": 10000,
+      "dataset_filter": null,
+      "offset": 0,
+      "limit": 50,
+      "total_count": 6667,
+      "page_count": 50,
+      "result_equal": true,
+      "legacy_ms": [
+        3797.947,
+        1792.394,
+        947.133,
+        881.007,
+        851.01
+      ],
+      "database_page_ms": [
+        150.805,
+        176.238,
+        17.894,
+        17.273,
+        19.0
+      ],
+      "legacy_median_ms": 947.133,
+      "database_page_median_ms": 19.0
+    },
+    {
+      "stored_tasks": 10000,
+      "dataset_filter": null,
+      "offset": 3333,
+      "limit": 50,
+      "total_count": 6667,
+      "page_count": 50,
+      "result_equal": true,
+      "legacy_ms": [
+        690.019,
+        812.342,
+        771.372,
+        887.992,
+        775.953
+      ],
+      "database_page_ms": [
+        28.621,
+        32.579,
+        35.92,
+        35.01,
+        33.79
+      ],
+      "legacy_median_ms": 775.953,
+      "database_page_median_ms": 33.79
+    },
+    {
+      "stored_tasks": 10000,
+      "dataset_filter": "dataset-1",
+      "offset": 0,
+      "limit": 50,
+      "total_count": 3334,
+      "page_count": 50,
+      "result_equal": true,
+      "legacy_ms": [
+        1103.241,
+        1279.805,
+        1033.838,
+        791.216,
+        851.852
+      ],
+      "database_page_ms": [
+        83.664,
+        89.058,
+        49.116,
+        49.362,
+        49.396
+      ],
+      "legacy_median_ms": 1033.838,
+      "database_page_median_ms": 49.396
+    },
+    {
+      "stored_tasks": 10000,
+      "dataset_filter": "dataset-1",
+      "offset": 3333,
+      "limit": 50,
+      "total_count": 3334,
+      "page_count": 1,
+      "result_equal": true,
+      "legacy_ms": [
+        507.909,
+        643.914,
+        588.638,
+        620.262,
+        534.755
+      ],
+      "database_page_ms": [
+        39.318,
+        38.739,
+        47.322,
+        42.262,
+        40.99
+      ],
+      "legacy_median_ms": 588.638,
+      "database_page_median_ms": 40.99
+    }
+  ]
+}

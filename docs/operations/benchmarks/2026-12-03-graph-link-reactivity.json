@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-03",
+  "scope": "per-edge computed geometry, against round 65 document comparison optimization",
+  "environment": {
+    "browser": "CUA in-app browser",
+    "viewport": [
+      1280,
+      720
+    ],
+    "nodes": 500,
+    "edges": 450,
+    "zoom": "100%",
+    "inspector": "hidden",
+    "minimap": "visible",
+    "baselinePort": 15717,
+    "candidatePort": 15718,
+    "build": "fresh Vite production build for each condition, same worktree except per-edge geometry cache",
+    "probe": "frontend/web-ui/e2e/graph-performance-probe.js",
+    "inputValues": [
+      123,
+      124,
+      125
+    ],
+    "dragSequence": [
+      [
+        [
+          1040,
+          320
+        ],
+        [
+          900,
+          240
+        ]
+      ],
+      [
+        [
+          900,
+          240
+        ],
+        [
+          1040,
+          320
+        ]
+      ],
+      [
+        [
+          1040,
+          320
+        ],
+        [
+          900,
+          240
+        ]
+      ]
+    ]
+  },
+  "baseline": {
+    "drag": [
+      {
+        "elapsedMs": 2347,
+        "longTaskMs": 870,
+        "moves": 8,
+        "frameCount": 84,
+        "maxIntervalMs": 143.1
+      },
+      {
+        "elapsedMs": 1909,
+        "longTaskMs": 717,
+        "moves": 8,
+        "frameCount": 73,
+        "maxIntervalMs": 125.3
+      },
+      {
+        "elapsedMs": 1589.4,
+        "longTaskMs": 689,
+        "moves": 8,
+        "frameCount": 66,
+        "maxIntervalMs": 102.3
+      }
+    ],
+    "input": [
+      {
+        "elapsedMs": 110.3,
+        "longTaskMs": 48.7
+      },
+      {
+        "elapsedMs": 124.7,
+        "longTaskMs": 68.6
+      },
+      {
+        "elapsedMs": 94,
+        "longTaskMs": 50.8
+      }
+    ],
+    "consoleErrorsAndWarnings": []
+  },
+  "candidate": {
+    "drag": [
+      {
+        "elapsedMs": 1949.1,
+        "longTaskMs": 661,
+        "moves": 8,
+        "frameCount": 78,
+        "maxIntervalMs": 101.8
+      },
+      {
+        "elapsedMs": 1895,
+        "longTaskMs": 630,
+        "moves": 8,
+        "frameCount": 87,
+        "maxIntervalMs": 89.6
+      },
+      {
+        "elapsedMs": 1910.5,
+        "longTaskMs": 612,
+        "moves": 8,
+        "frameCount": 77,
+        "maxIntervalMs": 87.5
+      }
+    ],
+    "input": [
+      {
+        "elapsedMs": 79.7,
+        "longTaskMs": 0
+      },
+      {
+        "elapsedMs": 94.7,
+        "longTaskMs": 0
+      },
+      {
+        "elapsedMs": 98.2,
+        "longTaskMs": 0
+      }
+    ],
+    "consoleErrorsAndWarnings": [],
+    "finalDOM": {
+      "nodes": 500,
+      "links": 450,
+      "firstNodeStyle": "left: -140px; top: -80px; width: 256px; height: 162px;",
+      "value": "125"
+    }
+  },
+  "validation": {
+    "focusedTests": 16,
+    "vueTypecheck": "passed",
+    "productionBuilds": "both passed; existing large chunk warning retained",
+    "chainGraphFieldReads": {
+      "nodes": 500,
+      "edges": 499,
+      "firstEvaluation": 998,
+      "moveHeadBefore": 998,
+      "moveHeadAfter": 2,
+      "moveMiddleAfter": 4
+    },
+    "coverage": [
+      "unaffected link object identity",
+      "node dragging",
+      "reconnection",
+      "node deletion",
+      "same ID node replacement",
+      "node ID changes",
+      "edge replacement",
+      "edge ID changes",
+      "parameter port layout changes",
+      "node width",
+      "template boundary connectivity",
+      "link layer"
+    ]
+  },
+  "limitations": [
+    "Three gestures per build on a shared host are not a broad p95 or complete editor acceptance result.",
+    "Drag elapsed includes native pointer pacing, not pure application latency.",
+    "Long task sums include all main-thread work in each gesture and may include only the overlapping part of a task; a sum below 50 ms is possible.",
+    "Zero observed input long tasks does not imply zero processing time or guarantee no stalls in other graphs.",
+    "Per-edge cache reduces layout calculations but still enumerates edges to build the link array; template boundary links retain their existing calculation path.",
+    "Each live edge has one computed cache; WeakMap keys avoid a permanent removed-edge ID registry.",
+    "No service restart or published asset replacement; isolated fixture verification only."
+  ],
+  "sourceSha256": {
+    "frontend/web-ui/e2e/graph-performance-probe.js": "6402A8DD79A138476FA4D0169177C5E5627AF5926426FB11906AA5744B74818C",
+    "frontend/web-ui/src/workflows/workflow-editor/geometry/useWorkflowGraphGeometry.test.ts": "227032B07A23D116316710DE47E1E173AC6B78D4B76E58EAA958292E5795A8F9",
+    "frontend/web-ui/src/workflows/workflow-editor/geometry/useWorkflowGraphGeometry.ts": "E80716202BE7FC50DCA1CA0F9F9D427756511D1C12EDB370DB8EB77B09A5D013"
+  }
+}

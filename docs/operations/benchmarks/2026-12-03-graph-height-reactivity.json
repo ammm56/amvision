@@ -1,0 +1,182 @@
+{
+  "date": "2026-12-03",
+  "scope": "shared per-node reactive visual height, against round 66 per-edge geometry cache",
+  "environment": {
+    "browser": "CUA in-app browser",
+    "viewport": [
+      1280,
+      720
+    ],
+    "nodes": 500,
+    "edges": 450,
+    "zoom": "100%",
+    "inspector": "hidden",
+    "minimap": "visible",
+    "baselinePort": 15719,
+    "candidatePort": 15720,
+    "build": "fresh Vite production builds; same worktree except shared node height calculation",
+    "probe": "frontend/web-ui/e2e/graph-performance-probe.js",
+    "inputValues": [
+      123,
+      124,
+      125
+    ],
+    "dragSequence": [
+      [
+        [
+          1040,
+          320
+        ],
+        [
+          900,
+          240
+        ]
+      ],
+      [
+        [
+          900,
+          240
+        ],
+        [
+          1040,
+          320
+        ]
+      ],
+      [
+        [
+          1040,
+          320
+        ],
+        [
+          900,
+          240
+        ]
+      ]
+    ]
+  },
+  "baseline": {
+    "drag": [
+      {
+        "elapsedMs": 1947.9,
+        "longTaskMs": 699,
+        "moves": 8,
+        "frameCount": 69,
+        "maxIntervalMs": 112
+      },
+      {
+        "elapsedMs": 1990.8,
+        "longTaskMs": 687,
+        "moves": 8,
+        "frameCount": 83,
+        "maxIntervalMs": 111.8
+      },
+      {
+        "elapsedMs": 1279.4,
+        "longTaskMs": 577,
+        "moves": 8,
+        "frameCount": 60,
+        "maxIntervalMs": 93.6
+      }
+    ],
+    "input": [
+      {
+        "elapsedMs": 88.2,
+        "longTaskMs": 0
+      },
+      {
+        "elapsedMs": 87.5,
+        "longTaskMs": 0
+      },
+      {
+        "elapsedMs": 90.1,
+        "longTaskMs": 0
+      }
+    ],
+    "consoleErrorsAndWarnings": []
+  },
+  "candidate": {
+    "drag": [
+      {
+        "elapsedMs": 903.3,
+        "longTaskMs": 249,
+        "moves": 8,
+        "frameCount": 56,
+        "maxIntervalMs": 88.1
+      },
+      {
+        "elapsedMs": 1347.6,
+        "longTaskMs": 158,
+        "moves": 8,
+        "frameCount": 70,
+        "maxIntervalMs": 55.6
+      },
+      {
+        "elapsedMs": 701.1,
+        "longTaskMs": 50,
+        "moves": 8,
+        "frameCount": 57,
+        "maxIntervalMs": 51
+      }
+    ],
+    "input": [
+      {
+        "elapsedMs": 70.7,
+        "longTaskMs": 0
+      },
+      {
+        "elapsedMs": 50.4,
+        "longTaskMs": 0
+      },
+      {
+        "elapsedMs": 48,
+        "longTaskMs": 0
+      }
+    ],
+    "consoleErrorsAndWarnings": [],
+    "finalDOM": {
+      "nodes": 500,
+      "links": 450,
+      "firstNodeStyle": "left: -140px; top: -80px; width: 256px; height: 162px;",
+      "value": "125"
+    }
+  },
+  "validation": {
+    "focusedTests": 16,
+    "vueTypecheck": "passed",
+    "productionBuilds": "both passed; existing large chunk warning retained",
+    "heightFieldReads": {
+      "nodes": 500,
+      "firstRead": 1000,
+      "readAllAfterDragBefore": 1000,
+      "readAllAfterDragAfter": 0,
+      "changeOneNodePortsAfter": 2
+    },
+    "coverage": [
+      "reactive height reuse",
+      "node dragging",
+      "port additions",
+      "preview gallery growth",
+      "JSON widget changes",
+      "parameter visibility",
+      "preview removal",
+      "same ID node replacement",
+      "plain non-reactive node mutation",
+      "viewport fit and reset",
+      "node rendering and events"
+    ]
+  },
+  "limitations": [
+    "Three gestures per build on a shared host, baseline block before candidate block; not a broad p95 or full editor acceptance result.",
+    "Drag elapsed includes native pointer pacing and is not pure application latency.",
+    "Long task sums cover all main-thread work during each gesture, not only height calculation.",
+    "First candidate drag still had an 88.1 ms frame gap; remaining stalls are not claimed resolved.",
+    "Bounds and minimap still enumerate nodes; this change only shares height calculations between consumers.",
+    "Per-node computed caches are keyed by reactive node objects in a WeakMap; non-reactive inputs are recalculated directly.",
+    "No live service restart, asset publication, API, dependency or document format change."
+  ],
+  "sourceSha256": {
+    "frontend/web-ui/src/workflows/workflow-editor/geometry/useWorkflowGraphGeometry.test.ts": "FA687EA2A0BC8EFB9255D44D2E5F91E2ECC887D3CE6799D8DB481704DAFB33C6",
+    "frontend/web-ui/src/workflows/workflow-editor/geometry/useWorkflowGraphGeometry.ts": "8C440217673962B61A0CE20C08BEF1287F2592C561F3D6E2311B6E7216B04AB3",
+    "frontend/web-ui/e2e/graph-performance-probe.js": "6402A8DD79A138476FA4D0169177C5E5627AF5926426FB11906AA5744B74818C"
+  }
+}

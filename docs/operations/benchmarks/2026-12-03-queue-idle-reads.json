@@ -1,0 +1,216 @@
+{
+  "iterations_per_sample": 300,
+  "scope": "existing empty state directories; no service processes or production queues",
+  "results": {
+    "claim": {
+      "samples": {
+        "eager": [
+          {
+            "wall_ms": 250.279,
+            "cpu_ms": 250.0,
+            "mkdir_calls": 602
+          },
+          {
+            "wall_ms": 198.505,
+            "cpu_ms": 171.875,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 162.969,
+            "cpu_ms": 156.25,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 121.032,
+            "cpu_ms": 125.0,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 139.687,
+            "cpu_ms": 125.0,
+            "mkdir_calls": 600
+          }
+        ],
+        "readonly": [
+          {
+            "wall_ms": 177.024,
+            "cpu_ms": 171.875,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 205.087,
+            "cpu_ms": 187.5,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 144.777,
+            "cpu_ms": 140.625,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 148.602,
+            "cpu_ms": 140.625,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 131.0,
+            "cpu_ms": 109.375,
+            "mkdir_calls": 0
+          }
+        ]
+      },
+      "median": {
+        "eager": {
+          "wall_ms": 162.969,
+          "cpu_ms": 156.25,
+          "mkdir_calls": 600
+        },
+        "readonly": {
+          "wall_ms": 148.602,
+          "cpu_ms": 140.625,
+          "mkdir_calls": 0
+        }
+      }
+    },
+    "get": {
+      "samples": {
+        "eager": [
+          {
+            "wall_ms": 319.685,
+            "cpu_ms": 312.5,
+            "mkdir_calls": 1200
+          },
+          {
+            "wall_ms": 276.598,
+            "cpu_ms": 281.25,
+            "mkdir_calls": 1200
+          },
+          {
+            "wall_ms": 264.757,
+            "cpu_ms": 265.625,
+            "mkdir_calls": 1200
+          },
+          {
+            "wall_ms": 280.043,
+            "cpu_ms": 281.25,
+            "mkdir_calls": 1200
+          },
+          {
+            "wall_ms": 274.125,
+            "cpu_ms": 281.25,
+            "mkdir_calls": 1200
+          }
+        ],
+        "readonly": [
+          {
+            "wall_ms": 238.045,
+            "cpu_ms": 250.0,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 229.005,
+            "cpu_ms": 234.375,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 251.126,
+            "cpu_ms": 250.0,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 259.556,
+            "cpu_ms": 265.625,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 291.863,
+            "cpu_ms": 296.875,
+            "mkdir_calls": 0
+          }
+        ]
+      },
+      "median": {
+        "eager": {
+          "wall_ms": 276.598,
+          "cpu_ms": 281.25,
+          "mkdir_calls": 1200
+        },
+        "readonly": {
+          "wall_ms": 251.126,
+          "cpu_ms": 250.0,
+          "mkdir_calls": 0
+        }
+      }
+    },
+    "recover": {
+      "samples": {
+        "eager": [
+          {
+            "wall_ms": 171.284,
+            "cpu_ms": 156.25,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 140.19,
+            "cpu_ms": 140.625,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 127.111,
+            "cpu_ms": 109.375,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 283.437,
+            "cpu_ms": 250.0,
+            "mkdir_calls": 600
+          },
+          {
+            "wall_ms": 345.599,
+            "cpu_ms": 265.625,
+            "mkdir_calls": 600
+          }
+        ],
+        "readonly": [
+          {
+            "wall_ms": 122.208,
+            "cpu_ms": 125.0,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 116.786,
+            "cpu_ms": 125.0,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 114.799,
+            "cpu_ms": 109.375,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 156.594,
+            "cpu_ms": 156.25,
+            "mkdir_calls": 0
+          },
+          {
+            "wall_ms": 189.561,
+            "cpu_ms": 156.25,
+            "mkdir_calls": 0
+          }
+        ]
+      },
+      "median": {
+        "eager": {
+          "wall_ms": 171.284,
+          "cpu_ms": 156.25,
+          "mkdir_calls": 600
+        },
+        "readonly": {
+          "wall_ms": 122.208,
+          "cpu_ms": 125.0,
+          "mkdir_calls": 0
+        }
+      }
+    }
+  }
+}

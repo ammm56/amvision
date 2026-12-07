@@ -1,0 +1,7 @@
+{
+  "prompt": "局部修正这张图右下错误的模型来源卡片。右下卡片标题改为“运行与部署”，各行依次为“部署 零件检测工作站”“模型 YOLO11”“固定版本 v5”“服务状态 就绪”，按钮“查看部署”。删除右下所有Runtime、应用、Workflow、契约行，不在别处补充。保留28=25+3、3种失败原因及仅临时繁忙可直接重试，候选虚线、照片、布局。底部分页1选中时左箭头浅灰禁用。不要修改其他区域。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-db266969-fb49-4e9a-9c50-2c97ae522b5f.png"
+  ],
+  "transparent_background": false
+}

@@ -1,0 +1,66 @@
+{
+  "scope": "Node metadata enrichment only; excludes catalog loading, handler imports, HTTP and service startup",
+  "baseline_ref": "32218328b47b68574c647c72f1c9ee4fc62b8903",
+  "nodes": 530,
+  "packs": 11,
+  "output_sha256": "9aaa59e0d75fc29be4ec54d3934dc7698d703a239c1e1116bd46d02f1f677942",
+  "outputs_equal": true,
+  "inputs_unchanged": true,
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:16:45) [MSC v.1942 64 bit (AMD64)]",
+  "samples": {
+    "baseline": [
+      {
+        "wall_ms": 299.36,
+        "cpu_ms": 250.0
+      },
+      {
+        "wall_ms": 299.847,
+        "cpu_ms": 265.625
+      },
+      {
+        "wall_ms": 330.798,
+        "cpu_ms": 312.5
+      },
+      {
+        "wall_ms": 528.094,
+        "cpu_ms": 515.625
+      },
+      {
+        "wall_ms": 290.437,
+        "cpu_ms": 234.375
+      }
+    ],
+    "candidate": [
+      {
+        "wall_ms": 182.963,
+        "cpu_ms": 187.5
+      },
+      {
+        "wall_ms": 413.909,
+        "cpu_ms": 421.875
+      },
+      {
+        "wall_ms": 189.307,
+        "cpu_ms": 171.875
+      },
+      {
+        "wall_ms": 204.889,
+        "cpu_ms": 171.875
+      },
+      {
+        "wall_ms": 204.867,
+        "cpu_ms": 187.5
+      }
+    ]
+  },
+  "medians": {
+    "baseline": {
+      "wall_ms": 299.847,
+      "cpu_ms": 265.625
+    },
+    "candidate": {
+      "wall_ms": 204.867,
+      "cpu_ms": 187.5
+    }
+  }
+}

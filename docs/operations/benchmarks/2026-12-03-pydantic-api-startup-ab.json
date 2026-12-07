@@ -1,0 +1,697 @@
+{
+  "measured_at": "2026-12-02T17:27:39.920974+00:00",
+  "scope": "fresh API processes and databases; real custom nodes; isolated 64 MiB Broker; OS caches uncontrolled; no daemon, workers, deployments or frontend",
+  "fixture": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\api-startup-7325338b5c13456598a3988476c721d0",
+  "profile_imports": false,
+  "dependency_dir": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\pydantic-2.14.4-r39",
+  "alternating_comparison": true,
+  "samples": [
+    {
+      "ready_ms": 31032.382,
+      "shutdown_ms": 3899.863,
+      "pid": 33332,
+      "port": 51982,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.13.4",
+      "pydantic_core_version": "2.46.4",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 63.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 4954.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 125.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 360.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 5734.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 47.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 2157.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 16.0
+        }
+      ],
+      "round": 1,
+      "variant": "current"
+    },
+    {
+      "ready_ms": 27432.679,
+      "shutdown_ms": 4746.7,
+      "pid": 7728,
+      "port": 52052,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.14.4",
+      "pydantic_core_version": "2.50.5",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 63.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 2469.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 172.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 359.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 6032.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 46.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1843.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 15.0
+        }
+      ],
+      "round": 1,
+      "variant": "candidate"
+    },
+    {
+      "ready_ms": 26262.391,
+      "shutdown_ms": 6964.17,
+      "pid": 16700,
+      "port": 52126,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.14.4",
+      "pydantic_core_version": "2.50.5",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 78.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 2531.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 141.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 375.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 6062.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 47.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1735.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 31.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 0.0
+        }
+      ],
+      "round": 2,
+      "variant": "candidate"
+    },
+    {
+      "ready_ms": 56428.604,
+      "shutdown_ms": 3692.926,
+      "pid": 32848,
+      "port": 52182,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.13.4",
+      "pydantic_core_version": "2.46.4",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 79.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 5000.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 140.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 344.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 5828.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 47.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1641.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 0.0
+        }
+      ],
+      "round": 2,
+      "variant": "current"
+    },
+    {
+      "ready_ms": 31647.12,
+      "shutdown_ms": 4072.828,
+      "pid": 31776,
+      "port": 52289,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.13.4",
+      "pydantic_core_version": "2.46.4",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 63.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 4953.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 141.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 344.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 5672.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 46.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1875.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 0.0
+        }
+      ],
+      "round": 3,
+      "variant": "current"
+    },
+    {
+      "ready_ms": 26807.023,
+      "shutdown_ms": 4835.241,
+      "pid": 35036,
+      "port": 52347,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.14.4",
+      "pydantic_core_version": "2.50.5",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 62.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 2687.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 157.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 453.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 6687.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 47.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1844.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 16.0
+        }
+      ],
+      "round": 3,
+      "variant": "candidate"
+    },
+    {
+      "ready_ms": 28046.309,
+      "shutdown_ms": 4236.534,
+      "pid": 2832,
+      "port": 52403,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.14.4",
+      "pydantic_core_version": "2.50.5",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 63.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 2703.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 156.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 406.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 6313.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 31.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1734.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 16.0
+        }
+      ],
+      "round": 4,
+      "variant": "candidate"
+    },
+    {
+      "ready_ms": 37737.076,
+      "shutdown_ms": 4309.464,
+      "pid": 3012,
+      "port": 52463,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.13.4",
+      "pydantic_core_version": "2.46.4",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 63.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 6015.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 172.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 422.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 6859.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 47.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1937.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 0.0
+        }
+      ],
+      "round": 4,
+      "variant": "current"
+    },
+    {
+      "ready_ms": 47574.852,
+      "shutdown_ms": 6420.846,
+      "pid": 30240,
+      "port": 52536,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.13.4",
+      "pydantic_core_version": "2.46.4",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 78.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 6500.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 172.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 469.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 10672.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 31.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 3141.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 78.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 16.0
+        }
+      ],
+      "round": 5,
+      "variant": "current"
+    },
+    {
+      "ready_ms": 50815.61,
+      "shutdown_ms": 3878.591,
+      "pid": 32248,
+      "port": 52630,
+      "nodes": 530,
+      "packs": 11,
+      "phase_after_shutdown": "stopped",
+      "pydantic_version": "2.14.4",
+      "pydantic_core_version": "2.50.5",
+      "phases": [
+        {
+          "phase": "backend-service.load-settings",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.build-runtime",
+          "elapsed_ms": 78.0
+        },
+        {
+          "phase": "backend-service.router-assembly",
+          "elapsed_ms": 2422.0
+        },
+        {
+          "phase": "initialize-database-schema",
+          "elapsed_ms": 141.0
+        },
+        {
+          "phase": "run-service-seeders",
+          "elapsed_ms": 344.0
+        },
+        {
+          "phase": "load-service-node-catalog",
+          "elapsed_ms": 5843.0
+        },
+        {
+          "phase": "recover-incomplete-workflow-app-versions",
+          "elapsed_ms": 47.0
+        },
+        {
+          "phase": "migrate-legacy-workflow-app-runtime-versions",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "cleanup-interrupted-workflow-runtime-inputs",
+          "elapsed_ms": 0.0
+        },
+        {
+          "phase": "cleanup-expired-dataset-upload-drafts",
+          "elapsed_ms": 15.0
+        },
+        {
+          "phase": "backend-service.local-buffer-broker",
+          "elapsed_ms": 1735.0
+        },
+        {
+          "phase": "backend-service.workflow-runtime",
+          "elapsed_ms": 16.0
+        },
+        {
+          "phase": "backend-service.trigger-sources",
+          "elapsed_ms": 16.0
+        }
+      ],
+      "round": 5,
+      "variant": "candidate"
+    }
+  ],
+  "median_ready_ms_by_variant": {
+    "candidate": 27432.679,
+    "current": 37737.076
+  },
+  "broker_locks_released": true,
+  "summary": {
+    "current": {
+      "ready_median_ms": 37737.076,
+      "shutdown_median_ms": 4072.828,
+      "router_median_ms": 5000.0
+    },
+    "candidate": {
+      "ready_median_ms": 27432.679,
+      "shutdown_median_ms": 4746.7,
+      "router_median_ms": 2531.0
+    }
+  }
+}

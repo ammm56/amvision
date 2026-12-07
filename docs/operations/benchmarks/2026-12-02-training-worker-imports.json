@@ -1,0 +1,88 @@
+{
+  "scope": "fresh-process consumer assembly only; no model/task execution or OS-cache reset",
+  "baseline_ref": "32218328b47b68574c647c72f1c9ee4fc62b8903",
+  "overridden_modules": [
+    "backend.workers.training.rfdetr_training_queue_worker",
+    "backend.workers.training.yolo11_training_queue_worker",
+    "backend.workers.training.yolo26_training_queue_worker",
+    "backend.workers.training.yolo_training_queue_worker",
+    "backend.workers.training.yolov8_training_queue_worker",
+    "backend.workers.training.yolox_training_queue_worker"
+  ],
+  "samples": {
+    "before": [
+      {
+        "elapsed_ms": 21904.566,
+        "rss_mib": 795.613,
+        "torch_imported": true,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 16223.208,
+        "rss_mib": 795.562,
+        "torch_imported": true,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 42957.458,
+        "rss_mib": 795.547,
+        "torch_imported": true,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 44862.062,
+        "rss_mib": 795.016,
+        "torch_imported": true,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 36441.008,
+        "rss_mib": 795.777,
+        "torch_imported": true,
+        "consumer_count": 9
+      }
+    ],
+    "after": [
+      {
+        "elapsed_ms": 2033.887,
+        "rss_mib": 68.961,
+        "torch_imported": false,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 10839.194,
+        "rss_mib": 68.527,
+        "torch_imported": false,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 5895.011,
+        "rss_mib": 68.371,
+        "torch_imported": false,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 3406.78,
+        "rss_mib": 68.617,
+        "torch_imported": false,
+        "consumer_count": 9
+      },
+      {
+        "elapsed_ms": 2845.867,
+        "rss_mib": 68.539,
+        "torch_imported": false,
+        "consumer_count": 9
+      }
+    ]
+  },
+  "median": {
+    "before": {
+      "elapsed_ms": 36441.008,
+      "rss_mib": 795.562
+    },
+    "after": {
+      "elapsed_ms": 3406.78,
+      "rss_mib": 68.539
+    }
+  }
+}

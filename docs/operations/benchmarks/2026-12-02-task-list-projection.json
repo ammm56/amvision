@@ -1,0 +1,141 @@
+{
+  "scope": "count + page query + response construction; excludes startup, HTTP and browser",
+  "rounds": 7,
+  "warmup_rounds": 1,
+  "results": [
+    {
+      "source": "isolated in-memory SQLite",
+      "result_samples_per_task": 0,
+      "result_detail_characters_per_task": 2,
+      "total_count": 60,
+      "page_size": 50,
+      "response_equal": true,
+      "full_read_ms": [
+        11.935,
+        9.308,
+        9.795,
+        8.351,
+        11.313,
+        7.191,
+        6.239
+      ],
+      "projection_ms": [
+        11.425,
+        8.656,
+        8.563,
+        10.434,
+        16.68,
+        12.543,
+        8.524
+      ],
+      "median_ms": {
+        "full_read_ms": 9.308,
+        "projection_ms": 10.434
+      },
+      "python_allocation_peak_bytes": {
+        "full_read": 292576,
+        "projection": 307772
+      }
+    },
+    {
+      "source": "isolated in-memory SQLite",
+      "result_samples_per_task": 128,
+      "result_detail_characters_per_task": 7936,
+      "total_count": 60,
+      "page_size": 50,
+      "response_equal": true,
+      "full_read_ms": [
+        46.773,
+        45.415,
+        43.556,
+        35.478,
+        35.319,
+        30.501,
+        125.166
+      ],
+      "projection_ms": [
+        18.816,
+        26.046,
+        15.157,
+        13.74,
+        13.833,
+        13.716,
+        13.139
+      ],
+      "median_ms": {
+        "full_read_ms": 43.556,
+        "projection_ms": 13.833
+      },
+      "python_allocation_peak_bytes": {
+        "full_read": 2792896,
+        "projection": 307452
+      }
+    },
+    {
+      "source": "isolated in-memory SQLite",
+      "result_samples_per_task": 4096,
+      "result_detail_characters_per_task": 253952,
+      "total_count": 60,
+      "page_size": 50,
+      "response_equal": true,
+      "full_read_ms": [
+        792.353,
+        985.996,
+        735.866,
+        810.417,
+        801.546,
+        1098.079,
+        1288.486
+      ],
+      "projection_ms": [
+        41.838,
+        37.967,
+        35.939,
+        37.264,
+        41.14,
+        47.983,
+        56.204
+      ],
+      "median_ms": {
+        "full_read_ms": 810.417,
+        "projection_ms": 41.14
+      },
+      "python_allocation_peak_bytes": {
+        "full_read": 84346416,
+        "projection": 307452
+      }
+    },
+    {
+      "source": "local SQLite, read-only connection",
+      "total_count": 134,
+      "page_size": 50,
+      "response_equal": true,
+      "full_read_ms": [
+        27.095,
+        19.575,
+        22.923,
+        27.059,
+        21.784,
+        18.642,
+        23.104
+      ],
+      "projection_ms": [
+        23.733,
+        20.327,
+        18.461,
+        24.397,
+        25.596,
+        21.568,
+        16.716
+      ],
+      "median_ms": {
+        "full_read_ms": 22.923,
+        "projection_ms": 21.568
+      },
+      "python_allocation_peak_bytes": {
+        "full_read": 2212645,
+        "projection": 322857
+      }
+    }
+  ]
+}

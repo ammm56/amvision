@@ -17,12 +17,14 @@
 - [视觉服务运行状态与 .NET 同步查询](system-status.md)
 - [本地鉴权](local-auth.md)
 - [Project](projects.md)
+- [通用任务列表与详情](tasks.md)
 - [通信契约](communication-contracts.md)
 - [WebSocket](websocket-usage.md)
 - [SDK 配置包](sdk-config-packages.md)
 
 ## 数据集与模型
 
+- [标注作业、草稿、复核与版本](annotations.md)
 - [训练与转换任务提交回执](model-task-submissions.md)
 - [DatasetImport](datasets-imports.md)
 - [DatasetExport](datasets-exports.md)

@@ -1,0 +1,142 @@
+{
+  "checked_at": "2026-12-02T10:37:14.465838+00:00",
+  "health_http": 200,
+  "liveness_http": 200,
+  "status_http": 503,
+  "status": {
+    "ready": false,
+    "state": "starting",
+    "instance_id": "e5e128debf394306b2a3a7cf180bd969",
+    "checked_at": "2026-12-02T10:37:13.947653+00:00",
+    "summary": {
+      "deployments": {
+        "expected": 9,
+        "ready": 9
+      },
+      "runtimes": {
+        "expected": 11,
+        "ready": 5
+      },
+      "triggers": {
+        "expected": 8,
+        "ready": 2
+      }
+    },
+    "blockers": [
+      {
+        "kind": "runtimes",
+        "code": "model_dependency_unavailable"
+      },
+      {
+        "kind": "triggers",
+        "code": "runtime_dependency_unavailable"
+      }
+    ]
+  },
+  "inference": {
+    "runtime_owner": "daemon",
+    "service_id": "inference-daemon-main",
+    "independent_process": true,
+    "status": "ok",
+    "reachable": true,
+    "mailbox": {
+      "ready": true,
+      "protocol_version": 1,
+      "server_epoch": 889097984275667056,
+      "descriptor_count": 128,
+      "descriptor_states": {
+        "free": 127,
+        "request": 0,
+        "processing": 1,
+        "response": 0,
+        "acked": 0,
+        "cancelled": 0
+      },
+      "active_execution_count": 1,
+      "max_concurrent_requests": 16,
+      "inline_capacity_bytes": 262144,
+      "overflow_page_count": 512,
+      "overflow_page_capacity_bytes": 262144,
+      "free_overflow_page_count": 512,
+      "used_overflow_page_count": 0,
+      "overflow_page_high_watermark": 0,
+      "max_overflow_pages_per_response": 129,
+      "max_response_bytes": 33619968,
+      "response_metrics": {
+        "response_count": 270,
+        "overflow_response_count": 0,
+        "compressed_response_count": 0,
+        "capacity_exhausted_count": 0,
+        "raw_size_bytes": {
+          "sample_count": 270,
+          "p50": 1197,
+          "p95": 1198,
+          "p99": 1198,
+          "max": 1198
+        },
+        "raw_size_bytes_by_task_type": {
+          "ping": {
+            "sample_count": 270,
+            "p50": 1197,
+            "p95": 1198,
+            "p99": 1198,
+            "max": 1198
+          }
+        }
+      }
+    }
+  },
+  "broker": {
+    "process_id": 39400,
+    "state": "healthy",
+    "broker_epoch": "4edb1a63a98d459d97083d19bd166101",
+    "lifecycle_state": "open"
+  },
+  "workers": {
+    "topology_generation": 104,
+    "health": "running",
+    "worker_count": 6,
+    "running_count": 6,
+    "failed_count": 0,
+    "stale_count": 0
+  },
+  "worker_processes": [
+    {
+      "profile_id": "dataset-import",
+      "process_id": 10912,
+      "health": "running",
+      "heartbeat_age_seconds": 1.24171
+    },
+    {
+      "profile_id": "dataset-export",
+      "process_id": 20748,
+      "health": "running",
+      "heartbeat_age_seconds": 0.982297
+    },
+    {
+      "profile_id": "training",
+      "process_id": 27492,
+      "health": "running",
+      "heartbeat_age_seconds": 0.211338
+    },
+    {
+      "profile_id": "conversion",
+      "process_id": 29164,
+      "health": "running",
+      "heartbeat_age_seconds": 0.863615
+    },
+    {
+      "profile_id": "evaluation",
+      "process_id": 10020,
+      "health": "running",
+      "heartbeat_age_seconds": 0.151022
+    },
+    {
+      "profile_id": "inference",
+      "process_id": 23292,
+      "health": "running",
+      "heartbeat_age_seconds": 1.217304
+    }
+  ],
+  "old_owners_still_alive": []
+}

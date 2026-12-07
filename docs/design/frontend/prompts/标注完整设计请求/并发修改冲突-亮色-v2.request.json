@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied AMVAR Vision UI mockup. 输入图片是编辑目标。生成同尺寸、完整单页高保真亮色设计图。仅修正以下业务语义，保留其他布局、照片、品牌、字号及数据：\n并发冲突对话框的半透明背景遮罩必须覆盖整个页面包括最左导航栏，使导航及背景操作不可用。保留本地修改1项、服务端新增1项、保存恢复副本再载入最新版本的明确选择；不要提供强制静默覆盖。\n中文清晰可读，不增加额外功能。候选接受仅写入草稿，不等于复核通过。保持全部禁用按钮状态。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/并发修改冲突-亮色.png"
+  ],
+  "transparent_background": false
+}

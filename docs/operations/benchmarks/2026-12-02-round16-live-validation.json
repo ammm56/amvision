@@ -1,0 +1,95 @@
+{
+  "checked_at": "2026-12-02T10:54:09.450429+00:00",
+  "scope": "live warmup and working set snapshot; not a controlled full startup A/B",
+  "daemon_pid": 41424,
+  "processes": [
+    {
+      "pid": 41424,
+      "rss_mib": 744.199,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 35556,
+      "rss_mib": 1338.031,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 37696,
+      "rss_mib": 822.918,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 32128,
+      "rss_mib": 872.672,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 6512,
+      "rss_mib": 1029.289,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 21608,
+      "rss_mib": 871.375,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 41924,
+      "rss_mib": 1052.77,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 6276,
+      "rss_mib": 871.234,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 5484,
+      "rss_mib": 1009.262,
+      "torch_library_mapped": true
+    },
+    {
+      "pid": 11880,
+      "rss_mib": 874.699,
+      "torch_library_mapped": true
+    }
+  ],
+  "health_http": 200,
+  "status": {
+    "ready": false,
+    "state": "starting",
+    "instance_id": "e5e128debf394306b2a3a7cf180bd969",
+    "checked_at": "2026-12-02T10:54:12.093939+00:00",
+    "summary": {
+      "deployments": {
+        "expected": 9,
+        "ready": 9
+      },
+      "runtimes": {
+        "expected": 11,
+        "ready": 5
+      },
+      "triggers": {
+        "expected": 8,
+        "ready": 2
+      }
+    },
+    "blockers": [
+      {
+        "kind": "runtimes",
+        "code": "model_dependency_unavailable"
+      },
+      {
+        "kind": "triggers",
+        "code": "runtime_dependency_unavailable"
+      }
+    ]
+  },
+  "workers": {
+    "health": "running",
+    "running_count": 6,
+    "failed_count": 0,
+    "stale_count": 0
+  },
+  "old_daemon_alive": false
+}

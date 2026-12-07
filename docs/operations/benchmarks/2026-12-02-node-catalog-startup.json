@@ -1,0 +1,96 @@
+{
+  "scope": "loader construction + catalog refresh + core/custom handler registration; excludes initial imports, HTTP and service startup",
+  "baseline": "same source with discarded diagnostic scans restored after construction and refresh",
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:16:45) [MSC v.1942 64 bit (AMD64)]",
+  "catalog_equal": true,
+  "samples": {
+    "eager": [
+      {
+        "elapsed_ms": 23460.014,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 33141.634,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 29212.517,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 22523.773,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 39252.483,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      }
+    ],
+    "ondemand": [
+      {
+        "elapsed_ms": 30015.167,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 34243.167,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 32303.869,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 32489.799,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      },
+      {
+        "elapsed_ms": 27361.988,
+        "catalog_sha256": "d48048169100ce6ebba446f285d80289425667b27f819f92c78854d0e1d59946",
+        "handlers_sha256": "bbf804827e47cddd4c4f237ae110d53540b5ca7afc07db270543899aca5f0604",
+        "registered_handlers": 530,
+        "nodes": 530,
+        "packs": 11
+      }
+    ]
+  },
+  "median_ms": {
+    "eager": 29212.517,
+    "ondemand": 32303.869
+  }
+}

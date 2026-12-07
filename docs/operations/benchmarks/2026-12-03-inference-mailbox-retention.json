@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-03",
+  "change": "Drain transient inference Mailbox terminal events after each receive, retaining transport counters and Trigger event semantics.",
+  "fixed_request_comparison": {
+    "baseline": {
+      "scope": "Fixed 6064 successful real mmap round trips; tracing and GC enabled; not a latency benchmark.",
+      "pid": 23088,
+      "source": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-stack-r61-soak\\app",
+      "adapter_sha256": "bb7ba0f20062a038cd2858a3373511d2569d24eeea2263f60a9a978d6544864c",
+      "samples": [
+        {
+          "requests": 64,
+          "acknowledgements": 64,
+          "retained_terminal_events": 64,
+          "rss_mib": 37.3984375,
+          "traced_bytes": 56,
+          "tracer_bytes": 5040
+        },
+        {
+          "requests": 2064,
+          "acknowledgements": 2064,
+          "retained_terminal_events": 2064,
+          "rss_mib": 41.7109375,
+          "traced_bytes": 709340,
+          "tracer_bytes": 988848
+        },
+        {
+          "requests": 4064,
+          "acknowledgements": 4064,
+          "retained_terminal_events": 4064,
+          "rss_mib": 44.5859375,
+          "traced_bytes": 1430752,
+          "tracer_bytes": 1440688
+        },
+        {
+          "requests": 6064,
+          "acknowledgements": 6064,
+          "retained_terminal_events": 6064,
+          "rss_mib": 48.265625,
+          "traced_bytes": 2119684,
+          "tracer_bytes": 2413840
+        }
+      ],
+      "stopped": true
+    },
+    "candidate": {
+      "scope": "Fixed 6064 successful real mmap round trips; tracing and GC enabled; not a latency benchmark.",
+      "pid": 11112,
+      "source": "W:\\workspace\\codex\\python\\amvision",
+      "adapter_sha256": "863dfb980c5344ff3896c19f6694273fe62f73bb9ca115fb22ddad427192f70b",
+      "samples": [
+        {
+          "requests": 64,
+          "acknowledgements": 64,
+          "retained_terminal_events": 0,
+          "rss_mib": 37.40625,
+          "traced_bytes": 0,
+          "tracer_bytes": 2992
+        },
+        {
+          "requests": 2064,
+          "acknowledgements": 2064,
+          "retained_terminal_events": 0,
+          "rss_mib": 38.28515625,
+          "traced_bytes": 34408,
+          "tracer_bytes": 37840
+        },
+        {
+          "requests": 4064,
+          "acknowledgements": 4064,
+          "retained_terminal_events": 0,
+          "rss_mib": 38.45703125,
+          "traced_bytes": 67184,
+          "tracer_bytes": 40144
+        },
+        {
+          "requests": 6064,
+          "acknowledgements": 6064,
+          "retained_terminal_events": 0,
+          "rss_mib": 38.50390625,
+          "traced_bytes": 68656,
+          "tracer_bytes": 40464
+        }
+      ],
+      "stopped": true
+    }
+  },
+  "checks": {
+    "inference_adapter_engine_daemon": {
+      "passed": 69,
+      "seconds": 41.34
+    },
+    "workflow_trigger_and_benchmark_shutdown": {
+      "passed": 22,
+      "seconds": 31.4
+    },
+    "launcher_conda": {
+      "passed": 12,
+      "skipped": 1,
+      "seconds": 2.09
+    },
+    "launcher_windows_venv": {
+      "passed": 12,
+      "skipped": 1,
+      "seconds": 6.16
+    },
+    "new_regression_failed_before_fix": true
+  },
+  "limitations": [
+    "Tracemalloc and explicit GC enabled in fixed-request check; not a latency comparison.",
+    "RSS includes allocator and tracer overhead; traced surviving bytes are reported separately.",
+    "The first full-stack memory probe was inherited by spawned model workers and shared output filenames; its allocation snapshots are excluded and that probe was removed.",
+    "Windows venv forwarding adds launcher processes; conda root reuse passes; process ownership was not weakened."
+  ],
+  "excluded_diagnostic_run": {
+    "reason": "Unconditional import was inherited by spawned model workers, and shared snapshot filenames collided; allocation samples and timing are excluded. Probe removed from final scripts.",
+    "exit_code": 0,
+    "error": null,
+    "remaining_pids": [],
+    "worker_final_status": {
+      "dataset-import": "stopped",
+      "dataset-export": "stopped",
+      "training": "stopped",
+      "conversion": "stopped",
+      "evaluation": "stopped",
+      "inference": "stopped"
+    },
+    "port": 15710
+  }
+}

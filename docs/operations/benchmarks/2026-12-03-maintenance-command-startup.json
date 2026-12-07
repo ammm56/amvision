@@ -1,0 +1,491 @@
+{
+  "scope": "Fresh interpreter entry import plus real migration of empty isolated SQLite; second invocation verifies idempotence. CPU includes both invocations. Interpreter startup and psutil import excluded.",
+  "comparison": "Saved previous maintenance main.py versus current main.py; all other source modules and dependencies shared. OS caches not cleared; no concurrent benchmark tests.",
+  "python": "3.12.13",
+  "pydantic": "2.13.4",
+  "entry_sha256": {
+    "before": "c3b8bdb217181c6f3b86b75571a734b5f9695c9c49b0df6ae3dbc1d242085f40",
+    "after": "8c1189b60f48e1550cc4e2f9743b387d81cf4c0fbc9d9a4864c0d69de19c5b94"
+  },
+  "medians": {
+    "before": {
+      "import_ms": 5492.051,
+      "first_migration_total_ms": 6861.94,
+      "cpu_ms": 5656.25,
+      "rss_mib": 97.031
+    },
+    "after": {
+      "import_ms": 1378.964,
+      "first_migration_total_ms": 6365.439,
+      "cpu_ms": 5109.375,
+      "rss_mib": 94.426
+    }
+  },
+  "samples": [
+    {
+      "round": 1,
+      "variant": "before",
+      "import_ms": 5382.405,
+      "first_migration_total_ms": 6436.939,
+      "migration_calls_ms": [
+        1054.534,
+        74.04
+      ],
+      "cpu_ms": 5406.25,
+      "rss_mib": 97.133,
+      "system_cpu_percent": 70.1,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.development_model_reset",
+        "backend.maintenance.development_workflow_reset",
+        "backend.maintenance.extension_pretrained_manifests",
+        "backend.maintenance.launcher_release",
+        "backend.maintenance.metrology_release",
+        "backend.maintenance.point_cloud_delivery",
+        "backend.maintenance.pycache_maintenance",
+        "backend.maintenance.release_assembly",
+        "backend.maintenance.release_runtime_validation",
+        "backend.maintenance.settings",
+        "backend.maintenance.task_runtime_upgrade",
+        "backend.maintenance.workflow_save_location_migration"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "after",
+      "import_ms": 1378.964,
+      "first_migration_total_ms": 6350.616,
+      "migration_calls_ms": [
+        4971.652,
+        71.519
+      ],
+      "cpu_ms": 5109.375,
+      "rss_mib": 94.426,
+      "system_cpu_percent": 71.7,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.settings"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "after",
+      "import_ms": 1523.902,
+      "first_migration_total_ms": 7004.674,
+      "migration_calls_ms": [
+        5480.772,
+        79.602
+      ],
+      "cpu_ms": 5734.375,
+      "rss_mib": 94.289,
+      "system_cpu_percent": 77.3,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.settings"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "before",
+      "import_ms": 6595.226,
+      "first_migration_total_ms": 8122.922,
+      "migration_calls_ms": [
+        1527.696,
+        92.321
+      ],
+      "cpu_ms": 6531.25,
+      "rss_mib": 96.887,
+      "system_cpu_percent": 82.8,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.development_model_reset",
+        "backend.maintenance.development_workflow_reset",
+        "backend.maintenance.extension_pretrained_manifests",
+        "backend.maintenance.launcher_release",
+        "backend.maintenance.metrology_release",
+        "backend.maintenance.point_cloud_delivery",
+        "backend.maintenance.pycache_maintenance",
+        "backend.maintenance.release_assembly",
+        "backend.maintenance.release_runtime_validation",
+        "backend.maintenance.settings",
+        "backend.maintenance.task_runtime_upgrade",
+        "backend.maintenance.workflow_save_location_migration"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "before",
+      "import_ms": 5995.41,
+      "first_migration_total_ms": 7205.252,
+      "migration_calls_ms": [
+        1209.842,
+        73.954
+      ],
+      "cpu_ms": 5906.25,
+      "rss_mib": 96.77,
+      "system_cpu_percent": 68.9,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.development_model_reset",
+        "backend.maintenance.development_workflow_reset",
+        "backend.maintenance.extension_pretrained_manifests",
+        "backend.maintenance.launcher_release",
+        "backend.maintenance.metrology_release",
+        "backend.maintenance.point_cloud_delivery",
+        "backend.maintenance.pycache_maintenance",
+        "backend.maintenance.release_assembly",
+        "backend.maintenance.release_runtime_validation",
+        "backend.maintenance.settings",
+        "backend.maintenance.task_runtime_upgrade",
+        "backend.maintenance.workflow_save_location_migration"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "after",
+      "import_ms": 1156.34,
+      "first_migration_total_ms": 6365.439,
+      "migration_calls_ms": [
+        5209.099,
+        78.877
+      ],
+      "cpu_ms": 4968.75,
+      "rss_mib": 94.883,
+      "system_cpu_percent": 62.7,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.settings"
+      ]
+    },
+    {
+      "round": 4,
+      "variant": "after",
+      "import_ms": 1091.753,
+      "first_migration_total_ms": 5862.201,
+      "migration_calls_ms": [
+        4770.448,
+        68.594
+      ],
+      "cpu_ms": 4890.625,
+      "rss_mib": 94.176,
+      "system_cpu_percent": 56.6,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.settings"
+      ]
+    },
+    {
+      "round": 4,
+      "variant": "before",
+      "import_ms": 4501.777,
+      "first_migration_total_ms": 5407.985,
+      "migration_calls_ms": [
+        906.208,
+        51.439
+      ],
+      "cpu_ms": 4421.875,
+      "rss_mib": 97.031,
+      "system_cpu_percent": 52.9,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.development_model_reset",
+        "backend.maintenance.development_workflow_reset",
+        "backend.maintenance.extension_pretrained_manifests",
+        "backend.maintenance.launcher_release",
+        "backend.maintenance.metrology_release",
+        "backend.maintenance.point_cloud_delivery",
+        "backend.maintenance.pycache_maintenance",
+        "backend.maintenance.release_assembly",
+        "backend.maintenance.release_runtime_validation",
+        "backend.maintenance.settings",
+        "backend.maintenance.task_runtime_upgrade",
+        "backend.maintenance.workflow_save_location_migration"
+      ]
+    },
+    {
+      "round": 5,
+      "variant": "before",
+      "import_ms": 5492.051,
+      "first_migration_total_ms": 6861.94,
+      "migration_calls_ms": [
+        1369.889,
+        102.947
+      ],
+      "cpu_ms": 5656.25,
+      "rss_mib": 97.273,
+      "system_cpu_percent": 78.1,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.development_model_reset",
+        "backend.maintenance.development_workflow_reset",
+        "backend.maintenance.extension_pretrained_manifests",
+        "backend.maintenance.launcher_release",
+        "backend.maintenance.metrology_release",
+        "backend.maintenance.point_cloud_delivery",
+        "backend.maintenance.pycache_maintenance",
+        "backend.maintenance.release_assembly",
+        "backend.maintenance.release_runtime_validation",
+        "backend.maintenance.settings",
+        "backend.maintenance.task_runtime_upgrade",
+        "backend.maintenance.workflow_save_location_migration"
+      ]
+    },
+    {
+      "round": 5,
+      "variant": "after",
+      "import_ms": 1517.699,
+      "first_migration_total_ms": 7061.81,
+      "migration_calls_ms": [
+        5544.111,
+        72.83
+      ],
+      "cpu_ms": 5593.75,
+      "rss_mib": 94.531,
+      "system_cpu_percent": 82.9,
+      "results": [
+        {
+          "command": "migrate-database",
+          "changed": true,
+          "previous_revisions": [],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        },
+        {
+          "command": "migrate-database",
+          "changed": false,
+          "previous_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "current_revisions": [
+            "4e8b2c1a9f03"
+          ],
+          "backup_file": null
+        }
+      ],
+      "maintenance_modules": [
+        "backend.maintenance.bootstrap",
+        "backend.maintenance.commands",
+        "backend.maintenance.database_migrations",
+        "backend.maintenance.settings"
+      ]
+    }
+  ]
+}

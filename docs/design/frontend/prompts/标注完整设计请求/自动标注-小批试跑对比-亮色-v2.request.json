@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied AMVAR Vision UI mockup. 输入图片是编辑目标。生成同尺寸、完整单页高保真亮色设计图。仅修正以下业务语义，保留其他布局、照片、品牌、字号及数据：\n试跑8张均已完成：左侧每个样本状态统一已完成，删除试跑中/待试跑。顶部不提供提交复核，改为返回配置。对比A“本地辅助模型 SAM3 文本分割”，B“本地辅助模型 LocateAnything→SAM3”，不能写项目已部署。两侧同一张图都有2bolt+1nut共3个掩膜，不改照片。右侧配置为只读，应用方式“生成候选后审阅”，范围“未标注28张”。选中方案B。\n中文清晰可读，不增加额外功能。候选接受仅写入草稿，不等于复核通过。保持全部禁用按钮状态。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/自动标注-小批试跑对比-亮色.png"
+  ],
+  "transparent_background": false
+}

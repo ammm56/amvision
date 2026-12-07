@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied AMVAR Vision UI mockup. 输入图片是编辑目标。生成同尺寸、完整单页高保真暗色设计图。仅修正以下业务语义，保留其他布局、照片、品牌、字号及数据：\n仅把右上“提交复核”改为明确灰色禁用；保留本地未同步、连接中/重试、保存失败提示，禁止暗示服务器已保存。其余布局、暗色主题、照片、数据不变。\n中文清晰可读，不增加额外功能。候选接受仅写入草稿，不等于复核通过。保持全部禁用按钮状态。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/保存失败与重连-暗色.png"
+  ],
+  "transparent_background": false
+}

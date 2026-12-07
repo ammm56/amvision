@@ -1,0 +1,176 @@
+{
+  "date": "2026-12-03",
+  "scope": "500-node production graph, cached per-node dirty comparison",
+  "environment": {
+    "browser": "CUA in-app browser",
+    "viewport": [
+      1280,
+      720
+    ],
+    "nodes": 500,
+    "edges": 450,
+    "zoom": "100%",
+    "inspector": "hidden",
+    "minimap": "visible",
+    "baselinePort": 15715,
+    "candidatePort": 15716,
+    "build": "Vite production, isolated fixture, same current worktree except dirty comparison changes",
+    "probe": "frontend/web-ui/e2e/graph-performance-probe.js",
+    "inputValues": [
+      123,
+      124,
+      125
+    ],
+    "dragSequence": [
+      [
+        [
+          1040,
+          320
+        ],
+        [
+          900,
+          240
+        ]
+      ],
+      [
+        [
+          900,
+          240
+        ],
+        [
+          1040,
+          320
+        ]
+      ],
+      [
+        [
+          1040,
+          320
+        ],
+        [
+          900,
+          240
+        ]
+      ]
+    ]
+  },
+  "baseline": {
+    "drag": [
+      {
+        "elapsedMs": 2008.8,
+        "longTaskMs": 887,
+        "moves": 8,
+        "frameCount": 70,
+        "maxIntervalMs": 132.9
+      },
+      {
+        "elapsedMs": 2183,
+        "longTaskMs": 824,
+        "moves": 8,
+        "frameCount": 84,
+        "maxIntervalMs": 120.6
+      },
+      {
+        "elapsedMs": 2051,
+        "longTaskMs": 820,
+        "moves": 8,
+        "frameCount": 77,
+        "maxIntervalMs": 118.4
+      }
+    ],
+    "input": [
+      {
+        "elapsedMs": 112.6,
+        "longTaskMs": 64.6
+      },
+      {
+        "elapsedMs": 118.4,
+        "longTaskMs": 77.5
+      },
+      {
+        "elapsedMs": 124,
+        "longTaskMs": 76.8
+      }
+    ],
+    "consoleErrorsAndWarnings": []
+  },
+  "candidate": {
+    "drag": [
+      {
+        "elapsedMs": 2107.7,
+        "longTaskMs": 772,
+        "moves": 8,
+        "frameCount": 72,
+        "maxIntervalMs": 122.9
+      },
+      {
+        "elapsedMs": 2029.2,
+        "longTaskMs": 716,
+        "moves": 8,
+        "frameCount": 77,
+        "maxIntervalMs": 116.4
+      },
+      {
+        "elapsedMs": 1734,
+        "longTaskMs": 754,
+        "moves": 8,
+        "frameCount": 65,
+        "maxIntervalMs": 121.6
+      }
+    ],
+    "input": [
+      {
+        "elapsedMs": 164.4,
+        "longTaskMs": 143.4
+      },
+      {
+        "elapsedMs": 103.9,
+        "longTaskMs": 59.7
+      },
+      {
+        "elapsedMs": 109.2,
+        "longTaskMs": 60.9
+      }
+    ],
+    "consoleErrorsAndWarnings": [],
+    "saveAndReload": {
+      "nodes": 500,
+      "links": 450,
+      "status": "已保存",
+      "value": "125",
+      "firstNodeStyle": "left: -140px; top: -80px; width: 256px; height: 162px;"
+    }
+  },
+  "validation": {
+    "documentAndSaveTests": 29,
+    "dragTests": 7,
+    "vueTypecheck": "passed",
+    "productionBuild": "passed; existing large chunk warning retained",
+    "unchangedNodeParameters": "getter count unchanged after editing and restoring another node",
+    "coverage": [
+      "fallback layout",
+      "nested parameter changes and reversions",
+      "enable/disable",
+      "node order",
+      "node removal/restoration",
+      "metadata",
+      "saved baseline replacement",
+      "adapter absent"
+    ]
+  },
+  "limitations": [
+    "Three gestures per build are a small sample on a shared host, not an overall p95 or broad acceptance result.",
+    "Drag elapsed time includes native pointer pacing and is not pure application latency.",
+    "Input candidate first sample worsened; no consistent input improvement claim.",
+    "Long task sums include all browser main-thread work during each gesture, not just dirty checking.",
+    "Both samples preserve UI-state changes on drag-back; returning coordinates alone need not restore exact original exported JSON.",
+    "Exploratory initial run mixed rAF timestamps and performance.now; excluded. Both reported builds use the corrected same-clock probe.",
+    "No live service restart or published production asset replacement. Isolated validation only."
+  ],
+  "sourceSha256": {
+    "frontend/web-ui/src/workflows/workflow-editor/documents/useWorkflowDocumentBuilder.ts": "57C39C18058A3E5F36CABE73912A113ED0A2C9B3784F2206BB577A003479C3CC",
+    "frontend/web-ui/src/workflows/workflow-editor/pages/WorkflowEditorPage.vue": "E59823E8430AF35D0A104EB454E57BC193408DCE450FB012B1AC2B3516A0C1A3",
+    "frontend/web-ui/src/workflows/workflow-editor/documents/workflow-document-key.ts": "DE15B079E08A8409DFF19108846F7B8EDB59AEC94175BA6198B93837ED8D1A34",
+    "frontend/web-ui/e2e/graph-performance-probe.js": "6402A8DD79A138476FA4D0169177C5E5627AF5926426FB11906AA5744B74818C"
+  }
+}

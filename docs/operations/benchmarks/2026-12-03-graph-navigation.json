@@ -1,0 +1,420 @@
+{
+  "date": "2026-12-03",
+  "round": 50,
+  "fixture": "isolated production frontend + real backend, no API mocks; synthetic persisted numeric workflows and repository node catalog",
+  "url": "http://127.0.0.1:15680",
+  "liveServicesTouched": false,
+  "shutdown": {"apiExitCode":0,"apiProcessId":5124,"apiProcessAndDirectChildrenRemaining":0,"benchmarkNodeOrPythonProcessesRemaining":0,"listener15680":false,"browserTabClosed":true,"temporaryCleanup":"not retried after earlier automatic approval rejection"},
+  "measurement": {
+    "start": "click Edit workflow in loaded application detail",
+    "end": "exact node/edge DOM counts, refresh enabled, two consecutive animation frames",
+    "visibility": "visible",
+    "clock": "browser performance.now",
+    "units": "ms",
+    "precision": "rounded to 0.1 ms",
+    "graphColumns": [
+      "nodeCount",
+      "firstReadyMs",
+      "paintedMs",
+      "longTaskMs"
+    ],
+    "rowsAndEdgesCorrect": true,
+    "timeouts": 0,
+    "consoleWarningsOrErrors": 0,
+    "skeletonAdded": false
+  },
+  "blocks": [
+    {
+      "version": "baseline",
+      "startedUTC": "2026-12-02T20:33:33.646Z",
+      "samples": [
+        [
+          50,
+          1376.1,
+          1549,
+          372
+        ],
+        [
+          200,
+          1325.2,
+          1907.3,
+          1485
+        ],
+        [
+          500,
+          2936.1,
+          4326.7,
+          3779
+        ],
+        [
+          50,
+          517.7,
+          655.9,
+          305
+        ],
+        [
+          200,
+          1587.4,
+          2283.6,
+          1843
+        ],
+        [
+          500,
+          2965.2,
+          4189.2,
+          3637
+        ],
+        [
+          50,
+          818,
+          1011.6,
+          475.8
+        ],
+        [
+          200,
+          1481.2,
+          2140.5,
+          1723.7
+        ],
+        [
+          500,
+          4834.9,
+          6760.8,
+          6109.8
+        ],
+        [
+          50,
+          650.7,
+          805.9,
+          352
+        ],
+        [
+          200,
+          1200.2,
+          1830.1,
+          1432
+        ],
+        [
+          500,
+          3810.1,
+          5272.6,
+          4628
+        ],
+        [
+          50,
+          633,
+          803,
+          406
+        ],
+        [
+          200,
+          1342.5,
+          1941.9,
+          1538
+        ],
+        [
+          500,
+          3654.8,
+          5168.3,
+          4581
+        ]
+      ]
+    },
+    {
+      "version": "candidate",
+      "startedUTC": "2026-12-02T20:39:45.972Z",
+      "samples": [
+        [
+          50,
+          841.2,
+          976.5,
+          459
+        ],
+        [
+          200,
+          1254.6,
+          1827,
+          1446
+        ],
+        [
+          500,
+          2435.7,
+          3751.2,
+          3246
+        ],
+        [
+          50,
+          541.9,
+          688.4,
+          332
+        ],
+        [
+          200,
+          1157.2,
+          1763.6,
+          1370
+        ],
+        [
+          500,
+          2217.3,
+          3399.1,
+          2876
+        ],
+        [
+          50,
+          621.4,
+          795.4,
+          383
+        ],
+        [
+          200,
+          1114.6,
+          1608.8,
+          1201
+        ],
+        [
+          500,
+          2408.3,
+          3666.4,
+          3164
+        ],
+        [
+          50,
+          543.4,
+          699.3,
+          364
+        ],
+        [
+          200,
+          1077,
+          1606.6,
+          1222
+        ],
+        [
+          500,
+          2206.1,
+          3460.3,
+          2933
+        ],
+        [
+          50,
+          510.8,
+          638.5,
+          286
+        ],
+        [
+          200,
+          1092.3,
+          1607.1,
+          1211
+        ],
+        [
+          500,
+          2167.1,
+          3386.4,
+          2900
+        ]
+      ]
+    },
+    {
+      "version": "baseline",
+      "startedUTC": "2026-12-02T20:43:14.564Z",
+      "samples": [
+        [
+          500,
+          3147.7,
+          4355.1,
+          3787
+        ],
+        [
+          500,
+          3576,
+          4703.2,
+          4252
+        ],
+        [
+          500,
+          2997.6,
+          4084.7,
+          3581
+        ]
+      ]
+    },
+    {
+      "version": "candidate",
+      "startedUTC": "2026-12-02T20:43:54.495Z",
+      "samples": [
+        [
+          500,
+          2654.9,
+          3836,
+          3312
+        ],
+        [
+          500,
+          4519.7,
+          5803.7,
+          3983
+        ],
+        [
+          500,
+          2643.3,
+          3910.2,
+          3419
+        ]
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "count": 50,
+      "baseline": {
+        "n": 5,
+        "median": 805.9,
+        "p50": 805.9,
+        "p95": 1549
+      },
+      "candidate": {
+        "n": 5,
+        "median": 699.3,
+        "p50": 699.3,
+        "p95": 976.5
+      }
+    },
+    {
+      "count": 200,
+      "baseline": {
+        "n": 5,
+        "median": 1941.9,
+        "p50": 1941.9,
+        "p95": 2283.6
+      },
+      "candidate": {
+        "n": 5,
+        "median": 1608.8,
+        "p50": 1608.8,
+        "p95": 1827
+      }
+    },
+    {
+      "count": 500,
+      "baseline": {
+        "n": 8,
+        "median": 4529.15,
+        "p50": 4355.1,
+        "p95": 6760.8
+      },
+      "candidate": {
+        "n": 8,
+        "median": 3708.8,
+        "p50": 3666.4,
+        "p95": 5803.7
+      }
+    }
+  ],
+  "returnNavigation": {
+    "startedUTC": "2026-12-02T20:42:21.321Z",
+    "applications": {
+      "total": 3,
+      "paintedMs": [
+        126.6,
+        31.8,
+        44.2,
+        31.8,
+        31.4,
+        28.7,
+        32.7,
+        35,
+        33.9,
+        27.7
+      ],
+      "summary": {
+        "n": 10,
+        "median": 32.25,
+        "p50": 31.8,
+        "p95": 126.6
+      }
+    },
+    "nodeCatalog": {
+      "total": 530,
+      "nodePacks": 11,
+      "pageSize": 20,
+      "paintedMs": [
+        71,
+        58.7,
+        74.5,
+        37.8,
+        62,
+        52.3,
+        63.1,
+        56.2,
+        60.8,
+        60.4
+      ],
+      "summary": {
+        "n": 10,
+        "median": 60.599999999999994,
+        "p50": 60.4,
+        "p95": 74.5
+      }
+    },
+    "allSkeletonMs": 0,
+    "allLongTaskMs": 0,
+    "timeouts": 0
+  },
+  "candidateTail": {
+    "paintedMs": 5803.7,
+    "applicationRequestMs": 1597.1,
+    "catalogRequestMs": 206.9,
+    "templateRequestMs": 133.3,
+    "versionsRequestMs": 210.4,
+    "runtimesRequestMs": 126.9
+  },
+  "functionalChecks": {
+    "drag": {
+      "before": {
+        "x": 0,
+        "y": 0,
+        "path": "M 238 75 C 286 75, 290 75, 338 75"
+      },
+      "after": {
+        "x": 134,
+        "y": -154,
+        "path": "M 372 -79 C 412.04 -79, 297.96 75, 338 75"
+      }
+    },
+    "parameterEdit": {
+      "before": 0,
+      "after": 7,
+      "feedback": "已更新节点参数"
+    },
+    "zoomPercent": [
+      15,
+      18,
+      15
+    ],
+    "changesSaved": false
+  },
+  "checks": {
+    "relatedTestsDistinctPassed": 12,
+    "fullVueTypecheck": "passed",
+    "finalGeometryTestTypecheck": "passed (isolated config corrected explicit ambient-type paths)",
+    "productionBuild": "passed; existing large chunk warning remains",
+    "pythonRuff": "passed"
+  },
+  "hashes": {
+    "baselineGeometry": "DBCBDF752C8A5D3922ADC2D088322CEBAB7CFA8D2BAAC9B0FDC4B735C9BDBDB1",
+    "candidateGeometry": "E2B427F6E2B852604497FD44E102AB75D42809164FF3109EE35CAE646DBB26A8",
+    "baselineIndex": "DD21520CBE47A4492207238DA9C02712F2277340AAB7AFF66D3021BDD3576F07",
+    "candidateIndex": "0D1FDB98A896C6FB6CE550009A6C5E17852A7B9104357B24D58950181CC2716F"
+  },
+  "limitations": [
+    "No continuous CPU telemetry in this run; host contention was not controlled.",
+    "5 samples per version for 50/200 nodes, 8 for 500; p95 is the maximum at these sample sizes, not a stable tail estimate.",
+    "Each version starts a new document; OS and browser disk caches were not cleared; graph module/catalog warmed across the block.",
+    "Small graph/list fixture does not represent live business deployments, dense image previews, multi-input graph shapes or all frontend pages.",
+    "Two-frame DOM readiness is a paint opportunity, not pixel-level GPU completion.",
+    "Interaction checks are functional; drag/typing frame-time distributions remain unmeasured.",
+    "Graph rendering still takes seconds. No claim of full frontend or overall platform acceptance."
+  ]
+}

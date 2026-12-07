@@ -1,0 +1,77 @@
+{
+  "scope": "fresh interpreter thread setup only; excludes model loading, inference and full service startup",
+  "samples": {
+    "legacy": [
+      {
+        "import_worker_ms": 5573.02,
+        "configure_ms": 11685.247,
+        "total_ms": 17258.268,
+        "torch_before": false,
+        "torch_after": true,
+        "rss_delta_mib": 468.449,
+        "rss_mib": 542.938
+      },
+      {
+        "import_worker_ms": 4615.177,
+        "configure_ms": 9312.733,
+        "total_ms": 13927.911,
+        "torch_before": false,
+        "torch_after": true,
+        "rss_delta_mib": 467.984,
+        "rss_mib": 542.434
+      },
+      {
+        "import_worker_ms": 6481.546,
+        "configure_ms": 11921.458,
+        "total_ms": 18403.005,
+        "torch_before": false,
+        "torch_after": true,
+        "rss_delta_mib": 467.777,
+        "rss_mib": 542.262
+      }
+    ],
+    "native": [
+      {
+        "import_worker_ms": 4549.424,
+        "configure_ms": 631.254,
+        "total_ms": 5180.678,
+        "torch_before": false,
+        "torch_after": false,
+        "rss_delta_mib": 11.77,
+        "rss_mib": 86.172
+      },
+      {
+        "import_worker_ms": 6399.895,
+        "configure_ms": 808.962,
+        "total_ms": 7208.858,
+        "torch_before": false,
+        "torch_after": false,
+        "rss_delta_mib": 11.344,
+        "rss_mib": 86.105
+      },
+      {
+        "import_worker_ms": 5206.093,
+        "configure_ms": 940.672,
+        "total_ms": 6146.764,
+        "torch_before": false,
+        "torch_after": false,
+        "rss_delta_mib": 11.469,
+        "rss_mib": 86.113
+      }
+    ]
+  },
+  "medians": {
+    "legacy": {
+      "configure_ms": 11685.247,
+      "total_ms": 17258.268,
+      "rss_delta_mib": 467.984,
+      "rss_mib": 542.434
+    },
+    "native": {
+      "configure_ms": 808.962,
+      "total_ms": 6146.764,
+      "rss_delta_mib": 11.469,
+      "rss_mib": 86.113
+    }
+  }
+}

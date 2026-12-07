@@ -1,0 +1,7 @@
+{
+  "prompt": "仅将提供的已修正亮色UI换成暗色：背景#101010，面板#171918，边框#3D3A39，文字近白，绿#00D992。所有文字、数量、照片原亮度、控件选中/禁用状态完全不变。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/批量预标注部分失败-亮色-v3.png"
+  ],
+  "transparent_background": false
+}

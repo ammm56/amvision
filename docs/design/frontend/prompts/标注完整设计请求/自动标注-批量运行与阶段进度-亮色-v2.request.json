@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied AMVAR Vision UI mockup. 输入图片是编辑目标。生成同尺寸、完整单页高保真亮色设计图。仅修正以下业务语义，保留其他布局、照片、品牌、字号及数据：\n仅把SAM3来源从“项目已部署模型”改为“本地辅助模型”，资产sam3.1_multiplex.pt。所有进度和计数保持：处理21/28，成功18、失败2、跳过1、待处理7，其中运行1排队6；零候选3为成功18的子集，不另加总；候选45。\n中文清晰可读，不增加额外功能。候选接受仅写入草稿，不等于复核通过。保持全部禁用按钮状态。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/自动标注-批量运行与阶段进度-亮色.png"
+  ],
+  "transparent_background": false
+}

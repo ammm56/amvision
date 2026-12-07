@@ -27,6 +27,16 @@ backend-service
 - **Worker Profile**：按职责消费一种任务池，由 full Supervisor 注入 topology identity。
 - **Runner**：执行数据集、模型训练、验证、转换或批量推理实现。
 
+同进程的 `SqlAlchemyUnitOfWork` 成功提交新增 Outbox 消息后，通过所属 `SessionFactory` 的内存 Event 唤醒投递器，避免等待下一个 200 毫秒扫描周期。通知只在提交成功后发出；回滚、提交失败和普通业务提交不触发投递。投递器先清除通知再扫描，保留扫描期间新提交的唤醒，并在停止时立即退出等待。
+
+该通知只是低延迟提示，不承载任务，也不替代数据库、文件队列、租约、重试或幂等性。其他进程、独立会话工厂、直接提交 Session 的调用路径，以及进程恢复仍由原定时扫描兜底。没有提高空闲扫描频率，不改变 Worker 的领取周期；conda 和同目录 Python 均使用标准库 Event，无新增运行时依赖或数据库迁移。
+
+Worker 的文件队列领取另提供可丢失的目录变化提示。`TaskAttemptClaimingQueueBackend` 在首次扫描时登记实际消费的固定队列，`LocalTaskQueueWakeup` 仅非递归监听这些队列的 `pending` 目录；只接收 JSON 文件新增和修改，忽略领取删除、完成目录和临时文件。直接使用原始队列的推理响应、控制消息不登记订阅，避免短期目录持续增长。新增消费队列会重建监听，切换期间仍有原轮询兜底。
+
+每个 Worker 管理器最多启动一个监听器，按递增代数通知全部空闲执行槽。执行槽在扫描前保存代数，再等待该代数变化，避免通知落在扫描与等待之间时丢失。默认领取周期保持 profile 原配置，不改变数据库清理及模型包转移等非文件队列消费者的执行节奏。监听初始化或运行失败只记录一次告警，本次进程继续按原周期领取；停止时先设置执行槽停止信号、关闭监听并唤醒等待，再等待执行器退出。
+
+监听复用 `requirements.txt` 与 `requirements_cpu.txt` 已有的 watchfiles，不新增服务、端口、队列载荷或数据库结构。conda 和同目录 Python 均需使用对应平台的现有 64-bit watchfiles wheel。实现使用其公开 [watch 接口](https://watchfiles.helpmanual.io/api/watch/)，设置 `recursive=False`、`force_polling=False`、20 毫秒变化合并步长与 200 毫秒检查超时；原生监听不可用时仍可能由依赖内部回退文件轮询，因此需要实际测量空闲开销。原生接口也有线程与定时检查成本，不能视为零 CPU。
+
 ## 核心记录
 
 ### TaskRecord

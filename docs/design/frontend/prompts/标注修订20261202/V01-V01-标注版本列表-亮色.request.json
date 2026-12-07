@@ -1,0 +1,7 @@
+{
+  "prompt": "仅移动第一行v3的“更多”下拉菜单：菜单右边缘严格与表格右边缘内缩24像素对齐，菜单向左展开，宽260像素，高100像素，位于第一行更多按钮下方。两项完整“恢复为草稿”“生成数据集版本”，不能超出页面和表格右边缘，不遮挡首行更多按钮。不改其他任何文字、数字、布局或颜色。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-bdb2dada-a4b1-499e-951c-a2987f212f6d.png"
+  ],
+  "transparent_background": false
+}

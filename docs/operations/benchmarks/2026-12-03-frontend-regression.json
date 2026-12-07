@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-03",
+  "scope": "Vue frontend regression audit after performance changes",
+  "config": "frontend/web-ui/vite.config.ts",
+  "baseline_command": "vitest run --config frontend/web-ui/vite.config.ts --maxWorkers 2",
+  "corrected_scope": "All 18 previously failing files; production source unchanged during this audit",
+  "runs": [
+    {
+      "stage": "baseline",
+      "summary": [
+        "Test Files  18 failed | 281 passed (299)",
+        "Tests  31 failed | 1567 passed | 2 skipped (1600)",
+        "Start at  00:25:02",
+        "Duration  1042.17s (transform 222.27s, setup 144.17s, import 534.00s, tests 326.42s, environment 876.64s)"
+      ],
+      "failed_tests": [
+        "FAIL  tests/frontend/models/test_task_detail_lifecycle.ts > shows the loading panel before opening conversion details in separate drawers",
+        "FAIL  tests/frontend/models/test_task_detail_lifecycle.ts > training task route ownership > does not navigate or change the next task after a late deletion resolve",
+        "FAIL  tests/frontend/models/test_task_detail_lifecycle.ts > training task route ownership > does not revive requests or connections after unmount and late reject",
+        "FAIL  tests/frontend/deployments/test_deployment_workspace_p6.ts > Deployment workspace P6 architecture & interactions > renders 3 underline tabs, unified toolbar, icon-only runtime badge, resolved version, and device capabilities drawer",
+        "FAIL  tests/frontend/deployments/test_deployment_workspace_p6.ts > Deployment workspace P6 architecture & interactions > supports 3-step create wizard with validation and independent create vs start feedback",
+        "FAIL  tests/frontend/deployments/test_deployment_workspace_p6.ts > Deployment workspace P6 architecture & interactions > shows automatic default device label in Step 3 when deviceName is empty",
+        "FAIL  tests/frontend/workflows/test_arc_measurement.ts > reuses the dimension editor and exposes radians without changing hole units",
+        "FAIL  tests/frontend/workflows/test_boundary_editors.ts > registers extract-boundary without inventing thresholds",
+        "FAIL  tests/frontend/workflows/test_boundary_editors.ts > registers fit-line without inventing thresholds",
+        "FAIL  tests/frontend/workflows/test_boundary_editors.ts > registers fit-circle without inventing thresholds",
+        "FAIL  tests/frontend/workflows/test_cloud_data_editor.ts > checks fields, sentinel precision and color without inventing values",
+        "FAIL  tests/frontend/workflows/test_cloud_file_editor.ts > registers only the Read Cloud file options and preserves the full workpiece contract",
+        "FAIL  tests/frontend/workflows/test_deviation_form.ts > uses existing editor and numeric item providers with all five outputs",
+        "FAIL  tests/frontend/workflows/test_dimension_editors.ts > registers measure-extents without filling unknown numeric settings",
+        "FAIL  tests/frontend/workflows/test_dimension_editors.ts > registers measure-edge-pair without filling unknown numeric settings",
+        "FAIL  tests/frontend/workflows/test_dimension_editors.ts > registers measure-hole without filling unknown numeric settings",
+        "FAIL  tests/frontend/workflows/test_document_loader_context.ts > ignores late failed catalog after project change",
+        "FAIL  tests/frontend/workflows/test_document_loader_context.ts > ignores late failed catalog after dispose change",
+        "FAIL  tests/frontend/workflows/test_height_map.ts > requires explicit physical parameters and an exclusive coordinate source",
+        "FAIL  tests/frontend/workflows/test_parameter_dispatch.ts > dispatches the real ROI union schema to its existing editor and isolates node changes",
+        "FAIL  tests/frontend/workflows/test_parameter_dispatch.ts > dispatches read-cloud.file_options to its visual form without flattening or replacing data",
+        "FAIL  tests/frontend/workflows/test_parameter_dispatch.ts > dispatches cloud-preview.color to its visual form without flattening or replacing data",
+        "FAIL  tests/frontend/workflows/test_plane_support_editor.ts > registers the existing ROI editor without enabling an unconnected ROI input",
+        "FAIL  tests/frontend/workflows/test_pose_editor.ts > registers invert-pose, applies only identity, rejects bad IDs and closes on switching",
+        "FAIL  tests/frontend/workflows/test_pose_editor.ts > registers compose-pose, applies only identity, rejects bad IDs and closes on switching",
+        "FAIL  tests/frontend/workflows/test_profile_editor.ts > validates explicit scan definitions without guessing physical parameters",
+        "FAIL  tests/frontend/workflows/test_raster_editor.ts > validates three projections and rejects hidden conflicting calibration",
+        "FAIL  tests/frontend/workflows/test_registration_editor.ts > uses existing dialog, preserves local drafts and closes on task changes: en-US",
+        "FAIL  tests/frontend/workflows/test_registration_editor.ts > uses existing dialog, preserves local drafts and closes on task changes: zh-CN",
+        "FAIL  tests/frontend/workflows/test_relation_form.ts > registers the existing editor/provider interfaces and keeps angle units explicit",
+        "FAIL  frontend/web-ui/src/modules/deployments/pages/DeploymentOperationsPage.test.ts > DeploymentOperationsPage > probes the first page only until a status filter needs the remaining deployments"
+      ]
+    },
+    {
+      "stage": "deployment-recheck",
+      "summary": [
+        "Test Files  1 failed | 1 passed (2)",
+        "Tests  2 failed | 37 passed (39)",
+        "Start at  00:41:16",
+        "Duration  38.06s (transform 6.08s, setup 1.60s, import 12.20s, tests 17.43s, environment 5.56s)"
+      ],
+      "failed_tests": [
+        "FAIL  tests/frontend/deployments/test_deployment_workspace_p6.ts > Deployment workspace P6 architecture & interactions > renders 3 underline tabs, unified toolbar, icon-only runtime badge, resolved version, and device capabilities drawer",
+        "FAIL  tests/frontend/deployments/test_deployment_workspace_p6.ts > Deployment workspace P6 architecture & interactions > supports 3-step create wizard with validation and independent create vs start feedback"
+      ]
+    },
+    {
+      "stage": "corrected",
+      "summary": [
+        "Test Files  18 passed (18)",
+        "Tests  196 passed (196)",
+        "Start at  00:43:21",
+        "Duration  90.02s (transform 23.19s, setup 10.08s, import 47.21s, tests 57.35s, environment 51.94s)"
+      ],
+      "failed_tests": []
+    }
+  ],
+  "combined_coverage": {
+    "files": 299,
+    "passed_tests": 1598,
+    "skipped_tests": 2
+  },
+  "limitations": [
+    "Combined coverage from initial full run and targeted rerun, not a new single all-green full run.",
+    "Two captured point-cloud integration cases require AMVISION_I2_DISPLAY and were skipped.",
+    "Test durations include host load and transformation; not user navigation latency.",
+    "Initial full-run failure code frames may display later test edits; recorded failures came from the pre-edit compiled test modules."
+  ]
+}

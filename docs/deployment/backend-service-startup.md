@@ -40,6 +40,8 @@ config/backend-service.json
 
 配置由 Pydantic 严格解析。删除或改名的字段不会被静默忽略；发现未知/旧字段时应修改配置，不增加双格式解析分支。
 
+`deployment_runtime_reconciler.startup_parallelism` 控制首轮部署恢复的并发数，默认 `2`，范围 `1–8`；资源受限设备可设置为 `1`，保持串行启动。启动仍受 supervisor 进程数量、CPU 分配和设备租约约束，并发数不代表显存容量。首轮恢复排空后才发布完整就绪；停止期间不再领取后续部署，已开始的加载必须结束后才能关闭依赖。日常巡检继续使用单线程，不重复创建启动线程池。该配置适用于 Conda 开发态和同目录 Python 发行态，无额外依赖或数据库迁移。
+
 ## 开发态启动
 
 从仓库根目录执行。
@@ -109,6 +111,10 @@ liveness 的 `phase=ready` 表示 HTTP 就绪；health 提供主 LocalBuffer 健
 
 full 启动器默认监听 `0.0.0.0:5600`，并统一启动 inference daemon、backend-service 和六个 Worker Profile。
 
+显式指定 Windows venv 的 `--python-executable` 时，HTTP 身份检查允许受管转发进程启动 `pyvenv.cfg` 中唯一声明的基础解释器；仍要求 HTTP 服务属于该受管进程树、工作目录一致，并连续两次返回相同的就绪身份。缺失、相对路径或不匹配的解释器声明不会放行。默认开发环境仍为 Conda，发行仍使用同目录 Python；此兼容处理不增加系统依赖，也不改变进程组回收方式。
+
+完整启动器和源码 Worker Supervisor 停止时，先发布当前 Topology 的 `stopping` 状态，让 Worker 停止领取任务并完成心跳、数据库和遥测清理。所有 Worker 共用最多 5 秒的自行退出窗口；全部退出后立即继续，不按 Profile 累加等待。超时仍使用原有进程组回收机制，不改变训练或转换任务的执行超时配置。该流程同时适用于 Conda 开发环境和同目录 Python 发行环境，无额外系统依赖或数据库迁移。
+
 低层 service launcher：
 
 ```text
@@ -123,11 +129,16 @@ launchers/service/start-backend-service.bat
 
 1. 读取并验证配置。
 2. 构建 SessionFactory、ObjectStore、Queue、LocalBuffer 和应用服务。
-3. 登记 seed 数据和 Node Pack/Custom Node catalog。
-4. 恢复 Workflow bundle journal 与 lifecycle。
-5. 恢复 Workflow Runtime，等待实际 ready。
-6. 恢复 enabled TriggerSource。
-7. 接受 API 流量。
+3. 准备数据库和 seed 数据。
+4. 启动主 LocalBufferBroker，确认数据面可用。full Supervisor 此时可以启动 inference daemon。
+5. 装配 Node Pack/Custom Node catalog 与 handler，并恢复 Workflow bundle journal 与 lifecycle。
+6. 恢复 Workflow Runtime，等待实际 ready。
+7. 恢复 enabled TriggerSource。
+8. 接受 API 流量。
+
+主数据面不依赖节点处理器，因而节点装配可以与 daemon 初始化重叠；Broker 就绪不代表 HTTP 或完整业务拓扑就绪。节点初始化失败同样进入统一资源清理，启动器在等待 daemon 期间发现 backend-service 退出会立即失败，不继续等待数据面超时。原有就绪预算保持不变。
+
+该顺序适用于 Conda 源码开发和同目录 Python 发行，不增加服务或外部依赖；现有发行目录需要从源码重新组装后生效。启动日志以 `startup_phase_started` 标识进入阶段，`startup_phase` 保留成功耗时，`startup_phase_failed` 记录失败阶段与异常类型；目录元数据和 handler 注册分别计时。
 
 关闭时按依赖逆序停止 Trigger、Workflow worker、dispatcher、broker 和数据库 engine。
 

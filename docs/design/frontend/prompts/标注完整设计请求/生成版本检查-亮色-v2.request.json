@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. 输出一张修正版完整UI，严格按以下修改，未提及内容保留。\n\n仅修正生成版本检查页左侧样本范围：选中项仍为“仅已通过40张”；下方“未通过80张（排除）”是不可选择的说明文字，删除它左边的空心单选圆，不提供发布未通过样本的选项。40=36含对象+4无目标，train32、val8，以及其他全部内容和布局保持不变。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/生成版本检查-亮色.png"
+  ],
+  "transparent_background": false
+}

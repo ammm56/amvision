@@ -1,0 +1,7 @@
+{
+  "prompt": "局部修订：左栏最上方“组合方式”下拉改成普通只读标题“定位后分割应用”，不允许在标注页选择组合结构。左下“继承定位类别（输出掩膜使用步骤1的类别）”复选项替换成只读行“输出映射：regions → 实例掩膜（含类别）”。“人工标注保护”改为锁图标加“人工标注保护：固定开启”，不可取消。流程摘要文本定位→实例分割保持只读，Appv3、查看Workflow、目标文本、失败转人工、6张缩略图另2张、试跑8张和照片均保持。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-fc8aacdc-cf9d-4949-af0c-bcb84b0b1510.png"
+  ],
+  "transparent_background": false
+}

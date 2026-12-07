@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied UI image with exact text substitutions only. 保留原有亮色主题、图片、布局、所有状态。只修改文字与数字：检测模型下拉值改为“零件检测-工作站”，版本值改为“v5”，置信度阈值填入“0.45”，范围显示“未标注 28 张”。保留上方“YOLO11 v5”。所有其它布局、照片、类别映射、应用方式不变。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/批量预标注-亮色-v2.png"
+  ],
+  "transparent_background": false
+}

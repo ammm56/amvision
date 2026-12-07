@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. 输出一张修正版完整UI，严格按以下修改，未提及内容保留。\n\n精确编辑多边形实例页面：作业表面缺陷02共有60张，把顶部“67/120”改为“37/60”，左侧“样本队列(120)”改为“样本队列(60)”。文件名part_0067.jpg保持，它是文件名不代表作业序号。其余全部保持，包括两处scratch实例、一处选中顶点、闭合多边形、照片、窄导航、所有工具与属性。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/多边形实例编辑-亮色.png"
+  ],
+  "transparent_background": false
+}

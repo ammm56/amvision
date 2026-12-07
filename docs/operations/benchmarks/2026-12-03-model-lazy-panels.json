@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-03",
+  "change": "Mount and dynamically import model presentation editor and model-version deletion preview only while open.",
+  "production_entry_bytes": {
+    "baseline_js": 152613,
+    "candidate_js": 138712,
+    "baseline_css": 20121,
+    "candidate_css": 14065
+  },
+  "deferred_resources_bytes": {
+    "ModelPresentationEditor_js": 6543,
+    "ModelPresentationEditor_css": 3013,
+    "ModelVersionDeleteDialog_js": 9175,
+    "ModelVersionDeleteDialog_css": 3045
+  },
+  "browser": {
+    "kind": "ChatGPT in-app browser",
+    "fixture_port": 15708,
+    "initial_model_painted_ms": 492.8,
+    "initial_deferred_panel_resource_requests": 0,
+    "verified": [
+      "Populated model list and version count.",
+      "First editor open shows correct model name.",
+      "Cancel with dirty draft displays confirmation; continuing preserves draft.",
+      "Discard closes without saving.",
+      "First deletion preview shows one deployment reference and prevents deletion.",
+      "Closing preview and detail permits opening the training tab.",
+      "No console error or warning; deletion preview screenshot inspected."
+    ],
+    "temporary_tab_closed": true,
+    "service_exit_code": 0
+  },
+  "checks": {
+    "targeted_tests": 31,
+    "test_seconds": 7.61,
+    "typecheck": "passed",
+    "production_build": "passed; existing renderer large-chunk warning remains",
+    "diff_check": "passed"
+  },
+  "limitations": [
+    "One cold model-page sample, not a latency comparison or p95.",
+    "Entry bytes exclude separately deferred resources and do not imply total bundle reduction.",
+    "First actual panel use still loads its code; no forced wait or animation added.",
+    "No model mutation or deletion submitted through the browser."
+  ]
+}

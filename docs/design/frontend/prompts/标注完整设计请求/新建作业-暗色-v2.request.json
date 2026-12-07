@@ -1,0 +1,8 @@
+{
+  "prompt": "Use case: ui-mockup. 将附件1作为唯一布局和内容目标，生成暗色配对UI单页。附件2仅作为暗色表面参考。逐字保留附件1文案与全部数据，保持照片、缩放、坐标、对象位置、所有选择状态以及侧栏展开或折叠状态完全不变。不得加减信息。页面#101010，导航与主表面#171918，弱化区域#242825，主要文字白色，普通图标中性灰#A7A7A7，边框#3D3A39，主色#00D992白字。照片不加暗色滤镜。没有全局顶栏，不新增完整品牌横跨编辑器导航。单页16:9，清晰中文。场景：新建作业",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/新建作业-亮色-v2.png",
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/数据集/外部标注-交接-暗色.png"
+  ],
+  "transparent_background": false
+}

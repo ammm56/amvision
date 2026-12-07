@@ -1,0 +1,237 @@
+{
+  "format_id": "amvision.full-stack-model-recovery-benchmark.v1",
+  "date": "2026-12-03",
+  "scope": "One isolated fresh source-copy full launcher run with API, Broker, daemon, six Workers and one persisted YOLOv8 nano OpenVINO CPU deployment (sync + async); not a packaged release or comparative benchmark",
+  "measurement_notes": [
+    "Model seeded with torch.manual_seed(0), input 64x64; untrained deterministic model, not accuracy or representative production model validation.",
+    "No start or warmup HTTP actions were sent. Health observation begins after full launcher readiness and authentication; ready timestamps are observation upper bounds, not exact model load completion times.",
+    "Six sync samples: first request then five follow-ups, no formal p95/p99.",
+    "Async task latency includes submission, 100ms polling and result retrieval; does not prove execution by the general inference Worker.",
+    "RSS and global CPU sampled during startup only; summed RSS can double count shared pages.",
+    "Fresh project bytecode cache; OS caches not flushed. Host CPU contention remained high.",
+    "Model conversion excluded from startup; validated OpenVINO output against ONNX Runtime (max absolute difference 0.00002288818359375).",
+    "No live services or business data changed. No remaining observed owned processes; test port closed."
+  ],
+  "environment": {
+    "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:16:45) [MSC v.1942 64 bit (AMD64)]",
+    "dependencies": {
+      "pydantic": "2.13.4",
+      "pydantic_core": "2.46.4",
+      "openvino": "2026.2.0",
+      "torch": "2.12.1+cu126",
+      "onnxruntime": "1.26.0"
+    }
+  },
+  "startup_phases_ms": {
+    "backend-service-20261203.log": {
+      "backend-service.load-settings": 16.0,
+      "backend-service.build-runtime": 141.0,
+      "backend-service.router-assembly": 8687.0,
+      "initialize-database-schema": 31.0,
+      "run-service-seeders": 578.0,
+      "load-service-node-catalog": 33875.0,
+      "recover-incomplete-workflow-app-versions": 141.0,
+      "migrate-legacy-workflow-app-runtime-versions": 46.0,
+      "cleanup-interrupted-workflow-runtime-inputs": 16.0,
+      "cleanup-expired-dataset-upload-drafts": 16.0,
+      "backend-service.local-buffer-broker": 6187.0,
+      "backend-service.workflow-runtime": 47.0,
+      "backend-service.trigger-sources": 32.0
+    },
+    "backend-worker-conversion-20261203.log": {
+      "prepare-worker-workspace": 0.0,
+      "load-worker-node-catalog": 0.0,
+      "backend-worker.conversion.consumers": 1171.0
+    },
+    "backend-worker-dataset-export-20261203.log": {
+      "prepare-worker-workspace": 16.0,
+      "load-worker-node-catalog": 0.0,
+      "backend-worker.dataset-export.consumers": 8938.0
+    },
+    "backend-worker-dataset-import-20261203.log": {
+      "prepare-worker-workspace": 0.0,
+      "load-worker-node-catalog": 0.0,
+      "backend-worker.dataset-import.consumers": 5969.0
+    },
+    "backend-worker-evaluation-20261203.log": {
+      "prepare-worker-workspace": 0.0,
+      "load-worker-node-catalog": 0.0,
+      "backend-worker.evaluation.consumers": 47.0
+    },
+    "backend-worker-inference-20261203.log": {
+      "prepare-worker-workspace": 0.0,
+      "load-worker-node-catalog": 0.0,
+      "backend-worker.inference.consumers": 3140.0
+    },
+    "backend-worker-training-20261203.log": {
+      "prepare-worker-workspace": 0.0,
+      "load-worker-node-catalog": 0.0,
+      "backend-worker.training.consumers": 484.0
+    },
+    "database-migration-20261203.log": {
+      "prepare-maintenance-workspace": 0.0,
+      "load-maintenance-operation-catalog": 0.0
+    },
+    "inference-daemon-20261203.log": {
+      "inference-daemon.initialize": 1469.0,
+      "inference-daemon.runtime": 1906.0
+    }
+  },
+  "result": {
+    "milestones_seconds": {
+      "spawn:database-migration": 3.179,
+      "spawn:backend-service": 14.081,
+      "spawn:inference-daemon": 127.169,
+      "http_ready": 128.762,
+      "spawn:backend-worker:dataset-import": 172.551,
+      "spawn:backend-worker:dataset-export": 172.551,
+      "spawn:backend-worker:training": 185.267,
+      "spawn:backend-worker:conversion": 188.179,
+      "spawn:backend-worker:evaluation": 192.886,
+      "spawn:backend-worker:inference": 197.544,
+      "full_ready": 210.237
+    },
+    "peak_rss_mib": 1764.051,
+    "system_cpu_samples": [
+      {
+        "seconds": 10.4,
+        "percent": 85.6
+      },
+      {
+        "seconds": 20.6,
+        "percent": 88.7
+      },
+      {
+        "seconds": 30.6,
+        "percent": 97.2
+      },
+      {
+        "seconds": 40.9,
+        "percent": 96.9
+      },
+      {
+        "seconds": 51.0,
+        "percent": 81.0
+      },
+      {
+        "seconds": 61.3,
+        "percent": 73.5
+      },
+      {
+        "seconds": 71.4,
+        "percent": 91.4
+      },
+      {
+        "seconds": 81.4,
+        "percent": 75.1
+      },
+      {
+        "seconds": 91.8,
+        "percent": 84.7
+      },
+      {
+        "seconds": 102.2,
+        "percent": 89.6
+      },
+      {
+        "seconds": 112.7,
+        "percent": 93.6
+      },
+      {
+        "seconds": 122.8,
+        "percent": 96.6
+      },
+      {
+        "seconds": 132.8,
+        "percent": 93.6
+      },
+      {
+        "seconds": 143.1,
+        "percent": 92.3
+      },
+      {
+        "seconds": 153.2,
+        "percent": 94.8
+      },
+      {
+        "seconds": 163.3,
+        "percent": 94.3
+      },
+      {
+        "seconds": 173.3,
+        "percent": 89.0
+      },
+      {
+        "seconds": 183.4,
+        "percent": 87.8
+      },
+      {
+        "seconds": 193.5,
+        "percent": 88.3
+      },
+      {
+        "seconds": 203.7,
+        "percent": 97.3
+      }
+    ],
+    "shutdown_seconds": 7.437,
+    "exit_code": 0,
+    "remaining_pids": [],
+    "worker_final_status": {
+      "dataset-import": "stopped",
+      "dataset-export": "stopped",
+      "training": "stopped",
+      "conversion": "stopped",
+      "evaluation": "stopped",
+      "inference": "stopped"
+    },
+    "error": null,
+    "model_recovery": {
+      "deployments": {
+        "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+          "async_ready_seconds": 216.007,
+          "sync_ready_seconds": 216.108,
+          "sync_samples": [
+            {
+              "http_ms": 429.726,
+              "runtime_ms": 20.796,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 205.226,
+              "runtime_ms": 26.566,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 154.511,
+              "runtime_ms": 27.74,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 231.885,
+              "runtime_ms": 41.337,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 276.5,
+              "runtime_ms": 55.88,
+              "detection_count": 0
+            },
+            {
+              "http_ms": 246.589,
+              "runtime_ms": 57.182,
+              "detection_count": 0
+            }
+          ],
+          "first_async_task_ms": 1788.931
+        }
+      },
+      "startup_actions_sent": [],
+      "observation_started_seconds": 213.611
+    }
+  },
+  "source_sha256": {
+    "scripts\\benchmark_model_recovery.py": "4df2e61a3fc5daec3a789e229ebaece83c1519b7e086a07aa14697ee9416a101",
+    "scripts\\benchmark_workbench_fixture.py": "fda86c84f3cd5e6a394252357fb59ada18167ec415cb1525eb3662285bb0b136"
+  }
+}

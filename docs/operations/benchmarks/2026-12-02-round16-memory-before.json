@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-12-02T10:46:02.459978+00:00",
+  "scope": "working set snapshot; not steady-state memory benchmark",
+  "daemon_pid": 3400,
+  "processes": [
+    {
+      "pid": 3400,
+      "created_at": 1796207460.586818,
+      "rss_mib": 743.25
+    },
+    {
+      "pid": 34676,
+      "created_at": 1796207498.24917,
+      "rss_mib": 1337.164
+    },
+    {
+      "pid": 11868,
+      "created_at": 1796207509.667901,
+      "rss_mib": 823.535
+    },
+    {
+      "pid": 27216,
+      "created_at": 1796207549.589846,
+      "rss_mib": 870.77
+    },
+    {
+      "pid": 28280,
+      "created_at": 1796207569.201687,
+      "rss_mib": 1030.598
+    },
+    {
+      "pid": 14064,
+      "created_at": 1796207590.0316997,
+      "rss_mib": 872.457
+    },
+    {
+      "pid": 32976,
+      "created_at": 1796207601.8362396,
+      "rss_mib": 1054.422
+    },
+    {
+      "pid": 20404,
+      "created_at": 1796207628.537478,
+      "rss_mib": 873.02
+    },
+    {
+      "pid": 40472,
+      "created_at": 1796207662.7691443,
+      "rss_mib": 872.289
+    },
+    {
+      "pid": 17876,
+      "created_at": 1796207729.3829153,
+      "rss_mib": 1010.051
+    }
+  ]
+}

@@ -1,0 +1,1732 @@
+{
+  "scope": "Fresh source-copy full stack with one CPU model; alternating isolated runtimes/sources, no OS cache flush. Optional closed-loop mixed load does not exercise all six generic Worker task types.",
+  "mixed_load_seconds": 0,
+  "samples": [
+    {
+      "round": 1,
+      "variant": "candidate",
+      "runner_exit_code": 0,
+      "source_sha256": "9a9368e87a8343c384b5c73886f63ff8b3ba585578dddc484679e11901194c53",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.746,
+          "spawn:backend-service": 5.122,
+          "spawn:inference-daemon": 16.927,
+          "http_ready": 22.992,
+          "spawn:backend-worker:dataset-import": 28.233,
+          "spawn:backend-worker:dataset-export": 28.233,
+          "spawn:backend-worker:training": 32.15,
+          "spawn:backend-worker:conversion": 32.581,
+          "spawn:backend-worker:evaluation": 34.536,
+          "spawn:backend-worker:inference": 35.187,
+          "full_ready": 38.479
+        },
+        "peak_rss_mib": 2181.434,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.2,
+            "percent": 41.1
+          },
+          {
+            "seconds": 20.3,
+            "percent": 37.9
+          },
+          {
+            "seconds": 30.4,
+            "percent": 56.9
+          }
+        ],
+        "shutdown_seconds": 3.055,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.005,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 40.044,
+              "sync_ready_seconds": 40.06,
+              "sync_samples": [
+                {
+                  "http_ms": 40.17,
+                  "runtime_ms": 2.848,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 39.95,
+                  "runtime_ms": 3.005,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 44.701,
+                  "runtime_ms": 3.183,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 41.262,
+                  "runtime_ms": 3.179,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 36.977,
+                  "runtime_ms": 2.876,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 37.515,
+                  "runtime_ms": 2.651,
+                  "detection_count": 0
+                }
+              ],
+              "async_samples": [
+                {
+                  "total_ms": 403.808,
+                  "submit_http_ms": 60.87,
+                  "observe_after_submit_ms": 335.791,
+                  "result_http_ms": 7.148,
+                  "poll_sleep_ms": 301.059,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.31
+                    },
+                    {
+                      "state": "queued",
+                      "http_ms": 10.463
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.071
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 6.838
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:22:45.905194+00:00",
+                    "started_at": "2026-12-03T13:22:45.993508+00:00",
+                    "finished_at": "2026-12-03T13:22:46.164933+00:00"
+                  },
+                  "server_created_to_started_ms": 88.314,
+                  "server_started_to_finished_ms": 171.425,
+                  "runtime_ms": 3.379
+                },
+                {
+                  "total_ms": 282.738,
+                  "submit_http_ms": 47.7,
+                  "observe_after_submit_ms": 227.318,
+                  "result_http_ms": 7.72,
+                  "poll_sleep_ms": 200.597,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.001
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 11.164
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 9.526
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:22:46.311216+00:00",
+                    "started_at": "2026-12-03T13:22:46.365680+00:00",
+                    "finished_at": "2026-12-03T13:22:46.497853+00:00"
+                  },
+                  "server_created_to_started_ms": 54.464,
+                  "server_started_to_finished_ms": 132.173,
+                  "runtime_ms": 4.013
+                },
+                {
+                  "total_ms": 172.969,
+                  "submit_http_ms": 51.052,
+                  "observe_after_submit_ms": 115.057,
+                  "result_http_ms": 6.86,
+                  "poll_sleep_ms": 100.434,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.846
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.76
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:22:46.587337+00:00",
+                    "started_at": "2026-12-03T13:22:46.630413+00:00",
+                    "finished_at": "2026-12-03T13:22:46.705782+00:00"
+                  },
+                  "server_created_to_started_ms": 43.076,
+                  "server_started_to_finished_ms": 75.369,
+                  "runtime_ms": 2.803
+                },
+                {
+                  "total_ms": 269.262,
+                  "submit_http_ms": 36.103,
+                  "observe_after_submit_ms": 225.88,
+                  "result_http_ms": 7.279,
+                  "poll_sleep_ms": 200.492,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.408
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.682
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 9.265
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:22:46.756470+00:00",
+                    "started_at": "2026-12-03T13:22:46.811417+00:00",
+                    "finished_at": "2026-12-03T13:22:46.939173+00:00"
+                  },
+                  "server_created_to_started_ms": 54.947,
+                  "server_started_to_finished_ms": 127.756,
+                  "runtime_ms": 3.055
+                },
+                {
+                  "total_ms": 263.015,
+                  "submit_http_ms": 34.868,
+                  "observe_after_submit_ms": 222.791,
+                  "result_http_ms": 5.356,
+                  "poll_sleep_ms": 200.469,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.077
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 9.399
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 6.815
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:22:47.026434+00:00",
+                    "started_at": "2026-12-03T13:22:47.095827+00:00",
+                    "finished_at": "2026-12-03T13:22:47.169691+00:00"
+                  },
+                  "server_created_to_started_ms": 69.393,
+                  "server_started_to_finished_ms": 73.864,
+                  "runtime_ms": 3.05
+                },
+                {
+                  "total_ms": 261.922,
+                  "submit_http_ms": 33.33,
+                  "observe_after_submit_ms": 223.482,
+                  "result_http_ms": 5.11,
+                  "poll_sleep_ms": 200.63,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.043
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 9.456
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.326
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:22:47.289866+00:00",
+                    "started_at": "2026-12-03T13:22:47.361094+00:00",
+                    "finished_at": "2026-12-03T13:22:47.444754+00:00"
+                  },
+                  "server_created_to_started_ms": 71.228,
+                  "server_started_to_finished_ms": 83.66,
+                  "runtime_ms": 3.341
+                }
+              ],
+              "first_async_task_ms": 403.808
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 39.766
+        }
+      }
+    },
+    {
+      "round": 1,
+      "variant": "baseline",
+      "runner_exit_code": 0,
+      "source_sha256": "e6c840354b02583ae9a9418e1bfdb84803bd87404d18db9befb7ee760ae6ddf2",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.76,
+          "spawn:backend-service": 5.139,
+          "spawn:inference-daemon": 16.962,
+          "http_ready": 22.99,
+          "spawn:backend-worker:dataset-import": 27.577,
+          "spawn:backend-worker:dataset-export": 27.577,
+          "spawn:backend-worker:training": 32.684,
+          "spawn:backend-worker:conversion": 33.332,
+          "spawn:backend-worker:evaluation": 35.278,
+          "spawn:backend-worker:inference": 35.921,
+          "full_ready": 38.734
+        },
+        "peak_rss_mib": 2186.633,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.2,
+            "percent": 38.4
+          },
+          {
+            "seconds": 20.4,
+            "percent": 41.6
+          },
+          {
+            "seconds": 30.5,
+            "percent": 65.3
+          }
+        ],
+        "shutdown_seconds": 2.503,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.005,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 40.355,
+              "sync_ready_seconds": 40.37,
+              "sync_samples": [
+                {
+                  "http_ms": 90.097,
+                  "runtime_ms": 3.482,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.85,
+                  "runtime_ms": 2.943,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.469,
+                  "runtime_ms": 2.462,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 36.177,
+                  "runtime_ms": 2.616,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 34.936,
+                  "runtime_ms": 2.622,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.4,
+                  "runtime_ms": 2.544,
+                  "detection_count": 0
+                }
+              ],
+              "async_samples": [
+                {
+                  "total_ms": 413.067,
+                  "submit_http_ms": 50.52,
+                  "observe_after_submit_ms": 347.788,
+                  "result_http_ms": 14.759,
+                  "poll_sleep_ms": 300.792,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.313
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.453
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 17.491
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 13.687
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:23:36.919307+00:00",
+                    "started_at": "2026-12-03T13:23:36.990605+00:00",
+                    "finished_at": "2026-12-03T13:23:37.187105+00:00"
+                  },
+                  "server_created_to_started_ms": 71.298,
+                  "server_started_to_finished_ms": 196.5,
+                  "runtime_ms": 6.562
+                },
+                {
+                  "total_ms": 304.024,
+                  "submit_http_ms": 69.862,
+                  "observe_after_submit_ms": 228.331,
+                  "result_http_ms": 5.831,
+                  "poll_sleep_ms": 200.201,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 12.924
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.724
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 6.452
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:23:37.353879+00:00",
+                    "started_at": "2026-12-03T13:23:37.422365+00:00",
+                    "finished_at": "2026-12-03T13:23:37.514750+00:00"
+                  },
+                  "server_created_to_started_ms": 68.486,
+                  "server_started_to_finished_ms": 92.385,
+                  "runtime_ms": 5.467
+                },
+                {
+                  "total_ms": 263.305,
+                  "submit_http_ms": 34.6,
+                  "observe_after_submit_ms": 222.451,
+                  "result_http_ms": 6.255,
+                  "poll_sleep_ms": 200.589,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.566
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.93
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.335
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:23:37.635154+00:00",
+                    "started_at": "2026-12-03T13:23:37.704158+00:00",
+                    "finished_at": "2026-12-03T13:23:37.780319+00:00"
+                  },
+                  "server_created_to_started_ms": 69.004,
+                  "server_started_to_finished_ms": 76.161,
+                  "runtime_ms": 3.212
+                },
+                {
+                  "total_ms": 277.958,
+                  "submit_http_ms": 51.894,
+                  "observe_after_submit_ms": 219.848,
+                  "result_http_ms": 6.216,
+                  "poll_sleep_ms": 200.351,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 5.354
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.089
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.022
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:23:37.917092+00:00",
+                    "started_at": "2026-12-03T13:23:37.969179+00:00",
+                    "finished_at": "2026-12-03T13:23:38.046926+00:00"
+                  },
+                  "server_created_to_started_ms": 52.087,
+                  "server_started_to_finished_ms": 77.747,
+                  "runtime_ms": 3.195
+                },
+                {
+                  "total_ms": 185.348,
+                  "submit_http_ms": 49.385,
+                  "observe_after_submit_ms": 125.741,
+                  "result_http_ms": 10.222,
+                  "poll_sleep_ms": 100.342,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.391
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 17.982
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:23:38.182160+00:00",
+                    "started_at": "2026-12-03T13:23:38.232458+00:00",
+                    "finished_at": "2026-12-03T13:23:38.311058+00:00"
+                  },
+                  "server_created_to_started_ms": 50.298,
+                  "server_started_to_finished_ms": 78.6,
+                  "runtime_ms": 4.131
+                },
+                {
+                  "total_ms": 298.101,
+                  "submit_http_ms": 61.247,
+                  "observe_after_submit_ms": 229.052,
+                  "result_http_ms": 7.801,
+                  "poll_sleep_ms": 200.482,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.662
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 11.253
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.62
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:23:38.375021+00:00",
+                    "started_at": "2026-12-03T13:23:38.438009+00:00",
+                    "finished_at": "2026-12-03T13:23:38.573065+00:00"
+                  },
+                  "server_created_to_started_ms": 62.988,
+                  "server_started_to_finished_ms": 135.056,
+                  "runtime_ms": 5.795
+                }
+              ],
+              "first_async_task_ms": 413.067
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 40.015
+        }
+      }
+    },
+    {
+      "round": 2,
+      "variant": "baseline",
+      "runner_exit_code": 0,
+      "source_sha256": "e6c840354b02583ae9a9418e1bfdb84803bd87404d18db9befb7ee760ae6ddf2",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.759,
+          "spawn:backend-service": 5.572,
+          "spawn:inference-daemon": 17.865,
+          "http_ready": 25.117,
+          "spawn:backend-worker:dataset-import": 28.179,
+          "spawn:backend-worker:dataset-export": 28.179,
+          "spawn:backend-worker:training": 32.527,
+          "spawn:backend-worker:conversion": 33.182,
+          "spawn:backend-worker:evaluation": 35.134,
+          "spawn:backend-worker:inference": 35.784,
+          "full_ready": 38.819
+        },
+        "peak_rss_mib": 2179.758,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.2,
+            "percent": 42.6
+          },
+          {
+            "seconds": 20.4,
+            "percent": 41.0
+          },
+          {
+            "seconds": 30.6,
+            "percent": 52.1
+          }
+        ],
+        "shutdown_seconds": 2.531,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.005,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 40.425,
+              "sync_ready_seconds": 40.441,
+              "sync_samples": [
+                {
+                  "http_ms": 83.179,
+                  "runtime_ms": 3.636,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 31.745,
+                  "runtime_ms": 2.884,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 33.456,
+                  "runtime_ms": 2.69,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 39.452,
+                  "runtime_ms": 2.66,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 34.936,
+                  "runtime_ms": 2.713,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.853,
+                  "runtime_ms": 2.72,
+                  "detection_count": 0
+                }
+              ],
+              "async_samples": [
+                {
+                  "total_ms": 404.577,
+                  "submit_http_ms": 56.476,
+                  "observe_after_submit_ms": 338.601,
+                  "result_http_ms": 9.499,
+                  "poll_sleep_ms": 301.451,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 14.065
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.85
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.212
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.971
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:24:27.508661+00:00",
+                    "started_at": "2026-12-03T13:24:27.576899+00:00",
+                    "finished_at": "2026-12-03T13:24:27.775176+00:00"
+                  },
+                  "server_created_to_started_ms": 68.238,
+                  "server_started_to_finished_ms": 198.277,
+                  "runtime_ms": 3.226
+                },
+                {
+                  "total_ms": 284.227,
+                  "submit_http_ms": 50.361,
+                  "observe_after_submit_ms": 226.97,
+                  "result_http_ms": 6.897,
+                  "poll_sleep_ms": 200.757,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.346
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.606
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 9.23
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:24:27.917665+00:00",
+                    "started_at": "2026-12-03T13:24:27.983912+00:00",
+                    "finished_at": "2026-12-03T13:24:28.109646+00:00"
+                  },
+                  "server_created_to_started_ms": 66.247,
+                  "server_started_to_finished_ms": 125.734,
+                  "runtime_ms": 3.189
+                },
+                {
+                  "total_ms": 266.454,
+                  "submit_http_ms": 35.677,
+                  "observe_after_submit_ms": 222.69,
+                  "result_http_ms": 8.087,
+                  "poll_sleep_ms": 200.736,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 5.997
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.114
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.799
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:24:28.190268+00:00",
+                    "started_at": "2026-12-03T13:24:28.249353+00:00",
+                    "finished_at": "2026-12-03T13:24:28.374394+00:00"
+                  },
+                  "server_created_to_started_ms": 59.085,
+                  "server_started_to_finished_ms": 125.041,
+                  "runtime_ms": 2.9
+                },
+                {
+                  "total_ms": 274.07,
+                  "submit_http_ms": 41.485,
+                  "observe_after_submit_ms": 223.86,
+                  "result_http_ms": 8.725,
+                  "poll_sleep_ms": 200.733,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.468
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.154
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 8.47
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:24:28.457288+00:00",
+                    "started_at": "2026-12-03T13:24:28.515139+00:00",
+                    "finished_at": "2026-12-03T13:24:28.590562+00:00"
+                  },
+                  "server_created_to_started_ms": 57.851,
+                  "server_started_to_finished_ms": 75.423,
+                  "runtime_ms": 2.831
+                },
+                {
+                  "total_ms": 167.233,
+                  "submit_http_ms": 43.737,
+                  "observe_after_submit_ms": 115.688,
+                  "result_http_ms": 7.808,
+                  "poll_sleep_ms": 100.375,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.528
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.768
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:24:28.735557+00:00",
+                    "started_at": "2026-12-03T13:24:28.779316+00:00",
+                    "finished_at": "2026-12-03T13:24:28.856405+00:00"
+                  },
+                  "server_created_to_started_ms": 43.759,
+                  "server_started_to_finished_ms": 77.089,
+                  "runtime_ms": 3.418
+                },
+                {
+                  "total_ms": 199.55,
+                  "submit_http_ms": 40.507,
+                  "observe_after_submit_ms": 148.719,
+                  "result_http_ms": 10.324,
+                  "poll_sleep_ms": 100.523,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 22.947
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 25.223
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:24:28.903906+00:00",
+                    "started_at": "2026-12-03T13:24:28.962106+00:00",
+                    "finished_at": "2026-12-03T13:24:29.042971+00:00"
+                  },
+                  "server_created_to_started_ms": 58.2,
+                  "server_started_to_finished_ms": 80.865,
+                  "runtime_ms": 4.509
+                }
+              ],
+              "first_async_task_ms": 404.577
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 40.084
+        }
+      }
+    },
+    {
+      "round": 2,
+      "variant": "candidate",
+      "runner_exit_code": 0,
+      "source_sha256": "9a9368e87a8343c384b5c73886f63ff8b3ba585578dddc484679e11901194c53",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.756,
+          "spawn:backend-service": 5.124,
+          "spawn:inference-daemon": 16.987,
+          "http_ready": 22.611,
+          "spawn:backend-worker:dataset-import": 29.221,
+          "spawn:backend-worker:dataset-export": 29.221,
+          "spawn:backend-worker:training": 32.917,
+          "spawn:backend-worker:conversion": 33.566,
+          "spawn:backend-worker:evaluation": 35.297,
+          "spawn:backend-worker:inference": 35.946,
+          "full_ready": 39.224
+        },
+        "peak_rss_mib": 2184.234,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.2,
+            "percent": 39.1
+          },
+          {
+            "seconds": 20.4,
+            "percent": 37.9
+          },
+          {
+            "seconds": 30.5,
+            "percent": 55.4
+          }
+        ],
+        "shutdown_seconds": 2.942,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.005,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 40.947,
+              "sync_ready_seconds": 40.968,
+              "sync_samples": [
+                {
+                  "http_ms": 44.527,
+                  "runtime_ms": 3.068,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 41.76,
+                  "runtime_ms": 4.055,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 42.108,
+                  "runtime_ms": 2.925,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 38.772,
+                  "runtime_ms": 2.909,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 38.781,
+                  "runtime_ms": 3.035,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 42.669,
+                  "runtime_ms": 3.537,
+                  "detection_count": 0
+                }
+              ],
+              "async_samples": [
+                {
+                  "total_ms": 314.575,
+                  "submit_http_ms": 63.182,
+                  "observe_after_submit_ms": 242.972,
+                  "result_http_ms": 8.421,
+                  "poll_sleep_ms": 200.866,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 12.369
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 21.181
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 8.513
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:25:18.819415+00:00",
+                    "started_at": "2026-12-03T13:25:18.890801+00:00",
+                    "finished_at": "2026-12-03T13:25:19.040105+00:00"
+                  },
+                  "server_created_to_started_ms": 71.386,
+                  "server_started_to_finished_ms": 149.304,
+                  "runtime_ms": 3.851
+                },
+                {
+                  "total_ms": 269.074,
+                  "submit_http_ms": 37.766,
+                  "observe_after_submit_ms": 226.194,
+                  "result_http_ms": 5.114,
+                  "poll_sleep_ms": 200.88,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.255
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.825
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.205
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:25:19.124383+00:00",
+                    "started_at": "2026-12-03T13:25:19.176373+00:00",
+                    "finished_at": "2026-12-03T13:25:19.266335+00:00"
+                  },
+                  "server_created_to_started_ms": 51.99,
+                  "server_started_to_finished_ms": 89.962,
+                  "runtime_ms": 3.302
+                },
+                {
+                  "total_ms": 159.282,
+                  "submit_http_ms": 38.323,
+                  "observe_after_submit_ms": 114.663,
+                  "result_http_ms": 6.297,
+                  "poll_sleep_ms": 100.128,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.253
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.262
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:25:19.397431+00:00",
+                    "started_at": "2026-12-03T13:25:19.439443+00:00",
+                    "finished_at": "2026-12-03T13:25:19.511017+00:00"
+                  },
+                  "server_created_to_started_ms": 42.012,
+                  "server_started_to_finished_ms": 71.574,
+                  "runtime_ms": 2.771
+                },
+                {
+                  "total_ms": 278.374,
+                  "submit_http_ms": 33.673,
+                  "observe_after_submit_ms": 232.613,
+                  "result_http_ms": 12.088,
+                  "poll_sleep_ms": 200.42,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.919
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.099
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 14.139
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:25:19.551519+00:00",
+                    "started_at": "2026-12-03T13:25:19.603381+00:00",
+                    "finished_at": "2026-12-03T13:25:19.697559+00:00"
+                  },
+                  "server_created_to_started_ms": 51.862,
+                  "server_started_to_finished_ms": 94.178,
+                  "runtime_ms": 3.136
+                },
+                {
+                  "total_ms": 309.637,
+                  "submit_http_ms": 75.002,
+                  "observe_after_submit_ms": 228.052,
+                  "result_http_ms": 6.583,
+                  "poll_sleep_ms": 200.769,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 11.489
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 9.46
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 6.298
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:25:19.871532+00:00",
+                    "started_at": "2026-12-03T13:25:19.930709+00:00",
+                    "finished_at": "2026-12-03T13:25:20.018156+00:00"
+                  },
+                  "server_created_to_started_ms": 59.177,
+                  "server_started_to_finished_ms": 87.447,
+                  "runtime_ms": 3.446
+                },
+                {
+                  "total_ms": 266.625,
+                  "submit_http_ms": 33.515,
+                  "observe_after_submit_ms": 225.286,
+                  "result_http_ms": 7.824,
+                  "poll_sleep_ms": 200.57,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.619
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.739
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 10.323
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:25:20.142418+00:00",
+                    "started_at": "2026-12-03T13:25:20.194654+00:00",
+                    "finished_at": "2026-12-03T13:25:20.268878+00:00"
+                  },
+                  "server_created_to_started_ms": 52.236,
+                  "server_started_to_finished_ms": 74.224,
+                  "runtime_ms": 3.092
+                }
+              ],
+              "first_async_task_ms": 314.575
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 40.557
+        }
+      }
+    },
+    {
+      "round": 3,
+      "variant": "candidate",
+      "runner_exit_code": 0,
+      "source_sha256": "9a9368e87a8343c384b5c73886f63ff8b3ba585578dddc484679e11901194c53",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.753,
+          "spawn:backend-service": 5.548,
+          "spawn:inference-daemon": 17.002,
+          "http_ready": 23.466,
+          "spawn:backend-worker:dataset-import": 27.13,
+          "spawn:backend-worker:dataset-export": 27.13,
+          "spawn:backend-worker:training": 30.609,
+          "spawn:backend-worker:conversion": 31.277,
+          "spawn:backend-worker:evaluation": 33.242,
+          "spawn:backend-worker:inference": 34.129,
+          "full_ready": 37.693
+        },
+        "peak_rss_mib": 2186.676,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.2,
+            "percent": 38.2
+          },
+          {
+            "seconds": 20.5,
+            "percent": 44.9
+          },
+          {
+            "seconds": 30.6,
+            "percent": 40.8
+          }
+        ],
+        "shutdown_seconds": 3.037,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.006,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 39.43,
+              "sync_ready_seconds": 39.45,
+              "sync_samples": [
+                {
+                  "http_ms": 41.378,
+                  "runtime_ms": 2.708,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 39.049,
+                  "runtime_ms": 2.944,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.222,
+                  "runtime_ms": 2.835,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.881,
+                  "runtime_ms": 2.496,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 35.048,
+                  "runtime_ms": 2.559,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 34.154,
+                  "runtime_ms": 2.508,
+                  "detection_count": 0
+                }
+              ],
+              "async_samples": [
+                {
+                  "total_ms": 408.626,
+                  "submit_http_ms": 60.28,
+                  "observe_after_submit_ms": 339.7,
+                  "result_http_ms": 8.646,
+                  "poll_sleep_ms": 301.072,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.005
+                    },
+                    {
+                      "state": "queued",
+                      "http_ms": 10.717
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 10.091
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 8.767
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:26:08.958586+00:00",
+                    "started_at": "2026-12-03T13:26:09.044638+00:00",
+                    "finished_at": "2026-12-03T13:26:09.256240+00:00"
+                  },
+                  "server_created_to_started_ms": 86.052,
+                  "server_started_to_finished_ms": 211.602,
+                  "runtime_ms": 3.469
+                },
+                {
+                  "total_ms": 284.307,
+                  "submit_http_ms": 55.602,
+                  "observe_after_submit_ms": 222.959,
+                  "result_http_ms": 5.746,
+                  "poll_sleep_ms": 200.554,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.843
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.299
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.238
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:26:09.381553+00:00",
+                    "started_at": "2026-12-03T13:26:09.437663+00:00",
+                    "finished_at": "2026-12-03T13:26:09.512510+00:00"
+                  },
+                  "server_created_to_started_ms": 56.11,
+                  "server_started_to_finished_ms": 74.847,
+                  "runtime_ms": 2.768
+                },
+                {
+                  "total_ms": 257.932,
+                  "submit_http_ms": 31.474,
+                  "observe_after_submit_ms": 219.785,
+                  "result_http_ms": 6.674,
+                  "poll_sleep_ms": 200.706,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 5.151
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 6.679
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.224
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:26:09.643411+00:00",
+                    "started_at": "2026-12-03T13:26:09.700880+00:00",
+                    "finished_at": "2026-12-03T13:26:09.772935+00:00"
+                  },
+                  "server_created_to_started_ms": 57.469,
+                  "server_started_to_finished_ms": 72.055,
+                  "runtime_ms": 2.705
+                },
+                {
+                  "total_ms": 307.428,
+                  "submit_http_ms": 62.961,
+                  "observe_after_submit_ms": 233.872,
+                  "result_http_ms": 10.595,
+                  "poll_sleep_ms": 200.947,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.829
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 11.521
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 11.53
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:26:09.930258+00:00",
+                    "started_at": "2026-12-03T13:26:09.988888+00:00",
+                    "finished_at": "2026-12-03T13:26:10.071492+00:00"
+                  },
+                  "server_created_to_started_ms": 58.63,
+                  "server_started_to_finished_ms": 82.604,
+                  "runtime_ms": 4.48
+                },
+                {
+                  "total_ms": 278.625,
+                  "submit_http_ms": 43.681,
+                  "observe_after_submit_ms": 227.104,
+                  "result_http_ms": 7.839,
+                  "poll_sleep_ms": 200.492,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 10.431
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.487
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.664
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:26:10.218668+00:00",
+                    "started_at": "2026-12-03T13:26:10.270570+00:00",
+                    "finished_at": "2026-12-03T13:26:10.349708+00:00"
+                  },
+                  "server_created_to_started_ms": 51.902,
+                  "server_started_to_finished_ms": 79.138,
+                  "runtime_ms": 3.58
+                },
+                {
+                  "total_ms": 272.302,
+                  "submit_http_ms": 40.847,
+                  "observe_after_submit_ms": 225.333,
+                  "result_http_ms": 6.122,
+                  "poll_sleep_ms": 200.641,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.846
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 8.241
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 6.577
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:26:10.496421+00:00",
+                    "started_at": "2026-12-03T13:26:10.555392+00:00",
+                    "finished_at": "2026-12-03T13:26:10.680631+00:00"
+                  },
+                  "server_created_to_started_ms": 58.971,
+                  "server_started_to_finished_ms": 125.239,
+                  "runtime_ms": 3.069
+                }
+              ],
+              "first_async_task_ms": 408.626
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 39.023
+        }
+      }
+    },
+    {
+      "round": 3,
+      "variant": "baseline",
+      "runner_exit_code": 0,
+      "source_sha256": "e6c840354b02583ae9a9418e1bfdb84803bd87404d18db9befb7ee760ae6ddf2",
+      "result": {
+        "milestones_seconds": {
+          "spawn:database-migration": 1.735,
+          "spawn:backend-service": 5.127,
+          "spawn:inference-daemon": 18.814,
+          "http_ready": 25.722,
+          "spawn:backend-worker:dataset-import": 29.395,
+          "spawn:backend-worker:dataset-export": 29.395,
+          "spawn:backend-worker:training": 33.341,
+          "spawn:backend-worker:conversion": 34.234,
+          "spawn:backend-worker:evaluation": 36.433,
+          "spawn:backend-worker:inference": 37.31,
+          "full_ready": 40.835
+        },
+        "peak_rss_mib": 2183.746,
+        "system_cpu_samples": [
+          {
+            "seconds": 10.2,
+            "percent": 36.2
+          },
+          {
+            "seconds": 20.5,
+            "percent": 60.7
+          },
+          {
+            "seconds": 30.7,
+            "percent": 51.3
+          },
+          {
+            "seconds": 40.8,
+            "percent": 47.7
+          }
+        ],
+        "shutdown_seconds": 2.789,
+        "exit_code": 0,
+        "remaining_pids": [],
+        "worker_final_status": {
+          "dataset-import": "stopped",
+          "dataset-export": "stopped",
+          "training": "stopped",
+          "conversion": "stopped",
+          "evaluation": "stopped",
+          "inference": "stopped"
+        },
+        "error": null,
+        "process_reap_seconds": 0.005,
+        "runtime": {
+          "executable": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime\\Scripts\\python.exe",
+          "prefix": "W:\\workspace\\codex\\python\\amvision\\.tmp\\performance\\full-deps-r48\\candidate-runtime",
+          "base_prefix": "D:\\software\\anaconda3\\envs\\amvision",
+          "dependencies": {
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "openvino": "2026.2.0",
+            "torch": "2.12.1+cu126"
+          }
+        },
+        "model_recovery": {
+          "deployments": {
+            "deployment-instance-c4a779240b3a49a88d367d19cdca2f51": {
+              "async_ready_seconds": 42.511,
+              "sync_ready_seconds": 42.525,
+              "sync_samples": [
+                {
+                  "http_ms": 75.178,
+                  "runtime_ms": 2.628,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 31.546,
+                  "runtime_ms": 2.91,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 31.35,
+                  "runtime_ms": 2.871,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 34.23,
+                  "runtime_ms": 3.16,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 32.021,
+                  "runtime_ms": 2.782,
+                  "detection_count": 0
+                },
+                {
+                  "http_ms": 31.771,
+                  "runtime_ms": 2.823,
+                  "detection_count": 0
+                }
+              ],
+              "async_samples": [
+                {
+                  "total_ms": 285.362,
+                  "submit_http_ms": 52.442,
+                  "observe_after_submit_ms": 223.99,
+                  "result_http_ms": 8.93,
+                  "poll_sleep_ms": 200.934,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.851
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.104
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 9.068
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:27:01.538881+00:00",
+                    "started_at": "2026-12-03T13:27:01.610309+00:00",
+                    "finished_at": "2026-12-03T13:27:01.742432+00:00"
+                  },
+                  "server_created_to_started_ms": 71.428,
+                  "server_started_to_finished_ms": 132.123,
+                  "runtime_ms": 3.221
+                },
+                {
+                  "total_ms": 167.704,
+                  "submit_http_ms": 45.64,
+                  "observe_after_submit_ms": 115.216,
+                  "result_http_ms": 6.849,
+                  "poll_sleep_ms": 100.454,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.39
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 8.337
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:27:01.820098+00:00",
+                    "started_at": "2026-12-03T13:27:01.866837+00:00",
+                    "finished_at": "2026-12-03T13:27:01.940618+00:00"
+                  },
+                  "server_created_to_started_ms": 46.739,
+                  "server_started_to_finished_ms": 73.781,
+                  "runtime_ms": 2.938
+                },
+                {
+                  "total_ms": 269.571,
+                  "submit_http_ms": 39.685,
+                  "observe_after_submit_ms": 225.048,
+                  "result_http_ms": 4.838,
+                  "poll_sleep_ms": 200.704,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 9.46
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.584
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.273
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:27:01.991601+00:00",
+                    "started_at": "2026-12-03T13:27:02.050899+00:00",
+                    "finished_at": "2026-12-03T13:27:02.175266+00:00"
+                  },
+                  "server_created_to_started_ms": 59.298,
+                  "server_started_to_finished_ms": 124.367,
+                  "runtime_ms": 3.048
+                },
+                {
+                  "total_ms": 263.0,
+                  "submit_http_ms": 31.445,
+                  "observe_after_submit_ms": 223.012,
+                  "result_http_ms": 8.543,
+                  "poll_sleep_ms": 200.849,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 6.666
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.811
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 7.659
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:27:02.257005+00:00",
+                    "started_at": "2026-12-03T13:27:02.315655+00:00",
+                    "finished_at": "2026-12-03T13:27:02.387279+00:00"
+                  },
+                  "server_created_to_started_ms": 58.65,
+                  "server_started_to_finished_ms": 71.624,
+                  "runtime_ms": 3.131
+                },
+                {
+                  "total_ms": 266.28,
+                  "submit_http_ms": 41.907,
+                  "observe_after_submit_ms": 218.393,
+                  "result_http_ms": 5.98,
+                  "poll_sleep_ms": 200.497,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 5.188
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 6.066
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 6.618
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:27:02.530242+00:00",
+                    "started_at": "2026-12-03T13:27:02.578737+00:00",
+                    "finished_at": "2026-12-03T13:27:02.650247+00:00"
+                  },
+                  "server_created_to_started_ms": 48.495,
+                  "server_started_to_finished_ms": 71.51,
+                  "runtime_ms": 3.095
+                },
+                {
+                  "total_ms": 285.294,
+                  "submit_http_ms": 49.348,
+                  "observe_after_submit_ms": 227.032,
+                  "result_http_ms": 8.913,
+                  "poll_sleep_ms": 200.461,
+                  "polls": [
+                    {
+                      "state": "queued",
+                      "http_ms": 7.378
+                    },
+                    {
+                      "state": "running",
+                      "http_ms": 7.959
+                    },
+                    {
+                      "state": "succeeded",
+                      "http_ms": 11.198
+                    }
+                  ],
+                  "server_timestamps": {
+                    "created_at": "2026-12-03T13:27:02.790861+00:00",
+                    "started_at": "2026-12-03T13:27:02.843977+00:00",
+                    "finished_at": "2026-12-03T13:27:02.975982+00:00"
+                  },
+                  "server_created_to_started_ms": 53.116,
+                  "server_started_to_finished_ms": 132.005,
+                  "runtime_ms": 4.754
+                }
+              ],
+              "first_async_task_ms": 285.362
+            }
+          },
+          "startup_actions_sent": [],
+          "observation_started_seconds": 42.171
+        }
+      }
+    }
+  ],
+  "median": {
+    "baseline": {
+      "full_ready_seconds": 38.819,
+      "http_ready_seconds": 25.117,
+      "first_sync_http_ms": 83.179,
+      "first_async_task_ms": 404.577,
+      "shutdown_seconds": 2.531
+    },
+    "candidate": {
+      "full_ready_seconds": 38.479,
+      "http_ready_seconds": 22.992,
+      "first_sync_http_ms": 41.378,
+      "first_async_task_ms": 403.808,
+      "shutdown_seconds": 3.037
+    }
+  },
+  "change": "Common image suffixes use fixed standard MIME types in synchronous inference control and deployment supervisor; unknown extensions retain system lookup.",
+  "checks": {
+    "tests_passed": 32,
+    "ruff": "passed",
+    "diff_check": "passed",
+    "ports_closed": [
+      15732,
+      15733,
+      15734,
+      15735,
+      15736,
+      15737,
+      15738,
+      15739
+    ],
+    "source_differences": [
+      "app/backend/service/application/runtime/image_media_type.py",
+      "app/backend/service/application/runtime/deployment/inference_control.py",
+      "app/backend/service/application/runtime/deployment/deployment_process_supervisor.py"
+    ]
+  },
+  "warm_sync_per_run_medians": {
+    "baseline": [
+      35.469,
+      34.936,
+      31.771
+    ],
+    "candidate": [
+      39.95,
+      41.76,
+      35.222
+    ]
+  },
+  "limitations": [
+    "Three pairs, shared-host CPU competition; not a full-platform performance guarantee.",
+    "Warm synchronous requests did not improve consistently; all samples retained.",
+    "Only one small CPU OpenVINO model; common MIME lookup is independent of model type, but GPU end-to-end was not measured.",
+    "No probes or extra model prewarming in this comparison.",
+    "Live services and Python dependencies were not restarted or switched."
+  ]
+}

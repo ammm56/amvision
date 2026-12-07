@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied UI image with exact text substitutions only. 保留原有亮色主题、图片、布局、所有状态。只将顶栏“模型：工业零件检测v3”改为“数据集：工业零件检测 v3”。保留来源 LocateAnything-3B、类型 detection、候选60个/24张与当前3个，其他像素布局和照片保持。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/自动标注-批量候选审阅-亮色.png"
+  ],
+  "transparent_background": false
+}

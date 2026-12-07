@@ -1,0 +1,85 @@
+{
+  "profile": "conversion",
+  "scope": "fresh-process consumer assembly only; no model/task execution or OS-cache reset",
+  "baseline_ref": "32218328b47b68574c647c72f1c9ee4fc62b8903",
+  "overridden_modules": [
+    "backend.service.application.conversions.rfdetr_conversion_task_service",
+    "backend.service.application.conversions.yolox_conversion_task_service"
+  ],
+  "samples": {
+    "before": [
+      {
+        "elapsed_ms": 12648.835,
+        "rss_mib": 665.527,
+        "torch_imported": true,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 13925.868,
+        "rss_mib": 665.68,
+        "torch_imported": true,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 19365.102,
+        "rss_mib": 665.715,
+        "torch_imported": true,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 10909.838,
+        "rss_mib": 666.168,
+        "torch_imported": true,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 16234.908,
+        "rss_mib": 666.465,
+        "torch_imported": true,
+        "consumer_count": 5
+      }
+    ],
+    "after": [
+      {
+        "elapsed_ms": 1339.917,
+        "rss_mib": 69.68,
+        "torch_imported": false,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 2503.898,
+        "rss_mib": 69.457,
+        "torch_imported": false,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 2156.282,
+        "rss_mib": 69.508,
+        "torch_imported": false,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 2619.067,
+        "rss_mib": 69.41,
+        "torch_imported": false,
+        "consumer_count": 5
+      },
+      {
+        "elapsed_ms": 2807.788,
+        "rss_mib": 69.383,
+        "torch_imported": false,
+        "consumer_count": 5
+      }
+    ]
+  },
+  "median": {
+    "before": {
+      "elapsed_ms": 13925.868,
+      "rss_mib": 665.715
+    },
+    "after": {
+      "elapsed_ms": 2503.898,
+      "rss_mib": 69.457
+    }
+  }
+}

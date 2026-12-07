@@ -1,0 +1,300 @@
+{
+  "measuredAt": "2026-12-02T09:54:46.688Z",
+  "note": "Static JavaScript dependencies excluding the already loaded application shell; not navigation latency.",
+  "routes": [
+    {
+      "route": "src/modules/deployments/pages/DeploymentOperationsPage.vue",
+      "entryBytes": 127317,
+      "incrementalBytes": 195121,
+      "incrementalGzipBytes": 62060,
+      "staticFiles": [
+        {
+          "file": "assets/DeploymentOperationsPage-Bvqm7dmn.js",
+          "bytes": 127317,
+          "gzipBytes": 32809
+        },
+        {
+          "file": "assets/ConfirmDialog-By1OZ7Iz.js",
+          "bytes": 5356,
+          "gzipBytes": 2330
+        },
+        {
+          "file": "assets/Select-DR35B85A.js",
+          "bytes": 6190,
+          "gzipBytes": 2550
+        },
+        {
+          "file": "assets/PaginationControls-BZuQyMbC.js",
+          "bytes": 2919,
+          "gzipBytes": 1329
+        },
+        {
+          "file": "assets/PageLoading-DizYHNAM.js",
+          "bytes": 995,
+          "gzipBytes": 583
+        },
+        {
+          "file": "assets/date-time-CXJOVIhd.js",
+          "bytes": 359,
+          "gzipBytes": 252
+        },
+        {
+          "file": "assets/SearchField-BWaNjTMB.js",
+          "bytes": 1090,
+          "gzipBytes": 654
+        },
+        {
+          "file": "assets/ButtonLink-g37B7Ad1.js",
+          "bytes": 692,
+          "gzipBytes": 408
+        },
+        {
+          "file": "assets/EmptyState-CHawe00y.js",
+          "bytes": 399,
+          "gzipBytes": 284
+        },
+        {
+          "file": "assets/TabList-Csqa-V6s.js",
+          "bytes": 1610,
+          "gzipBytes": 881
+        },
+        {
+          "file": "assets/SideDrawer-OcFIKki1.js",
+          "bytes": 2915,
+          "gzipBytes": 1399
+        },
+        {
+          "file": "assets/ResourceMenu-PmCoSKON.js",
+          "bytes": 1395,
+          "gzipBytes": 758
+        },
+        {
+          "file": "assets/ResourceCleanupPanel-BIeIZTh2.js",
+          "bytes": 5988,
+          "gzipBytes": 2900
+        },
+        {
+          "file": "assets/LoadingPanel-CXu6tBSh.js",
+          "bytes": 624,
+          "gzipBytes": 414
+        },
+        {
+          "file": "assets/arm-npu-3mFUSa2j.js",
+          "bytes": 8139,
+          "gzipBytes": 3133
+        },
+        {
+          "file": "assets/deployment-presentation-DobsYZbI.js",
+          "bytes": 6004,
+          "gzipBytes": 2331
+        },
+        {
+          "file": "assets/deployment.service-DxGzJMJ8.js",
+          "bytes": 1435,
+          "gzipBytes": 588
+        },
+        {
+          "file": "assets/conversion-task-presentation-BafsQi2s.js",
+          "bytes": 4431,
+          "gzipBytes": 1828
+        },
+        {
+          "file": "assets/model.service-DRG6VSbP.js",
+          "bytes": 9469,
+          "gzipBytes": 2791
+        },
+        {
+          "file": "assets/model-display-name-CASuDLNp.js",
+          "bytes": 1586,
+          "gzipBytes": 726
+        },
+        {
+          "file": "assets/model-evaluation-types-CN2n6s1f.js",
+          "bytes": 1352,
+          "gzipBytes": 715
+        },
+        {
+          "file": "assets/useCatalogVersionLabel-33GUaQV_.js",
+          "bytes": 359,
+          "gzipBytes": 275
+        },
+        {
+          "file": "assets/ModelPickerDialogShell-ImxBpcmR.js",
+          "bytes": 3372,
+          "gzipBytes": 1412
+        },
+        {
+          "file": "assets/TrainingCategoryList-Dos2uRVR.js",
+          "bytes": 896,
+          "gzipBytes": 526
+        },
+        {
+          "file": "assets/model-version-action-DxkbUR0t.js",
+          "bytes": 229,
+          "gzipBytes": 184
+        }
+      ]
+    },
+    {
+      "route": "src/modules/models/pages/ModelOperationsPage.vue",
+      "entryBytes": 152485,
+      "incrementalBytes": 218181,
+      "incrementalGzipBytes": 71491,
+      "staticFiles": [
+        {
+          "file": "assets/ModelOperationsPage-D5xzLZ2J.js",
+          "bytes": 152485,
+          "gzipBytes": 44185
+        },
+        {
+          "file": "assets/ConfirmDialog-By1OZ7Iz.js",
+          "bytes": 5356,
+          "gzipBytes": 2330
+        },
+        {
+          "file": "assets/Select-DR35B85A.js",
+          "bytes": 6190,
+          "gzipBytes": 2550
+        },
+        {
+          "file": "assets/PaginationControls-BZuQyMbC.js",
+          "bytes": 2919,
+          "gzipBytes": 1329
+        },
+        {
+          "file": "assets/PageLoading-DizYHNAM.js",
+          "bytes": 995,
+          "gzipBytes": 583
+        },
+        {
+          "file": "assets/date-time-CXJOVIhd.js",
+          "bytes": 359,
+          "gzipBytes": 252
+        },
+        {
+          "file": "assets/SearchField-BWaNjTMB.js",
+          "bytes": 1090,
+          "gzipBytes": 654
+        },
+        {
+          "file": "assets/ButtonLink-g37B7Ad1.js",
+          "bytes": 692,
+          "gzipBytes": 408
+        },
+        {
+          "file": "assets/TabList-Csqa-V6s.js",
+          "bytes": 1610,
+          "gzipBytes": 881
+        },
+        {
+          "file": "assets/SideDrawer-OcFIKki1.js",
+          "bytes": 2915,
+          "gzipBytes": 1399
+        },
+        {
+          "file": "assets/dataset-workspace.service-DndfB2x0.js",
+          "bytes": 2194,
+          "gzipBytes": 696
+        },
+        {
+          "file": "assets/ResourceMenu-PmCoSKON.js",
+          "bytes": 1395,
+          "gzipBytes": 758
+        },
+        {
+          "file": "assets/ResourceCleanupPanel-BIeIZTh2.js",
+          "bytes": 5988,
+          "gzipBytes": 2900
+        },
+        {
+          "file": "assets/dataset.service-oCDZxGXE.js",
+          "bytes": 2593,
+          "gzipBytes": 885
+        },
+        {
+          "file": "assets/arm-npu-3mFUSa2j.js",
+          "bytes": 8139,
+          "gzipBytes": 3133
+        },
+        {
+          "file": "assets/conversion-task-presentation-BafsQi2s.js",
+          "bytes": 4431,
+          "gzipBytes": 1828
+        },
+        {
+          "file": "assets/model.service-DRG6VSbP.js",
+          "bytes": 9469,
+          "gzipBytes": 2791
+        },
+        {
+          "file": "assets/model-display-name-CASuDLNp.js",
+          "bytes": 1586,
+          "gzipBytes": 726
+        },
+        {
+          "file": "assets/model-evaluation-types-CN2n6s1f.js",
+          "bytes": 1352,
+          "gzipBytes": 715
+        },
+        {
+          "file": "assets/model-version-action-DxkbUR0t.js",
+          "bytes": 229,
+          "gzipBytes": 184
+        },
+        {
+          "file": "assets/model-number-format-DgmXHyui.js",
+          "bytes": 454,
+          "gzipBytes": 305
+        },
+        {
+          "file": "assets/training-metric-history-BpeZopa0.js",
+          "bytes": 5740,
+          "gzipBytes": 1999
+        }
+      ]
+    },
+    {
+      "route": "src/modules/settings/pages/SettingsDiagnosticsPage.vue",
+      "entryBytes": 42879,
+      "incrementalBytes": 58284,
+      "incrementalGzipBytes": 17618,
+      "staticFiles": [
+        {
+          "file": "assets/SettingsDiagnosticsPage-l3Zv1kiA.js",
+          "bytes": 42879,
+          "gzipBytes": 10580
+        },
+        {
+          "file": "assets/ConfirmDialog-By1OZ7Iz.js",
+          "bytes": 5356,
+          "gzipBytes": 2330
+        },
+        {
+          "file": "assets/Select-DR35B85A.js",
+          "bytes": 6190,
+          "gzipBytes": 2550
+        },
+        {
+          "file": "assets/date-time-CXJOVIhd.js",
+          "bytes": 359,
+          "gzipBytes": 252
+        },
+        {
+          "file": "assets/StatusBadge-bBaBI0Jd.js",
+          "bytes": 1330,
+          "gzipBytes": 702
+        },
+        {
+          "file": "assets/TabList-Csqa-V6s.js",
+          "bytes": 1610,
+          "gzipBytes": 881
+        },
+        {
+          "file": "assets/PageHeader-BK-LyNnI.js",
+          "bytes": 560,
+          "gzipBytes": 323
+        }
+      ]
+    }
+  ]
+}

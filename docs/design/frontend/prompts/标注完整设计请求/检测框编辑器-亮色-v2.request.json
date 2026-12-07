@@ -1,0 +1,7 @@
+{
+  "prompt": "Use case: ui-mockup. Produce one corrected complete UI image, no commentary or exterior caption.\n\n把附件中的暗色检测编辑器转换为亮色配对版。严格保留窄图标导航、样本队列、画布、3对象及其位置、8手柄和右侧属性结构。最左全局导航固定72px且仅有12个图标不出现文字标签，顶部仅一个绿色AM小标记，不让完整品牌伸入页面工具行。移除原来横跨顶部的AMVAR Vision大字；页内工具行从72px右侧开始。内容不变：零件补标01，part_0042.jpg，42/120，已保存，3个对象bolt 1、bolt 2、nut 1。亮色页面#F6F7F9、表面白色、文字#202020、边框#E4E7EC、主色#00D992白字。照片保持原来色彩不提亮不拉伸。全图单页1672x941，16:9。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/检测框编辑器-暗色.png"
+  ],
+  "transparent_background": false
+}

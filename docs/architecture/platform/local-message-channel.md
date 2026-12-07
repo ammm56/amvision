@@ -53,6 +53,8 @@ owner.lock 是持续持有的 OS 文件锁，文件存在不代表 owner 存活�
 
 请求发布后不自动重放。owner epoch 改变时当前调用失败，下一次独立请求才重新打开新 owner。Inference 的 start/stop/warmup/reset 继续使用持久控制队列，不进入 Mailbox。
 
+Mailbox 的终态事件是供业务适配器消费的临时队列，不是请求历史。Inference dispatcher 每轮 receive 后释放已产生的 ACK、取消和超时事件；其业务处理不依赖终态回调，累计计数仍由 transport 保存。Workflow Trigger 继续消费事件执行自身资源清理，不能全局禁用事件生成或用固定长度队列丢弃未处理事件。该约定不改变 wire schema、descriptor/page 回收、响应结果或 owner/epoch 校验，conda 与同目录 Python 行为一致。
+
 ## 训练遥测
 
 ```text
@@ -67,6 +69,10 @@ owner.lock 是持续持有的 OS 文件锁，文件存在不代表 owner 存活�
 ```
 
 EventRing 是单 producer 的非阻塞覆盖式事件流。sequence、epoch/session、CRC 和 cursor 检测缺口；不存在 Mailbox descriptor、response page、ACK 或 reader/writer access.guard。producer 退出后由 owner lock 判定存活并清理退休文件。
+
+Worker 按 Profile 的消费者能力准备训练遥测：包含训练消费者的 Profile 在领取任务前创建 ready EventRing，混合 Profile 同样适用；数据集、转换、评估和推理等非训练 Profile 只绑定惰性 publisher，在首次实际发布时创建通道。这样默认六类 Worker 只预创建一个训练通道，service 不再持续轮询五个从未产生训练数据的空 ring。Worker 存活和就绪仍由 Topology 心跳判断，不以遥测文件是否存在为依据。禁用遥测时不创建通道。
+
+通道格式、首条消息发布、50 ms 接收轮询、100 ms 发现周期、owner/epoch 检查及退出清理保持原约定；不增加外部依赖或配置项，conda 和同目录 64-bit Python 使用相同路径。新增训练消费者时应同步登记 `BACKEND_WORKER_TRAINING_CONSUMER_KINDS`，避免将训练通道初始化推迟到首个 batch。
 
 业务遥测包含 task/attempt、model/task type、阶段、epoch/step、学习率、metrics 和 runtime 采样。发布默认按 100 ms 节流；service broker 同时限制任务数和单任务历史。batch 点不写 TaskEvent 表。页面断线或落后时读取快照并恢复订阅；该流不保证每个 batch 必达。
 

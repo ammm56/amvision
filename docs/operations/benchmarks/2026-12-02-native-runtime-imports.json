@@ -1,0 +1,93 @@
+{
+  "scope": "fresh interpreter import only; no model loading, inference or OS-cache reset",
+  "baseline_ref": "32218328b47b68574c647c72f1c9ee4fc62b8903",
+  "overridden_modules": [
+    "backend.service.application.models.yolo11_core",
+    "backend.service.application.models.yolo26_core",
+    "backend.service.application.models.yolo_core_common",
+    "backend.service.application.models.yolo_core_common.decode",
+    "backend.service.application.models.yolo_core_common.geometry",
+    "backend.service.application.models.yolo_core_common.postprocess",
+    "backend.service.application.models.yolo_core_common.postprocess.detection",
+    "backend.service.application.models.yolov8_core",
+    "backend.service.application.models.yolox_core",
+    "backend.service.application.models.yolox_core.utils",
+    "backend.service.application.runtime.predictors.rfdetr.detection",
+    "backend.service.application.runtime.predictors.rfdetr.segmentation",
+    "backend.service.application.runtime.predictors.yolo11.classification",
+    "backend.service.application.runtime.predictors.yolo11.detection",
+    "backend.service.application.runtime.predictors.yolo11.obb",
+    "backend.service.application.runtime.predictors.yolo11.pose",
+    "backend.service.application.runtime.predictors.yolo11.segmentation",
+    "backend.service.application.runtime.predictors.yolo26.classification",
+    "backend.service.application.runtime.predictors.yolo26.detection",
+    "backend.service.application.runtime.predictors.yolo26.obb",
+    "backend.service.application.runtime.predictors.yolo26.pose",
+    "backend.service.application.runtime.predictors.yolo26.segmentation",
+    "backend.service.application.runtime.predictors.yolov8.classification",
+    "backend.service.application.runtime.predictors.yolov8.detection",
+    "backend.service.application.runtime.predictors.yolov8.obb",
+    "backend.service.application.runtime.predictors.yolov8.pose",
+    "backend.service.application.runtime.predictors.yolov8.segmentation",
+    "backend.service.application.runtime.predictors.yolox",
+    "backend.service.application.runtime.tasks.classification_model_runtime",
+    "backend.service.application.runtime.tasks.detection_model_runtime",
+    "backend.service.application.runtime.tasks.obb_model_runtime",
+    "backend.service.application.runtime.tasks.pose_model_runtime",
+    "backend.service.application.runtime.tasks.segmentation_model_runtime"
+  ],
+  "samples": {
+    "baseline": [
+      {
+        "elapsed_ms": 13357.904,
+        "rss_mib": 725.27,
+        "rss_delta_mib": 702.371,
+        "torch_imported": true
+      },
+      {
+        "elapsed_ms": 12235.844,
+        "rss_mib": 723.863,
+        "rss_delta_mib": 700.941,
+        "torch_imported": true
+      },
+      {
+        "elapsed_ms": 10539.094,
+        "rss_mib": 725.516,
+        "rss_delta_mib": 702.648,
+        "torch_imported": true
+      }
+    ],
+    "lazy": [
+      {
+        "elapsed_ms": 5033.389,
+        "rss_mib": 169.984,
+        "rss_delta_mib": 147.402,
+        "torch_imported": false
+      },
+      {
+        "elapsed_ms": 4715.12,
+        "rss_mib": 170.441,
+        "rss_delta_mib": 147.77,
+        "torch_imported": false
+      },
+      {
+        "elapsed_ms": 4306.066,
+        "rss_mib": 170.508,
+        "rss_delta_mib": 147.98,
+        "torch_imported": false
+      }
+    ]
+  },
+  "median": {
+    "baseline": {
+      "elapsed_ms": 12235.844,
+      "rss_mib": 725.27,
+      "rss_delta_mib": 702.371
+    },
+    "lazy": {
+      "elapsed_ms": 4715.12,
+      "rss_mib": 170.441,
+      "rss_delta_mib": 147.77
+    }
+  }
+}

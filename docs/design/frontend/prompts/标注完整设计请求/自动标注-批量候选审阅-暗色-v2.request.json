@@ -1,0 +1,7 @@
+{
+  "prompt": "Convert supplied corrected light UI to dark theme only: #101010 page, #171918 surfaces, #3D3A39 borders, near-white text, green #00D992. 中文、数量、照片亮度、所有模型名称及字段标签不变。只换主题，禁用按钮仍灰色。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/自动标注-批量候选审阅-亮色-v2.png"
+  ],
+  "transparent_background": false
+}

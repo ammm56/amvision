@@ -1,0 +1,51 @@
+{
+  "candidate_version": "2.14.4",
+  "candidate_core": "2.50.5",
+  "candidate_import_ms_diagnostic": 1649.548199999117,
+  "baseline_version": "2.13.4",
+  "schema_count": 790,
+  "different_contracts": [],
+  "openapi_equal": true,
+  "path_count": 411,
+  "openapi_schema_count": 675,
+  "current_environment": {
+    "pydantic": "2.13.4",
+    "pydantic_core": "2.46.4",
+    "pydantic-settings": "2.14.1",
+    "fastapi": "0.136.3",
+    "annotated-types": "0.7.0",
+    "typing-extensions": "4.15.0",
+    "typing-inspection": "0.4.2"
+  },
+  "baseline_schema_sha256": "da9bdf63ea33277287a774b64460552209ac2ff23c726528be7e4d979c510762",
+  "candidate_schema_sha256": "da9bdf63ea33277287a774b64460552209ac2ff23c726528be7e4d979c510762",
+  "baseline_openapi_sha256": "261b028b20a24888b26b3bceb1d0cb37f341a5928147f15c658336f4067923fe",
+  "candidate_openapi_sha256": "261b028b20a24888b26b3bceb1d0cb37f341a5928147f15c658336f4067923fe",
+  "candidate_dependencies": {
+    "pydantic": "2.14.4",
+    "pydantic_core": "2.50.5",
+    "annotated-types": "0.8.0",
+    "typing-extensions": "4.16.0",
+    "typing-inspection": "0.4.5"
+  },
+  "validation": {
+    "contracts_and_api": {
+      "initial_passed": 104,
+      "initial_failed": 1,
+      "seconds": 163.91
+    },
+    "auth_tasks_workers_routes": {
+      "passed": 68,
+      "seconds": 185.9
+    },
+    "existing_failure": {
+      "test": "tests/test_api_dependency_chain.py::test_bootstrap_runs_explicit_seeders_in_initialize",
+      "baseline_reproduced": true,
+      "reason": "expected startup step list omitted existing cleanup-expired-dataset-upload-drafts",
+      "candidate_recheck_passed": 1,
+      "candidate_recheck_seconds": 32.57
+    },
+    "unique_tests_passed": 173,
+    "full_backend_suite": false
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "prompt": "Use the supplied corrected light UI as the exact edit target. Produce the dark-theme counterpart only. 完整页面，所有布局、中文、照片、数量、模型来源、选中项与按钮禁用状态必须原样保留。只改变界面主题：背景#101010，面板#171918，浮层#242825，边框#3D3A39，主文字近白，次文字#A7A7A7，品牌绿#00D992，主按钮白字。照片自身亮度和原比例不变，类别蓝橙不变。若有模态遮罩，必须保留覆盖整个页面含导航的遮罩。禁用按钮仍为灰色，不能变成绿色可用。不新增控件和状态。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/自动标注-批量运行与阶段进度-亮色-v2.png"
+  ],
+  "transparent_background": false
+}

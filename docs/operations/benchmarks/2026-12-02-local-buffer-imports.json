@@ -1,0 +1,353 @@
+{
+  "scope": "LocalBuffer settings import and default validation only; no processes or arena files",
+  "baseline_commit": "32218328b47b68574c647c72f1c9ee4fc62b8903",
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:16:45) [MSC v.1942 64 bit (AMD64)]",
+  "baseline_packages": [
+    "backend.service.application.local_buffers",
+    "backend.service.infrastructure.local_buffers"
+  ],
+  "samples": [
+    {
+      "mode": "legacy",
+      "elapsed_ms": 1342.469,
+      "rss_mib": 38.027,
+      "imported_module_count": 206,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.backend_service_process_takeover",
+        "backend.service.application.local_buffers.broker_instance_lock",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.application.local_buffers.direct_mmap_reader",
+        "backend.service.application.local_buffers.local_buffer_broker_process",
+        "backend.service.application.local_buffers.local_buffer_broker_supervisor",
+        "backend.service.application.local_buffers.local_buffer_client",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator",
+        "backend.service.infrastructure.local_buffers.local_buffer_arena_pool",
+        "backend.service.infrastructure.local_buffers.mmap_buffer_arena"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 1053.829,
+      "rss_mib": 33.508,
+      "imported_module_count": 144,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 1044.352,
+      "rss_mib": 33.484,
+      "imported_module_count": 144,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 1597.474,
+      "rss_mib": 37.859,
+      "imported_module_count": 206,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.backend_service_process_takeover",
+        "backend.service.application.local_buffers.broker_instance_lock",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.application.local_buffers.direct_mmap_reader",
+        "backend.service.application.local_buffers.local_buffer_broker_process",
+        "backend.service.application.local_buffers.local_buffer_broker_supervisor",
+        "backend.service.application.local_buffers.local_buffer_client",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator",
+        "backend.service.infrastructure.local_buffers.local_buffer_arena_pool",
+        "backend.service.infrastructure.local_buffers.mmap_buffer_arena"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 1426.183,
+      "rss_mib": 38.035,
+      "imported_module_count": 206,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.backend_service_process_takeover",
+        "backend.service.application.local_buffers.broker_instance_lock",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.application.local_buffers.direct_mmap_reader",
+        "backend.service.application.local_buffers.local_buffer_broker_process",
+        "backend.service.application.local_buffers.local_buffer_broker_supervisor",
+        "backend.service.application.local_buffers.local_buffer_client",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator",
+        "backend.service.infrastructure.local_buffers.local_buffer_arena_pool",
+        "backend.service.infrastructure.local_buffers.mmap_buffer_arena"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 984.948,
+      "rss_mib": 33.605,
+      "imported_module_count": 144,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 1495.172,
+      "rss_mib": 33.469,
+      "imported_module_count": 144,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 1720.789,
+      "rss_mib": 37.926,
+      "imported_module_count": 206,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.backend_service_process_takeover",
+        "backend.service.application.local_buffers.broker_instance_lock",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.application.local_buffers.direct_mmap_reader",
+        "backend.service.application.local_buffers.local_buffer_broker_process",
+        "backend.service.application.local_buffers.local_buffer_broker_supervisor",
+        "backend.service.application.local_buffers.local_buffer_client",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator",
+        "backend.service.infrastructure.local_buffers.local_buffer_arena_pool",
+        "backend.service.infrastructure.local_buffers.mmap_buffer_arena"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "legacy",
+      "elapsed_ms": 1285.657,
+      "rss_mib": 38.012,
+      "imported_module_count": 206,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.backend_service_process_takeover",
+        "backend.service.application.local_buffers.broker_instance_lock",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.application.local_buffers.direct_mmap_reader",
+        "backend.service.application.local_buffers.local_buffer_broker_process",
+        "backend.service.application.local_buffers.local_buffer_broker_supervisor",
+        "backend.service.application.local_buffers.local_buffer_client",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator",
+        "backend.service.infrastructure.local_buffers.local_buffer_arena_pool",
+        "backend.service.infrastructure.local_buffers.mmap_buffer_arena"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    },
+    {
+      "mode": "current",
+      "elapsed_ms": 1070.66,
+      "rss_mib": 33.312,
+      "imported_module_count": 144,
+      "local_buffer_modules": [
+        "backend.service.application.local_buffers",
+        "backend.service.application.local_buffers.broker_settings",
+        "backend.service.infrastructure.local_buffers",
+        "backend.service.infrastructure.local_buffers.buddy_allocator"
+      ],
+      "settings": {
+        "enabled": true,
+        "arena_id": "local-buffer-main",
+        "arena_size_bytes": 2147483648,
+        "min_block_size_bytes": 1048576,
+        "max_allocation_bytes": 1073741824,
+        "huge_reserve_bytes": 0,
+        "reader_guard_slots": 64,
+        "flush_on_write": false,
+        "startup_timeout_seconds": 60.0,
+        "takeover_existing_process": true,
+        "takeover_timeout_seconds": 10.0,
+        "request_timeout_seconds": 5.0,
+        "shutdown_timeout_seconds": 5.0,
+        "expire_interval_seconds": 5.0,
+        "revocation_grace_seconds": 5.0
+      }
+    }
+  ],
+  "median": {
+    "legacy": {
+      "elapsed_ms": 1426.183,
+      "rss_mib": 38.012,
+      "imported_module_count": 206
+    },
+    "current": {
+      "elapsed_ms": 1053.829,
+      "rss_mib": 33.484,
+      "imported_module_count": 144
+    }
+  }
+}

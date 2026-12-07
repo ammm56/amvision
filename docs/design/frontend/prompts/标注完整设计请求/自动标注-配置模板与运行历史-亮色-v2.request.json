@@ -1,0 +1,7 @@
+{
+  "prompt": "Edit the supplied UI image with exact text substitutions only. 保留原有亮色主题、图片、布局、所有状态。只把顶部“使用模型：工业零件检测v3”改为“来源数据集：工业零件检测 v3”。保持下方模板版本2、LocateAnything→SAM3组合与两行历史记录数据完全不变。",
+  "referenced_image_paths": [
+    "W:/workspace/codex/python/amvision/docs/design/frontend/generated/标注/自动标注-配置模板与运行历史-亮色.png"
+  ],
+  "transparent_background": false
+}

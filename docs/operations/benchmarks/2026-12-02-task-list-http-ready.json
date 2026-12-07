@@ -1,0 +1,32 @@
+{
+  "source": "live localhost API, alternating warm requests; uncompressed JSON body",
+  "scope": "HTTP request and body read; excludes browser parse/render and cold startup",
+  "items": 50,
+  "total_count": 134,
+  "same_task_order_fields_and_pagination": true,
+  "rounds": 5,
+  "bytes": {
+    "compact": 36267,
+    "full": 473062
+  },
+  "samples_ms": {
+    "full": [
+      27.294,
+      25.115,
+      53.66,
+      53.49,
+      25.542
+    ],
+    "compact": [
+      22.776,
+      41.129,
+      24.341,
+      33.998,
+      49.135
+    ]
+  },
+  "median_ms": {
+    "full": 27.294,
+    "compact": 33.998
+  }
+}

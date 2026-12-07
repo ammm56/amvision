@@ -1,0 +1,7 @@
+{
+  "prompt": "仅修改应用运行信息右侧：删除“手动停止”按钮，保留“查看应用”链接。此标注页面不能直接停止Workflow应用。把“查看应用”旁加普通灰字“应用仍运行，需在应用页手动停止”，不要增加另一个操作按钮。所有28=10成功+2失败+16取消、尚未完成0、10张草稿缩略图及三项恢复操作不变。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-9065b6b6-4662-48b3-a8db-9da9b64553f8.png"
+  ],
+  "transparent_background": false
+}

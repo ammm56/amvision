@@ -1,0 +1,7 @@
+{
+  "prompt": "只纠正来源类型文案，保持布局照片和所有计数。此页是训练部署模型版本发生变化，不是Workflow。警告标题改为“部署模型版本变化，自动标注已暂停派发”；说明改为“部署实例当前模型为v6，与本次固定v5不一致。已完成6张保留v5来源；检查映射并试跑后，新运行仅处理剩余22张。” 表头“Workflow版本”改“模型版本”，来源列两行都改“零件检测工作站 · YOLO11”。第一行版本角色“本次固定版本”，第二行“部署当前版本”。保持v5/v6、类别数2、按钮“检查当前版本并新建运行”。不要出现Workflow文字。",
+  "referenced_image_paths": [
+    "C:\\Users\\tanga\\.codex\\generated_images\\01a2358b-ffa4-7692-8b21-13f05ea5c4ba\\exec-5e594b23-a464-481e-9fca-7464ce85522b.png"
+  ],
+  "transparent_background": false
+}

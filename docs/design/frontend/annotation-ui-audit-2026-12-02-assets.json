@@ -1,0 +1,553 @@
+{
+  "date": "2026-12-02",
+  "checked_images": 78,
+  "result": "原图SHA-256、PNG尺寸、字节数、提示词与实际请求存在性全部通过；未修改图像",
+  "checks": [
+    {
+      "path": "generated/标注/标注工作台-亮色.png",
+      "sha256": "1b64b54ccf4e72836e4aac018f30d45952648ac123536649617b115abee1d919",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/标注工作台-暗色.png",
+      "sha256": "b04c0034d0c60246a0156adc559199d6e948914615a36d3e9f4851ad36664527",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/新建作业-亮色-v2.png",
+      "sha256": "f35d340f0397a2a21bc4256da56882422ef12ae6fdfd108695014a42f5926878",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/新建作业-暗色-v2.png",
+      "sha256": "d56cce80d505d6d1d6c8464889672f746c29e3334c882c6961ca7a2e270b374c",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/作业样本网格-亮色-v2.png",
+      "sha256": "a133e7377d8ef59b6f7573dbffce0058194ded22af74070f42eb5acfef7afa5e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/作业样本网格-暗色-v2.png",
+      "sha256": "55dd993f29e8b3b67742aaada3b151f9dcf1b148641b7a492c36470613bd8981",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/检测框编辑器-亮色-v2.png",
+      "sha256": "a70b00d34a3076b4b51010e700be7e6ddfc7c4dda9785bd823233e82fd0140bb",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/检测框编辑器-暗色-v2.png",
+      "sha256": "f3c51040acd53d37e728f0665ac5e613cbd38d932ea94f3f025a80420da4592f",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/保存失败与重连-亮色.png",
+      "sha256": "b51f8a6b6b65ad7d4f79b743696468f12692eb224bd7c8b01038cccabd39e28f",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/分类编辑器-亮色-v2.png",
+      "sha256": "db383c598195c1116dd93396800fb38603e77c113bb9404c97b9da5ca79f5cc1",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/分类编辑器-暗色-v2.png",
+      "sha256": "e0fafea54168572908b6ab183bf97804ea9b83d5c933d26f6ca2ffce123cb51b",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/空状态-亮色.png",
+      "sha256": "f0f04841c63866acce66dfc86060bf1c1ef53b641f6903a45c984b99300f7056",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/空状态-暗色.png",
+      "sha256": "ef10426f827956b4982271ce26b2f0085cde511ef7e0aa27e70c90ed61d83a07",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/短屏编辑器-亮色.png",
+      "sha256": "3aa7caf2d51e6ff659c3be90eef83d04021a3c098d9c4da0c6dadb0095933aa5",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/短屏编辑器-暗色.png",
+      "sha256": "852d975f9dd0bf068c7484deae82ae9a51bc2317568b0b2faeeadeda2be53c47",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/未标注图片导入-亮色.png",
+      "sha256": "893c5c78433796a5ed515c6d8a9629d86c7cfc0d98dd713144244badf40480fc",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/未标注图片导入-暗色.png",
+      "sha256": "248092121dabae8e4a25e77fcb02be633d9362010b24dc28beaa04712d503595",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/保留来源全集生成版本-亮色.png",
+      "sha256": "af9323e43f857adf7ee17d281535d088f9fb0b1223020ff94438d2d5f6fc3e8e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/保留来源全集生成版本-暗色.png",
+      "sha256": "60bd27e8536d6112c3f5356dc8974f87b257f17545c56bc9f400967db46c3bbd",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-模型来源选择-亮色.png",
+      "sha256": "1984c1c4bd137098196cd98c90086e6e06f0839fe085bd0d37df7db3752d72fb",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-模型来源选择-暗色.png",
+      "sha256": "74eecaf30fc3104a73e9e983d5b840f4f2e73bd7fcfa616327846c76f98786a7",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/复核与退回-亮色-v2.png",
+      "sha256": "7a73b2549647fa841d05a5e44f85077be1c18a90d070de33c6b0e3f120d653ae",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/复核与退回-暗色-v2.png",
+      "sha256": "7f5f252e277ed3d792fd074dd3942b9abffc571083abe82a48c72eb492728173",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/生成版本检查-亮色-v2.png",
+      "sha256": "0be7a37fefbff47a72ddabeeba72bee11b980579191e01488c424f0e81c7d724",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/生成版本检查-暗色-v2.png",
+      "sha256": "53c2517d7d93a246e9bbba056f9982331f11b2059aea39be5b9615453b846417",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/类别与标注规则-亮色-v2.png",
+      "sha256": "3ae20edbc5e534068d9d6938356d42ccf19a8a043b9d9857ad183a0f4f042e9d",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/类别与标注规则-暗色-v2.png",
+      "sha256": "a282b19dc175b8095c60b24325379d26c5dcbdba9cd56072d3c70f83dadc2761",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/多边形实例编辑-亮色-v2.png",
+      "sha256": "a1f36b9ec89be0b53fef9a4381499e5e2f0c4e1dd018a488c7a026803d03d957",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/多边形实例编辑-暗色-v2.png",
+      "sha256": "4a6dc95b80160f089e0f022d046f14e9c8a7e616ff0ab06d88a9506f96a863a4",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/语义分割掩膜-亮色-v2.png",
+      "sha256": "3f41769434e2a35453501b07e21c6e45813b76c536dd5bdb96c3a1fb0793252d",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/语义分割掩膜-暗色-v2.png",
+      "sha256": "f5e64efe03760c1f7a17ad84183cb5e552023067ba3486037c89d08afcebff7e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/OBB 编辑-亮色-v2.png",
+      "sha256": "ff75ee092daf376fe033bf3705d1a54b57b6d22531f6dc5db841c1e99ebb23cc",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/OBB 编辑-暗色-v2.png",
+      "sha256": "0b1799b8a74752fbfd6189b4d88b98a52d4470f80b512768780c9f3e3b20f112",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-SAM3 文本自动分割-亮色-v2.png",
+      "sha256": "a3408fddc4afba587ece90c4c936da27a0219522d448ea1090bb270034f189c1",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/关键点编辑-亮色-v2.png",
+      "sha256": "385ca3088d335e37a68c783e60bdb718532548c3a8c5c327a48220e99b519898",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-SAM3 文本自动分割-暗色-v2.png",
+      "sha256": "ec64b18c1f96cee895b297598b458c298422b0d9bdfdc9498eab7f95931c4689",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-自动写入草稿后提交-亮色.png",
+      "sha256": "77c5e49a041055a882c818927486b5ae35ecfd78e31d1b3d1d9a0a9c85ba666c",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/关键点编辑-暗色-v2.png",
+      "sha256": "0f14771b73b187fef95e307f4a7b0c0b08579e368d89d00b437dbf6b3964673b",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/异常与缺陷区域-亮色-v2.png",
+      "sha256": "0c35a380b93b33cfa40ab5b914eaa4d830186adeb2f1afeb6cd9e8cc797c8ba8",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-LocateAnything 文本定位-亮色-v2.png",
+      "sha256": "d772901dee9d15c94133d0148d5f936b00fe3c1cbd9c1f89b7f7487b2ef7f038",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-LocateAnything 文本定位-暗色-v2.png",
+      "sha256": "03595c7fae558b498480e518adbf3eb0f09a199d9e7e368dbbca2d8b54178e7b",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/异常与缺陷区域-暗色-v2.png",
+      "sha256": "afd29ee9c37d1e400279dc16ea06f3b3d137e00cd5059f98a179e723e8eb3268",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/SAM 交互辅助-亮色-v2.png",
+      "sha256": "8d01bd6dc38a66b60be5f47e8530151f96f2acf32b892598ec09b8cd5a9ec47e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-定位后分割组合-亮色-v2.png",
+      "sha256": "fd1d0c34618588da84063ed9f478825ea50e91c230572ca270e3453f4a8c99e3",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/SAM 交互辅助-暗色-v2.png",
+      "sha256": "98b56359221674346787eecd502705b42826db47d1e4644a8f29b61f61a9e344",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-定位后分割组合-暗色-v2.png",
+      "sha256": "1cd1ba94d025214d1bfa9818eba9865bddb6afa7eb6ff415a1860b801a54221d",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-已部署模型与类别映射-亮色-v2.png",
+      "sha256": "9288560a19d64dcb89d58dccee192ebf65d5ebc72f0ff171384de7683fa32450",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-部署繁忙等待-亮色.png",
+      "sha256": "2178237dee1e039ecb402af8fd14f68e78c51d45a2712340c1812cd2c8516b89",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-已部署模型与类别映射-暗色-v2.png",
+      "sha256": "84d3b13f92bfe8e914873a960e725ba975e3dc1ca0aff6316bef2e9427aeba62",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-部署繁忙等待-暗色.png",
+      "sha256": "19717407a6e1948b145861f74c4a3557df80779a71eed2962a74e3ed42e756b6",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-来源版本变化-亮色.png",
+      "sha256": "d76df936c6ad3a888638e64b5d0e7c3a227f2b15a66ce9911854f0ec8c20763e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-自动写入草稿后提交-暗色.png",
+      "sha256": "66a007a48a43c535369b2fe426ae0bf3fb94742ec0dfaa524b52e5a24532972a",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/批量预标注-亮色-v3.png",
+      "sha256": "77194c7c043c4476b303bfb69236a0f1b92b0712633a09000e94b7517a8ce335",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-辅助模型不可用-亮色.png",
+      "sha256": "bd6ac13652ee1d7ed317b81285953db501081c5a137ab72f8027012e0d828d43",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-批量运行与阶段进度-亮色-v2.png",
+      "sha256": "66b6f4219761316a14765de4001c7367fc88fc497f11dcf1be00e333dab2d1c5",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-来源版本变化-暗色.png",
+      "sha256": "862df5d287d686a0fc0c0bf1829ab5d192a7c579e8e5ffbd9d1bcf983f587cb2",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-辅助模型不可用-暗色.png",
+      "sha256": "38728232784307734fd25424b6749cb33601e1a157b3f58034b8dbd403b421a1",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-批量运行与阶段进度-暗色-v2.png",
+      "sha256": "4ccd3a1151620ec82ce63ff7927d30c08f4fc51d87668448dc120628dbbecd7d",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/保存失败与重连-暗色-v2.png",
+      "sha256": "ccb4e8f63095f045308b2c0413be9d2e1581f94419efa3f8d92e1583f491f89f",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/批量预标注-暗色-v3.png",
+      "sha256": "ef1f6dd831238b8a2141c70edbe090d9e6630c55b6b91c3b20892d9c69a68d1c",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/并发修改冲突-亮色-v2.png",
+      "sha256": "6a93754880511d1f8aec3068b326aa872e3d00e08e9c880024754b315bd4e12e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-取消后继续剩余范围-亮色.png",
+      "sha256": "83587389b647b294b2bef2ca9ba844cd4c4a9aafd622688644dbe4f693c7e343",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/批量预标注部分失败-亮色-v3.png",
+      "sha256": "5446b22051e2633cf0b0831b066cce6a80b1b9d5fd46a5ba35558c68f301ccdb",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/并发修改冲突-暗色-v2.png",
+      "sha256": "3dc59f27d8b9da7cd72c0e6587bbf38a05ce8cd12b92dd5a232fcdfa59adfc14",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-批量候选审阅-亮色-v2.png",
+      "sha256": "3d7e8a732062546dff74cf2c0b676b2ba13eea0fa4ce553f9fc5ba3246236bf2",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-取消后继续剩余范围-暗色.png",
+      "sha256": "e55a38fedb785c93548713a03ffae21a6c00155dce8fa8cb0c8d3c7ae99fa7d3",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-批量候选审阅-暗色-v2.png",
+      "sha256": "25b5e2fc35e55c14a888034a0df4bf2b53c97189aaec6aec6668a06c907fceb5",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/批量预标注部分失败-暗色-v3.png",
+      "sha256": "c1b8e44a3935d3673ca8cccfa3e415fa57ca41825bd013dcb64bf01c8bb519db",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-小批试跑对比-亮色-v3.png",
+      "sha256": "1070f0b59b37b9163e9009bafb30475da099104dcfb1319131e2d07376b4b546",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/作业快照与归档-亮色-v2.png",
+      "sha256": "18119459c5484c51c6df9679de5a3a5552efd72e3dea310819bfc3c380bb426c",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-小批试跑对比-暗色-v3.png",
+      "sha256": "ed489e8e0421efa60e2737ea9fe252facbb2b7698f9dca51931509bc8986e742",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-未发现目标-亮色-v2.png",
+      "sha256": "2dabc5fccf4307bcef8e9265f28cde3af8c69dd3c9e3548f02f70c57043becbf",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/作业快照与归档-暗色-v2.png",
+      "sha256": "c2d99fe1dc4236d5c922902264bf400cb8cc5985b8feb19f8b0283094e639d5d",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-未发现目标-暗色-v2.png",
+      "sha256": "02f9a3c4967168a27344b27ebfab96d6057206656b65e7e19a4b53f0f01ce2d3",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-配置模板与运行历史-亮色-v2.png",
+      "sha256": "9e9a616254612fcaa2f016f8d353eb7d3d623fff2bb806882931c27d7211ac0e",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/标注/自动标注-配置模板与运行历史-暗色-v2.png",
+      "sha256": "23eb373ca0bcf6821e5aabfc1ed4dc6ba915f3d6766a030d5df37b32556c31a8",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/统一部署修订/V01-标注版本列表-亮色.png",
+      "sha256": "fe2771cb2c035ccdfea68da4294b9fd48e3946a05a4b4d24f3de59fbb7603679",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    },
+    {
+      "path": "generated/统一部署修订/V01-标注版本列表-暗色.png",
+      "sha256": "c3a6ed2d52812f38673c62a413e9e7ea9ea7e9aa7dfb24fb1321924947a24e35",
+      "dimensions_match": true,
+      "bytes_match": true,
+      "prompt_and_request_exist": true
+    }
+  ]
+}

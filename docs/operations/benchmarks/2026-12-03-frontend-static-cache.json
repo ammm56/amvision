@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-03",
+  "scope": "production static cache; isolated model-page navigationStart to visible data plus two requestAnimationFrame samples",
+  "browser": "ChatGPT in-app browser; document visibility visible",
+  "frontend_files_compared": 425,
+  "frontend_hash_mismatches": 0,
+  "sample_columns": ["navigation_type", "controls_ms", "data_ms", "painted_ms", "versioned_resources_with_transfer", "versioned_resources_total"],
+  "baseline_port": 15706,
+  "baseline": [
+    ["navigate", 465.5, 529.1, 561.5, 52, 52],
+    ["reload", 313, 332.2, 340.3, 52, 52],
+    ["reload", 341.3, 362.6, 370.6, 52, 52],
+    ["reload", 152.6, 175.6, 182.9, 0, 52],
+    ["reload", 122.4, 142.3, 149.9, 0, 52],
+    ["reload", 157.6, 178.9, 185.9, 0, 52],
+    ["reload", 389.2, 418.1, 430.9, 52, 52]
+  ],
+  "candidate_port": 15707,
+  "candidate": [
+    ["navigate", 507.7, 595.5, 626.7, 52, 52],
+    ["reload", 173.2, 204.7, 217.8, 0, 52],
+    ["reload", 159.6, 188.9, 198.6, 0, 52],
+    ["reload", 142.1, 168.6, 172.8, 0, 52],
+    ["reload", 130.1, 153, 164, 0, 52],
+    ["reload", 145, 173.3, 180.6, 0, 52],
+    ["reload", 190.7, 227.4, 232.7, 0, 52]
+  ],
+  "candidate_navigation": [
+    {"to": "/tasks", "first": true, "painted_ms": 279.6, "rows": 50, "skeleton_ms": 0},
+    {"to": "/datasets", "first": true, "painted_ms": 212.3, "rows": 20, "skeleton_ms": 0},
+    {"to": "/models", "first": false, "painted_ms": 71.6, "rows": 1, "skeleton_ms": 0},
+    {"to": "/workflows/graph/new", "first": true, "painted_ms": 275.5, "rows": 0, "skeleton_ms": 0},
+    {"to": "/models", "first": false, "painted_ms": 53.5, "rows": 1, "skeleton_ms": 0}
+  ],
+  "all_samples_timeout": false,
+  "console_errors_and_warnings": [],
+  "tests_passed": 22,
+  "test_duration_seconds": 9.74,
+  "isolated_services_exit_codes": [0, 0],
+  "isolated_ports_closed": true,
+  "limitations": [
+    "Timings rounded to 0.1 ms; resource-count criterion is transferSize > 0, including conditional responses.",
+    "No global browser cache clearing; rapid baseline reloads can use heuristic freshness.",
+    "One populated model page, six reloads per side; no stable all-page latency percentage claimed.",
+    "Candidate node-catalog config differs from baseline; this is not a backend startup or node-catalog comparison.",
+    "Navigation samples are candidate-only smoke checks, not comparative performance tests.",
+    "Graph check is empty new editor, not large-graph frame-time coverage.",
+    "No live restart or temporary-directory deletion attempted because earlier automatic approval rejected these actions."
+  ]
+}
