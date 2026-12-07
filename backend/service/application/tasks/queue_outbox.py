@@ -112,6 +112,7 @@ class QueueOutboxDispatcher:
         self.dispatcher_id = dispatcher_id or f"outbox-dispatcher-{uuid4().hex}"
         self._lifecycle_lock = Lock()
         self._stop_event = Event()
+        self._wakeup = session_factory.outbox_wakeup
         self._thread: Thread | None = None
 
     def start(self) -> None:
@@ -143,6 +144,7 @@ class QueueOutboxDispatcher:
         with self._lifecycle_lock:
             thread = self._thread
             self._stop_event.set()
+            self._wakeup.set()
         if thread is not None:
             if thread is current_thread():
                 raise OperationTimeoutError("Outbox 执行线程不能确认自身退出")
@@ -207,13 +209,15 @@ class QueueOutboxDispatcher:
 
         poll_seconds = max(0.01, self.settings.poll_interval_seconds)
         while not self._stop_event.is_set():
+            # 先清除再扫描：扫描中或扫描后提交的新消息都会保留唤醒，避免丢失通知。
+            self._wakeup.clear()
             try:
                 dispatched_count = self.dispatch_once()
             except Exception:  # noqa: BLE001 - dispatcher 必须长期存活并等待恢复
                 LOGGER.exception("队列 Outbox 本轮领取失败")
                 dispatched_count = 0
-            if dispatched_count == 0:
-                self._stop_event.wait(timeout=poll_seconds)
+            if dispatched_count == 0 and not self._stop_event.is_set():
+                self._wakeup.wait(timeout=poll_seconds)
 
     def _mark_dispatched(self, *, message_id: str, dispatched_at: str) -> bool:
         """在独立短事务中确认成功投递。"""

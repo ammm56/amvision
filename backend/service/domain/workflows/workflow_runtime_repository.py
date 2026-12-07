@@ -18,6 +18,20 @@ from backend.service.domain.workflows.workflow_runtime_records import (
 class WorkflowRuntimeRepository(Protocol):
     """定义 workflow 版本、Application lifecycle 和 runtime 资源读写接口。"""
 
+    def list_published_application_ids(self, project_id: str) -> set[str]:
+        """读取项目中存在已发布版本的应用 id。"""
+        ...
+
+    def list_application_runtime_states(self, project_id: str) -> tuple[tuple[str, str], ...]:
+        """读取项目中应用与实例状态的去重组合。"""
+        ...
+
+    def list_latest_published_app_versions(
+        self, project_id: str, application_ids: tuple[str, ...],
+    ) -> tuple[WorkflowAppVersion, ...]:
+        """批量读取指定应用的最新已发布版本。"""
+        ...
+
     def save_execution_policy(self, execution_policy: WorkflowExecutionPolicy) -> None:
         """保存一条 WorkflowExecutionPolicy。"""
 
@@ -126,6 +140,11 @@ class WorkflowRuntimeRepository(Protocol):
 
     def delete_workflow_app_runtime(self, workflow_runtime_id: str) -> None:
         """按 id 删除一个 WorkflowAppRuntime。"""
+
+        ...
+
+    def list_recoverable_workflow_app_runtimes(self) -> tuple[WorkflowAppRuntime, ...]:
+        """列出期望运行且 active revision 与 generation 一致的实例。"""
 
         ...
 
@@ -391,6 +410,13 @@ class WorkflowRuntimeRepository(Protocol):
         self, workflow_runtime_revision_id: str
     ) -> WorkflowRuntimeRevision | None:
         """按 id 读取 Runtime revision。"""
+
+        ...
+
+    def get_workflow_runtime_revisions(
+        self, workflow_runtime_revision_ids: tuple[str, ...]
+    ) -> dict[str, WorkflowRuntimeRevision]:
+        """批量读取指定 Runtime revision；不存在的 id 不出现在结果中。"""
 
         ...
 

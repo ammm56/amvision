@@ -40,6 +40,13 @@ class DeploymentInstanceRepository(Protocol):
 
         ...
 
+    def get_deployment_instance_counts(
+        self, deployment_instance_ids: tuple[str, ...]
+    ) -> dict[str, int]:
+        """批量读取指定部署的配置实例数；不存在的 id 不出现在结果中。"""
+
+        ...
+
     def list_deployment_instances(self, project_id: str) -> tuple[DeploymentInstance, ...]:
         """按 Project id 列出 DeploymentInstance。
 

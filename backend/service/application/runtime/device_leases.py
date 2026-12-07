@@ -278,6 +278,21 @@ class DeviceLeaseProvider:
                 purpose=purpose,
                 owner_id=owner_id,
             )
+        if normalized.startswith("cuda:"):
+            resource = self.resolver.resolve(normalized, torch_module=torch_module)
+            return self.acquire_resource(
+                resource,
+                requested_device=requested_device,
+                mode=mode,
+                purpose=purpose,
+                owner_id=owner_id,
+                timeout_seconds=timeout_seconds,
+            )
+        if normalized not in _AUTO_DEVICE_NAMES | _CUDA_AUTO_DEVICE_NAMES:
+            raise InvalidRequestError(
+                "不支持的 CUDA 设备名称",
+                details={"device": requested_device},
+            )
         resources = self.resolver.list_visible_devices(torch_module=torch_module)
         if normalized in _AUTO_DEVICE_NAMES:
             if not resources:
@@ -294,32 +309,17 @@ class DeviceLeaseProvider:
                 owner_id=owner_id,
                 timeout_seconds=timeout_seconds,
             )
-        if normalized in _CUDA_AUTO_DEVICE_NAMES:
-            if not resources:
-                raise InvalidRequestError(
-                    "当前运行环境没有可用 CUDA 设备，不能选择 CUDA 设备"
-                )
-            return self._acquire_first_available(
-                resources,
-                requested_device=requested_device,
-                mode=mode,
-                purpose=purpose,
-                owner_id=owner_id,
-                timeout_seconds=timeout_seconds,
+        if not resources:
+            raise InvalidRequestError(
+                "当前运行环境没有可用 CUDA 设备，不能选择 CUDA 设备"
             )
-        if normalized.startswith("cuda:"):
-            resource = self.resolver.resolve(normalized, torch_module=torch_module)
-            return self.acquire_resource(
-                resource,
-                requested_device=requested_device,
-                mode=mode,
-                purpose=purpose,
-                owner_id=owner_id,
-                timeout_seconds=timeout_seconds,
-            )
-        raise InvalidRequestError(
-            "不支持的 CUDA 设备名称",
-            details={"device": requested_device},
+        return self._acquire_first_available(
+            resources,
+            requested_device=requested_device,
+            mode=mode,
+            purpose=purpose,
+            owner_id=owner_id,
+            timeout_seconds=timeout_seconds,
         )
 
     def acquire_resource(

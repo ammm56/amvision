@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from backend.service.application.runtime.image_media_type import guess_image_media_type
+
 from backend.runtime.processes.managed_spawn import managed_spawn_context
-import mimetypes
 import weakref
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -1078,8 +1079,7 @@ class DeploymentProcessSupervisor:
             raise ServiceConfigurationError("deployment 缺少 LocalBuffer 写入能力")
         media_type = str(
             normalized_payload.get("media_type")
-            or mimetypes.guess_type(str(source_name or ""))[0]
-            or "application/octet-stream"
+            or guess_image_media_type(str(source_name or ""))
         )
         shape_value = normalized_payload.get("shape")
         shape = (

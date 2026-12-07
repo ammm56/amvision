@@ -34,10 +34,10 @@ from backend.service.application.models.registry.model_service import (
 from backend.service.application.runtime.targets.runtime_target import (
     SqlAlchemyRuntimeTargetResolver,
 )
-from backend.service.application.conversions.runtime.yolox_conversion_runner import (
-    YoloXConversionOutput,
-    YoloXConversionRunRequest,
-    YoloXConversionRunResult,
+from backend.service.application.backends import (
+    ConversionBackendOutput as YoloXConversionOutput,
+    ConversionBackendRunRequest as YoloXConversionRunRequest,
+    ConversionBackendRunResult as YoloXConversionRunResult,
 )
 
 

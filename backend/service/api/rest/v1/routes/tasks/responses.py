@@ -10,13 +10,17 @@ from backend.service.api.rest.v1.routes.tasks.schemas import (
     TaskEventResponse,
     TaskSummaryResponse,
 )
+from backend.service.domain.tasks.task_query import (
+    TASK_LIST_PROGRESS_KEYS,
+    TASK_LIST_ROUTING_KEYS,
+)
 
 
 _MODEL_TASK_TYPES = ("classification", "segmentation", "pose", "obb", "detection")
 
 
-def build_task_summary_response(task: object) -> TaskSummaryResponse:
-    """把 TaskRecord 转成摘要响应。"""
+def build_task_summary_response(task: object, *, compact: bool = False) -> TaskSummaryResponse:
+    """构造任务摘要；精简列表只保留进度字段和旧前端所需的路由线索。"""
 
     detail_target = _resolve_task_detail_target(task)
     return TaskSummaryResponse(
@@ -33,13 +37,18 @@ def build_task_summary_response(task: object) -> TaskSummaryResponse:
         current_attempt_no=task.current_attempt_no,
         started_at=task.started_at,
         finished_at=task.finished_at,
-        progress=dict(task.progress),
-        result=dict(task.result),
+        progress=_select_list_fields(task.progress, TASK_LIST_PROGRESS_KEYS) if compact else dict(task.progress),
+        result=_select_list_fields(task.result, TASK_LIST_ROUTING_KEYS) if compact else dict(task.result),
         error_message=task.error_message,
-        metadata=dict(task.metadata),
+        metadata=_select_list_fields(task.metadata, TASK_LIST_ROUTING_KEYS) if compact else dict(task.metadata),
         detail_target=detail_target,
         status_path=_build_task_status_path(task.task_id),
     )
+
+
+def _select_list_fields(source: Mapping[str, object], keys: tuple[str, ...]) -> dict[str, object]:
+    """按已发布的列表字段投影，不遍历或复制详情中的大数组和嵌套结果。"""
+    return {key: source[key] for key in keys if key in source}
 
 
 def build_task_detail_response(task: object, events: tuple[object, ...]) -> TaskDetailResponse:
@@ -96,6 +105,11 @@ def _resolve_task_detail_target(task: object) -> TaskDetailTargetResponse | None
     task_spec = _as_mapping(getattr(task, "task_spec", {}))
     metadata = _as_mapping(getattr(task, "metadata", {}))
     result = _as_mapping(getattr(task, "result", {}))
+
+    if task_kind == "annotation-workspace" and task_spec.get("job_id"):
+        job_id = str(task_spec["job_id"])
+        return TaskDetailTargetResponse(resource_kind="annotation-job", resource_id=job_id,
+            path=f"/annotations/{job_id}?task={task_id}", label="标注作业")
 
     if task_kind == "dataset-import":
         dataset_import_id = _first_text(

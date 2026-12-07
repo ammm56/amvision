@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from backend.service.domain.workflows.workflow_trigger_source_records import (
 from backend.service.infrastructure.persistence.workflow_trigger_source_orm import (
     WorkflowTriggerSourceRecord,
 )
+from backend.service.infrastructure.persistence.workflow_runtime_orm import WorkflowAppRuntimeRecord
 
 
 class SqlAlchemyWorkflowTriggerSourceRepository:
@@ -26,6 +27,25 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
         """
 
         self.session = session
+
+    def count_application_trigger_sources(
+        self, project_id: str, application_ids: tuple[str, ...],
+    ) -> dict[str, int]:
+        """统计当前页应用的全部触发入口，不读取连接配置或其他项目数据。"""
+        if not application_ids:
+            return {}
+        runtime = WorkflowAppRuntimeRecord
+        trigger = WorkflowTriggerSourceRecord
+        statement = select(runtime.application_id, func.count()).join(
+            trigger, trigger.workflow_runtime_id == runtime.workflow_runtime_id,
+        ).where(
+            runtime.project_id == project_id, trigger.project_id == project_id,
+            runtime.application_id.in_(application_ids),
+        ).group_by(runtime.application_id)
+        try:
+            return {row[0]: row[1] for row in self.session.execute(statement)}
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError("统计应用触发入口失败") from error
 
     def save_trigger_source(self, trigger_source: WorkflowTriggerSource) -> None:
         """保存一条 WorkflowTriggerSource。"""

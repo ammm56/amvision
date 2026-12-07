@@ -11,6 +11,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 from backend.workers.contracts import (
@@ -35,6 +36,8 @@ from backend.workers.contracts import (
     write_worker_contract,
 )
 from backend.workers.profile_lock import BackendWorkerProfileLock
+from backend.workers.startup import start_worker_profiles
+from backend.workers.shutdown import wait_for_worker_exit
 from backend.bootstrap.service_takeover import ServiceStopListener, replace_service_owner
 from backend.runtime.processes.managed_process import ManagedProcess
 
@@ -101,10 +104,19 @@ class DevelopmentWorkerSupervisor:
             self.topology_lock.acquire()
         try:
             self.topology = self._activate_topology(profiles)
-            for profile in profiles:
+            def launch(profile: WorkerProfileManifest) -> _WorkerProcess:
+                """立即登记新进程，失败时由外层统一停止。"""
+
                 worker = self._start_worker(profile)
                 self.processes.append(worker)
-                self._wait_for_worker_ready(worker)
+                return worker
+
+            start_worker_profiles(
+                profiles,
+                launch=launch,
+                wait_ready=self._wait_for_worker_ready,
+                check_shutdown=lambda: None,
+            )
             self._update_topology_state("running")
             print(
                 "backend-worker development topology ready "
@@ -207,11 +219,12 @@ class DevelopmentWorkerSupervisor:
         topology = self.topology
         if topology is None:
             return
-        self.topology = topology.model_copy(update={"state": state})
+        updated = topology.model_copy(update={"state": state})
         write_worker_contract(
             self.runtime_layout.topology_manifest_path(topology.topology_epoch_id),
-            self.topology,
+            updated,
         )
+        self.topology = updated
 
     def _start_worker(self, profile: WorkerProfileManifest) -> _WorkerProcess:
         """使用当前开发解释器启动一个严格 Profile Worker。"""
@@ -258,7 +271,7 @@ class DevelopmentWorkerSupervisor:
             process=process,
         )
 
-    def _wait_for_worker_ready(self, worker: _WorkerProcess) -> None:
+    def _wait_for_worker_ready(self, worker: _WorkerProcess, cancelled: Event) -> None:
         """等待当前 Profile 的严格心跳进入 running。"""
 
         topology = self._require_topology()
@@ -267,7 +280,8 @@ class DevelopmentWorkerSupervisor:
             worker.profile.profile_id,
         )
         deadline = time.monotonic() + self.ready_timeout_seconds
-        while time.monotonic() < deadline:
+        started = time.monotonic()
+        while time.monotonic() < deadline and not cancelled.is_set():
             return_code = worker.process.poll()
             if return_code is not None:
                 raise RuntimeError(
@@ -286,10 +300,12 @@ class DevelopmentWorkerSupervisor:
                         and heartbeat.profile_fingerprint
                         == worker.profile.fingerprint()
                         and heartbeat.worker_instance_id == worker.worker_instance_id
+                        and heartbeat.process_id == worker.process.pid
                     ):
                         if heartbeat.status == "running":
                             print(
-                                f"backend-worker:{worker.profile.profile_id} 已就绪。",
+                                f"backend-worker:{worker.profile.profile_id} 已就绪，"
+                                f"startup_ms={(time.monotonic() - started) * 1000:.1f}。",
                                 flush=True,
                             )
                             return
@@ -298,7 +314,9 @@ class DevelopmentWorkerSupervisor:
                                 f"backend-worker:{worker.profile.profile_id} 初始化失败："
                                 f"{heartbeat.failure_message or 'unknown'}"
                             )
-            time.sleep(0.2)
+            cancelled.wait(0.1)
+        if cancelled.is_set():
+            return
         raise TimeoutError(
             f"backend-worker:{worker.profile.profile_id} 未在 "
             f"{self.ready_timeout_seconds:.0f}s 内就绪"
@@ -320,6 +338,11 @@ class DevelopmentWorkerSupervisor:
     def _stop_workers(self) -> None:
         """按启动顺序的逆序停止所有子进程。"""
 
+        if self.topology is not None and self.topology.state == "stopping":
+            try:
+                wait_for_worker_exit(worker.process for worker in self.processes)
+            except Exception as error:
+                print(f"Worker 自行退出等待失败，继续回收进程组：{error}", flush=True)
         failed = []
         for worker in reversed(self.processes):
             try:

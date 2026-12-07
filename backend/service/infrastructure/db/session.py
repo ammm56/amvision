@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import URL, make_url
@@ -46,10 +47,13 @@ class SessionFactory:
         self.service_event_bus: object | None = None
         self.training_telemetry_broker: object | None = None
         self.training_telemetry_publisher: object | None = None
+        # 仅作为本进程提交后的唤醒提示；持久化 Outbox 和定时扫描仍负责可靠投递。
+        self.outbox_wakeup = Event()
         self._session_maker = sessionmaker(
             bind=self.engine,
             autoflush=False,
             expire_on_commit=False,
+            info={"amvision_outbox_wakeup": self.outbox_wakeup},
         )
 
     def create_session(self) -> Session:

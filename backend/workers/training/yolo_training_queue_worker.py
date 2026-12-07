@@ -17,40 +17,18 @@ from backend.service.application.errors import (
 from backend.service.application.model_type_support import (
     require_supported_platform_model_type,
 )
-from backend.service.application.models.training.segmentation_training_service import (
+from backend.service.application.models.training.task_catalog import (
     SEGMENTATION_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo11_classification_training_service import (
     YOLO11_CLASSIFICATION_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo11_obb_training_service import (
     YOLO11_OBB_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo11_pose_training_service import (
     YOLO11_POSE_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo11_segmentation_training_service import (
     YOLO11_SEGMENTATION_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo26_classification_training_service import (
     YOLO26_CLASSIFICATION_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo26_obb_training_service import (
     YOLO26_OBB_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo26_pose_training_service import (
     YOLO26_POSE_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolo26_segmentation_training_service import (
     YOLO26_SEGMENTATION_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolov8_classification_training_service import (
     YOLOV8_CLASSIFICATION_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolov8_obb_training_service import (
     YOLOV8_OBB_TRAINING_QUEUE_NAME,
-)
-from backend.service.application.models.training.yolov8_pose_training_service import (
     YOLOV8_POSE_TRAINING_QUEUE_NAME,
 )
 from backend.service.application.ports.queue import QueueBackend, QueueMessage
@@ -70,7 +48,6 @@ from backend.workers.training.training_queue_claim import (
 from backend.workers.training.training_queue_claim import (
     claim_next_training_queue as _claim_next_training_queue,
 )
-from backend.workers.training.yolo_training_runner import SqlAlchemyYoloTrainingRunner
 
 
 class ClassificationTrainingQueueWorker:
@@ -113,11 +90,18 @@ class ClassificationTrainingQueueWorker:
         lease.start()
         try:
             task_id = _read_task_id(qt)
-            training_backend = self.training_backend or SqlAlchemyYoloTrainingRunner(
-                session_factory=self.session_factory,
-                dataset_storage=self.dataset_storage,
-                queue_backend=self.queue_backend,
-            )
+            # 领取任务并启动 lease 心跳后才加载模型执行依赖。
+            training_backend = self.training_backend
+            if not training_backend:
+                from backend.workers.training.yolo_training_runner import (
+                    SqlAlchemyYoloTrainingRunner,
+                )
+
+                training_backend = SqlAlchemyYoloTrainingRunner(
+                    session_factory=self.session_factory,
+                    dataset_storage=self.dataset_storage,
+                    queue_backend=self.queue_backend,
+                )
             run_result = training_backend.run_training(
                 TrainingBackendRunRequest(
                     training_task_id=task_id,
@@ -233,11 +217,18 @@ class SegmentationTrainingQueueWorker:
         lease.start()
         try:
             task_id = _read_task_id(qt)
-            training_backend = self.training_backend or SqlAlchemyYoloTrainingRunner(
-                session_factory=self.session_factory,
-                dataset_storage=self.dataset_storage,
-                queue_backend=self.queue_backend,
-            )
+            # 领取任务并启动 lease 心跳后才加载模型执行依赖。
+            training_backend = self.training_backend
+            if not training_backend:
+                from backend.workers.training.yolo_training_runner import (
+                    SqlAlchemyYoloTrainingRunner,
+                )
+
+                training_backend = SqlAlchemyYoloTrainingRunner(
+                    session_factory=self.session_factory,
+                    dataset_storage=self.dataset_storage,
+                    queue_backend=self.queue_backend,
+                )
             run_result = training_backend.run_training(
                 TrainingBackendRunRequest(
                     training_task_id=task_id,
@@ -353,11 +344,18 @@ class PoseTrainingQueueWorker:
         lease.start()
         try:
             task_id = _read_task_id(qt)
-            training_backend = self.training_backend or SqlAlchemyYoloTrainingRunner(
-                session_factory=self.session_factory,
-                dataset_storage=self.dataset_storage,
-                queue_backend=self.queue_backend,
-            )
+            # 领取任务并启动 lease 心跳后才加载模型执行依赖。
+            training_backend = self.training_backend
+            if not training_backend:
+                from backend.workers.training.yolo_training_runner import (
+                    SqlAlchemyYoloTrainingRunner,
+                )
+
+                training_backend = SqlAlchemyYoloTrainingRunner(
+                    session_factory=self.session_factory,
+                    dataset_storage=self.dataset_storage,
+                    queue_backend=self.queue_backend,
+                )
             run_result = training_backend.run_training(
                 TrainingBackendRunRequest(
                     training_task_id=task_id,
@@ -473,11 +471,18 @@ class ObbTrainingQueueWorker:
         lease.start()
         try:
             task_id = _read_task_id(qt)
-            training_backend = self.training_backend or SqlAlchemyYoloTrainingRunner(
-                session_factory=self.session_factory,
-                dataset_storage=self.dataset_storage,
-                queue_backend=self.queue_backend,
-            )
+            # 领取任务并启动 lease 心跳后才加载模型执行依赖。
+            training_backend = self.training_backend
+            if not training_backend:
+                from backend.workers.training.yolo_training_runner import (
+                    SqlAlchemyYoloTrainingRunner,
+                )
+
+                training_backend = SqlAlchemyYoloTrainingRunner(
+                    session_factory=self.session_factory,
+                    dataset_storage=self.dataset_storage,
+                    queue_backend=self.queue_backend,
+                )
             run_result = training_backend.run_training(
                 TrainingBackendRunRequest(
                     training_task_id=task_id,

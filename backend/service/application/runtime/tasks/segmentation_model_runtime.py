@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
+from backend.runtime.lazy_exports import resolve_export as _resolve_export
+
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.model_type_support import (
     normalize_optional_platform_model_type,
@@ -12,30 +14,6 @@ from backend.service.application.model_type_support import (
 from backend.service.application.runtime.contracts.segmentation.prediction import (
     SegmentationPredictionExecutionResult,
     SegmentationPredictionRequest,
-)
-from backend.service.application.runtime.predictors.yolo11.segmentation import (
-    OnnxRuntimeYolo11SegmentationRuntimeSession,
-    OpenVINOYolo11SegmentationRuntimeSession,
-    PyTorchYolo11SegmentationRuntimeSession,
-    TensorRTYolo11SegmentationRuntimeSession,
-)
-from backend.service.application.runtime.predictors.yolo26.segmentation import (
-    OnnxRuntimeYolo26SegmentationRuntimeSession,
-    OpenVINOYolo26SegmentationRuntimeSession,
-    PyTorchYolo26SegmentationRuntimeSession,
-    TensorRTYolo26SegmentationRuntimeSession,
-)
-from backend.service.application.runtime.predictors.yolov8.segmentation import (
-    OnnxRuntimeYoloV8SegmentationRuntimeSession,
-    OpenVINOYoloV8SegmentationRuntimeSession,
-    PyTorchYoloV8SegmentationRuntimeSession,
-    TensorRTYoloV8SegmentationRuntimeSession,
-)
-from backend.service.application.runtime.predictors.rfdetr.segmentation import (
-    OnnxRuntimeRfdetrSegmentationRuntimeSession,
-    OpenVINORfdetrSegmentationRuntimeSession,
-    PyTorchRfdetrSegmentationRuntimeSession,
-    TensorRTRfdetrSegmentationRuntimeSession,
 )
 from backend.service.application.runtime.targets.runtime_target import (
     RuntimeTargetSnapshot,
@@ -176,23 +154,25 @@ def _load_yolov8_segmentation_session(
     """按 runtime backend 加载当前已接通的 YOLOv8 segmentation 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYoloV8SegmentationRuntimeSession.load(
+        return _resolve_session_class("PyTorchYoloV8SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYoloV8SegmentationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeYoloV8SegmentationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYoloV8SegmentationRuntimeSession.load(
+        return _resolve_session_class("OpenVINOYoloV8SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYoloV8SegmentationRuntimeSession.load(
+        return _resolve_session_class("TensorRTYoloV8SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -210,23 +190,25 @@ def _load_yolo11_segmentation_session(
     """按 runtime backend 加载当前已接通的 YOLO11 segmentation 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYolo11SegmentationRuntimeSession.load(
+        return _resolve_session_class("PyTorchYolo11SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYolo11SegmentationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeYolo11SegmentationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYolo11SegmentationRuntimeSession.load(
+        return _resolve_session_class("OpenVINOYolo11SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYolo11SegmentationRuntimeSession.load(
+        return _resolve_session_class("TensorRTYolo11SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -244,23 +226,25 @@ def _load_yolo26_segmentation_session(
     """按 runtime backend 加载当前已接通的 YOLO26 segmentation 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYolo26SegmentationRuntimeSession.load(
+        return _resolve_session_class("PyTorchYolo26SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYolo26SegmentationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeYolo26SegmentationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYolo26SegmentationRuntimeSession.load(
+        return _resolve_session_class("OpenVINOYolo26SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYolo26SegmentationRuntimeSession.load(
+        return _resolve_session_class("TensorRTYolo26SegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -278,22 +262,24 @@ def _load_rfdetr_segmentation_session(
     """按 runtime backend 加载 RF-DETR segmentation 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchRfdetrSegmentationRuntimeSession.load(
+        return _resolve_session_class("PyTorchRfdetrSegmentationRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeRfdetrSegmentationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeRfdetrSegmentationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINORfdetrSegmentationRuntimeSession.load(
+        return _resolve_session_class("OpenVINORfdetrSegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTRfdetrSegmentationRuntimeSession.load(
+        return _resolve_session_class("TensorRTRfdetrSegmentationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             optimization_profile_index=require_tensorrt_runtime_options(
@@ -309,3 +295,86 @@ def _normalize_model_type(model_type: str | None) -> str | None:
     """把模型分类名称归一为小写非空字符串。"""
 
     return normalize_optional_platform_model_type(model_type)
+
+
+_SESSION_EXPORTS = {
+    "OnnxRuntimeYolo11SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.segmentation",
+        "OnnxRuntimeYolo11SegmentationRuntimeSession",
+    ),
+    "OpenVINOYolo11SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.segmentation",
+        "OpenVINOYolo11SegmentationRuntimeSession",
+    ),
+    "PyTorchYolo11SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.segmentation",
+        "PyTorchYolo11SegmentationRuntimeSession",
+    ),
+    "TensorRTYolo11SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.segmentation",
+        "TensorRTYolo11SegmentationRuntimeSession",
+    ),
+    "OnnxRuntimeYolo26SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.segmentation",
+        "OnnxRuntimeYolo26SegmentationRuntimeSession",
+    ),
+    "OpenVINOYolo26SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.segmentation",
+        "OpenVINOYolo26SegmentationRuntimeSession",
+    ),
+    "PyTorchYolo26SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.segmentation",
+        "PyTorchYolo26SegmentationRuntimeSession",
+    ),
+    "TensorRTYolo26SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.segmentation",
+        "TensorRTYolo26SegmentationRuntimeSession",
+    ),
+    "OnnxRuntimeYoloV8SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.segmentation",
+        "OnnxRuntimeYoloV8SegmentationRuntimeSession",
+    ),
+    "OpenVINOYoloV8SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.segmentation",
+        "OpenVINOYoloV8SegmentationRuntimeSession",
+    ),
+    "PyTorchYoloV8SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.segmentation",
+        "PyTorchYoloV8SegmentationRuntimeSession",
+    ),
+    "TensorRTYoloV8SegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.segmentation",
+        "TensorRTYoloV8SegmentationRuntimeSession",
+    ),
+    "OnnxRuntimeRfdetrSegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.rfdetr.segmentation",
+        "OnnxRuntimeRfdetrSegmentationRuntimeSession",
+    ),
+    "OpenVINORfdetrSegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.rfdetr.segmentation",
+        "OpenVINORfdetrSegmentationRuntimeSession",
+    ),
+    "PyTorchRfdetrSegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.rfdetr.segmentation",
+        "PyTorchRfdetrSegmentationRuntimeSession",
+    ),
+    "TensorRTRfdetrSegmentationRuntimeSession": (
+        "backend.service.application.runtime.predictors.rfdetr.segmentation",
+        "TensorRTRfdetrSegmentationRuntimeSession",
+    ),
+}
+
+
+def _resolve_session_class(name: str):
+    """只加载所选 backend 的 session 类，同时允许调用方替换已导出的类。"""
+    return _resolve_export(name, _SESSION_EXPORTS, globals())
+
+
+def __getattr__(name: str):
+    """兼容原模块直接导出的 session 类，不在加载注册表时提前导入。"""
+    return _resolve_session_class(name)
+
+
+def __dir__():
+    """无需导入 session 实现也可发现原有公开类。"""
+    return sorted(set(globals()) | set(_SESSION_EXPORTS))

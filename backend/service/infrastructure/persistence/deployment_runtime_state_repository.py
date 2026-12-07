@@ -84,6 +84,7 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
         state: DeploymentRuntimeState,
         *,
         expected_generation: int,
+        expected_updated_at: str,
     ) -> bool:
         """使用 compare-and-swap 防止控制命令与状态回写相互覆盖。"""
 
@@ -108,13 +109,46 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
                 "updated_at",
             )
         }
+        return self._try_update_runtime_state(
+            state, values, expected_generation=expected_generation,
+            expected_updated_at=expected_updated_at,
+        )
+
+    def try_save_deployment_runtime_observation(
+        self, state: DeploymentRuntimeState, *, expected_updated_at: str
+    ) -> bool:
+        """原子更新观测字段，保留期望状态和 controller 租约。"""
+
+        values = {
+            field_name: getattr(state, field_name)
+            for field_name in (
+                "observed_state", "process_id", "heartbeat_at", "restart_count",
+                "consecutive_failure_count", "next_restart_at", "last_started_at",
+                "last_stopped_at", "last_error_code", "last_error_message", "updated_at",
+            )
+        }
+        return self._try_update_runtime_state(
+            state, values, expected_generation=state.generation,
+            expected_updated_at=expected_updated_at,
+        )
+
+    def _try_update_runtime_state(
+        self,
+        state: DeploymentRuntimeState,
+        values: dict[str, object],
+        *,
+        expected_generation: int,
+        expected_updated_at: str,
+    ) -> bool:
+        """同时检查代际和行更新时间，避免覆盖同一代的并发修改。"""
+
         statement = (
             update(DeploymentRuntimeStateRecord)
             .where(
-                DeploymentRuntimeStateRecord.deployment_instance_id
-                == state.deployment_instance_id,
+                DeploymentRuntimeStateRecord.deployment_instance_id == state.deployment_instance_id,
                 DeploymentRuntimeStateRecord.runtime_mode == state.runtime_mode,
                 DeploymentRuntimeStateRecord.generation == expected_generation,
+                DeploymentRuntimeStateRecord.updated_at == expected_updated_at,
             )
             .values(**values)
         )

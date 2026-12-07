@@ -95,9 +95,6 @@ from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
-from backend.service.application.conversions.runtime.rfdetr_conversion_runner import (
-    LocalRfdetrConversionRunner,
-)
 from backend.service.application.conversions.runtime.model_conversion_common import (
     resolve_openvino_ir_build_precision,
     resolve_tensorrt_engine_build_precision,
@@ -1591,6 +1588,11 @@ class SqlAlchemyRfdetrConversionTaskService:
 
         if self.conversion_runner is not None:
             return self.conversion_runner
+        # 正式 Worker 已注入独立受监督 runner，不在控制进程加载本地模型依赖。
+        from backend.service.application.conversions.runtime.rfdetr_conversion_runner import (
+            LocalRfdetrConversionRunner,
+        )
+
         return LocalRfdetrConversionRunner(dataset_storage=self._require_dataset_storage())
 
     @staticmethod

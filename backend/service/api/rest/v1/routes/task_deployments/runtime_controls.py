@@ -312,11 +312,10 @@ def run_deployment_process_status_action(
 ) -> DeploymentProcessStatusResponse:
     """执行指定通道的 deployment 进程状态动作。"""
 
-    view = deployment_service.get_visible_deployment_instance(
+    view, process_config = deployment_service.resolve_visible_process_context(
         deployment_instance_id,
         visible_project_ids=principal.project_ids,
     )
-    process_config = deployment_service.resolve_process_config(deployment_instance_id)
     state_service = DeploymentRuntimeStateService(
         session_factory=deployment_service.session_factory
     )
@@ -399,7 +398,7 @@ def run_deployment_process_status_action(
             "未知的 deployment 状态动作",
             details={"action": action},
         )
-    state_service.record_process_status(
+    runtime_state = state_service.record_process_status(
         deployment_instance_id=deployment_instance_id,
         runtime_mode=runtime_mode,
         generation=runtime_state.generation,
@@ -409,10 +408,7 @@ def run_deployment_process_status_action(
         view=view,
         process_status=process_status,
         runtime_mode=runtime_mode,
-        runtime_state=state_service.get_runtime_state(
-            deployment_instance_id=deployment_instance_id,
-            runtime_mode=runtime_mode,
-        ),
+        runtime_state=runtime_state,
     )
 
 
@@ -428,11 +424,10 @@ def run_deployment_process_health_action(
 ) -> DeploymentRuntimeHealthResponse:
     """执行指定通道的 deployment 进程健康动作。"""
 
-    view = deployment_service.get_visible_deployment_instance(
+    view, process_config = deployment_service.resolve_visible_process_context(
         deployment_instance_id,
         visible_project_ids=principal.project_ids,
     )
-    process_config = deployment_service.resolve_process_config(deployment_instance_id)
     state_service = DeploymentRuntimeStateService(
         session_factory=deployment_service.session_factory
     )
@@ -502,7 +497,7 @@ def run_deployment_process_health_action(
             "未知的 deployment 健康动作",
             details={"action": action},
         )
-    state_service.record_process_status(
+    runtime_state = state_service.record_process_status(
         deployment_instance_id=deployment_instance_id,
         runtime_mode=runtime_mode,
         generation=runtime_state.generation,
@@ -512,10 +507,7 @@ def run_deployment_process_health_action(
         view=view,
         process_health=process_health,
         runtime_mode=runtime_mode,
-        runtime_state=state_service.get_runtime_state(
-            deployment_instance_id=deployment_instance_id,
-            runtime_mode=runtime_mode,
-        ),
+        runtime_state=runtime_state,
     )
 
 

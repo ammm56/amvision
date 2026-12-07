@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -28,9 +29,9 @@ def release_model_task_resources(*resources: object) -> None:
         _call_if_available(resource, "shutdown")
 
     gc.collect()
-    try:
-        import torch
-    except Exception:
+    # 未加载 torch 的原生推理没有 PyTorch 缓存；为清理而导入反而分配运行时资源。
+    torch = sys.modules.get("torch")
+    if torch is None:
         return
 
     cuda_module = getattr(torch, "cuda", None)

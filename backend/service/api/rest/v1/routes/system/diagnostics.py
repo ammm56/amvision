@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future
+from copy import deepcopy
 from datetime import UTC, datetime
 from importlib import metadata, util
 from pathlib import Path
@@ -38,6 +40,8 @@ AMVISION_LICENSE_NAME = "PolyForm Noncommercial License 1.0.0"
 AMVISION_LICENSE_SPDX = "PolyForm-Noncommercial-1.0.0"
 _DEPENDENCY_IMPORT_LOCK = Lock()
 _CHECKED_IMPORT_NAMES = frozenset({"torch", "tensorrt"})
+_DEVICE_DIAGNOSTICS_LOCK = Lock()
+_DEVICE_DIAGNOSTICS_PENDING: Future[dict[str, object]] | None = None
 
 
 @system_diagnostics_router.get("/diagnostics", response_model=SystemDiagnosticsResponse)
@@ -46,6 +50,7 @@ def get_system_diagnostics(
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("auth:read"))],
     unit_of_work: Annotated[UnitOfWork, Depends(get_unit_of_work)],
     probe_imports: bool = False,
+    include_devices: bool = True,
 ) -> SystemDiagnosticsResponse:
     """返回设置页使用的只读系统诊断摘要。
 
@@ -54,6 +59,7 @@ def get_system_diagnostics(
     - principal：具备 auth:read scope 的调用主体。
     - unit_of_work：当前请求级 Unit of Work，用于轻量数据库连通性检查。
     - probe_imports：显式检查服务解释器能否导入指定模型依赖。
+    - include_devices：是否检查设备及运行时。省略时返回完整诊断。
 
     返回：
     - SystemDiagnosticsResponse：系统诊断摘要。
@@ -66,7 +72,7 @@ def get_system_diagnostics(
         about=_build_about_diagnostics(settings),
         system=_build_system_diagnostics(settings),
         python_runtime=_build_python_runtime_diagnostics(probe_imports=probe_imports),
-        devices=build_device_diagnostics(),
+        devices=build_device_diagnostics() if include_devices else {},
         services=_build_service_diagnostics(
             request=request,
             settings=settings,
@@ -234,11 +240,35 @@ def _check_runtime_import(dependency: dict[str, object]) -> None:
 
 
 def build_device_diagnostics() -> dict[str, object]:
-    """构造设备与推理运行时可用性摘要。
+    """合并同时进行的设备探测，每次返回独立摘要；完成后不保留缓存。
 
     返回：
-    - dict[str, object]：设备诊断摘要。
+    - dict[str, object]：当前这一轮设备诊断的独立副本。
     """
+
+    global _DEVICE_DIAGNOSTICS_PENDING
+    with _DEVICE_DIAGNOSTICS_LOCK:
+        pending = _DEVICE_DIAGNOSTICS_PENDING
+        owner = pending is None
+        if pending is None:
+            pending = Future()
+            _DEVICE_DIAGNOSTICS_PENDING = pending
+    if owner:
+        try:
+            pending.set_result(_collect_device_diagnostics())
+        except BaseException as error:
+            # 所有等待者得到同一轮失败；下一次刷新可以立即重试。
+            pending.set_exception(error)
+            raise
+        finally:
+            with _DEVICE_DIAGNOSTICS_LOCK:
+                if _DEVICE_DIAGNOSTICS_PENDING is pending:
+                    _DEVICE_DIAGNOSTICS_PENDING = None
+    return deepcopy(pending.result())
+
+
+def _collect_device_diagnostics() -> dict[str, object]:
+    """实际探测主机、GPU 和推理运行时，不读取业务主体或项目数据。"""
 
     onnxruntime_summary = _build_onnxruntime_summary()
     tensorrt_summary = _build_dependency_status("tensorrt", "tensorrt")

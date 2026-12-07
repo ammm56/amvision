@@ -6,10 +6,12 @@ import mimetypes
 import json
 import asyncio
 import os
+import re
 import signal
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from anyio import CapacityLimiter
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -17,10 +19,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 
+from backend.bootstrap.core import startup_phase
 from backend.service.api.bootstrap import BackendServiceBootstrap
 from backend.service.api.error_handlers import register_exception_handlers
 from backend.service.api.middleware.request_context import RequestContextMiddleware
-from backend.service.api.rest.router import rest_router
+from backend.service.api.rest.router import register_rest_routes
 from backend.service.api.seeders import BackendServiceSeeder
 from backend.service.api.ws.router import ws_router
 from backend.service.infrastructure.db.session import SessionFactory
@@ -63,6 +66,11 @@ def _register_cors_middleware(
 class FrontendStaticFiles(StaticFiles):
     """为单页应用提供静态资源与路由回退。"""
 
+    # 仅 Vite 带内容哈希的资源允许长期缓存；入口、配置和无版本文件必须重新检查。
+    _VERSIONED_ASSET = re.compile(
+        r"^assets/(?:[^/]+/)*[^/]+-[A-Za-z0-9_-]{8}\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|jpe?g|webp|ico|wasm)$"
+    )
+
     async def get_response(self, path: str, scope):  # type: ignore[override]
         """优先返回静态文件；未命中时对无扩展名路径回退到 index.html。"""
 
@@ -71,7 +79,7 @@ class FrontendStaticFiles(StaticFiles):
             return runtime_config_response
 
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:
             if exc.status_code != 404:
                 raise
@@ -82,7 +90,17 @@ class FrontendStaticFiles(StaticFiles):
             request_path = Path(path)
             if request_path.name and "." in request_path.name:
                 raise
-            return await super().get_response("index.html", scope)
+            response = await super().get_response("index.html", scope)
+
+        if response.status_code < 400:
+            normalized = path.replace("\\", "/").lstrip("/")
+            if self._VERSIONED_ASSET.fullmatch(normalized):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif normalized.startswith("runtime-config"):
+                response.headers["Cache-Control"] = "no-store"
+            else:
+                response.headers["Cache-Control"] = "no-cache"
+        return response
 
     def _resolve_runtime_config_response(self, path: str, scope) -> FileResponse | JSONResponse | None:
         """为开发态静态托管补齐 runtime-config.json。
@@ -112,7 +130,7 @@ class FrontendStaticFiles(StaticFiles):
                             scheme="wss" if base_url.scheme == "https" else "ws"
                         )).rstrip("/") + "/ws/v1"
                         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
-                    return FileResponse(config_path, media_type="application/json")
+                    return FileResponse(config_path, media_type="application/json", headers={"Cache-Control": "no-store"})
         return None
 
 
@@ -204,8 +222,10 @@ def create_app(
         queue_backend=queue_backend,
         seeders=seeders,
     )
-    resolved_settings = bootstrap.load_settings()
-    runtime = bootstrap.build_runtime(resolved_settings)
+    with startup_phase("backend-service.load-settings"):
+        resolved_settings = bootstrap.load_settings()
+    with startup_phase("backend-service.build-runtime"):
+        runtime = bootstrap.build_runtime(resolved_settings)
     liveness = ServiceLiveness()
     status_monitor = ServiceStatusMonitor(ServiceStatusCollector(runtime), liveness.instance_id)
 
@@ -219,12 +239,11 @@ def create_app(
         """在应用生命周期启动阶段执行服务级初始化。"""
 
         control = None
-        bootstrap.initialize(runtime)
         try:
-            # start_runtime 包含多个跨进程组件。任一步失败也必须进入同一
+            # 初始化及启动包含多个跨进程组件。任一步失败也必须进入同一
             # stop 路径，避免 FastAPI 尚未 yield 时遗留 Broker、Workflow
             # Runtime 或模型子进程。
-            bootstrap.start_runtime(runtime)
+            bootstrap.initialize_and_start_runtime(runtime)
             liveness.phase = "ready"
             status_monitor.start()
             recovery_directory = os.environ.get("AMVISION_HTTP_RECOVERY_DIR")
@@ -269,13 +288,16 @@ def create_app(
     bootstrap.bind_application_state(application, runtime)
     application.state.service_liveness = liveness
     application.state.service_status_monitor = status_monitor
+    # 同步推理维持单请求执行，阻塞阶段在独立限流的工作线程中运行。
+    application.state.direct_inference_limiter = CapacityLimiter(1)
 
     _register_cors_middleware(application, resolved_settings)
     application.add_middleware(RequestContextMiddleware)
     application.add_middleware(HttpDrainMiddleware, liveness=liveness)
     register_exception_handlers(application)
-    application.include_router(rest_router)
-    application.include_router(ws_router)
+    with startup_phase("backend-service.router-assembly"):
+        register_rest_routes(application)
+        application.include_router(ws_router)
     _register_frontend_static_files(application)
 
     return application

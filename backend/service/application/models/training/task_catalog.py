@@ -9,6 +9,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+# detection 队列也供空闲 worker 轮询使用，不能经训练执行模块读取。
+YOLOV8_TRAINING_QUEUE_NAME = "yolov8-trainings"
+YOLO11_TRAINING_QUEUE_NAME = "yolo11-trainings"
+YOLO26_TRAINING_QUEUE_NAME = "yolo26-trainings"
+
+
 @dataclass(frozen=True, slots=True)
 class TrainingTaskCatalogEntry:
     """描述一种非 detection 训练任务的公开路由信息。"""

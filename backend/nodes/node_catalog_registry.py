@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from threading import RLock
+from uuid import uuid4
 
 from backend.contracts.nodes.node_pack_manifest import NodePackManifest
 from backend.contracts.workflows.workflow_graph import NodeDefinition, WorkflowPayloadContract
@@ -27,6 +28,7 @@ class NodeCatalogRegistry:
 
         self.node_pack_loader = node_pack_loader
         self._catalog_snapshot: NodeCatalogSnapshot | None = None
+        self._catalog_revision = uuid4().hex
         self._catalog_snapshot_lock = RLock()
 
     def get_catalog_snapshot(self) -> NodeCatalogSnapshot:
@@ -40,6 +42,12 @@ class NodeCatalogRegistry:
                 self._catalog_snapshot = self._build_catalog_snapshot()
             return self._catalog_snapshot
 
+    def get_versioned_catalog_snapshot(self) -> tuple[str, NodeCatalogSnapshot]:
+        """在同一锁内读取版本与快照，避免失效期间把旧内容标成新版本。"""
+
+        with self._catalog_snapshot_lock:
+            return self._catalog_revision, self.get_catalog_snapshot()
+
     def invalidate_cache(self) -> None:
         """清空已合并的节点目录快照缓存。
 
@@ -50,6 +58,7 @@ class NodeCatalogRegistry:
 
         with self._catalog_snapshot_lock:
             self._catalog_snapshot = None
+            self._catalog_revision = uuid4().hex
 
     def refresh(self) -> None:
         """刷新下层 node pack loader 并清空合并目录快照。"""

@@ -240,7 +240,7 @@ def _build_application_document_response(
 ) -> WorkflowApplicationDocumentResponse:
     """构建流程应用保存或读取响应。"""
 
-    template_document = workflow_service.get_template(
+    template_document = document.template_document or workflow_service.get_template(
         project_id=document.project_id,
         template_id=document.application.template_ref.template_id,
         template_version=document.application.template_ref.template_version,
@@ -259,11 +259,16 @@ def _build_application_document_response(
                 template=template_document.template,
                 project_id=document.project_id,
             ),
-            "template_summary": _try_build_template_reference_summary_response(
-                workflow_service=workflow_service,
-                project_id=document.project_id,
-                template_id=document.application.template_ref.template_id,
-                template_version=document.application.template_ref.template_version,
+            "template_summary": WorkflowTemplateReferenceSummaryResponse(
+                project_id=template_document.project_id,
+                template_id=template_document.template.template_id,
+                template_version=template_document.template.template_version,
+                display_name=template_document.template.display_name,
+                description=template_document.template.description,
+                created_at=template_document.resource_summary.created_at,
+                updated_at=template_document.resource_summary.updated_at,
+                created_by=template_document.resource_summary.created_by,
+                updated_by=template_document.resource_summary.updated_by,
             ),
             "application": document.application,
         }

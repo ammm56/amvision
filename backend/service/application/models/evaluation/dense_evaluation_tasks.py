@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 from typing import BinaryIO
 from uuid import uuid4
 
+from backend.service.application.models.evaluation.task_queues import (
+    DENSE_EVALUATION_QUEUE as DENSE_EVALUATION_QUEUE,
+)
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.models.evaluation.dense_evaluation import (
     DenseKind,
@@ -19,7 +22,6 @@ from backend.service.application.tasks.task_service import (
     TaskQueueSubmission,
 )
 
-DENSE_EVALUATION_QUEUE = "dense-model-evaluations"
 DENSE_TASK_TYPES = {"semantic-evaluation": "semantic", "anomaly-evaluation": "anomaly"}
 
 

@@ -8,10 +8,6 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import uuid4
 
-from backend.service.application.models.rfdetr_core.training.attempt_checkpoint_io import (
-    RfdetrAttemptCheckpointIO,
-)
-
 from backend.service.domain.models.model_task_types import (
     SEGMENTATION_TASK_TYPE,
     ModelTaskType,
@@ -312,6 +308,10 @@ class _RfdetrPlatformTrainingCallbackMixin:
         train_metrics: dict[str, float],
     ) -> RfdetrPlatformTrainingSavePoint:
         """通过公共 CheckpointIO 把完整 Lightning 状态编码到内存。"""
+
+        from backend.service.application.models.rfdetr_core.training.attempt_checkpoint_io import (
+            RfdetrAttemptCheckpointIO,
+        )
 
         save_checkpoint = getattr(trainer, "save_checkpoint", None)
         if not callable(save_checkpoint):

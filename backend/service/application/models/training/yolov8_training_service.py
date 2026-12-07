@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from backend.service.application.models.training.task_catalog import (
+    YOLOV8_TRAINING_QUEUE_NAME as YOLOV8_TRAINING_QUEUE_NAME,
+)
+
 from backend.service.application.models.training.yolov8_detection_training import (
     YoloV8DetectionTrainingExecutionRequest,
     YOLOV8_IMPLEMENTATION_MODE,
@@ -27,7 +31,6 @@ from backend.service.domain.tasks.yolov8_task_specs import YoloV8TrainingTaskSpe
 
 
 YOLOV8_TRAINING_TASK_KIND = "yolov8-training"
-YOLOV8_TRAINING_QUEUE_NAME = "yolov8-trainings"
 
 
 class SqlAlchemyYoloV8TrainingTaskService(SqlAlchemyYoloDetectionTrainingTaskService):

@@ -11,11 +11,13 @@ from backend.service.application.errors import (
     OperationCancelledError,
     ServiceError,
 )
-from backend.service.application.models.training.yolox_detection_task_service import (
+from backend.service.application.models.training.yolox_detection_task_types import (
     YOLOX_TRAINING_QUEUE_NAME,
 )
 from backend.service.application.ports.queue import QueueBackend, QueueMessage
-from backend.service.application.support.resource_cleanup import release_model_task_resources
+from backend.service.application.support.resource_cleanup import (
+    release_model_task_resources,
+)
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
@@ -26,7 +28,6 @@ from backend.workers.training.training_queue_claim import (
     build_training_run_metadata,
     claim_next_training_queue,
 )
-from backend.workers.training.yolox_trainer_runner import SqlAlchemyYoloXTrainerRunner
 
 
 class YoloXTrainingQueueWorker:
@@ -76,10 +77,17 @@ class YoloXTrainingQueueWorker:
         lease.start()
         try:
             task_id = self._read_task_id(queue_task)
-            training_backend = self.training_backend or SqlAlchemyYoloXTrainerRunner(
-                session_factory=self.session_factory,
-                dataset_storage=self.dataset_storage,
-            )
+            # 领取任务并启动 lease 心跳后才加载模型执行依赖。
+            training_backend = self.training_backend
+            if not training_backend:
+                from backend.workers.training.yolox_trainer_runner import (
+                    SqlAlchemyYoloXTrainerRunner,
+                )
+
+                training_backend = SqlAlchemyYoloXTrainerRunner(
+                    session_factory=self.session_factory,
+                    dataset_storage=self.dataset_storage,
+                )
             run_result = training_backend.run_training(
                 TrainingBackendRunRequest(
                     training_task_id=task_id,
@@ -168,4 +176,3 @@ class YoloXTrainingQueueWorker:
             )
 
         return task_id
-

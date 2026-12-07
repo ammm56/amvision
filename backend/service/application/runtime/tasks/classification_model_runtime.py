@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
+from backend.runtime.lazy_exports import resolve_export as _resolve_export
+
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.model_type_support import (
     normalize_optional_platform_model_type,
@@ -12,24 +14,6 @@ from backend.service.application.model_type_support import (
 from backend.service.application.runtime.contracts.classification.prediction import (
     ClassificationPredictionExecutionResult,
     ClassificationPredictionRequest,
-)
-from backend.service.application.runtime.predictors.yolo11.classification import (
-    OnnxRuntimeYolo11ClassificationRuntimeSession,
-    OpenVINOYolo11ClassificationRuntimeSession,
-    PyTorchYolo11ClassificationRuntimeSession,
-    TensorRTYolo11ClassificationRuntimeSession,
-)
-from backend.service.application.runtime.predictors.yolo26.classification import (
-    OnnxRuntimeYolo26ClassificationRuntimeSession,
-    OpenVINOYolo26ClassificationRuntimeSession,
-    PyTorchYolo26ClassificationRuntimeSession,
-    TensorRTYolo26ClassificationRuntimeSession,
-)
-from backend.service.application.runtime.predictors.yolov8.classification import (
-    OnnxRuntimeYoloV8ClassificationRuntimeSession,
-    OpenVINOYoloV8ClassificationRuntimeSession,
-    PyTorchYoloV8ClassificationRuntimeSession,
-    TensorRTYoloV8ClassificationRuntimeSession,
 )
 from backend.service.application.runtime.targets.runtime_target import (
     RuntimeTargetSnapshot,
@@ -170,23 +154,29 @@ def _load_yolov8_classification_session(
     """按 runtime backend 加载当前已接通的 YOLOv8 classification 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYoloV8ClassificationRuntimeSession.load(
+        return _resolve_session_class("PyTorchYoloV8ClassificationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYoloV8ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeYoloV8ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYoloV8ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "OpenVINOYoloV8ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYoloV8ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "TensorRTYoloV8ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -204,23 +194,29 @@ def _load_yolo11_classification_session(
     """按 runtime backend 加载当前已接通的 YOLO11 classification 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYolo11ClassificationRuntimeSession.load(
+        return _resolve_session_class("PyTorchYolo11ClassificationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYolo11ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeYolo11ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYolo11ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "OpenVINOYolo11ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYolo11ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "TensorRTYolo11ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -238,23 +234,29 @@ def _load_yolo26_classification_session(
     """按 runtime backend 加载当前已接通的 YOLO26 classification 会话。"""
 
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYolo26ClassificationRuntimeSession.load(
+        return _resolve_session_class("PyTorchYolo26ClassificationRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYolo26ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "OnnxRuntimeYolo26ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYolo26ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "OpenVINOYolo26ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYolo26ClassificationRuntimeSession.load(
+        return _resolve_session_class(
+            "TensorRTYolo26ClassificationRuntimeSession"
+        ).load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -268,3 +270,70 @@ def _normalize_model_type(model_type: str | None) -> str | None:
     """把模型分类名称归一为小写非空字符串。"""
 
     return normalize_optional_platform_model_type(model_type)
+
+
+_SESSION_EXPORTS = {
+    "OnnxRuntimeYolo11ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.classification",
+        "OnnxRuntimeYolo11ClassificationRuntimeSession",
+    ),
+    "OpenVINOYolo11ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.classification",
+        "OpenVINOYolo11ClassificationRuntimeSession",
+    ),
+    "PyTorchYolo11ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.classification",
+        "PyTorchYolo11ClassificationRuntimeSession",
+    ),
+    "TensorRTYolo11ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.classification",
+        "TensorRTYolo11ClassificationRuntimeSession",
+    ),
+    "OnnxRuntimeYolo26ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.classification",
+        "OnnxRuntimeYolo26ClassificationRuntimeSession",
+    ),
+    "OpenVINOYolo26ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.classification",
+        "OpenVINOYolo26ClassificationRuntimeSession",
+    ),
+    "PyTorchYolo26ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.classification",
+        "PyTorchYolo26ClassificationRuntimeSession",
+    ),
+    "TensorRTYolo26ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.classification",
+        "TensorRTYolo26ClassificationRuntimeSession",
+    ),
+    "OnnxRuntimeYoloV8ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.classification",
+        "OnnxRuntimeYoloV8ClassificationRuntimeSession",
+    ),
+    "OpenVINOYoloV8ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.classification",
+        "OpenVINOYoloV8ClassificationRuntimeSession",
+    ),
+    "PyTorchYoloV8ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.classification",
+        "PyTorchYoloV8ClassificationRuntimeSession",
+    ),
+    "TensorRTYoloV8ClassificationRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.classification",
+        "TensorRTYoloV8ClassificationRuntimeSession",
+    ),
+}
+
+
+def _resolve_session_class(name: str):
+    """只加载所选 backend 的 session 类，同时允许调用方替换已导出的类。"""
+    return _resolve_export(name, _SESSION_EXPORTS, globals())
+
+
+def __getattr__(name: str):
+    """兼容原模块直接导出的 session 类，不在加载注册表时提前导入。"""
+    return _resolve_session_class(name)
+
+
+def __dir__():
+    """无需导入 session 实现也可发现原有公开类。"""
+    return sorted(set(globals()) | set(_SESSION_EXPORTS))

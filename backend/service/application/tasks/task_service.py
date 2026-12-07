@@ -23,6 +23,7 @@ from backend.service.application.tasks.queue_outbox import (
     build_queue_outbox_message,
     build_task_resume_queue_message_id,
 )
+from backend.service.domain.tasks.task_query import TaskListFilters, TaskListPage
 from backend.service.domain.tasks.task_records import (
     TaskAttempt,
     TaskAttemptState,
@@ -347,11 +348,17 @@ class SqlAlchemyTaskService:
         self.service_event_bus = getattr(session_factory, "service_event_bus", None)
         self.project_mutations = ProjectMutationAdmissionService(session_factory)
 
-    def create_task(self, request: CreateTaskRequest) -> TaskRecord:
+    def create_task(
+        self,
+        request: CreateTaskRequest,
+        *,
+        persist_submission: Callable[[SqlAlchemyUnitOfWork], None] | None = None,
+    ) -> TaskRecord:
         """创建一条新的 TaskRecord。
 
         参数：
         - request：创建任务请求。
+        - persist_submission：与任务及 Outbox 同事务提交的业务登记，失败全部回滚。
 
         返回：
         - 已创建的 TaskRecord。
@@ -445,6 +452,8 @@ class SqlAlchemyTaskService:
                         "任务 id 已存在",
                         details={"task_id": task_id},
                     )
+                if persist_submission is not None:
+                    persist_submission(unit_of_work)
                 unit_of_work.tasks.save_task(task_record)
                 unit_of_work.tasks.save_task_event(created_event)
                 if queue_message is not None:
@@ -1664,6 +1673,24 @@ class SqlAlchemyTaskService:
 
         return TaskDetail(task=task_record, events=events)
 
+    def list_task_page(
+        self, filters: TaskListFilters, *, offset: int = 0, limit: int = 100,
+        compact: bool = False,
+    ) -> TaskListPage:
+        """查询已授权项目的全局分页，不加载窗口外的任务负载。"""
+        if any(not project_id.strip() for project_id in filters.project_ids):
+            raise InvalidRequestError("查询任务列表时 project_id 不能为空")
+        if offset < 0 or limit <= 0:
+            raise InvalidRequestError("offset 不能小于 0，limit 必须大于 0")
+        with self._open_unit_of_work() as unit_of_work:
+            total_count = unit_of_work.tasks.count_tasks(filters)
+            query = unit_of_work.tasks.query_task_summaries if compact else unit_of_work.tasks.query_tasks
+            items = (
+                query(filters, offset=offset, limit=limit)
+                if offset < total_count else ()
+            )
+        return TaskListPage(items=items, total_count=total_count)
+
     def list_tasks(self, filters: TaskQueryFilters) -> tuple[TaskRecord, ...]:
         """按筛选条件返回任务列表。"""
 
@@ -1673,17 +1700,19 @@ class SqlAlchemyTaskService:
             raise InvalidRequestError("limit 必须大于 0")
 
         with self._open_unit_of_work() as unit_of_work:
-            tasks = unit_of_work.tasks.list_tasks(filters.project_id)
-
-        matched_tasks = [
-            task for task in tasks if self._task_matches_filters(task, filters)
-        ]
-        matched_tasks.sort(
-            key=lambda task: (task.created_at, task.task_id), reverse=True
-        )
-        if filters.limit is None:
-            return tuple(matched_tasks)
-        return tuple(matched_tasks[: filters.limit])
+            return unit_of_work.tasks.query_tasks(
+                TaskListFilters(
+                    project_ids=(filters.project_id,),
+                    task_kind=filters.task_kind,
+                    state=filters.state,
+                    worker_pool=filters.worker_pool,
+                    created_by=filters.created_by,
+                    parent_task_id=filters.parent_task_id,
+                    dataset_id=filters.dataset_id,
+                    source_import_id=filters.source_import_id,
+                ),
+                limit=filters.limit,
+            )
 
     def list_task_events(self, filters: TaskEventQueryFilters) -> tuple[TaskEvent, ...]:
         """按筛选条件返回任务事件列表。"""
@@ -1708,8 +1737,10 @@ class SqlAlchemyTaskService:
     def record_task_progress(
         self,
         request: RecordTaskProgressRequest,
+        *,
+        persist_checkpoint: Callable[[SqlAlchemyUnitOfWork], None] | None = None,
     ) -> TaskDetail:
-        """在当前 Attempt lease fence 内原子 patch Task 进度并追加事件。"""
+        """在当前 Attempt lease fence 内原子提交进度、检查点及事件。"""
 
         if not request.task_id.strip():
             raise InvalidRequestError("记录任务进度时 task_id 不能为空")
@@ -1744,6 +1775,13 @@ class SqlAlchemyTaskService:
                 attempt=attempt,
                 fence=request.fence,
             )
+            if persist_checkpoint is not None:
+                if attempt is None or not unit_of_work.tasks.try_reclaim_running_task_attempt(
+                    attempt,
+                    expected_worker_id=attempt.worker_id,
+                    expected_heartbeat_at=attempt.heartbeat_at,
+                ):
+                    raise InvalidRequestError("TaskAttempt 已失去检查点写入权")
             updated_progress = {**task_record.progress, **dict(request.progress)}
             updated_result = {**task_record.result, **dict(request.result)}
             updated_metadata = {**task_record.metadata, **dict(request.metadata)}
@@ -1770,6 +1808,8 @@ class SqlAlchemyTaskService:
                         "attempt_id": attempt.attempt_id,
                     },
                 )
+            if persist_checkpoint is not None:
+                persist_checkpoint(unit_of_work)
             unit_of_work.tasks.save_task_event(event)
             unit_of_work.commit()
 
@@ -2583,44 +2623,6 @@ class SqlAlchemyTaskService:
             raise InvalidRequestError("project_id 不能为空")
         if not request.task_kind.strip():
             raise InvalidRequestError("task_kind 不能为空")
-
-    def _task_matches_filters(
-        self, task_record: TaskRecord, filters: TaskQueryFilters
-    ) -> bool:
-        """判断任务是否满足筛选条件。"""
-
-        if filters.task_kind is not None and task_record.task_kind != filters.task_kind:
-            return False
-        if filters.state is not None and task_record.state != filters.state:
-            return False
-        if (
-            filters.worker_pool is not None
-            and task_record.worker_pool != filters.worker_pool
-        ):
-            return False
-        if (
-            filters.created_by is not None
-            and task_record.created_by != filters.created_by
-        ):
-            return False
-        if (
-            filters.parent_task_id is not None
-            and task_record.parent_task_id != filters.parent_task_id
-        ):
-            return False
-        if (
-            filters.dataset_id is not None
-            and task_record.task_spec.get("dataset_id") != filters.dataset_id
-        ):
-            return False
-        if filters.source_import_id is not None:
-            source_import_id = task_record.task_spec.get("dataset_import_id")
-            if source_import_id is None:
-                source_import_id = task_record.metadata.get("source_import_id")
-            if source_import_id != filters.source_import_id:
-                return False
-
-        return True
 
     def _publish_task_event(self, task_event: TaskEvent) -> None:
         """把 TaskEvent 发布到服务内事件总线。

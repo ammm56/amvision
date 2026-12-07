@@ -10,8 +10,9 @@ import site
 from dataclasses import dataclass
 from pathlib import Path
 
+from backend.maintenance.commands import REBUILD_PYCACHE_COMMAND
 
-REBUILD_PYCACHE_COMMAND = "rebuild-pycache"
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PROJECT_SOURCE_ROOTS = (
     "backend",

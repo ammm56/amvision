@@ -4,9 +4,9 @@ from typing import Annotated
 from backend.contracts.workflows.metrology import Contract, Finite
 from backend.contracts.workflows.point_cloud import PositiveCount
 from pydantic import Field, model_validator
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from backend.service.application.workflows.point_cloud.policy import (
     CloudAssetPolicy,
+    PointCloudIoPolicy,
 )
 
 

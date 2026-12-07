@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from backend.service.application.errors import InvalidRequestError
+from backend.service.application.errors import InvalidRequestError, ResourceConflictError
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowRun
 
 
@@ -31,11 +31,18 @@ class WorkflowRuntimeSyncInvokeResult:
 
 @dataclass(frozen=True)
 class WorkflowRuntimeInvokeRequest:
-    """描述一次 runtime 调用请求。"""
+    """描述一次 runtime 调用请求；可选预期身份在真实准入处检查。
+
+    expected_app_version_id 固定应用版本，expected_runtime_generation 固定运行代次。
+    两者为空时保留既有调用行为，不影响公开输入字段。
+    """
 
     input_bindings: dict[str, object] | None = None
     execution_metadata: dict[str, object] | None = None
     timeout_seconds: int | None = None
+    expected_app_version_id: str | None = None
+    expected_runtime_generation: int | None = None
+    expected_worker_instance_id: str | None = None
 
 
 def normalize_runtime_invoke_request(
@@ -45,8 +52,50 @@ def normalize_runtime_invoke_request(
 
     if request.timeout_seconds is not None and request.timeout_seconds <= 0:
         raise InvalidRequestError("timeout_seconds 必须大于 0")
+    if request.expected_app_version_id is not None and (
+        not isinstance(request.expected_app_version_id, str)
+        or not request.expected_app_version_id.strip()
+        or len(request.expected_app_version_id) > 128
+    ):
+        raise InvalidRequestError("预期应用版本不能为空或超过 128 字符")
+    if request.expected_runtime_generation is not None and (
+        type(request.expected_runtime_generation) is not int
+        or request.expected_runtime_generation < 0
+    ):
+        raise InvalidRequestError("预期运行代次必须是非负整数")
     return WorkflowRuntimeInvokeRequest(
         input_bindings=dict(request.input_bindings or {}),
         execution_metadata=dict(request.execution_metadata or {}),
         timeout_seconds=request.timeout_seconds,
+        expected_app_version_id=request.expected_app_version_id,
+        expected_runtime_generation=request.expected_runtime_generation,
+        expected_worker_instance_id=request.expected_worker_instance_id,
     )
+
+
+def require_runtime_preconditions(
+    request: WorkflowRuntimeInvokeRequest, active_revision, *, worker_instance_id: str | None = None
+) -> None:
+    """在生命周期锁内核对实际版本，冲突时不取得执行槽位或创建运行记录。"""
+    if (
+        request.expected_app_version_id is not None
+        and request.expected_app_version_id != active_revision.workflow_app_version_id
+    ) or (
+        request.expected_runtime_generation is not None
+        and request.expected_runtime_generation != active_revision.generation
+    ) or (
+        request.expected_worker_instance_id is not None
+        and request.expected_worker_instance_id != worker_instance_id
+    ):
+        raise ResourceConflictError(
+            "Workflow 来源版本或运行代次已变化，请重新选择来源并试跑",
+            details={
+                "reason": "workflow_source_changed",
+                "expected_app_version_id": request.expected_app_version_id,
+                "actual_app_version_id": active_revision.workflow_app_version_id,
+                "expected_runtime_generation": request.expected_runtime_generation,
+                "actual_runtime_generation": active_revision.generation,
+                "expected_worker_instance_id": request.expected_worker_instance_id,
+                "actual_worker_instance_id": worker_instance_id,
+            },
+        )

@@ -284,6 +284,7 @@ class BackendServiceDatasetStorageConfig(BaseModel):
     max_import_label_file_bytes: int = Field(default=16 * 1024**2, gt=0)
     max_import_sample_count: int = Field(default=100_000, gt=0)
     max_import_annotation_count: int = Field(default=1_000_000, gt=0)
+    max_annotation_image_pixels: int = Field(default=89_478_485, gt=0)
 
 
 class BackendServiceQueueConfig(BaseModel):
@@ -502,6 +503,7 @@ class BackendServiceDeploymentRuntimeReconcilerConfig(BaseModel):
     - enabled：是否启用数据库期望状态恢复。
     - reconcile_interval_seconds：正常协调间隔。
     - controller_lease_seconds：单个 controller 的租约时长。
+    - startup_parallelism：首轮恢复同时处理的 deployment 上限，1 表示串行。
     - restart_backoff_initial_seconds：连续启动失败后的初始退避。
     - restart_backoff_max_seconds：连续启动失败后的最大退避。
     - restart_backoff_jitter_ratio：退避时间的确定性抖动比例。
@@ -510,6 +512,7 @@ class BackendServiceDeploymentRuntimeReconcilerConfig(BaseModel):
     enabled: bool = True
     reconcile_interval_seconds: float = Field(default=2.0, gt=0)
     controller_lease_seconds: float = Field(default=15.0, gt=0)
+    startup_parallelism: int = Field(default=2, ge=1, le=8)
     restart_backoff_initial_seconds: float = Field(default=1.0, gt=0)
     restart_backoff_max_seconds: float = Field(default=60.0, gt=0)
     restart_backoff_jitter_ratio: float = Field(default=0.2, ge=0, le=1)
@@ -726,6 +729,7 @@ class BackendServiceSettings(BaseSettings):
             max_import_label_file_bytes=self.dataset_storage.max_import_label_file_bytes,
             max_import_sample_count=self.dataset_storage.max_import_sample_count,
             max_import_annotation_count=self.dataset_storage.max_import_annotation_count,
+            max_annotation_image_pixels=self.dataset_storage.max_annotation_image_pixels,
         )
 
     def to_queue_settings(self) -> LocalFileQueueSettings:

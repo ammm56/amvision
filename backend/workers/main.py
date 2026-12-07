@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from backend.bootstrap.core import startup_phase
+
 from backend.service.application.models.training.training_telemetry import (
     configure_process_training_telemetry_publisher,
 )
@@ -21,6 +23,7 @@ from backend.workers.health import (
     BackendWorkerTopologyStopping,
 )
 from backend.workers.profile_lock import BackendWorkerProfileLock
+from backend.workers.settings import BACKEND_WORKER_TRAINING_CONSUMER_KINDS
 from backend.workers.task_manager import (
     BackgroundTaskManager,
     BackgroundTaskManagerConfig,
@@ -70,6 +73,7 @@ def build_background_task_manager(
             max_concurrent_tasks=profile.max_concurrent_tasks,
             poll_interval_seconds=profile.poll_interval_seconds,
         ),
+        queue_wakeup=runtime.queue_backend.create_task_wakeup(),
     )
 
 
@@ -99,6 +103,14 @@ def run_worker_forever(
         _run_worker_with_bundle(bundle)
 
 
+def _start_worker_training_telemetry(runtime: BackendWorkerRuntime, profile: WorkerProfileManifest) -> None:
+    """训练 Profile 预创建通道，其他 Profile 按需发布，避免 API 轮询无用的空 ring。"""
+    publisher = runtime.training_telemetry_publisher
+    if publisher is not None and not BACKEND_WORKER_TRAINING_CONSUMER_KINDS.isdisjoint(profile.enabled_consumer_kinds):
+        publisher.start()
+    configure_process_training_telemetry_publisher(publisher)
+
+
 def _run_worker_with_bundle(bundle: BackendWorkerLaunchBundle) -> None:
     """在已持有 Profile 单实例锁时运行 Worker 主循环。"""
 
@@ -114,17 +126,14 @@ def _run_worker_with_bundle(bundle: BackendWorkerLaunchBundle) -> None:
         )
     )
     try:
-        if runtime.training_telemetry_publisher is not None:
-            runtime.training_telemetry_publisher.start()
-        configure_process_training_telemetry_publisher(
-            runtime.training_telemetry_publisher
-        )
+        _start_worker_training_telemetry(runtime, bundle.profile)
         heartbeat.start()
-        task_manager = build_background_task_manager(
-            runtime,
-            profile=bundle.profile,
-            worker_instance_id=bundle.context.worker_instance_id,
-        )
+        with startup_phase(f"backend-worker.{bundle.profile.profile_id}.consumers"):
+            task_manager = build_background_task_manager(
+                runtime,
+                profile=bundle.profile,
+                worker_instance_id=bundle.context.worker_instance_id,
+            )
         heartbeat.mark_running()
         print(
             "backend-worker ready "

@@ -4,7 +4,6 @@ import torch
 import torch.nn.functional as F  # noqa: N812
 
 from backend.service.application.models.rfdetr_core.models.backbone.base import BackboneBase
-from backend.service.application.models.rfdetr_core.models.backbone.dinov2 import DinoV2
 from backend.service.application.models.rfdetr_core.models.backbone.projector import MultiScaleProjector
 from backend.service.application.models.rfdetr_core.utilities.logger import get_logger
 from backend.service.application.models.rfdetr_core.utilities.tensors import NestedTensor
@@ -52,6 +51,9 @@ class Backbone(BackboneBase):
         assert len(name_parts) == 2, (
             "name should be dinov2, then either registers, windowed, both, or none, then the size"
         )
+        # Worker 注册和尺寸校验无需加载 Transformers，创建 RF-DETR 编码器时再导入。
+        from backend.service.application.models.rfdetr_core.models.backbone.dinov2 import DinoV2
+
         self.encoder = DinoV2(
             size=name_parts[-1],
             out_feature_indexes=out_feature_indexes,

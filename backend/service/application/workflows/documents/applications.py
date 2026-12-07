@@ -88,12 +88,22 @@ class WorkflowApplicationDocumentStore:
             template=template,
             application=application,
         )
+        return self._validate_synchronized_application(
+            application=synchronized_application, template=template,
+        )
+
+    def _validate_synchronized_application(
+        self, *, application: FlowApplication, template: WorkflowGraphTemplate,
+    ) -> WorkflowApplicationValidationSummary:
+        """校验已同步应用的绑定与 App Mode；template 必须先经图模板校验。"""
+
+        normalize_application_identifier(application.application_id, "application_id")
         try:
             validate_flow_application_bindings(
-                template=template, application=synchronized_application
+                template=template, application=application
             )
             validate_workflow_app_mode_config(
-                application=synchronized_application,
+                application=application,
                 template=template,
                 node_definitions=self.node_definitions,
             )
@@ -107,7 +117,7 @@ class WorkflowApplicationDocumentStore:
                     "reason": str(exc),
                 },
             ) from exc
-        return summarize_workflow_application(synchronized_application)
+        return summarize_workflow_application(application)
 
     def list_applications(
         self, *, project_id: str
@@ -394,15 +404,15 @@ class WorkflowApplicationDocumentStore:
             project_id=normalized_project_id,
             object_key=object_key,
             application=synchronized_application,
-            validation_summary=self.validate_application(
-                project_id=normalized_project_id,
+            validation_summary=self._validate_synchronized_application(
                 application=synchronized_application,
-                template_override=template_document.template,
+                template=template_document.template,
             ),
             resource_summary=read_resource_summary(
                 dataset_storage=self.dataset_storage,
                 object_key=object_key,
             ),
+            template_document=template_document,
         )
 
     def copy_application(

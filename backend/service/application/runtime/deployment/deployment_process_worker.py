@@ -8,6 +8,7 @@ from functools import partial
 import multiprocessing
 import logging
 import os
+import sys
 from threading import Event, Lock, Thread
 from typing import Any, Callable, Iterator
 
@@ -185,7 +186,11 @@ def run_deployment_process_worker(
         daemon=True,
     )
     parent_watchdog_thread.start()
-    _configure_process_threads(operator_thread_count)
+    _configure_process_threads(
+        operator_thread_count,
+        runtime_backend=config.runtime_target.runtime_backend,
+        model_type=config.runtime_target.model_type,
+    )
     local_buffer_reader = _build_local_buffer_reader(
         local_buffer_broker_event_channel,
         direct_reader_settings=local_buffer_direct_reader_settings,
@@ -1282,8 +1287,18 @@ def _run_deployment_parent_watchdog(
         return
 
 
-def _configure_process_threads(operator_thread_count: int) -> None:
-    """配置 deployment 子进程内部算子线程上限。"""
+def _configure_process_threads(
+    operator_thread_count: int,
+    *,
+    runtime_backend: str | None = None,
+    model_type: str | None = None,
+) -> None:
+    """设置算子线程上限；仅已确认的原生 YOLO 运行时跳过未加载的 torch。
+
+    runtime_backend 和 model_type 来自已解析的运行时目标；缺省或未知目标
+    保留原行为。RF-DETR 的导出模型仍使用 torch 后处理，不能按 backend
+    单独判断。已加载的 torch 也继续设置线程上限。
+    """
 
     thread_count = max(1, int(operator_thread_count))
     os.environ["OMP_NUM_THREADS"] = str(thread_count)
@@ -1296,6 +1311,12 @@ def _configure_process_threads(operator_thread_count: int) -> None:
         cv2.setNumThreads(thread_count)
     except Exception:
         pass
+    if (
+        runtime_backend in {"onnxruntime", "openvino", "tensorrt"}
+        and model_type in {"yolox", "yolov8", "yolo11", "yolo26"}
+        and "torch" not in sys.modules
+    ):
+        return
     try:
         import torch  # noqa: PLC0415
 

@@ -26,6 +26,7 @@ class SqlAlchemyQueueOutboxRepository:
 
         try:
             self.session.add(self._to_entity(message))
+            self.session.info["amvision_outbox_pending"] = True
         except SQLAlchemyError as error:
             raise PersistenceOperationError(
                 "新增队列 Outbox 消息失败",

@@ -13,12 +13,11 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 
+from backend.maintenance.commands import DATABASE_MIGRATION_COMMAND
 from backend.service.infrastructure.db.schema import initialize_database_schema
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.settings import BackendServiceSettings, get_backend_service_settings
 
-
-DATABASE_MIGRATION_COMMAND = "migrate-database"
 _UNVERSIONED_SCHEMA_BASELINE_REVISION = "da5fa492b74d"
 
 

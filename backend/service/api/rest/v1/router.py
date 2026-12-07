@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import FastAPI
+from backend.service.api.rest.v1.routes.annotations import router as annotations_router
+from backend.service.api.rest.v1.routes.auto_annotations import router as auto_annotations_router
 from backend.service.api.rest.v1.routes.model_submissions import model_submissions_router
 from backend.service.api.rest.v1.routes.resource_deletions import resource_deletions_router
 from backend.service.api.rest.v1.routes.model_deployment_transfers import router as model_deployment_transfers_router
@@ -97,59 +99,72 @@ from backend.service.api.rest.v1.routes.workflow_runtime.preview_sessions import
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.router import (
     workflow_trigger_sources_router,
 )
-from backend.service.api.rest.v1.routes.workflows.router import workflows_router
+from backend.service.api.rest.v1.routes.workflows.router import WORKFLOW_ROUTERS
 
 
-api_v1_router = APIRouter(prefix="/v1")
-api_v1_router.include_router(auth_router)
-api_v1_router.include_router(system_router)
-api_v1_router.include_router(projects_router)
-api_v1_router.include_router(workflows_router)
-api_v1_router.include_router(workflow_runtime_router)
-api_v1_router.include_router(preview_sessions_router)
-api_v1_router.include_router(workflow_trigger_sources_router)
-api_v1_router.include_router(datasets_router)
-api_v1_router.include_router(resource_deletions_router)
-api_v1_router.include_router(model_deployment_transfers_router)
-api_v1_router.include_router(model_packages_router)
-api_v1_router.include_router(models_router)
-api_v1_router.include_router(training_output_downloads_router)
-api_v1_router.include_router(model_submissions_router)
-api_v1_router.include_router(training_preflight_router)
-api_v1_router.include_router(conversion_report_downloads_router)
-api_v1_router.include_router(conversion_preflight_router)
-api_v1_router.include_router(detection_training_tasks_router)
-api_v1_router.include_router(detection_validation_sessions_router)
-api_v1_router.include_router(detection_conversion_tasks_router)
-api_v1_router.include_router(detection_deployments_router)
-api_v1_router.include_router(detection_inference_tasks_router)
-api_v1_router.include_router(detection_evaluation_tasks_router)
-api_v1_router.include_router(evaluation_reports_router)
-api_v1_router.include_router(classification_deployments_router)
-api_v1_router.include_router(classification_inference_tasks_router)
-api_v1_router.include_router(classification_training_tasks_router)
-api_v1_router.include_router(classification_conversion_tasks_router)
-api_v1_router.include_router(classification_evaluation_tasks_router)
-api_v1_router.include_router(classification_validation_sessions_router)
-api_v1_router.include_router(segmentation_deployments_router)
-api_v1_router.include_router(segmentation_inference_tasks_router)
-api_v1_router.include_router(segmentation_training_tasks_router)
-api_v1_router.include_router(segmentation_conversion_tasks_router)
-api_v1_router.include_router(segmentation_evaluation_tasks_router)
-api_v1_router.include_router(segmentation_validation_sessions_router)
-api_v1_router.include_router(pose_deployments_router)
-api_v1_router.include_router(pose_inference_tasks_router)
-api_v1_router.include_router(pose_training_tasks_router)
-api_v1_router.include_router(pose_conversion_tasks_router)
-api_v1_router.include_router(pose_validation_sessions_router)
-api_v1_router.include_router(pose_evaluation_tasks_router)
-api_v1_router.include_router(obb_deployments_router)
-api_v1_router.include_router(obb_inference_tasks_router)
-api_v1_router.include_router(obb_training_tasks_router)
-api_v1_router.include_router(obb_conversion_tasks_router)
-api_v1_router.include_router(obb_validation_sessions_router)
-api_v1_router.include_router(obb_evaluation_tasks_router)
-api_v1_router.include_router(dense_evaluation_router)
-api_v1_router.include_router(tasks_router)
-api_v1_router.include_router(inference_records_router)
-api_v1_router.include_router(batch_inference_tasks_router)
+_ROUTERS = (
+    annotations_router,
+    auto_annotations_router,
+    auth_router,
+    system_router,
+    projects_router,
+    *WORKFLOW_ROUTERS,
+    workflow_runtime_router,
+    preview_sessions_router,
+    workflow_trigger_sources_router,
+    datasets_router,
+    resource_deletions_router,
+    model_deployment_transfers_router,
+    model_packages_router,
+    models_router,
+    training_output_downloads_router,
+    model_submissions_router,
+    training_preflight_router,
+    conversion_report_downloads_router,
+    conversion_preflight_router,
+    detection_training_tasks_router,
+    detection_validation_sessions_router,
+    detection_conversion_tasks_router,
+    detection_deployments_router,
+    detection_inference_tasks_router,
+    detection_evaluation_tasks_router,
+    evaluation_reports_router,
+    classification_deployments_router,
+    classification_inference_tasks_router,
+    classification_training_tasks_router,
+    classification_conversion_tasks_router,
+    classification_evaluation_tasks_router,
+    classification_validation_sessions_router,
+    segmentation_deployments_router,
+    segmentation_inference_tasks_router,
+    segmentation_training_tasks_router,
+    segmentation_conversion_tasks_router,
+    segmentation_evaluation_tasks_router,
+    segmentation_validation_sessions_router,
+    pose_deployments_router,
+    pose_inference_tasks_router,
+    pose_training_tasks_router,
+    pose_conversion_tasks_router,
+    pose_validation_sessions_router,
+    pose_evaluation_tasks_router,
+    obb_deployments_router,
+    obb_inference_tasks_router,
+    obb_training_tasks_router,
+    obb_conversion_tasks_router,
+    obb_validation_sessions_router,
+    obb_evaluation_tasks_router,
+    dense_evaluation_router,
+    tasks_router,
+    inference_records_router,
+    batch_inference_tasks_router,
+)
+
+
+def register_rest_v1_routes(application: FastAPI) -> None:
+    """将 v1 模块路由按原顺序直接注册到应用，避免重复构造依赖和响应字段。"""
+
+    for router in _ROUTERS:
+        if router in WORKFLOW_ROUTERS:
+            application.include_router(router, prefix="/api/v1/workflows", tags=["workflows"])
+        else:
+            application.include_router(router, prefix="/api/v1")

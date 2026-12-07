@@ -10,6 +10,9 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from backend.service.application.models.evaluation.task_queues import (
+    DETECTION_EVALUATION_QUEUE_NAME as DETECTION_EVALUATION_QUEUE_NAME,
+)
 from backend.service.application.datasets.formats import (
     require_supported_dataset_export_format,
 )
@@ -68,7 +71,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 
 DETECTION_EVALUATION_TASK_KIND = "detection-evaluation"
-DETECTION_EVALUATION_QUEUE_NAME = "detection-evaluations"
 _YOLO_DETECTION_DEFAULT_SCORE_THRESHOLD = 0.001
 _YOLO_DETECTION_DEFAULT_NMS_THRESHOLD = 0.7
 _GENERIC_DETECTION_DEFAULT_SCORE_THRESHOLD = 0.01

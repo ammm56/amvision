@@ -23,11 +23,16 @@ _WORKFLOW_PARAMETER_UI_EXTENSION_KEY = "x-amvision-ui"
 _WORKFLOW_PARAMETER_DEFAULT_GROUP_ID = "default"
 _WORKFLOW_PARAMETER_UI_WIDGETS = {"auto", "color-map"}
 
+# 仅在一次目录响应内复用动态选项；下一次请求重新读取设备和资产状态。
+DynamicEnumOptions = dict[str, tuple[NodeParameterUiEnumOption, ...] | None]
+
 
 def _build_workflow_node_palette_groups(
     node_definitions: list[NodeDefinition],
+    *,
+    include_definitions: bool = True,
 ) -> list[WorkflowNodePaletteGroupResponse]:
-    """把节点定义整理为前端可直接消费的 palette 分组结果。"""
+    """整理分类名称及数量；include_definitions 控制是否重复展开组内定义。"""
 
     grouped_nodes: dict[str, list[NodeDefinition]] = {}
     for node_definition in node_definitions:
@@ -35,19 +40,18 @@ def _build_workflow_node_palette_groups(
 
     palette_groups: list[WorkflowNodePaletteGroupResponse] = []
     for category in sorted(grouped_nodes):
-        grouped_items = sorted(
-            grouped_nodes[category],
-            key=lambda item: (
-                item.display_name.casefold(),
-                item.node_type_id.casefold(),
-            ),
-        )
+        grouped_items = grouped_nodes[category]
         palette_groups.append(
             WorkflowNodePaletteGroupResponse(
                 category=category,
                 display_name=_build_workflow_palette_group_display_name(category),
                 item_count=len(grouped_items),
-                node_definitions=grouped_items,
+                node_definitions=sorted(
+                    grouped_items,
+                    key=lambda item: (
+                        item.display_name.casefold(), item.node_type_id.casefold()
+                    ),
+                ) if include_definitions else [],
             )
         )
     return palette_groups
@@ -58,11 +62,17 @@ def _build_effective_node_definitions(
 ) -> list[NodeDefinition]:
     """为节点目录响应补齐可直接渲染的 parameter_ui_schema。"""
 
-    return [_with_effective_parameter_ui_schema(item) for item in node_definitions]
+    dynamic_options: DynamicEnumOptions = {}
+    return [
+        _with_effective_parameter_ui_schema(item, dynamic_options=dynamic_options)
+        for item in node_definitions
+    ]
 
 
 def _with_effective_parameter_ui_schema(
     node_definition: NodeDefinition,
+    *,
+    dynamic_options: DynamicEnumOptions | None = None,
 ) -> NodeDefinition:
     """为单个节点定义补齐 parameter_ui_schema。"""
 
@@ -71,6 +81,7 @@ def _with_effective_parameter_ui_schema(
             "parameter_ui_schema": _merge_parameter_ui_schema(
                 parameter_schema=node_definition.parameter_schema,
                 explicit_parameter_ui_schema=node_definition.parameter_ui_schema,
+                dynamic_options=dynamic_options,
             )
         }
     )
@@ -80,11 +91,12 @@ def _merge_parameter_ui_schema(
     *,
     parameter_schema: dict[str, object],
     explicit_parameter_ui_schema: NodeParameterUiSchema | None,
+    dynamic_options: DynamicEnumOptions | None = None,
 ) -> NodeParameterUiSchema:
     """把原始 parameter_schema 和显式 parameter_ui_schema 合并为稳定规则。"""
 
     derived_parameter_ui_schema = _derive_parameter_ui_schema_from_parameter_schema(
-        parameter_schema
+        parameter_schema, dynamic_options=dynamic_options
     )
     if explicit_parameter_ui_schema is None:
         return derived_parameter_ui_schema
@@ -132,6 +144,8 @@ def _merge_parameter_ui_schema(
 
 def _derive_parameter_ui_schema_from_parameter_schema(
     parameter_schema: dict[str, object],
+    *,
+    dynamic_options: DynamicEnumOptions | None = None,
 ) -> NodeParameterUiSchema:
     """从 parameter_schema 推导稳定的参数 UI 规则。"""
 
@@ -200,7 +214,7 @@ def _derive_parameter_ui_schema_from_parameter_schema(
                 if "default" in property_schema
                 else None,
                 enum_options=_build_parameter_ui_enum_options(
-                    property_schema, property_ui_extension
+                    property_schema, property_ui_extension, dynamic_options=dynamic_options
                 ),
                 widget=_read_parameter_ui_widget(property_ui_extension.get("widget")),
                 json_schema=_sanitize_parameter_schema_fragment(property_schema),
@@ -290,14 +304,20 @@ def _build_parameter_ui_group_index(
 def _build_parameter_ui_enum_options(
     property_schema: dict[str, object],
     property_ui_extension: dict[str, object],
+    *,
+    dynamic_options: DynamicEnumOptions | None = None,
 ) -> tuple[NodeParameterUiEnumOption, ...]:
     """从参数 schema 构建稳定的枚举选项展示列表。"""
 
-    dynamic_options = _build_dynamic_parameter_ui_enum_options(
-        property_ui_extension.get("enum_source")
-    )
-    if dynamic_options is not None:
-        return dynamic_options
+    enum_source = property_ui_extension.get("enum_source")
+    if dynamic_options is not None and isinstance(enum_source, str):
+        if enum_source not in dynamic_options:
+            dynamic_options[enum_source] = _build_dynamic_parameter_ui_enum_options(enum_source)
+        resolved_options = dynamic_options[enum_source]
+    else:
+        resolved_options = _build_dynamic_parameter_ui_enum_options(enum_source)
+    if resolved_options is not None:
+        return resolved_options
     raw_enum_values = property_schema.get("enum")
     if not isinstance(raw_enum_values, list):
         return ()

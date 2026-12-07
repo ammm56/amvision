@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import zipfile
 
+from backend.service.application.models.evaluation.task_queues import (
+    POSE_EVALUATION_QUEUE_NAME as POSE_EVALUATION_QUEUE_NAME,
+)
 from backend.service.application.datasets.formats import (
     require_supported_dataset_export_format,
 )
@@ -58,7 +61,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 
 
 POSE_EVALUATION_TASK_KIND = "pose-evaluation"
-POSE_EVALUATION_QUEUE_NAME = "pose-evaluations"
 _YOLO_POSE_DEFAULT_SCORE_THRESHOLD = 0.001
 
 

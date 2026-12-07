@@ -5,17 +5,31 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
+from pathlib import Path
 from threading import Event
+from typing import TYPE_CHECKING
 from backend.bootstrap.service_takeover import ServiceStopListener, ServiceTakeoverError
+from backend.bootstrap.core import startup_phase
 from backend.service.infrastructure.ipc.local_message.paths import build_inference_mailbox_paths
 
 from backend.inference_daemon.local_buffer_dependency import (
     LocalBufferDependencyProbe,
 )
-from backend.inference_daemon.runtime import build_inference_daemon_runtime
 from backend.service.infrastructure.ipc.inference_mailbox import InferenceLocalMmapClient
 from backend.service.settings import get_backend_service_settings
 from backend.service.infrastructure.ipc.mmap_primitives import MmapOwnerLockBusyError
+
+if TYPE_CHECKING:
+    from backend.inference_daemon.runtime import InferenceDaemonRuntime
+    from backend.service.settings import BackendServiceSettings
+
+
+def build_inference_daemon_runtime(settings: BackendServiceSettings) -> InferenceDaemonRuntime:
+    """探针和参数解析完成后按需导入执行器。"""
+
+    from backend.inference_daemon.runtime import build_inference_daemon_runtime as build_runtime
+
+    return build_runtime(settings)
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
@@ -40,6 +54,33 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def probe_inference_mailbox(
+    settings: BackendServiceSettings,
+    *,
+    buffers_root: str | Path,
+    timeout_seconds: float = 5.0,
+) -> str | None:
+    """通过 mmap 控制队列检查 daemon；返回错误原因，成功时返回 None。"""
+
+    if not settings.inference_daemon.mmap_mailbox.enabled:
+        return "mmap v1 热路径未启用"
+    client = InferenceLocalMmapClient(
+        buffers_root=buffers_root,
+        service_id=settings.inference_daemon.service_id,
+        request_timeout_seconds=timeout_seconds,
+    )
+    try:
+        response = client.request({"action": "ping"})
+    except Exception as error:  # noqa: BLE001 - 探针统一返回可诊断的失败原因
+        return str(error) or type(error).__name__
+    finally:
+        client.close()
+    result = response.get("result")
+    if response.get("ok") is True and isinstance(result, dict) and result.get("ready") is True:
+        return None
+    return "mmap 控制队列未返回就绪状态"
+
+
 def main(argv: list[str] | None = None) -> int:
     """启动 daemon 并等待终止信号。"""
 
@@ -59,33 +100,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     if args.probe:
-        if not settings.inference_daemon.mmap_mailbox.enabled:
-            print(
-                "inference-daemon mmap probe failed: mmap v1 热路径未启用",
-                file=sys.stderr,
-            )
-            return 1
-        mmap_client = InferenceLocalMmapClient(
-            buffers_root=settings.local_memory.root_dir,
-            service_id=settings.inference_daemon.service_id,
-            request_timeout_seconds=5.0,
+        error = probe_inference_mailbox(
+            settings, buffers_root=settings.local_memory.root_dir,
         )
-        try:
-            mmap_response = mmap_client.request({"action": "ping"})
-        except Exception as error:  # noqa: BLE001 - CLI probe 必须稳定返回非零退出码
-            print(f"inference-daemon mmap probe failed: {error}", file=sys.stderr)
-            return 1
-        finally:
-            mmap_client.close()
-        return (
-            0
-            if mmap_response.get("ok") is True
-            and isinstance(mmap_response.get("result"), dict)
-            and mmap_response["result"].get("ready") is True
-            else 1
-        )
+        if error is None:
+            return 0
+        print(f"inference-daemon mmap probe failed: {error}", file=sys.stderr)
+        return 1
 
-    runtime = build_inference_daemon_runtime(settings)
+    with startup_phase("inference-daemon.initialize"):
+        runtime = build_inference_daemon_runtime(settings)
     if args.check:
         runtime.session_factory.engine.dispose()
         return 0
@@ -100,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
     try:
-        runtime.start()
+        with startup_phase("inference-daemon.runtime"):
+            runtime.start()
     except (MmapOwnerLockBusyError, ServiceTakeoverError) as error:
         print(
             f"inference-daemon 启动失败：{error}。"

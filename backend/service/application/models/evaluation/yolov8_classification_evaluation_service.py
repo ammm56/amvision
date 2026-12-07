@@ -9,6 +9,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import zipfile
 
+from backend.service.application.models.evaluation.task_queues import (
+    CLASSIFICATION_EVALUATION_QUEUE_NAME as CLASSIFICATION_EVALUATION_QUEUE_NAME,
+)
 from backend.service.application.datasets.formats import (
     require_supported_dataset_export_format,
 )
@@ -49,7 +52,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 
 
 CLASSIFICATION_EVALUATION_TASK_KIND = "classification-evaluation"
-CLASSIFICATION_EVALUATION_QUEUE_NAME = "classification-evaluations"
 
 
 @dataclass(frozen=True)

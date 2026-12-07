@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from queue import Empty
+from queue import Empty, SimpleQueue
 from threading import Event, Lock, RLock, Thread, current_thread
 from time import monotonic, perf_counter
 from typing import TYPE_CHECKING, Any, Iterator
@@ -316,21 +316,33 @@ class WorkflowRuntimeWorkerManager:
     def _recover_desired_runtimes_before_monitor(self) -> None:
         """按配置并行度完成一次有界启动恢复，并等待每个恢复任务结束。"""
 
-        pending = list(self._load_recoverable_desired_runtimes())
+        pending = iter(self._load_recoverable_desired_runtimes())
         max_parallel = max(
             1,
             self.settings.workflow_runtime.model_startup_parallelism,
         )
-        while pending and not self._stopping.is_set():
-            batch = pending[:max_parallel]
-            del pending[:max_parallel]
-            threads: list[Thread] = []
-            for workflow_app_runtime in batch:
+        completed: SimpleQueue[str] = SimpleQueue()
+        running: dict[str, Thread] = {}
+
+        def recover(target: WorkflowAppRuntime) -> None:
+            """一个 Runtime 恢复结束后释放并发配额。"""
+
+            try:
+                self._recover_desired_runtime(target)
+            finally:
+                completed.put(target.workflow_runtime_id)
+
+        def start_next() -> None:
+            """按待恢复顺序填补空位，略过已可用的 Runtime。"""
+
+            for workflow_app_runtime in pending:
+                if self._stopping.is_set():
+                    break
                 runtime_id = workflow_app_runtime.workflow_runtime_id
                 if self.is_runtime_available(runtime_id):
                     continue
                 recovery_thread = Thread(
-                    target=self._recover_desired_runtime,
+                    target=recover,
                     args=(workflow_app_runtime,),
                     name=f"workflow-runtime-startup-recovery-{runtime_id}",
                     daemon=True,
@@ -338,8 +350,18 @@ class WorkflowRuntimeWorkerManager:
                 with self._lock:
                     self._recovery_threads[runtime_id] = recovery_thread
                 recovery_thread.start()
-                threads.append(recovery_thread)
-            for recovery_thread in threads:
+                running[runtime_id] = recovery_thread
+                break
+
+        try:
+            for _ in range(max_parallel):
+                start_next()
+            while running:
+                runtime_id = completed.get()
+                running.pop(runtime_id).join()
+                start_next()
+        finally:
+            for recovery_thread in running.values():
                 recovery_thread.join()
 
     def stop(self, *, graceful_only: bool = False) -> None:
@@ -2397,32 +2419,13 @@ class WorkflowRuntimeWorkerManager:
 
         unit_of_work = SqlAlchemyUnitOfWork(self.session_factory.create_session())
         try:
-            desired_runtimes = unit_of_work.workflow_runtime.list_workflow_app_runtimes_by_desired_state(
-                "running"
+            return tuple(
+                runtime
+                for runtime in unit_of_work.workflow_runtime.list_recoverable_workflow_app_runtimes()
+                if not recovery_blocked(runtime)
             )
-            recoverable_runtimes: list[WorkflowAppRuntime] = []
-            for workflow_app_runtime in desired_runtimes:
-                if recovery_blocked(workflow_app_runtime):
-                    continue
-                if workflow_app_runtime.desired_revision_id is None:
-                    continue
-                desired_revision = (
-                    unit_of_work.workflow_runtime.get_workflow_runtime_revision(
-                        workflow_app_runtime.desired_revision_id
-                    )
-                )
-                if (
-                    desired_revision is not None
-                    and desired_revision.state == "active"
-                    and workflow_app_runtime.active_revision_id
-                    == desired_revision.workflow_runtime_revision_id
-                    and workflow_app_runtime.revision_generation
-                    == desired_revision.generation
-                ):
-                    recoverable_runtimes.append(workflow_app_runtime)
         finally:
             unit_of_work.close()
-        return tuple(recoverable_runtimes)
 
     def _recover_desired_runtime(
         self,

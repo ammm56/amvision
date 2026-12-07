@@ -12,43 +12,15 @@ from backend.maintenance.bootstrap import (
     BackendMaintenanceBootstrap,
     BackendMaintenanceRuntime,
 )
-from backend.maintenance.extension_pretrained_manifests import (
-    sync_extension_pretrained_manifests,
-)
-from backend.maintenance.release_assembly import (
-    ReleaseAssemblyRequest,
-    assemble_release,
-)
-from backend.maintenance.release_runtime_validation import validate_release_runtime
-from backend.maintenance.task_runtime_upgrade import (
-    VERIFY_TASK_RUNTIME_UPGRADE_COMMAND,
-    verify_task_runtime_upgrade,
-)
-from backend.maintenance.workflow_save_location_migration import (
-    WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND,
-    migrate_workflow_save_locations,
-)
-from backend.maintenance.database_migrations import (
+from backend.maintenance.commands import (
+    ANNOTATION_STORAGE_CLEANUP_COMMAND,
     DATABASE_MIGRATION_COMMAND,
-    migrate_database,
-)
-from backend.maintenance.pycache_maintenance import (
-    REBUILD_PYCACHE_COMMAND,
-    build_pycache_request,
-    rebuild_pycache,
-)
-from backend.maintenance.development_model_reset import (
     DEVELOPMENT_MODEL_RESET_COMMAND,
-    DevelopmentModelResetRequest,
-    reset_development_model_state,
-)
-from backend.maintenance.development_workflow_reset import (
     DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND,
     DEVELOPMENT_WORKFLOW_RESET_COMMAND,
-    DevelopmentWorkflowHistoryClearRequest,
-    DevelopmentWorkflowResetRequest,
-    clear_development_workflow_history,
-    reset_development_workflow_state,
+    REBUILD_PYCACHE_COMMAND,
+    VERIFY_TASK_RUNTIME_UPGRADE_COMMAND,
+    WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND,
 )
 from backend.contracts.workflows.resource_semantics import (
     WORKFLOW_RUNTIME_STORAGE_CLEANUP_COMMAND,
@@ -121,6 +93,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
             DEVELOPMENT_WORKFLOW_RESET_COMMAND,
             DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND,
             WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND,
+            ANNOTATION_STORAGE_CLEANUP_COMMAND,
             VERIFY_TASK_RUNTIME_UPGRADE_COMMAND,
         ),
         help="要执行的 maintenance 命令",
@@ -203,6 +176,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="确认写入 migrate-workflow-save-locations；省略时只输出预览",
     )
+    parser.add_argument(
+        "--confirm-cleanup",
+        action="store_true",
+        help="确认执行 cleanup-annotation-storage 删除；省略时只输出预览",
+    )
     return parser
 
 
@@ -225,6 +203,7 @@ def run_command(
     confirm_workflow_reset: bool = False,
     confirm_workflow_history_clear: bool = False,
     confirm_migration: bool = False,
+    confirm_cleanup: bool = False,
 ) -> dict[str, object]:
     """执行指定 maintenance 命令。
 
@@ -376,6 +355,10 @@ def run_command(
         }
         runtime_validation: dict[str, object] | None = None
         if layout_kind == "release":
+            from backend.maintenance.release_runtime_validation import (
+                validate_release_runtime,
+            )
+
             runtime_validation = validate_release_runtime(
                 app_root=app_root,
                 release_manifest=release_manifest,
@@ -401,6 +384,11 @@ def run_command(
             "runtime": runtime_validation,
         }
     if command == "assemble-release":
+        from backend.maintenance.release_assembly import (
+            ReleaseAssemblyRequest,
+            assemble_release,
+        )
+
         resolved_profile_id = (
             "full-windows-x64-nvidia"
             if profile_id is None or not profile_id.strip()
@@ -442,12 +430,21 @@ def run_command(
             "placeholder_dirs": [str(path) for path in result.placeholder_dirs],
         }
     if command == DATABASE_MIGRATION_COMMAND:
+        from backend.maintenance.database_migrations import migrate_database
+
         return migrate_database(backend_service_settings=backend_service_settings)
     if command == VERIFY_TASK_RUNTIME_UPGRADE_COMMAND:
+        from backend.maintenance.task_runtime_upgrade import verify_task_runtime_upgrade
+
         return verify_task_runtime_upgrade(
             backend_service_settings=backend_service_settings
         )
     if command == REBUILD_PYCACHE_COMMAND:
+        from backend.maintenance.pycache_maintenance import (
+            build_pycache_request,
+            rebuild_pycache,
+        )
+
         return rebuild_pycache(
             build_pycache_request(
                 project_source_roots=(
@@ -461,6 +458,10 @@ def run_command(
             )
         )
     if command == "sync-extension-pretrained-manifests":
+        from backend.maintenance.extension_pretrained_manifests import (
+            sync_extension_pretrained_manifests,
+        )
+
         result = sync_extension_pretrained_manifests()
         return {
             "command": command,
@@ -477,6 +478,10 @@ def run_command(
             retention_hours=retention_hours,
         )
     if command == DEVELOPMENT_MODEL_RESET_COMMAND:
+        from backend.maintenance.development_model_reset import (
+            DevelopmentModelResetRequest,
+            reset_development_model_state,
+        )
         from backend.service.settings import get_backend_service_settings
 
         return reset_development_model_state(
@@ -486,6 +491,10 @@ def run_command(
             ),
         )
     if command == DEVELOPMENT_WORKFLOW_RESET_COMMAND:
+        from backend.maintenance.development_workflow_reset import (
+            DevelopmentWorkflowResetRequest,
+            reset_development_workflow_state,
+        )
         from backend.service.settings import get_backend_service_settings
 
         return reset_development_workflow_state(
@@ -495,6 +504,10 @@ def run_command(
             ),
         )
     if command == DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND:
+        from backend.maintenance.development_workflow_reset import (
+            DevelopmentWorkflowHistoryClearRequest,
+            clear_development_workflow_history,
+        )
         from backend.service.settings import get_backend_service_settings
 
         return clear_development_workflow_history(
@@ -506,6 +519,9 @@ def run_command(
             ),
         )
     if command == WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND:
+        from backend.maintenance.workflow_save_location_migration import (
+            migrate_workflow_save_locations,
+        )
         from backend.service.infrastructure.object_store.local_dataset_storage import (
             LocalDatasetStorage,
         )
@@ -525,6 +541,17 @@ def run_command(
             "changed_nodes": result.changed_nodes,
             "changed_files": list(result.changed_files),
         }
+    if command == ANNOTATION_STORAGE_CLEANUP_COMMAND:
+        from backend.maintenance.annotation_storage_cleanup import (
+            cleanup_annotation_storage,
+        )
+
+        return cleanup_annotation_storage(
+            backend_service_settings=backend_service_settings,
+            now_iso=now_iso,
+            retention_hours=retention_hours,
+            confirm=confirm_cleanup,
+        )
     raise ValueError(f"unsupported maintenance command: {command}")
 
 
@@ -662,6 +689,7 @@ def main(argv: list[str] | None = None) -> int:
         confirm_workflow_reset=args.confirm_workflow_reset,
         confirm_workflow_history_clear=args.confirm_workflow_history_clear,
         confirm_migration=args.confirm_migration,
+        confirm_cleanup=args.confirm_cleanup,
     )
     if args.output == "text":
         print(format_text_output(payload))

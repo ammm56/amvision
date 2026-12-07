@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from uuid import uuid4
 
+from anyio import to_thread
 from fastapi import Request
 from starlette.datastructures import FormData
 
 from backend.service.application.errors import InvalidRequestError
+
+
+async def run_direct_inference[T](request: Request, execute: Callable[[], T]) -> T:
+    """在应用的同步推理限流器内执行已解析的请求。"""
+
+    return await to_thread.run_sync(
+        execute, limiter=request.app.state.direct_inference_limiter
+    )
 
 
 async def read_inference_http_payload(

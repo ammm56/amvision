@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-
 from backend.service.api.rest.v1.routes.workflows.applications import (
     workflow_applications_router,
 )
@@ -26,12 +24,14 @@ from .cloud_resource_details import cloud_resource_details_router
 from .cloud_packages import cloud_packages_router
 
 
-workflows_router = APIRouter(prefix="/workflows", tags=["workflows"])
-workflows_router.include_router(workflow_node_catalog_router)
-workflows_router.include_router(workflow_node_pack_admin_router)
-workflows_router.include_router(workflow_templates_router)
-workflows_router.include_router(workflow_applications_router)
-workflows_router.include_router(measurement_resources_router)
-workflows_router.include_router(cloud_resource_transfers_router)
-workflows_router.include_router(cloud_resource_details_router)
-workflows_router.include_router(cloud_packages_router)
+# 保留原路由顺序，由应用直接注册一次，避免大型响应契约重复构造。
+WORKFLOW_ROUTERS = (
+    workflow_node_catalog_router,
+    workflow_node_pack_admin_router,
+    workflow_templates_router,
+    workflow_applications_router,
+    measurement_resources_router,
+    cloud_resource_transfers_router,
+    cloud_resource_details_router,
+    cloud_packages_router,
+)

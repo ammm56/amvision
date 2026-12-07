@@ -69,7 +69,13 @@ def _ensure_unique_names(names: tuple[str, ...], context: str) -> None:
     - context：当前名称集合所属上下文。
     """
 
-    duplicated_names = {name for name in names if names.count(name) > 1}
+    seen: set[str] = set()
+    duplicated_names: set[str] = set()
+    for name in names:
+        if name in seen:
+            duplicated_names.add(name)
+        else:
+            seen.add(name)
     if duplicated_names:
         duplicates_text = ", ".join(sorted(duplicated_names))
         raise ValueError(f"{context} 存在重复名称: {duplicates_text}")

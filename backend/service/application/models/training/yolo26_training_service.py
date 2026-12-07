@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from backend.service.application.models.training.task_catalog import (
+    YOLO26_TRAINING_QUEUE_NAME as YOLO26_TRAINING_QUEUE_NAME,
+)
+
 from backend.service.application.models.registry.yolo26_model_service import (
     SqlAlchemyYolo26ModelService,
     Yolo26TrainingOutputRegistration,
@@ -35,7 +39,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 
 YOLO26_TRAINING_TASK_KIND = "yolo26-training"
-YOLO26_TRAINING_QUEUE_NAME = "yolo26-trainings"
 
 
 class SqlAlchemyYolo26TrainingTaskService(SqlAlchemyYoloDetectionTrainingTaskService):

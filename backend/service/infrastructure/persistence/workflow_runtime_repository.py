@@ -38,6 +38,49 @@ class SqlAlchemyWorkflowRuntimeRepository:
 
         self.session = session
 
+    def list_published_application_ids(self, project_id: str) -> set[str]:
+        """只读取指定项目存在已发布版本的应用 id，供目录筛选使用。"""
+        statement = select(WorkflowAppVersionRecord.application_id).where(
+            WorkflowAppVersionRecord.project_id == project_id,
+            WorkflowAppVersionRecord.state == "published",
+        ).distinct()
+        try:
+            return set(self.session.scalars(statement))
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError("读取应用发布状态失败") from error
+
+    def list_application_runtime_states(self, project_id: str) -> tuple[tuple[str, str], ...]:
+        """读取应用和运行状态的去重组合，不加载实例 JSON。"""
+        statement = select(
+            WorkflowAppRuntimeRecord.application_id, WorkflowAppRuntimeRecord.observed_state,
+        ).where(WorkflowAppRuntimeRecord.project_id == project_id).distinct()
+        try:
+            return tuple((row[0], row[1]) for row in self.session.execute(statement))
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError("读取应用运行状态失败") from error
+
+    def list_latest_published_app_versions(
+        self, project_id: str, application_ids: tuple[str, ...],
+    ) -> tuple[WorkflowAppVersion, ...]:
+        """一次查询取得当前页各应用的最新已发布版本，排除归档和未完成版本。"""
+        if not application_ids:
+            return ()
+        record = WorkflowAppVersionRecord
+        latest = select(
+            record.application_id, func.max(record.version_number).label("version_number"),
+        ).where(
+            record.project_id == project_id,
+            record.application_id.in_(application_ids), record.state == "published",
+        ).group_by(record.application_id).subquery()
+        statement = select(record).join(latest, (
+            (record.application_id == latest.c.application_id)
+            & (record.version_number == latest.c.version_number)
+        )).where(record.project_id == project_id, record.state == "published")
+        try:
+            return tuple(self._app_version_to_domain(row) for row in self.session.scalars(statement))
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError("读取最新发布版本失败") from error
+
     def add_workflow_app_version(
         self,
         workflow_app_version: WorkflowAppVersion,
@@ -863,6 +906,30 @@ class SqlAlchemyWorkflowRuntimeRepository:
             ) from error
         return None if record is None else self._revision_to_domain(record)
 
+    def get_workflow_runtime_revisions(
+        self, workflow_runtime_revision_ids: tuple[str, ...]
+    ) -> dict[str, WorkflowRuntimeRevision]:
+        """按 id 分批读取 revision，不缓存状态、代次和快照指纹。"""
+        identities = tuple(dict.fromkeys(workflow_runtime_revision_ids))
+        revisions: dict[str, WorkflowRuntimeRevision] = {}
+        try:
+            for offset in range(0, len(identities), 500):
+                records = self.session.scalars(
+                    select(WorkflowRuntimeRevisionRecord).where(
+                        WorkflowRuntimeRevisionRecord.workflow_runtime_revision_id.in_(
+                            identities[offset:offset + 500]
+                        )
+                    )
+                )
+                for record in records:
+                    revisions[record.workflow_runtime_revision_id] = self._revision_to_domain(record)
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "批量读取 WorkflowRuntimeRevision 失败",
+                details={"error_type": error.__class__.__name__},
+            ) from error
+        return revisions
+
     def get_visible_workflow_runtime_revision(
         self,
         workflow_runtime_id: str,
@@ -1237,6 +1304,38 @@ class SqlAlchemyWorkflowRuntimeRepository:
         except SQLAlchemyError as error:
             raise PersistenceOperationError(
                 "按期望状态列出 WorkflowAppRuntime 失败",
+                details={"error_type": error.__class__.__name__},
+            ) from error
+        return tuple(self._runtime_to_domain(record) for record in records)
+
+    def list_recoverable_workflow_app_runtimes(self) -> tuple[WorkflowAppRuntime, ...]:
+        """一次读取恢复候选，避免每轮监控按实例逐项读取 revision。"""
+
+        statement = (
+            select(WorkflowAppRuntimeRecord)
+            .join(
+                WorkflowRuntimeRevisionRecord,
+                WorkflowAppRuntimeRecord.desired_revision_id
+                == WorkflowRuntimeRevisionRecord.workflow_runtime_revision_id,
+            )
+            .where(
+                WorkflowAppRuntimeRecord.desired_state == "running",
+                WorkflowRuntimeRevisionRecord.state == "active",
+                WorkflowAppRuntimeRecord.active_revision_id
+                == WorkflowRuntimeRevisionRecord.workflow_runtime_revision_id,
+                WorkflowAppRuntimeRecord.revision_generation
+                == WorkflowRuntimeRevisionRecord.generation,
+            )
+            .order_by(
+                WorkflowAppRuntimeRecord.updated_at.asc(),
+                WorkflowAppRuntimeRecord.workflow_runtime_id.asc(),
+            )
+        )
+        try:
+            records = self.session.execute(statement).scalars().all()
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "列出可恢复 WorkflowAppRuntime 失败",
                 details={"error_type": error.__class__.__name__},
             ) from error
         return tuple(self._runtime_to_domain(record) for record in records)

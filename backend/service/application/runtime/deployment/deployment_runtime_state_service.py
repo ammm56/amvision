@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -94,17 +96,23 @@ class DeploymentRuntimeStateService:
     ) -> DeploymentRuntimeState:
         """读取状态，不存在时按升级兼容规则创建默认状态。"""
 
-        self.ensure_runtime_states(deployment_instance_id)
+        normalized_id = deployment_instance_id.strip()
+        if not normalized_id:
+            raise InvalidRequestError("deployment_instance_id 不能为空")
         unit_of_work = SqlAlchemyUnitOfWork(self.session_factory.create_session())
         try:
             state = unit_of_work.deployment_runtime_states.get_deployment_runtime_state(
-                deployment_instance_id,
+                normalized_id,
                 runtime_mode,
             )
-            assert state is not None
-            return state
         finally:
             unit_of_work.close()
+        if state is not None:
+            return state
+        for state in self.ensure_runtime_states(normalized_id):
+            if state.runtime_mode == runtime_mode:
+                return state
+        raise InvalidRequestError("不支持的 deployment runtime mode")
 
     def set_desired_state(
         self, *, deployment_instance_id: str, runtime_mode: DeploymentRuntimeMode,
@@ -154,7 +162,7 @@ class DeploymentRuntimeStateService:
                 ),
                 updated_at=now,
             )
-            if self._try_save(updated, expected_generation=current.generation):
+            if self._try_save(updated, current=current):
                 return updated
         raise PersistenceOperationError(
             "更新 Deployment runtime 期望状态发生并发冲突",
@@ -180,12 +188,36 @@ class DeploymentRuntimeStateService:
     ) -> DeploymentRuntimeState:
         """仅在 generation 仍匹配时写入 controller 观测状态。"""
 
-        current = self.get_runtime_state(
+        return self._record_observation(
             deployment_instance_id=deployment_instance_id,
             runtime_mode=runtime_mode,
+            generation=generation,
+            build_state=partial(
+                self._build_observed_state,
+                observed_state=observed_state,
+                process_id=process_id,
+                restart_count=restart_count,
+                last_error_message=last_error_message,
+                last_error_code=last_error_code,
+                next_restart_at=next_restart_at,
+                consecutive_failure_count=consecutive_failure_count,
+            ),
         )
-        if current.generation != generation:
-            return current
+
+    @staticmethod
+    def _build_observed_state(
+        current: DeploymentRuntimeState,
+        *,
+        observed_state: DeploymentRuntimeObservedState,
+        process_id: int | None,
+        restart_count: int,
+        last_error_message: str | None = None,
+        last_error_code: str | None = None,
+        next_restart_at: str | None = None,
+        consecutive_failure_count: int | None = None,
+    ) -> DeploymentRuntimeState:
+        """按当前行计算观测状态、时间和累计次数。"""
+
         now = _now_isoformat()
         successful = observed_state == "running"
         stopped = observed_state == "stopped"
@@ -203,7 +235,7 @@ class DeploymentRuntimeStateService:
             current.observed_state != "stopped"
             or current.last_stopped_at is None
         )
-        updated = replace(
+        return replace(
             current,
             observed_state=observed_state,
             process_id=process_id,
@@ -231,12 +263,38 @@ class DeploymentRuntimeStateService:
             last_error_message=last_error_message,
             updated_at=now,
         )
-        if self._try_save(updated, expected_generation=generation):
-            return updated
-        return self.get_runtime_state(
+
+    def _record_observation(
+        self,
+        *,
+        deployment_instance_id: str,
+        runtime_mode: DeploymentRuntimeMode,
+        generation: int,
+        build_state: Callable[[DeploymentRuntimeState], DeploymentRuntimeState],
+    ) -> DeploymentRuntimeState:
+        """在近期状态上计算观测结果，最多重试两次同代竞争。"""
+
+        current = self.get_runtime_state(
             deployment_instance_id=deployment_instance_id,
             runtime_mode=runtime_mode,
         )
+        for _ in range(3):
+            if current.generation != generation:
+                break
+            updated = build_state(current)
+            with self.session_factory.create_session() as session:
+                unit_of_work = SqlAlchemyUnitOfWork(session)
+                saved = unit_of_work.deployment_runtime_states.try_save_deployment_runtime_observation(
+                    updated, expected_updated_at=current.updated_at,
+                )
+                if saved:
+                    unit_of_work.commit()
+                    return updated
+            current = self.get_runtime_state(
+                deployment_instance_id=deployment_instance_id,
+                runtime_mode=runtime_mode,
+            )
+        return current
 
     def list_desired_running_states(self) -> tuple[DeploymentRuntimeState, ...]:
         """列出需要由 controller 恢复的全部 runtime state。"""
@@ -279,34 +337,26 @@ class DeploymentRuntimeStateService:
             observed_state = "running"
         else:
             observed_state = "stopped"
-        current = self.get_runtime_state(
-            deployment_instance_id=deployment_instance_id,
-            runtime_mode=runtime_mode,
-        )
-        consecutive_failures = (
-            current.consecutive_failure_count + 1
-            if observed_state == "failed"
-            else current.consecutive_failure_count
-        )
-        reported_restart_count = max(
-            0,
-            int(getattr(process_status, "restart_count", 0)),
-        )
-        effective_restart_count = (
-            max(current.restart_count, reported_restart_count)
-            if restart_count is None
-            else max(0, int(restart_count))
-        )
-        return self.record_observed_state(
+        reported_restart_count = int(getattr(process_status, "restart_count", 0)) if restart_count is None else restart_count
+
+        def build_state(current: DeploymentRuntimeState) -> DeploymentRuntimeState:
+            """根据本次比较读取的行累计失败次数。"""
+
+            return self._build_observed_state(
+                current,
+                observed_state=observed_state,
+                process_id=getattr(process_status, "process_id", None),
+                restart_count=reported_restart_count,
+                last_error_message=getattr(process_status, "last_error", None),
+                last_error_code="deployment_process_failed" if observed_state == "failed" else None,
+                consecutive_failure_count=current.consecutive_failure_count + 1 if observed_state == "failed" else None,
+            )
+
+        return self._record_observation(
             deployment_instance_id=deployment_instance_id,
             runtime_mode=runtime_mode,
             generation=generation,
-            observed_state=observed_state,
-            process_id=getattr(process_status, "process_id", None),
-            restart_count=effective_restart_count,
-            last_error_message=getattr(process_status, "last_error", None),
-            last_error_code=("deployment_process_failed" if observed_state == "failed" else None),
-            consecutive_failure_count=consecutive_failures,
+            build_state=build_state,
         )
 
     def try_claim(
@@ -348,7 +398,7 @@ class DeploymentRuntimeStateService:
         self,
         state: DeploymentRuntimeState,
         *,
-        expected_generation: int,
+        current: DeploymentRuntimeState,
     ) -> bool:
         """在独立短事务中按 generation 原子保存状态。"""
 
@@ -356,7 +406,8 @@ class DeploymentRuntimeStateService:
         try:
             saved = unit_of_work.deployment_runtime_states.try_save_deployment_runtime_state(
                 state,
-                expected_generation=expected_generation,
+                expected_generation=current.generation,
+                expected_updated_at=current.updated_at,
             )
             unit_of_work.commit()
             return saved

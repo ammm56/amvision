@@ -5,13 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from backend.maintenance.commands import (
+    WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND as WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND,
+)
 from backend.service.application.errors import InvalidRequestError
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
 
-
-WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND = "migrate-workflow-save-locations"
 _OLD_PARAMETER_NAMES = ("output_dir", "output_object_key")
 _NODE_OLD_PARAMETER_NAMES = {
     "core.output.json-save-local": ("local_path",),

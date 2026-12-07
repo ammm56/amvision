@@ -100,6 +100,7 @@ from backend.service.application.workflows.runtime.invokes import (
     WorkflowRuntimeInvokeRequest,
     WorkflowRuntimeSyncInvokeResult,
     normalize_runtime_invoke_request,
+    require_runtime_preconditions,
 )
 from backend.service.application.workflows.runtime.metadata import (
     build_compact_node_timings as _build_compact_node_timings,
@@ -1507,6 +1508,9 @@ class WorkflowRuntimeService:
         active_revision = self._require_active_runtime_revision(workflow_app_runtime)
         execution_policy = self._load_runtime_execution_policy(workflow_app_runtime)
         normalized_request = normalize_runtime_invoke_request(request)
+        require_runtime_preconditions(
+            normalized_request, active_revision, worker_instance_id=workflow_app_runtime.worker_instance_id
+        )
         metadata = _build_runtime_default_execution_metadata(workflow_app_runtime)
         metadata.update(dict(normalized_request.execution_metadata or {}))
         metadata.setdefault("trigger_source", "async-invoke")
@@ -1989,6 +1993,9 @@ class WorkflowRuntimeService:
         active_revision = self._require_active_runtime_revision(workflow_app_runtime)
         execution_policy = self._load_runtime_execution_policy(workflow_app_runtime)
         normalized_request = normalize_runtime_invoke_request(request)
+        require_runtime_preconditions(
+            normalized_request, active_revision, worker_instance_id=workflow_app_runtime.worker_instance_id
+        )
         now = _now_isoformat()
         execution_metadata = _build_runtime_default_execution_metadata(
             workflow_app_runtime

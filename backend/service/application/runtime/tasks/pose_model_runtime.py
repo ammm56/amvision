@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
+from backend.runtime.lazy_exports import resolve_export as _resolve_export
+
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.model_type_support import (
     normalize_optional_platform_model_type,
@@ -12,24 +14,6 @@ from backend.service.application.model_type_support import (
 from backend.service.application.runtime.contracts.pose.prediction import (
     PosePredictionExecutionResult,
     PosePredictionRequest,
-)
-from backend.service.application.runtime.predictors.yolo11.pose import (
-    OnnxRuntimeYolo11PoseRuntimeSession,
-    OpenVINOYolo11PoseRuntimeSession,
-    PyTorchYolo11PoseRuntimeSession,
-    TensorRTYolo11PoseRuntimeSession,
-)
-from backend.service.application.runtime.predictors.yolo26.pose import (
-    OnnxRuntimeYolo26PoseRuntimeSession,
-    OpenVINOYolo26PoseRuntimeSession,
-    PyTorchYolo26PoseRuntimeSession,
-    TensorRTYolo26PoseRuntimeSession,
-)
-from backend.service.application.runtime.predictors.yolov8.pose import (
-    OnnxRuntimeYoloV8PoseRuntimeSession,
-    OpenVINOYoloV8PoseRuntimeSession,
-    PyTorchYoloV8PoseRuntimeSession,
-    TensorRTYoloV8PoseRuntimeSession,
 )
 from backend.service.application.runtime.targets.runtime_target import (
     RuntimeTargetSnapshot,
@@ -128,21 +112,21 @@ def _load_yolov8_pose_session(
     runtime_configuration: DeploymentRuntimeConfiguration,
 ):
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYoloV8PoseRuntimeSession.load(
+        return _resolve_session_class("PyTorchYoloV8PoseRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYoloV8PoseRuntimeSession.load(
+        return _resolve_session_class("OnnxRuntimeYoloV8PoseRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYoloV8PoseRuntimeSession.load(
+        return _resolve_session_class("OpenVINOYoloV8PoseRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYoloV8PoseRuntimeSession.load(
+        return _resolve_session_class("TensorRTYoloV8PoseRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -158,21 +142,21 @@ def _load_yolo11_pose_session(
     runtime_configuration: DeploymentRuntimeConfiguration,
 ):
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYolo11PoseRuntimeSession.load(
+        return _resolve_session_class("PyTorchYolo11PoseRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYolo11PoseRuntimeSession.load(
+        return _resolve_session_class("OnnxRuntimeYolo11PoseRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYolo11PoseRuntimeSession.load(
+        return _resolve_session_class("OpenVINOYolo11PoseRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYolo11PoseRuntimeSession.load(
+        return _resolve_session_class("TensorRTYolo11PoseRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -188,21 +172,21 @@ def _load_yolo26_pose_session(
     runtime_configuration: DeploymentRuntimeConfiguration,
 ):
     if runtime_target.runtime_backend == "pytorch":
-        return PyTorchYolo26PoseRuntimeSession.load(
+        return _resolve_session_class("PyTorchYolo26PoseRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "onnxruntime":
-        return OnnxRuntimeYolo26PoseRuntimeSession.load(
+        return _resolve_session_class("OnnxRuntimeYolo26PoseRuntimeSession").load(
             dataset_storage=dataset_storage, runtime_target=runtime_target
         )
     if runtime_target.runtime_backend == "openvino":
-        return OpenVINOYolo26PoseRuntimeSession.load(
+        return _resolve_session_class("OpenVINOYolo26PoseRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
         )
     if runtime_target.runtime_backend == "tensorrt":
-        return TensorRTYolo26PoseRuntimeSession.load(
+        return _resolve_session_class("TensorRTYolo26PoseRuntimeSession").load(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             **build_tensorrt_session_load_options(runtime_configuration),
@@ -214,3 +198,70 @@ def _load_yolo26_pose_session(
 
 def _normalize_model_type(model_type: str | None) -> str | None:
     return normalize_optional_platform_model_type(model_type)
+
+
+_SESSION_EXPORTS = {
+    "OnnxRuntimeYolo11PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.pose",
+        "OnnxRuntimeYolo11PoseRuntimeSession",
+    ),
+    "OpenVINOYolo11PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.pose",
+        "OpenVINOYolo11PoseRuntimeSession",
+    ),
+    "PyTorchYolo11PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.pose",
+        "PyTorchYolo11PoseRuntimeSession",
+    ),
+    "TensorRTYolo11PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo11.pose",
+        "TensorRTYolo11PoseRuntimeSession",
+    ),
+    "OnnxRuntimeYolo26PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.pose",
+        "OnnxRuntimeYolo26PoseRuntimeSession",
+    ),
+    "OpenVINOYolo26PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.pose",
+        "OpenVINOYolo26PoseRuntimeSession",
+    ),
+    "PyTorchYolo26PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.pose",
+        "PyTorchYolo26PoseRuntimeSession",
+    ),
+    "TensorRTYolo26PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolo26.pose",
+        "TensorRTYolo26PoseRuntimeSession",
+    ),
+    "OnnxRuntimeYoloV8PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.pose",
+        "OnnxRuntimeYoloV8PoseRuntimeSession",
+    ),
+    "OpenVINOYoloV8PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.pose",
+        "OpenVINOYoloV8PoseRuntimeSession",
+    ),
+    "PyTorchYoloV8PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.pose",
+        "PyTorchYoloV8PoseRuntimeSession",
+    ),
+    "TensorRTYoloV8PoseRuntimeSession": (
+        "backend.service.application.runtime.predictors.yolov8.pose",
+        "TensorRTYoloV8PoseRuntimeSession",
+    ),
+}
+
+
+def _resolve_session_class(name: str):
+    """只加载所选 backend 的 session 类，同时允许调用方替换已导出的类。"""
+    return _resolve_export(name, _SESSION_EXPORTS, globals())
+
+
+def __getattr__(name: str):
+    """兼容原模块直接导出的 session 类，不在加载注册表时提前导入。"""
+    return _resolve_session_class(name)
+
+
+def __dir__():
+    """无需导入 session 实现也可发现原有公开类。"""
+    return sorted(set(globals()) | set(_SESSION_EXPORTS))

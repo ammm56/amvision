@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from backend.service.domain.tasks.task_records import TaskAttempt, TaskEvent, TaskRecord
+from backend.service.domain.tasks.task_query import TaskListFilters, TaskListItem
 
 
 class TaskRepository(Protocol):
@@ -112,6 +113,25 @@ class TaskRepository(Protocol):
         返回：
         - 当前 Project 下的 TaskRecord 列表。
         """
+
+        ...
+
+    def query_tasks(
+        self, filters: TaskListFilters, *, offset: int = 0, limit: int | None = 100,
+    ) -> tuple[TaskRecord, ...]:
+        """按授权项目和筛选条件查询，按创建时间、任务 id 降序返回指定窗口。"""
+
+        ...
+
+    def count_tasks(self, filters: TaskListFilters) -> int:
+        """返回筛选后的任务总数，不构造任务对象。"""
+
+        ...
+
+    def query_task_summaries(
+        self, filters: TaskListFilters, *, offset: int = 0, limit: int = 100,
+    ) -> tuple[TaskListItem, ...]:
+        """按相同授权筛选和分页返回列表专用字段，不读取执行详情负载。"""
 
         ...
 

@@ -371,7 +371,7 @@ class MmapMailboxServer:
         if observed_now_ns <= 0:
             raise ValueError("Mailbox sweep now_ns 必须大于 0")
         indexes = (
-            range(self.profile.descriptor_count)
+            self._sweep_candidates()
             if descriptor_indexes is None
             else dict.fromkeys(descriptor_indexes)
         )
@@ -779,6 +779,25 @@ class MmapMailboxServer:
         self._page_pool.reset_all()
         finish_owner_initialization(view)
         view.flush()
+
+    def _sweep_candidates(self) -> tuple[int, ...] | range:
+        """只为非空槽解包完整 header；状态快照不替代终态锁内校验。"""
+
+        view = self._require_view()
+        start = self.layout.descriptor_region_offset
+        stride = self.layout.descriptor_stride_bytes
+        end = start + self.profile.descriptor_count * stride
+        states = view[start:end:stride]
+        # 高占用时直接沿用全槽扫描，避免为几乎相同的候选构造稀疏索引。
+        if states.count(0) <= self.profile.descriptor_count // 2:
+            return range(self.profile.descriptor_count)
+        # v1 有效状态仅使用 uint32 的低字节。高位异常时保留全量扫描，
+        # 避免把低字节为零的损坏状态误判为空槽，漏掉旧 epoch 回收。
+        if any(view[start + byte : end : stride].strip(b"\x00") for byte in (1, 2, 3)):
+            return range(self.profile.descriptor_count)
+        if not states.strip(b"\x00"):
+            return ()
+        return tuple(index for index, state in enumerate(states) if state)
 
     def _claim_one_request(self) -> tuple[MailboxRequestContext, bytes] | None:
         """公平扫描并 claim 一条已完整发布的 REQUEST。"""

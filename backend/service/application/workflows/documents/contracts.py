@@ -100,6 +100,7 @@ class WorkflowApplicationDocument:
     - application：流程应用内容。
     - validation_summary：流程应用校验摘要。
     - resource_summary：资源 sidecar 摘要。
+    - template_document：本次读取并校验的模板快照；不跨请求缓存。
     """
 
     project_id: str
@@ -107,6 +108,7 @@ class WorkflowApplicationDocument:
     application: FlowApplication
     validation_summary: WorkflowApplicationValidationSummary
     resource_summary: WorkflowStoredResourceSummary
+    template_document: WorkflowTemplateDocument | None = None
 
 
 @dataclass(frozen=True)

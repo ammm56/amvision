@@ -1,28 +1,12 @@
 """计量资源服务的点云 blob 流式操作；不建立第二个资源服务。"""
 
-from dataclasses import dataclass
 from hashlib import sha256
 from typing import BinaryIO, Callable
 
 from backend.contracts.workflows.point_cloud_assets import ArrayCloudAsset, CloudBlob
 from backend.service.application.errors import InvalidRequestError
-
-
-@dataclass(frozen=True, kw_only=True)
-class CloudAssetPolicy:
-    """管理面显式大小与工作块预算；没有生产缺省值。"""
-
-    max_asset_bytes: int
-    max_archive_bytes: int
-    chunk_bytes: int
-
-    def __post_init__(self):
-        """拒绝布尔、无限容量和大于预算的读取块。"""
-        values = (self.max_asset_bytes, self.max_archive_bytes, self.chunk_bytes)
-        if any(type(v) is not int or v <= 0 for v in values) or self.chunk_bytes > min(
-            values[:2]
-        ):
-            raise ValueError("点云资产策略必须是显式正整数且读取块不能超过容量")
+# 保留旧导入路径，配置层直接依赖纯策略，不加载资源数据模型。
+from backend.service.application.workflows.point_cloud.policy import CloudAssetPolicy
 
 
 class CheckedBlobStream:

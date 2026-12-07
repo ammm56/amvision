@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
-from threading import Event
+from threading import Event, local
 from typing import Callable, Protocol
 
 
@@ -18,6 +19,26 @@ class BackgroundTaskConsumer(Protocol):
         - 当实际处理了一条任务时返回 True；否则返回 False。
         """
 
+        ...
+
+
+class TaskQueueWakeup(Protocol):
+    """定义可丢失的任务到达提示；超时后仍使用原消费者扫描。"""
+
+    def start(self) -> None:
+        """启动通知资源。"""
+        ...
+
+    def stop(self) -> None:
+        """释放通知资源并唤醒等待者。"""
+        ...
+
+    def snapshot(self) -> int:
+        """读取当前通知代数。"""
+        ...
+
+    def wait(self, generation: int, timeout: float) -> None:
+        """在给定代数之后等待下一次通知或轮询超时。"""
         ...
 
 
@@ -42,16 +63,21 @@ class BackgroundTaskManager:
         *,
         consumers: tuple[BackgroundTaskConsumer, ...],
         config: BackgroundTaskManagerConfig,
+        queue_wakeup: TaskQueueWakeup | None = None,
     ) -> None:
         """初始化后台任务管理器。
 
         参数：
         - consumers：要调度的后台任务消费者列表。
         - config：后台任务管理配置。
+        - queue_wakeup：可选的队列变化通知，失败或丢失时仍按原周期领取。
         """
 
         self.consumers = consumers
         self.config = config
+        self.queue_wakeup = queue_wakeup
+        # 每个常驻执行槽独立轮转，避免繁忙的首个消费者饿死后续队列。
+        self._consumer_cursor = local()
 
     def run_available_tasks(self) -> int:
         """并发处理当前可领取的任务。
@@ -83,7 +109,14 @@ class BackgroundTaskManager:
 
         event = stop_event or Event()
         max_workers = max(1, self.config.max_concurrent_tasks)
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        with ExitStack() as stack:
+            executor = stack.enter_context(ThreadPoolExecutor(max_workers=max_workers))
+            # LIFO 保证先停止执行槽和监听，再等待 executor；构造 future 失败也能清理。
+            if self.queue_wakeup is not None:
+                stack.callback(self.queue_wakeup.stop)
+            stack.callback(event.set)
+            if self.queue_wakeup is not None:
+                self.queue_wakeup.start()
             futures = [
                 executor.submit(self._run_worker_loop, event)
                 for _ in range(max_workers)
@@ -113,7 +146,12 @@ class BackgroundTaskManager:
         - 当某个消费者实际处理了一条任务时返回 True；否则返回 False。
         """
 
-        for consumer in self.consumers:
+        count = len(self.consumers)
+        start = getattr(self._consumer_cursor, "index", 0)
+        for offset in range(count):
+            index = (start + offset) % count
+            self._consumer_cursor.index = (index + 1) % count
+            consumer = self.consumers[index]
             if consumer.run_once():
                 return True
 
@@ -129,6 +167,11 @@ class BackgroundTaskManager:
         """
 
         while not stop_event.is_set():
+            generation = self.queue_wakeup.snapshot() if self.queue_wakeup is not None else 0
             processed = self._run_next_available_task()
             if not processed:
-                stop_event.wait(max(0.1, self.config.poll_interval_seconds))
+                timeout = max(0.1, self.config.poll_interval_seconds)
+                if self.queue_wakeup is not None:
+                    self.queue_wakeup.wait(generation, timeout)
+                else:
+                    stop_event.wait(timeout)

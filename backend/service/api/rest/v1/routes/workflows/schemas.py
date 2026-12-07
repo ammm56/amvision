@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from backend.contracts.nodes import NodePackManifest
+from backend.contracts.workflows import WorkflowAppRuntimeContract
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
     NodeDefinition,
@@ -483,3 +484,12 @@ class WorkflowApplicationSummaryResponse(BaseModel):
     output_binding_ids: list[str] = Field(
         default_factory=list, description="输出绑定 id 列表"
     )
+
+
+class WorkflowApplicationCatalogItemResponse(BaseModel):
+    """应用目录行；实例不重复附带应用和模板摘要。"""
+
+    application: WorkflowApplicationSummaryResponse = Field(description="应用摘要")
+    runtimes: list[WorkflowAppRuntimeContract] = Field(description="该应用全部关联实例")
+    latest_version: WorkflowAppVersionResponse | None = Field(description="最新已发布版本")
+    trigger_count: int = Field(description="关联实例的触发入口总数")

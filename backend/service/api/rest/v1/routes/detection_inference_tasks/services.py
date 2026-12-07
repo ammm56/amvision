@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from functools import partial
 from time import perf_counter
 
 from fastapi import Request
+from starlette.concurrency import run_in_threadpool
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal
 from backend.service.api.rest.v1.routes.task_deployments.runtime_controls import (
@@ -30,6 +32,7 @@ from backend.service.api.rest.v1.routes.detection_inference_tasks.schemas import
     DetectionDirectInferenceRequestBody,
     DetectionInferenceTaskCreateRequestBody,
 )
+from backend.service.api.rest.v1.routes.task_inference.requests import run_direct_inference
 from backend.service.application.deployments.detection_deployment_service import (
     SqlAlchemyDetectionDeploymentService,
 )
@@ -39,6 +42,7 @@ from backend.service.application.models.inference.detection_async_inference_gate
 )
 from backend.service.application.models.inference.detection_inference_payloads import (
     DETECTION_INFERENCE_INPUT_TRANSPORT_STORAGE,
+    DetectionInferenceInputSource,
     attach_detection_inference_serialize_timing,
     build_detection_inference_payload,
     build_detection_prediction_request,
@@ -83,6 +87,36 @@ async def submit_detection_inference_task_from_request(
             "当前主体无权访问该 Project",
             details={"project_id": body.project_id},
         )
+    return await run_in_threadpool(
+        partial(
+            _submit_detection_inference_task,
+            body=body,
+            input_source=input_source,
+            request_id=resolve_detection_http_request_id(request, prefix="inference-task-submit"),
+            async_inference_owner_id=read_detection_async_inference_service_id(request),
+            principal=principal,
+            session_factory=session_factory,
+            dataset_storage=dataset_storage,
+            deployment_process_supervisor=deployment_process_supervisor,
+            gateway_dispatcher_registry=gateway_dispatcher_registry,
+        ),
+    )
+
+
+def _submit_detection_inference_task(
+    *,
+    body: DetectionInferenceTaskCreateRequestBody,
+    input_source: DetectionInferenceInputSource,
+    request_id: str,
+    async_inference_owner_id: str,
+    principal: AuthenticatedPrincipal,
+    session_factory: SessionFactory,
+    dataset_storage: LocalDatasetStorage,
+    deployment_process_supervisor: DeploymentProcessSupervisor,
+    gateway_dispatcher_registry: DetectionAsyncInferenceGatewayDispatcherRegistry,
+) -> DetectionInferenceTaskSubmissionResponse:
+    """在线程池中完成部署检查、输入落盘与任务提交，避免阻塞 HTTP 事件循环。"""
+
     deployment_service = build_detection_deployment_service(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
@@ -105,7 +139,7 @@ async def submit_detection_inference_task_from_request(
     )
     normalized_input = normalize_detection_inference_input(
         dataset_storage=dataset_storage,
-        request_id=resolve_detection_http_request_id(request, prefix="inference-task-submit"),
+        request_id=request_id,
         source=input_source,
         input_transport_mode=body.input_transport_mode,
         expected_project_id=body.project_id,
@@ -126,7 +160,7 @@ async def submit_detection_inference_task_from_request(
             input_source_kind=normalized_input.input_source_kind,
             input_transport_mode=normalized_input.input_transport_mode,
             input_image_bytes=normalized_input.input_image_bytes,
-            async_inference_owner_id=read_detection_async_inference_service_id(request),
+            async_inference_owner_id=async_inference_owner_id,
             score_threshold=body.score_threshold,
             save_result_image=body.save_result_image,
             return_preview_image_base64=body.return_preview_image_base64,
@@ -168,33 +202,60 @@ async def infer_detection_deployment_instance_from_request(
             "同步推理请求不合法",
             details={"error": str(error)},
         ) from error
+    request_id = resolve_detection_http_request_id(request, prefix="direct-inference")
+    return await run_direct_inference(
+        request,
+        partial(
+            _execute_detection_direct_inference,
+            deployment_instance_id=deployment_instance_id,
+            request_id=request_id,
+            principal=principal,
+            session_factory=session_factory,
+            dataset_storage=dataset_storage,
+            deployment_process_supervisor=deployment_process_supervisor,
+            body=body,
+            input_source=input_source,
+        ),
+    )
+
+
+def _execute_detection_direct_inference(
+    *,
+    deployment_instance_id: str,
+    request_id: str,
+    principal: AuthenticatedPrincipal,
+    session_factory: SessionFactory,
+    dataset_storage: LocalDatasetStorage,
+    deployment_process_supervisor: DeploymentProcessSupervisor,
+    body: DetectionDirectInferenceRequestBody,
+    input_source: DetectionInferenceInputSource,
+) -> DetectionInferencePayloadResponse:
+    """在工作线程中检查部署、执行推理并构造结果。"""
+
     deployment_service = build_detection_deployment_service(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
     )
-    deployment_view = deployment_service.get_visible_deployment_instance(
+    deployment, process_config = deployment_service.resolve_visible_process_context(
         deployment_instance_id,
         visible_project_ids=principal.project_ids,
     )
-    process_config = deployment_service.resolve_process_config(deployment_instance_id)
     ensure_requested_model_type_matches(
         requested_model_type=body.model_type,
         resolved_model_type=process_config.runtime_target.model_type,
         deployment_instance_id=deployment_instance_id,
     )
-    deployment_process_supervisor.ensure_deployment(process_config)
     require_running_detection_deployment_process(
         deployment_process_supervisor=deployment_process_supervisor,
         process_config=process_config,
         runtime_mode="sync",
     )
-    request_id = resolve_detection_http_request_id(request, prefix="direct-inference")
     normalized_input = normalize_detection_inference_input(
         dataset_storage=dataset_storage,
         request_id=request_id,
         source=input_source,
         input_transport_mode=body.input_transport_mode,
-        expected_project_id=deployment_view.project_id,
+        expected_project_id=deployment.project_id,
     )
     prediction_request = build_detection_prediction_request(
         normalized_input=normalized_input,

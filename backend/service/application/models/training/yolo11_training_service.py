@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from backend.service.application.models.training.task_catalog import (
+    YOLO11_TRAINING_QUEUE_NAME as YOLO11_TRAINING_QUEUE_NAME,
+)
+
 from backend.service.application.models.registry.yolo11_model_service import (
     SqlAlchemyYolo11ModelService,
     Yolo11TrainingOutputRegistration,
@@ -31,7 +35,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 
 YOLO11_TRAINING_TASK_KIND = "yolo11-training"
-YOLO11_TRAINING_QUEUE_NAME = "yolo11-trainings"
 
 
 @dataclass(frozen=True)

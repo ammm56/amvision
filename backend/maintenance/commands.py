@@ -1,0 +1,10 @@
+"""维护命令的稳定名称；参数解析不导入具体操作实现。"""
+
+DATABASE_MIGRATION_COMMAND = "migrate-database"
+VERIFY_TASK_RUNTIME_UPGRADE_COMMAND = "verify-task-runtime-upgrade"
+REBUILD_PYCACHE_COMMAND = "rebuild-pycache"
+DEVELOPMENT_MODEL_RESET_COMMAND = "reset-development-model-state"
+DEVELOPMENT_WORKFLOW_RESET_COMMAND = "reset-development-workflow-state"
+DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND = "clear-development-workflow-history"
+WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND = "migrate-workflow-save-locations"
+ANNOTATION_STORAGE_CLEANUP_COMMAND = "cleanup-annotation-storage"

@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from time import time
+from time import monotonic, time
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from backend.service.application.errors import PersistenceOperationError
@@ -21,6 +23,9 @@ from backend.service.infrastructure.filesystem.atomic_files import (
     replace_path_with_retry,
 )
 from backend.service.infrastructure.filesystem.shared_files import open_shared_read
+
+if TYPE_CHECKING:
+    from backend.service.infrastructure.queue.task_wakeup import LocalTaskQueueWakeup
 
 _CLAIM_TRANSITION_RECOVERY_GRACE_SECONDS = 30.0
 
@@ -60,6 +65,10 @@ class LocalFileQueueBackend:
         self.root_dir = Path(settings.root_dir).resolve()
         self.root_dir.mkdir(parents=True, exist_ok=True)
         self._claim_lock = Lock()
+        self._task_wakeup: LocalTaskQueueWakeup | None = None
+        # 租约维护按队列限频；独立锁避免扫描期间多个领取线程重复维护。
+        self._recovery_lock = Lock()
+        self._recovery_deadlines: dict[str, float] = {}
 
     def enqueue(
         self,
@@ -187,6 +196,19 @@ class LocalFileQueueBackend:
             ) from error
         return hashlib.sha256(serialized_payload.encode("utf-8")).hexdigest()
 
+    def create_task_wakeup(self) -> LocalTaskQueueWakeup:
+        """由 Worker 装配可选通知器；API 和普通队列客户端不自动启动监听。"""
+        from backend.service.infrastructure.queue.task_wakeup import LocalTaskQueueWakeup
+
+        if self._task_wakeup is None:
+            self._task_wakeup = LocalTaskQueueWakeup(self.root_dir)
+        return self._task_wakeup
+
+    def register_task_consumer_queue(self, queue_name: str) -> None:
+        """仅由持久 Task 领取装饰器订阅固定消费队列。"""
+        if self._task_wakeup is not None:
+            self._task_wakeup.register_queue(queue_name)
+
     def claim_next(self, *, queue_name: str, worker_id: str) -> QueueMessage | None:
         """领取指定队列中的下一条任务。
 
@@ -198,11 +220,12 @@ class LocalFileQueueBackend:
         - 已领取的队列消息；没有待处理任务时返回 None。
         """
 
-        self.recover_expired_leases(queue_name=queue_name)
-        pending_dir = self._get_state_dir(queue_name, "pending")
-        leased_dir = self._get_state_dir(queue_name, "leased")
+        self._recover_leases_if_due(queue_name=queue_name)
+        pending_dir = self._get_state_dir(queue_name, "pending", create=False)
+        leased_dir = self._get_state_dir(queue_name, "leased", create=False)
         with self._claim_lock:
             for task_path in sorted(pending_dir.glob("*.json")):
+                leased_dir.mkdir(parents=True, exist_ok=True)
                 leased_path = leased_dir / task_path.name
                 try:
                     self._replace_path(task_path, leased_path)
@@ -235,6 +258,21 @@ class LocalFileQueueBackend:
 
         return None
 
+    def _recover_leases_if_due(self, *, queue_name: str) -> None:
+        """合并高频领取中的租约扫描，最多延后一秒；显式恢复仍立即执行。"""
+        queue_name = self._normalize_path_component(queue_name, field_name="queue_name")
+        with self._recovery_lock:
+            now = monotonic()
+            if now < self._recovery_deadlines.get(queue_name, 0):
+                return
+            self.recover_expired_leases(queue_name=queue_name)
+            # 短租约同步缩短维护周期，一次性响应队列不累积无界状态。
+            interval = min(1.0, max(0.05, self.settings.lease_timeout_seconds / 2))
+            self._recovery_deadlines.pop(queue_name, None)
+            self._recovery_deadlines[queue_name] = monotonic() + interval
+            if len(self._recovery_deadlines) > 256:
+                del self._recovery_deadlines[next(iter(self._recovery_deadlines))]
+
     def recover_expired_leases(
         self,
         *,
@@ -254,8 +292,8 @@ class LocalFileQueueBackend:
         timeout_seconds = max(
             0.1, float(lease_timeout_seconds or self.settings.lease_timeout_seconds)
         )
-        leased_dir = self._get_state_dir(queue_name, "leased")
-        pending_dir = self._get_state_dir(queue_name, "pending")
+        leased_dir = self._get_state_dir(queue_name, "leased", create=False)
+        pending_dir = self._get_state_dir(queue_name, "pending", create=False)
         recovered_count = 0
         with self._claim_lock:
             for task_path in sorted(leased_dir.glob("*.json")):
@@ -277,6 +315,7 @@ class LocalFileQueueBackend:
                     queue_task, timeout_seconds=timeout_seconds
                 ):
                     continue
+                pending_dir.mkdir(parents=True, exist_ok=True)
                 pending_path = pending_dir / task_path.name
                 recovered_task = self._build_recovered_task(queue_task)
                 try:
@@ -646,7 +685,7 @@ class LocalFileQueueBackend:
             field_name="task_id",
         )
         for state_name in ("pending", "leased", "completed", "failed"):
-            task_path = self._get_state_dir(queue_name, state_name) / f"{normalized_task_id}.json"
+            task_path = self._get_state_dir(queue_name, state_name, create=False) / f"{normalized_task_id}.json"
             if task_path.is_file():
                 return self._read_task(task_path)
 
@@ -919,8 +958,8 @@ class LocalFileQueueBackend:
                 continue
         return time() - newest_modified_at >= retention_seconds
 
-    def _get_state_dir(self, queue_name: str, state_name: str) -> Path:
-        """返回指定队列状态目录并确保目录存在。"""
+    def _get_state_dir(self, queue_name: str, state_name: str, *, create: bool = True) -> Path:
+        """返回状态目录；create=False 用于读取，避免空闲轮询反复创建目录。"""
 
         normalized_queue_name = self._normalize_path_component(
             queue_name,
@@ -931,7 +970,17 @@ class LocalFileQueueBackend:
             field_name="state_name",
         )
         target_dir = self.root_dir / normalized_queue_name / normalized_state_name
-        target_dir.mkdir(parents=True, exist_ok=True)
+        if create:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            try:
+                directory_stat = target_dir.stat()
+            except FileNotFoundError:
+                pass
+            else:
+                # 仍拒绝状态路径被文件占用，不能把损坏的队列目录当作空队列。
+                if not stat.S_ISDIR(directory_stat.st_mode):
+                    raise FileExistsError(f"队列状态路径不是目录: {target_dir}")
         return target_dir
 
     def _next_id(self, prefix: str) -> str:

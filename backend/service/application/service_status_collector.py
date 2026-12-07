@@ -91,24 +91,12 @@ class ServiceStatusCollector:
                 )
             )
             triggers = uow.workflow_trigger_sources.list_enabled_trigger_sources()
-            revisions = {
-                item.workflow_runtime_id: uow.workflow_runtime.get_workflow_runtime_revision(
-                    item.active_revision_id
-                )
-                if item.active_revision_id
-                else None
-                for item in workflows
-            }
-            expected_instances = {
-                item.deployment_instance_id: deployment.runtime_configuration.instance_count
-                for item in deployments
-                if (
-                    deployment := uow.deployments.get_deployment_instance(
-                        item.deployment_instance_id
-                    )
-                )
-                is not None
-            }
+            revisions = uow.workflow_runtime.get_workflow_runtime_revisions(
+                tuple(item.active_revision_id for item in workflows if item.active_revision_id)
+            )
+            expected_instances = uow.deployments.get_deployment_instance_counts(
+                tuple(item.deployment_instance_id for item in deployments)
+            )
         finally:
             uow.close()
 
@@ -177,7 +165,7 @@ class ServiceStatusCollector:
         workflow_ready: dict[str, bool] = {}
         for workflow in workflows:
             observed = observed_workflows.get(workflow.workflow_runtime_id, {})
-            revision = revisions[workflow.workflow_runtime_id]
+            revision = revisions.get(workflow.active_revision_id)
             dependencies = self._model_dependencies(workflow)
             models_ready = all(
                 model_index.get(key, {}).get("ready") is True for key in dependencies

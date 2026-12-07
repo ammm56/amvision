@@ -5,11 +5,38 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from threading import RLock
+from time import monotonic
 from typing import Generic, Protocol, TypeVar
 
 
 SettingsT = TypeVar("SettingsT")
 RuntimeT = TypeVar("RuntimeT")
+
+
+def report_startup_phase(phase: str, started: float) -> None:
+    """按单调时钟记录完成的启动阶段，时间单位为毫秒。"""
+
+    print(f"startup_phase={phase} elapsed_ms={(monotonic() - started) * 1000:.1f}", flush=True)
+
+
+@contextmanager
+def startup_phase(phase: str):
+    """记录阶段进入、完成或失败，便于定位尚未返回的启动操作。"""
+
+    started = monotonic()
+    print(f"startup_phase_started={phase}", flush=True)
+    try:
+        yield
+    except BaseException as error:
+        # 不输出异常内容，避免把配置值或凭据带入阶段日志；保留原始异常。
+        print(
+            f"startup_phase_failed={phase} elapsed_ms={(monotonic() - started) * 1000:.1f} "
+            f"error_type={type(error).__name__}",
+            flush=True,
+        )
+        raise
+    else:
+        report_startup_phase(phase, started)
 
 
 class RuntimeLifecycle:
@@ -100,8 +127,8 @@ class BootstrapStepRunner(Generic[RuntimeT]):
         """
 
         for step in self._steps:
-            _ = step.get_step_name()
-            step.run(runtime)
+            with startup_phase(step.get_step_name()):
+                step.run(runtime)
 
 
 class RuntimeBootstrap(ABC, Generic[SettingsT, RuntimeT]):

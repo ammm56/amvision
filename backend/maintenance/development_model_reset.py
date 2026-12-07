@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import delete, func, select
 
+from backend.maintenance.commands import DEVELOPMENT_MODEL_RESET_COMMAND
 from backend.service.application.models.catalog.pretrained_catalog import (
     YoloXPretrainedModelCatalogSeeder,
 )
@@ -43,8 +44,6 @@ from backend.service.infrastructure.persistence.workflow_trigger_source_orm impo
     WorkflowTriggerSourceRecord,
 )
 
-
-DEVELOPMENT_MODEL_RESET_COMMAND = "reset-development-model-state"
 _PRESERVED_TASK_KINDS = frozenset({"dataset-import", "dataset-export"})
 _PRESERVED_QUEUE_NAMES = frozenset({"dataset-exports", "dataset-imports"})
 _DERIVED_STORAGE_PATHS = (

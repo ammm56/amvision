@@ -12,6 +12,12 @@ from backend.service.domain.workflows.workflow_trigger_source_records import (
 class WorkflowTriggerSourceRepository(Protocol):
     """定义 WorkflowTriggerSource 的最小读写接口。"""
 
+    def count_application_trigger_sources(
+        self, project_id: str, application_ids: tuple[str, ...],
+    ) -> dict[str, int]:
+        """批量统计指定项目内各应用的触发入口数量。"""
+        ...
+
     def save_trigger_source(self, trigger_source: WorkflowTriggerSource) -> None:
         """保存一条 WorkflowTriggerSource。"""
 

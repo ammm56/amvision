@@ -7,14 +7,11 @@ from dataclasses import dataclass
 import sqlalchemy as sa
 from sqlalchemy import inspect
 
+from backend.maintenance.commands import VERIFY_TASK_RUNTIME_UPGRADE_COMMAND
 from backend.service.application.conversions.task_kinds import CONVERSION_TASK_KINDS
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.settings import BackendServiceSettings, get_backend_service_settings
-
-
-VERIFY_TASK_RUNTIME_UPGRADE_COMMAND = "verify-task-runtime-upgrade"
-
 
 @dataclass(frozen=True)
 class TaskRuntimeUpgradeBlockers:

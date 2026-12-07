@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from backend.service.application.runtime.image_media_type import guess_image_media_type
+
 import logging
-import mimetypes
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -668,9 +669,7 @@ class QueueBackedInferenceControlClient(DeploymentProcessSupervisor):
                     details={"source": source_name},
                 )
             image_bytes = source_path.read_bytes()
-            media_type = (
-                mimetypes.guess_type(source_name)[0] or "application/octet-stream"
-            )
+            media_type = guess_image_media_type(source_name)
             image_payload = {"media_type": media_type}
         writer = getattr(self.local_buffer_reader, "write_bytes", None)
         if not callable(writer):

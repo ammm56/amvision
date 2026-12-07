@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import zipfile
 
+from backend.service.application.models.evaluation.task_queues import (
+    SEGMENTATION_EVALUATION_QUEUE_NAME as SEGMENTATION_EVALUATION_QUEUE_NAME,
+)
 from backend.service.application.datasets.formats import (
     require_supported_dataset_export_format,
 )
@@ -58,7 +61,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 
 
 SEGMENTATION_EVALUATION_TASK_KIND = "segmentation-evaluation"
-SEGMENTATION_EVALUATION_QUEUE_NAME = "segmentation-evaluations"
 _YOLO_SEGMENTATION_DEFAULT_SCORE_THRESHOLD = 0.001
 _GENERIC_SEGMENTATION_DEFAULT_SCORE_THRESHOLD = 0.01
 _DEFAULT_MASK_THRESHOLD = 0.5

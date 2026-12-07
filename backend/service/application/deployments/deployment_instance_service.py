@@ -291,17 +291,9 @@ class SqlAlchemyDeploymentInstanceService:
         """在 Repository 查询阶段按 Project 可见范围读取部署实例。"""
 
         with self._open_unit_of_work() as unit_of_work:
-            deployment_instance = (
-                unit_of_work.deployments.get_visible_deployment_instance(
-                    deployment_instance_id,
-                    visible_project_ids,
-                )
+            deployment_instance = self._require_visible_deployment(
+                unit_of_work, deployment_instance_id, visible_project_ids
             )
-            if deployment_instance is None:
-                raise ResourceNotFoundError(
-                    "找不到指定的 DeploymentInstance",
-                    details={"deployment_instance_id": deployment_instance_id},
-                )
             display_names_by_model_id, version_numbers_by_id = (
                 self._load_model_presentation_maps(unit_of_work, (deployment_instance,))
             )
@@ -416,6 +408,45 @@ class SqlAlchemyDeploymentInstanceService:
         """把 DeploymentInstance 解析为 deployment 进程配置。"""
 
         deployment_instance = self._require_deployment_instance(deployment_instance_id)
+        return self._build_process_config(deployment_instance)
+
+    def resolve_visible_process_context(
+        self,
+        deployment_instance_id: str,
+        *,
+        visible_project_ids: tuple[str, ...],
+    ) -> tuple[DeploymentInstance, DeploymentProcessConfig]:
+        """按项目权限读取一次部署记录，用于进程动作配置与响应。"""
+
+        with self._open_unit_of_work() as unit_of_work:
+            deployment_instance = self._require_visible_deployment(
+                unit_of_work, deployment_instance_id, visible_project_ids
+            )
+        return deployment_instance, self._build_process_config(deployment_instance)
+
+    @staticmethod
+    def _require_visible_deployment(
+        unit_of_work: SqlAlchemyUnitOfWork,
+        deployment_instance_id: str,
+        visible_project_ids: tuple[str, ...],
+    ) -> DeploymentInstance:
+        """读取授权项目中的部署实例，统一处理项目不可见和实例缺失。"""
+
+        deployment_instance = unit_of_work.deployments.get_visible_deployment_instance(
+            deployment_instance_id, visible_project_ids
+        )
+        if deployment_instance is None:
+            raise ResourceNotFoundError(
+                "找不到指定的 DeploymentInstance",
+                details={"deployment_instance_id": deployment_instance_id},
+            )
+        return deployment_instance
+
+    def _build_process_config(
+        self, deployment_instance: DeploymentInstance
+    ) -> DeploymentProcessConfig:
+        """使用已读取的部署记录和运行时快照构建进程配置。"""
+
         return DeploymentProcessConfig(
             deployment_instance_id=deployment_instance.deployment_instance_id,
             runtime_target=self._resolve_target_from_instance(deployment_instance),

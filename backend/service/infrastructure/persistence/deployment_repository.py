@@ -119,6 +119,35 @@ class SqlAlchemyDeploymentInstanceRepository:
             return None
         return self._to_domain(record)
 
+    def get_deployment_instance_counts(
+        self, deployment_instance_ids: tuple[str, ...]
+    ) -> dict[str, int]:
+        """分批读取配置实例数，保留完整配置校验并避免加载模型元数据。"""
+        identities = tuple(dict.fromkeys(deployment_instance_ids))
+        counts: dict[str, int] = {}
+        try:
+            for offset in range(0, len(identities), 500):
+                rows = self.session.execute(
+                    select(
+                        DeploymentInstanceRecord.deployment_instance_id,
+                        DeploymentInstanceRecord.runtime_configuration_json,
+                    ).where(
+                        DeploymentInstanceRecord.deployment_instance_id.in_(
+                            identities[offset:offset + 500]
+                        )
+                    )
+                )
+                for identity, configuration in rows:
+                    counts[identity] = deserialize_deployment_runtime_configuration(
+                        configuration
+                    ).instance_count
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "批量读取 DeploymentInstance 实例数失败",
+                details={"error_type": error.__class__.__name__},
+            ) from error
+        return counts
+
     def get_visible_deployment_instance(
         self,
         deployment_instance_id: str,

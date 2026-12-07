@@ -12,6 +12,10 @@ from sqlalchemy import delete, func, select
 from backend.contracts.workflows.resource_semantics import (
     WORKFLOW_RUN_TERMINAL_STATES,
 )
+from backend.maintenance.commands import (
+    DEVELOPMENT_WORKFLOW_RESET_COMMAND,
+    DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND,
+)
 from backend.service.infrastructure.db.schema import initialize_database_schema
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
@@ -29,9 +33,6 @@ from backend.service.infrastructure.persistence.workflow_trigger_source_orm impo
     WorkflowTriggerSourceRecord,
 )
 
-
-DEVELOPMENT_WORKFLOW_RESET_COMMAND = "reset-development-workflow-state"
-DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND = "clear-development-workflow-history"
 _STOPPED_STATE = "stopped"
 
 

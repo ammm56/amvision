@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib import import_module, util
 import shutil
 import subprocess
+import sys
 from typing import Any
 
 from backend.service.application.errors import InvalidRequestError
@@ -32,7 +33,7 @@ def validate_runtime_target_available(runtime_target: Any) -> None:
                 "device_name": device_name,
             },
         )
-    if _is_cuda_device_name(device_name):
+    elif _is_cuda_device_name(device_name):
         _require_nvidia_cuda_device(runtime_backend=runtime_backend, device_name=device_name)
 
 
@@ -82,7 +83,10 @@ def _probe_importable_module(package_name: str) -> tuple[bool, str | None]:
 def _has_nvidia_cuda_device() -> bool:
     """返回当前环境是否能看到实际 NVIDIA CUDA 设备。"""
 
-    return _probe_torch_cuda_device_count() > 0 or _probe_nvidia_smi_device_count() > 0
+    # 训练进程复用已加载的 torch；协调进程先用系统工具，避免仅为计数加载模型框架。
+    if "torch" in sys.modules:
+        return _probe_torch_cuda_device_count() > 0 or _probe_nvidia_smi_device_count() > 0
+    return _probe_nvidia_smi_device_count() > 0 or _probe_torch_cuda_device_count() > 0
 
 
 def _probe_torch_cuda_device_count() -> int:

@@ -23,8 +23,16 @@ class DeploymentRuntimeStateRepository(Protocol):
         state: DeploymentRuntimeState,
         *,
         expected_generation: int,
+        expected_updated_at: str,
     ) -> bool:
-        """仅在 generation 未变化时原子更新 runtime state。"""
+        """仅在代际和更新时间匹配时原子更新 runtime state。"""
+
+        ...
+
+    def try_save_deployment_runtime_observation(
+        self, state: DeploymentRuntimeState, *, expected_updated_at: str
+    ) -> bool:
+        """按代际和更新时间更新观测字段，保留 controller 租约。"""
 
         ...
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -90,6 +91,8 @@ class DeploymentRuntimeReconciler:
         self._stop_event = Event()
         self._thread: Thread | None = None
         self._lifecycle_lock = Lock()
+        self._round_lock = Lock()
+        self._stop_pending = False
         self._readiness_lock = Lock()
         self._dependency_snapshot: dict[str, object] = {
             "ready": dependency_readiness_provider is None,
@@ -127,11 +130,14 @@ class DeploymentRuntimeReconciler:
                 self._recovery_in_progress = False
             return
         with self._lifecycle_lock:
-            if self._thread is not None and self._stop_event.is_set():
+            if self._stop_pending or (self._thread is not None and self._stop_event.is_set()):
                 raise InvalidRequestError("Deployment 协调器停止尚未确认，禁止恢复")
             if self.is_running:
                 return
             self._stop_event.clear()
+            with self._readiness_lock:
+                self._initial_reconcile_completed = False
+                self._recovery_in_progress = False
             self._thread = Thread(
                 target=self._run_loop,
                 name="deployment-runtime-reconciler",
@@ -142,12 +148,14 @@ class DeploymentRuntimeReconciler:
             except BaseException:
                 self._thread = None
                 self._stop_event.set()
+                self._stop_pending = True
                 raise
 
     def stop(self) -> None:
         """停止协调线程，不改变持久化 desired state。"""
 
         with self._lifecycle_lock:
+            self._stop_pending = True
             self._stop_event.set()
             thread = self._thread
         if thread is not None:
@@ -159,12 +167,24 @@ class DeploymentRuntimeReconciler:
             if thread.is_alive():
                 raise OperationTimeoutError("Deployment 协调尚未结束，保留运行时和数据库资源")
         with self._lifecycle_lock:
+            if not self._round_lock.acquire(blocking=False):
+                raise OperationTimeoutError("Deployment 恢复仍在执行，保留运行时和数据库资源")
+            self._round_lock.release()
             if self._thread is thread and (thread is None or not thread.is_alive()):
                 self._thread = None
+                self._stop_pending = False
 
     def reconcile_once(self) -> None:
         """执行一轮协调；单条 deployment 失败不会阻断其余恢复。"""
 
+        with self._round_lock:
+            self._reconcile_once()
+
+    def _reconcile_once(self) -> None:
+        """持有轮次锁读取期望状态；首轮恢复结束前不发布就绪。"""
+
+        if self._stop_event.is_set():
+            return
         dependency_snapshot = self._read_dependency_snapshot()
         if self._stop_event.is_set():
             return
@@ -185,17 +205,17 @@ class DeploymentRuntimeReconciler:
                 if callable(prune):
                     prune(existing_ids)
         self._prune_supervisor_restart_counters(desired_states)
-        failure_count = 0
-        not_ready_count = 0
-        for state in desired_states:
-            if self._stop_event.is_set():
-                return
-            try:
-                if not self._reconcile_running_state(state):
-                    not_ready_count += 1
-            except Exception as error:  # noqa: BLE001 - 协调循环必须隔离单项失败
-                failure_count += 1
-                self._record_reconcile_failure(state, error)
+        with self._readiness_lock:
+            initial_recovery = not self._initial_reconcile_completed
+            # 先发布已确认的依赖和目标数量，不能在模型预热期间保留默认依赖状态。
+            self._dependency_snapshot = dependency_snapshot
+            self._desired_running_count = len(desired_states)
+        failure_count, not_ready_count = self._reconcile_states(
+            desired_states,
+            parallelism=self.settings.startup_parallelism if initial_recovery else 1,
+        )
+        if self._stop_event.is_set():
+            return
         with self._readiness_lock:
             self._dependency_snapshot = dependency_snapshot
             self._initial_reconcile_completed = True
@@ -203,6 +223,61 @@ class DeploymentRuntimeReconciler:
             self._last_round_failure_count = failure_count
             self._last_round_not_ready_count = not_ready_count
             self._recovery_in_progress = False
+
+    def _reconcile_states(
+        self,
+        states: tuple[DeploymentRuntimeState, ...],
+        *,
+        parallelism: int,
+    ) -> tuple[int, int]:
+        """首轮最多保留指定数量的在途恢复；停止后不领取剩余部署。"""
+
+        failures = 0
+        not_ready = 0
+        if parallelism <= 1 or len(states) <= 1:
+            for state in states:
+                if self._stop_event.is_set():
+                    break
+                failed, pending = self._reconcile_one(state)
+                failures += failed
+                not_ready += pending
+            return failures, not_ready
+
+        remaining = iter(states)
+        with ThreadPoolExecutor(
+            max_workers=parallelism, thread_name_prefix="deployment-startup-recovery",
+        ) as executor:
+            active = set()
+
+            def fill_available() -> None:
+                """仅按空闲配额提交工作，避免把未领取的部署积压到线程池。"""
+
+                while len(active) < parallelism and not self._stop_event.is_set():
+                    state = next(remaining, None)
+                    if state is None:
+                        break
+                    active.add(executor.submit(self._reconcile_one, state))
+
+            fill_available()
+            while active:
+                completed, active = wait(active, return_when=FIRST_COMPLETED)
+                for future in completed:
+                    failed, pending = future.result()
+                    failures += failed
+                    not_ready += pending
+                fill_available()
+        return failures, not_ready
+
+    def _reconcile_one(self, state: DeploymentRuntimeState) -> tuple[int, int]:
+        """隔离单项失败并汇总结果，数据库失败仍由外层轮次报告。"""
+
+        if self._stop_event.is_set():
+            return 0, 1
+        try:
+            return 0, int(not self._reconcile_running_state(state))
+        except Exception as error:  # noqa: BLE001 - 协调循环必须隔离单项失败
+            self._record_reconcile_failure(state, error)
+            return 1, 0
 
     def readiness_snapshot(self) -> dict[str, object]:
         """返回 daemon probe 使用的依赖与首轮恢复就绪状态。"""
@@ -418,6 +493,16 @@ class DeploymentRuntimeReconciler:
             return
         failure_count = current.consecutive_failure_count + 1
         delay = self._build_restart_delay(state, failure_count)
+        # 成功重试会清空持久化 last_error，日志保留首次恢复失败的上下文。
+        LOGGER.warning(
+            "deployment 恢复失败 id=%s mode=%s generation=%s retry_seconds=%.3f: %s",
+            state.deployment_instance_id,
+            state.runtime_mode,
+            state.generation,
+            delay,
+            error,
+            exc_info=(type(error), error, error.__traceback__),
+        )
         self.state_service.record_observed_state(
             deployment_instance_id=state.deployment_instance_id,
             runtime_mode=state.runtime_mode,

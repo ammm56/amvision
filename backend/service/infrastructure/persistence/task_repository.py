@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import String, and_, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.service.application.errors import PersistenceOperationError
 from backend.service.domain.tasks.task_records import TaskAttempt, TaskEvent, TaskRecord
+from backend.service.domain.tasks.task_query import TaskListFilters, TaskListItem
+from backend.service.infrastructure.persistence.task_list_projection import (
+    project_task_list_item,
+    task_list_columns,
+    task_list_item,
+)
 from backend.service.infrastructure.persistence.task_orm import (
     TaskAttemptEntity,
     TaskEventEntity,
@@ -313,6 +319,97 @@ class SqlAlchemyTaskRepository:
             ) from error
 
         return tuple(self._to_task_record_domain(record) for record in records)
+
+    @staticmethod
+    def _query_conditions(filters: TaskListFilters) -> list:
+        """构造列表与总数共用的 ORM 条件，空项目集合始终不匹配。"""
+        task = TaskRecordEntity
+        conditions = [task.project_id.in_(filters.project_ids)]
+        for name in ("task_kind", "state", "worker_pool", "created_by", "parent_task_id"):
+            value = getattr(filters, name)
+            if value is not None:
+                conditions.append(getattr(task, name) == value)
+
+        def json_string_matches(element, value: str):
+            """保留 JSON 字符串类型，避免数字 1 与字符串筛选值 1 混同。"""
+            return and_(cast(element, String).startswith('"'), element.as_string() == value)
+
+        if filters.dataset_id is not None:
+            conditions.append(json_string_matches(task.task_spec_json["dataset_id"], filters.dataset_id))
+        if filters.source_import_id is not None:
+            source = task.task_spec_json["dataset_import_id"]
+            fallback = task.metadata_json["source_import_id"]
+            conditions.append(or_(
+                json_string_matches(source, filters.source_import_id),
+                and_(source.as_string().is_(None), json_string_matches(fallback, filters.source_import_id)),
+            ))
+        return conditions
+
+    def _task_page_ids(self, filters: TaskListFilters, offset: int, limit: int | None):
+        """为完整读取和精简读取建立相同的授权、排序与分页窗口。"""
+        if offset < 0 or (limit is not None and limit <= 0):
+            raise ValueError("offset 不能小于 0，limit 必须大于 0 或为 None")
+        # 先定位当前页 id，避免排序与跳过深分页时携带较大的 JSON 负载。
+        window = (
+            select(TaskRecordEntity.task_id)
+            .where(*self._query_conditions(filters))
+            .order_by(TaskRecordEntity.created_at.desc(), TaskRecordEntity.task_id.desc())
+            .offset(offset)
+        )
+        if limit is not None:
+            window = window.limit(limit)
+        return window.subquery()
+
+    def query_tasks(
+        self, filters: TaskListFilters, *, offset: int = 0, limit: int | None = 100,
+    ) -> tuple[TaskRecord, ...]:
+        """在数据库内筛选和分页，只反序列化当前窗口的完整任务。"""
+        page_ids = self._task_page_ids(filters, offset, limit)
+        statement = (
+            select(TaskRecordEntity)
+            .join(page_ids, TaskRecordEntity.task_id == page_ids.c.task_id)
+            .order_by(TaskRecordEntity.created_at.desc(), TaskRecordEntity.task_id.desc())
+        )
+        try:
+            records = self.session.execute(statement).scalars().all()
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "查询 TaskRecord 分页失败", details={"error_type": error.__class__.__name__},
+            ) from error
+        return tuple(self._to_task_record_domain(record) for record in records)
+
+    def query_task_summaries(
+        self, filters: TaskListFilters, *, offset: int = 0, limit: int = 100,
+    ) -> tuple[TaskListItem, ...]:
+        """读取当前页的列表字段，避免大结果和执行规格进入 Python 进程。"""
+        page_ids = self._task_page_ids(filters, offset, limit)
+        try:
+            dialect = self.session.connection().dialect
+            if dialect.name not in {"sqlite", "mysql", "postgresql"} or (
+                dialect.name == "sqlite" and (dialect.server_version_info or ()) < (3, 38, 0)
+            ):
+                return tuple(project_task_list_item(task) for task in self.query_tasks(filters, offset=offset, limit=limit))
+            statement = (
+                select(*task_list_columns(dialect.name))
+                .join(page_ids, TaskRecordEntity.task_id == page_ids.c.task_id)
+                .order_by(TaskRecordEntity.created_at.desc(), TaskRecordEntity.task_id.desc())
+            )
+            rows = self.session.execute(statement).mappings().all()
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "查询任务列表投影失败", details={"error_type": error.__class__.__name__},
+            ) from error
+        return tuple(task_list_item(row) for row in rows)
+
+    def count_tasks(self, filters: TaskListFilters) -> int:
+        """使用同一筛选条件统计数量，不读取 JSON 负载或关联事件。"""
+        statement = select(func.count()).select_from(TaskRecordEntity).where(*self._query_conditions(filters))
+        try:
+            return int(self.session.execute(statement).scalar_one())
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "统计 TaskRecord 失败", details={"error_type": error.__class__.__name__},
+            ) from error
 
     def delete_task(self, task_id: str) -> bool:
         """按 id 删除一个 TaskRecord。

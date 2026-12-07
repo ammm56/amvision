@@ -151,6 +151,11 @@ class SqlAlchemyUnitOfWork:
                 "数据库提交失败",
                 details={"error_type": error.__class__.__name__},
             ) from error
+        # 消息与业务数据提交成功后才能通知，避免 dispatcher 读到尚未提交的事务。
+        if self.session.info.pop("amvision_outbox_pending", False):
+            wakeup = self.session.info.get("amvision_outbox_wakeup")
+            if wakeup is not None:
+                wakeup.set()
 
     def flush(self) -> None:
         """把当前事务中的 ORM 变更刷新到数据库，但不提交事务。"""
@@ -166,6 +171,7 @@ class SqlAlchemyUnitOfWork:
     def rollback(self) -> None:
         """回滚当前事务。"""
 
+        self.session.info.pop("amvision_outbox_pending", None)
         try:
             self.session.rollback()
         except SQLAlchemyError:
@@ -175,4 +181,5 @@ class SqlAlchemyUnitOfWork:
     def close(self) -> None:
         """关闭当前 Session。"""
 
+        self.session.info.pop("amvision_outbox_pending", None)
         self.session.close()

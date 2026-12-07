@@ -13,7 +13,7 @@ from backend.service.api.deps.queue import get_queue_backend
 from backend.service.application.resource_deletion import ResourceDeletionService
 from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
-from backend.service.api.rest.v1.pagination import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, paginate_sequence
+from backend.service.api.rest.v1.pagination import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, set_pagination_headers
 from backend.service.api.rest.v1.routes.tasks.controls import cancel_task_response
 from backend.service.api.rest.v1.routes.tasks.responses import (
     build_task_detail_response,
@@ -35,8 +35,8 @@ from backend.service.application.tasks.task_service import (
     CreateTaskRequest,
     SqlAlchemyTaskService,
     TaskEventQueryFilters,
-    TaskQueryFilters,
 )
+from backend.service.domain.tasks.task_query import TaskListFilters
 from backend.service.infrastructure.db.session import SessionFactory
 
 
@@ -104,32 +104,32 @@ def list_tasks(
     ] = None,
     offset: Annotated[int, Query(ge=0, description="结果偏移量")] = 0,
     limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT, description="最大返回数量")] = DEFAULT_LIST_LIMIT,
+    compact: Annotated[bool, Query(description="仅保留列表进度与路由线索；默认返回完整摘要负载")] = False,
 ) -> list[TaskSummaryResponse]:
     """按公开筛选字段列出任务摘要。"""
 
     project_ids = resolve_visible_project_ids(principal=principal, project_id=project_id)
     service = SqlAlchemyTaskService(session_factory)
-    matched_tasks = []
-    for current_project_id in project_ids:
-        matched_tasks.extend(
-            service.list_tasks(
-                TaskQueryFilters(
-                    project_id=current_project_id,
-                    task_kind=task_kind,
-                    state=state,
-                    worker_pool=worker_pool,
-                    created_by=created_by,
-                    parent_task_id=parent_task_id,
-                    dataset_id=dataset_id,
-                    source_import_id=source_import_id,
-                    limit=None,
-                )
-            )
-        )
-
-    matched_tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
-    paged_tasks = paginate_sequence(matched_tasks, response=response, offset=offset, limit=limit)
-    return [build_task_summary_response(task) for task in paged_tasks]
+    page = service.list_task_page(
+        TaskListFilters(
+            project_ids=project_ids,
+            task_kind=task_kind,
+            state=state,
+            worker_pool=worker_pool,
+            created_by=created_by,
+            parent_task_id=parent_task_id,
+            dataset_id=dataset_id,
+            source_import_id=source_import_id,
+        ),
+        offset=offset,
+        limit=limit,
+        compact=compact,
+    )
+    set_pagination_headers(
+        response=response, offset=offset, limit=limit,
+        page_count=len(page.items), total_count=page.total_count,
+    )
+    return [build_task_summary_response(task, compact=compact) for task in page.items]
 
 
 @tasks_router.get("/{task_id}", response_model=TaskDetailResponse)

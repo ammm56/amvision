@@ -65,6 +65,8 @@ class DatasetStorageSettings:
     max_import_label_file_bytes: int = 16 * 1024**2
     max_import_sample_count: int = 100_000
     max_import_annotation_count: int = 1_000_000
+    # 单张图片的解码上限，按原图尺寸检查，避免在标注准备阶段分配过大的像素缓冲。
+    max_annotation_image_pixels: int = 89_478_485
 
 
 @dataclass(frozen=True)
@@ -811,7 +813,8 @@ class LocalDatasetStorage:
                 stream.flush()
                 os.fsync(stream.fileno())
             try:
-                os.rename(staging_dir, final_dir)
+                # Windows 扫描程序可能短暂持有新文件，复用有界重试且保持 rename 语义。
+                rename_path_with_retry(staging_dir, final_dir)
             except OSError as error:
                 # POSIX 对已存在的非空目录使用 ENOTEMPTY；不是其他写入错误的兜底。
                 if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
@@ -927,7 +930,7 @@ class LocalDatasetStorage:
 
         return to_filesystem_path(target_path).stat().st_size
 
-    def extract_zip(self, archive_path: str, destination_path: str) -> None:
+    def extract_zip(self, archive_path: str, destination_path: str, *, check_free_space: bool = False) -> None:
         """把 zip 包安全解压到目标目录。
 
         参数：
@@ -944,6 +947,11 @@ class LocalDatasetStorage:
         with zipfile.ZipFile(source_archive) as zip_file:
             members = zip_file.infolist()
             self._validate_zip_limits(members)
+            if check_free_space:
+                volume = next(path for path in destination_dir.parents if path.is_dir())
+                required_bytes = sum(member.file_size for member in members if not member.is_dir())
+                if required_bytes > shutil.disk_usage(volume).free:
+                    raise InvalidRequestError("可用磁盘空间不足以解压图片批次")
             if destination_dir.exists():
                 shutil.rmtree(destination_dir)
             destination_dir.mkdir(parents=True, exist_ok=True)

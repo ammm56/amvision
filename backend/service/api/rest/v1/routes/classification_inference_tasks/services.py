@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from functools import partial
 from time import perf_counter
 
 from fastapi import Request
+from starlette.concurrency import run_in_threadpool
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal
 from backend.service.api.rest.v1.routes.classification_inference_tasks.responses import (
@@ -22,6 +24,7 @@ from backend.service.api.rest.v1.routes.task_deployments.runtime_controls import
 from backend.service.api.rest.v1.routes.task_inference.requests import (
     read_inference_http_payload,
     resolve_inference_http_request_id,
+    run_direct_inference,
 )
 from backend.service.api.rest.v1.routes.task_inference.responses import (
     InferenceTaskDetailResponse,
@@ -89,6 +92,36 @@ async def submit_classification_inference_task_from_request(
             details={"project_id": body.project_id},
         )
 
+    return await run_in_threadpool(
+        partial(
+            _submit_classification_inference_task,
+            body=body,
+            source_payload=source_payload,
+            request_id=resolve_inference_http_request_id(request, prefix="classification-inference-task"),
+            async_inference_owner_id=read_async_inference_service_id(request, task_type="classification"),
+            principal=principal,
+            session_factory=session_factory,
+            dataset_storage=dataset_storage,
+            deployment_process_supervisor=deployment_process_supervisor,
+            gateway_dispatcher_registry=gateway_dispatcher_registry,
+        ),
+    )
+
+
+def _submit_classification_inference_task(
+    *,
+    body: ClassificationInferenceTaskCreateRequestBody,
+    source_payload: dict[str, object],
+    request_id: str,
+    async_inference_owner_id: str,
+    principal: AuthenticatedPrincipal,
+    session_factory: SessionFactory,
+    dataset_storage: LocalDatasetStorage,
+    deployment_process_supervisor: DeploymentProcessSupervisor,
+    gateway_dispatcher_registry: ClassificationAsyncInferenceGatewayDispatcherRegistry,
+) -> ClassificationInferenceTaskSubmissionResponse:
+    """在线程池中完成部署检查、输入落盘与任务提交，避免阻塞 HTTP 事件循环。"""
+
     deployment_service = build_classification_deployment_service(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
@@ -111,10 +144,7 @@ async def submit_classification_inference_task_from_request(
     )
     normalized_input = normalize_classification_inference_input(
         dataset_storage=dataset_storage,
-        request_id=resolve_inference_http_request_id(
-            request,
-            prefix="classification-inference-task",
-        ),
+        request_id=request_id,
         source=ClassificationInferenceInputSource(**source_payload),
         input_transport_mode=body.input_transport_mode,
         expected_project_id=body.project_id,
@@ -134,10 +164,7 @@ async def submit_classification_inference_task_from_request(
             input_source_kind=normalized_input.input_source_kind,
             input_transport_mode=normalized_input.input_transport_mode,
             input_image_bytes=normalized_input.input_image_bytes,
-            async_inference_owner_id=read_async_inference_service_id(
-                request,
-                task_type="classification",
-            ),
+            async_inference_owner_id=async_inference_owner_id,
             top_k=body.top_k,
             save_result_image=body.save_result_image,
             return_preview_image_base64=body.return_preview_image_base64,
@@ -180,36 +207,63 @@ async def infer_classification_deployment_instance_from_request(
             details={"error": str(error)},
         ) from error
 
+    request_id = resolve_inference_http_request_id(
+        request,
+        prefix="classification-direct-inference",
+    )
+    return await run_direct_inference(
+        request,
+        partial(
+            _execute_classification_direct_inference,
+            deployment_instance_id=deployment_instance_id,
+            request_id=request_id,
+            principal=principal,
+            session_factory=session_factory,
+            dataset_storage=dataset_storage,
+            deployment_process_supervisor=deployment_process_supervisor,
+            body=body,
+            source_payload=source_payload,
+        ),
+    )
+
+
+def _execute_classification_direct_inference(
+    *,
+    deployment_instance_id: str,
+    request_id: str,
+    principal: AuthenticatedPrincipal,
+    session_factory: SessionFactory,
+    dataset_storage: LocalDatasetStorage,
+    deployment_process_supervisor: DeploymentProcessSupervisor,
+    body: ClassificationDirectInferenceRequestBody,
+    source_payload: dict[str, object],
+) -> dict[str, object]:
+    """在工作线程中检查部署、执行推理并构造结果。"""
+
     deployment_service = build_classification_deployment_service(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
     )
-    deployment_view = deployment_service.get_visible_deployment_instance(
+    deployment, process_config = deployment_service.resolve_visible_process_context(
         deployment_instance_id,
         visible_project_ids=principal.project_ids,
     )
-    process_config = deployment_service.resolve_process_config(deployment_instance_id)
     ensure_requested_model_type_matches(
         requested_model_type=body.model_type,
         resolved_model_type=process_config.runtime_target.model_type,
         deployment_instance_id=deployment_instance_id,
     )
-    deployment_process_supervisor.ensure_deployment(process_config)
     require_running_deployment_process(
         deployment_process_supervisor=deployment_process_supervisor,
         process_config=process_config,
         runtime_mode="sync",
-    )
-    request_id = resolve_inference_http_request_id(
-        request,
-        prefix="classification-direct-inference",
     )
     normalized_input = normalize_classification_inference_input(
         dataset_storage=dataset_storage,
         request_id=request_id,
         source=ClassificationInferenceInputSource(**source_payload),
         input_transport_mode=body.input_transport_mode,
-        expected_project_id=deployment_view.project_id,
+        expected_project_id=deployment.project_id,
     )
     prediction_request = build_classification_prediction_request(
         normalized_input=normalized_input,

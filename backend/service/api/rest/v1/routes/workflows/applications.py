@@ -14,7 +14,13 @@ from backend.service.api.rest.v1.pagination import (
     DEFAULT_LIST_LIMIT,
     MAX_LIST_LIMIT,
     paginate_sequence,
+    set_pagination_headers,
 )
+from backend.service.application.workflows.application_catalog import (
+    PublishFilter, RuntimeFilter, list_application_catalog,
+)
+from backend.service.api.rest.v1.routes.workflow_runtime_support.responses import build_workflow_app_runtime_contract
+from backend.service.api.rest.v1.routes.workflow_runtime_support.services import require_session_factory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
@@ -53,6 +59,7 @@ from .schemas import (
     WorkflowApplicationDocumentResponse,
     WorkflowApplicationSaveRequestBody,
     WorkflowApplicationSummaryResponse,
+    WorkflowApplicationCatalogItemResponse,
     WorkflowApplicationUpdateRequestBody,
     WorkflowApplicationValidateRequestBody,
     WorkflowApplicationValidationResponse,
@@ -67,6 +74,39 @@ from .schemas import (
 
 
 workflow_applications_router = APIRouter()
+
+
+@workflow_applications_router.get(
+    "/projects/{project_id}/application-catalog",
+    response_model=list[WorkflowApplicationCatalogItemResponse],
+)
+def list_flow_application_catalog(
+    project_id: str, request: Request, response: Response,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:read"))],
+    dataset_storage: Annotated[LocalDatasetStorage, Depends(get_dataset_storage)],
+    node_catalog_registry: Annotated[NodeCatalogRegistry, Depends(get_node_catalog_registry)],
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
+    search: str = "", publish_state: PublishFilter = "all", runtime_state: RuntimeFilter = "all",
+) -> list[WorkflowApplicationCatalogItemResponse]:
+    """按名称、发布状态和运行状态筛选应用，再分页返回当前页的批量摘要。"""
+    _ensure_project_visible(principal=principal, project_id=project_id)
+    documents = _build_workflow_json_service(
+        dataset_storage=dataset_storage, node_catalog_registry=node_catalog_registry,
+    )
+    page = list_application_catalog(
+        session_factory=require_session_factory(request), documents=documents,
+        project_id=project_id, offset=offset, limit=limit, search=search,
+        publish_state=publish_state, runtime_state=runtime_state,
+    )
+    set_pagination_headers(response=response, offset=offset, limit=limit,
+                           page_count=len(page.items), total_count=page.total_count)
+    return [WorkflowApplicationCatalogItemResponse(
+        application=_build_application_summary_response(item.application, workflow_service=documents),
+        runtimes=[build_workflow_app_runtime_contract(runtime) for runtime in item.runtimes],
+        latest_version=_build_app_version_response(item.latest_version) if item.latest_version else None,
+        trigger_count=item.trigger_count,
+    ) for item in page.items]
 
 
 def _build_app_version_service(request: Request) -> WorkflowAppVersionService:

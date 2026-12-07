@@ -20,6 +20,7 @@ from backend.service.api.rest.v1.routes.task_deployments.runtime_configuration_s
     DeploymentRuntimeConfigurationBody,
 )
 from backend.service.api.rest.v1.routes.model_input_schemas import SpatialSizeResponse
+from backend.service.domain.deployments.deployment_instance import DeploymentInstance
 
 
 class DetectionDeploymentInstanceResponse(BaseModel):
@@ -220,7 +221,7 @@ def build_detection_deployment_instance_response(
 
 
 def build_detection_process_status_response(
-    view: DetectionDeploymentInstanceView,
+    view: DeploymentInstance,
     process_status: DeploymentProcessStatus,
     runtime_mode: str,
     runtime_state: object | None = None,
@@ -246,7 +247,7 @@ def build_detection_process_status_response(
 
 
 def build_detection_runtime_health_response(
-    view: DetectionDeploymentInstanceView,
+    view: DeploymentInstance,
     process_health: DeploymentProcessHealth,
     runtime_mode: str,
     runtime_state: object | None = None,

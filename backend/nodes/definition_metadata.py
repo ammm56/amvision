@@ -95,7 +95,34 @@ def _enrich_schema_node(
 ) -> dict[str, object]:
     """递归复制 JSON Schema，并补齐其中每个参数属性的标题和说明。"""
 
-    enriched = {key: _copy_schema_value(value) for key, value in schema.items()}
+    raw_required = schema.get("required")
+    required_names = (
+        {value for value in raw_required if isinstance(value, str)}
+        if isinstance(raw_required, list)
+        else set()
+    )
+    # 已识别的子 schema 在递归补齐时复制一次，避免先深拷贝整棵树后再次逐层复制。
+    enriched: dict[str, object] = {}
+    for key, value in schema.items():
+        if key == "properties" and isinstance(value, dict):
+            enriched[key] = {
+                name: _enrich_schema_node(
+                    child, field_name=name, required=name in required_names,
+                )
+                if isinstance(name, str) and isinstance(child, dict)
+                else _copy_schema_value(child)
+                for name, child in value.items()
+            }
+        elif key == "items" and isinstance(value, dict):
+            enriched[key] = _enrich_schema_node(value)
+        elif key in ("allOf", "anyOf", "oneOf", "prefixItems") and isinstance(value, list):
+            enriched[key] = [
+                _enrich_schema_node(child) if isinstance(child, dict)
+                else _copy_schema_value(child)
+                for child in value
+            ]
+        else:
+            enriched[key] = _copy_schema_value(value)
     if field_name is not None:
         title = _read_non_empty_text(enriched.get("title")) or _parameter_title(field_name)
         enriched["title"] = title
@@ -106,35 +133,6 @@ def _enrich_schema_node(
                 required=required,
             )
 
-    raw_required = enriched.get("required")
-    required_names = (
-        {value for value in raw_required if isinstance(value, str)}
-        if isinstance(raw_required, list)
-        else set()
-    )
-    properties = enriched.get("properties")
-    if isinstance(properties, dict):
-        enriched["properties"] = {
-            name: _enrich_schema_node(
-                value,
-                field_name=name,
-                required=name in required_names,
-            )
-            if isinstance(name, str) and isinstance(value, dict)
-            else value
-            for name, value in properties.items()
-        }
-
-    items = enriched.get("items")
-    if isinstance(items, dict):
-        enriched["items"] = _enrich_schema_node(items)
-    for composition_key in ("allOf", "anyOf", "oneOf", "prefixItems"):
-        variants = enriched.get(composition_key)
-        if isinstance(variants, list):
-            enriched[composition_key] = [
-                _enrich_schema_node(variant) if isinstance(variant, dict) else variant
-                for variant in variants
-            ]
     return enriched
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import PurePath
 from uuid import uuid4
 
@@ -228,6 +229,7 @@ async def build_multipart_runtime_invoke_request(
             ) from exc
         raise
     except Exception as exc:
+        logging.getLogger(__name__).exception("Workflow multipart 输入准备失败")
         if published_any:
             dataset_storage.delete_tree(upload_root)
         raise WorkflowInputError(

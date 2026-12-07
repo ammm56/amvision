@@ -57,6 +57,18 @@ BACKEND_WORKER_CONSUMER_DETECTION_EVALUATION = "detection-evaluation"
 BACKEND_WORKER_CONSUMER_POSE_EVALUATION = "pose-evaluation"
 BACKEND_WORKER_CONSUMER_OBB_EVALUATION = "obb-evaluation"
 BACKEND_WORKER_CONSUMER_DENSE_EVALUATION = "dense-model-evaluation"
+# 训练消费者需在领取任务前开放遥测通道；其他消费者保留首次发布时创建的能力。
+BACKEND_WORKER_TRAINING_CONSUMER_KINDS = frozenset((
+    BACKEND_WORKER_CONSUMER_YOLOX_TRAINING,
+    BACKEND_WORKER_CONSUMER_YOLOV8_TRAINING,
+    BACKEND_WORKER_CONSUMER_YOLO11_TRAINING,
+    BACKEND_WORKER_CONSUMER_YOLO26_TRAINING,
+    BACKEND_WORKER_CONSUMER_CLASSIFICATION_TRAINING,
+    BACKEND_WORKER_CONSUMER_SEGMENTATION_TRAINING,
+    BACKEND_WORKER_CONSUMER_POSE_TRAINING,
+    BACKEND_WORKER_CONSUMER_OBB_TRAINING,
+    BACKEND_WORKER_CONSUMER_RFDETR_TRAINING,
+))
 SUPPORTED_BACKEND_WORKER_CONSUMER_KINDS = frozenset(
     (
         "dataset-workspace",
@@ -143,6 +155,7 @@ class BackendWorkerDatasetStorageConfig(BaseModel):
     max_import_label_file_bytes: int = Field(default=16 * 1024**2, gt=0)
     max_import_sample_count: int = Field(default=100_000, gt=0)
     max_import_annotation_count: int = Field(default=1_000_000, gt=0)
+    max_annotation_image_pixels: int = Field(default=89_478_485, gt=0)
 
 
 class BackendWorkerQueueConfig(BaseModel):
@@ -293,6 +306,7 @@ class BackendWorkerSettings(BaseSettings):
             max_import_label_file_bytes=self.dataset_storage.max_import_label_file_bytes,
             max_import_sample_count=self.dataset_storage.max_import_sample_count,
             max_import_annotation_count=self.dataset_storage.max_import_annotation_count,
+            max_annotation_image_pixels=self.dataset_storage.max_annotation_image_pixels,
         )
 
     def to_queue_settings(self) -> LocalFileQueueSettings:

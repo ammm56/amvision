@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timezone
 from typing import Annotated
 
@@ -43,6 +44,8 @@ from backend.service.application.workflows.runtime.invokes import (
 )
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowRun
 
+
+from backend.service.api.rest.v1.routes.workflow_runtime_support.preconditions import runtime_preconditions
 
 workflow_runtime_runs_router = APIRouter()
 
@@ -127,6 +130,7 @@ def create_workflow_run(
     body: WorkflowRuntimeInvokeRequestBody,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
+    preconditions: Annotated[dict, Depends(runtime_preconditions)],
 ) -> WorkflowRunContract:
     """为已启动的 runtime 创建一条异步 WorkflowRun。"""
 
@@ -142,6 +146,7 @@ def create_workflow_run(
                 body.execution_metadata, principal.principal_id
             ),
             timeout_seconds=body.timeout_seconds,
+            **preconditions,
         ),
         created_by=principal.principal_id,
     )
@@ -157,6 +162,7 @@ async def create_workflow_run_upload(
     workflow_runtime_id: str,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
+    preconditions: Annotated[dict, Depends(runtime_preconditions)],
 ) -> WorkflowRunContract:
     """为已启动的 runtime 创建一条支持 multipart 上传的异步 WorkflowRun。"""
 
@@ -174,7 +180,7 @@ async def create_workflow_run_upload(
     workflow_run = await run_in_threadpool(
         service.create_workflow_run,
         workflow_runtime_id,
-        invoke_request,
+        replace(invoke_request, **preconditions),
         created_by=principal.principal_id,
     )
     return _build_workflow_run_contract(workflow_run)
@@ -189,6 +195,7 @@ def invoke_workflow_app_runtime(
     body: WorkflowRuntimeInvokeRequestBody,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
+    preconditions: Annotated[dict, Depends(runtime_preconditions)],
     response_mode: Annotated[
         str,
         Query(
@@ -213,6 +220,7 @@ def invoke_workflow_app_runtime(
                 body.execution_metadata, principal.principal_id
             ),
             timeout_seconds=body.timeout_seconds,
+            **preconditions,
         ),
         created_by=principal.principal_id,
     )
@@ -227,6 +235,7 @@ async def invoke_workflow_app_runtime_upload(
     workflow_runtime_id: str,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
+    preconditions: Annotated[dict, Depends(runtime_preconditions)],
     response_mode: Annotated[
         str,
         Query(
@@ -252,7 +261,7 @@ async def invoke_workflow_app_runtime_upload(
     invoke_result = await run_in_threadpool(
         service.invoke_workflow_app_runtime_with_response,
         workflow_runtime_id,
-        invoke_request,
+        replace(invoke_request, **preconditions),
         created_by=principal.principal_id,
     )
     return _build_sync_invoke_response(invoke_result, response_mode=response_mode)

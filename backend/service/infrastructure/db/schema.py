@@ -33,6 +33,7 @@ def _import_orm_models() -> None:
     """导入所有当前已注册的 ORM 模块。"""
 
     from backend.service.infrastructure.persistence import (  # noqa: PLC0415
+        annotation_orm,
         batch_inference_task_orm,
         dataset_export_orm,
         dataset_import_orm,
@@ -52,6 +53,7 @@ def _import_orm_models() -> None:
     )
 
     _ = (
+        annotation_orm,
         batch_inference_task_orm,
         dataset_export_orm,
         dataset_import_orm,

@@ -1,11 +1,5 @@
-"""REST 根路由定义。"""
+"""REST 路由装配入口。"""
 
-from __future__ import annotations
+from backend.service.api.rest.v1.router import register_rest_v1_routes as register_rest_routes
 
-from fastapi import APIRouter
-
-from backend.service.api.rest.v1.router import api_v1_router
-
-
-rest_router = APIRouter(prefix="/api")
-rest_router.include_router(api_v1_router)
+__all__ = ["register_rest_routes"]

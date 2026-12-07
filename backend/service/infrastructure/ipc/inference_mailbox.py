@@ -47,7 +47,10 @@ from backend.service.infrastructure.ipc.local_message.mailbox import (
 from backend.service.infrastructure.ipc.local_message.common_layout import (
     CHANNEL_KIND_MAILBOX, COMMON_HEADER_SIZE, mailbox_layout, unpack_common_header,
 )
-from backend.service.infrastructure.ipc.mmap_primitives import MmapOwnerLockBusyError
+from backend.service.infrastructure.ipc.mmap_primitives import (
+    MmapGuardFileError,
+    MmapOwnerLockBusyError,
+)
 
 
 class _InferenceResponseCapacityExhaustedError(ServiceError):
@@ -132,8 +135,9 @@ class InferenceLocalMmapClient:
                 "inference daemon Mailbox Channel 不可用",
                 details={"path": str(self.path)},
             ) from error
-        except (ChannelCorruptMessageError, OSError) as error:
-            self._drop_client()
+        except (ChannelCorruptMessageError, MmapGuardFileError, OSError) as error:
+            if client is not None:
+                self._drop_client()
             raise ServiceConfigurationError(
                 "inference daemon Mailbox Channel 不可用",
                 details={"path": str(self.path)},
@@ -396,6 +400,10 @@ class InferenceLocalMmapServer:
                 if self._stop_event.is_set():
                     return
                 raise
+            finally:
+                # 推理没有依赖终态回调的业务资源；transport 已回收槽位并累计统计。
+                # 每轮释放 ACK/取消事件，避免随请求数量永久保留历史对象。
+                server.drain_terminal_events()
             if request is None:
                 continue
             with self._active_lock:

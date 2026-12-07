@@ -58,6 +58,10 @@ class TaskAttemptClaimingQueueBackend:
     def claim_next(self, *, queue_name: str, worker_id: str) -> QueueMessage | None:
         """领取下一条未执行消息，并用 TaskAttempt 唯一键取得执行权。"""
 
+        register_queue = getattr(self.queue_backend, "register_task_consumer_queue", None)
+        if callable(register_queue):
+            register_queue(queue_name)
+
         while True:
             queue_message = self.queue_backend.claim_next(
                 queue_name=queue_name,

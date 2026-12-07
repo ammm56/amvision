@@ -3,25 +3,12 @@
 from __future__ import annotations
 
 from backend.service.application.errors import OperationCancelledError
-from backend.service.application.models.evaluation.detection_evaluation_task_service import (
+from backend.service.application.models.evaluation.task_queues import (
     DETECTION_EVALUATION_QUEUE_NAME,
-    SqlAlchemyDetectionEvaluationTaskService,
-)
-from backend.service.application.models.evaluation.obb_evaluation_task_service import (
     OBB_EVALUATION_QUEUE_NAME,
-    SqlAlchemyObbEvaluationTaskService,
-)
-from backend.service.application.models.evaluation.pose_evaluation_task_service import (
     POSE_EVALUATION_QUEUE_NAME,
-    SqlAlchemyPoseEvaluationTaskService,
-)
-from backend.service.application.models.evaluation.segmentation_evaluation_service import (
     SEGMENTATION_EVALUATION_QUEUE_NAME,
-    SqlAlchemySegmentationEvaluationService,
-)
-from backend.service.application.models.evaluation.yolov8_classification_evaluation_service import (
     CLASSIFICATION_EVALUATION_QUEUE_NAME,
-    SqlAlchemyYoloV8ClassificationEvaluationService,
 )
 from backend.service.application.ports.queue import QueueBackend, QueueMessage
 from backend.service.application.tasks.task_service import TaskExecutionFence
@@ -72,6 +59,11 @@ class ClassificationEvaluationQueueWorker:
             return False
         try:
             task_id = queue_task.payload["task_id"]
+            # 领取任务后才加载评估执行依赖，导入失败沿用队列失败处理。
+            from backend.service.application.models.evaluation.yolov8_classification_evaluation_service import (
+                SqlAlchemyYoloV8ClassificationEvaluationService,
+            )
+
             service = SqlAlchemyYoloV8ClassificationEvaluationService(
                 session_factory=self.session_factory,
                 dataset_storage=self.dataset_storage,
@@ -124,6 +116,11 @@ class SegmentationEvaluationQueueWorker:
             return False
         try:
             task_id = queue_task.payload["task_id"]
+            # 领取任务后才加载评估执行依赖，导入失败沿用队列失败处理。
+            from backend.service.application.models.evaluation.segmentation_evaluation_service import (
+                SqlAlchemySegmentationEvaluationService,
+            )
+
             service = SqlAlchemySegmentationEvaluationService(
                 session_factory=self.session_factory,
                 dataset_storage=self.dataset_storage,
@@ -176,6 +173,11 @@ class DetectionEvaluationQueueWorker:
             return False
         try:
             task_id = queue_task.payload["task_id"]
+            # 领取任务后才加载评估执行依赖，导入失败沿用队列失败处理。
+            from backend.service.application.models.evaluation.detection_evaluation_task_service import (
+                SqlAlchemyDetectionEvaluationTaskService,
+            )
+
             service = SqlAlchemyDetectionEvaluationTaskService(
                 session_factory=self.session_factory,
                 dataset_storage=self.dataset_storage,
@@ -237,6 +239,11 @@ class PoseEvaluationQueueWorker:
             return False
         try:
             task_id = queue_task.payload["task_id"]
+            # 领取任务后才加载评估执行依赖，导入失败沿用队列失败处理。
+            from backend.service.application.models.evaluation.pose_evaluation_task_service import (
+                SqlAlchemyPoseEvaluationTaskService,
+            )
+
             service = SqlAlchemyPoseEvaluationTaskService(
                 session_factory=self.session_factory,
                 dataset_storage=self.dataset_storage,
@@ -293,6 +300,11 @@ class ObbEvaluationQueueWorker:
             return False
         try:
             task_id = queue_task.payload["task_id"]
+            # 领取任务后才加载评估执行依赖，导入失败沿用队列失败处理。
+            from backend.service.application.models.evaluation.obb_evaluation_task_service import (
+                SqlAlchemyObbEvaluationTaskService,
+            )
+
             service = SqlAlchemyObbEvaluationTaskService(
                 session_factory=self.session_factory,
                 dataset_storage=self.dataset_storage,

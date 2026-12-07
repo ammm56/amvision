@@ -7,7 +7,7 @@ import logging
 
 from fastapi import FastAPI
 
-from backend.bootstrap.core import BootstrapStep, RuntimeBootstrap, RuntimeLifecycle
+from backend.bootstrap.core import BootstrapStep, BootstrapStepRunner, RuntimeBootstrap, RuntimeLifecycle, startup_phase
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_loader import NodePackLoader
@@ -15,6 +15,9 @@ from backend.nodes.runtime_support import ExecutionImageRegistry
 from backend.service.api.seeders import BackendServiceSeeder, BackendServiceSeederRunner
 from backend.service.application.auth.default_local_auth_seeder import (
     DefaultLocalAuthSeeder,
+)
+from backend.service.application.auto_annotation_workflows import (
+    WorkflowAutoAnnotationGatewayDispatcher,
 )
 from backend.service.application.deployments import (
     PublishedInferenceGateway,
@@ -249,6 +252,9 @@ class BackendServiceRuntime:
         ObbAsyncInferenceGatewayDispatcherRegistry | None
     ) = None
     inference_message_client: InferenceLocalMmapClient | None = None
+    workflow_auto_annotation_gateway_dispatcher: (
+        WorkflowAutoAnnotationGatewayDispatcher | None
+    ) = None
     lifecycle: RuntimeLifecycle = field(default_factory=RuntimeLifecycle, repr=False, compare=False)
 
     def iter_all_deployment_supervisors(self):
@@ -355,8 +361,10 @@ class LoadBackendServiceNodeCatalogStep:
         - 后续节点包 capability 索引、启停状态和版本管理继续在这里扩展。
         """
 
-        runtime.node_pack_loader.refresh()
-        runtime.workflow_node_runtime_registry_loader.refresh()
+        with startup_phase("backend-service.node-pack-catalog"):
+            runtime.node_pack_loader.refresh()
+        with startup_phase("backend-service.node-handlers"):
+            runtime.workflow_node_runtime_registry_loader.refresh()
 
 
 class MigrateLegacyWorkflowAppRuntimeVersionsStep:
@@ -810,8 +818,18 @@ class BackendServiceBootstrap(
             session_factory=session_factory,
             dataset_storage=dataset_storage,
             node_catalog_registry=node_catalog_registry,
+            workflow_node_runtime_registry=workflow_node_runtime_registry_loader.get_runtime_registry(),
+            workflow_service_node_runtime_context=workflow_service_node_runtime_context,
             worker_manager=workflow_runtime_worker_manager,
             published_inference_gateway=published_inference_gateway,
+        )
+        workflow_auto_annotation_gateway_dispatcher = (
+            WorkflowAutoAnnotationGatewayDispatcher(
+                queue_backend=queue_backend,
+                dataset_storage=dataset_storage,
+                runtime_service=trigger_workflow_runtime_service,
+                service_id=async_inference_service_id,
+            )
         )
         workflow_trigger_mailbox_supervisor = (
             WorkflowTriggerMailboxSupervisor(
@@ -908,6 +926,7 @@ class BackendServiceBootstrap(
             obb_async_deployment_supervisor=obb_async_deployment_supervisor,
             obb_async_inference_gateway_registry=obb_async_inference_gateway_registry,
             inference_message_client=inference_message_client,
+            workflow_auto_annotation_gateway_dispatcher=workflow_auto_annotation_gateway_dispatcher,
         )
 
     def bind_application_state(
@@ -925,6 +944,9 @@ class BackendServiceBootstrap(
         application.state.backend_service_runtime = runtime
         application.state.backend_service_settings = runtime.settings
         application.state.async_inference_service_id = (
+            runtime.async_inference_service_id
+        )
+        application.state.workflow_auto_annotation_service_id = (
             runtime.async_inference_service_id
         )
         application.state.detection_async_inference_service_id = (
@@ -1030,34 +1052,60 @@ class BackendServiceBootstrap(
             if should_start:
                 self._start_runtime(runtime)
 
-    def _start_runtime(self, runtime: BackendServiceRuntime) -> None:
+    def initialize_and_start_runtime(self, runtime: BackendServiceRuntime) -> None:
+        """基础数据就绪后先开放主数据面，节点装配与 daemon 启动可重叠。
+
+        完整初始化成功后才启动 Workflow 和 Trigger；调用方必须在 finally 中停止资源。
+        """
+        with runtime.lifecycle.starting() as should_start:
+            if not should_start:
+                return
+            BootstrapStepRunner(self._build_foundation_steps()).run(runtime)
+            self._start_primary_buffer(runtime)
+            BootstrapStepRunner(self._build_catalog_and_recovery_steps()).run(runtime)
+            self._start_runtime(runtime, primary_buffer_started=True)
+
+    def _start_primary_buffer(self, runtime: BackendServiceRuntime) -> None:
+        """启动独立主 Broker；不把数据面就绪等同于 API 或业务资源就绪。"""
+        with startup_phase("backend-service.local-buffer-broker"):
+            runtime.local_buffer_broker_supervisor.start()
+
+    def _start_runtime(
+        self, runtime: BackendServiceRuntime, *, primary_buffer_started: bool = False,
+    ) -> None:
         """启动 backend-service 托管的长生命周期资源。
 
         参数：
         - runtime：当前应用实例使用的运行时资源。
+        - primary_buffer_started：本次初始化链已经启动主 Broker，避免重复启动。
         """
 
-        runtime.local_buffer_broker_supervisor.start()
+        if not primary_buffer_started:
+            self._start_primary_buffer(runtime)
         runtime.queue_outbox_dispatcher.start()
         for component in runtime.iter_all_deployment_supervisors():
             component.start()
         runtime.deployment_runtime_reconciler.start()
-        runtime.workflow_runtime_worker_manager.start()
+        with startup_phase("backend-service.workflow-runtime"):
+            runtime.workflow_runtime_worker_manager.start()
+        if runtime.workflow_auto_annotation_gateway_dispatcher is not None:
+            runtime.workflow_auto_annotation_gateway_dispatcher.start()
         runtime.workflow_preview_sessions.start()
         if runtime.workflow_trigger_mailbox_supervisor is not None:
             runtime.workflow_trigger_mailbox_supervisor.start()
-        WorkflowTriggerSourceService(
-            session_factory=runtime.session_factory,
-            trigger_source_supervisor=runtime.trigger_source_supervisor,
-            dataset_storage=runtime.dataset_storage,
-            workflow_runtime_worker_manager=runtime.workflow_runtime_worker_manager,
-            local_shared_default_reply_timeout_seconds=(
-                runtime.settings.workflow_runtime.local_shared_trigger_default_reply_timeout_seconds
-            ),
-            local_shared_response_ack_timeout_seconds=(
-                runtime.settings.workflow_runtime.local_shared_trigger_response_ack_timeout_seconds
-            ),
-        ).start_enabled_trigger_sources()
+        with startup_phase("backend-service.trigger-sources"):
+            WorkflowTriggerSourceService(
+                session_factory=runtime.session_factory,
+                trigger_source_supervisor=runtime.trigger_source_supervisor,
+                dataset_storage=runtime.dataset_storage,
+                workflow_runtime_worker_manager=runtime.workflow_runtime_worker_manager,
+                local_shared_default_reply_timeout_seconds=(
+                    runtime.settings.workflow_runtime.local_shared_trigger_default_reply_timeout_seconds
+                ),
+                local_shared_response_ack_timeout_seconds=(
+                    runtime.settings.workflow_runtime.local_shared_trigger_response_ack_timeout_seconds
+                ),
+            ).start_enabled_trigger_sources()
         if runtime.training_telemetry_receiver is not None:
             runtime.training_telemetry_receiver.start()
 
@@ -1091,6 +1139,8 @@ class BackendServiceBootstrap(
             runtime.workflow_trigger_mailbox_supervisor.stop()
         runtime.deployment_runtime_reconciler.stop()
         runtime.workflow_preview_sessions.close()
+        if runtime.workflow_auto_annotation_gateway_dispatcher is not None:
+            runtime.workflow_auto_annotation_gateway_dispatcher.stop()
         if strict:
             runtime.workflow_runtime_worker_manager.stop(graceful_only=True)
         else:
@@ -1122,9 +1172,18 @@ class BackendServiceBootstrap(
         - 当前启动顺序为：数据库 -> seeders -> 节点目录元数据。
         """
 
+        return self._build_foundation_steps() + self._build_catalog_and_recovery_steps()
+
+    def _build_foundation_steps(self) -> tuple[BootstrapStep[BackendServiceRuntime], ...]:
+        """准备 daemon 与 API 共用的数据库和基础记录，不依赖节点处理器。"""
         return (
             InitializeDatabaseSchemaStep(),
             RunBackendServiceSeedersStep(self._build_seeders()),
+        )
+
+    def _build_catalog_and_recovery_steps(self) -> tuple[BootstrapStep[BackendServiceRuntime], ...]:
+        """在开放 HTTP 与恢复 Workflow 前完成节点、版本与工作目录准备。"""
+        return (
             LoadBackendServiceNodeCatalogStep(),
             RecoverIncompleteWorkflowAppVersionsStep(),
             MigrateLegacyWorkflowAppRuntimeVersionsStep(),

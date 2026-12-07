@@ -42,7 +42,6 @@ class LocalNodePackLoader:
         self._catalog_snapshot = NodeCatalogSnapshot()
         self._runtime_module_prefixes: dict[tuple[str, str], str] = {}
         self._last_refresh_at: str | None = None
-        self._last_status_snapshot = self.inspect_node_pack_status()
 
     def refresh(self) -> None:
         """刷新当前 custom_nodes 根目录中的节点包缓存。"""
@@ -51,7 +50,6 @@ class LocalNodePackLoader:
             self._catalog_snapshot = NodeCatalogSnapshot()
             self._runtime_module_prefixes = {}
             self._last_refresh_at = _utc_now()
-            self._last_status_snapshot = self.inspect_node_pack_status()
             return
         if not self.custom_nodes_root_dir.is_dir():
             raise ServiceConfigurationError(
@@ -126,7 +124,6 @@ class LocalNodePackLoader:
         )
         self._runtime_module_prefixes = runtime_module_prefixes
         self._last_refresh_at = _utc_now()
-        self._last_status_snapshot = self.inspect_node_pack_status()
 
     def reload(self) -> NodePackStatusSnapshot:
         """重新加载本地 node pack，并返回最新状态快照。"""
@@ -161,10 +158,9 @@ class LocalNodePackLoader:
         )
 
     def get_node_pack_status_snapshot(self) -> NodePackStatusSnapshot:
-        """返回最近一次可用的 node pack 状态快照。"""
+        """按需扫描并返回最新状态，避免启动时生成无人读取的诊断快照。"""
 
-        self._last_status_snapshot = self.inspect_node_pack_status()
-        return self._last_status_snapshot
+        return self.inspect_node_pack_status()
 
     def get_node_pack_logs(self, node_pack_id: str) -> tuple[NodePackStatusLog, ...]:
         """返回指定 node pack 的状态日志。"""

@@ -143,6 +143,7 @@
   },
   "deployment_runtime_reconciler": {
     "enabled": true,
+    "startup_parallelism": 2,
     "reconcile_interval_seconds": 2.0,
     "controller_lease_seconds": 15.0,
     "restart_backoff_initial_seconds": 1.0,

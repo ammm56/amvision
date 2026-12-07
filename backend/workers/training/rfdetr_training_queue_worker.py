@@ -17,7 +17,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
 from backend.workers.queue_failure_metadata import build_queue_failure_metadata
-from backend.workers.training.rfdetr_trainer_runner import SqlAlchemyRfdetrTrainerRunner
 from backend.workers.training.training_lease_heartbeat import TrainingLeaseHeartbeat
 from backend.workers.training.training_queue_claim import (
     build_training_run_metadata,
@@ -72,10 +71,17 @@ class RfdetrTrainingQueueWorker:
         lease.start()
         try:
             task_id = self._read_task_id(queue_task)
-            training_backend = self.training_backend or SqlAlchemyRfdetrTrainerRunner(
-                session_factory=self.session_factory,
-                dataset_storage=self.dataset_storage,
-            )
+            # 领取任务并启动 lease 心跳后才加载模型执行依赖。
+            training_backend = self.training_backend
+            if not training_backend:
+                from backend.workers.training.rfdetr_trainer_runner import (
+                    SqlAlchemyRfdetrTrainerRunner,
+                )
+
+                training_backend = SqlAlchemyRfdetrTrainerRunner(
+                    session_factory=self.session_factory,
+                    dataset_storage=self.dataset_storage,
+                )
             run_result = training_backend.run_training(
                 TrainingBackendRunRequest(
                     training_task_id=task_id,

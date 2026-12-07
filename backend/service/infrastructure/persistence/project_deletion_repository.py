@@ -19,6 +19,7 @@ from backend.service.infrastructure.persistence.dataset_orm import (
     DatasetRecord,
     DatasetVersionRecord,
 )
+from backend.service.infrastructure.persistence.annotation_orm import AnnotationImageBatchRecord, AnnotationJobRecord
 from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentInstanceRecord,
 )
@@ -134,6 +135,8 @@ class SqlAlchemyProjectDeletionRepository:
                 if value
             )
             counts = {
+                "annotation_jobs": self._count(AnnotationJobRecord, project_id),
+                "annotation_image_batches": self._count(AnnotationImageBatchRecord, project_id),
                 "dataset_versions": self._count(DatasetVersionRecord, project_id),
                 "dataset_imports": self._count(DatasetImportRecord, project_id),
                 "dataset_exports": self._count(DatasetExportRecord, project_id),
@@ -235,6 +238,8 @@ class SqlAlchemyProjectDeletionRepository:
 
             for model in (
                 BatchInferenceTaskRecord,
+                AnnotationJobRecord,
+                AnnotationImageBatchRecord,
                 DirectInferenceRecord,
                 ImportedModelArtifactRecord,
                 ModelTransferRecord,
