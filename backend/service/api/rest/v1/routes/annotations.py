@@ -1,30 +1,35 @@
 """标注 v1 API；所有资源先校验项目，再读取媒体或内容。"""
 
 from typing import Annotated, Literal
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile as FastApiUploadFile
+
+from fastapi import APIRouter, Depends, File, Query, Request
+from fastapi import UploadFile as FastApiUploadFile
 from fastapi.responses import FileResponse
-from starlette.datastructures import UploadFile
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+
 from backend.contracts.annotation_handoff import (
     HANDOFF_MAX_RETURN_BYTES,
     HANDOFF_TYPES,
     HandoffApply,
     HandoffExport,
 )
+from backend.contracts.annotation_video import VideoExtractConfig
 from backend.contracts.annotations import (
+    ENABLED_ANNOTATION_TYPES,
+    AnnotationType,
+    BatchReview,
     ConvertToSemanticRequest,
     CreateJob,
-    SaveDraft,
+    Draft,
+    PublishVersion,
+    QualityCheckRequest,
     Review,
     RevisionRequest,
-    UpdateRules,
+    SaveDraft,
     UpdateJob,
-    PublishVersion,
-    ENABLED_ANNOTATION_TYPES,
-    BatchReview,
-    AnnotationType,
-    Draft,
-    QualityCheckRequest,
+    UpdateRules,
 )
 from backend.contracts.auto_annotations import CreateAutoAnnotationTemplate
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
@@ -33,24 +38,32 @@ from backend.service.api.deps.storage import get_dataset_storage
 from backend.service.api.rest.v1.routes.projects.services import (
     ensure_project_known_and_visible,
 )
-from backend.service.application.annotations import AnnotationService
 from backend.service.application.annotation_handoff import AnnotationHandoffs
-from backend.service.application.annotation_image_batches import list_image_batches, store_batch
-from backend.service.application.project_mutation import ProjectMutationAdmissionService
+from backend.service.application.annotation_image_batches import (
+    list_image_batches,
+    store_batch,
+)
+from backend.service.application.annotation_video_batches import (
+    cancel_video_batch_operation,
+    get_video_batch_operation,
+    submit_video_batch,
+)
+from backend.service.application.annotations import AnnotationService
 from backend.service.application.auth.permissions import scope_granted
 from backend.service.application.errors import (
     InvalidRequestError,
     PermissionDeniedError,
     ResourceNotFoundError,
 )
-from backend.service.infrastructure.persistence.annotation_repository import (
-    annotation_transaction,
-)
-from backend.service.infrastructure.persistence.dataset_orm import DatasetVersionRecord
+from backend.service.application.project_mutation import ProjectMutationAdmissionService
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
+from backend.service.infrastructure.persistence.annotation_repository import (
+    annotation_transaction,
+)
+from backend.service.infrastructure.persistence.dataset_orm import DatasetVersionRecord
 
 router = APIRouter(prefix="/annotations", tags=["annotations"])
 Reader = Annotated[AuthenticatedPrincipal, Depends(require_scopes("annotations:read"))]
@@ -255,6 +268,93 @@ def image_batches(principal: Reader, factory: Factory, project_id: str,
     """列出项目内已上传的受管图片包。"""
     visible(principal, project_id)
     return list_image_batches(factory, project_id, offset, limit)
+
+
+def _parse_video_extract_form(form) -> VideoExtractConfig:
+    """将表单中的可选字符串字段安全解析为抽帧配置模型。"""
+    raw: dict = {}
+    if isinstance(form.get("config"), str) and form.get("config").strip():
+        import json
+
+        try:
+            parsed = json.loads(form.get("config"))
+        except ValueError as exc:
+            raise InvalidRequestError("视频抽帧参数 JSON 格式无效") from exc
+        if not isinstance(parsed, dict):
+            raise InvalidRequestError("视频抽帧参数必须为 JSON 对象")
+        raw.update(parsed)
+    for field in ("mode", "frame_interval", "target_fps", "max_frames", "dedup_threshold", "image_format"):
+        val = form.get(field)
+        if isinstance(val, str) and val.strip() != "":
+            raw[field] = val.strip()
+    for field in ("start_sec", "end_sec"):
+        val = form.get(field)
+        if isinstance(val, str):
+            raw[field] = None if val.strip() == "" else val.strip()
+    dedup_raw = form.get("dedup_enabled")
+    if isinstance(dedup_raw, str) and dedup_raw.strip() != "":
+        raw["dedup_enabled"] = dedup_raw.strip().lower() not in {"0", "false", "no", "off"}
+    try:
+        return VideoExtractConfig.model_validate(raw)
+    except ValidationError as exc:
+        raise InvalidRequestError(exc.errors(include_input=False)[0]["msg"]) from exc
+
+
+@router.post("/video-batches", status_code=202)
+async def upload_video_batch(
+    request: Request,
+    principal: Writer,
+    storage: Storage,
+    factory: Factory,
+    project_id: str,
+):
+    """上传视频文件并提交后台抽帧任务，直接产出受管图片批次。"""
+    ensure_project_known_and_visible(
+        request=request, principal=principal, project_id=project_id
+    )
+    async with request.form() as form:
+        upload = form.get("file")
+        if not isinstance(upload, UploadFile) or not upload.filename:
+            raise InvalidRequestError("请选择要抽帧的视频文件")
+        config = _parse_video_extract_form(form)
+        return await run_in_threadpool(
+            submit_video_batch,
+            factory,
+            storage,
+            project_id,
+            principal.principal_id,
+            upload.filename,
+            upload.file,
+            config,
+        )
+
+
+@router.get("/video-batches/{task_id}")
+def get_video_batch_status(
+    task_id: str,
+    principal: Reader,
+    factory: Factory,
+    storage: Storage,
+    project_id: str,
+):
+    """查询视频抽帧任务进度及完成后的图片批次结果。"""
+    visible(principal, project_id)
+    return get_video_batch_operation(factory, storage, project_id, task_id)
+
+
+@router.post("/video-batches/{task_id}/cancel")
+def cancel_video_batch(
+    task_id: str,
+    principal: Writer,
+    factory: Factory,
+    storage: Storage,
+    project_id: str,
+):
+    """请求取消正在执行的视频抽帧任务。"""
+    visible(principal, project_id)
+    return cancel_video_batch_operation(
+        factory, storage, project_id, task_id, principal.principal_id
+    )
 
 
 @router.get("/jobs/{job_id}")
@@ -803,11 +903,12 @@ def publish_version(
             version = repo.version(job_id, version_id)
         else:
             repo.require_version(job_id, version_id)
+    from sqlalchemy import func, select
+
     from backend.service.infrastructure.persistence.dataset_orm import (
         DatasetRecord,
         DatasetVersionRecord,
     )
-    from sqlalchemy import func, select
 
     with factory.create_session() as session:
         target = session.get(DatasetRecord, (job["project_id"], body.dataset_id))
@@ -846,7 +947,7 @@ def list_handoffs(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
-    """分页读取作业内已导出的外部 COCO 交接记录。"""
+    """分页读取作业内已导出的外部标注交接记录。"""
     checked_job(factory, principal, job_id)
     return AnnotationHandoffs(factory, storage).list(job_id, offset=offset, limit=limit)
 
@@ -859,7 +960,7 @@ def create_handoff(
     factory: Factory,
     storage: Storage,
 ):
-    """提交异步外部 COCO 交接导出任务，冻结版本与样本范围。"""
+    """提交异步外部标注交接导出任务，冻结版本与样本范围。"""
     job = checked_job(factory, principal, job_id)
     return AnnotationHandoffs(factory, storage).export(
         job, body, principal.principal_id
@@ -874,7 +975,7 @@ def download_handoff(
     factory: Factory,
     storage: Storage,
 ):
-    """下载已完成外部 COCO 交接 ZIP 包，路径由受管任务身份决定。"""
+    """下载已完成外部交接 ZIP 包，路径由受管任务身份决定。"""
     job = checked_job(factory, principal, job_id)
     root = AnnotationHandoffs(factory, storage).resolve(job, handoff_id)
     zip_path = storage.resolve(f"{root}/handoff.zip")
@@ -894,9 +995,9 @@ async def preview_handoff_return(
     principal: Writer,
     factory: Factory,
     storage: Storage,
-    file: FastApiUploadFile = File(...),
+    file: Annotated[FastApiUploadFile, File()],
 ):
-    """校验上传的外部 COCO 回传 JSON 并生成差异预览，不写入草稿。"""
+    """校验上传的外部回传文件（COCO JSON / YOLO-OBB ZIP / 语义掩膜 ZIP）并生成差异预览，不写入草稿。"""
     job = checked_job(factory, principal, job_id)
     chunks: list[bytes] = []
     total_size = 0

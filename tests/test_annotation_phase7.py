@@ -112,6 +112,8 @@ def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
             "detection",
             "segmentation",
             "pose",
+            "obb",
+            "semantic-segmentation",
         }
 
         batch = client.post(

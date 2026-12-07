@@ -18,6 +18,11 @@ def corners(bbox, angle):
 
 def from_polygon(polygon):
     """从四个相邻顶点恢复宽高与角度，拒绝退化和非矩形四边形。"""
+    return from_polygon_with_tolerance(polygon, min_tol=0.001, tol_scale=1e-6)
+
+
+def from_polygon_with_tolerance(polygon, *, min_tol: float = 0.001, tol_scale: float = 1e-6):
+    """按给定浮点容差从四个相邻顶点恢复宽高与角度，兼容外部文本量化。"""
     if (
         not polygon
         or len(polygon) != 8
@@ -29,7 +34,7 @@ def from_polygon(polygon):
     vx, vy = d[0] - a[0], d[1] - a[1]
     w, h = hypot(ux, uy), hypot(vx, vy)
     # 容差限于坐标序列化造成的小数误差。
-    tolerance = max(0.001, max(w, h) * 1e-6)
+    tolerance = max(min_tol, max(w, h) * tol_scale)
     if (
         min(w, h) <= 0
         or abs(ux * vx + uy * vy) > tolerance * min(w, h)

@@ -4,10 +4,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.contracts.annotations import RevisionRequest
 
-
-HANDOFF_TYPES = ("detection", "segmentation", "pose")
+HANDOFF_TYPES = ("detection", "segmentation", "pose", "obb", "semantic-segmentation")
 HANDOFF_MAX_SAMPLES = 500
 HANDOFF_MAX_RETURN_BYTES = 32 * 1024 * 1024
+HANDOFF_MAX_ZIP_MEMBERS = 4096
+HANDOFF_MAX_ZIP_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
+
+COCO_HANDOFF_FORMAT = "amvision.annotation-workspace-handoff.v1"
+OBB_HANDOFF_FORMAT = "amvision.annotation-workspace-handoff-obb.v1"
+SEMANTIC_HANDOFF_FORMAT = "amvision.annotation-workspace-handoff-semantic.v1"
 
 
 class HandoffExport(RevisionRequest):

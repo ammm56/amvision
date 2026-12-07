@@ -1,17 +1,23 @@
 """标注磁盘与版本操作；由现有队列消费者和执行凭证管理。"""
 
+import logging
+import shutil
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 from uuid import uuid4
-import logging
-import shutil
+
 from PIL import Image, ImageOps
-from sqlalchemy import select, func
+from sqlalchemy import func, select
+
 from backend.contracts.annotations import CreateJob, Draft
-from backend.service.application.annotations import digest
 from backend.service.application.annotation_image_batches import verify_batch
-from backend.service.domain.annotation_pose import require_pose_source
+from backend.service.application.annotation_semantic_masks import (
+    copy_source_mask,
+    require_mask_size,
+)
+from backend.service.application.annotation_sources import source_draft
+from backend.service.application.annotations import digest
 from backend.service.application.datasets.content import (
     content_access,
     require_revision,
@@ -22,11 +28,16 @@ from backend.service.application.errors import (
     ResourceConflictError,
 )
 from backend.service.application.tasks.task_service import TaskStateCommandRequest
+from backend.service.domain.annotation_pose import require_pose_source
 from backend.service.domain.annotation_version_statistics import version_statistics
 from backend.service.domain.datasets.dataset_version import serialize_dataset_annotation
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationImageBatchRecord,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationSampleRecord as Sample,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationVersionRecord as Version,
 )
 from backend.service.infrastructure.persistence.annotation_repository import (
@@ -34,10 +45,6 @@ from backend.service.infrastructure.persistence.annotation_repository import (
     annotation_transaction,
     now,
 )
-
-
-from backend.service.application.annotation_sources import source_draft
-from backend.service.application.annotation_semantic_masks import copy_source_mask, require_mask_size
 
 
 class AnnotationOperations:
@@ -69,9 +76,30 @@ class AnnotationOperations:
         """文件阶段与原子任务提交分离，异常由上层统一清理。"""
         task = self.jobs.tasks.get_task(task_id).task
         spec = task.task_spec
+        operation = spec["operation"]
+        if operation == "extract_video_frames":
+            from backend.workers.datasets.annotation_video_extract import (
+                extract_video_frames,
+            )
+
+            result, persist = extract_video_frames(self, task, tick)
+            tick()
+            self.jobs.tasks.execute_task_state_command(
+                TaskStateCommandRequest(
+                    task_id=task_id,
+                    target_state="succeeded",
+                    expected_states=("running",),
+                    expected_current_attempt_no=task.current_attempt_no,
+                    fence=fence,
+                    result_patch=result,
+                    progress_patch={"percent": 100, "stage": "completed"},
+                    message="视频抽帧完成",
+                ),
+                persist_result=persist,
+            )
+            return
         with annotation_transaction(self.factory) as repo:
             job = repo.job(spec["job_id"])
-        operation = spec["operation"]
         if operation == "prepare":
             result, persist = self.prepare(task, job, tick)
         elif operation in {"version", "restore"}:
@@ -91,7 +119,9 @@ class AnnotationOperations:
 
             result, persist = convert_instance_to_semantic(self, task, job, tick)
         elif operation == "publication_preview":
-            from backend.service.application.annotation_versions import publication_summary
+            from backend.service.application.annotation_versions import (
+                publication_summary,
+            )
 
             config = spec["config"]
             with annotation_transaction(self.factory) as repo:
@@ -183,7 +213,10 @@ class AnnotationOperations:
                     if body.task_type == source.task_type == "semantic-segmentation":
                         copy_source_mask(self.storage, item, path, sample.metadata)
                     if body.task_type == source.task_type == "anomaly":
-                        from backend.service.application.annotation_anomaly import read_anomaly_source, require_anomaly_size
+                        from backend.service.application.annotation_anomaly import (
+                            read_anomaly_source,
+                            require_anomaly_size,
+                        )
 
                         require_anomaly_size(sample.width, sample.height)
                         item["source"]["anomaly_draft"] = read_anomaly_source(sample, path)
@@ -237,7 +270,9 @@ class AnnotationOperations:
                     if body.task_type in {"segmentation", "semantic-segmentation"}:
                         require_mask_size(width, height)
                     if body.task_type == "anomaly":
-                        from backend.service.application.annotation_anomaly import require_anomaly_size
+                        from backend.service.application.annotation_anomaly import (
+                            require_anomaly_size,
+                        )
 
                         require_anomaly_size(width, height)
                     buffer = BytesIO()
