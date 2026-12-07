@@ -25,7 +25,7 @@
 
 ## 当前阶段边界
 
-- 标注暂不作为核心内建系统，优先与外部或独立工具协作
+- 标注纳入内建功能规划，新增独立标注分类与页面，覆盖人工标注、自动标注、复核和生成数据集版本；自动标注作为首期标准能力，训练模型复用本项目已有部署；SAM3、LocateAnything 等本地模型通过独立可选扩展节点、Workflow 和 Node App Runtime 接入，不新增核心模型适配器或部署分类，保留外部工具交接能力，详见 [标注页面设计](docs/design/frontend/annotation-pages-design.md)与[自动标注设计](docs/design/frontend/auto-annotation-design.md)
 - 本地部署优先，不强依赖云基础设施
 - 不在项目早期拆成大量微服务，优先模块化单体 + 独立执行器
 - FastAPI 处理后端服务和集成面，训练、推理、转换、流程执行通过任务系统或 worker 处理

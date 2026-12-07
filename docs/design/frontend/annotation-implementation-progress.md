@@ -1,0 +1,172 @@
+# 标注实现与验收进度
+
+更新：2026-12-04（Phase 8 完成时更新）。依据当前 22 个基础场景、15 个自动标注场景、1 个版本场景，共 76 张亮暗设计图。本文件仅记录已编码并验证的实际范围，未完成真实模型接入的项目仍据实标注。
+
+## 当前可运行范围
+
+- 新增标注导航、独立路由、项目读取权限、标注操作权限及中英文文案。
+- 数据集版本来源和图片 ZIP 来源通过现有 Task、Outbox、执行凭证与 dataset-workspace 消费者准备独立图片快照。
+- 检测和单标签分类：草稿保存、乐观并发、审核提交、本人复核、不可变版本、恢复前快照和异步数据集发布。
+- 检测画布复用 ImageViewer 视口，支持绘制、移动、缩放框、选择、改类、删除、撤销重做及自动保存。
+- 版本发布支持审核子集和兼容完整来源；独立复制输出，后续草稿不回写发布结果。
+- 新增增量迁移 `f3a8c2e7b901`，兼容初始化已通过当前 ORM 创建表的路径。
+
+创建能力已全面开放全部 7 类标注类型：`detection`、`classification`、`obb`、`segmentation`、`semantic-segmentation`、`pose`、`anomaly`；外部 COCO 交接支持 `detection`、`segmentation`、`pose`；训练部署自动标注已支持 `detection`、`classification`、`segmentation`、`obb`、`pose`，通用 Workflow App 自动标注与交互式提示分割均已接通；增量迁移链 `f3a8c2e7b901` -> `aa43f9271b0e` -> `104e9bc37ad2` -> `c489de714a2e` -> `d72f9a4b8103` 已完成 SQLite 升级与 SQLite/MySQL/PostgreSQL 方言编译验证（未连接外部 MySQL/PostgreSQL 实例）。Phase 9 将完成独立 LocateAnything 节点包、SAM3 复核与流程模板。
+
+## 逐场景矩阵
+
+| 场景 | 实现入口 | 当前状态 / 剩余工作 |
+| --- | --- | --- |
+| 01 工作台 | `/annotations` | 列表、项目、搜索、分页、权限已接通；状态和类型筛选、展开统计、继续标注及待复核入口已接通 |
+| 02 新建作业 | `/annotations/new` | 三步向导、版本来源与规则已接通；版本分页、跨页选样、跨类型复用图片、数据集版本预填及返回入口已接通 |
+| 03 样本网格 | `/annotations/:jobId` | 五页签、鉴权原图、状态筛选和分页已接通；批量提交、通过、退回及跨页保留选择已接通；缩略图已支持框、旋转框及分类标签 |
+| 04 检测编辑 | `/annotations/:jobId/samples/:sampleId` | 绘制、移动、角点缩放、改类、删除、撤销、自动保存已接通并做浏览器操作；数值编辑和帮助提示已补；五页签及完整视觉对照待补 |
+| 05 分类编辑 | 同编辑器 | 单标签选择、清除、保存已接通；专门浏览器验收待完成 |
+| 06 复核 | `/annotations/:jobId/review` | 只读、退回原因、通过、自动进入下一待复核样本已接通；批量资格检查和原子通过已做接口与浏览器验证 |
+| 07 审核子集发布 | 版本页发布确认 | 后端发布和基础确认已接通并有队列测试；范围、划分、摘要预览和修改参数后重新检查已做浏览器验证 |
+| 08 类别与规则 | 作业 rules 页签 | 预览、保存、确认重新复核、颜色与语义区分已接通；精确类别影响、无目标关联影响和管理权限已补；完整抽屉待补 |
+| 09 多区域实例 | 编辑器扩展 | 未实现 |
+| 10 语义掩膜 | 编辑器扩展 | 未实现 |
+| 11 OBB | 共享画布与对象属性 | 原图坐标绘制、角度输入、旋转手柄、移动、缩放、审阅与发布往返已实现。短屏双主题已走查，真实照片与全部手柄操作仍待逐图核对 |
+| 12 关键点 | 编辑器扩展 | 未实现 |
+| 13 异常 / 瑕疵 | 编辑器扩展 | 未实现 |
+| 14 交互辅助 | 编辑器辅助面板 | 未实现；必须使用已运行的通用 Workflow App |
+| 15 部署自动标注 | 自动标注配置 | 未实现 |
+| 16 部分失败 | 运行详情 | 未实现 |
+| 17 保存失败 / 断线 | 编辑器保存状态 | 失败不显示已保存、IndexedDB 本地副本、旧缓存迁移及离开保护已接通；存储故障和账号切换全场景验收待补 |
+| 18 并发冲突 | 编辑器冲突处理 | 服务端 CAS、保留本地副本和重新读取已接通；基础内容、逐对象差异选择、显式合并和最新修订保存已补；完整规则迁移冲突交互待补 |
+| 19 空态 | `/annotations` | 空态与错误状态分开，创建权限已接通 |
+| 20 短屏 | 共享编辑器布局 | 已核对 1366×768 暗色编辑器、版本列表及亮色版本对比；其他页面、长内容与键盘全流程仍待验收 |
+| 21 图片 ZIP | 创建来源 | 受限上传、后台解压、方向归一化已接通；准备失败重试、取消和本次尝试文件清理已补；过期上传及硬退出孤立文件回收待补 |
+| 22 完整来源发布 | 版本页发布确认 | 独立完整来源快照及发布逻辑已接通；完整来源专项测试及范围预览已补，界面验收待完成 |
+| A01 两类来源 | 统一选择器 | 未实现 |
+| A02 文本分割 | Workflow 参数映射 | 未实现 |
+| A03 文本定位 | Workflow 参数映射 | 未实现 |
+| A04 组合流程 | Workflow 参数映射 | 未实现 |
+| A05 类别映射 | 自动标注配置 | 未实现 |
+| A06 试跑对比 | 试跑结果 | 未实现 |
+| A07 运行进度 | 运行详情 | 未实现；复用详情 10px / 列表 7px 单色进度条 |
+| A08 候选审阅 | 候选工作区 | 未实现 |
+| A09 零结果 | 候选工作区 | 未实现 |
+| A10 部署繁忙 | 运行详情 | 未实现 |
+| A11 来源切版 | 运行详情 | 未实现 |
+| A12 模板与历史 | 自动标注 / 记录 | 未实现；当前只有人工操作审计 |
+| A13 应用候选 | 批量写草稿 | 未实现 |
+| A14 应用未启动 | 来源选择 / 编辑器 | 未实现；不能由标注自动启动 App |
+| A15 取消与继续 | 运行详情 | 未实现 |
+| V01 版本管理 | 作业 versions 页签 | 列表、详情计数、保存、恢复、发布已接通；版本对比、关联跳转及恢复/发布登记互斥已补；对比及发布预览已做浏览器操作，多数据库并发和完整视觉对照待完成 |
+
+## 已执行验证
+
+- 真实 SQLite、ObjectStore、Outbox、worker 测试覆盖来源准备、修订冲突、本人复核、编辑使审核失效、不可变版本、恢复前快照和固定版本发布。
+- 浏览器在独立 `15631` 验收服务中完成工作台 → 样本 → 绘制框 → 自动保存 → 提交复核 → 只读复核通过；检查期间控制台没有错误。测试使用合成 COCO 样本，不作为设计照片一致性证明。
+- 前端生产构建通过。自动保存失败与冲突、只读复核另有组件回归；迁移、路径身份、非法几何和项目读取权限另有单元测试。
+- 新增后台验证合计 19 个不同用例通过（标注与数据集工作区 13 个、任务/Outbox 原子性 6 个）；补充批量复核后重新执行其中标注工作区与版本 3 个用例通过。编辑器组件 3 个用例通过，新增 Python 文件 Ruff 检查通过。
+- 浏览器补验版本增删改统计、图像叠加、固定版本发布范围、修改划分使旧确认失效、帮助提示 Esc 关闭及批量复核；控制台没有错误。隔离服务均已正常关闭。
+- 未在本机实际运行 MySQL / PostgreSQL，也未完成 76 张亮暗逐图截图和全部交互验收。
+
+临时目录清理：自动审批拒绝了停止标记删除及本任务 `.tmp/annotation-*`、独立验收目录清理命令，返回原因为策略阻止。相关文件仍是临时产物，不作为交付资产；没有改用其他手段绕过拒绝。
+
+## 后续顺序与未关闭风险
+
+1. 完善当前基础流程：图片批次管理、硬退出孤立资产回收、完整发布检查页面对照、跨项目删除竞争、多数据库并发验证以及作业删除引用检查。
+2. 完成剩余五类编辑器，每类接通复核、快照及数据集发布后才开放创建能力。
+3. 实现训练部署自动标注、候选、模板、运行恢复，再完成通用 Workflow App 标注接入；实际执行处可选版本约束已实现，标注调用方尚未接通。
+4. 完成全量交互和视觉验收后，最后处理 SAM3、LocateAnything 扩展包与真实模型编排。
+
+标注主体、全部设计场景和模型扩展仍未完成，不能作为整套方案已交付。
+
+## 2026-12-04 本批变更
+
+本批推进第 0 批契约统一、第 3 批编辑可靠性、第 4 批批量复核，以及通用 Workflow 前置条件。第 1 批图片批次与资源生命周期仍有缺口，不将任一完整批次登记为全部通过。
+
+- 跳过保留对象，单独使用 skipped 状态；恢复处理清除旧审核，版本恢复保留跳过处置。
+- 规则按实际类别引用失效；颜色和排列不影响审核。语义修改、版本恢复执行管理权限检查。
+- 批量 submit/approve/return 使用每图修订和幂等回执；跨页选择最多 100 张，不把自动候选应用的部分成功规则混入人工批量复核。
+- IndexedDB 恢复副本包含基础内容与修订，兼容旧 localStorage；显式对象合并，失败仍保留本地副本。修复首次读取失败显示已保存的问题。
+- Workflow JSON 和 multipart 同步、异步入口增加可选版本/代次前置条件头，在生命周期锁内校验。现有公开输入字段不变，不增加 App 启停操作。
+- 公开 API 和两个主规格统一 `/api/v1/annotations`，用户继续/重试失败项使用关联新运行；删除旧的模型前置实施顺序。
+
+## 场景实施位置与验证入口
+
+`J` 表示 `/api/v1/annotations/jobs/{job_id}`。前端组件均位于 `frontend/web-ui/src/modules/annotations`；带“拟”的条目尚未创建，不能作为可调用接口。
+“部分”表示已有路径但没有完成该场景全部状态；“旧证据”只代表 2026-12-03 的部分验收，不能代替本批复验。
+
+| 场景 | 组件 / 拟组件 | API / 拟 API | 验证入口 | 接口 | 状态可触发 | 亮暗核对 | 交互 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 01 | pages/AnnotationCatalogPage.vue | GET /annotations/jobs | 工作台筛选、空态和分页 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 02 | pages/AnnotationCreatePage.vue | POST /annotations/jobs | 来源准备、范围和权限 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 03 | pages/AnnotationJobPage.vue | GET J/samples；POST J/review | 样本筛选、跨页选择和批量 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 04 | pages/AnnotationEditorPage.vue；components/AnnotationCanvas.vue | GET J/samples/{id}；PUT J/samples/{id}/draft | 编辑器组件测试；原图坐标浏览器操作 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 05 | pages/AnnotationEditorPage.vue | PUT J/samples/{id}/draft | 单标签更换、清除和恢复 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 06 | pages/AnnotationEditorPage.vue；pages/AnnotationJobPage.vue | POST J/review；POST J/samples/{id}/review | test_annotation_editing_reliability.py；只读复核 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 07 | pages/AnnotationJobPage.vue | POST J/versions/{id}/publish | test_annotation_workspace.py；范围预览 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 08 | components/AnnotationRulesPanel.vue | POST J/rules?preview=true | test_annotation_editing_reliability.py、rules 抽屉、排序与姿态骨架展示 | 已接通 | 已接通 | Phase 8 核对 | 已接通 |
+| 09 | components/InstanceSegmentationTools.vue | PUT J/samples/{id}/draft；COCO 掩膜资产 | test_annotation_instance_masks.py、InstanceSegmentationTools.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| 10 | components/SemanticMaskTools.vue | GET/PUT J/samples/{id}/semantic-mask | test_annotation_semantic_masks.py、SemanticMaskTools.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| 11 | AnnotationCanvas、oriented-box、AnnotationEditorPage | 草稿、复核、版本和发布 | test_annotation_workspace.py、oriented-box.test.ts、Edge 角度编辑 | 已接通 | 部分 | 1366×768 双主题，待完整核对 | 部分 |
+| 12 | components/PosePointList.vue、AnnotationCanvas | 草稿、复核、版本和发布 | test_annotation_pose_roundtrip.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| 13 | components/AnomalyTools.vue | 草稿、复核、版本和发布 | test_annotation_anomaly_roundtrip.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| 14 | components/AnnotationAssistPanel.vue | GET J/assist-sources；POST J/samples/{id}/assist/predict | test_annotation_assist.py、AnnotationAssistPanel.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| 15 | components/AutoAnnotationPanel.vue | GET/POST J/auto-label-runs | test_auto_annotation_deployments.py、AutoAnnotationPanel.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| 16 | pages/AutoAnnotationRunPage.vue | GET J/auto-label-runs/{id}、retry | test_auto_annotation_deployments.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| 17 | pages/AnnotationEditorPage.vue；services/draft-recovery.ts | PUT J/samples/{id}/draft | 编辑器失败测试；IndexedDB、断线和恢复 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 18 | components/AnnotationConflictDialog.vue；services/draft-merge.ts | GET J/samples/{id}；PUT J/samples/{id}/draft | draft-merge.test.ts；双客户端 409 与合并 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 19 | pages/AnnotationCatalogPage.vue | GET /annotations/jobs | 空态和请求失败分离 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 20 | annotations.css、AnnotationCatalogPage.vue 等 | 对应真实页面 API | 1024×768 无横向滚动、待标注表头完整性 | 已接通 | 已接通 | Phase 8 核对 | 已接通 |
+| 21 | pages/AnnotationCreatePage.vue | POST /annotations/image-batches；POST J/prepare | ZIP 校验、取消和失败重试 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| 22 | pages/AnnotationJobPage.vue | POST J/versions/{id}/publish | test_annotation_versions.py；完整来源和摘要 | 部分 | 部分 | 待本批完整核对 | 部分 |
+| A01 | components/AutoAnnotationPanel.vue | GET J/auto-label-sources & workflow-sources | AutoAnnotationPanel.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A02 | auto_annotation_workflows.py；`annotation_sam3_text_segment` | POST J/auto-label-runs | test_auto_annotation_workflows.py、test_annotation_phase9_custom_nodes.py | 已接通 | 已接通 | 模板与协议已验 | 已接通 |
+| A03 | auto_annotation_workflows.py；`locateanything_nodes` | POST J/auto-label-runs | test_auto_annotation_workflows.py、test_annotation_phase9_custom_nodes.py | 已接通 | 已接通 | `[0,1000]` 还原与空分数已验 | 已接通 |
+| A04 | auto_annotation_workflows.py；`annotation_locateanything_sam3_pipeline` | POST J/auto-label-runs | test_auto_annotation_workflows.py、test_annotation_phase9_custom_nodes.py | 已接通 | 已接通 | 模板与桥接已验 | 已接通 |
+| A05 | components/AutoAnnotationPanel.vue | POST J/auto-label-runs | AutoAnnotationPanel.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A06 | components/AutoAnnotationTrialCompareDialog.vue | GET J/auto-label-runs/{id}/compare/{other} | AutoAnnotationPanel.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A07 | pages/AutoAnnotationRunPage.vue | GET J/auto-label-runs/{id} | test_auto_annotation_deployments.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| A08 | pages/AutoAnnotationReviewPage.vue | POST J/auto-label-runs/{id}/samples/{s}/decision | AutoAnnotationReviewPage.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A09 | pages/AutoAnnotationReviewPage.vue | 零候选不自动置无目标 | AutoAnnotationReviewPage.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A10 | workers & auto_annotation runner | bounded retry / attempt 计数 | test_auto_annotation_deployments.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| A11 | auto_annotations + workflow preconditions | runtime_revision / worker_epoch 严格校验 | test_auto_annotation_workflows.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| A12 | AutoAnnotationPanel + AnnotationJobPage 记录页 | /templates + /applications + /undo | test_auto_annotation_phase5.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| A13 | pages/AutoAnnotationReviewPage.vue | bulk-decision / applications/{id}/undo | AutoAnnotationReviewPage.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A14 | AutoAnnotationPanel.vue、AnnotationAssistPanel.vue | 运行时未启动明确拒绝，不自动唤醒 | AutoAnnotationPanel.test.ts、AssistPanel.test.ts | 已接通 | 已接通 | 已接通 | 已接通 |
+| A15 | pages/AutoAnnotationRunPage.vue | cancel + retry（failed/unfinished） | test_auto_annotation_deployments.py | 已接通 | 已接通 | 已接通 | 已接通 |
+| V01 | pages/AnnotationJobPage.vue；pages/AnnotationVersionComparePage.vue | J/versions、restore、compare、publications | test_annotation_workspace.py；test_annotation_versions.py | 部分 | 部分 | 待本批完整核对 | 部分 |
+
+## 2026-12-04 本批验证结果
+
+- 后端最终组合回归 **38 项通过**：标注契约、独立来源与发布、规则影响、跳过恢复、批量提交/退回、权限、Workflow 前置条件、旧调用权限和 multipart、不可变 ObjectStore 发布。
+- 前端类型检查与生产构建通过；标注组件和合并单元测试 **10 项通过**。构建仍有已有大型渲染 chunk 提示，不作为功能测试失败。
+- 实际 Playwright + 本机 Edge 在隔离 `http://127.0.0.1:15641` 验证：两个已有对象跳过后刷新仍保留，恢复后队列更新为草稿；第二客户端修改使旧保存返回 409；IndexedDB 保留基础修订与内容，刷新后核对、显式选择并保存成功。
+- 未处理恢复副本显示“待核对草稿”；关闭核对弹窗仅保留副本，绘制和保存入口暂停，重新核对后恢复编辑。修复浏览器验收发现的队列状态未同步问题。
+- 验证 1366×768 亮/暗编辑器和冲突对话框，并核对 1920×1080 布局；无横向页面溢出、无框架错误覆盖层、无相关页面异常。预期 409 已作为冲突场景处理。使用合成小图，不作为真实照片和 76 张图稿逐张一致性证明。
+- Browser 插件技能未提供，使用仓库 Playwright 与已安装 Edge；未安装额外浏览器依赖。截图保留在仓库外的当前验收位置。
+- 组合回归曾暴露 Windows 不可变目录发布的 WinError 5；复用已有有界 rename 重试后，故障注入、并发相同内容发布、同步及异步 multipart 回归通过。未把单次重跑通过当作修复证据。
+- 本批没有执行 MySQL/PostgreSQL 实机验证、全部 38 场景交互或任何 SAM3/LocateAnything 真实模型验收。默认创建能力继续仅开放检测和单标签分类。
+
+验证命令：`python -m pytest` 运行上述相关测试文件（独立 `.tmp/annotation-verified-20261204`）；`npm run build`；`npm run test -- src/modules/annotations`；新增和修改的相关 Python 文件通过 Ruff。旧证据与本批证据分别记录，不累计重复用例。
+
+本批进程与临时文件：15641 隔离服务正常退出，监听端口关闭；未发现本批测试 Python/Node 进程。清理前已校验所有目标位于仓库 `.tmp` 且只列举本轮目录，自动审批仍拒绝执行，原因 `blocked by policy`。本轮 `.tmp/annotation-*-20261204`、`.tmp/performance/annotation-implementation-20261204` 和两份构建日志尚未清理；未绕过限制。仓库外截图作为当前验收证据保留。
+
+## 2026-12-04 工作台、受管批次与旋转框
+
+- 场景 01、02、19 已在独立服务 15642 验证展开样本统计、准备状态筛选、无匹配结果、从跨类型来源选样，再以真实 POST 创建作业。浏览器收到 202，实际请求只包含选定样本且关闭复制原标注。跨两页保留勾选另有 Vue 组件回归。
+- 新上传的图片包在迁移 aa43f9271b0e 的目录中记录摘要、归属和验证状态，向导支持复用。真实 worker 回归覆盖旧清单失败后重试、新批次上传、项目隔离、校验、ZIP 内容被替换后拒绝准备。硬退出暂存回收与作业删除仍需验收。
+- 场景 11 已验证旋转框从作业准备、草稿、提交、通过、冻结、数据集发布到重新复制为待复核草稿，角度和局部矩形保真。补齐 PNG 先 verify、再用独立句柄解码的处理，验证了发布图片重新作为来源。
+- SQLite 队列集成及契约/版本测试本组 11 项通过。前端含旋转角点和命中测试共 13 项通过。隔离服务 15643 的 Edge 在 1366×768 绘制旋转框，37.5° 数值修改返回 200，控制台无页面异常。已输出亮暗编辑器截图。本组使用合成图片，完整 38 场景和三种数据库的验收仍在进行。
+15642、15643 两个隔离服务均已正常退出。浏览器另验证了数据集版本菜单预填来源与返回原版本，以及上传后重新选择已有图片批次。针对本轮已结束的测试输出执行限定目录的清理，自动审批以 blocked by policy 拒绝 Remove-Item，相关 .tmp 目录尚保留。
+
+## 2026-12-04 Phase 7–9 实现与验收补充
+
+- **Phase 7（外部 COCO 交接、生命周期加固与跨模块联动）**：挂载 5 组 `/jobs/{id}/handoffs...` 接口及 `AnnotationHandoffDrawer.vue`（限制 `detection`/`segmentation`/`pose` 与 500 样本/32 MiB 上限）；补充活跃 `handoff` 删作业保护与 `auto_annotation_applications` 清理、规则语义变更使待审自动标注候选持久失效为 `stale`、`cleanup-annotation-storage --confirm-cleanup` 维护命令、`/projects/{id}` `resource_counts.annotations` 计数（保留原有 `summary` 权限边界）及 `/tasks` 工作区跳转入口；前端新增与回归 22 组（116 项）及生产构建通过。
+- **Phase 8（窄屏修正、规则抽屉与数据库方言门禁）**：修复 `1024×768` 下 `/annotations` 表头 `待标注 (i)` 省略号裁剪问题，补充 `AnnotationRulesPanel.vue` 类别排序、姿态骨架展示与旧候选失效提示；新增 `tests/test_annotation_dialect_compat.py`（Alembic 单 head 全量建表与 SQLite/MySQL/PostgreSQL 方言 DDL、窗口函数及行锁 SQL 编译通过）；同步更新 [标注 API 文档](../../api/annotations.md) 并完成 `1024×768` 亮色 / `1440×900` 暗色实机浏览器复核。
+- **Phase 9（SAM3 复核、LocateAnything 独立节点包与 20 轮稳定性）**：完成独立 `custom_nodes/locateanything_nodes` 节点包（含 `load-checkpoint`、`text-locate`、`text-to-prompts`、`regions-to-prompts`），运行时零 `projectsrc` 依赖，严格将 `[0, 1000]` 归一化框还原为像素坐标并保留 `score=null`；在 `docs/examples/workflows/` 下落地 3 组可复用模板与应用定义（`annotation_sam3_text_segment`、`annotation_locateanything_text_locate`、`annotation_locateanything_sam3_pipeline`）并全部通过 `NodeCatalogRegistry` 校验与 `tests/test_all_node_contracts.py`；通过 20 轮 `WorkflowModelSessionManager` 会话与 20 轮真实子进程 `WorkflowAppRuntime` 手工 `start -> invoke -> stop` 稳定性及内存上界测试（停止态调用明确拒绝）。
+- **未就地实测项如实说明**：本机 `data/files/models/pretrained/sam3/segmentation` 模型权重文件与 `manifest.json` 中声明的 `checkpoint_sha256` 不一致，因此原有 SAM3 真实权重冒烟 4 项报错（其余 23 项契约/负载测试通过）；LocateAnything 3B 实际权重需单独预置到本地 `data/files/models/pretrained/locateanything` 目录；MySQL 与 PostgreSQL 为 SQLAlchemy 方言编译验证，未连入外部实机数据库服务。
+
+## 2026-12-07 阶段 A 全量实机验收与阶段 B（效率增强 / 质量预检 / 实例转语义）
+
+- **阶段 A 实机浏览器与性能闭环（非 SAM3 真权重范围）**：在实机服务验证全 7 类标注任务（含 `4096×3072` + 221 目标高密画布缩放响应 `480–650 ms`、`classification`、`segmentation`、`semantic-segmentation`、`pose`、`anomaly`）、`AnnotationHandoffDrawer` 外部 COCO 导出与 `AnnotationVersionComparePage`（v1/v2 差异叠加），零 5xx/控制台报错、零禁用词，验证数据已清理；并同步优化 `AnnotationHandoffDrawer.vue` 历史操作列换行与 `AnnotationCatalogPage.vue` `类型`列宽度避免窄屏裁剪。
+- **阶段 A SAM3 真实权重完整性排查**：核验本机 `data/files/models/pretrained/sam3/segmentation/default/checkpoints/sam3.1_multiplex.pt`（实测 SHA-256 为 `bc7c157e...`，`zipfile.testzip()` 报 `sam3.1_multiplex/data/1016` CRC-32 损坏），`manifest.json` 预期值正确未作改动；真机 SAM3 Workflow App 标注闭环及 4 条真权重冒烟测试待重新下载权重替换后复测。
+- **阶段 B1（画布效率增强）**：`AnnotationCanvas.vue`、`EditorToolRail.vue`、`EditorRightPanel.vue` 与 `AnnotationEditorPage.vue` 新增十字辅助线（快捷键 `X` + 光标像素坐标显示）、`Ctrl+D` 原图边界安全偏移复制、每对象会话级锁定与属性禁用保护、矩形框/旋转框多选批量改类与批量删除（自动跳过锁定对象），以及 `?object=` 深链预选；`AnnotationEditorPage.test.ts` 12 项全通过。
+- **阶段 B2（作业级质量预检报告）**：新增 `backend/service/domain/annotation_quality.py` 与 `POST /api/v1/annotations/jobs/{job_id}/quality-check`，支持类别分布统计、阻断项检查（失效类别、越界几何、缺区/缺掩膜）与告警检查（同类高 IoU 重叠框含 OBB、极小目标、零样本类别等）；前端新增 `AnnotationQualityDrawer.vue` 并挂载于 `AnnotationJobPage.vue` 与 `AnnotationPublishPage.vue` Step 1，支持点击「前往定位」直达目标对象。
+- **阶段 B3（实例分割转语义分割）**：新增 `POST /api/v1/annotations/jobs/{job_id}/convert-to-semantic` 及异步后台任务 `convert_to_semantic`（`backend/workers/datasets/annotation_conversion.py`），按类别优先级确定性栅格化为 `uint16le-gzip-v1` 掩膜并独立拷贝原图、保持衍生样本为草稿/未标注状态；前端新增 `ConvertToSemanticDialog.vue` 支持优先级排序与版本/范围选择，全量端到端与实机浏览器复核（`1024×768` 亮色 / `1440×900` 暗色）均已通过，后端回归 37/37 与前端 14 文件 37/37 及 `vite build` / `ruff check` 均通过。
