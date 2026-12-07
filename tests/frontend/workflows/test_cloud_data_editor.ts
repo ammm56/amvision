@@ -4,13 +4,13 @@ import {mount,flushPromises} from '@vue/test-utils'
 import {createI18n} from 'vue-i18n'
 import Editor from '../../../custom_nodes/metrology3d_nodes/frontend/CloudDataSettingsEditor.vue'
 import {cloudDataIssues,compareDecimal,sentinelValue} from '../../../custom_nodes/metrology3d_nodes/frontend/cloud-data-form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 const wrappers:ReturnType<typeof mount>[]=[]
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.innerHTML=''})
 it.each([
   ['18446744073709551614','18446744073709551615',-1],['-2','-1',-1],['1e1000','9e999',1],['1.20','1.2',0],['-0','0.0',0],['0.001','1e-2',-1],['-0.001','-1e-2',1],
 ])('compares decimal range %s / %s without losing precision',(a,b,result)=>expect(Math.sign(compareDecimal(a as string,b as string))).toBe(result))
-it('checks fields, sentinel precision and color without inventing values',()=>{
+it('checks fields, sentinel precision and color without inventing values',async()=>{
   expect(cloudDataIssues('finite_fields',['positions','intensity'])).toEqual([])
   expect(cloudDataIssues('finite_fields',['intensity'])).not.toEqual([])
   expect(cloudDataIssues('finite_fields',['positions','positions'])).not.toEqual([])
@@ -21,7 +21,7 @@ it('checks fields, sentinel precision and color without inventing values',()=>{
   const color={mode:'scalar',field:'intensity',component:0,range:{mode:'fixed',min:'18446744073709551614',max:'18446744073709551615'}}
   expect(cloudDataIssues('color',color)).toEqual([])
   expect(cloudDataIssues('color',{...color,range:{...color.range,max:color.range.min}})).not.toEqual([])
-  expect(trustedParameterEditor('custom.metrology3d.cloud-preview','color')).toBe(Editor)
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.cloud-preview','color')).toBe(Editor)
 })
 it('edits structured color and cancels without changing the recipe',async()=>{
   const value={mode:'solid'},w=mount(Editor,{props:{modelValue:value,parameterName:'color'},attachTo:document.body,global:{plugins:[createI18n({legacy:false,locale:'zh-CN'})]}});wrappers.push(w)

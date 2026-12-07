@@ -5,7 +5,7 @@ import {flushPromises,mount,type VueWrapper} from '@vue/test-utils'
 import {createI18n} from 'vue-i18n'
 import CloudFileSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/CloudFileSettingsEditor.vue'
 import {copyFileOptions,fileOptionsIssues,newFileOptions,newFileMapping,profiles,textLayouts,textLayoutMappings,type FileOptions} from '../../../custom_nodes/metrology3d_nodes/frontend/cloud-file-form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 
 const existing=graph.nodes.find(n=>n.node_id==='read')!.parameters.file_options as FileOptions
 const mounted:VueWrapper[]=[]
@@ -23,7 +23,7 @@ async function change(label:string,value:string){
   field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));await flushPromises()
 }
 it('registers only the Read Cloud file options and preserves the full workpiece contract',async()=>{
-  expect(trustedParameterEditor('custom.metrology3d.read-cloud','file_options')).toBe(CloudFileSettingsEditor)
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.read-cloud','file_options')).toBe(CloudFileSettingsEditor)
   expect(fileOptionsIssues(existing)).toEqual([])
   const w=editor();await w.get('button').trigger('click');await flushPromises()
   expect(document.querySelector('textarea')).toBeNull()

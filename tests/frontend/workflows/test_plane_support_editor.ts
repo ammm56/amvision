@@ -6,7 +6,7 @@ import PlaneSupportEditor from '../../../custom_nodes/metrology3d_nodes/frontend
 import RoiForm from '../../../custom_nodes/metrology3d_nodes/frontend/RoiForm.vue'
 import {parameterBatchUpdateKey,parameterNodePreviewKey,parameterNodeContextKey} from '@/workflows/workflow-editor/parameters/editor-context'
 import {normalizeLimitRule} from '@/workflows/workflow-editor/parameters/limit-rules'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 import {planeSupportIssues} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
 import {geometryRecipeValidator} from '../../../custom_nodes/metrology3d_nodes/frontend/recipe-validation'
 import type {WorkflowGraphNode,WorkflowJsonObject} from '@/workflows/workflow-editor/types'
@@ -20,7 +20,7 @@ function editor(value:unknown={kind:'cloud'}){batch.mockClear();preview.mockRese
 const button=(name:string)=>[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===name)!
 async function mode(w:ReturnType<typeof mount>,value:string){await chooseSelect(selectWithOption(w,value),value)}
 it('registers the existing ROI editor without enabling an unconnected ROI input',async()=>{
-  expect(trustedParameterEditor('custom.metrology3d.fit-plane','support')).toBe(PlaneSupportEditor)
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.fit-plane','support')).toBe(PlaneSupportEditor)
   const w=editor();await w.get('button').trigger('click');await mode(w,'parameters')
   expect(button('Apply').disabled).toBe(true)
   expect(w.getComponent(RoiForm).props('allowInput')).toBe(false)

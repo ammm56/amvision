@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import builtins
 from types import SimpleNamespace
 
 from backend.service.application.support.resource_cleanup import (
@@ -73,3 +74,37 @@ def test_release_model_task_resources_ignores_cleanup_errors(monkeypatch) -> Non
     release_model_task_resources(_FailingCloseResource())
 
     assert calls == ["empty_cache", "ipc_collect"]
+
+
+def test_cleanup_without_torch_does_not_import_it(monkeypatch) -> None:
+    """关闭原生模型时不能为了释放不存在的缓存初始化 PyTorch。"""
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    original_import = builtins.__import__
+    attempted = []
+
+    def track_import(name, *args, **kwargs):
+        """记录被异常处理吞掉的 import 尝试。"""
+        if name == "torch":
+            attempted.append(name)
+            raise ImportError("torch is not installed")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", track_import)
+    resource = _ClosableResource()
+    release_model_task_resources(resource)
+    assert attempted == []
+    assert resource.closed and resource.shutdown_called
+
+
+def test_cleanup_checks_torch_after_resource_close(monkeypatch) -> None:
+    """资源关闭阶段才加载的 torch 仍应执行 CUDA 缓存清理。"""
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    calls = []
+    fake_torch = SimpleNamespace(cuda=SimpleNamespace(
+        is_available=lambda: True,
+        empty_cache=lambda: calls.append("cache"),
+        ipc_collect=lambda: calls.append("ipc"),
+    ))
+    resource = SimpleNamespace(close=lambda: monkeypatch.setitem(sys.modules, "torch", fake_torch))
+    release_model_task_resources(resource)
+    assert calls == ["cache", "ipc"]

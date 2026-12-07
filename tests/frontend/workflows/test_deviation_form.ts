@@ -5,14 +5,14 @@ import {createI18n} from 'vue-i18n'
 import DeviationSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/DeviationSettingsEditor.vue'
 import {newDeviation,deviationIssues,deviationNumericItems,deviationRecipeValidator} from '../../../custom_nodes/metrology3d_nodes/frontend/deviation-form'
 import {object} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 
 function valid(){const p=newDeviation();Object.assign(p,{reference_feature_id:'datum',frame_id:'fixture',length_unit:'mm',support_radius:2});p.outputs=(p.outputs as Record<string,unknown>[]).map(o=>({...o,item_id:`deviation.${o.component}`}));p.quality_policy={policy_id:'test',policy_version:1,rules:(object(p.quality_policy).rules as Record<string,unknown>[]).map(r=>({...r,unit:String(r.item_id).endsWith('_count')||String(r.item_id).endsWith('_covered')||String(r.item_id).endsWith('_cosine')?'1':'mm',lower:String(r.item_id).endsWith('_count')?3:String(r.item_id).endsWith('_covered')?1:String(r.item_id).endsWith('_cosine')?.01:null,upper:String(r.item_id).endsWith('_count')||String(r.item_id).endsWith('_covered')||String(r.item_id).endsWith('_cosine')?null:3}))};return p}
 const setup=(p=valid())=>mount(DeviationSettingsEditor,{props:{modelValue:p,nodeType:'custom.metrology3d.measure-deviation'},global:{plugins:[createI18n({legacy:false,locale:'en'})],stubs:{Teleport:true,CloudViewer:true}}})
-it('uses existing editor and numeric item providers with all five outputs',()=>{
+it('uses existing editor and numeric item providers with all five outputs',async()=>{
   const p=valid();expect(deviationIssues(p)).toEqual([])
   expect(deviationIssues(newDeviation()).length).toBeGreaterThan(0)
-  expect(trustedParameterEditor('custom.metrology3d.measure-deviation','settings')).toBe(DeviationSettingsEditor)
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.measure-deviation','settings')).toBe(DeviationSettingsEditor)
   expect(deviationNumericItems({parameters:{settings:p}} as never)).toHaveLength(5)
   expect(deviationRecipeValidator({parameters:{settings:p}} as never,{},true)).toContain('必须连接完整目标点云')
   p.outputs=(p.outputs as unknown[]).slice(1);expect(deviationIssues(p)).toContain('outputs')

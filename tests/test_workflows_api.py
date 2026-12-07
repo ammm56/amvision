@@ -903,6 +903,37 @@ def test_workflow_node_catalog_returns_effective_parameter_ui_schema(tmp_path: P
         session_factory.engine.dispose()
 
 
+@pytest.mark.parametrize("resolve_parameter_ui", [True, False])
+def test_workflow_node_catalog_can_omit_duplicate_palette_definitions(
+    tmp_path: Path, resolve_parameter_ui: bool,
+) -> None:
+    """兼容默认响应；精简传输保留全部顶层定义、分类数量和筛选语义。"""
+    client, session_factory, _ = _create_test_client(tmp_path)
+    try:
+        with client:
+            for filters in ({}, {"category": "core"}, {"q": "no-matching-node-xyz"}):
+                params = {"resolve_parameter_ui": str(resolve_parameter_ui).lower(), **filters}
+                legacy = client.get("/api/v1/workflows/node-catalog", params=params,
+                                    headers=_build_workflow_read_headers())
+                compact = client.get("/api/v1/workflows/node-catalog",
+                                     params={**params, "include_palette_definitions": "false"},
+                                     headers=_build_workflow_read_headers())
+                explicit = client.get("/api/v1/workflows/node-catalog",
+                                      params={**params, "include_palette_definitions": "true"},
+                                      headers=_build_workflow_read_headers())
+                assert legacy.status_code == compact.status_code == explicit.status_code == 200
+                expected = legacy.json()
+                assert explicit.json() == expected
+                for group in expected["palette_groups"]:
+                    assert group["item_count"] == len(group["node_definitions"])
+                    group["node_definitions"] = []
+                assert compact.json() == expected
+                if expected["node_definitions"]:
+                    assert len(compact.content) < len(legacy.content) * 0.6
+    finally:
+        session_factory.engine.dispose()
+
+
 def test_workflow_node_catalog_can_skip_editor_parameter_ui_resolution(
     tmp_path: Path,
     monkeypatch,

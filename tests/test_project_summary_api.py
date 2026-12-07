@@ -48,6 +48,32 @@ from tests.test_workflow_application_process_executor import (
 from tests.yolox_test_support import FakeDeploymentProcessSupervisor, seed_yolox_model_version
 
 
+def test_catalog_counts_reuse_same_request_summary_without_extra_resource_reads():
+    """完整摘要已有的三类计数不再查库或扫描目录，仍按类别授权。"""
+    from unittest.mock import MagicMock
+    from backend.service.application.project_summary import (
+        ProjectSummaryService, ProjectSummarySnapshot,
+        ProjectDatasetInventorySnapshot, ProjectWorkflowSummarySnapshot,
+        ProjectDeploymentSummarySnapshot,
+    )
+
+    factory = MagicMock()
+    service = ProjectSummaryService(session_factory=factory, dataset_storage=MagicMock())
+    snapshot = ProjectSummarySnapshot(
+        project_id="project-1", generated_at="2026-12-02T00:00:00Z",
+        datasets=ProjectDatasetInventorySnapshot(dataset_total=12),
+        workflows=ProjectWorkflowSummarySnapshot(application_total=4),
+        deployments=ProjectDeploymentSummarySnapshot(deployment_instance_total=9),
+    )
+    counts, errors = service.get_resource_counts(
+        "project-1", {"datasets": True, "apps": True, "deployments": True}, summary=snapshot,
+    )
+    assert counts == {"datasets": 12, "apps": 4, "deployments": 9}
+    assert errors == []
+    factory.create_session.assert_not_called()
+    assert service.get_resource_counts("project-1", {}, summary=snapshot) == ({}, [])
+
+
 def test_project_summary_first_fetch_aggregates_large_task_history_without_hydration(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

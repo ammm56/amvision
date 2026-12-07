@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { i18n, setI18nLocale } from '@/platform/i18n'
 import ResourceDeleteButton from '@/shared/ui/components/ResourceDeleteButton.vue'
 import ResourceCleanupPanel from '@/shared/ui/components/ResourceCleanupPanel.vue'
@@ -10,9 +10,28 @@ import { ApiError } from '@/shared/api/error'
 const mocks = vi.hoisted(() => ({ submit: vi.fn(), list: vi.fn(), retry: vi.fn(), permission: vi.fn(() => true) }))
 vi.mock('@/app/stores/session.store', () => ({ useSessionStore: () => ({ hasScopes: mocks.permission }) }))
 vi.mock('@/shared/api/resource-deletion', () => ({ submitResourceDeletion: mocks.submit, listResourceDeletions: mocks.list, retryResourceDeletion: mocks.retry, deletionRevision: ref(0) }))
-afterEach(() => { vi.clearAllMocks(); vi.useRealTimers(); document.body.innerHTML = ''; setI18nLocale('zh-CN') })
+beforeEach(() => { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible') })
+afterEach(() => { vi.clearAllMocks(); vi.restoreAllMocks(); vi.useRealTimers(); document.body.innerHTML = ''; setI18nLocale('zh-CN') })
 
 describe('resource deletion', () => {
+  it('updates existing row buttons and open confirmation text when the global language changes', async () => {
+    const wrapper = mount(ResourceDeleteButton, { props: { kind: 'dataset-import', resourceId: 'import-one', projectId: 'project-one' }, attachTo: document.body, global: { plugins: [i18n] } })
+    await wrapper.get('button').trigger('click')
+    for (const [locale, button, title, cancel] of [
+      ['zh-CN', '删除记录', '删除导入记录', '取消'],
+      ['en-US', 'Delete record', 'Delete import record', 'Cancel'],
+      ['ja-JP', 'レコードを削除', 'インポート記録を削除', 'キャンセル'],
+      ['ko-KR', '기록 삭제', '가져오기 기록 삭제', '취소'],
+    ] as const) {
+      setI18nLocale(locale)
+      await nextTick()
+      expect(wrapper.get('button').text()).toBe(button)
+      expect(wrapper.getComponent(ConfirmDialog).props()).toMatchObject({ title, cancelLabel: cancel, confirmLabel: button })
+    }
+    expect(mocks.submit).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('confirms the captured target once and shows dependency IDs without claiming deletion', async () => {
     mocks.submit.mockRejectedValueOnce(new ApiError(409, { message: '资源仍被使用', details: { blockers: [{ resource_id: 'dependent-deployment' }] } }))
     const wrapper = mount(ResourceDeleteButton, { props: { kind: 'task', resourceId: 'task-one', projectId: 'project-one' }, attachTo: document.body, global: { plugins: [i18n] } })
@@ -36,6 +55,7 @@ describe('resource deletion', () => {
     mocks.list.mockResolvedValueOnce([{ operation_id: 'op', project_id: 'project', resource_id: 'deleted-task', resource_kind: 'task', state: 'committed', error: 'occupied' }]).mockResolvedValue([])
     mocks.retry.mockResolvedValue(undefined)
     const wrapper = mount(ResourceCleanupPanel, { props: { projectId: 'project' }, global: { plugins: [i18n] } })
+    await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     expect(wrapper.text()).toContain('清理未完成')
     expect(wrapper.text()).toContain('occupied')

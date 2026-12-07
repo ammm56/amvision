@@ -5,13 +5,13 @@ import {createI18n} from 'vue-i18n'
 import RasterSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/RasterSettingsEditor.vue'
 import {newRasterInput,newProjection,rasterValid} from '../../../custom_nodes/metrology3d_nodes/frontend/raster-form'
 import {object,put} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({default:{template:'<div />'}}))
 afterEach(()=>{document.body.innerHTML=''})
 const valid=()=>({kind:'file',file_format:'npy',raster:{...object(newRasterInput().raster),width:4,height:3,dtype:'float32',calibration_id:'camera',calibration_revision:'r1',spatial:{length_unit:'mm',unit_source:'configuration',frame_id:'fixture',axes:{handedness:'right',axis_labels:['X','Y','Z'],definition_source:'configuration'}},projection:{kind:'rectified-pinhole',depth_kind:'axial-z',fx:2,fy:3,cx:1,cy:1},value_scale:1,value_offset:0,position_dtype:'float32'}})
 const button=(text:string)=>[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===text)!
-it('validates three projections and rejects hidden conflicting calibration',()=>{
-  expect(trustedParameterEditor('custom.metrology3d.raster-to-cloud','settings')).toBe(RasterSettingsEditor)
+it('validates three projections and rejects hidden conflicting calibration',async()=>{
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.raster-to-cloud','settings')).toBe(RasterSettingsEditor)
   expect(rasterValid(newRasterInput())).toBe(false)
   expect(rasterValid(newRasterInput('local-array'))).toBe(true)
   expect(rasterValid({...valid(),kind:'local-array'})).toBe(false)

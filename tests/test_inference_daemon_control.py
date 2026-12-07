@@ -1046,6 +1046,19 @@ def test_local_mmap_hot_path_crosses_independent_spawn_process(tmp_path: Path) -
     assert process.exitcode == 0
 
 
+def test_local_mmap_client_reports_unavailable_before_guard_is_created(tmp_path: Path) -> None:
+    """API 已启动而 daemon 尚未创建 guard 时，返回可识别的服务不可用错误。"""
+
+    client = InferenceLocalMmapClient(
+        buffers_root=tmp_path, service_id="test-daemon", request_timeout_seconds=1.0,
+    )
+    try:
+        with pytest.raises(ServiceConfigurationError):
+            client.request({"action": "status"})
+    finally:
+        client.close()
+
+
 def test_local_mmap_client_fences_restart_without_retrying_published_request(
     tmp_path: Path,
 ) -> None:

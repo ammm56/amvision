@@ -5,7 +5,7 @@ import {createI18n} from 'vue-i18n'
 import DimensionSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/DimensionSettingsEditor.vue'
 import {dimensionFeatureChoices,dimensionIssues,dimensionNumericItems,newDimension} from '../../../custom_nodes/metrology3d_nodes/frontend/dimension-form'
 import {measurementUnit,validateArcGeometry} from '@/workflows/workflow-editor/point-cloud/arc-display'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 import MeasurementSummary from '@/workflows/workflow-editor/point-cloud/MeasurementSummary.vue'
 import {measurementItems} from '@/workflows/workflow-editor/point-cloud/measurement-display'
 import {createGeometryOverlay} from '@/workflows/workflow-editor/point-cloud/geometry-overlay'
@@ -14,8 +14,8 @@ import {Scene,PerspectiveCamera,LineSegments} from 'three'
 
 afterEach(()=>{document.body.innerHTML=''})
 function settings(){return {...newDimension('measure-arc'),evaluation:{kind:'feature',frame_id:'fixture',length_unit:'mm'},selection:{feature_id:'circle',segment_ids:['arc']},outputs:[{component:'signed_sweep',item_id:'angle'},{component:'arc_length',item_id:'length'}],quality_policy:{policy_id:'arc',policy_version:1,rules:[{item_id:'geometry_usable',unit:'1',lower:1}]}}}
-it('reuses the dimension editor and exposes radians without changing hole units',()=>{
-  expect(trustedParameterEditor('custom.metrology3d.measure-arc','settings')).toBe(DimensionSettingsEditor)
+it('reuses the dimension editor and exposes radians without changing hole units',async()=>{
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.measure-arc','settings')).toBe(DimensionSettingsEditor)
   expect(dimensionIssues('measure-arc',settings())).toEqual([])
   expect(dimensionIssues('measure-arc',newDimension('measure-arc'))).not.toEqual([])
   expect(dimensionNumericItems({nodeId:'arc',nodeTypeId:'custom.metrology3d.measure-arc',parameters:{settings:settings()}})).toEqual([{item_id:'angle',unit:'rad'},{item_id:'length',unit:'mm'}])

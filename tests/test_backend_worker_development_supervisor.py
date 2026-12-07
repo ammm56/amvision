@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Event
 
 from backend.workers.contracts import (
     BackendWorkerRuntimeLayout,
@@ -14,6 +15,34 @@ from backend.workers.supervisor import (
     DevelopmentWorkerSupervisor,
     build_argument_parser,
 )
+from backend.workers.startup import start_worker_profiles
+
+
+def test_worker_startup_refills_a_slot_while_an_earlier_profile_waits() -> None:
+    """较慢的首个 Profile 不挡住后续可用并发配额。"""
+
+    launched: list[str] = []
+    third_launched = Event()
+
+    def launch(profile: str) -> str:
+        """记录实际创建顺序；第三个创建后释放首个等待者。"""
+
+        launched.append(profile)
+        if profile == "third":
+            third_launched.set()
+        return profile
+
+    def wait_ready(profile: str, _cancelled: Event) -> None:
+        """让第一个 Profile 慢于后续两个。"""
+
+        if profile == "first":
+            assert third_launched.wait(3)
+
+    start_worker_profiles(
+        ("first", "second", "third"), launch=launch, wait_ready=wait_ready,
+        check_shutdown=lambda: None,
+    )
+    assert launched == ["first", "second", "third"]
 
 
 def _build_supervisor(tmp_path: Path) -> DevelopmentWorkerSupervisor:

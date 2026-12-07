@@ -199,12 +199,20 @@ def test_diagnostics_route_requires_auth_read_and_returns_system_summary(
     """验证系统诊断接口需要 auth:read 并返回设置页依赖的摘要字段。"""
 
     monkeypatch.chdir(tmp_path)
+    device_probe_calls = []
+    original_device_probe = diagnostics.build_device_diagnostics
+
+    def collect_devices():
+        device_probe_calls.append(True)
+        return original_device_probe()
+
     def check_runtime_imports(dependencies):
         for dependency in dependencies:
             if dependency["import_name"] == "torch":
                 dependency["import_status"] = "passed"
 
     monkeypatch.setattr(diagnostics, "_check_runtime_imports", check_runtime_imports)
+    monkeypatch.setattr(diagnostics, "build_device_diagnostics", collect_devices)
     client, session_factory = _create_test_client(
         tmp_path, enable_local_buffer_broker=False
     )
@@ -224,7 +232,7 @@ def test_diagnostics_route_requires_auth_read_and_returns_system_summary(
                 headers=build_test_headers(scopes="auth:read"),
             )
             probed_response = client.get(
-                "/api/v1/system/diagnostics?probe_imports=true",
+                "/api/v1/system/diagnostics?probe_imports=true&include_devices=false",
                 headers=build_test_headers(scopes="auth:read"),
             )
     finally:
@@ -248,6 +256,8 @@ def test_diagnostics_route_requires_auth_read_and_returns_system_summary(
     assert payload["python_runtime"]["executable"]
     assert all("import_status" not in item for item in payload["python_runtime"]["dependencies"])
     assert probed_response.status_code == 200
+    assert probed_response.json()["devices"] == {}
+    assert len(device_probe_calls) == 1
     probed = probed_response.json()["python_runtime"]["dependencies"]
     assert next(item for item in probed if item["import_name"] == "torch")["import_status"] == "passed"
     assert payload["services"]["database"]["status"] == "ok"
@@ -542,6 +552,7 @@ def test_bootstrap_runs_explicit_seeders_in_initialize(tmp_path: Path) -> None:
             "recover-incomplete-workflow-app-versions",
             "migrate-legacy-workflow-app-runtime-versions",
             "cleanup-interrupted-workflow-runtime-inputs",
+            "cleanup-expired-dataset-upload-drafts",
         )
         assert not runtime.dataset_storage.resolve("workflows/runtime-inputs").exists()
     finally:

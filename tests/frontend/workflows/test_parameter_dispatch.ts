@@ -38,6 +38,7 @@ it('dispatches the real ROI union schema to its existing editor and isolates nod
   const source = { kind: 'parameters', bounds: [], roi: { roi_id: 'area', frame_id: 'fixture', length_unit: 'mm', kind: 'box', geometry: { center: [0, 0, 0], size: [2, 3, 4], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] } } }
   const { w, node } = render('crop-roi', 'source', source)
   try {
+    await vi.waitFor(() => expect(w.findComponent(RoiEditor).exists()).toBe(true))
     expect(w.findComponent(RoiEditor).exists()).toBe(true)
     expect(w.find('input').exists()).toBe(false)
     await w.get('button').trigger('click'); await flushPromises()
@@ -80,6 +81,7 @@ it.each([['read-cloud', 'file_options'], ['cloud-preview', 'color']] as const)('
   const value = name === 'color' ? { mode: 'solid' } : { profile_id: 'ply-ascii' }
   const { w, node } = render(kind, name, value)
   try {
+    await vi.waitFor(() => expect(w.findComponent(name === 'color' ? CloudDataSettingsEditor : CloudFileSettingsEditor).exists()).toBe(true))
     const editor=w.findComponent(name==='color'?CloudDataSettingsEditor:CloudFileSettingsEditor)
     expect(editor.exists()).toBe(true);expect(editor.props('modelValue')).toEqual(value)
     expect(w.find('textarea').exists()).toBe(false)

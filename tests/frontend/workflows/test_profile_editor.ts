@@ -5,7 +5,7 @@ import { createI18n } from 'vue-i18n'
 import ProfileSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/ProfileSettingsEditor.vue'
 import { newDisplacement, newProfileInput, profilesValid } from '../../../custom_nodes/metrology3d_nodes/frontend/profile-form'
 import { object, put } from '../../../custom_nodes/metrology3d_nodes/frontend/form'
-import { trustedParameterEditor } from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue', () => ({ default: { template: '<div />' } }))
 afterEach(() => { document.body.innerHTML = '' })
 const valid = () => ({kind:'file',file_format:'npz',has_validity:false,profiles:{...object(newProfileInput().profiles),
@@ -14,8 +14,8 @@ const valid = () => ({kind:'file',file_format:'npz',has_validity:false,profiles:
   origin:[10,20,30],x_direction:[.6,.8,0],scan_direction:[0,0,1],height_direction:[.8,-.6,0],displacement:{kind:'fixed-step',origin_line_id:5,step:2}}})
 const button = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === text)!
 
-it('validates explicit scan definitions without guessing physical parameters', () => {
-  expect(trustedParameterEditor('custom.metrology3d.profiles-to-cloud','settings')).toBe(ProfileSettingsEditor)
+it('validates explicit scan definitions without guessing physical parameters', async () => {
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.profiles-to-cloud','settings')).toBe(ProfileSettingsEditor)
   expect(profilesValid(newProfileInput())).toBe(false)
   expect(profilesValid(newProfileInput('local-array'))).toBe(true)
   expect(profilesValid({...valid(),kind:'local-array'})).toBe(false)

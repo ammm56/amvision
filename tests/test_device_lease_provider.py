@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.device_leases import (
     CudaDeviceResolver,
     CudaDeviceResource,
@@ -24,6 +25,48 @@ _TEST_RESOURCE = CudaDeviceResource(
     device_name="cuda:0",
     resource_key="GPU-11111111-2222-3333-4444-555555555555",
 )
+
+
+@pytest.mark.parametrize(
+    "device", ["cuda:0", "auto", "cuda", "gpu", "cpu", "invalid", "cuda:1"]
+)
+def test_acquire_probes_visible_devices_at_most_once(
+    tmp_path: Path, device: str
+) -> None:
+    """GPU 获取只枚举一次，CPU 和非法设备名称不触发 CUDA 初始化。"""
+    from unittest.mock import Mock
+
+    count = Mock(return_value=1)
+    cuda = SimpleNamespace(
+        is_available=lambda: True,
+        device_count=count,
+        get_device_properties=lambda index: SimpleNamespace(
+            uuid=_TEST_RESOURCE.resource_key
+        ),
+    )
+    provider = DeviceLeaseProvider(root_dir=tmp_path)
+
+    def acquire():
+        """通过真实 resolver 获取测试设备租约。"""
+        return provider.acquire_cuda(
+            device,
+            mode=DeviceLeaseMode.SHARED,
+            purpose="deployment",
+            owner_id="probe-test",
+            timeout_seconds=0,
+            torch_module=SimpleNamespace(cuda=cuda),
+        )
+
+    if device in {"invalid", "cuda:1"}:
+        with pytest.raises(InvalidRequestError):
+            acquire()
+    else:
+        with acquire() as lease:
+            assert lease.resolved_device == ("cpu" if device == "cpu" else "cuda:0")
+            assert lease.info.resource_key == (
+                None if device == "cpu" else _TEST_RESOURCE.resource_key
+            )
+    assert count.call_count == (0 if device in {"cpu", "invalid"} else 1)
 
 
 class _CudaWithoutUuid:

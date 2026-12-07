@@ -119,7 +119,8 @@ def _deadline(seconds: float = 2.0) -> int:
     return monotonic_ns() + int(seconds * 1e9)
 
 
-def test_idle_mailbox_scan_does_not_unpack_empty_descriptors(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sweep_before_receive", [False, True])
+def test_idle_mailbox_scan_does_not_unpack_empty_descriptors(tmp_path, monkeypatch, sweep_before_receive):
     """空闲扫描只观察发布状态；不为每个空槽创建完整 header tuple。"""
     server = MmapMailboxServer(paths=_paths(tmp_path, "idle-scan", "mailbox"),
                                profile=WORKFLOW_TRIGGER_MAILBOX_PROFILE_V1)
@@ -128,7 +129,7 @@ def test_idle_mailbox_scan_does_not_unpack_empty_descriptors(tmp_path, monkeypat
             raise AssertionError(f"empty descriptor decoded: {index}")
 
         monkeypatch.setattr(server, "_read_descriptor", unexpected_read)
-        assert server.receive(deadline_ns=monotonic_ns(), sweep_before_receive=False) is None
+        assert server.receive(deadline_ns=monotonic_ns(), sweep_before_receive=sweep_before_receive) is None
     finally:
         monkeypatch.undo()
         server.close(deadline_ns=_deadline())
@@ -154,6 +155,56 @@ def test_mailbox_candidate_scan_preserves_cursor_fairness():
     from backend.service.infrastructure.ipc.local_message.mailbox import _request_candidates
 
     assert list(_request_candidates(bytes([2, 0, 2, 2]), 2)) == [2, 3, 0]
+
+
+def test_mailbox_sweep_sparse_candidates_and_explicit_indexes(tmp_path, monkeypatch):
+    """默认扫描仅解包占用槽，显式巡检仍读取指定槽并验证索引。"""
+    paths = _paths(tmp_path, "sweep-sparse", "mailbox")
+    server = MmapMailboxServer(paths=paths, profile=MAILBOX_PROFILE)
+    client = MmapMailboxClient(paths=paths, profile=MAILBOX_PROFILE)
+    try:
+        identity = client.claim_prepared(
+            request_id=uuid4(), wire_bytes=b"request", claim_deadline_ns=_deadline(),
+            descriptor_extension=b"",
+        )
+        reads = []
+        original = server._read_descriptor
+
+        def track_read(index):
+            reads.append(index)
+            return original(index)
+
+        monkeypatch.setattr(server, "_read_descriptor", track_read)
+        assert server.sweep() == ()
+        assert reads == [identity.descriptor_index]
+        reads.clear()
+        server.sweep(descriptor_indexes=(3, 3))
+        assert reads == [3]
+        with pytest.raises(ValueError, match="descriptor_index"):
+            server.sweep(descriptor_indexes=(4,))
+        client.request_cancel(identity)
+        assert any(event.identity == identity for event in server.sweep())
+    finally:
+        client.close(deadline_ns=_deadline())
+        server.close(deadline_ns=_deadline())
+
+
+@pytest.mark.parametrize("state", [0x100, 0x10000, 0x1000000])
+def test_mailbox_sweep_unknown_high_state_reclaims_old_epoch(tmp_path, state):
+    """状态高字节异常但低位为空时，仍回收旧 epoch 槽位。"""
+    server = MmapMailboxServer(paths=_paths(tmp_path, "sweep-high-state", "mailbox"),
+                               profile=MAILBOX_PROFILE)
+    try:
+        header = list(server._read_descriptor(0))
+        header[0] = state
+        header[3] = server.owner_epoch ^ 1
+        layout_contract.MAILBOX_DESCRIPTOR_HEADER.pack_into(
+            server._require_view(), server.layout.descriptor_region_offset, *header,
+        )
+        server.sweep()
+        assert server._read_descriptor(0)[0] == layout_contract.MAILBOX_STATE_FREE
+    finally:
+        server.close(deadline_ns=_deadline())
 
 
 @pytest.mark.parametrize("operation", ["receive", "sweep"])

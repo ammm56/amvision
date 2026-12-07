@@ -1,6 +1,7 @@
 """不可变目录重复提交的 Windows/POSIX 语义与错误传播。"""
 
 import errno
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -50,4 +51,28 @@ def test_other_rename_errors_are_not_treated_as_existing(tmp_path, monkeypatch, 
         )
     assert error.value.errno == code
     assert storage.resolve(first.metadata.object_key).read_bytes() == b"safe"
+    assert not list(tmp_path.rglob(".stream-*.tmp"))
+
+
+def test_immutable_publish_retries_transient_windows_sharing_error(tmp_path, monkeypatch):
+    """新文件短暂被扫描程序持有时，重试同一次原子发布且不暴露半成品。"""
+    storage = LocalDatasetStorage(DatasetStorageSettings(root_dir=str(tmp_path)))
+    rename = os.rename
+    attempts = 0
+
+    def transient(source, target):
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            error = PermissionError(errno.EACCES, "temporary sharing violation")
+            error.winerror = 32
+            raise error
+        return rename(source, target)
+
+    monkeypatch.setattr(os, "rename", transient)
+    result = storage.write_immutable_object(
+        object_prefix="workflow-inputs/request", content=b"complete", media_type="text/plain",
+    )
+    assert attempts == 3
+    assert storage.resolve(result.metadata.object_key).read_bytes() == b"complete"
     assert not list(tmp_path.rglob(".stream-*.tmp"))

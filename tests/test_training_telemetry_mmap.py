@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+from pathlib import Path
 from time import monotonic_ns
 from types import SimpleNamespace
 
@@ -195,6 +196,48 @@ def test_training_telemetry_publisher_uses_frozen_path_and_ready_ring(tmp_path) 
         finally:
             reader.close(deadline_ns=monotonic_ns())
     finally:
+        publisher.close()
+
+
+@pytest.mark.parametrize("profile_id", ["training", "dataset-import", "dataset-export", "conversion", "evaluation", "inference"])
+def test_worker_profiles_open_only_needed_telemetry_ring(tmp_path, profile_id):
+    """真实 Profile 中仅训练预创建 ring；其他 Profile 首次发布仍完整进入接收端。"""
+    from backend.workers.contracts import load_worker_profile_manifest
+    from backend.workers.main import _start_worker_training_telemetry
+
+    profile = load_worker_profile_manifest(Path(__file__).resolve().parents[1] / "runtimes/manifests/worker-profiles" / f"{profile_id}.json")
+    publisher = TrainingTelemetryMmapPublisher(buffers_root=tmp_path)
+    broker = TrainingTelemetryBroker(event_bus=InMemoryServiceEventBus())
+    receiver = TrainingTelemetryMmapReceiver(buffers_root=tmp_path, broker=broker)
+    try:
+        _start_worker_training_telemetry(SimpleNamespace(training_telemetry_publisher=publisher), profile)
+        assert publisher.path.exists() is (profile_id == "training")
+        assert publisher.publish(_point(step=1, loss=.5))
+        assert receiver.poll_once() == 1
+        assert broker.replay(task_id="task-mmap-1", after_cursor=None, limit=10).events[0].payload["metrics"] == {"loss": .5}
+    finally:
+        configure_process_training_telemetry_publisher(None)
+        receiver.stop()
+        publisher.close()
+
+
+def test_mixed_profile_still_prepares_training_telemetry(tmp_path):
+    """按消费者能力而非 Profile 名称判断，自定义混合 Profile 不延后首条训练遥测。"""
+    from backend.workers.main import _start_worker_training_telemetry
+
+    publisher = TrainingTelemetryMmapPublisher(buffers_root=tmp_path)
+    try:
+        _start_worker_training_telemetry(
+            SimpleNamespace(training_telemetry_publisher=publisher),
+            SimpleNamespace(enabled_consumer_kinds=("dataset-import", "yolo11-training")),
+        )
+        assert publisher.path.exists()
+        _start_worker_training_telemetry(
+            SimpleNamespace(training_telemetry_publisher=None),
+            SimpleNamespace(enabled_consumer_kinds=("yolo11-training",)),
+        )
+    finally:
+        configure_process_training_telemetry_publisher(None)
         publisher.close()
 
 

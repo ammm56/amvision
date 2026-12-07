@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from pathlib import Path
+from threading import Event
 
+from anyio import CapacityLimiter
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import backend.service.application.models.inference.detection_inference_task_service as detection_inference_task_service_module
+from backend.service.api.rest.v1.routes.task_inference.requests import run_direct_inference
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
@@ -35,6 +40,46 @@ _VALID_TEST_IMAGE_BASE64 = base64.b64encode(build_valid_test_png_bytes()).decode
     "ascii"
 )
 _PROJECT_INFERENCE_INPUT_URI = "projects/project-1/inputs/inference/inference-image.jpg"
+
+
+def test_sync_inference_work_preserves_one_worker_and_leaves_event_loop_responsive() -> None:
+    """第一个同步请求阻塞时，事件循环可继续调度，第二个请求等待限流器。"""
+
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        app = FastAPI()
+        app.state.direct_inference_limiter = CapacityLimiter(1)
+        request = Request({"type": "http", "app": app})
+        first_entered = asyncio.Event()
+        release_first = Event()
+        second_entered = Event()
+
+        def first() -> str:
+            loop.call_soon_threadsafe(first_entered.set)
+            assert release_first.wait(5)
+            return "first"
+
+        def second() -> str:
+            second_entered.set()
+            return "second"
+
+        first_task = asyncio.create_task(run_direct_inference(request, first))
+        second_task = None
+        try:
+            await asyncio.wait_for(first_entered.wait(), timeout=5)
+            second_task = asyncio.create_task(run_direct_inference(request, second))
+            async with asyncio.timeout(2):
+                while app.state.direct_inference_limiter.statistics().tasks_waiting == 0:
+                    assert not second_entered.is_set()
+                    await asyncio.sleep(0.001)
+            assert not second_entered.is_set()
+        finally:
+            release_first.set()
+            await first_task
+            if second_task is not None:
+                assert await second_task == "second"
+
+    asyncio.run(exercise())
 
 
 def test_create_yolox_inference_task_and_read_result_after_worker(
@@ -1234,6 +1279,7 @@ def _create_test_client(
         tmp_path,
         database_name="amvision-inference-api.db",
         attach_fake_deployment_supervisors=True,
+        enable_queue_outbox_dispatcher=False,
     )
     return (
         context.client,

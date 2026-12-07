@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { invalidateWorkbenchSnapshots } from '@/shared/api/workbench-snapshot'
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { i18n, setI18nLocale } from '@/platform/i18n'
@@ -71,16 +72,34 @@ function setupPage() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
   const mountPage = () => ({ projects, router, wrapper: mount(ModelOperationsPage, {
     global: { plugins: [pinia, i18n, router], stubs: {
-      ResourceCleanupPanel: true, ImportedModelAssets: true, ModelTrainingForm: true, TrainingTaskList: true,
-      ConversionTaskList: true, TrainingDatasetExportPickerDialog: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+      ResourceCleanupPanel: true, ImportedModelAssets: true,
+      TrainingDatasetExportPickerDialog: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
     } },
   }) })
   return { router, mountPage, session }
 }
 
-function page() { return setupPage().mountPage() }
+async function page() {
+  const app = setupPage()
+  await app.router.push('/models')
+  return app.mountPage()
+}
+async function settlePage(): Promise<void> {
+  await flushPromises()
+  await vi.dynamicImportSettled()
+  await flushPromises()
+}
+
+async function openConversionWizard(wrapper: Awaited<ReturnType<typeof page>>['wrapper']): Promise<void> {
+  await wrapper.get('[data-tab-id="conversion"]').trigger('click')
+  await settlePage()
+  await wrapper.findAll('button').find(button => button.text().includes('创建转换'))!.trigger('click')
+  await settlePage()
+}
+
 
 beforeEach(() => {
+  invalidateWorkbenchSnapshots()
   vi.clearAllMocks()
   setI18nLocale('zh-CN')
   vi.mocked(listPlatformBaseModels).mockResolvedValue([])
@@ -119,7 +138,7 @@ it('shows report titles for existing classification evaluations and preserves us
   })
   await app.router.push({ path: '/models', query: { tab: 'evaluation', evaluation: 'classification' } })
   const { wrapper } = app.mountPage()
-  await flushPromises()
+  await settlePage()
   const panel = wrapper.getComponent(AdditionalEvaluationPanel)
   expect(panel.findAll('tbody tr').map(row => row.get('td').text())).toEqual([
     '图像分类评估 · 托盘分类 · v2',
@@ -157,7 +176,7 @@ describe('ModelOperationsPage copied training draft', () => {
     const app = setupPage()
     await app.router.push('/models?tab=training&task=classification&trainingFrom=old-training')
     const mounted = app.mountPage()
-    await flushPromises()
+    await settlePage()
     return mounted
   }
 
@@ -175,9 +194,10 @@ describe('ModelOperationsPage copied training draft', () => {
       trainingModelParameterValues: { learning_rate: '0.003' },
     })
     form.vm.$emit('cancel')
-    await flushPromises()
+    await settlePage()
     expect(router.currentRoute.value.query.trainingFrom).toBeUndefined()
     await wrapper.findAll('button').find(item => item.text() === '创建训练')!.trigger('click')
+    await settlePage()
     expect(wrapper.getComponent(ModelTrainingForm).props()).toMatchObject({
       maxEpochs: 100, evaluationInterval: 5, warmStartModelVersionId: '', selectedTrainingDatasetExport: null,
     })
@@ -209,15 +229,15 @@ describe('ModelOperationsPage conversion flow', () => {
     })
     await app.router.push('/models?tab=conversion&task=classification&conversionFrom=past')
     const { wrapper } = app.mountPage()
-    await flushPromises()
+    await settlePage()
     const form = wrapper.getComponent(ModelConversionForm)
     expect(form.props()).toMatchObject({ conversionSourceModelVersionId: 'version-trained', conversionTarget: 'openvino-ir-fp16',
       conversionRuntimeProfileId: 'runtime-local', onnxOpsetVersion: 19 })
     expect(createModelConversionTask).not.toHaveBeenCalled()
     form.vm.$emit('cancel')
-    await flushPromises()
+    await settlePage()
     expect(app.router.currentRoute.value.query.conversionFrom).toBeUndefined()
-    expect(form.props()).toMatchObject({ conversionSourceModelVersionId: '', conversionTarget: 'onnx', conversionRuntimeProfileId: '' })
+    expect(wrapper.findComponent(ModelConversionForm).exists()).toBe(false)
   })
 
   it('opens editable INT8 inputs when a failed draft has incomplete calibration settings', async () => {
@@ -231,7 +251,7 @@ describe('ModelOperationsPage conversion flow', () => {
     })
     await app.router.push('/models?tab=conversion&task=classification&conversionFrom=past')
     const { wrapper } = app.mountPage()
-    await flushPromises()
+    await settlePage()
     expect(wrapper.getComponent(ModelConversionForm).props('tensorRtInt8')).toMatchObject({
       workspace_gib: 4,
       int8_calibration: { dataset_export_id: '', sample_count: 1 },
@@ -241,10 +261,10 @@ describe('ModelOperationsPage conversion flow', () => {
   })
 
   it('loads project evaluations and keeps training actions out of the evaluation tab', async () => {
-    const { wrapper } = page()
-    await flushPromises()
+    const { wrapper } = await page()
+    await settlePage()
     await wrapper.findAll('[role="tab"]').find(item => item.text().includes('评估'))!.trigger('click')
-    await flushPromises()
+    await settlePage()
     expect(listDetectionEvaluations).toHaveBeenCalledWith('project-1', expect.any(AbortSignal))
     expect(wrapper.text()).toContain('暂无目标检测评估任务')
     expect(wrapper.findAll('button').some(button => button.isVisible() && button.text().includes('创建训练'))).toBe(false)
@@ -279,7 +299,7 @@ describe('ModelOperationsPage conversion flow', () => {
     }], total: 1, offset: 0, limit: 100 })
     await app.router.push({ path: '/models', query: { tab: 'evaluation', evaluation: 'classification', evaluationFrom: versionId, datasetFrom: 'test-export' } })
     const { wrapper, router } = app.mountPage()
-    await flushPromises()
+    await settlePage()
     const panel = wrapper.getComponent(AdditionalEvaluationPanel)
     expect(panel.get('h2').text()).toBe('创建评估')
     const [model, dataset] = panel.findAllComponents(SelectField)
@@ -295,7 +315,7 @@ describe('ModelOperationsPage conversion flow', () => {
     expect(createModelEvaluation).not.toHaveBeenCalled()
     expect(router.currentRoute.value.query).toEqual({ tab: 'evaluation', evaluation: 'classification' })
     await panel.findAll('button').find(button => button.text() === '取消')!.trigger('click')
-    await flushPromises()
+    await settlePage()
     expect(panel.find('h2').exists()).toBe(false)
     expect(panel.findAll('button').some(button => button.text() === '创建评估')).toBe(false)
     expect(wrapper.find('.model-ops-navigation__actions').text()).toContain('创建评估')
@@ -304,9 +324,10 @@ describe('ModelOperationsPage conversion flow', () => {
   it('keeps training inputs available when task history fails to load', async () => {
     vi.mocked(listModelTrainingTasks).mockRejectedValue(new Error('task history unavailable'))
     vi.mocked(listProjectDatasetExports).mockResolvedValue([{ dataset_export_id: 'export-1', task_type: 'detection', status: 'completed', metadata: {} }] as never)
-    const { wrapper } = page()
-    await flushPromises()
+    const { wrapper } = await page()
+    await settlePage()
     await wrapper.findAll('button').find(item => item.text().includes('创建训练'))!.trigger('click')
+    await settlePage()
     expect(wrapper.findComponent(ModelTrainingForm).props('trainingDatasetExportsCount')).toBe(1)
   })
 
@@ -317,29 +338,30 @@ describe('ModelOperationsPage conversion flow', () => {
     vi.mocked(listProjectDatasetExports).mockImplementation((_projectId, taskType) => taskType === 'detection'
       ? Promise.resolve([{ dataset_export_id: 'export-old', metadata: {} }] as never)
       : new Promise(() => {}))
-    const { wrapper } = page()
-    await flushPromises()
+    const { wrapper } = await page()
+    await settlePage()
     const tab = wrapper.findAll('[role="tab"]').find(item => item.text().includes('训练任务'))
     expect(tab).toBeDefined()
     await tab!.trigger('click')
+    await settlePage()
     const list = wrapper.findComponent(TrainingTaskList)
     expect(list.props('trainingTasks')).toHaveLength(1)
     list.vm.$emit('change-task-type', 'classification')
-    await wrapper.vm.$nextTick()
-    expect(list.props('selectedTaskType')).toBe('classification')
+    await vi.waitFor(() => expect(list.props('selectedTaskType')).toBe('classification'))
     expect(list.props('trainingTasks')).toHaveLength(0)
     expect(list.props('loading')).toBe(true)
     await wrapper.findAll('button').find(item => item.text().includes('创建训练'))!.trigger('click')
+    await settlePage()
     expect(wrapper.findComponent(ModelTrainingForm).props('trainingDatasetExportsCount')).toBe(0)
   })
 
   it('submits the real trained version without a platform catalog entry, then clears it on project change', async () => {
-    const { wrapper, projects } = page()
-    await flushPromises()
+    const { wrapper, projects } = await page()
+    await openConversionWizard(wrapper)
     wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
-    await flushPromises()
+    await settlePage()
     wrapper.findComponent(ModelConversionSourcePickerDialog).vm.$emit('change-task-type', 'classification')
-    await flushPromises()
+    await settlePage()
     const picker = wrapper.findComponent(ModelConversionSourcePickerDialog)
     expect(picker.text()).toContain('托盘分类')
     expect(picker.text()).toContain('3 个类别')
@@ -348,11 +370,12 @@ describe('ModelOperationsPage conversion flow', () => {
     await picker.findAll('button').find(button => button.text() === '取消')!.trigger('click')
     expect(wrapper.findComponent(ModelConversionForm).props('selectedTaskType')).toBe('detection')
     wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
-    await flushPromises()
-    picker.vm.$emit('change-task-type', 'classification')
-    await flushPromises()
-    await picker.findAll('button').find(button => button.text() === '使用所选版本')!.trigger('click')
-    await flushPromises()
+    await settlePage()
+    const reopenedPicker = wrapper.findComponent(ModelConversionSourcePickerDialog)
+    reopenedPicker.vm.$emit('change-task-type', 'classification')
+    await settlePage()
+    await reopenedPicker.findAll('button').find(button => button.text() === '使用所选版本')!.trigger('click')
+    await settlePage()
     const form = wrapper.findComponent(ModelConversionForm)
     expect(form.text()).toContain('托盘分类')
     expect(form.text()).not.toContain('尚未选择基础模型')
@@ -379,15 +402,15 @@ describe('ModelOperationsPage conversion flow', () => {
     await form.vm.$nextTick()
     await form.find('form').trigger('submit')
     expect(createModelConversionTask).not.toHaveBeenCalled()
-    await flushPromises()
+    await settlePage()
     expect(previewModelConversion).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', sourceModelVersionId: 'version-trained', target: 'openvino-ir-fp16' }), expect.any(AbortSignal))
     await form.find('form').trigger('submit')
-    await flushPromises()
+    await settlePage()
     expect(createModelConversionTask).toHaveBeenCalledWith(expect.objectContaining({
       projectId: 'project-1', modelType: 'yolo11', sourceModelVersionId: 'version-trained', taskType: 'classification', target: 'openvino-ir-fp16',
     }), expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/))
     projects.selectedProjectId = 'project-2'
-    await flushPromises()
+    await settlePage()
     expect(form.find('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(form.text()).not.toContain('conversion-1')
     expect(listDeploymentSourceModels).toHaveBeenLastCalledWith('project-2', 'classification')
@@ -397,12 +420,12 @@ describe('ModelOperationsPage conversion flow', () => {
     let finishFirst!: (value: Awaited<ReturnType<typeof previewModelConversion>>) => void
     vi.mocked(previewModelConversion).mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
       .mockRejectedValueOnce(new Error('来源文件不可用'))
-    const { wrapper } = page()
-    await flushPromises()
+    const { wrapper } = await page()
+    await openConversionWizard(wrapper)
     wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
-    await flushPromises()
+    await settlePage()
     wrapper.findComponent(ModelConversionSourcePickerDialog).vm.$emit('change-task-type', 'classification')
-    await flushPromises()
+    await settlePage()
     const picker = wrapper.findComponent(ModelConversionSourcePickerDialog)
     await picker.findAll('button').find(button => button.text() === '使用所选版本')!.trigger('click')
     const form = wrapper.findComponent(ModelConversionForm)
@@ -410,18 +433,20 @@ describe('ModelOperationsPage conversion flow', () => {
     expect(form.find('button[type="submit"]').attributes('disabled')).toBeDefined()
     await form.findAll('button').find(button => button.text().includes('上一步'))!.trigger('click')
     await form.find('form').trigger('submit')
-    await flushPromises()
+    await settlePage()
     finishFirst({ task_type: 'classification', source_model_version_id: 'version-trained', target_formats: ['onnx'], steps: [] })
-    await flushPromises()
+    await settlePage()
     expect(form.text()).toContain('来源文件不可用')
     expect(form.find('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(createModelConversionTask).not.toHaveBeenCalled()
     await form.findAll('button').find(button => button.text().includes('重新检查'))!.trigger('click')
-    await flushPromises()
+    await settlePage()
     expect(form.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
     await form.findAll('button').find(button => button.text() === '取消')!.trigger('click')
-    expect(form.text()).toContain('转换来源模型')
-    expect(form.text()).not.toContain('检查结果')
+    await settlePage()
+    expect(wrapper.findComponent(ModelConversionForm).exists()).toBe(false)
+    await openConversionWizard(wrapper)
+    expect(wrapper.getComponent(ModelConversionForm).text()).not.toContain('检查结果')
   })
 
   it('does not submit a checkpoint-only reference or stale source after a task type change', async () => {
@@ -429,13 +454,13 @@ describe('ModelOperationsPage conversion flow', () => {
       ...sourceModel.available_versions[0], metadata: {}, labels_file_id: null, labels_storage_uri: null,
     }] }
     vi.mocked(listDeploymentSourceModels).mockResolvedValue([warmStart])
-    const { wrapper } = page()
-    await flushPromises()
+    const { wrapper } = await page()
+    await openConversionWizard(wrapper)
     wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
-    await flushPromises()
+    await settlePage()
     expect(wrapper.findComponent(ModelConversionSourcePickerDialog).text()).toContain('暂无可转换')
     wrapper.findComponent(ModelConversionForm).vm.$emit('submit')
-    await flushPromises()
+    await settlePage()
     expect(createModelConversionTask).not.toHaveBeenCalled()
   })
 
@@ -445,10 +470,10 @@ describe('ModelOperationsPage conversion flow', () => {
       available_versions: [{ ...sourceModel.available_versions[0]!, checkpoint_state: 'missing' as const }],
     }
     vi.mocked(listDeploymentSourceModels).mockResolvedValue([missing])
-    const { wrapper } = page()
-    await flushPromises()
+    const { wrapper } = await page()
+    await openConversionWizard(wrapper)
     wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
-    await flushPromises()
+    await settlePage()
     const picker = wrapper.findComponent(ModelConversionSourcePickerDialog)
     expect(picker.text()).toContain('托盘分类')
     expect(picker.text()).toContain('缺少 checkpoint')

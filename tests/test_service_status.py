@@ -141,16 +141,14 @@ def collector(monkeypatch):
     deployment = NS(deployment_instance_id="model", runtime_mode="sync")
     uow = NS(
         deployments=NS(
-            get_deployment_instance=lambda _: NS(
-                runtime_configuration=NS(instance_count=2)
-            )
+            get_deployment_instance_counts=lambda ids: {identity: 2 for identity in ids}
         ),
         deployment_runtime_states=NS(
             list_deployment_runtime_states=lambda **_: [deployment]
         ),
         workflow_runtime=NS(
             list_workflow_app_runtimes_by_desired_state=lambda _: [workflow],
-            get_workflow_runtime_revision=lambda _: revision,
+            get_workflow_runtime_revisions=lambda ids: {identity: revision for identity in ids},
         ),
         workflow_trigger_sources=NS(list_enabled_trigger_sources=lambda: [trigger]),
         close=lambda: None,

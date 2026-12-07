@@ -6,7 +6,7 @@ import {createI18n} from 'vue-i18n'
 import RelationSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/RelationSettingsEditor.vue'
 import {newRelation,relationIssues,relationSpace,relationNumericItems,relationRecipeValidator,relationKinds} from '../../../custom_nodes/metrology3d_nodes/frontend/relation-form'
 import {object,type Form} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 
 function valid(){const p=newRelation();p.item_id='distance';p.space={kind:'spatial',frame_id:'fixture',length_unit:'mm'};object(p.relation).reference={kind:'coordinate',position:[0,0,0]};object(p.relation).target={kind:'coordinate',position:[3,4,0]};object(p.quality_policy).policy_id='relations';return p}
 function validMethod(kind:string):Form{
@@ -68,8 +68,8 @@ it('keeps unspecified engineering limits empty and rejects unsupported combinati
   const angle=newRelation('plane-angle');object(angle.relation).angle_mode='signed';expect(relationIssues(angle)).toContain('angle_mode')
   const plane=newRelation('point-plane');plane.space=relationSpace(p.space,'projection');expect(relationIssues(plane)).toContain('point-plane')
 })
-it('registers the existing editor/provider interfaces and keeps angle units explicit',()=>{
-  expect(trustedParameterEditor('custom.metrology3d.measure-relation','settings')).toBe(RelationSettingsEditor)
+it('registers the existing editor/provider interfaces and keeps angle units explicit',async()=>{
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.measure-relation','settings')).toBe(RelationSettingsEditor)
   const p=valid(),source={parameters:{settings:p},nodeTypeId:'custom.metrology3d.measure-relation',nodeId:'r',portId:'measurements'}
   expect(relationNumericItems(source as never)).toEqual([{item_id:'distance',unit:'mm'}])
   object(p.relation).kind='line-angle';expect(relationNumericItems(source as never)).toEqual([{item_id:'distance',unit:'rad'}])

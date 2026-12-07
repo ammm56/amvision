@@ -6,13 +6,13 @@ import {ref} from 'vue'
 import DimensionSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/DimensionSettingsEditor.vue'
 import {dimensionFeatureChoices,dimensionIssues,dimensionNumericItems,dimensionRecipeValidator,newDimension,newExtentMode} from '../../../custom_nodes/metrology3d_nodes/frontend/dimension-form'
 import {parameterCloudPreviewsKey,parameterPreviewStateKey} from '@/workflows/workflow-editor/parameters/editor-context'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({__esModule:true,default:{name:'DimensionCloud',props:['payload'],emits:['candidate','feature-selection'],template:'<div data-test="cloud"></div>'}}))
 afterEach(()=>{document.body.innerHTML='';vi.clearAllMocks()})
 
-it.each(['measure-extents','measure-edge-pair','measure-hole'])('registers %s without filling unknown numeric settings',kind=>{
-  expect(trustedParameterEditor('custom.metrology3d.'+kind,'settings')).toBe(DimensionSettingsEditor)
+it.each(['measure-extents','measure-edge-pair','measure-hole'])('registers %s without filling unknown numeric settings',async kind=>{
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.'+kind,'settings')).toBe(DimensionSettingsEditor)
   expect(dimensionIssues(kind,newDimension(kind))).not.toEqual([])
 })
 it('requires explicit rectangle tolerances and exposes every configured numeric output',()=>{

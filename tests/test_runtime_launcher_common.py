@@ -218,7 +218,7 @@ def test_explicit_python_preserves_venv_symlink(tmp_path):
 
 @pytest.mark.parametrize("spawn_descendant", [False, True])
 def test_managed_launcher_module_reuses_registered_root(tmp_path, spawn_descendant):
-    """已登记 launcher 不额外驻留等待进程，模块仍获得正确 argv/env/cwd。"""
+    """组根原地执行；Windows venv 转发后的非根仍经受管子组执行并清理。"""
     from backend.runtime.processes.managed_process import ManagedProcess
 
     root = Path(__file__).resolve().parents[1]
@@ -240,7 +240,8 @@ def test_managed_launcher_module_reuses_registered_root(tmp_path, spawn_descenda
     launcher = tmp_path / "launcher.py"
     launcher.write_text(
         f"import sys; sys.path.insert(0,{str(root / 'runtimes' / 'launchers')!r})\n"
-        "from pathlib import Path\nfrom common import run_python_module\n"
+        "from pathlib import Path\nfrom common import run_python_module\nimport os\n"
+        f"Path({str(tmp_path / 'launcher-pid')!r}).write_text(str(os.getpid()))\n"
         f"raise SystemExit(run_python_module(app_root=Path({str(tmp_path)!r}),"
         "module_name='target_module',module_args=['value with spaces'],"
         f"extra_env={{'LAUNCH_TEST_VALUE':'configured','PYTHONPATH':{str(modules) + os.pathsep + str(root)!r}}}))\n",
@@ -252,8 +253,17 @@ def test_managed_launcher_module_reuses_registered_root(tmp_path, spawn_descenda
     output, error = process.communicate(timeout=20)
     assert process.returncode == 0, error.decode(errors="replace")
     details = json.loads(output)
-    assert details == {"pid": process.pid, "cwd": str(tmp_path),
-                       "args": ["value with spaces"], "value": "configured"}
+    target_pid = details.pop("pid")
+    launcher_pid = int((tmp_path / "launcher-pid").read_text())
+    assert details == {"cwd": str(tmp_path), "args": ["value with spaces"],
+                       "value": "configured"}
+    if launcher_pid == process.pid:
+        assert target_pid == launcher_pid
+    else:
+        # Windows venv 的 Popen PID 是转发器，实际 launcher 不是登记组根。
+        # 不能放松组根校验以消除该环境的包装进程。
+        assert os.name == "nt"
+        assert target_pid != launcher_pid
     process.scope.require_empty(process.group_id)
     if spawn_descendant:
         import psutil
@@ -275,9 +285,12 @@ def test_managed_launcher_refuses_sealed_scope(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     script = tmp_path / "sealed.py"
     script.write_text(
+        f"import sys; sys.path.insert(0,{str(root / 'runtimes' / 'launchers')!r})\n"
+        "from pathlib import Path\nfrom common import run_python_module\n"
         "from backend.runtime.processes.ownership import OwnershipScope\n"
         "scope=OwnershipScope.current()\nscope.seal()\n"
-        "OwnershipScope.current_process_is_group_root()\n",
+        f"run_python_module(app_root=Path({str(root)!r}),"
+        "module_name='must_not_execute',module_args=())\n",
         encoding="utf-8",
     )
     process = ManagedProcess([sys.executable, str(script)], python_entrypoint=True,

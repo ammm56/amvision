@@ -153,7 +153,8 @@ it('切换记录页时不展示旧页表格，失败后可重试', async () => {
   expect(wrapper.text()).toContain('旧版本')
   await wrapper.findAll('[role="tab"]').find(item => item.text() === '导入记录')!.trigger('click')
   expect(wrapper.text()).not.toContain('旧版本')
-  expect(wrapper.text()).toContain('正在加载')
+  expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(true)
+  await flushPromises()
   rejectRequest(new Error('offline'))
   await flushPromises()
   expect(wrapper.text()).not.toContain('旧版本')
@@ -286,7 +287,7 @@ it('导出列表区分文件不可下载、清理待完成和已清理', async (
   wrapper.unmount()
 })
 
-it('同页筛选加载时保留旧表但暂时禁止操作', async () => {
+it('同页筛选加载时保留旧表并标记后台更新', async () => {
   route.query = { tab: 'versions', state: '', offset: '0' }
   const version = { dataset_id: 'd', dataset_version_id: 'v', version_number: 1, display_name: '数据集', task_type: 'detection', metadata: {}, split_counts: {}, sample_count: 1, object_count: 1, category_count: 1 }
   api.listDatasetVersionPage.mockResolvedValueOnce({ total: 1, items: [version] })
@@ -298,7 +299,8 @@ it('同页筛选加载时保留旧表但暂时禁止操作', async () => {
   await flushPromises()
   wrapper.findAllComponents(SelectField).at(-1)!.vm.$emit('update:modelValue', 'missing')
   await flushPromises()
-  expect(wrapper.findComponent({ name: 'ResourceTable' }).attributes('inert')).toBeDefined()
+  expect(wrapper.findComponent({ name: 'ResourceTable' }).attributes('aria-busy')).toBe('true')
+  expect(wrapper.findComponent({ name: 'ResourceTable' }).attributes('inert')).toBeUndefined()
   finish({ total: 0, items: [] })
   await flushPromises()
   wrapper.unmount()

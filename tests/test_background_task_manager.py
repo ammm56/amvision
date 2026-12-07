@@ -82,3 +82,27 @@ def test_background_task_manager_keeps_idle_slots_polling() -> None:
         worker_thread.join(timeout=1)
 
     assert not worker_thread.is_alive()
+
+
+def test_busy_consumer_does_not_starve_other_queues() -> None:
+    """持续有任务的第一个队列不能阻止同一执行槽消费后续队列。"""
+    class BusyConsumer:
+        """持续提供任务并记录调度顺序。"""
+
+        def __init__(self, name: str) -> None:
+            """保存消费者名称。"""
+            self.name = name
+
+        def run_once(self) -> bool:
+            """记录本次领取并模拟任务完成。"""
+            consumed.append(self.name)
+            return True
+
+    consumed: list[str] = []
+    manager = BackgroundTaskManager(
+        consumers=tuple(BusyConsumer(name) for name in ("training", "evaluation", "export")),
+        config=BackgroundTaskManagerConfig(),
+    )
+    for _ in range(6):
+        assert manager._run_next_available_task()
+    assert consumed == ["training", "evaluation", "export"] * 2

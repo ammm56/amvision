@@ -6,11 +6,11 @@ import {ref} from 'vue'
 import BoundarySettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/BoundarySettingsEditor.vue'
 import {newBoundarySettings,newBoundaryMethod,boundaryIssues} from '../../../custom_nodes/metrology3d_nodes/frontend/boundary-form'
 import {parameterCloudPreviewsKey,parameterPreviewStateKey} from '@/workflows/workflow-editor/parameters/editor-context'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({__esModule:true,default:{name:'CloudViewer',props:['payload','editArc'],emits:['feature-selection','arc-change'],template:'<div data-test="cloud"></div>'}}))
 afterEach(()=>{document.body.innerHTML='';vi.clearAllMocks()})
-it.each(['extract-boundary','fit-line','fit-circle'])('registers %s without inventing thresholds',kind=>{
-  expect(trustedParameterEditor('custom.metrology3d.'+kind,'settings')).toBe(BoundarySettingsEditor)
+it.each(['extract-boundary','fit-line','fit-circle'])('registers %s without inventing thresholds',async kind=>{
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.'+kind,'settings')).toBe(BoundarySettingsEditor)
   expect(boundaryIssues(kind,newBoundarySettings(kind))).not.toEqual([])
 })
 it('clears inactive method fields and keeps unknown numeric values blank',()=>{

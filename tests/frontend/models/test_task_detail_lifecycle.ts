@@ -105,9 +105,12 @@ it('shows conversion stages only as completed when the task report confirms them
 })
 
 it('shows the loading panel before opening conversion details in separate drawers', async () => {
+  vi.useFakeTimers()
   const pending = deferred<service.ModelConversionTaskDetail>()
   vi.mocked(service.getModelConversionTaskDetail).mockReturnValueOnce(pending.promise)
   const { wrapper, router } = await openPage('conversion')
+  expect(wrapper.find('.page-loading').exists()).toBe(false)
+  await vi.advanceTimersByTimeAsync(150)
   expect(wrapper.get('.page-loading[role="status"]').text()).toContain('正在加载')
   expect(wrapper.find('.conversion-output').exists()).toBe(false)
 

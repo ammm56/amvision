@@ -46,12 +46,23 @@ it('does not install an old document or reset the new loading state after app na
 it.each(['project', 'dispose'])('ignores late failed catalog after %s change', async mode => {
   const h = setup()
   let reject!: (e: Error) => void
+  let resolveApp!: (value: ReturnType<typeof app>) => void
   vi.mocked(getWorkflowNodeCatalog).mockImplementation(() => new Promise((_r, e) => { reject = e }))
+  vi.mocked(getWorkflowApp).mockImplementation(() => new Promise(resolve => { resolveApp = resolve }))
   const pending = h.loader.loadPage()
+  // 目录和文档并行读取，切换上下文时必须同时取消，迟到响应不得安装到新页面。
+  expect(getWorkflowNodeCatalog).toHaveBeenCalledTimes(1)
+  expect(getWorkflowApp).toHaveBeenCalledTimes(1)
+  const signal = vi.mocked(getWorkflowNodeCatalog).mock.calls[0]![1]!
+  expect(vi.mocked(getWorkflowApp).mock.calls[0]![2]).toBe(signal)
+  expect(signal.aborted).toBe(false)
   if (mode === 'project') h.project.value = 'q'
   else h.scope.stop()
+  expect(signal.aborted).toBe(true)
   reject(new Error('late')); await pending
+  resolveApp(app('old')); await Promise.resolve()
   expect(h.options.setErrorMessage).not.toHaveBeenCalled()
-  expect(getWorkflowApp).not.toHaveBeenCalled()
+  expect(h.options.workflowApp.value).toBeNull()
+  expect(h.options.nodeCatalog.value).toBeNull()
   expect(h.options.updateStageSize).not.toHaveBeenCalled()
 })

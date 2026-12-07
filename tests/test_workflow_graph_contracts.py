@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from backend.contracts.workflows.workflow_graph import (
+    _ensure_unique_names,
     FLOW_APPLICATION_RUNTIME_PYTHON_JSON,
     NODE_IMPLEMENTATION_CORE,
     NODE_IMPLEMENTATION_CUSTOM,
@@ -34,6 +35,36 @@ from backend.contracts.workflows.workflow_graph import (
 from backend.service.application.workflows.execution.topology import (
     build_node_execution_scope_template,
 )
+
+
+@pytest.mark.parametrize("names", [(), ("a",), ("a", "A", " a", "节点"), tuple(f"node-{i}" for i in range(500))])
+def test_unique_names_preserves_exact_string_identity(names: tuple[str, ...]) -> None:
+    """唯一性校验保留原有大小写、空白和 Unicode 比较语义。"""
+    _ensure_unique_names(names, "test")
+
+
+def test_duplicate_names_reports_all_sorted_duplicates_once() -> None:
+    """重复名称按原顺序规则排序展示，每个名称只出现一次。"""
+    with pytest.raises(ValueError, match="^test 存在重复名称: a, z, 节点$"):
+        _ensure_unique_names(("z", "a", "z", "节点", "a", "z", "节点"), "test")
+
+
+def test_unique_name_comparisons_do_not_grow_quadratically() -> None:
+    """大目录不为每个名称再次扫描整组名称，避免平方级字符串比较。"""
+    comparisons = 0
+
+    class CountedName(str):
+        """仅记录正常字符串相等比较，保留字符串的散列行为。"""
+        __hash__ = str.__hash__
+
+        def __eq__(self, other: object) -> bool:
+            """记录一次字符串比较。"""
+            nonlocal comparisons
+            comparisons += 1
+            return str.__eq__(self, other)
+
+    _ensure_unique_names(tuple(CountedName(f"node-{index}") for index in range(1000)), "test")
+    assert comparisons < 4000
 
 
 def _build_payload_contracts() -> tuple[WorkflowPayloadContract, ...]:

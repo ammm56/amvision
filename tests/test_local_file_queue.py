@@ -9,12 +9,108 @@ from threading import Event, Thread, current_thread
 from time import time
 
 import pytest
+from unittest.mock import Mock
 
 from backend.service.application.errors import PersistenceOperationError
 from backend.service.infrastructure.queue.local_file import (
     LocalFileQueueBackend,
     LocalFileQueueSettings,
 )
+
+
+def test_idle_reads_do_not_create_queue_state_directories(tmp_path, monkeypatch):
+    """空队列轮询和不存在的响应读取不写目录，后续生产者发布仍立即可见。"""
+    settings = LocalFileQueueSettings(root_dir=str(tmp_path / "queue"))
+    consumer = LocalFileQueueBackend(settings)
+    producer = LocalFileQueueBackend(settings)
+    original_mkdir = Path.mkdir
+    calls = []
+
+    def track_mkdir(path, *args, **kwargs):
+        """统计实际 mkdir 调用而不替换文件系统语义。"""
+        calls.append(path)
+        return original_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", track_mkdir)
+    for _ in range(5):
+        assert consumer.claim_next(queue_name="jobs", worker_id="reader") is None
+        assert consumer.get_task(queue_name="responses", task_id="unknown") is None
+        assert consumer.recover_expired_leases(queue_name="jobs") == 0
+    assert calls == []
+    assert list(consumer.root_dir.iterdir()) == []
+
+    task = producer.enqueue(queue_name="jobs", payload={"value": 1})
+    claimed = consumer.claim_next(queue_name="jobs", worker_id="reader")
+    assert claimed is not None and claimed.task_id == task.task_id
+    consumer.complete(claimed)
+    assert producer.get_task(queue_name="jobs", task_id=task.task_id).status == "completed"
+
+
+@pytest.mark.parametrize("operation", ["claim", "get", "recover"])
+def test_read_paths_reject_state_directory_replaced_by_file(tmp_path, operation):
+    """读取优化仍暴露目录损坏，不将状态路径中的普通文件当成无任务。"""
+    queue = LocalFileQueueBackend(LocalFileQueueSettings(root_dir=str(tmp_path)))
+    (tmp_path / "jobs").mkdir()
+    (tmp_path / "jobs" / "pending").write_text("not a directory", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        if operation == "claim":
+            queue.claim_next(queue_name="jobs", worker_id="reader")
+        elif operation == "get":
+            queue.get_task(queue_name="jobs", task_id="unknown")
+        else:
+            queue.recover_expired_leases(queue_name="jobs")
+
+
+def test_recovery_recreates_missing_pending_directory(tmp_path):
+    """待处理目录被清理后仍能恢复过期租约，不能依赖此前空轮询创建目录。"""
+    queue = LocalFileQueueBackend(LocalFileQueueSettings(root_dir=str(tmp_path), lease_timeout_seconds=0.1))
+    task = queue.enqueue(queue_name="jobs", payload={"value": 1})
+    claimed = queue.claim_next(queue_name="jobs", worker_id="first")
+    assert claimed is not None
+    pending = tmp_path / "jobs" / "pending"
+    pending.rmdir()
+    leased = tmp_path / "jobs" / "leased" / f"{task.task_id}.json"
+    payload = json.loads(leased.read_text(encoding="utf-8"))
+    payload["leased_at"] = "2000-01-01T00:00:00+00:00"
+    leased.write_text(json.dumps(payload), encoding="utf-8")
+    assert queue.recover_expired_leases(queue_name="jobs") == 1
+    recovered = queue.claim_next(queue_name="jobs", worker_id="second")
+    assert recovered is not None and recovered.task_id == task.task_id
+    assert recovered.worker_id == "second"
+
+
+def test_claim_amortizes_recovery_and_keeps_explicit_recovery_immediate(tmp_path, monkeypatch):
+    """高频领取只扫描一次，周期到达及显式恢复仍及时执行。"""
+    from backend.service.infrastructure.queue import local_file
+
+    clock = Mock(return_value=10.0)
+    monkeypatch.setattr(local_file, "monotonic", clock)
+    queue = LocalFileQueueBackend(LocalFileQueueSettings(root_dir=str(tmp_path)))
+    recover = Mock(wraps=queue.recover_expired_leases)
+    monkeypatch.setattr(queue, "recover_expired_leases", recover)
+    for _ in range(100):
+        assert queue.claim_next(queue_name="jobs", worker_id="worker") is None
+    assert recover.call_count == 1
+    queue.recover_expired_leases(queue_name="jobs")
+    assert recover.call_count == 2
+    clock.return_value = 11.1
+    queue.claim_next(queue_name="jobs", worker_id="worker")
+    assert recover.call_count == 3
+
+
+def test_recovery_retry_after_failure_and_bounded_response_queue_state(tmp_path, monkeypatch):
+    """失败维护必须可重试，响应队列状态数量保持有界。"""
+    queue = LocalFileQueueBackend(LocalFileQueueSettings(root_dir=str(tmp_path)))
+    recover = Mock(side_effect=[RuntimeError("failed"), 0])
+    monkeypatch.setattr(queue, "recover_expired_leases", recover)
+    with pytest.raises(RuntimeError):
+        queue.claim_next(queue_name="jobs", worker_id="worker")
+    queue.claim_next(queue_name="jobs", worker_id="worker")
+    assert recover.call_count == 2
+    recover.side_effect = None
+    for index in range(300):
+        queue._recover_leases_if_due(queue_name=f"response-{index}")
+    assert len(queue._recovery_deadlines) == 256
 
 
 @pytest.mark.skipif(os.name != "nt", reason="验证 Windows 发布句柄尚未关闭时的真实共享语义")

@@ -4,12 +4,12 @@ import {createI18n} from 'vue-i18n'
 import {reactive} from 'vue'
 import PoseSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/PoseSettingsEditor.vue'
 import {parameterPreviewStateKey} from '@/workflows/workflow-editor/parameters/editor-context'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({default:{template:'<div />'}}))
 afterEach(()=>{document.body.innerHTML=''})
 const button=(text:string)=>[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===text)!
 it.each(['invert-pose','compose-pose'])('registers %s, applies only identity, rejects bad IDs and closes on switching',async kind=>{
-  expect(trustedParameterEditor('custom.metrology3d.'+kind,'settings')).toBe(PoseSettingsEditor)
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.'+kind,'settings')).toBe(PoseSettingsEditor)
   const w=mount(PoseSettingsEditor,{props:{modelValue:{pose_id:'result'},nodeType:'custom.metrology3d.'+kind},attachTo:document.body,global:{plugins:[createI18n({legacy:false,locale:'en-US'})]}})
   try{
     await w.get('button').trigger('click');await flushPromises();expect(button('Apply').disabled).toBe(false)

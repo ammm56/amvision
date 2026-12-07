@@ -152,6 +152,57 @@ describe('portable Workflow document', () => {
     expect(exported.nodes[0]!.parameters.added).toBeUndefined()
   })
 
+  it('tracks node edits and reversions without revisiting unchanged node parameters', () => {
+    const app = fixture()
+    app.graphDocument.template.nodes.push({ ...structuredClone(app.graphDocument.template.nodes[0]!), node_id: 'second' })
+    const workflowApp = ref(app)
+    const graphEdges = ref<WorkflowGraphEdge[]>([])
+    const views = useWorkflowGraphNodeViews({ graphEdges, nodeCatalog: ref(null) })
+    const graphNodes = ref(views.buildGraphNodeViews(app.graphDocument.template.nodes))
+    const adapter = shallowRef({ exportTemplate: canvasSnapshotToWorkflowTemplate } as WorkflowLiteGraphAdapter | null)
+    const builder = useWorkflowDocumentBuilder({ workflowApp, graphNodes, graphEdges,
+      graphGroups: ref(app.graphDocument.template.groups), graphNotes: ref(app.graphDocument.template.notes),
+      templateInputs: ref([]), templateOutputs: ref([]), applicationBindingsDraft: ref([]), liteGraphAdapter: adapter,
+      applyNewWorkflowTemplateSettings: t => t, buildNewWorkflowApplicationPatch: a => a, writeBoundaryPositionsToMetadata: m => m })
+    const untouchedRead = vi.fn(() => 'node-business-field')
+    Object.defineProperty(graphNodes.value[1]!.node.parameters, 'project_id', { get: untouchedRead, enumerable: true })
+    expect(builder.hasNodeChanges.value).toBe(false)
+    const initialReads = untouchedRead.mock.calls.length
+    const node = graphNodes.value[0]!
+    const initialX = node.x
+    node.x += 7
+    expect(builder.hasNodeChanges.value).toBe(true)
+    node.x = initialX
+    expect(builder.hasNodeChanges.value).toBe(false)
+    expect(untouchedRead).toHaveBeenCalledTimes(initialReads)
+    const nested = node.node.parameters.nested as { a: number[] }
+    nested.a[0] = 8
+    expect(builder.hasNodeChanges.value).toBe(true)
+    nested.a[0] = 1
+    expect(builder.hasNodeChanges.value).toBe(false)
+    node.node.enabled = false
+    expect(builder.hasNodeChanges.value).toBe(true)
+    node.node.enabled = true
+    expect(builder.hasNodeChanges.value).toBe(false)
+    graphNodes.value.reverse()
+    expect(builder.hasNodeChanges.value).toBe(true)
+    graphNodes.value.reverse()
+    expect(builder.hasNodeChanges.value).toBe(false)
+    const removed = graphNodes.value.pop()!
+    expect(builder.hasNodeChanges.value).toBe(true)
+    graphNodes.value.push(removed)
+    expect(builder.hasNodeChanges.value).toBe(false)
+    node.node.metadata.extension = false
+    expect(builder.hasNodeChanges.value).toBe(true)
+    workflowApp.value.graphDocument.template = builder.buildCurrentTemplate()!
+    expect(builder.hasNodeChanges.value).toBe(false)
+    node.node.metadata.extension = true
+    expect(builder.hasNodeChanges.value).toBe(true)
+    adapter.value = null
+    expect(builder.hasNodeChanges.value).toBe(false)
+    expect(builder.buildCurrentTemplate()).toEqual(workflowApp.value.graphDocument.template)
+  })
+
   it('prepares replacement before resetting the old graph, and save feedback retains inputs/selection', () => {
     const app = fixture()
     const workflowApp = ref(app)

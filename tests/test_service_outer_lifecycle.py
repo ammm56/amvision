@@ -109,10 +109,7 @@ def test_api_never_releases_dependencies_before_status_collector(monkeypatch, tm
         def build_runtime(self, _):
             return runtime
 
-        def initialize(self, _):
-            pass
-
-        def start_runtime(self, _):
+        def initialize_and_start_runtime(self, _):
             pass
 
         def stop_runtime(self, _):

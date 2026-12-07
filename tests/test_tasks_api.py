@@ -31,7 +31,7 @@ from backend.service.application.tasks.task_service import (
 )
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.domain.tasks.task_records import TaskRecordState
-from tests.api_test_support import build_test_headers, create_api_test_context
+from tests.api_test_support import build_test_headers, create_api_test_context, issue_test_user_token
 
 
 def test_create_task_and_list_with_public_filters(tmp_path: Path) -> None:
@@ -92,6 +92,43 @@ def test_create_task_and_list_with_public_filters(tmp_path: Path) -> None:
         assert list_response.status_code == 200
         assert len(list_response.json()) == 1
         assert list_response.json()[0]["task_id"] == task_id
+    finally:
+        session_factory.engine.dispose()
+
+
+def test_compact_task_list_is_opt_in_and_detail_remains_complete(tmp_path: Path) -> None:
+    """精简参数通过真实 API 生效，旧客户端、详情和分页契约不变。"""
+    from dataclasses import replace
+    from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+
+    client, session_factory = _create_test_client(tmp_path)
+    service = SqlAlchemyTaskService(session_factory)
+    try:
+        with client:
+            task = service.create_task(CreateTaskRequest(
+                project_id="project-1", task_kind="dataset-import", display_name="test",
+                task_spec={"dataset_import_id": "import-compact"},
+            ))
+            unit = SqlAlchemyUnitOfWork(session_factory.create_session())
+            try:
+                unit.tasks.save_task(replace(task, progress={"percent": 75, "metrics": [1] * 1000},
+                    result={"samples": ["result"] * 1000}, metadata={"settings": "x" * 10000}))
+                unit.commit()
+            finally:
+                unit.close()
+            full = client.get("/api/v1/tasks", headers=_build_task_read_headers(), params={"project_id": "project-1"})
+            compact = client.get("/api/v1/tasks", headers=_build_task_read_headers(), params={"project_id": "project-1", "compact": "true"})
+            detail = client.get(f"/api/v1/tasks/{task.task_id}", headers=_build_task_read_headers())
+        assert full.status_code == compact.status_code == detail.status_code == 200
+        assert compact.json()[0]["progress"] == {"percent": 75}
+        assert compact.json()[0]["result"] == compact.json()[0]["metadata"] == {}
+        assert compact.json()[0]["detail_target"] == full.json()[0]["detail_target"]
+        assert full.json()[0]["result"] == detail.json()["result"] == {"samples": ["result"] * 1000}
+        assert full.json()[0]["metadata"] == detail.json()["metadata"] == {"settings": "x" * 10000}
+        assert detail.json()["task_spec"] == {"dataset_import_id": "import-compact"}
+        for header in ("x-total-count", "x-offset", "x-limit", "x-has-more"):
+            assert compact.headers[header] == full.headers[header]
+        assert len(compact.content) < len(full.content) / 10
     finally:
         session_factory.engine.dispose()
 
@@ -332,6 +369,42 @@ def test_list_tasks_returns_pagination_headers_and_offset_window(
         assert list_response.headers["x-has-more"] == "true"
         assert list_response.headers["x-next-offset"] == "2"
         assert [item["task_id"] for item in list_response.json()] == ["task-fixed-1"]
+    finally:
+        session_factory.engine.dispose()
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_list_tasks_pages_across_authorized_projects(tmp_path: Path, compact: bool) -> None:
+    """全局窗口和总数仅计算授权项目，禁止显式查询范围外项目。"""
+    client, session_factory = _create_test_client(tmp_path)
+    service = SqlAlchemyTaskService(session_factory)
+    try:
+        with client:
+            token = issue_test_user_token(
+                session_factory, username="task-reader", scopes=("tasks:read",),
+                project_ids=("project-1", "project-2"),
+            )
+            headers = {"Authorization": f"Bearer {token}"}
+            for index, project_id in enumerate(("project-1", "project-2", "project-1", "private")):
+                service.create_task(CreateTaskRequest(
+                    project_id=project_id, task_kind="dataset-import", task_id=f"cross-{index}",
+                    display_name=f"task {index}", created_at=f"2026-01-01T00:00:0{index}Z",
+                    task_spec={"dataset_id": "dataset-1"},
+                ))
+            response = client.get("/api/v1/tasks", headers=headers,
+                                  params={"dataset_id": "dataset-1", "offset": 1, "limit": 1, "compact": compact})
+            assert response.status_code == 200
+            assert [item["task_id"] for item in response.json()] == ["cross-1"]
+            assert response.headers["x-total-count"] == "3"
+            assert response.headers["x-next-offset"] == "2"
+            assert response.headers["x-has-more"] == "true"
+            beyond = client.get("/api/v1/tasks", headers=headers, params={"offset": 9, "limit": 1, "compact": compact})
+            assert beyond.status_code == 200 and beyond.json() == []
+            assert beyond.headers["x-total-count"] == "3"
+            assert beyond.headers["x-has-more"] == "false"
+            assert "x-next-offset" not in beyond.headers
+            denied = client.get("/api/v1/tasks", headers=headers, params={"project_id": "private", "compact": compact})
+            assert denied.status_code in (403, 404)
     finally:
         session_factory.engine.dispose()
 

@@ -127,6 +127,7 @@ def create_yolox_api_test_context(
     *,
     database_name: str,
     attach_fake_deployment_supervisors: bool = False,
+    enable_queue_outbox_dispatcher: bool = True,
 ) -> YoloXApiTestContext:
     """创建绑定测试数据库、本地文件存储和队列的 YOLOX API 测试上下文。
 
@@ -134,6 +135,7 @@ def create_yolox_api_test_context(
     - tmp_path：pytest 提供的临时目录。
     - database_name：SQLite 数据库文件名。
     - attach_fake_deployment_supervisors：是否挂载 fake deployment 监督器。
+    - enable_queue_outbox_dispatcher：是否由后台线程投递 Outbox 消息。
 
     返回：
     - YoloXApiTestContext：构建完成的 API 测试上下文。
@@ -143,6 +145,7 @@ def create_yolox_api_test_context(
         tmp_path,
         database_name=database_name,
         enable_local_buffer_broker=False,
+        enable_queue_outbox_dispatcher=enable_queue_outbox_dispatcher,
     )
 
     sync_supervisor = None

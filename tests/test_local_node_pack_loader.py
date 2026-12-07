@@ -12,6 +12,53 @@ from backend.nodes.node_pack_loader import NodePackStatusItem, NodePackStatusSna
 from backend.service.application.errors import InvalidRequestError
 
 
+def test_status_detects_disk_changes_without_refresh(tmp_path: Path) -> None:
+    """诊断按需读取磁盘，不能被已加载目录或上一次失败结果遮蔽。"""
+    root = _create_node_pack_fixture(tmp_path)
+    loader = LocalNodePackLoader(root)
+    loader.refresh()
+    path = root / "opencv_basic_nodes" / "workflow" / "catalog.json"
+    original = path.read_text(encoding="utf-8")
+    assert _find_status_item(loader.get_node_pack_status_snapshot(), "opencv.nodes").state == "loaded"
+
+    path.write_text("{", encoding="utf-8")
+    assert _find_status_item(loader.get_node_pack_status_snapshot(), "opencv.nodes").state == "failed"
+    # 诊断不改变已经激活的目录；显式刷新才更新该目录。
+    assert len(loader.get_workflow_node_definitions()) == 1
+    loader.refresh()
+    assert loader.get_workflow_node_definitions() == ()
+    path.write_text(original, encoding="utf-8")
+    assert _find_status_item(loader.validate(), "opencv.nodes").state == "loaded"
+    assert loader.get_workflow_node_definitions() == ()
+    assert _find_status_item(loader.reload(), "opencv.nodes").state == "loaded"
+    assert len(loader.get_workflow_node_definitions()) == 1
+
+
+def test_reload_validates_catalog_and_returns_fresh_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """构造不读取目录；刷新校验一次，重载再按需生成完整诊断。"""
+    root = _create_node_pack_fixture(tmp_path)
+    reads: list[Path] = []
+    original_read = Path.read_text
+
+    def record_read(path: Path, *args: object, **kwargs: object) -> str:
+        """记录真实文件读取，不替换解析和验证。"""
+        reads.append(path)
+        return original_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", record_read)
+    loader = LocalNodePackLoader(root)
+    assert reads == []
+    catalog_path = root / "opencv_basic_nodes" / "workflow" / "catalog.json"
+    snapshot = loader.reload()
+    assert reads.count(catalog_path) == 2
+    item = _find_status_item(snapshot, "opencv.nodes")
+    assert item.state == "loaded"
+    assert item.node_count == 1
+    assert len(loader.get_workflow_node_definitions()) == 1
+
+
 def test_status_reports_both_sources_of_a_conflicting_node(tmp_path: Path) -> None:
     """诊断列出冲突的节点标识及两个来源。"""
     root = _create_node_pack_fixture(tmp_path, enabled_by_default=True)

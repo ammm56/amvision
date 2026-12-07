@@ -8,6 +8,7 @@ from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
 
 from backend.service.application.runtime.deployment import (
     deployment_runtime_state_service as runtime_state_service_module,
@@ -32,6 +33,9 @@ from backend.service.domain.deployments.deployment_runtime_configuration import 
 )
 from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentInstanceRecord,
+)
+from backend.service.infrastructure.persistence.deployment_runtime_state_repository import (
+    SqlAlchemyDeploymentRuntimeStateRepository,
 )
 from backend.service.settings import BackendServiceDeploymentRuntimeReconcilerConfig
 from tests.api_test_support import create_test_runtime
@@ -524,6 +528,77 @@ def test_reconciler_withdraws_readiness_while_rewarming_missing_process() -> Non
     recovered = reconciler.readiness_snapshot()
     assert recovered["ready"] is True
     assert recovered["recovery_in_progress"] is False
+
+
+def test_runtime_state_reads_and_records_observations_without_extra_queries(tmp_path: Path) -> None:
+    """老部署补齐两种模式后，读取只查询一次，回写只读取和更新各一次。"""
+
+    factory, _, _ = create_test_runtime(tmp_path, database_name="state-query-count.db")
+    deployment_id = "deployment-state-queries"
+    _insert_deployment_record(factory, deployment_id)
+    service = DeploymentRuntimeStateService(session_factory=factory)
+    state = service.get_runtime_state(deployment_instance_id=deployment_id, runtime_mode="sync")
+    assert state.observed_state == "stopped"
+    assert service.get_runtime_state(deployment_instance_id=deployment_id, runtime_mode="async").observed_state == "stopped"
+
+    statements: list[str] = []
+
+    def capture(_connection, _cursor, statement, _params, _context, _executemany):
+        statements.append(statement.split()[0])
+
+    event.listen(factory.engine, "before_cursor_execute", capture)
+    try:
+        service.get_runtime_state(deployment_instance_id=deployment_id, runtime_mode="sync")
+        assert statements == ["SELECT"]
+        statements.clear()
+        updated = service.record_process_status(
+            deployment_instance_id=deployment_id, runtime_mode="sync",
+            generation=state.generation,
+            process_status=SimpleNamespace(process_state="running", process_id=42, restart_count=3),
+        )
+        assert statements == ["SELECT", "UPDATE"]
+        assert (updated.process_id, updated.restart_count) == (42, 3)
+    finally:
+        event.remove(factory.engine, "before_cursor_execute", capture)
+        factory.engine.dispose()
+
+
+def test_runtime_observation_retries_after_same_generation_lease_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """调度器在观测读取后续租时，重算观测字段且保留新租约。"""
+
+    factory, _, _ = create_test_runtime(tmp_path, database_name="state-lease-conflict.db")
+    deployment_id = "deployment-state-lease"
+    _insert_deployment_record(factory, deployment_id)
+    service = DeploymentRuntimeStateService(session_factory=factory)
+    state = service.set_desired_state(
+        deployment_instance_id=deployment_id, runtime_mode="sync", desired_state="running",
+    )
+    original = SqlAlchemyDeploymentRuntimeStateRepository.try_save_deployment_runtime_observation
+    attempts = 0
+
+    def claim_first(repository, updated, *, expected_updated_at):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            assert service.try_claim(state=state, owner_id="reconciler", lease_seconds=20)
+        return original(repository, updated, expected_updated_at=expected_updated_at)
+
+    monkeypatch.setattr(SqlAlchemyDeploymentRuntimeStateRepository, original.__name__, claim_first)
+    try:
+        failed = service.record_process_status(
+            deployment_instance_id=deployment_id, runtime_mode="sync",
+            generation=state.generation,
+            process_status=SimpleNamespace(process_state="crashed", last_error="failed"),
+        )
+        assert attempts == 2
+        assert failed.controller_owner_id == "reconciler"
+        assert failed.controller_lease_expires_at is not None
+        assert failed.consecutive_failure_count == 1
+        assert failed == service.get_runtime_state(deployment_instance_id=deployment_id, runtime_mode="sync")
+    finally:
+        factory.engine.dispose()
 
 
 def _insert_deployment_record(session_factory, deployment_instance_id: str) -> None:

@@ -4,7 +4,53 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from backend.contracts.workflows.workflow_graph import NodeDefinition, NodeParameterUiEnumOption
+
 from backend.service.api.rest.v1.routes.workflows import node_catalog_helpers
+
+
+def test_catalog_reuses_dynamic_sources_only_within_one_response(monkeypatch) -> None:
+    """同次响应只探测一次，后续请求重新探测且不改写原始定义。"""
+    calls: list[object] = []
+    current = "first"
+
+    def resolve(source: object) -> tuple[NodeParameterUiEnumOption, ...] | None:
+        """记录受控动态来源，其他来源继续使用静态枚举。"""
+        calls.append(source)
+        if source == "system.torch.devices":
+            return (NodeParameterUiEnumOption(value=current, label=current),)
+        return None
+
+    monkeypatch.setattr(node_catalog_helpers, "_build_dynamic_parameter_ui_enum_options", resolve)
+    definition = NodeDefinition(
+        node_type_id="core.test.options", display_name="Options", category="core.test.options",
+        implementation_kind="core-node", runtime_kind="python-callable",
+        parameter_schema={"type": "object", "properties": {
+            "device": {"type": "string", "x-amvision-ui": {"enum_source": "system.torch.devices"}},
+            "other_device": {"type": "string", "x-amvision-ui": {"enum_source": "system.torch.devices"}},
+            "fallback": {"type": "string", "enum": ["a", "b"], "x-amvision-ui": {"enum_source": "unknown"}},
+        }},
+    )
+    before = definition.model_dump()
+    definitions = [definition, definition.model_copy(update={"node_type_id": "core.test.other"})]
+    first = node_catalog_helpers._build_effective_node_definitions(definitions)
+    assert calls.count("system.torch.devices") == 1
+    assert calls.count("unknown") == 1
+    assert [item.value for item in first[0].parameter_ui_schema.fields[0].enum_options] == ["first"]
+    assert [item.value for item in first[0].parameter_ui_schema.fields[2].enum_options] == ["a", "b"]
+    current = "second"
+    second = node_catalog_helpers._build_effective_node_definitions(definitions)
+    assert calls.count("system.torch.devices") == 2
+    assert [item.value for item in second[1].parameter_ui_schema.fields[0].enum_options] == ["second"]
+    assert definition.model_dump() == before
+
+
+def test_unrecognized_enum_source_keeps_static_fallback() -> None:
+    """非字符串的未知来源不进入缓存，保留原有静态枚举兼容行为。"""
+    options = node_catalog_helpers._build_parameter_ui_enum_options(
+        {"enum": [1, 2]}, {"enum_source": {"unsupported": True}}, dynamic_options={},
+    )
+    assert [item.value for item in options] == [1, 2]
 
 
 class _FakeCudaRuntime:

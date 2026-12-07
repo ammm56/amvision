@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import os
 from threading import Event, Lock
-from time import sleep
+from time import monotonic, sleep
 
 import pytest
 
@@ -155,6 +155,34 @@ def test_inference_mailbox_round_trips_inline_and_page_chain(tmp_path) -> None:
         health = server.get_health_summary()
         assert health["descriptor_count"] == 128
         assert health["max_response_bytes"] == 32 * 1024 * 1024 + 64 * 1024
+    finally:
+        client.close()
+        server.stop()
+
+
+def test_inference_mailbox_releases_ack_events_after_repeated_requests(tmp_path) -> None:
+    """重复推理回收槽位后不保留终态历史；累计 ACK 统计仍然有效。"""
+    server = InferenceLocalMmapServer(
+        buffers_root=tmp_path, service_id="inference-daemon-main",
+        request_handler=lambda request: {"value": request["value"]},
+    )
+    server.start()
+    client = _client(tmp_path)
+    try:
+        for index in range(160):
+            assert client.request({"action": "run", "value": index}) == {
+                "ok": True, "result": {"value": index},
+            }
+        transport = server._server
+        assert transport is not None
+        deadline = monotonic() + 2
+        while monotonic() < deadline:
+            if transport.health().acknowledgements_total == 160 and not transport._terminal_events:
+                break
+            sleep(0.01)
+        assert transport.health().acknowledgements_total == 160
+        assert not transport._terminal_events
+        assert server.get_health_summary()["response_metrics"]["response_count"] == 160
     finally:
         client.close()
         server.stop()

@@ -4,7 +4,7 @@ import {mount,flushPromises} from '@vue/test-utils'
 import {createI18n} from 'vue-i18n'
 import RegistrationSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/RegistrationSettingsEditor.vue'
 import {newRegistration,registrationIssues,changeRegistrationMode} from '../../../custom_nodes/metrology3d_nodes/frontend/registration-form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 import GeometrySummary from '@/workflows/workflow-editor/point-cloud/GeometrySummary.vue'
 import {object,type Form} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({default:{template:'<div />'}}))
@@ -18,7 +18,7 @@ it('requires explicit initial pose, coverage, full rank, convergence and quality
   const p=parameters();p.quality_policy.rules[0]={item_id:'correspondence_count',unit:'1',lower:0};expect(registrationIssues(p)).toContain('quality / correspondence_count')
 })
 it.each(['en-US','zh-CN'])('uses existing dialog, preserves local drafts and closes on task changes: %s',async locale=>{
-  expect(trustedParameterEditor('custom.metrology3d.register-cloud','settings')).toBe(RegistrationSettingsEditor)
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.register-cloud','settings')).toBe(RegistrationSettingsEditor)
   const w=mount(RegistrationSettingsEditor,{props:{modelValue:parameters(),nodeType:'custom.metrology3d.register-cloud'},attachTo:document.body,global:{plugins:[createI18n({legacy:false,locale})]}})
   const apply=locale==='zh-CN'?'应用':'Apply',cancel=locale==='zh-CN'?'取消':'Cancel'
   try{

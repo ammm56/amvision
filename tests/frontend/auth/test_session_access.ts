@@ -28,6 +28,24 @@ describe('默认登录与权限刷新', () => {
     expect(session.isAuthenticated).toBe(true)
     expect(session.accessToken).toBe('manual-session')
   })
+  it('从一次已认证的 bootstrap 恢复身份和项目目录', async () => {
+    sessionStorage.setItem('amvision.web-ui.session-token', 'manual-session')
+    vi.mocked(apiRequest).mockResolvedValueOnce({
+      auth_mode: 'local',
+      current_user: { ...admin, auth_credential_kind: 'session' },
+      visible_projects: [{ project_id: 'project-2', display_name: 'Project 2' }],
+    })
+
+    const session = useSessionStore()
+    await session.initializeSession()
+
+    expect(session.currentUser).toMatchObject({ principal_id: 'admin', auth_mode: 'local' })
+    expect(session.loginState).toBe('authenticated')
+    const project = useProjectStore()
+    expect(project.initializeFromBootstrap()).toBe(true)
+    expect(project.selectedProjectId).toBe('project-2')
+    expect(vi.mocked(apiRequest).mock.calls.map(([path]) => path)).toEqual(['/system/bootstrap'])
+  })
   it('权限刷新断网不清除已有身份，恢复后更新当前权限', async () => {
     const session = useSessionStore()
     session.$patch({ currentUser: admin as never, accessToken: 'session' })

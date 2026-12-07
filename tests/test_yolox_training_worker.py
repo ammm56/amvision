@@ -223,6 +223,8 @@ def test_yolox_training_worker_advances_task_from_queued_to_succeeded(tmp_path: 
                 batch_size=1,
                 precision="fp32",
                 input_size=(64, 64),
+                # 队列生命周期回归使用 CPU，避免与运行中的部署争抢 GPU 租约。
+                extra_options={"device": "cpu", "num_workers": 0},
             ),
             created_by=DEFAULT_LOCAL_AUTH_USERNAME,
         )

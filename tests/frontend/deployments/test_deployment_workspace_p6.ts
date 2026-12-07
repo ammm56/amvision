@@ -33,11 +33,17 @@ import {
 } from '@/modules/deployments/services/deployment-transfer.service'
 import {
   getDeploymentSourceModelDetail,
+  getProjectModelCatalogDetail,
   listDeploymentSourceModels,
   listProjectModelCatalog,
 } from '@/modules/models/services/model.service'
 
 enableAutoUnmount(afterEach)
+
+vi.mock('@/shared/api/resource-deletion', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/api/resource-deletion')>(),
+  listResourceDeletions: vi.fn().mockResolvedValue([]),
+}))
 
 vi.mock('@/modules/deployments/services/deployment.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/modules/deployments/services/deployment.service')>()),
@@ -229,8 +235,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
   })
 
   it('renders 3 underline tabs, unified toolbar, icon-only runtime badge, resolved version, and device capabilities drawer', async () => {
-    vi.mocked(listProjectModelCatalog).mockResolvedValue({
-      items: [{
+    vi.mocked(getProjectModelCatalogDetail).mockResolvedValueOnce({
         model_id: 'model-1',
         project_id: 'project-1',
         scope_kind: 'project',
@@ -243,16 +248,13 @@ describe('Deployment workspace P6 architecture & interactions', () => {
         created_at: '',
         updated_at: '',
         metadata: {},
-        available_versions: [{
+        versions: [{
           model_version_id: 'mv-1',
           version_number: 1,
           source_kind: 'training',
           metadata: {},
         }],
-      }],
-      total: 1,
-      limit: 100,
-      offset: 0,
+        builds: [],
     } as never)
 
     const wrapper = mount(DeploymentOperationsPage, {
@@ -283,7 +285,8 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     const row = wrapper.get('[data-deployment-id="deploy-1"]')
     expect(row.text()).toContain('连接器检测服务')
     const modelCell = row.get('.deployment-model-cell')
-    expect(modelCell.text()).toContain('YOLO11-s · v1')
+    await vi.waitFor(() => expect(modelCell.text()).toContain('YOLO11-s · v1'))
+    expect(getProjectModelCatalogDetail).toHaveBeenCalledWith('project-1', 'model-1')
     expect(modelCell.text()).not.toContain('目标检测')
     expect(modelCell.element.closest('td')?.getAttribute('title')).toBe('目标检测 · YOLO11-s · v1')
     expect(row.text()).not.toContain('· s')
@@ -374,7 +377,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
 
     await wrapper.get('[data-deployment-action="create-wizard"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('新建部署')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('新建部署'))
 
     await wrapper.get('[data-deployment-action="browse-source-picker"]').trigger('click')
     await flushPromises()
@@ -613,6 +616,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
 
     await wrapper.get('[data-deployment-action="create-wizard"]').trigger('click')
     await flushPromises()
+    await vi.waitFor(() => expect(wrapper.find('[data-deployment-action="browse-source-picker"]').exists()).toBe(true))
     await wrapper.get('[data-deployment-action="browse-source-picker"]').trigger('click')
     await flushPromises()
     await wrapper.get('.deployment-source-action').trigger('click')

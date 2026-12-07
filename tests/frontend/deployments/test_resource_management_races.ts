@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ImportedModelAssets from '@/modules/models/components/ImportedModelAssets.vue'
 import ResourceCleanupPanel from '@/shared/ui/components/ResourceCleanupPanel.vue'
@@ -11,7 +11,8 @@ vi.mock('@/shared/api/resource-deletion', async () => {
   const original = await vi.importActual<typeof cleanup>('@/shared/api/resource-deletion')
   return { ...original, listResourceDeletions: vi.fn(), retryResourceDeletion: vi.fn() }
 })
-afterEach(() => vi.resetAllMocks())
+beforeEach(() => { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible') })
+afterEach(() => { vi.resetAllMocks(); vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe('资源管理的项目切换', () => {
   it.each([false, true])('导入模型丢弃旧项目返回，失败：%s', async (fails) => {
@@ -39,11 +40,13 @@ describe('资源管理的项目切换', () => {
   })
 
   it.each([false, true])('清理重试结束不能修改新项目，失败：%s', async (fails) => {
+    vi.useFakeTimers()
     let resolve!: () => void
     let reject!: (error: Error) => void
     vi.mocked(cleanup.listResourceDeletions).mockResolvedValueOnce([{ operation_id: 'op', project_id: 'old', resource_id: 'old-id', resource_kind: 'task', state: 'committed', error: null }]).mockResolvedValue([])
     vi.mocked(cleanup.retryResourceDeletion).mockReturnValue(new Promise((ok, fail) => { resolve = ok; reject = fail }))
     const wrapper = mount(ResourceCleanupPanel, { props: { projectId: 'old' }, global: { plugins: [i18n] } })
+    await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     await wrapper.get('button').trigger('click')
     await wrapper.setProps({ projectId: 'new' })

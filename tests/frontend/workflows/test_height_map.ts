@@ -5,7 +5,7 @@ import {createI18n} from 'vue-i18n'
 import HeightMapSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/HeightMapSettingsEditor.vue'
 import {newHeightMap,heightMapIssues} from '../../../custom_nodes/metrology3d_nodes/frontend/height-map-form'
 import {put,type Form} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
-import {trustedParameterEditor} from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 import {decodeHeightMap} from '@/workflows/workflow-editor/point-cloud/height-map-display'
 import HeightMapPanel from '@/workflows/workflow-editor/point-cloud/HeightMapPanel.vue'
 import {rendererUsage} from '@/workflows/workflow-editor/point-cloud/preview-data'
@@ -30,8 +30,8 @@ async function payload(dtype='float32'){
   const data={encoding:'base64',content_length:raw.length,content:btoa(String.fromCharCode(...raw)),checksum_algorithm:'sha256',checksum:[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(b=>b.toString(16).padStart(2,'0')).join('')}
   return {cloud_id:'cloud',observation_id:'observation',spatial:{frame_id:'fixture',length_unit:'mm'},vertex_kind:'source',point_count:3,height_map:{format_id:'amvision.height-map-preview.v1',state:'ready',cloud_id:'cloud',observation_id:'observation',evidence:{format_id:'amvision.height-map.v1',parameters:valid(),pose:null,input_count:3,vertex_kind:'source',dtype,outside_count:0,occupied_count:2,max_rounding_error:0},data}}
 }
-it('requires explicit physical parameters and an exclusive coordinate source',()=>{
-  expect(trustedParameterEditor('custom.metrology3d.cloud-to-height-map','settings')).toBe(HeightMapSettingsEditor)
+it('requires explicit physical parameters and an exclusive coordinate source',async()=>{
+  expect(await resolveTrustedParameterEditor('custom.metrology3d.cloud-to-height-map','settings')).toBe(HeightMapSettingsEditor)
   expect(heightMapIssues(newHeightMap()).length).toBeGreaterThan(0)
   expect(heightMapIssues(valid())).toEqual([])
   for(const method of ['minimum','maximum','mean','median'])expect(heightMapIssues({...valid(),aggregation:method})).toEqual([])
