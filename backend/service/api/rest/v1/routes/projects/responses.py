@@ -35,6 +35,16 @@ from backend.service.api.rest.v1.routes.projects.services import (
 )
 
 
+LEGACY_SUMMARY_ACCESS_KEYS = (
+    "datasets",
+    "models",
+    "apps",
+    "runtimes",
+    "deployments",
+    "tasks",
+)
+
+
 def build_project_catalog_item_response(
     *,
     request: Request,
@@ -51,23 +61,38 @@ def build_project_catalog_item_response(
         project_resource_access(principal)
         if principal
         else dict.fromkeys(
-            ("datasets", "models", "apps", "runtimes", "deployments", "tasks"), True
+            (
+                "annotations",
+                "datasets",
+                "models",
+                "apps",
+                "runtimes",
+                "deployments",
+                "tasks",
+            ),
+            True,
         )
+    )
+    has_legacy_summary_access = all(
+        access.get(key) for key in LEGACY_SUMMARY_ACCESS_KEYS
     )
     counts, resource_errors = {}, []
     if include_summary:
         service = build_project_summary_service(request)
-        counts, resource_errors = service.get_resource_counts(project_id, access)
-        if all(access.values()):
+        snapshot = None
+        if has_legacy_summary_access:
             try:
-                summary = build_project_summary_response(
-                    service.get_project_summary(project_id)
-                )
+                snapshot = service.get_project_summary(project_id)
+                summary = build_project_summary_response(snapshot)
             except Exception:
                 logging.getLogger(__name__).exception(
                     "读取项目旧版完整摘要失败 project=%s", project_id
                 )
                 resource_errors.append("summary")
+        counts, count_errors = service.get_resource_counts(
+            project_id, access, summary=snapshot
+        )
+        resource_errors = count_errors + resource_errors
     display_name = project_id
     if project_manifest is not None:
         display_name = project_manifest.display_name
@@ -92,7 +117,7 @@ def build_project_catalog_item_response(
         metadata=metadata,
         project_source=resolve_project_source(catalog_item=catalog_item),
         storage_prefix=f"projects/{project_id}",
-        summary=summary if all(access.values()) else None,
+        summary=summary if has_legacy_summary_access else None,
         resource_counts=counts,
         resource_errors=resource_errors,
         created_at=project_manifest.created_at if project_manifest else None,

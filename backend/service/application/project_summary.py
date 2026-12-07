@@ -7,6 +7,8 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from sqlalchemy import func, select
+
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.events import InMemoryServiceEventBus, ServiceEvent
@@ -216,15 +218,42 @@ class ProjectSummaryService:
             unit_of_work.close()
 
     def get_resource_counts(
-        self, project_id: str, access: dict[str, bool]
+        self, project_id: str, access: dict[str, bool],
+        *, summary: ProjectSummarySnapshot | None = None,
     ) -> tuple[dict[str, int | None], list[str]]:
         """独立读取有权类别；单项损坏保留身份和其他计数，不假报为零。"""
         counts, errors = {}, []
-        for kind in ("datasets", "models", "apps", "deployments"):
+        # 同一请求已有完整摘要时复用计数；不跨请求缓存，避免权限和更新失效问题。
+        reusable = (
+            {
+                "datasets": summary.datasets.dataset_total,
+                "apps": summary.workflows.application_total,
+                "deployments": summary.deployments.deployment_instance_total,
+            }
+            if summary is not None and summary.project_id == project_id else {}
+        )
+        for kind in ("annotations", "datasets", "models", "apps", "deployments"):
             if not access.get(kind):
                 continue
+            if kind in reusable:
+                counts[kind] = reusable[kind]
+                continue
             try:
-                if kind == "datasets":
+                if kind == "annotations":
+                    from backend.service.infrastructure.persistence.annotation_orm import (
+                        AnnotationJobRecord,
+                    )
+
+                    with self.session_factory.create_session() as session:
+                        counts[kind] = int(
+                            session.scalar(
+                                select(func.count())
+                                .select_from(AnnotationJobRecord)
+                                .where(AnnotationJobRecord.project_id == project_id)
+                            )
+                            or 0
+                        )
+                elif kind == "datasets":
                     with self.session_factory.create_session() as session:
                         counts[kind] = SqlAlchemyUnitOfWork(
                             session

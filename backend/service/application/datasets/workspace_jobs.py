@@ -422,6 +422,7 @@ class DatasetWorkspaceJobs:
         tick,
         *,
         image_sources=None,
+        sample_asset_writer=None,
         content_revision="",
     ):
         """按归一化布局复制素材；源图片、标注和引用均不修改。"""
@@ -452,7 +453,11 @@ class DatasetWorkspaceJobs:
                 while block := reader.read(1024 * 1024):
                     writer.write(block)
                     tick()
-            copy_assets(self.storage, sample.metadata, source_path, f"{layout.version_path}/{image_key}")
+            target_key = f"{layout.version_path}/{image_key}"
+            if sample_asset_writer is None:
+                copy_assets(self.storage, sample.metadata, source_path, target_key)
+            else:
+                sample_asset_writer(sample, target_key)
             copied = replace(
                 sample,
                 sample_id=sample_id,

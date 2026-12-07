@@ -1,0 +1,380 @@
+"""自动标注使用项目内已启动的异步模型部署。"""
+
+from math import degrees, isfinite
+from uuid import NAMESPACE_URL, uuid5
+
+from pycocotools import mask as coco_mask
+from sqlalchemy import select
+
+from backend.contracts.annotations import AnnotationObject, Draft, Rules
+from backend.service.application.annotations import digest
+from backend.service.application.annotations_rle import uncompress_rle
+from backend.service.application.deployments.deployment_instance_service import (
+    SqlAlchemyDeploymentInstanceService,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceConflictError,
+    ServiceError,
+)
+from backend.service.application.runtime.targets.runtime_target import (
+    serialize_runtime_target_snapshot,
+)
+from backend.service.application.runtime.tasks.task_prediction_runtime import (
+    build_prediction_request_from_payload,
+)
+from backend.service.domain.annotations import validate_draft
+from backend.service.domain.deployments.deployment_runtime_configuration import (
+    serialize_deployment_runtime_configuration,
+)
+from backend.service.infrastructure.persistence.deployment_orm import (
+    DeploymentInstanceRecord as Deployment,
+    DeploymentRuntimeStateRecord as Runtime,
+)
+from backend.service.infrastructure.persistence.model_orm import (
+    ModelRecord,
+    ModelVersionRecord,
+)
+
+
+DEPLOYMENT_TASK_TYPES = {"classification", "detection", "segmentation", "obb", "pose"}
+
+
+class AutoAnnotationDeployments:
+    """发现匹配作业的来源，并在派发前重新解析部署快照。"""
+
+    def __init__(self, factory, storage):
+        """为固定数据库与对象存储创建来源适配器。"""
+        self.factory = factory
+        self.service = SqlAlchemyDeploymentInstanceService(
+            session_factory=factory, dataset_storage=storage
+        )
+
+    def sources(self, job, offset, limit):
+        """只查询本项目的匹配任务类型及训练版本。"""
+        if job["task_type"] not in DEPLOYMENT_TASK_TYPES:
+            return []
+        query = (
+            select(Deployment.deployment_instance_id)
+            .join(ModelRecord, ModelRecord.model_id == Deployment.model_id)
+            .join(
+                ModelVersionRecord,
+                ModelVersionRecord.model_version_id == Deployment.model_version_id,
+            )
+            .where(
+                Deployment.project_id == job["project_id"],
+                ModelRecord.task_type == job["task_type"],
+                ModelVersionRecord.source_kind == "training-output",
+                Deployment.status == "active",
+            )
+            .order_by(Deployment.display_name, Deployment.deployment_instance_id)
+            .offset(offset)
+            .limit(limit)
+        )
+        with self.factory.create_session() as session:
+            ids = list(session.scalars(query))
+        result = []
+        for deployment_id in ids:
+            try:
+                source, _ = self.resolve(job, deployment_id)
+            except ServiceError:
+                continue
+            result.append(source)
+        return result
+
+    def resolve(self, job, deployment_id):
+        """返回公开版本摘要和单次内部执行配置。"""
+        deployment, process = self.service.resolve_visible_process_context(
+            deployment_id, visible_project_ids=(job["project_id"],)
+        )
+        target = process.runtime_target
+        if (
+            deployment.status != "active"
+            or target.task_type != job["task_type"]
+            or target.task_type not in DEPLOYMENT_TASK_TYPES
+            or target.source_kind != "training-output"
+        ):
+            raise InvalidRequestError("当前部署与标注作业类型不兼容")
+        with self.factory.create_session() as session:
+            state = session.get(Runtime, (deployment_id, "async"))
+            ready = bool(
+                state and state.desired_state == state.observed_state == "running"
+            )
+        return {
+            "kind": "deployment",
+            "deployment_instance_id": deployment_id,
+            "name": deployment.display_name,
+            "model_version_id": target.model_version_id,
+            "model_build_id": target.model_build_id,
+            "task_type": target.task_type,
+            "device": target.device_name,
+            "backend": target.runtime_backend,
+            "labels": list(target.labels),
+            "ready": ready and bool(target.labels),
+            "runtime_state": state.observed_state if state else "stopped",
+            "revision": digest(
+                {
+                    "target": serialize_runtime_target_snapshot(target),
+                    "configuration": serialize_deployment_runtime_configuration(
+                        process.runtime_configuration
+                    ),
+                }
+            ),
+        }, process
+
+    def verify(self, job, source):
+        """拒绝已修改版本，并确保异步部署仍由原服务管理。"""
+        current, process = self.resolve(job, source["deployment_instance_id"])
+        if current["revision"] != source["revision"]:
+            raise ResourceConflictError("模型部署版本或运行配置已变化")
+        if not current["ready"]:
+            raise ResourceConflictError("模型部署异步通道已停止或不可用")
+        return process
+
+    @staticmethod
+    def predict(client, process, *, task_type, config, image_key):
+        """由已有异步网关执行部署，不启动或停止共享部署。"""
+        payload: dict[str, object] = {
+            "input_uri": image_key,
+            "save_result_image": False,
+        }
+        if task_type == "classification":
+            payload["top_k"] = 1
+        else:
+            payload["score_threshold"] = config["score_threshold"]
+            if task_type == "segmentation":
+                payload["mask_threshold"] = 0.5
+            elif task_type == "pose":
+                # 传入 0.0 保留低分点以便按规则划分可见/遮挡/未标注状态。
+                payload["keypoint_confidence_threshold"] = 0.0
+        request = build_prediction_request_from_payload(
+            task_type=task_type,
+            payload=payload,
+        )
+        result = client.execute_inference(
+            process_config=process, request=request, owner_id=config["owner_id"]
+        )
+        return result.get("execution_result")
+
+
+def _clamp_bbox_xyxy(points: object, width: int, height: int) -> tuple[float, float, float, float]:
+    """校验并把 xyxy 框坐标裁剪到图像边界内，返回 xywh 元组。"""
+    if (
+        not isinstance(points, (list, tuple))
+        or len(points) != 4
+        or any(
+            type(point) not in (int, float) or not isfinite(point)
+            for point in points
+        )
+    ):
+        raise InvalidRequestError("模型检测框格式无效")
+    left = max(0.0, min(float(width), float(points[0])))
+    top = max(0.0, min(float(height), float(points[1])))
+    right = max(0.0, min(float(width), float(points[2])))
+    bottom = max(0.0, min(float(height), float(points[3])))
+    if right <= left or bottom <= top:
+        raise InvalidRequestError("模型检测框宽或高无效")
+    return (left, top, right - left, bottom - top)
+
+
+def _extract_segments(raw_segments: object, width: int, height: int) -> list[list[float]]:
+    """规范化分割轮廓点序列并过滤退化多边形。"""
+    if not isinstance(raw_segments, (list, tuple)):
+        return []
+    polygons: list[list[float]] = []
+    for ring in raw_segments:
+        if not isinstance(ring, (list, tuple)) or len(ring) < 3:
+            continue
+        flat: list[float] = []
+        valid_ring = True
+        for pt in ring:
+            if (
+                not isinstance(pt, (list, tuple))
+                or len(pt) != 2
+                or any(type(v) not in (int, float) or not isfinite(v) for v in pt)
+            ):
+                valid_ring = False
+                break
+            flat.append(max(0.0, min(float(width), float(pt[0]))))
+            flat.append(max(0.0, min(float(height), float(pt[1]))))
+        if not valid_ring or len(flat) < 6:
+            continue
+        area = sum(
+            flat[i] * flat[(i + 3) % len(flat)] - flat[(i + 2) % len(flat)] * flat[i + 1]
+            for i in range(0, len(flat), 2)
+        )
+        if abs(area) > 0.001:
+            polygons.append(flat)
+    return polygons
+
+
+def _extract_rle(raw_rle: object, width: int, height: int) -> dict[str, object] | None:
+    """将部署可能返回的 COCO RLE 统一为非负整数列表形式。"""
+    if not isinstance(raw_rle, dict):
+        return None
+    size = raw_rle.get("size")
+    counts = raw_rle.get("counts")
+    if not isinstance(size, (list, tuple)) or len(size) != 2:
+        raise InvalidRequestError("模型掩膜尺寸无效")
+    if [int(size[0]), int(size[1])] != [height, width]:
+        raise InvalidRequestError("模型掩膜尺寸与原图不一致")
+    if isinstance(counts, str):
+        return uncompress_rle({"size": [height, width], "counts": counts})
+    if isinstance(counts, list) and all(type(n) is int and n >= 0 for n in counts):
+        return {"size": [height, width], "counts": list(counts)}
+    raise InvalidRequestError("模型掩膜 RLE 格式无效")
+
+
+def _extract_keypoints(
+    raw_keypoints: object,
+    expected_count: int,
+    width: int,
+    height: int,
+) -> list[tuple[float, float, int]]:
+    """按作业骨架点序转换模型关键点坐标与可见性标记（0/1/2）。"""
+    if not isinstance(raw_keypoints, (list, tuple)) or len(raw_keypoints) != expected_count:
+        raise InvalidRequestError("模型输出关键点数量与作业骨架规则不一致")
+    points: list[tuple[float, float, int]] = []
+    for kp in raw_keypoints:
+        if not isinstance(kp, dict):
+            raise InvalidRequestError("模型关键点格式无效")
+        x, y = kp.get("x"), kp.get("y")
+        conf = kp.get("confidence")
+        if (
+            type(x) not in (int, float)
+            or not isfinite(x)
+            or type(y) not in (int, float)
+            or not isfinite(y)
+        ):
+            raise InvalidRequestError("模型关键点坐标无效")
+        conf_val = float(conf) if type(conf) in (int, float) and isfinite(conf) else None
+        if (float(x) == 0.0 and float(y) == 0.0 and (conf_val is None or conf_val < 0.05)) or (
+            conf_val is not None and conf_val <= 0.0
+        ):
+            points.append((0.0, 0.0, 0))
+        else:
+            cx = max(0.0, min(float(width), float(x)))
+            cy = max(0.0, min(float(height), float(y)))
+            vis = 2 if (conf_val is None or conf_val >= 0.5) else 1
+            points.append((cx, cy, vis))
+    return points
+
+
+def normalize_candidates(result, *, run_id, sample, config, job):
+    """保留模型类别与分数，按任务契约校验原图几何。"""
+    if not isinstance(result, dict) or (
+        result.get("image_width"),
+        result.get("image_height"),
+    ) != (sample["width"], sample["height"]):
+        raise InvalidRequestError("模型结果尺寸与固定样本不一致")
+    task_type = job["task_type"]
+    classification = task_type == "classification"
+    if classification:
+        output = result.get("top_category")
+        if not isinstance(output, dict):
+            raise InvalidRequestError("分类模型未返回有效类别")
+        predictions = [output]
+    elif task_type == "detection":
+        predictions = result.get("detections")
+        if not isinstance(predictions, list) or len(predictions) > 500:
+            raise InvalidRequestError("检测输出格式无效或候选超过 500 个")
+    else:
+        predictions = result.get("instances")
+        if not isinstance(predictions, list) or len(predictions) > 500:
+            raise InvalidRequestError("模型实例输出格式无效或候选超过 500 个")
+
+    width, height = int(sample["width"]), int(sample["height"])
+    rules = Rules.model_validate(job["rules"])
+    candidates = []
+    mapping, labels = config["mapping"], config["source"]["labels"]
+    for index, row in enumerate(predictions):
+        if not isinstance(row, dict):
+            raise InvalidRequestError("模型候选格式无效")
+        model_category = row.get("class_id")
+        score = row.get("probability" if classification else "score")
+        if type(model_category) is not int or str(model_category) not in mapping:
+            raise InvalidRequestError("模型返回未配置的类别")
+        if (
+            type(score) not in (float, int)
+            or not isfinite(score)
+            or not 0 <= score <= 1
+        ):
+            raise InvalidRequestError("模型分数无效")
+        category_id = mapping[str(model_category)]
+        if category_id is None or score < config["score_threshold"]:
+            continue
+
+        bbox = None
+        polygons: list[list[float]] = []
+        rle = None
+        keypoints: list[tuple[float, float, int]] = []
+        rotation = 0.0
+
+        if task_type == "detection":
+            bbox = _clamp_bbox_xyxy(row.get("bbox_xyxy"), width, height)
+        elif task_type == "segmentation":
+            polygons = _extract_segments(row.get("segments"), width, height)
+            rle = _extract_rle(row.get("mask_rle"), width, height)
+            if not polygons and rle is None:
+                raise InvalidRequestError("实例分割模型未返回有效轮廓或掩膜")
+            if row.get("bbox_xyxy") is not None:
+                bbox = _clamp_bbox_xyxy(row.get("bbox_xyxy"), width, height)
+            elif rle is not None:
+                fr_obj = coco_mask.frPyObjects(rle, height, width)
+                bbox = tuple(float(v) for v in coco_mask.toBbox(fr_obj))
+        elif task_type == "obb":
+            xywhr = row.get("bbox_xywhr")
+            if (
+                not isinstance(xywhr, (list, tuple))
+                or len(xywhr) != 5
+                or any(type(v) not in (int, float) or not isfinite(v) for v in xywhr)
+            ):
+                raise InvalidRequestError("旋转框模型输出格式无效")
+            cx, cy, w, h, angle_rad = [float(v) for v in xywhr]
+            if w <= 0 or h <= 0:
+                raise InvalidRequestError("旋转框宽高必须大于零")
+            bbox = (cx - w / 2.0, cy - h / 2.0, w, h)
+            rotation = degrees(angle_rad)
+        elif task_type == "pose":
+            bbox = _clamp_bbox_xyxy(row.get("bbox_xyxy"), width, height)
+            keypoints = _extract_keypoints(
+                row.get("keypoints"), len(rules.keypoint_names), width, height
+            )
+
+        identifier = (
+            "pred-" + uuid5(NAMESPACE_URL, f"{run_id}:{sample['id']}:{index}").hex
+        )
+        obj = AnnotationObject(
+            id=identifier,
+            category_id=category_id,
+            bbox=bbox,
+            polygons=polygons,
+            rle=rle,
+            keypoints=keypoints,
+            rotation=rotation,
+        )
+        candidates.append(
+            {
+                "id": identifier,
+                "object": obj.model_dump(mode="json"),
+                "model_category_id": model_category,
+                "model_label": labels[model_category]
+                if 0 <= model_category < len(labels)
+                else str(model_category),
+                "score": float(score),
+                "score_kind": "probability" if classification else "confidence",
+                "state": "pending",
+            }
+        )
+    validate_draft(
+        Draft(
+            objects=[
+                AnnotationObject.model_validate(item["object"]) for item in candidates
+            ]
+        ),
+        task_type,
+        rules,
+        width,
+        height,
+    )
+    return candidates

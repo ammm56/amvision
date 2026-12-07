@@ -64,7 +64,36 @@ class DatasetWorkspaceQueueWorker:
             last_check = monotonic()
 
         try:
-            self.service.run(task_id, fence, tick)
+            task = self.service.tasks.get_task(task_id).task
+            if task.task_kind == "annotation-workspace":
+                if task.task_spec["operation"] == "auto_label":
+                    from backend.service.application.auto_annotation_workflows import (
+                        QueueBackedWorkflowAutoAnnotationClient,
+                    )
+                    from backend.service.application.models.inference.inference_gateway import (
+                        QueueBackedAsyncInferenceClient,
+                    )
+                    from backend.workers.datasets.auto_annotation_worker import AutoAnnotationWorker
+
+                    executor = QueueBackedAsyncInferenceClient(
+                        queue_backend=self.queue.queue_backend,
+                        dataset_storage=self.service.storage,
+                        client_id=self.worker_id,
+                    )
+                    workflow_executor = QueueBackedWorkflowAutoAnnotationClient(
+                        queue_backend=self.queue.queue_backend,
+                        dataset_storage=self.service.storage,
+                        client_id=self.worker_id,
+                    )
+                    AutoAnnotationWorker(
+                        self.service, executor, workflow_executor=workflow_executor
+                    ).run(task, fence, tick)
+                else:
+                    from backend.workers.datasets.annotation_operations import AnnotationOperations
+
+                    AnnotationOperations(self.service).run(task_id, fence, tick)
+            else:
+                self.service.run(task_id, fence, tick)
         except Exception as error:
             current = self.service.tasks.get_task(task_id).task
             if current.state == "running":

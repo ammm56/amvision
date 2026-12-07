@@ -7,6 +7,7 @@ from backend.service.api.deps.auth import (
 from backend.service.application.auth.permissions import scope_granted
 
 require_project_reader = require_any_scope_group(
+    ("annotations:read",),
     ("datasets:read",),
     ("models:read",),
     ("workflows:read",),
@@ -27,6 +28,7 @@ def project_resource_access(principal: AuthenticatedPrincipal) -> dict[str, bool
         )
 
     return {
+        "annotations": allowed("annotations:read", "annotations"),
         "datasets": allowed("datasets:read", "datasets"),
         "models": allowed("models:read", "models"),
         "apps": allowed("workflows:read", "workflow-apps", "workflow-graph"),

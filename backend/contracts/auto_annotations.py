@@ -1,0 +1,230 @@
+"""自动标注运行、试跑和候选审阅的 v1 请求契约。"""
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BeforeValidator, Field, model_validator
+
+from backend.contracts.annotations import AnnotationType, StrictModel
+
+
+Identity = Annotated[str, Field(min_length=1, max_length=128)]
+MAX_TRIAL_SAMPLES = 12
+MAX_BATCH_SAMPLES = 10000
+
+
+class AutoAnnotationRunRequest(StrictModel):
+    """两个自动标注来源共用的运行配置。"""
+
+    request_id: Identity
+    source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    mode: Literal["trial", "batch"]
+    sample_ids: list[Identity] = Field(
+        default_factory=list, max_length=MAX_BATCH_SAMPLES
+    )
+    unannotated_only: bool = True
+    apply_mode: Literal["review_candidates", "auto_write_draft"] = "review_candidates"
+    expected_rules_revision: int = Field(ge=1)
+    trial_run_id: Identity | None = None
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        """试跑限制规模；批量必须引用同配置的成功试跑。"""
+        if len(set(self.sample_ids)) != len(self.sample_ids):
+            raise ValueError("样本不能重复")
+        if self.mode == "trial":
+            if self.apply_mode != "review_candidates":
+                raise ValueError("试跑模式仅生成候选，不自动写入草稿")
+            if self.trial_run_id or len(self.sample_ids) > MAX_TRIAL_SAMPLES:
+                raise ValueError("试跑最多选择 12 张图片")
+        elif self.trial_run_id is None:
+            raise ValueError("批量运行需要同配置的成功试跑")
+        return self
+
+
+class AutoAnnotationStart(AutoAnnotationRunRequest):
+    """指定已有训练部署及从模型类别编号到标注类别的映射。"""
+
+    source_kind: Literal["deployment"] = "deployment"
+    deployment_instance_id: Identity
+    category_mapping: dict[int, int | None] = Field(min_length=1, max_length=1000)
+    score_threshold: float = Field(default=0.3, ge=0, le=1)
+
+
+class WorkflowAutoAnnotationStart(AutoAnnotationRunRequest):
+    """按固定 App 契约传入同一图像与显式文本，结构化映射结果。"""
+
+    source_kind: Literal["workflow-app"]
+    workflow_runtime_id: Identity
+    image_input: Identity
+    text_inputs: dict[Identity, Annotated[str, Field(max_length=4096)]] = Field(
+        default_factory=dict, max_length=16
+    )
+    output_binding: Identity
+    category_field: Literal["class_name", "class_id", "prompt_id"] = "class_name"
+    category_mapping: dict[Identity, int | None] = Field(min_length=1, max_length=1000)
+    score_threshold: float | None = Field(default=None, ge=0, le=1)
+
+
+def _default_auto_annotation_source_kind(value: Any) -> Any:
+    """兼容省略 source_kind 的旧训练部署请求。"""
+    if isinstance(value, dict) and "source_kind" not in value:
+        return {**value, "source_kind": "deployment"}
+    return value
+
+
+AnyAutoAnnotationStart = Annotated[
+    Annotated[
+        AutoAnnotationStart | WorkflowAutoAnnotationStart,
+        Field(discriminator="source_kind"),
+    ],
+    BeforeValidator(_default_auto_annotation_source_kind),
+]
+
+
+class AutoAnnotationRetry(StrictModel):
+    """从终态运行重试失败或未完成范围。"""
+
+    request_id: Identity
+    scope: Literal["failed", "unfinished"]
+
+
+class AutoAnnotationDecision(StrictModel):
+    """以一次样本级原子提交接受或拒绝一组候选。"""
+
+    request_id: Identity
+    expected_revision: int = Field(ge=0)
+    candidate_ids: list[Identity] = Field(min_length=1, max_length=500)
+    action: Literal["accept", "reject"]
+
+    @model_validator(mode="after")
+    def unique_candidates(self):
+        """批内候选身份不能重复。"""
+        if len(set(self.candidate_ids)) != len(self.candidate_ids):
+            raise ValueError("候选不能重复")
+        return self
+
+
+class AutoAnnotationBulkDecision(StrictModel):
+    """按运行或筛选范围批量接受/拒绝候选，单样本独立原子提交。"""
+
+    request_id: Identity
+    action: Literal["accept", "reject"]
+    sample_ids: list[Identity] = Field(
+        default_factory=list, max_length=MAX_BATCH_SAMPLES
+    )
+    category_id: int | None = Field(default=None, ge=0)
+    min_score: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def unique_samples(self):
+        """批量范围中的样本身份不能重复。"""
+        if len(set(self.sample_ids)) != len(self.sample_ids):
+            raise ValueError("样本不能重复")
+        return self
+
+
+class CreateAutoAnnotationTemplate(StrictModel):
+    """保存项目级可复用自动标注配置模板。"""
+
+    project_id: Identity
+    task_type: AnnotationType
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    source_kind: Literal["deployment", "workflow-app"]
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class UndoAutoAnnotationApplication(StrictModel):
+    """以幂等请求撤回一次未经历人工改动的草稿写入。"""
+
+    request_id: Identity
+
+
+class InteractivePromptPoint(StrictModel):
+    """编辑器交互式点提示：采用原图像素坐标。"""
+
+    x: float
+    y: float
+    label: Literal["positive", "negative"] = "positive"
+
+
+class InteractiveAssistPredictRequest(StrictModel):
+    """单次无状态交互式 AI 辅助预测请求（按 prompt-regions.v1 对接已启动应用）。"""
+
+    workflow_runtime_id: Identity
+    expected_source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_worker_epoch: Identity | None = None
+    expected_draft_revision: int = Field(ge=0)
+    expected_rules_revision: int = Field(ge=1)
+    image_input: Identity
+    prompt_input: Identity
+    output_binding: Identity
+    category_id: int = Field(ge=0)
+    prompt_kind: Literal["point", "box", "polygon", "mask"]
+    points: list[InteractivePromptPoint] = Field(default_factory=list, max_length=128)
+    bbox_xyxy: list[float] | None = None
+    polygon_xy: list[list[float]] | None = None
+    mask_base64: str | None = Field(default=None, max_length=10_000_000)
+    text_inputs: dict[Identity, Annotated[str, Field(max_length=4096)]] = Field(
+        default_factory=dict, max_length=16
+    )
+
+    @model_validator(mode="after")
+    def validate_prompt_payload(self):
+        """校验与 prompt_kind 匹配的交互提示字段，避免无效推理请求。"""
+        if self.prompt_kind == "point":
+            if not self.points:
+                raise ValueError("点选提示至少需要 1 个前景点")
+            if not any(point.label == "positive" for point in self.points):
+                raise ValueError("点选提示至少需要包含 1 个 positive 前景点")
+        elif self.prompt_kind == "box":
+            if not self.bbox_xyxy or len(self.bbox_xyxy) != 4:
+                raise ValueError("框选提示必须提供长度为 4 的 bbox_xyxy")
+            x1, y1, x2, y2 = self.bbox_xyxy
+            if x2 <= x1 or y2 <= y1:
+                raise ValueError("框选提示要求 x2 > x1 且 y2 > y1")
+        elif self.prompt_kind == "polygon":
+            if not self.polygon_xy or len(self.polygon_xy) < 3:
+                raise ValueError("多边形提示至少需要 3 个顶点")
+            if any(len(pt) != 2 for pt in self.polygon_xy):
+                raise ValueError("多边形提示每个顶点必须是 [x, y]")
+        elif self.prompt_kind == "mask":
+            if not self.mask_base64 or not self.mask_base64.strip():
+                raise ValueError("掩膜提示必须提供有效的 mask_base64")
+        return self
+
+
+class SampleQuickPredictRequest(StrictModel):
+    """编辑器内发起单图自动预标，生成待审候选但不改动人工草稿。"""
+
+    request_id: Identity
+    source_kind: Literal["deployment", "workflow-app"] = "deployment"
+    deployment_instance_id: Identity | None = None
+    workflow_runtime_id: Identity | None = None
+    source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_draft_revision: int = Field(ge=0)
+    expected_rules_revision: int = Field(ge=1)
+    category_mapping: dict[str | int, int | None] = Field(min_length=1, max_length=1000)
+    score_threshold: float | None = Field(default=None, ge=0, le=1)
+    image_input: Identity | None = None
+    text_inputs: dict[Identity, Annotated[str, Field(max_length=4096)]] = Field(
+        default_factory=dict, max_length=16
+    )
+    output_binding: Identity | None = None
+    category_field: Literal["class_name", "class_id", "prompt_id"] = "class_name"
+
+    @model_validator(mode="after")
+    def validate_source_fields(self):
+        """区分部署与本地 Workflow 应用所需的来源绑定字段。"""
+        if self.source_kind == "deployment":
+            if not self.deployment_instance_id:
+                raise ValueError("训练部署来源需要指定 deployment_instance_id")
+        else:
+            if (
+                not self.workflow_runtime_id
+                or not self.image_input
+                or not self.output_binding
+            ):
+                raise ValueError(
+                    "本地 Workflow 应用来源需要指定 workflow_runtime_id、image_input 与 output_binding"
+                )
+        return self

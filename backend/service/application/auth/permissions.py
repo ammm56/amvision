@@ -9,6 +9,7 @@ from backend.service.application.errors import InvalidRequestError
 PAGE_SCOPES: dict[str, tuple[str, ...]] = {
     "projects": (),
     "tasks": ("tasks:read",),
+    "annotations": ("annotations:read",),
     "datasets": ("datasets:read",),
     "models": ("models:read",),
     "deployments": ("models:read",),
@@ -51,7 +52,7 @@ def validate_page_access(pages: Sequence[str] | None, scopes: Sequence[str]) -> 
     """拒绝显式页面与最低读取能力矛盾的组合。"""
     if pages is not None:
         for page in pages:
-            if page == "projects" and not any(scope_granted(scopes, scope) for scope in ("datasets:read", "models:read", "workflows:read", "tasks:read", "datasets:write", "workflows:write")):
+            if page == "projects" and not any(scope_granted(scopes, scope) for scope in ("annotations:read", "datasets:read", "models:read", "workflows:read", "tasks:read", "datasets:write", "workflows:write")):
                 raise InvalidRequestError("项目页面至少需要一种资源读取或项目创建权限")
             if not all(scope_granted(scopes, scope) for scope in PAGE_SCOPES[page]):
                 raise InvalidRequestError(
@@ -62,6 +63,10 @@ def validate_page_access(pages: Sequence[str] | None, scopes: Sequence[str]) -> 
         scopes, "workflows:read"
     ):
         raise InvalidRequestError("执行工作流需要查看工作流权限")
+    if scope_granted(scopes, "annotations:run") and not scope_granted(
+        scopes, "annotations:read"
+    ):
+        raise InvalidRequestError("运行自动标注需要查看标注权限")
 
 
 def is_account_administrator(
