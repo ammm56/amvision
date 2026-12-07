@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading" />
   <section class="dataset-workspace dataset-operation" :class="{ 'dataset-operation--derive': operation === 'derive', 'dataset-operation--compare': operation === 'compare' }">
     <div class="dataset-heading">
       <div class="dataset-actions">
@@ -14,6 +13,7 @@
       </ol>
       <span v-else-if="workspace">{{ workspace.dataset.display_name }}</span>
     </div>
+    <PageLoading v-if="loading" />
     <InlineError v-if="error" :message="error" />
     <Button v-if="error && !loading && (!workspace || (initializationFailed && !staleSelection) || (pollFailed && !job))" @click="initialize">{{
       text('retry')

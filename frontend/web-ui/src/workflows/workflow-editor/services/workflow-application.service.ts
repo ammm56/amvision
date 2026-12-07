@@ -104,9 +104,10 @@ export async function listWorkflowApplications(
   return { items: payload, pagination: parsePaginationHeaders(headers) }
 }
 
-export async function getWorkflowApplication(projectId: string, applicationId: string): Promise<WorkflowApplicationDocument> {
+export async function getWorkflowApplication(projectId: string, applicationId: string, signal?: AbortSignal): Promise<WorkflowApplicationDocument> {
   return apiRequest<WorkflowApplicationDocument>(
     `/workflows/projects/${encodePathPart(projectId)}/applications/${encodePathPart(applicationId)}`,
+    ...(signal ? [{ signal }] : []),
   )
 }
 
@@ -158,10 +159,11 @@ export async function listWorkflowAppVersions(
   projectId: string,
   applicationId: string,
   query: WorkflowApplicationListQuery = {},
+  signal?: AbortSignal,
 ): Promise<PaginatedResult<WorkflowAppVersion>> {
   const { payload, headers } = await apiRequestWithHeaders<WorkflowAppVersion[]>(
     `/workflows/projects/${encodePathPart(projectId)}/applications/${encodePathPart(applicationId)}/versions`,
-    { query: { offset: query.offset ?? 0, limit: query.limit ?? 100 } },
+    { query: { offset: query.offset ?? 0, limit: query.limit ?? 100 }, ...(signal ? { signal } : {}) },
   )
   return { items: payload, pagination: parsePaginationHeaders(headers) }
 }
@@ -170,9 +172,11 @@ export async function getWorkflowAppVersion(
   projectId: string,
   applicationId: string,
   workflowAppVersionId: string,
+  signal?: AbortSignal,
 ): Promise<WorkflowAppVersionDetail> {
   return apiRequest<WorkflowAppVersionDetail>(
     `/workflows/projects/${encodePathPart(projectId)}/applications/${encodePathPart(applicationId)}/versions/${encodePathPart(workflowAppVersionId)}`,
+    ...(signal ? [{ signal }] : []),
   )
 }
 

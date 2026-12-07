@@ -1,14 +1,9 @@
-import type { PaginatedResult, PaginationMeta } from '@/shared/api/pagination'
-import {
-  listWorkflowTriggerSources,
-  type WorkflowTriggerSource,
-} from '@/modules/integrations/services/trigger-source.service'
+import { parsePaginationHeaders, type PaginatedResult, type PaginationMeta } from '@/shared/api/pagination'
+import { apiRequestWithHeaders } from '@/shared/api/http-client'
 import {
   getWorkflowApplication,
-  listWorkflowApplications,
   listWorkflowAppVersions,
   saveWorkflowApplication,
-  type WorkflowApplicationListQuery,
 } from './workflow-application.service'
 import { getWorkflowTemplate } from './workflow-template.service'
 import { listWorkflowAppRuntimes } from './workflow-runtime.service'
@@ -59,20 +54,11 @@ function pickPrimaryRuntime(runtimes: WorkflowAppRuntime[]): WorkflowAppRuntime 
   return runtimes.find((runtime) => runtime.observed_state === 'running') ?? runtimes[0] ?? null
 }
 
-function groupRuntimesByApplication(runtimes: WorkflowAppRuntime[]): Map<string, WorkflowAppRuntime[]> {
-  const groupedRuntimes = new Map<string, WorkflowAppRuntime[]>()
-  for (const runtime of runtimes) {
-    const applicationRuntimes = groupedRuntimes.get(runtime.application_id) ?? []
-    applicationRuntimes.push(runtime)
-    groupedRuntimes.set(runtime.application_id, applicationRuntimes)
-  }
-  return groupedRuntimes
-}
-
 export async function resolveLatestPublishedVersion(
   projectId: string,
   applicationId: string,
   initialPage: PaginatedResult<WorkflowAppVersion>,
+  signal?: AbortSignal,
 ): Promise<WorkflowAppVersion | null> {
   let currentPage = initialPage
   const visitedOffsets = new Set<number>([initialPage.pagination.offset])
@@ -85,13 +71,14 @@ export async function resolveLatestPublishedVersion(
     currentPage = await listWorkflowAppVersions(projectId, applicationId, {
       offset: nextOffset,
       limit: currentPage.pagination.limit,
-    })
+    }, ...(signal ? [signal] : []))
   }
 }
 
 async function listAllApplicationRuntimes(
   projectId: string,
   applicationId: string,
+  signal?: AbortSignal,
 ): Promise<WorkflowAppRuntime[]> {
   const runtimes: WorkflowAppRuntime[] = []
   const visitedOffsets = new Set<number>()
@@ -99,7 +86,7 @@ async function listAllApplicationRuntimes(
   const limit = 100
   while (!visitedOffsets.has(offset)) {
     visitedOffsets.add(offset)
-    const page = await listWorkflowAppRuntimes({ projectId, applicationId, offset, limit })
+    const page = await listWorkflowAppRuntimes({ projectId, applicationId, offset, limit }, ...(signal ? [signal] : []))
     runtimes.push(...page.items)
     const nextOffset = page.pagination.nextOffset
     if (!page.pagination.hasMore || nextOffset === null || visitedOffsets.has(nextOffset)) break
@@ -108,126 +95,63 @@ async function listAllApplicationRuntimes(
   return runtimes
 }
 
-async function listAllApplicationSetRuntimes(
-  projectId: string,
-  applicationIds: string[],
-): Promise<WorkflowAppRuntime[]> {
-  if (applicationIds.length === 0) return []
-  const runtimes: WorkflowAppRuntime[] = []
-  const visitedOffsets = new Set<number>()
-  let offset = 0
-  const limit = 100
-  while (!visitedOffsets.has(offset)) {
-    visitedOffsets.add(offset)
-    const page = await listWorkflowAppRuntimes({ projectId, applicationIds, offset, limit })
-    runtimes.push(...page.items)
-    const nextOffset = page.pagination.nextOffset
-    if (!page.pagination.hasMore || nextOffset === null || visitedOffsets.has(nextOffset)) break
-    offset = nextOffset
-  }
-  return runtimes
+export interface WorkflowAppListQuery {
+  offset?: number
+  limit?: number
+  search?: string
+  publishState?: 'all' | 'published' | 'unpublished'
+  runtimeState?: 'all' | 'running' | 'stopped' | 'failed' | 'none'
 }
 
-async function listProjectTriggerSourcesSafely(projectId: string): Promise<WorkflowTriggerSource[]> {
-  try {
-    const items: WorkflowTriggerSource[] = []
-    const visitedOffsets = new Set<number>()
-    let offset = 0
-    const limit = 100
-    while (!visitedOffsets.has(offset)) {
-      visitedOffsets.add(offset)
-      const page = await listWorkflowTriggerSources({ projectId, offset, limit })
-      items.push(...page.items)
-      const nextOffset = page.pagination.nextOffset
-      if (!page.pagination.hasMore || nextOffset === null || visitedOffsets.has(nextOffset)) break
-      offset = nextOffset
-    }
-    return items
-  } catch {
-    return []
-  }
+interface WorkflowAppCatalogItem {
+  application: WorkflowApplicationSummary
+  runtimes: WorkflowAppRuntime[]
+  latest_version: WorkflowAppVersion | null
+  trigger_count: number
 }
 
-async function resolveAppLatestVersionSafely(
-  projectId: string,
-  applicationId: string,
-): Promise<WorkflowAppVersion | null> {
-  try {
-    const firstPage = await listWorkflowAppVersions(projectId, applicationId, { offset: 0, limit: 10 })
-    return resolveLatestPublishedVersion(projectId, applicationId, firstPage)
-  } catch {
-    return null
-  }
-}
-
-export async function listWorkflowApps(projectId: string, query: WorkflowApplicationListQuery = {}): Promise<WorkflowAppListResult> {
-  const [applicationResponse, triggerSources] = await Promise.all([
-    listWorkflowApplications(projectId, query),
-    listProjectTriggerSourcesSafely(projectId),
-  ])
-  const applicationIds = applicationResponse.items.map((application) => application.application_id)
-  const runtimes = await listAllApplicationSetRuntimes(projectId, applicationIds)
-  const runtimesByApplication = groupRuntimesByApplication(runtimes)
-  const triggerCountByRuntime = new Map<string, number>()
-  for (const trigger of triggerSources) {
-    if (!trigger.workflow_runtime_id) continue
-    triggerCountByRuntime.set(
-      trigger.workflow_runtime_id,
-      (triggerCountByRuntime.get(trigger.workflow_runtime_id) ?? 0) + 1,
-    )
-  }
-
-  const latestVersionByApp = new Map<string, WorkflowAppVersion | null>()
-  const versionConcurrency = 6
-  for (let offset = 0; offset < applicationIds.length; offset += versionConcurrency) {
-    const chunk = applicationIds.slice(offset, offset + versionConcurrency)
-    const resolved = await Promise.all(
-      chunk.map(async (appId) => [appId, await resolveAppLatestVersionSafely(projectId, appId)] as const),
-    )
-    for (const [appId, latest] of resolved) {
-      latestVersionByApp.set(appId, latest)
-    }
-  }
-
-  return {
-    items: applicationResponse.items.map((application) => {
-      const appRuntimes = runtimesByApplication.get(application.application_id) ?? []
-      const triggerCount = appRuntimes.reduce(
-        (sum, runtime) => sum + (triggerCountByRuntime.get(runtime.workflow_runtime_id) ?? 0),
-        0,
-      )
-      return {
-        application,
-        runtimes: appRuntimes,
-        primaryRuntime: pickPrimaryRuntime(appRuntimes),
-        latestVersion: latestVersionByApp.get(application.application_id) ?? null,
-        triggerCount,
-      }
-    }),
-    pagination: applicationResponse.pagination,
-    runtimes,
-  }
-}
-
-export async function getWorkflowApp(projectId: string, applicationId: string): Promise<WorkflowAppDocument> {
-  const [applicationDocument, applicationRuntimes, versionResponse] = await Promise.all([
-    getWorkflowApplication(projectId, applicationId),
-    listAllApplicationRuntimes(projectId, applicationId),
-    listWorkflowAppVersions(projectId, applicationId, { limit: 25 }),
-  ])
-  const graphDocument = await getWorkflowTemplate(
-    projectId,
-    applicationDocument.application.template_ref.template_id,
-    applicationDocument.application.template_ref.template_version,
+export async function listWorkflowApps(
+  projectId: string, query: WorkflowAppListQuery = {}, signal?: AbortSignal,
+): Promise<WorkflowAppListResult> {
+  const { payload, headers } = await apiRequestWithHeaders<WorkflowAppCatalogItem[]>(
+    `/workflows/projects/${encodeURIComponent(projectId)}/application-catalog`,
+    { query: {
+      offset: query.offset ?? 0, limit: query.limit ?? 100,
+      search: query.search ?? '', publish_state: query.publishState ?? 'all',
+      runtime_state: query.runtimeState ?? 'all',
+    }, signal },
   )
+  return {
+    items: payload.map(item => ({
+      application: item.application, runtimes: item.runtimes,
+      primaryRuntime: pickPrimaryRuntime(item.runtimes),
+      latestVersion: item.latest_version, triggerCount: item.trigger_count,
+    })),
+    pagination: parsePaginationHeaders(headers),
+    runtimes: payload.flatMap(item => item.runtimes),
+  }
+}
+export async function getWorkflowApp(projectId: string, applicationId: string, signal?: AbortSignal): Promise<WorkflowAppDocument> {
+  const requestOptions = signal ? [signal] : []
+  const [documents, applicationRuntimes, versionsResult] = await Promise.all([
+    getWorkflowApplication(projectId, applicationId, ...requestOptions).then(async applicationDocument => {
+      const { template_id, template_version } = applicationDocument.application.template_ref
+      const graphDocument = await getWorkflowTemplate(projectId, template_id, template_version, ...requestOptions)
+      return { applicationDocument, graphDocument }
+    }),
+    listAllApplicationRuntimes(projectId, applicationId, signal),
+    listWorkflowAppVersions(projectId, applicationId, { limit: 25 }, ...requestOptions).then(async versionResponse => ({
+      versionResponse,
+      latestVersion: await resolveLatestPublishedVersion(projectId, applicationId, versionResponse, signal),
+    })),
+  ])
   const runtimes = applicationRuntimes.filter((runtime) => runtime.application_id === applicationId)
-  const latestVersion = await resolveLatestPublishedVersion(projectId, applicationId, versionResponse)
+  const { versionResponse, latestVersion } = versionsResult
   const versions = latestVersion && !versionResponse.items.some((version) => version.workflow_app_version_id === latestVersion.workflow_app_version_id)
     ? [...versionResponse.items, latestVersion].sort((left, right) => right.version_number - left.version_number)
     : versionResponse.items
   return {
-    applicationDocument,
-    graphDocument,
+    ...documents,
     runtimes,
     primaryRuntime: pickPrimaryRuntime(runtimes),
     versions,

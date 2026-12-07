@@ -1,7 +1,7 @@
 <template>
-  <DropdownMenuRoot>
+  <DropdownMenuRoot @update:open="onOpenChange">
     <DropdownMenuTrigger as-child :disabled="disabled"><Button ref="trigger" :size="size ?? 'sm'" icon-only :disabled="disabled" :aria-label="label" :title="label" @click.stop><Ellipsis :size="18" /></Button></DropdownMenuTrigger>
-    <DropdownMenuPortal><DropdownMenuContent class="resource-menu" align="end" :side-offset="4" @close-auto-focus="afterClose">
+    <DropdownMenuPortal v-if="hasOpened"><DropdownMenuContent class="resource-menu" align="end" :side-offset="4" @close-auto-focus="afterClose">
       <DropdownMenuItem v-for="item in items" :key="item.id" class="resource-menu__item" :class="{'resource-menu__item--danger':item.danger}" :disabled="item.disabled" @select="pending = item.id"><component :is="item.icon" v-if="item.icon" :size="16" />{{ item.label }}</DropdownMenuItem>
     </DropdownMenuContent></DropdownMenuPortal>
   </DropdownMenuRoot>
@@ -13,6 +13,9 @@ import { Ellipsis } from '@lucide/vue'
 import Button from './Button.vue'
 defineProps<{label:string;size?:'sm'|'md';disabled?:boolean;items:{id:string;label:string;icon?:Component;danger?:boolean;disabled?:boolean}[]}>()
 const emit=defineEmits<{action:[id:string]}>(), trigger=ref<InstanceType<typeof Button>|null>(null)
+// 列表初次显示只创建触发按钮；首次展开后保留容器，确保关闭时仍恢复焦点并执行操作。
+const hasOpened = ref(false)
+function onOpenChange(open: boolean) { if (open) hasOpened.value = true }
 let pending:string|undefined
 function afterClose(event:Event) { if(!pending)return; event.preventDefault(); trigger.value?.$el.focus({preventScroll:true}); const id=pending; pending=undefined; emit('action',id) }
 </script>

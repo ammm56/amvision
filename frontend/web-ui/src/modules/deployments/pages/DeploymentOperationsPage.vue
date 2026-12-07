@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="initialLoad" />
   <section class="page-stack model-workspace deployment-workspace" :class="{ 'paged-workbench': !createWizardOpen }">
     <nav v-if="!createWizardOpen" class="deployment-ops-navigation" :aria-label="t('deploymentOps.title')">
       <TabList
@@ -14,7 +13,7 @@
           v-if="activeTab === 'instances'"
           variant="secondary"
           data-deployment-action="capabilities"
-          @click="capabilitiesDrawerOpen = true"
+          @click="openCapabilitiesDrawer"
         >
           <Cpu :size="16" aria-hidden="true" />
           {{ t('deploymentWorkspace.actions.deviceCapabilities') }}
@@ -153,6 +152,7 @@
       :project-id="selectedProjectId"
       :project-name="selectedProjectName"
       :deployments="deployments"
+      :initial-loading="(initialLoad || loading) && readyProjectId !== selectedProjectId && !deployments.length && !errorMessage"
       :runtime-mode="runtimeMode"
       :runtime-mode-options="runtimeModeOptions"
       :runtime-snapshots="runtimeSnapshotsByDeployment"
@@ -164,7 +164,8 @@
       :version-labels-by-id="versionLabelsById"
       @refresh="refreshPage"
       @update:runtime-mode="setRuntimeMode"
-      @open-capabilities="capabilitiesDrawerOpen = true"
+      @runtime-targets="setRuntimeTargets"
+      @open-capabilities="openCapabilitiesDrawer"
       @create="openCreateWizard"
       @import="openDeploymentImportDialog"
       @open-details="openDeploymentStatusDrawer"
@@ -447,11 +448,11 @@
 </template>
 
 <script setup lang='ts'>
-import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { useCatalogVersionLabel } from '@/modules/models/composables/useCatalogVersionLabel'
 import { modelDisplayName, modelVersionDisplayName } from '@/modules/models/model-display-name'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { AlertCircle, AlertTriangle, Cpu, Plus, Trash2, Upload } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -478,13 +479,10 @@ import {
   type TaskDeploymentProcessStatus,
   type TaskDeploymentRuntimeHealth,
 } from '../services/deployment.service'
-import DeploymentCapabilitiesDrawer from '../components/DeploymentCapabilitiesDrawer.vue'
-import DeploymentCreateWizard from '../components/DeploymentCreateWizard.vue'
 import DeploymentInstanceTable from '../components/DeploymentInstanceTable.vue'
 import DeploymentSourcePickerDialog from '../components/DeploymentSourcePickerDialog.vue'
 import DeploymentStatusDrawer, { type DeploymentStatusDrawerTab } from '../components/DeploymentStatusDrawer.vue'
 import DeploymentTransferPanel from '../components/DeploymentTransferPanel.vue'
-import DeploymentTransferRecordsTab from '../components/DeploymentTransferRecordsTab.vue'
 import type { DeploymentSourceSelection } from '../components/deployment-source.types'
 import { isModelVersionTaskType, type ModelVersionAction } from '@/modules/models/model-version-action'
 import { buildDeploymentDeviceOptions, hasCudaDevice } from '../deployment-device-support'
@@ -501,8 +499,8 @@ import {
 } from '../tensorrt-engine-capabilities'
 import {
   getDeploymentSourceModelDetail,
+  getProjectModelCatalogDetail,
   listDeploymentSourceModels,
-  listProjectModelCatalog,
   type DeploymentSourceModelDetail,
   type DeploymentSourceModelSummary,
 } from '@/modules/models/services/model.service'
@@ -519,6 +517,11 @@ import {
   type DeploymentDeletionPreview,
   type DeploymentReferenceItem,
 } from '../services/deployment-transfer.service'
+
+// 向导、设备能力和传输记录按实际打开的界面加载。
+const DeploymentCapabilitiesDrawer = defineAsyncComponent(() => import('../components/DeploymentCapabilitiesDrawer.vue'))
+const DeploymentCreateWizard = defineAsyncComponent(() => import('../components/DeploymentCreateWizard.vue'))
+const DeploymentTransferRecordsTab = defineAsyncComponent(() => import('../components/DeploymentTransferRecordsTab.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -607,6 +610,8 @@ const deployments = ref<TaskDeploymentInstance[]>([])
 const deploymentEvents = ref<TaskDeploymentProcessEvent[]>([])
 const loading = ref(false)
 const initialLoad = ref(true)
+// 空列表也是已加载快照；后台校验不应再次遮住当前项目的空态。
+const readyProjectId = ref<string | null>(null)
 const creating = ref(false)
 const eventsLoading = ref(false)
 const errorMessage = ref<string | null>(null)
@@ -637,7 +642,6 @@ const stopReferences = ref<DeploymentReferenceItem[]>([])
 const deleteReferences = ref<DeploymentReferenceItem[]>([])
 const deleteCheckedAt = ref('')
 const versionLabelsById = ref<Record<string, { modelName: string; versionLabel: string }>>({})
-let versionCatalogSequence = 0
 
 const modelType = ref('')
 const modelVersionId = ref('')
@@ -850,15 +854,20 @@ const openvinoNpuMaxTiles = computed(() => {
 const runtimeCapabilityWarnings = computed(() => runtimeCapabilities.value?.warnings ?? [])
 
 let skipNextRuntimeModeRefresh = false
+let pageRefreshSequence = 0
+let eventsSequence = 0
 let runtimeRefreshSequence = 0
 let sourceModelLoadSequence = 0
 let sourceModelDetailSequence = 0
 let runtimeCapabilityLoadSequence = 0
 const runtimeRefreshTokenByDeployment = new Map<string, number>()
+const attemptedRuntimeIds = new Set<string>()
+let visibleRuntimeTargets: TaskDeploymentInstance[] = []
+let remainingRuntimeTargets: TaskDeploymentInstance[] = []
+let activeRuntimeRefreshes = 0
 
 onMounted(async () => {
   try {
-    void sessionStore.ensureDeviceBootstrap()
     if (projectStore.projects.length === 0) {
       await projectStore.loadProjects()
     }
@@ -868,13 +877,27 @@ onMounted(async () => {
   }
 })
 
+onBeforeUnmount(() => {
+  pageRefreshSequence += 1
+  eventsSequence += 1
+  visibleRuntimeTargets = []
+  remainingRuntimeTargets = []
+  runtimeRefreshTokenByDeployment.clear()
+})
+
+watch(activeTab, (tab) => {
+  if (tab !== 'instances') setRuntimeTargets([], [])
+})
+
 watch(runtimeMode, () => {
   if (skipNextRuntimeModeRefresh) {
     skipNextRuntimeModeRefresh = false
     return
   }
   clearRuntimeSnapshots()
-  void refreshRuntimeSnapshotsAndEvents()
+  deploymentEvents.value = []
+  refreshPendingRuntimeTargets()
+  void loadDeploymentEvents()
 })
 
 watch(selectedTaskType, () => {
@@ -914,6 +937,7 @@ function openCreateWizard(): void {
   wizardStartFailureMessage.value = null
   errorMessage.value = null
   createWizardOpen.value = true
+  void sessionStore.ensureDeviceBootstrap()
   void loadWizardModels()
 }
 
@@ -1247,6 +1271,7 @@ function buildRuntimeConfiguration(): DeploymentRuntimeConfiguration {
 }
 
 function clearRuntimeSnapshots(): void {
+  attemptedRuntimeIds.clear()
   if (Object.keys(runtimeSnapshotsByDeployment.value).length === 0) {
     runtimeRefreshTokenByDeployment.clear()
     return
@@ -1378,9 +1403,15 @@ watch([pendingStopDeployment, pendingResetDeployment, pendingDeleteDeployment, l
   })
 }, { flush: 'post' })
 
-watch(selectedProjectId, (projectId) => {
+watch(selectedProjectId, () => {
+  readyProjectId.value = null
   versionLabelsById.value = {}
-  if (projectId) void refreshVersionLabels(projectId)
+  deployments.value = []
+  selectedDeploymentId.value = ''
+  closeDeploymentStatusDrawer()
+  clearRuntimeSnapshots()
+  setRuntimeTargets([], [])
+  if (!initialLoad.value) void refreshPage()
 })
 
 function resolveSourceVersionLabel(selection: DeploymentSourceSelection): string {
@@ -1613,6 +1644,11 @@ async function refreshHostDevices(): Promise<void> {
   }
 }
 
+function openCapabilitiesDrawer(): void {
+  capabilitiesDrawerOpen.value = true
+  void sessionStore.ensureDeviceBootstrap()
+}
+
 function seedVersionLabelsFromDeployments(
   items: TaskDeploymentInstance[],
   target: Record<string, { modelName: string; versionLabel: string }> = versionLabelsById.value,
@@ -1638,80 +1674,83 @@ function seedVersionLabelsFromDeployments(
   return changed ? next : target
 }
 
-async function refreshVersionLabels(projectId: string): Promise<void> {
-  const seq = ++versionCatalogSequence
-  if (!projectId) {
-    versionLabelsById.value = {}
-    return
+async function fillMissingVersionLabels(
+  items: TaskDeploymentInstance[], projectId: string, sequence: number,
+): Promise<void> {
+  const byModelId = new Map<string, TaskDeploymentInstance[]>()
+  for (const item of items) {
+    if (!item.model_id || !item.model_version_id || (item.model_display_name?.trim() && item.model_version_number)) continue
+    const group = byModelId.get(item.model_id) ?? []
+    group.push(item)
+    byModelId.set(item.model_id, group)
   }
-  const next = seedVersionLabelsFromDeployments(deployments.value, {})
-  const limit = 100
-  try {
-    if (typeof listProjectModelCatalog !== 'function') {
-      versionLabelsById.value = next
-      return
-    }
-    for (let offset = 0; ; offset += limit) {
-      const page = await Promise.resolve(listProjectModelCatalog({ projectId, offset, limit })).catch(() => null)
-      if (seq !== versionCatalogSequence || selectedProjectId.value !== projectId) return
-      const items = page?.items
-      if (!Array.isArray(items) || items.length === 0) break
-      for (const model of items) {
-        const modelName = modelDisplayName(model)
-        const versions = Array.isArray(model.available_versions) ? model.available_versions : []
-        for (const version of versions) {
-          if (!version?.model_version_id) continue
-          const shortLabel = modelVersionDisplayName(version, false)
-          const resolvedLabel = shortLabel !== '—' ? shortLabel : modelVersionDisplayName(version, true)
-          const existing = next[version.model_version_id]
-          next[version.model_version_id] = {
-            modelName: modelName || existing?.modelName || '',
-            versionLabel: resolvedLabel === '—' ? (existing?.versionLabel ?? '') : resolvedLabel,
-          }
-        }
+  const isCurrent = () => sequence === pageRefreshSequence && projectId === selectedProjectId.value
+  for (const [modelId, group] of byModelId) {
+    if (!isCurrent()) return
+    const detail = await getProjectModelCatalogDetail(projectId, modelId).catch(() => null)
+    if (!isCurrent()) return
+    if (!detail) continue
+    const labels = { ...versionLabelsById.value }
+    for (const item of group) {
+      const version = detail.versions.find(entry => entry.model_version_id === item.model_version_id)
+      const shortLabel = version ? modelVersionDisplayName(version, false) : ''
+      const label = version && shortLabel === '—' ? modelVersionDisplayName(version, true) : shortLabel
+      labels[item.model_version_id] = {
+        modelName: item.model_display_name?.trim() || modelDisplayName(detail) || item.model_name,
+        versionLabel: labels[item.model_version_id]?.versionLabel || (label === '—' ? '' : label),
       }
-      if (offset + limit >= (page?.total ?? 0)) break
     }
-    if (seq === versionCatalogSequence && selectedProjectId.value === projectId) {
-      versionLabelsById.value = seedVersionLabelsFromDeployments(deployments.value, next)
-    }
-  } catch {
-    if (seq === versionCatalogSequence && selectedProjectId.value === projectId) {
-      versionLabelsById.value = seedVersionLabelsFromDeployments(deployments.value, next)
-    }
+    versionLabelsById.value = labels
   }
 }
 
 async function refreshPage(): Promise<void> {
+  const sequence = ++pageRefreshSequence
+  const projectId = selectedProjectId.value
+  const isCurrent = () => pageRefreshSequence === sequence && projectId === selectedProjectId.value
   loading.value = true
   errorMessage.value = null
-  const projectId = selectedProjectId.value
-  if (projectId) void refreshVersionLabels(projectId)
-  else versionLabelsById.value = {}
   try {
-    deployments.value = await listAllTaskDeployments()
-    versionLabelsById.value = seedVersionLabelsFromDeployments(deployments.value)
-    if (!deployments.value.some((item) => item.deployment_instance_id === selectedDeploymentId.value)) {
-      selectedDeploymentId.value = deployments.value[0]?.deployment_instance_id ?? ''
-      statusDrawerOpen.value = false
+    const items = projectId ? await revalidateWorkbenchList(
+      ['deployments', projectId],
+      () => listAllTaskDeployments(projectId),
+      cached => {
+        deployments.value = cached
+        readyProjectId.value = projectId
+        versionLabelsById.value = seedVersionLabelsFromDeployments(cached, {})
+      },
+      isCurrent,
+      undefined,
+      { share: true },
+    ) : []
+    if (!isCurrent()) return
+    readyProjectId.value = projectId
+    attemptedRuntimeIds.clear()
+    runtimeRefreshTokenByDeployment.clear()
+    deployments.value = items
+    versionLabelsById.value = seedVersionLabelsFromDeployments(items, {})
+    if (projectId) void fillMissingVersionLabels(items, projectId, sequence)
+    if (!items.some(item => item.deployment_instance_id === selectedDeploymentId.value)) {
+      selectedDeploymentId.value = items[0]?.deployment_instance_id ?? ''
+      closeDeploymentStatusDrawer()
     }
     const requested = typeof route?.query?.deployment === 'string' ? route.query.deployment : ''
-    if (requested && deployments.value.some(item => item.deployment_instance_id === requested)) {
-      selectedDeploymentId.value = requested
-      statusDrawerOpen.value = true
+    if (requested && items.some(item => item.deployment_instance_id === requested)) {
+      openDeploymentStatusDrawer(requested)
+    } else if (statusDrawerOpen.value) {
+      void selectDeployment(selectedDeploymentId.value)
     }
-    await refreshRuntimeSnapshotsAndEvents()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.loadFailed')
+    if (isCurrent()) errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.loadFailed')
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
-async function listAllTaskDeployments(): Promise<TaskDeploymentInstance[]> {
+async function listAllTaskDeployments(projectId: string): Promise<TaskDeploymentInstance[]> {
   const groups = await Promise.all(
     TASK_TYPES.map(async (taskType) => {
-      const items = await listTaskDeployments(taskType, selectedProjectId.value)
+      const items = await listTaskDeployments(taskType, projectId)
       return items.map((item) => ({
         item: { ...item, task_type: item.task_type || taskType },
         routeTaskType: taskType,
@@ -1768,6 +1807,9 @@ function openImportedDeployment(deploymentId: string): void {
 function closeDeploymentStatusDrawer(): void {
   statusDrawerOpen.value = false
   statusDrawerInitialTab.value = 'overview'
+  deploymentEvents.value = []
+  eventsLoading.value = false
+  eventsSequence += 1
 }
 
 async function recheckStatusDrawerDeployment(deploymentId: string): Promise<void> {
@@ -1781,65 +1823,71 @@ async function recheckStatusDrawerDeployment(deploymentId: string): Promise<void
 
 async function loadDeploymentEvents(): Promise<void> {
   const deployment = selectedDeployment.value
-  if (!deployment) {
-    deploymentEvents.value = []
-    return
-  }
+  if (!statusDrawerOpen.value || !deployment) return
+  const sequence = ++eventsSequence
+  const deploymentId = deployment.deployment_instance_id
+  const mode = runtimeMode.value
+  const isCurrent = () => sequence === eventsSequence && deploymentId === selectedDeploymentId.value
+    && mode === runtimeMode.value
   eventsLoading.value = true
   errorMessage.value = null
   try {
-    deploymentEvents.value = await listTaskDeploymentEvents(
-      taskTypeForDeployment(deployment),
-      deployment.deployment_instance_id,
-      runtimeMode.value,
-    )
+    const events = await listTaskDeploymentEvents(taskTypeForDeployment(deployment), deploymentId, mode)
+    if (isCurrent()) deploymentEvents.value = events
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.eventsFailed')
+    if (isCurrent()) errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.eventsFailed')
   } finally {
-    eventsLoading.value = false
+    if (isCurrent()) eventsLoading.value = false
   }
 }
 
-async function refreshRuntimeSnapshotsAndEvents(): Promise<void> {
-  await loadDeploymentEvents()
-  void refreshRuntimeSnapshotsForDeployments(deployments.value)
+function setRuntimeTargets(visible: TaskDeploymentInstance[], remaining: TaskDeploymentInstance[]): void {
+  visibleRuntimeTargets = visible
+  remainingRuntimeTargets = remaining
+  refreshPendingRuntimeTargets()
 }
 
-async function refreshRuntimeSnapshotsForDeployments(items: TaskDeploymentInstance[]): Promise<void> {
-  const failures: string[] = []
-  let cursor = 0
-  const workerCount = Math.min(RUNTIME_REFRESH_CONCURRENCY, items.length)
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (cursor < items.length) {
-      const item = items[cursor]
-      cursor += 1
-      const message = await refreshDeploymentRuntimeSnapshot(item)
-      if (message) failures.push(message)
-    }
-  }))
-  const failed = failures[0]
-  if (failed) errorMessage.value = failed
+function refreshPendingRuntimeTargets(): void {
+  const pending = (item: TaskDeploymentInstance) => !attemptedRuntimeIds.has(item.deployment_instance_id)
+  while (activeRuntimeRefreshes < RUNTIME_REFRESH_CONCURRENCY) {
+    const item = visibleRuntimeTargets.find(pending)
+      ?? (activeRuntimeRefreshes === 0 ? remainingRuntimeTargets.find(pending) : undefined)
+    if (!item) break
+    attemptedRuntimeIds.add(item.deployment_instance_id)
+    activeRuntimeRefreshes += 1
+    void refreshDeploymentRuntimeSnapshot(item).then(message => {
+      if (message && !errorMessage.value) errorMessage.value = message
+    }).finally(() => {
+      activeRuntimeRefreshes -= 1
+      refreshPendingRuntimeTargets()
+    })
+  }
 }
 
 async function refreshDeploymentRuntimeSnapshot(deployment: TaskDeploymentInstance, options: { showError?: boolean } = {}): Promise<string | null> {
   const deploymentId = deployment.deployment_instance_id
   const refreshToken = beginDeploymentRuntimeRefresh(deploymentId)
+  const mode = runtimeMode.value
+  const projectId = selectedProjectId.value
+  const isCurrent = () => mode === runtimeMode.value && projectId === selectedProjectId.value
+    && isCurrentDeploymentRuntimeRefresh(deploymentId, refreshToken)
   if (options.showError) errorMessage.value = null
   try {
-    const status = await runTaskDeploymentStatusAction(taskTypeForDeployment(deployment), deploymentId, runtimeMode.value, 'status')
+    const status = await runTaskDeploymentStatusAction(taskTypeForDeployment(deployment), deploymentId, mode, 'status')
+    if (!isCurrent()) return null
     let health: TaskDeploymentRuntimeHealth | null = null
     if (status.process_state === 'running' || status.observed_state === 'running' || status.observed_state === 'degraded') {
       try {
-        health = await runTaskDeploymentHealthAction(taskTypeForDeployment(deployment), deploymentId, runtimeMode.value, 'health')
+        health = await runTaskDeploymentHealthAction(taskTypeForDeployment(deployment), deploymentId, mode, 'health')
       } catch {
         health = null
       }
     }
-    if (!isCurrentDeploymentRuntimeRefresh(deploymentId, refreshToken)) return null
+    if (!isCurrent()) return null
     commitDeploymentRuntimeResult(deploymentId, status, health)
     return null
   } catch (error) {
-    if (!isCurrentDeploymentRuntimeRefresh(deploymentId, refreshToken)) return null
+    if (!isCurrent()) return null
     const message = error instanceof Error ? error.message : t('deploymentOps.messages.actionFailed')
     if (options.showError) errorMessage.value = message
     return message

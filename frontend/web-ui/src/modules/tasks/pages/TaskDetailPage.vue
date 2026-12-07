@@ -1,18 +1,22 @@
 <template>
-  <PageLoading v-if="isTaskDetailLoading && !taskStore.selectedTask" />
   <section class="page-stack">
     <PageHeader :title="taskStore.selectedTask?.task_id || taskId">
       <template #actions>
+        <Button v-if="annotationTargetPath" variant="secondary" @click="router.push(annotationTargetPath)">
+          <ExternalLink :size="15" />
+          {{ annotationTargetLabel }}
+        </Button>
         <Button variant="secondary" :disabled="isTaskDetailLoading" :loading="isTaskDetailLoading" @click="loadTaskDetail(taskId)">
           <RefreshCw :size="16" />
           {{ t('common.refresh') }}
         </Button>
-        <Button v-if="canCancel" variant="danger" @click="taskStore.cancelSelectedTask()">
+        <Button v-if="canCancel" variant="danger" :disabled="isTaskDetailLoading" @click="taskStore.cancelSelectedTask()">
           <Ban :size="16" />
           {{ t('common.cancel') }}
         </Button>
       </template>
     </PageHeader>
+    <PageLoading v-if="isTaskDetailLoading && !taskStore.selectedTask" />
 
     <InlineError :message="taskStore.error" />
     <InlineMessage
@@ -82,9 +86,9 @@
 
 <script setup lang='ts'>
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { Ban, RefreshCw } from '@lucide/vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Ban, ExternalLink, RefreshCw } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import TaskEventTimeline from '../components/TaskEventTimeline.vue'
@@ -103,16 +107,32 @@ import { formatTaskKind } from '../task-kind'
 type JsonRecord = Record<string, unknown>
 
 const route = useRoute()
+const router = useRouter()
 const taskStore = useTaskStore()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const taskId = computed(() => String(route.params.taskId))
-const eventLoadingVisible = ref(false)
-const isTaskDetailLoading = computed(() => taskStore.detailLoading || eventLoadingVisible.value)
-
-const MIN_EVENT_LOADING_MS = 1500
-let eventLoadingStartedAt = 0
-let eventLoadingTimer: ReturnType<typeof window.setTimeout> | null = null
+const isTaskDetailLoading = computed(() => taskStore.detailLoading)
+const annotationTargetPath = computed(() => {
+  const task = taskStore.selectedTask
+  if (!task || String(task.task_kind || task.kind || '').toLowerCase() !== 'annotation-workspace') return null
+  const jobId = typeof task.task_spec?.job_id === 'string' ? task.task_spec.job_id : null
+  if (!jobId) return null
+  const op = typeof task.task_spec?.operation === 'string' ? task.task_spec.operation : ''
+  const runId = typeof task.task_spec?.run_id === 'string' ? task.task_spec.run_id : null
+  if ((op === 'auto' || op === 'auto_label') && runId) {
+    return `/annotations/${encodeURIComponent(jobId)}/auto-label/runs/${encodeURIComponent(runId)}`
+  }
+  return `/annotations/${encodeURIComponent(jobId)}`
+})
+const annotationTargetLabel = computed(() => {
+  const isZh = String(locale.value || '').toLowerCase().startsWith('zh')
+  if (annotationTargetPath.value?.includes('/auto-label/runs/')) {
+    return isZh ? '查看自动标注运行' : 'Open auto-label run'
+  }
+  return isZh ? '前往标注作业' : 'Open annotation job'
+})
 let taskLoadSequence = 0
+let disposed = false
 
 const taskEvents = useTaskEvents(() => taskId.value, (event) => taskStore.appendTaskEvent(event))
 
@@ -224,50 +244,20 @@ function stringifyStatusValue(value: unknown): string {
   }
 }
 
-function clearEventLoadingTimer(): void {
-  if (eventLoadingTimer !== null) {
-    window.clearTimeout(eventLoadingTimer)
-    eventLoadingTimer = null
-  }
-}
-
-function showEventLoading(): void {
-  clearEventLoadingTimer()
-  eventLoadingStartedAt = Date.now()
-  eventLoadingVisible.value = true
-}
-
-function hideEventLoadingAfterMinimum(loadSequence: number): void {
-  const elapsed = Date.now() - eventLoadingStartedAt
-  const remaining = Math.max(0, MIN_EVENT_LOADING_MS - elapsed)
-  eventLoadingTimer = window.setTimeout(() => {
-    if (loadSequence === taskLoadSequence) {
-      eventLoadingVisible.value = false
-    }
-    eventLoadingTimer = null
-  }, remaining)
-}
-
 async function loadTaskDetail(nextTaskId: string): Promise<void> {
   const loadSequence = ++taskLoadSequence
-  showEventLoading()
+  taskEvents.stop()
   await taskStore.loadTask(nextTaskId)
-  hideEventLoadingAfterMinimum(loadSequence)
+  if (!disposed && loadSequence === taskLoadSequence && taskId.value === nextTaskId
+    && taskStore.selectedTask?.task_id === nextTaskId) taskEvents.start()
 }
 
-onMounted(async () => {
-  await loadTaskDetail(taskId.value)
-  taskEvents.start()
-})
-
-watch(taskId, async (nextTaskId) => {
-  taskEvents.stop()
-  await loadTaskDetail(nextTaskId)
-  taskEvents.start()
-})
+watch(taskId, nextTaskId => { void loadTaskDetail(nextTaskId) }, { immediate: true })
 
 onBeforeUnmount(() => {
-  clearEventLoadingTimer()
+  disposed = true
+  taskLoadSequence++
+  taskStore.cancelTaskLoad(true)
   taskEvents.stop()
 })
 </script>

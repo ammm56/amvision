@@ -151,8 +151,9 @@ export async function createWorkflowAppRuntime(input: WorkflowAppRuntimeCreateIn
   })
 }
 
-export async function listWorkflowAppRuntimes(query: WorkflowRuntimeListQuery): Promise<PaginatedResult<WorkflowAppRuntime>> {
+export async function listWorkflowAppRuntimes(query: WorkflowRuntimeListQuery, signal?: AbortSignal): Promise<PaginatedResult<WorkflowAppRuntime>> {
   const { payload, headers } = await apiRequestWithHeaders<WorkflowAppRuntime[]>('/workflows/app-runtimes', {
+    ...(signal ? { signal } : {}),
     query: {
       project_id: query.projectId,
       ...(query.applicationId ? { application_id: query.applicationId } : {}),
@@ -186,8 +187,8 @@ export async function restartWorkflowAppRuntime(workflowRuntimeId: string): Prom
   return apiRequest<WorkflowAppRuntime>(`/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/restart`, { method: 'POST' })
 }
 
-export async function getWorkflowAppRuntimeHealth(workflowRuntimeId: string): Promise<WorkflowAppRuntime> {
-  return apiRequest<WorkflowAppRuntime>(`/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/health`)
+export async function getWorkflowAppRuntimeHealth(workflowRuntimeId: string, signal?: AbortSignal): Promise<WorkflowAppRuntime> {
+  return apiRequest<WorkflowAppRuntime>(`/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/health`, { signal })
 }
 
 export async function listWorkflowRuntimeRevisions(workflowRuntimeId: string): Promise<WorkflowRuntimeRevision[]> {
@@ -361,8 +362,9 @@ export async function listWorkflowRuns(query: WorkflowRunListQuery): Promise<Pag
   return { items: payload, pagination: parsePaginationHeaders(headers) }
 }
 
-export async function getWorkflowRun(workflowRunId: string): Promise<WorkflowRun> {
+export async function getWorkflowRun(workflowRunId: string, signal?: AbortSignal): Promise<WorkflowRun> {
   return apiRequest<WorkflowRun>(`/workflows/runs/${encodePathPart(workflowRunId)}`, {
+    signal,
     query: { response_mode: 'run' },
   })
 }

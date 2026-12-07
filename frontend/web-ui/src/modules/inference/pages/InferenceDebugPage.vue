@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="initialLoad" />
   <section class="page-stack">
     <PageHeader :title="t('inferenceOps.title')">
       <template #actions>
@@ -13,6 +12,7 @@
         </Button>
       </template>
     </PageHeader>
+    <PageLoading v-if="initialLoad" />
 
     <InlineError :message="errorMessage" />
 

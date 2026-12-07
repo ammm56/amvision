@@ -31,6 +31,14 @@ interface WorkflowGraphNodePosition {
   y: number
 }
 
+type InferredPortIndex = Record<'input' | 'output', Map<string, Set<string>>>
+
+function hasStoredPosition(node: WorkflowGraphNode): boolean {
+  const x = node.ui_state.x ?? node.ui_state.pos_x ?? node.ui_state.position_x
+  const y = node.ui_state.y ?? node.ui_state.pos_y ?? node.ui_state.position_y
+  return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+}
+
 function readNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
@@ -64,8 +72,8 @@ function buildFallbackPositions(
 
   const queue = nodes.filter((node) => (incomingCounts.get(node.node_id) ?? 0) === 0).map((node) => node.node_id)
   const depthByNodeId = new Map(nodes.map((node) => [node.node_id, 0]))
-  while (queue.length > 0) {
-    const nodeId = queue.shift()
+  for (let head = 0; head < queue.length; head++) {
+    const nodeId = queue[head]
     if (!nodeId) continue
     const nextDepth = (depthByNodeId.get(nodeId) ?? 0) + 1
     for (const targetNodeId of outgoingNodes.get(nodeId) ?? []) {
@@ -98,14 +106,17 @@ function inferPortsFromEdges(
   node: WorkflowGraphNode,
   direction: 'input' | 'output',
   graphEdges: WorkflowGraphEdge[],
+  portIndex?: InferredPortIndex,
 ): NodePortDefinition[] {
-  const edgeNames = new Set<string>()
-  for (const edge of graphEdges) {
-    if (direction === 'input' && edge.target_node_id === node.node_id) {
-      edgeNames.add(edge.target_port)
-    }
-    if (direction === 'output' && edge.source_node_id === node.node_id) {
-      edgeNames.add(edge.source_port)
+  const edgeNames = portIndex?.[direction].get(node.node_id) ?? new Set<string>()
+  if (!portIndex) {
+    for (const edge of graphEdges) {
+      if (direction === 'input' && edge.target_node_id === node.node_id) {
+        edgeNames.add(edge.target_port)
+      }
+      if (direction === 'output' && edge.source_node_id === node.node_id) {
+        edgeNames.add(edge.source_port)
+      }
     }
   }
   return [...edgeNames].map((name) => ({
@@ -117,6 +128,21 @@ function inferPortsFromEdges(
     multiple: false,
     metadata: {},
   }))
+}
+
+/** 批量加载共用一次连线扫描；索引只在本次构建内使用，避免编辑后的旧缓存。 */
+function indexInferredPorts(edges: WorkflowGraphEdge[]): InferredPortIndex {
+  const index: InferredPortIndex = { input: new Map(), output: new Map() }
+  function add(direction: 'input' | 'output', nodeId: string, port: string): void {
+    let names = index[direction].get(nodeId)
+    if (!names) index[direction].set(nodeId, names = new Set())
+    names.add(port)
+  }
+  for (const edge of edges) {
+    add('input', edge.target_node_id, edge.target_port)
+    add('output', edge.source_node_id, edge.source_port)
+  }
+  return index
 }
 
 export function buildDefaultGraphNodeWidth(definition: NodeDefinition): number {
@@ -135,6 +161,7 @@ export function useWorkflowGraphNodeViews(options: WorkflowGraphNodeViewsOptions
     index: number,
     fallbackByNodeId: Map<string, WorkflowGraphNodePosition>,
     edges = options.graphEdges.value,
+    portIndex?: InferredPortIndex,
   ): WorkflowGraphNodeView {
     const definition = nodeDefinitionsById.value.get(node.node_type_id) ?? null
     const normalizedNode = cloneWorkflowJson(node)
@@ -148,14 +175,20 @@ export function useWorkflowGraphNodeViews(options: WorkflowGraphNodeViewsOptions
       y: position.y,
       width: readNumber(normalizedNode.ui_state.width, defaultWidth),
       initialView: { ...position, width: readNumber(normalizedNode.ui_state.width, defaultWidth) },
-      inputs: definition?.input_ports.length ? definition.input_ports : inferPortsFromEdges(normalizedNode, 'input', edges),
-      outputs: definition?.output_ports.length ? definition.output_ports : inferPortsFromEdges(normalizedNode, 'output', edges),
+      inputs: definition?.input_ports.length ? definition.input_ports : inferPortsFromEdges(normalizedNode, 'input', edges, portIndex),
+      outputs: definition?.output_ports.length ? definition.output_ports : inferPortsFromEdges(normalizedNode, 'output', edges, portIndex),
     }
   }
 
   function buildGraphNodeViews(nodes: WorkflowGraphNode[], edges = options.graphEdges.value): WorkflowGraphNodeView[] {
-    const fallbackByNodeId = buildFallbackPositions(nodes, edges)
-    return nodes.map((node, index) => buildGraphNodeView(node, index, fallbackByNodeId, edges))
+    // 有任何缺失坐标时仍按整图计算原有布局，保留混合新旧节点的相对位置。
+    const fallbackByNodeId = nodes.every(hasStoredPosition) ? new Map<string, WorkflowGraphNodePosition>() : buildFallbackPositions(nodes, edges)
+    const needsInferredPorts = nodes.some(node => {
+      const definition = nodeDefinitionsById.value.get(node.node_type_id)
+      return !definition?.input_ports.length || !definition?.output_ports.length
+    })
+    const portIndex = needsInferredPorts ? indexInferredPorts(edges) : undefined
+    return nodes.map((node, index) => buildGraphNodeView(node, index, fallbackByNodeId, edges, portIndex))
   }
 
   return {

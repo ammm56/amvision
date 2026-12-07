@@ -705,7 +705,7 @@ async function saveAccess(): Promise<void> {
 async function refreshOwnPermissions(userId: string): Promise<void> {
   if (userId !== currentUserId.value) return
   try {
-    await sessionStore.refreshPermissions()
+    await sessionStore.refreshPermissions({ afterMutation: true })
     if (!sessionStore.currentUser?.scopes.some(scope => ['*', 'auth:*', 'auth:read'].includes(scope))
       || sessionStore.currentUser.allowed_pages && !sessionStore.currentUser.allowed_pages.includes('settings-accounts')) {
       await router.replace(firstAccessiblePath(sessionStore.currentUser))

@@ -1,16 +1,21 @@
 import { defineStore } from 'pinia'
+import { markRaw } from 'vue'
+import { useSessionStore } from '@/app/stores/session.store'
 
 import { cancelTask, getAllTaskEvents, getTask, listTasks } from '../services/task.service'
 import type { PaginationMeta } from '@/shared/api/pagination'
 import type { TaskDisplayState, TaskEvent, TaskRecord } from '@/shared/contracts'
 import { translate } from '@/platform/i18n'
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 
 export const DEFAULT_TASK_PAGE_SIZE = 50
+let nextListRequest = 0
 
 interface TaskListLoadOptions {
   offset?: number
   limit?: number
   reset?: boolean
+  replaceVisible?: boolean
 }
 
 function createPaginationState(): PaginationMeta {
@@ -49,30 +54,47 @@ export const useTaskStore = defineStore('tasks', {
     listProjectId: null as string | null,
     pagination: createPaginationState(),
     loading: false,
+    listRequest: 0,
+    listLoaded: false,
     detailLoading: false,
+    detailController: null as AbortController | null,
     error: null as string | null,
   }),
   actions: {
     async loadTasks(projectId?: string | null, options: TaskListLoadOptions = {}): Promise<void> {
+      const request = ++nextListRequest
+      this.listRequest = request
+      const normalizedProjectId = projectId ?? null
+      const shouldResetOffset = options.reset === true || normalizedProjectId !== this.listProjectId
+      const nextLimit = typeof options.limit === 'number' && options.limit > 0 ? options.limit : this.pagination.limit
+      const nextOffset = shouldResetOffset ? 0 : Math.max(0, options.offset ?? this.pagination.offset)
+      if (options.replaceVisible || normalizedProjectId !== this.listProjectId || nextOffset !== this.pagination.offset || nextLimit !== this.pagination.limit) {
+        this.tasks = []
+        this.listLoaded = false
+      }
       this.loading = true
       this.error = null
-      try {
-        const normalizedProjectId = projectId ?? null
-        const shouldResetOffset = options.reset === true || normalizedProjectId !== this.listProjectId
-        const nextLimit = typeof options.limit === 'number' && options.limit > 0 ? options.limit : this.pagination.limit
-        const nextOffset = shouldResetOffset ? 0 : Math.max(0, options.offset ?? this.pagination.offset)
-        const response = await listTasks({
-          projectId: normalizedProjectId,
-          offset: nextOffset,
-          limit: nextLimit,
-        })
+      const isCurrent = () => this.listRequest === request
+      const apply = (response: Awaited<ReturnType<typeof listTasks>>) => {
         this.tasks = response.items
         this.listProjectId = normalizedProjectId
         this.pagination = response.pagination
+        this.listLoaded = true
+      }
+      try {
+        const response = await revalidateWorkbenchList(
+          ['tasks', normalizedProjectId, nextOffset, nextLimit, 'compact'],
+          () => listTasks({ projectId: normalizedProjectId, offset: nextOffset, limit: nextLimit, compact: true }),
+          apply,
+          isCurrent,
+          undefined,
+          { share: true },
+        )
+        if (isCurrent()) apply(response)
       } catch (error) {
-        this.error = error instanceof Error ? error.message : translate('tasks.listLoadFailed')
+        if (isCurrent()) this.error = error instanceof Error ? error.message : translate('tasks.listLoadFailed')
       } finally {
-        this.loading = false
+        if (isCurrent()) this.loading = false
       }
     },
     async loadPreviousTasks(projectId?: string | null): Promise<void> {
@@ -88,16 +110,45 @@ export const useTaskStore = defineStore('tasks', {
       })
     },
     async loadTask(taskId: string): Promise<void> {
+      this.cancelTaskLoad()
+      const controller = markRaw(new AbortController())
+      this.detailController = controller
+      const session = useSessionStore()
+      const revision = session.accessRevision
+      const isCurrent = () => this.detailController === controller && !controller.signal.aborted
+        && session.accessRevision === revision
       this.detailLoading = true
       this.error = null
+      if (this.selectedTask?.task_id !== taskId) this.selectedTask = null
       this.selectedTaskEvents = []
       try {
-        this.selectedTask = await getTask(taskId)
-        this.selectedTaskEvents = await getAllTaskEvents(taskId)
+        // 摘要和事件独立读取，摘要就绪即可显示；切换后旧请求不得回写。
+        await Promise.all([
+          getTask(taskId, controller.signal).then(task => {
+            if (isCurrent()) this.selectedTask = task
+          }),
+          getAllTaskEvents(taskId, controller.signal).then(events => {
+            if (isCurrent()) this.selectedTaskEvents = events
+          }),
+        ])
       } catch (error) {
-        this.error = error instanceof Error ? error.message : translate('tasks.detailLoadFailed')
+        if (isCurrent()) this.error = error instanceof Error ? error.message : translate('tasks.detailLoadFailed')
+        controller.abort()
       } finally {
-        this.detailLoading = false
+        if (this.detailController === controller) {
+          this.detailController = null
+          this.detailLoading = false
+        }
+      }
+    },
+    cancelTaskLoad(clear = false): void {
+      this.detailController?.abort()
+      this.detailController = null
+      this.detailLoading = false
+      if (clear) {
+        this.selectedTask = null
+        this.selectedTaskEvents = []
+        this.error = null
       }
     },
     appendTaskEvent(event: TaskEvent): void {
@@ -112,7 +163,11 @@ export const useTaskStore = defineStore('tasks', {
     },
     async cancelSelectedTask(): Promise<void> {
       if (!this.selectedTask) return
-      this.selectedTask = await cancelTask(this.selectedTask.task_id)
+      const selected = this.selectedTask
+      const taskId = selected.task_id
+      const revision = useSessionStore().accessRevision
+      const task = await cancelTask(taskId)
+      if (this.selectedTask === selected && useSessionStore().accessRevision === revision) this.selectedTask = task
     },
   },
 })

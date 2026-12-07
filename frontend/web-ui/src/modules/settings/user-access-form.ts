@@ -2,7 +2,7 @@ import type { CurrentUser, LocalAuthUser } from '@/shared/contracts'
 import { canAccessPage } from '@/platform/auth/page-access'
 import { hasScope } from '@/platform/auth/permissions'
 
-export const operationDefinitions = [{"id": "workflows:read"}, {"id": "workflows:invoke"}, {"id": "workflows:write"}, {"id": "projects:files:read"}, {"id": "projects:delete"}, {"id": "models:read"}, {"id": "models:write"}, {"id": "datasets:read"}, {"id": "datasets:write"}, {"id": "tasks:read"}, {"id": "tasks:write"}, {"id": "auth:read"}, {"id": "auth:write"}, {"id": "system:read"}]
+export const operationDefinitions = [{"id": "annotations:read"}, {"id": "annotations:write"}, {"id": "annotations:review"}, {"id": "annotations:run"}, {"id": "annotations:publish"}, {"id": "annotations:manage"}, {"id": "workflows:read"}, {"id": "workflows:invoke"}, {"id": "workflows:write"}, {"id": "projects:files:read"}, {"id": "projects:delete"}, {"id": "models:read"}, {"id": "models:write"}, {"id": "datasets:read"}, {"id": "datasets:write"}, {"id": "tasks:read"}, {"id": "tasks:write"}, {"id": "auth:read"}, {"id": "auth:write"}, {"id": "system:read"}]
 export interface UserAccessDraft { pages: string[] | null; scopes: string[]; projectIds: string[]; allProjects: boolean }
 export function emptyUserAccess(): UserAccessDraft { return { pages: [], scopes: [], projectIds: [], allProjects: false } }
 export function userAccessDraft(user: LocalAuthUser): UserAccessDraft {

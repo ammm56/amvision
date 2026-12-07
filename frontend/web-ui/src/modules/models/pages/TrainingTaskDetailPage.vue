@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="!task && loading" />
   <section class="page-stack training-detail model-workspace">
     <PageHeader :title="detailTitle">
       <template #heading>
@@ -57,6 +56,7 @@
         </Button>
       </template>
     </PageHeader>
+    <PageLoading v-if="!task && loading" />
 
     <InlineError :message="errorMessage" />
     <InlineError :message="linkedModelError" />

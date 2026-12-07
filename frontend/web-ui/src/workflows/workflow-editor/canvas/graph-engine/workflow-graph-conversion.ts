@@ -35,7 +35,7 @@ function readNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function snapshotNodeToGraphNode(snapshot: WorkflowCanvasNodeSnapshot): WorkflowGraphNode {
+export function snapshotNodeToGraphNode(snapshot: WorkflowCanvasNodeSnapshot): WorkflowGraphNode {
   return {
     node_id: snapshot.node_id,
     node_type_id: snapshot.node_type_id,

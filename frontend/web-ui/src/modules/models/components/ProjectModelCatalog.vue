@@ -24,7 +24,7 @@
     <div v-if="error && !matchingSnapshot" class="model-catalog__message" role="alert">{{ accessDenied ? (zh ? '当前账号无权读取此项目的模型。' : 'This account cannot read models in this project.') : (zh ? '模型列表加载失败，请重试。' : 'Could not load models. Please retry.') }} <Button size="sm" @click="load">{{ zh ? '重试' : 'Retry' }}</Button>
       <Button v-if="page > 1 && !accessDenied" size="sm" variant="ghost" @click="page--">{{ zh ? '返回上一页' : 'Back to the previous page' }}</Button>
     </div>
-    <div v-else-if="loading && !matchingSnapshot" class="model-catalog__message" role="status">{{ zh ? '正在加载模型…' : 'Loading models…' }}</div>
+    <PageLoading v-else-if="loading && !matchingSnapshot" />
     <div v-else-if="initialEmpty" class="model-catalog__initial-empty">
       <svg class="model-catalog__empty-art" viewBox="0 0 240 168" fill="none" aria-hidden="true">
         <ellipse cx="120" cy="140" rx="109" ry="22" fill="currentColor" opacity=".09" />
@@ -241,8 +241,8 @@
         </div>
       </template>
     </SideDrawer>
-    <ModelPresentationEditor ref="presentationEditor" :open="!!editing" :model="editing" :project-id="projectId" @close="editing = null" @saved="editing = null; load()" />
-    <ModelVersionDeleteDialog :open="deletionOpen" :project-id="projectId" :model-id="detail?.model_id ?? ''" :version-id="selectedVersionId" :version-label="activeVersion ? modelVersionDisplayName(activeVersion) : undefined"
+    <ModelPresentationEditor v-if="editing" ref="presentationEditor" :open="true" :model="editing" :project-id="projectId" @close="editing = null" @saved="editing = null; load()" />
+    <ModelVersionDeleteDialog v-if="deletionOpen" :open="true" :project-id="projectId" :model-id="detail?.model_id ?? ''" :version-id="selectedVersionId" :version-label="activeVersion ? modelVersionDisplayName(activeVersion) : undefined"
       :model-name="detail ? displayName(detail) : ''" :task-type="detail?.task_type" :formats="selectedVersionFormats"
       :other-version-count="Math.max(0, (detail?.versions.length ?? 0) - 1)"
       @close="deletionOpen = false" @references="openVersionDeletionReferences" @deleted="onVersionDeleted" @uncertain="refreshAfterUnknownDeletion" />
@@ -254,7 +254,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ProjectSwitcher from '@/modules/projects/components/ProjectSwitcher.vue'
 import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CirclePlay, CircleStop, Copy, Database, Download, Eye, FileText, List, LockKeyhole, Package, Pencil, Plus, RefreshCw, Rocket, Search, Trash2, Upload, WifiOff } from '@lucide/vue'
@@ -264,13 +266,8 @@ import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
-import ModelBuildDetail from './ModelBuildDetail.vue'
 import ModelRuntimeFormats from './ModelRuntimeFormats.vue'
 import ModelListToolbar from './ModelListToolbar.vue'
-import ModelBuildDeleteDialog from './ModelBuildDeleteDialog.vue'
-import ModelPresentationEditor from './ModelPresentationEditor.vue'
-import ModelVersionDeleteDialog from './ModelVersionDeleteDialog.vue'
-import ModelPackageExport from './ModelPackageExport.vue'
 import ModelListPagination from './ModelListPagination.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
@@ -284,6 +281,13 @@ import { modelBuildValidation, saveProjectModelDownload } from '../model-artifac
 import { conversionSourceIssue } from '../conversion-source-support'
 import { isModelVersionTaskType, type ModelVersionAction } from '../model-version-action'
 import { downloadProjectModelFile, getProjectModelFileStatus, getModelTrainingOutputFileDetail, getModelTrainingTaskDetail, getProjectModelCatalogDetail, getProjectModelVersionSource, listModelVersionReferences, listProjectModelCatalog, type ModelDeploymentReference, type ModelTaskType, type ModelTrainingTaskDetail, type PlatformBaseModelBuild, type PlatformBaseModelDetail, type PlatformBaseModelSummary, type ProjectModelCatalogItem, type ProjectModelVersionSource } from '../services/model.service'
+
+// 详情和导出只在打开时加载，列表首屏不解析这些面板。
+const ModelPresentationEditor = defineAsyncComponent(() => import('./ModelPresentationEditor.vue'))
+const ModelVersionDeleteDialog = defineAsyncComponent(() => import('./ModelVersionDeleteDialog.vue'))
+const ModelBuildDetail = defineAsyncComponent(() => import('./ModelBuildDetail.vue'))
+const ModelBuildDeleteDialog = defineAsyncComponent(() => import('./ModelBuildDeleteDialog.vue'))
+const ModelPackageExport = defineAsyncComponent(() => import('./ModelPackageExport.vue'))
 
 const props = withDefaults(defineProps<{ projectId: string; principalKey?: string; active?: boolean; canEdit?: boolean; canTrain?: boolean; canConvert?: boolean; canDeploy?: boolean; launchingConversion?: boolean; launchError?: string; openModelId?: string; openVersionId?: string; requestedTaskType?: string }>(), { active: true, canEdit: false })
 const emit = defineEmits<{ 'open-base-models': []; 'create-training': []; 'import-model-package': []; 'empty-state': [empty: boolean]; 'create-conversion': [source: ModelVersionAction]; 'create-deployment': [source: ModelVersionAction]; 'version-change': [versionId: string]; 'version-deleted': [versionId: string]; 'change-task-type': [task: string] }>()
@@ -506,7 +510,14 @@ async function load(): Promise<void> {
   currentRequest.value = { key, state: 'loading' }
   const isCurrent = () => serial === requestSerial && key === criteriaKey.value && !request.signal.aborted
   try {
-    const result = await listProjectModelCatalog({ projectId: project, query, taskType, offset: (requestedPage - 1) * pageSize, limit: pageSize, signal: request.signal })
+    const result = await revalidateWorkbenchList(
+      ['models', key],
+      signal => listProjectModelCatalog({ projectId: project, query, taskType, offset: (requestedPage - 1) * pageSize, limit: pageSize, signal }),
+      cached => { snapshot.value = { key, items: cached.items, total: cached.total, updatedAt: new Date().toISOString() } },
+      isCurrent,
+      undefined,
+      { share: true, signal: request.signal },
+    )
     if (!isCurrent()) return
     currentRequest.value = null
     const lastPage = Math.max(1, Math.ceil(result.total / pageSize))

@@ -8,6 +8,7 @@ import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { i18n, setI18nLocale } from '@/platform/i18n'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
+import SelectField from '@/shared/ui/components/Select.vue'
 import {
   getDeploymentSourceModelDetail,
   listDeploymentSourceModels,
@@ -35,6 +36,11 @@ import {
 
 enableAutoUnmount(afterEach)
 
+vi.mock('@/shared/api/resource-deletion', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/api/resource-deletion')>(),
+  listResourceDeletions: vi.fn().mockResolvedValue([]),
+}))
+
 vi.mock('../services/deployment.service', () => ({
   createTaskDeployment: vi.fn(),
   deleteTaskDeployment: vi.fn(),
@@ -48,6 +54,7 @@ vi.mock('../services/deployment.service', () => ({
 
 vi.mock('@/modules/models/services/model.service', () => ({
   getDeploymentSourceModelDetail: vi.fn(),
+  getProjectModelCatalogDetail: vi.fn().mockResolvedValue(null),
   listDeploymentSourceModels: vi.fn(),
 }))
 
@@ -400,6 +407,64 @@ function sourceModelDetail(model: DeploymentSourceModelSummary): DeploymentSourc
 describe('DeploymentOperationsPage', () => {
   let pinia: Pinia
   let router: Router
+
+  it('shows a cached empty list while revalidating, but not for another project', async () => {
+    vi.mocked(listTaskDeployments).mockResolvedValue([])
+    const first = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+    first.unmount()
+    let finish!: (items: TaskDeploymentInstance[]) => void
+    const pending = new Promise<TaskDeploymentInstance[]>(resolve => { finish = resolve })
+    vi.mocked(listTaskDeployments).mockReturnValue(pending)
+    const wrapper = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('.deployment-empty-card').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
+    finish([])
+    await flushPromises()
+    let finishOther!: (items: TaskDeploymentInstance[]) => void
+    vi.mocked(listTaskDeployments).mockReturnValue(new Promise(resolve => { finishOther = resolve }))
+    useProjectStore(pinia).selectedProjectId = 'project-2'
+    await flushPromises()
+    expect(wrapper.find('.deployment-empty-card').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(true)
+    finishOther([])
+    await flushPromises()
+  })
+
+  it('probes the first page only until a status filter needs the remaining deployments', async () => {
+    const rows = Array.from({ length: 25 }, (_, index) => ({
+      ...deployment,
+      deployment_instance_id: `deployment-${index + 1}`,
+      display_name: `Deployment ${index + 1}`,
+      updated_at: new Date(Date.UTC(2026, 0, 25 - index)).toISOString(),
+      model_display_name: 'Barcode detector',
+      model_version_number: 1,
+    }))
+    vi.mocked(listTaskDeployments).mockImplementation(async type => type === 'detection' ? rows : [])
+    vi.mocked(runTaskDeploymentStatusAction).mockImplementation(async (_, id) => ({
+      ...status, deployment_instance_id: id, process_state: 'stopped', observed_state: 'stopped',
+    }))
+    vi.mocked(runTaskDeploymentStatusAction).mockClear()
+    vi.mocked(listTaskDeploymentEvents).mockClear()
+    const devices = vi.spyOn(useSessionStore(pinia), 'ensureDeviceBootstrap')
+    const wrapper = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+
+    expect(runTaskDeploymentStatusAction).toHaveBeenCalledTimes(20)
+    expect(runTaskDeploymentStatusAction).not.toHaveBeenCalledWith('detection', 'deployment-25', 'sync', 'status')
+    expect(listTaskDeploymentEvents).not.toHaveBeenCalled()
+    expect(devices).not.toHaveBeenCalled()
+
+    const filter = wrapper.findAllComponents(SelectField).find(field => field.props('modelValue') === 'all')!
+    filter.vm.$emit('update:modelValue', 'stopped')
+    await flushPromises()
+    expect(runTaskDeploymentStatusAction).toHaveBeenCalledTimes(25)
+    expect(runTaskDeploymentStatusAction).toHaveBeenCalledWith('detection', 'deployment-25', 'sync', 'status')
+
+    await wrapper.get('.deployment-ops-navigation [data-deployment-action="capabilities"]').trigger('click')
+    expect(devices).toHaveBeenCalledTimes(1)
+  })
 
   it('opens the requested deployment details and reads its runtime state', async () => {
     await router.push({ path: '/deployments', query: { deployment: deployment.deployment_instance_id } })

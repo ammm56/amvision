@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && !lastLoadedAt" />
   <section class="dataset-workspace dataset-catalog paged-workbench">
     <div class="dataset-heading">
       <div class="dataset-tabs" role="tablist">
@@ -57,11 +56,11 @@
       @status="cleanupOperations = $event"
       @settled="load"
     />
-    <div class="paged-list">
+    <PageLoading v-if="loading && (!lastLoadedAt || rowsTab !== tab)" />
+    <div v-else class="paged-list">
       <ResourceTable
-        v-if="rowsTab === tab && (rows.length || (!loading && !error))"
+        v-if="rowsTab === tab && (rows.length || (!error && (!loading || lastLoadedAt)))"
         :aria-busy="loading"
-        :inert="loading"
         class="dataset-table dataset-catalog-table paginated-table"
         :class="`dataset-catalog-table--${rowsTab}`"
         :label="text(rowsTab)"
@@ -296,8 +295,9 @@
   </section>
 </template>
 <script setup lang='ts'>
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/shared/api/error'
 import { useI18n } from 'vue-i18n'
@@ -327,9 +327,7 @@ import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
-import DatasetRecordConfirm from '../components/DatasetRecordConfirm.vue'
 import ResourceCleanupPanel from '@/shared/ui/components/ResourceCleanupPanel.vue'
-import DatasetInfoDrawer from '../components/DatasetInfoDrawer.vue'
 import DatasetCounts from '../components/DatasetCounts.vue'
 import { useDatasetCounts } from '../dataset-counts'
 import { datasetDate, datasetError, datasetFormatLabel, useDatasetText } from '../dataset-workspace'
@@ -351,6 +349,9 @@ import {
 } from '../services/dataset.service'
 import { submitResourceDeletion, type DeletionStatus } from '@/shared/api/resource-deletion'
 import '../dataset-workspace.css'
+
+const DatasetInfoDrawer = defineAsyncComponent(() => import('../components/DatasetInfoDrawer.vue'))
+const DatasetRecordConfirm = defineAsyncComponent(() => import('../components/DatasetRecordConfirm.vue'))
 const tabs = ['datasets', 'versions', 'imports', 'exports'] as const
 type Tab = (typeof tabs)[number]
 type Row =
@@ -487,17 +488,29 @@ async function load() {
           ? availability.value
           : undefined,
     }
-    const result = await (tab.value === 'datasets'
-      ? listDatasetCatalog(query, controller.signal)
-      : tab.value === 'versions'
-        ? listDatasetVersionPage(query, controller.signal)
-        : listDatasetRecordPage(tab.value, query, controller.signal))
-    if (request !== generation || tab.value !== requestedTab) return
-    rowsTab.value = requestedTab
-    rows.value = result.items
-    total.value = result.total
-    loadedQuery = requestedQuery
-    lastLoadedAt.value = new Date().toISOString()
+    const signal = controller.signal
+    function apply(result: { items: Row[]; total: number }): void {
+      rowsTab.value = requestedTab
+      rows.value = result.items
+      total.value = result.total
+      loadedQuery = requestedQuery
+      lastLoadedAt.value = new Date().toISOString()
+    }
+    const isCurrent = () => request === generation && tab.value === requestedTab && !signal.aborted
+    const result = await revalidateWorkbenchList(
+      ['datasets', requestedQuery],
+      sharedSignal => requestedTab === 'datasets'
+        ? listDatasetCatalog(query, sharedSignal)
+        : requestedTab === 'versions'
+          ? listDatasetVersionPage(query, sharedSignal)
+          : listDatasetRecordPage(requestedTab, query, sharedSignal),
+      apply,
+      isCurrent,
+      undefined,
+      { share: true, signal },
+    )
+    if (!isCurrent()) return
+    apply(result)
     if (offset.value && rows.value.length === 0) {
       offset.value = Math.max(0, offset.value - limit.value)
       await sync()

@@ -11,8 +11,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { canAccessPath } from '@/platform/auth/page-access'
+import { useRoute } from 'vue-router'
 
 import AppSidebar from './components/AppSidebar.vue'
 import { useProjectStore } from '@/app/stores/project.store'
@@ -25,11 +24,8 @@ const SIDEBAR_AUTO_COLLAPSE_MEDIA = '(max-width: 899px)'
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const route = useRoute()
-const router = useRouter()
-async function refreshPermissionsOnFocus(): Promise<void> {
-  await sessionStore.refreshPermissions()
-  if (!sessionStore.isAuthenticated) { await router.replace('/login'); return }
-  if (route.path !== '/forbidden' && !canAccessPath(sessionStore.currentUser, route.fullPath)) await router.replace('/forbidden')
+function refreshPermissionsOnFocus(): void {
+  void sessionStore.refreshPermissions()
 }
 const sidebarCollapsed = ref(readStorageValue(SIDEBAR_COLLAPSED_STORAGE_KEY, 'localStorage') === 'true')
 let sidebarAutoCollapseMedia: MediaQueryList | null = null
@@ -54,7 +50,7 @@ function collapseSidebarWhenViewportIsNarrow(mediaQuery: MediaQueryList): void {
 
 onMounted(() => {
   window.addEventListener('focus', refreshPermissionsOnFocus)
-  if (sessionStore.isAuthenticated && projectStore.projects.length === 0) {
+  if (sessionStore.isAuthenticated && !projectStore.directoryLoaded && projectStore.projects.length === 0) {
     void projectStore.loadProjects()
   }
 

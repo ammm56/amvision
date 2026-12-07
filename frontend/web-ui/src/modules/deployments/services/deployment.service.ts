@@ -188,10 +188,18 @@ function buildDeploymentPath(taskType: ModelTaskType, suffix = ''): string {
   return `/models/${taskType}/deployment-instances${suffix}`
 }
 
-export async function listTaskDeployments(taskType: ModelTaskType, projectId: string): Promise<TaskDeploymentInstance[]> {
+export async function listTaskDeployments(taskType: ModelTaskType, projectId: string, signal?: AbortSignal): Promise<TaskDeploymentInstance[]> {
   return apiRequest<TaskDeploymentInstance[]>(buildDeploymentPath(taskType), {
     query: { project_id: projectId, limit: 100 },
+    signal,
   })
+}
+
+export function getTaskDeployment(taskType: ModelTaskType, deploymentId: string, signal?: AbortSignal): Promise<TaskDeploymentInstance> {
+  return apiRequest<TaskDeploymentInstance>(
+    buildDeploymentPath(taskType, `/${encodeURIComponent(deploymentId)}`),
+    { signal },
+  )
 }
 
 export async function createTaskDeployment(input: TaskDeploymentCreateInput): Promise<TaskDeploymentInstance> {
@@ -265,10 +273,11 @@ export async function runTaskDeploymentStatusAction(
   deploymentInstanceId: string,
   mode: DeploymentRuntimeMode,
   action: DeploymentStatusAction,
+  signal?: AbortSignal,
 ): Promise<TaskDeploymentProcessStatus> {
   return apiRequest<TaskDeploymentProcessStatus>(
     buildDeploymentPath(taskType, `/${encodeURIComponent(deploymentInstanceId)}/${mode}/${action}`),
-    { method: action === 'status' ? 'GET' : 'POST' },
+    { method: action === 'status' ? 'GET' : 'POST', signal },
   )
 }
 

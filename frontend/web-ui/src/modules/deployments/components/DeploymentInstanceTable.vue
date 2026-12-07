@@ -1,6 +1,6 @@
 <template>
   <section class="deployment-instance-panel paged-workbench__region">
-    <div v-if="deployments.length === 0" class="deployment-empty-card">
+    <div v-if="!initialLoading && deployments.length === 0" class="deployment-empty-card">
       <div class="deployment-empty-card__icon" aria-hidden="true">
         <Box :size="48" :stroke-width="1.35" />
         <Rocket class="deployment-empty-card__badge" :size="18" :stroke-width="1.75" />
@@ -61,7 +61,8 @@
         </div>
       </div>
 
-      <div v-if="filteredDeployments.length === 0" class="resource-table deployment-table">
+      <PageLoading v-if="initialLoading" />
+      <div v-else-if="filteredDeployments.length === 0" class="resource-table deployment-table">
         <p role="status" class="deployment-no-matches">
           {{ t('deploymentWorkspace.filters.noMatches') }}
         </p>
@@ -200,6 +201,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { Box, Download, Play, Plus, RefreshCw, Rocket, RotateCcw, Square, Trash2, Upload, Zap } from '@lucide/vue'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
 import Button from '@/shared/ui/components/Button.vue'
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
@@ -229,6 +231,7 @@ const props = defineProps<{
   canWrite: boolean
   canManageTransfers: boolean
   loading: boolean
+  initialLoading?: boolean
   exportFor: (id: string) => DeploymentTransfer | undefined
   versionLabelsById?: Record<string, { modelName: string; versionLabel: string }>
 }>()
@@ -236,6 +239,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   refresh: []
   'update:runtimeMode': [mode: DeploymentRuntimeMode]
+  'runtime-targets': [visible: TaskDeploymentInstance[], remaining: TaskDeploymentInstance[]]
   'open-capabilities': []
   create: []
   import: []
@@ -363,16 +367,19 @@ function modelVersionSummary(item: TaskDeploymentInstance): string {
     .join(' · ')
 }
 
-const filteredDeployments = computed(() => {
+const deploymentCandidates = computed(() => {
   const term = searchQuery.value.toLowerCase()
   return props.deployments.filter((item) => {
     if (taskFilter.value && item.task_type !== taskFilter.value) return false
-    if (statusFilter.value !== 'all' && visualState(item).key !== statusFilter.value) return false
     if (!term) return true
     const text = `${deploymentCardTitle(item)} ${item.model_name} ${resolvedModelName(item)} ${item.deployment_instance_id}`.toLowerCase()
     return text.includes(term)
   })
 })
+
+const filteredDeployments = computed(() => statusFilter.value === 'all'
+  ? deploymentCandidates.value
+  : deploymentCandidates.value.filter(item => visualState(item).key === statusFilter.value))
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredDeployments.value.length / pageSize.value)))
 
@@ -390,6 +397,10 @@ watch([filteredDeployments, pageSize], () => {
     currentPage.value = totalPages.value
   }
 })
+
+watch([pagedDeployments, deploymentCandidates, statusFilter], ([visible, candidates, status]) => {
+  emit('runtime-targets', visible, status === 'all' ? [] : candidates)
+}, { immediate: true })
 
 function setPageSize(value: unknown): void {
   const parsed = Number(value)

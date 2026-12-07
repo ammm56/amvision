@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="initialLoad" />
   <section
     class="inf-page"
     :class="{ 'paged-workbench': activeTab === 'tasks' && tasksViewMode !== 'create', 'inf-page--workbench': activeTab === 'workbench', 'inf-page--subview': !showTopTabs }"
@@ -134,14 +133,16 @@
         />
 
         <div class="inf-canvas-stage" data-canvas-stage>
+          <PageLoading v-if="loading && readyProjectId !== selectedProjectId && !deployments.length" />
           <InferenceCanvasViewer
+            v-else
             :image-src="activeImageSrc"
             :image-width="currentImageWidth || 0"
             :image-height="currentImageHeight || 0"
             :task-type="activeTaskType"
             :has-result="Boolean(inferenceResult) && !versionChangedNotice"
             :inspector-open="inspectorOpen"
-            :no-deployment="!loading && deployments.length === 0"
+            :no-deployment="readyProjectId === selectedProjectId && deployments.length === 0"
             :source-error="sourceError"
             :overload-message="overloadMessage"
             :all-items="allItems"
@@ -515,8 +516,9 @@
 </template>
 
 <script setup lang='ts'>
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { AlertTriangle, ArrowLeft, Bookmark, Info, Plus } from '@lucide/vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
@@ -534,8 +536,6 @@ import { ApiError, getErrorMessage } from '@/shared/api/error'
 import Button from '@/shared/ui/components/Button.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
-import BatchInferenceCreateView from '../components/BatchInferenceCreateView.vue'
-import BatchInferenceDetailView from '../components/BatchInferenceDetailView.vue'
 import DeploymentTargetSelect from '../components/DeploymentTargetSelect.vue'
 import type { ExistingFileSelectionResult } from '../components/ExistingFilePickerDrawer.vue'
 import InferenceCanvasViewer from '../components/InferenceCanvasViewer.vue'
@@ -546,7 +546,6 @@ import InferenceInputPanel, {
 import InferenceResultInspector, {
   type InspectorDeploymentMeta,
 } from '../components/InferenceResultInspector.vue'
-import InferenceTasksTab from '../components/InferenceTasksTab.vue'
 import {
   filterOverlayItems,
   formatObbAngleDeg,
@@ -588,6 +587,10 @@ const tasksViewMode = ref<'list' | 'create' | 'detail'>(
 const activeBatchTaskId = ref(
   typeof route.query.batch_id === 'string' ? route.query.batch_id : '',
 )
+const BatchInferenceCreateView = defineAsyncComponent(() => import('../components/BatchInferenceCreateView.vue'))
+const BatchInferenceDetailView = defineAsyncComponent(() => import('../components/BatchInferenceDetailView.vue'))
+const InferenceTasksTab = defineAsyncComponent(() => import('../components/InferenceTasksTab.vue'))
+const needsDeploymentOptions = computed(() => activeTab.value === 'workbench' || tasksViewMode.value === 'create')
 const tasksRefreshKey = ref(0)
 const createSeedDeploymentId = ref('')
 const createSeedFileIds = ref<string[]>([])
@@ -601,6 +604,8 @@ const showTopTabs = computed(
 
 const loading = ref(false)
 const initialLoad = ref(true)
+// 同项目的空快照可以直接呈现，运行状态仍由后台请求重新确认。
+const readyProjectId = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
 const sourceError = ref<string | null>(null)
 const overloadMessage = ref<string | null>(null)
@@ -610,6 +615,7 @@ const deployments = ref<TaskDeploymentInstance[]>([])
 const selectedDeploymentId = ref('')
 const syncStatus = ref<TaskDeploymentProcessStatus | null>(null)
 const asyncStatus = ref<TaskDeploymentProcessStatus | null>(null)
+const statusLoading = ref(false)
 const pinnedDeploymentVersion = ref<{
   deploymentId: string
   modelVersionId: string
@@ -715,10 +721,11 @@ const syncStatusLabel = computed(() => {
 const asyncReady = computed(() => asyncStatus.value?.process_state === 'running')
 
 const activeChannelReady = computed(() =>
-  invocationMode.value === 'async' ? asyncReady.value : syncReady.value,
+  !statusLoading.value && (invocationMode.value === 'async' ? asyncReady.value : syncReady.value),
 )
 
 const activeChannelStatusLabel = computed(() => {
+  if (statusLoading.value) return '检查中'
   if (invocationMode.value === 'async') {
     if (!asyncStatus.value) return '异步状态未知'
     return asyncReady.value ? '异步通道就绪' : '异步未启动'
@@ -733,7 +740,7 @@ const hasActiveInput = computed(() => {
   return Boolean(imageBase64.value.trim())
 })
 
-const canRunInference = computed(() => Boolean(selectedDeployment.value && hasActiveInput.value))
+const canRunInference = computed(() => !loading.value && !statusLoading.value && Boolean(selectedDeployment.value && hasActiveInput.value))
 
 const activeImageSrc = computed(() => {
   if (externalImageUrl.value) return externalImageUrl.value
@@ -778,18 +785,26 @@ const displayedInspectorItems = computed(() =>
 )
 const classCountPills = computed(() => summarizeOverlayClasses(visibleItems.value))
 
+let contextRequest: AbortController | null = null
+let statusRequest: AbortController | null = null
+let contextProjectId = ''
+const pinnedVersionsByProject = new Map<string, NonNullable<typeof pinnedDeploymentVersion.value>>()
+
 onMounted(async () => {
   try {
     if (projectStore.projects.length === 0) {
       await projectStore.loadProjects()
     }
-    await refreshContext()
+    contextProjectId = selectedProjectId.value
+    if (needsDeploymentOptions.value) await refreshContext()
   } finally {
     initialLoad.value = false
   }
 })
 
 onBeforeUnmount(() => {
+  contextRequest?.abort()
+  statusRequest?.abort()
   if (uploadObjectUrl.value) URL.revokeObjectURL(uploadObjectUrl.value)
   if (existingPreviewUrl.value) URL.revokeObjectURL(existingPreviewUrl.value)
   if (externalImageUrl.value) URL.revokeObjectURL(externalImageUrl.value)
@@ -808,12 +823,31 @@ watch(
   },
 )
 
-watch(
-  () => selectedProjectId.value,
-  async () => {
-    await refreshContext()
-  },
-)
+watch([selectedProjectId, activeTab, needsDeploymentOptions], ([projectId, tab, needsOptions]) => {
+  if (initialLoad.value) return
+  if (projectId !== contextProjectId) {
+    if (pinnedDeploymentVersion.value) {
+      pinnedVersionsByProject.set(contextProjectId, pinnedDeploymentVersion.value)
+    } else {
+      pinnedVersionsByProject.delete(contextProjectId)
+    }
+    contextProjectId = projectId
+    readyProjectId.value = null
+    deployments.value = []
+    clearDeploymentSelection()
+    pinnedDeploymentVersion.value = pinnedVersionsByProject.get(projectId) ?? null
+  }
+  if (tab !== 'workbench') {
+    statusRequest?.abort()
+    statusLoading.value = false
+  }
+  if (needsOptions) {
+    void refreshContext()
+  } else {
+    contextRequest?.abort()
+    loading.value = false
+  }
+})
 
 function setActiveTab(next: string): void {
   const normalized = next === 'tasks' ? 'tasks' : 'workbench'
@@ -889,33 +923,48 @@ function clearDeploymentSelection(): void {
 }
 
 async function refreshContext(): Promise<void> {
-  if (!selectedProjectId.value) return
+  const projectId = selectedProjectId.value
+  if (!projectId || !needsDeploymentOptions.value) return
+  contextRequest?.abort()
+  statusRequest?.abort()
+  const request = new AbortController()
+  contextRequest = request
   loading.value = true
   errorMessage.value = null
-  try {
-    const groups = await Promise.all(
-      SUPPORTED_INFERENCE_TASK_TYPES.map((taskType) =>
-        listTaskDeployments(taskType, selectedProjectId.value).catch(() => [] as TaskDeploymentInstance[]),
-      ),
-    )
-    deployments.value = groups.flat()
+  const isCurrent = () => !request.signal.aborted && projectId === selectedProjectId.value
+  const apply = (items: TaskDeploymentInstance[], confirmed: boolean) => {
+    readyProjectId.value = projectId
+    deployments.value = items
     const queryDeployId = typeof route.query.deployment_instance_id === 'string'
       ? route.query.deployment_instance_id
       : ''
     if (queryDeployId && deployments.value.some((d) => d.deployment_instance_id === queryDeployId)) {
       selectedDeploymentId.value = queryDeployId
-      pinDeploymentVersion(selectedDeployment.value)
+      if (confirmed) pinDeploymentVersion(selectedDeployment.value)
     } else if (!deployments.value.some((d) => d.deployment_instance_id === selectedDeploymentId.value)) {
-      selectedDeploymentId.value = deployments.value[0]?.deployment_instance_id ?? ''
-      pinDeploymentVersion(selectedDeployment.value)
-    } else {
-      checkPinnedDeploymentVersion(selectedDeployment.value)
+      const pinned = deployments.value.find(item => item.deployment_instance_id === pinnedDeploymentVersion.value?.deploymentId)
+      selectedDeploymentId.value = (pinned ?? deployments.value[0])?.deployment_instance_id ?? ''
     }
-    await inspectSelectedDeploymentStatus()
+    if (confirmed) checkPinnedDeploymentVersion(selectedDeployment.value)
+  }
+  try {
+    const groups = await revalidateWorkbenchList(
+      ['inference-deployments', projectId],
+      signal => Promise.allSettled(SUPPORTED_INFERENCE_TASK_TYPES.map(taskType => listTaskDeployments(taskType, projectId, signal))),
+      cached => apply(cached.flatMap(group => group.status === 'fulfilled' ? group.value : []), false),
+      isCurrent,
+      groups => groups.every(group => group.status === 'fulfilled'),
+      { share: true, signal: request.signal },
+    )
+    if (!isCurrent()) return
+    const firstGroup = groups[0]
+    if (firstGroup?.status === 'rejected' && groups.every(group => group.status === 'rejected')) throw firstGroup.reason
+    apply(groups.flatMap(group => group.status === 'fulfilled' ? group.value : []), true)
+    if (activeTab.value === 'workbench') void inspectSelectedDeploymentStatus()
   } catch (err) {
-    errorMessage.value = getErrorMessage(err)
+    if (!request.signal.aborted) errorMessage.value = getErrorMessage(err)
   } finally {
-    loading.value = false
+    if (contextRequest === request) loading.value = false
   }
 }
 
@@ -942,26 +991,37 @@ function resetPredictionState(): void {
 }
 
 async function inspectSelectedDeploymentStatus(): Promise<void> {
+  statusRequest?.abort()
   const dep = selectedDeployment.value
+  const projectId = selectedProjectId.value
+  syncStatus.value = null
+  asyncStatus.value = null
   if (!dep || !SUPPORTED_INFERENCE_TASK_TYPES.includes(dep.task_type as ModelTaskType)) {
-    syncStatus.value = null
-    asyncStatus.value = null
+    statusLoading.value = false
     return
   }
+  const request = new AbortController()
+  statusRequest = request
+  statusLoading.value = true
   const [nextSync, nextAsync] = await Promise.all([
     runTaskDeploymentStatusAction(
       dep.task_type as ModelTaskType,
       dep.deployment_instance_id,
       'sync',
       'status',
+      request.signal,
     ).catch(() => null),
     runTaskDeploymentStatusAction(
       dep.task_type as ModelTaskType,
       dep.deployment_instance_id,
       'async',
       'status',
+      request.signal,
     ).catch(() => null),
   ])
+  if (request.signal.aborted || projectId !== selectedProjectId.value
+    || dep.deployment_instance_id !== selectedDeploymentId.value) return
+  statusLoading.value = false
   syncStatus.value = nextSync
   asyncStatus.value = nextAsync
 }
@@ -1238,9 +1298,7 @@ async function lookupTimedOutSave(): Promise<void> {
 async function openSavedRecordInWorkbench(recordId: string): Promise<void> {
   try {
     const detail = await getDirectInferenceRecord(recordId)
-    if (deployments.value.some((d) => d.deployment_instance_id === detail.deployment_instance_id)) {
-      selectedDeploymentId.value = detail.deployment_instance_id
-    }
+    selectedDeploymentId.value = detail.deployment_instance_id
     inferenceResult.value = detail.result_payload as unknown as TaskInferencePayload
     savedRecord.value = detail
     lastRequestId.value = detail.request_id
@@ -1270,9 +1328,7 @@ async function openAsyncTaskInWorkbench(
 ): Promise<void> {
   try {
     const res = await getTaskInferenceTaskResult(asyncTask.task_type, asyncTask.task_id)
-    if (deployments.value.some((d) => d.deployment_instance_id === asyncTask.deployment_instance_id)) {
-      selectedDeploymentId.value = asyncTask.deployment_instance_id
-    }
+    selectedDeploymentId.value = asyncTask.deployment_instance_id
     inferenceResult.value = res.payload as unknown as TaskInferencePayload
     savedRecord.value = null
     lastRequestId.value = asyncTask.task_id

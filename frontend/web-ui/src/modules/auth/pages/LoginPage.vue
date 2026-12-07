@@ -56,7 +56,7 @@ async function submitLogin(): Promise<void> {
   errorMessage.value = null
   try {
     await sessionStore.login({ username: username.value, password: password.value })
-    await projectStore.loadProjects()
+    if (!projectStore.initializeFromBootstrap()) await projectStore.loadProjects()
     const destination = await resolvePostAuthenticationRoute({
       user: sessionStore.currentUser,
       explicitRedirect: route.query.redirect,

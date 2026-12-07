@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && !detail" />
   <section
     class="dataset-workspace dataset-record"
     :class="{ 'dataset-record--export': !importing, 'dataset-record--import': importing }"
@@ -34,6 +33,7 @@
         />
       </div>
     </div>
+    <PageLoading v-if="loading && !detail" />
     <InlineError v-if="error" :message="error" />
     <template v-if="detail">
       <div class="dataset-record-heading">

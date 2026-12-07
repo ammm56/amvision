@@ -5,10 +5,12 @@ import { usePreferencesStore } from './preferences.store'
 import { useProjectStore } from './project.store'
 import { ApiError } from '@/shared/api/error'
 import { apiRequest } from '@/shared/api/http-client'
+import { invalidateWorkbenchSnapshots } from '@/shared/api/workbench-snapshot'
 import type { AuthLoginResponse, CurrentUser, LocalAuthUser, SystemBootstrapResponse } from '@/shared/contracts'
 import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
 import { readStorageValue, removeStorageValue, writeStorageValue } from '@/platform/storage/browser-storage'
 import { translate } from '@/platform/i18n'
+import { useTaskStore } from '@/modules/tasks/stores/task.store'
 
 type CredentialKind = 'session' | 'user-token' | 'static-bearer' | null
 type LoginState = 'checking' | 'auto-authenticated' | 'authenticated' | 'manual-login-required' | 'offline' | 'failed'
@@ -18,6 +20,19 @@ const REFRESH_TOKEN_KEY = 'amvision.web-ui.refresh-token'
 const TOKEN_EXPIRES_AT_KEY = 'amvision.web-ui.token-expires-at'
 const REFRESH_EXPIRES_AT_KEY = 'amvision.web-ui.refresh-expires-at'
 const USER_TOKEN_KEY = 'amvision.web-ui.user-token'
+const PERMISSIONS_REFRESH_INTERVAL_MS = 10_000
+
+function samePermissions(left: readonly string[] | null | undefined, right: readonly string[] | null | undefined): boolean {
+  if (left == null || right == null) return left == null && right == null
+  return left.length === right.length && left.every(value => right.includes(value))
+}
+
+function sameAccess(user: CurrentUser, current: CurrentUser | null): boolean {
+  return current !== null && user.principal_id === current.principal_id
+    && samePermissions(user.project_ids, current.project_ids)
+    && samePermissions(user.scopes, current.scopes)
+    && samePermissions(user.allowed_pages, current.allowed_pages)
+}
 
 interface LoginInput {
   username: string
@@ -85,35 +100,53 @@ export const useSessionStore = defineStore('session', {
     refreshPromise: null as Promise<boolean> | null,
     permissionsPromise: null as Promise<void> | null,
     permissionsToken: null as string | null,
+    permissionsCheckedAt: 0,
+    accessRevision: 0,
+    deviceBootstrapPromise: null as Promise<SystemBootstrapResponse | null> | null,
+    deviceBootstrapToken: null as string | null,
+    deviceBootstrapRevision: -1,
   }),
   getters: {
     isAuthenticated: (state) => Boolean(state.currentUser && state.accessToken),
     displayName: (state) => state.currentUser?.display_name || state.currentUser?.username || '',
   },
   actions: {
-    async refreshPermissions(): Promise<void> {
+    async refreshPermissions(options: { background?: boolean; afterMutation?: boolean } = {}): Promise<void> {
       if (!this.isAuthenticated) return
       const token = this.accessToken
-      if (this.permissionsPromise && this.permissionsToken === token) return this.permissionsPromise
+      if (this.permissionsPromise && this.permissionsToken === token) {
+        await this.permissionsPromise
+        if (options.afterMutation && token === this.accessToken) await this.refreshPermissions()
+        return
+      }
+      if (options.background && this.permissionsToken === token && Date.now() - this.permissionsCheckedAt < PERMISSIONS_REFRESH_INTERVAL_MS) return
       const principalId = this.currentUser?.principal_id
+      this.permissionsToken = token
+      this.permissionsCheckedAt = Date.now()
       const pending = (async () => {
         try {
           const user = await apiRequest<CurrentUser>('/system/me', {
             signal: AbortSignal.timeout(3000), retryTransientRead: false,
           })
           if (this.currentUser?.principal_id !== principalId || this.accessToken !== token) return
-          const projectRangeChanged = JSON.stringify(user.project_ids) !== JSON.stringify(this.currentUser?.project_ids)
-          const scopesChanged = JSON.stringify(user.scopes) !== JSON.stringify(this.currentUser?.scopes)
-          this.currentUser = user
-          if (projectRangeChanged || scopesChanged) {
+          const projectRangeChanged = !samePermissions(user.project_ids, this.currentUser?.project_ids)
+          const scopesChanged = !samePermissions(user.scopes, this.currentUser?.scopes)
+          const principalChanged = user.principal_id !== this.currentUser?.principal_id
+          if (!sameAccess(user, this.currentUser)) {
+            invalidateWorkbenchSnapshots()
+            useTaskStore().$reset()
+            this.accessRevision++
+          }
+          if (JSON.stringify(user) !== JSON.stringify(this.currentUser)) this.currentUser = user
+          if (principalChanged || projectRangeChanged || scopesChanged) {
             useProjectStore().$reset()
             await this.loadBootstrap({ includeDevices: false })
+            if (this.accessToken === token) void useProjectStore().loadProjects()
           }
         } catch {
           // 导航和窗口重新获得焦点时刷新即可；短暂断网不清除登录，也不干预运行服务。
         }
       })()
-      this.permissionsToken = token
       this.permissionsPromise = pending
       try {
         await pending
@@ -122,10 +155,13 @@ export const useSessionStore = defineStore('session', {
       }
     },
     async loadBootstrap(options: { skipAuth?: boolean; includeDevices?: boolean } = {}): Promise<SystemBootstrapResponse> {
+      const token = this.accessToken
+      const accessRevision = this.accessRevision
       const bootstrap = await apiRequest<SystemBootstrapResponse>('/system/bootstrap', {
         query: options.includeDevices === undefined ? undefined : { include_devices: options.includeDevices },
         skipAuth: options.skipAuth ?? false,
       })
+      if (token !== this.accessToken || accessRevision !== this.accessRevision) return bootstrap
       if (
         options.includeDevices === false
         && this.bootstrap?.devices
@@ -145,11 +181,27 @@ export const useSessionStore = defineStore('session', {
       if (devices && Object.keys(devices).length > 0) {
         return this.bootstrap
       }
+      const token = this.accessToken
+      const revision = this.accessRevision
+      if (this.deviceBootstrapPromise && this.deviceBootstrapToken === token && this.deviceBootstrapRevision === revision) {
+        return this.deviceBootstrapPromise
+      }
+      // 多个向导和抽屉同时打开时共用探测；权限或会话变化后不得复用旧请求。
+      const pending = this.loadBootstrap({ includeDevices: true })
+        .then(bootstrap => token === this.accessToken && revision === this.accessRevision ? bootstrap : null)
+        .catch(() => token === this.accessToken && revision === this.accessRevision ? this.bootstrap : null)
+      this.deviceBootstrapPromise = pending
+      this.deviceBootstrapToken = token
+      this.deviceBootstrapRevision = revision
       try {
-        return await this.loadBootstrap({ includeDevices: true })
-      } catch {
-        // 设备摘要只影响前端可选设备列表，失败时保持已有 bootstrap，页面主流程继续可用。
-        return this.bootstrap
+        return await pending
+      } finally {
+        // 失败不缓存；旧请求结束也不能清除新账号正在等待的请求。
+        if (this.deviceBootstrapPromise === pending) {
+          this.deviceBootstrapPromise = null
+          this.deviceBootstrapToken = null
+          this.deviceBootstrapRevision = -1
+        }
       }
     },
     hasScopes(requiredScopes: string[]): boolean {
@@ -168,6 +220,19 @@ export const useSessionStore = defineStore('session', {
       this.lastAuthError = null
       this.manualLoginRequired = getManualLoginRequired()
 
+      const storage = getRuntimeConfig().storage.sessionTokenStorage
+      const restoredSessionToken = readStorageValue(SESSION_TOKEN_KEY, storage)
+      if (!this.manualLoginRequired && restoredSessionToken) {
+        this.accessToken = restoredSessionToken
+        this.refreshToken = readStorageValue(REFRESH_TOKEN_KEY, storage)
+        this.credentialKind = 'session'
+        if (await this.loadCurrentUser('authenticated', { includeDevices: false })) {
+          useAppStore().setBackendConnectionState('online')
+          this.isInitialized = true
+          return
+        }
+      }
+
       try {
         await this.loadBootstrap({ skipAuth: true, includeDevices: false })
         useAppStore().setBackendConnectionState('online')
@@ -183,19 +248,6 @@ export const useSessionStore = defineStore('session', {
         this.isInitialized = true
         this.loginState = 'manual-login-required'
         return
-      }
-
-      const restoredSessionToken = readStorageValue(SESSION_TOKEN_KEY, getRuntimeConfig().storage.sessionTokenStorage)
-      const restoredRefreshToken = readStorageValue(REFRESH_TOKEN_KEY, getRuntimeConfig().storage.sessionTokenStorage)
-      if (restoredSessionToken) {
-        this.accessToken = restoredSessionToken
-        this.refreshToken = restoredRefreshToken
-        this.credentialKind = 'session'
-        const validated = await this.loadCurrentUser('authenticated', { includeDevices: false })
-        if (validated) {
-          this.isInitialized = true
-          return
-        }
       }
 
       const storedUserToken = readStorageValue(USER_TOKEN_KEY, 'localStorage')
@@ -219,14 +271,19 @@ export const useSessionStore = defineStore('session', {
     },
     async loadCurrentUser(successState: LoginState, options: { includeDevices?: boolean } = {}): Promise<boolean> {
       try {
-        const currentUser = await apiRequest<CurrentUser>('/system/me')
+        const bootstrapOptions = { includeDevices: options.includeDevices ?? true }
+        const bootstrap = await this.loadBootstrap(bootstrapOptions).catch(() => null)
+        // 已认证的 bootstrap 使用与 /system/me 相同的主体契约。
+        // 匿名结果继续走 /system/me，保留失效 Session 的刷新和鉴权错误处理。
+        const currentUser = bootstrap?.current_user
+          ? { ...bootstrap.current_user, auth_mode: bootstrap.auth_mode }
+          : await apiRequest<CurrentUser>('/system/me')
         this.currentUser = currentUser
         usePreferencesStore().setStartupPrincipal(currentUser)
         this.credentialKind = (currentUser.auth_credential_kind ?? this.credentialKind) as CredentialKind
-        try {
-          await this.loadBootstrap({ includeDevices: options.includeDevices ?? true })
-        } catch {
+        if (!bootstrap?.current_user) {
           // 当前用户已完成鉴权，bootstrap 刷新失败时保留现有主体状态。
+          await this.loadBootstrap(bootstrapOptions).catch(() => null)
         }
         this.loginState = successState
         this.lastAuthError = null
@@ -251,19 +308,28 @@ export const useSessionStore = defineStore('session', {
         },
       })
       this.applyLoginResponse(response)
-      await this.loadBootstrap()
+      await this.loadBootstrap({ includeDevices: false })
       setManualLoginRequired(false)
       this.manualLoginRequired = false
       this.isInitialized = true
       this.loginState = 'authenticated'
     },
     applyLoginResponse(response: AuthLoginResponse): void {
-      if (this.currentUser?.principal_id !== response.user.user_id) useProjectStore().$reset()
+      const previous = this.currentUser
       this.accessToken = response.access_token
       this.refreshToken = response.refresh_token
       this.tokenExpiresAt = response.expires_at
       this.refreshExpiresAt = response.refresh_expires_at
-      this.currentUser = normalizeLoginUser(response.user)
+      const user = normalizeLoginUser(response.user)
+      if (!sameAccess(user, previous)) {
+        invalidateWorkbenchSnapshots()
+        useTaskStore().$reset()
+        this.accessRevision++
+      }
+      this.currentUser = user
+      if (user.principal_id !== previous?.principal_id
+        || !samePermissions(user.project_ids, previous.project_ids)
+        || !samePermissions(user.scopes, previous.scopes)) useProjectStore().$reset()
       usePreferencesStore().setStartupPrincipal(this.currentUser)
       this.credentialKind = 'session'
       writeStorageValue(SESSION_TOKEN_KEY, response.access_token, getRuntimeConfig().storage.sessionTokenStorage)
@@ -278,48 +344,62 @@ export const useSessionStore = defineStore('session', {
       if (this.refreshPromise) {
         return this.refreshPromise
       }
-      this.refreshPromise = this.performRefresh()
+      const pending = this.performRefresh()
+      this.refreshPromise = pending
       try {
-        return await this.refreshPromise
+        return await pending
       } finally {
-        this.refreshPromise = null
+        if (this.refreshPromise === pending) this.refreshPromise = null
       }
     },
     async performRefresh(): Promise<boolean> {
+      const refreshToken = this.refreshToken
+      const previousUser = this.currentUser
       try {
         const response = await apiRequest<AuthLoginResponse>('/auth/refresh', {
           method: 'POST',
           skipAuth: true,
-          body: { refresh_token: this.refreshToken },
+          body: { refresh_token: refreshToken },
         })
+        if (this.refreshToken !== refreshToken) return false
         this.applyLoginResponse(response)
+        const user = this.currentUser
+        if (previousUser && user && !sameAccess(user, previousUser)) {
+          void this.loadBootstrap({ includeDevices: false })
+            .then(() => {
+              if (this.accessToken === response.access_token) return useProjectStore().loadProjects()
+            })
+            .catch(() => undefined)
+        }
         return true
       } catch {
-        this.clearForAuthFailure()
+        if (this.refreshToken === refreshToken) this.clearForAuthFailure()
         return false
       }
     },
     async logout(): Promise<void> {
-      const shouldCallLogout = this.credentialKind === 'session' && Boolean(this.accessToken)
-      if (shouldCallLogout) {
+      const serverLogout = this.credentialKind === 'session' && this.accessToken
+        ? apiRequest<void>('/auth/logout', { method: 'POST', responseType: 'void', retryOnUnauthorized: false })
+        : null
+      this.clearCredentials()
+      setManualLoginRequired(true)
+      this.manualLoginRequired = true
+      this.isInitialized = true
+      this.loginState = 'manual-login-required'
+      if (serverLogout) {
         try {
-          await apiRequest<void>('/auth/logout', { method: 'POST', responseType: 'void', retryOnUnauthorized: false })
+          await serverLogout
         } catch (error) {
           if (!(error instanceof ApiError) || error.status !== 401) {
             this.lastAuthError = error instanceof Error ? error.message : translate('auth.logoutFailed')
           }
         }
       }
-      this.clearCredentials()
       try {
-        await this.loadBootstrap({ skipAuth: true })
+        if (!this.isAuthenticated) await this.loadBootstrap({ skipAuth: true })
       } catch {
         // 登出后刷新匿名 bootstrap 失败不影响本地凭据清理。
       }
-      setManualLoginRequired(true)
-      this.manualLoginRequired = true
-      this.isInitialized = true
-      this.loginState = 'manual-login-required'
     },
     clearForAuthFailure(): void {
       this.clearCredentials()
@@ -327,6 +407,16 @@ export const useSessionStore = defineStore('session', {
       this.loginState = 'manual-login-required'
     },
     clearCredentials(): void {
+      invalidateWorkbenchSnapshots()
+      useTaskStore().$reset()
+      this.accessRevision++
+      this.permissionsToken = null
+      this.permissionsCheckedAt = 0
+      this.permissionsPromise = null
+      this.refreshPromise = null
+      this.deviceBootstrapPromise = null
+      this.deviceBootstrapToken = null
+      this.deviceBootstrapRevision = -1
       useProjectStore().$reset()
       this.bootstrap = null
       usePreferencesStore().setStartupPrincipal(null)

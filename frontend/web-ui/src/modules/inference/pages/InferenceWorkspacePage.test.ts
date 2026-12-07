@@ -24,6 +24,7 @@ import {
 import InferenceWorkspacePage from './InferenceWorkspacePage.vue'
 
 vi.mock('@/modules/deployments/services/deployment.service', () => ({
+  getTaskDeployment: vi.fn().mockResolvedValue(null),
   listTaskDeployments: vi.fn(),
   runTaskDeploymentStatusAction: vi.fn(),
 }))
@@ -176,7 +177,7 @@ describe('InferenceWorkspacePage', () => {
     vi.mocked(listDirectInferenceRecords).mockResolvedValue([])
   })
 
-  async function mountPage() {
+  async function mountPage(path = '/inference') {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -184,7 +185,7 @@ describe('InferenceWorkspacePage', () => {
         { path: '/deployments', component: { template: '<div />' } },
       ],
     })
-    await router.push('/inference')
+    await router.push(path)
     await router.isReady()
     const wrapper = mount(InferenceWorkspacePage, {
       global: { plugins: [pinia, i18n, router] },
@@ -192,6 +193,59 @@ describe('InferenceWorkspacePage', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('keeps a cached empty workbench visible while revalidating and clears it on project change', async () => {
+    vi.mocked(listTaskDeployments).mockResolvedValue([])
+    const first = await mountPage()
+    first.unmount()
+    let finish!: (items: TaskDeploymentInstance[]) => void
+    vi.mocked(listTaskDeployments).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountPage()
+    expect(wrapper.find('.inf-viewer__empty').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
+    finish([])
+    await flushPromises()
+    let finishOther!: (items: TaskDeploymentInstance[]) => void
+    vi.mocked(listTaskDeployments).mockReturnValue(new Promise(resolve => { finishOther = resolve }))
+    useProjectStore(pinia).selectedProjectId = 'project-2'
+    await flushPromises()
+    expect(wrapper.find('.inf-viewer__empty').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(true)
+    finishOther([])
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('opens the tasks tab without loading deployment options or probing runtime status', async () => {
+    vi.mocked(listTaskDeployments).mockClear()
+    vi.mocked(runTaskDeploymentStatusAction).mockClear()
+    vi.mocked(listDirectInferenceRecords).mockResolvedValue([])
+    const wrapper = await mountPage('/inference?tab=tasks')
+    expect(wrapper.text()).toContain('推理任务')
+    expect(listTaskDeployments).not.toHaveBeenCalled()
+    expect(runTaskDeploymentStatusAction).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('renders the deployment selector while status is pending and discards the previous selection result', async () => {
+    let completeFirst!: (value: TaskDeploymentProcessStatus) => void
+    const firstStatus = new Promise<TaskDeploymentProcessStatus>(resolve => { completeFirst = resolve })
+    vi.mocked(runTaskDeploymentStatusAction).mockImplementation(async (_, id) =>
+      id === deployment.deployment_instance_id ? firstStatus : runningStatus,
+    )
+    const wrapper = await mountPage()
+    expect(wrapper.get('.inf-deploy-select__trigger').text()).toContain(deployment.display_name)
+    expect(wrapper.get('.inf-status-dot-label').text()).toBe('检查中')
+    await wrapper.get('.inf-deploy-select__trigger').trigger('click')
+    const option = [...document.body.querySelectorAll<HTMLButtonElement>('.inf-deploy-option')]
+      .find(button => button.textContent?.includes('yolox-m-barcodeqrcode'))!
+    option.click()
+    await flushPromises()
+    completeFirst({ ...runningStatus, process_state: 'stopped', observed_state: 'stopped' })
+    await flushPromises()
+    expect(wrapper.get('.inf-status-dot-label').text()).toBe('运行正常')
+    wrapper.unmount()
+  })
 
   it('shows a concise Chinese sync status without repeating the deployment summary', async () => {
     vi.mocked(runTaskDeploymentStatusAction).mockResolvedValue({
@@ -446,8 +500,10 @@ describe('InferenceWorkspacePage', () => {
     await flushPromises()
 
     await wrapper.find('[data-toggle-inspector]').trigger('click')
+    await vi.dynamicImportSettled()
     await flushPromises()
     const jsonTab = wrapper.findAll('.inf-inspector__tab').find((b) => b.text() === 'JSON')
+    expect(jsonTab).toBeDefined()
     await jsonTab?.trigger('click')
     await flushPromises()
 

@@ -23,7 +23,7 @@ describe('ProjectSwitcher', () => {
         { project_id: 'project-2', display_name: '检测项目', description: '' },
       ],
     })
-    const selectProject = vi.spyOn(projectStore, 'selectProject').mockResolvedValue()
+    const selectProject = vi.spyOn(projectStore, 'selectProject')
     const wrapper = mount(ProjectSwitcher, {
       global: { plugins: [pinia, i18n] },
     })

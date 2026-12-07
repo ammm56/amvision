@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="!task && loading" />
   <section class="page-stack evaluation-detail model-workspace">
     <DetectionEvaluationSampleViewer v-if="sample && report" :task-id="taskId" :sample="sample" :objects="activeExample ? sampleBoxes(sample, activeExample.issue) : sampleBoxes(sample)"
       :position="activeExample ? exampleRows.indexOf(activeExample) + 1 : sampleOffset + samples.findIndex(item => item.image_index === sample?.image_index) + 1"
@@ -7,6 +6,7 @@
       :split="report.split_name" :score-threshold="report.score_threshold" :diagnostics-available="!!activeExample || diagnosticsAvailable === true"
       :navigating="sampleLoading" :navigation-error="sampleError" :zh="zh" @close="closeSample" @navigate="navigateSample" />
     <template v-else>
+    <PageLoading v-if="!task && loading" />
     <DetectionEvaluationRunStatus v-if="task && (active || task.state === 'cancelled')" :key="task.task_id" :task="task" :zh="zh"
       :can-retry="canRetryEvaluation" :can-cancel="canWrite" :refreshing="loading" :error="cancelError || error" :dataset-version-name="datasetVersionName" @refresh="load" @cancel="confirmCancel = true" />
     <template v-else>

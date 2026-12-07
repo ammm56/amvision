@@ -35,6 +35,7 @@ export function useTaskEvents(
         if (!isCurrent()) return
         if (message.payload.task_id !== taskId) return
         if (!message.event_type.endsWith('.connected') && !message.event_type.endsWith('.heartbeat')) {
+          invalidateWorkbenchSnapshots('tasks', 'models')
           onTaskEvent({
             ...(message.payload as Record<string, unknown>),
             event_type: message.event_type,
@@ -66,3 +67,4 @@ export function useTaskEvents(
 
   return { streamState, start, stop }
 }
+import { invalidateWorkbenchSnapshots } from '@/shared/api/workbench-snapshot'

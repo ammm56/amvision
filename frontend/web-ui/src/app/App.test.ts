@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { i18n } from '@/platform/i18n'
@@ -24,7 +25,7 @@ it('shows the first page after startup and reserves skeletons for in-app page ch
   await router.push('/')
   const wrapper = mount(App, {
     global: {
-      plugins: [i18n, router],
+      plugins: [i18n, router, createPinia()],
       stubs: { ToastHost: true },
     },
   })
@@ -42,7 +43,44 @@ it('shows the first page after startup and reserves skeletons for in-app page ch
 
     await router.push('/next')
     await flushPromises()
+    expect(wrapper.find('.page-loading__skeleton').exists()).toBe(false)
+    await vi.waitFor(() => expect(wrapper.find('.page-loading__skeleton').exists()).toBe(true))
     expect(wrapper.find('.page-loading__skeleton').exists()).toBe(true)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it.each([false, true])('keeps the current page visible while loading code (skip progress %s)', async skipRouteProgress => {
+  const firstPage = defineComponent(() => () => h('p', 'First page'))
+  const nextPage = defineComponent(() => () => h('p', 'Next page'))
+  let resolveSlow!: (component: typeof nextPage) => void
+  const slowPage = new Promise<typeof nextPage>(resolve => { resolveSlow = resolve })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/first', component: firstPage },
+      { path: '/slow', component: () => slowPage, meta: { skipRouteProgress } },
+      { path: '/next', component: nextPage },
+    ],
+  })
+  await router.push('/first')
+  const wrapper = mount(App, { global: { plugins: [i18n, router, createPinia()], stubs: { ToastHost: true } } })
+  try {
+    const pending = router.push('/slow')
+    if (skipRouteProgress) {
+      await new Promise(resolve => setTimeout(resolve, 175))
+      expect(wrapper.find('.route-progress').exists()).toBe(false)
+    } else {
+      await vi.waitFor(() => expect(wrapper.find('.route-progress').exists()).toBe(true))
+    }
+    expect(wrapper.text()).toContain('First page')
+    await router.push('/next')
+    resolveSlow(nextPage)
+    await pending
+    await flushPromises()
+    expect(wrapper.text()).toContain('Next page')
+    expect(wrapper.find('.route-progress').exists()).toBe(false)
   } finally {
     wrapper.unmount()
   }

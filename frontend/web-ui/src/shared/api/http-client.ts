@@ -1,5 +1,6 @@
 import { buildBearerAuthHeader } from './auth-header'
 import { ApiError } from './error'
+import { invalidateWorkbenchSnapshots } from './workbench-snapshot'
 import { translate } from '@/platform/i18n'
 import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
 
@@ -30,6 +31,7 @@ interface HttpClientHooks {
   getAccessToken: () => string | null
   refreshAccessToken: () => Promise<boolean>
   onUnauthorized: () => void
+  onForbidden?: () => void
 }
 
 let hooks: HttpClientHooks = {
@@ -55,6 +57,13 @@ function buildUrl(path: string, query?: ApiRequestOptions['query']): string {
     }
   }
   return url.toString()
+}
+
+function recheckForbidden(response: Response, path: string, token: string | null): void {
+  if (response.status === 403 && token && token === hooks.getAccessToken() && !/^\/?(?:auth\/|system\/(?:me|bootstrap)$)/.test(path)) {
+    invalidateWorkbenchSnapshots()
+    hooks.onForbidden?.()
+  }
 }
 
 function isPlainJsonBody(body: unknown): body is object {
@@ -113,10 +122,11 @@ export async function uploadForm<T>(
   onProgress: (fraction: number) => void, retryAuth = true,
 ): Promise<T> {
   signal.throwIfAborted()
+  const token = hooks.getAccessToken()
   const response = await new Promise<Response>((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.open('POST', buildUrl(path))
-    for (const [key, value] of Object.entries(buildBearerAuthHeader(hooks.getAccessToken()))) {
+    for (const [key, value] of Object.entries(buildBearerAuthHeader(token))) {
       request.setRequestHeader(key, value)
     }
     request.upload.onprogress = event => {
@@ -133,10 +143,12 @@ export async function uploadForm<T>(
     }))
     request.send(form)
   })
-  if (response.status === 401 && retryAuth) {
+  if (response.status === 401 && retryAuth && token === hooks.getAccessToken()) {
     if (await hooks.refreshAccessToken()) return uploadForm<T>(path, form, signal, onProgress, false)
-    hooks.onUnauthorized()
+    if (token === hooks.getAccessToken()) hooks.onUnauthorized()
   }
+  recheckForbidden(response, path, token)
+  if (response.ok) invalidateWorkbenchSnapshots()
   return handleResponse<T>(response, 'json')
 }
 
@@ -154,8 +166,9 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     ...requestInit
   } = options
   const headers = new Headers(requestInit.headers)
+  const token = skipAuth ? null : hooks.getAccessToken()
   if (!skipAuth) {
-    for (const [key, value] of Object.entries(buildBearerAuthHeader(hooks.getAccessToken()))) {
+    for (const [key, value] of Object.entries(buildBearerAuthHeader(token))) {
       headers.set(key, value)
     }
   }
@@ -180,14 +193,16 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     { retryTransientRead, transientRetryCount, transientRetryBaseDelayMs },
   )
 
-  if (response.status === 401 && !skipAuth && retryOnUnauthorized) {
+  if (response.status === 401 && !skipAuth && retryOnUnauthorized && token === hooks.getAccessToken()) {
     const refreshed = await hooks.refreshAccessToken()
     if (refreshed) {
       return apiRequest<T>(path, { ...options, retryOnUnauthorized: false })
     }
-    hooks.onUnauthorized()
+    if (token === hooks.getAccessToken()) hooks.onUnauthorized()
   }
 
+  recheckForbidden(response, path, token)
+  if (response.ok && !isReadMethod(requestInit.method) && !skipAuth) invalidateWorkbenchSnapshots()
   return handleResponse<T>(response, responseType, acceptStatus)
 }
 
@@ -207,8 +222,9 @@ export async function apiRequestWithHeaders<T>(
     ...requestInit
   } = options
   const headers = new Headers(requestInit.headers)
+  const token = skipAuth ? null : hooks.getAccessToken()
   if (!skipAuth) {
-    for (const [key, value] of Object.entries(buildBearerAuthHeader(hooks.getAccessToken()))) {
+    for (const [key, value] of Object.entries(buildBearerAuthHeader(token))) {
       headers.set(key, value)
     }
   }
@@ -233,6 +249,8 @@ export async function apiRequestWithHeaders<T>(
     },
     { retryTransientRead, transientRetryCount, transientRetryBaseDelayMs },
   )
+  recheckForbidden(response, path, token)
+  if (response.ok && !isReadMethod(requestInit.method) && !skipAuth) invalidateWorkbenchSnapshots()
   const payload = await handleResponse<T>(response, responseType, acceptStatus)
   return { payload, headers: response.headers }
 }

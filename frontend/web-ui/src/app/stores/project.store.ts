@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 
 import { useSessionStore } from './session.store'
 import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
-import type { ProjectCatalogItem, ProjectSummary } from '@/shared/contracts'
+import type { CurrentUser, ProjectCatalogItem, ProjectSummary } from '@/shared/contracts'
 import { bootstrapProject, getProject, getProjectSummary, listProjects, type ProjectBootstrapInput } from '@/modules/projects/services/project.service'
 import { ApiError } from '@/shared/api/error'
 import { translate } from '@/platform/i18n'
@@ -13,8 +13,7 @@ interface LoadProjectsOptions {
 }
 
 /** 同一账号的范围或操作权限也可能变化；旧请求不得恢复已经失效的项目缓存。 */
-function readProjectAccessKey(): string {
-  const user = useSessionStore().currentUser
+function readProjectAccessKey(user: CurrentUser | null | undefined = useSessionStore().currentUser): string {
   return JSON.stringify([user?.principal_id, user?.project_ids, user?.scopes, user?.allowed_pages])
 }
 
@@ -23,6 +22,7 @@ export const useProjectStore = defineStore('project', {
     projects: [] as ProjectCatalogItem[],
     selectedProjectId: getRuntimeConfig().defaultProjectId,
     selectedSummary: null as ProjectSummary | null,
+    directoryLoaded: false,
     loading: false,
     error: null as string | null,
   }),
@@ -30,14 +30,29 @@ export const useProjectStore = defineStore('project', {
     selectedProject: (state) => state.projects.find((project) => project.project_id === state.selectedProjectId) ?? null,
   },
   actions: {
+    initializeFromBootstrap(): boolean {
+      const { bootstrap, currentUser } = useSessionStore()
+      if (!bootstrap?.current_user || !currentUser || readProjectAccessKey(bootstrap.current_user) !== readProjectAccessKey(currentUser)) return false
+      // 使用与项目列表相同的默认排序，优先保留有效的当前项目。
+      this.projects = [...bootstrap.visible_projects].sort((left, right) =>
+        (right.updated_at ?? '').localeCompare(left.updated_at ?? '') || right.project_id.localeCompare(left.project_id))
+      if (!this.selectedProject) {
+        this.selectedProjectId = this.projects.find(project => project.project_id === getRuntimeConfig().defaultProjectId)?.project_id
+          ?? this.projects[0]?.project_id ?? ''
+      }
+      this.selectedSummary = null
+      this.directoryLoaded = true
+      return true
+    },
     async loadProjects(options: LoadProjectsOptions = {}): Promise<void> {
       const accessKey = readProjectAccessKey()
       this.loading = true
       this.error = null
       try {
         const session = useSessionStore()
-        if (!['datasets:read', 'models:read', 'workflows:read', 'tasks:read', 'datasets:write', 'workflows:write'].some(scope => session.hasScopes([scope]))) {
+        if (!['annotations:read', 'datasets:read', 'models:read', 'workflows:read', 'tasks:read', 'datasets:write', 'workflows:write'].some(scope => session.hasScopes([scope]))) {
           this.projects = session.bootstrap?.visible_projects ?? []
+          this.directoryLoaded = true
           this.selectedSummary = null
           if (!this.projects.some((p) => p.project_id === this.selectedProjectId)) this.selectedProjectId = this.projects[0]?.project_id ?? ''
           return
@@ -58,6 +73,7 @@ export const useProjectStore = defineStore('project', {
         }
         if (readProjectAccessKey() !== accessKey) return
         this.projects = response.items
+        this.directoryLoaded = true
         if (!this.projects.some((project) => project.project_id === this.selectedProjectId)) {
           const defaultProjectId = getRuntimeConfig().defaultProjectId
           this.selectedProjectId = this.projects.find((project) => project.project_id === defaultProjectId)?.project_id
@@ -90,10 +106,9 @@ export const useProjectStore = defineStore('project', {
       const summary = await getProjectSummary(projectId)
       if (readProjectAccessKey() === accessKey && this.selectedProjectId === projectId) this.selectedSummary = summary
     },
-    async selectProject(projectId: string): Promise<void> {
+    selectProject(projectId: string): void {
       this.selectedProjectId = projectId
       this.selectedSummary = null
-      await this.loadSummary(projectId)
     },
     async bootstrapDefaultProject(): Promise<void> {
       await bootstrapProject({ project_id: getRuntimeConfig().defaultProjectId, display_name: translate('projects.defaultDisplayName') })
@@ -104,7 +119,7 @@ export const useProjectStore = defineStore('project', {
       const project = await bootstrapProject(input)
       await this.loadProjects()
       await useSessionStore().loadBootstrap({ includeDevices: false }).catch(() => undefined)
-      await this.selectProject(project.project_id)
+      this.selectProject(project.project_id)
     },
   },
 })

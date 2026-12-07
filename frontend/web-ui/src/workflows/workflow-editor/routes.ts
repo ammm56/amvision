@@ -40,12 +40,12 @@ export const workflowEditorRoutes: RouteRecordRaw[] = [
   {
     path: '/workflows/graph/new',
     component: WorkflowEditorPage,
-    meta: { requiredScopes: ['workflows:write'], graphWorkbench: true },
+    meta: { requiredScopes: ['workflows:write'], graphWorkbench: true, skipRouteProgress: true },
   },
   {
     path: '/workflows/graph/apps/:applicationId',
     component: WorkflowEditorPage,
-    meta: { requiredScopes: ['workflows:read'], graphWorkbench: true },
+    meta: { requiredScopes: ['workflows:read'], graphWorkbench: true, skipRouteProgress: true },
   },
   {
     path: '/workflows/apps/:applicationId/edit',

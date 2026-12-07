@@ -113,7 +113,7 @@ export type ProjectSource = 'configured' | 'local_disk'
 
 export interface ProjectCatalogItem {
   resource_errors?: string[]
-  resource_counts?: Partial<Record<'datasets' | 'models' | 'apps' | 'deployments', number | null>>
+  resource_counts?: Partial<Record<'annotations' | 'datasets' | 'models' | 'apps' | 'deployments', number | null>>
   project_id: string
   display_name?: string | null
   description?: string | null

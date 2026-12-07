@@ -32,7 +32,6 @@ const projectOptions = computed(() => {
 
 function selectProject(value: SelectValue): void {
   if (typeof value !== 'string') return
-  projectStore.selectedProjectId = value
   projectStore.selectProject(value)
 }
 </script>

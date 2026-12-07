@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && !snapshot" />
   <section class="runtime-monitor">
     <header class="runtime-monitor__toolbar">
       <strong>{{ snapshot?.display_name || t('workflowEditor.runtimePreview.title') }}</strong>
@@ -12,6 +11,7 @@
         <Button v-if="snapshot" variant="secondary" @click="router.push(`/workflows/apps/${snapshot.application_id}`)">{{ t('workflowEditor.runtimePreview.back') }}</Button>
       </div>
     </header>
+    <PageLoading v-if="loading && !snapshot" />
     <p v-if="error" role="alert" class="runtime-monitor__error">{{ error }}</p>
     <p v-if="nodeDefinitionWarning" class="runtime-monitor__warning">{{ nodeDefinitionWarning }}</p>
     <WorkflowRuntimeCanvas v-if="snapshot" :template="snapshot.template" :application="snapshot.application" :definitions="definitions" :zoom="zoom"

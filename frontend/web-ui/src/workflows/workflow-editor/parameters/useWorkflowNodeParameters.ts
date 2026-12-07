@@ -1,4 +1,4 @@
-import type { Ref } from 'vue'
+import { reactive, type Ref } from 'vue'
 
 import { translate } from '@/platform/i18n'
 import { parseWorkflowNumericDisplayValue, readWorkflowNumericDisplayDivisor } from './numeric-parameter-input'
@@ -120,27 +120,21 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
 
   function readNodeParameterJsonTextValue(node: NodeView, field: NodeParameterUiField): string {
     const draftKey = buildComplexParameterDraftKey(node, field)
-    if (!(draftKey in options.complexParameterDrafts.value)) {
-      const value = readNodeParameterValue(node, field)
-      options.complexParameterDrafts.value = {
-        ...options.complexParameterDrafts.value,
-        [draftKey]: value === '' || value === undefined ? '' : formatWorkflowJson(value),
-      }
-    }
-    return options.complexParameterDrafts.value[draftKey] ?? ''
+    // 显示阶段只读取当前字段，避免创建草稿触发其他节点再次计算。
+    const draft = options.complexParameterDrafts.value[draftKey]
+    if (draft !== undefined) return draft
+    const value = readNodeParameterValue(node, field)
+    return value === '' || value === undefined ? '' : formatWorkflowJson(value)
   }
 
-  const editedJsonDraftKeys = new Set<string>()
+  const editedJsonDraftKeys = reactive(new Set<string>())
 
   function updateNodeParameterJsonDraft(node: NodeView, field: NodeParameterUiField, event: Event): void {
     const target = event.target
     if (!(target instanceof HTMLTextAreaElement)) return
     const draftKey = buildComplexParameterDraftKey(node, field)
     editedJsonDraftKeys.add(draftKey)
-    options.complexParameterDrafts.value = {
-      ...options.complexParameterDrafts.value,
-      [draftKey]: target.value,
-    }
+    options.complexParameterDrafts.value[draftKey] = target.value
   }
 
   function commitNodeParameterJsonDraft(node: NodeView, field: NodeParameterUiField, event: Event): void {
@@ -157,7 +151,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
         return
       }
       updateNodeParameter(node, field, undefined)
-      options.complexParameterDrafts.value = { ...options.complexParameterDrafts.value, [draftKey]: '' }
+      options.complexParameterDrafts.value[draftKey] = ''
       options.setErrorMessage(null)
       return
     }
@@ -170,10 +164,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
         throw new Error(translate('workflowEditor.feedback.parameterTypeRequired', { type: expectedType }))
       }
       updateNodeParameter(node, field, parsedValue)
-      options.complexParameterDrafts.value = {
-        ...options.complexParameterDrafts.value,
-        [draftKey]: formatWorkflowJson(parsedValue),
-      }
+      options.complexParameterDrafts.value[draftKey] = formatWorkflowJson(parsedValue)
       options.setErrorMessage(null)
     } catch (error) {
       const detail = error instanceof Error && error.message ? `：${error.message}` : ''
@@ -189,7 +180,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
     return Object.keys(options.complexParameterDrafts.value).some(key => editedJsonDraftKeys.has(key))
   }
 
-  /** 文档被整体替换时同时清理显示草稿和编辑标记，避免相同节点 id 继承旧状态。 */
+  /** 文档被整体替换时同时清理草稿和编辑标记，避免相同节点 id 继承旧状态。 */
   function resetNodeParameterJsonDrafts(): void {
     options.complexParameterDrafts.value = {}
     editedJsonDraftKeys.clear()
@@ -220,10 +211,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
     for (const item of updates) {
       updateNodeParameter(item.node, item.field, item.value)
       const key = buildComplexParameterDraftKey(item.node, item.field)
-      options.complexParameterDrafts.value = {
-        ...options.complexParameterDrafts.value,
-        [key]: item.value === undefined ? '' : formatWorkflowJson(item.value),
-      }
+      options.complexParameterDrafts.value[key] = item.value === undefined ? '' : formatWorkflowJson(item.value)
     }
     return true
   }
@@ -241,9 +229,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
       if (Array.isArray(cleared)) for (const key of cleared) if (typeof key === 'string') {
         delete nextParameters[key]
         const draftKey = `${node.node.node_id}:${key}`
-        const nextDrafts = { ...options.complexParameterDrafts.value }
-        delete nextDrafts[draftKey]
-        options.complexParameterDrafts.value = nextDrafts
+        delete options.complexParameterDrafts.value[draftKey]
         editedJsonDraftKeys.delete(draftKey)
       }
     }
@@ -269,9 +255,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
         if (!(parameterName in nextParameters)) continue
         delete nextParameters[parameterName]
         if (draftKey in options.complexParameterDrafts.value) {
-          const nextDrafts = { ...options.complexParameterDrafts.value }
-          delete nextDrafts[draftKey]
-          options.complexParameterDrafts.value = nextDrafts
+          delete options.complexParameterDrafts.value[draftKey]
         }
         editedJsonDraftKeys.delete(draftKey)
         changed = true
@@ -279,10 +263,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
       }
       nextParameters[parameterName] = cloneWorkflowJsonValue(value)
       if (draftKey in options.complexParameterDrafts.value) {
-        options.complexParameterDrafts.value = {
-          ...options.complexParameterDrafts.value,
-          [draftKey]: formatWorkflowJson(value),
-        }
+        options.complexParameterDrafts.value[draftKey] = formatWorkflowJson(value)
       }
       editedJsonDraftKeys.delete(draftKey)
       changed = true

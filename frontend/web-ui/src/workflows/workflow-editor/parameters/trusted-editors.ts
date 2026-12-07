@@ -1,27 +1,28 @@
 /** 随前端发行的显式注册表；manifest 不能注入任意浏览器代码。 */
-import PinLayoutEditor from '../../../../../../custom_nodes/connector_nodes/frontend/PinLayoutEditor.vue'
-import MeasurementEditor from '../../../../../../custom_nodes/connector_nodes/frontend/MeasurementEditor.vue'
-import WorkflowCalibrationPointsEditor from '../components/WorkflowCalibrationPointsEditor.vue'
-import WorkflowLimitRulesEditor from '../components/WorkflowLimitRulesEditor.vue'
-import type { Component } from 'vue'
-import RoiEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/RoiEditor.vue'
-import GeometrySettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/GeometrySettingsEditor.vue'
-import MeasurementSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/MeasurementSettingsEditor.vue'
-import BoundarySettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/BoundarySettingsEditor.vue'
-import DimensionSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/DimensionSettingsEditor.vue'
-import RelationSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/RelationSettingsEditor.vue'
-import DeviationSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/DeviationSettingsEditor.vue'
-import DenoiseSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/DenoiseSettingsEditor.vue'
-import ResampleSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/ResampleSettingsEditor.vue'
-import NormalsSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/NormalsSettingsEditor.vue'
-import PoseSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/PoseSettingsEditor.vue'
-import RegistrationSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/RegistrationSettingsEditor.vue'
-import RasterSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/RasterSettingsEditor.vue'
-import ProfileSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/ProfileSettingsEditor.vue'
-import HeightMapSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/HeightMapSettingsEditor.vue'
-import CloudFileSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudFileSettingsEditor.vue'
-import PlaneSupportEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/PlaneSupportEditor.vue'
-import CloudDataSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudDataSettingsEditor.vue'
+import { defineAsyncComponent, type Component } from 'vue'
+
+const PinLayoutEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/connector_nodes/frontend/PinLayoutEditor.vue'))
+const MeasurementEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/connector_nodes/frontend/MeasurementEditor.vue'))
+const WorkflowCalibrationPointsEditor = defineAsyncComponent(() => import('../components/WorkflowCalibrationPointsEditor.vue'))
+const WorkflowLimitRulesEditor = defineAsyncComponent(() => import('../components/WorkflowLimitRulesEditor.vue'))
+const RoiEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/RoiEditor.vue'))
+const GeometrySettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/GeometrySettingsEditor.vue'))
+const MeasurementSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/MeasurementSettingsEditor.vue'))
+const BoundarySettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/BoundarySettingsEditor.vue'))
+const DimensionSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/DimensionSettingsEditor.vue'))
+const RelationSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/RelationSettingsEditor.vue'))
+const DeviationSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/DeviationSettingsEditor.vue'))
+const DenoiseSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/DenoiseSettingsEditor.vue'))
+const ResampleSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/ResampleSettingsEditor.vue'))
+const NormalsSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/NormalsSettingsEditor.vue'))
+const PoseSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/PoseSettingsEditor.vue'))
+const RegistrationSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/RegistrationSettingsEditor.vue'))
+const RasterSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/RasterSettingsEditor.vue'))
+const ProfileSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/ProfileSettingsEditor.vue'))
+const HeightMapSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/HeightMapSettingsEditor.vue'))
+const CloudFileSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudFileSettingsEditor.vue'))
+const PlaneSupportEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/PlaneSupportEditor.vue'))
+const CloudDataSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudDataSettingsEditor.vue'))
 
 const editors: Record<string, Component> = { 'core.rule.check-limits:rules':WorkflowLimitRulesEditor, 'custom.connector.pin-array-locate:layout': PinLayoutEditor, 'custom.connector.measure:items': MeasurementEditor,
   'custom.opencv.planar-calibrate:control_points':WorkflowCalibrationPointsEditor, 'custom.opencv.planar-calibrate:validation_points':WorkflowCalibrationPointsEditor }

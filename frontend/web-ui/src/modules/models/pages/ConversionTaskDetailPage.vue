@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="!task && loading" />
   <section class="page-stack conversion-detail model-workspace">
     <PageHeader :title="detailTitle">
       <template #heading>
@@ -38,6 +37,7 @@
         <ResourceMenu v-if="task" size="md" :label="label('更多操作', 'More actions')" :items="terminalActions" @action="runTerminalAction" />
       </template>
     </PageHeader>
+    <PageLoading v-if="!task && loading" />
 
     <InlineError v-if="!failureDetails" :message="reportError" />
     <InlineError :message="errorMessage" />

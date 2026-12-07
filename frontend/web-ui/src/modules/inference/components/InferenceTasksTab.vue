@@ -23,7 +23,7 @@
         @update:model-value="selectStatusFilter"
       />
 
-      <Button variant="secondary" :loading="loading" @click="loadAll">
+      <Button variant="secondary" :loading="loading" @click="loadAll()">
         <RefreshCw v-if="!loading" :size="14" />
         刷新
       </Button>
@@ -31,7 +31,8 @@
 
     <InlineError :message="errorMessage" />
 
-    <div class="paged-list">
+    <PageLoading v-if="loading && !loaded" />
+    <div v-else class="paged-list">
       <div class="inf-tasks-table-wrap paginated-table">
         <table class="inf-tasks-table">
           <colgroup>
@@ -213,9 +214,11 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { AlertCircle, AlertTriangle, FileText, RefreshCw, X } from '@lucide/vue'
 
-import type { ModelTaskType, TaskDeploymentInstance } from '@/modules/deployments/services/deployment.service'
+import { getTaskDeployment, type ModelTaskType, type TaskDeploymentInstance } from '@/modules/deployments/services/deployment.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { getErrorMessage } from '@/shared/api/error'
 import Button from '@/shared/ui/components/Button.vue'
@@ -275,6 +278,11 @@ const emit = defineEmits<{
 }>()
 
 const loading = ref(false)
+const loaded = ref(false)
+let listRequest = 0
+let listController: AbortController | undefined
+let disposed = false
+let projectRevision = 0
 const actionBusy = ref(false)
 const errorMessage = ref<string | null>(null)
 const searchQuery = ref('')
@@ -286,6 +294,7 @@ const pageSize = ref(20)
 const batchTasks = ref<BatchInferenceTask[]>([])
 const asyncTasks = ref<Array<TaskInferenceTaskSummary & { task_type: ModelTaskType }>>([])
 const directRecords = ref<DirectInferenceRecordSummary[]>([])
+const resolvedNames = ref(new Map<string, string>())
 
 const pendingCancelRow = ref<UnifiedTaskRow | null>(null)
 const pendingDeleteRow = ref<UnifiedTaskRow | null>(null)
@@ -311,7 +320,7 @@ const statusFilterOptions = [
 
 
 const deploymentNameMap = computed(() => {
-  const map = new Map<string, string>()
+  const map = new Map(resolvedNames.value)
   for (const dep of props.deployments) {
     map.set(dep.deployment_instance_id, dep.display_name || dep.deployment_instance_id)
   }
@@ -427,10 +436,44 @@ const hasActiveTasks = computed(() =>
 watch(
   () => props.projectId,
   () => {
+    projectRevision++
+    listRequest++
+    listController?.abort()
+    listController = undefined
+    syncPolling(false)
+    loading.value = false
+    pendingCancelRow.value = null
+    pendingDeleteRow.value = null
+    actionBusy.value = false
+    errorMessage.value = null
     offset.value = 0
+    loaded.value = false
+    resolvedNames.value = new Map()
+    batchTasks.value = []
+    directRecords.value = []
+    asyncTasks.value = []
     void loadAll()
   },
+  { flush: 'sync' },
 )
+
+watch([batchTasks, directRecords, asyncTasks], async (_, __, onCleanup) => {
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  const candidates = [
+    ...asyncTasks.value,
+    ...batchTasks.value.filter(task => !task.deployment_display_name),
+    ...directRecords.value.filter(record => !record.deployment_display_name),
+  ]
+  const missing = new Map(candidates.map(item => [item.deployment_instance_id, item.task_type]))
+  for (const [id, taskType] of missing) {
+    if (request.signal.aborted) return
+    if (deploymentNameMap.value.has(id)) continue
+    const deployment = await getTaskDeployment(taskType, id, request.signal).catch(() => null)
+    if (request.signal.aborted) return
+    if (deployment) resolvedNames.value.set(id, deployment.display_name || id)
+  }
+})
 
 watch(hasActiveTasks, (active) => {
   syncPolling(active)
@@ -441,7 +484,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (pollTimer) window.clearInterval(pollTimer)
+  disposed = true
+  projectRevision++
+  listRequest++
+  listController?.abort()
+  listController = undefined
+  syncPolling(false)
 })
 
 function syncPolling(active: boolean): void {
@@ -449,7 +497,7 @@ function syncPolling(active: boolean): void {
     window.clearInterval(pollTimer)
     pollTimer = undefined
   }
-  if (active) {
+  if (active && !disposed) {
     pollTimer = window.setInterval(() => {
       void loadAll(true)
     }, 3000)
@@ -457,28 +505,46 @@ function syncPolling(active: boolean): void {
 }
 
 async function loadAll(silent = false): Promise<void> {
-  if (!props.projectId) return
+  const projectId = props.projectId
+  if (disposed || !projectId) return
+  if (silent && listController) return
+  listController?.abort()
+  const controller = new AbortController()
+  listController = controller
+  const request = ++listRequest
+  const isCurrent = () => !disposed && !controller.signal.aborted
+    && props.projectId === projectId && request === listRequest
   if (!silent) loading.value = true
   errorMessage.value = null
-  try {
-    const [batches, direct, asyncGroups] = await Promise.all([
-      listBatchInferenceTasks({ projectId: props.projectId, limit: 100 }),
-      listDirectInferenceRecords({ projectId: props.projectId, limit: 100 }),
-      Promise.all(
-        SUPPORTED_INFERENCE_TASK_TYPES.map((taskType) =>
-          listTaskInferenceTasks({ taskType, projectId: props.projectId, limit: 40 })
-            .then((items) => items.map((item) => ({ ...item, task_type: taskType })))
-            .catch(() => [] as Array<TaskInferenceTaskSummary & { task_type: ModelTaskType }>),
-        ),
-      ),
-    ])
+  const fetchLists = (signal: AbortSignal) => Promise.all([
+    listBatchInferenceTasks({ projectId, limit: 100, signal }),
+    listDirectInferenceRecords({ projectId, limit: 100, signal }),
+    Promise.allSettled(SUPPORTED_INFERENCE_TASK_TYPES.map(async taskType => {
+      const items = await listTaskInferenceTasks({ taskType, projectId, limit: 40, signal })
+      return items.map(item => ({ ...item, task_type: taskType }))
+    })),
+  ])
+  const apply = ([batches, direct, asyncGroups]: Awaited<ReturnType<typeof fetchLists>>) => {
     batchTasks.value = batches
     directRecords.value = direct
-    asyncTasks.value = asyncGroups.flat()
+    asyncTasks.value = asyncGroups.flatMap(group => group.status === 'fulfilled' ? group.value : [])
+    loaded.value = true
+  }
+  try {
+    const data = await revalidateWorkbenchList(
+      ['inference-tasks', projectId],
+      fetchLists,
+      cached => { if (!silent && !loaded.value) apply(cached) },
+      isCurrent,
+      ([, , groups]) => groups.every(group => group.status === 'fulfilled'),
+      { share: true, signal: controller.signal },
+    )
+    if (isCurrent()) apply(data)
   } catch (err) {
-    if (!silent) errorMessage.value = getErrorMessage(err)
+    if (!silent && isCurrent()) errorMessage.value = getErrorMessage(err)
   } finally {
-    if (!silent) loading.value = false
+    if (!silent && isCurrent()) loading.value = false
+    if (listController === controller) listController = undefined
   }
 }
 
@@ -520,37 +586,44 @@ function inspectRow(row: UnifiedTaskRow): void {
 
 async function confirmCancelTask(): Promise<void> {
   if (!pendingCancelRow.value) return
+  const revision = projectRevision
+  const isCurrent = () => !disposed && revision === projectRevision
   actionBusy.value = true
   errorMessage.value = null
   try {
     await cancelBatchInferenceTask(pendingCancelRow.value.id)
+    if (!isCurrent()) return
     pendingCancelRow.value = null
     await loadAll()
   } catch (err) {
-    errorMessage.value = getErrorMessage(err)
+    if (isCurrent()) errorMessage.value = getErrorMessage(err)
   } finally {
-    actionBusy.value = false
+    if (isCurrent()) actionBusy.value = false
   }
 }
 
 async function confirmDeleteTask(): Promise<void> {
   if (!pendingDeleteRow.value) return
+  const revision = projectRevision
+  const isCurrent = () => !disposed && revision === projectRevision
   actionBusy.value = true
   errorMessage.value = null
   const target = pendingDeleteRow.value
   try {
     if (target.kind === 'batch') {
       await deleteBatchInferenceTask(target.id)
+      if (!isCurrent()) return
       batchTasks.value = batchTasks.value.filter((item) => item.batch_task_id !== target.id)
     } else if (target.kind === 'direct') {
       await deleteDirectInferenceRecord(target.id)
+      if (!isCurrent()) return
       directRecords.value = directRecords.value.filter((item) => item.record_id !== target.id)
     }
     pendingDeleteRow.value = null
   } catch (err) {
-    errorMessage.value = getErrorMessage(err)
+    if (isCurrent()) errorMessage.value = getErrorMessage(err)
   } finally {
-    actionBusy.value = false
+    if (isCurrent()) actionBusy.value = false
   }
 }
 

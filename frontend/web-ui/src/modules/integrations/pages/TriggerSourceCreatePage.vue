@@ -1,10 +1,10 @@
 <template>
-  <PageLoading v-if="loading && (editing ? !original : !capabilities)" />
   <section class="trigger-wizard" :class="{ 'trigger-wizard--edit': editing }" :aria-label="editing ? e('title') : w('title')" @input="draftChanged = true">
     <header class="trigger-wizard__header">
       <Button size="sm" variant="ghost" :disabled="saving" @click="leave"><ChevronLeft :size="16" />{{ t('triggerSources.workspace.backToList') }}</Button>
       <h1>{{ editing ? e('title') : w('title') }}</h1>
     </header>
+    <PageLoading v-if="loading && (editing ? !original : !capabilities)" />
 
     <ol v-if="!editing" class="trigger-wizard__steps" :aria-label="w('title')">
       <li v-for="(stage, index) in stages" :key="stage" :class="{ 'is-current': step === index, 'is-complete': step > index || saved }" :aria-current="step === index ? 'step' : undefined">

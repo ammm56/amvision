@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="!showCreate && loading && !listCheckedAt" />
   <TriggerSourceCreatePage
     v-if="showCreate"
     :key="editId || 'create'"
@@ -36,7 +35,8 @@
     <InlineError :message="listStale ? null : errorMessage" />
     <InlineMessage v-if="successMessage" tone="success" :message="successMessage" />
 
-    <div class="paged-list">
+    <PageLoading v-if="loading && !listCheckedAt" />
+    <div v-else class="paged-list">
       <ResourceTable v-if="sources.length" class="paginated-table" :label="t('triggerSources.title')" :aria-busy="loading">
         <thead>
           <tr>
@@ -131,6 +131,7 @@
 </template>
 
 <script setup lang='ts'>
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
@@ -320,11 +321,22 @@ async function loadList(offset = 0): Promise<void> {
   loading.value = true
   errorMessage.value = null
   try {
-    const result = await listWorkflowTriggerSources({
+    const params = {
       projectId: project, offset, limit, search: searchQuery.value.trim(), triggerKind: String(kind.value || ''),
       observedState: String(state.value || ''), includeReferences: false, liveTriggerTimes: true,
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
-    })
+    }
+    const result = await revalidateWorkbenchList(
+      ['trigger-sources', params],
+      signal => listWorkflowTriggerSources({ ...params, signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) }),
+      cached => {
+        sources.value = cached.items
+        pagination.value = cached.pagination
+        listCheckedAt.value = new Date().toISOString()
+      },
+      () => !request.signal.aborted && projectId.value === project,
+      undefined,
+      { share: true, signal: request.signal },
+    )
     if (request.signal.aborted) return
     const lastOffset = Math.floor(Math.max(0, (result.pagination.totalCount ?? 0) - 1) / limit) * limit
     if (result.items.length === 0 && result.pagination.totalCount !== null && lastOffset < offset) {

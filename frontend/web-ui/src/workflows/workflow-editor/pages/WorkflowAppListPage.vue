@@ -1,9 +1,8 @@
 <template>
-  <PageLoading v-if="loading && !hasLoaded" />
   <section class="app-list-page paged-workbench">
     <ListToolbar v-if="selectedProjectId" class="app-list-toolbar">
       <template #search>
-        <SearchField v-model="searchQuery" placeholder="搜索应用名称" aria-label="搜索应用名称" clear-label="清空搜索" @update:model-value="offset = 0" />
+        <SearchField v-model="searchQuery" placeholder="搜索应用名称" aria-label="搜索应用名称" clear-label="清空搜索" />
       </template>
 
       <div class="app-filter-group">
@@ -58,7 +57,8 @@
 
     <InlineError :message="errorMessage" />
 
-    <div v-if="!selectedProjectId" class="app-list-card app-list-empty">
+    <PageLoading v-if="loading && !hasLoaded" />
+    <div v-else-if="!selectedProjectId" class="app-list-card app-list-empty">
       <p>请先选择项目以管理视觉应用。</p>
       <Button variant="secondary" @click="router.push('/projects')">选择项目</Button>
     </div>
@@ -150,26 +150,26 @@
           </tbody>
         </table>
 
-        <div v-if="!loading && filteredApps.length === 0" class="app-list-empty">
+        <div v-if="hasLoaded && totalCount === 0" class="app-list-empty">
           <Layers :size="36" class="app-list-empty__icon" />
-          <p>{{ workflowApps.length === 0 ? '暂无视觉应用' : '没有匹配的应用' }}</p>
-          <Button v-if="workflowApps.length === 0 && canWriteWorkflows" variant="primary" size="sm" @click="openNewGraph">
+          <p>{{ hasFilters ? '没有匹配的应用' : '暂无视觉应用' }}</p>
+          <Button v-if="!hasFilters && canWriteWorkflows" variant="primary" size="sm" @click="openNewGraph">
             <Plus :size="14" />
             新建应用
           </Button>
-          <Button v-else-if="workflowApps.length > 0" variant="secondary" size="sm" @click="resetFilters">
+          <Button v-else-if="hasFilters" variant="secondary" size="sm" @click="resetFilters">
             清除筛选
           </Button>
         </div>
       </div>
 
       <PaginationControls
-        v-if="filteredApps.length > 0"
+        v-if="totalCount > 0"
         @update:limit="changePageSize"
         :offset="offset"
         :limit="pageSize"
         :item-count="pagedApps.length"
-        :total-count="filteredApps.length"
+        :total-count="totalCount"
         :disabled="loading"
         @previous="offset = Math.max(0, offset - pageSize)"
         @next="offset = offset + pageSize"
@@ -216,6 +216,7 @@
     </Teleport>
 
     <WorkflowAppInfoDrawer
+      v-if="openedDrawers.info"
       :open="infoDrawerOpen"
       :project-id="selectedProjectId"
       :project-name="selectedProjectName"
@@ -227,6 +228,7 @@
     />
 
     <WorkflowAppCopyDialog
+      v-if="openedDrawers.copy"
       :open="copyDrawerOpen"
       :project-id="selectedProjectId"
       :source-app="copyTargetApp"
@@ -235,6 +237,7 @@
     />
 
     <WorkflowAppImportDialog
+      v-if="openedDrawers.import"
       :open="importDrawerOpen"
       :project-id="selectedProjectId"
       @close="importDrawerOpen = false"
@@ -263,14 +266,15 @@
 </template>
 
 <script setup lang='ts'>
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { FileUp, Layers, MoreHorizontal, Plus, RefreshCw } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
-import { getErrorMessage } from '@/shared/api/error'
+import { ApiError, getErrorMessage } from '@/shared/api/error'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
@@ -279,12 +283,13 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
-import WorkflowAppCopyDialog from '../components/WorkflowAppCopyDialog.vue'
-import WorkflowAppImportDialog from '../components/WorkflowAppImportDialog.vue'
-import WorkflowAppInfoDrawer from '../components/WorkflowAppInfoDrawer.vue'
 import { deleteWorkflowApplication } from '../services/workflow-application.service'
-import { listWorkflowApps, type WorkflowAppSummary } from '../services/workflow-app.service'
+import { listWorkflowApps, type WorkflowAppSummary, type WorkflowAppListResult } from '../services/workflow-app.service'
 import type { WorkflowAppRuntime } from '../types'
+
+const WorkflowAppCopyDialog = defineAsyncComponent(() => import('../components/WorkflowAppCopyDialog.vue'))
+const WorkflowAppImportDialog = defineAsyncComponent(() => import('../components/WorkflowAppImportDialog.vue'))
+const WorkflowAppInfoDrawer = defineAsyncComponent(() => import('../components/WorkflowAppInfoDrawer.vue'))
 
 interface RuntimeSegment {
   key: string
@@ -301,6 +306,10 @@ const hasLoaded = ref(false)
 const errorMessage = ref<string | null>(null)
 const workflowApps = ref<WorkflowAppSummary[]>([])
 let appListRequest = 0
+let listController: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+const totalCount = ref(0)
+const debouncedSearch = ref('')
 const activeRowId = ref('')
 const searchQuery = ref('')
 const publishFilter = ref<'all' | 'published' | 'unpublished'>('all')
@@ -319,6 +328,14 @@ const copyDrawerOpen = ref(false)
 const copyTargetApp = ref<WorkflowAppSummary | null>(null)
 
 const importDrawerOpen = ref(false)
+
+// 首次打开才加载；关闭后保留组件，让抽屉退场动画和焦点恢复完成。
+const openedDrawers = ref({ info: false, copy: false, import: false })
+watch([infoDrawerOpen, copyDrawerOpen, importDrawerOpen], ([info, copy, importing]) => {
+  openedDrawers.value.info ||= info
+  openedDrawers.value.copy ||= copy
+  openedDrawers.value.import ||= importing
+})
 
 const pendingDeleteWorkflowApp = ref<WorkflowAppSummary | null>(null)
 const deletingApplicationId = ref<string | null>(null)
@@ -348,26 +365,8 @@ const runtimeFilterOptions = [
 
 
 
-const filteredApps = computed(() => {
-  const kw = searchQuery.value.trim().toLowerCase()
-  return workflowApps.value.filter((item) => {
-    if (kw) {
-      const name = (item.application.display_name || item.application.application_id).toLowerCase()
-      const id = item.application.application_id.toLowerCase()
-      if (!name.includes(kw) && !id.includes(kw)) return false
-    }
-    if (publishFilter.value === 'published' && !item.latestVersion) return false
-    if (publishFilter.value === 'unpublished' && Boolean(item.latestVersion)) return false
-    if (runtimeFilter.value === 'none' && item.runtimes.length > 0) return false
-    if (runtimeFilter.value !== 'all' && runtimeFilter.value !== 'none'
-      && !summarizeRuntimeCounts(item.runtimes).some((segment) => segment.key === runtimeFilter.value)) {
-      return false
-    }
-    return true
-  })
-})
-
-const pagedApps = computed(() => filteredApps.value.slice(offset.value, offset.value + pageSize.value))
+const pagedApps = computed(() => workflowApps.value)
+const hasFilters = computed(() => Boolean(searchQuery.value.trim()) || publishFilter.value !== 'all' || runtimeFilter.value !== 'all')
 
 const openMenuRow = computed(
   () => workflowApps.value.find((item) => item.application.application_id === openMenuAppId.value) ?? null,
@@ -389,27 +388,40 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   appListRequest++
+  listController?.abort()
+  clearTimeout(searchTimer)
   window.removeEventListener('click', closeRowMenu)
 })
 
-watch(
-  selectedProjectId,
-  async (projectId) => {
-    offset.value = 0
-    activeRowId.value = ''
-    workflowApps.value = []
-    hasLoaded.value = false
-    if (!projectId) {
-      appListRequest++
-      loading.value = false
-      errorMessage.value = null
-      return
-    }
-    await refreshPage()
-  },
-  { immediate: true },
-)
+watch(selectedProjectId, () => {
+  appListRequest++
+  listController?.abort()
+  offset.value = 0
+  activeRowId.value = ''
+  workflowApps.value = []
+  totalCount.value = 0
+  hasLoaded.value = false
+  loading.value = false
+  errorMessage.value = null
+}, { flush: 'sync' })
 
+watch(searchQuery, value => {
+  clearTimeout(searchTimer)
+  appListRequest++
+  listController?.abort()
+  loading.value = false
+  searchTimer = setTimeout(() => {
+    const keyword = value.trim()
+    if (keyword === debouncedSearch.value && offset.value === 0) void refreshPage()
+    else {
+      debouncedSearch.value = keyword
+      offset.value = 0
+    }
+  }, 250)
+}, { flush: 'sync' })
+
+watch([selectedProjectId, debouncedSearch, publishFilter, runtimeFilter, offset, pageSize],
+  () => { void refreshPage() }, { immediate: true })
 function closeRowMenu(): void {
   openMenuAppId.value = null
 }
@@ -450,6 +462,8 @@ function changePageSize(val: string | number | boolean | null): void {
 
 function resetFilters(): void {
   searchQuery.value = ''
+  clearTimeout(searchTimer)
+  debouncedSearch.value = ''
   publishFilter.value = 'all'
   runtimeFilter.value = 'all'
   offset.value = 0
@@ -555,28 +569,48 @@ async function handleDeleteConfirm(): Promise<void> {
 async function refreshPage(): Promise<void> {
   const projectId = selectedProjectId.value
   if (!projectId) return
+  listController?.abort()
+  const controller = new AbortController()
+  listController = controller
   const revision = ++appListRequest
+  const query = {
+    offset: offset.value, limit: pageSize.value, search: debouncedSearch.value,
+    publishState: publishFilter.value, runtimeState: runtimeFilter.value,
+  }
+  const isCurrent = () => revision === appListRequest && selectedProjectId.value === projectId
+    && !controller.signal.aborted
+    && offset.value === query.offset && pageSize.value === query.limit
+    && debouncedSearch.value === query.search && publishFilter.value === query.publishState
+    && runtimeFilter.value === query.runtimeState
+  const applyPage = (page: WorkflowAppListResult) => {
+    workflowApps.value = page.items
+    totalCount.value = page.pagination.totalCount ?? page.items.length
+    hasLoaded.value = true
+  }
   loading.value = true
   errorMessage.value = null
+  closeRowMenu()
   try {
-    const apps: WorkflowAppSummary[] = []
-    let pageOffset = 0
-    while (true) {
-      const result = await listWorkflowApps(projectId, { offset: pageOffset, limit: 100 })
-      if (revision !== appListRequest) return
-      apps.push(...result.items)
-      const next = result.pagination.nextOffset
-      if (!result.pagination.hasMore || next === null || next <= pageOffset) break
-      pageOffset = next
-    }
-    workflowApps.value = apps
-    if (offset.value >= filteredApps.value.length && offset.value > 0) {
-      offset.value = Math.max(0, Math.floor((filteredApps.value.length - 1) / pageSize.value) * pageSize.value)
+    const page = await revalidateWorkbenchList(
+      ['workflow-apps', projectId, query],
+      signal => listWorkflowApps(projectId, query, signal),
+      applyPage, isCurrent, undefined, { share: true, signal: controller.signal },
+    )
+    if (!isCurrent()) return
+    applyPage(page)
+    if (offset.value >= totalCount.value && offset.value > 0) {
+      offset.value = Math.max(0, Math.floor((totalCount.value - 1) / pageSize.value) * pageSize.value)
     }
   } catch (err) {
-    if (revision === appListRequest) errorMessage.value = getErrorMessage(err)
+    if (isCurrent()) {
+      errorMessage.value = getErrorMessage(err)
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        workflowApps.value = []
+        totalCount.value = 0
+      }
+    }
   } finally {
-    if (revision === appListRequest) {
+    if (isCurrent()) {
       loading.value = false
       hasLoaded.value = true
     }

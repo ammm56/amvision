@@ -29,8 +29,10 @@ export interface RuntimePreviewSnapshot {
 
 export async function getWorkflowRuntimePreviewSnapshot(
   workflowRuntimeId: string,
+  signal?: AbortSignal,
 ): Promise<RuntimePreviewSnapshot> {
   return apiRequest<RuntimePreviewSnapshot>(
     `/workflows/app-runtimes/${encodeURIComponent(workflowRuntimeId)}/preview-snapshot`,
+    ...(signal ? [{ signal }] : []),
   )
 }

@@ -23,7 +23,7 @@ export async function bootstrapApplication(): Promise<void> {
   const router = createAppRouter()
 
   app.use(pinia)
-  usePreferencesStore(pinia).initializePreferences()
+  await usePreferencesStore(pinia).initializePreferences()
   installLauncherThemeSync(usePreferencesStore(pinia))
   installI18n(app)
 
@@ -31,6 +31,7 @@ export async function bootstrapApplication(): Promise<void> {
     getAccessToken: () => useSessionStore(pinia).accessToken,
     refreshAccessToken: () => useSessionStore(pinia).refreshAccessToken(),
     onUnauthorized: () => useSessionStore(pinia).clearForAuthFailure(),
+    onForbidden: () => { void useSessionStore(pinia).refreshPermissions() },
   })
 
   registerRouterGuards(router, pinia)

@@ -34,6 +34,10 @@
         :class="{ 'is-active': isActive(item) }"
         :to="item.path"
         :title="collapsed ? t(item.labelKey) : undefined"
+        @pointerenter="schedulePreload(item)"
+        @pointerleave="cancelPreload"
+        @focus="schedulePreload(item)"
+        @blur="cancelPreload"
       >
         <component :is="iconMap[item.icon]" :size="18" />
         <span class="app-sidebar__link-label">{{ t(item.labelKey) }}</span>
@@ -46,8 +50,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, onUnmounted } from 'vue'
+import { loadRouteLocation, RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Activity,
@@ -57,6 +61,7 @@ import {
   Database,
   FolderKanban,
   ListChecks,
+  Tags,
   PanelLeftClose,
   PanelLeftOpen,
   Rocket,
@@ -71,6 +76,7 @@ import UserMenu from './UserMenu.vue'
 import AppSidebarBrand from './AppSidebarBrand.vue'
 
 const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const sessionStore = useSessionStore()
 const brandIconUrl = '/favicon.svg'
@@ -84,6 +90,7 @@ const emit = defineEmits<{
 }>()
 
 const iconMap = {
+  Tags,
   Activity,
   FolderKanban,
   ListChecks,
@@ -104,4 +111,28 @@ function isActive(item: NavigationItem): boolean {
   const path = item.path.split('?')[0]
   return route.path === path || route.path.startsWith(`${path}/`)
 }
+
+let preloadTimer: ReturnType<typeof setTimeout> | undefined
+let preloading = false
+function cancelPreload(): void {
+  clearTimeout(preloadTimer)
+}
+function schedulePreload(item: NavigationItem): void {
+  cancelPreload()
+  if (isActive(item)) return
+  preloadTimer = setTimeout(async () => {
+    if (preloading || !router || !sessionStore.isAuthenticated || !canAccessPath(sessionStore.currentUser, item.path)) return
+    const target = router.resolve(item.path)
+    if (!target.matched.some(record => typeof record.components?.default === 'function')) return
+    preloading = true
+    try {
+      await loadRouteLocation(target)
+    } catch {
+      // A later click can retry the route chunk.
+    } finally {
+      preloading = false
+    }
+  }, 80)
+}
+onUnmounted(cancelPreload)
 </script>

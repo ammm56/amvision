@@ -19,9 +19,17 @@ export interface ServiceReadiness {
   blockers: { kind: string; code: string }[]
 }
 
-export async function getSystemDiagnostics(probeImports = false): Promise<SystemDiagnosticsResponse> {
+export async function getSystemDiagnostics(options: {
+  probeImports?: boolean
+  includeDevices?: boolean
+  signal?: AbortSignal
+} = {}): Promise<SystemDiagnosticsResponse> {
   return apiRequest<SystemDiagnosticsResponse>('/system/diagnostics', {
-    query: probeImports ? { probe_imports: true } : undefined,
+    query: {
+      probe_imports: options.probeImports ? true : undefined,
+      include_devices: options.includeDevices === false ? false : undefined,
+    },
+    signal: options.signal,
     retryTransientRead: false,
   })
 }

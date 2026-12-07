@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 
 import { useSessionStore } from '@/app/stores/session.store'
+import { invalidateWorkbenchSnapshots } from '@/shared/api/workbench-snapshot'
 import type { ResourceStreamState, WebSocketEnvelope } from '@/shared/contracts'
 import { isControlEvent } from '@/shared/contracts'
 import { ResourceStreamClient } from '@/shared/ws/resource-stream-client'
@@ -17,7 +18,7 @@ interface WorkflowResourceStreamSpec {
 
 export interface WorkflowResourceStreamOptions<TSnapshot> {
   kind: WorkflowResourceStreamKind
-  getSnapshot: (resourceId: string) => Promise<TSnapshot>
+  getSnapshot: (resourceId: string, signal?: AbortSignal) => Promise<TSnapshot>
   onSnapshot: (snapshot: TSnapshot) => void
   isTerminal: (snapshot: TSnapshot) => boolean
   pollingIntervalMs?: number
@@ -66,6 +67,9 @@ export function useWorkflowResourceStream<TSnapshot>(
   let client: ResourceStreamClient | null = null
   let pollingTimer: number | null = null
   let refreshPromise: Promise<void> | null = null
+  let snapshotController: AbortController | null = null
+  let generation = 0
+  let refreshPending = false
 
   function start(resourceId: string): void {
     const normalizedResourceId = resourceId.trim()
@@ -76,6 +80,7 @@ export function useWorkflowResourceStream<TSnapshot>(
     if (activeResourceId.value === normalizedResourceId && client !== null) return
     stop()
     activeResourceId.value = normalizedResourceId
+    const currentGeneration = generation
     startPolling()
     if (!sessionStore.isAuthenticated || !sessionStore.websocketQueryTokenEnabled) return
     client = new ResourceStreamClient({
@@ -88,8 +93,11 @@ export function useWorkflowResourceStream<TSnapshot>(
       },
       getAccessToken: () => sessionStore.accessToken,
       queryTokenEnabled: () => sessionStore.websocketQueryTokenEnabled,
-      onMessage: handleMessage,
+      onMessage: (message) => {
+        if (currentGeneration === generation) handleMessage(message)
+      },
       onStateChange: (state) => {
+        if (currentGeneration !== generation) return
         streamState.value = state
         if (state.connected && !state.stale) {
           stopPolling()
@@ -109,6 +117,11 @@ export function useWorkflowResourceStream<TSnapshot>(
   }
 
   function stop(): void {
+    generation++
+    snapshotController?.abort()
+    snapshotController = null
+    refreshPending = false
+    refreshPromise = null
     client?.close()
     client = null
     stopPolling()
@@ -117,12 +130,20 @@ export function useWorkflowResourceStream<TSnapshot>(
   }
 
   function handleMessage(message: WebSocketEnvelope): void {
+    if (document.hidden) {
+      if (options.kind === 'app-runtime' && !isControlEvent(message.event_type)) {
+        invalidateWorkbenchSnapshots('workflow-apps', 'trigger-sources')
+      }
+      // 后台标签页只保留订阅，重新可见时统一读取权威快照。
+      return
+    }
     if (message.event_type.endsWith('.lagging')) {
       void refreshAuthoritativeSnapshot()
       startPolling()
       return
     }
     if (isControlEvent(message.event_type)) return
+    if (options.kind === 'app-runtime') invalidateWorkbenchSnapshots('workflow-apps', 'trigger-sources')
     if (
       spec.refreshEveryBusinessEvent
       || spec.terminalEventTypes.has(message.event_type)
@@ -132,9 +153,9 @@ export function useWorkflowResourceStream<TSnapshot>(
   }
 
   function startPolling(): void {
-    if (pollingTimer !== null || activeResourceId.value === null) return
+    if (pollingTimer !== null || activeResourceId.value === null || document.hidden) return
     pollingTimer = window.setInterval(() => {
-      void refreshAuthoritativeSnapshot()
+      void refreshAuthoritativeSnapshot(false)
     }, pollingIntervalMs)
   }
 
@@ -144,26 +165,54 @@ export function useWorkflowResourceStream<TSnapshot>(
     pollingTimer = null
   }
 
-  async function refreshAuthoritativeSnapshot(): Promise<void> {
-    if (refreshPromise !== null) return refreshPromise
+  async function refreshAuthoritativeSnapshot(trailing = true): Promise<void> {
+    if (refreshPromise !== null) {
+      // 事件到达期间已有请求时补一次末尾刷新；轮询不制造无尽请求链。
+      refreshPending ||= trailing
+      return refreshPromise
+    }
     const resourceId = activeResourceId.value
     if (resourceId === null) return
+    const currentGeneration = generation
+    const read = new AbortController()
+    snapshotController = read
     refreshPromise = (async () => {
-      try {
-        const snapshot = await options.getSnapshot(resourceId)
-        if (activeResourceId.value !== resourceId) return
-        options.onSnapshot(snapshot)
-        if (options.isTerminal(snapshot)) stop()
-      } catch (error) {
-        if (activeResourceId.value === resourceId) options.onError?.(error)
-      } finally {
+      do {
+        refreshPending = false
+        try {
+          const snapshot = await options.getSnapshot(resourceId, read.signal)
+          if (currentGeneration !== generation) return
+          options.onSnapshot(snapshot)
+          if (options.isTerminal(snapshot)) stop()
+        } catch (error) {
+          if (currentGeneration === generation) options.onError?.(error)
+        }
+      } while (currentGeneration === generation && refreshPending && !document.hidden)
+    })().finally(() => {
+      if (currentGeneration === generation) {
         refreshPromise = null
+        snapshotController = null
       }
-    })()
+    })
     return refreshPromise
   }
 
-  onBeforeUnmount(stop)
+  function handleVisibilityChange(): void {
+    if (document.hidden) {
+      stopPolling()
+    } else if (activeResourceId.value !== null) {
+      void refreshAuthoritativeSnapshot()
+      if (!streamState.value?.connected || streamState.value.stale) {
+        startPolling()
+      }
+    }
+  }
+
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+    stop()
+  })
 
   return {
     activeResourceId,

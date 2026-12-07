@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="!task && loading" />
   <section class="page-stack task-report model-workspace">
     <RouterLink :to="{ path: '/models', query: { tab: 'evaluation', evaluation: kind } }">{{ zh ? '返回评估列表' : 'Back to evaluations' }}</RouterLink>
     <header>
@@ -11,6 +10,7 @@
         <Button :loading="loading" @click="revision++">{{ zh ? '刷新' : 'Refresh' }}</Button>
       </div>
     </header>
+    <PageLoading v-if="!task && loading" />
     <InlineError :message="error || task?.error_message || ''" />
     <dl v-if="task && kind === 'classification'" class="resource-section classification-report-context">
       <div>

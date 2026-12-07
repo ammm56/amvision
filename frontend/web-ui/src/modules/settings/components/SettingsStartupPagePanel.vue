@@ -76,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useFeedbackStore } from '@/app/stores/feedback.store'
@@ -126,6 +126,9 @@ const saving = ref(false)
 const errorMessage = ref('')
 let runtimeRequestGeneration = 0
 let validationGeneration = 0
+let runtimeController: AbortController | null = null
+let validationController: AbortController | null = null
+let disposed = false
 
 const projectOptions = computed(() => (sessionStore.bootstrap?.visible_projects ?? []).map((project) => ({
   label: project.display_name || project.project_id,
@@ -172,11 +175,41 @@ onMounted(() => {
   void initialize()
 })
 
+function cancelValidation(): void {
+  validationGeneration++
+  validationController?.abort()
+  validationController = null
+  validatingRuntime.value = false
+  validatedRuntime.value = null
+}
+
+function cancelPendingReads(): void {
+  runtimeRequestGeneration++
+  runtimeController?.abort()
+  runtimeController = null
+  loadingRuntimes.value = false
+  cancelValidation()
+}
+
+onBeforeUnmount(() => {
+  disposed = true
+  cancelPendingReads()
+})
+
+watch(() => sessionStore.accessRevision, () => {
+  cancelPendingReads()
+  runtimes.value = []
+  loadedRuntimeProjectId.value = ''
+  errorMessage.value = ''
+}, { flush: 'sync' })
+
 async function initialize(): Promise<void> {
+  const revision = sessionStore.accessRevision
   let projectsReady = true
   loadingProjects.value = true
   try {
     if (!sessionStore.bootstrap) await sessionStore.loadBootstrap({ includeDevices: false })
+    if (disposed || sessionStore.accessRevision !== revision) return
     const projects = sessionStore.bootstrap?.visible_projects ?? []
     if (draftMode.value === 'workflow-runtime-app-mode' && selectedProjectId.value && !projects.some((project) => project.project_id === selectedProjectId.value)) {
       errorMessage.value = t('startupPage.targetUnavailable')
@@ -187,33 +220,36 @@ async function initialize(): Promise<void> {
     }
   } catch (error) {
     projectsReady = false
-    errorMessage.value = getErrorMessage(error)
+    if (!disposed && sessionStore.accessRevision === revision) errorMessage.value = getErrorMessage(error)
   } finally {
     loadingProjects.value = false
   }
-  if (!projectsReady) return
+  if (!projectsReady || disposed || sessionStore.accessRevision !== revision) return
   if (!canOpenApp.value && draftMode.value === 'workflow-runtime-app-mode') {
     errorMessage.value = t('startupPage.targetUnavailable')
     return
   }
-  if (draftMode.value === 'workflow-runtime-app-mode' && canOpenApp.value) await loadRuntimes(selectedProjectId.value)
-  if (selectedRuntimeId.value) await validateRuntime(selectedRuntimeId.value)
+  if (draftMode.value === 'workflow-runtime-app-mode' && canOpenApp.value) {
+    if (await loadRuntimes(selectedProjectId.value) && selectedRuntimeId.value) await validateRuntime(selectedRuntimeId.value)
+  }
 }
 
-function setMode(mode: StartupPageMode): void {
-  if (saving.value || mode === 'projects' && !canOpenProjects.value || mode === 'workflow-runtime-app-mode' && !canOpenApp.value) return
+async function setMode(mode: StartupPageMode): Promise<void> {
+  if (disposed || saving.value || mode === 'projects' && !canOpenProjects.value || mode === 'workflow-runtime-app-mode' && !canOpenApp.value) return
+  if (mode === draftMode.value && (loadingRuntimes.value || validatingRuntime.value || !errorMessage.value)) return
+  cancelPendingReads()
   draftMode.value = mode
   errorMessage.value = ''
   if (mode === 'workflow-runtime-app-mode' && selectedProjectId.value && loadedRuntimeProjectId.value !== selectedProjectId.value) {
-    void loadRuntimes(selectedProjectId.value)
+    if (!await loadRuntimes(selectedProjectId.value)) return
   }
+  if (mode === 'workflow-runtime-app-mode' && selectedRuntimeId.value) await validateRuntime(selectedRuntimeId.value)
 }
 
 async function selectProject(value: SelectValue): Promise<void> {
   if (typeof value !== 'string' || value === selectedProjectId.value) return
   selectedProjectId.value = value
-  validationGeneration++
-  validatingRuntime.value = false
+  cancelValidation()
   selectedRuntimeId.value = ''
   validatedRuntime.value = null
   errorMessage.value = ''
@@ -228,14 +264,23 @@ async function selectRuntime(value: SelectValue): Promise<void> {
   await validateRuntime(value)
 }
 
-async function loadRuntimes(projectId: string): Promise<void> {
+async function loadRuntimes(projectId: string): Promise<boolean> {
+  runtimeController?.abort()
+  cancelValidation()
   const requestGeneration = ++runtimeRequestGeneration
+  const controller = new AbortController()
+  runtimeController = controller
+  const revision = sessionStore.accessRevision
+  const current = () => !disposed && runtimeController === controller && !controller.signal.aborted
+    && requestGeneration === runtimeRequestGeneration && selectedProjectId.value === projectId
+    && sessionStore.accessRevision === revision && draftMode.value === 'workflow-runtime-app-mode' && canOpenApp.value
   runtimes.value = []
   loadedRuntimeProjectId.value = ''
   validatedRuntime.value = null
-  if (!projectId) {
+  if (!projectId || !current()) {
     loadingRuntimes.value = false
-    return
+    runtimeController = null
+    return false
   }
   loadingRuntimes.value = true
   errorMessage.value = ''
@@ -244,34 +289,49 @@ async function loadRuntimes(projectId: string): Promise<void> {
     const visitedOffsets = new Set<number>()
     let offset = 0
     const limit = 100
-    while (!visitedOffsets.has(offset)) {
+    while (current() && !visitedOffsets.has(offset)) {
       visitedOffsets.add(offset)
-      const page = await listWorkflowAppRuntimes({ projectId, offset, limit })
+      const page = await listWorkflowAppRuntimes({ projectId, offset, limit }, controller.signal)
+      if (!current()) return false
       items.push(...page.items)
       const nextOffset = page.pagination.nextOffset
       if (!page.pagination.hasMore || nextOffset === null || visitedOffsets.has(nextOffset)) break
       offset = nextOffset
     }
-    if (requestGeneration === runtimeRequestGeneration && selectedProjectId.value === projectId) {
+    if (current()) {
       runtimes.value = items
       loadedRuntimeProjectId.value = projectId
+      return true
     }
   } catch (error) {
-    if (requestGeneration === runtimeRequestGeneration) {
+    if (current()) {
       errorMessage.value = getErrorMessage(error)
     }
   } finally {
-    if (requestGeneration === runtimeRequestGeneration) loadingRuntimes.value = false
+    if (runtimeController === controller) {
+      runtimeController = null
+      loadingRuntimes.value = false
+    }
   }
+  return false
 }
 
 async function validateRuntime(runtimeId: string): Promise<RuntimePreviewSnapshot | null> {
-  const requestGeneration = ++validationGeneration
-  if (!runtimeId) return null
+  cancelValidation()
+  const requestGeneration = validationGeneration
+  if (!runtimeId || disposed || draftMode.value !== 'workflow-runtime-app-mode' || !canOpenApp.value) return null
+  const controller = new AbortController()
+  validationController = controller
+  const projectId = selectedProjectId.value
+  const revision = sessionStore.accessRevision
+  const current = () => !disposed && validationController === controller && !controller.signal.aborted
+    && requestGeneration === validationGeneration && selectedRuntimeId.value === runtimeId
+    && selectedProjectId.value === projectId && sessionStore.accessRevision === revision
+    && draftMode.value === 'workflow-runtime-app-mode' && canOpenApp.value
   validatingRuntime.value = true
   try {
-    const snapshot = await getWorkflowRuntimePreviewSnapshot(runtimeId)
-    if (requestGeneration !== validationGeneration || selectedRuntimeId.value !== runtimeId) return null
+    const snapshot = await getWorkflowRuntimePreviewSnapshot(runtimeId, controller.signal)
+    if (!current()) return null
     const runtime = runtimes.value.find((item) => item.workflow_runtime_id === runtimeId) ?? null
     if (
       !runtime
@@ -292,14 +352,17 @@ async function validateRuntime(runtimeId: string): Promise<RuntimePreviewSnapsho
     errorMessage.value = ''
     return snapshot
   } catch (error) {
-    if (requestGeneration === validationGeneration) {
+    if (current()) {
       validatedRuntime.value = null
       errorMessage.value = error instanceof ApiError && [403, 404].includes(error.status)
         ? t('startupPage.targetUnavailable') : getErrorMessage(error)
     }
     return null
   } finally {
-    if (requestGeneration === validationGeneration) validatingRuntime.value = false
+    if (validationController === controller) {
+      validationController = null
+      validatingRuntime.value = false
+    }
   }
 }
 
@@ -331,8 +394,7 @@ async function save(): Promise<void> {
 function restoreDefault(): void {
   try { preferencesStore.resetStartupPage() }
   catch { errorMessage.value = t('settingsDiagnostics.plan.storageFailed'); return }
-  validationGeneration++
-  validatingRuntime.value = false
+  cancelPendingReads()
   draftMode.value = 'default'
   errorMessage.value = ''
   feedbackStore.success(t('startupPage.restored'))

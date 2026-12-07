@@ -1,4 +1,4 @@
-import { computed, type ComputedRef, type Ref } from 'vue'
+import { computed, isReactive, type ComputedRef, type Ref } from 'vue'
 
 import type { WorkflowBoundaryNodeView } from '../bindings/useWorkflowBoundaryNodes'
 import type { WorkflowConnectionDraftState, WorkflowPortDirection } from '../canvas/useWorkflowPortConnections'
@@ -71,10 +71,44 @@ export interface WorkflowGraphGeometryOptions<NodeView extends WorkflowGraphGeom
 }
 
 export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryNodeView>(options: WorkflowGraphGeometryOptions<NodeView>) {
+  // 节点位置变化只重算连线坐标；节点索引只依赖成员和 ID。
+  const nodesById = computed(() => new Map(options.graphNodes.value.map(node => [node.node.node_id, node])))
+  // 每条边只订阅自己的端点；移动一个节点不再重算其余边的参数端口布局。
+  const edgeLinks = new WeakMap<WorkflowGraphEdge, ComputedRef<WorkflowGraphLinkView | null>>()
+  // 画布范围、节点、分组和定位共用高度；坐标移动不影响参数与预览的高度。
+  const nodeHeights = new WeakMap<NodeView, ComputedRef<number>>()
+  // 端口渲染共用连接索引，避免每个端口重复扫描全部连线。
+  const connectedPorts = computed(() => {
+    const input = new Map<string, Set<string>>()
+    const output = new Map<string, Set<string>>()
+    function add(index: Map<string, Set<string>>, nodeId: string, port: string): void {
+      let ports = index.get(nodeId)
+      if (!ports) index.set(nodeId, ports = new Set())
+      ports.add(port)
+    }
+    for (const edge of options.graphEdges.value) {
+      add(input, edge.target_node_id, edge.target_port)
+      add(output, edge.source_node_id, edge.source_port)
+    }
+    for (const port of options.templateInputs.value) add(input, port.target_node_id, port.target_port)
+    for (const port of options.templateOutputs.value) add(output, port.source_node_id, port.source_port)
+    return { input, output }
+  })
   const graphLinks = computed(() => buildGraphLinks(options.graphEdges.value))
   const draftLinkPath = computed(() => options.connectionDraft.value ? linkPath(buildDraftLink(options.connectionDraft.value)) : '')
 
   function nodeVisualHeight(node: NodeView): number {
+    // 普通对象没有依赖追踪，保留每次按当前内容计算的行为。
+    if (!isReactive(node)) return calculateNodeVisualHeight(node)
+    let height = nodeHeights.get(node)
+    if (!height) {
+      height = computed(() => calculateNodeVisualHeight(node))
+      nodeHeights.set(node, height)
+    }
+    return height.value
+  }
+
+  function calculateNodeVisualHeight(node: NodeView): number {
     const fields = options.readParameterFields(node)
     const regularInputs = readRegularNodeInputPorts(node.definition, node.inputs, fields)
     const portRowCount = Math.max(regularInputs.length, node.outputs.length)
@@ -118,13 +152,7 @@ export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryN
   }
 
   function isPortConnected(nodeId: string, portName: string, direction: WorkflowPortDirection): boolean {
-    const hasGraphEdge = options.graphEdges.value.some((edge) => direction === 'input'
-      ? edge.target_node_id === nodeId && edge.target_port === portName
-      : edge.source_node_id === nodeId && edge.source_port === portName)
-    if (hasGraphEdge) return true
-    return direction === 'input'
-      ? options.templateInputs.value.some((input) => input.target_node_id === nodeId && input.target_port === portName)
-      : options.templateOutputs.value.some((output) => output.source_node_id === nodeId && output.source_port === portName)
+    return connectedPorts.value[direction].get(nodeId)?.has(portName) ?? false
   }
 
   function buildDraftLink(draft: WorkflowConnectionDraftState): WorkflowGraphLinkView {
@@ -205,18 +233,26 @@ export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryN
 
   function buildGraphEdgeLinks(edges: WorkflowGraphEdge[]): WorkflowGraphLinkView[] {
     return edges.flatMap((edge) => {
-      const sourceNode = options.graphNodes.value.find((node) => node.node.node_id === edge.source_node_id)
-      const targetNode = options.graphNodes.value.find((node) => node.node.node_id === edge.target_node_id)
-      if (!sourceNode || !targetNode) return []
-      return [{
-        linkKind: 'edge' as const,
-        edgeId: edge.edge_id,
-        edge,
-        sourceX: portX(sourceNode, 'output'),
-        sourceY: portY(sourceNode, edge.source_port, 'output'),
-        targetX: portX(targetNode, 'input'),
-        targetY: portY(targetNode, edge.target_port, 'input'),
-      }]
+      let cached = edgeLinks.get(edge)
+      if (!cached) {
+        cached = computed(() => {
+          const sourceNode = nodesById.value.get(edge.source_node_id)
+          const targetNode = nodesById.value.get(edge.target_node_id)
+          if (!sourceNode || !targetNode) return null
+          return {
+            linkKind: 'edge' as const,
+            edgeId: edge.edge_id,
+            edge,
+            sourceX: portX(sourceNode, 'output'),
+            sourceY: portY(sourceNode, edge.source_port, 'output'),
+            targetX: portX(targetNode, 'input'),
+            targetY: portY(targetNode, edge.target_port, 'input'),
+          }
+        })
+        edgeLinks.set(edge, cached)
+      }
+      const link = cached.value
+      return link ? [link] : []
     })
   }
 
@@ -225,7 +261,7 @@ export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryN
     if (!entryBoundary) return []
     return options.appInputBindings.value.flatMap((binding) => {
       const templateInput = options.templateInputById.value.get(binding.template_port_id)
-      const targetNode = templateInput ? options.graphNodes.value.find((node) => node.node.node_id === templateInput.target_node_id) : null
+      const targetNode = templateInput ? nodesById.value.get(templateInput.target_node_id) : null
       if (!templateInput || !targetNode) return []
       return [{
         linkKind: 'template-input' as const,
@@ -246,7 +282,7 @@ export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryN
     if (!resultBoundary) return []
     return options.appOutputBindings.value.flatMap((binding) => {
       const templateOutput = options.templateOutputById.value.get(binding.template_port_id)
-      const sourceNode = templateOutput ? options.graphNodes.value.find((node) => node.node.node_id === templateOutput.source_node_id) : null
+      const sourceNode = templateOutput ? nodesById.value.get(templateOutput.source_node_id) : null
       if (!templateOutput || !sourceNode) return []
       return [{
         linkKind: 'template-output' as const,

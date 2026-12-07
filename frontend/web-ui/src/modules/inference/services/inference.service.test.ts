@@ -5,8 +5,15 @@ import {
   cancelBatchInferenceTask,
   createBatchInferenceTask,
   deleteBatchInferenceTask,
+  getBatchInferenceTask,
+  listBatchInferenceTaskItems,
+  getBatchInferenceTaskItemResult,
+  fetchBatchInferenceTaskItemImageBlob,
   getDatasetSampleFileRef,
   inferTaskDeployment,
+  listBatchInferenceTasks,
+  listDirectInferenceRecords,
+  listTaskInferenceTasks,
   saveDirectInferenceRecord,
   type TaskInferenceDebugInput,
 } from './inference.service'
@@ -40,6 +47,34 @@ async function submittedFormData(overrides: Partial<TaskInferenceDebugInput>): P
 
 describe('inference service task-native parameters', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('forwards abort signals for batch detail, samples, results and image reads', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({})
+    const signal = new AbortController().signal
+    await getBatchInferenceTask('batch/1', signal)
+    await listBatchInferenceTaskItems('batch/1', { limit: 500, state: 'failed', signal })
+    await getBatchInferenceTaskItemResult('batch/1', 'item/1', signal)
+    await fetchBatchInferenceTaskItemImageBlob('batch/1', 'item/1', 'input', signal)
+    const calls = vi.mocked(apiRequest).mock.calls
+    expect(calls).toHaveLength(4)
+    expect(calls.every(([path, options]) => path.startsWith('/inference-batches/batch%2F1') && options?.signal === signal)).toBe(true)
+    expect(calls[1][1]?.query).toMatchObject({ limit: 500, state: 'failed', offset: 0 })
+    expect(calls[2][0]).toContain('/items/item%2F1/result')
+    expect(calls[3][1]).toMatchObject({ query: { kind: 'input' }, responseType: 'blob' })
+  })
+
+  it('forwards cancellation to all task list endpoints without changing filters', async () => {
+    vi.mocked(apiRequest).mockResolvedValue([])
+    const signal = new AbortController().signal
+    await listBatchInferenceTasks({ projectId: 'project-1', limit: 100, signal })
+    await listDirectInferenceRecords({ projectId: 'project-1', limit: 100, signal })
+    await listTaskInferenceTasks({ projectId: 'project-1', taskType: 'detection', limit: 40, signal })
+    for (const [, options] of vi.mocked(apiRequest).mock.calls) {
+      expect(options?.signal).toBe(signal)
+      expect(options?.query?.project_id).toBe('project-1')
+    }
+    expect(vi.mocked(apiRequest).mock.calls.map(([, options]) => options?.query?.limit)).toEqual([100, 100, 40])
+  })
 
   it('sends only top_k for classification', async () => {
     const body = await submittedFormData({ taskType: 'classification' })

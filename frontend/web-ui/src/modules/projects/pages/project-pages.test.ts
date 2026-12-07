@@ -93,7 +93,7 @@ it('无执行任务时不展示任务分组或占位，保留服务与快捷入�
   expect(wrapper!.text()).toContain('产线检测')
   expect(wrapper!.find('.project-panel-body .project-actions').exists()).toBe(false)
   expect(wrapper!.find('.project-continue-panel h2').exists()).toBe(false)
-  expect(wrapper!.findAll('.project-shortcuts button')).toHaveLength(4)
+  expect(wrapper!.findAll('.project-shortcuts button')).toHaveLength(5)
 })
 
 it('执行任务显示进度，刷新后任务结束则移除整个分组', async () => {
@@ -124,6 +124,8 @@ it('列表尚未返回或请求失败时不误报当前项目位于结果外', a
   let finish!: (value: typeof page) => void
   vi.mocked(listProjects).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   await open('/projects')
+  // 快速请求不显示骨架，持续等待超过显示阈值后才出现加载反馈。
+  await vi.waitFor(() => expect(wrapper!.find('.page-loading[role="status"]').exists()).toBe(true))
   const loading = wrapper!.get('.page-loading[role="status"]')
   expect(loading.text()).toBe('正在加载…')
   expect(loading.get('.page-loading__skeleton').attributes('aria-hidden')).toBe('true')

@@ -6,6 +6,7 @@ export interface TaskListQuery {
   projectId?: string | null
   offset?: number
   limit?: number
+  compact?: boolean
 }
 
 export interface TaskEventListQuery {
@@ -21,17 +22,19 @@ export async function listTasks(query: TaskListQuery = {}): Promise<PaginatedRes
       project_id: query.projectId || undefined,
       offset: query.offset ?? 0,
       limit: query.limit ?? 50,
+      compact: query.compact ?? false,
     },
   })
   return { items: payload, pagination: parsePaginationHeaders(headers) }
 }
 
-export async function getTask(taskId: string): Promise<TaskRecord> {
-  return apiRequest<TaskRecord>(`/tasks/${encodeURIComponent(taskId)}`)
+export async function getTask(taskId: string, signal?: AbortSignal): Promise<TaskRecord> {
+  return apiRequest<TaskRecord>(`/tasks/${encodeURIComponent(taskId)}`, { signal })
 }
 
-export async function getTaskEvents(taskId: string, query: TaskEventListQuery = {}): Promise<TaskEvent[]> {
+export async function getTaskEvents(taskId: string, query: TaskEventListQuery = {}, signal?: AbortSignal): Promise<TaskEvent[]> {
   return apiRequest<TaskEvent[]>(`/tasks/${encodeURIComponent(taskId)}/events`, {
+    signal,
     query: {
       offset: query.offset ?? 0,
       limit: query.limit ?? TASK_EVENT_PAGE_SIZE,
@@ -39,15 +42,17 @@ export async function getTaskEvents(taskId: string, query: TaskEventListQuery = 
   })
 }
 
-export async function getAllTaskEvents(taskId: string): Promise<TaskEvent[]> {
+export async function getAllTaskEvents(taskId: string, signal?: AbortSignal): Promise<TaskEvent[]> {
   const events: TaskEvent[] = []
   let offset = 0
 
   while (true) {
+    signal?.throwIfAborted()
     const page = await getTaskEvents(taskId, {
       offset,
       limit: TASK_EVENT_PAGE_SIZE,
-    })
+    }, signal)
+    signal?.throwIfAborted()
     events.push(...page)
     if (page.length < TASK_EVENT_PAGE_SIZE) {
       return events

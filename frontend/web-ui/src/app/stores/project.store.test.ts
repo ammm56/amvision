@@ -13,6 +13,15 @@ vi.mock('@/modules/projects/services/project.service', () => ({
 }))
 
 describe('project store', () => {
+  it('切换项目立即更新选择并清除旧摘要，不额外请求资源统计', () => {
+    const store = useProjectStore()
+    store.selectedSummary = { project_id: 'project-1' } as never
+    store.selectProject('project-2')
+    expect(store.selectedProjectId).toBe('project-2')
+    expect(store.selectedSummary).toBeNull()
+    expect(getProjectSummary).not.toHaveBeenCalled()
+    expect(listProjects).not.toHaveBeenCalled()
+  })
   it('分页目录外的当前项目不回退到其他项目', async () => {
     setActivePinia(createPinia())
     useSessionStore().currentUser = { principal_id: 'admin', scopes: ['*'], project_ids: [] } as never

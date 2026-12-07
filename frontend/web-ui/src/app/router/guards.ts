@@ -1,12 +1,14 @@
 import type { Pinia } from 'pinia'
-import type { Router } from 'vue-router'
+import { watch } from 'vue'
+import type { Router, RouteLocationNormalized } from 'vue-router'
 
 import { useSessionStore } from '../stores/session.store'
 import { canAccessPath, firstAccessiblePath, settingsPath } from '@/platform/auth/page-access'
 
 export function registerRouterGuards(router: Router, pinia: Pinia): void {
-  router.beforeEach(async (to) => {
-    const sessionStore = useSessionStore(pinia)
+  const sessionStore = useSessionStore(pinia)
+
+  function checkAccess(to: RouteLocationNormalized) {
     const requiresAuth = to.meta.requiresAuth !== false
 
     if (!requiresAuth) {
@@ -24,9 +26,6 @@ export function registerRouterGuards(router: Router, pinia: Pinia): void {
       return { path: '/login', replace: true, query: { redirect: to.fullPath } }
     }
 
-    await sessionStore.refreshPermissions()
-    if (!sessionStore.isAuthenticated) return { path: '/login', replace: true }
-
     if (to.path === '/settings' && !to.query.category && !canAccessPath(sessionStore.currentUser, to.fullPath)) {
       return { path: settingsPath(sessionStore.currentUser) ?? '/forbidden', replace: true }
     }
@@ -41,5 +40,20 @@ export function registerRouterGuards(router: Router, pinia: Pinia): void {
     }
 
     return true
+  }
+
+  router.beforeEach(checkAccess)
+  router.beforeResolve(checkAccess)
+  router.afterEach((to, from, failure) => {
+    if (!failure && from.meta.requiresAuth !== false && to.meta.requiresAuth !== false) {
+      void sessionStore.refreshPermissions({ background: true })
+    }
+  })
+
+  watch(() => [sessionStore.currentUser, sessionStore.isAuthenticated], () => {
+    const route = router.currentRoute.value
+    if (!route.matched.length || route.meta.requiresAuth === false) return
+    const redirect = checkAccess(route)
+    if (redirect !== true) void router.replace(redirect).catch(() => undefined)
   })
 }

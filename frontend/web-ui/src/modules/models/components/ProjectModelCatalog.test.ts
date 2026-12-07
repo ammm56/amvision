@@ -9,7 +9,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
     t: (key: string) => ({ 'common.pagination.previous': '上一页', 'common.pagination.next': '下一页' } as Record<string, string>)[key] ?? key,
   }),
 }))
-vi.mock('../services/model.service', () => ({ listProjectModelCatalog: vi.fn(), getProjectModelCatalogDetail: vi.fn(), getModelTrainingTaskDetail: vi.fn(), listModelVersionReferences: vi.fn() }))
+vi.mock('../services/model.service', () => ({ listProjectModelCatalog: vi.fn(), getProjectModelCatalogDetail: vi.fn(), getModelTrainingTaskDetail: vi.fn(), listModelVersionReferences: vi.fn(), updateProjectModelPresentation: vi.fn() }))
 import { getProjectModelCatalogDetail, listModelVersionReferences, listProjectModelCatalog } from '../services/model.service'
 import ProjectModelCatalog from './ProjectModelCatalog.vue'
 import Select from '@/shared/ui/components/Select.vue'
@@ -20,6 +20,48 @@ const model = { model_id: 'm1', model_name: 'example', scope_kind: 'project', mo
 
 describe('project model catalog', () => {
   beforeEach(() => { vi.resetAllMocks(); vi.mocked(listModelVersionReferences).mockResolvedValue({ items: [], total: 0 }) })
+
+  it('loads the editor on demand and preserves the navigation guard until discard is confirmed', async () => {
+    list.mockResolvedValue({ items: [model], total: 1 })
+    const added = vi.spyOn(window, 'addEventListener')
+    const removed = vi.spyOn(window, 'removeEventListener')
+    const wrapper = mount(ProjectModelCatalog, {
+      props: { projectId: 'lazy-editor-project', canEdit: true },
+      global: { stubs: {
+        ProjectSwitcher: true, RouterLink: true, Teleport: true,
+        ResourceMenu: { template: '<button @click="$emit(\'action\', \'edit\')">编辑测试模型</button>' },
+        SideDrawer: { props: ['open'], template: '<div v-if="open"><slot/><slot name="footer"/></div>' },
+        ConfirmDialog: { template: '<div class="test-discard"><button @click="$emit(\'confirm\')">放弃修改</button><button @click="$emit(\'cancel\')">继续编辑</button></div>' },
+      } },
+    })
+    try {
+      await flushPromises()
+      expect(added.mock.calls.some(([name]) => name === 'beforeunload')).toBe(false)
+      const edit = () => wrapper.findAll('button').find(button => button.text() === '编辑测试模型')!.trigger('click')
+      await edit()
+      await vi.waitFor(() => expect(wrapper.find('.model-editor input').exists()).toBe(true))
+      await wrapper.get('.model-editor input').setValue('未保存草稿')
+      const guarded = wrapper.vm.allowNavigation()
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === '继续编辑')!.trigger('click')
+      expect(await guarded).toBe(false)
+      expect((wrapper.get('.model-editor input').element as HTMLInputElement).value).toBe('未保存草稿')
+      const discarded = wrapper.vm.allowNavigation()
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === '放弃修改')!.trigger('click')
+      expect(await discarded).toBe(true)
+      await flushPromises()
+      expect(wrapper.find('.model-editor').exists()).toBe(false)
+      expect(removed.mock.calls.some(([name]) => name === 'beforeunload')).toBe(true)
+      await edit()
+      await vi.waitFor(() => expect(wrapper.find('.model-editor input').exists()).toBe(true))
+      expect((wrapper.get('.model-editor input').element as HTMLInputElement).value).toBe('example')
+    } finally {
+      wrapper.unmount()
+      added.mockRestore()
+      removed.mockRestore()
+    }
+  })
 
   it('shows an error rather than an empty state when the request fails and retries', async () => {
     list.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [model], total: 1 })

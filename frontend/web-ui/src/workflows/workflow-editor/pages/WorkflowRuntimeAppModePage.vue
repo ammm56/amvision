@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && !snapshot" />
   <section class="runtime-app-mode">
     <header class="runtime-app-mode__toolbar">
       <div>
@@ -19,6 +18,7 @@
         <Button v-if="snapshot && canAccessPage(sessionStore.currentUser, 'workflow-apps')" variant="secondary" @click="router.push(`/workflows/apps/${snapshot.application_id}`)">{{ t('workflowEditor.runtimePreview.back') }}</Button>
       </div>
     </header>
+    <PageLoading v-if="loading && !snapshot" />
 
     <p v-if="error || invokeError" role="alert" class="runtime-app-mode__error">{{ invokeError || error }}</p>
     <p v-if="snapshot && !appMode" class="runtime-app-mode__empty">{{ t('workflowEditor.appMode.notConfigured') }}</p>

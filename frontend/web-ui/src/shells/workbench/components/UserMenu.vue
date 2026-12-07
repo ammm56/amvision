@@ -65,7 +65,7 @@
                 type="button"
                 role="radio"
                 :aria-checked="preferencesStore.locale === option.locale"
-                @click="preferencesStore.setLocale(option.locale)"
+                @click="selectLocale(option.locale)"
               >
                 <span>{{ option.label }}</span>
                 <Check v-if="preferencesStore.locale === option.locale" :size="16" />
@@ -134,7 +134,8 @@ import { useI18n } from 'vue-i18n'
 
 import { usePreferencesStore, type ThemeMode } from '@/app/stores/preferences.store'
 import { useSessionStore } from '@/app/stores/session.store'
-import { supportedLocaleOptions } from '@/platform/i18n'
+import { useFeedbackStore } from '@/app/stores/feedback.store'
+import { supportedLocaleOptions, type SupportedLocale } from '@/platform/i18n'
 
 type ExpandedSection = 'language' | 'appearance' | null
 
@@ -151,6 +152,7 @@ const router = useRouter()
 const { t } = useI18n()
 const preferencesStore = usePreferencesStore()
 const sessionStore = useSessionStore()
+const feedbackStore = useFeedbackStore()
 const componentId = useId()
 const menuId = `${componentId}-user-menu`
 const languagePanelId = `${componentId}-language-panel`
@@ -161,6 +163,10 @@ const triggerRef = ref<HTMLButtonElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const menuOpen = ref(false)
 const expandedSection = ref<ExpandedSection>(null)
+async function selectLocale(locale: SupportedLocale): Promise<void> {
+  try { await preferencesStore.setLocale(locale) }
+  catch { feedbackStore.error(t('errors.requestFailed')) }
+}
 const menuPosition = ref({ left: 12, top: 12 })
 
 const displayName = computed(() => sessionStore.displayName || t('auth.notSignedIn'))
@@ -237,7 +243,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
 async function logout(): Promise<void> {
   closeMenu()
-  await sessionStore.logout()
+  void sessionStore.logout()
   await router.replace('/login')
 }
 

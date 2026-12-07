@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="initialLoad" />
   <section class="page-stack model-workspace" :class="{ 'model-workspace--training': trainingWizardOpen, 'paged-workbench': !conversionWizardOpen && !packageImportOpen && !trainingWizardOpen && !evaluationFocusMode }">
     <div v-show="!trainingWizardOpen && !conversionWizardOpen && !packageImportOpen && (activeTab !== 'evaluation' || !evaluationFocusMode)" class="model-ops-navigation">
       <TabList v-model="activeTab" variant="underline" :tabs="modelTabs" :label="zh ? '模型管理' : 'Models'" />
@@ -9,7 +8,7 @@
         <Button
           v-else-if="activeTab === 'evaluation'"
           :variant="canWriteTasks && sessionStore.hasScopes(['datasets:read']) ? 'primary' : 'secondary'"
-          :disabled="!canWriteTasks || !sessionStore.hasScopes(['datasets:read'])"
+          :disabled="!canWriteTasks || !sessionStore.hasScopes(['datasets:read']) || !evaluationPanel"
           @click="evaluationPanel?.openCreate()"
         ><Plus :size="16" />{{ zh ? '创建评估' : 'Create evaluation' }}</Button>
         <Button v-else-if="activeTab === 'training' || (activeTab === 'versions' && !catalogEmpty)" :variant="canWriteTasks ? 'primary' : 'secondary'" :disabled="!canWriteTasks" @click="startTraining()"><Plus :size="16" />{{ zh ? '创建训练' : 'Create training' }}</Button>
@@ -131,7 +130,7 @@
       </ModelTrainingForm>
 
       <ModelConversionForm
-        v-show="activeTab === 'conversion'"
+        v-if="activeTab === 'conversion' && conversionWizardOpen"
         :selected-task-type="selectedTaskType"
         :project-id="selectedProjectId"
         :loading="loading"
@@ -216,6 +215,7 @@
     <ModelEvaluationPanel v-if="activeTab === 'evaluation'" ref="evaluationPanel" :project-id="selectedProjectId" :can-write="canWriteTasks && sessionStore.hasScopes(['datasets:read'])" :zh="zh" @focus-mode="evaluationFocusMode = $event" />
 
     <PlatformBaseModelPickerDialog
+      v-if="baseModelPickerOpen"
       :open="baseModelPickerOpen"
       :loading="pickerUsesPageCatalog ? loading : pickerLoading"
       :list-error="pickerUsesPageCatalog ? errorMessage : pickerError"
@@ -254,6 +254,7 @@
     />
 
     <ModelConversionSourcePickerDialog
+      v-if="conversionSourcePickerOpen"
       :open="conversionSourcePickerOpen" :loading="conversionPickerUsesPage ? loading : conversionPickerLoading" :load-error="conversionPickerError"
       :selected-task-type="conversionPickerTask" :task-type-options="taskTypeOptions"
       :models="conversionPickerModels" :selected-model="conversionPickerModel"
@@ -263,6 +264,7 @@
     />
 
     <TrainingDatasetExportPickerDialog
+      v-if="trainingDatasetExportPickerOpen"
       :open="trainingDatasetExportPickerOpen"
       :loading="loading"
       :names-loading="trainingDatasetNamesLoading"
@@ -286,7 +288,7 @@
 
 <script setup lang='ts'>
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -319,21 +321,10 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { canAccessPage } from '@/platform/auth/page-access'
 import Button from '@/shared/ui/components/Button.vue'
 import ResourceCleanupPanel from '@/shared/ui/components/ResourceCleanupPanel.vue'
-import ImportedModelAssets from '../components/ImportedModelAssets.vue'
-import ModelPackageRecords from '../components/ModelPackageRecords.vue'
-import ModelEvaluationPanel from '../components/ModelEvaluationPanel.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import ProjectModelCatalog from '../components/ProjectModelCatalog.vue'
-import ConversionTaskList from '../components/ConversionTaskList.vue'
-import ModelConversionForm from '../components/ModelConversionForm.vue'
-import ModelConversionSourcePickerDialog from '../components/ModelConversionSourcePickerDialog.vue'
-import ModelSubmissionResolution from '../components/ModelSubmissionResolution.vue'
-import ModelTrainingForm from '../components/ModelTrainingForm.vue'
-import PlatformBaseModelPickerDialog from '../components/PlatformBaseModelPickerDialog.vue'
-import TrainingDatasetExportPickerDialog from '../components/TrainingDatasetExportPickerDialog.vue'
-import TrainingTaskList from '../components/TrainingTaskList.vue'
 import { useModelConversionState } from '../composables/useModelConversionState'
 import { useModelConversionSourceSelection } from '../composables/useModelConversionSourceSelection'
 import { useModelTaskLists } from '../composables/useModelTaskLists'
@@ -350,6 +341,33 @@ import { evaluationTypes } from '../model-evaluation-types'
 import type { ModelVersionAction } from '../model-version-action'
 
 type SelectValue = string | number | boolean | null
+
+const ImportedModelAssets = defineAsyncComponent(() => import('../components/ImportedModelAssets.vue'))
+const ModelPackageRecords = defineAsyncComponent(() => import('../components/ModelPackageRecords.vue'))
+const ModelConversionSourcePickerDialog = defineAsyncComponent(() => import('../components/ModelConversionSourcePickerDialog.vue'))
+const ModelSubmissionResolution = defineAsyncComponent(() => import('../components/ModelSubmissionResolution.vue'))
+const PlatformBaseModelPickerDialog = defineAsyncComponent(() => import('../components/PlatformBaseModelPickerDialog.vue'))
+const TrainingDatasetExportPickerDialog = defineAsyncComponent(() => import('../components/TrainingDatasetExportPickerDialog.vue'))
+const ModelEvaluationPanel = defineAsyncComponent({
+  loader: () => import('../components/ModelEvaluationPanel.vue'),
+  loadingComponent: PageLoading,
+})
+const ConversionTaskList = defineAsyncComponent({
+  loader: () => import('../components/ConversionTaskList.vue'),
+  loadingComponent: PageLoading,
+})
+const ModelConversionForm = defineAsyncComponent({
+  loader: () => import('../components/ModelConversionForm.vue'),
+  loadingComponent: PageLoading,
+})
+const ModelTrainingForm = defineAsyncComponent({
+  loader: () => import('../components/ModelTrainingForm.vue'),
+  loadingComponent: PageLoading,
+})
+const TrainingTaskList = defineAsyncComponent({
+  loader: () => import('../components/TrainingTaskList.vue'),
+  loadingComponent: PageLoading,
+})
 
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
@@ -484,8 +502,7 @@ const baseModels = ref<PlatformBaseModelSummary[]>([])
 const projectSourceModels = ref<DeploymentSourceModelSummary[]>([])
 const trainingDatasetExports = ref<DatasetExportSummary[]>([])
 const trainingParameterSchemas = ref<TrainingParameterSchemaItem[]>([])
-const loading = ref(true)
-const initialLoad = ref(true)
+const loading = ref(false)
 const errorMessage = ref<string | null>(null)
 const selectedTaskType = ref<ModelTaskType>('detection')
 const pickerTaskType = ref<ModelTaskType | null>(null)
@@ -551,7 +568,6 @@ const {
   conversionTasks,
   refreshTrainingTasks,
   refreshConversionTasks,
-  refreshTaskLists,
 } = useModelTaskLists(selectedTaskType, selectedProjectId, submissionPrincipal)
 
 const modelVersionNames = computed(() => new Map(projectSourceModels.value.flatMap(model =>
@@ -1009,30 +1025,30 @@ async function checkModelSubmission(kind: 'training' | 'conversion'): Promise<vo
 }
 
 onMounted(async () => {
-  try {
-    const deviceBootstrap = sessionStore.ensureDeviceBootstrap()
-    if (projectStore.projects.length === 0) {
-      await projectStore.loadProjects()
-    }
-    const task=transferRoute?.query.task, id=transferRoute?.query.datasetExport
-    const trainingFrom = transferRoute?.query.trainingFrom
-    const conversionFrom = transferRoute?.query.conversionFrom
-    if ((typeof id === 'string' || typeof trainingFrom === 'string' || typeof conversionFrom === 'string' || transferRoute?.query.tab === 'training' || transferRoute?.query.tab === 'conversion') && taskTypeOptions.value.some(item => item.value === task)) selectedTaskType.value = task as ModelTaskType
-    const pageReady = refreshPage()
-    if (typeof conversionFrom === 'string' && conversionFrom) {
-      await loadConversionCopy(conversionFrom, pageReady, deviceBootstrap)
-      return
-    }
-    if (typeof trainingFrom === 'string' && trainingFrom) {
-      await loadTrainingCopy(trainingFrom, pageReady, deviceBootstrap)
-      return
-    }
-    await pageReady
-    const resource=trainingDatasetExports.value.find(item=>item.dataset_export_id===id && !item.metadata.files_cleaned_at)
-    if(resource)applyTrainingDatasetExport(resource)
-  } finally {
-    initialLoad.value = false
+  if (!selectedProjectId.value) await projectStore.loadProjects({ includeSummary: false })
+  const { task, datasetExport, trainingFrom, conversionFrom, tab } = transferRoute?.query ?? {}
+  if ((datasetExport || trainingFrom || conversionFrom || tab === 'training' || tab === 'conversion')
+    && taskTypeOptions.value.some(item => item.value === task)) {
+    selectedTaskType.value = task as ModelTaskType
   }
+  const pageReady = refreshPage({ training: Boolean(trainingFrom || datasetExport), conversion: Boolean(conversionFrom) })
+  if (typeof conversionFrom === 'string' && conversionFrom) {
+    await loadConversionCopy(conversionFrom, pageReady, sessionStore.ensureDeviceBootstrap())
+    return
+  }
+  if (typeof trainingFrom === 'string' && trainingFrom) {
+    await loadTrainingCopy(trainingFrom, pageReady, sessionStore.ensureDeviceBootstrap())
+    return
+  }
+  await pageReady
+  const resource = trainingDatasetExports.value.find(item => item.dataset_export_id === datasetExport && !item.metadata.files_cleaned_at)
+  if (resource) applyTrainingDatasetExport(resource)
+})
+
+watch([activeTab, trainingWizardOpen, conversionWizardOpen, baseModelPickerOpen], (state, previous) => {
+  const [tab, training, conversion, basePicker] = state
+  if ((training && !previous[1]) || (conversion && !previous[2])) void sessionStore.ensureDeviceBootstrap()
+  if (tab !== previous[0] || training !== previous[1] || conversion !== previous[2] || basePicker) void refreshPage()
 })
 
 function startConversionWizard(): void {
@@ -1252,23 +1268,28 @@ watch([selectedProjectId, submissionPrincipal], async () => {
   await refreshPage()
 })
 
-async function refreshPage(): Promise<boolean> {
+async function refreshPage(options: { training?: boolean; conversion?: boolean } = {}): Promise<boolean> {
+  if (activeTab.value === 'training' && !trainingWizardOpen.value) void refreshTrainingTasks().catch(() => undefined)
+  if (activeTab.value === 'conversion' && !conversionWizardOpen.value) void refreshConversionTasks().catch(() => undefined)
+  const training = options.training || trainingWizardOpen.value
+  const conversion = options.conversion || conversionWizardOpen.value
+  const browse = baseModelPickerOpen.value
+  if (!training && !conversion && !browse) return true
   const requestSerial = ++pageRequestSerial
   const taskType = selectedTaskType.value
   const projectId = selectedProjectId.value
   loading.value = true
   errorMessage.value = null
-  void refreshTaskLists()
   try {
     const [models, sourceModels, datasetExports, parameterCatalog] = await Promise.all([
-      listPlatformBaseModels(taskType),
+      training || browse ? listPlatformBaseModels(taskType) : Promise.resolve([]),
       projectId
         ? listDeploymentSourceModels(projectId, taskType)
         : Promise.resolve<DeploymentSourceModelSummary[]>([]),
-      projectId
+      projectId && (training || conversion)
         ? listProjectDatasetExports(projectId, taskType, 'completed')
         : Promise.resolve<DatasetExportSummary[]>([]),
-      listTrainingParameterSchemas(taskType),
+      training ? listTrainingParameterSchemas(taskType) : Promise.resolve(null),
     ])
     if (
       requestSerial !== pageRequestSerial
@@ -1277,26 +1298,26 @@ async function refreshPage(): Promise<boolean> {
     ) {
       return false
     }
-    if (parameterCatalog.protocol_version !== 1) {
+    if (parameterCatalog && parameterCatalog.protocol_version !== 1) {
       throw new Error(`不支持的训练参数协议版本: ${parameterCatalog.protocol_version}`)
     }
     const catalogModelTypes = new Set(
-      parameterCatalog.items.map((item) => item.model_type.toLowerCase()),
+      parameterCatalog?.items.map((item) => item.model_type.toLowerCase()),
     )
     const missingModelTypes = [...new Set(
       models
         .map((model) => model.model_type.toLowerCase())
         .filter((modelType) => !catalogModelTypes.has(modelType)),
     )]
-    if (missingModelTypes.length > 0) {
+    if (parameterCatalog && missingModelTypes.length > 0) {
       throw new Error(`训练参数目录缺少模型: ${missingModelTypes.join(', ')}`)
     }
-    baseModels.value = models
+    if (training || browse) baseModels.value = models
     projectSourceModels.value = sourceModels
     const copied = copiedDatasetExport.value
-    trainingDatasetExports.value = copied?.project_id === projectId && copied.task_type === taskType
+    if (training) trainingDatasetExports.value = copied?.project_id === projectId && copied.task_type === taskType
       && !datasetExports.some(item => item.dataset_export_id === copied.dataset_export_id) ? [copied, ...datasetExports] : datasetExports
-    trainingParameterSchemas.value = parameterCatalog.items
+    if (parameterCatalog) trainingParameterSchemas.value = parameterCatalog.items
     ensureSelectedModelStillVisible()
     ensureTrainingDatasetExportSelectionVisible()
     if (baseModelPickerOpen.value && pickerUsesPageCatalog.value && !selectedModelBrowseId.value) {

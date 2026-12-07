@@ -5,6 +5,8 @@ import {
   createWorkflowAppRuntime,
   invokeWorkflowAppRuntime,
   listWorkflowAppRuntimes,
+  getWorkflowRun,
+  getWorkflowAppRuntimeHealth,
   selectWorkflowAppRuntimeVersion,
 } from './workflow-runtime.service'
 
@@ -14,6 +16,13 @@ vi.mock('@/shared/api/http-client', () => ({
 }))
 
 describe('workflow Preview runtime service', () => {
+  it('将只读快照的取消信号传递给 HTTP 层，保留原有地址和响应模式', async () => {
+    const { signal } = new AbortController()
+    await getWorkflowRun('run/1', signal)
+    expect(apiRequest).toHaveBeenLastCalledWith('/workflows/runs/run%2F1', { signal, query: { response_mode: 'run' } })
+    await getWorkflowAppRuntimeHealth('runtime/1', signal)
+    expect(apiRequest).toHaveBeenLastCalledWith('/workflows/app-runtimes/runtime%2F1/health', { signal })
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(apiRequest).mockResolvedValue({} as never)

@@ -2,6 +2,7 @@ import { useI18n } from 'vue-i18n'
 import type { ProjectCatalogItem } from '@/shared/contracts'
 
 const labels = {
+  annotations: ['标注作业', 'Annotation jobs', 'アノテーション作業', '라벨링 작업'],
   checkResult: ['核对结果', 'Check result', '結果を確認', '결과 확인'],
   anotherProject: ['保留记录，另建项目', 'Keep record and create another', '記録を残して別の項目を作成', '기록을 유지하고 새 프로젝트 만들기'],
   unknownEdit: ['保存结果待确认，请先核对；不会自动重发保存。', 'Save result is unconfirmed. Check before retrying.', '保存結果を確認してください。自動再送しません。', '저장 결과를 먼저 확인하세요. 자동 재전송하지 않습니다.'],

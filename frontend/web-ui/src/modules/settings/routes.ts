@@ -1,6 +1,9 @@
 import type { RouteRecordRaw } from 'vue-router'
 
-const SettingsDiagnosticsPage = () => import('./pages/SettingsDiagnosticsPage.vue')
+const SettingsDiagnosticsPage = async () => {
+  const [page] = await Promise.all([import('./pages/SettingsDiagnosticsPage.vue'), import('./settings.css')])
+  return page
+}
 
 export const settingsRoutes: RouteRecordRaw[] = [
   {

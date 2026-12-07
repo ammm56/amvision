@@ -8,6 +8,8 @@ type PortDirection = 'input' | 'output'
 
 export interface WorkflowGraphNodeProps {
   node: WorkflowGraphNodeView
+  selected?: boolean
+  runtimeFailed?: boolean
   selectedNodeIds?: ReadonlySet<string>
   selectedNodeId: string | null
   lastPreviewFailureNodeId: string | null

@@ -53,10 +53,17 @@ export default defineConfig({
               test: /node_modules[\\/](?:vue|vue-router|pinia|vue-i18n)[\\/]/,
               priority: 1,
             },
+            // 图标与交互库独立复用；交互库不吸收外壳也使用的 VueUse 等依赖。
             {
-              name: 'vendor-ui',
-              test: /node_modules[\\/](?:@lucide[\\/]vue|@vueuse|reka-ui)[\\/]/,
+              name: 'vendor-icons',
+              test: /node_modules[\\/]@lucide[\\/]vue[\\/]/,
               priority: 1,
+            },
+            {
+              name: 'vendor-interactions',
+              test: /node_modules[\\/]reka-ui[\\/]/,
+              priority: 1,
+              includeDependenciesRecursively: false,
             },
           ],
         },

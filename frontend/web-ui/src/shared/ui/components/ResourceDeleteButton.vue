@@ -1,7 +1,7 @@
 <template>
-  <Button v-if="allowed" size="sm" variant="ghost" class="ui-button--row-danger" :disabled="disabled || busy" @click="openDialog">{{ label || (kind === 'dataset-import' ? t('removeImport') : t('remove')) }}</Button>
+  <Button v-if="allowed" size="sm" variant="ghost" class="ui-button--row-danger" :disabled="disabled || busy" @click="openDialog">{{ label || (kind === 'dataset-import' ? t('resourceDeletion.removeImport') : t('resourceDeletion.remove')) }}</Button>
   <Teleport to="body">
-    <ConfirmDialog v-if="target" :title="target.kind === 'dataset-import' ? t('removeImportTitle') : t('confirm')" :message="target.resourceId" :details="target.kind === 'dataset-import' ? t('removeImportDetails') : t('detail')" :confirm-label="target.kind === 'dataset-import' ? t('removeImport') : t('remove')" :cancel-label="t('cancel')" :busy="busy" @cancel="target = null" @confirm="remove">
+    <ConfirmDialog v-if="target" :title="target.kind === 'dataset-import' ? t('resourceDeletion.removeImportTitle') : t('resourceDeletion.confirm')" :message="target.resourceId" :details="target.kind === 'dataset-import' ? t('resourceDeletion.removeImportDetails') : t('resourceDeletion.detail')" :confirm-label="target.kind === 'dataset-import' ? t('resourceDeletion.removeImport') : t('resourceDeletion.remove')" :cancel-label="t('resourceDeletion.cancel')" :busy="busy" @cancel="target = null" @confirm="remove">
       <InlineError :message="error" />
     </ConfirmDialog>
   </Teleport>
@@ -15,11 +15,10 @@ import { getErrorMessage } from '@/shared/api/error'
 import Button from './Button.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import InlineError from '../feedback/InlineError.vue'
-import { resourceDeletionMessages } from './resource-deletion-messages'
 
 const props = defineProps<{ kind: DeletionKind; resourceId: string; projectId: string; disabled?: boolean; label?: string }>()
 const emit = defineEmits<{ accepted: [] }>()
-const { t } = useI18n({ messages: resourceDeletionMessages })
+const { t } = useI18n({ useScope: 'global' })
 const session = useSessionStore()
 const allowed = computed(() => Boolean(props.projectId) && session.hasScopes([props.kind === 'task' ? 'tasks:write' : 'datasets:write']))
 const target = ref<{ kind: DeletionKind; resourceId: string; projectId: string } | null>(null)

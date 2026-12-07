@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="taskStore.loading && initialLoad && !taskStore.tasks.length" />
   <section class="page-stack paged-workbench task-list">
     <PageHeader :title="t('tasks.title')">
       <template #actions>
@@ -13,8 +12,9 @@
     <InlineError :message="taskStore.error" />
     <ResourceCleanupPanel :project-id="projectStore.selectedProjectId" @settled="refreshTasks" />
 
+    <PageLoading v-if="taskStore.loading && !taskStore.listLoaded" />
     <EmptyState
-      v-if="taskStore.tasks.length === 0"
+      v-else-if="taskStore.tasks.length === 0"
       :title="t('tasks.emptyTitle')"
       :description="t('tasks.emptyDescription')"
     />
@@ -72,7 +72,7 @@
 
 <script setup lang='ts'>
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
@@ -98,8 +98,6 @@ const projectStore = useProjectStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const initialLoad = ref(true)
-watch(() => taskStore.loading, (loading) => { if (!loading) initialLoad.value = false })
 
 const currentPage = computed(() => parsePositiveInteger(route.query.page, 1))
 const pageSize = computed(() => {
@@ -120,6 +118,7 @@ watch(
       offset: Math.max(0, (page - 1) * limit),
       limit,
       reset: projectId !== previousProjectId,
+      replaceVisible: previousValue === undefined,
     })
   },
   { immediate: true },
@@ -163,6 +162,17 @@ function taskDetailPath(task: TaskRecord): string {
   }
 
   const taskKind = String(task.task_kind || task.kind || '').toLowerCase()
+  if (taskKind === 'annotation-workspace') {
+    const jobId = readStringField(task, ['job_id'])
+    const operation = readStringField(task, ['operation'])
+    const runId = readStringField(task, ['run_id'])
+    if ((operation === 'auto' || operation === 'auto_label') && jobId && runId) {
+      return `/annotations/${encodeURIComponent(jobId)}/auto-label/runs/${encodeURIComponent(runId)}`
+    }
+    if (jobId) {
+      return `/annotations/${encodeURIComponent(jobId)}`
+    }
+  }
   if (taskKind.includes('training')) {
     return `/models/${inferModelTaskType(task)}/training-tasks/${task.task_id}`
   }

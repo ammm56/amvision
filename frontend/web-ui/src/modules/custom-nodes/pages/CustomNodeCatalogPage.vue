@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && !ready" />
   <section ref="pageSection" class="page-stack custom-node-catalog-page paged-workbench">
     <div class="custom-node-catalog__navigation">
       <TabList
@@ -40,7 +39,8 @@
     <p v-if="ready && stale[readKey] && (activeTab !== 'diagnostics' || filteredIssues.length)" class="muted-note" role="status">
       {{ t('customNodes.ui.loadFailed') }} {{ checked[readKey] ? t('customNodes.ui.lastRead', { time: formatTimestamp(checked[readKey]) }) : '' }}
     </p>
-    <EmptyState v-if="!ready" :title="t('customNodes.ui.loadFailed')">
+    <PageLoading v-if="loading && !ready" />
+    <EmptyState v-else-if="!ready" :title="t('customNodes.ui.loadFailed')">
       <Button variant="secondary" @click="loadCatalog">{{ t('customNodes.ui.retry') }}</Button>
     </EmptyState>
 
@@ -447,6 +447,7 @@
 </template>
 
 <script setup lang='ts'>
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
@@ -570,8 +571,9 @@ const packDetailError = ref('')
 const versionLoading = ref(false)
 let versionGeneration = 0
 const overviewKeys = ['version', 'enabled', 'node-count', 'python', 'api', 'timeout']
-const catalog = ref<WorkflowNodeCatalogResponse | null>(null)
-const nodePackStatus = ref<NodePackStatusResponse | null>(null)
+// 目录响应整体替换，避免为全部节点及参数 schema 建立深层响应式代理。
+const catalog = shallowRef<WorkflowNodeCatalogResponse | null>(null)
+const nodePackStatus = shallowRef<NodePackStatusResponse | null>(null)
 const loading = ref(false)
 const actionKey = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
@@ -789,6 +791,20 @@ const tabs = computed<CatalogTabItem[]>(() => [
   { id: 'diagnostics', label: t('customNodes.tabs.diagnostics'), count: nodePackStatus.value ? diagnosticIssues.value.length : undefined },
 ])
 
+// 搜索时才构建索引；目录刷新或语言切换自动失效，输入字符不重复解析节点元数据。
+const nodeSearchText = computed(() => new Map(allNodes.value.map((node) => [node.node_type_id, [
+  node.node_type_id,
+  readNodeDisplayName(node),
+  categoryLabel(node.category),
+  node.category,
+  readNodeDescription(node),
+  node.node_pack_id ?? '',
+  node.node_pack_version ?? '',
+  ...node.capability_tags,
+  ...node.input_ports.map((port) => port.payload_type_id),
+  ...node.output_ports.map((port) => port.payload_type_id),
+].join(' ').toLowerCase()])))
+
 const filteredNodes = computed(() => {
   const normalizedKeyword = search.nodes.trim().toLowerCase()
   return allNodes.value.filter((node) => {
@@ -803,21 +819,7 @@ const filteredNodes = computed(() => {
       return false
     if (capabilityFilter.value !== 'all' && !node.capability_tags.includes(capabilityFilter.value)) return false
     if (!normalizedKeyword) return true
-    return [
-      node.node_type_id,
-      readNodeDisplayName(node),
-      categoryLabel(node.category),
-      node.category,
-      readNodeDescription(node),
-      node.node_pack_id ?? '',
-      node.node_pack_version ?? '',
-      ...node.capability_tags,
-      ...node.input_ports.map((port) => port.payload_type_id),
-      ...node.output_ports.map((port) => port.payload_type_id),
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(normalizedKeyword)
+    return nodeSearchText.value.get(node.node_type_id)?.includes(normalizedKeyword) ?? false
   })
 })
 
@@ -927,9 +929,9 @@ async function loadCatalog(): Promise<void> {
   denied.value = false
   loading.value = true
   errorMessage.value = null
-  async function read<T>(key: 'nodes' | 'packs', request: Promise<T>, save: (value: T) => void): Promise<void> {
+  async function read<T>(key: 'nodes' | 'packs', request: () => Promise<T>, save: (value: T) => void): Promise<void> {
     try {
-      const result = await request
+      const result = await revalidateWorkbenchList(['node-catalog', key], request, save, () => generation === readGeneration && canRead.value, undefined, { share: true })
       if (generation !== readGeneration || !canRead.value) return
       save(result)
       checked[key] = new Date().toISOString()
@@ -943,8 +945,8 @@ async function loadCatalog(): Promise<void> {
     }
   }
   await Promise.all([
-    read('nodes', getWorkflowNodeCatalog({ resolveParameterUi: false }), (value) => { catalog.value = value }),
-    read('packs', getNodePackStatus(), (value) => { nodePackStatus.value = value }),
+    read('nodes', () => getWorkflowNodeCatalog({ resolveParameterUi: false }), (value) => { catalog.value = value }),
+    read('packs', getNodePackStatus, (value) => { nodePackStatus.value = value }),
   ])
   if (generation === readGeneration) loading.value = false
 }

@@ -40,6 +40,7 @@ it('keeps last service data on a failed refresh and updates readiness independen
     })
 
   const wrapper = mount(RouterView, { global: { plugins: [pinia, i18n, router] } })
+  expect(getSystemDiagnostics).toHaveBeenLastCalledWith(expect.objectContaining({ includeDevices: false }))
   expect(wrapper.find('.settings-service-placeholder').exists()).toBe(true)
   expect(wrapper.find('.settings-worker-table').exists()).toBe(false)
 
@@ -68,4 +69,46 @@ it('keeps last service data on a failed refresh and updates readiness independen
   expect(wrapper.get('.settings-readiness__counts').text()).toContain('1 / 1')
   expect(getSystemDiagnostics).toHaveBeenCalledTimes(2)
   wrapper.unmount()
+})
+
+it('loads devices on demand and discards a superseded service request', async () => {
+  vi.mocked(getSystemDiagnostics).mockClear()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().$patch({
+    currentUser: { principal_id: 'admin', scopes: ['*'], project_ids: [], allowed_pages: null },
+  })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/settings', component: SettingsDiagnosticsPage }],
+  })
+  await router.push('/settings?category=services')
+  const snapshot = {
+    generated_at: '2026-12-01T00:00:00Z', request_id: 'request-1',
+    about: {}, system: {}, python_runtime: {}, devices: {}, services: {},
+  }
+  let finishFirst!: (value: typeof snapshot) => void
+  vi.mocked(getSystemDiagnostics)
+    .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
+    .mockResolvedValueOnce({
+      ...snapshot,
+      devices: { gpu: { devices: [{ name: 'Fixture GPU' }] } },
+    })
+  vi.mocked(getServiceReadiness).mockResolvedValue({
+    ready: true, state: 'ready', checked_at: null, summary: null, blockers: [],
+  })
+  const wrapper = mount(RouterView, { global: { plugins: [pinia, i18n, router] } })
+  try {
+    const firstRequest = vi.mocked(getSystemDiagnostics).mock.calls[0]?.[0]
+    await router.push('/settings?category=system&section=devices')
+    await flushPromises()
+    expect(firstRequest?.signal?.aborted).toBe(true)
+    expect(getSystemDiagnostics).toHaveBeenLastCalledWith(expect.objectContaining({ includeDevices: true }))
+    expect(wrapper.text()).toContain('Fixture GPU')
+    finishFirst(snapshot)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Fixture GPU')
+  } finally {
+    wrapper.unmount()
+  }
 })

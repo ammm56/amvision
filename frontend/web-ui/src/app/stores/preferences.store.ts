@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 
-import { defaultLocale, isSupportedLocale, setI18nLocale, type SupportedLocale } from '@/platform/i18n'
+import { defaultLocale, isSupportedLocale, loadI18nLocale, setI18nLocale, type SupportedLocale } from '@/platform/i18n'
 import { readStorageValue, writeStorageValue } from '@/platform/storage/browser-storage'
 import { canAccessPage } from '@/platform/auth/page-access'
 import type { CurrentUser } from '@/shared/contracts'
@@ -48,20 +48,35 @@ export const usePreferencesStore = defineStore('preferences', {
     theme: 'light' as ThemeMode,
     startupPage: createDefaultStartupPagePreference(),
     startupPrincipalId: null as string | null,
+    localeRequest: 0,
   }),
   actions: {
-    initializePreferences(): void {
+    async initializePreferences(): Promise<void> {
       const storedLocale = readStoredValue(LOCALE_STORAGE_KEY)
       const storedTheme = readStoredValue(THEME_STORAGE_KEY)
-      this.locale = isSupportedLocale(storedLocale) ? storedLocale : defaultLocale
       this.theme = isThemeMode(storedTheme) ? storedTheme : 'light'
       this.startupPage = createDefaultStartupPagePreference()
-      setI18nLocale(this.locale)
-      applyDocumentLocale(this.locale)
       applyDocumentTheme(this.theme)
+      const locale = isSupportedLocale(storedLocale) ? storedLocale : defaultLocale
+      try {
+        await this.setLocale(locale, false)
+      } catch {
+        // 旧发行资源失效时仍允许启动；保留存储偏好供下次重试。
+        this.locale = defaultLocale
+        setI18nLocale(defaultLocale)
+        applyDocumentLocale(defaultLocale)
+      }
     },
-    setLocale(locale: SupportedLocale): void {
-      writeStoredValue(LOCALE_STORAGE_KEY, locale)
+    async setLocale(locale: SupportedLocale, persist = true): Promise<void> {
+      const request = ++this.localeRequest
+      try {
+        await loadI18nLocale(locale)
+      } catch (error) {
+        if (request !== this.localeRequest) return
+        throw error
+      }
+      if (request !== this.localeRequest) return
+      if (persist) writeStoredValue(LOCALE_STORAGE_KEY, locale)
       this.locale = locale
       setI18nLocale(locale)
       applyDocumentLocale(locale)

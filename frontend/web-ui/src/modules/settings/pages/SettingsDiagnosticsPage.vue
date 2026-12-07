@@ -439,7 +439,7 @@
 </template>
 
 <script setup lang='ts'>
-import { computed, defineComponent, h, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, ref, watch } from 'vue'
 import AnimatedBrand from '@/shared/ui/components/AnimatedBrand.vue'
 import { ChevronRight, Cpu, HardDrive, Info, MonitorPlay, Moon, RefreshCw, ServerCog, Settings2, ShieldCheck, Sun, UserRound, UsersRound, Wrench } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -461,11 +461,13 @@ import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import PageHeader from '@/shared/ui/layout/PageHeader.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
-import SettingsAccountsPanel from '../components/SettingsAccountsPanel.vue'
 import SettingsDetails from '../components/SettingsDetails.vue'
-import SettingsStartupPagePanel from '../components/SettingsStartupPagePanel.vue'
 import { parseBackendWorkerDiagnostics } from '../backend-worker-diagnostics'
 import { getServiceReadiness, getSystemDiagnostics, readinessKinds, type ServiceReadiness, type SystemDiagnosticsResponse } from '../services/settings-diagnostics.service'
+
+// 运行状态和系统信息不提前加载账号表单及启动页面配置。
+const SettingsAccountsPanel = defineAsyncComponent(() => import('../components/SettingsAccountsPanel.vue'))
+const SettingsStartupPagePanel = defineAsyncComponent(() => import('../components/SettingsStartupPagePanel.vue'))
 
 interface DependencyRow {
   package_name: string
@@ -520,9 +522,10 @@ const runtimeConfig = getRuntimeConfig()
 const frontendVersion = __AMVISION_FRONTEND_VERSION__
 
 const diagnostics = ref<SystemDiagnosticsResponse | null>(null)
+const deviceDiagnostics = ref<SystemDiagnosticsResponse['devices'] | null>(null)
 const diagnosticsLoading = ref(false)
 const diagnosticsError = ref<string | null>(null)
-let diagnosticsRequest = 0
+let diagnosticsRequest: { controller: AbortController; includeDevices: boolean } | null = null
 let diagnosticsPrincipal: string | undefined
 const readiness = ref<ServiceReadiness | null>(null)
 const readinessLoading = ref(false)
@@ -573,7 +576,7 @@ const accessSections = computed(() => [
 const about = computed(() => diagnostics.value?.about ?? {})
 const system = computed(() => diagnostics.value?.system ?? {})
 const pythonRuntime = computed(() => diagnostics.value?.python_runtime ?? {})
-const devices = computed(() => diagnostics.value?.devices ?? {})
+const devices = computed(() => deviceDiagnostics.value ?? {})
 const services = computed(() => diagnostics.value?.services ?? {})
 const bootstrapProviders = computed<AuthProvider[]>(() => sessionStore.bootstrap?.providers ?? [])
 const visibleProjects = computed<ProjectCatalogItem[]>(() => sessionStore.bootstrap?.visible_projects ?? [])
@@ -657,15 +660,25 @@ function selectCategory(categoryId: string): void {
 }
 
 watch(
-  () => [route.query.category, route.query.section, sessionStore.currentUser],
+  [
+    () => route.query.category,
+    () => route.query.section,
+    () => JSON.stringify([
+      sessionStore.currentUser?.principal_id,
+      sessionStore.currentUser?.scopes,
+      sessionStore.currentUser?.allowed_pages,
+    ]),
+  ],
   () => {
     restoreSettingsLocation()
     const principal = sessionStore.currentUser?.principal_id
     if (principal !== diagnosticsPrincipal || !sessionStore.hasScopes(['auth:read'])) {
       diagnosticsPrincipal = principal
-      diagnosticsRequest++
+      diagnosticsRequest?.controller.abort()
+      diagnosticsRequest = null
       diagnosticsLoading.value = false
       diagnostics.value = null
+      deviceDiagnostics.value = null
       diagnosticsError.value = null
       expandedConsumers.value.clear()
     }
@@ -676,7 +689,9 @@ watch(
     }
     preferenceError.value = null
     if (activeCategory.value === 'services') refreshServices()
-    else if (activeCategory.value === 'system' && !diagnostics.value) void loadDiagnostics()
+    else if (activeCategory.value === 'system' && (
+      !diagnostics.value || (activeSystemSection.value === 'devices' && !deviceDiagnostics.value)
+    )) void loadDiagnostics()
   },
   { immediate: true },
 )
@@ -731,12 +746,17 @@ function finishLeave(allow: boolean): void {
 }
 onBeforeRouteLeave(confirmLeave)
 onBeforeRouteUpdate(to => to.query.category === 'startup' || confirmLeave())
-onBeforeUnmount(() => finishLeave(false))
+onBeforeUnmount(() => {
+  const request = diagnosticsRequest
+  diagnosticsRequest = null
+  request?.controller.abort()
+  finishLeave(false)
+})
 
-function setLocale(value: SelectValue): void {
+async function setLocale(value: SelectValue): Promise<void> {
   if (typeof value !== 'string' || !localeOptions.some(option => option.value === value)) return
   preferenceError.value = null
-  try { preferencesStore.setLocale(value as SupportedLocale) }
+  try { await preferencesStore.setLocale(value as SupportedLocale) }
   catch { preferenceError.value = t('settingsDiagnostics.plan.storageFailed') }
 }
 
@@ -747,18 +767,27 @@ function setTheme(theme: ThemeMode): void {
 }
 
 async function loadDiagnostics(probeImports = false): Promise<void> {
-  if (!sessionStore.hasScopes(['auth:read']) || diagnosticsLoading.value) return
-  const request = ++diagnosticsRequest
+  if (!sessionStore.hasScopes(['auth:read'])) return
+  const includeDevices = activeCategory.value === 'system' && activeSystemSection.value === 'devices'
+  if (diagnosticsRequest?.includeDevices === includeDevices) return
+  diagnosticsRequest?.controller.abort()
+  const controller = new AbortController()
+  const request = { controller, includeDevices }
+  diagnosticsRequest = request
   diagnosticsLoading.value = true
   try {
-    const result = await getSystemDiagnostics(probeImports)
+    const result = await getSystemDiagnostics({ probeImports, includeDevices, signal: controller.signal })
     if (request !== diagnosticsRequest) return
     diagnostics.value = result
+    if (includeDevices) deviceDiagnostics.value = result.devices
     diagnosticsError.value = null
   } catch {
     if (request === diagnosticsRequest) diagnosticsError.value = t('settingsDiagnostics.messages.loadFailed')
   } finally {
-    if (request === diagnosticsRequest) diagnosticsLoading.value = false
+    if (request === diagnosticsRequest) {
+      diagnosticsRequest = null
+      diagnosticsLoading.value = false
+    }
   }
 }
 

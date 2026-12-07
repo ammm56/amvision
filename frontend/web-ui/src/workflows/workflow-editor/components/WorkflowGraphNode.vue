@@ -3,9 +3,10 @@
     role="button"
     tabindex="0"
     class="workflow-graph-node"
+    :data-node-id="node.node.node_id"
     :class="{
-      'is-selected': selectedNodeIds ? selectedNodeIds.has(node.node.node_id) : selectedNodeId === node.node.node_id,
-      'is-runtime-failed': lastPreviewFailureNodeId === node.node.node_id,
+      'is-selected': selected ?? (selectedNodeIds ? selectedNodeIds.has(node.node.node_id) : selectedNodeId === node.node.node_id),
+      'is-runtime-failed': runtimeFailed ?? (lastPreviewFailureNodeId === node.node.node_id),
       'is-disabled': node.node.enabled === false,
     }"
     :style="{

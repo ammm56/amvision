@@ -61,9 +61,10 @@ export async function listWorkflowTemplateVersions(
   return { items: payload, pagination: parsePaginationHeaders(headers) }
 }
 
-export async function getWorkflowTemplate(projectId: string, templateId: string, templateVersion: string): Promise<WorkflowTemplateDocument> {
+export async function getWorkflowTemplate(projectId: string, templateId: string, templateVersion: string, signal?: AbortSignal): Promise<WorkflowTemplateDocument> {
   return apiRequest<WorkflowTemplateDocument>(
     `/workflows/projects/${encodePathPart(projectId)}/templates/${encodePathPart(templateId)}/versions/${encodePathPart(templateVersion)}`,
+    ...(signal ? [{ signal }] : []),
   )
 }
 

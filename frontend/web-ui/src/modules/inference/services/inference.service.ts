@@ -186,6 +186,7 @@ export interface TaskInferenceTaskListInput {
   projectId: string
   deploymentInstanceId?: string
   limit?: number
+  signal?: AbortSignal
 }
 
 export interface ProjectPublicFileEntry {
@@ -370,6 +371,7 @@ export async function createTaskInferenceTask(input: TaskInferenceDebugInput): P
 
 export async function listTaskInferenceTasks(input: TaskInferenceTaskListInput): Promise<TaskInferenceTaskSummary[]> {
   return apiRequest<TaskInferenceTaskSummary[]>(buildInferenceTaskPath(input.taskType), {
+    signal: input.signal,
     query: {
       project_id: input.projectId,
       deployment_instance_id: input.deploymentInstanceId,
@@ -447,8 +449,10 @@ export async function listDirectInferenceRecords(params: {
   q?: string
   offset?: number
   limit?: number
+  signal?: AbortSignal
 }): Promise<DirectInferenceRecordSummary[]> {
   return apiRequest<DirectInferenceRecordSummary[]>('/inference-records', {
+    signal: params.signal,
     query: {
       project_id: params.projectId,
       task_type: params.taskType || undefined,
@@ -517,8 +521,10 @@ export async function listBatchInferenceTasks(params: {
   q?: string
   offset?: number
   limit?: number
+  signal?: AbortSignal
 }): Promise<BatchInferenceTask[]> {
   return apiRequest<BatchInferenceTask[]>('/inference-batches', {
+    signal: params.signal,
     query: {
       project_id: params.projectId,
       task_type: params.taskType || undefined,
@@ -579,17 +585,18 @@ export async function createBatchInferenceTask(
   })
 }
 
-export async function getBatchInferenceTask(batchTaskId: string): Promise<BatchInferenceTask> {
-  return apiRequest<BatchInferenceTask>(`/inference-batches/${encodeURIComponent(batchTaskId)}`)
+export async function getBatchInferenceTask(batchTaskId: string, signal?: AbortSignal): Promise<BatchInferenceTask> {
+  return apiRequest<BatchInferenceTask>(`/inference-batches/${encodeURIComponent(batchTaskId)}`, { signal })
 }
 
 export async function listBatchInferenceTaskItems(
   batchTaskId: string,
-  params: { state?: string; q?: string; offset?: number; limit?: number } = {},
+  params: { state?: string; q?: string; offset?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<BatchInferenceTaskItem[]> {
   return apiRequest<BatchInferenceTaskItem[]>(
     `/inference-batches/${encodeURIComponent(batchTaskId)}/items`,
     {
+      signal: params.signal,
       query: {
         state: params.state || undefined,
         q: params.q || undefined,
@@ -603,9 +610,11 @@ export async function listBatchInferenceTaskItems(
 export async function getBatchInferenceTaskItemResult(
   batchTaskId: string,
   itemId: string,
+  signal?: AbortSignal,
 ): Promise<BatchInferenceTaskItemResult> {
   return apiRequest<BatchInferenceTaskItemResult>(
     `/inference-batches/${encodeURIComponent(batchTaskId)}/items/${encodeURIComponent(itemId)}/result`,
+    { signal },
   )
 }
 
@@ -613,10 +622,12 @@ export async function fetchBatchInferenceTaskItemImageBlob(
   batchTaskId: string,
   itemId: string,
   kind: 'input' | 'preview' = 'input',
+  signal?: AbortSignal,
 ): Promise<Blob> {
   return apiRequest<Blob>(
     `/inference-batches/${encodeURIComponent(batchTaskId)}/items/${encodeURIComponent(itemId)}/image`,
     {
+      signal,
       query: { kind },
       responseType: 'blob',
     },

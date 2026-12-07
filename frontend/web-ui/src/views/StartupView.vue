@@ -42,7 +42,7 @@ async function start(): Promise<void> {
   starting.value = true
   await sessionStore.initializeSession()
   if (sessionStore.isAuthenticated) {
-    await projectStore.loadProjects({ includeSummary: false })
+    if (!projectStore.initializeFromBootstrap()) await projectStore.loadProjects({ includeSummary: false })
     const destination = await resolvePostAuthenticationRoute({
       user: sessionStore.currentUser,
       explicitRedirect: route.query.redirect,

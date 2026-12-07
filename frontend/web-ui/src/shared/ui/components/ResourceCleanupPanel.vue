@@ -1,10 +1,10 @@
 <template>
   <InlineError :message="error" />
   <section v-if="operations.length" class="resource-cleanup" aria-live="polite">
-    <h2>{{ t('pending') }}</h2>
+    <h2>{{ t('resourceDeletion.pending') }}</h2>
     <div v-for="operation in operations" :key="operation.operation_id" class="resource-cleanup__row">
-      <div><strong>{{ operation.resource_id }}</strong><p>{{ operation.error ? t('failed') : operation.resource_kind === 'dataset-export-files' ? t('filesOnly') : operation.state === 'prepared' ? t('prepared') : t('running') }}</p><InlineError :message="operation.error" /></div>
-      <Button v-if="operation.state === 'committed'" size="sm" :loading="retrying === operation.operation_id" :disabled="!!retrying" @click="retry(operation.operation_id)">{{ t('retry') }}</Button>
+      <div><strong>{{ operation.resource_id }}</strong><p>{{ operation.error ? t('resourceDeletion.failed') : operation.resource_kind === 'dataset-export-files' ? t('resourceDeletion.filesOnly') : operation.state === 'prepared' ? t('resourceDeletion.prepared') : t('resourceDeletion.running') }}</p><InlineError :message="operation.error" /></div>
+      <Button v-if="operation.state === 'committed'" size="sm" :loading="retrying === operation.operation_id" :disabled="!!retrying" @click="retry(operation.operation_id)">{{ t('resourceDeletion.retry') }}</Button>
     </div>
   </section>
 </template>
@@ -15,10 +15,9 @@ import { deletionRevision, listResourceDeletions, retryResourceDeletion, type De
 import { getErrorMessage } from '@/shared/api/error'
 import Button from './Button.vue'
 import InlineError from '../feedback/InlineError.vue'
-import { resourceDeletionMessages } from './resource-deletion-messages'
 const props = defineProps<{ projectId: string; resourceId?: string }>()
 const emit = defineEmits<{ settled: []; status: [operations: DeletionStatus[] | null] }>()
-const { t } = useI18n({ messages: resourceDeletionMessages })
+const { t } = useI18n({ useScope: 'global' })
 const operations = ref<DeletionStatus[]>([])
 const error = ref<string | null>(null)
 const retrying = ref<string | null>(null)
@@ -27,25 +26,46 @@ let controller: AbortController | undefined
 let disposed = false
 let epoch = 0
 let projectGeneration = 0
-async function load() {
-  const currentEpoch = ++epoch
+let failures = 0
+const ACTIVE_POLL_MS = 2500
+const IDLE_POLL_MS = 30_000
+function canRead() {
+  return !disposed && Boolean(props.projectId) && document.visibilityState !== 'hidden'
+}
+function cancelRead() {
+  epoch++
   clearTimeout(timer)
   controller?.abort()
-  controller = new AbortController()
-  if (!props.projectId || disposed) { operations.value = []; return }
+}
+async function load() {
+  cancelRead()
+  if (!canRead()) return
+  const currentEpoch = epoch
+  const requestController = new AbortController()
+  controller = requestController
   try {
-    const all = await listResourceDeletions(props.projectId, controller.signal)
+    const all = await listResourceDeletions(props.projectId, requestController.signal)
     const next = props.resourceId ? all.filter(item => item.resource_id === props.resourceId) : all
     if (currentEpoch !== epoch || disposed) return
     const previousIds = new Set(operations.value.map(item => item.operation_id))
     operations.value = next
     emit('status', next)
     error.value = null
+    failures = 0
     if ([...previousIds].some(id => !next.some(item => item.operation_id === id))) emit('settled')
   } catch (cause) {
-    if (currentEpoch === epoch && !controller.signal.aborted && !disposed) { error.value = getErrorMessage(cause); emit('status', null) }
+    if (currentEpoch === epoch && !requestController.signal.aborted && !disposed) {
+      failures = Math.min(failures + 1, 4)
+      error.value = getErrorMessage(cause)
+      emit('status', null)
+    }
   } finally {
-    if (currentEpoch === epoch && !disposed) timer = setTimeout(() => { void load() }, 2500)
+    if (currentEpoch === epoch && canRead()) {
+      // 无待清理项时仅低频复核；本地删除通知和页面恢复可见时立即读取。
+      const delay = failures ? Math.min(IDLE_POLL_MS, ACTIVE_POLL_MS * 2 ** failures)
+        : operations.value.length ? ACTIVE_POLL_MS : IDLE_POLL_MS
+      timer = setTimeout(() => { void load() }, delay)
+    }
   }
 }
 async function retry(id: string) {
@@ -57,9 +77,27 @@ async function retry(id: string) {
   catch (cause) { if (isCurrent()) error.value = getErrorMessage(cause) }
   finally { if (isCurrent()) retrying.value = null }
 }
-watch(() => [props.projectId, props.resourceId], () => { projectGeneration++; retrying.value = null; operations.value = []; error.value = null; void load() }, { immediate: true })
+watch(() => [props.projectId, props.resourceId], () => {
+  projectGeneration++
+  cancelRead()
+  failures = 0
+  retrying.value = null
+  operations.value = []
+  error.value = null
+  if (props.resourceId) void load()
+  else if (canRead()) timer = setTimeout(() => { void load() }, 300)
+}, { immediate: true })
 watch(deletionRevision, () => { void load() })
-onBeforeUnmount(() => { disposed = true; epoch++; controller?.abort(); clearTimeout(timer) })
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') cancelRead()
+  else void load()
+}
+document.addEventListener('visibilitychange', onVisibilityChange)
+onBeforeUnmount(() => {
+  disposed = true
+  cancelRead()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
 </script>
 <style scoped>
 .resource-cleanup { padding: 16px; border: 1px solid var(--am-border); border-radius: 12px; }

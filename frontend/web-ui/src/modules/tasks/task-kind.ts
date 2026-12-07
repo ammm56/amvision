@@ -1,6 +1,7 @@
 import { translate } from '@/platform/i18n'
 
 const EXACT_TASK_KEYS = new Set([
+  'annotation-workspace',
   'dataset-import',
   'dataset-export',
   'dataset-workspace',

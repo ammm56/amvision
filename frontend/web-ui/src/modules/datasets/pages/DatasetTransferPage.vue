@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="initializing" />
   <section class="dataset-workspace transfer-workspace" :class="{ 'import-workspace': importing }">
     <div class="dataset-heading">
       <div class="dataset-actions">
@@ -25,6 +24,7 @@
         ><div class="step-copy">{{ title }}<small v-if="!importing && exportStepDetails[index]" :title="exportStepDetails[index]">{{ exportStepDetails[index] }}</small></div>
       </li>
     </ol>
+    <PageLoading v-if="initializing" />
     <InlineError v-if="error" :message="error" />
     <Button v-if="initFailed" @click="initialize">{{ label('重新加载', 'Retry loading') }}</Button>
     <div v-if="unknown" class="resource-section" role="status">

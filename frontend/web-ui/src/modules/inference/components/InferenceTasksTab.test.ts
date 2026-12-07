@@ -1,5 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { invalidateWorkbenchSnapshots, revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 
 import { i18n } from '@/platform/i18n'
 import type { TaskDeploymentInstance } from '@/modules/deployments/services/deployment.service'
@@ -11,6 +12,31 @@ import {
   listTaskInferenceTasks,
 } from '../services/inference.service'
 import InferenceTasksTab from './InferenceTasksTab.vue'
+
+enableAutoUnmount(afterEach)
+afterEach(() => {
+  invalidateWorkbenchSnapshots()
+  vi.useRealTimers()
+})
+
+vi.mock('@/shared/api/workbench-snapshot', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/workbench-snapshot')>()
+  return { ...actual, revalidateWorkbenchList: vi.fn(actual.revalidateWorkbenchList) }
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function mountTab() {
+  return mount(InferenceTasksTab, {
+    props: { projectId: 'project-1', deployments },
+    global: { plugins: [i18n], stubs: { Teleport: true } },
+  })
+}
 
 vi.mock('../services/inference.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/inference.service')>()
@@ -66,6 +92,7 @@ const deployments: TaskDeploymentInstance[] = [
 
 describe('InferenceTasksTab', () => {
   beforeEach(() => {
+    invalidateWorkbenchSnapshots()
     vi.clearAllMocks()
     vi.mocked(listBatchInferenceTasks).mockResolvedValue([
       {
@@ -110,6 +137,133 @@ describe('InferenceTasksTab', () => {
       },
     ])
     vi.mocked(listTaskInferenceTasks).mockResolvedValue([])
+  })
+
+  it('aborts every list request when the last page leaves', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof listBatchInferenceTasks>>>()
+    vi.mocked(listBatchInferenceTasks).mockReturnValue(pending.promise)
+    const wrapper = mountTab()
+    await flushPromises()
+    const signals = [
+      ...vi.mocked(listBatchInferenceTasks).mock.calls.map(([input]) => input.signal!),
+      ...vi.mocked(listDirectInferenceRecords).mock.calls.map(([input]) => input.signal!),
+      ...vi.mocked(listTaskInferenceTasks).mock.calls.map(([input]) => input.signal!),
+    ]
+    expect(signals).toHaveLength(7)
+    expect(signals.every(signal => signal && !signal.aborted)).toBe(true)
+    wrapper.unmount()
+    expect(signals.every(signal => signal.aborted)).toBe(true)
+    pending.resolve([])
+    await flushPromises()
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves a shared request until all mounted consumers leave', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof listBatchInferenceTasks>>>()
+    vi.mocked(listBatchInferenceTasks).mockReturnValue(pending.promise)
+    const first = mountTab()
+    const second = mountTab()
+    await flushPromises()
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(1)
+    const signal = vi.mocked(listBatchInferenceTasks).mock.calls[0][0].signal!
+    first.unmount()
+    expect(signal.aborted).toBe(false)
+    second.unmount()
+    expect(signal.aborted).toBe(true)
+    pending.resolve([])
+    await flushPromises()
+  })
+
+  it('cancels project reads and ignores an A to B to A late failure', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof listBatchInferenceTasks>>>()
+    vi.mocked(listBatchInferenceTasks).mockReturnValueOnce(pending.promise)
+    const wrapper = mountTab()
+    await flushPromises()
+    const signal = vi.mocked(listBatchInferenceTasks).mock.calls[0][0].signal!
+    await wrapper.setProps({ projectId: 'project-2' })
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    await wrapper.setProps({ projectId: 'project-1' })
+    await flushPromises()
+    pending.reject(new Error('old project failure'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('零件抽检-1023')
+    expect(wrapper.text()).not.toContain('old project failure')
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not accumulate poll subscribers while a refresh is in flight', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountTab()
+    await flushPromises()
+    const pending = deferred<Awaited<ReturnType<typeof listBatchInferenceTasks>>>()
+    vi.mocked(listBatchInferenceTasks).mockReturnValueOnce(pending.promise)
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(revalidateWorkbenchList).toHaveBeenCalledTimes(2)
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(2)
+    pending.resolve([])
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('sample.jpg')
+  })
+
+  it('manual refresh replaces a slow poll and reports failure before retry', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountTab()
+    await flushPromises()
+    const poll = deferred<Awaited<ReturnType<typeof listBatchInferenceTasks>>>()
+    vi.mocked(listBatchInferenceTasks).mockReturnValueOnce(poll.promise)
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    const signal = vi.mocked(listBatchInferenceTasks).mock.calls[1][0].signal!
+    vi.mocked(listBatchInferenceTasks).mockRejectedValueOnce(new Error('refresh failure'))
+    await wrapper.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    expect(wrapper.text()).toContain('refresh failure')
+    poll.resolve([])
+    await flushPromises()
+    expect(wrapper.text()).toContain('零件抽检-1023')
+    await wrapper.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('refresh failure')
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not start another list request after a cancel finishes on a departed page', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof cancelBatchInferenceTask>>>()
+    vi.mocked(cancelBatchInferenceTask).mockReturnValueOnce(pending.promise)
+    const wrapper = mountTab()
+    await flushPromises()
+    await wrapper.get('.col-actions button:nth-child(2)').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '确认取消')!.trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+    pending.resolve({} as never)
+    await flushPromises()
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not remove the current project row when an earlier delete completes', async () => {
+    const pending = deferred<void>()
+    vi.mocked(deleteDirectInferenceRecord).mockReturnValueOnce(pending.promise)
+    const wrapper = mountTab()
+    await flushPromises()
+    await wrapper.get('.col-actions .ui-button--row-danger').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '确认删除')!.trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ projectId: 'project-2' })
+    await flushPromises()
+    await wrapper.setProps({ projectId: 'project-1' })
+    await flushPromises()
+    pending.resolve()
+    await flushPromises()
+    expect(wrapper.text()).toContain('sample.jpg')
+    expect(wrapper.text()).not.toContain('删除推理记录?')
+    expect(listBatchInferenceTasks).toHaveBeenCalledTimes(3)
   })
 
   it('merges batch and direct records and supports cancel & delete confirmations', async () => {

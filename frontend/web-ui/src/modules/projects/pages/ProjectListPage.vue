@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && initialLoad" />
   <section class="project-workspace paged-workbench">
     <ListToolbar class="project-toolbar">
       <template #search>
@@ -15,7 +14,8 @@
     <div v-if="hiddenCurrent" class="project-current-location"><span>{{ text('current') }} · {{ projectName(hiddenCurrent) }}</span><Button size="sm" @click="locate(hiddenCurrent)">{{ text('locate') }}</Button></div>
     <div v-for="creation in pendingCreations" :key="creation.request_id" class="project-pending"><span>{{ text('creationPending') }} · {{ creation.display_name }}</span><Button size="sm" @click="dialog = { action: 'create', creation }">{{ text('checkResult') }}</Button></div>
     <div v-for="operation in pending" :key="operation.project.project_id" class="project-pending"><span>{{ text('pendingOperation') }} · {{ projectName(operation.project) }}</span><Button size="sm" @click="open('delete', operation.project, operation.operation_id)">{{ text('view') }}</Button></div>
-    <div class="project-table-panel paged-list" :aria-busy="loading">
+    <PageLoading v-if="loading && initialLoad" />
+    <div v-else class="project-table-panel paged-list" :aria-busy="loading">
       <div class="project-table-scroll paginated-table"><table class="project-table"><thead><tr><th>{{ text('project') }}</th><th class="project-description-column">{{ text('description') }}</th><th class="project-count-column">{{ text('datasets') }}</th><th class="project-count-column">{{ text('models') }}</th><th class="project-count-column">{{ text('deployments') }}</th><th class="project-count-column">{{ text('apps') }}</th><th class="project-actions-column">{{ text('actions') }}</th></tr></thead>
         <tbody><tr v-for="project in items" :key="project.project_id" :class="{ 'is-current': store.selectedProjectId === project.project_id }" @click="select(project)">
           <td><button class="project-name-button resource-table__row-action" :title="`${projectName(project)} · ${project.project_id}`" :aria-pressed="store.selectedProjectId === project.project_id" @click.stop="select(project)">{{ projectName(project) }}</button><small v-if="duplicateNames.has(projectName(project).toLocaleLowerCase())" class="project-disambiguation" :title="project.project_id">{{ project.project_id }}</small></td>
@@ -37,6 +37,7 @@
   </section>
 </template>
 <script setup lang='ts'>
+import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -80,7 +81,20 @@ let generation = 0, timer: ReturnType<typeof setTimeout> | undefined
 async function load() {
   const request = ++generation; loading.value = true; error.value = ''
   try {
-    const response = await listProjects({ includeSummary: true, offset: offset.value, limit: limit.value, q: query.value })
+    const params = { includeSummary: true, offset: offset.value, limit: limit.value, q: query.value }
+    const response = await revalidateWorkbenchList(
+      ['projects', params],
+      () => listProjects(params),
+      cached => {
+        items.value = cached.items
+        total.value = cached.pagination.totalCount
+        hasMore.value = cached.pagination.hasMore
+        initialLoad.value = false
+      },
+      () => request === generation && offset.value === params.offset && limit.value === params.limit && query.value === params.q,
+      undefined,
+      { share: true },
+    )
     if (request !== generation) return
     items.value = response.items; total.value = response.pagination.totalCount; hasMore.value = response.pagination.hasMore
     if (offset.value > 0 && !items.value.length) { offset.value = response.pagination.totalCount == null ? Math.max(0, offset.value - limit.value) : Math.max(0, Math.floor((response.pagination.totalCount - 1) / limit.value) * limit.value); await syncQuery(true); return }

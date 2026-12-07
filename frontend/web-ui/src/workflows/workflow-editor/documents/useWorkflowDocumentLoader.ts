@@ -54,8 +54,13 @@ export interface WorkflowDocumentLoaderOptions {
 export function useWorkflowDocumentLoader(options: WorkflowDocumentLoaderOptions) {
   let generation = 0
   let disposed = false
-  watch([options.selectedProjectId, options.routeApplicationId, options.isNewApp], () => { generation++ }, { flush: 'sync' })
-  onScopeDispose(() => { disposed = true; generation++ })
+  let activeRead: AbortController | undefined
+  function cancelRead(): void {
+    generation++
+    activeRead?.abort()
+  }
+  watch([options.selectedProjectId, options.routeApplicationId, options.isNewApp], cancelRead, { flush: 'sync' })
+  onScopeDispose(() => { disposed = true; cancelRead() })
   function initializeWorkflowAppDrafts(appDocument: WorkflowAppDocument, draftOptions: { preservePreviewInputs?: boolean } = {}): void {
     options.templateInputs.value = cloneWorkflowJson(appDocument.graphDocument.template.template_inputs)
     options.templateOutputs.value = cloneWorkflowJson(appDocument.graphDocument.template.template_outputs)
@@ -69,7 +74,7 @@ export function useWorkflowDocumentLoader(options: WorkflowDocumentLoaderOptions
     const template = app.graphDocument.template
     const nodes = options.buildGraphNodeViews(template.nodes, template.edges)
     const previousSelection = options.readSelection()
-    options.liteGraphAdapter.value?.loadTemplate(template)
+    options.liteGraphAdapter.value?.loadTemplate(template, { includeSnapshot: false })
     if (!preserveExisting) {
       options.resetPreviewRun()
       options.revokePreviewImageObjectUrls()
@@ -94,29 +99,37 @@ export function useWorkflowDocumentLoader(options: WorkflowDocumentLoaderOptions
 
   async function loadPage(): Promise<void> {
     if (disposed) return
-    const request = ++generation
+    cancelRead()
+    const read = new AbortController()
+    activeRead = read
+    const request = generation
     const project = options.selectedProjectId.value
     const application = options.routeApplicationId.value
     const isNew = options.isNewApp.value
     const current = () => !disposed && request === generation
-    options.loading.value = true
+    options.loading.value = !isNew
+    options.nodeCatalog.value = null
+    options.liteGraphAdapter.value = null
     options.workflowApp.value = null
     options.clearActionMessages()
     options.resetPreviewRun()
     options.clearComplexParameterDrafts()
     options.revokePreviewImageObjectUrls()
+    options.graphNodes.value = []
+    options.graphEdges.value = []
+    options.graphGroups.value = []
+    options.graphNotes.value = []
     try {
-      const catalog = await getWorkflowNodeCatalog()
+      const draft = isNew ? loadNewWorkflowAppDraft() : null
+      const [catalog, loadedApp] = await Promise.all([
+        getWorkflowNodeCatalog({}, read.signal),
+        !isNew && application ? getWorkflowApp(project, application, read.signal) : null,
+      ])
       if (!current()) return
       options.nodeCatalog.value = catalog
       options.liteGraphAdapter.value = createWorkflowLiteGraphAdapter({ nodeDefinitions: options.nodeCatalog.value.node_definitions })
-      if (!isNew && application) {
-        const loadedApp = await getWorkflowApp(project, application)
-        if (!current()) return
-        replaceWorkflowEditorDocument(loadedApp)
-      } else {
-        loadNewWorkflowAppDraft()
-      }
+      if (loadedApp) replaceWorkflowEditorDocument(loadedApp)
+      else if (draft) options.liteGraphAdapter.value.loadTemplate(draft.graphDocument.template, { includeSnapshot: false })
       await nextTick()
       if (!current()) return
       options.updateStageSize()
@@ -126,13 +139,17 @@ export function useWorkflowDocumentLoader(options: WorkflowDocumentLoaderOptions
     } catch (error) {
       if (current()) options.setErrorMessage(error instanceof Error ? error.message : options.readLoadFailedMessage())
     } finally {
+      read.abort()
+      if (activeRead === read) activeRead = undefined
       if (current()) options.loading.value = false
     }
   }
 
-  function loadNewWorkflowAppDraft(): void {
+  function loadNewWorkflowAppDraft(): WorkflowAppDocument {
     options.resetNewWorkflowAppDraft()
-    replaceWorkflowEditorDocument(options.createLocalWorkflowAppDraft())
+    const draft = options.createLocalWorkflowAppDraft()
+    replaceWorkflowEditorDocument(draft)
+    return draft
   }
 
   return {

@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/platform/i18n'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { getWorkflowNodeCatalog } from '@/workflows/workflow-editor/services/node-catalog.service'
+import * as localization from '@/workflows/workflow-editor/node-definition-localization'
+import type { NodeDefinition } from '@/workflows/workflow-editor/types'
 import { getNodePackStatus, validateNodePack, type NodePackStatusItem } from '../services/node-pack-status.service'
 import CustomNodeCatalogPage from './CustomNodeCatalogPage.vue'
 
@@ -36,6 +38,61 @@ describe('CustomNodeCatalogPage', () => {
     vi.mocked(getWorkflowNodeCatalog).mockResolvedValue({
       node_pack_manifests: [], payload_contracts: [], node_definitions: [], palette_groups: [],
     })
+  })
+
+  it('reuses search text while typing and refreshes it after catalog or language changes', async () => {
+    const nodes: NodeDefinition[] = Array.from({ length: 530 }, (_, index) => ({
+      format_id: 'amvision.node-definition.v1', node_type_id: `fixture.node-${index}`,
+      display_name: `Node ${index}`, description: 'original description', category: 'fixture',
+      implementation_kind: 'core-node', runtime_kind: 'python-callable', input_ports: [], output_ports: [],
+      parameter_schema: {}, parameter_ui_schema: { groups: [], fields: [] },
+      capability_tags: ['fixture-capability'], runtime_requirements: {},
+      metadata: { localized_description: { 'zh-CN': '原始说明', 'en-US': 'original description' } },
+    }))
+    const response = { node_pack_manifests: [], payload_contracts: [], node_definitions: nodes, palette_groups: [] }
+    vi.mocked(getWorkflowNodeCatalog).mockResolvedValue(response)
+    vi.mocked(getNodePackStatus).mockResolvedValue(status([]))
+    const description = vi.spyOn(localization, 'resolveNodeDefinitionDescription')
+    const originalLocale = i18n.global.locale.value
+    i18n.global.locale.value = 'en-US'
+    const wrapper = mount(CustomNodeCatalogPage, {
+      global: { plugins: [i18n, createPinia()], stubs: { Teleport: true, RouterLink: true, NodePackChangeDrawer: true } },
+    })
+    try {
+      await flushPromises()
+      // 初次展示只解析可见页，不能为了未使用的搜索提前扫描全部描述。
+      expect(description.mock.calls.length).toBeLessThan(100)
+      const search = wrapper.get('.catalog-toolbar input')
+      await search.setValue('original')
+      expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(20)
+      description.mockClear()
+      await search.setValue('original desc')
+      // 更新结果的渲染可以读取可见行，不能重新解析整个目录。
+      expect(description.mock.calls.length).toBeLessThanOrEqual(20)
+      expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(20)
+
+      i18n.global.locale.value = 'zh-CN'
+      await flushPromises()
+      expect(wrapper.find('.custom-node-catalog__table').exists()).toBe(false)
+      await search.setValue('原始说明')
+      expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(20)
+
+      vi.mocked(getWorkflowNodeCatalog).mockResolvedValue({ ...response, node_definitions: [
+        { ...nodes[0], description: 'updated description', metadata: {} },
+      ] })
+      await wrapper.get('.custom-node-catalog__nav-actions button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.custom-node-catalog__table').exists()).toBe(false)
+      await search.setValue('UPDATED')
+      expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(1)
+      expect(wrapper.get('.custom-node-catalog__table tbody').text()).toContain('Node 0')
+      await search.setValue('fixture-capability')
+      expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(1)
+    } finally {
+      wrapper.unmount()
+      description.mockRestore()
+      i18n.global.locale.value = originalLocale
+    }
   })
 
   it('shows one install entry when there are no node packs', async () => {

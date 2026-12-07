@@ -1,9 +1,10 @@
 <template>
-  <PageLoading v-if="initialLoad" />
   <section class="workflow-graph-workbench" :class="[`workflow-graph-workbench--${graphTheme}`, { 'workflow-graph-workbench--history-open': history.open.value, 'workflow-graph-workbench--side-panel-open': history.open.value || !inspectorCollapsed }]">
     <div
       ref="canvasRef"
       class="workflow-graph-stage"
+      :data-node-count="graphNodes.length"
+      :aria-busy="documentBusy"
       @mousedown.capture="boxSelection.start"
       @click.capture="handleStageSelectionClick"
       @mousedown="handleStageMouseDown"
@@ -128,6 +129,8 @@
 
         <WorkflowGraphNodeLayer
           :nodes="graphNodes"
+          :viewport="nodeViewport"
+          :connection-node-id="connectionDraft?.anchorNodeId"
           :selected-node-id="selectedNodeId"
           :selected-node-ids="selectedNodeIds"
           :last-preview-failure-node-id="lastPreviewFailureNodeId"
@@ -179,7 +182,7 @@
 
       <Transition name="workflow-inspector">
       <div v-if="history.open.value || !inspectorCollapsed" class="workflow-graph-floating-panel workflow-editor-side-panel" :class="{ 'workflow-editor-side-panel--versions': history.open.value }">
-      <WorkflowVersionHistoryPanel :blocked="documentBusy" :open="history.open.value" :versions="history.versions.value" :loading="history.loading.value" :selected-id="history.selectedId.value" :error="history.error.value" :has-more="history.nextOffset.value !== null" :latest-version-id="history.versions.value.find(v => v.state === 'published')?.workflow_app_version_id" :document-state="documentState" @rename="(version, name, notes) => history.act(version, 'rename', name, notes)" @export="history.act($event, 'export')" @delete="history.act($event, 'delete')" @close="history.close" @refresh="history.refresh()" @more="history.refresh(true)" @select="history.select" />
+      <WorkflowVersionHistoryPanel v-if="history.open.value" :blocked="documentBusy" :open="history.open.value" :versions="history.versions.value" :loading="history.loading.value" :selected-id="history.selectedId.value" :error="history.error.value" :has-more="history.nextOffset.value !== null" :latest-version-id="history.versions.value.find(v => v.state === 'published')?.workflow_app_version_id" :document-state="documentState" @rename="(version, name, notes) => history.act(version, 'rename', name, notes)" @export="history.act($event, 'export')" @delete="history.act($event, 'delete')" @close="history.close" @refresh="history.refresh()" @more="history.refresh(true)" @select="history.select" />
       <WorkflowInspectorShell
         :selected-node-count="selectedNodeIds.size"
         :graph-node-views="graphNodes"
@@ -303,6 +306,7 @@
       <p>{{ t('workflowEditor.document.packageUnsaved') }}</p>
     </ConfirmDialog>
     <WorkflowPreviewViewers
+      v-if="activeImageViewer || activePreviewTable || activePreviewJson"
       :image="activeImageViewer"
       :table="activePreviewTable"
       :json="activePreviewJson"
@@ -343,6 +347,7 @@
         @apply="applyAppModeConfig"
       />
     <WorkflowPublishDialog
+      v-if="publishDialogOpen"
       :open="publishDialogOpen"
       :busy="publishingVersion"
       :error-message="publishDialogError"
@@ -353,10 +358,9 @@
 </template>
 
 <script setup lang='ts'>
-import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { arrayStepUpdates } from '@/shared/ui/image-viewer/arrayInteraction'
 import { useWorkflowBoxSelection } from '../canvas/useWorkflowBoxSelection'
-import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
 import { parameterEditorSourcesKey, parameterPreviewStateKey, parameterCloudPreviewsKey, parameterNumericItemsKey, parameterDraftIssuesKey, parameterInputPreviewKey,parameterNodePreviewKey,parameterBatchUpdateKey,type ParameterEditorSources } from '../parameters/editor-context'
 import { trustedNumericItemProviders, trustedRecipeValidators } from '../parameters/trusted-recipe-providers'
 import { recipeIssues } from '../parameters/recipe-validation'
@@ -371,23 +375,19 @@ import type { SupportedLocale } from '@/platform/i18n'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import Button from '@/shared/ui/components/Button.vue'
-import WorkflowAppModeConfigDialog from '../components/WorkflowAppModeConfigDialog.vue'
 import WorkflowPresentationConnections from '../components/WorkflowPresentationConnections.vue'
-import WorkflowPublishDialog from '../components/WorkflowPublishDialog.vue'
-import WorkflowDeploymentInstancePickerDialog from '../components/WorkflowDeploymentInstancePickerDialog.vue'
 import WorkflowBoundaryNodeLayer from '../components/WorkflowBoundaryNodeLayer.vue'
 import WorkflowGraphGroupLayer from '../components/WorkflowGraphGroupLayer.vue'
 import WorkflowGraphLinksLayer from '../components/WorkflowGraphLinksLayer.vue'
 import WorkflowGraphNoteLayer from '../components/WorkflowGraphNoteLayer.vue'
 import WorkflowGraphNodeLayer from '../components/WorkflowGraphNodeLayer.vue'
+import { workflowVisibleRect } from '../canvas/workflowVisibleNodes'
 import WorkflowGraphOverlayLayer from '../components/WorkflowGraphOverlayLayer.vue'
-import WorkflowVersionHistoryPanel from '../components/WorkflowVersionHistoryPanel.vue'
 import WorkflowDocumentFileInput from '../components/WorkflowDocumentFileInput.vue'
 import { useWorkflowVersionHistory } from '../documents/useWorkflowVersionHistory'
 import { ApiError } from '@/shared/api/error'
 import WorkflowGraphToolbar from '../components/WorkflowGraphToolbar.vue'
 import WorkflowInspectorShell from '../components/WorkflowInspectorShell.vue'
-import WorkflowPreviewViewers from '../components/WorkflowPreviewViewers.vue'
 import { useWorkflowCanvasPan } from '../canvas/useWorkflowCanvasPan'
 import { useWorkflowCanvasViewport } from '../canvas/useWorkflowCanvasViewport'
 import { useWorkflowBoundaryDrag } from '../canvas/useWorkflowBoundaryDrag'
@@ -411,6 +411,7 @@ import { getPreviewImageRefTransportKindOptions, useWorkflowPreviewInputs } from
 import { formatPreviewRunStatusLabel, useWorkflowPreviewValidation } from '../preview/useWorkflowPreviewValidation'
 import { buildPreviewNodeDurationIndex } from '../preview/workflow-preview-node-timings'
 import { useWorkflowDocumentBuilder } from '../documents/useWorkflowDocumentBuilder'
+import { workflowDocumentKey as documentKey } from '../documents/workflow-document-key'
 import {
   createWorkflowAppDocument,
   parseWorkflowAppDocumentV1,
@@ -512,7 +513,11 @@ const currentLocale = computed<SupportedLocale>(() => {
 })
 
 const loading = ref(false)
-const initialLoad = ref(true)
+const WorkflowAppModeConfigDialog = defineAsyncComponent(() => import('../components/WorkflowAppModeConfigDialog.vue'))
+const WorkflowPublishDialog = defineAsyncComponent(() => import('../components/WorkflowPublishDialog.vue'))
+const WorkflowDeploymentInstancePickerDialog = defineAsyncComponent(() => import('../components/WorkflowDeploymentInstancePickerDialog.vue'))
+const WorkflowVersionHistoryPanel = defineAsyncComponent(() => import('../components/WorkflowVersionHistoryPanel.vue'))
+const WorkflowPreviewViewers = defineAsyncComponent(() => import('../components/WorkflowPreviewViewers.vue'))
 const publishingVersion = ref(false)
 const publishDialogOpen = ref(false)
 const publishDialogError = ref<string | null>(null)
@@ -690,6 +695,9 @@ const {
     nodePicker.value = null
   },
 })
+const nodeViewport = computed(() => workflowVisibleRect(
+  viewportX.value, viewportY.value, viewportScale.value, stageSize.value.width, stageSize.value.height,
+))
 const {
   nodePicker,
   nodePickerTitle,
@@ -1297,6 +1305,7 @@ const {
   translate: (key, params) => t(key, params ?? {}),
 })
 const {
+  hasNodeChanges,
   buildCurrentTemplate,
   buildCurrentApplication,
 } = useWorkflowDocumentBuilder<GraphNodeView>({
@@ -1845,6 +1854,7 @@ async function publishCurrentWorkflowApp(releaseNotes: string): Promise<void> {
 
 const documentFileInput = ref<InstanceType<typeof WorkflowDocumentFileInput> | null>(null)
 function openDocumentFilePicker(): void {
+  if (!nodeCatalog.value) return
   documentFileInput.value?.open()
   clearContextMenu()
 }
@@ -1872,18 +1882,18 @@ function openVersionHistory(): void {
 }
 
 /** 保存状态只比较当前文档与草稿，不推断其与最新发布版本是否相同。 */
-function documentKey(value: unknown): string {
-  return JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
-    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
-}
+const savedDocumentKey = computed(() => documentKey({
+  application: workflowApp.value?.applicationDocument.application,
+  template: workflowApp.value?.graphDocument.template,
+}))
 const documentState = computed(() => {
   if (!workflowApp.value || loading.value) return ''
   if (isNewApp.value || importedUnsaved.value || hasPendingNodeParameterDrafts()) return t('workflowEditor.document.unsaved')
+  if (hasNodeChanges.value) return t('workflowEditor.document.unsaved')
   const template = buildCurrentTemplate()
   const application = template && buildCurrentApplication(template)
   const current = { application, template }
-  const saved = { application: workflowApp.value.applicationDocument.application, template: workflowApp.value.graphDocument.template }
-  return t(documentKey(current) === documentKey(saved) ? 'workflowEditor.document.saved' : 'workflowEditor.document.unsaved')
+  return t(documentKey(current) === savedDocumentKey.value ? 'workflowEditor.document.saved' : 'workflowEditor.document.unsaved')
 })
 
 let editorDisposed = false
@@ -2575,39 +2585,46 @@ function roundInteractionNumber(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
+let versionRead: AbortController | undefined
+const requestedVersionId = computed(() => typeof route.query.version_id === 'string' ? route.query.version_id.trim() : '')
+onBeforeUnmount(() => versionRead?.abort())
+watch([selectedProjectId, routeApplicationId, requestedVersionId], () => versionRead?.abort(), { flush: 'sync' })
+watch([selectedProjectId, routeApplicationId, requestedVersionId], ([project, appId, versionId], [previousProject, previousApp]) => {
+  if (project !== previousProject || appId !== previousApp || versionId) void loadPageWithQueryVersion()
+})
+
 async function loadPageWithQueryVersion(): Promise<void> {
+  versionRead?.abort()
+  const read = new AbortController()
+  versionRead = read
+  const versionId = requestedVersionId.value
   await loadPage()
-  const versionId = typeof route.query.version_id === 'string' ? route.query.version_id.trim() : ''
+  if (read.signal.aborted) return
   if (editorDisposed || !versionId || isNewApp.value || !routeApplicationId.value || !workflowApp.value) return
   const project = selectedProjectId.value
   const appId = routeApplicationId.value
   try {
-    const detail = await getWorkflowAppVersion(project, appId, versionId)
-    if (editorDisposed || selectedProjectId.value !== project || routeApplicationId.value !== appId || !workflowApp.value) return
+    const detail = await getWorkflowAppVersion(project, appId, versionId, read.signal)
+    if (read.signal.aborted || !workflowApp.value) return
     const document = parseWorkflowAppDocumentV1({
       format_id: WORKFLOW_APP_DOCUMENT_FORMAT,
       application: detail.application,
       template: detail.template,
     })
     await loadWorkflowDocument(document, t('workflowEditor.history.loaded', { version: detail.display_version }))
+    if (read.signal.aborted) return
     const nextQuery = { ...route.query }
     delete nextQuery.version_id
     await router.replace({ query: nextQuery })
   } catch (error) {
-    if (!editorDisposed) setActionError(`${t('workflowEditor.history.actionFailed')}: ${readWorkflowDocumentError(error)}`)
+    if (!read.signal.aborted) setActionError(`${t('workflowEditor.history.actionFailed')}: ${readWorkflowDocumentError(error)}`)
   }
 }
 
 useWorkflowEditorLifecycle({
   canvasRef,
   toolbarRef,
-  loadPage: async () => {
-    try {
-      await loadPageWithQueryVersion()
-    } finally {
-      initialLoad.value = false
-    }
-  },
+  loadPage: loadPageWithQueryVersion,
   handleKeydown,
   updateStageSize,
   stopNodeDrag,

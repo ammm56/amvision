@@ -627,7 +627,7 @@ import {
   formatDeploymentDeviceName,
   formatDeploymentPrecision,
 } from '@/modules/deployments/deployment-presentation'
-import type { ModelTaskType, TaskDeploymentInstance } from '@/modules/deployments/services/deployment.service'
+import { getTaskDeployment, type ModelTaskType, type TaskDeploymentInstance } from '@/modules/deployments/services/deployment.service'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { getErrorMessage } from '@/shared/api/error'
@@ -724,7 +724,11 @@ const deleteModalOpen = ref(false)
 let pollTimer: number | undefined
 let refreshRevision = 0
 let refreshing = false
-let fsLoadGen = 0
+let disposed = false
+let taskRevision = 0
+let refreshController: AbortController | null = null
+let failureController: AbortController | null = null
+let fullscreenController: AbortController | null = null
 
 const isActive = computed(() => task.value?.state === 'queued' || task.value?.state === 'running')
 const taskType = computed<ModelTaskType>(
@@ -742,11 +746,20 @@ function formatSourceKindLabel(kind: string): string {
   if (kind === 'upload') return '上传图片'
   return kind
 }
-const deploymentInfo = computed(
-  () =>
-    props.deployments.find((d) => d.deployment_instance_id === task.value?.deployment_instance_id) ??
-    null,
-)
+const fetchedDeployment = ref<TaskDeploymentInstance | null>(null)
+const deploymentId = computed(() => task.value?.deployment_instance_id)
+const deploymentTaskType = computed(() => task.value?.task_type)
+const knownDeployment = computed(() => props.deployments.find(item => item.deployment_instance_id === deploymentId.value))
+const deploymentInfo = computed(() => knownDeployment.value ?? fetchedDeployment.value)
+
+watch([deploymentId, deploymentTaskType, knownDeployment], async ([id, taskType, known], _, onCleanup) => {
+  fetchedDeployment.value = null
+  if (!id || !taskType || known) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  const detail = await getTaskDeployment(taskType, id, request.signal).catch(() => null)
+  if (!request.signal.aborted) fetchedDeployment.value = detail
+})
 const deploymentEnvText = computed(() => {
   if (!deploymentInfo.value) return '-'
   return [
@@ -853,11 +866,19 @@ const fullscreenDeploymentMeta = computed<InspectorDeploymentMeta | null>(() => 
 watch(
   () => props.batchTaskId,
   () => {
+    taskRevision++
+    closeFailureDrawer()
+    closeFullscreen()
+    syncPolling(false)
+    actionBusy.value = false
+    cancelModalOpen.value = false
+    deleteModalOpen.value = false
+    itemOffset.value = 0
     task.value = null
     allItems.value = []
     refreshError.value = null
     void refreshAll()
-  },
+  }, { flush: 'sync' },
 )
 
 watch(isActive, (active) => {
@@ -870,10 +891,13 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  taskRevision++
   refreshRevision++
-  if (pollTimer) window.clearInterval(pollTimer)
-  if (failurePreviewUrl.value) URL.revokeObjectURL(failurePreviewUrl.value)
-  if (fullscreenImageUrl.value) URL.revokeObjectURL(fullscreenImageUrl.value)
+  refreshController?.abort()
+  syncPolling(false)
+  closeFailureDrawer()
+  closeFullscreen()
   window.removeEventListener('keydown', handleKeydown)
 })
 
@@ -882,7 +906,7 @@ function syncPolling(active: boolean): void {
     window.clearInterval(pollTimer)
     pollTimer = undefined
   }
-  if (active) {
+  if (active && !disposed) {
     pollTimer = window.setInterval(() => {
       void refreshAll(true)
     }, 2500)
@@ -891,25 +915,37 @@ function syncPolling(active: boolean): void {
 
 async function refreshAll(silent = false): Promise<void> {
   const taskId = props.batchTaskId
-  if (!taskId || (silent && refreshing)) return
+  if (disposed || (silent && refreshing)) return
+  refreshController?.abort()
   const revision = ++refreshRevision
+  if (!taskId) {
+    refreshing = false
+    loading.value = false
+    return
+  }
+  const request = new AbortController()
+  refreshController = request
+  const isCurrent = () => !disposed && !request.signal.aborted && revision === refreshRevision
   refreshing = true
   if (!silent) loading.value = true
   if (!silent) errorMessage.value = null
   try {
     const [detail, items] = await Promise.all([
-      getBatchInferenceTask(taskId),
+      getBatchInferenceTask(taskId, request.signal),
       // 单次批量最多 500 张。样本和日志共用这一份完整记录。
-      listBatchInferenceTaskItems(taskId, { limit: 500 }),
+      listBatchInferenceTaskItems(taskId, { limit: 500, signal: request.signal }),
     ])
-    if (revision !== refreshRevision) return
+    if (!isCurrent()) return
     task.value = detail
     allItems.value = items
     refreshError.value = null
   } catch (err) {
-    if (revision === refreshRevision) refreshError.value = getErrorMessage(err)
+    if (isCurrent()) refreshError.value = getErrorMessage(err)
   } finally {
+    // 任一读取失败时也结束同组请求，避免遗留慢请求。
+    request.abort()
     if (revision === refreshRevision) {
+      refreshController = null
       refreshing = false
       loading.value = false
     }
@@ -929,23 +965,25 @@ function changeItemPageSize(val: string | number | boolean | null): void {
 }
 
 async function openFailureDrawer(item: BatchInferenceTaskItem): Promise<void> {
+  if (disposed) return
+  closeFailureDrawer()
+  const request = new AbortController()
+  failureController = request
   activeFailureItem.value = item
   showFailureDiag.value = false
-  if (failurePreviewUrl.value) {
-    URL.revokeObjectURL(failurePreviewUrl.value)
-    failurePreviewUrl.value = null
-  }
   if (item.has_input_image) {
     try {
-      const blob = await fetchBatchInferenceTaskItemImageBlob(props.batchTaskId, item.item_id, 'input')
-      failurePreviewUrl.value = URL.createObjectURL(blob)
+      const blob = await fetchBatchInferenceTaskItemImageBlob(props.batchTaskId, item.item_id, 'input', request.signal)
+      if (!request.signal.aborted) failurePreviewUrl.value = URL.createObjectURL(blob)
     } catch {
-      failurePreviewUrl.value = null
+      if (!request.signal.aborted) failurePreviewUrl.value = null
     }
   }
 }
 
 function closeFailureDrawer(): void {
+  failureController?.abort()
+  failureController = null
   activeFailureItem.value = null
   if (failurePreviewUrl.value) {
     URL.revokeObjectURL(failurePreviewUrl.value)
@@ -954,7 +992,11 @@ function closeFailureDrawer(): void {
 }
 
 async function openFullscreenForItem(item: BatchInferenceTaskItem): Promise<void> {
-  const gen = ++fsLoadGen
+  if (disposed) return
+  fullscreenController?.abort()
+  const request = new AbortController()
+  fullscreenController = request
+  const taskId = props.batchTaskId
   fullscreenItem.value = item
   fullscreenLoading.value = true
   fullscreenResultPayload.value = null
@@ -967,38 +1009,30 @@ async function openFullscreenForItem(item: BatchInferenceTaskItem): Promise<void
     fullscreenImageUrl.value = null
   }
 
-  try {
-    if (item.has_input_image) {
-      try {
-        const blob = await fetchBatchInferenceTaskItemImageBlob(props.batchTaskId, item.item_id, 'input')
-        if (gen !== fsLoadGen) return
-        fullscreenImageUrl.value = URL.createObjectURL(blob)
-      } catch {
-        if (gen === fsLoadGen) fullscreenImageUrl.value = null
-      }
-    }
-
-    if (item.state === 'succeeded') {
-      try {
-        const res = await getBatchInferenceTaskItemResult(props.batchTaskId, item.item_id)
-        if (gen === fsLoadGen && res.file_status === 'ready') {
-          fullscreenResultPayload.value = res.payload as unknown as TaskInferencePayload
-        }
-      } catch {
-        // 失败保留图像展示
-      }
-    }
-  } finally {
-    if (gen === fsLoadGen) {
-      fullscreenLoading.value = false
-    }
-  }
+  // 图像与结果互不依赖；各自失败不阻塞另一项展示。
+  await Promise.allSettled([
+    item.has_input_image
+      ? fetchBatchInferenceTaskItemImageBlob(taskId, item.item_id, 'input', request.signal).then(blob => {
+          if (!request.signal.aborted) fullscreenImageUrl.value = URL.createObjectURL(blob)
+        })
+      : Promise.resolve(),
+    item.state === 'succeeded'
+      ? getBatchInferenceTaskItemResult(taskId, item.item_id, request.signal).then(res => {
+          if (!request.signal.aborted && res.file_status === 'ready') {
+            fullscreenResultPayload.value = res.payload as unknown as TaskInferencePayload
+          }
+        })
+      : Promise.resolve(),
+  ])
+  if (!request.signal.aborted) fullscreenLoading.value = false
 }
 
 function closeFullscreen(): void {
-  fsLoadGen++
+  fullscreenController?.abort()
+  fullscreenController = null
   fullscreenLoading.value = false
   fullscreenItem.value = null
+  fullscreenResultPayload.value = null
   fullscreenInspectorOpen.value = false
   if (fullscreenImageUrl.value) {
     URL.revokeObjectURL(fullscreenImageUrl.value)
@@ -1053,30 +1087,39 @@ function retrySingleSample(fileId: string): void {
 }
 
 async function confirmCancel(): Promise<void> {
-  if (!task.value) return
+  if (!task.value || disposed || actionBusy.value) return
+  const revision = taskRevision
+  const taskId = task.value.batch_task_id
+  const isCurrent = () => !disposed && revision === taskRevision
   actionBusy.value = true
   try {
-    task.value = await cancelBatchInferenceTask(task.value.batch_task_id)
+    const cancelledTask = await cancelBatchInferenceTask(taskId)
+    if (!isCurrent()) return
+    task.value = cancelledTask
     cancelModalOpen.value = false
-    await refreshAll(true)
+    await refreshAll()
   } catch (err) {
-    errorMessage.value = getErrorMessage(err)
+    if (isCurrent()) errorMessage.value = getErrorMessage(err)
   } finally {
-    actionBusy.value = false
+    if (isCurrent()) actionBusy.value = false
   }
 }
 
 async function confirmDelete(): Promise<void> {
-  if (!task.value) return
+  if (!task.value || disposed || actionBusy.value) return
+  const revision = taskRevision
+  const taskId = task.value.batch_task_id
+  const isCurrent = () => !disposed && revision === taskRevision
   actionBusy.value = true
   try {
-    await deleteBatchInferenceTask(task.value.batch_task_id)
+    await deleteBatchInferenceTask(taskId)
+    if (!isCurrent()) return
     deleteModalOpen.value = false
-    emit('deleted', task.value.batch_task_id)
+    emit('deleted', taskId)
   } catch (err) {
-    errorMessage.value = getErrorMessage(err)
+    if (isCurrent()) errorMessage.value = getErrorMessage(err)
   } finally {
-    actionBusy.value = false
+    if (isCurrent()) actionBusy.value = false
   }
 }
 

@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, effect, effectScope, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 
 import type { NodeDefinition, NodeParameterUiField, WorkflowGraphNode } from '../types'
@@ -124,6 +124,46 @@ describe('useWorkflowNodeParameters color-map', () => {
 })
 
 describe('JSON 参数草稿生命周期', () => {
+  it('500 个 JSON 参数显示不写共享状态，单字段输入不触发其他节点重新计算', () => {
+    const { drafts, parameters } = subject()
+    const nodes = Array.from({ length: 500 }, (_, index) => ({
+      node: { ...graphNode, node_id: `json-${index}`, parameters: { config: { index } } },
+      definition: null,
+    }))
+    const scope = effectScope()
+    const reads = Array.from({ length: nodes.length }, () => 0)
+    try {
+      scope.run(() => nodes.forEach((node, index) => effect(() => {
+        reads[index] += 1
+        parameters.readNodeParameterJsonTextValue(node, jsonObjectField)
+      })))
+      expect(reads.reduce((sum, count) => sum + count, 0)).toBe(500)
+      expect(Object.keys(drafts.value)).toHaveLength(0)
+      expect(parameters.hasPendingNodeParameterDrafts()).toBe(false)
+      parameters.updateNodeParameterJsonDraft(nodes[250], jsonObjectField, eventWithValue('{'))
+      expect(reads[250]).toBe(2)
+      expect(reads.reduce((sum, count) => sum + count, 0)).toBe(501)
+      expect(parameters.readNodeParameterJsonTextValue(nodes[250], jsonObjectField)).toBe('{')
+      expect(parameters.hasPendingNodeParameterDrafts()).toBe(true)
+    } finally {
+      scope.stop()
+    }
+  })
+
+  it('未编辑的 JSON 随参数更新，未提交文本在其他参数更新时保留', () => {
+    const { parameters, node, drafts } = subject()
+    node.node.parameters.config = { value: 1 }
+    expect(parameters.readNodeParameterJsonTextValue(node, jsonObjectField)).toBe('{\n  "value": 1\n}')
+    node.node.parameters.config = { value: 2 }
+    expect(parameters.readNodeParameterJsonTextValue(node, jsonObjectField)).toBe('{\n  "value": 2\n}')
+    parameters.updateNodeParameterJsonDraft(node, jsonObjectField, eventWithValue('{"draft":'))
+    node.node.parameters.config = { value: 3 }
+    expect(parameters.readNodeParameterJsonTextValue(node, jsonObjectField)).toBe('{"draft":')
+    parameters.resetNodeParameterJsonDrafts()
+    expect(parameters.readNodeParameterJsonTextValue(node, jsonObjectField)).toBe('{\n  "value": 3\n}')
+    expect(drafts.value).toEqual({})
+  })
+
   function eventWithValue(value: string): Event {
     const target = document.createElement('textarea')
     target.value = value
@@ -160,6 +200,21 @@ describe('JSON 参数草稿生命周期', () => {
     expect(node.node.parameters).toEqual({ config: { value: 1 } })
     expect(drafts.value[`${graphNode.node_id}:config`]).toBe('{\n  "value": 1\n}')
     expect(parameters.hasPendingNodeParameterDrafts()).toBe(false)
+  })
+
+  it('已提交字段再次输入同样文本时，未保存状态仍响应编辑标记变化', () => {
+    const { node, parameters } = subject()
+    const pending = computed(() => parameters.hasPendingNodeParameterDrafts())
+    const event = eventWithValue('{\n  "value": 1\n}')
+    expect(pending.value).toBe(false)
+    parameters.updateNodeParameterJsonDraft(node, jsonObjectField, event)
+    expect(pending.value).toBe(true)
+    parameters.commitNodeParameterJsonDraft(node, jsonObjectField, event)
+    expect(pending.value).toBe(false)
+    parameters.updateNodeParameterJsonDraft(node, jsonObjectField, event)
+    expect(pending.value).toBe(true)
+    parameters.resetNodeParameterJsonDrafts()
+    expect(pending.value).toBe(false)
   })
 
   it('非法或必填空 JSON 保留 pending，可选空值提交后清除 pending', () => {

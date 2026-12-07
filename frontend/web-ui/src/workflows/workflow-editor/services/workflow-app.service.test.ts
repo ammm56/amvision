@@ -1,8 +1,8 @@
+import { apiRequestWithHeaders } from '@/shared/api/http-client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   getWorkflowApplication,
-  listWorkflowApplications,
   listWorkflowAppVersions,
   saveWorkflowApplication,
 } from './workflow-application.service'
@@ -16,6 +16,8 @@ vi.mock('@/modules/integrations/services/trigger-source.service', () => ({
     pagination: { offset: 0, limit: 100, totalCount: 0, hasMore: false, nextOffset: null },
   }),
 }))
+
+vi.mock('@/shared/api/http-client', () => ({ apiRequestWithHeaders: vi.fn() }))
 
 vi.mock('./workflow-application.service', () => ({
   getWorkflowApplication: vi.fn(),
@@ -215,60 +217,37 @@ describe('workflow app aggregate service', () => {
     })
   })
 
-  it('loads all Runtime records only for applications on the current list page', async () => {
-    vi.mocked(listWorkflowApplications).mockResolvedValue({
-      items: [
-        { application_id: 'app-1' },
-        { application_id: 'app-2' },
-      ],
-      pagination,
-    } as never)
-    vi.mocked(listWorkflowAppRuntimes)
-      .mockResolvedValueOnce({
-        items: Array.from({ length: 100 }, (_, index) => ({
-          workflow_runtime_id: `runtime-${index}`,
-          application_id: index % 2 === 0 ? 'app-1' : 'app-2',
-          observed_state: 'stopped',
-        })),
-        pagination: {
-          offset: 0,
-          limit: 100,
-          totalCount: 101,
-          hasMore: true,
-          nextOffset: 100,
-        },
-      } as never)
-      .mockResolvedValueOnce({
-        items: [{
-          workflow_runtime_id: 'runtime-100',
-          application_id: 'app-2',
-          observed_state: 'stopped',
-        }],
-        pagination: {
-          offset: 100,
-          limit: 100,
-          totalCount: 101,
-          hasMore: false,
-          nextOffset: null,
-        },
-      } as never)
+  it('loads the current page and complete runtime records in one request', async () => {
+    const runtimes = Array.from({ length: 105 }, (_, index) => ({
+      workflow_runtime_id: `runtime-${index}`, application_id: 'app-122',
+      observed_state: index === 3 ? 'running' : 'stopped',
+    }))
+    const headers = new Headers({ 'x-total-count': '123', 'x-offset': '120', 'x-limit': '20', 'x-has-more': 'false' })
+    vi.mocked(apiRequestWithHeaders).mockResolvedValue({ headers, payload: [{
+      application: { application_id: 'app-122' }, runtimes,
+      latest_version: version('v2', 2, 'published'), trigger_count: 7,
+    }] })
+    const controller = new AbortController()
+    const result = await listWorkflowApps('project/1', {
+      offset: 120, limit: 20, search: '检测', publishState: 'published', runtimeState: 'running',
+    }, controller.signal)
+    expect(apiRequestWithHeaders).toHaveBeenCalledExactlyOnceWith(
+      '/workflows/projects/project%2F1/application-catalog', {
+        query: { offset: 120, limit: 20, search: '检测', publish_state: 'published', runtime_state: 'running' },
+        signal: controller.signal,
+      },
+    )
+    expect(result.pagination.totalCount).toBe(123)
+    expect(result.items[0]?.runtimes).toHaveLength(105)
+    expect(result.items[0]?.primaryRuntime?.workflow_runtime_id).toBe('runtime-3')
+    expect(result.items[0]?.triggerCount).toBe(7)
+    expect(result.items[0]?.latestVersion?.version_number).toBe(2)
+    expect(listWorkflowAppRuntimes).not.toHaveBeenCalled()
+    expect(listWorkflowAppVersions).not.toHaveBeenCalled()
+  })
 
-    const result = await listWorkflowApps('project-1', { offset: 25, limit: 25 })
-
-    expect(result.runtimes).toHaveLength(101)
-    expect(listWorkflowAppRuntimes).toHaveBeenNthCalledWith(1, {
-      projectId: 'project-1',
-      applicationIds: ['app-1', 'app-2'],
-      offset: 0,
-      limit: 100,
-    })
-    expect(listWorkflowAppRuntimes).toHaveBeenNthCalledWith(2, {
-      projectId: 'project-1',
-      applicationIds: ['app-1', 'app-2'],
-      offset: 100,
-      limit: 100,
-    })
-    expect(result.items[0]?.runtimes).toHaveLength(50)
-    expect(result.items[1]?.runtimes).toHaveLength(51)
+  it('propagates catalog failures rather than fabricating empty versions or counts', async () => {
+    vi.mocked(apiRequestWithHeaders).mockRejectedValue(new Error('offline'))
+    await expect(listWorkflowApps('project')).rejects.toThrow('offline')
   })
 })
