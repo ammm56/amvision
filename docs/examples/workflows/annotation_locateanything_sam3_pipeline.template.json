@@ -1,0 +1,160 @@
+{
+  "format_id": "amvision.workflow-graph-template.v1",
+  "template_id": "annotation-locateanything-sam3-pipeline-template",
+  "template_version": "1.0.0",
+  "display_name": "LocateAnything + SAM3 Ground-and-Segment Pipeline (Annotation)",
+  "description": "面向标注自动分割的组合流程模板：先由 LocateAnything 按文本提示定位像素边界框，再桥接为 prompt-regions.v1 驱动 SAM3 Interactive Segment 生成精确掩膜与轮廓。",
+  "nodes": [
+    {
+      "node_id": "input_image",
+      "node_type_id": "core.io.template-input.image",
+      "parameters": {}
+    },
+    {
+      "node_id": "input_text",
+      "node_type_id": "core.io.template-input.text",
+      "parameters": {}
+    },
+    {
+      "node_id": "text_to_prompts",
+      "node_type_id": "custom.locateanything.text-to-prompts",
+      "parameters": {
+        "default_label": "object"
+      }
+    },
+    {
+      "node_id": "load_locateanything",
+      "node_type_id": "custom.locateanything.load-checkpoint",
+      "parameters": {
+        "model_asset_id": "locateanything/default",
+        "device": "auto",
+        "precision": "auto",
+        "decode_mode": "hybrid"
+      }
+    },
+    {
+      "node_id": "text_locate",
+      "node_type_id": "custom.locateanything.text-locate",
+      "parameters": {
+        "max_detections": 100,
+        "min_box_area": 1.0
+      }
+    },
+    {
+      "node_id": "regions_to_prompts",
+      "node_type_id": "custom.locateanything.regions-to-prompts",
+      "parameters": {
+        "max_prompts": 100
+      }
+    },
+    {
+      "node_id": "load_sam3",
+      "node_type_id": "custom.sam3.load-checkpoint",
+      "parameters": {
+        "model_asset_id": "sam3/default",
+        "device": "auto",
+        "precision": "auto"
+      }
+    },
+    {
+      "node_id": "interactive_segment",
+      "node_type_id": "custom.sam3.interactive-segment",
+      "parameters": {
+        "mask_threshold": 0.0,
+        "stability_offset": 0.05,
+        "polygon_simplify_ratio": 0.002,
+        "refine_iterations": 2
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-text-to-prompts",
+      "source_node_id": "input_text",
+      "source_port": "text",
+      "target_node_id": "text_to_prompts",
+      "target_port": "text"
+    },
+    {
+      "edge_id": "edge-locate-model",
+      "source_node_id": "load_locateanything",
+      "source_port": "model",
+      "target_node_id": "text_locate",
+      "target_port": "model"
+    },
+    {
+      "edge_id": "edge-locate-image",
+      "source_node_id": "input_image",
+      "source_port": "image",
+      "target_node_id": "text_locate",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-locate-prompts",
+      "source_node_id": "text_to_prompts",
+      "source_port": "prompts",
+      "target_node_id": "text_locate",
+      "target_port": "prompts"
+    },
+    {
+      "edge_id": "edge-regions-to-box-prompts",
+      "source_node_id": "text_locate",
+      "source_port": "regions",
+      "target_node_id": "regions_to_prompts",
+      "target_port": "regions"
+    },
+    {
+      "edge_id": "edge-sam3-model",
+      "source_node_id": "load_sam3",
+      "source_port": "model",
+      "target_node_id": "interactive_segment",
+      "target_port": "model"
+    },
+    {
+      "edge_id": "edge-sam3-image",
+      "source_node_id": "input_image",
+      "source_port": "image",
+      "target_node_id": "interactive_segment",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-sam3-box-prompts",
+      "source_node_id": "regions_to_prompts",
+      "source_port": "prompts",
+      "target_node_id": "interactive_segment",
+      "target_port": "prompts"
+    }
+  ],
+  "template_inputs": [
+    {
+      "input_id": "image",
+      "display_name": "Input Image",
+      "payload_type_id": "image-ref.v1",
+      "target_node_id": "input_image",
+      "target_port": "payload"
+    },
+    {
+      "input_id": "prompts",
+      "display_name": "Text Prompts",
+      "payload_type_id": "text.v1",
+      "target_node_id": "input_text",
+      "target_port": "payload"
+    }
+  ],
+  "template_outputs": [
+    {
+      "output_id": "located_regions",
+      "display_name": "LocateAnything Boxes",
+      "payload_type_id": "regions.v1",
+      "source_node_id": "text_locate",
+      "source_port": "regions"
+    },
+    {
+      "output_id": "regions",
+      "display_name": "SAM3 Segmented Regions",
+      "payload_type_id": "regions.v1",
+      "source_node_id": "interactive_segment",
+      "source_port": "regions"
+    }
+  ]
+}

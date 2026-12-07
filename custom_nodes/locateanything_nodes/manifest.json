@@ -1,0 +1,38 @@
+{
+  "format_id": "amvision.node-pack-manifest.v1",
+  "id": "locateanything.nodes",
+  "version": "0.1.0",
+  "displayName": "LocateAnything Grounding Nodes",
+  "description": "提供独立的 LocateAnything Checkpoint 加载、文本开放词汇定位、[0, 1000] 坐标还原与 prompt-regions 桥接 custom node。",
+  "category": "custom-node-pack",
+  "capabilities": [
+    "pipeline.node",
+    "vision.detection",
+    "vision.open-vocabulary",
+    "model.loader",
+    "prompt.text"
+  ],
+  "entrypoints": {
+    "backend": "custom_nodes.locateanything_nodes.backend.entry:register"
+  },
+  "compatibility": {
+    "api": ">=0.1 <1.0",
+    "runtime": ">=3.12"
+  },
+  "timeout": {
+    "defaultSeconds": 180,
+    "maxSeconds": 180,
+    "killGraceSeconds": 5
+  },
+  "enabledByDefault": true,
+  "customNodeCatalogPath": "workflow/catalog.json",
+  "metadata": {
+    "phase": "implemented",
+    "notes": [
+      "作为独立 custom node 扩展包接入，不并入核心模型主链，运行时不依赖 projectsrc 参考目录。",
+      "LocateAnything 本地模型资产统一从 data/files/models/pretrained/locateanything 下的 manifest.json 解析，未预置权重时显式报错。",
+      "text-locate 严格将模型输出的 [0, 1000] 归一化坐标还原为原图像素坐标，且不伪造置信度，输出 score=null。",
+      "支持与 SAM3 interactive-segment 通过 regions-to-prompts 串联执行文本定位与掩膜分割流程。"
+    ]
+  }
+}

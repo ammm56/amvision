@@ -1,0 +1,99 @@
+{
+  "format_id": "amvision.workflow-graph-template.v1",
+  "template_id": "annotation-locateanything-text-locate-template",
+  "template_version": "1.0.0",
+  "display_name": "LocateAnything Text-Prompt Locate (Annotation)",
+  "description": "面向标注自动检测的 LocateAnything 文本定位流程模板：将 [0, 1000] 归一化坐标还原为原图像素框并保留可空分数 score=null。",
+  "nodes": [
+    {
+      "node_id": "input_image",
+      "node_type_id": "core.io.template-input.image",
+      "parameters": {}
+    },
+    {
+      "node_id": "input_text",
+      "node_type_id": "core.io.template-input.text",
+      "parameters": {}
+    },
+    {
+      "node_id": "text_to_prompts",
+      "node_type_id": "custom.locateanything.text-to-prompts",
+      "parameters": {
+        "default_label": "object"
+      }
+    },
+    {
+      "node_id": "load_locateanything",
+      "node_type_id": "custom.locateanything.load-checkpoint",
+      "parameters": {
+        "model_asset_id": "locateanything/default",
+        "device": "auto",
+        "precision": "auto",
+        "decode_mode": "hybrid"
+      }
+    },
+    {
+      "node_id": "text_locate",
+      "node_type_id": "custom.locateanything.text-locate",
+      "parameters": {
+        "max_detections": 200,
+        "min_box_area": 1.0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-text-to-prompts",
+      "source_node_id": "input_text",
+      "source_port": "text",
+      "target_node_id": "text_to_prompts",
+      "target_port": "text"
+    },
+    {
+      "edge_id": "edge-locate-model",
+      "source_node_id": "load_locateanything",
+      "source_port": "model",
+      "target_node_id": "text_locate",
+      "target_port": "model"
+    },
+    {
+      "edge_id": "edge-locate-image",
+      "source_node_id": "input_image",
+      "source_port": "image",
+      "target_node_id": "text_locate",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-locate-prompts",
+      "source_node_id": "text_to_prompts",
+      "source_port": "prompts",
+      "target_node_id": "text_locate",
+      "target_port": "prompts"
+    }
+  ],
+  "template_inputs": [
+    {
+      "input_id": "image",
+      "display_name": "Input Image",
+      "payload_type_id": "image-ref.v1",
+      "target_node_id": "input_image",
+      "target_port": "payload"
+    },
+    {
+      "input_id": "prompts",
+      "display_name": "Text Prompts",
+      "payload_type_id": "text.v1",
+      "target_node_id": "input_text",
+      "target_port": "payload"
+    }
+  ],
+  "template_outputs": [
+    {
+      "output_id": "regions",
+      "display_name": "Located Regions",
+      "payload_type_id": "regions.v1",
+      "source_node_id": "text_locate",
+      "source_port": "regions"
+    }
+  ]
+}

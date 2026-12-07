@@ -1,0 +1,61 @@
+{
+  "format_id": "amvision.flow-application.v1",
+  "application_id": "annotation-locateanything-sam3-pipeline-app",
+  "display_name": "LocateAnything + SAM3 Pipeline App",
+  "description": "LocateAnything 文本定位后接 SAM3 交互分割的组合流程应用，输出候选框与精确掩膜轮廓 regions.v1。",
+  "template_ref": {
+    "template_id": "annotation-locateanything-sam3-pipeline-template",
+    "template_version": "1.0.0",
+    "source_kind": "json-file",
+    "source_uri": "docs/examples/workflows/annotation_locateanything_sam3_pipeline.template.json",
+    "metadata": {}
+  },
+  "runtime_mode": "python-json-workflow",
+  "bindings": [
+    {
+      "binding_id": "image",
+      "direction": "input",
+      "template_port_id": "image",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "image-ref.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "prompts",
+      "direction": "input",
+      "template_port_id": "prompts",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "text.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "located_regions",
+      "direction": "output",
+      "template_port_id": "located_regions",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "regions.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "regions",
+      "direction": "output",
+      "template_port_id": "regions",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "regions.v1"
+      },
+      "metadata": {}
+    }
+  ],
+  "metadata": {
+    "annotation_template_kind": "locateanything-sam3-pipeline"
+  }
+}

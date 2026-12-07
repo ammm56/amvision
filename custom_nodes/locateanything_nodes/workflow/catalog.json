@@ -1,0 +1,325 @@
+{
+  "format_id": "amvision.custom-node-catalog.v1",
+  "payload_contracts": [
+    {
+      "format_id": "amvision.workflow-payload-contract.v1",
+      "payload_type_id": "locateanything-model-session.v1",
+      "display_name": "LocateAnything Model Session",
+      "transport_kind": "inline-json",
+      "json_schema": {
+        "type": "object",
+        "properties": {
+          "format_id": {
+            "const": "amvision.workflow-model-session-ref.v1"
+          },
+          "scope_id": {
+            "type": "string"
+          },
+          "loader_node_id": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "model_family": {
+            "const": "locateanything"
+          },
+          "state": {
+            "const": "ready"
+          }
+        },
+        "required": [
+          "format_id",
+          "scope_id",
+          "loader_node_id",
+          "generation",
+          "model_family",
+          "state"
+        ]
+      }
+    }
+  ],
+  "node_definitions": [
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.locateanything.load-checkpoint",
+      "display_name": "LocateAnything Load Checkpoint",
+      "category": "locateanything.model.loader",
+      "description": "Load, warm up and validate one AppRuntime-owned LocateAnything model session.",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.0",
+      "concurrency_policy": "serialized",
+      "input_ports": [],
+      "output_ports": [
+        {
+          "name": "model",
+          "display_name": "Model",
+          "payload_type_id": "locateanything-model-session.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Ready LocateAnything session reference owned by the current Workflow AppRuntime."
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "model_asset_id": {
+            "type": "string",
+            "title": "Model Asset ID",
+            "description": "Pretrained LocateAnything model asset identifier under data/files/models/pretrained/locateanything.",
+            "default": "locateanything/default"
+          },
+          "device": {
+            "type": "string",
+            "title": "Device",
+            "description": "Execution device preference (auto, cpu, or cuda:N).",
+            "default": "auto"
+          },
+          "precision": {
+            "type": "string",
+            "title": "Precision",
+            "description": "Inference numeric precision (auto, fp32, fp16, or bf16).",
+            "enum": ["auto", "fp32", "fp16", "bf16"],
+            "default": "auto"
+          },
+          "decode_mode": {
+            "type": "string",
+            "title": "Decode Mode",
+            "description": "Bounding-box decoding strategy used by the runtime (hybrid, fast, or slow).",
+            "enum": ["hybrid", "fast", "slow"],
+            "default": "hybrid"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "model.loader",
+        "vision.detection",
+        "vision.open-vocabulary"
+      ],
+      "runtime_requirements": {
+        "python_packages": [
+          "Pillow"
+        ],
+        "model_asset_ids": [
+          "locateanything/default"
+        ]
+      },
+      "node_pack_id": "locateanything.nodes",
+      "node_pack_version": "0.1.0",
+      "metadata": {
+        "model_runtime": "pytorch",
+        "model_family": "locateanything",
+        "session_isolation": "workflow-runtime",
+        "execution_policy": "single-session-serial"
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.locateanything.text-locate",
+      "display_name": "LocateAnything Text Locate",
+      "category": "locateanything.vision.detection",
+      "description": "Locate bounding boxes from text prompts, restore [0, 1000] normalized coordinates to pixel space, and emit nullable score regions.",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.0",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "model",
+          "display_name": "Model",
+          "payload_type_id": "locateanything-model-session.v1",
+          "required": true,
+          "multiple": false,
+          "description": "LocateAnything Load Checkpoint session."
+        },
+        {
+          "name": "image",
+          "display_name": "Image",
+          "payload_type_id": "image-ref.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Target image for open-vocabulary text grounding."
+        },
+        {
+          "name": "prompts",
+          "display_name": "Prompts",
+          "payload_type_id": "text-prompts.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Positive text prompts specifying target classes or descriptions."
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "regions",
+          "display_name": "Regions",
+          "payload_type_id": "regions.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Located bounding-box regions in original image pixel coordinates with score=null."
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "required": true,
+          "multiple": false,
+          "description": "LocateAnything coordinate restoration and query execution summary."
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "max_detections": {
+            "type": "integer",
+            "title": "Max Detections",
+            "description": "Maximum number of located boxes returned per image.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 200
+          },
+          "min_box_area": {
+            "type": "number",
+            "title": "Minimum Box Area",
+            "description": "Discard restored pixel boxes whose area is smaller than this threshold.",
+            "minimum": 0.0,
+            "default": 1.0
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.detection",
+        "vision.open-vocabulary",
+        "prompt.text"
+      ],
+      "runtime_requirements": {
+        "python_packages": [
+          "Pillow"
+        ]
+      },
+      "node_pack_id": "locateanything.nodes",
+      "node_pack_version": "0.1.0",
+      "metadata": {
+        "model_runtime": "pytorch",
+        "model_family": "locateanything",
+        "nullable_score": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.locateanything.text-to-prompts",
+      "display_name": "Text To Prompts",
+      "category": "locateanything.prompt.adapter",
+      "description": "Split a text.v1 query payload into structured positive text-prompts.v1 items.",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.0",
+      "concurrency_policy": "thread-safe",
+      "input_ports": [
+        {
+          "name": "text",
+          "display_name": "Text",
+          "payload_type_id": "text.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Input text query string separated by </c>, commas, semicolons, or newlines."
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "prompts",
+          "display_name": "Prompts",
+          "payload_type_id": "text-prompts.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Structured text-prompts.v1 items ready for SAM3 or LocateAnything nodes."
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "default_label": {
+            "type": "string",
+            "title": "Default Label",
+            "description": "Fallback prompt label used when the input text string is empty after trimming.",
+            "default": "object"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "prompt.text",
+        "execution.pure"
+      ],
+      "runtime_requirements": {
+        "python_packages": []
+      },
+      "node_pack_id": "locateanything.nodes",
+      "node_pack_version": "0.1.0",
+      "metadata": {
+        "adapter_kind": "text-to-text-prompts"
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.locateanything.regions-to-prompts",
+      "display_name": "Regions To Prompt Regions",
+      "category": "locateanything.prompt.adapter",
+      "description": "Convert regions.v1 bounding boxes into prompt-regions.v1 box prompts for SAM3 interactive segmentation.",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.0",
+      "concurrency_policy": "thread-safe",
+      "input_ports": [
+        {
+          "name": "regions",
+          "display_name": "Regions",
+          "payload_type_id": "regions.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Detected regions containing pixel bbox_xyxy boxes."
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "prompts",
+          "display_name": "Prompts",
+          "payload_type_id": "prompt-regions.v1",
+          "required": true,
+          "multiple": false,
+          "description": "Box prompt-regions.v1 items compatible with SAM3 interactive-segment."
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "max_prompts": {
+            "type": "integer",
+            "title": "Max Prompts",
+            "description": "Maximum number of box prompts forwarded downstream.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "prompt.visual",
+        "execution.pure"
+      ],
+      "runtime_requirements": {
+        "python_packages": []
+      },
+      "node_pack_id": "locateanything.nodes",
+      "node_pack_version": "0.1.0",
+      "metadata": {
+        "adapter_kind": "regions-to-prompt-regions"
+      }
+    }
+  ]
+}
