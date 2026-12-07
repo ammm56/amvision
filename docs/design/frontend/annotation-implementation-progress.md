@@ -1,6 +1,6 @@
 # 标注实现与验收进度
 
-更新：2026-12-04（Phase 8 完成时更新）。依据当前 22 个基础场景、15 个自动标注场景、1 个版本场景，共 76 张亮暗设计图。本文件仅记录已编码并验证的实际范围，未完成真实模型接入的项目仍据实标注。
+更新：2026-12-07（路线 1 实机飞轮闭环、标注布局样式统一与路线 2 高频体验优化）。依据当前 22 个基础场景、15 个自动标注场景、1 个版本场景，共 76 张亮暗设计图。本文件仅记录已编码并验证的实际范围，未完成真实模型接入的项目仍据实标注。
 
 ## 当前可运行范围
 
@@ -11,50 +11,50 @@
 - 版本发布支持审核子集和兼容完整来源；独立复制输出，后续草稿不回写发布结果。
 - 新增增量迁移 `f3a8c2e7b901`，兼容初始化已通过当前 ORM 创建表的路径。
 
-创建能力已全面开放全部 7 类标注类型：`detection`、`classification`、`obb`、`segmentation`、`semantic-segmentation`、`pose`、`anomaly`；外部 COCO 交接支持 `detection`、`segmentation`、`pose`；训练部署自动标注已支持 `detection`、`classification`、`segmentation`、`obb`、`pose`，通用 Workflow App 自动标注与交互式提示分割均已接通；增量迁移链 `f3a8c2e7b901` -> `aa43f9271b0e` -> `104e9bc37ad2` -> `c489de714a2e` -> `d72f9a4b8103` 已完成 SQLite 升级与 SQLite/MySQL/PostgreSQL 方言编译验证（未连接外部 MySQL/PostgreSQL 实例）。Phase 9 将完成独立 LocateAnything 节点包、SAM3 复核与流程模板。
+创建能力已全面开放全部 7 类标注类型：`detection`、`classification`、`obb`、`segmentation`、`semantic-segmentation`、`pose`、`anomaly`；外部交接支持 `detection`、`segmentation`、`pose`（COCO JSON）、`obb`（YOLO-OBB ZIP）与 `semantic-segmentation`（索引 PNG 掩膜 ZIP）；图片批次支持 ZIP 上传与视频后台抽帧生成（`POST /api/v1/annotations/video-batches`）；训练部署自动标注已支持 `detection`、`classification`、`segmentation`、`obb`、`pose`，通用 Workflow App 自动标注与交互式提示分割均已接通；增量迁移链 `f3a8c2e7b901` -> `aa43f9271b0e` -> `104e9bc37ad2` -> `c489de714a2e` -> `d72f9a4b8103` 已完成 SQLite 升级与 SQLite/MySQL/PostgreSQL 方言编译验证（未连接外部 MySQL/PostgreSQL 实例）。Phase 9 将完成独立 LocateAnything 节点包、SAM3 复核与流程模板。
 
 ## 逐场景矩阵
 
 | 场景 | 实现入口 | 当前状态 / 剩余工作 |
 | --- | --- | --- |
-| 01 工作台 | `/annotations` | 列表、项目、搜索、分页、权限已接通；状态和类型筛选、展开统计、继续标注及待复核入口已接通 |
+| 01 工作台 | `/annotations` | 已使用共享 `ResourceTable` / `StatusBadge` / `EmptyState` 统一列表样式与语义色阶；搜索、状态和类型筛选、展开统计、继续标注、待复核入口及 `1024×768` 窄屏列宽适配已接通 |
 | 02 新建作业 | `/annotations/new` | 三步向导、版本来源与规则已接通；版本分页、跨页选样、跨类型复用图片、数据集版本预填及返回入口已接通 |
-| 03 样本网格 | `/annotations/:jobId` | 五页签、鉴权原图、状态筛选和分页已接通；批量提交、通过、退回及跨页保留选择已接通；缩略图已支持框、旋转框及分类标签 |
-| 04 检测编辑 | `/annotations/:jobId/samples/:sampleId` | 绘制、移动、角点缩放、改类、删除、撤销、自动保存已接通并做浏览器操作；数值编辑和帮助提示已补；五页签及完整视觉对照待补 |
-| 05 分类编辑 | 同编辑器 | 单标签选择、清除、保存已接通；专门浏览器验收待完成 |
-| 06 复核 | `/annotations/:jobId/review` | 只读、退回原因、通过、自动进入下一待复核样本已接通；批量资格检查和原子通过已做接口与浏览器验证 |
-| 07 审核子集发布 | 版本页发布确认 | 后端发布和基础确认已接通并有队列测试；范围、划分、摘要预览和修改参数后重新检查已做浏览器验证 |
-| 08 类别与规则 | 作业 rules 页签 | 预览、保存、确认重新复核、颜色与语义区分已接通；精确类别影响、无目标关联影响和管理权限已补；完整抽屉待补 |
-| 09 多区域实例 | 编辑器扩展 | 未实现 |
-| 10 语义掩膜 | 编辑器扩展 | 未实现 |
-| 11 OBB | 共享画布与对象属性 | 原图坐标绘制、角度输入、旋转手柄、移动、缩放、审阅与发布往返已实现。短屏双主题已走查，真实照片与全部手柄操作仍待逐图核对 |
-| 12 关键点 | 编辑器扩展 | 未实现 |
-| 13 异常 / 瑕疵 | 编辑器扩展 | 未实现 |
-| 14 交互辅助 | 编辑器辅助面板 | 未实现；必须使用已运行的通用 Workflow App |
-| 15 部署自动标注 | 自动标注配置 | 未实现 |
-| 16 部分失败 | 运行详情 | 未实现 |
+| 03 样本网格 | `/annotations/:jobId` | 精简页头、紧凑 `.ann-stats-strip`、平铺筛选工具栏与 `.ann-selection-strip`；4 列自适应网格、`ResourceTable` 列表与记录、跨页选择、`?status=` 深链传递及批量复核已接通 |
+| 04 检测编辑 | `/annotations/:jobId/samples/:sampleId` | 原图坐标绘制/移动/角点缩放/改类/删除、撤销重做、自动保存、十字线（`X`）、边界安全复制（`Ctrl+D`）、对象锁定与多选批量编辑、`Ctrl+Enter` 提交及筛选态连续切图已接通 |
+| 05 分类编辑 | 同编辑器 | 单标签选择、清除、保存及数字键快捷切类已接通 |
+| 06 复核 | `/annotations/:jobId/review` | 只读队列、退回原因、通过、`Ctrl+Enter` 快捷通过与自动进入下一待复核样本已接通 |
+| 07 审核子集发布 | 版本页发布确认 | 已接通 `AnnotationPublishPage.vue` 多步确认、质量预检摘要联动与独立目录输出，并在实机通过真实训练/部署闭环验证 |
+| 08 类别与规则 | 作业 rules 页签 | `AnnotationRulesPanel.vue` 已接通类别管理、颜色/排序、姿态骨架、精确关联影响预览与管理权限校验 |
+| 09 多区域实例 | `InstanceSegmentationTools.vue` | 已接通多边形绘制/编辑/空洞、`X` 十字线与像素坐标、对象锁定编辑保护、`Ctrl+D` 包围盒整体平移安全复制及隐藏过滤 |
+| 10 语义掩膜 | `SemanticMaskTools.vue` | 已接通 `uint16le-gzip-v1` 语义掩膜画笔/橡皮擦与实例转语义异步派生（`ConvertToSemanticDialog.vue`） |
+| 11 OBB | 共享画布与对象属性 | 原图坐标绘制、角度输入、旋转手柄、移动、缩放、安全复制、锁定、审阅与发布往返已实现 |
+| 12 关键点 | `PosePointList.vue` / `AnnotationCanvas.vue` | 关键点有序/自由点位标注、骨架显示、草稿、复核与发布往返已接通 |
+| 13 异常 / 瑕疵 | `AnomalyTools.vue` | 正常/异常判定、区域多边形绘制与顶点编辑、`X` 十字线、锁定保护与边界安全复制已接通 |
+| 14 交互辅助 | `AnnotationAssistPanel.vue` | 已接通点/框交互提示预测（必须由用户先手动启动通用 Workflow App；SAM3 真实权重闭环待用户补齐有效权重文件） |
+| 15 部署自动标注 | `AutoAnnotationPanel.vue` | 已接通分类/检测/实例分割/OBB/关键点部署与 Workflow 两种来源；实机已完成真实训练部署 `trial -> compare -> batch -> bulk accept -> undo` 闭环 |
+| 16 部分失败 | `AutoAnnotationRunPage.vue` | 已接通按样本执行记录、状态统计与重试未完成/失败样本 |
 | 17 保存失败 / 断线 | 编辑器保存状态 | 失败不显示已保存、IndexedDB 本地副本、旧缓存迁移及离开保护已接通；存储故障和账号切换全场景验收待补 |
 | 18 并发冲突 | 编辑器冲突处理 | 服务端 CAS、保留本地副本和重新读取已接通；基础内容、逐对象差异选择、显式合并和最新修订保存已补；完整规则迁移冲突交互待补 |
 | 19 空态 | `/annotations` | 空态与错误状态分开，创建权限已接通 |
-| 20 短屏 | 共享编辑器布局 | 已核对 1366×768 暗色编辑器、版本列表及亮色版本对比；其他页面、长内容与键盘全流程仍待验收 |
+| 20 短屏 | 共享页面与编辑器布局 | 已完成 `1024×768` 目录/作业/版本列宽与网格断点收敛、`AnnotationVersionComparePage` 固定视口高度与 `useImageViewerViewport` rAF 节流防抖 |
 | 21 图片 ZIP | 创建来源 | 受限上传、后台解压、方向归一化已接通；准备失败重试、取消和本次尝试文件清理已补；过期上传及硬退出孤立文件回收待补 |
-| 22 完整来源发布 | 版本页发布确认 | 独立完整来源快照及发布逻辑已接通；完整来源专项测试及范围预览已补，界面验收待完成 |
-| A01 两类来源 | 统一选择器 | 未实现 |
-| A02 文本分割 | Workflow 参数映射 | 未实现 |
-| A03 文本定位 | Workflow 参数映射 | 未实现 |
-| A04 组合流程 | Workflow 参数映射 | 未实现 |
-| A05 类别映射 | 自动标注配置 | 未实现 |
-| A06 试跑对比 | 试跑结果 | 未实现 |
-| A07 运行进度 | 运行详情 | 未实现；复用详情 10px / 列表 7px 单色进度条 |
-| A08 候选审阅 | 候选工作区 | 未实现 |
-| A09 零结果 | 候选工作区 | 未实现 |
-| A10 部署繁忙 | 运行详情 | 未实现 |
-| A11 来源切版 | 运行详情 | 未实现 |
-| A12 模板与历史 | 自动标注 / 记录 | 未实现；当前只有人工操作审计 |
-| A13 应用候选 | 批量写草稿 | 未实现 |
-| A14 应用未启动 | 来源选择 / 编辑器 | 未实现；不能由标注自动启动 App |
-| A15 取消与继续 | 运行详情 | 未实现 |
-| V01 版本管理 | 作业 versions 页签 | 列表、详情计数、保存、恢复、发布已接通；版本对比、关联跳转及恢复/发布登记互斥已补；对比及发布预览已做浏览器操作，多数据库并发和完整视觉对照待完成 |
+| 22 完整来源发布 | 版本页发布确认 | 独立完整来源快照及发布逻辑已接通；完整来源专项测试及范围预览已补 |
+| A01 两类来源 | `AutoAnnotationPanel.vue` | 已接通主动部署来源与通用 Workflow App 来源统一选择器及状态校对 |
+| A02 文本分割 | `annotation_sam3_text_segment` | 模板、参数映射与契约已接通；实机需有效 SAM3 权重到位后执行真实推理闭环 |
+| A03 文本定位 | `locateanything_nodes` | 模板、`[0,1000]` 归一化坐标还原与契约已接通；实机需 LocateAnything 3B 权重到位后执行真实推理闭环 |
+| A04 组合流程 | `annotation_locateanything_sam3_pipeline` | 串联模板与提示桥接已接通；待真实权重到位后实机闭环 |
+| A05 类别映射 | `AutoAnnotationPanel.vue` | 已接通来源标签到作业类别映射、未映射忽略与阈值配置 |
+| A06 试跑对比 | `AutoAnnotationTrialCompareDialog.vue` | 已接通双试跑参数同屏对比，并修复 A/B 两侧标题对齐与舞台固定高度 |
+| A07 运行进度 | `AutoAnnotationRunPage.vue` | 已接通进度条、计数与队列列宽防裁剪排版 |
+| A08 候选审阅 | `AutoAnnotationReviewPage.vue` | 已接通逐样本候选叠加预览、采纳、拒绝、跳过与批量采纳 |
+| A09 零结果 | `AutoAnnotationReviewPage.vue` | 已接通零候选显式保留，不自动写入 negative 标记 |
+| A10 部署繁忙 | `auto_annotation` runner | 已接通并发冲突有界重试与 attempt 统计 |
+| A11 来源切版 | 运行前置校验 | 已接通部署/Workflow 运行时 `revision` / `worker_epoch` 强校验 |
+| A12 模板与历史 | `AutoAnnotationPanel.vue` / `records` | 已接通参数模板复用、应用记录与撤销记录展示 |
+| A13 应用候选 | `AutoAnnotationReviewPage.vue` / `AutoAnnotationRunPage.vue` | 已接通批量写入草稿与按应用记录可审计撤销 |
+| A14 应用未启动 | `AutoAnnotationPanel.vue` / `AnnotationAssistPanel.vue` | 运行时未就绪时明确拒绝并提示，不由标注模块隐式拉起 |
+| A15 取消与继续 | `AutoAnnotationRunPage.vue` | 已接通取消运行与仅重跑未完成/失败样本 |
+| V01 版本管理 | `AnnotationVersionsPanel.vue` / `AnnotationVersionComparePage.vue` | 已统一 `ResourceTable` + `StatusBadge` 与窄屏列宽，接通对比视口稳态渲染与实机 `v1`/`v2` 差异叠加 |
 
 ## 已执行验证
 
@@ -170,3 +170,17 @@
 - **阶段 B1（画布效率增强）**：`AnnotationCanvas.vue`、`EditorToolRail.vue`、`EditorRightPanel.vue` 与 `AnnotationEditorPage.vue` 新增十字辅助线（快捷键 `X` + 光标像素坐标显示）、`Ctrl+D` 原图边界安全偏移复制、每对象会话级锁定与属性禁用保护、矩形框/旋转框多选批量改类与批量删除（自动跳过锁定对象），以及 `?object=` 深链预选；`AnnotationEditorPage.test.ts` 12 项全通过。
 - **阶段 B2（作业级质量预检报告）**：新增 `backend/service/domain/annotation_quality.py` 与 `POST /api/v1/annotations/jobs/{job_id}/quality-check`，支持类别分布统计、阻断项检查（失效类别、越界几何、缺区/缺掩膜）与告警检查（同类高 IoU 重叠框含 OBB、极小目标、零样本类别等）；前端新增 `AnnotationQualityDrawer.vue` 并挂载于 `AnnotationJobPage.vue` 与 `AnnotationPublishPage.vue` Step 1，支持点击「前往定位」直达目标对象。
 - **阶段 B3（实例分割转语义分割）**：新增 `POST /api/v1/annotations/jobs/{job_id}/convert-to-semantic` 及异步后台任务 `convert_to_semantic`（`backend/workers/datasets/annotation_conversion.py`），按类别优先级确定性栅格化为 `uint16le-gzip-v1` 掩膜并独立拷贝原图、保持衍生样本为草稿/未标注状态；前端新增 `ConvertToSemanticDialog.vue` 支持优先级排序与版本/范围选择，全量端到端与实机浏览器复核（`1024×768` 亮色 / `1440×900` 暗色）均已通过，后端回归 37/37 与前端 14 文件 37/37 及 `vite build` / `ruff check` 均通过。
+
+
+## 2026-12-07 路线 1 实机飞轮闭环、布局样式统一与路线 2（P1.5 高频体验打磨）
+
+- **路线 1（实机 MLOps 飞轮闭环并保留演示资产 `demo-det-*`）**：在当前运行服务（`127.0.0.1:5600` / `5601`）完成 `demo-det-job`（`ann-46dea0ccdd7b56e48c7f8b38d14222ed`，批次 `262cb53ffd2d4aa7b59ff6b43430e867`）实机全链路：`v1`（`av-e1cc6f998259482cbb173f6a8bc417f8`）→ `demo-det-ds`（`dataset-version-bb5ec0cae6b144558b925e5c68037607`）→ COCO 导出（`dataset-export-ece229ae56e2`）→ CPU 真实 YOLOv8n 2-epoch 训练（`task-d99f6b5cd608` / `demo-det-yolov8n`，输出 `model-version-c9e22d600ba9`）→ 异步部署启动（`deployment-instance-9d3b366986604f2caccfe2798d16b997` / `demo-det-deploy`）→ 试跑 A/B（`auto-74a8d70286cf5401b34a9c425bff0fc2` / `auto-7221fa86d4145a8480cc3858400d881f`）→ 批量生成（`auto-1dedab7fa45151aab07c44c101c2000e`）→ 浏览器批量采纳与逐记录撤销（3 条未标注样本 `sample-7..9` 完整保留供后续演示），并追加批准 `demo_sample_07.png` 生成 `v2` 快照（`av-ee77fcf6d4424fb7865cab032978c4b7`）。
+- **标注界面布局与语义对齐**：`AnnotationCatalogPage.vue`、`AnnotationJobPage.vue`、`AnnotationVersionsPanel.vue` 与 `EditorSampleQueue.vue` 统一接入共享 `<ResourceTable>`、`<StatusBadge>` 与语义色阶 token（`annotations.css`）；作业详情页收敛为单行页头（`刷新` + 主操作 + `ResourceMenu`）、`.ann-stats-strip`、平铺筛选条与 `.ann-selection-strip`，修复 4:3 样本卡片垂直折叠、`1024×768` 目录/版本表裁剪、`auto-label` 状态换行与 A/B 对比对话框双侧垂直对齐。
+- **路线 2（P1.5 高频体验与画布统一）**：`AnnotationEditorPage.vue` 接入 `?status=` 筛选队列连续切图（`ArrowLeft`/`ArrowRight` 与顶部/底部按钮按筛选序号推进并跨页定位）、`Ctrl/Cmd+Enter` 快捷键提交/通过复核、多边形/孔洞整体包围盒平移安全复制；`InstanceSegmentationTools.vue` 与 `AnomalyTools.vue` 对齐十字线（`X` 键 + 光标像素坐标）、`aria-pressed` 同步、锁定编辑防护、安全复制与隐藏过滤；`useImageViewerViewport.ts` 与 `AnnotationVersionComparePage.vue` 增加 rAF + `0.5px` `ResizeObserver` 节流与固定对比视口高度。
+- **验证与构建结果**：Vitest（`src/modules/annotations` 与 `useImageViewerViewport.test.ts`）最新 **16 文件 / 43 用例全部通过**（`0` 失败、`0` 跳过）；`vue-tsc --noEmit && vite build` 生产构建通过（退出码 `0`）；浏览器子代理在 `http://127.0.0.1:5601` 实机核对 `1024×768` 亮色与 `1440×900` 暗色双主题（工作台列宽与右侧操作按钮零裁剪、网格 3/4 列 4:3 正常显示、筛选编辑器 `1 / 3` ↔ `2 / 3` 与 `X` 键 `aria-pressed` 切换、`v1`/`v2` 对比视图及 A/B 对比对话框对齐），全程 `0` HUD 控制台报错与 `0` HTTP `>= 400`。
+
+## 2026-12-07 路线 3（视频抽帧入标注 + 扩展 OBB / 语义分割外部交接）
+
+- **3A（视频抽帧生成受管图片批次）**：新增 `backend/contracts/annotation_video.py`、`backend/service/application/annotation_video_batches.py`、`backend/workers/datasets/annotation_video_extract.py` 及 `/api/v1/annotations/video-batches` 异步接口，支持 `.mp4`/`.avi`/`.mov`/`.mkv`/`.webm` 按帧间隔或目标 FPS 抽取、起止时间窗截取、最大抽帧数（默认 `300`，硬上限 `2000`）、可选近似帧去重（默认开启）与 JPG/PNG 编码直接生成标准 `AnnotationImageBatchRecord` 并自动清理暂存视频；[AnnotationCreatePage.vue](AnnotationCreatePage.vue) 新增「从视频抽帧」步骤一入口与实时进度条。
+- **3B（扩展外部交接格式）**：在 [annotation_handoff.py](../../../backend/contracts/annotation_handoff.py)、[annotation_handoff.py](../../../backend/workers/datasets/annotation_handoff.py)、[annotation_handoff.py](../../../backend/service/application/annotation_handoff.py)、`AnnotationJobPage.vue` 与 `AnnotationHandoffDrawer.vue` 中新增 `obb`（YOLO-OBB ZIP：`images/` + `labels/*.txt` 归一化 8 角点 + `classes.txt`）与 `semantic-segmentation`（索引 PNG 掩膜 ZIP：`images/` + 8/16 位索引 PNG `masks/*.png` + `palette.json` + `annotation-handoff.json`）的异步导出、安全受限 ZIP 解包校验、对象或像素级差异预览及 CAS 草稿写入。
+- **验证结果**：后端 `pytest` 专项回归（`tests/test_annotation_video_batches.py`、`tests/test_annotation_handoff_extended.py`、`tests/test_annotation_phase7.py`、`tests/test_annotation_workspace.py`、`tests/test_annotation_semantic_masks.py`）**13 项全通过**，相关新增与修改 Python 文件 `ruff check` 全通过；前端 `src/modules/annotations` **15 文件 / 43 用例全通过**、`vue-tsc --noEmit && vite build` 通过；实机浏览器（`http://127.0.0.1:5601`）完成 `sample_line.mp4` 抽帧 7 帧（跳重 1 帧）并创建 7 样本检测作业、`obb_return.zip`（2 样本写入草稿）及 `semantic_return.zip`（38 px / 0.79% 写入草稿）端到端闭环，全程 `0` HUD 控制台报错与 `0` HTTP `>= 400`，临时验收作业均已清理。

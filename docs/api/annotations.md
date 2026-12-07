@@ -6,7 +6,7 @@
 
 | 方法与路径 | 操作 | 权限 |
 | --- | --- | --- |
-| GET `/capabilities` | 当前可创建类型（7 类）、`handoff_types`（detection / segmentation / pose）与自动标注能力 | annotations:read |
+| GET `/capabilities` | 当前可创建类型（7 类）、`handoff_types`（`detection` / `segmentation` / `pose` / `obb` / `semantic-segmentation`）与自动标注能力 | annotations:read |
 | GET `/templates` | 按 `project_id` 与可选 `task_type` 分页读取自动标注模板 | annotations:read |
 | POST `/templates` | 创建自动标注参数模板 | annotations:read + annotations:write |
 | DELETE `/templates/{template_id}` | 删除自动标注模板 | annotations:read + annotations:manage |
@@ -16,6 +16,9 @@
 | DELETE `/jobs/{job_id}` | 删除未在执行写任务（准备/保存版本/恢复/发布/导出交接包）且无运行中自动标注的作业（不可回退删除数据集版本） | annotations:read + annotations:manage |
 | POST `/image-batches?project_id=…` | multipart `file` 上传 ZIP，返回 image_batch_id、字节数、SHA-256 和 uploaded 状态 | annotations:read + annotations:write |
 | GET `/image-batches?project_id=…&offset=0&limit=20` | 分页读取批次名称、上传人、摘要及已验证样本数，支持重复选用 | annotations:read |
+| POST `/video-batches?project_id=…` | multipart 上传视频（`.mp4`/`.avi`/`.mov`/`.mkv`/`.webm`）并配置 `mode`、`frame_interval`/`target_fps`、`start_sec`/`end_sec`、`max_frames`（默认 300，上限 2000）、`dedup_enabled`（默认开启）、`dedup_threshold` 与 `image_format`，后台抽帧生成受管图片批次（202 返回 `task_id`） | annotations:read + annotations:write |
+| GET `/video-batches/{task_id}?project_id=…` | 查询视频抽帧任务进度及完成后的 `image_batch_id` / 抽帧与去重统计 | annotations:read |
+| POST `/video-batches/{task_id}/cancel?project_id=…` | 取消尚未结束的视频抽帧任务并清理暂存视频 | annotations:read + annotations:write |
 | GET `/jobs/{job_id}` | 作业、规则修订和状态计数 | annotations:read |
 | POST `/jobs/{job_id}/prepare` | 为失败或取消的来源准备创建重试任务 | annotations:read + annotations:write |
 | GET `/jobs/{job_id}/samples` | 按 status、offset、limit 分页 | annotations:read |
@@ -34,10 +37,10 @@
 | GET `/jobs/{job_id}/operations/{task_id}` | 查询本作业操作状态和结果 | annotations:read |
 | POST `/jobs/{job_id}/operations/{task_id}/cancel` | 取消后台操作，最终提交与取消互斥 | read + write；发布另需 publish，恢复另需 manage |
 | GET `/jobs/{job_id}/records` | 分页操作审计 | annotations:read |
-| GET `/jobs/{job_id}/handoffs` | 分页查询外部 COCO 交接记录（最多支持 500 样本，`detection` / `segmentation` / `pose`） | annotations:read |
+| GET `/jobs/{job_id}/handoffs` | 分页查询外部交接记录（最多支持 500 样本，支持 COCO、`obb` YOLO-OBB ZIP 与 `semantic-segmentation` 索引 PNG 掩膜 ZIP） | annotations:read |
 | POST `/jobs/{job_id}/handoffs` | 提交外部交接包导出任务（202） | annotations:read + annotations:write |
 | GET `/jobs/{job_id}/handoffs/{handoff_id}/download` | 下载已生成的外部交接包 ZIP | annotations:read |
-| POST `/jobs/{job_id}/handoffs/{handoff_id}/return-preview` | 上传回传 COCO JSON（最大 32 MiB）并预览匹配变更、新增与跳过的已通过样本 | annotations:read + annotations:write |
+| POST `/jobs/{job_id}/handoffs/{handoff_id}/return-preview` | 上传回传文件（最大 32 MiB：COCO JSON、YOLO-OBB ZIP 或索引 PNG 掩膜 ZIP）并预览对象增删改或像素变更比例 | annotations:read + annotations:write |
 | POST `/jobs/{job_id}/handoffs/{handoff_id}/returns/{preview_id}/apply` | 按指定样本范围将预览变更应用到当前草稿 | annotations:read + annotations:write |
 | POST `/jobs/{job_id}/quality-check` | 只读分析作业样本与几何质量，返回类别分布与阻断/告警列表（支持 `scope`、`iou_threshold`、`min_area_px`、`min_edge_px`） | annotations:read |
 | POST `/jobs/{job_id}/convert-to-semantic` | 将实例分割作业（当前草稿或固定版本）按类别优先级显式栅格化生成新的语义分割作业（202） | annotations:read + annotations:write |
