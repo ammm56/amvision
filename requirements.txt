@@ -11,12 +11,12 @@ pydantic==2.14.4
 pydantic-settings>=2.0
 jsonschema>=4.23,<5
 PyYAML>=6.0.3,<7
-packaging>=24,<26
-chardet>=5.2,<6
+packaging>=24,<27
+chardet>=5.2,<8
 numpy>=2.2,<3
-threadpoolctl==3.6.0
-opencv-python>=4.11,<5
-Pillow>=12.2.0,<13
+threadpoolctl==3.8.0
+opencv-python>=4.11,<6
+Pillow>=12.2.0,<14
 regex>=2026.5.0,<2027
 tensorboard>=2.19,<3
 torch==2.12.1
@@ -25,7 +25,7 @@ transformers>=5.9.0,<6
 httpx2>=2.3,<3
 
 # 开发工具依赖
-pytest>=8.3,<9
+pytest>=8.3,<10
 ruff>=0.15.12,<0.20
 
 # 数据库迁移
@@ -77,23 +77,3 @@ nvidia-ml-py>=12,<14
 # 如需通过 PyTorch 官方 CUDA 12.6 源安装：
 # 当前基线为 PyTorch 2.12.1 + CUDA 12.6；平台训练链路当前只支持 CPU 或单 GPU。
 # pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu126
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
