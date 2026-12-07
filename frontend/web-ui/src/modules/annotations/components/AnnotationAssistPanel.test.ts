@@ -1,0 +1,157 @@
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { i18n } from '@/platform/i18n'
+import AnnotationAssistPanel from './AnnotationAssistPanel.vue'
+
+const job = {
+  id: 'j1',
+  project_id: 'p1',
+  name: 'Seg Job',
+  task_type: 'segmentation' as const,
+  state: 'available',
+  revision: 2,
+  rules_revision: 1,
+  rules: {
+    categories: [{ id: 0, name: '缺陷', color: '#3385ff', enabled: true, description: '' }],
+    keypoint_names: [],
+    skeleton: [],
+    instructions: '',
+  },
+  source: { kind: 'image_batch' },
+  counts: { draft: 1 },
+  updated_at: '',
+}
+
+const sample = {
+  id: 's1',
+  ordinal: 0,
+  file_name: 'a.png',
+  width: 64,
+  height: 64,
+  image_digest: 'd1',
+  revision: 1,
+  status: 'draft',
+  draft: { objects: [], disposition: 'normal' as const, reason: '', is_anomalous: null },
+  review: {},
+}
+
+describe('AnnotationAssistPanel', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('renders nullable scores as 未提供分数, never renders app stop buttons, and omits forbidden terms', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/applications', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(AnnotationAssistPanel, {
+      global: { plugins: [router, i18n] },
+      props: {
+        job,
+        sample,
+        readOnly: false,
+        candidateGroups: [
+          {
+            run_id: 'run-1',
+            mode: 'trial',
+            source_kind: 'workflow-app',
+            source_name: 'SAM3 文本分割',
+            created_at: '2026-12-04T10:00:00Z',
+            stale: false,
+            pending_count: 1,
+            candidates: [
+              {
+                id: 'c1',
+                model_label: '缺陷',
+                score: null,
+                score_kind: null,
+                state: 'pending',
+                object: {
+                  id: 'obj-1',
+                  category_id: 0,
+                  bbox: [2, 2, 20, 20],
+                  polygons: [[2, 2, 22, 2, 22, 22]],
+                  rle: null,
+                  keypoints: [],
+                  rotation: 0,
+                },
+              },
+            ],
+          },
+        ],
+        candidatesLoading: false,
+        deciding: false,
+        showPendingOnCanvas: true,
+        quickSources: [],
+        quickBusy: false,
+        interactiveSupported: true,
+        assistSources: [
+          {
+            kind: 'workflow-app',
+            workflow_runtime_id: 'rt-1',
+            application_id: 'app-1',
+            name: 'SAM3 交互分割',
+            workflow_app_version_id: 'ver-1',
+            display_version: 'v1',
+            revision_id: 'rev-1',
+            generation: 1,
+            worker_epoch: 'epoch-1',
+            runtime_state: 'running',
+            image_inputs: [{ binding_id: 'image', label: '图像', payload_type_id: 'image-ref.v1' }],
+            prompt_inputs: [{ binding_id: 'prompts', label: '提示', payload_type_id: 'prompt-regions.v1' }],
+            text_inputs: [],
+            outputs: [{ binding_id: 'regions', label: '区域', payload_type_id: 'regions.v1' }],
+            ready: true,
+            revision: 'a'.repeat(64),
+          },
+        ],
+        selectedAssistRuntimeId: 'rt-1',
+        assistMode: 'point',
+        assistBusy: false,
+        assistError: '',
+        assistPoints: [{ x: 10, y: 12, label: 'positive' }],
+        assistBox: null,
+        previewObjects: [
+          {
+            id: 'prev-1',
+            category_id: 0,
+            bbox: [4, 4, 16, 16],
+            polygons: [[4, 4, 20, 4, 20, 20]],
+            rle: null,
+            keypoints: [],
+            rotation: 0,
+          },
+        ],
+        previewScores: [null],
+        previewWarnings: [],
+        canRunAutoLabel: true,
+      },
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('未提供分数')
+    expect(text).toContain('前往应用')
+    expect(text).toContain('运行中')
+    expect(text).not.toMatch(/契约|Runtime|binding_id|Generation/)
+    expect(text).not.toContain('停止应用')
+    expect(text).not.toContain('启动应用')
+
+    await wrapper.findAll('button').find(b => b.text().includes('接受写入草稿'))!.trigger('click')
+    expect(wrapper.emitted('acceptPreview')).toHaveLength(1)
+
+    await wrapper.findAll('button').find(b => b.text().includes('取消'))!.trigger('click')
+    expect(wrapper.emitted('cancelPreview')).toHaveLength(1)
+
+    await wrapper.find('button[aria-label="接受写入草稿"]').trigger('click')
+    expect(wrapper.emitted('decideCandidate')).toEqual([['run-1', ['c1'], 'accept']])
+  })
+})

@@ -1,6 +1,7 @@
 import type { RouteRecordRaw } from 'vue-router'
 
 import { authRoutes } from '@/modules/auth/routes'
+import { annotationRoutes } from '@/modules/annotations/routes'
 import { customNodeRoutes } from '@/modules/custom-nodes/routes'
 import { datasetRoutes } from '@/modules/datasets/routes'
 import { deploymentRoutes } from '@/modules/deployments/routes'
@@ -24,6 +25,7 @@ export const routes: RouteRecordRaw[] = [
   ...authRoutes,
   ...projectRoutes,
   ...taskRoutes,
+  ...annotationRoutes,
   ...datasetRoutes,
   ...modelRoutes,
   ...deploymentRoutes,

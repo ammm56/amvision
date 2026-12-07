@@ -1,5 +1,4 @@
 <template>
-  <PageLoading v-if="loading && !workspace" />
   <section class="dataset-workspace dataset-version-workspace" :class="{ 'paged-workbench': tab === 'sampleTab' && !viewer }">
     <div v-show="!viewer" class="dataset-heading">
       <div class="dataset-actions">
@@ -30,6 +29,7 @@
           ><component :is="primaryAction==='quality' ? RefreshCw : primaryAction==='create' ? Plus : Download" :size="16" />{{primaryAction==='quality' ? label('重新检查','Run checks') : primaryAction==='create' ? label('创建新版本','Create version') : text('export')}}</Button>
       </div>
     </div>
+    <PageLoading v-if="loading && !workspace" />
     <InlineError v-if="error" :message="error" />
     <div v-if="unavailableStatus" class="dataset-version-unavailable" role="status">
       <CircleAlert :size="32" aria-hidden="true" />
@@ -380,6 +380,8 @@ import {
   Pencil,
 } from '@lucide/vue'
 import { useSessionStore } from '@/app/stores/session.store'
+import { useProjectStore } from '@/app/stores/project.store'
+import { canAccessPage } from '@/platform/auth/page-access'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { ApiError } from '@/shared/api/error'
 import Button from '@/shared/ui/components/Button.vue'
@@ -422,13 +424,23 @@ const datasetId = computed(() => String(route.params.datasetId)),
   versionId = computed(() => String(route.params.versionId)),
   canWrite = computed(() => session.hasScopes(['datasets:write']))
 const datasetInfoMode = ref<'info' | 'edit' | null>(null)
+const projects = useProjectStore()
+const canAnnotate = computed(() => currentWorkspace.value && workspace.value && workspace.value.sample_count > 0 &&
+  !isMediaTask(workspace.value.task_type) && canAccessPage(session.currentUser, 'annotations') &&
+  session.hasScopes(['datasets:read', 'annotations:read', 'annotations:write']))
 const primaryAction = computed(()=>tab.value==='quality'?'quality':['categories','lineage'].includes(tab.value)?'create':'export')
 const headerActions = computed(() => [
+  ...(canAnnotate.value ? [{ id: 'annotate', label: label('新建标注作业', 'New annotation job'), icon: Pencil }] : []),
   { id: 'info', label: text('info'), icon: Info },
   ...(canWrite.value ? [{ id: 'edit', label: text('editShort'), icon: Pencil }, ...(primaryAction.value!=='create' ? [{ id: 'create', label: label('创建新版本', 'Create new version'), icon: Plus }] : []), ...(primaryAction.value!=='export' ? [{id:'export',label:text('export'),icon:Download}] : []), ...(tab.value==='lineage' ? [{id:'compare',label:label('比较版本','Compare versions'),icon:RefreshCw},{id:'samples',label:label('更新样本','Update samples'),icon:Plus}] : [])] : []),
   { id: 'refresh', label: text('refresh'), icon: RefreshCw },
 ])
 function headerAction(id: string) {
+  if (id === 'annotate' && canAnnotate.value && workspace.value) {
+    projects.selectProject(workspace.value.project_id)
+    void router.push({ path: '/annotations/new', query: { project: workspace.value.project_id, dataset: datasetId.value, version: versionId.value } })
+    return
+  }
   if (id === 'info' || id === 'edit') datasetInfoMode.value = id
   else if (id === 'refresh') void load()
   else if(id==='export' && canWrite.value) void router.push({path:'/datasets/export',query:{dataset:datasetId.value,version:versionId.value}})

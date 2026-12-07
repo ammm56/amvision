@@ -1,8 +1,7 @@
 <template>
-  <PageLoading v-if="loading && !project" />
   <section class="project-workspace" :class="{ 'paged-workbench': expanded }">
     <InlineError v-if="error" :message="error" />
-    <p v-if="loading && !project" role="status">{{ text('loading') }}</p>
+    <PageLoading v-if="loading && !project" />
     <template v-if="project">
       <div class="project-overview-heading">
         <div class="project-overview-title"><Button :aria-label="text('back')" @click="backToList"><ChevronLeft :size="18" /></Button><div><h1>{{ projectName(project) }}</h1><p>{{ project.description || '—' }}</p></div></div>
@@ -49,7 +48,7 @@ import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft, Info, Pencil, Package, RefreshCw, Database, Box, Server, Workflow } from '@lucide/vue'
+import { ChevronLeft, Info, Pencil, Package, RefreshCw, Database, Box, Server, Workflow, Tags } from '@lucide/vue'
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { canAccessPath, canAccessPage } from '@/platform/auth/page-access'
@@ -72,7 +71,7 @@ const resourceItem = ref<ProjectOverviewItem | null>(null)
 const canWrite = computed(() => session.hasScopes(['datasets:write']) || session.hasScopes(['workflows:write']))
 const canSdk = computed(() => canExportProjectSdk(session))
 const canNavigate = (path: string) => canAccessPath(session.currentUser, path) && (!path.startsWith('/models') || session.hasScopes(['tasks:read']))
-const metrics = computed(() => ([{ label: 'datasets', path: '/datasets' }, { label: 'models', path: '/models' }, { label: 'apps', path: '/workflows/apps' }, { label: 'deployments', path: '/deployments' }] as const).filter(item => Object.hasOwn(project.value?.resource_counts || {}, item.label)).map(item => ({ ...item, count: project.value?.resource_counts?.[item.label] })))
+const metrics = computed(() => ([{ label: 'annotations', path: '/annotations' }, { label: 'datasets', path: '/datasets' }, { label: 'models', path: '/models' }, { label: 'apps', path: '/workflows/apps' }, { label: 'deployments', path: '/deployments' }] as const).filter(item => Object.hasOwn(project.value?.resource_counts || {}, item.label)).map(item => ({ ...item, count: project.value?.resource_counts?.[item.label] })))
 const serviceItems = computed(() => {
   const items = overview.value?.active || [], runtimes = items.filter(item => item.kind === 'runtime'), deployments = items.filter(item => item.kind === 'deployment')
   return [...runtimes.slice(0, 2), ...deployments.slice(0, 2), ...runtimes.slice(2), ...deployments.slice(2)].slice(0, 4)
@@ -82,6 +81,7 @@ const activeGroups = computed(() => [
   { label: 'services' as const, items: serviceItems.value },
 ].filter(group => group.label === 'tasks' ? overview.value?.access.tasks && group.items.length > 0 : overview.value?.access.runtimes || overview.value?.access.deployments))
 const shortcuts = computed(() => [
+  { label: 'annotations' as const, path: '/annotations', icon: Tags, scope: 'annotations:read', reason: '' },
   { label: 'import' as const, path: '/datasets', icon: Database, scope: 'datasets:write', reason: '' },
   { label: 'train' as const, path: '/models', icon: Box, scope: 'tasks:write', reason: project.value?.resource_counts?.datasets === 0 ? text('needDataset') : '' },
   { label: 'deploy' as const, path: '/deployments', icon: Server, scope: 'models:write', reason: project.value?.resource_counts?.models === 0 ? text('needModel') : '' },
