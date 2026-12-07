@@ -18,29 +18,30 @@ public sealed class BackendSessionController(IServiceProbe probe, IStackControll
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            var result = await probe.ProbeAsync(token);
-            if (result.Kind == ProbeKind.Available && !OwnsService) return;
+            var ownsService = OwnsService;
+            var result = ownsService ? null : await probe.ProbeAsync(token);
+            if (result?.Kind == ProbeKind.Available) return;
             var observation = await stack.ObserveAsync(installation, token);
             if (observation.Phase == StackPhase.Failed)
                 throw new InvalidOperationException(observation.Error ?? "视觉服务启动失败。");
             var inProgress = observation.Phase is StackPhase.Starting or StackPhase.Stopping or StackPhase.Recovering or StackPhase.Degraded;
-            if (result.Kind == ProbeKind.Available && !inProgress &&
-                (!OwnsService || observation.Phase == StackPhase.Running))
-                return;
+            if (ownsService && observation.Phase == StackPhase.Running &&
+                (await probe.ProbeAsync(token)).Kind == ProbeKind.Available) return;
 
-            if (observation.Phase == StackPhase.Absent && result.Kind == ProbeKind.NotListening)
+            if (observation.Phase == StackPhase.Absent)
             {
-                if (OwnsService) throw new InvalidOperationException("本次启动的服务已结束，请检查日志。");
-                await stack.StartAsync(installation, token);
+                if (ownsService) throw new InvalidOperationException("本次启动的服务已结束，请检查日志。");
+                if (result?.Kind == ProbeKind.NotListening) await stack.StartAsync(installation, token);
+                else throw new InvalidOperationException(result?.Error ?? "服务正在运行但页面不可访问。");
             }
-            else if (!inProgress && !OwnsService)
-                throw new InvalidOperationException(result.Error ?? "服务正在运行但页面不可访问。");
+            else if (!inProgress && !ownsService)
+                throw new InvalidOperationException(result?.Error ?? "服务正在运行但页面不可访问。");
 
             var elapsed = clock.GetElapsedTime(started);
             var expired = elapsed >= settings.StartupTimeout;
             report(BackendPhase.Starting, expired ? "启动等待时间较长，可继续等待或查看日志。" : null, elapsed, expired);
             if (expired) return;
-            await Task.Delay(TimeSpan.FromSeconds(1), clock, token);
+            await Task.Delay(TimeSpan.FromMilliseconds(OwnsService ? 250 : 1000), clock, token);
         }
     }
 

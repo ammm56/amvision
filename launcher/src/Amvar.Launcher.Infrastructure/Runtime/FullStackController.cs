@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Amvar.Launcher.Core.Abstractions;
 using Amvar.Launcher.Core.Runtime;
 using Amvar.Launcher.Infrastructure.Contracts;
@@ -16,6 +17,8 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
     private readonly List<ProcessIdentityDocument> knownComponents = [];
     private ScriptProcess? stop;
     private string? stopRequest;
+    private long launchTimestamp;
+    private bool startupReported;
     public bool HasOwnedSession => launcher is not null;
     private static string StateFile(string path) => Path.Combine(path, "logs", "full-stack", "runtime-state.json");
 
@@ -30,6 +33,8 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
             throw new IOException("发行目录缺少 manifest 或前端静态资源。");
         root = path;
         // 创建与赋值之间没有 await；Coordinator 等待本方法结束后才执行停止。
+        launchTimestamp = Stopwatch.GetTimestamp();
+        startupReported = false;
         launcher = ScriptProcess.Start(path, "start-amvision-full.bat", log);
         return Task.CompletedTask;
     }
@@ -68,7 +73,7 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
         }
         if (ownedRoot == null)
             return launcher.Process.HasExited ? new(StackPhase.Failed, "启动任务已退出，未接管任何外部服务。") : new(StackPhase.Starting);
-        if (!await Alive(ownedRoot, token)) return new(StackPhase.Failed, "本次视觉服务已退出。");
+        if (launcher.Process.HasExited) return new(StackPhase.Failed, "本次视觉服务已退出。");
         if (state == null || !state.RootProcess.Matches(ownedRoot)) return new(StackPhase.Failed, "服务状态已改变，不能绑定到其他实例。");
         var currentComponents = state.Components.Select(c => c.Process).OfType<ProcessIdentityDocument>().ToArray();
         // 恢复换代后只移除已验证退出的旧身份，避免长期观察无限保留进程历史。
@@ -90,7 +95,14 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
             if (endpoint.Listeners.Count == 0) return new(StackPhase.Degraded, "视觉服务进程存活，但 HTTP 监听不可用。");
             if (endpoint.Listeners.Any(listener => !listener.Identity.Matches(ownedRoot) && !listener.AncestorPids.Contains(ownedRoot.Pid)))
                 return new(StackPhase.Failed, "工作台端口由其他进程占用。");
+            if (!startupReported)
+            {
+                startupReported = true;
+                log.Write(FormattableString.Invariant($"startup_phase=desktop.full-stack-ready elapsed_ms={Stopwatch.GetElapsedTime(launchTimestamp).TotalMilliseconds:F1}"));
+            }
         }
+        else if (status.State != "starting" && !await Alive(ownedRoot, token))
+            return new(StackPhase.Failed, "本次视觉服务已退出。");
         return status.State switch
         {
             "running" => new(StackPhase.Running), "starting" => new(StackPhase.Starting),

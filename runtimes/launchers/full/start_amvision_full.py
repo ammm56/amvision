@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from threading import Event
 from typing import Callable
 from uuid import uuid4
 
@@ -149,8 +150,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--startup-delay-seconds",
         type=float,
-        default=1.0,
-        help="service 与 worker 之间的启动间隔秒数",
+        default=0.0,
+        help="启动 backend-service 后额外等待的秒数",
     )
     parser.add_argument(
         "--service-ready-timeout-seconds",
@@ -774,6 +775,27 @@ def _resolve_health_host(host: str) -> str:
     return normalized_host
 
 
+def _service_python_executable_matches(expected: str, observed: str) -> bool:
+    """核对解释器；Windows venv 仅允许转发到 pyvenv.cfg 声明的基础解释器。"""
+    expected_path, observed_path = Path(expected).resolve(), Path(observed).resolve()
+    if expected_path == observed_path:
+        return True
+    if os.name != "nt" or expected_path.parent.name.lower() != "scripts" or expected_path.name.lower() not in {"python.exe", "pythonw.exe"}:
+        return False
+    config = expected_path.parent.parent / "pyvenv.cfg"
+    try:
+        executables = [
+            value.strip() for line in config.read_text(encoding="utf-8").splitlines()
+            for key, separator, value in (line.partition("="),)
+            if separator and key.strip().lower() == "executable"
+        ]
+    except (OSError, UnicodeError):
+        return False
+    if len(executables) != 1 or not Path(executables[0]).is_absolute():
+        return False
+    return Path(executables[0]).resolve() == observed_path
+
+
 def _wait_for_backend_service_ready(
     *,
     host: str,
@@ -797,7 +819,7 @@ def _wait_for_backend_service_ready(
                 child, parent = psutil.Process(result.pid), psutil.Process(process.pid)
                 if child.pid != parent.pid and parent.pid not in {p.pid for p in child.parents()}:
                     raise RuntimeError("HTTP 响应来自非受管进程，拒绝接管端口")
-                if Path(child.exe()).resolve() != Path(parent.exe()).resolve() or Path(child.cwd()).resolve() != Path(parent.cwd()).resolve():
+                if not _service_python_executable_matches(parent.exe(), child.exe()) or Path(child.cwd()).resolve() != Path(parent.cwd()).resolve():
                     raise RuntimeError("HTTP 服务解释器或目录与受管组件不匹配")
             except psutil.Error as error:
                 raise RuntimeError("无法核实 HTTP 服务身份") from error
@@ -822,6 +844,8 @@ def _wait_for_worker_ready(
     worker_runtime_layout: object,
     topology: object,
     profile: object,
+    worker_instance_id: str,
+    cancelled: Event | None = None,
 ) -> None:
     """等待 backend-worker 完成初始化。
 
@@ -830,14 +854,18 @@ def _wait_for_worker_ready(
     - 如果 worker 在初始化阶段退出，仍附带当日日志尾部帮助定位。
     """
 
-    deadline = time.monotonic() + max(1.0, timeout_seconds)
+    started = time.monotonic()
+    deadline = started + max(1.0, timeout_seconds)
     contracts, _profile_lock_module = _import_worker_runtime_modules(app_root)
     heartbeat_path = worker_runtime_layout.profile_heartbeat_path(
         topology.topology_epoch_id,
         profile.profile_id,
     )
     while time.monotonic() < deadline:
-        _check_startup_shutdown()
+        if cancelled is None:
+            _check_startup_shutdown()
+        elif cancelled.is_set():
+            return
         return_code = process.poll()
         if heartbeat_path.is_file():
             try:
@@ -851,6 +879,7 @@ def _wait_for_worker_ready(
                     heartbeat.topology_epoch_id,
                     heartbeat.profile_id,
                     heartbeat.profile_fingerprint,
+                    heartbeat.worker_instance_id,
                 )
                 expected_identity = (
                     topology.topology_id,
@@ -858,14 +887,17 @@ def _wait_for_worker_ready(
                     topology.topology_epoch_id,
                     profile.profile_id,
                     profile.fingerprint(),
+                    worker_instance_id,
                 )
                 if (
                     heartbeat_identity == expected_identity
                     and heartbeat.status == "running"
+                    and return_code is None
                 ):
                     print(
                         f"{component_name} 已就绪，worker_instance_id="
-                        f"{heartbeat.worker_instance_id}。",
+                        f"{heartbeat.worker_instance_id}；"
+                        f"startup_ms={(time.monotonic() - started) * 1000:.1f}。",
                         flush=True,
                     )
                     return
@@ -882,7 +914,10 @@ def _wait_for_worker_ready(
                 f"日志={_format_runtime_path(app_root, log_capture.current_log_path)}\n"
                 f"{log_capture.tail_text()}"
             )
-        time.sleep(0.2)
+        if cancelled is None:
+            time.sleep(0.1)
+        else:
+            cancelled.wait(0.1)
 
     raise TimeoutError(
         f"{component_name} 未在 {timeout_seconds:.0f}s 内完成初始化，"
@@ -895,47 +930,53 @@ def _wait_for_inference_daemon_ready(
     *,
     app_root: Path,
     process: subprocess.Popen[bytes],
+    backend_process: subprocess.Popen[bytes],
     log_capture: DailyAppendLogCapture,
     timeout_seconds: float,
-    probe_command: list[str] | None = None,
 ) -> None:
-    """等待 daemon 初始化，并用真实控制队列往返确认可用。"""
+    """等待 daemon 初始化及真实控制往返；API 同时退出时立即结束等待。"""
 
+    def require_backend_running() -> None:
+        """节点装配与 daemon 启动重叠时，不继续等待已经失去 owner 的数据面。"""
+        backend_return_code = backend_process.poll()
+        if backend_return_code is not None:
+            raise RuntimeError(
+                f"backend-service 在 inference-daemon 就绪前退出，returncode={backend_return_code}"
+            )
+
+    require_backend_running()
+
+    from backend.inference_daemon.main import probe_inference_mailbox
+    from backend.service.settings import BackendServiceSettings
+
+    with contextlib.chdir(app_root):
+        settings = BackendServiceSettings()
+    buffers_root = resolve_path(app_root, settings.local_memory.root_dir)
     deadline = time.monotonic() + max(1.0, timeout_seconds)
     ready_marker = "inference-daemon ready"
     last_probe_error = ""
     while time.monotonic() < deadline:
         _check_startup_shutdown()
+        require_backend_running()
         return_code = process.poll()
         log_capture.assert_healthy()
         log_tail = log_capture.tail_text()
-        if ready_marker in log_tail:
-            if probe_command is None:
-                print("inference-daemon 已就绪。", flush=True)
-                return
-            try:
-                probe_result = subprocess.run(
-                    [*probe_command, "--probe"],
-                    cwd=str(app_root),
-                    env=_build_child_process_environment(),
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    check=False,
-                    timeout=min(30.0, max(1.0, deadline - time.monotonic())),
-                )
-            except subprocess.TimeoutExpired:
-                last_probe_error = "probe 子进程超时"
-                time.sleep(0.2)
-                continue
-            if probe_result.returncode == 0:
-                print("inference-daemon mmap 热路径探测成功。", flush=True)
-                return
-            last_probe_error = _format_probe_error(probe_result)
         if return_code is not None:
             raise RuntimeError(
                 f"inference-daemon 初始化失败，returncode={return_code}，"
                 f"日志={_format_runtime_path(app_root, log_capture.current_log_path)}\n{log_tail}"
             )
+        if ready_marker in log_tail:
+            error = probe_inference_mailbox(
+                settings,
+                buffers_root=buffers_root,
+                timeout_seconds=min(5.0, max(0.1, deadline - time.monotonic())),
+            )
+            if error is None and process.poll() is None:
+                require_backend_running()
+                print("inference-daemon mmap 热路径探测成功。", flush=True)
+                return
+            last_probe_error = (error or "inference-daemon 已退出")[-4096:]
         time.sleep(0.2)
     raise TimeoutError(
         f"inference-daemon 未在 {timeout_seconds:.0f}s 内完成初始化，"
@@ -1070,6 +1111,35 @@ def _stop_component(process: subprocess.Popen[bytes]) -> None:
     process.stop(grace=5, timeout=10)
 
 
+def _spawn_worker_profile(
+    *,
+    app_root: Path,
+    python_executable: str,
+    logs_dir: Path,
+    worker_entry: dict[str, object],
+    worker_runtime_layout: object,
+    worker_topology: object,
+) -> tuple[subprocess.Popen[bytes], DailyAppendLogCapture, str]:
+    """创建一个 Profile 进程及其唯一实例 ID，由调用方立即登记。"""
+
+    profile_id = str(worker_entry["profile_id"])
+    worker_instance_id = f"worker-{profile_id}-{uuid4().hex}"
+    process, capture = _start_component(
+        f"backend-worker:{profile_id}",
+        _build_worker_command(
+            app_root,
+            worker_entry,
+            python_executable=python_executable,
+            topology=worker_topology,
+            worker_instance_id=worker_instance_id,
+            worker_runtime_root=worker_runtime_layout.root_dir,
+        ),
+        app_root=app_root,
+        log_file_path=logs_dir / f"backend-worker-{profile_id}.log",
+    )
+    return process, capture, worker_instance_id
+
+
 def _launch_worker_profile(
     *,
     app_root: Path,
@@ -1086,18 +1156,13 @@ def _launch_worker_profile(
     """启动一个 Worker Profile，并等待严格 epoch 心跳进入 running。"""
 
     profile_id = str(worker_entry["profile_id"])
-    worker_process, worker_log_capture = _start_component(
-        f"backend-worker:{profile_id}",
-        _build_worker_command(
-            app_root,
-            worker_entry,
-            python_executable=python_executable,
-            topology=worker_topology,
-            worker_instance_id=f"worker-{profile_id}-{uuid4().hex}",
-            worker_runtime_root=worker_runtime_layout.root_dir,
-        ),
+    worker_process, worker_log_capture, worker_instance_id = _spawn_worker_profile(
         app_root=app_root,
-        log_file_path=logs_dir / f"backend-worker-{profile_id}.log",
+        python_executable=python_executable,
+        logs_dir=logs_dir,
+        worker_entry=worker_entry,
+        worker_runtime_layout=worker_runtime_layout,
+        worker_topology=worker_topology,
     )
     if on_started is not None:
         on_started(worker_process, worker_log_capture)
@@ -1111,6 +1176,7 @@ def _launch_worker_profile(
             worker_runtime_layout=worker_runtime_layout,
             topology=worker_topology,
             profile=profile,
+            worker_instance_id=worker_instance_id,
         )
     except (ServiceRecoveryRequired, RecoveryBlocked):
         # 恢复由唯一协调器排空；Worker 可能已开始任务，不能在就绪等待中强杀。
@@ -1136,10 +1202,20 @@ def _wait_for_local_buffer_ready(
     app_root: Path,
     backend_process: subprocess.Popen[bytes],
     timeout_seconds: float,
-    probe_command: list[str],
 ) -> None:
     """等待 backend lifespan 中最先启动的主 LocalBuffer 数据面。"""
 
+    from backend.inference_daemon.local_buffer_dependency import LocalBufferDependencyProbe
+    from backend.service.settings import BackendServiceSettings
+
+    # 相对配置路径与由子进程从发行根加载时一致；只在主线程读取配置。
+    with contextlib.chdir(app_root):
+        settings = BackendServiceSettings()
+    probe = LocalBufferDependencyProbe(
+        buffers_root=resolve_path(app_root, settings.local_memory.root_dir),
+        broker_settings=settings.local_buffer_broker,
+    )
+    started = time.monotonic()
     deadline = time.monotonic() + max(1.0, timeout_seconds)
     last_error = ""
     while time.monotonic() < deadline:
@@ -1149,40 +1225,16 @@ def _wait_for_local_buffer_ready(
             raise RuntimeError(
                 f"backend-service 在 LocalBuffer 就绪前退出，returncode={return_code}"
             )
-        try:
-            probe_result = subprocess.run(
-                [*probe_command, "--probe-local-buffer"],
-                cwd=str(app_root),
-                env=_build_child_process_environment(),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                check=False,
-                timeout=min(10.0, max(1.0, deadline - time.monotonic())),
-            )
-        except subprocess.TimeoutExpired:
-            last_error = "LocalBuffer probe 子进程超时"
-        else:
-            if probe_result.returncode == 0:
-                print("backend-service 主 LocalBuffer 已就绪。", flush=True)
-                return
-            last_error = _format_probe_error(probe_result)
-        time.sleep(0.2)
+        snapshot = probe.snapshot()
+        if snapshot["ready"]:
+            print(f"backend-service 主 LocalBuffer 已就绪；startup_ms={(time.monotonic() - started) * 1000:.1f}。", flush=True)
+            return
+        last_error = str(snapshot["error"] or "")
+        time.sleep(0.1)
     raise TimeoutError(
         f"backend-service 主 LocalBuffer 未在 {timeout_seconds:.0f}s 内就绪："
         f"{last_error}"
     )
-
-
-def _format_probe_error(result: subprocess.CompletedProcess[bytes]) -> str:
-    """返回有界的探针失败信息，避免启动错误只剩退出码。"""
-
-    output = result.stdout or b""
-    if isinstance(output, bytes):
-        output_text = output[-4096:].decode("utf-8", errors="replace").strip()
-    else:
-        output_text = str(output)[-4096:].strip()
-    suffix = f"，output={output_text}" if output_text else ""
-    return f"probe returncode={result.returncode}{suffix}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1197,10 +1249,12 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+    startup_started = time.monotonic()
     app_root = resolve_app_root(
         script_file=Path(__file__), explicit_app_root=args.app_root
     )
     sys.path.insert(0, str(resolve_code_root(app_root)))
+    from backend.bootstrap.core import report_startup_phase, startup_phase
     if not ensure_windows_long_paths_enabled(
         app_root=app_root,
         python_executable=args.python_executable,
@@ -1335,15 +1389,16 @@ def main(argv: list[str] | None = None) -> int:
         persist_stack_state()
         write_launcher_status("starting")
         check_shutdown()
-        _run_database_migration(
-            app_root=app_root,
-            command=_build_database_migration_command(
-                app_root,
-                python_executable=python_executable,
-            ),
-            log_file_path=logs_dir / "database-migration.log",
-            on_started=record_migration,
-        )
+        with startup_phase("full.database-migration"):
+            _run_database_migration(
+                app_root=app_root,
+                command=_build_database_migration_command(
+                    app_root,
+                    python_executable=python_executable,
+                ),
+                log_file_path=logs_dir / "database-migration.log",
+                on_started=record_migration,
+            )
         components[:] = [item for item in components if item.name != "database-migration"]
         check_shutdown()
         while True:
@@ -1373,8 +1428,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 persist_stack_state()
 
-                if args.startup_delay_seconds > 0:
-                    time.sleep(args.startup_delay_seconds)
+                delay_until = time.monotonic() + max(0.0, args.startup_delay_seconds)
+                while (delay_remaining := delay_until - time.monotonic()) > 0:
+                    check_shutdown()
+                    time.sleep(min(0.1, delay_remaining))
                 inference_daemon_command = _build_inference_daemon_command(
                     app_root,
                     release_manifest,
@@ -1384,7 +1441,6 @@ def main(argv: list[str] | None = None) -> int:
                     app_root=app_root,
                     backend_process=service_process,
                     timeout_seconds=args.service_ready_timeout_seconds,
-                    probe_command=inference_daemon_command,
                 )
 
                 # inference deployment worker 直接打开 backend-service 持有的主
@@ -1406,13 +1462,15 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
                 persist_stack_state()
+                daemon_started = time.monotonic()
                 _wait_for_inference_daemon_ready(
                     app_root=app_root,
                     process=daemon_process,
+                    backend_process=service_process,
                     log_capture=daemon_log_capture,
                     timeout_seconds=args.service_ready_timeout_seconds,
-                    probe_command=inference_daemon_command,
                 )
+                report_startup_phase("full.inference-daemon-ready", daemon_started)
 
                 # Workflow Runtime 的 startup 可能包含依赖 daemon 的模型节点。
                 # daemon 完整 ready 后再等待 FastAPI health，可避免二者互相等待。
@@ -1422,49 +1480,55 @@ def main(argv: list[str] | None = None) -> int:
                     timeout_seconds=args.service_ready_timeout_seconds,
                     process=service_process,
                 )
+                report_startup_phase("full.backend-http-ready", components[0].started_monotonic)
 
-                for worker_entry in worker_entries:
-                    profile_id = str(worker_entry["profile_id"])
-                    component = SupervisedComponent(
-                        name=f"backend-worker:{profile_id}",
-                        process=None,
-                        log_capture=None,
-                        worker_entry=worker_entry,
-                        worker_profile=worker_profiles[profile_id],
-                    )
-                    components.append(component)
+                from backend.workers.startup import start_worker_profiles
 
-                    def record_worker_start(
-                        process: subprocess.Popen[bytes],
-                        log_capture: DailyAppendLogCapture,
-                        *,
-                        target: SupervisedComponent = component,
-                    ) -> None:
-                        """在启动等待前持久化新 Worker pid。"""
+                def launch_profile(entry: dict[str, object]):
+                    """立即登记进程身份，供启动中退出与失败清理使用。"""
 
-                        target.process = process
-                        target.log_capture = log_capture
-                        target.started_monotonic = time.monotonic()
-                        persist_stack_state()
-
-                    worker_process, worker_log_capture = _launch_worker_profile(
+                    profile_id = str(entry["profile_id"])
+                    profile = worker_profiles[profile_id]
+                    process, capture, instance_id = _spawn_worker_profile(
                         app_root=app_root,
                         python_executable=python_executable,
                         logs_dir=logs_dir,
-                        worker_entry=worker_entry,
-                        profile=worker_profiles[profile_id],
+                        worker_entry=entry,
                         worker_runtime_layout=worker_runtime_layout,
                         worker_topology=worker_topology,
-                        ready_timeout_seconds=args.worker_ready_timeout_seconds,
-                        on_started=record_worker_start,
                     )
-                    component.process = worker_process
-                    component.log_capture = worker_log_capture
-                    component.started_monotonic = time.monotonic()
-                    component.restart_count = 0
-                    component.next_restart_at = None
-                    component.last_return_code = None
+                    component = SupervisedComponent(
+                        name=f"backend-worker:{profile_id}",
+                        process=process,
+                        log_capture=capture,
+                        worker_entry=entry,
+                        worker_profile=profile,
+                        started_monotonic=time.monotonic(),
+                    )
+                    components.append(component)
                     persist_stack_state()
+                    return component, instance_id
+
+                def wait_profile(launch, cancelled: Event) -> None:
+                    """等待这一代和这个实例的心跳，停机时退出等待。"""
+
+                    component, instance_id = launch
+                    _wait_for_worker_ready(
+                        app_root=app_root,
+                        component_name=component.name,
+                        process=component.process,
+                        log_capture=component.log_capture,
+                        timeout_seconds=args.worker_ready_timeout_seconds,
+                        worker_runtime_layout=worker_runtime_layout,
+                        topology=worker_topology,
+                        profile=component.worker_profile,
+                        worker_instance_id=instance_id,
+                        cancelled=cancelled,
+                    )
+
+                start_worker_profiles(
+                    worker_entries, launch=launch_profile, wait_ready=wait_profile, check_shutdown=check_shutdown,
+                )
 
                 worker_topology = _update_worker_topology_state(
                     app_root,
@@ -1479,6 +1543,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print("full 发布目录全部组件已启动。按 Ctrl+C 停止全部子进程。", flush=True)
                 write_launcher_status("running")
+                if generation == 1:
+                    report_startup_phase("full.ready", startup_started)
                 http_monitor = ServiceMonitor(args.host, args.port)
                 http_monitor.start()
                 health_decision = HealthDecision(service_identity)
@@ -1664,6 +1730,17 @@ def main(argv: list[str] | None = None) -> int:
                     state="stopping",
                 )
         stop_errors = []
+        if worker_topology is not None and worker_topology.state == "stopping":
+            from backend.workers.shutdown import wait_for_worker_exit
+
+            # 先让心跳感知 Topology 停止并执行 finally；所有 Worker 共用窗口。
+            try:
+                wait_for_worker_exit(
+                    component.process for component in components
+                    if component.is_worker and component.process is not None
+                )
+            except Exception as error:
+                print(f"Worker 自行退出等待失败，继续回收进程组：{error}", flush=True)
         for component in reversed(components):
             if component.process is not None:
                 try:
