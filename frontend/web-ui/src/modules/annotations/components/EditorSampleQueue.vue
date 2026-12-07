@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight } from '@lucide/vue'
 import Select from '@/shared/ui/components/Select.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import AnnotationImage from './AnnotationImage.vue'
 import * as api from '../services/annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
@@ -38,6 +39,14 @@ const totalInJob = computed(() =>
 )
 
 const breakdownKeys = ['unannotated', 'draft', 'pending_review', 'approved', 'returned', 'skipped'] as const
+
+function statusTone(value: string): StatusBadgeTone {
+  if (value === 'approved') return 'success'
+  if (value === 'pending_review') return 'info'
+  if (value === 'draft' || value === 'returned') return 'warning'
+  if (value === 'preparation_failed' || value === 'preparation_timed_out') return 'danger'
+  return 'neutral'
+}
 </script>
 
 <template>
@@ -95,7 +104,7 @@ const breakdownKeys = ['unannotated', 'draft', 'pending_review', 'approved', 're
         <div class="ann-queue-item__meta">
           <span class="ann-queue-item__name" :title="item.file_name">{{ item.file_name }}</span>
           <span class="ann-queue-item__dim">{{ item.width }} × {{ item.height }}</span>
-          <span class="annotation-state" :class="item.status">{{ status(item.status) }}</span>
+          <StatusBadge :tone="statusTone(item.status)" :label="status(item.status)" />
         </div>
       </button>
       <p v-if="!samples.length" class="annotation-muted" style="text-align: center; padding: 12px 4px">

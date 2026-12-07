@@ -87,4 +87,44 @@ describe('AnnotationHandoffDrawer', () => {
     expect(api.applyHandoffReturn).toHaveBeenCalledWith('j1', 'h-1', 'prev-1', 3, ['s1'])
     expect(wrapper.emitted('applied')).toHaveLength(1)
   })
+
+  it('supports OBB YOLO-OBB ZIP and semantic mask PNG ZIP labels and pixel diff summary', async () => {
+    vi.mocked(api.exportHandoff).mockResolvedValue({ task_id: 'task-hoff-2' })
+    vi.mocked(api.getOperation).mockResolvedValue({ task_id: 'task-hoff-2', state: 'succeeded', result: {}, progress: null, error: null })
+    vi.mocked(api.previewHandoffReturn).mockResolvedValue({
+      preview_id: 'prev-sem',
+      expected_revision: 3,
+      rows: [
+        { sample_id: 's1', file_name: 'm1.png', base_revision: 1, current_revision: 1, state: 'ready', changed_pixels: 120, changed_ratio: 0.25 },
+      ],
+    })
+
+    const obbWrapper = mount(AnnotationHandoffDrawer, {
+      global: { plugins: [i18n] },
+      props: { job: { ...job, task_type: 'obb' as const }, selectedSampleIds: [] },
+    })
+    await flushPromises()
+    expect(obbWrapper.text()).toContain('外部 YOLO-OBB 标注交接')
+    expect(obbWrapper.text()).toContain('生成 YOLO-OBB 交接包')
+    expect(obbWrapper.find('input[type="file"]').attributes('accept')).toBe('.zip,application/zip')
+    obbWrapper.unmount()
+
+    const semWrapper = mount(AnnotationHandoffDrawer, {
+      global: { plugins: [i18n] },
+      props: { job: { ...job, task_type: 'semantic-segmentation' as const }, selectedSampleIds: [] },
+    })
+    await flushPromises()
+    expect(semWrapper.text()).toContain('外部语义掩膜交接')
+    expect(semWrapper.text()).toContain('生成语义掩膜交接包')
+
+    await semWrapper.findAll('button').find(b => b.text().includes('导入回传 ZIP'))!.trigger('click')
+    const fileInput = semWrapper.find('input[type="file"]').element as HTMLInputElement
+    const file = new File(['zip-bytes'], 'masks.zip', { type: 'application/zip' })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    await semWrapper.find('input[type="file"]').trigger('change')
+    await flushPromises()
+
+    expect(semWrapper.text()).toContain('120 px (25.00%)')
+    semWrapper.unmount()
+  })
 })

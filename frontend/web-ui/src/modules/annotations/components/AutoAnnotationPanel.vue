@@ -1274,16 +1274,16 @@ void refresh()
       </div>
 
       <div class="ann-table-wrap">
-        <table class="ann-table" :aria-label="text('自动标注运行列表', 'Auto-annotation runs table')">
+        <table class="ann-table" style="min-width: 880px" :aria-label="text('自动标注运行列表', 'Auto-annotation runs table')">
           <colgroup>
-            <col style="width: 44px" />
-            <col style="width: 60px" />
+            <col style="width: 40px" />
+            <col style="width: 58px" />
             <col />
+            <col style="width: 138px" />
+            <col style="width: 96px" />
             <col style="width: 108px" />
-            <col style="width: 74px" />
-            <col style="width: 88px" />
-            <col style="width: 104px" />
-            <col style="width: 168px" />
+            <col style="width: 144px" />
+            <col style="width: 192px" />
           </colgroup>
           <thead>
             <tr>

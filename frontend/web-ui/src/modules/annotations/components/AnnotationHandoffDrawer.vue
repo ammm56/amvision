@@ -58,6 +58,36 @@ const versionOptions = computed(() =>
 )
 
 const readyRows = computed(() => (preview.value?.rows ?? []).filter(r => r.state === 'ready'))
+const handoffMeta = computed(() => {
+  if (props.job.task_type === 'obb') {
+    return {
+      title: text('外部 YOLO-OBB 标注交接', 'External YOLO-OBB Handoff'),
+      exportHeading: text('导出离线交接包 (YOLO-OBB ZIP)', 'Export YOLO-OBB Handoff Package'),
+      exportBtn: text('生成 YOLO-OBB 交接包', 'Export YOLO-OBB ZIP'),
+      uploadBtn: text('导入回传 ZIP', 'Upload ZIP'),
+      accept: '.zip,application/zip',
+      exportDone: text('YOLO-OBB 交接包已导出，可下载并离线处理', 'YOLO-OBB handoff package exported'),
+    }
+  }
+  if (props.job.task_type === 'semantic-segmentation') {
+    return {
+      title: text('外部语义掩膜交接', 'External Semantic Mask Handoff'),
+      exportHeading: text('导出离线交接包 (索引 PNG ZIP)', 'Export Semantic Mask Handoff Package'),
+      exportBtn: text('生成语义掩膜交接包', 'Export Mask ZIP'),
+      uploadBtn: text('导入回传 ZIP', 'Upload ZIP'),
+      accept: '.zip,application/zip',
+      exportDone: text('语义掩膜交接包已导出，可下载并离线处理', 'Semantic mask handoff package exported'),
+    }
+  }
+  return {
+    title: text('外部 COCO 标注交接', 'External COCO Handoff'),
+    exportHeading: text('导出离线交接包 (COCO ZIP)', 'Export COCO Handoff Package'),
+    exportBtn: text('生成 COCO 交接包', 'Export COCO ZIP'),
+    uploadBtn: text('导入回传 JSON', 'Upload JSON'),
+    accept: '.json,application/json',
+    exportDone: text('COCO 交接包已导出，可下载并离线处理', 'COCO handoff package exported'),
+  }
+})
 const previewCounts = computed(() => {
   const counts = { ready: 0, unchanged: 0, conflict: 0, invalid: 0, missing: 0 }
   for (const row of preview.value?.rows ?? []) {
@@ -105,7 +135,7 @@ async function startExport() {
         activeTaskId.value = ''
         exporting.value = false
         if (op.state === 'succeeded') {
-          feedback.success(text('COCO 交接包已导出，可下载并离线处理', 'COCO handoff package exported'))
+          feedback.success(handoffMeta.value.exportDone)
           await refresh()
         } else {
           error.value = op.error || text('导出交接包未成功完成', 'Handoff export did not finish')
@@ -213,7 +243,7 @@ void refresh()
 
 <template>
   <ConfirmDialog
-    :title="text('外部 COCO 标注交接', 'External COCO Handoff')"
+    :title="handoffMeta.title"
     :cancel-label="text('关闭', 'Close')"
     :confirm-label="text('完成', 'Done')"
     confirm-variant="primary"
@@ -227,7 +257,7 @@ void refresh()
       <input
         ref="fileInput"
         type="file"
-        accept=".json,application/json"
+        :accept="handoffMeta.accept"
         style="display: none"
         @change="handleFileChange"
       />
@@ -235,7 +265,7 @@ void refresh()
       <!-- 导出新交接包 -->
       <section class="ann-handoff-section">
         <div class="ann-panel-heading">
-          <strong>{{ text('导出离线交接包 (COCO ZIP)', 'Export COCO Handoff Package') }}</strong>
+          <strong>{{ handoffMeta.exportHeading }}</strong>
           <Button size="sm" variant="ghost" :disabled="loading" @click="refresh">
             <RefreshCw :size="13" />
             {{ text('刷新', 'Refresh') }}
@@ -266,7 +296,7 @@ void refresh()
             @click="startExport"
           >
             <PackageCheck :size="14" />
-            {{ text('生成 COCO 交接包', 'Export COCO ZIP') }}
+            {{ handoffMeta.exportBtn }}
           </Button>
         </div>
       </section>
@@ -275,7 +305,7 @@ void refresh()
       <section class="ann-handoff-section">
         <strong>{{ text('交接历史与回传校验', 'Handoff History & Return') }}</strong>
         <p v-if="!handoffs.length && !loading" class="annotation-muted">
-          {{ text('暂无已导出的 COCO 交接包记录。', 'No exported handoff packages yet.') }}
+          {{ text('暂无已导出的外部交接包记录。', 'No exported handoff packages yet.') }}
         </p>
         <div v-else class="ann-table-wrap">
           <table class="ann-table" :aria-label="text('交接历史列表', 'Handoff history table')">
@@ -306,7 +336,7 @@ void refresh()
                     </Button>
                     <Button size="sm" variant="secondary" :disabled="previewBusy" @click="triggerUpload(item.handoff_id)">
                       <FileUp :size="13" />
-                      {{ text('导入回传 JSON', 'Upload JSON') }}
+                      {{ handoffMeta.uploadBtn }}
                     </Button>
                   </div>
                 </td>
@@ -361,7 +391,12 @@ void refresh()
                 <td>{{ rowStateLabel(row.state) }}</td>
                 <td class="annotation-muted ann-ellipsis">
                   <template v-if="row.state === 'ready'">
-                    +{{ row.added ?? 0 }} / -{{ row.removed ?? 0 }} / ~{{ row.modified ?? 0 }}
+                    <template v-if="typeof row.changed_pixels === 'number'">
+                      {{ row.changed_pixels.toLocaleString() }} px ({{ ((row.changed_ratio ?? 0) * 100).toFixed(2) }}%)
+                    </template>
+                    <template v-else>
+                      +{{ row.added ?? 0 }} / -{{ row.removed ?? 0 }} / ~{{ row.modified ?? 0 }}
+                    </template>
                   </template>
                   <template v-else>{{ row.reason || '—' }}</template>
                 </td>

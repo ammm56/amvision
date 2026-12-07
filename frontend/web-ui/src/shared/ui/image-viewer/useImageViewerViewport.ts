@@ -29,6 +29,7 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
   const viewportHeight = ref(0)
   const panState = ref<{ startX: number; startY: number; offsetX: number; offsetY: number } | null>(null)
   let resizeObserver: ResizeObserver | null = null
+  let resizeFrameId: number | null = null
 
   const imageFrameStyle = computed(() => ({
     width: `${options.imageWidth.value}px`,
@@ -45,16 +46,34 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
     if (previousViewport) resizeObserver?.unobserve(previousViewport)
     if (!viewport) return
     updateViewportSize()
-    resizeObserver ??= new ResizeObserver(updateViewportSize)
+    resizeObserver ??= new ResizeObserver(scheduleViewportSizeUpdate)
     resizeObserver.observe(viewport)
   }, { immediate: true })
+
+  function scheduleViewportSizeUpdate(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+      updateViewportSize()
+      return
+    }
+    if (resizeFrameId !== null) return
+    resizeFrameId = requestAnimationFrame(() => {
+      resizeFrameId = null
+      updateViewportSize()
+    })
+  }
 
   function updateViewportSize(): void {
     const viewport = options.viewportRef.value
     if (!viewport) return
     const bounds = viewport.getBoundingClientRect()
-    viewportWidth.value = Math.max(0, bounds.width)
-    viewportHeight.value = Math.max(0, bounds.height)
+    const nextWidth = Math.max(0, bounds.width)
+    const nextHeight = Math.max(0, bounds.height)
+    if (Math.abs(nextWidth - viewportWidth.value) >= 0.5) {
+      viewportWidth.value = nextWidth
+    }
+    if (Math.abs(nextHeight - viewportHeight.value) >= 0.5) {
+      viewportHeight.value = nextHeight
+    }
   }
 
   function fitImage(): void {
@@ -164,6 +183,10 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
 
   onUnmounted(() => {
     stopPan()
+    if (resizeFrameId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(resizeFrameId)
+      resizeFrameId = null
+    }
     resizeObserver?.disconnect()
     resizeObserver = null
   })

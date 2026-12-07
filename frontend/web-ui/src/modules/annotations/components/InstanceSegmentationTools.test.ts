@@ -54,3 +54,53 @@ it('creates and updates one instance with two regions and a hole, then renders i
     expect(view.find('.instance-overlay').exists()).toBe(true)
   } finally { view.unmount() }
 })
+
+it('supports crosshair toggle, duplicate emit, and blocks locked edits', async () => {
+  const obj = {
+    id: 'inst-1',
+    category_id: 7,
+    bbox: null,
+    polygons: [[10, 10, 40, 10, 40, 40, 10, 40]],
+    holes: [],
+    rle: null,
+    keypoints: [],
+    rotation: 0,
+  }
+  const view = mount(InstanceSegmentationTools, {
+    props: {
+      job: 'job',
+      sample,
+      draft: { ...draft, objects: [obj] },
+      categories,
+      readonly: false,
+      selected: 'inst-1',
+      showCrosshair: true,
+      lockedIds: ['inst-1'],
+      hiddenIds: [],
+    },
+    global: { plugins: [i18n], stubs: { AnnotationCanvas: canvasStub } },
+  })
+  try {
+    const crosshairBtn = view.find('button[aria-label="切换十字准星 (X)"]')
+    expect(crosshairBtn.attributes('aria-pressed')).toBe('true')
+    await crosshairBtn.trigger('click')
+    expect(view.emitted('toggleCrosshair')).toHaveLength(1)
+
+    const dupBtn = view.find('button[aria-label="复制所选 (Ctrl+D)"]')
+    expect(dupBtn.attributes('disabled')).toBeDefined()
+
+    // 锁定对象尝试使用编辑工具时应被阻断且不触发 change
+    const removeBtn = view.findAll('button').find(b => b.text().includes('移除轮廓'))!
+    await removeBtn.trigger('click')
+    view.get('.instance-overlay').element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 20, clientY: 10, bubbles: true }))
+    await view.vm.$nextTick()
+    expect(view.emitted('change')).toBeUndefined()
+    expect(view.text()).toContain('对象已锁定')
+
+    // 解锁后允许复制触发 duplicateSelected
+    await view.setProps({ lockedIds: [] })
+    expect(dupBtn.attributes('disabled')).toBeUndefined()
+    await dupBtn.trigger('click')
+    expect(view.emitted('duplicateSelected')).toHaveLength(1)
+  } finally { view.unmount() }
+})

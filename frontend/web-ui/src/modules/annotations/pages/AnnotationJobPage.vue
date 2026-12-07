@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Database,
   Layers,
+  LayoutGrid,
+  List,
   Pencil,
   Play,
   RefreshCw,
@@ -20,8 +22,9 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
-import SegmentedButtonGroup from '@/shared/ui/components/SegmentedButtonGroup.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
@@ -58,7 +61,7 @@ const appliedSampleQuery = ref('')
 const sampleSort = ref<'ordinal_asc' | 'ordinal_desc' | 'name_asc' | 'name_desc' | 'status'>('ordinal_asc')
 const viewMode = ref<'grid' | 'list'>('grid')
 const offset = ref(0)
-const limit = 40
+const limit = ref(40)
 const total = ref(0)
 const activeTask = ref('')
 const progress = ref<number | null>(null)
@@ -152,11 +155,6 @@ const sortOptions = computed(() => [
   { value: 'status', label: text('按样本状态', 'By status') },
 ])
 
-const viewOptions = computed(() => [
-  { value: 'grid', label: text('网格', 'Grid') },
-  { value: 'list', label: text('列表', 'List') },
-])
-
 let dialogRequestId = crypto.randomUUID()
 let epoch = 0
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -177,7 +175,7 @@ async function load() {
       const page = await api.listSamples(value.id, filter.value, offset.value, {
         q: appliedSampleQuery.value,
         sort: sampleSort.value,
-        limit,
+        limit: limit.value,
       })
       if (ticket === epoch) {
         samples.value = page.items
@@ -218,7 +216,7 @@ async function poll(task: string) {
   }
 }
 
-watch([jobId, tab, filter, appliedSampleQuery, sampleSort, offset], () => void load(), { immediate: true })
+watch([jobId, tab, filter, appliedSampleQuery, sampleSort, offset, limit], () => void load(), { immediate: true })
 watch([saveDialogOpen, restoreTarget, description], () => {
   dialogRequestId = crypto.randomUUID()
 })
@@ -278,19 +276,33 @@ async function continueAnnotation() {
   openingEditor.value = true
   try {
     const pendingStatus = ['returned', 'draft', 'unannotated'].find(s => job.value!.counts[s])
-    const remembered = lastSample(session.currentUser?.principal_id, job.value.project_id, job.value.id)
+    const remembered = filter.value ? '' : lastSample(session.currentUser?.principal_id, job.value.project_id, job.value.id)
     const sampleId =
       remembered ||
       samples.value[0]?.id ||
-      (await api.listSamples(job.value.id, pendingStatus, 0, { limit: 1 })).items[0]?.id
+      (await api.listSamples(job.value.id, filter.value || pendingStatus, 0, { limit: 1 })).items[0]?.id
     if (sampleId) {
-      await router.push(`/annotations/${encodeURIComponent(jobId.value)}/samples/${encodeURIComponent(sampleId)}`)
+      await openSampleEditor(sampleId)
     }
   } catch (e) {
     error.value = (e as Error).message
   } finally {
     openingEditor.value = false
   }
+}
+
+function openSampleEditor(sampleId: string) {
+  return router.push({
+    path: `/annotations/${encodeURIComponent(jobId.value)}/samples/${encodeURIComponent(sampleId)}`,
+    ...(filter.value ? { query: { status: filter.value } } : {}),
+  })
+}
+
+function openSampleReview(sampleId: string) {
+  return router.push({
+    path: `/annotations/${encodeURIComponent(jobId.value)}/review`,
+    query: { sample: sampleId },
+  })
 }
 
 function sourceSummary(current: api.AnnotationJob & { source: { source_job_name?: string } }) {
@@ -304,16 +316,36 @@ function sourceSummary(current: api.AnnotationJob & { source: { source_job_name?
   return current.source.version_number ? `${name} v${current.source.version_number}` : name
 }
 
-function jobStatusTone(stateValue: string) {
-  if (stateValue === 'available') return 'is-ok'
-  if (stateValue === 'preparing') return 'is-info'
-  if (stateValue.startsWith('preparation_')) return 'is-bad'
-  return 'is-neutral'
+function jobStatusTone(stateValue: string): StatusBadgeTone {
+  if (stateValue === 'available') return 'success'
+  if (stateValue === 'preparing') return 'info'
+  if (stateValue.startsWith('preparation_')) return 'danger'
+  return 'neutral'
+}
+
+function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
+  if (sampleStatus === 'approved') return 'success'
+  if (sampleStatus === 'pending_review' || sampleStatus === 'draft') return 'warning'
+  if (sampleStatus === 'returned') return 'danger'
+  return 'neutral'
+}
+
+function pendingSamplesCount(current: api.AnnotationJob) {
+  return ['unannotated', 'draft', 'returned'].reduce((sum, key) => sum + (current.counts[key] ?? 0), 0)
+}
+
+function handoffMenuLabel(taskTypeValue: api.AnnotationType) {
+  if (taskTypeValue === 'obb') return text('外部 YOLO-OBB 交接', 'External YOLO-OBB handoff')
+  if (taskTypeValue === 'semantic-segmentation') return text('外部语义掩膜交接', 'External mask handoff')
+  return text('外部 COCO 交接', 'External COCO handoff')
 }
 
 const headerMenuItems = computed(() => [
   ...(job.value?.state === 'available'
     ? [{ id: 'quality', label: text('质量预检', 'Quality check'), icon: ShieldCheck }]
+    : []),
+  ...(writable.value && job.value?.state === 'available' && !activeTask.value
+    ? [{ id: 'save-version', label: text('保存标注版本', 'Save version'), icon: Save }]
     : []),
   ...(publishable.value && job.value?.state === 'available'
     ? [{
@@ -328,8 +360,8 @@ const headerMenuItems = computed(() => [
     : []),
   ...(writable.value &&
   job.value?.state === 'available' &&
-  ['detection', 'segmentation', 'pose'].includes(job.value.task_type)
-    ? [{ id: 'handoff', label: text('外部 COCO 交接', 'External COCO handoff'), icon: Database }]
+  ['detection', 'segmentation', 'pose', 'obb', 'semantic-segmentation'].includes(job.value.task_type)
+    ? [{ id: 'handoff', label: handoffMenuLabel(job.value.task_type), icon: Database }]
     : []),
   ...(writable.value &&
   job.value?.state === 'available' &&
@@ -341,6 +373,10 @@ const headerMenuItems = computed(() => [
 
 function handleHeaderMenu(action: string) {
   if (action === 'quality') qualityOpen.value = true
+  if (action === 'save-version') {
+    description.value = ''
+    saveDialogOpen.value = true
+  }
   if (action === 'publish') void router.push(`/annotations/${encodeURIComponent(jobId.value)}/publish`)
   if (action === 'review') void router.push(`/annotations/${encodeURIComponent(jobId.value)}/review`)
   if (action === 'handoff') handoffOpen.value = true
@@ -451,51 +487,24 @@ async function confirmBatch() {
 </script>
 
 <template>
-  <main class="annotation-page">
-    <header class="ann-page-header">
-      <div class="ann-page-header__left">
+  <section class="annotation-page" :class="{ 'paged-workbench': tab === 'samples' }">
+    <header class="ann-page-header ann-job-header">
+      <div class="ann-page-header__left ann-job-header__left">
         <Button variant="secondary" @click="router.push('/annotations')">
           <ArrowLeft :size="15" />
           {{ text('返回工作台', 'Back to jobs') }}
         </Button>
-        <h1 class="ann-page-header__title">{{ job?.name || text('标注作业', 'Annotation job') }}</h1>
+        <h1 class="ann-page-header__title ann-job-title" :title="job?.name || text('标注作业', 'Annotation job')">
+          {{ job?.name || text('标注作业', 'Annotation job') }}
+        </h1>
         <span v-if="job" class="ann-type-pill">{{ typeName(job.task_type) }}</span>
-        <span v-if="job" class="ann-status-pill" :class="jobStatusTone(job.state)">
-          <i class="ann-dot" />
-          {{ status(job.state) }}
-        </span>
+        <StatusBadge v-if="job" with-dot :tone="jobStatusTone(job.state)" :label="status(job.state)" />
       </div>
 
       <div class="ann-page-header__actions">
         <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
           <RefreshCw v-if="!loading" :size="15" />
           {{ text('刷新', 'Refresh') }}
-        </Button>
-        <Button
-          variant="secondary"
-          :disabled="!job || job.state !== 'available'"
-          @click="qualityOpen = true"
-        >
-          <ShieldCheck :size="15" />
-          {{ text('质量预检', 'Quality check') }}
-        </Button>
-        <Button
-          v-if="writable"
-          variant="secondary"
-          :disabled="!job || job.state !== 'available' || !!activeTask"
-          @click="description = ''; saveDialogOpen = true"
-        >
-          <Save :size="15" />
-          {{ text('保存标注版本', 'Save version') }}
-        </Button>
-        <Button
-          v-if="publishable"
-          variant="secondary"
-          :disabled="!job || job.state !== 'available' || !(job.counts.approved ?? 0)"
-          @click="router.push(`/annotations/${encodeURIComponent(jobId)}/publish`)"
-        >
-          <Database :size="15" />
-          {{ text('生成数据集版本', 'Publish dataset') }}
         </Button>
         <Button
           v-if="writable && job?.state === 'available'"
@@ -523,26 +532,30 @@ async function confirmBatch() {
       </div>
     </header>
 
-    <div v-if="job" class="ann-meta-bar">
-      <div class="ann-meta-item">
-        <small>{{ text('数据来源', 'Source') }}</small>
-        <strong>{{ sourceSummary(job) }}</strong>
+    <div v-if="job" class="ann-stats-strip">
+      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
+        <strong :title="sourceSummary(job)">{{ sourceSummary(job) }}</strong>
+        <span>{{ text('数据来源', 'Source') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('样本总计', 'Total samples') }}</small>
-        <strong>{{ totalSamplesCount }} {{ text('张', 'images') }}</strong>
+      <div class="ann-stats-strip__item">
+        <strong>{{ totalSamplesCount }}</strong>
+        <span>{{ text('样本总计', 'Images') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('已通过 / 含无目标', 'Approved / negatives') }}</small>
+      <div class="ann-stats-strip__item">
+        <strong>{{ pendingSamplesCount(job) }}</strong>
+        <span>{{ text('待标注', 'Pending') }}</span>
+      </div>
+      <div class="ann-stats-strip__item">
         <strong>{{ job.counts.approved ?? 0 }} / {{ job.approved_negative_count ?? 0 }}</strong>
+        <span>{{ text('已通过 / 无目标', 'Approved / Neg') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('当前修订', 'Draft revision') }}</small>
+      <div class="ann-stats-strip__item">
         <strong>r{{ job.revision }}</strong>
+        <span>{{ text('当前修订', 'Revision') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('更新时间', 'Updated') }}</small>
+      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
         <strong>{{ formatSystemDateTime(job.updated_at, 'minutes') }}</strong>
+        <span>{{ text('更新时间', 'Updated') }}</span>
       </div>
     </div>
 
@@ -583,148 +596,181 @@ async function confirmBatch() {
         </button>
       </div>
 
-      <div class="ann-selection-bar annotation-panel">
-        <div class="annotation-toolbar">
-          <SearchField
-            v-model="sampleQuery"
-            style="min-width: 210px; max-width: 280px"
-            :placeholder="text('搜索文件名', 'Search filename')"
-            :aria-label="text('搜索文件名', 'Search filename')"
-            :clear-label="text('清除搜索', 'Clear search')"
-          />
-          <Select
-            v-model="sampleSort"
-            fit-options
-            floating
-            :aria-label="text('排序方式', 'Sort by')"
-            :options="sortOptions"
-          />
-          <SegmentedButtonGroup
-            v-model="viewMode"
-            :label="text('显示视图', 'View mode')"
-            :options="viewOptions"
-          />
-          <span class="grow" />
-          <template v-if="writable || reviewable || canRun">
-            <span class="annotation-muted">{{ text('已选', 'Selected') }} {{ selectedSamples.length }} {{ text('张', 'items') }}</span>
-            <Button size="sm" variant="secondary" :disabled="!samples.length" @click="selectPageSamples">
-              {{ text('选择本页', 'Select page') }}
-            </Button>
-            <Button v-if="selectedSamples.length" size="sm" variant="ghost" @click="clearSelection">
-              {{ text('取消选择', 'Clear') }}
-            </Button>
-            <Select
-              v-if="(writable || reviewable) && selectedSamples.length"
-              v-model="batchAction"
-              floating
-              fit-options
-              :aria-label="text('批量操作', 'Batch action')"
-              :options="[
-                ...(writable ? [{ value: 'submit', label: text('批量提交复核', 'Submit selected') }] : []),
-                ...(reviewable
-                  ? [
-                      { value: 'approve', label: text('批量通过', 'Approve selected') },
-                      { value: 'return', label: text('批量退回', 'Return selected') },
-                    ]
-                  : []),
-              ]"
-            />
-            <input
-              v-if="selectedSamples.length && batchAction === 'return'"
-              v-model="batchReason"
-              :aria-label="text('退回原因', 'Return reason')"
-              :placeholder="text('请填写退回原因', 'Return reason')"
-              maxlength="2000"
-              style="min-width: 180px"
-            />
-            <Button
-              v-if="writable || reviewable"
-              size="sm"
-              variant="secondary"
-              :disabled="!selectedSamples.length || (batchAction === 'return' && !batchReason.trim())"
-              @click="previewBatch"
-            >
-              {{ text('检查资格并执行', 'Check & apply') }}
-            </Button>
-            <Button
-              v-if="canRun && selectedSamples.length && ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.task_type)"
-              size="sm"
-              variant="secondary"
-              @click="switchTab('auto')"
-            >
-              {{ text('自动标注所选', 'Auto-label selected') }}
-            </Button>
-          </template>
+      <div class="ann-filter-toolbar">
+        <SearchField
+          v-model="sampleQuery"
+          style="min-width: 210px; max-width: 300px"
+          :placeholder="text('搜索文件名', 'Search filename')"
+          :aria-label="text('搜索文件名', 'Search filename')"
+          :clear-label="text('清除搜索', 'Clear search')"
+        />
+        <Select
+          v-model="sampleSort"
+          fit-options
+          floating
+          :aria-label="text('排序方式', 'Sort by')"
+          :options="sortOptions"
+        />
+        <span class="grow" />
+        <div class="ann-view-controls">
+          <Button
+            icon-only
+            size="sm"
+            variant="secondary"
+            :class="{ 'is-active': viewMode === 'grid' }"
+            :aria-pressed="viewMode === 'grid'"
+            :aria-label="text('网格视图', 'Grid view')"
+            @click="viewMode = 'grid'"
+          >
+            <LayoutGrid :size="16" />
+          </Button>
+          <Button
+            icon-only
+            size="sm"
+            variant="secondary"
+            :class="{ 'is-active': viewMode === 'list' }"
+            :aria-pressed="viewMode === 'list'"
+            :aria-label="text('列表视图', 'List view')"
+            @click="viewMode = 'list'"
+          >
+            <List :size="16" />
+          </Button>
         </div>
       </div>
 
-      <div v-if="samples.length && viewMode === 'grid'" class="ann-sample-grid">
-        <article
-          v-for="sample in samples"
-          :key="sample.id"
-          class="ann-sample-card"
-          :class="{ 'is-selected': selectedSamples.includes(sample.id) }"
-        >
-          <label
-            v-if="canRun || writable || reviewable"
-            class="annotation-sample-select"
-            :title="text('选中样本', 'Select sample')"
+      <div
+        v-if="writable || reviewable || canRun"
+        class="ann-selection-strip"
+        :class="{ 'has-selection': selectedSamples.length > 0 }"
+      >
+        <div class="ann-selection-strip__summary">
+          <Button size="sm" variant="secondary" :disabled="!samples.length" @click="selectPageSamples">
+            {{ text('选择本页', 'Select page') }}
+          </Button>
+          <template v-if="selectedSamples.length">
+            <span>{{ text('已选', 'Selected') }} <strong>{{ selectedSamples.length }}</strong> {{ text('张', 'items') }}</span>
+            <Button size="sm" variant="ghost" @click="clearSelection">
+              {{ text('取消选择', 'Clear') }}
+            </Button>
+          </template>
+          <span v-else class="annotation-muted">{{ text('勾选样本后可批量提交、复核或发起自动标注', 'Select samples to batch review or auto-label') }}</span>
+        </div>
+
+        <div v-if="selectedSamples.length" class="ann-selection-strip__actions">
+          <Select
+            v-if="writable || reviewable"
+            v-model="batchAction"
+            floating
+            fit-options
+            :aria-label="text('批量操作', 'Batch action')"
+            :options="[
+              ...(writable ? [{ value: 'submit', label: text('批量提交复核', 'Submit selected') }] : []),
+              ...(reviewable
+                ? [
+                    { value: 'approve', label: text('批量通过', 'Approve selected') },
+                    { value: 'return', label: text('批量退回', 'Return selected') },
+                  ]
+                : []),
+            ]"
+          />
+          <input
+            v-if="batchAction === 'return'"
+            v-model="batchReason"
+            :aria-label="text('退回原因', 'Return reason')"
+            :placeholder="text('请填写退回原因', 'Return reason')"
+            maxlength="2000"
+            style="min-width: 180px"
+          />
+          <Button
+            v-if="writable || reviewable"
+            size="sm"
+            variant="secondary"
+            :disabled="batchAction === 'return' && !batchReason.trim()"
+            @click="previewBatch"
           >
-            <input
-              v-model="selectedSamples"
-              type="checkbox"
-              :value="sample.id"
-              :disabled="!selectedSamples.includes(sample.id) && selectedSamples.length >= 100"
-              :aria-label="text('选择样本', 'Select sample') + ' ' + sample.file_name"
-            />
-          </label>
-          <button
-            type="button"
-            class="ann-sample-card__media"
-            @click="router.push(`/annotations/${encodeURIComponent(jobId)}/samples/${encodeURIComponent(sample.id)}`)"
+            {{ text('检查资格并执行', 'Check & apply') }}
+          </Button>
+          <Button
+            v-if="canRun && ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.task_type)"
+            size="sm"
+            variant="secondary"
+            @click="switchTab('auto')"
           >
-            <AnnotationImage
-              :job="jobId"
-              :sample="sample.id"
-              :alt="sample.file_name"
-              :preview="sample"
-              :categories="job.rules.categories"
-              :classification="job.task_type === 'classification'"
-            />
-          </button>
-          <div class="ann-sample-card__footer">
-            <div class="ann-sample-card__info">
-              <strong class="ann-sample-card__name" :title="sample.file_name">{{ sample.file_name }}</strong>
-              <span class="ann-sample-card__meta">
-                <span>#{{ sample.ordinal + 1 }}</span>
-                <span>{{ sample.draft.objects.length }} {{ text('对象', 'obj') }}</span>
-                <span class="annotation-state" :class="sample.status">{{ status(sample.status) }}</span>
-              </span>
-            </div>
-            <div class="ann-sample-card__tail">
-              <ResourceMenu
-                :label="text('样本操作', 'Sample actions') + ' ' + sample.file_name"
-                :items="[
-                  { id: 'open', label: text('打开编辑', 'Open editor') },
-                  ...(sample.status === 'pending_review' && reviewable
-                    ? [{ id: 'review', label: text('进入复核', 'Review sample') }]
-                    : []),
-                ]"
-                @action="router.push($event === 'review' ? `/annotations/${encodeURIComponent(jobId)}/review?sample=${encodeURIComponent(sample.id)}` : `/annotations/${encodeURIComponent(jobId)}/samples/${encodeURIComponent(sample.id)}`)"
-              />
-            </div>
-          </div>
-        </article>
+            {{ text('自动标注所选', 'Auto-label selected') }}
+          </Button>
+        </div>
       </div>
 
-      <div v-else-if="samples.length && viewMode === 'list'" class="ann-table-wrap">
-        <table class="ann-table" :aria-label="text('样本列表', 'Sample list')">
+      <div class="paged-list">
+        <div v-if="samples.length && viewMode === 'grid'" class="ann-sample-grid paged-list__scroll">
+          <article
+            v-for="sample in samples"
+            :key="sample.id"
+            class="ann-sample-card"
+            :class="{ 'is-selected': selectedSamples.includes(sample.id) }"
+          >
+            <label
+              v-if="canRun || writable || reviewable"
+              class="annotation-sample-select"
+              :title="text('选中样本', 'Select sample')"
+            >
+              <input
+                v-model="selectedSamples"
+                type="checkbox"
+                :value="sample.id"
+                :disabled="!selectedSamples.includes(sample.id) && selectedSamples.length >= 100"
+                :aria-label="text('选择样本', 'Select sample') + ' ' + sample.file_name"
+              />
+            </label>
+            <button
+              type="button"
+              class="ann-sample-card__media"
+              @click="openSampleEditor(sample.id)"
+            >
+              <AnnotationImage
+                :job="jobId"
+                :sample="sample.id"
+                :alt="sample.file_name"
+                :preview="sample"
+                :categories="job.rules.categories"
+                :classification="job.task_type === 'classification'"
+              />
+            </button>
+            <div class="ann-sample-card__footer">
+              <div class="ann-sample-card__head">
+                <strong class="ann-sample-card__name" :title="sample.file_name">{{ sample.file_name }}</strong>
+                <div class="ann-sample-card__tail">
+                  <ResourceMenu
+                    :label="text('样本操作', 'Sample actions') + ' ' + sample.file_name"
+                    :items="[
+                      { id: 'open', label: text('打开编辑', 'Open editor') },
+                      ...(sample.status === 'pending_review' && reviewable
+                        ? [{ id: 'review', label: text('进入复核', 'Review sample') }]
+                        : []),
+                    ]"
+                    @action="$event === 'review' ? openSampleReview(sample.id) : openSampleEditor(sample.id)"
+                  />
+                </div>
+              </div>
+              <div class="ann-sample-card__meta">
+                <span class="ann-sample-card__counts">#{{ sample.ordinal + 1 }} · {{ sample.draft.objects.length }} {{ text('对象', 'obj') }}</span>
+                <StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" />
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <ResourceTable
+          v-else-if="samples.length && viewMode === 'list'"
+          class="ann-table-wrap ann-table paginated-table"
+          :label="text('样本列表', 'Sample list')"
+        >
           <thead>
             <tr>
               <th v-if="canRun || writable || reviewable" style="width: 36px" />
               <th style="width: 60px">{{ text('序号', '#') }}</th>
               <th>{{ text('文件名', 'File name') }}</th>
-              <th style="width: 108px">{{ text('分辨率', 'Resolution') }}</th>
+              <th style="width: 112px">{{ text('分辨率', 'Resolution') }}</th>
               <th style="width: 96px">{{ text('状态', 'Status') }}</th>
               <th style="width: 80px">{{ text('对象数', 'Objects') }}</th>
               <th style="width: 88px">{{ text('操作', 'Action') }}</th>
@@ -734,9 +780,11 @@ async function confirmBatch() {
             <tr
               v-for="sample in samples"
               :key="sample.id"
+              class="is-clickable"
               :class="{ 'is-selected': selectedSamples.includes(sample.id) }"
+              @click="openSampleEditor(sample.id)"
             >
-              <td v-if="canRun || writable || reviewable">
+              <td v-if="canRun || writable || reviewable" @click.stop>
                 <input
                   v-model="selectedSamples"
                   type="checkbox"
@@ -746,25 +794,25 @@ async function confirmBatch() {
                 />
               </td>
               <td class="ann-num">#{{ sample.ordinal + 1 }}</td>
-              <td>
+              <td :title="sample.file_name">
                 <button
                   type="button"
                   class="resource-table__row-action"
-                  @click="router.push(`/annotations/${encodeURIComponent(jobId)}/samples/${encodeURIComponent(sample.id)}`)"
+                  @click.stop="openSampleEditor(sample.id)"
                 >
                   <strong>{{ sample.file_name }}</strong>
                 </button>
               </td>
               <td class="ann-num">{{ sample.width }} × {{ sample.height }}</td>
-              <td><span class="annotation-state" :class="sample.status">{{ status(sample.status) }}</span></td>
+              <td><StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" /></td>
               <td class="ann-num">{{ sample.draft.objects.length }}</td>
-              <td>
+              <td @click.stop>
                 <div class="ann-row-actions">
                   <Button
                     size="sm"
                     variant="ghost"
                     class="ui-button--row-view"
-                    @click="router.push(`/annotations/${encodeURIComponent(jobId)}/samples/${encodeURIComponent(sample.id)}`)"
+                    @click="openSampleEditor(sample.id)"
                   >
                     {{ text('编辑', 'Edit') }}
                   </Button>
@@ -772,25 +820,26 @@ async function confirmBatch() {
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+        </ResourceTable>
 
-      <div v-else class="annotation-panel annotation-empty">
-        {{ job.state === 'preparing' ? text('正在准备样本…', 'Preparing samples…') : text('当前筛选下没有样本', 'No samples match this filter') }}
-      </div>
+        <div v-else class="annotation-panel annotation-empty">
+          {{ job.state === 'preparing' ? text('正在准备样本…', 'Preparing samples…') : text('当前筛选下没有样本', 'No samples match this filter') }}
+        </div>
 
-      <PaginationControls
-        v-if="total > limit"
-        :offset="offset"
-        :limit="limit"
-        :item-count="samples.length"
-        :total-count="total"
-        :page-sizes="[]"
-        :disabled="loading"
-        @previous="offset = Math.max(0, offset - limit)"
-        @next="offset += limit"
-        @go="offset = $event"
-      />
+        <PaginationControls
+          v-if="samples.length || offset > 0"
+          :offset="offset"
+          :limit="limit"
+          :item-count="samples.length"
+          :total-count="total"
+          :page-sizes="[20, 40, 80]"
+          :disabled="loading"
+          @previous="offset = Math.max(0, offset - limit)"
+          @next="offset += limit"
+          @go="offset = $event"
+          @update:limit="limit = $event; offset = 0"
+        />
+      </div>
     </template>
 
     <AutoAnnotationPanel
@@ -816,27 +865,25 @@ async function confirmBatch() {
       @publish="goPublishVersion"
     />
 
-    <div v-if="tab === 'records'" class="ann-table-wrap">
-      <table class="ann-table" :aria-label="text('操作记录', 'Activity records')">
-        <thead>
-          <tr>
-            <th>{{ text('操作类型', 'Action') }}</th>
-            <th>{{ text('操作人', 'Actor') }}</th>
-            <th>{{ text('时间', 'Date') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="!records.length">
-            <td colspan="3" class="annotation-muted">{{ text('暂无操作记录', 'No activity records yet') }}</td>
-          </tr>
-          <tr v-for="record in records" :key="record.id">
-            <td>{{ record.action }}</td>
-            <td>{{ record.actor }}</td>
-            <td class="ann-num">{{ formatSystemDateTime(record.created_at, 'minutes') }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <ResourceTable v-if="tab === 'records'" class="ann-table-wrap ann-table" :label="text('操作记录', 'Activity records')">
+      <thead>
+        <tr>
+          <th>{{ text('操作类型', 'Action') }}</th>
+          <th>{{ text('操作人', 'Actor') }}</th>
+          <th>{{ text('时间', 'Date') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-if="!records.length">
+          <td colspan="3" class="annotation-muted">{{ text('暂无操作记录', 'No activity records yet') }}</td>
+        </tr>
+        <tr v-for="record in records" :key="record.id">
+          <td>{{ record.action }}</td>
+          <td>{{ record.actor }}</td>
+          <td class="ann-num">{{ formatSystemDateTime(record.created_at, 'minutes') }}</td>
+        </tr>
+      </tbody>
+    </ResourceTable>
 
     <ConfirmDialog
       v-if="saveDialogOpen"
@@ -921,10 +968,38 @@ async function confirmBatch() {
       @close="convertSemanticOpen = false"
       @created="handleSemanticCreated"
     />
-  </main>
+  </section>
 </template>
 
 <style scoped>
+.ann-job-header {
+  flex-wrap: nowrap;
+}
+.ann-job-header__left {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.ann-job-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ann-job-header :deep(.status-badge) {
+  flex-shrink: 0;
+}
+.ann-page-header__actions {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+@media (max-width: 900px) {
+  .ann-job-header,
+  .ann-job-header__left {
+    flex-wrap: wrap;
+  }
+}
 .annotation-operation {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

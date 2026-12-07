@@ -74,6 +74,7 @@ const isShortViewport = () =>
   typeof window !== 'undefined' && (window.innerWidth <= 1400 || window.innerHeight <= 820)
 const queueCollapsed = ref(isShortViewport())
 const queueFilter = ref('')
+const queueOffset = ref(0)
 
 const error = ref('')
 const savedJson = ref('')
@@ -166,15 +167,35 @@ const statusIndicator = computed(() => {
 
 const enabledCategories = computed(() => job.value?.rules.categories.filter(c => c.enabled) ?? [])
 
+const activeQueueFilter = computed(() => (reviewMode.value ? 'pending_review' : queueFilter.value))
+const currentQueueIndex = computed(() => {
+  if (!sample.value) return -1
+  const idx = samples.value.findIndex(item => item.id === sample.value!.id)
+  if (idx >= 0) return queueOffset.value + idx
+  return activeQueueFilter.value ? -1 : sample.value.ordinal
+})
+const canGoPrev = computed(() => {
+  if (reviewMode.value || semanticBusy.value || !sample.value) return false
+  if (!samples.value.length && total.value === 0) return false
+  if (activeQueueFilter.value && currentQueueIndex.value === -1) return samples.value.length > 0
+  return currentQueueIndex.value > 0
+})
+const canGoNext = computed(() => {
+  if (reviewMode.value || semanticBusy.value || !sample.value) return false
+  if (!samples.value.length && total.value === 0) return false
+  if (activeQueueFilter.value && currentQueueIndex.value === -1) return samples.value.length > 0
+  return currentQueueIndex.value >= 0 && currentQueueIndex.value + 1 < total.value
+})
+
 function acknowledgeSample(value: api.AnnotationSample) {
   sample.value = value
   samples.value = samples.value.map(item => (item.id === value.id ? value : item))
 }
 
 async function loadQueue(jobData: api.AnnotationJob, statusKey: string, currentOrdinal = 0) {
-  const offset = !reviewMode.value && currentOrdinal >= 40 ? Math.floor(currentOrdinal / 40) * 40 : 0
+  const offset = !reviewMode.value && !statusKey && currentOrdinal >= 40 ? Math.floor(currentOrdinal / 40) * 40 : 0
   const page = await api.listSamples(jobData.id, statusKey, offset)
-  return page
+  return { ...page, offset }
 }
 
 function resetAssistState(exitMode = true) {
@@ -459,12 +480,14 @@ async function load() {
     job.value = j
     category.value = j.rules.categories.find(c => c.enabled)?.id ?? 0
     if (j.task_type === 'classification') tool.value = 'pan'
-    const initialFilter = reviewMode.value ? 'pending_review' : queueFilter.value
+    const queryStatus = typeof route.query.status === 'string' ? route.query.status : ''
+    const initialFilter = reviewMode.value ? 'pending_review' : (queryStatus || queueFilter.value)
     queueFilter.value = initialFilter
     const page = await loadQueue(j, initialFilter)
     if (ticket !== epoch) return
     samples.value = page.items
     total.value = page.total
+    queueOffset.value = page.offset
     const requestedSample = typeof route.query.sample === 'string' ? route.query.sample : ''
     const id = String(route.params.sampleId || requestedSample || page.items[0]?.id || '')
     if (!id) return
@@ -484,9 +507,29 @@ async function load() {
       void refreshQuickSources(ticket)
     }
     if (!reviewMode.value && !initialFilter && value.ordinal >= 40) {
-      const nearby = await api.listSamples(j.id, '', Math.floor(value.ordinal / 40) * 40)
+      const targetOffset = Math.floor(value.ordinal / 40) * 40
+      const nearby = await api.listSamples(j.id, '', targetOffset)
       if (ticket !== epoch) return
       samples.value = nearby.items
+      total.value = nearby.total
+      queueOffset.value = targetOffset
+    } else if (
+      !reviewMode.value &&
+      initialFilter &&
+      !page.items.some(item => item.id === value.id) &&
+      page.total > page.items.length
+    ) {
+      // 深链进入带筛选的超页样本时，定位所属 40 条分页以维持序号与上下张连续性
+      for (let probeOffset = 40; probeOffset < page.total; probeOffset += 40) {
+        const probe = await api.listSamples(j.id, initialFilter, probeOffset)
+        if (ticket !== epoch) return
+        if (probe.items.some(item => item.id === value.id)) {
+          samples.value = probe.items
+          total.value = probe.total
+          queueOffset.value = probeOffset
+          break
+        }
+      }
     }
     if (reviewMode.value && typeof api.listRecords === 'function') {
       try {
@@ -530,9 +573,14 @@ watch(() => [route.params.jobId, route.params.sampleId, reviewMode.value, sessio
 watch(queueFilter, async nextFilter => {
   if (!job.value || reviewMode.value || loading.value) return
   try {
+    queueOffset.value = 0
     const page = await api.listSamples(job.value.id, nextFilter, 0)
     samples.value = page.items
     total.value = page.total
+    const nextQuery = { ...route.query }
+    if (nextFilter) nextQuery.status = nextFilter
+    else delete nextQuery.status
+    void router.replace({ query: nextQuery }).catch(() => {})
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -764,19 +812,42 @@ function shiftObjectCopy(obj: api.AnnotationObject, width: number, height: numbe
     }
     return copy
   }
-  const shiftPolyList = (list: number[][]) =>
-    list.map(ring =>
-      ring.map((val, idx) =>
-        idx % 2 === 0
-          ? Math.min(width, Math.max(0, val + dx))
-          : Math.min(height, Math.max(0, val + dy)),
-      ),
-    )
-  if (copy.polygons.length) {
-    copy.polygons = shiftPolyList(copy.polygons)
-  }
-  if (copy.holes?.length) {
-    copy.holes = shiftPolyList(copy.holes)
+  const allRings = [...copy.polygons, ...(copy.holes ?? [])]
+  if (allRings.length) {
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const ring of allRings) {
+      for (let i = 0; i + 1 < ring.length; i += 2) {
+        minX = Math.min(minX, ring[i])
+        minY = Math.min(minY, ring[i + 1])
+        maxX = Math.max(maxX, ring[i])
+        maxY = Math.max(maxY, ring[i + 1])
+      }
+    }
+    let appliedDx = Number.isFinite(maxX) && maxX + dx <= width
+      ? dx
+      : Number.isFinite(minX) && minX - dx >= 0
+        ? -dx
+        : Math.max(-minX, Math.min(dx, width - maxX))
+    let appliedDy = Number.isFinite(maxY) && maxY + dy <= height
+      ? dy
+      : Number.isFinite(minY) && minY - dy >= 0
+        ? -dy
+        : Math.max(-minY, Math.min(dy, height - maxY))
+    if (!Number.isFinite(appliedDx)) appliedDx = 0
+    if (!Number.isFinite(appliedDy)) appliedDy = 0
+    const shiftPolyList = (list: number[][]) =>
+      list.map(ring =>
+        ring.map((val, idx) => (idx % 2 === 0 ? val + appliedDx : val + appliedDy)),
+      )
+    if (copy.polygons.length) {
+      copy.polygons = shiftPolyList(copy.polygons)
+    }
+    if (copy.holes?.length) {
+      copy.holes = shiftPolyList(copy.holes)
+    }
   }
   return copy
 }
@@ -954,10 +1025,25 @@ function unskip() {
   if (draft.value) edit({ ...clone(draft.value), disposition: 'normal', reason: '' })
 }
 
-async function review(action: 'submit' | 'approve' | 'return') {
+async function openSampleRoute(sampleId: string) {
+  if (!job.value) return
+  if (reviewMode.value) {
+    await router.push({ path: `/annotations/${job.value.id}/review`, query: { sample: sampleId } })
+    return
+  }
+  const query = queueFilter.value ? { status: queueFilter.value } : undefined
+  await router.push({
+    path: `/annotations/${job.value.id}/samples/${encodeURIComponent(sampleId)}`,
+    query,
+  })
+}
+
+async function review(action: 'submit' | 'approve' | 'return', advanceFiltered = false) {
   if (!job.value || !sample.value || (!reviewMode.value && !(await save()))) return
   if (job.value.task_type === 'semantic-segmentation' && action !== 'return' && !semanticReady.value) return
   if (action !== 'return' && !anomalyReady.value) return
+  const currentId = sample.value.id
+  const currentIdx = samples.value.findIndex(item => item.id === currentId)
   try {
     acknowledgeSample(
       await api.reviewSample(
@@ -976,6 +1062,21 @@ async function review(action: 'submit' | 'approve' | 'return') {
     if (reviewMode.value) {
       returnReason.value = ''
       await load()
+    } else if (advanceFiltered && action === 'submit' && queueFilter.value && queueFilter.value !== 'pending_review') {
+      const nextInWindow = currentIdx >= 0 ? samples.value[currentIdx + 1] : samples.value[0]
+      if (nextInWindow && nextInWindow.id !== currentId) {
+        await openSampleRoute(nextInWindow.id)
+      } else {
+        const refreshed = await api.listSamples(job.value.id, queueFilter.value, queueOffset.value)
+        samples.value = refreshed.items
+        total.value = refreshed.total
+        const fallback =
+          refreshed.items[Math.min(Math.max(0, currentIdx), Math.max(0, refreshed.items.length - 1))] ??
+          refreshed.items[0]
+        if (fallback && fallback.id !== currentId) {
+          await openSampleRoute(fallback.id)
+        }
+      }
     }
   } catch (e) {
     error.value = (e as Error).message
@@ -983,24 +1084,45 @@ async function review(action: 'submit' | 'approve' | 'return') {
 }
 
 async function navigate(direction: number) {
-  if (!job.value || !sample.value) return
-  const ordinal = sample.value.ordinal + direction
-  if (ordinal < 0 || ordinal >= total.value) return
+  if (!job.value || !sample.value || reviewMode.value) return
+  const filter = queueFilter.value
   try {
+    if (filter) {
+      const currentIdx = samples.value.findIndex(item => item.id === sample.value!.id)
+      if (currentIdx === -1) {
+        if (!samples.value.length) return
+        const target = direction >= 0 ? samples.value[0] : samples.value[samples.value.length - 1]
+        if (target) await openSampleRoute(target.id)
+        return
+      }
+      const targetFilteredIdx = queueOffset.value + currentIdx + direction
+      if (targetFilteredIdx < 0 || targetFilteredIdx >= total.value) return
+      const localIdx = currentIdx + direction
+      if (localIdx >= 0 && localIdx < samples.value.length) {
+        const next = samples.value[localIdx]
+        if (next) await openSampleRoute(next.id)
+        return
+      }
+      const targetOffset = Math.floor(targetFilteredIdx / 40) * 40
+      const page = await api.listSamples(job.value.id, filter, targetOffset)
+      samples.value = page.items
+      total.value = page.total
+      queueOffset.value = targetOffset
+      const next = page.items[targetFilteredIdx - targetOffset]
+      if (next) await openSampleRoute(next.id)
+      return
+    }
+    const ordinal = sample.value.ordinal + direction
+    if (ordinal < 0 || ordinal >= total.value) return
     const next = (await api.listSamples(job.value.id, '', ordinal)).items[0]
-    if (next) await router.push(`/annotations/${job.value.id}/samples/${encodeURIComponent(next.id)}`)
+    if (next) await openSampleRoute(next.id)
   } catch (e) {
     error.value = (e as Error).message
   }
 }
 
 function openQueueSample(sampleId: string) {
-  if (!job.value) return
-  if (reviewMode.value) {
-    void router.push({ path: `/annotations/${job.value.id}/review`, query: { sample: sampleId } })
-  } else {
-    void router.push(`/annotations/${job.value.id}/samples/${encodeURIComponent(sampleId)}`)
-  }
+  void openSampleRoute(sampleId)
 }
 
 async function useServerCopy() {
@@ -1077,6 +1199,35 @@ function key(event: KeyboardEvent) {
       duplicateSelected()
       return
     }
+    if (event.key === 'Enter') {
+      if (reviewMode.value) {
+        if (
+          sample.value &&
+          session.hasScopes(['annotations:review']) &&
+          anomalyReady.value &&
+          (job.value?.task_type !== 'semantic-segmentation' || semanticReady.value)
+        ) {
+          event.preventDefault()
+          void review('approve')
+        }
+        return
+      }
+      if (
+        !readOnly.value &&
+        sample.value &&
+        !saving.value &&
+        !conflict.value &&
+        !semanticBusy.value &&
+        anomalyReady.value &&
+        (job.value?.task_type !== 'semantic-segmentation' || (semanticReady.value && Boolean(draft.value?.semantic_mask?.valid_pixels))) &&
+        draft.value?.disposition !== 'skipped' &&
+        (['draft', 'returned'].includes(sample.value.status) || dirty.value)
+      ) {
+        event.preventDefault()
+        void review('submit', true)
+      }
+      return
+    }
   }
   if (event.key === 'Delete' && !readOnly.value) {
     if (selectedIds.value.length > 1) batchDelete()
@@ -1149,7 +1300,7 @@ const currentCategoryObj = computed(() =>
 </script>
 
 <template>
-  <main class="annotation-page annotation-editor" @keydown="key" @keyup="keyUp">
+  <section class="annotation-page annotation-editor" @keydown="key" @keyup="keyUp">
     <header class="ann-editor-topbar">
       <div class="ann-editor-topbar__left">
         <Button size="sm" variant="secondary" @click="router.push('/annotations/' + job?.id)">
@@ -1159,7 +1310,9 @@ const currentCategoryObj = computed(() =>
         <strong class="ann-editor-title">{{ job?.name }}</strong>
         <span v-if="job" class="ann-type-pill">{{ typeName(job.task_type) }}</span>
         <span v-if="sample" class="ann-file-pill" :title="sample.file_name">{{ sample.file_name }}</span>
-        <span v-if="sample && total" class="annotation-muted">{{ sample.ordinal + 1 }} / {{ total }}</span>
+        <span v-if="sample && total" class="annotation-muted">
+          {{ currentQueueIndex >= 0 ? `${currentQueueIndex + 1} / ${total}` : `- / ${total}` }}
+        </span>
         <span class="ann-status-pill" :class="statusIndicator.tone" role="status">
           <i class="ann-dot" />
           {{ statusIndicator.label }}
@@ -1169,7 +1322,7 @@ const currentCategoryObj = computed(() =>
       <div class="ann-editor-topbar__right">
         <AnnotationHelp
           :label="text('快捷键', 'Keyboard shortcuts')"
-          :content="text('V 选择 · B 绘制框 · Space 抓手平移 · X 十字线 · Ctrl/Cmd+D 复制 · Shift+点击 多选 · 1–9 切类 · ←/→ 切换样本 · [ 折叠队列 · Ctrl/Cmd+S 保存 · Ctrl/Cmd+Z 撤销 · Delete 删除', 'V Select · B Box · Space Pan · X Crosshair · Ctrl+D Duplicate · Shift+Click Multi-select · 1–9 Class · Arrows Prev/Next · [ Toggle queue · Ctrl+S Save · Ctrl+Z Undo · Delete Remove')"
+          :content="text('V 选择 · B 绘制框 · Space 抓手平移 · X 十字线 · Ctrl/Cmd+D 复制 · Shift+点击 多选 · 1–9 切类 · ←/→ 按当前筛选切换 · Ctrl/Cmd+Enter 提交/通过复核 · [ 折叠队列 · Ctrl/Cmd+S 保存 · Ctrl/Cmd+Z 撤销 · Delete 删除', 'V Select · B Box · Space Pan · X Crosshair · Ctrl+D Duplicate · Shift+Click Multi-select · 1–9 Class · Arrows Filtered Prev/Next · Ctrl+Enter Submit/Approve · [ Toggle queue · Ctrl+S Save · Ctrl+Z Undo · Delete Remove')"
         />
         <template v-if="!readOnly">
           <Button
@@ -1362,11 +1515,16 @@ const currentCategoryObj = computed(() =>
               :draft="draft"
               :categories="job.rules.categories"
               :selected="selected"
+              :hidden-ids="hiddenIds"
+              :locked-ids="lockedIds"
+              :show-crosshair="showCrosshair"
               :readonly="readOnly"
               :required="job.rules.anomaly_region_required ?? false"
               @change="edit"
               @select="selectSingleObject"
               @scale="scale = $event"
+              @toggle-crosshair="showCrosshair = !showCrosshair"
+              @duplicate-selected="duplicateSelected()"
             />
             <InstanceSegmentationTools
               v-else-if="job.task_type === 'segmentation'"
@@ -1378,6 +1536,9 @@ const currentCategoryObj = computed(() =>
               :categories="job.rules.categories"
               :readonly="readOnly"
               :selected="selected"
+              :hidden-ids="hiddenIds"
+              :locked-ids="lockedIds"
+              :show-crosshair="showCrosshair"
               :assist-mode="assistMode"
               :assist-points="assistPoints"
               :assist-box="assistBox"
@@ -1387,6 +1548,8 @@ const currentCategoryObj = computed(() =>
               @change="edit"
               @scale="scale = $event"
               @select="selectSingleObject"
+              @toggle-crosshair="showCrosshair = !showCrosshair"
+              @duplicate-selected="duplicateSelected()"
               @assist-point="handleAssistPoint"
               @assist-box="handleAssistBox"
             />
@@ -1429,11 +1592,11 @@ const currentCategoryObj = computed(() =>
 
         <footer class="ann-editor-bottombar">
           <div class="ann-row-actions">
-            <Button size="sm" variant="secondary" :disabled="reviewMode || semanticBusy || sample.ordinal === 0" @click="navigate(-1)">
+            <Button size="sm" variant="secondary" :disabled="!canGoPrev" @click="navigate(-1)">
               <ChevronLeft :size="14" />
               {{ text('上一张', 'Previous') }}
             </Button>
-            <Button size="sm" variant="secondary" :disabled="reviewMode || semanticBusy || sample.ordinal + 1 >= total" @click="navigate(1)">
+            <Button size="sm" variant="secondary" :disabled="!canGoNext" @click="navigate(1)">
               {{ text('下一张', 'Next') }}
               <ChevronRight :size="14" />
             </Button>
@@ -1624,7 +1787,7 @@ const currentCategoryObj = computed(() =>
       @cancel="mergeOpen = false"
       @discard="useServerCopy"
     />
-  </main>
+  </section>
 </template>
 
 <style scoped>

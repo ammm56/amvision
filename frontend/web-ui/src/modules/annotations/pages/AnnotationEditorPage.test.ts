@@ -316,3 +316,81 @@ it('supports crosshair toggle, Ctrl+D clamped duplicate, session lock, multi-sel
   expect(afterBatchDel.objects.some(o => o.id === 'obj-1')).toBe(true)
   expect(afterBatchDel.objects.some(o => o.id === 'obj-2')).toBe(false)
 })
+
+it('navigates within active queue filter and supports Ctrl+Enter submit and approve', async () => {
+  const s7 = { ...sample, id: 's7', ordinal: 6, file_name: 's7.jpg', status: 'draft', draft: { ...draft, disposition: 'negative' as const } }
+  const s8 = { ...sample, id: 's8', ordinal: 7, file_name: 's8.jpg', status: 'unannotated', draft }
+  vi.mocked(api.listSamples).mockImplementation(async (_jobId, statusFilter) => {
+    if (statusFilter === 'unannotated') {
+      return { items: [s7, s8], total: 2, offset: 0, limit: 40 } as never
+    }
+    return { items: [sample, s7, s8], total: 8, offset: 0, limit: 40 } as never
+  })
+  vi.mocked(api.getSample).mockImplementation(async (_jobId, sampleId) => {
+    return (sampleId === 's8' ? s8 : s7) as never
+  })
+  vi.mocked(api.reviewSample).mockResolvedValue({ ...s7, revision: 4, status: 'pending_review' } as never)
+
+  const page = await open('/annotations/j1/samples/s7?status=unannotated')
+  expect(page.text()).toContain('1 / 2')
+  const prevBtn = page.findAll('button').find(b => b.text().includes('上一张'))!
+  const nextBtn = page.findAll('button').find(b => b.text().includes('下一张'))!
+  expect(prevBtn.attributes('disabled')).toBeDefined()
+  expect(nextBtn.attributes('disabled')).toBeUndefined()
+
+  // ArrowRight 在筛选态下跳转到过滤列表第二张 (s8)
+  await page.get('.annotation-editor').trigger('keydown', { key: 'ArrowRight' })
+  await flushPromises()
+  expect(page.text()).toContain('s8.jpg')
+  expect(page.text()).toContain('2 / 2')
+
+  // ArrowLeft 返回 s7，按 Ctrl+Enter 提交复核后在筛选态自动推进到 s8
+  await page.get('.annotation-editor').trigger('keydown', { key: 'ArrowLeft' })
+  await flushPromises()
+  expect(page.text()).toContain('s7.jpg')
+  await page.get('.annotation-editor').trigger('keydown', { key: 'Enter', ctrlKey: true })
+  await flushPromises()
+  expect(api.reviewSample).toHaveBeenCalledWith('j1', 's7', 3, 2, 'submit', '')
+  expect(page.text()).toContain('s8.jpg')
+
+  // 只读复核模式下 Ctrl+Enter 触发审批通过
+  useSessionStore().currentUser = {
+    principal_id: 'reviewer',
+    scopes: ['annotations:read', 'annotations:review', 'workflows:read', 'models:read'],
+    project_ids: ['p1'],
+  } as never
+  vi.mocked(api.listSamples).mockResolvedValue({ items: [{ ...s7, status: 'pending_review' }], total: 1, offset: 0, limit: 40 } as never)
+  vi.mocked(api.getSample).mockResolvedValue({ ...s7, status: 'pending_review' } as never)
+  wrapper?.unmount()
+  const reviewPage = await open('/annotations/j1/review')
+  await reviewPage.get('.annotation-editor').trigger('keydown', { key: 'Enter', ctrlKey: true })
+  await flushPromises()
+  expect(api.reviewSample).toHaveBeenLastCalledWith('j1', 's7', 3, 2, 'approve', '')
+})
+
+it('translates edge-adjacent polygon and hole uniformly on Ctrl+D without vertex squashing', async () => {
+  const polyObj = {
+    id: 'poly-1',
+    category_id: 0,
+    bbox: null,
+    polygons: [[92, 72, 98, 72, 98, 78, 92, 78]],
+    holes: [[94, 74, 96, 74, 96, 76, 94, 76]],
+    rle: null,
+    keypoints: [],
+    rotation: 0,
+  }
+  vi.mocked(api.getJob).mockResolvedValue({ ...job, task_type: 'segmentation' } as never)
+  vi.mocked(api.getSample).mockResolvedValue({ ...sample, draft: { ...draft, objects: [polyObj] } } as never)
+
+  const page = await open('/annotations/j1/samples/s1?object=poly-1')
+  vi.useFakeTimers()
+  await page.get('.annotation-editor').trigger('keydown', { key: 'd', ctrlKey: true })
+  await page.vm.$nextTick()
+
+  const segTools = page.findComponent({ name: 'InstanceSegmentationTools' })
+  const nextDraft = segTools.props('draft') as api.Draft
+  expect(nextDraft.objects).toHaveLength(2)
+  // 原多边形贴近 100x80 右下角，Ctrl+D 应整体向左上方平移 (-12, -12)，边长保持 6x6 不变形
+  expect(nextDraft.objects[1]!.polygons[0]).toEqual([80, 60, 86, 60, 86, 66, 80, 66])
+  expect(nextDraft.objects[1]!.holes?.[0]).toEqual([82, 62, 84, 62, 84, 64, 82, 64])
+})

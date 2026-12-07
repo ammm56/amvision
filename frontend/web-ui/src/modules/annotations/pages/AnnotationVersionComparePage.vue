@@ -128,7 +128,7 @@ watch(offset, () => void load())
 </script>
 
 <template>
-  <main class="annotation-page annotation-comparison">
+  <section class="annotation-page annotation-comparison">
     <header class="ann-page-header">
       <div class="ann-page-header__left">
         <Button variant="secondary" @click="router.push(`/annotations/${encodeURIComponent(job)}/versions`)">
@@ -146,26 +146,26 @@ watch(offset, () => void load())
 
     <InlineError v-if="error" :message="error" />
 
-    <div v-if="result" class="ann-meta-bar">
-      <div class="ann-meta-item">
-        <small>{{ text('变化样本', 'Changed samples') }}</small>
+    <div v-if="result" class="ann-stats-strip">
+      <div class="ann-stats-strip__item">
         <strong>{{ result.summary.changed_samples || 0 }}</strong>
+        <span>{{ text('变化样本', 'Changed samples') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('新增对象', 'Added') }}</small>
-        <strong style="color: #0d9468">+{{ result.summary.added || 0 }}</strong>
+      <div class="ann-stats-strip__item">
+        <strong class="is-ok">+{{ result.summary.added || 0 }}</strong>
+        <span>{{ text('新增对象', 'Added') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('修改对象', 'Modified') }}</small>
-        <strong style="color: #d97706">~{{ result.summary.modified || 0 }}</strong>
+      <div class="ann-stats-strip__item">
+        <strong class="is-warn">~{{ result.summary.modified || 0 }}</strong>
+        <span>{{ text('修改对象', 'Modified') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('删除对象', 'Deleted') }}</small>
-        <strong style="color: #dc2626">-{{ result.summary.deleted || 0 }}</strong>
+      <div class="ann-stats-strip__item">
+        <strong class="is-bad">-{{ result.summary.deleted || 0 }}</strong>
+        <span>{{ text('删除对象', 'Deleted') }}</span>
       </div>
-      <div v-if="result.rules_changed" class="ann-meta-item">
-        <small>{{ text('类别与规则', 'Rules') }}</small>
+      <div v-if="result.rules_changed" class="ann-stats-strip__item">
         <strong>{{ text('已变化', 'Changed') }}</strong>
+        <span>{{ text('类别与规则', 'Rules') }}</span>
       </div>
     </div>
 
@@ -339,7 +339,7 @@ watch(offset, () => void load())
         </section>
       </div>
     </details>
-  </main>
+  </section>
 </template>
 
 <style scoped>
@@ -391,7 +391,9 @@ watch(offset, () => void load())
 }
 .comparison-image {
   display: grid;
-  min-height: 56vh;
+  min-width: 0;
+  min-height: 0;
+  height: max(56vh, 420px);
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
   background: var(--am-surface);
@@ -406,7 +408,8 @@ watch(offset, () => void load())
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   margin: 0;
-  min-height: 56vh;
+  min-width: 0;
+  min-height: 0;
   background: var(--am-surface);
 }
 .comparison-image figcaption {

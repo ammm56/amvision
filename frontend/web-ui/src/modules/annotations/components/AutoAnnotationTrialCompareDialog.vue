@@ -319,17 +319,21 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   padding: 12px;
   display: grid;
+  grid-template-rows: auto;
+  align-content: start;
   gap: 10px;
   background: var(--am-surface-muted);
 }
 .ann-compare-pane__meta {
   display: grid;
+  align-content: start;
   gap: 4px;
+  min-height: 44px;
 }
 .ann-compare-stage {
   background: #14171c;
   border-radius: 6px;
-  min-height: 240px;
+  height: 360px;
   display: grid;
   place-items: center;
   padding: 8px;
@@ -339,12 +343,12 @@ onBeforeUnmount(() => {
   position: relative;
   display: inline-block;
   max-width: 100%;
-  max-height: 400px;
+  max-height: 344px;
 }
 .ann-compare-canvas img {
   display: block;
   max-width: 100%;
-  max-height: 400px;
+  max-height: 344px;
 }
 .ann-compare-svg {
   position: absolute;
@@ -356,6 +360,9 @@ onBeforeUnmount(() => {
 .ann-compare-list {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
+  max-height: 152px;
+  overflow: auto;
   gap: 6px;
   font-size: 12px;
 }

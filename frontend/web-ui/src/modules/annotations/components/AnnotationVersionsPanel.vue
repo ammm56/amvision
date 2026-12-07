@@ -5,6 +5,8 @@ import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/app/stores/session.store'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
@@ -162,6 +164,13 @@ function publicationRoute(publication: api.PublicationReference) {
     query: { project_id: props.job.project_id },
   }
 }
+
+function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
+  if (sampleStatus === 'approved') return 'success'
+  if (sampleStatus === 'pending_review' || sampleStatus === 'draft') return 'warning'
+  if (sampleStatus === 'returned') return 'danger'
+  return 'neutral'
+}
 </script>
 
 <template>
@@ -195,72 +204,86 @@ function publicationRoute(publication: api.PublicationReference) {
     <InlineError v-if="error" :message="error" />
     <p v-if="loading && !response" class="annotation-muted" role="status">{{ text('正在读取版本…', 'Loading versions…') }}</p>
 
-    <div v-if="response?.items.length" class="ann-table-wrap">
-      <table class="ann-table" :aria-label="text('标注版本', 'Annotation versions')" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th style="width: 64px">{{ text('版本', 'Version') }}</th>
-            <th>{{ text('说明', 'Description') }}</th>
-            <th style="width: 68px">{{ text('样本数', 'Samples') }}</th>
-            <th style="width: 68px">{{ text('对象数', 'Objects') }}</th>
-            <th style="width: 68px">{{ text('已通过', 'Approved') }}</th>
-            <th style="width: 96px">{{ text('创建人', 'Created by') }}</th>
-            <th style="width: 118px">{{ text('创建时间', 'Created at') }}</th>
-            <th style="width: 124px">{{ text('输出数据集', 'Published') }}</th>
-            <th style="width: 146px">{{ text('操作', 'Actions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="version in response.items" :key="version.id" :class="{ 'is-selected': selected?.id === version.id }">
-            <td><strong>v{{ version.number }}</strong></td>
-            <td class="annotation-version-description" :title="version.description">{{ version.description || '—' }}</td>
-            <td class="ann-num">{{ version.summary?.sample_count ?? '—' }}</td>
-            <td class="ann-num">{{ version.summary?.object_count ?? '—' }}</td>
-            <td class="ann-num">{{ version.summary ? (version.summary.counts.approved ?? 0) : '—' }}</td>
-            <td :title="version.created_by"><span class="ann-ellipsis">{{ version.created_by }}</span></td>
-            <td class="ann-num" :title="formatSystemDateTime(version.created_at, 'minutes')">
-              <span class="ann-ellipsis">{{ formatSystemDateTime(version.created_at, 'minutes') }}</span>
-            </td>
-            <td>
-              <template v-if="version.latest_publication">
-                <RouterLink
-                  v-if="canOpenPublication(version.latest_publication)"
-                  class="resource-table__row-action"
-                  :title="publicationLabel(version.latest_publication)"
-                  :to="publicationRoute(version.latest_publication)"
-                >
-                  {{ publicationLabel(version.latest_publication) }}
-                </RouterLink>
-                <span v-else class="ann-ellipsis" :title="publicationLabel(version.latest_publication)">{{ publicationLabel(version.latest_publication) }}</span>
-              </template>
-              <span v-else class="annotation-muted">{{ text('未生成', 'Unpublished') }}</span>
-            </td>
-            <td class="ann-actions-cell">
-              <div class="ann-row-actions">
-                <Button size="sm" variant="ghost" class="ui-button--row-view" @click="showVersion(version)">
-                  {{ text('查看', 'View') }}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="ui-button--row-view"
-                  :disabled="!baseline || baseline === version.id"
-                  @click="compare(version)"
-                >
-                  {{ text('对比', 'Compare') }}
-                </Button>
-                <ResourceMenu
-                  v-if="allowedActions.length"
-                  :label="text('更多操作', 'More actions') + ` v${version.number}`"
-                  :items="allowedActions"
-                  @action="runAction($event, version)"
-                />
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <ResourceTable
+      v-if="response?.items.length"
+      class="ann-table-wrap ann-table ann-versions-table"
+      :label="text('标注版本', 'Annotation versions')"
+      :aria-busy="loading"
+    >
+      <colgroup>
+        <col class="col-ver" />
+        <col class="col-desc" />
+        <col class="col-num" />
+        <col class="col-num" />
+        <col class="col-num" />
+        <col class="col-author" />
+        <col class="col-time" />
+        <col class="col-pub" />
+        <col class="col-act" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>{{ text('版本', 'Version') }}</th>
+          <th>{{ text('说明', 'Description') }}</th>
+          <th>{{ text('样本数', 'Samples') }}</th>
+          <th>{{ text('对象数', 'Objects') }}</th>
+          <th>{{ text('已通过', 'Approved') }}</th>
+          <th>{{ text('创建人', 'Created by') }}</th>
+          <th>{{ text('创建时间', 'Created at') }}</th>
+          <th>{{ text('输出数据集', 'Published') }}</th>
+          <th>{{ text('操作', 'Actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="version in response.items" :key="version.id" :class="{ 'is-selected': selected?.id === version.id }">
+          <td><strong>v{{ version.number }}</strong></td>
+          <td class="annotation-version-description" :title="version.description">{{ version.description || '—' }}</td>
+          <td class="ann-num">{{ version.summary?.sample_count ?? '—' }}</td>
+          <td class="ann-num">{{ version.summary?.object_count ?? '—' }}</td>
+          <td class="ann-num">{{ version.summary ? (version.summary.counts.approved ?? 0) : '—' }}</td>
+          <td :title="version.created_by"><span class="ann-ellipsis">{{ version.created_by }}</span></td>
+          <td class="ann-num" :title="formatSystemDateTime(version.created_at, 'minutes')">
+            <span class="ann-ellipsis">{{ formatSystemDateTime(version.created_at, 'minutes') }}</span>
+          </td>
+          <td>
+            <template v-if="version.latest_publication">
+              <RouterLink
+                v-if="canOpenPublication(version.latest_publication)"
+                class="resource-table__row-action"
+                :title="publicationLabel(version.latest_publication)"
+                :to="publicationRoute(version.latest_publication)"
+              >
+                {{ publicationLabel(version.latest_publication) }}
+              </RouterLink>
+              <span v-else class="ann-ellipsis" :title="publicationLabel(version.latest_publication)">{{ publicationLabel(version.latest_publication) }}</span>
+            </template>
+            <span v-else class="annotation-muted">{{ text('未生成', 'Unpublished') }}</span>
+          </td>
+          <td class="ann-actions-cell">
+            <div class="ann-row-actions">
+              <Button size="sm" variant="ghost" class="ui-button--row-view" @click="showVersion(version)">
+                {{ text('查看', 'View') }}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="ui-button--row-view"
+                :disabled="!baseline || baseline === version.id"
+                @click="compare(version)"
+              >
+                {{ text('对比', 'Compare') }}
+              </Button>
+              <ResourceMenu
+                v-if="allowedActions.length"
+                :label="text('更多操作', 'More actions') + ` v${version.number}`"
+                :items="allowedActions"
+                @action="runAction($event, version)"
+              />
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </ResourceTable>
 
     <div v-else-if="!error && !loading" class="annotation-panel annotation-empty">
       {{ query ? text('未找到匹配的版本', 'No matching versions') : text('还没有保存标注版本', 'No annotation versions saved yet') }}
@@ -351,24 +374,22 @@ function publicationRoute(publication: api.PublicationReference) {
             </div>
           </details>
 
-          <div v-if="detail.snapshot.samples.length" class="ann-table-wrap">
-            <table class="ann-table" :aria-label="text('版本样本', 'Version samples')">
-              <thead>
-                <tr>
-                  <th>{{ text('样本', 'Sample') }}</th>
-                  <th>{{ text('状态', 'Status') }}</th>
-                  <th>{{ text('对象', 'Obj') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="sample in detail.snapshot.samples" :key="sample.id">
-                  <td style="overflow-wrap: anywhere">{{ sample.file_name }}</td>
-                  <td><span class="annotation-state" :class="sample.status">{{ status(sample.status) }}</span></td>
-                  <td class="ann-num">{{ sample.object_count }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <ResourceTable v-if="detail.snapshot.samples.length" class="ann-table-wrap ann-table" :label="text('版本样本', 'Version samples')">
+            <thead>
+              <tr>
+                <th>{{ text('样本', 'Sample') }}</th>
+                <th>{{ text('状态', 'Status') }}</th>
+                <th>{{ text('对象', 'Obj') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="sample in detail.snapshot.samples" :key="sample.id">
+                <td style="overflow-wrap: anywhere">{{ sample.file_name }}</td>
+                <td><StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" /></td>
+                <td class="ann-num">{{ sample.object_count }}</td>
+              </tr>
+            </tbody>
+          </ResourceTable>
           <p v-else class="annotation-muted">{{ text('此版本没有样本', 'This version has no samples') }}</p>
 
           <PaginationControls
@@ -462,5 +483,25 @@ function publicationRoute(publication: api.PublicationReference) {
 .ann-num {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.ann-versions-table > table {
+  min-width: 880px;
+}
+.ann-versions-table .col-ver { width: 58px; }
+.ann-versions-table .col-desc { width: auto; }
+.ann-versions-table .col-num { width: 64px; }
+.ann-versions-table .col-author { width: 92px; }
+.ann-versions-table .col-time { width: 134px; }
+.ann-versions-table .col-pub { width: 124px; }
+.ann-versions-table .col-act { width: 148px; }
+
+@media (max-width: 1200px) {
+  .ann-versions-table .col-ver { width: 56px; }
+  .ann-versions-table .col-desc { width: auto; }
+  .ann-versions-table .col-num { width: 64px; }
+  .ann-versions-table .col-author { width: 78px; }
+  .ann-versions-table .col-time { width: 134px; }
+  .ann-versions-table .col-pub { width: 112px; }
+  .ann-versions-table .col-act { width: 152px; }
 }
 </style>

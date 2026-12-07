@@ -121,11 +121,73 @@ export function uploadImages(project: string, file: File) {
   return apiRequest<{ image_batch_id: string }>('/annotations/image-batches', { method: 'POST', query: { project_id: project }, body })
 }
 
+export interface VideoExtractConfig {
+  mode: 'interval_frames' | 'target_fps'
+  frame_interval: number
+  target_fps: number
+  start_sec?: number | null
+  end_sec?: number | null
+  max_frames: number
+  dedup_enabled: boolean
+  dedup_threshold: number
+  image_format: 'jpg' | 'png'
+}
+
+export interface VideoBatchExtractResult {
+  image_batch_id: string
+  file_name: string
+  extracted_frames: number
+  skipped_duplicates: number
+  scanned_frames: number
+  fps: number
+  size: number
+  sha256: string
+}
+
+export interface VideoBatchOperation {
+  task_id: string
+  state: string
+  result: VideoBatchExtractResult | null
+  progress: { percent?: number } | null
+  error: string | null
+}
+
+export function uploadVideoBatch(project: string, file: File, config: VideoExtractConfig) {
+  const body = new FormData()
+  body.set('file', file)
+  body.set('mode', config.mode)
+  body.set('frame_interval', String(config.frame_interval))
+  body.set('target_fps', String(config.target_fps))
+  if (config.start_sec !== null && config.start_sec !== undefined) body.set('start_sec', String(config.start_sec))
+  if (config.end_sec !== null && config.end_sec !== undefined) body.set('end_sec', String(config.end_sec))
+  body.set('max_frames', String(config.max_frames))
+  body.set('dedup_enabled', config.dedup_enabled ? 'true' : 'false')
+  body.set('dedup_threshold', String(config.dedup_threshold))
+  body.set('image_format', config.image_format)
+  return apiRequest<{ task_id: string; state: string }>('/annotations/video-batches', {
+    method: 'POST',
+    query: { project_id: project },
+    body,
+  })
+}
+
+export const getVideoBatchOperation = (project: string, taskId: string) =>
+  apiRequest<VideoBatchOperation>(`/annotations/video-batches/${encodeURIComponent(taskId)}`, {
+    query: { project_id: project },
+  })
+
+export const cancelVideoBatchOperation = (project: string, taskId: string) =>
+  apiRequest<{ task_id: string; state: string }>(`/annotations/video-batches/${encodeURIComponent(taskId)}/cancel`, {
+    method: 'POST',
+    query: { project_id: project },
+  })
+
 export interface AnnotationHandoffItem {
   handoff_id: string
   version_id: string
   version_number: number
   sample_count: number
+  format?: string
   created_at: string
   created_by: string
 }
@@ -140,6 +202,8 @@ export interface HandoffPreviewRow {
   added?: number
   removed?: number
   modified?: number
+  changed_pixels?: number
+  changed_ratio?: number
 }
 
 export interface HandoffPreviewResponse {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle2, Plus, Trash2 } from '@lucide/vue'
+import { ArrowLeft, CheckCircle2, Film, Plus, Trash2 } from '@lucide/vue'
+import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
@@ -19,13 +20,17 @@ import {
   type DatasetVersion,
 } from '@/modules/datasets/services/dataset-workspace.service'
 import {
+  cancelVideoBatchOperation,
   createJob,
   getAnnotationCapabilities,
+  getVideoBatchOperation,
   listImageBatches,
   uploadImages,
+  uploadVideoBatch,
   type AnnotationType,
   type ImageBatch,
   type Rules,
+  type VideoBatchExtractResult,
 } from '../services/annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import '../annotations.css'
@@ -132,7 +137,7 @@ const poseRulesReady = computed(() => {
 
 const subset = ref(false)
 const sampleIds = ref<string[]>([])
-const batchMode = ref<'upload' | 'existing'>('upload')
+const batchMode = ref<'upload' | 'video' | 'existing'>('upload')
 const existingId = ref('')
 const batchPage = ref<ImageBatch[]>([])
 const batchOffset = ref(0)
@@ -141,6 +146,24 @@ const batchLoading = ref(false)
 const batchError = ref('')
 const batchRetry = ref(0)
 const existingBatch = computed(() => batchPage.value.find(item => item.id === existingId.value))
+
+const videoFile = ref<File | null>(null)
+const videoExtractMode = ref<'interval_frames' | 'target_fps'>('interval_frames')
+const videoFrameInterval = ref(15)
+const videoTargetFps = ref(1)
+const videoStartSec = ref('')
+const videoEndSec = ref('')
+const videoMaxFrames = ref(300)
+const videoDedupEnabled = ref(true)
+const videoDedupThreshold = ref(4)
+const videoImageFormat = ref<'jpg' | 'png'>('jpg')
+const videoTaskId = ref('')
+const videoProgress = ref<number | null>(null)
+const videoBusy = ref(false)
+const videoError = ref('')
+const videoResult = ref<VideoBatchExtractResult | null>(null)
+let videoPollTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
 
 watch([source, batchMode, () => projects.selectedProjectId, batchOffset, batchRetry], async (_, __, invalidate) => {
   const abort = new AbortController()
@@ -178,7 +201,9 @@ const sourceReady = computed(
     (source.value === 'image_batch'
       ? batchMode.value === 'existing'
         ? !!existingBatch.value
-        : !!file.value
+        : batchMode.value === 'video'
+          ? !!videoResult.value?.image_batch_id && !videoBusy.value
+          : !!file.value
       : !!selectedVersion.value?.sample_count && (!subset.value || sampleIds.value.length > 0)),
 )
 
@@ -212,6 +237,13 @@ watch(
     batchId.value = ''
     batchMode.value = 'upload'
     batchOffset.value = 0
+    clearTimeout(videoPollTimer)
+    videoFile.value = null
+    videoTaskId.value = ''
+    videoProgress.value = null
+    videoBusy.value = false
+    videoError.value = ''
+    videoResult.value = null
     busy.value = false
     selected.value = ''
     source.value = session.hasScopes(['datasets:read']) ? 'dataset_version_snapshot' : 'image_batch'
@@ -280,6 +312,103 @@ function handleFileUpdate(next: File | File[] | null) {
   batchId.value = ''
 }
 
+function handleVideoFileUpdate(next: File | File[] | null) {
+  videoFile.value = Array.isArray(next) ? next[0] ?? null : next
+  videoResult.value = null
+  videoError.value = ''
+}
+
+async function startVideoExtraction() {
+  const project = projects.selectedProjectId
+  if (!project || !videoFile.value || videoBusy.value) return
+  const parsedStart = videoStartSec.value.trim() ? Number(videoStartSec.value) : null
+  const parsedEnd = videoEndSec.value.trim() ? Number(videoEndSec.value) : null
+  if (parsedStart !== null && (!Number.isFinite(parsedStart) || parsedStart < 0)) {
+    videoError.value = text('开始秒数无效', 'Invalid start time')
+    return
+  }
+  if (parsedEnd !== null && (!Number.isFinite(parsedEnd) || parsedEnd <= 0 || (parsedStart !== null && parsedEnd <= parsedStart))) {
+    videoError.value = text('结束秒数必须大于开始秒数', 'End time must be greater than start time')
+    return
+  }
+
+  const clampedMaxFrames = Math.min(2000, Math.max(1, Math.round(Number(videoMaxFrames.value) || 300)))
+  videoMaxFrames.value = clampedMaxFrames
+  videoBusy.value = true
+  videoError.value = ''
+  videoResult.value = null
+  videoProgress.value = 0
+  clearTimeout(videoPollTimer)
+  const ticket = epoch
+
+  try {
+    const submitted = await uploadVideoBatch(project, videoFile.value, {
+      mode: videoExtractMode.value,
+      frame_interval: Math.max(1, Math.round(Number(videoFrameInterval.value) || 15)),
+      target_fps: Math.max(0.1, Math.min(60, Number(videoTargetFps.value) || 1)),
+      start_sec: parsedStart,
+      end_sec: parsedEnd,
+      max_frames: clampedMaxFrames,
+      dedup_enabled: videoDedupEnabled.value,
+      dedup_threshold: Math.max(0.5, Math.min(50, Number(videoDedupThreshold.value) || 4)),
+      image_format: videoImageFormat.value,
+    })
+    if (disposed || ticket !== epoch) return
+    videoTaskId.value = submitted.task_id
+    const poll = async () => {
+      if (disposed || ticket !== epoch || !videoTaskId.value) return
+      try {
+        const op = await getVideoBatchOperation(project, submitted.task_id)
+        if (disposed || ticket !== epoch) return
+        if (typeof op.progress?.percent === 'number') {
+          videoProgress.value = op.progress.percent
+        }
+        if (['queued', 'running', 'paused'].includes(op.state)) {
+          videoPollTimer = setTimeout(() => void poll(), 700)
+          return
+        }
+        videoBusy.value = false
+        videoTaskId.value = ''
+        if (op.state === 'succeeded' && op.result) {
+          videoProgress.value = 100
+          videoResult.value = op.result
+          feedback.success(text(`已从视频抽取 ${op.result.extracted_frames} 帧图片`, `Extracted ${op.result.extracted_frames} frames`))
+        } else if (op.state === 'cancelled') {
+          videoError.value = text('视频抽帧已取消', 'Video extraction cancelled')
+        } else {
+          videoError.value = op.error || text('视频抽帧失败', 'Video extraction failed')
+        }
+      } catch (cause) {
+        if (disposed || ticket !== epoch) return
+        videoBusy.value = false
+        videoTaskId.value = ''
+        videoError.value = (cause as Error).message
+      }
+    }
+    void poll()
+  } catch (cause) {
+    if (ticket === epoch) {
+      videoBusy.value = false
+      videoError.value = (cause as Error).message
+    }
+  }
+}
+
+async function cancelVideoExtraction() {
+  const project = projects.selectedProjectId
+  if (!project || !videoTaskId.value) return
+  try {
+    await cancelVideoBatchOperation(project, videoTaskId.value)
+  } catch (cause) {
+    videoError.value = (cause as Error).message
+  }
+}
+
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(videoPollTimer)
+})
+
 const palette = ['#3385ff', '#f59e0b', '#10b981', '#c262ec', '#ef4444', '#06b6d4']
 
 async function next() {
@@ -323,7 +452,12 @@ async function next() {
       }
       configuredVersion = v.dataset_version_id
     } else if (step.value === 1 && source.value === 'image_batch' && !name.value.trim()) {
-      const base = (batchMode.value === 'existing' ? existingBatch.value?.file_name : file.value?.name) || ''
+      const base =
+        batchMode.value === 'existing'
+          ? existingBatch.value?.file_name
+          : batchMode.value === 'video'
+            ? videoResult.value?.file_name
+            : file.value?.name
       if (base) name.value = base.replace(/\.zip$/i, '')
     }
     step.value++
@@ -375,7 +509,13 @@ async function create() {
       expected_content_revision:
         source.value === 'dataset_version_snapshot' ? String(selectedVersion.value?.metadata.content_revision ?? '') : null,
       image_batch_id:
-        source.value === 'image_batch' ? (batchMode.value === 'existing' ? existingId.value : batchId.value) : null,
+        source.value === 'image_batch'
+          ? batchMode.value === 'existing'
+            ? existingId.value
+            : batchMode.value === 'video'
+              ? (videoResult.value?.image_batch_id ?? '')
+              : batchId.value
+          : null,
       copy_annotations: source.value === 'dataset_version_snapshot' && compatible.value && copy.value,
       sample_ids: source.value === 'dataset_version_snapshot' && subset.value ? sampleIds.value : [],
       rules: {
@@ -407,7 +547,7 @@ async function create() {
 </script>
 
 <template>
-  <main class="annotation-page ann-create-page">
+  <section class="annotation-page ann-create-page">
     <header class="ann-page-header">
       <div class="ann-page-header__left">
         <Button variant="secondary" @click="router.push(backPath)">
@@ -552,9 +692,11 @@ async function create() {
             <span class="ann-field-heading">{{ text('图片批次方式', 'Image batch mode') }}</span>
             <Select
               v-model="batchMode"
+              :disabled="videoBusy || busy"
               :aria-label="text('图片批次来源', 'Image batch source')"
               :options="[
                 { value: 'upload', label: text('上传新图片 ZIP', 'Upload new ZIP') },
+                { value: 'video', label: text('从视频抽帧', 'Extract frames from video') },
                 { value: 'existing', label: text('使用已有图片批次', 'Reuse existing image batch') },
               ]"
             />
@@ -574,6 +716,120 @@ async function create() {
                 <span class="ann-check-pill">
                   <CheckCircle2 :size="14" aria-hidden="true" />
                   {{ file.name }} · {{ text('格式检查通过，创建时自动上传', 'Ready to upload & extract on create') }}
+                </span>
+              </div>
+            </template>
+
+            <template v-else-if="batchMode === 'video'">
+              <FilePicker
+                :model-value="videoFile"
+                :label="text('选择或拖拽现场视频文件', 'Choose or drop site video')"
+                :description="text('支持 .mp4 / .avi / .mov / .mkv / .webm，后台自动抽帧并生成受管图片批次。', 'Supports .mp4 / .avi / .mov / .mkv / .webm; frames are extracted cleanly into a managed batch.')"
+                accept=".mp4,.avi,.mov,.mkv,.webm"
+                icon="upload"
+                show-clear
+                :disabled="videoBusy || busy"
+                @update:model-value="handleVideoFileUpdate"
+              />
+
+              <div class="ann-video-grid">
+                <div class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('采样方式', 'Sampling mode') }}</span>
+                  <Select
+                    v-model="videoExtractMode"
+                    floating
+                    :disabled="videoBusy || busy"
+                    :aria-label="text('采样方式', 'Sampling mode')"
+                    :options="[
+                      { value: 'interval_frames', label: text('按固定帧间隔抽取', 'Every N frames') },
+                      { value: 'target_fps', label: text('按目标 FPS 抽取', 'Target FPS') },
+                    ]"
+                  />
+                </div>
+                <label v-if="videoExtractMode === 'interval_frames'" class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('帧间隔 (每 N 帧取 1 帧)', 'Frame interval') }}</span>
+                  <input v-model.number="videoFrameInterval" type="number" min="1" max="10000" :disabled="videoBusy || busy" />
+                </label>
+                <label v-else class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('目标每秒帧数 (FPS)', 'Target FPS') }}</span>
+                  <input v-model.number="videoTargetFps" type="number" min="0.1" max="60" step="0.5" :disabled="videoBusy || busy" />
+                </label>
+                <label class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('最大抽帧上限 (默认 300，上限 2000)', 'Max frames (1–2000)') }}</span>
+                  <input v-model.number="videoMaxFrames" type="number" min="1" max="2000" :disabled="videoBusy || busy" />
+                </label>
+                <div class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('输出图片格式', 'Image format') }}</span>
+                  <Select
+                    v-model="videoImageFormat"
+                    floating
+                    :disabled="videoBusy || busy"
+                    :aria-label="text('输出图片格式', 'Image format')"
+                    :options="[
+                      { value: 'jpg', label: 'JPG' },
+                      { value: 'png', label: 'PNG' },
+                    ]"
+                  />
+                </div>
+                <label class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('起始秒数 (可选)', 'Start sec (optional)') }}</span>
+                  <input v-model="videoStartSec" type="number" min="0" step="0.5" :disabled="videoBusy || busy" :placeholder="text('从头开始', '0')" />
+                </label>
+                <label class="ann-drawer-field">
+                  <span class="ann-drawer-field__label">{{ text('结束秒数 (可选)', 'End sec (optional)') }}</span>
+                  <input v-model="videoEndSec" type="number" min="0" step="0.5" :disabled="videoBusy || busy" :placeholder="text('直到末尾', 'End')" />
+                </label>
+              </div>
+
+              <div class="ann-video-dedup-row">
+                <label class="ann-inline-check">
+                  <input v-model="videoDedupEnabled" type="checkbox" :disabled="videoBusy || busy" />
+                  <span>{{ text('启用近似帧去重 (默认开启，跳过静止重复画面)', 'Deduplicate near-identical frames') }}</span>
+                </label>
+                <label v-if="videoDedupEnabled" class="ann-video-threshold">
+                  <span>{{ text('去重灵敏度阈值', 'Diff threshold') }}</span>
+                  <input v-model.number="videoDedupThreshold" type="number" min="0.5" max="50" step="0.5" :disabled="videoBusy || busy" />
+                </label>
+              </div>
+
+              <div class="ann-row-actions">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  :disabled="!videoFile || videoBusy || busy"
+                  :loading="videoBusy"
+                  @click="startVideoExtraction"
+                >
+                  <Film :size="14" />
+                  {{ videoResult ? text('重新抽帧', 'Re-extract frames') : text('开始抽帧', 'Extract frames') }}
+                </Button>
+                <Button
+                  v-if="videoBusy && videoTaskId"
+                  size="sm"
+                  variant="secondary"
+                  @click="cancelVideoExtraction"
+                >
+                  {{ text('取消抽帧', 'Cancel') }}
+                </Button>
+              </div>
+
+              <div v-if="videoBusy" class="ann-video-progress">
+                <TaskProgress
+                  :percent="videoProgress"
+                  :indeterminate="videoProgress === null"
+                  :label="text('后台正在抽取视频帧并打包受管批次…', 'Extracting frames in background…')"
+                />
+              </div>
+
+              <InlineError v-if="videoError" :message="videoError" />
+
+              <div v-if="videoResult" class="ann-check-pills">
+                <span class="ann-check-pill is-ok">
+                  <CheckCircle2 :size="14" aria-hidden="true" />
+                  {{ videoResult.file_name }} · {{ text(`已抽取 ${videoResult.extracted_frames} 帧`, `Extracted ${videoResult.extracted_frames} frames`) }}
+                  <template v-if="videoResult.skipped_duplicates">
+                    · {{ text(`已跳过重复帧 ${videoResult.skipped_duplicates} 张`, `Skipped ${videoResult.skipped_duplicates} duplicate(s)`) }}
+                  </template>
                 </span>
               </div>
             </template>
@@ -758,7 +1014,9 @@ async function create() {
                   source === 'image_batch'
                     ? batchMode === 'existing'
                       ? existingBatch?.file_name
-                      : file?.name
+                      : batchMode === 'video'
+                        ? videoResult?.file_name
+                        : file?.name
                     : `${selectedVersion?.dataset_id} v${selectedVersion?.version_number}`
                 }}
               </strong>
@@ -807,7 +1065,7 @@ async function create() {
         </Button>
       </WizardFooter>
     </section>
-  </main>
+  </section>
 </template>
 
 <style scoped>
@@ -875,5 +1133,32 @@ async function create() {
   border-radius: 6px;
   background: var(--am-surface-soft);
   font-size: 13px;
+}
+.ann-video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+.ann-video-dedup-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.ann-video-threshold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--am-text);
+}
+.ann-video-threshold input {
+  width: 84px;
+}
+.ann-video-progress {
+  padding: 8px 12px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
 }
 </style>

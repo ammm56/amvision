@@ -126,6 +126,7 @@ const supportsPoint = props.taskType === 'pose'
       type="button"
       class="ann-rail-btn"
       :class="{ 'is-active': showCrosshair }"
+      :aria-pressed="Boolean(showCrosshair)"
       :title="text('十字辅助线 (X)', 'Crosshair guides (X)')"
       :aria-label="text('十字辅助线', 'Crosshair guides')"
       @click="emit('toggleCrosshair')"

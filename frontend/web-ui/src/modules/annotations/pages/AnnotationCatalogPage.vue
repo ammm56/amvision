@@ -9,7 +9,6 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Tags,
   Trash2,
 } from '@lucide/vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
@@ -21,6 +20,8 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
@@ -210,11 +211,11 @@ function approvedPercent(job: AnnotationJob) {
   return Math.round(((job.counts.approved ?? 0) / totalSamples) * 100)
 }
 
-function statusTone(jobState: string) {
-  if (jobState === 'available') return 'is-ok'
-  if (jobState === 'preparing') return 'is-info'
-  if (jobState.startsWith('preparation_')) return 'is-bad'
-  return 'is-neutral'
+function statusTone(jobState: string): StatusBadgeTone {
+  if (jobState === 'available') return 'success'
+  if (jobState === 'preparing') return 'info'
+  if (jobState.startsWith('preparation_')) return 'danger'
+  return 'neutral'
 }
 
 function sourceLabel(job: AnnotationJob) {
@@ -398,166 +399,166 @@ async function confirmDelete() {
     </EmptyState>
 
     <div v-else-if="rows.length" class="paged-list">
-      <div class="ann-table-wrap paginated-table">
-        <table class="ann-table ann-catalog-table" :aria-label="text('标注作业', 'Annotation jobs')" :aria-busy="loading">
-          <colgroup>
-            <col class="col-expand" />
-            <col class="col-name" />
-            <col class="col-type" />
-            <col class="col-source" />
-            <col class="col-pending" />
-            <col class="col-review" />
-            <col class="col-approved" />
-            <col class="col-progress" />
-            <col class="col-date" />
-            <col class="col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th :aria-label="text('展开明细', 'Expand details')" />
-              <th>{{ text('作业名称', 'Job') }}</th>
-              <th>{{ text('类型', 'Type') }}</th>
-              <th>{{ text('来源', 'Source') }}</th>
-              <th class="ann-th-pending">
-                <span class="ann-th-with-help">
-                  <span>{{ text('待标注', 'Pending') }}</span>
-                  <AnnotationHelp
-                    :label="text('待标注统计说明', 'Pending breakdown info')"
-                    :content="text('待标注包含：未标注、草稿与退回三类样本。点击行首箭头可展开明细。', 'Pending includes unannotated, draft, and returned samples. Expand row for details.')"
+      <ResourceTable
+        class="ann-table-wrap ann-table ann-catalog-table paginated-table"
+        :label="text('标注作业', 'Annotation jobs')"
+        :aria-busy="loading"
+      >
+        <colgroup>
+          <col class="col-expand" />
+          <col class="col-name" />
+          <col class="col-type" />
+          <col class="col-source" />
+          <col class="col-pending" />
+          <col class="col-review" />
+          <col class="col-approved" />
+          <col class="col-progress" />
+          <col class="col-date" />
+          <col class="col-actions" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th :aria-label="text('展开明细', 'Expand details')" />
+            <th>{{ text('作业名称', 'Job') }}</th>
+            <th>{{ text('类型', 'Type') }}</th>
+            <th>{{ text('来源', 'Source') }}</th>
+            <th class="ann-th-pending">
+              <span class="ann-th-with-help">
+                <span>{{ text('待标注', 'Pending') }}</span>
+                <AnnotationHelp
+                  :label="text('待标注统计说明', 'Pending breakdown info')"
+                  :content="text('待标注包含：未标注、草稿与退回三类样本。点击行首箭头可展开明细。', 'Pending includes unannotated, draft, and returned samples. Expand row for details.')"
+                />
+              </span>
+            </th>
+            <th>{{ text('待复核', 'Review') }}</th>
+            <th>{{ text('已通过', 'Approved') }}</th>
+            <th>{{ text('进度', 'Progress') }}</th>
+            <th>{{ text('更新时间', 'Updated') }}</th>
+            <th>{{ text('操作', 'Actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="job in rows" :key="job.id">
+            <tr
+              class="is-clickable"
+              :class="{ 'is-selected': selectedId === job.id }"
+              @click="selectedId = job.id"
+            >
+              <td>
+                <button
+                  type="button"
+                  class="ann-expand-btn"
+                  :aria-expanded="expanded === job.id"
+                  :aria-label="text('样本统计', 'Sample breakdown') + ' ' + job.name"
+                  @click.stop="expanded = expanded === job.id ? '' : job.id"
+                >
+                  <component :is="expanded === job.id ? ChevronDown : ChevronRight" :size="16" />
+                </button>
+              </td>
+              <td :title="job.name">
+                <button
+                  type="button"
+                  class="resource-table__row-action"
+                  :title="job.name"
+                  @click.stop="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
+                >
+                  <strong>{{ job.name }}</strong>
+                </button>
+                <div class="ann-job-sub">
+                  <span>{{ totalCount(job) }} {{ text('张', 'images') }}</span>
+                  <StatusBadge class="ann-badge-clean" with-dot :tone="statusTone(job.state)" :label="status(job.state)" />
+                </div>
+              </td>
+              <td>
+                <span class="ann-type-pill">{{ typeName(job.task_type) }}</span>
+              </td>
+              <td :title="sourceLabel(job)">
+                <span class="ann-ellipsis">{{ sourceLabel(job) }}</span>
+              </td>
+              <td class="ann-num">{{ pendingCount(job) }}</td>
+              <td class="ann-num">
+                <span>{{ job.counts.pending_review ?? 0 }}</span>
+              </td>
+              <td class="ann-num">{{ job.counts.approved ?? 0 }}</td>
+              <td>
+                <div class="ann-progress-cell">
+                  <div class="ann-progress-bar">
+                    <div class="ann-progress-bar__fill" :style="{ width: `${approvedPercent(job)}%` }" />
+                  </div>
+                  <span class="annotation-muted">{{ approvedPercent(job) }}%</span>
+                </div>
+              </td>
+              <td class="ann-num" :title="formatSystemDateTime(job.updated_at, 'minutes')">
+                <span class="ann-ellipsis">{{ formatSystemDateTime(job.updated_at, 'minutes') }}</span>
+              </td>
+              <td class="ann-actions-cell" @click.stop>
+                <div class="ann-row-actions">
+                  <Button
+                    v-if="job.state === 'available' && canWrite"
+                    size="sm"
+                    variant="ghost"
+                    class="ui-button--row-view"
+                    :loading="opening === job.id"
+                    @click="resume(job)"
+                  >
+                    {{ text('继续标注', 'Continue') }}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="ui-button--row-view"
+                    @click="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
+                  >
+                    {{ text('查看', 'View') }}
+                  </Button>
+                  <Button
+                    v-if="(job.counts.pending_review ?? 0) > 0 && session.hasScopes(['annotations:review'])"
+                    size="sm"
+                    variant="ghost"
+                    class="ui-button--row-view"
+                    @click="router.push(`/annotations/${encodeURIComponent(job.id)}/review`)"
+                  >
+                    {{ text('复核', 'Review') }}
+                  </Button>
+                  <ResourceMenu
+                    v-if="menuItems(job).length"
+                    :label="text('更多操作', 'More actions') + ' ' + job.name"
+                    :items="menuItems(job)"
+                    @action="handleRowAction($event, job)"
                   />
-                </span>
-              </th>
-              <th>{{ text('待复核', 'Review') }}</th>
-              <th>{{ text('已通过', 'Approved') }}</th>
-              <th>{{ text('进度', 'Progress') }}</th>
-              <th>{{ text('更新时间', 'Updated') }}</th>
-              <th>{{ text('操作', 'Actions') }}</th>
+                </div>
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            <template v-for="job in rows" :key="job.id">
-              <tr
-                :class="{ 'is-selected': selectedId === job.id }"
-                @click="selectedId = job.id"
-              >
-                <td>
-                  <button
-                    type="button"
-                    class="ann-expand-btn"
-                    :aria-expanded="expanded === job.id"
-                    :aria-label="text('样本统计', 'Sample breakdown') + ' ' + job.name"
-                    @click.stop="expanded = expanded === job.id ? '' : job.id"
-                  >
-                    <component :is="expanded === job.id ? ChevronDown : ChevronRight" :size="16" />
-                  </button>
-                </td>
-                <td :title="job.name">
-                  <button
-                    type="button"
-                    class="resource-table__row-action"
-                    :title="job.name"
-                    @click.stop="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
-                  >
-                    <strong>{{ job.name }}</strong>
-                  </button>
-                  <div class="ann-job-sub">
-                    <span>{{ totalCount(job) }} {{ text('张', 'images') }}</span>
-                    <span class="ann-status-pill" :class="statusTone(job.state)">
-                      <i class="ann-dot" aria-hidden="true" />
-                      {{ status(job.state) }}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <span class="ann-type-pill">{{ typeName(job.task_type) }}</span>
-                </td>
-                <td :title="sourceLabel(job)">
-                  <span class="ann-ellipsis">{{ sourceLabel(job) }}</span>
-                </td>
-                <td class="ann-num">{{ pendingCount(job) }}</td>
-                <td class="ann-num">
-                  <span>{{ job.counts.pending_review ?? 0 }}</span>
-                </td>
-                <td class="ann-num">{{ job.counts.approved ?? 0 }}</td>
-                <td>
-                  <div class="ann-progress-cell">
-                    <div class="ann-progress-bar">
-                      <div class="ann-progress-bar__fill" :style="{ width: `${approvedPercent(job)}%` }" />
-                    </div>
-                    <span class="annotation-muted">{{ approvedPercent(job) }}%</span>
-                  </div>
-                </td>
-                <td class="ann-num" :title="formatSystemDateTime(job.updated_at, 'minutes')">
-                  <span class="ann-ellipsis">{{ formatSystemDateTime(job.updated_at, 'minutes') }}</span>
-                </td>
-                <td class="ann-actions-cell" @click.stop>
-                  <div class="ann-row-actions">
-                    <Button
-                      v-if="job.state === 'available' && canWrite"
-                      size="sm"
-                      variant="ghost"
-                      class="ui-button--row-view"
-                      :loading="opening === job.id"
-                      @click="resume(job)"
-                    >
-                      {{ text('继续标注', 'Continue') }}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      class="ui-button--row-view"
-                      @click="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
-                    >
-                      {{ text('查看', 'View') }}
-                    </Button>
-                    <Button
-                      v-if="(job.counts.pending_review ?? 0) > 0 && session.hasScopes(['annotations:review'])"
-                      size="sm"
-                      variant="ghost"
-                      class="ui-button--row-view"
-                      @click="router.push(`/annotations/${encodeURIComponent(job.id)}/review`)"
-                    >
-                      {{ text('复核', 'Review') }}
-                    </Button>
-                    <ResourceMenu
-                      v-if="menuItems(job).length"
-                      :label="text('更多操作', 'More actions') + ' ' + job.name"
-                      :items="menuItems(job)"
-                      @action="handleRowAction($event, job)"
-                    />
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="expanded === job.id" class="ann-expand-row">
-                <td colspan="10">
-                  <div class="ann-expand-strip">
-                    <span class="ann-expand-strip__item">
-                      {{ text('待标注明细：未标注', 'Pending breakdown: Unannotated') }}
-                      <strong>{{ job.counts.unannotated ?? 0 }}</strong>
-                    </span>
-                    <span class="ann-expand-strip__item">
-                      {{ text('草稿', 'Draft') }} <strong>{{ job.counts.draft ?? 0 }}</strong>
-                    </span>
-                    <span class="ann-expand-strip__item">
-                      {{ text('已退回', 'Returned') }} <strong>{{ job.counts.returned ?? 0 }}</strong>
-                    </span>
-                    <span class="ann-expand-strip__item">
-                      {{ text('已跳过', 'Skipped') }} <strong>{{ job.counts.skipped ?? 0 }}</strong>
-                    </span>
-                    <span class="ann-expand-strip__item">
-                      {{ text('作业总数', 'Total samples') }} <strong>{{ totalCount(job) }}</strong>
-                    </span>
-                    <span class="ann-expand-strip__item">
-                      {{ text('已通过中无目标', 'Approved negatives') }}
-                      <strong>{{ job.approved_negative_count ?? 0 }}</strong>
-                    </span>
-                  </div>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
+            <tr v-if="expanded === job.id" class="ann-expand-row">
+              <td colspan="10">
+                <div class="ann-expand-strip">
+                  <span class="ann-expand-strip__item">
+                    {{ text('待标注明细：未标注', 'Pending breakdown: Unannotated') }}
+                    <strong>{{ job.counts.unannotated ?? 0 }}</strong>
+                  </span>
+                  <span class="ann-expand-strip__item">
+                    {{ text('草稿', 'Draft') }} <strong>{{ job.counts.draft ?? 0 }}</strong>
+                  </span>
+                  <span class="ann-expand-strip__item">
+                    {{ text('已退回', 'Returned') }} <strong>{{ job.counts.returned ?? 0 }}</strong>
+                  </span>
+                  <span class="ann-expand-strip__item">
+                    {{ text('已跳过', 'Skipped') }} <strong>{{ job.counts.skipped ?? 0 }}</strong>
+                  </span>
+                  <span class="ann-expand-strip__item">
+                    {{ text('作业总数', 'Total samples') }} <strong>{{ totalCount(job) }}</strong>
+                  </span>
+                  <span class="ann-expand-strip__item">
+                    {{ text('已通过中无目标', 'Approved negatives') }}
+                    <strong>{{ job.approved_negative_count ?? 0 }}</strong>
+                  </span>
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </ResourceTable>
 
       <PaginationControls
         :offset="offset"
@@ -573,39 +574,31 @@ async function confirmDelete() {
       />
     </div>
 
-    <div v-else class="annotation-panel annotation-empty" role="status">
-      <Tags :size="40" aria-hidden="true" />
-      <strong style="font-size: 15px; color: var(--am-text-strong)">
-        {{ filtered ? text('未找到匹配的标注作业', 'No matching jobs') : text('暂无标注作业', 'No annotation jobs') }}
-      </strong>
-      <span v-if="filtered">
-        {{ text('请尝试调整搜索词或状态筛选条件。', 'Try clearing or adjusting your filters.') }}
-      </span>
-      <span v-else>
-        {{ text('可以从已有数据集版本或未标注图片包创建新的标注作业。', 'Start from a dataset version or an unannotated image ZIP.') }}
-      </span>
-      <div class="annotation-toolbar">
-        <Button v-if="filtered" variant="secondary" @click="clearFilters">
-          {{ text('清空筛选', 'Clear filters') }}
-        </Button>
-        <Button
-          v-if="!filtered && canWrite"
-          variant="primary"
-          :disabled="!projects.selectedProjectId"
-          @click="router.push('/annotations/new')"
-        >
-          <Plus :size="15" />
-          {{ text('新建标注作业', 'New annotation job') }}
-        </Button>
-        <Button
-          v-if="!filtered && session.hasScopes(['datasets:read'])"
-          variant="ghost"
-          @click="router.push('/datasets')"
-        >
-          {{ text('查看数据集 >', 'View datasets >') }}
-        </Button>
-      </div>
-    </div>
+    <EmptyState
+      v-else
+      :title="filtered ? text('未找到匹配的标注作业', 'No matching jobs') : text('暂无标注作业', 'No annotation jobs')"
+      :description="filtered ? text('请尝试调整搜索词或状态筛选条件。', 'Try clearing or adjusting your filters.') : text('可以从已有数据集版本或未标注图片包创建新的标注作业。', 'Start from a dataset version or an unannotated image ZIP.')"
+    >
+      <Button v-if="filtered" variant="secondary" @click="clearFilters">
+        {{ text('清空筛选', 'Clear filters') }}
+      </Button>
+      <Button
+        v-if="!filtered && canWrite"
+        variant="primary"
+        :disabled="!projects.selectedProjectId"
+        @click="router.push('/annotations/new')"
+      >
+        <Plus :size="15" />
+        {{ text('新建标注作业', 'New annotation job') }}
+      </Button>
+      <Button
+        v-if="!filtered && session.hasScopes(['datasets:read'])"
+        variant="ghost"
+        @click="router.push('/datasets')"
+      >
+        {{ text('查看数据集 >', 'View datasets >') }}
+      </Button>
+    </EmptyState>
 
     <SideDrawer
       :open="!!editTarget"
@@ -745,14 +738,14 @@ async function confirmDelete() {
 @media (max-width: 1200px) {
   .ann-catalog-table .col-expand { width: 26px; }
   .ann-catalog-table .col-name { width: auto; }
-  .ann-catalog-table .col-type { width: 84px; }
-  .ann-catalog-table .col-source { width: 64px; }
-  .ann-catalog-table .col-pending { width: 84px; }
-  .ann-catalog-table .col-review { width: 52px; }
-  .ann-catalog-table .col-approved { width: 52px; }
-  .ann-catalog-table .col-progress { width: 42px; }
-  .ann-catalog-table .col-date { width: 96px; }
-  .ann-catalog-table .col-actions { width: 148px; }
+  .ann-catalog-table .col-type { width: 76px; }
+  .ann-catalog-table .col-source { width: 90px; }
+  .ann-catalog-table .col-pending { width: 76px; }
+  .ann-catalog-table .col-review { width: 56px; }
+  .ann-catalog-table .col-approved { width: 56px; }
+  .ann-catalog-table .col-progress { width: 58px; }
+  .ann-catalog-table .col-date { width: 130px; }
+  .ann-catalog-table .col-actions { width: 158px; }
 
   .ann-catalog-table .ann-row-actions :deep(.ui-button) {
     padding-inline: 5px;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Hand, MousePointer2, Pentagon } from '@lucide/vue'
+import { Copy, Crosshair, Hand, MousePointer2, Pentagon } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -11,11 +11,26 @@ import { getImage, type AnnotationObject, type AnnotationSample, type Category, 
 
 type Point = [number, number]
 type Tool = 'select' | 'polygon' | 'pan'
-const props = defineProps<{
-  job: string; sample: AnnotationSample; draft: Draft; categories: Category[]
-  selected: string | null; readonly: boolean; required: boolean
-}>()
-const emit = defineEmits<{ change: [draft: Draft]; select: [objectId: string | null]; scale: [value: number] }>()
+const props = withDefaults(
+  defineProps<{
+    job: string
+    sample: AnnotationSample
+    draft: Draft
+    categories: Category[]
+    selected: string | null
+    readonly: boolean
+    required: boolean
+    showCrosshair?: boolean
+    lockedIds?: string[]
+    hiddenIds?: string[]
+  }>(),
+  {
+    showCrosshair: false,
+    lockedIds: () => [],
+    hiddenIds: () => [],
+  },
+)
+const emit = defineEmits<{ change: [draft: Draft]; select: [objectId: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: [] }>()
 const { text } = useAnnotationText()
 const viewportRef = ref<HTMLElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null)
 const viewport = useImageViewerViewport({ viewportRef, imageWidth: computed(() => props.sample.width), imageHeight: computed(() => props.sample.height) })
@@ -23,6 +38,9 @@ const image = ref<HTMLImageElement | null>(null)
 const tool = ref<Tool>('select'), polygon = ref<Point[]>([]), opacity = ref(50)
 const confirmNormal = ref(false), imageError = ref(''), polygonError = ref('')
 const editable = computed(() => !props.readonly && props.draft.disposition !== 'skipped')
+const lockedSet = computed(() => new Set(props.lockedIds ?? []))
+const hiddenSet = computed(() => new Set(props.hiddenIds ?? []))
+const hoverPoint = ref<Point | null>(null)
 const options = computed(() => props.categories.filter(category => category.enabled).map(category => ({ value: category.id, label: category.name })))
 const category = ref(0)
 const rleCache = new WeakMap<AnnotationObject, HTMLCanvasElement>()
@@ -54,7 +72,7 @@ watch(() => [props.job, props.sample.id], async (_, _old, onCleanup) => {
   }
 }, { immediate: true })
 
-watch([() => props.draft, () => props.selected, opacity, polygon, viewport.scale, viewport.offsetX, viewport.offsetY, viewport.viewportWidth, viewport.viewportHeight], () => {
+watch([() => props.draft, () => props.selected, () => props.lockedIds, () => props.hiddenIds, () => props.showCrosshair, hoverPoint, opacity, polygon, viewport.scale, viewport.offsetX, viewport.offsetY, viewport.viewportWidth, viewport.viewportHeight], () => {
   paint()
   emit('scale', viewport.scale.value)
 }, { flush: 'post' })
@@ -135,7 +153,7 @@ function pointerDown(event: PointerEvent) {
     return
   }
   const active = props.draft.objects.find(object => object.id === props.selected)
-  if (active && editable.value) {
+  if (active && editable.value && !lockedSet.value.has(active.id)) {
     for (const [ring, coordinates] of active.polygons.entries()) {
       for (let i = 0; i < coordinates.length; i += 2) {
         if (Math.hypot(coordinates[i]! - point[0], coordinates[i + 1]! - point[1]) * viewport.scale.value <= 8) {
@@ -146,11 +164,15 @@ function pointerDown(event: PointerEvent) {
       }
     }
   }
-  const hit = [...props.draft.objects].reverse().find(object => object.polygons.some(coordinates => contains(coordinates, point)))
+  const hit = [...props.draft.objects].reverse().find(object => !hiddenSet.value.has(object.id) && object.polygons.some(coordinates => contains(coordinates, point)))
   emit('select', hit?.id ?? null)
 }
 
 function moveVertex(event: PointerEvent) {
+  if (image.value) {
+    const pt = imagePoint(event)
+    hoverPoint.value = [Math.max(0, Math.min(props.sample.width, pt[0])), Math.max(0, Math.min(props.sample.height, pt[1]))]
+  }
   if (!vertex) return
   const [x, y] = imagePoint(event)
   vertex.point = [Math.max(0, Math.min(x, props.sample.width)), Math.max(0, Math.min(y, props.sample.height))]
@@ -214,8 +236,11 @@ function paint() {
     if (close) ctx.closePath()
   }
   for (const object of props.draft.objects) {
-    const color = props.categories.find(candidate => candidate.id === object.category_id)?.color ?? '#ff8230'
+    if (hiddenSet.value.has(object.id)) continue
+    const cat = props.categories.find(candidate => candidate.id === object.category_id)
+    const color = cat?.color ?? '#ff8230'
     const active = object.id === props.selected
+    const isLocked = lockedSet.value.has(object.id)
     const mask = rleImage(object, color)
     ctx.globalAlpha = opacity.value / 100
     if (mask) ctx.drawImage(mask, origin.x, origin.y, props.sample.width * scale, props.sample.height * scale)
@@ -224,18 +249,34 @@ function paint() {
       const shape = [...points]
       if (vertex?.object === object.id && vertex.polygon === index) shape.splice(vertex.offset, 2, ...vertex.point)
       trace(shape, true)
+      ctx.save()
       ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = active ? 3 : 2
+      if (isLocked) ctx.setLineDash([5, 3])
       ctx.globalAlpha = opacity.value / 100
       ctx.fill()
       ctx.globalAlpha = 1
       ctx.stroke()
-      if (active && editable.value && tool.value === 'select') {
+      ctx.restore()
+      if (active && editable.value && !isLocked && tool.value === 'select') {
         for (let i = 0; i < shape.length; i += 2) {
           const point = viewport.sourceToViewport(shape[i]!, shape[i + 1]!)
           ctx.fillStyle = '#fff'; ctx.fillRect(point.x - 3, point.y - 3, 6, 6)
           ctx.strokeRect(point.x - 3, point.y - 3, 6, 6)
         }
       }
+    }
+    if (isLocked && object.polygons[0]?.length >= 2) {
+      const anchor = viewport.sourceToViewport(object.polygons[0][0]!, object.polygons[0][1]!)
+      const badge = `${cat?.name ?? ''} 🔒`.trim()
+      ctx.save()
+      ctx.font = '12px sans-serif'
+      const bw = ctx.measureText(badge).width + 10
+      const by = anchor.y < 22 ? anchor.y : anchor.y - 20
+      ctx.fillStyle = color
+      ctx.fillRect(anchor.x, by, bw, 20)
+      ctx.fillStyle = '#fff'
+      ctx.fillText(badge, anchor.x + 5, by + 14)
+      ctx.restore()
     }
   }
   if (polygon.value.length) {
@@ -246,6 +287,30 @@ function paint() {
       const point = viewport.sourceToViewport(x, y)
       ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(point.x - 3, point.y - 3, 6, 6)
     }
+  }
+  if (props.showCrosshair && hoverPoint.value) {
+    const vp = viewport.sourceToViewport(hoverPoint.value[0], hoverPoint.value[1])
+    ctx.save()
+    ctx.setLineDash([4, 4])
+    ctx.lineWidth = 1
+    ctx.strokeStyle = 'rgba(59,130,246,0.85)'
+    ctx.beginPath()
+    ctx.moveTo(0, vp.y)
+    ctx.lineTo(width, vp.y)
+    ctx.moveTo(vp.x, 0)
+    ctx.lineTo(vp.x, height)
+    ctx.stroke()
+    const coord = `${Math.round(hoverPoint.value[0])}, ${Math.round(hoverPoint.value[1])}`
+    ctx.font = '11px sans-serif'
+    const tw = ctx.measureText(coord).width + 10
+    const tx = Math.min(width - tw - 4, vp.x + 10)
+    const ty = vp.y > 24 ? vp.y - 22 : vp.y + 10
+    ctx.setLineDash([])
+    ctx.fillStyle = 'rgba(15,23,42,0.82)'
+    ctx.fillRect(tx, ty, tw, 18)
+    ctx.fillStyle = '#f8fafc'
+    ctx.fillText(coord, tx + 5, ty + 13)
+    ctx.restore()
   }
 }
 
@@ -267,13 +332,15 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
       <Button size="sm" :variant="tool === 'select' ? 'primary' : 'secondary'" :aria-label="text('编辑区域','Edit region')" @click="chooseTool('select')"><MousePointer2 :size="15" />{{ text('编辑', 'Select') }}</Button>
       <Button size="sm" :variant="tool === 'polygon' ? 'primary' : 'secondary'" :disabled="!editable || draft.is_anomalous !== true || !options.length" :aria-label="text('绘制多边形','Draw polygon')" @click="chooseTool('polygon')"><Pentagon :size="15" />{{ text('多边形', 'Polygon') }}</Button>
       <Button size="sm" :variant="tool === 'pan' ? 'primary' : 'secondary'" :aria-label="text('平移','Pan')" @click="chooseTool('pan')"><Hand :size="15" />{{ text('平移', 'Pan') }}</Button>
+      <Button size="sm" :variant="showCrosshair ? 'primary' : 'secondary'" :aria-pressed="showCrosshair" :aria-label="text('切换十字准星 (X)','Crosshair (X)')" @click="emit('toggleCrosshair')"><Crosshair :size="15" />{{ text('十字线', 'Crosshair') }}</Button>
+      <Button v-if="editable" size="sm" variant="secondary" :disabled="!selected || lockedSet.has(selected)" :aria-label="text('复制所选 (Ctrl+D)','Duplicate (Ctrl+D)')" @click="emit('duplicateSelected')"><Copy :size="15" />{{ text('复制', 'Duplicate') }}</Button>
       <Select v-if="tool === 'polygon'" v-model="category" floating :options="options" :aria-label="text('缺陷类别', 'Defect class')" />
       <Button v-if="polygon.length" size="sm" :disabled="polygon.length < 3" @click="finishPolygon">{{ text('完成区域', 'Finish region') }}</Button>
       <Button v-if="polygon.length" size="sm" @click="cancelPolygon">{{ text('取消绘制', 'Cancel drawing') }}</Button>
       <span v-if="polygonError" role="alert">{{ polygonError }}</span>
     </div>
     <div ref="viewportRef" class="anomaly-viewport" @wheel.prevent="viewport.handleWheel">
-      <canvas ref="canvas" tabindex="0" :aria-label="sample.file_name" @pointerdown="pointerDown" @pointermove="moveVertex" @pointerup="finishVertex"
+      <canvas ref="canvas" tabindex="0" :aria-label="sample.file_name" @pointerdown="pointerDown" @pointermove="moveVertex" @pointerup="finishVertex" @pointerleave="hoverPoint = null"
         @pointercancel="cancelPolygon" @dblclick="finishPolygon" @keydown.enter.prevent="finishPolygon" @keydown.esc.stop.prevent="cancelPolygon" />
       <p v-if="imageError" class="annotation-error" role="alert">{{ imageError }}</p>
     </div>

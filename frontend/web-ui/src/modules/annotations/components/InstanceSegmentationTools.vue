@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Copy, Crosshair } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import AnnotationCanvas from './AnnotationCanvas.vue'
@@ -17,6 +18,9 @@ const props = withDefaults(
     categories: Category[]
     readonly: boolean
     selected: string | null
+    showCrosshair?: boolean
+    lockedIds?: string[]
+    hiddenIds?: string[]
     assistMode?: 'off' | 'point' | 'box'
     assistPoints?: InteractivePromptPoint[]
     assistBox?: [number, number, number, number] | null
@@ -25,6 +29,9 @@ const props = withDefaults(
     showPendingCandidates?: boolean
   }>(),
   {
+    showCrosshair: false,
+    lockedIds: () => [],
+    hiddenIds: () => [],
     assistMode: 'off',
     assistPoints: () => [],
     assistBox: null,
@@ -33,7 +40,7 @@ const props = withDefaults(
     showPendingCandidates: false,
   },
 )
-const emit = defineEmits<{ change: [draft: Draft]; select: [id: string | null]; scale: [value: number]; assistPoint: [point: InteractivePromptPoint]; assistBox: [box: [number, number, number, number]] }>()
+const emit = defineEmits<{ change: [draft: Draft]; select: [id: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: []; assistPoint: [point: InteractivePromptPoint]; assistBox: [box: [number, number, number, number]] }>()
 const { text } = useAnnotationText()
 type Tool = 'select' | 'new' | 'region' | 'hole' | 'insert' | 'remove' | 'remove-ring' | 'split' | 'merge' | 'brush' | 'erase' | 'pan'
 const canvas = ref<InstanceType<typeof AnnotationCanvas> | null>(null)
@@ -42,11 +49,15 @@ const tool = ref<Tool>(props.readonly ? 'pan' : 'select')
 const category = ref(props.categories.find(entry => entry.enabled)?.id ?? 0)
 const points = ref<InstancePoint[]>([])
 const hover = ref<InstancePoint | null>(null)
+const pointerHover = ref<InstancePoint | null>(null)
 const scale = ref(1)
 const diameter = ref(24)
 const feedback = ref('')
 const prepared = computed<Draft>(() => ({ ...props.draft, objects: [] }))
 const selectedObject = computed(() => props.draft.objects.find(obj => obj.id === props.selected))
+const lockedSet = computed(() => new Set(props.lockedIds ?? []))
+const hiddenSet = computed(() => new Set(props.hiddenIds ?? []))
+const selectedLocked = computed(() => !!selectedObject.value && lockedSet.value.has(selectedObject.value.id))
 const writable = computed(() => !props.readonly && props.draft.disposition !== 'skipped')
 const tools = computed<{ value: Tool; label: string; needsSelection?: boolean }[]>(() => [
   { value: 'select', label: text('选取及移动顶点', 'Select and move vertex') },
@@ -70,7 +81,7 @@ let vertexDrag: { object: AnnotationObject; hole: boolean; ring: number; index: 
 let brush: { object: AnnotationObject; pixels: Uint8Array; pointer: number; previous: InstancePoint; changed: boolean; path: InstancePoint[] } | null = null
 let assistBoxDrag: { start: InstancePoint; current: InstancePoint } | null = null
 
-watch(() => [props.draft, props.selected, props.categories, points.value, hover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects, props.pendingCandidates, props.showPendingCandidates], schedulePaint, { deep: true, flush: 'post' })
+watch(() => [props.draft, props.selected, props.categories, props.lockedIds, props.hiddenIds, props.showCrosshair, points.value, hover.value, pointerHover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects, props.pendingCandidates, props.showPendingCandidates], schedulePaint, { deep: true, flush: 'post' })
 watch(overlay, schedulePaint)
 watch(() => props.selected, cancel)
 watch(() => props.readonly, value => { if (value) selectTool('pan') })
@@ -168,18 +179,23 @@ function paint() {
   ctx.scale(dpr, dpr)
   maskCtx.scale(dpr, dpr)
   for (const source of props.draft.objects) {
+    if (hiddenSet.value.has(source.id)) continue
     const obj = vertexDrag?.object.id === source.id ? vertexDrag.object : source
     const current = obj.id === props.selected
-    const color = props.categories.find(entry => entry.id === obj.category_id)?.color ?? '#3385ff'
+    const isLocked = lockedSet.value.has(obj.id)
+    const matchedCat = props.categories.find(entry => entry.id === obj.category_id)
+    const color = matchedCat?.color ?? '#3385ff'
     drawMask(maskCtx, obj, color)
     ctx.globalAlpha = current ? 0.55 : 0.35
     ctx.drawImage(scratch, 0, 0, width, height)
     ctx.globalAlpha = 1
+    ctx.save()
     ctx.strokeStyle = color
+    if (isLocked) ctx.setLineDash([5, 3])
     for (const ring of [...obj.polygons, ...(obj.holes ?? [])]) {
       path(ctx, ring, true)
       ctx.stroke()
-      if (current && writable.value) {
+      if (current && writable.value && !isLocked) {
         for (let i = 0; i < ring.length; i += 2) {
           const point = canvas.value.sourceToViewport(ring[i]!, ring[i + 1]!)
           ctx.fillStyle = 'white'
@@ -187,6 +203,20 @@ function paint() {
           ctx.strokeRect(point.x - 3, point.y - 3, 6, 6)
         }
       }
+    }
+    ctx.restore()
+    if (isLocked && obj.polygons[0]?.length >= 2) {
+      const anchor = canvas.value.sourceToViewport(obj.polygons[0][0]!, obj.polygons[0][1]!)
+      const badge = `${matchedCat?.name ?? ''} 🔒`.trim()
+      ctx.save()
+      ctx.font = '12px sans-serif'
+      const bw = ctx.measureText(badge).width + 10
+      const by = anchor.y < 22 ? anchor.y : anchor.y - 20
+      ctx.fillStyle = color
+      ctx.fillRect(anchor.x, by, bw, 20)
+      ctx.fillStyle = '#fff'
+      ctx.fillText(badge, anchor.x + 5, by + 14)
+      ctx.restore()
     }
   }
   if (points.value.length) {
@@ -259,6 +289,30 @@ function paint() {
       ctx.restore()
     }
   }
+  if (props.showCrosshair && pointerHover.value && canvas.value) {
+    const vp = canvas.value.sourceToViewport(pointerHover.value[0], pointerHover.value[1])
+    ctx.save()
+    ctx.setLineDash([4, 4])
+    ctx.lineWidth = 1
+    ctx.strokeStyle = 'rgba(59,130,246,0.85)'
+    ctx.beginPath()
+    ctx.moveTo(0, vp.y)
+    ctx.lineTo(width, vp.y)
+    ctx.moveTo(vp.x, 0)
+    ctx.lineTo(vp.x, height)
+    ctx.stroke()
+    const coord = `${Math.round(pointerHover.value[0])}, ${Math.round(pointerHover.value[1])}`
+    ctx.font = '11px sans-serif'
+    const tw = ctx.measureText(coord).width + 10
+    const tx = Math.min(width - tw - 4, vp.x + 10)
+    const ty = vp.y > 24 ? vp.y - 22 : vp.y + 10
+    ctx.setLineDash([])
+    ctx.fillStyle = 'rgba(15,23,42,0.82)'
+    ctx.fillRect(tx, ty, tw, 18)
+    ctx.fillStyle = '#f8fafc'
+    ctx.fillText(coord, tx + 5, ty + 13)
+    ctx.restore()
+  }
 }
 
 function pointer(event: PointerEvent) { return canvas.value?.pointerToSource(event) }
@@ -295,7 +349,7 @@ function validate(obj: AnnotationObject) {
 function closeRing() {
   if (!writable.value || !drawing.value || points.value.length < 3) return
   const previous = selectedObject.value
-  if (tool.value !== 'new' && !previous) return
+  if (tool.value !== 'new' && (!previous || lockedSet.value.has(previous.id))) return
   if (tool.value === 'new' && !props.categories.some(entry => entry.enabled && entry.id === category.value)) {
     feedback.value = text('请选择启用的类别。', 'Select an enabled class.')
     return
@@ -315,7 +369,7 @@ function closeRing() {
 function hit(point: InstancePoint, exclude?: string): AnnotationObject | undefined {
   const { width, height } = props.sample
   const x = Math.min(width - 1, Math.floor(point[0])), y = Math.min(height - 1, Math.floor(point[1]))
-  return [...props.draft.objects].reverse().find(obj => obj.id !== exclude && resolvePixels(obj)[y * width + x])
+  return [...props.draft.objects].reverse().find(obj => !hiddenSet.value.has(obj.id) && obj.id !== exclude && resolvePixels(obj)[y * width + x])
 }
 
 function ringAt(obj: AnnotationObject, hole: boolean, ring: number) { return (hole ? obj.holes : obj.polygons)?.[ring] }
@@ -371,13 +425,21 @@ function down(event: PointerEvent) {
   }
   if (event.button !== 0) return
   if (drawing.value) {
+    if (tool.value !== 'new' && selectedLocked.value) {
+      feedback.value = text('对象已锁定，解锁后再编辑。', 'Unlock this object before editing.')
+      return
+    }
     const first = points.value[0]
     if (first && points.value.length >= 3 && Math.hypot(first[0] - point[0], first[1] - point[1]) <= 6 / scale.value) closeRing()
     else points.value = [...points.value, point]
     return
   }
   const obj = selectedObject.value
-  if (obj && brushing.value) {
+  if (obj && lockedSet.value.has(obj.id) && tool.value !== 'select') {
+    feedback.value = text('对象已锁定，解锁后再编辑。', 'Unlock this object before editing.')
+    return
+  }
+  if (obj && !lockedSet.value.has(obj.id) && brushing.value) {
     if (brush) return
     const pixel: InstancePoint = [Math.min(props.sample.width - 1, Math.floor(point[0])), Math.min(props.sample.height - 1, Math.floor(point[1]))]
     overlay.value?.setPointerCapture(event.pointerId)
@@ -385,7 +447,7 @@ function down(event: PointerEvent) {
     move(event)
     return
   }
-  if (obj && ['select', 'insert', 'remove', 'remove-ring'].includes(tool.value)) {
+  if (obj && !lockedSet.value.has(obj.id) && ['select', 'insert', 'remove', 'remove-ring'].includes(tool.value)) {
     const handle = nearest(obj, point, tool.value === 'insert' || tool.value === 'remove-ring')
     if (handle) {
       const next = objectCopy(obj)
@@ -405,7 +467,7 @@ function down(event: PointerEvent) {
       return
     }
   }
-  if (obj && tool.value === 'split') {
+  if (obj && !lockedSet.value.has(obj.id) && tool.value === 'split') {
     const original = resolvePixels(obj)
     const region = splitInstance(original, props.sample.width, props.sample.height, point)
     if (region) replace(rasterInstance(obj, original, props.sample.width, props.sample.height),
@@ -427,6 +489,10 @@ function down(event: PointerEvent) {
 function move(event: PointerEvent) {
   const point = pointer(event)
   if (!point) return
+  pointerHover.value = [
+    Math.max(0, Math.min(props.sample.width, point[0])),
+    Math.max(0, Math.min(props.sample.height, point[1])),
+  ]
   if (assistBoxDrag) {
     assistBoxDrag.current = point
     schedulePaint()
@@ -488,6 +554,14 @@ defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom
       <Select v-if="tool === 'new'" v-model="category" floating :aria-label="text('实例类别', 'Instance class')" :options="categories.filter(c => c.enabled).map(c => ({value:c.id,label:c.name}))"/>
       <Button v-for="entry in tools" :key="entry.value" size="sm" :disabled="(entry.needsSelection && !selectedObject) || (entry.value === 'new' && !categories.some(c => c.enabled))" :variant="tool === entry.value ? 'primary' : 'secondary'" @click="selectTool(entry.value)">{{ entry.label }}</Button>
       <Button size="sm" :variant="tool === 'pan' ? 'primary' : 'secondary'" @click="selectTool('pan')">{{text('平移', 'Pan')}}</Button>
+      <Button size="sm" :variant="showCrosshair ? 'primary' : 'secondary'" :aria-pressed="showCrosshair" :aria-label="text('切换十字准星 (X)', 'Crosshair (X)')" @click="emit('toggleCrosshair')">
+        <Crosshair :size="14" />
+        {{ text('十字线', 'Crosshair') }}
+      </Button>
+      <Button size="sm" variant="secondary" :disabled="!selectedObject || selectedLocked" :aria-label="text('复制所选 (Ctrl+D)', 'Duplicate (Ctrl+D)')" @click="emit('duplicateSelected')">
+        <Copy :size="14" />
+        {{ text('复制', 'Duplicate') }}
+      </Button>
       <Button v-if="drawing" size="sm" variant="primary" :disabled="points.length < 3" @click="closeRing">{{text('闭合轮廓', 'Close contour')}}</Button>
       <label v-if="brushing" class="ann-range-field">{{text('画笔直径', 'Brush diameter')}} <input v-model.number="diameter" type="range" min="1" max="128"/> <span>{{diameter}} px</span></label>
       <span v-if="feedback" class="annotation-muted" role="status">{{feedback}}</span>
@@ -495,7 +569,7 @@ defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom
     <div class="instance-view" @wheel.prevent="canvas?.handleWheel($event)">
       <AnnotationCanvas ref="canvas" :job="job" :sample="sample" :draft="prepared" :categories="[]" :category="0" tool="pan" readonly :selected="null" @scale="scaledView"/>
       <canvas ref="overlay" class="instance-overlay" :class="{'instance-pan': readonly || tool === 'pan'}" tabindex="0" :aria-label="text('实例分割画布','Instance segmentation canvas')"
-        @contextmenu.prevent @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="cancelVertexDrag" @keydown.esc="cancel" @keydown.enter.prevent="closeRing"/>
+        @contextmenu.prevent @pointerdown="down" @pointermove="move" @pointerup="up" @pointerleave="pointerHover = null" @pointercancel="cancel" @lostpointercapture="cancelVertexDrag" @keydown.esc="cancel" @keydown.enter.prevent="closeRing"/>
     </div>
   </div>
 </template>

@@ -218,7 +218,7 @@ async function cancelPublish() {
 </script>
 
 <template>
-  <main class="annotation-page ann-publish-page">
+  <section class="annotation-page ann-publish-page">
     <header class="ann-page-header">
       <div class="ann-page-header__left">
         <Button variant="secondary" @click="router.push(`/annotations/${encodeURIComponent(jobId)}/versions`)">
@@ -230,9 +230,8 @@ async function cancelPublish() {
       </div>
     </header>
 
-    <div v-if="job" class="ann-meta-bar">
-      <div class="ann-meta-item">
-        <small>{{ text('来源', 'Source') }}</small>
+    <div v-if="job" class="ann-stats-strip">
+      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
         <strong>
           {{
             job.source.kind === 'image_batch'
@@ -242,22 +241,23 @@ async function cancelPublish() {
                 : `${job.source.dataset_id}${job.source.version_number ? ` v${job.source.version_number}` : ''}`
           }}
         </strong>
+        <span>{{ text('来源', 'Source') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('当前作业', 'Job') }}</small>
-        <strong>{{ job.name }}</strong>
+      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
+        <strong :title="job.name">{{ job.name }}</strong>
+        <span>{{ text('当前作业', 'Job') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('作业样本数', 'Job samples') }}</small>
-        <strong>{{ totalSamples }} {{ text('张', 'images') }}</strong>
+      <div class="ann-stats-strip__item">
+        <strong>{{ totalSamples }}</strong>
+        <span>{{ text('作业样本数', 'Images') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('已复核通过', 'Approved') }}</small>
-        <strong>{{ job.counts.approved ?? 0 }} {{ text('张', 'images') }}</strong>
+      <div class="ann-stats-strip__item">
+        <strong>{{ job.counts.approved ?? 0 }}</strong>
+        <span>{{ text('已复核通过', 'Approved') }}</span>
       </div>
-      <div class="ann-meta-item">
-        <small>{{ text('更新时间', 'Updated') }}</small>
+      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
         <strong>{{ formatSystemDateTime(job.updated_at, 'minutes') }}</strong>
+        <span>{{ text('更新时间', 'Updated') }}</span>
       </div>
     </div>
 
@@ -459,18 +459,18 @@ async function cancelPublish() {
             :indeterminate="publishProgress === null"
             :label="text('正在生成独立数据集版本…', 'Publishing immutable dataset version…')"
           />
-          <div v-if="publishState === 'succeeded'" class="ann-meta-bar">
-            <div class="ann-meta-item">
-              <small>{{ text('发布状态', 'Status') }}</small>
-              <strong style="color: #0d9468">{{ text('生成成功', 'Published') }}</strong>
+          <div v-if="publishState === 'succeeded'" class="ann-stats-strip">
+            <div class="ann-stats-strip__item">
+              <strong class="is-ok">{{ text('生成成功', 'Published') }}</strong>
+              <span>{{ text('发布状态', 'Status') }}</span>
             </div>
-            <div class="ann-meta-item">
-              <small>{{ text('目标数据集', 'Dataset') }}</small>
+            <div class="ann-stats-strip__item ann-stats-strip__item--wide">
               <strong>{{ publishResult?.dataset_id || targetDataset }}</strong>
+              <span>{{ text('目标数据集', 'Dataset') }}</span>
             </div>
-            <div class="ann-meta-item">
-              <small>{{ text('版本号', 'Version') }}</small>
+            <div class="ann-stats-strip__item">
               <strong>v{{ publishResult?.version_number ?? summary?.next_version_number ?? '—' }}</strong>
+              <span>{{ text('版本号', 'Version') }}</span>
             </div>
           </div>
           <div v-if="publishState === 'succeeded' && publishResult?.dataset_version_id" class="annotation-toolbar">
@@ -542,7 +542,7 @@ async function cancelPublish() {
       initial-scope="approved"
       @close="qualityOpen = false"
     />
-  </main>
+  </section>
 </template>
 
 <style scoped>
