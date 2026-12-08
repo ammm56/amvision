@@ -131,3 +131,92 @@ def test_sync_extension_pretrained_manifests_marks_prompt_free_yoloe_variants(
     assert result.moved_legacy_yoloe_root is False
     assert manifest["metadata"]["upstream_mode"] == "prompt-free"
     assert manifest["model_version_id"].endswith("-prompt-free")
+
+
+def test_sync_extension_pretrained_manifests_validates_and_writes_locateanything(
+    tmp_path: Path,
+) -> None:
+    """验证 LocateAnything 分片权重校验与 manifest.json 重生，以及缺片告警。"""
+
+    complete_dir = (
+        tmp_path
+        / "data"
+        / "files"
+        / "models"
+        / "pretrained"
+        / "locateanything"
+        / "detection"
+        / "default"
+        / "checkpoints"
+    )
+    complete_dir.mkdir(parents=True, exist_ok=True)
+    (complete_dir / "config.json").write_text(
+        '{"model_type":"locateanything"}', encoding="utf-8"
+    )
+    (complete_dir / "model-00001-of-00002.safetensors").write_bytes(b"shard-1")
+    (complete_dir / "model-00002-of-00002.safetensors").write_bytes(b"shard-22")
+    (complete_dir / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {
+                "weight_map": {
+                    "layer.0": "model-00001-of-00002.safetensors",
+                    "layer.1": "model-00002-of-00002.safetensors",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    broken_dir = (
+        tmp_path
+        / "data"
+        / "files"
+        / "models"
+        / "pretrained"
+        / "locateanything"
+        / "detection"
+        / "broken"
+        / "checkpoints"
+    )
+    broken_dir.mkdir(parents=True, exist_ok=True)
+    (broken_dir / "config.json").write_text(
+        '{"model_type":"locateanything"}', encoding="utf-8"
+    )
+    (broken_dir / "model-00001-of-00002.safetensors").write_bytes(b"shard-1")
+    (broken_dir / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {
+                "weight_map": {
+                    "layer.0": "model-00001-of-00002.safetensors",
+                    "layer.1": "model-00002-of-00002.safetensors",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = sync_extension_pretrained_manifests(tmp_path)
+
+    default_manifest_path = complete_dir.parent / "manifest.json"
+    assert default_manifest_path in result.written_manifest_paths
+    manifest = json.loads(default_manifest_path.read_text(encoding="utf-8"))
+    assert manifest["model_asset_id"] == "locateanything/default"
+    assert manifest["architecture_id"] == "locateanything.pbd.v1"
+    assert manifest["model_version"] == "locateanything-3b"
+    assert manifest["model_dir"] == "checkpoints"
+    assert manifest["precision_native"] == "bf16"
+    assert manifest["recommended_min_vram_gib"] == 10
+    assert manifest["metadata"]["shard_count"] == 2
+    assert (
+        manifest["metadata"]["total_weight_bytes"]
+        == len(b"shard-1") + len(b"shard-22")
+    )
+    assert len(manifest["metadata"]["config_sha256"]) == 64
+    assert len(manifest["metadata"]["weight_index_sha256"]) == 64
+    assert (
+        manifest["metadata"]["optional_requirements"]
+        == "custom_nodes/locateanything_nodes/requirements.txt"
+    )
+
+    assert not (broken_dir.parent / "manifest.json").exists()
+    assert any("model-00002-of-00002.safetensors" in msg for msg in result.warnings)

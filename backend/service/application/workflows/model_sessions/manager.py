@@ -616,28 +616,35 @@ class WorkflowModelSessionManager:
                 ),
                 "ready_session_count": len(leases),
                 "sessions": [
-                    {
-                        "loader_node_id": lease.reference.loader_node_id,
-                        "generation": lease.reference.generation,
-                        "model_family": lease.reference.model_family,
-                        "model_asset_id": lease.reference.model_asset_id,
-                        "device": lease.reference.resolved_device,
-                        "precision": lease.reference.resolved_precision,
-                        "capabilities": list(lease.reference.capabilities),
-                        "state": "ready",
-                        "validation": dict(lease.validation_summary),
-                        "load_timings_ms": dict(
-                            lease.load_result.metadata.get("timings_ms", {})
-                        )
-                        if isinstance(
-                            lease.load_result.metadata.get("timings_ms"),
-                            dict,
-                        )
-                        else {},
-                    }
+                    self._serialize_session_health_entry(lease)
                     for lease in leases
                 ],
             }
+
+    @staticmethod
+    def _serialize_session_health_entry(
+        lease: _ManagedModelSessionLease,
+    ) -> dict[str, object]:
+        """序列化单个模型 session 的脱敏健康摘要。"""
+
+        entry: dict[str, object] = {
+            "loader_node_id": lease.reference.loader_node_id,
+            "generation": lease.reference.generation,
+            "model_family": lease.reference.model_family,
+            "model_asset_id": lease.reference.model_asset_id,
+            "device": lease.reference.resolved_device,
+            "precision": lease.reference.resolved_precision,
+            "capabilities": list(lease.reference.capabilities),
+            "state": "ready",
+            "validation": dict(lease.validation_summary),
+            "load_timings_ms": dict(lease.load_result.metadata.get("timings_ms", {}))
+            if isinstance(lease.load_result.metadata.get("timings_ms"), dict)
+            else {},
+        }
+        quantization_mode = lease.load_result.metadata.get("quantization_mode")
+        if isinstance(quantization_mode, str) and quantization_mode.strip():
+            entry["quantization_mode"] = quantization_mode.strip()
+        return entry
 
     def _require_lease(
         self, *, scope_id: str, loader_node_id: str

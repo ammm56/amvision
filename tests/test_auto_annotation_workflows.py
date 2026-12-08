@@ -180,6 +180,31 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
                 revision_generation=1,
                 desired_state="running",
                 observed_state="running",
+                health_summary={
+                    "model_sessions": {
+                        "sessions": [
+                            {
+                                "loader_node_id": "load_locateanything",
+                                "model_family": "locateanything",
+                                "model_asset_id": "locateanything/default",
+                                "device": "cuda:0",
+                                "precision": "nf4",
+                                "quantization_mode": "nf4-full",
+                                "state": "ready",
+                                "capabilities": ["text-locate"],
+                            },
+                            {
+                                "loader_node_id": "load_sam3",
+                                "model_family": "sam3",
+                                "model_asset_id": "sam3/default",
+                                "device": "cuda:0",
+                                "precision": "fp16",
+                                "state": "ready",
+                                "capabilities": ["interactive"],
+                            },
+                        ]
+                    }
+                },
             )
         )
         unit.workflow_runtime.add_workflow_runtime_revision(
@@ -350,7 +375,30 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
         assert sources_res.status_code == 200
         source_map = {item["workflow_runtime_id"]: item for item in sources_res.json()["items"]}
         assert source_map["wf-rt-ready"]["ready"] is True
+        assert source_map["wf-rt-ready"]["model_sessions"] == [
+            {
+                "loader_node_id": "load_locateanything",
+                "model_family": "locateanything",
+                "model_asset_id": "locateanything/default",
+                "device": "cuda:0",
+                "precision": "nf4",
+                "quantization_mode": "nf4-full",
+                "state": "ready",
+                "capabilities": ["text-locate"],
+            },
+            {
+                "loader_node_id": "load_sam3",
+                "model_family": "sam3",
+                "model_asset_id": "sam3/default",
+                "device": "cuda:0",
+                "precision": "fp16",
+                "quantization_mode": None,
+                "state": "ready",
+                "capabilities": ["interactive"],
+            },
+        ]
         assert source_map["wf-rt-stopped"]["ready"] is False
+        assert source_map["wf-rt-stopped"]["model_sessions"] == []
 
         ready_src = source_map["wf-rt-ready"]
         stopped_src = source_map["wf-rt-stopped"]

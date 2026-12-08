@@ -1,4 +1,4 @@
-"""YOLOE 与 SAM3 扩展节点预训练目录扫描与 manifest 重生。"""
+"""YOLOE、SAM3 与 LocateAnything 扩展节点预训练目录扫描与 manifest 重生。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class ExtensionPretrainedManifestSyncResult:
 def sync_extension_pretrained_manifests(
     repository_root: Path | None = None,
 ) -> ExtensionPretrainedManifestSyncResult:
-    """扫描 YOLOE 与 SAM3 资产目录并重写 manifest.json。
+    """扫描 YOLOE、SAM3 与 LocateAnything 资产目录并重写 manifest.json。
 
     参数：
     - repository_root：可选仓库根目录；为空时使用当前仓库根。
@@ -51,12 +51,16 @@ def sync_extension_pretrained_manifests(
     pretrained_root = repo_root / "data" / "files" / "models" / "pretrained"
     yoloe_root = pretrained_root / "yoloe"
     sam3_root = pretrained_root / "sam3"
+    locateanything_root = pretrained_root / "locateanything"
 
     warnings: list[str] = []
     moved_legacy_yoloe_root = _normalize_yoloe_task_root(yoloe_root, warnings=warnings)
     written_manifest_paths: list[Path] = []
     written_manifest_paths.extend(_sync_yoloe_manifests(yoloe_root, warnings=warnings))
     written_manifest_paths.extend(_sync_sam3_manifests(sam3_root, warnings=warnings))
+    written_manifest_paths.extend(
+        _sync_locateanything_manifests(locateanything_root, warnings=warnings)
+    )
 
     return ExtensionPretrainedManifestSyncResult(
         moved_legacy_yoloe_root=moved_legacy_yoloe_root,
@@ -226,6 +230,115 @@ def _sync_sam3_manifests(sam3_root: Path, *, warnings: list[str]) -> list[Path]:
                     "video-propagation",
                 ],
                 "runtime_scope": "workflow-app-isolated-multiplex",
+            },
+        }
+        manifest_path = variant_dir / "manifest.json"
+        _write_manifest_file(manifest_path, manifest_payload)
+        written_manifest_paths.append(manifest_path)
+    return written_manifest_paths
+
+
+def _sync_locateanything_manifests(
+    locateanything_root: Path,
+    *,
+    warnings: list[str],
+) -> list[Path]:
+    """扫描 LocateAnything detection 权重目录、校验分片完整性并重写 manifest。"""
+
+    task_root = locateanything_root / "detection"
+    if not task_root.is_dir():
+        warnings.append(
+            "未找到 locateanything/detection 目录，已跳过 LocateAnything manifest 重生"
+        )
+        return []
+
+    written_manifest_paths: list[Path] = []
+    for variant_dir in _iter_child_dirs(task_root):
+        checkpoints_dir = variant_dir / "checkpoints"
+        if not checkpoints_dir.is_dir():
+            warnings.append(
+                f"LocateAnything 目录缺少 checkpoints 子目录：{variant_dir.as_posix()}"
+            )
+            continue
+        config_path = checkpoints_dir / "config.json"
+        if not config_path.is_file():
+            warnings.append(
+                f"LocateAnything 目录缺少 config.json：{checkpoints_dir.as_posix()}"
+            )
+            continue
+        shard_files = tuple(
+            sorted(
+                (
+                    path
+                    for path in checkpoints_dir.iterdir()
+                    if path.is_file() and path.suffix.lower() == ".safetensors"
+                ),
+                key=lambda item: item.name,
+            )
+        )
+        if not shard_files:
+            warnings.append(
+                f"LocateAnything 目录缺少 .safetensors 权重文件：{checkpoints_dir.as_posix()}"
+            )
+            continue
+
+        index_path = checkpoints_dir / "model.safetensors.index.json"
+        weight_index_sha256: str | None = None
+        if index_path.is_file():
+            weight_index_sha256 = _sha256_file(index_path)
+            try:
+                index_payload = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                warnings.append(
+                    f"LocateAnything 权重索引无法解析 ({index_path.as_posix()}): {exc}"
+                )
+                continue
+            weight_map = index_payload.get("weight_map")
+            if not isinstance(weight_map, dict) or not weight_map:
+                warnings.append(
+                    f"LocateAnything 权重索引缺少有效 weight_map：{index_path.as_posix()}"
+                )
+                continue
+            expected_shards = sorted(
+                {str(shard_name).strip() for shard_name in weight_map.values() if str(shard_name).strip()}
+            )
+            missing_shards = [
+                shard_name
+                for shard_name in expected_shards
+                if not (checkpoints_dir / shard_name).is_file()
+            ]
+            if missing_shards:
+                warnings.append(
+                    "LocateAnything 目录缺少索引引用的分片文件："
+                    f"{', '.join(missing_shards)} ({checkpoints_dir.as_posix()})"
+                )
+                continue
+            verified_shards = tuple(checkpoints_dir / name for name in expected_shards)
+        else:
+            verified_shards = shard_files
+
+        total_weight_bytes = sum(path.stat().st_size for path in verified_shards)
+        manifest_payload: dict[str, object] = {
+            "model_asset_id": f"locateanything/{variant_dir.name}",
+            "architecture_id": "locateanything.pbd.v1",
+            "model_version": "locateanything-3b",
+            "model_dir": "checkpoints",
+            "display_name": "LocateAnything-3B",
+            "license": "nvidia-non-commercial-research-only",
+            "source": "nvidia/LocateAnything-3B",
+            "precision_native": "bf16",
+            "recommended_min_vram_gib": 10,
+            "metadata": {
+                "catalog_name": variant_dir.name,
+                "entry_name": variant_dir.name,
+                "source": "local-pretrained",
+                "shard_count": len(verified_shards),
+                "total_weight_bytes": total_weight_bytes,
+                "config_sha256": _sha256_file(config_path),
+                "weight_index_sha256": weight_index_sha256,
+                "optional_requirements": "custom_nodes/locateanything_nodes/requirements.txt",
+                "node_usage": "custom-node",
+                "node_primary_output": "regions.v1",
             },
         }
         manifest_path = variant_dir / "manifest.json"

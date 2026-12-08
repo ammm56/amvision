@@ -1,0 +1,114 @@
+{
+  "format_id": "amvision.workflow-graph-template.v1",
+  "template_id": "annotation-deployment-sam3-pipeline-template",
+  "template_version": "1.0.0",
+  "display_name": "Deployment Detection + SAM3 Segment Pipeline (Annotation)",
+  "description": "面向标注自动分割的组合流程模板：先调用已部署训练检测模型（使用前请将 deployment_instance_id 替换为本项目可用实例）识别目标边界框，再通过 core.input.detections-to-prompts 桥接驱动 SAM3 Interactive Segment 生成实例掩膜与多边形轮廓。",
+  "nodes": [
+    {
+      "node_id": "input_image",
+      "node_type_id": "core.io.template-input.image",
+      "parameters": {}
+    },
+    {
+      "node_id": "detect_objects",
+      "node_type_id": "core.model.detection",
+      "parameters": {
+        "deployment_instance_id": "demo-det-deploy",
+        "score_threshold": 0.25,
+        "auto_start_process": false
+      }
+    },
+    {
+      "node_id": "detections_to_prompts",
+      "node_type_id": "core.input.detections-to-prompts",
+      "parameters": {
+        "min_score": 0.25,
+        "max_prompts": 100,
+        "include_class_names": "",
+        "prompt_id_prefix": "det"
+      }
+    },
+    {
+      "node_id": "load_sam3",
+      "node_type_id": "custom.sam3.load-checkpoint",
+      "parameters": {
+        "model_asset_id": "sam3/default",
+        "device": "auto",
+        "precision": "auto"
+      }
+    },
+    {
+      "node_id": "interactive_segment",
+      "node_type_id": "custom.sam3.interactive-segment",
+      "parameters": {
+        "mask_threshold": 0.0,
+        "stability_offset": 0.05,
+        "polygon_simplify_ratio": 0.002,
+        "refine_iterations": 2
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-detect-image",
+      "source_node_id": "input_image",
+      "source_port": "image",
+      "target_node_id": "detect_objects",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-detections-to-box-prompts",
+      "source_node_id": "detect_objects",
+      "source_port": "detections",
+      "target_node_id": "detections_to_prompts",
+      "target_port": "detections"
+    },
+    {
+      "edge_id": "edge-sam3-model",
+      "source_node_id": "load_sam3",
+      "source_port": "model",
+      "target_node_id": "interactive_segment",
+      "target_port": "model"
+    },
+    {
+      "edge_id": "edge-sam3-image",
+      "source_node_id": "input_image",
+      "source_port": "image",
+      "target_node_id": "interactive_segment",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-sam3-box-prompts",
+      "source_node_id": "detections_to_prompts",
+      "source_port": "prompts",
+      "target_node_id": "interactive_segment",
+      "target_port": "prompts"
+    }
+  ],
+  "template_inputs": [
+    {
+      "input_id": "image",
+      "display_name": "Input Image",
+      "payload_type_id": "image-ref.v1",
+      "target_node_id": "input_image",
+      "target_port": "payload"
+    }
+  ],
+  "template_outputs": [
+    {
+      "output_id": "detections",
+      "display_name": "Detection Boxes",
+      "payload_type_id": "detections.v1",
+      "source_node_id": "detect_objects",
+      "source_port": "detections"
+    },
+    {
+      "output_id": "regions",
+      "display_name": "SAM3 Segmented Regions",
+      "payload_type_id": "regions.v1",
+      "source_node_id": "interactive_segment",
+      "source_port": "regions"
+    }
+  ]
+}

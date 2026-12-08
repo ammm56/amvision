@@ -439,6 +439,50 @@ def _guess_media_type(path: Path) -> str:
     return "image/png"
 
 
+def summarize_runtime_model_sessions(runtime) -> list[dict[str, object]]:
+    """从 WorkflowAppRuntime 健康摘要提取脱敏的模型会话设备与精度列表。"""
+
+    health_summary = getattr(runtime, "health_summary", None)
+    if not isinstance(health_summary, dict):
+        return []
+    model_sessions = health_summary.get("model_sessions")
+    if not isinstance(model_sessions, dict):
+        return []
+    raw_sessions = model_sessions.get("sessions")
+    if not isinstance(raw_sessions, list):
+        return []
+
+    summarized: list[dict[str, object]] = []
+    for item in raw_sessions:
+        if not isinstance(item, dict):
+            continue
+        raw_qmode = item.get("quantization_mode")
+        qmode = (
+            raw_qmode.strip()
+            if isinstance(raw_qmode, str) and raw_qmode.strip()
+            else None
+        )
+        raw_caps = item.get("capabilities")
+        capabilities = (
+            [str(cap) for cap in raw_caps if isinstance(cap, str) and cap.strip()]
+            if isinstance(raw_caps, list)
+            else []
+        )
+        summarized.append(
+            {
+                "loader_node_id": str(item.get("loader_node_id") or ""),
+                "model_family": str(item.get("model_family") or ""),
+                "model_asset_id": str(item.get("model_asset_id") or ""),
+                "device": str(item.get("device") or ""),
+                "precision": str(item.get("precision") or ""),
+                "quantization_mode": qmode,
+                "state": str(item.get("state") or "unknown"),
+                "capabilities": capabilities,
+            }
+        )
+    return summarized
+
+
 class AutoAnnotationWorkflows:
     """发现本项目已配置的 Workflow 应用运行实例，并按固定版本摘要校验执行条件。"""
 
@@ -515,6 +559,7 @@ class AutoAnnotationWorkflows:
             "revision_id": runtime.active_revision_id,
             "generation": runtime.revision_generation,
             "runtime_state": runtime.observed_state,
+            "model_sessions": summarize_runtime_model_sessions(runtime),
             "image_inputs": image_inputs,
             "text_inputs": text_inputs,
             "outputs": outputs,

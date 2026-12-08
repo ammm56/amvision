@@ -388,6 +388,79 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
     ]
 
 
+def test_detections_to_prompts_bridge_and_sam3_prompt_compat() -> None:
+    """验证 core.input.detections-to-prompts 的过滤、空输入处理及与 SAM3 交互提示兼容性。"""
+
+    from backend.nodes.core_nodes.input.prompt.detections_to_prompts import (
+        CORE_NODE_SPEC,
+    )
+    from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
+        read_interactive_prompt_items,
+    )
+
+    handler = CORE_NODE_SPEC.handler
+    source_image = {
+        "transport_kind": "storage",
+        "object_key": "samples/part_01.png",
+        "media_type": "image/png",
+        "width": 640,
+        "height": 480,
+    }
+    raw_detections = {
+        "source_image": source_image,
+        "items": [
+            {"class_name": "bolt", "score": 0.92, "bbox_xyxy": [10, 20, 100, 120]},
+            {"class_name": "nut", "score": 0.20, "bbox_xyxy": [30, 30, 60, 60]},
+            {"class_name": "bolt", "score": 0.85, "bbox_xyxy": [200, 150, 200, 220]},
+            {"class_name": "washer", "score": 0.78, "bbox_xyxy": [300, 180, 380, 260]},
+            {"class_name": "bolt", "score": 0.88, "bbox_xyxy": [400, 200, 460, 260]},
+        ],
+    }
+
+    bridge_out = handler(
+        WorkflowNodeExecutionRequest(
+            node_id="detections_to_prompts",
+            node_definition=CORE_NODE_SPEC.node_definition,
+            parameters={
+                "min_score": 0.5,
+                "max_prompts": 1,
+                "include_class_names": "bolt, washer",
+                "prompt_id_prefix": "det",
+            },
+            input_values={"detections": raw_detections},
+        )
+    )
+    prompts_payload = bridge_out["prompts"]
+    assert prompts_payload["source_image"] == source_image
+    assert prompts_payload["items"] == [
+        {
+            "prompt_id": "det-1-bolt",
+            "prompt_kind": "box",
+            "display_name": "bolt",
+            "bbox_xyxy": [10.0, 20.0, 100.0, 120.0],
+        }
+    ]
+    parsed_for_sam3 = read_interactive_prompt_items(
+        prompts_payload,
+        source_image_payload=source_image,
+    )
+    assert len(parsed_for_sam3) == 1
+    assert parsed_for_sam3[0].prompt_kind == "box"
+    assert parsed_for_sam3[0].display_name == "bolt"
+    assert parsed_for_sam3[0].bbox_xyxy == (10.0, 20.0, 100.0, 120.0)
+
+    # 空检测列表应优雅返回空 items 且保留 source_image，不抛出异常。
+    empty_out = handler(
+        WorkflowNodeExecutionRequest(
+            node_id="detections_to_prompts",
+            node_definition=CORE_NODE_SPEC.node_definition,
+            parameters={"min_score": 0.5},
+            input_values={"detections": {"source_image": source_image, "items": []}},
+        )
+    )
+    assert empty_out == {"prompts": {"items": [], "source_image": source_image}}
+
+
 @pytest.mark.parametrize(
     "template_name",
     [
@@ -395,12 +468,13 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
         "annotation_sam3_interactive_assist",
         "annotation_locateanything_text_locate",
         "annotation_locateanything_sam3_pipeline",
+        "annotation_deployment_sam3_pipeline",
     ],
 )
 def test_annotation_workflow_app_templates_validate_against_catalog(
     template_name: str,
 ) -> None:
-    """验证 4 组可复用 SAM3 / LocateAnything 模板与 FlowApplication 均合法。"""
+    """验证 5 组可复用标注 Workflow 模板与 FlowApplication 均合法。"""
 
     loader = LocalNodePackLoader(_CUSTOM_NODES_ROOT)
     loader.refresh()

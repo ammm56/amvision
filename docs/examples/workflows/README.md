@@ -30,6 +30,7 @@
 | PLC / Modbus | `plc_*` | 等待、状态字、TriggerSource 和结果回传 |
 | USB / UVC | `camera_usb_uvc_*`、`industrial_single_frame_usb_uvc_*` | 枚举、session、流预览和单帧处理 |
 | YOLOE / SAM3 | `*_yoloe_*`、`*_sam3_*` | 文本/视觉提示、分割 overlay 与视频复用 |
+| 自动标注与辅助 | `annotation_sam3_*`、`annotation_locateanything_*`、`annotation_deployment_sam3_pipeline` | 文本/交互分割、开放词汇文本定位、LocateAnything / 检测部署串联 SAM3 自动标注 |
 | 条码结果 | `barcode_result_display` | 自定义节点结果到公开输出 |
 
 目录中的文件名就是稳定示例 id；新增示例必须同时补文档契约测试，避免只增加无法保存或运行的 JSON。

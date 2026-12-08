@@ -25,6 +25,7 @@ from backend.service.application.auto_annotation_workflows import (
     _normalize_polygons,
     _polygon_bounds,
     encode_workflow_text_input_binding,
+    summarize_runtime_model_sessions,
 )
 from backend.service.application.auto_annotations import AutoAnnotationService
 from backend.service.application.errors import (
@@ -175,6 +176,7 @@ class AnnotationAssistService:
             "generation": runtime.revision_generation,
             "worker_epoch": worker_epoch,
             "runtime_state": runtime.observed_state,
+            "model_sessions": summarize_runtime_model_sessions(runtime),
             "image_inputs": image_inputs,
             "prompt_inputs": prompt_inputs,
             "text_inputs": text_inputs,

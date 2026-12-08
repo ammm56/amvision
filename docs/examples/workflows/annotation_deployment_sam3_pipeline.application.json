@@ -1,0 +1,50 @@
+{
+  "format_id": "amvision.flow-application.v1",
+  "application_id": "annotation-deployment-sam3-pipeline-app",
+  "display_name": "Deployment Detection + SAM3 Pipeline App",
+  "description": "已部署检测模型串联 SAM3 交互分割的自动标注组合流程应用，输出检测框 detections.v1 与精确掩膜轮廓 regions.v1。",
+  "template_ref": {
+    "template_id": "annotation-deployment-sam3-pipeline-template",
+    "template_version": "1.0.0",
+    "source_kind": "json-file",
+    "source_uri": "docs/examples/workflows/annotation_deployment_sam3_pipeline.template.json",
+    "metadata": {}
+  },
+  "runtime_mode": "python-json-workflow",
+  "bindings": [
+    {
+      "binding_id": "image",
+      "direction": "input",
+      "template_port_id": "image",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "image-ref.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "detections",
+      "direction": "output",
+      "template_port_id": "detections",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "detections.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "regions",
+      "direction": "output",
+      "template_port_id": "regions",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "regions.v1"
+      },
+      "metadata": {}
+    }
+  ],
+  "metadata": {
+    "annotation_template_kind": "deployment-sam3-pipeline"
+  }
+}

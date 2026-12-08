@@ -292,6 +292,25 @@ def test_phase6_interactive_assist_and_strict_revisions(tmp_path):
                     desired_state=state,
                     observed_state=state,
                     worker_instance_id=epoch,
+                    health_summary=(
+                        {
+                            "model_sessions": {
+                                "sessions": [
+                                    {
+                                        "loader_node_id": "load_sam3",
+                                        "model_family": "sam3",
+                                        "model_asset_id": "sam3/default",
+                                        "device": "cuda:0",
+                                        "precision": "fp16",
+                                        "state": "ready",
+                                        "capabilities": ["interactive"],
+                                    }
+                                ]
+                            }
+                        }
+                        if state == "running"
+                        else {}
+                    ),
                 )
             )
             unit.workflow_runtime.add_workflow_runtime_revision(
@@ -404,7 +423,20 @@ def test_phase6_interactive_assist_and_strict_revisions(tmp_path):
         )
         assert ready_src["ready"] is True
         assert ready_src["worker_epoch"] == "worker-epoch-1"
+        assert ready_src["model_sessions"] == [
+            {
+                "loader_node_id": "load_sam3",
+                "model_family": "sam3",
+                "model_asset_id": "sam3/default",
+                "device": "cuda:0",
+                "precision": "fp16",
+                "quantization_mode": None,
+                "state": "ready",
+                "capabilities": ["interactive"],
+            }
+        ]
         assert stopped_src["ready"] is False
+        assert stopped_src["model_sessions"] == []
 
         seg_sample = client.get(
             f"/api/v1/annotations/jobs/{seg_job_id}/samples", headers=headers
