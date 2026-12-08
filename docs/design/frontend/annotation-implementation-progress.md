@@ -1,6 +1,6 @@
 # 标注实现与验收进度
 
-更新：2026-12-07（路线 1 实机飞轮闭环、标注布局样式统一与路线 2 高频体验优化）。依据当前 22 个基础场景、15 个自动标注场景、1 个版本场景，共 76 张亮暗设计图。本文件仅记录已编码并验证的实际范围，未完成真实模型接入的项目仍据实标注。
+更新：2026-12-08（路线 1–5、SAM3.1 + LocateAnything-3B NF4 实机闭环及 Phase 12 收口）。依据当前 22 个基础场景、15 个自动标注场景、1 个版本场景，共 76 张亮暗设计图。本文件仅记录已编码并验证的实际范围，未完成项仍据实标注。
 
 ## 当前可运行范围
 
@@ -11,7 +11,7 @@
 - 版本发布支持审核子集和兼容完整来源；独立复制输出，后续草稿不回写发布结果。
 - 新增增量迁移 `f3a8c2e7b901`，兼容初始化已通过当前 ORM 创建表的路径。
 
-创建能力已全面开放全部 7 类标注类型：`detection`、`classification`、`obb`、`segmentation`、`semantic-segmentation`、`pose`、`anomaly`；外部交接支持 `detection`、`segmentation`、`pose`（COCO JSON）、`obb`（YOLO-OBB ZIP）与 `semantic-segmentation`（索引 PNG 掩膜 ZIP）；图片批次支持 ZIP 上传与视频后台抽帧生成（`POST /api/v1/annotations/video-batches`）；训练部署自动标注已支持 `detection`、`classification`、`segmentation`、`obb`、`pose`，通用 Workflow App 自动标注与交互式提示分割均已接通；增量迁移链 `f3a8c2e7b901` -> `aa43f9271b0e` -> `104e9bc37ad2` -> `c489de714a2e` -> `d72f9a4b8103` 已完成 SQLite 升级与 SQLite/MySQL/PostgreSQL 方言编译验证（未连接外部 MySQL/PostgreSQL 实例）。Phase 9 将完成独立 LocateAnything 节点包、SAM3 复核与流程模板。
+创建能力已全面开放全部 7 类标注类型：`detection`、`classification`、`obb`、`segmentation`、`semantic-segmentation`、`pose`、`anomaly`；外部交接支持 `detection`、`segmentation`、`pose`（COCO JSON）、`obb`（YOLO-OBB ZIP）与 `semantic-segmentation`（索引 PNG 掩膜 ZIP）；图片批次支持 ZIP 上传与视频后台抽帧生成（`POST /api/v1/annotations/video-batches`）；训练部署自动标注已支持 `detection`、`classification`、`segmentation`、`obb`、`pose`，通用 Workflow App 自动标注（含 SAM3.1 文本/交互分割、LocateAnything-3B CUDA NF4/CPU 与 `core.model.detection → core.input.detections-to-prompts → SAM3` 串联模板）与运行期设备/精度可视化均已接通；增量迁移链 `f3a8c2e7b901` -> `aa43f9271b0e` -> `104e9bc37ad2` -> `c489de714a2e` -> `d72f9a4b8103` 已完成 SQLite 升级与 SQLite/MySQL/PostgreSQL 方言编译验证（未连接外部 MySQL/PostgreSQL 实例）。
 
 ## 逐场景矩阵
 
@@ -30,7 +30,7 @@
 | 11 OBB | 共享画布与对象属性 | 原图坐标绘制、角度输入、旋转手柄、移动、缩放、安全复制、锁定、审阅与发布往返已实现 |
 | 12 关键点 | `PosePointList.vue` / `AnnotationCanvas.vue` | 关键点有序/自由点位标注、骨架显示、草稿、复核与发布往返已接通 |
 | 13 异常 / 瑕疵 | `AnomalyTools.vue` | 正常/异常判定、区域多边形绘制与顶点编辑、`X` 十字线、锁定保护与边界安全复制已接通 |
-| 14 交互辅助 | `AnnotationAssistPanel.vue` | 已接通点/框交互提示预测（必须由用户先手动启动通用 Workflow App；SAM3 真实权重闭环待用户补齐有效权重文件） |
+| 14 交互辅助 | `AnnotationAssistPanel.vue` | 已接通点/框交互提示预测（必须由用户先手动启动通用 Workflow App）、运行期会话设备/精度状态显示与「前往应用」（`/workflows/apps`）跳转，并完成 SAM3.1 实机点选/框选闭环 |
 | 15 部署自动标注 | `AutoAnnotationPanel.vue` | 已接通分类/检测/实例分割/OBB/关键点部署与 Workflow 两种来源；实机已完成真实训练部署 `trial -> compare -> batch -> bulk accept -> undo` 闭环 |
 | 16 部分失败 | `AutoAnnotationRunPage.vue` | 已接通按样本执行记录、状态统计与重试未完成/失败样本 |
 | 17 保存失败 / 断线 | 编辑器保存状态 | 失败不显示已保存、IndexedDB 本地副本、旧缓存迁移及离开保护已接通；存储故障和账号切换全场景验收待补 |
@@ -40,9 +40,9 @@
 | 21 图片 ZIP | 创建来源 | 受限上传、后台解压、方向归一化已接通；准备失败重试、取消和本次尝试文件清理已补；过期上传及硬退出孤立文件回收待补 |
 | 22 完整来源发布 | 版本页发布确认 | 独立完整来源快照及发布逻辑已接通；完整来源专项测试及范围预览已补 |
 | A01 两类来源 | `AutoAnnotationPanel.vue` | 已接通主动部署来源与通用 Workflow App 来源统一选择器及状态校对 |
-| A02 文本分割 | `annotation_sam3_text_segment` | 模板、参数映射与契约已接通；实机需有效 SAM3 权重到位后执行真实推理闭环 |
-| A03 文本定位 | `locateanything_nodes` | 模板、`[0,1000]` 归一化坐标还原与契约已接通；实机需 LocateAnything 3B 权重到位后执行真实推理闭环 |
-| A04 组合流程 | `annotation_locateanything_sam3_pipeline` | 串联模板与提示桥接已接通；待真实权重到位后实机闭环 |
+| A02 文本分割 | `annotation_sam3_text_segment` | 模板、参数映射与契约已接通，并已在 RTX 3060 Laptop（`cpu/fp32` 与 `cuda:0/fp16`）完成 SAM3.1 真权重实机浏览器闭环 |
+| A03 文本定位 | `locateanything_nodes` | 模板、`[0,1000]` 归一化坐标还原、`bitsandbytes` 4-bit NF4 四档自动选型与一键类别填充均已接通，并在 6 GB 显存实机完成真权重浏览器闭环 |
+| A04 组合流程 | `annotation_locateanything_sam3_pipeline` / `annotation_deployment_sam3_pipeline` | LocateAnything → SAM3（双加载 `2.0 GiB` 让步并发）与 已部署检测 → SAM3（`core.input.detections-to-prompts`）组合模板与契约均已验证；前者已完成 6 GB 实机闭环 |
 | A05 类别映射 | `AutoAnnotationPanel.vue` | 已接通来源标签到作业类别映射、未映射忽略与阈值配置 |
 | A06 试跑对比 | `AutoAnnotationTrialCompareDialog.vue` | 已接通双试跑参数同屏对比，并修复 A/B 两侧标题对齐与舞台固定高度 |
 | A07 运行进度 | `AutoAnnotationRunPage.vue` | 已接通进度条、计数与队列列宽防裁剪排版 |
@@ -69,12 +69,12 @@
 
 ## 后续顺序与未关闭风险
 
-1. 完善当前基础流程：图片批次管理、硬退出孤立资产回收、完整发布检查页面对照、跨项目删除竞争、多数据库并发验证以及作业删除引用检查。
-2. 完成剩余五类编辑器，每类接通复核、快照及数据集发布后才开放创建能力。
-3. 实现训练部署自动标注、候选、模板、运行恢复，再完成通用 Workflow App 标注接入；实际执行处可选版本约束已实现，标注调用方尚未接通。
-4. 完成全量交互和视觉验收后，最后处理 SAM3、LocateAnything 扩展包与真实模型编排。
+1. 完善边缘生命周期与多库实机验证：硬退出孤立图片批次文件自动回收、多账号切换 IndexedDB 恢复隔离复验、规则语义迁移与编辑并发冲突全场景核对，以及外接 MySQL / PostgreSQL 实机回归。
+2. 补齐 P2 演进能力：基于已复核参考样本的试跑量化评估（Precision / Recall / IoU）、主动学习难例排序，以及基于 SAM3 视频传播节点的视频时间轴辅助标注闭环。
+3. 核对扩展 Node Pack（`sam3_segment_nodes`、`locateanything_nodes`）及其可选依赖文件（`requirements.txt`）在不同发行 profile 中的离线随包说明与安装文档。
+- 已完成路线 1–5 主体闭环，剩余为上述 P1 边缘生命周期与 P2 演进项。
 
-标注主体、全部设计场景和模型扩展仍未完成，不能作为整套方案已交付。
+P0/P1 主体闭环已可运行，上述未完成演进项、外接数据库实机验证及全量 76 张亮暗逐图视觉对比仍按实标注为待完成，不冒称为全量终验交付。
 
 ## 2026-12-04 本批变更
 
@@ -220,3 +220,18 @@
 - **Q3（RTX 3060 Laptop 6 GB 实机与浏览器闭环验收）**：
   - **流程 3（独立文本定位 `LocateAnything Verify Text Locate App`）**：自动选型解析为 `cuda:0 / nf4` 并通过 `text-locate` 预热，冷启动+预热耗时 **`25.7s`**（对比 CPU `bf16` 基线 `47.54s`），显存增量 `+4385 MiB`（`1183 → 5568 MiB`，余 `427 MiB`）；浏览器单图（`part_01.png`、`640×480`、`prompts="rectangle, orange circle"`）试跑耗时 **`13797 ms`**（对比 CPU `bf16` 的 `216858 ms` 提速约 `15.7x`），检出 `2` 个精准像素框且 `score=null` 正常显示「未提供分数」，完成采纳（`r0 → r1`）与撤销（`r1 → r2`），全程 `0` 控制台报错、`0` HTTP `>= 400`；停机释放显存 `4368 MiB`（`5659 → 1291 MiB`），A14 拦截返回 `409`。
   - **流程 4（双加载串联 `LocateAnything + SAM3 Verify Pipeline App`）**：并行启动 `load_locateanything`（`cuda:0 / nf4`，`warmup="passed"`）与 `load_sam3` 交互分支（`cuda:0 / fp16`，加载 `29.47s` + 预热 `6.84s`），`ready_session_count=2`，总冷启动+预热 **`54.79s`**（对比 CPU 混部基线 `77.01s`），显存增量 `+4156 MiB`（`1292 → 5448 MiB`，余 `547 MiB`）且无 OOM；停机释放显存 `4169 MiB`（`5458 → 1289 MiB`），A14 返回 `409`；临时 `la-verify-*` 验证资产已清理。
+
+## 2026-12-08 路线 5（5A 自动标注可观测与提效 + 5B 检测→SAM3 桥接 + 5C 资产扫描与收口）
+
+- **5A（`/auto-label` 与编辑侧栏运行时可观测、一键填充提示与映射、应用页路由修正）**：
+  - [WorkflowModelSessionManager](../../../backend/service/application/workflows/model_sessions/manager.py) 在 lease 存在 `quantization_mode` 元数据时将其透出至 `build_health_summary`；新增 `summarize_runtime_model_sessions` 并在 [auto_annotation_workflows.py](../../../backend/service/application/auto_annotation_workflows.py) 与 [annotation_assist.py](../../../backend/service/application/annotation_assist.py) 中向下游返回脱敏 `model_sessions`（含 `device`、`precision`、`quantization_mode`、`state`、`capabilities`）。
+  - [auto-annotation.service.ts](../../../frontend/web-ui/src/modules/annotations/services/auto-annotation.service.ts)、[AutoAnnotationPanel.vue](../../../frontend/web-ui/src/modules/annotations/components/AutoAnnotationPanel.vue) 与 [AnnotationAssistPanel.vue](../../../frontend/web-ui/src/modules/annotations/components/AnnotationAssistPanel.vue) 展示模型会话设备/精度徽章（如 `locateanything · cuda:0 / nf4-full`、`sam3 · cuda:0 / fp16`）及 CPU 回退耗时提示；新增「从作业类别填充提示与映射」一键操作，并修正 `AnnotationAssistPanel` 的 `goApplications()` 跳转目标为 `/workflows/apps`（原 `/applications` 404）。
+- **5B（已部署检测模型 → SAM3 核心桥接节点与标准流程模板）**：
+  - 新增核心节点 [detections_to_prompts.py](../../../backend/nodes/core_nodes/input/prompt/detections_to_prompts.py)（`core.input.detections-to-prompts`），支持 `min_score`、`max_prompts`、`include_class_names` 与 `prompt_id_prefix` 过滤转换，并兼容空检测结果输出（保留 `source_image`）。
+  - 在 `docs/examples/workflows/` 下新增 [annotation_deployment_sam3_pipeline.template.json](../../examples/workflows/annotation_deployment_sam3_pipeline.template.json) 与 [application](../../examples/workflows/annotation_deployment_sam3_pipeline.application.json)，并在 [examples README](../../examples/workflows/README.md) 中登记自动标注示例条目。
+- **5C（LocateAnything 预训练分片校验与进度收口）**：
+  - 扩展 [extension_pretrained_manifests.py](../../../backend/maintenance/extension_pretrained_manifests.py) 的 `_sync_locateanything_manifests()`：扫描 `locateanything/detection/<variant>/checkpoints/`，校验 `config.json`、`model.safetensors.index.json` 全部引用分片存在性与字节统计并重生成 `manifest.json`（缺失分片时跳过写入并记录告警）。
+- **验证与构建结果**：
+  - 后端 `pytest`（`test_workflow_model_session_manager.py`、`test_all_node_contracts.py`、`test_auto_annotation_workflows.py`、`test_annotation_assist.py`、`test_annotation_phase9_custom_nodes.py`、`test_extension_pretrained_manifests.py`）**`33 passed in 127.49s`（`0` 失败、`0` 跳过）**；新增模块与测试文件（`detections_to_prompts.py`、`test_annotation_phase9_custom_nodes.py`、`test_extension_pretrained_manifests.py`）`ruff check` 零新增告警（其他既有文件仅存原历史未改动行的 import 顺序/风格提示）。
+  - 前端 `npx vitest run src/modules/annotations` **`15 文件 / 44 用例全部通过`**（耗时 `16.99s`）；`vue-tsc --noEmit && vite build` 生产构建通过（`6.53s`）。
+  - 实机浏览器（`http://127.0.0.1:5601`，`demo-det-job`）验证 `/auto-label`「从作业类别填充提示与映射」将 `request_json` 填为 `"part, defect"` 且映射表生成 `part → part` / `defect → defect`；验证编辑器右侧 `AI 辅助` 点击「前往应用」正常跳转至 `/workflows/apps`（加载 18 条 Workflow 应用列表），全程 `0` 控制台错误、`0` HTTP `>= 400`。
