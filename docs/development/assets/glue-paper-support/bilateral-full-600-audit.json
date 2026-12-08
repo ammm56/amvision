@@ -1,0 +1,2233 @@
+{
+  "calibration_status": "engineering-candidate-unconfirmed",
+  "request_timeout_seconds": 600,
+  "node_timeout_seconds": 180,
+  "measurements": [
+    {
+      "item_id": "J1-thickness",
+      "valid": false,
+      "value": null,
+      "reason": "window_measurement_failed",
+      "manual_reference": 1.731,
+      "core_count": 6053142,
+      "diagnostic_count": 4643322,
+      "diagnostic_median": 1.7439551940706575,
+      "diagnostic_is_valid_measurement": false
+    },
+    {
+      "item_id": "J1-length",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 164.065
+    },
+    {
+      "item_id": "J1-width",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 13.57
+    },
+    {
+      "item_id": "J2-thickness",
+      "valid": false,
+      "value": null,
+      "reason": "window_measurement_failed",
+      "manual_reference": 1.722,
+      "core_count": 6085058,
+      "diagnostic_count": 4678052,
+      "diagnostic_median": 1.727079597002829,
+      "diagnostic_is_valid_measurement": false
+    },
+    {
+      "item_id": "J2-length",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 164.157
+    },
+    {
+      "item_id": "J2-width",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 13.644
+    },
+    {
+      "item_id": "J3-thickness",
+      "valid": false,
+      "value": null,
+      "reason": "window_measurement_failed",
+      "manual_reference": 1.594,
+      "core_count": 6181324,
+      "diagnostic_count": 5260821,
+      "diagnostic_median": 1.6030172367619144,
+      "diagnostic_is_valid_measurement": false
+    },
+    {
+      "item_id": "J3-length",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 164.104
+    },
+    {
+      "item_id": "J3-width",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 13.801
+    },
+    {
+      "item_id": "J4-thickness",
+      "valid": false,
+      "value": null,
+      "reason": "window_measurement_failed",
+      "manual_reference": 1.434,
+      "core_count": 6158812,
+      "diagnostic_count": 5232742,
+      "diagnostic_median": 1.477725647731981,
+      "diagnostic_is_valid_measurement": false
+    },
+    {
+      "item_id": "J4-length",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 164.113
+    },
+    {
+      "item_id": "J4-width",
+      "valid": false,
+      "value": null,
+      "reason": "invalid_thickness_source",
+      "manual_reference": 13.717
+    }
+  ],
+  "windows": [
+    {
+      "window": "J1-w0",
+      "points": 273049,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 146850,
+          "valid": true,
+          "rms": 0.012565748000964695,
+          "max_residual": 0.04213773179741801,
+          "bounds": {
+            "min": [
+              12.0,
+              10.5,
+              1.4819999933242798
+            ],
+            "max": [
+              14.0,
+              25.09000015258789,
+              2.125999927520752
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 144296,
+          "valid": true,
+          "rms": 0.016584927721327854,
+          "max_residual": 0.05278017290752056,
+          "bounds": {
+            "min": [
+              43.0,
+              10.5,
+              1.3680000305175781
+            ],
+            "max": [
+              45.0,
+              25.09000015258789,
+              2.1559998989105225
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w1",
+      "points": 689023,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171566,
+          "valid": true,
+          "rms": 0.013735450389251306,
+          "max_residual": 0.03906489183691384,
+          "bounds": {
+            "min": [
+              12.0,
+              24.90999984741211,
+              1.1440000534057617
+            ],
+            "max": [
+              14.0,
+              42.099998474121094,
+              1.5180000066757202
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 168480,
+          "valid": true,
+          "rms": 0.013981976956295486,
+          "max_residual": 0.03933082329908834,
+          "bounds": {
+            "min": [
+              43.0,
+              24.90999984741211,
+              0.9800000190734863
+            ],
+            "max": [
+              45.0,
+              42.099998474121094,
+              1.399999976158142
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w2",
+      "points": 692775,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171553,
+          "valid": true,
+          "rms": 0.00907544067484617,
+          "max_residual": 0.027922869862461636,
+          "bounds": {
+            "min": [
+              12.0,
+              41.900001525878906,
+              1.0479999780654907
+            ],
+            "max": [
+              14.0,
+              59.099998474121094,
+              1.1799999475479126
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166952,
+          "valid": true,
+          "rms": 0.007246223002442208,
+          "max_residual": 0.026202228818263607,
+          "bounds": {
+            "min": [
+              43.0,
+              41.900001525878906,
+              0.8840000033378601
+            ],
+            "max": [
+              45.0,
+              59.099998474121094,
+              1.003999948501587
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w3",
+      "points": 695950,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171965,
+          "valid": true,
+          "rms": 0.006419002039844527,
+          "max_residual": 0.023649596116626204,
+          "bounds": {
+            "min": [
+              12.0,
+              58.900001525878906,
+              0.9559999704360962
+            ],
+            "max": [
+              14.0,
+              76.0999984741211,
+              1.0820000171661377
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166952,
+          "valid": true,
+          "rms": 0.006395942399574525,
+          "max_residual": 0.027096162501629394,
+          "bounds": {
+            "min": [
+              43.0,
+              58.900001525878906,
+              0.8820000290870667
+            ],
+            "max": [
+              45.0,
+              76.0999984741211,
+              0.9440000057220459
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w4",
+      "points": 697956,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171714,
+          "valid": true,
+          "rms": 0.01624126938440656,
+          "max_residual": 0.0481359646209289,
+          "bounds": {
+            "min": [
+              12.0,
+              75.9000015258789,
+              0.9200000166893005
+            ],
+            "max": [
+              14.0,
+              93.0999984741211,
+              1.0299999713897705
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166937,
+          "valid": true,
+          "rms": 0.009477947804292739,
+          "max_residual": 0.05285737246110671,
+          "bounds": {
+            "min": [
+              43.0,
+              75.9000015258789,
+              0.8799999952316284
+            ],
+            "max": [
+              45.0,
+              93.0999984741211,
+              1.0499999523162842
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w5",
+      "points": 695364,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 176183,
+          "valid": true,
+          "rms": 0.014888633844111035,
+          "max_residual": 0.05562440218041406,
+          "bounds": {
+            "min": [
+              12.0,
+              92.9000015258789,
+              0.9900000095367432
+            ],
+            "max": [
+              14.0,
+              110.0999984741211,
+              1.1440000534057617
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 167291,
+          "valid": true,
+          "rms": 0.02388926315209919,
+          "max_residual": 0.06530038294905598,
+          "bounds": {
+            "min": [
+              43.0,
+              92.9000015258789,
+              0.9520000219345093
+            ],
+            "max": [
+              45.0,
+              110.0999984741211,
+              1.0779999494552612
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w6",
+      "points": 696908,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 180172,
+          "valid": true,
+          "rms": 0.012695636485091961,
+          "max_residual": 0.05585902005118333,
+          "bounds": {
+            "min": [
+              12.0,
+              109.9000015258789,
+              0.9860000014305115
+            ],
+            "max": [
+              14.0,
+              127.0999984741211,
+              1.1779999732971191
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166959,
+          "valid": true,
+          "rms": 0.012660279567195804,
+          "max_residual": 0.036158559443391046,
+          "bounds": {
+            "min": [
+              43.0,
+              109.9000015258789,
+              0.906000018119812
+            ],
+            "max": [
+              45.0,
+              127.0999984741211,
+              1.00600004196167
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w7",
+      "points": 700941,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 114301770,
+      "sides": {
+        "a": {
+          "count": 174264,
+          "valid": false,
+          "rms": 0.07897303436679703,
+          "max_residual": 0.20798371750389297,
+          "bounds": {
+            "min": [
+              12.0,
+              126.9000015258789,
+              0.8920000195503235
+            ],
+            "max": [
+              14.0,
+              144.08999633789062,
+              1.253999948501587
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.07897303436679703,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.20798371750389297,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        },
+        "b": {
+          "count": 167457,
+          "valid": true,
+          "rms": 0.007273473708920576,
+          "max_residual": 0.0296684786337136,
+          "bounds": {
+            "min": [
+              43.0,
+              126.9000015258789,
+              0.9319999814033508
+            ],
+            "max": [
+              45.0,
+              144.08999633789062,
+              1.0859999656677246
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J1-w8",
+      "points": 708879,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 129601770,
+      "sides": {
+        "a": {
+          "count": 172796,
+          "valid": true,
+          "rms": 0.01994237161249011,
+          "max_residual": 0.0641796937012011,
+          "bounds": {
+            "min": [
+              12.0,
+              143.91000366210938,
+              1.2239999771118164
+            ],
+            "max": [
+              14.0,
+              161.08999633789062,
+              1.7940000295639038
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 168715,
+          "valid": false,
+          "rms": 0.10031201449282569,
+          "max_residual": 0.24742510185343303,
+          "bounds": {
+            "min": [
+              43.0,
+              143.91000366210938,
+              0.9879999756813049
+            ],
+            "max": [
+              45.0,
+              161.08999633789062,
+              1.6080000400543213
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.10031201449282569,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.24742510185343303,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "window": "J1-w9",
+      "points": 202297,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 133015,
+          "valid": true,
+          "rms": 0.006888880072895486,
+          "max_residual": 0.03528845478418423,
+          "bounds": {
+            "min": [
+              12.0,
+              160.91000366210938,
+              1.7719999551773071
+            ],
+            "max": [
+              14.0,
+              173.99000549316406,
+              2.3959999084472656
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 129246,
+          "valid": true,
+          "rms": 0.014549810948293955,
+          "max_residual": 0.09065288437925384,
+          "bounds": {
+            "min": [
+              43.0,
+              160.91000366210938,
+              1.5839999914169312
+            ],
+            "max": [
+              45.0,
+              173.99000549316406,
+              2.4600000381469727
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w0",
+      "points": 280704,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 146850,
+          "valid": true,
+          "rms": 0.012565748000964695,
+          "max_residual": 0.04213773179741801,
+          "bounds": {
+            "min": [
+              12.0,
+              10.5,
+              1.4819999933242798
+            ],
+            "max": [
+              14.0,
+              25.09000015258789,
+              2.125999927520752
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 144296,
+          "valid": true,
+          "rms": 0.016584927721327854,
+          "max_residual": 0.05278017290752056,
+          "bounds": {
+            "min": [
+              43.0,
+              10.5,
+              1.3680000305175781
+            ],
+            "max": [
+              45.0,
+              25.09000015258789,
+              2.1559998989105225
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w1",
+      "points": 700311,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171566,
+          "valid": true,
+          "rms": 0.013735450389251306,
+          "max_residual": 0.03906489183691384,
+          "bounds": {
+            "min": [
+              12.0,
+              24.90999984741211,
+              1.1440000534057617
+            ],
+            "max": [
+              14.0,
+              42.099998474121094,
+              1.5180000066757202
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 168480,
+          "valid": true,
+          "rms": 0.013981976956295486,
+          "max_residual": 0.03933082329908834,
+          "bounds": {
+            "min": [
+              43.0,
+              24.90999984741211,
+              0.9800000190734863
+            ],
+            "max": [
+              45.0,
+              42.099998474121094,
+              1.399999976158142
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w2",
+      "points": 697431,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171553,
+          "valid": true,
+          "rms": 0.00907544067484617,
+          "max_residual": 0.027922869862461636,
+          "bounds": {
+            "min": [
+              12.0,
+              41.900001525878906,
+              1.0479999780654907
+            ],
+            "max": [
+              14.0,
+              59.099998474121094,
+              1.1799999475479126
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166952,
+          "valid": true,
+          "rms": 0.007246223002442208,
+          "max_residual": 0.026202228818263607,
+          "bounds": {
+            "min": [
+              43.0,
+              41.900001525878906,
+              0.8840000033378601
+            ],
+            "max": [
+              45.0,
+              59.099998474121094,
+              1.003999948501587
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w3",
+      "points": 697551,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171965,
+          "valid": true,
+          "rms": 0.006419002039844527,
+          "max_residual": 0.023649596116626204,
+          "bounds": {
+            "min": [
+              12.0,
+              58.900001525878906,
+              0.9559999704360962
+            ],
+            "max": [
+              14.0,
+              76.0999984741211,
+              1.0820000171661377
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166952,
+          "valid": true,
+          "rms": 0.006395942399574525,
+          "max_residual": 0.027096162501629394,
+          "bounds": {
+            "min": [
+              43.0,
+              58.900001525878906,
+              0.8820000290870667
+            ],
+            "max": [
+              45.0,
+              76.0999984741211,
+              0.9440000057220459
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w4",
+      "points": 698845,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 171714,
+          "valid": true,
+          "rms": 0.01624126938440656,
+          "max_residual": 0.0481359646209289,
+          "bounds": {
+            "min": [
+              12.0,
+              75.9000015258789,
+              0.9200000166893005
+            ],
+            "max": [
+              14.0,
+              93.0999984741211,
+              1.0299999713897705
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166937,
+          "valid": true,
+          "rms": 0.009477947804292739,
+          "max_residual": 0.05285737246110671,
+          "bounds": {
+            "min": [
+              43.0,
+              75.9000015258789,
+              0.8799999952316284
+            ],
+            "max": [
+              45.0,
+              93.0999984741211,
+              1.0499999523162842
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w5",
+      "points": 701194,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 176183,
+          "valid": true,
+          "rms": 0.014888633844111035,
+          "max_residual": 0.05562440218041406,
+          "bounds": {
+            "min": [
+              12.0,
+              92.9000015258789,
+              0.9900000095367432
+            ],
+            "max": [
+              14.0,
+              110.0999984741211,
+              1.1440000534057617
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 167291,
+          "valid": true,
+          "rms": 0.02388926315209919,
+          "max_residual": 0.06530038294905598,
+          "bounds": {
+            "min": [
+              43.0,
+              92.9000015258789,
+              0.9520000219345093
+            ],
+            "max": [
+              45.0,
+              110.0999984741211,
+              1.0779999494552612
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w6",
+      "points": 701392,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 180172,
+          "valid": true,
+          "rms": 0.012695636485091961,
+          "max_residual": 0.05585902005118333,
+          "bounds": {
+            "min": [
+              12.0,
+              109.9000015258789,
+              0.9860000014305115
+            ],
+            "max": [
+              14.0,
+              127.0999984741211,
+              1.1779999732971191
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 166959,
+          "valid": true,
+          "rms": 0.012660279567195804,
+          "max_residual": 0.036158559443391046,
+          "bounds": {
+            "min": [
+              43.0,
+              109.9000015258789,
+              0.906000018119812
+            ],
+            "max": [
+              45.0,
+              127.0999984741211,
+              1.00600004196167
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w7",
+      "points": 701747,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 114303122,
+      "sides": {
+        "a": {
+          "count": 174264,
+          "valid": false,
+          "rms": 0.07897303436679703,
+          "max_residual": 0.20798371750389297,
+          "bounds": {
+            "min": [
+              12.0,
+              126.9000015258789,
+              0.8920000195503235
+            ],
+            "max": [
+              14.0,
+              144.08999633789062,
+              1.253999948501587
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.07897303436679703,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.20798371750389297,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        },
+        "b": {
+          "count": 167457,
+          "valid": true,
+          "rms": 0.007273473708920576,
+          "max_residual": 0.0296684786337136,
+          "bounds": {
+            "min": [
+              43.0,
+              126.9000015258789,
+              0.9319999814033508
+            ],
+            "max": [
+              45.0,
+              144.08999633789062,
+              1.0859999656677246
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J2-w8",
+      "points": 705259,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 129603120,
+      "sides": {
+        "a": {
+          "count": 172796,
+          "valid": true,
+          "rms": 0.01994237161249011,
+          "max_residual": 0.0641796937012011,
+          "bounds": {
+            "min": [
+              12.0,
+              143.91000366210938,
+              1.2239999771118164
+            ],
+            "max": [
+              14.0,
+              161.08999633789062,
+              1.7940000295639038
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 168715,
+          "valid": false,
+          "rms": 0.10031201449282569,
+          "max_residual": 0.24742510185343303,
+          "bounds": {
+            "min": [
+              43.0,
+              143.91000366210938,
+              0.9879999756813049
+            ],
+            "max": [
+              45.0,
+              161.08999633789062,
+              1.6080000400543213
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.10031201449282569,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.24742510185343303,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "window": "J2-w9",
+      "points": 200624,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 133015,
+          "valid": true,
+          "rms": 0.006888880072895486,
+          "max_residual": 0.03528845478418423,
+          "bounds": {
+            "min": [
+              12.0,
+              160.91000366210938,
+              1.7719999551773071
+            ],
+            "max": [
+              14.0,
+              173.99000549316406,
+              2.3959999084472656
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 129246,
+          "valid": true,
+          "rms": 0.014549810948293955,
+          "max_residual": 0.09065288437925384,
+          "bounds": {
+            "min": [
+              43.0,
+              160.91000366210938,
+              1.5839999914169312
+            ],
+            "max": [
+              45.0,
+              173.99000549316406,
+              2.4600000381469727
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w0",
+      "points": 283616,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 146365,
+          "valid": true,
+          "rms": 0.015993345158384503,
+          "max_residual": 0.04280485259436681,
+          "bounds": {
+            "min": [
+              51.0,
+              10.5,
+              1.340000033378601
+            ],
+            "max": [
+              53.0,
+              25.09000015258789,
+              2.01200008392334
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 159555,
+          "valid": true,
+          "rms": 0.012485146495402194,
+          "max_residual": 0.03794227986654954,
+          "bounds": {
+            "min": [
+              84.0,
+              10.5,
+              1.2259999513626099
+            ],
+            "max": [
+              86.0,
+              25.09000015258789,
+              1.7580000162124634
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w1",
+      "points": 710623,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170841,
+          "valid": true,
+          "rms": 0.013436066420098853,
+          "max_residual": 0.037247765485641564,
+          "bounds": {
+            "min": [
+              51.0,
+              24.90999984741211,
+              0.972000002861023
+            ],
+            "max": [
+              53.0,
+              42.099998474121094,
+              1.3580000400543213
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 187410,
+          "valid": true,
+          "rms": 0.008920421694919304,
+          "max_residual": 0.02924726194650543,
+          "bounds": {
+            "min": [
+              84.0,
+              24.90999984741211,
+              1.1180000305175781
+            ],
+            "max": [
+              86.0,
+              42.099998474121094,
+              1.5019999742507935
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w2",
+      "points": 710284,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170419,
+          "valid": true,
+          "rms": 0.009739661761202936,
+          "max_residual": 0.033282698063668854,
+          "bounds": {
+            "min": [
+              51.0,
+              41.900001525878906,
+              0.8840000033378601
+            ],
+            "max": [
+              53.0,
+              59.099998474121094,
+              1.0019999742507935
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 188451,
+          "valid": true,
+          "rms": 0.010039063375246595,
+          "max_residual": 0.03877056759332566,
+          "bounds": {
+            "min": [
+              84.0,
+              41.900001525878906,
+              1.1019999980926514
+            ],
+            "max": [
+              86.0,
+              59.099998474121094,
+              1.4320000410079956
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w3",
+      "points": 710929,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170402,
+          "valid": true,
+          "rms": 0.009561632303344047,
+          "max_residual": 0.031786169163131504,
+          "bounds": {
+            "min": [
+              51.02000045776367,
+              58.900001525878906,
+              0.8840000033378601
+            ],
+            "max": [
+              53.0,
+              76.0999984741211,
+              0.949999988079071
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 191227,
+          "valid": true,
+          "rms": 0.007989493708047786,
+          "max_residual": 0.03229790621369364,
+          "bounds": {
+            "min": [
+              84.0,
+              58.900001525878906,
+              1.093999981880188
+            ],
+            "max": [
+              86.0,
+              76.0999984741211,
+              1.4479999542236328
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w4",
+      "points": 711324,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170432,
+          "valid": true,
+          "rms": 0.010115960472499826,
+          "max_residual": 0.03236450468936692,
+          "bounds": {
+            "min": [
+              51.0,
+              75.9000015258789,
+              0.9160000085830688
+            ],
+            "max": [
+              53.0,
+              93.0999984741211,
+              1.0540000200271606
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 192102,
+          "valid": true,
+          "rms": 0.010013281262571394,
+          "max_residual": 0.042692177224637765,
+          "bounds": {
+            "min": [
+              84.0,
+              75.9000015258789,
+              1.0959999561309814
+            ],
+            "max": [
+              86.0,
+              93.0999984741211,
+              1.4900000095367432
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w5",
+      "points": 711415,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170446,
+          "valid": true,
+          "rms": 0.012653625196778876,
+          "max_residual": 0.03576519675536231,
+          "bounds": {
+            "min": [
+              51.0,
+              92.9000015258789,
+              0.921999990940094
+            ],
+            "max": [
+              53.0,
+              110.0999984741211,
+              1.062000036239624
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 192025,
+          "valid": true,
+          "rms": 0.005957029398906036,
+          "max_residual": 0.022164875139510144,
+          "bounds": {
+            "min": [
+              84.0,
+              92.9000015258789,
+              1.1139999628067017
+            ],
+            "max": [
+              86.0,
+              110.0999984741211,
+              1.4859999418258667
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w6",
+      "points": 710944,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170415,
+          "valid": true,
+          "rms": 0.00939491457686953,
+          "max_residual": 0.03329393831352679,
+          "bounds": {
+            "min": [
+              51.0,
+              109.9000015258789,
+              0.8999999761581421
+            ],
+            "max": [
+              53.0,
+              127.0999984741211,
+              0.9739999771118164
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 192141,
+          "valid": true,
+          "rms": 0.01467798139265531,
+          "max_residual": 0.039092973426573786,
+          "bounds": {
+            "min": [
+              84.0,
+              109.9000015258789,
+              1.0980000495910645
+            ],
+            "max": [
+              86.0,
+              127.0999984741211,
+              1.4819999933242798
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w7",
+      "points": 711686,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170545,
+          "valid": true,
+          "rms": 0.015155367472488333,
+          "max_residual": 0.0424513363120166,
+          "bounds": {
+            "min": [
+              51.0,
+              126.9000015258789,
+              0.9160000085830688
+            ],
+            "max": [
+              53.0,
+              144.08999633789062,
+              1.1139999628067017
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 191129,
+          "valid": true,
+          "rms": 0.008622748156843095,
+          "max_residual": 0.03245664369420366,
+          "bounds": {
+            "min": [
+              84.0,
+              126.9000015258789,
+              1.1019999980926514
+            ],
+            "max": [
+              86.0,
+              144.08999633789062,
+              1.5
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w8",
+      "points": 716793,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 129605774,
+      "sides": {
+        "a": {
+          "count": 170697,
+          "valid": false,
+          "rms": 0.09172587845509236,
+          "max_residual": 0.23643600976815038,
+          "bounds": {
+            "min": [
+              51.0,
+              143.91000366210938,
+              1.0800000429153442
+            ],
+            "max": [
+              53.0,
+              161.08999633789062,
+              1.6480000019073486
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.09172587845509236,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.23643600976815038,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        },
+        "b": {
+          "count": 187316,
+          "valid": true,
+          "rms": 0.018002926369688466,
+          "max_residual": 0.05629231121464993,
+          "bounds": {
+            "min": [
+              84.0,
+              143.91000366210938,
+              1.2139999866485596
+            ],
+            "max": [
+              86.0,
+              161.08999633789062,
+              1.784000039100647
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J3-w9",
+      "points": 203710,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 144905776,
+      "sides": {
+        "a": {
+          "count": 132174,
+          "valid": true,
+          "rms": 0.008066557144575373,
+          "max_residual": 0.049268839334116604,
+          "bounds": {
+            "min": [
+              51.0,
+              160.91000366210938,
+              1.5920000076293945
+            ],
+            "max": [
+              53.0,
+              173.99000549316406,
+              2.503999948501587
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 143383,
+          "valid": false,
+          "rms": 0.06199261892080397,
+          "max_residual": 0.27139252295537275,
+          "bounds": {
+            "min": [
+              84.0,
+              160.91000366210938,
+              1.5099999904632568
+            ],
+            "max": [
+              86.0,
+              173.99000549316406,
+              2.2300000190734863
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.06199261892080397,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.27139252295537275,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "window": "J4-w0",
+      "points": 276442,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 146365,
+          "valid": true,
+          "rms": 0.015993345158384503,
+          "max_residual": 0.04280485259436681,
+          "bounds": {
+            "min": [
+              51.0,
+              10.5,
+              1.340000033378601
+            ],
+            "max": [
+              53.0,
+              25.09000015258789,
+              2.01200008392334
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 159555,
+          "valid": true,
+          "rms": 0.012485146495402194,
+          "max_residual": 0.03794227986654954,
+          "bounds": {
+            "min": [
+              84.0,
+              10.5,
+              1.2259999513626099
+            ],
+            "max": [
+              86.0,
+              25.09000015258789,
+              1.7580000162124634
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w1",
+      "points": 701473,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170841,
+          "valid": true,
+          "rms": 0.013436066420098853,
+          "max_residual": 0.037247765485641564,
+          "bounds": {
+            "min": [
+              51.0,
+              24.90999984741211,
+              0.972000002861023
+            ],
+            "max": [
+              53.0,
+              42.099998474121094,
+              1.3580000400543213
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 187410,
+          "valid": true,
+          "rms": 0.008920421694919304,
+          "max_residual": 0.02924726194650543,
+          "bounds": {
+            "min": [
+              84.0,
+              24.90999984741211,
+              1.1180000305175781
+            ],
+            "max": [
+              86.0,
+              42.099998474121094,
+              1.5019999742507935
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w2",
+      "points": 708510,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170419,
+          "valid": true,
+          "rms": 0.009739661761202936,
+          "max_residual": 0.033282698063668854,
+          "bounds": {
+            "min": [
+              51.0,
+              41.900001525878906,
+              0.8840000033378601
+            ],
+            "max": [
+              53.0,
+              59.099998474121094,
+              1.0019999742507935
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 188451,
+          "valid": true,
+          "rms": 0.010039063375246595,
+          "max_residual": 0.03877056759332566,
+          "bounds": {
+            "min": [
+              84.0,
+              41.900001525878906,
+              1.1019999980926514
+            ],
+            "max": [
+              86.0,
+              59.099998474121094,
+              1.4320000410079956
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w3",
+      "points": 709208,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170402,
+          "valid": true,
+          "rms": 0.009561632303344047,
+          "max_residual": 0.031786169163131504,
+          "bounds": {
+            "min": [
+              51.02000045776367,
+              58.900001525878906,
+              0.8840000033378601
+            ],
+            "max": [
+              53.0,
+              76.0999984741211,
+              0.949999988079071
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 191227,
+          "valid": true,
+          "rms": 0.007989493708047786,
+          "max_residual": 0.03229790621369364,
+          "bounds": {
+            "min": [
+              84.0,
+              58.900001525878906,
+              1.093999981880188
+            ],
+            "max": [
+              86.0,
+              76.0999984741211,
+              1.4479999542236328
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w4",
+      "points": 708353,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170432,
+          "valid": true,
+          "rms": 0.010115960472499826,
+          "max_residual": 0.03236450468936692,
+          "bounds": {
+            "min": [
+              51.0,
+              75.9000015258789,
+              0.9160000085830688
+            ],
+            "max": [
+              53.0,
+              93.0999984741211,
+              1.0540000200271606
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 192102,
+          "valid": true,
+          "rms": 0.010013281262571394,
+          "max_residual": 0.042692177224637765,
+          "bounds": {
+            "min": [
+              84.0,
+              75.9000015258789,
+              1.0959999561309814
+            ],
+            "max": [
+              86.0,
+              93.0999984741211,
+              1.4900000095367432
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w5",
+      "points": 708806,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170446,
+          "valid": true,
+          "rms": 0.012653625196778876,
+          "max_residual": 0.03576519675536231,
+          "bounds": {
+            "min": [
+              51.0,
+              92.9000015258789,
+              0.921999990940094
+            ],
+            "max": [
+              53.0,
+              110.0999984741211,
+              1.062000036239624
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 192025,
+          "valid": true,
+          "rms": 0.005957029398906036,
+          "max_residual": 0.022164875139510144,
+          "bounds": {
+            "min": [
+              84.0,
+              92.9000015258789,
+              1.1139999628067017
+            ],
+            "max": [
+              86.0,
+              110.0999984741211,
+              1.4859999418258667
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w6",
+      "points": 708477,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170415,
+          "valid": true,
+          "rms": 0.00939491457686953,
+          "max_residual": 0.03329393831352679,
+          "bounds": {
+            "min": [
+              51.0,
+              109.9000015258789,
+              0.8999999761581421
+            ],
+            "max": [
+              53.0,
+              127.0999984741211,
+              0.9739999771118164
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 192141,
+          "valid": true,
+          "rms": 0.01467798139265531,
+          "max_residual": 0.039092973426573786,
+          "bounds": {
+            "min": [
+              84.0,
+              109.9000015258789,
+              1.0980000495910645
+            ],
+            "max": [
+              86.0,
+              127.0999984741211,
+              1.4819999933242798
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w7",
+      "points": 711473,
+      "valid": true,
+      "reason": null,
+      "first_failed_source_index": null,
+      "sides": {
+        "a": {
+          "count": 170545,
+          "valid": true,
+          "rms": 0.015155367472488333,
+          "max_residual": 0.0424513363120166,
+          "bounds": {
+            "min": [
+              51.0,
+              126.9000015258789,
+              0.9160000085830688
+            ],
+            "max": [
+              53.0,
+              144.08999633789062,
+              1.1139999628067017
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 191129,
+          "valid": true,
+          "rms": 0.008622748156843095,
+          "max_residual": 0.03245664369420366,
+          "bounds": {
+            "min": [
+              84.0,
+              126.9000015258789,
+              1.1019999980926514
+            ],
+            "max": [
+              86.0,
+              144.08999633789062,
+              1.5
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w8",
+      "points": 720391,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 129607148,
+      "sides": {
+        "a": {
+          "count": 170697,
+          "valid": false,
+          "rms": 0.09172587845509236,
+          "max_residual": 0.23643600976815038,
+          "bounds": {
+            "min": [
+              51.0,
+              143.91000366210938,
+              1.0800000429153442
+            ],
+            "max": [
+              53.0,
+              161.08999633789062,
+              1.6480000019073486
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.09172587845509236,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.23643600976815038,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        },
+        "b": {
+          "count": 187316,
+          "valid": true,
+          "rms": 0.018002926369688466,
+          "max_residual": 0.05629231121464993,
+          "bounds": {
+            "min": [
+              84.0,
+              143.91000366210938,
+              1.2139999866485596
+            ],
+            "max": [
+              86.0,
+              161.08999633789062,
+              1.784000039100647
+            ]
+          },
+          "failed_checks": []
+        }
+      }
+    },
+    {
+      "window": "J4-w9",
+      "points": 205679,
+      "valid": false,
+      "reason": "invalid_bilateral_reference",
+      "first_failed_source_index": 144907148,
+      "sides": {
+        "a": {
+          "count": 132174,
+          "valid": true,
+          "rms": 0.008066557144575373,
+          "max_residual": 0.049268839334116604,
+          "bounds": {
+            "min": [
+              51.0,
+              160.91000366210938,
+              1.5920000076293945
+            ],
+            "max": [
+              53.0,
+              173.99000549316406,
+              2.503999948501587
+            ]
+          },
+          "failed_checks": []
+        },
+        "b": {
+          "count": 143383,
+          "valid": false,
+          "rms": 0.06199261892080397,
+          "max_residual": 0.27139252295537275,
+          "bounds": {
+            "min": [
+              84.0,
+              160.91000366210938,
+              1.5099999904632568
+            ],
+            "max": [
+              86.0,
+              173.99000549316406,
+              2.2300000190734863
+            ]
+          },
+          "failed_checks": [
+            {
+              "item_id": "rms",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.06199261892080397,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.03,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            },
+            {
+              "item_id": "max_residual",
+              "required": true,
+              "passed": false,
+              "valid": true,
+              "value": 0.27139252295537275,
+              "unit": "mm",
+              "lower": null,
+              "upper": 0.1,
+              "include_lower": true,
+              "include_upper": true,
+              "actual_unit": "mm",
+              "reason": "above_upper_limit"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "page_acceptance": {
+    "platform": "Windows",
+    "published_from_graph": true,
+    "version_id": "workflow-app-version-90778e5548104ab18043cae7ba5c20f3",
+    "snapshot_fingerprint": "sha256:3dabfab598ac0c581b2408463bb9946b0442a579f757ede708bf26926d85c61d",
+    "run_id": "workflow-run-6fa8348b288942918c6d91c858f5294b",
+    "state": "succeeded",
+    "measurement_states_match": true,
+    "record_mode": "none",
+    "preview_point_limit": 1000,
+    "full_resolution_display_verified": false
+  }
+}

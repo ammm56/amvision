@@ -1,6 +1,12 @@
 # B06 标定栅格输入与点云来源
 
+大 TIFF、局部基准厚度与胶条验证配方的后续实施见 [TIFF 三维测量实施计划](3d-metrology-tiff-plan.md)。该计划区分既有 B06 能力与新增待实现内容，不以历史小栅格验证代替完整 TIFF 验收。
+
+2026-12-02 当前代码更新：文件节点参数已分为 `settings.calibration`（物理标定）与可选 `settings.expected`（尺寸/类型约束），实际文件事实由读取器取得；Raster to Cloud 节点版本为 0.1.37。旧 `settings.raster` 文件参数拒绝，受影响草稿需重新配置并审核发布，不自动修改业务 App。数组 descriptor 和资产完整标定仍保持原 v1。无标定文件检查与有界原值概览已接现有 Preview 和参数页面；概览弹层遮挡、焦点和借用释放已修复，新增显式原值显示范围与文件类型拒绝反馈。当前临时标定三维 Preview 已取得完整 TIFF 显示；查看器高度和唯一结果选择已修复，下游 ROI/拟面、保存发布组合仍待收口，详见 [最新修复与实施判据](3d-metrology-tiff-plan.md#18-t3-c-标定工作区收尾)。下面带日期的 B06 批次和测试数量保留为历史记录。
+
 ## 1. 实施范围
+
+最新 TIFF 下游核对见 [T3 局部显示验收](3d-metrology-tiff-plan.md#23-t3-局部显示验收与-t4t5-实施边界)、[T4 公开节点与页面](3d-metrology-tiff-plan.md#26-t4-公开节点参数页与发布验证)及 [T5 窗界检查](3d-metrology-tiff-plan.md#27-t5-半高来源与窗界检查内核)：T3 已覆盖局部取参、ROI 拖动、同名文件替换、断线准入、取消不应用和保存重开。T4 已接通唯一归窗、全核心精确中位数、窗口证据、Measure Step 0.1.37、参数页和双平台发布；T5 同次局部半高与窗界检查已有内核。T4 完整浏览器保存/发布组合、可选支持资产重读，T5 求交/尺寸/前端及四胶条 12 项仍需完成，不把局部验证合并为整个方案交付。各批测试范围分开记录。
 
 2026-11-05，代码基点 `91a41fab`。B06 已实现严格标量文件/同机数组读取、两类标定模型、完整像素点云转换、现有 CloudRuntime 登记、过滤后的原始行号、原件与派生资产保存/重读、单资源包空环境导入。复用 ObjectStore、LocalBuffer reader guard、CloudArrayBudget、ResourceScope 和计量资源服务，没有第二套资源或生命周期系统。
 
@@ -16,7 +22,7 @@
 | 针孔深度 | 已去畸变、零 skew；明确选择轴向 Z 或沿射线距离；不估计内参、不猜畸变模型 |
 | 正交高度 | 明确零行零列的零高原点、行列间距、行列与高度三个正交单位方向 |
 | 标定追溯 | `calibration_id`、`calibration_revision` 和完整参数正文一起保存；标签不授予资源访问权限 |
-| 标定来源 | 文件模式由节点 settings.raster 提供；同机数组由 PREPARE 中的完整 descriptor 固定，节点参数仅为 kind=local-array，不允许覆盖标定 |
+| 标定来源 | 当前文件模式由节点 settings.calibration 提供，settings.expected 可选约束实际尺寸/类型；同机数组由 PREPARE 的完整 descriptor 固定，节点参数仅为 kind=local-array，不允许覆盖标定 |
 | 像素身份 | `row * width + column`，行优先；`source_point_count = width * height` |
 | 无效数据 | 原标量保持类型和值，`validity=0`，位置为 NaN；之后由已有 Filter Valid 显式剔除 |
 | 输出精度 | `position_dtype` 显式指定 float32/float64；块内使用 float64 计算；原标量不降精度 |
@@ -37,7 +43,7 @@
 | TIFF | 单页 uint8/uint16/int16/int32/float32；无损压缩 1/5/8/32946/32773；BlackIsZero、原方向；拒绝多页、额外通道、SubIFD、损坏块和有损压缩 |
 | 同机数组 | 与 NPY 相同的七种 dtype；可选原始 mask；实际字节长度必须与描述一致 |
 
-TIFF float64/uint32 不在本批已核定的 Pillow 类型矩阵内，明确拒绝，不改成 float32 或 int32；这些精度仍可通过 NPY/数组输入。未引入新生产依赖或自写解析器，NPY 使用 NumPy 2.4.4，PNG/TIFF 使用 Pillow 12.2.0。OpenCV 只在测试中作为独立写出器，不作为坏文件解码失败后的备用路径。
+TIFF float64/uint32 不在已公开类型矩阵内，明确拒绝，不改成 float32 或 int32；这些精度仍可通过 NPY/数组输入。NPY 使用 NumPy 2.4.4，PNG 使用 Pillow 12.2.0。2026-12-02 T1 将 TIFF 路径替换为 tifffile 2026.5.2 / imagecodecs 2026.3.6 的严格适配，新增页链、段长度及地址检查，见[实施记录](3d-metrology-tiff-plan.md#8-t1-实施记录)。OpenCV 只在测试中作为独立写出器，不作为坏文件解码失败后的备用路径。
 
 输出字段为 `positions`、原 dtype 的 `raw_samples`、uint8 `validity`、uint8 `sample_status`，有输入 mask 时还保留 `input_mask`。状态按顺序互斥归类：0 有效、1 非有限原值、2 mask 屏蔽、3 原始哨兵、4 超出物理范围、5 非正针孔深度。所有原像素均占位，不补洞、不先过滤或重新编号。
 
@@ -45,15 +51,15 @@ TIFF float64/uint32 不在本批已核定的 Pillow 类型矩阵内，明确拒�
 
 文件准入与旧 PLY/PCD/XYZ 共用 [file_snapshot.py](../../custom_nodes/metrology3d_nodes/shared/io/file_snapshot.py)：项目权限、不可变版本、完整字节长度和 SHA256 检查后，在同一快照解码。没有新增文件缓存或用户系统路径入口。
 
-同机数组沿已有 reader guard 只读借用，先校验摘要、长度、布局和容量。转换输出使用已有 OwnedCloudArrays 与 Scope；转换完成后输入借用结束，输出不再依赖原 mmap。guard 关闭失败保留容量占用并抛出错误，不假报回收成功；取消保留取消语义，不翻译成坏文件。
+同机数组沿已有 reader guard 只读借用，先校验摘要、长度、布局和容量。T2 在现有 CloudRuntime 中接入 ProjectedCloudArrays，输入借用保持到 Run/Scope 关闭；消费者按 chunk/gather 取得独立只读块，不再整体分配 XYZ。普通点云继续使用已有 Owned/Mapped 存储。guard 关闭失败抛出错误，不假报回收成功；取消保留取消语义，不翻译成坏文件。
 
-分配前计入输入解码与输出字段。Pillow int16 TIFF 使用 int32 解码，因此预算计入原生图、数组桥接、规范化副本和可能的压缩文件副本；这不是进程 RSS 的完整上限。投影计算分块，已有原生解码调用仍需要节点进程 timeout/整组停止处理强制中断，本批没有独立实现新的中断器。1 GB 输入并不代表 1 GB 活跃数组足够，未自动修改工作站策略。
+分配前计入输入解码、块投影和实际保留输出。未压缩且无 predictor 的 TIFF 按有界文件窗口访问；压缩 TIFF 复用严格 codec 路径且最多缓存一个解码段，最大段超过预算时拒绝。NPY/PNG 仍完整解码原标量，但不再整体分配投影输出。返回块及其切片活着时继续计费，不因下一次读取或 owner 关闭而提前归还容量。这不是进程 RSS 的完整上限；原生解码仍由已有节点 timeout/整组停止保护。1 GB 输入不代表 1 GB 活跃数组足够，未修改工作站策略。详见 [T2 实施记录](3d-metrology-tiff-plan.md#10-t2-实施与审计)。
 
 | 保存情形 | 实际表达 |
 | --- | --- |
 | 文件原件 | 点云资产的 `raster-original` 表达，原文件字节、完整标定、无效规则、输出字段和摘要一起保存 |
 | 数组原件 | 复用 `array-blocks`，保存原标量、mask、计算坐标、状态和标定来源 |
-| 过滤/派生 | 复用既有索引/父来源，保存最初像素行号及完整原始网格总数；不将子集长度当原始像素数。重读资产再次派生保存的标定来源缺陷尚待修复 |
+| 过滤/派生 | 复用既有索引/父来源，保存最初像素行号及完整原始网格总数；不将子集长度当原始像素数。再次派生保存的标定来源缺陷已修复，历史记录见 B06 审计文档 |
 | 重读 | 生成当前 run 的新引用；旧 run/cloud ID 和被修改的标定正文不能取得访问权 |
 | 搬运 | 既有单资源 ZIP 和 A10 专用配方资源包空环境恢复已覆盖；含多代依赖闭包与原始标定，不扩大为最大容量包验证 |
 
@@ -88,10 +94,10 @@ Ubuntu 本批使用相同源码与 NumPy 2.4.4、Pillow 12.2.0、Pydantic 2.13.4
 
 | 模式 | 端口与参数 | 调用边界 |
 | --- | --- | --- |
-| file | file 输入 file-ref.v1；settings 包含 file_format 和完整 raster | 复用 HTTP 上传/Preview/Runtime multipart 和不可变文件引用；不允许同时连接 raster |
+| file | file 输入 file-ref.v1；当前 settings 包含 file_format、calibration 及可选 expected | 复用 HTTP 上传/Preview/Runtime multipart 和不可变文件引用；实际尺寸/类型由后端读取，不允许同时连接 raster |
 | local-array | raster 输入 calibrated-raster.v1；settings 只包含 kind | 仅同机共享内存；PREPARE 固定布局、标定和输入键；不允许同时连接 file |
 
-服务端先核验发布 binding、descriptor、字节数和容量，再沿已有 LocalBuffer 分配。`amvision.workflow-trigger-raster-prepare.v1` 与 `amvision.workflow-trigger-raster-input.v1` 是新增类型，不改变 mailbox ABI，不新增队列/资源系统。REQUEST 禁止再次填入 PREPARE 的同名输入；本批回归补齐了该拒绝条件。私有 handoff 与当前 Run 绑定，普通 JSON 不能伪造 owner。读取后只读借用结束，输出由原 Scope 负责释放；取消、异常和客户端退出均走现有回收。
+服务端先核验发布 binding、descriptor、字节数和容量，再沿已有 LocalBuffer 分配。`amvision.workflow-trigger-raster-prepare.v1` 与 `amvision.workflow-trigger-raster-input.v1` 不改变 mailbox ABI，不新增队列/资源系统。REQUEST 禁止再次填入 PREPARE 的同名输入。私有 handoff 与当前 Run 绑定，普通 JSON 不能伪造 owner。T2 后只读借用随 Run/Scope 结束释放，不能在节点返回引用时就结束输入租约；取消、异常和客户端退出均走现有回收。
 
 Python `PointCloudClient.invoke_raster` 与命令行 `--input-kind raster`，Windows .NET `InvokeCalibratedRaster` 的 byte[]/直接写入接口均使用同一协议。公开 schema 见 [SDK PREPARE](../../sdks/schemas/workflow-trigger-raster-prepare.v1.schema.json)。节点摘要统计每个像素状态；显示只增加小型 raster_source 描述，不再次复制原始数组。已覆盖的首次过滤/变换/保存重读可保留原始网格、标定身份和拾取像素行列；后续审计发现再次派生保存会丢失该描述，不能扩大成任意多代存读均通过。生成顶点没有唯一原像素时不伪造行列。
 

@@ -1,0 +1,286 @@
+{
+  "description": "Fixed coverage-context comparison; engineering calibration; not an accepted recipe",
+  "source_sha256": "9eb5635e3b400e42b50f08e4eb236e5625038aed860e58d27511e805e625c8a9",
+  "platforms": [
+    "Windows",
+    "WSL Ubuntu"
+  ],
+  "maximum_metric_delta": 1.887379141862766E-15,
+  "records": [
+    {
+      "label": "AB-a",
+      "context": 0.1,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 335470,
+      "window_count": 327,
+      "failed_windows": []
+    },
+    {
+      "label": "AB-b",
+      "context": 0.1,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 298782,
+      "window_count": 327,
+      "failed_windows": []
+    },
+    {
+      "label": "CD-a",
+      "context": 0.1,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 323554,
+      "window_count": 327,
+      "failed_windows": [
+        {
+          "interval": [
+            157.0,
+            157.5
+          ],
+          "count": 1287,
+          "metrics": {
+            "inlier_count": 1287,
+            "tangent_ratio": 0.5296173789793087,
+            "normal_gap": 0.3961582287514131,
+            "rms": 0.027845605042079332,
+            "max_residual": 0.10411959395214972
+          },
+          "normal_z": 0.950122664981086,
+          "failed": [
+            "max_residual"
+          ],
+          "extreme_source_index": 141836183
+        }
+      ]
+    },
+    {
+      "label": "CD-b",
+      "context": 0.1,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 367098,
+      "window_count": 327,
+      "failed_windows": [
+        {
+          "interval": [
+            170.0,
+            170.5
+          ],
+          "count": 1372,
+          "metrics": {
+            "inlier_count": 1372,
+            "tangent_ratio": 0.4972852856262588,
+            "normal_gap": 0.3701934962719194,
+            "rms": 0.03017033691042503,
+            "max_residual": 0.10490935390544497
+          },
+          "normal_z": 0.8640193603533903,
+          "failed": [
+            "rms",
+            "max_residual",
+            "normal_direction_ambiguous"
+          ],
+          "extreme_source_index": 153539482
+        }
+      ]
+    },
+    {
+      "label": "AB-a",
+      "context": 0.35,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 335470,
+      "window_count": 327,
+      "failed_windows": []
+    },
+    {
+      "label": "AB-b",
+      "context": 0.35,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 298782,
+      "window_count": 327,
+      "failed_windows": [
+        {
+          "interval": [
+            153.5,
+            154.0
+          ],
+          "count": 2224,
+          "metrics": {
+            "inlier_count": 2224,
+            "tangent_ratio": 0.31049342122952467,
+            "normal_gap": 0.23865772372876573,
+            "rms": 0.02550517561418831,
+            "max_residual": 0.1008760517342609
+          },
+          "normal_z": 0.9619441666149013,
+          "failed": [
+            "max_residual"
+          ],
+          "extreme_source_index": 138910381
+        },
+        {
+          "interval": [
+            154.0,
+            154.5
+          ],
+          "count": 2261,
+          "metrics": {
+            "inlier_count": 2261,
+            "tangent_ratio": 0.33007289480867874,
+            "normal_gap": 0.20955917390454804,
+            "rms": 0.041407124612590676,
+            "max_residual": 0.1343764742038666
+          },
+          "normal_z": 0.9984549424286564,
+          "failed": [
+            "rms",
+            "max_residual"
+          ],
+          "extreme_source_index": 138298417
+        }
+      ]
+    },
+    {
+      "label": "CD-a",
+      "context": 0.35,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 323554,
+      "window_count": 327,
+      "failed_windows": [
+        {
+          "interval": [
+            157.0,
+            157.5
+          ],
+          "count": 2273,
+          "metrics": {
+            "inlier_count": 2273,
+            "tangent_ratio": 0.31724095707534794,
+            "normal_gap": 0.15344493990735322,
+            "rms": 0.057977584375328135,
+            "max_residual": 0.16705191022500768
+          },
+          "normal_z": 0.9767285690134436,
+          "failed": [
+            "rms",
+            "max_residual"
+          ],
+          "extreme_source_index": 142061181
+        },
+        {
+          "interval": [
+            157.5,
+            158.0
+          ],
+          "count": 2313,
+          "metrics": {
+            "inlier_count": 2313,
+            "tangent_ratio": 0.3224874331953906,
+            "normal_gap": 0.2391367513150958,
+            "rms": 0.029024314519888426,
+            "max_residual": 0.13467000634851709
+          },
+          "normal_z": 0.9821867283555898,
+          "failed": [
+            "max_residual"
+          ],
+          "extreme_source_index": 141449218
+        }
+      ]
+    },
+    {
+      "label": "CD-b",
+      "context": 0.35,
+      "width": 0.4,
+      "window_length": 0.5,
+      "support_count": 367098,
+      "window_count": 327,
+      "failed_windows": [
+        {
+          "interval": [
+            169.5,
+            170.0
+          ],
+          "count": 2497,
+          "metrics": {
+            "inlier_count": 2497,
+            "tangent_ratio": 0.34299890275595535,
+            "normal_gap": 0.19848234445706414,
+            "rms": 0.05026200848031289,
+            "max_residual": 0.1286557320986698
+          },
+          "normal_z": 0.9686784840136569,
+          "failed": [
+            "rms",
+            "max_residual"
+          ],
+          "extreme_source_index": 153305487
+        },
+        {
+          "interval": [
+            170.0,
+            170.5
+          ],
+          "count": 2521,
+          "metrics": {
+            "inlier_count": 2521,
+            "tangent_ratio": 0.313198264025992,
+            "normal_gap": 0.15277521862945517,
+            "rms": 0.06050636950196142,
+            "max_residual": 0.1886872325763635
+          },
+          "normal_z": 0.9358750205872051,
+          "failed": [
+            "rms",
+            "max_residual"
+          ],
+          "extreme_source_index": 153764482
+        },
+        {
+          "interval": [
+            170.5,
+            171.0
+          ],
+          "count": 2709,
+          "metrics": {
+            "inlier_count": 2709,
+            "tangent_ratio": 0.35238188140792637,
+            "normal_gap": 0.18071776925420796,
+            "rms": 0.05875522849200252,
+            "max_residual": 0.2937392446030404
+          },
+          "normal_z": 0.9425536790931579,
+          "failed": [
+            "rms",
+            "max_residual"
+          ],
+          "extreme_source_index": 153152520
+        },
+        {
+          "interval": [
+            171.0,
+            171.5
+          ],
+          "count": 2797,
+          "metrics": {
+            "inlier_count": 2797,
+            "tangent_ratio": 0.34638108135759,
+            "normal_gap": 0.23012188753752774,
+            "rms": 0.04072964604860945,
+            "max_residual": 0.10712002080907589
+          },
+          "normal_z": 0.9430326314294782,
+          "failed": [
+            "rms",
+            "max_residual"
+          ],
+          "extreme_source_index": 154664482
+        }
+      ]
+    }
+  ]
+}

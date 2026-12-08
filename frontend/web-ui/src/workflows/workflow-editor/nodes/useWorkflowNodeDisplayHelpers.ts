@@ -28,6 +28,8 @@ export interface WorkflowNodeDisplayHelperOptions {
 
 export function useWorkflowNodeDisplayHelpers(options: WorkflowNodeDisplayHelperOptions) {
   function readGraphNodeTitle(node: WorkflowNodeDisplayView): string {
+    const caption = node.node.ui_state.title
+    if (typeof caption === 'string' && caption.trim()) return caption.trim()
     if (!node.definition) return node.title
     const baseTitle = resolveNodeDefinitionDisplayName(node.definition, options.currentLocale.value)
     const titleParameter = node.definition.metadata.title_parameter
