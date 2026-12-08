@@ -176,6 +176,7 @@ const supportsPoint = props.taskType === 'pose'
   display: flex;
   flex-direction: column;
   align-items: center;
+  align-self: start;
   gap: 6px;
   padding: 8px 4px;
   width: 44px;

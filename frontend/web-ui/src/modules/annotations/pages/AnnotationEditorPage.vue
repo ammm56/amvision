@@ -8,7 +8,6 @@ import {
   Maximize,
   Redo2,
   Save,
-  SkipForward,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -19,6 +18,7 @@ import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import SegmentedButtonGroup from '@/shared/ui/components/SegmentedButtonGroup.vue'
+import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import AnnotationCanvas from '../components/AnnotationCanvas.vue'
 import SemanticMaskTools from '../components/SemanticMaskTools.vue'
 import AnomalyTools from '../components/AnomalyTools.vue'
@@ -70,11 +70,12 @@ const poseMode = ref<'sequential' | 'free'>('sequential')
 const showSkeleton = ref(true)
 const pointIndex = ref(0)
 
-const isShortViewport = () =>
-  typeof window !== 'undefined' && (window.innerWidth <= 1400 || window.innerHeight <= 820)
-const queueCollapsed = ref(isShortViewport())
+const queueCollapsed = ref(false)
 const queueFilter = ref('')
 const queueOffset = ref(0)
+const switchingSample = ref(false)
+let loadedReviewMode: boolean | null = null
+let loadedPrincipalId: string | undefined
 
 const error = ref('')
 const savedJson = ref('')
@@ -110,6 +111,11 @@ const assistBox = ref<[number, number, number, number] | null>(null)
 const previewObjects = ref<api.AnnotationObject[]>([])
 const previewScores = ref<(number | null)[]>([])
 const previewWarnings = ref<string[]>([])
+const propagationSources = ref<autoApi.PropagationWorkflowSource[]>([])
+const selectedPropagationRuntimeId = ref('')
+const propagateBusy = ref(false)
+const propagateError = ref('')
+const propagateResult = ref<autoApi.VideoPropagateResponse | null>(null)
 
 const reviewMode = computed(() => route.path.endsWith('/review'))
 const readOnly = computed(() => reviewMode.value || !session.hasScopes(['annotations:write']) || localCopy.value !== null)
@@ -157,6 +163,7 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 const statusIndicator = computed(() => {
   if (localCopy.value) return { tone: 'is-warn', label: text('待核对草稿', 'Draft needs comparison') }
+  if (switchingSample.value) return { tone: 'is-info', label: text('切换中…', 'Switching…') }
   if (loading.value) return { tone: 'is-info', label: text('读取中…', 'Loading…') }
   if (!sample.value) return { tone: 'is-neutral', label: text('未读取', 'Not loaded') }
   if (saving.value) return { tone: 'is-info', label: text('保存中…', 'Saving…') }
@@ -259,6 +266,78 @@ async function refreshQuickSources(ticket = epoch) {
     if (ticket === epoch) quickSources.value = res.items
   } catch {
     // 单图预标来源为可选增强能力
+  }
+}
+
+async function refreshPropagationSources(ticket = epoch) {
+  if (!job.value || !interactiveSupported.value || !session.hasScopes(['workflows:read'])) return
+  if (typeof autoApi.listPropagationSources !== 'function') return
+  try {
+    const res = await autoApi.listPropagationSources(job.value.id)
+    if (ticket !== epoch) return
+    propagationSources.value = res.items
+    if (
+      !selectedPropagationRuntimeId.value ||
+      !res.items.some(item => item.workflow_runtime_id === selectedPropagationRuntimeId.value)
+    ) {
+      selectedPropagationRuntimeId.value =
+        res.items.find(item => item.ready)?.workflow_runtime_id ??
+        res.items[0]?.workflow_runtime_id ??
+        ''
+    }
+    propagateError.value = ''
+  } catch (e) {
+    if (ticket === epoch) propagateError.value = (e as Error).message
+  }
+}
+
+async function handlePropagateKeyframe(payload: { direction: 'forward' | 'backward'; windowSize: number }) {
+  if (!job.value || !sample.value || readOnly.value) return
+  if (typeof autoApi.propagateKeyframe !== 'function') return
+  const src = propagationSources.value.find(
+    item => item.workflow_runtime_id === selectedPropagationRuntimeId.value,
+  )
+  if (!src || !src.ready) {
+    propagateError.value = text('视频传播应用未启动，请先在应用页手动启动', 'Video propagation app is not running')
+    return
+  }
+  const frameInput = src.frame_inputs[0]?.binding_id
+  const promptInput = src.prompt_inputs[0]?.binding_id
+  const outputBinding = src.outputs[0]?.binding_id
+  if (!frameInput || !promptInput || !outputBinding) {
+    propagateError.value = text('所选应用缺少必需的帧或轨迹端口', 'Selected app is missing required frame/track ports')
+    return
+  }
+  if (dirty.value) {
+    await save()
+    if (!sample.value || conflict.value) return
+  }
+  propagateBusy.value = true
+  propagateError.value = ''
+  propagateResult.value = null
+  try {
+    const res = await autoApi.propagateKeyframe(job.value.id, sample.value.id, {
+      workflow_runtime_id: src.workflow_runtime_id,
+      expected_source_revision: src.revision,
+      expected_worker_epoch: src.worker_epoch,
+      expected_rules_revision: job.value.rules_revision,
+      frame_input: frameInput,
+      prompt_input: promptInput,
+      output_binding: outputBinding,
+      direction: payload.direction,
+      window_size: payload.windowSize,
+    })
+    propagateResult.value = res
+    feedback.success(
+      text(
+        `已生成 ${res.candidate_count} 条跨帧传播候选，可点击「逐帧审阅」批量确认`,
+        `Generated ${res.candidate_count} propagated candidates across ${res.propagated_frames} frames`,
+      ),
+    )
+  } catch (e) {
+    propagateError.value = (e as Error).message
+  } finally {
+    propagateBusy.value = false
   }
 }
 
@@ -451,6 +530,8 @@ async function handleQuickPredict(deploymentInstanceId: string) {
 
 async function load() {
   resetAssistState(true)
+  propagateError.value = ''
+  propagateResult.value = null
   candidateAbortController?.abort()
   candidateGroups.value = []
   clearTimeout(quickPollTimer)
@@ -462,34 +543,54 @@ async function load() {
   tool.value = reviewMode.value || job.value?.task_type === 'classification' ? 'pan' : 'select'
   clearTimeout(timer)
   const ticket = ++epoch
-  loading.value = true
+  const targetJobId = String(route.params.jobId)
+  const sameJobSwitch = Boolean(
+    job.value?.id === targetJobId &&
+      sample.value &&
+      draft.value &&
+      loadedReviewMode === reviewMode.value &&
+      loadedPrincipalId === session.currentUser?.principal_id,
+  )
+  loading.value = !sameJobSwitch
+  switchingSample.value = sameJobSwitch
   error.value = ''
   recoveryWarning.value = ''
   conflict.value = false
   mergeOpen.value = false
   mergeServer.value = null
   mergeJob.value = null
-  draft.value = null
-  sample.value = null
   localCopy.value = null
   undoStack.value = []
   redoStack.value = []
+  if (!sameJobSwitch) {
+    draft.value = null
+    sample.value = null
+  }
   try {
-    const j = await api.getJob(String(route.params.jobId))
+    const j = sameJobSwitch && job.value ? job.value : await api.getJob(targetJobId)
     if (ticket !== epoch) return
     job.value = j
-    category.value = j.rules.categories.find(c => c.enabled)?.id ?? 0
-    if (j.task_type === 'classification') tool.value = 'pan'
+    loadedReviewMode = reviewMode.value
+    loadedPrincipalId = session.currentUser?.principal_id
+    if (!sameJobSwitch) {
+      category.value = j.rules.categories.find(c => c.enabled)?.id ?? 0
+      if (j.task_type === 'classification') tool.value = 'pan'
+    }
     const queryStatus = typeof route.query.status === 'string' ? route.query.status : ''
     const initialFilter = reviewMode.value ? 'pending_review' : (queryStatus || queueFilter.value)
     queueFilter.value = initialFilter
-    const page = await loadQueue(j, initialFilter)
-    if (ticket !== epoch) return
-    samples.value = page.items
-    total.value = page.total
-    queueOffset.value = page.offset
+
     const requestedSample = typeof route.query.sample === 'string' ? route.query.sample : ''
-    const id = String(route.params.sampleId || requestedSample || page.items[0]?.id || '')
+    const routeSampleId = String(route.params.sampleId || requestedSample || '')
+    let page = { items: samples.value, total: total.value, offset: queueOffset.value }
+    if (!sameJobSwitch || !samples.value.length || (routeSampleId && !samples.value.some(item => item.id === routeSampleId))) {
+      page = await loadQueue(j, initialFilter)
+      if (ticket !== epoch) return
+      samples.value = page.items
+      total.value = page.total
+      queueOffset.value = page.offset
+    }
+    const id = routeSampleId || page.items[0]?.id || ''
     if (!id) return
     const value = await api.getSample(j.id, id)
     if (ticket !== epoch) return
@@ -503,10 +604,13 @@ async function load() {
     if (!reviewMode.value) lastSample(session.currentUser?.principal_id, j.project_id, j.id, value.id)
     if (!reviewMode.value) {
       void refreshSampleCandidates(ticket)
-      void refreshAssistSources(ticket)
-      void refreshQuickSources(ticket)
+      if (!sameJobSwitch) {
+        void refreshAssistSources(ticket)
+        void refreshQuickSources(ticket)
+        void refreshPropagationSources(ticket)
+      }
     }
-    if (!reviewMode.value && !initialFilter && value.ordinal >= 40) {
+    if (!reviewMode.value && !initialFilter && value.ordinal >= 40 && !samples.value.some(item => item.id === value.id)) {
       const targetOffset = Math.floor(value.ordinal / 40) * 40
       const nearby = await api.listSamples(j.id, '', targetOffset)
       if (ticket !== epoch) return
@@ -516,8 +620,8 @@ async function load() {
     } else if (
       !reviewMode.value &&
       initialFilter &&
-      !page.items.some(item => item.id === value.id) &&
-      page.total > page.items.length
+      !samples.value.some(item => item.id === value.id) &&
+      page.total > samples.value.length
     ) {
       // 深链进入带筛选的超页样本时，定位所属 40 条分页以维持序号与上下张连续性
       for (let probeOffset = 40; probeOffset < page.total; probeOffset += 40) {
@@ -556,7 +660,10 @@ async function load() {
   } catch (e) {
     if (ticket === epoch) error.value = (e as Error).message
   } finally {
-    if (ticket === epoch) loading.value = false
+    if (ticket === epoch) {
+      loading.value = false
+      switchingSample.value = false
+    }
   }
 }
 
@@ -566,9 +673,11 @@ watch(() => route.query.object, nextObj => {
   }
 })
 
-watch(() => [route.params.jobId, route.params.sampleId, reviewMode.value, session.currentUser?.principal_id], () => void load(), {
-  immediate: true,
-})
+watch(
+  [() => route.params.jobId, () => route.params.sampleId, reviewMode, () => session.currentUser?.principal_id],
+  () => void load(),
+  { immediate: true },
+)
 
 watch(queueFilter, async nextFilter => {
   if (!job.value || reviewMode.value || loading.value) return
@@ -1508,7 +1617,6 @@ const currentCategoryObj = computed(() =>
             />
             <AnomalyTools
               v-else-if="job.task_type === 'anomaly'"
-              :key="job.id + '/' + sample.id"
               ref="anomalyCanvas"
               :job="job.id"
               :sample="sample"
@@ -1528,7 +1636,6 @@ const currentCategoryObj = computed(() =>
             />
             <InstanceSegmentationTools
               v-else-if="job.task_type === 'segmentation'"
-              :key="job.id + '/' + sample.id"
               ref="instanceCanvas"
               :job="job.id"
               :sample="sample"
@@ -1591,25 +1698,21 @@ const currentCategoryObj = computed(() =>
         </div>
 
         <footer class="ann-editor-bottombar">
-          <div class="ann-row-actions">
+          <div class="ann-editor-bottombar__nav ann-row-actions">
             <Button size="sm" variant="secondary" :disabled="!canGoPrev" @click="navigate(-1)">
               <ChevronLeft :size="14" />
               {{ text('上一张', 'Previous') }}
             </Button>
+            <span v-if="total" class="ann-nav-pill">
+              {{ currentQueueIndex >= 0 ? `${currentQueueIndex + 1} / ${total}` : `- / ${total}` }}
+            </span>
             <Button size="sm" variant="secondary" :disabled="!canGoNext" @click="navigate(1)">
               {{ text('下一张', 'Next') }}
               <ChevronRight :size="14" />
             </Button>
           </div>
 
-          <div class="ann-row-actions">
-            <Button size="sm" variant="secondary" :aria-label="text('适应窗口', 'Fit image')" @click="activeCanvas?.fit()">
-              <Maximize :size="14" />
-              {{ text('适应窗口', 'Fit') }}
-            </Button>
-            <Button size="sm" variant="secondary" @click="activeCanvas?.zoom100?.()">
-              1:1
-            </Button>
+          <div class="ann-editor-bottombar__viewport ann-row-actions">
             <Button size="sm" variant="secondary" icon-only :aria-label="text('缩小', 'Zoom out')" @click="activeCanvas?.zoomOut()">
               <ZoomOut :size="14" />
             </Button>
@@ -1617,15 +1720,23 @@ const currentCategoryObj = computed(() =>
             <Button size="sm" variant="secondary" icon-only :aria-label="text('放大', 'Zoom in')" @click="activeCanvas?.zoomIn()">
               <ZoomIn :size="14" />
             </Button>
+            <span class="ann-ctx-sep" aria-hidden="true" />
+            <Button size="sm" variant="secondary" :aria-label="text('适应窗口', 'Fit image')" @click="activeCanvas?.fit()">
+              <Maximize :size="14" />
+              {{ text('适应窗口', 'Fit') }}
+            </Button>
+            <Button size="sm" variant="secondary" @click="activeCanvas?.zoom100?.()">
+              1:1
+            </Button>
           </div>
 
-          <span class="grow" />
-
-          <div class="ann-row-actions">
-            <span class="annotation-muted">{{ text(`原图 ${sample.width} × ${sample.height}`, `${sample.width} × ${sample.height}`) }}</span>
+          <div class="ann-editor-bottombar__meta ann-row-actions">
+            <span class="annotation-muted" :title="text('原图尺寸', 'Image size')">{{ `${sample.width}×${sample.height}` }}</span>
             <label
               v-if="!['classification', 'semantic-segmentation', 'anomaly'].includes(job.task_type)"
-              style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer"
+              class="ann-neg-toggle"
+              :class="{ 'is-disabled': readOnly || draft.objects.length > 0 || draft.disposition === 'skipped' }"
+              :title="text('无目标（空图）', 'Mark image as having no objects')"
             >
               <input
                 type="checkbox"
@@ -1633,18 +1744,8 @@ const currentCategoryObj = computed(() =>
                 :disabled="readOnly || draft.objects.length > 0 || draft.disposition === 'skipped'"
                 @change="edit({ ...clone(draft), disposition: ($event.target as HTMLInputElement).checked ? 'negative' : 'normal' })"
               />
-              <span>{{ text('无目标（空图）', 'No objects') }}</span>
+              <span>{{ text('无目标', 'Empty') }}</span>
             </label>
-            <Button
-              v-if="!readOnly"
-              size="sm"
-              variant="ghost"
-              :disabled="semanticBusy || (job.task_type === 'semantic-segmentation' && saving)"
-              @click="skipReason = draft.reason; skipOpen = true"
-            >
-              <SkipForward :size="14" />
-              {{ text('跳过', 'Skip') }}
-            </Button>
           </div>
         </footer>
       </section>
@@ -1712,8 +1813,15 @@ const currentCategoryObj = computed(() =>
             :preview-scores="previewScores"
             :preview-warnings="previewWarnings"
             :can-run-auto-label="session.hasScopes(['annotations:run'])"
+            :draft-object-count="draft?.objects.length ?? sample.draft.objects.length"
+            :propagation-sources="propagationSources"
+            :selected-propagation-runtime-id="selectedPropagationRuntimeId"
+            :propagate-busy="propagateBusy"
+            :propagate-error="propagateError"
+            :propagate-result="propagateResult"
             @update:show-pending-on-canvas="showPendingOnCanvas = $event"
             @update:selected-assist-runtime-id="selectedAssistRuntimeId = $event"
+            @update:selected-propagation-runtime-id="selectedPropagationRuntimeId = $event"
             @refresh-candidates="refreshSampleCandidates()"
             @decide-candidate="decideCandidate"
             @quick-predict="handleQuickPredict"
@@ -1724,11 +1832,14 @@ const currentCategoryObj = computed(() =>
             @clear-prompts="cancelAssistPreview()"
             @accept-preview="acceptAssistPreview()"
             @cancel-preview="cancelAssistPreview()"
+            @refresh-propagation-sources="refreshPropagationSources()"
+            @propagate-keyframe="handlePropagateKeyframe($event)"
           />
         </template>
       </EditorRightPanel>
     </div>
 
+    <PageLoading v-else-if="loading" />
     <div v-else-if="!error" class="annotation-empty">{{ text('没有可显示的样本', 'No sample to display') }}</div>
 
     <ConfirmDialog
@@ -1820,7 +1931,7 @@ const currentCategoryObj = computed(() =>
   font-size: 14px;
   font-weight: 650;
   color: var(--am-text-strong);
-  max-width: 240px;
+  max-width: min(360px, 34vw);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1880,20 +1991,61 @@ const currentCategoryObj = computed(() =>
 }
 .ann-editor-bottombar {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
   padding: 6px 10px;
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
   background: var(--am-surface);
   font-size: 12px;
 }
+.ann-editor-bottombar__nav,
+.ann-editor-bottombar__viewport,
+.ann-editor-bottombar__meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.ann-editor-bottombar :deep(.ui-button--sm:not(.ui-button--icon-only)) {
+  padding-inline: 8px;
+}
+.ann-nav-pill {
+  padding: 2px 6px;
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+  border: 1px solid var(--am-border);
+  color: var(--am-text-muted);
+  font-variant-numeric: tabular-nums;
+}
 .ann-zoom-readout {
   min-width: 44px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
   text-align: center;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
+}
+.ann-neg-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ann-neg-toggle.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 @media (max-width: 1440px) {
@@ -1906,9 +2058,18 @@ const currentCategoryObj = computed(() =>
 }
 
 @media (max-width: 1080px) {
+  .ann-editor-workspace {
+    grid-template-columns: 184px minmax(0, 1fr) 248px;
+  }
+  .ann-editor-workspace.is-queue-collapsed {
+    grid-template-columns: 42px minmax(0, 1fr) 248px;
+  }
+}
+
+@media (max-width: 820px) {
   .ann-editor-workspace,
   .ann-editor-workspace.is-queue-collapsed {
-    grid-template-columns: minmax(0, 1fr) 256px;
+    grid-template-columns: minmax(0, 1fr) 248px;
   }
   .ann-editor-workspace > :first-child {
     display: none;

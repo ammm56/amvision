@@ -491,8 +491,61 @@ export interface SampleQuickPredictRequest {
   category_field?: 'class_name' | 'class_id' | 'prompt_id'
 }
 
+export interface PropagationWorkflowSource {
+  kind: 'workflow-app'
+  workflow_runtime_id: string
+  application_id: string
+  name: string
+  workflow_app_version_id: string | null
+  display_version: string | null
+  revision_id: string | null
+  generation: number
+  worker_epoch: string | null
+  runtime_state: string
+  model_sessions?: WorkflowModelSessionSummary[]
+  frame_inputs: { binding_id: string; label: string; payload_type_id: string; required: boolean }[]
+  prompt_inputs: { binding_id: string; label: string; payload_type_id: string; required: boolean }[]
+  outputs: { binding_id: string; label: string; payload_type_id: string }[]
+  ready: boolean
+  revision: string
+}
+
+export interface VideoPropagateRequest {
+  request_id?: string
+  workflow_runtime_id: string
+  expected_source_revision: string
+  expected_worker_epoch?: string | null
+  expected_rules_revision: number
+  frame_input: string
+  prompt_input: string
+  output_binding: string
+  direction: 'forward' | 'backward'
+  window_size: number
+  object_ids?: string[]
+  score_threshold?: number | null
+}
+
+export interface VideoPropagateResponse {
+  run_id: string
+  task_id: string
+  keyframe_sample_id: string
+  direction: 'forward' | 'backward'
+  window_size: number
+  propagated_frames: number
+  candidate_count: number
+  elapsed_ms: number
+  warnings: string[]
+  run: AutoAnnotationRun
+}
+
 export const listAssistSources = (job: string, offset = 0, signal?: AbortSignal) =>
   apiRequest<{ items: AssistWorkflowSource[] }>(`${jobPath(job)}/assist-sources`, {
+    query: { offset, limit: 20 },
+    signal,
+  })
+
+export const listPropagationSources = (job: string, offset = 0, signal?: AbortSignal) =>
+  apiRequest<{ items: PropagationWorkflowSource[] }>(`${jobPath(job)}/propagation-sources`, {
     query: { offset, limit: 20 },
     signal,
   })
@@ -512,6 +565,19 @@ export const predictInteractiveAssist = (
     method: 'POST',
     body,
     signal,
+  })
+
+export const propagateKeyframe = (
+  job: string,
+  sampleId: string,
+  body: VideoPropagateRequest,
+) =>
+  apiRequest<VideoPropagateResponse>(`${samplePath(job, sampleId)}/propagate`, {
+    method: 'POST',
+    body: {
+      ...body,
+      request_id: body.request_id ?? crypto.randomUUID(),
+    },
   })
 
 export const quickPredictSample = (job: string, sampleId: string, body: SampleQuickPredictRequest) =>

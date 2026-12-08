@@ -15,21 +15,22 @@ const className = computed(() => {
   const object = props.preview?.draft.objects[0]
   return props.classification && object ? palette.value.get(object.category_id)?.name : ''
 })
-const url = ref(''), error = ref(false)
+const url = ref(''), error = ref(false), imgLoaded = ref(false)
 let controller: AbortController | undefined
-watch(() => [props.job,props.sample], async () => {
+watch([() => props.job, () => props.sample], async ([nextJob, nextSample], prev) => {
+  if (url.value && prev && nextJob === prev[0] && nextSample === prev[1]) return
   controller?.abort(); controller = new AbortController(); const current = controller
   if (url.value) URL.revokeObjectURL(url.value)
-  url.value = ''; error.value = false
-  try { const blob = await getImage(props.job,props.sample,current.signal); if (!current.signal.aborted) url.value = URL.createObjectURL(blob) }
+  url.value = ''; error.value = false; imgLoaded.value = false
+  try { const blob = await getImage(nextJob, nextSample, current.signal); if (!current.signal.aborted) url.value = URL.createObjectURL(blob) }
   catch { if (!current.signal.aborted) error.value = true }
 }, { immediate:true })
 onBeforeUnmount(() => { controller?.abort(); if(url.value) URL.revokeObjectURL(url.value) })
 </script>
 <template>
   <div v-if="url && preview" class="annotation-thumbnail">
-    <img :src="url" :alt="alt" />
-    <svg v-if="!classification" :viewBox="[0,0,preview.width,preview.height].join(' ')" aria-hidden="true">
+    <img :src="url" :alt="alt" @load="imgLoaded = true" />
+    <svg v-if="!classification && imgLoaded" :viewBox="[0,0,preview.width,preview.height].join(' ')" aria-hidden="true">
       <template v-for="object in preview.draft.objects" :key="object.id">
         <rect v-if="object.bbox" :x="object.bbox[0]" :y="object.bbox[1]" :width="object.bbox[2]" :height="object.bbox[3]"
           :transform="object.rotation ? 'rotate('+object.rotation+' '+(object.bbox[0]+object.bbox[2]/2)+' '+(object.bbox[1]+object.bbox[3]/2)+')' : undefined"

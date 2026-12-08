@@ -5,6 +5,7 @@ import {
   Check,
   Crosshair,
   ExternalLink,
+  Film,
   RefreshCw,
   Sparkles,
   Square,
@@ -20,7 +21,9 @@ import type {
   AssistWorkflowSource,
   AutoAnnotationSource,
   InteractivePromptPoint,
+  PropagationWorkflowSource,
   SampleCandidateGroup,
+  VideoPropagateResponse,
 } from '../services/auto-annotation.service'
 import {
   formatWorkflowModelSessionBadge,
@@ -50,11 +53,18 @@ const props = defineProps<{
   previewScores: (number | null)[]
   previewWarnings: string[]
   canRunAutoLabel: boolean
+  draftObjectCount?: number
+  propagationSources?: PropagationWorkflowSource[]
+  selectedPropagationRuntimeId?: string
+  propagateBusy?: boolean
+  propagateError?: string
+  propagateResult?: VideoPropagateResponse | null
 }>()
 
 const emit = defineEmits<{
   'update:showPendingOnCanvas': [value: boolean]
   'update:selectedAssistRuntimeId': [value: string]
+  'update:selectedPropagationRuntimeId': [value: string]
   refreshCandidates: []
   decideCandidate: [runId: string, candidateIds: string[], action: 'accept' | 'reject']
   quickPredict: [deploymentInstanceId: string]
@@ -65,6 +75,8 @@ const emit = defineEmits<{
   clearPrompts: []
   acceptPreview: []
   cancelPreview: []
+  refreshPropagationSources: []
+  propagateKeyframe: [payload: { direction: 'forward' | 'backward'; windowSize: number }]
 }>()
 
 const router = useRouter()
@@ -90,6 +102,16 @@ watch(
 const selectedAssistSource = computed(() =>
   props.assistSources.find(item => item.workflow_runtime_id === props.selectedAssistRuntimeId) ?? null,
 )
+const safePropagationSources = computed(() => props.propagationSources ?? [])
+const selectedPropagationSource = computed(
+  () =>
+    safePropagationSources.value.find(
+      item => item.workflow_runtime_id === (props.selectedPropagationRuntimeId ?? ''),
+    ) ?? null,
+)
+const propagationDirection = ref<'forward' | 'backward'>('forward')
+const propagationWindowSize = ref(8)
+const seedObjectCount = computed(() => props.draftObjectCount ?? props.sample.draft.objects.length)
 
 const categoryById = computed(() => {
   const map = new Map<number, { name: string; color: string }>()
@@ -106,6 +128,10 @@ function formatScore(score: number | null | undefined) {
 
 function goApplications() {
   void router.push('/workflows/apps')
+}
+
+function goPropagationReview(runId: string) {
+  void router.push(`/annotations/${props.job.id}/auto-label/runs/${runId}/review`)
 }
 </script>
 
@@ -448,6 +474,187 @@ function goApplications() {
         </InlineMessage>
       </template>
     </section>
+
+    <!-- 区块 3：视频关键帧 + SAM3 跨帧掩膜传播 -->
+    <section v-if="interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
+      <div class="ann-panel-heading">
+        <strong>{{ text('视频跨帧传播（SAM3）', 'Video propagation (SAM3)') }}</strong>
+        <button type="button" class="ann-link-btn" @click="goApplications">
+          <ExternalLink :size="12" />
+          {{ text('前往应用', 'Applications') }}
+        </button>
+      </div>
+
+      <template v-if="!safePropagationSources.length">
+        <p class="annotation-muted">
+          {{
+            text(
+              '暂无可用的 SAM3 视频传播应用。可在应用页面发布并启动视频传播应用后返回此处刷新。',
+              'No SAM3 video propagation app found. Publish and start one on Applications, then refresh.',
+            )
+          }}
+        </p>
+        <div class="ann-row-actions">
+          <Button size="sm" variant="secondary" @click="goApplications">
+            {{ text('前往应用', 'Go to applications') }}
+          </Button>
+          <Button size="sm" variant="ghost" @click="emit('refreshPropagationSources')">
+            <RefreshCw :size="13" />
+            {{ text('刷新', 'Refresh') }}
+          </Button>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="ann-assist-source-row">
+          <Select
+            :model-value="selectedPropagationRuntimeId ?? ''"
+            floating
+            :disabled="Boolean(propagateBusy)"
+            :aria-label="text('视频传播应用', 'Video propagation source')"
+            :options="
+              safePropagationSources.map(src => ({
+                value: src.workflow_runtime_id,
+                label: `${src.name} (${src.ready ? text('运行中', 'Running') : text('未启动', 'Stopped')})`,
+              }))
+            "
+            @update:model-value="emit('update:selectedPropagationRuntimeId', String($event))"
+          />
+          <button
+            type="button"
+            class="ann-icon-btn"
+            :disabled="Boolean(propagateBusy)"
+            :title="text('刷新应用状态', 'Refresh app state')"
+            :aria-label="text('刷新应用状态', 'Refresh app state')"
+            @click="emit('refreshPropagationSources')"
+          >
+            <RefreshCw :size="13" />
+          </button>
+        </div>
+
+        <div v-if="selectedPropagationSource" class="ann-assist-status-strip">
+          <StatusBadge
+            with-dot
+            :tone="selectedPropagationSource.ready ? 'success' : 'danger'"
+            :label="selectedPropagationSource.ready ? text('运行中', 'Running') : text('未启动', 'Stopped')"
+          />
+          <StatusBadge
+            v-for="sess in selectedPropagationSource.model_sessions ?? []"
+            :key="`${sess.loader_node_id}:${sess.model_asset_id}`"
+            :tone="isCpuWorkflowSession(sess) ? 'warning' : 'info'"
+            :label="formatWorkflowModelSessionBadge(sess)"
+          />
+          <span class="annotation-muted ann-ellipsis">
+            {{ selectedPropagationSource.display_version || text('已发布版本', 'Published') }}
+          </span>
+        </div>
+
+        <div
+          v-if="selectedPropagationSource && !selectedPropagationSource.ready"
+          class="ann-skip-callout"
+          style="font-size: 12px"
+        >
+          {{
+            text(
+              '该应用当前未启动。请先在应用页面手动启动后再发起跨帧传播。',
+              'App is stopped. Start it manually on Applications before propagating.',
+            )
+          }}
+        </div>
+
+        <div class="ann-prop-controls">
+          <Select
+            :model-value="propagationDirection"
+            floating
+            :disabled="Boolean(propagateBusy)"
+            :aria-label="text('传播方向', 'Propagation direction')"
+            :options="[
+              { value: 'forward', label: text('向后传播（后续帧）', 'Forward (next frames)') },
+              { value: 'backward', label: text('向前传播（前置帧）', 'Backward (previous frames)') },
+            ]"
+            @update:model-value="propagationDirection = $event === 'backward' ? 'backward' : 'forward'"
+          />
+          <Select
+            :model-value="String(propagationWindowSize)"
+            floating
+            :disabled="Boolean(propagateBusy)"
+            :aria-label="text('传播帧窗口', 'Propagation window')"
+            :options="[
+              { value: '4', label: text('4 帧', '4 frames') },
+              { value: '8', label: text('8 帧', '8 frames') },
+              { value: '12', label: text('12 帧', '12 frames') },
+              { value: '16', label: text('16 帧', '16 frames') },
+            ]"
+            @update:model-value="propagationWindowSize = Number($event) || 8"
+          />
+        </div>
+
+        <p class="annotation-muted" style="margin: 0">
+          {{
+            seedObjectCount
+              ? text(
+                  `当前关键帧已标注 ${seedObjectCount} 个对象，将传播至相邻帧候选区（不改既有草稿）。`,
+                  `${seedObjectCount} object(s) on this keyframe will propagate into pending candidates.`,
+                )
+              : text(
+                  '请先在当前帧标注至少 1 个目标框或多边形，再发起跨帧传播。',
+                  'Label at least 1 box or polygon on this keyframe before propagating.',
+                )
+          }}
+        </p>
+
+        <div class="ann-row-actions">
+          <Button
+            size="sm"
+            variant="primary"
+            :disabled="
+              !selectedPropagationSource?.ready ||
+              Boolean(propagateBusy) ||
+              !seedObjectCount ||
+              !canRunAutoLabel
+            "
+            @click="
+              emit('propagateKeyframe', {
+                direction: propagationDirection,
+                windowSize: propagationWindowSize,
+              })
+            "
+          >
+            <Film :size="13" />
+            {{ propagateBusy ? text('跨帧传播中…', 'Propagating…') : text('从当前帧传播候选', 'Propagate keyframe') }}
+          </Button>
+        </div>
+
+        <InlineMessage v-if="propagateError" tone="danger" :message="propagateError">
+          <template #actions>
+            <Button size="sm" variant="ghost" @click="emit('refreshPropagationSources')">
+              {{ text('刷新状态', 'Refresh') }}
+            </Button>
+          </template>
+        </InlineMessage>
+
+        <InlineMessage
+          v-if="propagateResult"
+          tone="info"
+          :message="
+            text(
+              `已向${propagateResult.direction === 'forward' ? '后续' : '前置'} ${propagateResult.propagated_frames} 帧生成 ${propagateResult.candidate_count} 条待审候选（${propagateResult.elapsed_ms} ms）`,
+              `Generated ${propagateResult.candidate_count} pending candidates across ${propagateResult.propagated_frames} ${propagateResult.direction} frame(s) (${propagateResult.elapsed_ms} ms)`,
+            )
+          "
+        >
+          <template #actions>
+            <Button
+              size="sm"
+              variant="primary"
+              @click="goPropagationReview(propagateResult.run_id)"
+            >
+              {{ text('逐帧审阅', 'Review frames') }}
+            </Button>
+          </template>
+        </InlineMessage>
+      </template>
+    </section>
   </div>
 </template>
 
@@ -562,5 +769,11 @@ function goApplications() {
   border: 1px dashed var(--am-brand-primary);
   border-radius: var(--am-radius-sm);
   background: color-mix(in srgb, var(--am-brand-primary) 8%, var(--am-surface));
+}
+.ann-prop-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 6px;
+  align-items: center;
 }
 </style>

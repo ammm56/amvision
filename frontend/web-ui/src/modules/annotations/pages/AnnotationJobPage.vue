@@ -268,6 +268,19 @@ function selectPageSamples() {
   selectedSamples.value = [...next]
 }
 
+const allPageSelected = computed(() =>
+  samples.value.length > 0 && samples.value.every(s => selectedSamples.value.includes(s.id)),
+)
+
+function toggleSelectPage() {
+  if (allPageSelected.value) {
+    const pageIds = new Set(samples.value.map(s => s.id))
+    selectedSamples.value = selectedSamples.value.filter(id => !pageIds.has(id))
+    return
+  }
+  selectPageSamples()
+}
+
 function clearSelection() {
   selectedSamples.value = []
   selectedTargets.clear()
@@ -594,6 +607,8 @@ async function confirmBatch() {
           v-for="item in statusTabs"
           :key="item.id || 'all'"
           type="button"
+          role="tab"
+          :aria-selected="filter === item.id"
           class="ann-count-pill"
           :class="{ 'is-active': filter === item.id }"
           @click="filter = item.id"
@@ -618,6 +633,14 @@ async function confirmBatch() {
           :aria-label="text('排序方式', 'Sort by')"
           :options="sortOptions"
         />
+        <Button
+          v-if="(writable || reviewable || canRun) && samples.length"
+          size="sm"
+          variant="secondary"
+          @click="toggleSelectPage"
+        >
+          {{ allPageSelected ? text('取消本页', 'Unselect page') : text('选择本页', 'Select page') }}
+        </Button>
         <span class="grow" />
         <div class="ann-view-controls">
           <Button
@@ -646,24 +669,17 @@ async function confirmBatch() {
       </div>
 
       <div
-        v-if="writable || reviewable || canRun"
-        class="ann-selection-strip"
-        :class="{ 'has-selection': selectedSamples.length > 0 }"
+        v-if="(writable || reviewable || canRun) && selectedSamples.length > 0"
+        class="ann-selection-strip has-selection"
       >
         <div class="ann-selection-strip__summary">
-          <Button size="sm" variant="secondary" :disabled="!samples.length" @click="selectPageSamples">
-            {{ text('选择本页', 'Select page') }}
+          <span>{{ text('已选', 'Selected') }} <strong>{{ selectedSamples.length }}</strong> {{ text('张', 'items') }}</span>
+          <Button size="sm" variant="ghost" @click="clearSelection">
+            {{ text('取消选择', 'Clear') }}
           </Button>
-          <template v-if="selectedSamples.length">
-            <span>{{ text('已选', 'Selected') }} <strong>{{ selectedSamples.length }}</strong> {{ text('张', 'items') }}</span>
-            <Button size="sm" variant="ghost" @click="clearSelection">
-              {{ text('取消选择', 'Clear') }}
-            </Button>
-          </template>
-          <span v-else class="annotation-muted">{{ text('勾选样本后可批量提交、复核或发起自动标注', 'Select samples to batch review or auto-label') }}</span>
         </div>
 
-        <div v-if="selectedSamples.length" class="ann-selection-strip__actions">
+        <div class="ann-selection-strip__actions">
           <Select
             v-if="writable || reviewable"
             v-model="batchAction"
@@ -774,13 +790,20 @@ async function confirmBatch() {
         >
           <thead>
             <tr>
-              <th v-if="canRun || writable || reviewable" style="width: 36px" />
-              <th style="width: 60px">{{ text('序号', '#') }}</th>
+              <th v-if="canRun || writable || reviewable" style="width: 38px">
+                <input
+                  type="checkbox"
+                  :checked="allPageSelected"
+                  :aria-label="text('全选本页样本', 'Select all samples on page')"
+                  @change="toggleSelectPage"
+                />
+              </th>
+              <th style="width: 64px">{{ text('序号', '#') }}</th>
               <th>{{ text('文件名', 'File name') }}</th>
-              <th style="width: 112px">{{ text('分辨率', 'Resolution') }}</th>
-              <th style="width: 96px">{{ text('状态', 'Status') }}</th>
-              <th style="width: 80px">{{ text('对象数', 'Objects') }}</th>
-              <th style="width: 88px">{{ text('操作', 'Action') }}</th>
+              <th style="width: 120px">{{ text('分辨率', 'Resolution') }}</th>
+              <th style="width: 104px">{{ text('状态', 'Status') }}</th>
+              <th style="width: 84px; text-align: right">{{ text('对象数', 'Objects') }}</th>
+              <th style="width: 96px">{{ text('操作', 'Action') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -812,13 +835,12 @@ async function confirmBatch() {
               </td>
               <td class="ann-num">{{ sample.width }} × {{ sample.height }}</td>
               <td><StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" /></td>
-              <td class="ann-num">{{ sample.draft.objects.length }}</td>
+              <td class="ann-num" style="text-align: right">{{ sample.draft.objects.length }}</td>
               <td @click.stop>
                 <div class="ann-row-actions">
                   <Button
                     size="sm"
-                    variant="ghost"
-                    class="ui-button--row-view"
+                    variant="secondary"
                     @click="openSampleEditor(sample.id)"
                   >
                     {{ text('编辑', 'Edit') }}

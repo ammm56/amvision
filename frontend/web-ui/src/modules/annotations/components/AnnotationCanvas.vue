@@ -53,16 +53,78 @@ let controller:AbortController|undefined, url='', drawing:AnnotationObject|null=
 let hoverPoint:[number,number]|null=null
 let drag:{start:[number,number];original:Draft;object:string;handle:number}|null=null
 let assistBoxDrag:{start:[number,number];current:[number,number]}|null=null
-watch(()=>[props.job,props.sample.id],async()=>{
-  controller?.abort();controller=new AbortController();const current=controller
-  image.value=null;error.value='';drag=null;drawing=null
-  if(url)URL.revokeObjectURL(url)
-  try{const blob=await getImage(props.job,props.sample.id,current.signal);if(current.signal.aborted)return
-    url=URL.createObjectURL(blob);const img=new Image();img.src=url;await img.decode();if(current.signal.aborted)return
-    image.value=img;await nextTick();viewport.fitImage();paint()
-  }catch(e){if(!current.signal.aborted)error.value=(e as Error).message}
-},{immediate:true})
-watch(()=>[props.draft,props.selected,props.selectedIds,props.lockedIds,props.showCrosshair,props.categories,props.hiddenIds,props.showSkeleton,props.assistMode,props.assistPoints,props.assistBox,props.previewObjects,props.pendingCandidates,props.showPendingCandidates,viewport.scale.value,viewport.offsetX.value,viewport.offsetY.value,viewport.viewportWidth.value,viewport.viewportHeight.value],()=>{paint();emit('scale',viewport.scale.value)},{deep:true,flush:'post'})
+let lastLoadedUrl = ''
+watch(
+  [() => props.job, () => props.sample.id],
+  async ([nextJob, nextSampleId], [prevJob, prevSampleId]) => {
+    if (image.value && nextJob === prevJob && nextSampleId === prevSampleId && lastLoadedUrl === url && url) {
+      return
+    }
+    controller?.abort()
+    controller = new AbortController()
+    const current = controller
+    error.value = ''
+    drag = null
+    drawing = null
+    assistBoxDrag = null
+    try {
+      const blob = await getImage(nextJob, nextSampleId, current.signal)
+      if (current.signal.aborted) return
+      const nextUrl = URL.createObjectURL(blob)
+      const img = new Image()
+      img.src = nextUrl
+      try {
+        await img.decode()
+      } catch (decodeErr) {
+        URL.revokeObjectURL(nextUrl)
+        throw decodeErr
+      }
+      if (current.signal.aborted) {
+        URL.revokeObjectURL(nextUrl)
+        return
+      }
+      const previousUrl = url
+      url = nextUrl
+      lastLoadedUrl = nextUrl
+      image.value = img
+      if (previousUrl) URL.revokeObjectURL(previousUrl)
+      await nextTick()
+      viewport.fitImage()
+      paint()
+    } catch (e) {
+      if (!current.signal.aborted) error.value = (e as Error).message
+    }
+  },
+  { immediate: true },
+)
+watch(
+  [
+    () => props.draft,
+    () => props.selected,
+    () => props.selectedIds,
+    () => props.lockedIds,
+    () => props.showCrosshair,
+    () => props.categories,
+    () => props.hiddenIds,
+    () => props.showSkeleton,
+    () => props.assistMode,
+    () => props.assistPoints,
+    () => props.assistBox,
+    () => props.previewObjects,
+    () => props.pendingCandidates,
+    () => props.showPendingCandidates,
+    viewport.scale,
+    viewport.offsetX,
+    viewport.offsetY,
+    viewport.viewportWidth,
+    viewport.viewportHeight,
+  ],
+  () => {
+    paint()
+    emit('scale', viewport.scale.value)
+  },
+  { deep: true, flush: 'post' },
+)
 onBeforeUnmount(()=>{controller?.abort();if(url)URL.revokeObjectURL(url)})
 function paint(){
   const element=canvas.value, img=image.value;if(!element)return

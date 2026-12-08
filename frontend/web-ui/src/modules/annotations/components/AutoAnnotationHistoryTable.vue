@@ -192,6 +192,11 @@ function stateBadgeTone(state: string): StatusBadgeTone {
   display: grid;
   gap: 14px;
 }
+.ann-history-card :deep(.empty-state) {
+  border: 0;
+  background: transparent;
+  padding: 20px 12px;
+}
 .ann-history-card__head {
   display: flex;
   align-items: center;

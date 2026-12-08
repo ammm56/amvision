@@ -56,21 +56,24 @@ watch(() => imageReady.value && maskReady.value, value => emit('ready', value), 
 watch(() => props.readonly, value => { if (value) cancelStroke() })
 watch(colors, () => render())
 
-watch(() => [props.job, props.sample.id, retry.value], async (_, __, onCleanup) => {
+watch([() => props.job, () => props.sample.id, retry], async ([nextJob, nextSampleId, nextRetry], prev, onCleanup) => {
+  if (imageUrl.value && prev && nextJob === prev[0] && nextSampleId === prev[1] && nextRetry === prev[2]) return
   const controller = new AbortController()
-  onCleanup(() => { controller.abort(); if (imageUrl.value) URL.revokeObjectURL(imageUrl.value) })
-  imageReady.value = false
+  onCleanup(() => { controller.abort() })
   imageError.value = false
-  imageUrl.value = ''
   try {
-    const blob = await getImage(props.job, props.sample.id, controller.signal)
-    if (!controller.signal.aborted) imageUrl.value = URL.createObjectURL(blob)
+    const blob = await getImage(nextJob, nextSampleId, controller.signal)
+    if (controller.signal.aborted) return
+    const prevUrl = imageUrl.value
+    imageReady.value = false
+    imageUrl.value = URL.createObjectURL(blob)
+    if (prevUrl) URL.revokeObjectURL(prevUrl)
   } catch {
     if (!controller.signal.aborted) imageError.value = true
   }
 }, { immediate: true })
 
-watch(() => [props.draft.semantic_mask?.sha256, props.draft.semantic_mask_edit, retry.value], async (_, __, onCleanup) => {
+watch([() => props.draft.semantic_mask?.sha256, () => props.draft.semantic_mask_edit, retry, () => props.sample.id], async (_, __, onCleanup) => {
   const { semantic_mask: mask, semantic_mask_edit: edit } = props.draft
   if (edit && edit === displayedEdit) return
   const controller = new AbortController()
@@ -93,7 +96,7 @@ watch(() => [props.draft.semantic_mask?.sha256, props.draft.semantic_mask_edit, 
   }
 }, { immediate: true })
 
-onBeforeUnmount(() => { disposed = true; emit('busy', false); emit('ready', false) })
+onBeforeUnmount(() => { disposed = true; if (imageUrl.value) URL.revokeObjectURL(imageUrl.value); emit('busy', false); emit('ready', false) })
 
 function imageLoaded() {
   imageReady.value = true

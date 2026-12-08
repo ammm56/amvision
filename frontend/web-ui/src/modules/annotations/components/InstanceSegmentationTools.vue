@@ -84,6 +84,7 @@ let assistBoxDrag: { start: InstancePoint; current: InstancePoint } | null = nul
 
 watch(() => [props.draft, props.selected, props.categories, props.lockedIds, props.hiddenIds, props.showCrosshair, points.value, hover.value, pointerHover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects, props.pendingCandidates, props.showPendingCandidates], schedulePaint, { deep: true, flush: 'post' })
 watch(overlay, schedulePaint)
+watch(() => props.sample.id, () => { cancel(); unlocked.clear(); feedback.value = '' })
 watch(() => props.selected, cancel)
 watch(() => props.readonly, value => { if (value) selectTool('pan') })
 onBeforeUnmount(() => cancelAnimationFrame(frame))

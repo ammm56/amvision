@@ -12,8 +12,10 @@ vi.mock('../services/annotation.service', () => ({ getJob:vi.fn(),listSamples:vi
 vi.mock('../services/auto-annotation.service', () => ({
   listSampleCandidates: vi.fn(),
   listAssistSources: vi.fn(),
+  listPropagationSources: vi.fn(),
   listSources: vi.fn(),
   predictInteractiveAssist: vi.fn(),
+  propagateKeyframe: vi.fn(),
   decideCandidates: vi.fn(),
   quickPredictSample: vi.fn(),
   getRun: vi.fn(),
@@ -28,6 +30,7 @@ beforeEach(()=>{
   vi.mocked(api.getJob).mockResolvedValue(job as never);vi.mocked(api.getSample).mockResolvedValue(sample as never);vi.mocked(api.listSamples).mockResolvedValue({items:[sample],total:1,offset:0,limit:40} as never)
   vi.mocked(autoApi.listSampleCandidates).mockResolvedValue({ sample_id: 's1', sample_revision: 3, rules_revision: 2, groups: [] } as never)
   vi.mocked(autoApi.listAssistSources).mockResolvedValue({ items: [] } as never)
+  vi.mocked(autoApi.listPropagationSources).mockResolvedValue({ items: [] } as never)
   vi.mocked(autoApi.listSources).mockResolvedValue({ items: [] } as never)
 })
 afterEach(()=>{wrapper?.unmount();wrapper=undefined;vi.useRealTimers()})
@@ -120,10 +123,11 @@ it('supports collapsible sample queue, inline review return reason, and conflict
   vi.mocked(api.getSample).mockResolvedValue({ ...sample, status: 'pending_review' } as never)
   vi.mocked(api.reviewSample).mockResolvedValue({ ...sample, status: 'returned', review: { reason: '边界偏大/偏小' } } as never)
   const reviewPage = await open('/annotations/j1/review')
-  await reviewPage.get('button[aria-label="展开样本队列"]').trigger('click')
   expect(reviewPage.find('button[aria-label="折叠样本队列"]').exists()).toBe(true)
   await reviewPage.get('button[aria-label="折叠样本队列"]').trigger('click')
   expect(reviewPage.find('button[aria-label="展开样本队列"]').exists()).toBe(true)
+  await reviewPage.get('button[aria-label="展开样本队列"]').trigger('click')
+  expect(reviewPage.find('button[aria-label="折叠样本队列"]').exists()).toBe(true)
   const issuesTab = reviewPage.findAll('[role="tab"]').find(t => t.text().includes('问题'))!
   await issuesTab.trigger('click')
   await reviewPage.find('textarea').setValue('边界偏大/偏小')
@@ -393,4 +397,37 @@ it('translates edge-adjacent polygon and hole uniformly on Ctrl+D without vertex
   // 原多边形贴近 100x80 右下角，Ctrl+D 应整体向左上方平移 (-12, -12)，边长保持 6x6 不变形
   expect(nextDraft.objects[1]!.polygons[0]).toEqual([80, 60, 86, 60, 86, 66, 80, 66])
   expect(nextDraft.objects[1]!.holes?.[0]).toEqual([82, 62, 84, 62, 84, 64, 82, 64])
+})
+
+it('keeps workspace mounted on same-job switch, preserves canvas across auto-save, and avoids duplicate skip button in bottombar', async () => {
+  const s8 = { ...sample, id: 's8', ordinal: 1, file_name: 's8.jpg', status: 'unannotated' as const }
+  vi.mocked(api.listSamples).mockResolvedValue({ items: [sample, s8], total: 2, offset: 0, limit: 40 } as never)
+  vi.mocked(api.getSample).mockImplementation(async (_jobId, sampleId) => (sampleId === 's8' ? s8 : sample) as never)
+  vi.mocked(api.saveDraft).mockResolvedValue({ ...sample, revision: 4 } as never)
+
+  const page = await open('/annotations/j1/samples/s1')
+  expect(vi.mocked(api.getJob)).toHaveBeenCalledTimes(1)
+  expect(page.find('.ann-editor-bottombar').text()).not.toContain('跳过')
+  expect(page.find('.ann-right-footer-btns').text()).toContain('跳过样本')
+
+  const canvasBeforeSave = page.findComponent({ name: 'AnnotationCanvas' }).vm
+  vi.useFakeTimers()
+  page.findComponent({ name: 'AnnotationCanvas' }).vm.$emit('change', {
+    ...draft,
+    objects: [
+      { id: 'box-keep', category_id: 0, bbox: [10, 10, 20, 20], polygons: [], rle: null, keypoints: [], rotation: 0 },
+    ],
+  })
+  await vi.advanceTimersByTimeAsync(750)
+  await flushPromises()
+  vi.useRealTimers()
+  expect(vi.mocked(api.saveDraft)).toHaveBeenCalledTimes(1)
+  expect(page.findComponent({ name: 'AnnotationCanvas' }).vm).toBe(canvasBeforeSave)
+
+  await page.get('.annotation-editor').trigger('keydown', { key: 'ArrowRight' })
+  await flushPromises()
+  expect(vi.mocked(api.getJob)).toHaveBeenCalledTimes(1)
+  expect(page.find('.ann-canvas-stage').exists()).toBe(true)
+  expect(page.find('.annotation-empty').exists()).toBe(false)
+  expect(page.text()).toContain('s8.jpg')
 })

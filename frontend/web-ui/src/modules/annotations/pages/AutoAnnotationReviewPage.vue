@@ -40,9 +40,6 @@ const { text, status } = useAnnotationText()
 const jobId = computed(() => String(route.params.jobId ?? ''))
 const runId = computed(() => String(route.params.runId ?? ''))
 
-const isCompactViewport = () =>
-  typeof window !== 'undefined' && (window.innerWidth <= 1400 || window.innerHeight <= 820)
-
 const job = ref<baseApi.AnnotationJob | null>(null)
 const run = ref<api.AutoAnnotationRun | null>(null)
 const rows = ref<api.AutoAnnotationSample[]>([])
@@ -53,7 +50,7 @@ const statusFilter = ref('')
 const sortFilter = ref<api.AutoAnnotationSampleSort>('ordinal')
 const categoryFilter = ref<string>('all')
 const sampleId = ref('')
-const queueCollapsed = ref(isCompactViewport())
+const queueCollapsed = ref(false)
 const rightTab = ref<'candidates' | 'info'>('candidates')
 const checked = ref<string[]>([])
 const hoveredId = ref<string | null>(null)
@@ -1362,9 +1359,17 @@ void load()
   }
 }
 @media (max-width: 1080px) {
+  .ann-editor-body {
+    grid-template-columns: 184px minmax(0, 1fr) 248px;
+  }
+  .ann-editor-body.is-queue-collapsed {
+    grid-template-columns: 42px minmax(0, 1fr) 248px;
+  }
+}
+@media (max-width: 820px) {
   .ann-editor-body,
   .ann-editor-body.is-queue-collapsed {
-    grid-template-columns: minmax(0, 1fr) 256px;
+    grid-template-columns: minmax(0, 1fr) 248px;
   }
   .ann-editor-body > :first-child {
     display: none;

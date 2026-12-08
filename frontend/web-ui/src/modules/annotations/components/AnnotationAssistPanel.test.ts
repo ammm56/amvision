@@ -48,6 +48,7 @@ describe('AnnotationAssistPanel', () => {
       routes: [
         { path: '/', component: { template: '<div />' } },
         { path: '/workflows/apps', component: { template: '<div />' } },
+        { path: '/annotations/:jobId/auto-label/runs/:runId/review', component: { template: '<div />' } },
       ],
     })
     await router.push('/')
@@ -168,5 +169,103 @@ describe('AnnotationAssistPanel', () => {
 
     await wrapper.find('button[aria-label="接受写入草稿"]').trigger('click')
     expect(wrapper.emitted('decideCandidate')).toEqual([['run-1', ['c1'], 'accept']])
+  })
+
+  it('renders Stage 6D video propagation section, emits propagateKeyframe, and routes to run review without forbidden terms', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/workflows/apps', component: { template: '<div />' } },
+        { path: '/annotations/:jobId/auto-label/runs/:runId/review', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(AnnotationAssistPanel, {
+      global: { plugins: [router, i18n] },
+      props: {
+        job,
+        sample,
+        readOnly: false,
+        candidateGroups: [],
+        candidatesLoading: false,
+        deciding: false,
+        showPendingOnCanvas: true,
+        quickSources: [],
+        quickBusy: false,
+        interactiveSupported: true,
+        assistSources: [],
+        selectedAssistRuntimeId: '',
+        assistMode: 'off',
+        assistBusy: false,
+        assistError: '',
+        assistPoints: [],
+        assistBox: null,
+        previewObjects: [],
+        previewScores: [],
+        previewWarnings: [],
+        canRunAutoLabel: true,
+        draftObjectCount: 1,
+        propagationSources: [
+          {
+            kind: 'workflow-app',
+            workflow_runtime_id: 'wf-prop-1',
+            application_id: 'app-prop',
+            name: 'SAM3 视频跨帧传播',
+            workflow_app_version_id: 'ver-prop-1',
+            display_version: 'v1',
+            revision_id: 'rev-prop-1',
+            generation: 1,
+            worker_epoch: 'epoch-prop-1',
+            runtime_state: 'running',
+            model_sessions: [
+              {
+                loader_node_id: 'load_sam3',
+                model_family: 'sam3',
+                model_asset_id: 'sam3/default',
+                device: 'cuda:0',
+                precision: 'fp16',
+                state: 'ready',
+              },
+            ],
+            frame_inputs: [{ binding_id: 'frames', label: '视频帧', payload_type_id: 'frame-window.v1', required: true }],
+            prompt_inputs: [{ binding_id: 'prompts', label: '提示', payload_type_id: 'prompt-regions.v1', required: true }],
+            outputs: [{ binding_id: 'tracks', label: '轨迹', payload_type_id: 'tracks.v1' }],
+            ready: true,
+            revision: 'b'.repeat(64),
+          },
+        ],
+        selectedPropagationRuntimeId: 'wf-prop-1',
+        propagateBusy: false,
+        propagateError: '',
+        propagateResult: {
+          run_id: 'prop-run-9',
+          task_id: 'task-prop-9',
+          keyframe_sample_id: 's1',
+          direction: 'forward',
+          window_size: 5,
+          propagated_frames: 4,
+          candidate_count: 6,
+          elapsed_ms: 420,
+          warnings: [],
+          run: {} as never,
+        },
+      },
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('视频跨帧传播（SAM3）')
+    expect(text).toContain('sam3 · cuda:0 / fp16')
+    expect(text).toContain('已向后续 4 帧生成 6 条待审候选')
+    expect(text).not.toMatch(/契约|Runtime|binding_id|Generation/)
+
+    await wrapper.findAll('button').find(b => b.text().includes('从当前帧传播候选'))!.trigger('click')
+    expect(wrapper.emitted('propagateKeyframe')).toEqual([[{ direction: 'forward', windowSize: 8 }]])
+
+    await wrapper.findAll('button').find(b => b.text().includes('逐帧审阅'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/annotations/j1/auto-label/runs/prop-run-9/review')
   })
 })

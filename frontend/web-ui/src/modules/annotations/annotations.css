@@ -636,12 +636,17 @@
   background: var(--am-brand-primary);
 }
 
-/* 标准化 KPI 指标栏（对齐数据集详情页 .dataset-stats） */
+/* 标准化 KPI 指标栏（所有指标统一左对齐与基线） */
+.annotation-page > .local-tabs--underline {
+  width: 100%;
+  justify-self: stretch;
+}
+
 .ann-stats-strip {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   flex-wrap: wrap;
-  padding: 14px 0;
+  padding: 12px 0;
   background: var(--am-surface);
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
@@ -649,18 +654,18 @@
 
 .ann-stats-strip__item {
   position: relative;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  row-gap: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  row-gap: 4px;
   min-width: 0;
-  flex: 1 1 110px;
-  padding: 0 14px;
+  flex: 1 1 120px;
+  padding: 2px 16px;
 }
 
 .ann-stats-strip__item--wide {
-  flex: 1.5 1 160px;
-  justify-items: start;
+  flex: 1.45 1 170px;
 }
 
 .ann-stats-strip__item:not(:last-child)::after {
@@ -675,7 +680,7 @@
 }
 
 .ann-stats-strip__item strong {
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1.3;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -688,6 +693,7 @@
 
 .ann-stats-strip__item--wide strong {
   font-size: 14px;
+  line-height: 23.4px;
 }
 
 .ann-stats-strip__item span {
@@ -722,12 +728,17 @@
   }
 }
 
-/* 扁平筛选工具栏与按需选择条（对齐数据集样本页） */
+/* 扁平筛选工具栏与按需选择条（统一 36px 控件高度） */
 .ann-filter-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 12px;
+}
+
+.ann-filter-toolbar .ui-select__trigger,
+.ann-filter-toolbar .ui-button {
+  min-height: 36px;
 }
 
 .ann-filter-toolbar .grow {
@@ -740,10 +751,21 @@
   gap: 6px;
 }
 
+.ann-view-controls .ui-button {
+  width: 34px;
+  height: 36px;
+}
+
 .ann-view-controls .ui-button.is-active {
   color: var(--am-brand-on-primary);
   background: var(--am-brand-primary);
   border-color: var(--am-brand-primary);
+}
+
+.paged-list > .paged-list__scroll,
+.paged-list > .resource-table {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--am-border);
 }
 
 .ann-selection-strip {

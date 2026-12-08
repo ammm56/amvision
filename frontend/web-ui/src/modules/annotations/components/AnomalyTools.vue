@@ -53,19 +53,32 @@ watch(options, values => {
   if (!values.some(option => option.value === category.value)) category.value = values[0]?.value ?? 0
 }, { immediate: true })
 
-watch(() => [props.job, props.sample.id], async (_, _old, onCleanup) => {
+watch([() => props.job, () => props.sample.id], async ([nextJob, nextSampleId], [prevJob, prevSampleId], onCleanup) => {
+  if (image.value && nextJob === prevJob && nextSampleId === prevSampleId && url) return
   const request = new AbortController()
   onCleanup(() => request.abort())
+  imageError.value = ''
+  vertex = null
   try {
-    const blob = await getImage(props.job, props.sample.id, request.signal)
+    const blob = await getImage(nextJob, nextSampleId, request.signal)
     if (request.signal.aborted) return
-    if (url) URL.revokeObjectURL(url)
-    url = URL.createObjectURL(blob)
+    const nextUrl = URL.createObjectURL(blob)
     const loaded = new Image()
-    loaded.src = url
-    await loaded.decode()
-    if (request.signal.aborted) return
+    loaded.src = nextUrl
+    try {
+      await loaded.decode()
+    } catch (decodeErr) {
+      URL.revokeObjectURL(nextUrl)
+      throw decodeErr
+    }
+    if (request.signal.aborted) {
+      URL.revokeObjectURL(nextUrl)
+      return
+    }
+    const previousUrl = url
+    url = nextUrl
     image.value = loaded
+    if (previousUrl) URL.revokeObjectURL(previousUrl)
     await nextTick()
     viewport.fitImage()
     paint()
