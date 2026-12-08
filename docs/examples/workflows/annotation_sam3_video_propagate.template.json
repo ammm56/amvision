@@ -1,0 +1,72 @@
+{
+  "format_id": "amvision.workflow-graph-template.v1",
+  "template_id": "annotation-sam3-video-propagate-template",
+  "template_version": "1.0.0",
+  "display_name": "SAM3 Video Keyframe Mask Propagation (Annotation)",
+  "description": "面向标注有序视频帧批次的关键帧跨帧传播模板：接收关键帧 prompt-regions.v1 提示与连续帧窗口 frame-window.v1，经 SAM3.1 Multiplex 传播生成 tracks.v1 掩膜序列。",
+  "nodes": [
+    {
+      "node_id": "load_sam3",
+      "node_type_id": "custom.sam3.load-checkpoint",
+      "parameters": {
+        "model_asset_id": "sam3/default",
+        "device": "auto",
+        "precision": "auto"
+      }
+    },
+    {
+      "node_id": "video_segment",
+      "node_type_id": "custom.sam3.video-interactive-segment",
+      "parameters": {
+        "mask_threshold": 0.0,
+        "stability_offset": 0.05,
+        "polygon_simplify_ratio": 0.002,
+        "refine_iterations": 2
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-sam3-model-video",
+      "source_node_id": "load_sam3",
+      "source_port": "model",
+      "target_node_id": "video_segment",
+      "target_port": "model"
+    }
+  ],
+  "template_inputs": [
+    {
+      "input_id": "frames",
+      "display_name": "Frame Window",
+      "payload_type_id": "frame-window.v1",
+      "target_node_id": "video_segment",
+      "target_port": "frames"
+    },
+    {
+      "input_id": "prompts",
+      "display_name": "Keyframe Prompts",
+      "payload_type_id": "prompt-regions.v1",
+      "target_node_id": "video_segment",
+      "target_port": "prompts"
+    }
+  ],
+  "template_outputs": [
+    {
+      "output_id": "tracks",
+      "display_name": "Tracks",
+      "payload_type_id": "tracks.v1",
+      "source_node_id": "video_segment",
+      "source_port": "tracks"
+    },
+    {
+      "output_id": "summary",
+      "display_name": "Summary",
+      "payload_type_id": "value.v1",
+      "source_node_id": "video_segment",
+      "source_port": "summary"
+    }
+  ],
+  "metadata": {
+    "annotation_template_kind": "sam3-video-propagate"
+  }
+}

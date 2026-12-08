@@ -6,7 +6,6 @@ from pydantic import Discriminator, Field, Tag, model_validator
 
 from backend.contracts.annotations import AnnotationType, StrictModel
 
-
 Identity = Annotated[str, Field(min_length=1, max_length=128)]
 MAX_TRIAL_SAMPLES = 12
 MAX_BATCH_SAMPLES = 10000
@@ -185,9 +184,8 @@ class InteractiveAssistPredictRequest(StrictModel):
                 raise ValueError("多边形提示至少需要 3 个顶点")
             if any(len(pt) != 2 for pt in self.polygon_xy):
                 raise ValueError("多边形提示每个顶点必须是 [x, y]")
-        elif self.prompt_kind == "mask":
-            if not self.mask_base64 or not self.mask_base64.strip():
-                raise ValueError("掩膜提示必须提供有效的 mask_base64")
+        elif self.prompt_kind == "mask" and (not self.mask_base64 or not self.mask_base64.strip()):
+            raise ValueError("掩膜提示必须提供有效的 mask_base64")
         return self
 
 
@@ -226,3 +224,20 @@ class SampleQuickPredictRequest(StrictModel):
                     "本地 Workflow 应用来源需要指定 workflow_runtime_id、image_input 与 output_binding"
                 )
         return self
+
+
+class VideoPropagateRequest(StrictModel):
+    """基于关键帧已标注目标向邻近帧发起 SAM3 视频跨帧传播的请求契约。"""
+
+    request_id: Identity
+    workflow_runtime_id: Identity
+    expected_source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_worker_epoch: str | None = None
+    expected_rules_revision: int = Field(ge=1)
+    frame_input: Identity
+    prompt_input: Identity
+    output_binding: Identity
+    direction: Literal["forward", "backward"] = "forward"
+    window_size: int = Field(default=8, ge=2, le=32)
+    object_ids: list[Identity] = Field(default_factory=list, max_length=200)
+    score_threshold: float | None = Field(default=None, ge=0, le=1)

@@ -12,6 +12,7 @@ from backend.contracts.auto_annotations import (
     InteractiveAssistPredictRequest,
     SampleQuickPredictRequest,
     UndoAutoAnnotationApplication,
+    VideoPropagateRequest,
 )
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.rest.v1.routes.annotations import (
@@ -28,15 +29,17 @@ from backend.service.api.rest.v1.routes.workflow_runtime_support.services import
     build_workflow_runtime_service,
 )
 from backend.service.application.annotation_assist import AnnotationAssistService
+from backend.service.application.annotation_video_propagation import (
+    AnnotationVideoPropagationService,
+)
 from backend.service.application.auth.permissions import scope_granted
 from backend.service.application.auto_annotations import (
-    AutoAnnotationService,
     RUN_SCOPES,
+    AutoAnnotationService,
     required_source_scope,
 )
 from backend.service.application.errors import PermissionDeniedError
 from backend.service.application.project_mutation import ProjectMutationAdmissionService
-
 
 router = APIRouter(prefix="/annotations/jobs/{job_id}", tags=["annotations"])
 Runner = Annotated[AuthenticatedPrincipal, Depends(require_scopes(*RUN_SCOPES))]
@@ -351,6 +354,55 @@ def assist_sources(
             job, offset=offset, limit=limit
         )
     }
+
+
+@router.get("/propagation-sources")
+def propagation_sources(
+    job_id: str,
+    principal: WorkflowSourceReader,
+    factory: Factory,
+    storage: Storage,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+):
+    """发现本项目支持关键帧跨帧传播（tracks.v1）的本地 Workflow 应用。"""
+    job = checked_job(factory, principal, job_id)
+    return {
+        "items": AnnotationVideoPropagationService(factory, storage).propagation_sources(
+            job, offset=offset, limit=limit
+        )
+    }
+
+
+@router.post("/samples/{sample_id}/propagate")
+def propagate_keyframe(
+    job_id: str,
+    sample_id: str,
+    body: VideoPropagateRequest,
+    request: Request,
+    principal: AssistRunner,
+    factory: Factory,
+    storage: Storage,
+):
+    """基于当前关键帧已标注目标，向邻近连续帧传播生成待审候选。"""
+    job = checked_job(factory, principal, job_id)
+    runtime_service = getattr(request.app.state, "workflow_runtime_service", None)
+    if runtime_service is None:
+        runtime_service = build_workflow_runtime_service(request)
+    with ProjectMutationAdmissionService(factory).operation(
+        project_id=job["project_id"],
+        mutation_kind="annotation-video-propagate",
+        resource_id=job_id,
+    ):
+        return AnnotationVideoPropagationService(
+            factory, storage
+        ).propagate_from_keyframe(
+            job,
+            sample_id,
+            body,
+            actor=principal.principal_id,
+            runtime_service=runtime_service,
+        )
 
 
 @router.get("/samples/{sample_id}/candidates")

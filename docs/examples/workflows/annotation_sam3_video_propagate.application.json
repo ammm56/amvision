@@ -1,0 +1,61 @@
+{
+  "format_id": "amvision.flow-application.v1",
+  "application_id": "annotation-sam3-video-propagate-app",
+  "display_name": "SAM3 Video Keyframe Propagation App",
+  "description": "标注编辑器关键帧跨帧传播本地应用：以当前帧已标注目标为 prompt-regions.v1，传播到后续连续视频帧生成待审候选。",
+  "template_ref": {
+    "template_id": "annotation-sam3-video-propagate-template",
+    "template_version": "1.0.0",
+    "source_kind": "json-file",
+    "source_uri": "docs/examples/workflows/annotation_sam3_video_propagate.template.json",
+    "metadata": {}
+  },
+  "runtime_mode": "python-json-workflow",
+  "bindings": [
+    {
+      "binding_id": "frames",
+      "direction": "input",
+      "template_port_id": "frames",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "frame-window.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "prompts",
+      "direction": "input",
+      "template_port_id": "prompts",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "prompt-regions.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "tracks",
+      "direction": "output",
+      "template_port_id": "tracks",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "tracks.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "summary",
+      "direction": "output",
+      "template_port_id": "summary",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "value.v1"
+      },
+      "metadata": {}
+    }
+  ],
+  "metadata": {
+    "annotation_template_kind": "sam3-video-propagate"
+  }
+}
