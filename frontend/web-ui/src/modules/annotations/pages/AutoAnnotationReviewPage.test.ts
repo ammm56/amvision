@@ -367,3 +367,27 @@ it('renders OBB rotated rects and Pose keypoints/skeleton overlays', async () =>
     URL.revokeObjectURL = origRevoke
   }
 })
+
+it('switches queue sort to hard-sample ordering and displays minimum sample score', async () => {
+  vi.mocked(autoApi.runSamples).mockResolvedValue({
+    items: [{ ...candidateSample, min_score: 0.42 }, zeroSample],
+    total: 2,
+  })
+  const page = await openReview()
+  const expandBtn = page.find('button[aria-label="展开样本队列"]')
+  if (expandBtn.exists()) {
+    await expandBtn.trigger('click')
+    await flushPromises()
+  }
+  expect(page.text()).toContain('最低 42%')
+
+  await page.get('button[aria-label="队列排序"]').trigger('click')
+  const lowOption = Array.from(document.body.querySelectorAll('[role="option"], button')).find(el =>
+    el.textContent?.includes('低置信度优先'),
+  ) as HTMLElement | undefined
+  expect(lowOption).toBeTruthy()
+  lowOption!.click()
+  await flushPromises()
+
+  expect(autoApi.runSamples).toHaveBeenLastCalledWith('j1', 'run-1', 0, 20, '', 'lowest_confidence')
+})

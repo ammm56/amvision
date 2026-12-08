@@ -15,6 +15,7 @@ import { useSessionStore } from '@/app/stores/session.store'
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
+import Select from '@/shared/ui/components/Select.vue'
 import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
 import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
@@ -25,6 +26,7 @@ import { useTaskEvents } from '@/modules/tasks/composables/useTaskEvents'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import AnnotationImage from '../components/AnnotationImage.vue'
+import AutoAnnotationMetricsCard from '../components/AutoAnnotationMetricsCard.vue'
 import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
 import '../annotations.css'
@@ -46,6 +48,9 @@ const total = ref(0)
 const offset = ref(0)
 const limit = 20
 const filter = ref<string>('')
+const sort = ref<api.AutoAnnotationSampleSort>('ordinal')
+const iouThreshold = ref<number>(0.5)
+const metrics = ref<api.AutoAnnotationReferenceMetrics | null>(null)
 const viewMode = ref<'list' | 'grid'>('list')
 const loading = ref(false)
 const busy = ref(false)
@@ -89,6 +94,12 @@ const filterChips = computed(() => {
     { id: 'pending', label: text('待审阅', 'Pending'), count: r?.candidate_counts?.pending ?? 0 },
   ]
 })
+
+const sortOptions = computed(() => [
+  { value: 'ordinal', label: text('按样本序号', 'Sample order') },
+  { value: 'lowest_confidence', label: text('低置信度优先（难例）', 'Lowest confidence first') },
+  { value: 'most_candidates', label: text('候选数最多优先', 'Most candidates first') },
+])
 
 const mappingRows = computed(() => {
   if (!run.value || !job.value) return []
@@ -145,17 +156,21 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [jobRes, runRes, pageRes, appRes] = await Promise.all([
+    const [jobRes, runRes, pageRes, appRes, metricsRes] = await Promise.all([
       job.value?.id === jobId.value ? Promise.resolve(job.value) : baseApi.getJob(jobId.value),
       api.getRun(jobId.value, runId.value),
-      api.runSamples(jobId.value, runId.value, offset.value, limit, filter.value),
+      api.runSamples(jobId.value, runId.value, offset.value, limit, filter.value, sort.value),
       api.listApplications ? api.listApplications(jobId.value, runId.value, 0, 40) : Promise.resolve({ items: [], total: 0 }),
+      api.getRunMetrics
+        ? api.getRunMetrics(jobId.value, runId.value, iouThreshold.value).catch(() => null)
+        : Promise.resolve(null),
     ])
     if (disposed || currentEpoch !== epoch) return
     job.value = jobRes
     run.value = runRes
     rows.value = pageRes.items
     applications.value = appRes.items
+    metrics.value = metricsRes
     total.value = pageRes.total
     if (isWorking(runRes.state)) {
       taskEvents.start()
@@ -227,12 +242,23 @@ async function confirmUndoApplication() {
   }
 }
 
+async function reloadMetrics() {
+  if (!jobId.value || !runId.value || !api.getRunMetrics) return
+  try {
+    metrics.value = await api.getRunMetrics(jobId.value, runId.value, iouThreshold.value)
+  } catch (cause) {
+    error.value = (cause as Error).message
+  }
+}
+
 watch([jobId, runId], () => {
   offset.value = 0
   filter.value = ''
+  sort.value = 'ordinal'
   void load()
 })
-watch([offset, filter], () => void load())
+watch([offset, filter, sort], () => void load())
+watch(iouThreshold, () => void reloadMetrics())
 onBeforeUnmount(() => {
   disposed = true
   clearTimeout(pollTimer)
@@ -398,6 +424,14 @@ void load()
       </InlineMessage>
     </section>
 
+    <AutoAnnotationMetricsCard
+      v-if="run"
+      :metrics="metrics"
+      :loading="loading"
+      :iou-threshold="iouThreshold"
+      @update:iou-threshold="iouThreshold = $event"
+    />
+
     <!-- 主内容区：左侧样本处理明细，右侧固定来源与失败概览 -->
     <div v-if="run" class="ann-run-layout">
       <section class="annotation-panel ann-run-main">
@@ -416,13 +450,24 @@ void load()
               {{ chip.label }} <span>{{ chip.count }}</span>
             </button>
           </div>
-          <div class="ann-view-toggle">
-            <button type="button" :class="{ 'is-active': viewMode === 'list' }" :aria-label="text('列表视图', 'List view')" @click="viewMode = 'list'">
-              <List :size="15" />
-            </button>
-            <button type="button" :class="{ 'is-active': viewMode === 'grid' }" :aria-label="text('网格视图', 'Grid view')" @click="viewMode = 'grid'">
-              <LayoutGrid :size="15" />
-            </button>
+          <div class="ann-filter-tools">
+            <div class="ann-sort-select">
+              <Select
+                :model-value="sort"
+                floating
+                :options="sortOptions"
+                :aria-label="text('样本排序方式', 'Sample sort order')"
+                @update:model-value="sort = $event as api.AutoAnnotationSampleSort; offset = 0"
+              />
+            </div>
+            <div class="ann-view-toggle">
+              <button type="button" :class="{ 'is-active': viewMode === 'list' }" :aria-label="text('列表视图', 'List view')" @click="viewMode = 'list'">
+                <List :size="15" />
+              </button>
+              <button type="button" :class="{ 'is-active': viewMode === 'grid' }" :aria-label="text('网格视图', 'Grid view')" @click="viewMode = 'grid'">
+                <LayoutGrid :size="15" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -441,7 +486,7 @@ void load()
             <col />
             <col style="width: 112px" />
             <col style="width: 80px" />
-            <col style="width: 76px" />
+            <col style="width: 96px" />
             <col style="width: 136px" />
           </colgroup>
           <thead>
@@ -467,7 +512,16 @@ void load()
                 <StatusBadge :tone="stateTone(row.state)" with-dot :label="runStateLabel(row.state)" />
               </td>
               <td class="ann-num">{{ row.elapsed_ms !== null ? `${row.elapsed_ms} ms` : '—' }}</td>
-              <td class="ann-num">{{ row.candidates.length }}</td>
+              <td class="ann-num">
+                {{ row.candidates.length }}
+                <div
+                  v-if="row.min_score !== null && row.min_score !== undefined"
+                  class="annotation-muted"
+                  style="font-size: 11px"
+                >
+                  {{ text('最低', 'min') }} {{ Math.round(row.min_score * 100) }}%
+                </div>
+              </td>
               <td class="ann-actions-cell">
                 <div class="ann-row-actions">
                   <Button v-if="row.state === 'succeeded'" size="sm" variant="ghost" @click="openReview(row.sample_id)">
@@ -505,6 +559,9 @@ void load()
                 <span class="ann-sample-card__meta">
                   <span>#{{ (row.ordinal ?? 0) + 1 }}</span>
                   <span>{{ row.candidates.length }} {{ text('候选', 'cand') }}</span>
+                  <span v-if="row.min_score !== null && row.min_score !== undefined">
+                    {{ text('最低', 'min') }} {{ Math.round(row.min_score * 100) }}%
+                  </span>
                   <StatusBadge :tone="stateTone(row.state)" with-dot :label="runStateLabel(row.state)" />
                 </span>
               </div>
@@ -683,6 +740,15 @@ void load()
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
+}
+.ann-filter-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ann-sort-select {
+  min-width: 184px;
 }
 .ann-view-toggle {
   display: inline-flex;

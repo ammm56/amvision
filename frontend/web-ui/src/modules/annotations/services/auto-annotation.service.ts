@@ -126,6 +126,43 @@ export interface AnnotationCandidate {
   state: 'pending' | 'accepted' | 'rejected' | 'stale'
 }
 
+export type AutoAnnotationSampleSort = 'ordinal' | 'lowest_confidence' | 'most_candidates'
+
+export interface AutoAnnotationClassMetric {
+  category_id: number
+  category_name: string
+  color: string
+  gt_count: number
+  pred_count: number
+  tp: number
+  fp: number
+  fn: number
+  precision: number | null
+  recall: number | null
+  f1: number | null
+  mean_iou: number | null
+}
+
+export interface AutoAnnotationReferenceMetrics {
+  available: boolean
+  reason: string | null
+  reference_sample_count: number
+  total_run_samples: number
+  task_type: string
+  geometry_mode: string
+  iou_threshold: number
+  gt_count: number
+  pred_count: number
+  tp: number
+  fp: number
+  fn: number
+  precision: number | null
+  recall: number | null
+  f1: number | null
+  mean_iou: number | null
+  per_class: AutoAnnotationClassMetric[]
+}
+
 export interface AutoAnnotationSample {
   sample_id: string
   file_name: string
@@ -141,6 +178,7 @@ export interface AutoAnnotationSample {
   error_code?: string | null
   elapsed_ms: number | null
   candidates: AnnotationCandidate[]
+  min_score?: number | null
   reused_from?: string | null
 }
 
@@ -226,6 +264,8 @@ export interface AutoAnnotationCompareSample {
 export interface AutoAnnotationCompareResponse {
   left_run: AutoAnnotationRun
   right_run: AutoAnnotationRun
+  left_metrics?: AutoAnnotationReferenceMetrics
+  right_metrics?: AutoAnnotationReferenceMetrics
   items: AutoAnnotationCompareSample[]
   total: number
   offset: number
@@ -272,11 +312,27 @@ export const listRuns = (job: string, offset = 0) =>
   apiRequest<{ items: AutoAnnotationRun[] }>(runs(job), { query: { offset, limit: 20 } })
 export const getRun = (job: string, run: string) =>
   apiRequest<AutoAnnotationRun>(runPath(job, run))
+export const getRunMetrics = (job: string, run: string, iouThreshold = 0.5) =>
+  apiRequest<AutoAnnotationReferenceMetrics>(`${runPath(job, run)}/metrics`, {
+    query: iouThreshold !== 0.5 ? { iou_threshold: iouThreshold } : {},
+  })
 export const startRun = (job: string, body: StartAutoAnnotation) =>
   apiRequest<AutoAnnotationRun>(runs(job), { method: 'POST', body })
-export const runSamples = (job: string, run: string, offset = 0, limit = 20, filter = '') =>
+export const runSamples = (
+  job: string,
+  run: string,
+  offset = 0,
+  limit = 20,
+  filter = '',
+  sort: AutoAnnotationSampleSort = 'ordinal',
+) =>
   apiRequest<{ items: AutoAnnotationSample[]; total: number }>(`${runPath(job, run)}/samples`, {
-    query: { offset, limit, ...(filter ? { filter } : {}) },
+    query: {
+      offset,
+      limit,
+      ...(filter ? { filter } : {}),
+      ...(sort !== 'ordinal' ? { sort } : {}),
+    },
   })
 export const cancelRun = (job: string, run: string) =>
   apiRequest<AutoAnnotationRun>(`${runPath(job, run)}/cancel`, { method: 'POST' })
@@ -311,9 +367,20 @@ export const undoApplication = (job: string, run: string, applicationId: string,
     { method: 'POST', body: { request_id: requestId } },
   )
 
-export const compareRuns = (job: string, runId: string, otherRunId: string, offset = 0, limit = 20) =>
+export const compareRuns = (
+  job: string,
+  runId: string,
+  otherRunId: string,
+  offset = 0,
+  limit = 20,
+  iouThreshold = 0.5,
+) =>
   apiRequest<AutoAnnotationCompareResponse>(`${runPath(job, runId)}/compare/${encodeURIComponent(otherRunId)}`, {
-    query: { offset, limit },
+    query: {
+      offset,
+      limit,
+      ...(iouThreshold !== 0.5 ? { iou_threshold: iouThreshold } : {}),
+    },
   })
 
 export const listTemplates = (projectId: string, taskType?: string) =>

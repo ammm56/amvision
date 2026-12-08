@@ -50,6 +50,7 @@ const total = ref(0)
 const offset = ref(0)
 const limit = 20
 const statusFilter = ref('')
+const sortFilter = ref<api.AutoAnnotationSampleSort>('ordinal')
 const categoryFilter = ref<string>('all')
 const sampleId = ref('')
 const queueCollapsed = ref(isCompactViewport())
@@ -128,6 +129,12 @@ const statusOptions = computed(() => [
   { value: 'failed', label: text('推理失败', 'Failed') },
 ])
 
+const sortOptions = computed(() => [
+  { value: 'ordinal', label: text('按样本序号', 'Sample order') },
+  { value: 'lowest_confidence', label: text('低置信度优先', 'Lowest confidence first') },
+  { value: 'most_candidates', label: text('候选数最多优先', 'Most candidates first') },
+])
+
 const categoryOptions = computed(() => [
   { value: 'all', label: text('全部类别', 'All classes') },
   ...(job.value?.rules.categories
@@ -199,7 +206,14 @@ async function load() {
     const [jobRes, runRes, pageRes] = await Promise.all([
       job.value?.id === jobId.value ? Promise.resolve(job.value) : baseApi.getJob(jobId.value),
       api.getRun(jobId.value, runId.value),
-      api.runSamples(jobId.value, runId.value, offset.value, limit, statusFilter.value),
+      api.runSamples(
+        jobId.value,
+        runId.value,
+        offset.value,
+        limit,
+        statusFilter.value,
+        ...(sortFilter.value !== 'ordinal' ? [sortFilter.value] : []),
+      ),
     ])
     if (disposed) return
     job.value = jobRes
@@ -346,11 +360,12 @@ function onKeydown(event: KeyboardEvent) {
 watch([jobId, runId], () => {
   offset.value = 0
   statusFilter.value = ''
+  sortFilter.value = 'ordinal'
   checked.value = []
   bulkResult.value = null
   void load()
 })
-watch([offset, statusFilter], () => {
+watch([offset, statusFilter, sortFilter], () => {
   checked.value = []
   void load()
 })
@@ -493,6 +508,13 @@ void load()
             @update:model-value="statusFilter = String($event); offset = 0"
           />
           <Select
+            :model-value="sortFilter"
+            floating
+            :options="sortOptions"
+            :aria-label="text('队列排序', 'Queue sort')"
+            @update:model-value="sortFilter = $event as api.AutoAnnotationSampleSort; offset = 0"
+          />
+          <Select
             :model-value="categoryFilter"
             floating
             :options="categoryOptions"
@@ -520,6 +542,9 @@ void load()
               <strong :title="item.file_name">{{ item.file_name }}</strong>
               <div class="ann-queue-item__row">
                 <span>#{{ (item.ordinal ?? 0) + 1 }}</span>
+                <span v-if="item.min_score !== null && item.min_score !== undefined">
+                  {{ text('最低', 'min') }} {{ Math.round(item.min_score * 100) }}%
+                </span>
                 <StatusBadge
                   :tone="candidateStateTone(item.state)"
                   :label="

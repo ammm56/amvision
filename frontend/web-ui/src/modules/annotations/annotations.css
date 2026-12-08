@@ -948,9 +948,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: 12px;
   color: var(--am-text-muted);
+}
+.ann-sample-card__meta > span {
+  white-space: nowrap;
 }
 
 .ann-sample-card__counts {

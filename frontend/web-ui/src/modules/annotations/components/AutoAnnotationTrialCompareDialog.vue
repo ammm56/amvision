@@ -2,9 +2,11 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeftRight, ChevronLeft, ChevronRight, X } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
+import Select from '@/shared/ui/components/Select.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import type { AnnotationJob } from '../services/annotation.service'
 import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
@@ -28,7 +30,13 @@ const error = ref('')
 const data = ref<api.AutoAnnotationCompareResponse | null>(null)
 const offset = ref(0)
 const sampleIndex = ref(0)
+const iouThreshold = ref(0.5)
 const imageUrl = ref('')
+
+const iouOptions = computed(() => [
+  { value: '0.5', label: 'IoU ≥ 0.50' },
+  { value: '0.75', label: 'IoU ≥ 0.75' },
+])
 
 let imageAbort: AbortController | undefined
 let disposed = false
@@ -64,11 +72,23 @@ function sourceSummary(run: api.AutoAnnotationRun) {
   return `${run.source.name} (${version}) · ${threshold}`
 }
 
+function formatPct(value: number | null | undefined) {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  return `${(value * 100).toFixed(1)}%`
+}
+
 async function loadComparison() {
   loading.value = true
   error.value = ''
   try {
-    const res = await api.compareRuns(props.job.id, props.leftRunId, props.rightRunId, offset.value, 20)
+    const res = await api.compareRuns(
+      props.job.id,
+      props.leftRunId,
+      props.rightRunId,
+      offset.value,
+      20,
+      ...(iouThreshold.value !== 0.5 ? [iouThreshold.value] : []),
+    )
     if (disposed) return
     data.value = res
     sampleIndex.value = 0
@@ -106,7 +126,7 @@ function stepSample(delta: number) {
   if (next >= 0 && next < count) sampleIndex.value = next
 }
 
-watch([() => props.leftRunId, () => props.rightRunId, offset], () => void loadComparison(), {
+watch([() => props.leftRunId, () => props.rightRunId, offset, iouThreshold], () => void loadComparison(), {
   immediate: true,
 })
 watch(() => currentSample.value?.sample_id, () => void loadImage(), { immediate: true })
@@ -133,7 +153,7 @@ onBeforeUnmount(() => {
             <ArrowLeftRight :size="16" />
             <strong>{{ text('自动标注试跑 A/B 视觉对比', 'Auto-label Trial A/B Visual Comparison') }}</strong>
             <span class="annotation-muted">
-              {{ text('仅对比候选数量、分布与实测耗时，不计算离线准确率', 'Compares candidate counts & latency without reference metrics') }}
+              {{ text('基于共有样本对齐参考集指标（若已复核）、候选分布与实测耗时', 'Compares reference metrics (if approved), candidate counts & latency') }}
             </span>
           </div>
           <Button size="sm" variant="ghost" :aria-label="text('关闭对比', 'Close')" @click="emit('close')">
@@ -162,15 +182,70 @@ onBeforeUnmount(() => {
                 <ChevronRight :size="14" />
               </Button>
             </div>
-            <div v-if="data.total > 20" class="ann-row-actions">
-              <Button v-if="offset > 0" size="sm" variant="ghost" @click="offset = Math.max(0, offset - 20)">
-                {{ text('上一页', 'Prev page') }}
-              </Button>
-              <Button v-if="offset + 20 < data.total" size="sm" variant="ghost" @click="offset += 20">
-                {{ text('下一页', 'Next page') }}
-              </Button>
+            <div class="ann-row-actions">
+              <div v-if="job.task_type !== 'classification'" class="ann-compare-iou-select">
+                <Select
+                  :model-value="String(iouThreshold)"
+                  floating
+                  :options="iouOptions"
+                  :aria-label="text('对比 IoU 阈值', 'Comparison IoU threshold')"
+                  @update:model-value="iouThreshold = Number($event)"
+                />
+              </div>
+              <template v-if="data.total > 20">
+                <Button v-if="offset > 0" size="sm" variant="ghost" @click="offset = Math.max(0, offset - 20)">
+                  {{ text('上一页', 'Prev page') }}
+                </Button>
+                <Button v-if="offset + 20 < data.total" size="sm" variant="ghost" @click="offset += 20">
+                  {{ text('下一页', 'Next page') }}
+                </Button>
+              </template>
             </div>
           </div>
+
+          <div
+            v-if="data.left_metrics?.available && data.right_metrics?.available"
+            class="ann-compare-metrics"
+            :aria-label="text('参考集 A/B 量化对比', 'Reference metrics comparison')"
+          >
+            <div class="ann-compare-metric-box">
+              <div class="ann-row-actions">
+                <span class="annotation-badge">A</span>
+                <StatusBadge
+                  :tone="(data.left_metrics.f1 ?? -1) >= (data.right_metrics.f1 ?? -1) ? 'success' : 'neutral'"
+                  :label="text(`基于 ${data.left_metrics.reference_sample_count} 张已复核样本`, `${data.left_metrics.reference_sample_count} approved`)"
+                />
+              </div>
+              <div class="ann-compare-metric-nums">
+                <span>P <strong>{{ formatPct(data.left_metrics.precision) }}</strong></span>
+                <span>R <strong>{{ formatPct(data.left_metrics.recall) }}</strong></span>
+                <span>F1 <strong>{{ formatPct(data.left_metrics.f1) }}</strong></span>
+                <span v-if="job.task_type !== 'classification'">IoU <strong>{{ formatPct(data.left_metrics.mean_iou) }}</strong></span>
+                <span>TP/FP/FN <strong>{{ data.left_metrics.tp }}/{{ data.left_metrics.fp }}/{{ data.left_metrics.fn }}</strong></span>
+              </div>
+            </div>
+            <div class="ann-compare-metric-box">
+              <div class="ann-row-actions">
+                <span class="annotation-badge">B</span>
+                <StatusBadge
+                  :tone="(data.right_metrics.f1 ?? -1) >= (data.left_metrics.f1 ?? -1) ? 'success' : 'neutral'"
+                  :label="text(`基于 ${data.right_metrics.reference_sample_count} 张已复核样本`, `${data.right_metrics.reference_sample_count} approved`)"
+                />
+              </div>
+              <div class="ann-compare-metric-nums">
+                <span>P <strong>{{ formatPct(data.right_metrics.precision) }}</strong></span>
+                <span>R <strong>{{ formatPct(data.right_metrics.recall) }}</strong></span>
+                <span>F1 <strong>{{ formatPct(data.right_metrics.f1) }}</strong></span>
+                <span v-if="job.task_type !== 'classification'">IoU <strong>{{ formatPct(data.right_metrics.mean_iou) }}</strong></span>
+                <span>TP/FP/FN <strong>{{ data.right_metrics.tp }}/{{ data.right_metrics.fp }}/{{ data.right_metrics.fn }}</strong></span>
+              </div>
+            </div>
+          </div>
+          <InlineMessage
+            v-else-if="data.left_metrics && !data.left_metrics.available"
+            tone="info"
+            :message="text('共有样本中暂无已复核样本，暂不计算准确率与均值 IoU，仅展示候选数量、分布与实测耗时。', 'No approved samples overlap; showing candidate counts & latency only.')"
+          />
 
           <div class="ann-compare-panes">
             <article
@@ -312,6 +387,33 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 10px;
 }
+.ann-compare-iou-select {
+  min-width: 132px;
+}
+.ann-compare-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ann-compare-metric-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+}
+.ann-compare-metric-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--am-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ann-compare-metric-nums strong {
+  color: var(--am-text-strong);
+}
 .ann-compare-panes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -370,6 +472,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 @media (max-width: 960px) {
+  .ann-compare-metrics,
   .ann-compare-panes {
     grid-template-columns: 1fr;
   }
