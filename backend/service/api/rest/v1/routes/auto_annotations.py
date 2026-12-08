@@ -162,6 +162,22 @@ def detail(
     return AutoAnnotationService(factory, storage).get(job_id, run_id)
 
 
+@router.get("/auto-label-runs/{run_id}/metrics")
+def run_metrics(
+    job_id: str,
+    run_id: str,
+    principal: Reader,
+    factory: Factory,
+    storage: Storage,
+    iou_threshold: float = Query(0.5, ge=0.05, le=0.99),
+):
+    """基于作业内已复核参考样本计算自动标注运行量化评估指标。"""
+    checked_job(factory, principal, job_id)
+    return AutoAnnotationService(factory, storage).evaluate_run(
+        job_id, run_id, iou_threshold=iou_threshold
+    )
+
+
 @router.get("/auto-label-runs/{run_id}/samples")
 def samples(
     job_id: str,
@@ -172,11 +188,12 @@ def samples(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     filter: str = Query("", max_length=32),
+    sort: str = Query("ordinal", max_length=32),
 ):
-    """分页读取样本结果、候选和当前草稿修订。"""
+    """分页读取样本结果、候选和当前草稿修订，支持按难例/候选数量排序。"""
     checked_job(factory, principal, job_id)
     return AutoAnnotationService(factory, storage).sample_results(
-        job_id, run_id, offset, limit, state_filter=filter
+        job_id, run_id, offset, limit, state_filter=filter, sort=sort
     )
 
 
@@ -309,11 +326,12 @@ def compare_runs(
     storage: Storage,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
+    iou_threshold: float = Query(0.5, ge=0.05, le=0.99),
 ):
-    """按共同样本对齐两次自动标注运行，输出视觉对比所需候选与耗时。"""
+    """按共同样本对齐两次自动标注运行，输出视觉对比所需候选、耗时与参考集指标。"""
     checked_job(factory, principal, job_id)
     return AutoAnnotationService(factory, storage).compare_runs(
-        job_id, run_id, other_run_id, offset, limit
+        job_id, run_id, other_run_id, offset, limit, iou_threshold=iou_threshold
     )
 
 

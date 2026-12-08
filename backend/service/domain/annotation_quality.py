@@ -101,6 +101,18 @@ def _bbox_iou(b1: Iterable[float], r1: float, b2: Iterable[float], r2: float, *,
     return inter / union if union > 0 else 0.0
 
 
+def compute_bbox_iou(
+    b1: Iterable[float],
+    r1: float,
+    b2: Iterable[float],
+    r2: float,
+    *,
+    oriented: bool,
+) -> float:
+    """计算两个边界框（普通或旋转矩形 [x, y, w, h]）的 IoU 公共入口。"""
+    return _bbox_iou(b1, r1, b2, r2, oriented=oriented)
+
+
 def _ring_stats(ring: list[float]) -> tuple[float, float]:
     """返回单个轮廓环的面积与外接最小边长。"""
     if len(ring) < 6 or len(ring) % 2 != 0:

@@ -1,5 +1,7 @@
 """固定自动标注配置和样本范围，提交任务并管理候选状态。"""
 
+from __future__ import annotations
+
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import func, select
@@ -25,6 +27,7 @@ from backend.service.application.errors import (
     ResourceNotFoundError,
 )
 from backend.service.domain.annotations import validate_draft
+from backend.service.domain.auto_annotation_metrics import evaluate_run_against_reference
 from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationApplicationRecord as Application,
     AutoAnnotationRunRecord as Run,
@@ -532,6 +535,12 @@ class AutoAnnotationService:
             else item
             for item in origin.candidates
         ]
+        scores = [
+            float(item["score"])
+            for item in candidates
+            if isinstance(item.get("score"), (int, float))
+            and not isinstance(item.get("score"), bool)
+        ]
         state = row.state
         if state not in TERMINAL_RESULT_STATES and task.state == "cancelled":
             state = "cancelled"
@@ -553,11 +562,58 @@ class AutoAnnotationService:
             "error": row.error,
             "error_code": row.error_code,
             "candidates": candidates,
+            "min_score": min(scores) if scores else None,
             "reused_from": row.result_run_id,
         }
 
-    def sample_results(self, job_id, run_id, offset, limit, *, state_filter: str = ""):
-        """返回分页结果，候选状态反映当前规则及样本修订。"""
+    def _collect_reference_samples(self, repo, domain, job_id: str, run, rows) -> list[dict]:
+        """筛选已复核且未跳过的成功样本，作为参考真值与对应候选输入。"""
+        evaluated: list[dict] = []
+        for row in rows:
+            if row.state != "succeeded":
+                continue
+            sample = domain.sample(job_id, row.sample_id)
+            draft = sample.get("draft") or {}
+            if sample.get("status") != "approved" or draft.get("disposition") == "skipped":
+                continue
+            origin = repo.candidate_result(run, row)
+            evaluated.append(
+                {
+                    "sample_id": row.sample_id,
+                    "gt_objects": list(draft.get("objects") or []),
+                    "candidates": list(origin.candidates or []),
+                }
+            )
+        return evaluated
+
+    def evaluate_run(self, job_id: str, run_id: str, *, iou_threshold: float = 0.5) -> dict:
+        """基于作业内已复核参考样本计算单次自动标注运行的量化指标。"""
+        if not (0.05 <= iou_threshold <= 0.99):
+            raise InvalidRequestError("IoU 阈值必须在 0.05 至 0.99 之间")
+        with annotation_transaction(self.factory) as domain:
+            repo = AutoAnnotationRepository(domain.session)
+            run = repo.run(job_id, run_id)
+            job = domain.job(job_id)
+            rows = repo.results(run_id)
+            evaluated_samples = self._collect_reference_samples(repo, domain, job_id, run, rows)
+            return evaluate_run_against_reference(
+                job,
+                evaluated_samples,
+                total_run_samples=len(rows),
+                iou_threshold=iou_threshold,
+            )
+
+    def sample_results(
+        self,
+        job_id,
+        run_id,
+        offset,
+        limit,
+        *,
+        state_filter: str = "",
+        sort: str = "ordinal",
+    ):
+        """返回分页结果，支持按状态筛选与按序号/低置信度/候选数量排序。"""
         normalized_filter = (state_filter or "").strip()
         allowed_filters = {
             "",
@@ -570,12 +626,19 @@ class AutoAnnotationService:
         }
         if normalized_filter not in allowed_filters:
             raise InvalidRequestError("不支持的样本筛选条件")
+        normalized_sort = (sort or "ordinal").strip()
+        allowed_sorts = {"ordinal", "lowest_confidence", "most_candidates"}
+        if normalized_sort not in allowed_sorts:
+            raise InvalidRequestError("不支持的样本排序方式")
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
             run = repo.run(job_id, run_id)
             task, job = repo.task(run), domain.job(job_id)
             counts = repo.counts(run_id)
-            if normalized_filter in {"", "all", "succeeded", "failed", "unfinished"}:
+            if (
+                normalized_sort == "ordinal"
+                and normalized_filter in {"", "all", "succeeded", "failed", "unfinished"}
+            ):
                 states_map = {
                     "succeeded": ("succeeded",),
                     "failed": ("failed",),
@@ -600,12 +663,43 @@ class AutoAnnotationService:
                 serialized = self._serialize_sample_row(
                     repo, domain, job_id, job, task, run, row
                 )
-                if normalized_filter == "zero_candidates":
-                    if serialized["state"] == "succeeded" and not serialized["candidates"]:
-                        matched.append(serialized)
-                elif normalized_filter == "pending":
-                    if any(item["state"] == "pending" for item in serialized["candidates"]):
-                        matched.append(serialized)
+                if normalized_filter == "succeeded" and serialized["state"] != "succeeded":
+                    continue
+                if normalized_filter == "failed" and serialized["state"] != "failed":
+                    continue
+                if (
+                    normalized_filter == "unfinished"
+                    and serialized["state"] not in {"queued", "running"}
+                ):
+                    continue
+                if normalized_filter == "zero_candidates" and not (
+                    serialized["state"] == "succeeded" and not serialized["candidates"]
+                ):
+                    continue
+                if normalized_filter == "pending" and not any(
+                    item["state"] == "pending" for item in serialized["candidates"]
+                ):
+                    continue
+                matched.append(serialized)
+            if normalized_sort == "lowest_confidence":
+                matched.sort(
+                    key=lambda item: (
+                        0 if item["min_score"] is not None else 1,
+                        item["min_score"] if item["min_score"] is not None else 2.0,
+                        item["ordinal"],
+                        item["sample_id"],
+                    )
+                )
+            elif normalized_sort == "most_candidates":
+                matched.sort(
+                    key=lambda item: (
+                        -len(item["candidates"]),
+                        item["ordinal"],
+                        item["sample_id"],
+                    )
+                )
+            else:
+                matched.sort(key=lambda item: (item["ordinal"], item["sample_id"]))
             return {
                 "items": matched[offset : offset + limit],
                 "total": len(matched),
@@ -1109,9 +1203,18 @@ class AutoAnnotationService:
             return result
 
     def compare_runs(
-        self, job_id: str, run_id: str, other_run_id: str, offset: int, limit: int
+        self,
+        job_id: str,
+        run_id: str,
+        other_run_id: str,
+        offset: int,
+        limit: int,
+        *,
+        iou_threshold: float = 0.5,
     ) -> dict:
-        """对齐两次自动标注运行在共同样本上的候选与耗时，提供视觉 A/B 对比。"""
+        """对齐两次自动标注运行在共同样本上的候选、耗时与参考集量化指标，提供视觉 A/B 对比。"""
+        if not (0.05 <= iou_threshold <= 0.99):
+            raise InvalidRequestError("IoU 阈值必须在 0.05 至 0.99 之间")
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
             job = domain.job(job_id)
@@ -1135,6 +1238,20 @@ class AutoAnnotationService:
             shared_ids = sorted(
                 set(left_rows) & set(right_rows),
                 key=lambda sid: (left_rows[sid].ordinal, sid),
+            )
+            left_shared_rows = [left_rows[sid] for sid in shared_ids]
+            right_shared_rows = [right_rows[sid] for sid in shared_ids]
+            left_metrics = evaluate_run_against_reference(
+                job,
+                self._collect_reference_samples(repo, domain, job_id, left_run, left_shared_rows),
+                total_run_samples=len(shared_ids),
+                iou_threshold=iou_threshold,
+            )
+            right_metrics = evaluate_run_against_reference(
+                job,
+                self._collect_reference_samples(repo, domain, job_id, right_run, right_shared_rows),
+                total_run_samples=len(shared_ids),
+                iou_threshold=iou_threshold,
             )
             page_ids = shared_ids[offset : offset + limit]
             items = []
@@ -1169,6 +1286,8 @@ class AutoAnnotationService:
             return {
                 "left_run": left_summary,
                 "right_run": right_summary,
+                "left_metrics": left_metrics,
+                "right_metrics": right_metrics,
                 "items": items,
                 "total": len(shared_ids),
                 "offset": offset,

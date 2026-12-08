@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import Discriminator, Field, Tag, model_validator
 
 from backend.contracts.annotations import AnnotationType, StrictModel
 
@@ -65,19 +65,17 @@ class WorkflowAutoAnnotationStart(AutoAnnotationRunRequest):
     score_threshold: float | None = Field(default=None, ge=0, le=1)
 
 
-def _default_auto_annotation_source_kind(value: Any) -> Any:
-    """兼容省略 source_kind 的旧训练部署请求。"""
-    if isinstance(value, dict) and "source_kind" not in value:
-        return {**value, "source_kind": "deployment"}
-    return value
+def _resolve_source_kind(value: Any) -> str:
+    """兼容省略 source_kind 的旧训练部署请求，按来源分派联合契约。"""
+    if isinstance(value, dict):
+        return str(value.get("source_kind") or "deployment")
+    return str(getattr(value, "source_kind", "deployment"))
 
 
 AnyAutoAnnotationStart = Annotated[
-    Annotated[
-        AutoAnnotationStart | WorkflowAutoAnnotationStart,
-        Field(discriminator="source_kind"),
-    ],
-    BeforeValidator(_default_auto_annotation_source_kind),
+    Annotated[AutoAnnotationStart, Tag("deployment")]
+    | Annotated[WorkflowAutoAnnotationStart, Tag("workflow-app")],
+    Discriminator(_resolve_source_kind),
 ]
 
 
