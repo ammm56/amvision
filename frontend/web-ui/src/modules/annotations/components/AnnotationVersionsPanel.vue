@@ -12,6 +12,7 @@ import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
+import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import * as api from '../services/annotation.service'
@@ -285,9 +286,10 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
       </tbody>
     </ResourceTable>
 
-    <div v-else-if="!error && !loading" class="annotation-panel annotation-empty">
-      {{ query ? text('未找到匹配的版本', 'No matching versions') : text('还没有保存标注版本', 'No annotation versions saved yet') }}
-    </div>
+    <EmptyState
+      v-else-if="!error && !loading"
+      :title="query ? text('未找到匹配的版本', 'No matching versions') : text('还没有保存标注版本', 'No annotation versions saved yet')"
+    />
 
     <PaginationControls
       v-if="response && response.total > pageSize"

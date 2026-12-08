@@ -2,10 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
-  Clock,
   ExternalLink,
   LayoutGrid,
   List,
@@ -18,6 +15,11 @@ import { useSessionStore } from '@/app/stores/session.store'
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
+import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
+import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import { useTaskEvents } from '@/modules/tasks/composables/useTaskEvents'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
@@ -25,6 +27,7 @@ import { useAnnotationText } from '../composables/useAnnotationText'
 import AnnotationImage from '../components/AnnotationImage.vue'
 import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
+import '../annotations.css'
 
 const route = useRoute()
 const router = useRouter()
@@ -124,11 +127,11 @@ function runStateLabel(state: string) {
   return names[state] ?? status(state)
 }
 
-function stateTone(state: string) {
-  if (state === 'succeeded') return 'is-ok'
-  if (state === 'partial' || state === 'waiting' || state === 'cancelled') return 'is-warn'
-  if (state === 'failed') return 'is-bad'
-  return 'is-info'
+function stateTone(state: string): StatusBadgeTone {
+  if (state === 'succeeded') return 'success'
+  if (state === 'partial' || state === 'waiting' || state === 'cancelled') return 'warning'
+  if (state === 'failed') return 'danger'
+  return 'info'
 }
 
 function pendingObjects(row: api.AutoAnnotationSample) {
@@ -253,9 +256,12 @@ void load()
         <span v-if="run" class="annotation-badge">
           {{ run.mode === 'trial' ? text('试跑', 'Trial') : text('批量', 'Batch') }}
         </span>
-        <span v-if="run" class="ann-check-pill" :class="stateTone(run.state)">
-          {{ runStateLabel(run.state) }}
-        </span>
+        <StatusBadge
+          v-if="run"
+          :tone="stateTone(run.state)"
+          with-dot
+          :label="runStateLabel(run.state)"
+        />
       </div>
 
       <div class="ann-row-actions">
@@ -316,7 +322,7 @@ void load()
       </div>
     </header>
 
-    <div v-if="error" class="annotation-error" role="alert">{{ error }}</div>
+    <InlineError :message="error || null" />
 
     <!-- 进度与状态摘要卡（10px 单色进度条 + 独立计数器） -->
     <section v-if="run" class="annotation-panel ann-run-summary">
@@ -351,33 +357,45 @@ void load()
         </div>
       </div>
 
-      <div v-if="run.state === 'waiting'" class="ann-callout is-warn">
-        <Clock :size="16" />
-        <span class="ann-callout__text">{{ text('目标实例当前繁忙，正在退避等待可用槽位；已完成样本可先进入审阅。', 'Target busy, backing off before retry. Completed samples can be reviewed already.') }}</span>
-        <Button size="sm" variant="secondary" @click="router.push(`/annotations/${encodeURIComponent(jobId)}/auto-label`)">
-          {{ text('更换来源并新建', 'Switch source') }}
-        </Button>
-      </div>
-      <div v-else-if="run.state === 'partial'" class="ann-callout is-warn">
-        <AlertTriangle :size="16" />
-        <span>{{ text('本次运行存在部分样本失败；已成功样本与候选已安全持久化，可先审阅，或点击“重试失败项”。', 'Partial failure: completed samples are saved safely; review them or retry failed samples.') }}</span>
-      </div>
-      <div v-else-if="run.state === 'cancelled'" class="ann-callout is-info">
-        <CheckCircle2 :size="16" />
-        <span>{{ text('已停止后续样本派发，并完整保留已完成样本结果；可随时点击“继续剩余”从断点创建续跑任务。', 'Dispatch stopped cleanly with completed results preserved; use Resume remaining to continue.') }}</span>
-      </div>
-      <div v-if="run.error" class="annotation-error" role="status">
-        <span>{{ run.error }}</span>
-        <Button
+      <InlineMessage
+        v-if="run.state === 'waiting'"
+        tone="warning"
+        :message="text('目标实例当前繁忙，正在退避等待可用槽位；已完成样本可先进入审阅。', 'Target busy, backing off before retry. Completed samples can be reviewed already.')"
+      >
+        <template #actions>
+          <Button size="sm" variant="secondary" @click="router.push(`/annotations/${encodeURIComponent(jobId)}/auto-label`)">
+            {{ text('更换来源并新建', 'Switch source') }}
+          </Button>
+        </template>
+      </InlineMessage>
+      <InlineMessage
+        v-else-if="run.state === 'partial'"
+        tone="warning"
+        :message="text('本次运行存在部分样本失败；已成功样本与候选已安全持久化，可先审阅，或点击“重试失败项”。', 'Partial failure: completed samples are saved safely; review them or retry failed samples.')"
+      />
+      <InlineMessage
+        v-else-if="run.state === 'cancelled'"
+        tone="info"
+        :message="text('已停止后续样本派发，并完整保留已完成样本结果；可随时点击“继续剩余”从断点创建续跑任务。', 'Dispatch stopped cleanly with completed results preserved; use Resume remaining to continue.')"
+      />
+      <InlineMessage
+        v-if="run.error"
+        tone="danger"
+        :message="run.error"
+      >
+        <template
           v-if="run.error.includes('版本') || run.error.includes('停止') || run.error.includes('不可用')"
-          size="sm"
-          variant="secondary"
-          style="margin-left: 10px"
-          @click="router.push(`/annotations/${encodeURIComponent(jobId)}/auto-label`)"
+          #actions
         >
-          {{ text('重新选择来源并试跑', 'Reselect source & trial') }}
-        </Button>
-      </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            @click="router.push(`/annotations/${encodeURIComponent(jobId)}/auto-label`)"
+          >
+            {{ text('重新选择来源并试跑', 'Reselect source & trial') }}
+          </Button>
+        </template>
+      </InlineMessage>
     </section>
 
     <!-- 主内容区：左侧样本处理明细，右侧固定来源与失败概览 -->
@@ -408,64 +426,65 @@ void load()
           </div>
         </div>
 
-        <div v-if="!rows.length" class="annotation-empty">
-          {{ text('当前筛选下没有运行样本记录', 'No samples match this filter') }}
-        </div>
+        <EmptyState
+          v-if="!rows.length"
+          :title="text('当前筛选下没有运行样本记录', 'No samples match this filter')"
+        />
 
-        <div v-else-if="viewMode === 'list'" class="ann-table-wrap">
-          <table class="ann-table" :aria-label="text('样本处理明细', 'Run sample details')">
-            <colgroup>
-              <col style="width: 58px" />
-              <col />
-              <col style="width: 90px" />
-              <col style="width: 80px" />
-              <col style="width: 72px" />
-              <col style="width: 136px" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>{{ text('序号', '#') }}</th>
-                <th>{{ text('样本文件', 'Sample') }}</th>
-                <th>{{ text('状态', 'Status') }}</th>
-                <th>{{ text('耗时', 'Latency') }}</th>
-                <th>{{ text('候选数', 'Candidates') }}</th>
-                <th>{{ text('操作', 'Actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in rows" :key="row.sample_id">
-                <td class="ann-num">#{{ (row.ordinal ?? 0) + 1 }}</td>
-                <td :title="row.error ? `${row.file_name} · ${row.error}` : row.file_name">
-                  <strong class="ann-ellipsis">{{ row.file_name }}</strong>
-                  <div v-if="row.error" class="annotation-muted ann-ellipsis" style="color: var(--am-danger-text, #dc2626); font-size: 12px">
-                    {{ row.error }}
-                  </div>
-                </td>
-                <td>
-                  <span class="ann-check-pill" :class="stateTone(row.state)">
-                    {{ runStateLabel(row.state) }}
-                  </span>
-                </td>
-                <td class="ann-num">{{ row.elapsed_ms !== null ? `${row.elapsed_ms} ms` : '—' }}</td>
-                <td class="ann-num">{{ row.candidates.length }}</td>
-                <td class="ann-actions-cell">
-                  <div class="ann-row-actions">
-                    <Button v-if="row.state === 'succeeded'" size="sm" variant="ghost" @click="openReview(row.sample_id)">
-                      {{ text('审阅', 'Review') }}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      @click="router.push(`/annotations/${encodeURIComponent(jobId)}/samples/${encodeURIComponent(row.sample_id)}`)"
-                    >
-                      {{ text('编辑', 'Edit') }}
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <ResourceTable
+          v-else-if="viewMode === 'list'"
+          class="ann-table-wrap ann-table"
+          :label="text('样本处理明细', 'Run sample details')"
+        >
+          <colgroup>
+            <col style="width: 72px" />
+            <col />
+            <col style="width: 112px" />
+            <col style="width: 80px" />
+            <col style="width: 76px" />
+            <col style="width: 136px" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>{{ text('序号', '#') }}</th>
+              <th>{{ text('样本文件', 'Sample') }}</th>
+              <th>{{ text('状态', 'Status') }}</th>
+              <th>{{ text('耗时', 'Latency') }}</th>
+              <th>{{ text('候选数', 'Candidates') }}</th>
+              <th>{{ text('操作', 'Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.sample_id">
+              <td class="ann-num">#{{ (row.ordinal ?? 0) + 1 }}</td>
+              <td :title="row.error ? `${row.file_name} · ${row.error}` : row.file_name">
+                <strong class="ann-ellipsis">{{ row.file_name }}</strong>
+                <div v-if="row.error" class="annotation-muted ann-ellipsis" style="color: var(--am-danger-text, #dc2626); font-size: 12px">
+                  {{ row.error }}
+                </div>
+              </td>
+              <td>
+                <StatusBadge :tone="stateTone(row.state)" with-dot :label="runStateLabel(row.state)" />
+              </td>
+              <td class="ann-num">{{ row.elapsed_ms !== null ? `${row.elapsed_ms} ms` : '—' }}</td>
+              <td class="ann-num">{{ row.candidates.length }}</td>
+              <td class="ann-actions-cell">
+                <div class="ann-row-actions">
+                  <Button v-if="row.state === 'succeeded'" size="sm" variant="ghost" @click="openReview(row.sample_id)">
+                    {{ text('审阅', 'Review') }}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    @click="router.push(`/annotations/${encodeURIComponent(jobId)}/samples/${encodeURIComponent(row.sample_id)}`)"
+                  >
+                    {{ text('编辑', 'Edit') }}
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </ResourceTable>
 
         <div v-else class="ann-sample-grid">
           <article v-for="row in rows" :key="row.sample_id" class="ann-sample-card">
@@ -486,7 +505,7 @@ void load()
                 <span class="ann-sample-card__meta">
                   <span>#{{ (row.ordinal ?? 0) + 1 }}</span>
                   <span>{{ row.candidates.length }} {{ text('候选', 'cand') }}</span>
-                  <span class="ann-check-pill" :class="stateTone(row.state)">{{ runStateLabel(row.state) }}</span>
+                  <StatusBadge :tone="stateTone(row.state)" with-dot :label="runStateLabel(row.state)" />
                 </span>
               </div>
             </div>
@@ -635,8 +654,8 @@ void load()
   gap: 4px;
   padding: 10px 12px;
   border: 1px solid var(--am-border);
-  border-radius: 8px;
-  background: var(--am-surface-muted);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
 }
 .ann-stat-cell small {
   font-size: 12px;
@@ -748,24 +767,6 @@ void load()
 }
 .ann-failed-list small {
   color: var(--am-danger-text, #dc2626);
-}
-.ann-callout {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--am-border);
-  border-radius: 8px;
-  background: var(--am-surface-muted);
-  font-size: 13px;
-}
-.ann-callout.is-warn {
-  background: color-mix(in srgb, #f59e0b 10%, var(--am-surface));
-  border-color: color-mix(in srgb, #f59e0b 32%, var(--am-border));
-}
-.ann-callout.is-info {
-  background: color-mix(in srgb, #3b82f6 8%, var(--am-surface));
-  border-color: color-mix(in srgb, #3b82f6 28%, var(--am-border));
 }
 @media (max-width: 1120px) {
   .ann-run-layout {

@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  AlertCircle,
   ArrowLeft,
   Check,
   ChevronsLeft,
@@ -18,6 +17,10 @@ import {
 import { useSessionStore } from '@/app/stores/session.store'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
+import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
+import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import { useImageViewerViewport } from '@/shared/ui/image-viewer/useImageViewerViewport'
@@ -27,6 +30,7 @@ import AnnotationImage from '../components/AnnotationImage.vue'
 import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
 import { candidateAnchor, obbTransform, polygonPoints } from '../services/candidate-geometry'
+import '../annotations.css'
 
 const route = useRoute()
 const router = useRouter()
@@ -171,11 +175,11 @@ function candidateStateLabel(state: string) {
   return map[state] ?? status(state)
 }
 
-function candidateStateTone(state: string) {
-  if (state === 'accepted' || state === 'succeeded') return 'is-ok'
-  if (state === 'stale' || state === 'cancelled') return 'is-warn'
-  if (state === 'rejected' || state === 'failed') return 'is-bad'
-  return 'is-info'
+function candidateStateTone(state: string): StatusBadgeTone {
+  if (state === 'accepted' || state === 'succeeded') return 'success'
+  if (state === 'stale' || state === 'cancelled') return 'warning'
+  if (state === 'rejected' || state === 'failed') return 'danger'
+  return 'info'
 }
 
 function toggleChecked(candidateId: string) {
@@ -418,7 +422,7 @@ void load()
       </div>
     </header>
 
-    <div v-if="error" class="annotation-error" role="alert">{{ error }}</div>
+    <InlineError :message="error || null" />
 
     <div v-if="bulkResult" class="ann-bulk-banner annotation-panel" role="status">
       <div class="ann-bulk-banner__main">
@@ -516,13 +520,14 @@ void load()
               <strong :title="item.file_name">{{ item.file_name }}</strong>
               <div class="ann-queue-item__row">
                 <span>#{{ (item.ordinal ?? 0) + 1 }}</span>
-                <span class="ann-check-pill" :class="candidateStateTone(item.state)">
-                  {{
+                <StatusBadge
+                  :tone="candidateStateTone(item.state)"
+                  :label="
                     item.state === 'failed'
                       ? text('失败', 'Failed')
                       : text(`${item.candidates.length} 候选`, `${item.candidates.length} cand`)
-                  }}
-                </span>
+                  "
+                />
               </div>
             </div>
           </button>
@@ -710,9 +715,11 @@ void load()
               </template>
             </svg>
           </div>
-          <div v-else class="annotation-empty" style="margin: auto">
-            {{ rows.length ? text('正在加载样本图像…', 'Loading sample image…') : text('当前筛选下没有可审阅样本', 'No samples match filter') }}
-          </div>
+          <EmptyState
+            v-else
+            style="margin: auto"
+            :title="rows.length ? text('正在加载样本图像…', 'Loading sample image…') : text('当前筛选下没有可审阅样本', 'No samples match filter')"
+          />
         </div>
 
         <footer class="ann-editor-bottombar">
@@ -766,15 +773,11 @@ void load()
               v-else-if="currentSample.state === 'succeeded' && currentSample.candidates.length === 0"
               class="ann-panel-block"
             >
-              <div class="ann-callout is-warn">
-                <AlertCircle :size="16" />
-                <div>
-                  <strong>{{ text('模型未发现目标（0 个候选）', 'No candidates found (0)') }}</strong>
-                  <p class="annotation-muted">
-                    {{ text('模型未返回满足阈值的候选，需人工确认是否为无目标样本。', 'Model returned no predictions. Confirm manually whether this image has objects.') }}
-                  </p>
-                </div>
-              </div>
+              <InlineMessage
+                tone="warning"
+                :title="text('模型未发现目标（0 个候选）', 'No candidates found (0)')"
+                :message="text('模型未返回满足阈值的候选，需人工确认是否为无目标样本。', 'Model returned no predictions. Confirm manually whether this image has objects.')"
+              />
               <div class="ann-zero-actions">
                 <Button size="sm" variant="primary" @click="openEditor()">
                   <Edit3 :size="14" />
@@ -854,9 +857,10 @@ void load()
                       />
                       <strong>{{ categoryFor(cand.object.category_id)?.name || cand.model_label }} #{{ idx + 1 }}</strong>
                     </label>
-                    <span class="ann-check-pill" :class="candidateStateTone(cand.state)">
-                      {{ candidateStateLabel(cand.state) }}
-                    </span>
+                    <StatusBadge
+                      :tone="candidateStateTone(cand.state)"
+                      :label="candidateStateLabel(cand.state)"
+                    />
                   </div>
                   <div class="ann-cand-card__meta">
                     <span>{{ cand.model_label }} · {{ formatCandidateScore(cand.score) }}</span>
@@ -926,8 +930,8 @@ void load()
             )
           }}
         </p>
-        <label class="ann-field">
-          <span class="ann-field__label">{{ text('目标类别范围', 'Target class scope') }}</span>
+        <label class="field">
+          <span>{{ text('目标类别范围', 'Target class scope') }}</span>
           <Select
             :model-value="bulkCategory"
             floating
@@ -936,8 +940,8 @@ void load()
             @update:model-value="bulkCategory = String($event)"
           />
         </label>
-        <label class="ann-field">
-          <span class="ann-field__label">{{ text('最低分数过滤（0 表示不额外限制）', 'Minimum score filter') }}</span>
+        <label class="field">
+          <span>{{ text('最低分数过滤（0 表示不额外限制）', 'Minimum score filter') }}</span>
           <input
             v-model.number="bulkMinScore"
             type="number"
@@ -1307,19 +1311,6 @@ void load()
   display: grid;
   gap: 8px;
 }
-.ann-callout {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, #f59e0b 32%, var(--am-border));
-  background: color-mix(in srgb, #f59e0b 10%, var(--am-surface));
-  font-size: 12px;
-}
-.ann-callout p {
-  margin: 4px 0 0;
-}
 .ann-kv-list {
   display: grid;
   gap: 8px;
@@ -1336,14 +1327,6 @@ void load()
 .ann-bulk-dialog {
   display: grid;
   gap: 12px;
-}
-.ann-field {
-  display: grid;
-  gap: 6px;
-}
-.ann-field__label {
-  font-size: 12px;
-  color: var(--am-text-muted);
 }
 @media (max-width: 1440px) {
   .ann-editor-body {

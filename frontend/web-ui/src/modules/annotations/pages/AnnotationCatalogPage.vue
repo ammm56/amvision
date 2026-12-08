@@ -611,8 +611,8 @@ async function confirmDelete() {
     >
       <div v-if="editTarget" class="ann-drawer-form">
         <InlineError v-if="editError" :message="editError" />
-        <label class="ann-drawer-field">
-          <span class="ann-drawer-field__label">{{ text('作业名称', 'Job name') }}</span>
+        <label class="field">
+          <span>{{ text('作业名称', 'Job name') }}</span>
           <input v-model="editName" maxlength="255" :disabled="editBusy" />
         </label>
         <div class="ann-meta-bar">
@@ -652,8 +652,8 @@ async function confirmDelete() {
       @confirm="submitSaveVersion"
     >
       <InlineError v-if="versionError" :message="versionError" />
-      <label class="ann-drawer-field">
-        <span class="ann-drawer-field__label">{{ text('版本说明', 'Version description') }}</span>
+      <label class="field">
+        <span>{{ text('版本说明', 'Version description') }}</span>
         <textarea
           v-model="versionDescription"
           maxlength="2000"
@@ -743,7 +743,7 @@ async function confirmDelete() {
   .ann-catalog-table .col-pending { width: 76px; }
   .ann-catalog-table .col-review { width: 56px; }
   .ann-catalog-table .col-approved { width: 56px; }
-  .ann-catalog-table .col-progress { width: 58px; }
+  .ann-catalog-table .col-progress { width: 68px; }
   .ann-catalog-table .col-date { width: 130px; }
   .ann-catalog-table .col-actions { width: 158px; }
 

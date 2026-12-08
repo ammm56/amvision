@@ -4,8 +4,10 @@ import { Copy, Crosshair, Hand, MousePointer2, Pentagon } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
+import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import { useImageViewerViewport } from '@/shared/ui/image-viewer/useImageViewerViewport'
 import AnnotationHelp from './AnnotationHelp.vue'
+import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import { getImage, type AnnotationObject, type AnnotationSample, type Category, type Draft } from '../services/annotation.service'
 
@@ -326,7 +328,14 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
       <Button size="sm" :variant="draft.is_anomalous === true ? 'primary' : 'secondary'" :aria-pressed="draft.is_anomalous === true" :disabled="!editable" @click="changeLabel(true)">{{ text('异常', 'Anomaly') }}</Button>
       <span class="annotation-muted">{{ text('缺陷区域', 'Defect regions') }} {{ draft.objects.length }}<template v-if="required"> · {{ text('必填', 'Required') }}</template></span>
       <span class="grow" />
-      <label class="anomaly-opacity">{{ text('透明度', 'Opacity') }} <input v-model.number="opacity" type="range" min="0" max="100" step="5" /> {{ opacity }}%</label>
+      <AnnotationRangeSlider
+        v-model="opacity"
+        :min="0"
+        :max="100"
+        :step="5"
+        :label="text('透明度', 'Opacity')"
+        unit="%"
+      />
     </div>
     <div class="ann-context-bar">
       <Button size="sm" :variant="tool === 'select' ? 'primary' : 'secondary'" :aria-label="text('编辑区域','Edit region')" @click="chooseTool('select')"><MousePointer2 :size="15" />{{ text('编辑', 'Select') }}</Button>
@@ -342,7 +351,7 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
     <div ref="viewportRef" class="anomaly-viewport" @wheel.prevent="viewport.handleWheel">
       <canvas ref="canvas" tabindex="0" :aria-label="sample.file_name" @pointerdown="pointerDown" @pointermove="moveVertex" @pointerup="finishVertex" @pointerleave="hoverPoint = null"
         @pointercancel="cancelPolygon" @dblclick="finishPolygon" @keydown.enter.prevent="finishPolygon" @keydown.esc.stop.prevent="cancelPolygon" />
-      <p v-if="imageError" class="annotation-error" role="alert">{{ imageError }}</p>
+      <InlineError v-if="imageError" class="anomaly-viewport__error" :message="imageError" />
     </div>
     <ConfirmDialog v-if="confirmNormal" :title="text('设为正常样本','Mark the image as normal')"
       :message="text('确认后将清除当前缺陷区域。','Confirming clears the current defect regions.')"
@@ -354,7 +363,5 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
 .anomaly-editor-tools { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; min-width: 0; min-height: 0; }
 .anomaly-viewport { position: relative; min-height: 180px; overflow: hidden; border: 1px solid var(--am-border); background: var(--am-page); }
 .anomaly-viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-.anomaly-viewport .annotation-error { position: absolute; inset: 8px auto auto 8px; }
-.anomaly-opacity { display: inline-flex; align-items: center; gap: 6px; }
-.anomaly-opacity input { max-width: 96px; }
+.anomaly-viewport__error { position: absolute; inset: 8px auto auto 8px; }
 </style>

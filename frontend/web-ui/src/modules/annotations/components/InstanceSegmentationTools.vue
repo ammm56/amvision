@@ -4,6 +4,7 @@ import { Copy, Crosshair } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import AnnotationCanvas from './AnnotationCanvas.vue'
+import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import type { AnnotationObject, AnnotationSample, Category, Draft } from '../services/annotation.service'
 import type { AnnotationCandidate, InteractivePromptPoint } from '../services/auto-annotation.service'
@@ -563,7 +564,14 @@ defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom
         {{ text('复制', 'Duplicate') }}
       </Button>
       <Button v-if="drawing" size="sm" variant="primary" :disabled="points.length < 3" @click="closeRing">{{text('闭合轮廓', 'Close contour')}}</Button>
-      <label v-if="brushing" class="ann-range-field">{{text('画笔直径', 'Brush diameter')}} <input v-model.number="diameter" type="range" min="1" max="128"/> <span>{{diameter}} px</span></label>
+      <AnnotationRangeSlider
+        v-if="brushing"
+        v-model="diameter"
+        :min="1"
+        :max="128"
+        :label="text('画笔直径', 'Brush diameter')"
+        unit=" px"
+      />
       <span v-if="feedback" class="annotation-muted" role="status">{{feedback}}</span>
     </div>
     <div class="instance-view" @wheel.prevent="canvas?.handleWheel($event)">

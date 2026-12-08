@@ -25,7 +25,9 @@ import SearchField from '@/shared/ui/components/SearchField.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
 import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
+import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { apiRequest } from '@/shared/api/http-client'
@@ -572,12 +574,17 @@ async function confirmBatch() {
       <Button v-if="writable" variant="secondary" @click="cancel">{{ text('取消操作', 'Cancel') }}</Button>
     </section>
 
-    <section v-if="job?.state.startsWith('preparation_')" class="annotation-error" role="alert">
-      <span>{{ job.preparation?.error || text('样本准备未完成', 'Preparation did not finish') }}</span>
-      <Button v-if="writable" size="sm" :disabled="!!activeTask" @click="retryPreparation">
-        {{ text('重新准备样本', 'Retry preparation') }}
-      </Button>
-    </section>
+    <InlineMessage
+      v-if="job?.state.startsWith('preparation_')"
+      tone="danger"
+      :message="job.preparation?.error || text('样本准备未完成', 'Preparation did not finish')"
+    >
+      <template #actions>
+        <Button v-if="writable" size="sm" variant="secondary" :disabled="!!activeTask" @click="retryPreparation">
+          {{ text('重新准备样本', 'Retry preparation') }}
+        </Button>
+      </template>
+    </InlineMessage>
 
     <PageLoading v-if="loading && !job" />
 
@@ -822,9 +829,10 @@ async function confirmBatch() {
           </tbody>
         </ResourceTable>
 
-        <div v-else class="annotation-panel annotation-empty">
-          {{ job.state === 'preparing' ? text('正在准备样本…', 'Preparing samples…') : text('当前筛选下没有样本', 'No samples match this filter') }}
-        </div>
+        <EmptyState
+          v-else
+          :title="job.state === 'preparing' ? text('正在准备样本…', 'Preparing samples…') : text('当前筛选下没有样本', 'No samples match this filter')"
+        />
 
         <PaginationControls
           v-if="samples.length || offset > 0"

@@ -13,6 +13,8 @@ import {
 } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import type { AnnotationJob, AnnotationObject, AnnotationSample } from '../services/annotation.service'
 import type {
   AssistWorkflowSource,
@@ -321,17 +323,17 @@ function goApplications() {
         </div>
 
         <div v-if="selectedAssistSource" class="ann-assist-status-strip">
-          <span class="ann-check-pill" :class="selectedAssistSource.ready ? 'is-ok' : 'is-bad'">
-            {{ selectedAssistSource.ready ? text('运行中', 'Running') : text('未启动', 'Stopped') }}
-          </span>
-          <span
+          <StatusBadge
+            with-dot
+            :tone="selectedAssistSource.ready ? 'success' : 'danger'"
+            :label="selectedAssistSource.ready ? text('运行中', 'Running') : text('未启动', 'Stopped')"
+          />
+          <StatusBadge
             v-for="sess in selectedAssistSource.model_sessions ?? []"
             :key="`${sess.loader_node_id}:${sess.model_asset_id}`"
-            class="ann-check-pill"
-            :class="isCpuWorkflowSession(sess) ? 'is-warn' : 'is-info'"
-          >
-            {{ formatWorkflowModelSessionBadge(sess) }}
-          </span>
+            :tone="isCpuWorkflowSession(sess) ? 'warning' : 'info'"
+            :label="formatWorkflowModelSessionBadge(sess)"
+          />
           <span class="annotation-muted ann-ellipsis">
             {{ selectedAssistSource.display_version || text('已发布版本', 'Published') }}
           </span>
@@ -437,12 +439,13 @@ function goApplications() {
           </div>
         </div>
 
-        <div v-if="assistError" class="annotation-error" role="alert" style="font-size: 12px; padding: 8px 10px">
-          <span>{{ assistError }}</span>
-          <Button size="sm" variant="ghost" @click="emit('refreshAssistSources')">
-            {{ text('刷新状态', 'Refresh') }}
-          </Button>
-        </div>
+        <InlineMessage v-if="assistError" tone="danger" :message="assistError">
+          <template #actions>
+            <Button size="sm" variant="ghost" @click="emit('refreshAssistSources')">
+              {{ text('刷新状态', 'Refresh') }}
+            </Button>
+          </template>
+        </InlineMessage>
       </template>
     </section>
   </div>

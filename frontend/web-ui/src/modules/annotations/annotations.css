@@ -1,7 +1,7 @@
 .annotation-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--am-space-xl, 18px);
   min-height: 0;
   min-width: 0;
 }
@@ -35,7 +35,7 @@
   background: var(--am-surface);
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
-  padding: 20px;
+  padding: var(--am-space-2xl, 20px);
 }
 
 .annotation-empty {
@@ -59,7 +59,7 @@
   gap: 6px;
 }
 
-.annotation-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']),
+.annotation-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']):not([type='range']),
 .annotation-page textarea {
   padding: 8px 10px;
   border: 1px solid var(--am-border);
@@ -67,16 +67,49 @@
   background: var(--am-input, var(--am-surface));
   color: var(--am-text);
   font: inherit;
-  min-height: 36px;
+  min-height: 40px;
   transition:
     border-color var(--am-motion-fast) var(--am-ease-standard),
+    background-color var(--am-motion-fast) var(--am-ease-standard),
     box-shadow var(--am-motion-fast) var(--am-ease-standard);
 }
 
-.annotation-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']):focus,
+.annotation-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']):not([type='range']):hover:not(:disabled):not(:read-only),
+.annotation-page textarea:hover:not(:disabled):not(:read-only) {
+  border-color: var(--am-border-strong);
+}
+
+.annotation-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']):not([type='range']):disabled,
+.annotation-page textarea:disabled {
+  color: var(--am-text-disabled);
+  background: var(--am-surface-soft);
+  cursor: not-allowed;
+}
+
+.annotation-page input[type='number'] {
+  -moz-appearance: textfield;
+  font-variant-numeric: tabular-nums;
+}
+
+.annotation-page input[type='number']::-webkit-inner-spin-button,
+.annotation-page input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.annotation-page input.ann-inline-input,
+.annotation-page input.ann-cell-input {
+  min-height: 30px;
+  height: 30px;
+  padding: 3px 8px;
+  font-size: 13px;
+}
+
+.annotation-page input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']):not([type='range']):focus,
 .annotation-page textarea:focus {
   outline: none;
   border-color: var(--am-focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--am-input-focus-ring) 35%, transparent);
 }
 
 .annotation-page .ui-search-field > input {

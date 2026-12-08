@@ -7,7 +7,10 @@ import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import AnnotationColorPicker from './AnnotationColorPicker.vue'
 import * as api from '../services/annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
 
@@ -250,8 +253,7 @@ async function confirmInvalidation() {
       </div>
     </div>
 
-    <div class="ann-table-wrap">
-      <table class="ann-table ann-rules-table" :aria-label="text('标注类别表', 'Classes table')">
+    <ResourceTable class="ann-table-wrap ann-table ann-rules-table" :label="text('标注类别表', 'Classes table')">
         <colgroup>
           <col class="col-rule-id" />
           <col class="col-rule-color" />
@@ -285,10 +287,11 @@ async function confirmInvalidation() {
             </td>
             <td :title="cat.description || ''"><span class="ann-ellipsis">{{ cat.description || '—' }}</span></td>
             <td>
-              <span class="ann-status-pill" :class="cat.enabled ? 'is-ok' : 'is-neutral'">
-                <i class="ann-dot" />
-                {{ cat.enabled ? text('启用', 'Enabled') : text('已停用', 'Disabled') }}
-              </span>
+              <StatusBadge
+                with-dot
+                :tone="cat.enabled ? 'success' : 'neutral'"
+                :label="cat.enabled ? text('启用', 'Enabled') : text('已停用', 'Disabled')"
+              />
             </td>
             <td v-if="canEditAny" class="ann-actions-cell">
               <div class="ann-row-actions">
@@ -304,8 +307,7 @@ async function confirmInvalidation() {
             </td>
           </tr>
         </tbody>
-      </table>
-    </div>
+    </ResourceTable>
 
     <SideDrawer
       :open="categoryDrawerOpen"
@@ -323,10 +325,14 @@ async function confirmInvalidation() {
           <input v-model="catForm.name" :disabled="!manageable || busy" maxlength="255" />
         </label>
         <div class="ann-drawer-row">
-          <label class="ann-drawer-field">
+          <div class="ann-drawer-field">
             <span class="ann-drawer-field__label">{{ text('显示颜色', 'Color') }}</span>
-            <input v-model="catForm.color" type="color" style="width: 48px; height: 36px; border: 0; padding: 0" :disabled="busy" />
-          </label>
+            <AnnotationColorPicker
+              v-model="catForm.color"
+              :disabled="busy"
+              :aria-label="text('显示颜色', 'Color')"
+            />
+          </div>
           <label class="ann-drawer-field" style="flex: 1">
             <span class="ann-drawer-field__label">{{ text('快捷键（如 1–9）', 'Shortcut (e.g. 1–9)') }}</span>
             <input v-model="catForm.shortcut" maxlength="8" :disabled="busy" />

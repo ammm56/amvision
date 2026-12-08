@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Hand, Paintbrush } from '@lucide/vue'
 import { useImageViewerViewport } from '@/shared/ui/image-viewer/useImageViewerViewport'
 import Button from '@/shared/ui/components/Button.vue'
+import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import { getImage, getSemanticMask, type AnnotationSample, type Category, type Draft } from '../services/annotation.service'
 import { BACKGROUND, IGNORE, decodeMask, encodeMaskEdit, maskEditBlob, paintMask, type Pixel, type PixelBounds } from '../services/semantic-mask'
@@ -212,8 +213,22 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
       <Button size="sm" :variant="tool === 'pan' ? 'primary' : 'secondary'" :disabled="busy" @click="tool = 'pan'">
         <Hand :size="15"/>{{text('平移', 'Pan')}}
       </Button>
-      <label v-if="!readonly" class="ann-range-field">{{text('画笔直径', 'Brush diameter')}} <input v-model.number="diameter" type="range" min="1" max="128" :disabled="busy"/> <span>{{diameter}} px</span></label>
-      <label class="ann-range-field">{{text('叠加透明度', 'Overlay opacity')}} <input v-model.number="opacity" type="range" min="0" max="100"/> <span>{{opacity}}%</span></label>
+      <AnnotationRangeSlider
+        v-if="!readonly"
+        v-model="diameter"
+        :min="1"
+        :max="128"
+        :disabled="busy"
+        :label="text('画笔直径', 'Brush diameter')"
+        unit=" px"
+      />
+      <AnnotationRangeSlider
+        v-model="opacity"
+        :min="0"
+        :max="100"
+        :label="text('叠加透明度', 'Overlay opacity')"
+        unit="%"
+      />
       <Button v-if="canPaint && !draft.semantic_mask && !draft.semantic_mask_edit" size="sm" :disabled="busy || locked.has(BACKGROUND)" @click="pixels && commit(pixels)">
         {{text('确认整图背景', 'Confirm full background')}}
       </Button>

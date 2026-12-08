@@ -2,6 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeftRight, ChevronLeft, ChevronRight, X } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
+import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
+import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import type { AnnotationJob } from '../services/annotation.service'
 import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
@@ -138,11 +141,12 @@ onBeforeUnmount(() => {
           </Button>
         </header>
 
-        <div v-if="error" class="annotation-error" role="alert">{{ error }}</div>
+        <InlineError :message="error || null" />
 
-        <div v-if="data && !data.items.length" class="annotation-empty">
-          {{ text('两次运行之间没有共同的样本可供对比', 'No overlapping samples between the two selected runs') }}
-        </div>
+        <EmptyState
+          v-if="data && !data.items.length"
+          :title="text('两次运行之间没有共同的样本可供对比', 'No overlapping samples between the two selected runs')"
+        />
 
         <template v-else-if="data && currentSample">
           <div class="ann-compare-toolbar">
@@ -188,7 +192,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <div v-if="side.data.error" class="annotation-error">{{ side.data.error }}</div>
+              <InlineError :message="side.data.error" />
 
               <div class="ann-compare-stage">
                 <div v-if="imageUrl" class="ann-compare-canvas">
@@ -267,13 +271,12 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="ann-compare-list">
-                <span
+                <StatusBadge
                   v-for="cand in side.data.candidates"
                   :key="cand.id"
-                  class="ann-check-pill is-neutral"
-                >
-                  {{ categoryName(cand.object.category_id, cand.model_label) }} · {{ formatScore(cand.score) }}
-                </span>
+                  tone="neutral"
+                  :label="`${categoryName(cand.object.category_id, cand.model_label)} · ${formatScore(cand.score)}`"
+                />
                 <span v-if="!side.data.candidates.length" class="annotation-muted">{{ text('零候选', 'Zero candidates') }}</span>
               </div>
             </article>

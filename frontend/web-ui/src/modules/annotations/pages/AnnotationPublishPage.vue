@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle2, ExternalLink, Save, ShieldCheck } from '@lucide/vue'
+import { ArrowLeft, ExternalLink, Save, ShieldCheck } from '@lucide/vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { apiRequest } from '@/shared/api/http-client'
@@ -9,6 +9,8 @@ import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import WizardFooter from '@/shared/ui/components/WizardFooter.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
@@ -369,18 +371,21 @@ async function cancelPublish() {
         </div>
 
         <div class="ann-check-pills">
-          <span class="ann-check-pill" :class="{ 'is-bad': summary.checks && !summary.checks.categories_valid }">
-            <CheckCircle2 :size="14" />
-            {{ text('类别有效', 'Classes valid') }}
-          </span>
-          <span class="ann-check-pill" :class="{ 'is-bad': summary.checks && !summary.checks.geometry_valid }">
-            <CheckCircle2 :size="14" />
-            {{ text('坐标与规则有效', 'Geometry valid') }}
-          </span>
-          <span class="ann-check-pill" :class="{ 'is-bad': summary.checks && !summary.checks.media_readable }">
-            <CheckCircle2 :size="14" />
-            {{ text('图片资源可读', 'Media readable') }}
-          </span>
+          <StatusBadge
+            with-dot
+            :tone="summary.checks && !summary.checks.categories_valid ? 'danger' : 'success'"
+            :label="text('类别有效', 'Classes valid')"
+          />
+          <StatusBadge
+            with-dot
+            :tone="summary.checks && !summary.checks.geometry_valid ? 'danger' : 'success'"
+            :label="text('坐标与规则有效', 'Geometry valid')"
+          />
+          <StatusBadge
+            with-dot
+            :tone="summary.checks && !summary.checks.media_readable ? 'danger' : 'success'"
+            :label="text('图片资源可读', 'Media readable')"
+          />
           <span v-if="summary.diff_summary" class="ann-type-pill">
             {{ text('对象变化', 'Object diff') }}：
             +{{ summary.diff_summary.added }} {{ text('新增', 'added') }} /
@@ -389,8 +394,7 @@ async function cancelPublish() {
           </span>
         </div>
 
-        <div class="ann-table-wrap">
-          <table class="ann-table" :aria-label="text('输出样本统计', 'Output summary table')">
+        <ResourceTable embedded class="ann-table-wrap ann-table" :label="text('输出样本统计', 'Output summary table')">
             <thead>
               <tr>
                 <th>{{ text('数据来源', 'Data source') }}</th>
@@ -423,13 +427,11 @@ async function cancelPublish() {
                 <td class="ann-num"><strong>{{ summary.splits.val ?? 0 }}</strong></td>
               </tr>
             </tbody>
-          </table>
-        </div>
+        </ResourceTable>
 
         <div class="ann-form-block">
           <span class="ann-field-heading">{{ text('只读类别映射检查', 'Read-only class check') }}</span>
-          <div class="ann-table-wrap">
-            <table class="ann-table">
+          <ResourceTable embedded class="ann-table-wrap ann-table" :label="text('只读类别映射检查表', 'Read-only class mapping check')">
               <thead>
                 <tr>
                   <th style="width: 72px">{{ text('编号', 'ID') }}</th>
@@ -443,11 +445,15 @@ async function cancelPublish() {
                   <td class="ann-num">#{{ cat.id }}</td>
                   <td><span class="ann-color-dot" :style="{ background: cat.color }" /></td>
                   <td><strong>{{ cat.name }}</strong></td>
-                  <td>{{ cat.enabled ? text('包含输出', 'Included') : text('已停用', 'Disabled') }}</td>
+                  <td>
+                    <StatusBadge
+                      :tone="cat.enabled ? 'success' : 'neutral'"
+                      :label="cat.enabled ? text('包含输出', 'Included') : text('已停用', 'Disabled')"
+                    />
+                  </td>
                 </tr>
               </tbody>
-            </table>
-          </div>
+          </ResourceTable>
         </div>
       </template>
 

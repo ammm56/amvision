@@ -11,7 +11,11 @@ import FilePicker from '@/shared/ui/components/FilePicker.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import WizardFooter from '@/shared/ui/components/WizardFooter.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
+import AnnotationColorPicker from '../components/AnnotationColorPicker.vue'
 import AnnotationSourceSamples from '../components/AnnotationSourceSamples.vue'
 import AnnotationHelp from '../components/AnnotationHelp.vue'
 import {
@@ -576,10 +580,11 @@ async function create() {
     </ol>
 
     <InlineError v-if="error" :message="error" />
-    <div v-if="capabilityError" class="annotation-error" role="alert">
-      <span>{{ capabilityError }}</span>
-      <Button size="sm" @click="capabilityRetry++">{{ text('重试', 'Retry') }}</Button>
-    </div>
+    <InlineMessage v-if="capabilityError" tone="danger" :message="capabilityError">
+      <template #actions>
+        <Button size="sm" variant="secondary" @click="capabilityRetry++">{{ text('重试', 'Retry') }}</Button>
+      </template>
+    </InlineMessage>
 
     <div v-if="step > 1 && source === 'dataset_version_snapshot' && selectedVersion" class="ann-meta-bar">
       <div class="ann-meta-item">
@@ -713,10 +718,11 @@ async function create() {
                 @update:model-value="handleFileUpdate"
               />
               <div v-if="file" class="ann-check-pills">
-                <span class="ann-check-pill">
-                  <CheckCircle2 :size="14" aria-hidden="true" />
-                  {{ file.name }} · {{ text('格式检查通过，创建时自动上传', 'Ready to upload & extract on create') }}
-                </span>
+                <StatusBadge
+                  with-dot
+                  tone="success"
+                  :label="`${file.name} · ${text('格式检查通过，创建时自动上传', 'Ready to upload & extract on create')}`"
+                />
               </div>
             </template>
 
@@ -902,12 +908,11 @@ async function create() {
               {{ text('添加类别', 'Add class') }}
             </Button>
           </div>
-          <div class="ann-table-wrap">
-            <table class="ann-table">
+          <ResourceTable embedded class="ann-table-wrap ann-table" :label="text('标注类别定义表', 'Class definitions table')">
               <thead>
                 <tr>
                   <th style="width: 64px">{{ text('编号', 'ID') }}</th>
-                  <th style="width: 72px">{{ text('颜色', 'Color') }}</th>
+                  <th style="width: 112px">{{ text('颜色', 'Color') }}</th>
                   <th>{{ text('类别名称', 'Class name') }} *</th>
                   <th style="width: 96px">{{ text('快捷键', 'Key') }}</th>
                   <th>{{ text('标注说明', 'Description') }}</th>
@@ -918,10 +923,8 @@ async function create() {
                 <tr v-for="(category, idx) in rules.categories" :key="category.id">
                   <td class="ann-num">#{{ category.id }}</td>
                   <td>
-                    <input
+                    <AnnotationColorPicker
                       v-model="category.color"
-                      type="color"
-                      class="ann-color-input"
                       :aria-label="text('类别颜色', 'Class color')"
                     />
                   </td>
@@ -961,8 +964,7 @@ async function create() {
                   </td>
                 </tr>
               </tbody>
-            </table>
-          </div>
+          </ResourceTable>
         </div>
 
         <label v-if="taskType === 'anomaly'" class="ann-inline-check">

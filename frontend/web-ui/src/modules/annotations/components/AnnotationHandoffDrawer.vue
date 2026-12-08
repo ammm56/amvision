@@ -6,6 +6,8 @@ import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import * as api from '../services/annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
@@ -258,7 +260,7 @@ void refresh()
         ref="fileInput"
         type="file"
         :accept="handoffMeta.accept"
-        style="display: none"
+        hidden
         @change="handleFileChange"
       />
 
@@ -307,8 +309,7 @@ void refresh()
         <p v-if="!handoffs.length && !loading" class="annotation-muted">
           {{ text('暂无已导出的外部交接包记录。', 'No exported handoff packages yet.') }}
         </p>
-        <div v-else class="ann-table-wrap">
-          <table class="ann-table" :aria-label="text('交接历史列表', 'Handoff history table')">
+        <ResourceTable v-else class="ann-table-wrap ann-table" :label="text('交接历史列表', 'Handoff history table')">
             <colgroup>
               <col style="width: 64px" />
               <col style="width: 72px" />
@@ -342,8 +343,7 @@ void refresh()
                 </td>
               </tr>
             </tbody>
-          </table>
-        </div>
+        </ResourceTable>
       </section>
 
       <!-- 差异预览与草稿 CAS 应用 -->
@@ -351,17 +351,18 @@ void refresh()
         <div class="ann-panel-heading">
           <strong>{{ text('回传差异预览', 'Return Diff Preview') }}</strong>
           <div class="ann-row-actions">
-            <span class="ann-check-pill is-ok">{{ text(`可应用 ${previewCounts.ready}`, `Ready ${previewCounts.ready}`) }}</span>
-            <span v-if="previewCounts.unchanged" class="ann-check-pill is-neutral">{{ text(`无变更 ${previewCounts.unchanged}`, `Unchanged ${previewCounts.unchanged}`) }}</span>
-            <span v-if="previewCounts.conflict" class="ann-check-pill is-warn">{{ text(`冲突 ${previewCounts.conflict}`, `Conflict ${previewCounts.conflict}`) }}</span>
-            <span v-if="previewCounts.invalid || previewCounts.missing" class="ann-check-pill is-bad">
-              {{ text(`异常 ${previewCounts.invalid + previewCounts.missing}`, `Invalid ${previewCounts.invalid + previewCounts.missing}`) }}
-            </span>
+            <StatusBadge tone="success" :label="text(`可应用 ${previewCounts.ready}`, `Ready ${previewCounts.ready}`)" />
+            <StatusBadge v-if="previewCounts.unchanged" tone="neutral" :label="text(`无变更 ${previewCounts.unchanged}`, `Unchanged ${previewCounts.unchanged}`)" />
+            <StatusBadge v-if="previewCounts.conflict" tone="warning" :label="text(`冲突 ${previewCounts.conflict}`, `Conflict ${previewCounts.conflict}`)" />
+            <StatusBadge
+              v-if="previewCounts.invalid || previewCounts.missing"
+              tone="danger"
+              :label="text(`异常 ${previewCounts.invalid + previewCounts.missing}`, `Invalid ${previewCounts.invalid + previewCounts.missing}`)"
+            />
           </div>
         </div>
 
-        <div class="ann-table-wrap" style="max-height: 240px">
-          <table class="ann-table" :aria-label="text('回传差异列表', 'Return diff table')">
+        <ResourceTable embedded class="ann-table-wrap ann-table" style="max-height: 240px" :label="text('回传差异列表', 'Return diff table')">
             <colgroup>
               <col style="width: 38px" />
               <col />
@@ -402,8 +403,7 @@ void refresh()
                 </td>
               </tr>
             </tbody>
-          </table>
-        </div>
+        </ResourceTable>
 
         <div class="ann-row-actions" style="justify-content: flex-end">
           <Button size="sm" variant="ghost" @click="preview = null; selectedApplyIds = []">
