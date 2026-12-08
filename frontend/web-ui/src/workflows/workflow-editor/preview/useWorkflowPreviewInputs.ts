@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 import { translate } from '@/platform/i18n'
 import type { FlowApplicationBinding } from '../types'
@@ -62,6 +62,9 @@ export interface InitializePreviewInputsOptions {
 
 export function useWorkflowPreviewInputs(options: WorkflowPreviewInputsOptions) {
   const previewInputState = ref<Record<string, PreviewInputState>>({})
+  // File 的对象身份参与变化检测，不能用相同文件名和大小代替本次选择。
+  const inputRevision = ref(0)
+  watch(previewInputState, () => { inputRevision.value++ }, {deep:true,flush:'sync'})
 
   function hasPreviewBindingValue(binding: FlowApplicationBinding): boolean {
     const state = previewInputState.value[binding.binding_id]
@@ -244,6 +247,7 @@ export function useWorkflowPreviewInputs(options: WorkflowPreviewInputsOptions) 
 
   return {
     previewInputState,
+    inputRevision,
     hasPreviewBindingValue,
     createEmptyPreviewInputState,
     initializePreviewInputs,

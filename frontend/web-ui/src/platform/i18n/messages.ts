@@ -38,6 +38,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         noFile: '未选择文件',
         fileCount: '已选择 {count} 个文件',
         dropHint: '点击选择或拖拽文件到这里',
+        typeRejected: '文件类型不符合要求：{files}。允许：{accept}。当前选择未更改。',
       },
       pagination: {
         label: '分页',
@@ -2872,6 +2873,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         noFile: 'No file selected',
         fileCount: '{count} files selected',
         dropHint: 'Click to choose or drag a file here',
+        typeRejected: 'File type not accepted: {files}. Allowed: {accept}. The current selection is unchanged.',
       },
       pagination: {
         label: 'Pagination',
@@ -5703,6 +5705,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         noFile: 'ファイル未選択',
         fileCount: '{count} 個のファイルを選択済み',
         dropHint: 'クリックして選択、またはここへドラッグ',
+        typeRejected: '対応していないファイル形式: {files}。許可される形式: {accept}。現在の選択は変更されていません。',
       },
       pagination: {
         label: 'ページ送り',
@@ -8376,6 +8379,7 @@ const baseMessages: Record<SupportedLocale, MessageSchema> = {
         noFile: '선택된 파일 없음',
         fileCount: '파일 {count}개 선택됨',
         dropHint: '클릭해서 선택하거나 파일을 여기로 드래그하세요',
+        typeRejected: '허용되지 않는 파일 형식: {files}. 허용 형식: {accept}. 현재 선택은 변경되지 않았습니다.',
       },
       pagination: {
         label: '페이지 탐색',

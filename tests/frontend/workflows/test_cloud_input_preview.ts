@@ -5,7 +5,7 @@ import {createI18n} from 'vue-i18n'
 import CloudPreviewSelector from '../../../custom_nodes/metrology3d_nodes/frontend/CloudPreviewSelector.vue'
 import RoiCreationTools from '../../../custom_nodes/metrology3d_nodes/frontend/RoiCreationTools.vue'
 import {createPickedRoi,createPickedSection,previewAxisRange} from '../../../custom_nodes/metrology3d_nodes/frontend/roi-creation'
-import {parameterNodeContextKey,parameterInputPreviewKey} from '@/workflows/workflow-editor/parameters/editor-context'
+import {parameterNodeContextKey,parameterInputPreviewKey,parameterPreviewStateKey,parameterPreviewResetKey} from '@/workflows/workflow-editor/parameters/editor-context'
 const wrappers:ReturnType<typeof mount>[]=[]
 afterEach(()=>wrappers.splice(0).forEach(w=>w.unmount()))
 it('only offers the connected cloud, dispatches the selected input and clears it on reconnection',async()=>{
@@ -13,12 +13,46 @@ it('only offers the connected cloud, dispatches the selected input and clears it
   const views=['read','other'].map(id=>({id,label:id,projectId:'p',payload:{spatial:{frame_id:'same',length_unit:'mm'}},sourceNodeId:id,sourcePort:'cloud'}))
   const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:views},global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterNodeContextKey as symbol]:()=>context,[parameterInputPreviewKey as symbol]:request}}});wrappers.push(w)
   await flushPromises();expect(w.text()).not.toContain('other');expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['read'])
-  await w.get('button:not(.ui-select__button)').trigger('click');expect(request).toHaveBeenCalledWith('fit','cloud')
+  await w.setProps({modelValue:'read'});expect(w.text()).not.toContain('Current display not selected')
+  await w.get('button:not(.ui-select__button)').trigger('click');expect(request).toHaveBeenCalledWith('fit','cloud',undefined,expect.any(Function))
   context.sources.cloud=[];await nextTick();expect(w.get('button:not(.ui-select__button)').attributes('disabled')).toBeDefined();expect(w.emitted('update:modelValue')?.at(-1)).toEqual([''])
 })
 it('does not choose one of multiple views or guess an unconnected input',async()=>{
   const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[]},global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterNodeContextKey as symbol]:()=>({nodeId:'fit',cloudPorts:['cloud'],sources:{}})}}});wrappers.push(w)
   expect(w.text()).toContain('Connect a unique upstream cloud');expect(w.get('button:not(.ui-select__button)').attributes('disabled')).toBeDefined()
+})
+it('requests an isolated local display and cancels it when the ROI draft changes',async()=>{
+  const region={roi_id:'area',rois:[]},state=reactive({runId:'',succeeded:false,inputRevision:0})
+  const reset=vi.fn();let current:(()=>boolean)|undefined,finish!:()=>void
+  const request=vi.fn((_node:string,_port:string,_parameters:unknown,guard?:()=>boolean)=>{current=guard;return new Promise<void>(resolve=>{finish=resolve})})
+  const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[],localRegion:region},global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterNodeContextKey as symbol]:()=>({nodeId:'fit',cloudPorts:['cloud'],sources:{cloud:[{nodeId:'read',nodeTypeId:'read',parameters:{},outputPort:'cloud'}]}}),[parameterInputPreviewKey as symbol]:request,[parameterPreviewStateKey as symbol]:()=>state,[parameterPreviewResetKey as symbol]:reset}}});wrappers.push(w)
+  const local=()=>w.findAll('button').find(b=>b.text()==='Preview cloud inside ROI')!
+  await local().trigger('click')
+  expect(request).toHaveBeenCalledWith('fit','cloud',undefined,expect.any(Function),{region})
+  expect(current?.()).toBe(true)
+  await w.setProps({localRegion:{...region,roi_id:'other'}})
+  expect(current?.()).toBe(false);expect(reset).toHaveBeenCalledOnce()
+  finish();await flushPromises()
+  await w.setProps({localRegion:null});expect(local().attributes('disabled')).toBeDefined()
+  expect(w.emitted('update:localRegion')).toBeUndefined()
+})
+it('selects a unique output only when requested and preserves manual choices among multiple views',async()=>{
+  const view=(id:string)=>({id,label:id,projectId:'p',payload:{},sourceNodeId:'raster',sourcePort:'cloud'})
+  const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[]},global:{plugins:[createI18n({legacy:false,locale:'en-US'})]}});wrappers.push(w)
+  await w.setProps({previews:[view('a')]});await flushPromises()
+  expect(w.emitted('update:modelValue')?.at(-1)).toEqual([''])
+  await w.setProps({autoSelectSingle:true});await flushPromises()
+  expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['a'])
+  await w.setProps({modelValue:'a',previews:[view('a'),view('b')]});await flushPromises()
+  const count=w.emitted('update:modelValue')!.length
+  await w.setProps({modelValue:'b'});await flushPromises()
+  expect(w.emitted('update:modelValue')).toHaveLength(count)
+  await w.setProps({previews:[]});await flushPromises()
+  expect(w.emitted('update:modelValue')?.at(-1)).toEqual([''])
+  await w.setProps({modelValue:'',previews:[view('a'),view('b')]});await flushPromises()
+  expect(w.emitted('update:modelValue')?.at(-1)).toEqual([''])
+  await w.setProps({previews:[view('c')]});await flushPromises()
+  expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['c'])
 })
 it('ignores late input failures after reconnection without unlocking the new request',async()=>{
   const context=reactive({nodeId:'fit',cloudPorts:['cloud'],sources:{cloud:[{nodeId:'read',nodeTypeId:'read',parameters:{},outputPort:'cloud'}]}})
@@ -41,6 +75,38 @@ it('discards input failure after unmount',async()=>{
   const before=w.emitted('update:modelValue')?.length??0
   reject(new Error('late unmounted failure'));await flushPromises()
   expect(w.emitted('update:modelValue')?.length??0).toBe(before)
+})
+it.each(['file','source-parameters','unmount'])('invalidates input preparation on %s and ignores its late error',async(change)=>{
+  const context=reactive({nodeId:'fit',cloudPorts:['cloud'],sources:{cloud:[{nodeId:'read',nodeTypeId:'read',parameters:{scale:1},outputPort:'cloud'}]}})
+  const state=reactive({runId:'',succeeded:false,inputRevision:0})
+  let reject!:(error:Error)=>void
+  let isCurrent:(()=>boolean)|undefined
+  const request=vi.fn((_node:string,_port:string,_parameters:unknown,current?:()=>boolean)=>{
+    isCurrent=current
+    return new Promise<void>((_,fail)=>{reject=fail})
+  })
+  const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[]},global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterNodeContextKey as symbol]:()=>context,[parameterInputPreviewKey as symbol]:request,[parameterPreviewStateKey as symbol]:()=>state}}});wrappers.push(w)
+  await w.get('button:not(.ui-select__button)').trigger('click')
+  expect(isCurrent).toBeTypeOf('function');expect(isCurrent?.()).toBe(true)
+  if(change==='file')state.inputRevision++
+  else if(change==='source-parameters')context.sources.cloud[0]!.parameters.scale=2
+  else w.unmount()
+  await nextTick()
+  expect(isCurrent?.()).toBe(false)
+  reject(new Error('superseded input'));await flushPromises()
+  if(change!=='unmount'){
+    expect(w.text()).not.toContain('superseded input')
+    expect(w.get('button:not(.ui-select__button)').attributes('disabled')).toBeUndefined()
+  }
+})
+it.each([false,true])('releases only its accepted input preview when another run exists: %s',async(other)=>{
+  const state=reactive({runId:'previous',succeeded:true,inputRevision:0})
+  const reset=vi.fn(),request=vi.fn(async()=>{state.runId='input-run'})
+  const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[]},global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterNodeContextKey as symbol]:()=>({nodeId:'fit',cloudPorts:['cloud'],sources:{cloud:[{nodeId:'read',nodeTypeId:'read',parameters:{},outputPort:'cloud'}]}}),[parameterInputPreviewKey as symbol]:request,[parameterPreviewStateKey as symbol]:()=>state,[parameterPreviewResetKey as symbol]:reset}}})
+  await w.get('button:not(.ui-select__button)').trigger('click');await flushPromises()
+  if(other)state.runId='other-run'
+  w.unmount()
+  expect(reset).toHaveBeenCalledTimes(other?0:1)
 })
 it.each(['xy','xz','yz'])('creates explicit finite candidates in %s without changing the source',plane=>{
   const roi={roi_id:'r',kind:'box'},spatial={frame_id:'input',length_unit:'um'}

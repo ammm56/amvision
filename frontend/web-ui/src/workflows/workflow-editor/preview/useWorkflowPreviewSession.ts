@@ -238,7 +238,7 @@ export function useWorkflowPreviewSession() {
       request_id: crypto.randomUUID(), document_revision: requestedRevision,
       application: input.application, template: input.template, input_bindings: input.inputBindings, input_ids: inputIds,
       execution_scope: input.executionScope?.kind === 'node-input'
-        ? {kind:'node-input',target_node_id:input.executionScope.targetNodeId,input_port:input.executionScope.inputPort}
+        ? {kind:'node-input',target_node_id:input.executionScope.targetNodeId,input_port:input.executionScope.inputPort,...(input.executionScope.inputDisplay?{input_display:input.executionScope.inputDisplay}:{})}
         : input.executionScope?.kind === 'node' ? { kind: 'node', target_node_id: input.executionScope.targetNodeId } : { kind: 'application' },
     })
     if (!isCurrent(token)) return null

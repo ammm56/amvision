@@ -3,6 +3,7 @@ import { normalizeLimitRule, limitRuleError } from '@/workflows/workflow-editor/
 import type { RecipeValidator } from '@/workflows/workflow-editor/parameters/recipe-validation'
 import type { NumericItemProvider } from '@/workflows/workflow-editor/parameters/static-numeric-items'
 import { geometryIssues, newSettings, object, vector, type Form } from './form'
+import {thicknessIssues,isThickness} from './thickness-form'
 
 export const quantileMethods = ['inverted_cdf','averaged_inverted_cdf','closest_observation','interpolated_inverted_cdf','hazen','weibull','linear','median_unbiased','normal_unbiased','lower','higher','midpoint','nearest']
 const finite = (v:unknown):v is number => typeof v==='number'&&Number.isFinite(v)
@@ -36,6 +37,10 @@ export function newMeasurement(height:boolean):Form {
 }
 export function measurementIssues(height:boolean, value:unknown):string[] {
   const p=object(value),s=height?p:object(p.mode),stat=s.kind==='roi-statistic',issues:string[]=[]
+  if(!height&&isThickness(p)){
+    const policies=p.kind==='bilateral-thickness'?(Array.isArray(p.windows)?p.windows:[]).flatMap(w=>['side_a','side_b'].map(s=>object(object(object(w).datum)[s]).quality_policy)):[p.quality_policy]
+    return [...thicknessIssues(p),...policies.flatMap(q=>measurementPolicyIssues(q,measurementMetrics(false,String(p.length_unit)).filter(m=>m.item_id.startsWith('reference_'))))]
+  }
   if(!height&&s.kind==='directional-references'){
     const rows=expandedStepMeasurements(p),ids=rows.map(r=>r.item_id)
     if(!rows.length||rows.length>8192||new Set(ids).size!==ids.length)issues.push('items / unique IDs')
@@ -100,6 +105,7 @@ export const measurementNumericItems:NumericItemProvider=source=>{
 }
 export const measurementRecipeValidator:RecipeValidator=(node,sources,zh)=>{
   const height=node.node_type_id.endsWith('height-query'),p=object(node.parameters.settings),s=height?p:object(p.mode),stat=s.kind==='roi-statistic'
+  if(!height&&isThickness(p))return [...measurementIssues(false,p),...((sources.target??[]).length!==1||['features','reference','pose'].some(k=>sources[k]?.length)?[zh?'局部厚度仅连接 target 完整实测点云':'Local thickness requires only one target cloud input']:[])]
   if(!height&&s.kind==='directional-references')return [...new Set([...measurementIssues(false,p),...expandedStepMeasurements(p).flatMap(settings=>measurementRecipeValidator({...node,parameters:{...node.parameters,settings}},sources,zh))])]
   const issues=measurementIssues(height,p)
   const query=object(s.query),poses=sources.pose??[]

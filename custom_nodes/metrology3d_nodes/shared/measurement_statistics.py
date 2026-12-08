@@ -9,6 +9,28 @@ from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
 
 
+def exact_statistic(values, statistic, *, cancel):
+    """只修改调用方已计费的私有数组；原生选择前后检查取消。"""
+    cancel()
+    if statistic.kind == "median":
+        value = float(np.median(values, overwrite_input=True))
+    elif statistic.kind == "quantile":
+        value = float(
+            np.quantile(
+                values,
+                statistic.probability,
+                method=statistic.method,
+                overwrite_input=True,
+            )
+        )
+    else:
+        raise InvalidRequestError("精确选择只接受中位数或分位数")
+    cancel()
+    if not np.isfinite(value):
+        raise InvalidRequestError("精确统计超出有限数值范围")
+    return value
+
+
 def projection_statistics(runtime, cloud, settings, *, cancel):
     """总体标准差描述区域离散程度，不冒充标定或测量不确定度。"""
     if cloud.state != "ready" or cloud.point_count == 0:
@@ -56,17 +78,8 @@ def projection_statistics(runtime, cloud, settings, *, cancel):
         cancel()
         if settings.statistic.kind == "mean":
             value = mean
-        elif settings.statistic.kind == "median":
-            value = float(np.median(values, overwrite_input=True))
         else:
-            value = float(
-                np.quantile(
-                    values,
-                    settings.statistic.probability,
-                    method=settings.statistic.method,
-                    overwrite_input=True,
-                )
-            )
+            value = exact_statistic(values, settings.statistic, cancel=cancel)
         cancel()
         return ProjectionStatistics(
             count=count,

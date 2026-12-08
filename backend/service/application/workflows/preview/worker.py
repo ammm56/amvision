@@ -268,6 +268,7 @@ def run_preview_worker(
                     input_port=scope.get("input_port")
                     if scope.get("kind") == "node-input"
                     else None,
+                    input_display=scope.get("input_display"),
                 )
                 graph_started = perf_counter()
                 result = PreviewMemoryExecutionService(

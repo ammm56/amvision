@@ -70,7 +70,7 @@ class PublishedCloudSystem:
             },
         )["workflow_app_version_id"]
 
-    def start(self, version=None):
+    def start(self, version=None, *, request_timeout_seconds=180):
         """通过真实 worker manager 启动已发布版本。"""
         if self.runtime_id is None:
             self.runtime_id = self.call(
@@ -81,7 +81,7 @@ class PublishedCloudSystem:
                     "project_id": "project-1",
                     "workflow_app_version_id": version,
                     "display_name": "M1 published acceptance",
-                    "request_timeout_seconds": 180,
+                    "request_timeout_seconds": request_timeout_seconds,
                 },
             )["workflow_runtime_id"]
         return self.call("POST", f"/app-runtimes/{self.runtime_id}/start")

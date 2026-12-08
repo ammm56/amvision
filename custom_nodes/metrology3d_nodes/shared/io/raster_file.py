@@ -1,7 +1,9 @@
-"""成熟 NumPy/Pillow 解析器的严格标量入口；不解析自定义文件语法。"""
+"""成熟 NumPy/Pillow/TIFF 解析器的严格标量入口；不解析自定义文件语法。"""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from io import UnsupportedOperation
+from math import prod
 import warnings
 
 import numpy as np
@@ -11,6 +13,11 @@ from backend.contracts.workflows.point_cloud import MAX_POINT_CLOUD_INPUT_BYTES
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.exception_cleanup import (
     release_exception_frames,
+)
+from custom_nodes.metrology3d_nodes.shared.io.tiff_scalar import (
+    TiffLayout,
+    decode_tiff,
+    inspect_tiff,
 )
 
 
@@ -47,6 +54,17 @@ class _HeaderReader:
     def close(self):
         """解析器关闭包装器不关闭调用方的不可变快照。"""
 
+    def fileno(self):
+        """禁止 NumPy 从底层 fd 绕过头部读取限额，使用解析器的流读取路径。"""
+        raise UnsupportedOperation("bounded stream has no direct file descriptor")
+
+    def readinto(self, buffer):
+        """原生记录读取仍经过同一累计限额，不暴露底层流。"""
+        target = memoryview(buffer).cast("B")
+        data = self.read(len(target))
+        target[: len(data)] = data
+        return len(data)
+
 
 @dataclass(frozen=True)
 class RasterFileInfo:
@@ -56,6 +74,7 @@ class RasterFileInfo:
     shape: tuple[int, int]
     dtype: np.dtype
     content_length: int
+    tiff: TiffLayout | None = None
 
 
 def inspect_raster(stream, file_format, spec, policy, cancel):
@@ -82,78 +101,51 @@ def inspect_raster(stream, file_format, spec, policy, cancel):
                 dtype.hasobject
                 or dtype.fields
                 or dtype.subdtype
-                or dtype.name != spec.dtype
+                or dtype.name
+                not in {
+                    "uint8",
+                    "uint16",
+                    "int16",
+                    "uint32",
+                    "int32",
+                    "float32",
+                    "float64",
+                }
+                or (spec is not None and dtype.name != spec.dtype)
             ):
                 raise InvalidRequestError("NPY 必须为声明类型的无对象单标量数组")
             if (
-                tuple(shape) != (spec.height, spec.width)
-                or stream.tell() + spec.point_count() * dtype.itemsize != size
+                len(shape) != 2
+                or any(n <= 0 for n in shape)
+                or (spec is not None and tuple(shape) != (spec.height, spec.width))
+                or stream.tell() + prod(shape) * dtype.itemsize != size
             ):
                 raise InvalidRequestError("NPY 尺寸、记录长度或尾部与声明不一致")
-        elif file_format in ("png", "tiff"):
+        elif file_format == "tiff":
+            layout = inspect_tiff(reader, cancel=cancel)
+            if spec is not None and (
+                layout.shape != (spec.height, spec.width)
+                or layout.dtype.name != spec.dtype
+            ):
+                raise InvalidRequestError("TIFF 尺寸或类型与声明不一致")
+            return RasterFileInfo("tiff", layout.shape, layout.dtype, size, layout)
+        elif file_format == "png":
             with warnings.catch_warnings():
                 warnings.simplefilter("error", UserWarning)
                 im = Image.open(reader, formats=[file_format.upper()])
                 try:
                     if (
                         im.format.lower() != file_format
-                        or im.size != (spec.width, spec.height)
+                        or (spec is not None and im.size != (spec.width, spec.height))
                         or getattr(im, "n_frames", 1) != 1
                     ):
                         raise InvalidRequestError("标量图片格式、尺寸或帧数不符合声明")
-                    if file_format == "png":
-                        allowed = {"L": "uint8", "I;16": "uint16", "I;16B": "uint16"}
-                        dtype = np.dtype(allowed.get(im.mode, "object"))
-                    else:
-                        tags = im.tag_v2
-                        bits = tuple(tags.get(258, ()))
-                        sample_format = tuple(tags.get(339, (1,)))
-                        allowed = {
-                            (8, 1): "uint8",
-                            (16, 1): "uint16",
-                            (16, 2): "int16",
-                            (32, 2): "int32",
-                            (32, 3): "float32",
-                        }
-                        dtype = (
-                            np.dtype(allowed.get((bits[0], sample_format[0]), "object"))
-                            if len(bits) == len(sample_format) == 1
-                            else np.dtype("object")
-                        )
-                        if (
-                            tags.get(277, 1) != 1
-                            or tags.get(262, 1) != 1
-                            or tags.get(274, 1) != 1
-                            or tags.get(259, 1) not in (1, 5, 8, 32946, 32773)
-                            or 330 in tags
-                            or 338 in tags
-                        ):
-                            raise InvalidRequestError(
-                                "TIFF 必须为无损、单通道、原方向标量页"
-                            )
-                        offsets, lengths = (
-                            (tags.get(324), tags.get(325))
-                            if 324 in tags
-                            else (tags.get(273), tags.get(279))
-                        )
-                        if (
-                            not offsets
-                            or not lengths
-                            or len(offsets) != len(lengths)
-                            or any(
-                                type(a) is not int
-                                or type(n) is not int
-                                or a < 0
-                                or n <= 0
-                                or a + n > size
-                                for a, n in zip(offsets, lengths)
-                            )
-                        ):
-                            raise InvalidRequestError("TIFF 像素块缺失或截断")
+                    allowed = {"L": "uint8", "I;16": "uint16", "I;16B": "uint16"}
+                    dtype = np.dtype(allowed.get(im.mode, "object"))
+                    shape = (im.height, im.width)
                 finally:
                     im.close()
-            shape = (spec.height, spec.width)
-            if dtype.name != spec.dtype:
+            if dtype.hasobject or (spec is not None and dtype.name != spec.dtype):
                 raise InvalidRequestError(
                     "标量图片类型不受支持或与声明不一致，不自动降精度"
                 )
@@ -181,23 +173,30 @@ def inspect_raster(stream, file_format, spec, policy, cancel):
 def borrow_raster_file(stream, file_format, spec, *, policy, budget, cancel):
     """一次解码、一次借用，结束先解除数组再归还容量；禁止 pickle 和显示转换。"""
     info = inspect_raster(stream, file_format, spec, policy, cancel)
-    decoded = spec.point_count() * info.dtype.itemsize
+    decoded = prod(info.shape) * info.dtype.itemsize
     if decoded > policy.max_decoded_bytes:
         raise InvalidRequestError("标量数组超过解码预算")
-    # Pillow 的 int16 TIFF 以 int32 解码；计入原生图、数组桥接与规范化副本。
-    reserve_bytes = (
-        decoded * 2
-        if file_format == "npy"
-        else spec.point_count() * max(4, info.dtype.itemsize) * 4 + info.content_length
-    )
+    if info.tiff is not None:
+        if info.tiff.working_bytes > policy.max_working_bytes:
+            raise InvalidRequestError("TIFF 最大解码段超过工作预算")
+        reserve_bytes = decoded + info.tiff.working_bytes
+    else:
+        reserve_bytes = (
+            decoded * 2
+            if file_format == "npy"
+            else prod(info.shape) * max(4, info.dtype.itemsize) * 4
+            + info.content_length
+        )
     reservation = budget.reserve(reserve_bytes)
-    data = image = values = None
+    data = image = None
     try:
         cancel()
         if file_format == "npy":
             data = np.lib.format.read_array(
                 stream, allow_pickle=False, max_header_size=policy.max_header_bytes
             )
+        elif info.tiff is not None:
+            data = decode_tiff(stream, info.tiff, cancel=cancel)
         else:
             if file_format == "png":
                 reader = _HeaderReader(
@@ -220,34 +219,23 @@ def borrow_raster_file(stream, file_format, spec, *, policy, budget, cancel):
         cancel()
         if data is None or data.shape != info.shape:
             raise InvalidRequestError("解码器返回的标量尺寸或精度与预检不一致")
-        if data.dtype.name != spec.dtype:
-            if file_format != "tiff" or spec.dtype != "int16" or data.dtype != np.int32:
-                raise InvalidRequestError("解码器返回的标量精度与预检不一致")
-            for start in range(
-                0, spec.point_count(), min(policy.chunk_rows, policy.max_working_bytes)
-            ):
-                cancel()
-                values = data.reshape(-1)[
-                    start : start + min(policy.chunk_rows, policy.max_working_bytes)
-                ]
-                if np.any(values < -32768) or np.any(values > 32767):
-                    raise InvalidRequestError("TIFF 有符号标量超出声明范围")
-            values = None
-        data = np.ascontiguousarray(data, dtype=np.dtype(spec.dtype).newbyteorder("<"))
+        if data.dtype.name != info.dtype.name:
+            raise InvalidRequestError("解码器返回的标量精度与预检不一致")
+        data = np.ascontiguousarray(data, dtype=info.dtype.newbyteorder("<"))
         data.setflags(write=False)
         reservation.shrink(decoded)
     except (InvalidRequestError, InterruptedError) as error:
-        data = image = values = None
+        data = image = None
         release_exception_frames(error)
         reservation.close()
         raise
     except (OSError, ValueError, EOFError, SyntaxError, UserWarning) as error:
         release_exception_frames(error)
-        data = image = values = None
+        data = image = None
         reservation.close()
         raise InvalidRequestError("标量文件正文损坏或解码失败") from error
     except BaseException as error:
-        data = image = values = None
+        data = image = None
         release_exception_frames(error)
         reservation.close()
         raise
@@ -257,5 +245,5 @@ def borrow_raster_file(stream, file_format, spec, *, policy, budget, cancel):
         release_exception_frames(error)
         raise
     finally:
-        data = image = values = None
+        data = image = None
         reservation.close()

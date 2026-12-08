@@ -123,7 +123,7 @@ export function createCloudRenderer(host: HTMLElement, data: CloudDisplayData, p
     // OrbitControls 在构造时冻结 up 的变换，换轴必须同步重建控制器。
     bindControls(); controls!.target.set(0, 0, 0); controls!.update(); publishView(); schedule()
   }
-  function focusBounds(bounds:{center:Vector3;radius:number}|null|undefined,preserveScale=false){
+  function focusBounds(bounds:{box:Box3;center:Vector3;radius:number}|null|undefined,preserveScale=false){
     if(closed||!bounds)return
     if(preserveScale){
       // 实测记录只平移视野，避免单点零尺寸导致过度放大并丢失周围支持。
@@ -136,7 +136,13 @@ export function createCloudRenderer(host: HTMLElement, data: CloudDisplayData, p
     camera.position.copy(bounds.center).addScaledVector(direction,distance)
     camera.near=Math.min(radius,viewRadius)/1000;camera.far=Math.max(radius,viewRadius)*10000
     camera.zoom=1
-    if(camera instanceof OrthographicCamera){const y=viewRadius*1.15/Math.min(1,width/height);camera.left=-y*width/height;camera.right=y*width/height;camera.top=y;camera.bottom=-y}
+    if(camera instanceof OrthographicCamera){
+      // 正交取景只用视平面投影跨度；深度仍由上面的三维包围球保证不被裁掉。
+      const half=bounds.box.getSize(new Vector3()).multiplyScalar(.5)
+      const extent=(axis:Vector3)=>{axis.applyQuaternion(camera.quaternion);return Math.abs(axis.x)*half.x+Math.abs(axis.y)*half.y+Math.abs(axis.z)*half.z}
+      const y=Math.max(extent(new Vector3(0,1,0)),extent(new Vector3(1,0,0))*height/width,1e-6)*1.15
+      camera.left=-y*width/height;camera.right=y*width/height;camera.top=y;camera.bottom=-y
+    }
     controls!.target.copy(bounds.center);camera.updateProjectionMatrix();controls!.update();schedule()
   }
   const points = new Points(geometry, material)
@@ -219,7 +225,7 @@ export function createCloudRenderer(host: HTMLElement, data: CloudDisplayData, p
       focusVoxel(corners:number[][]){
         if(corners.length!==8||corners.some(v=>v.length!==3||v.some(n=>!Number.isFinite(n))))throw new Error('cloud_preview_invalid')
         const box=new Box3().setFromPoints(corners.map(v=>new Vector3(...v as [number,number,number]).sub(new Vector3(...data.origin as [number,number,number]))))
-        focusBounds({center:box.getCenter(new Vector3()),radius:Math.max(box.getSize(new Vector3()).length()/2,1e-6)})
+        focusBounds({box,center:box.getCenter(new Vector3()),radius:Math.max(box.getSize(new Vector3()).length()/2,1e-6)})
       },
       colors(samples:PlaneColors|null,mode:CloudColorMode,range?:CoordinateRange|null){
         if(closed)return

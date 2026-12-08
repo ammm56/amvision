@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 from backend.contracts.workflows.metrology import Contract, Identifier
 from backend.contracts.workflows.point_cloud import PositiveCount, JsonCount
+from backend.contracts.workflows.geometry3d import CropCloudParameters
 
 CLOUD_PREVIEW_FAILURE_REASONS = frozenset(
     {"preview_size_limit", "preview_allocation_failed"}
@@ -72,3 +73,9 @@ class CloudPreviewOptions(Contract):
     point_limit: PositiveCount
     prepare_details: bool = False
     color: Annotated[SolidColor | RgbColor | ScalarColor, Field(discriminator="mode")]
+
+
+class CloudInputDisplayOptions(Contract):
+    """仅本次输入取参的有限显示范围；不修改目标节点的测量参数。"""
+
+    region: CropCloudParameters

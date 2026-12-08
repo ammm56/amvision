@@ -25,6 +25,7 @@ from backend.contracts.workflows.metrology import (
     unique_ids,
 )
 from backend.contracts.workflows.point_cloud import JsonCount, PositiveCount
+from backend.contracts.workflows.thickness_contour import ThicknessContourSource
 from backend.contracts.workflows.boundary3d_selection import BoundaryFragmentTarget
 from backend.contracts.workflows.circle3d_fit import RobustCircleFit
 from backend.contracts.workflows.evaluation3d import (
@@ -86,6 +87,14 @@ class VisibleEnvelopeBoundary(PoseContourBoundary):
         ):
             raise ValueError("可见包络前景与比例高度方向不一致")
         return self
+
+
+class LocalHalfHeightBoundary(Contract):
+    """逐窗厚度一半的实测表面截线，不使用全局高度或邻窗替代值。"""
+
+    kind: Literal["local-half-height"]
+    source: ThicknessContourSource
+    numeric_tolerance: Positive
 
 
 class BoundarySurfaceSettings(Contract):
@@ -170,7 +179,8 @@ class ExtractBoundaryParameters(Contract):
         | SectionBoundary
         | ContourBoundary
         | PoseContourBoundary
-        | VisibleEnvelopeBoundary,
+        | VisibleEnvelopeBoundary
+        | LocalHalfHeightBoundary,
         Field(discriminator="kind"),
     ]
     targets: Annotated[
@@ -206,6 +216,11 @@ class ExtractBoundaryParameters(Contract):
             self.method, PoseContourBoundary
         ):
             raise ValueError("本次 pose 评价面必须且仅用于本次基准等高")
+        if isinstance(self.method, LocalHalfHeightBoundary) and (
+            self.method.source.frame_id,
+            self.method.source.length_unit,
+        ) != (self.evaluation.frame_id, self.evaluation.length_unit):
+            raise ValueError("局部半高来源与共同评价空间不一致")
         visible = isinstance(self.method, VisibleEnvelopeBoundary)
         if visible:
             if self.surface is not None or self.targets:

@@ -7,6 +7,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from backend.contracts.workflows.point_cloud_preview import CloudInputDisplayOptions
 
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
@@ -43,6 +44,7 @@ class PreviewExecutionScope(PreviewContract):
     kind: Literal["application", "node", "node-input"] = "application"
     target_node_id: str | None = Field(default=None, max_length=256)
     input_port: str | None = Field(default=None, min_length=1, max_length=128)
+    input_display: CloudInputDisplayOptions | None = None
 
     @model_validator(mode="after")
     def validate_target(self):
@@ -58,6 +60,8 @@ class PreviewExecutionScope(PreviewContract):
             raise ValueError("only node-input scope requires input_port")
         if self.input_port is not None and not self.input_port.strip():
             raise ValueError("input_port cannot be blank")
+        if self.input_display is not None and self.kind != "node-input":
+            raise ValueError("input_display requires node-input scope")
         return self
 
 

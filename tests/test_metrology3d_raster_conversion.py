@@ -53,9 +53,17 @@ def execute(data, spec, mask=None, *, p=None, cancel=lambda: None):
         result = convert_raster(
             data, mask, spec, policy=p, budget=budget, scope=scope, cancel=cancel
         )
-        with result.arrays.borrow() as arrays:
-            assert all(not a.flags.writeable for a in arrays.values())
-            copied = {key: value.copy() for key, value in arrays.items()}
+        parts = {field.name: [] for field in result.fields}
+        with result.arrays.borrow() as reader:
+            for start in range(0, spec.point_count(), p.chunk_rows):
+                arrays = reader.read(
+                    np.arange(start, min(start + p.chunk_rows, spec.point_count()))
+                )
+                assert all(not a.flags.writeable for a in arrays.values())
+                for key in parts:
+                    parts[key].append(arrays[key].copy())
+                arrays = None
+        copied = {key: np.concatenate(values) for key, values in parts.items()}
         return copied, result.counts
     finally:
         scope.close()
@@ -207,7 +215,10 @@ def test_file_decoded_size_is_not_the_array_payload_ceiling():
             settings=dict(
                 kind="file",
                 file_format="tiff",
-                raster=spec.model_dump(),
+                calibration=spec.model_dump(
+                    exclude={"format_id", "width", "height", "dtype"}
+                ),
+                expected=dict(width=spec.width, height=spec.height, dtype=spec.dtype),
             )
         )
     )

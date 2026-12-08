@@ -1,4 +1,6 @@
-import {identity,newRoi,object,roiIssues,vector,type Form} from './form'
+import {identity,object,vector,type Form} from './form'
+import {newRegion,regionErrors} from './roi-region'
+export {newRegion,regionSource,regionValue,regionErrors} from './roi-region'
 import {normalizeLimitRule,limitRuleError} from '@/workflows/workflow-editor/parameters/limit-rules'
 import type {RecipeValidator} from '@/workflows/workflow-editor/parameters/recipe-validation'
 import {evaluationIssues,axisDirection} from './evaluation-form'
@@ -7,6 +9,8 @@ import {fragmentIssues,selectionIssues,robustIssues} from './circle-form'
 import {dimensionFeatureChoices} from './dimension-form'
 import {edgeIssues,isEdge} from './edge-form'
 import {measurementNumericItems} from './measurement-form'
+import {isThickness} from './thickness-form'
+import {newThicknessContourSource,thicknessContourIssues,thicknessContourConnections} from './thickness-contour-form'
 
 export const boundaryRecipeValidator:RecipeValidator=(node,sources,zh)=>{
   const kind=node.node_type_id.split('.').at(-1)!,p=object(node.parameters.settings),issues=boundaryIssues(kind,p)
@@ -17,6 +21,7 @@ export const boundaryRecipeValidator:RecipeValidator=(node,sources,zh)=>{
       return issues
     }
     const m=object(p.method),e=object(p.evaluation),h=object(m.height),dynamic=['pose-contour','visible-envelope'].includes(String(m.kind)),ratio=dynamic&&h.kind==='measurement-ratio'
+    if(m.kind==='local-half-height')return [...issues,...thicknessContourConnections(p,sources,zh)]
     if((m.kind==='contour'||dynamic)!==!!sources.features?.length)issues.push(zh?'等高提取需要当前平面特征':'Contour extraction requires current plane features')
     if(dynamic?(sources.pose?.length!==1):!!sources.pose?.length)issues.push(zh?'评价来源与位姿连接不一致':'Evaluation source and pose connection differ')
     if(ratio?!sources.evidence?.length:!!sources.evidence?.length)issues.push(zh?'等高来源与测量证据连接不一致':'Contour source and measurement evidence differ')
@@ -31,6 +36,7 @@ export const boundaryRecipeValidator:RecipeValidator=(node,sources,zh)=>{
     const ids=(sources.features??[]).map(s=>object(s.nodeTypeId.endsWith('height-query')?object(s.parameters.settings).plane_fit:s.parameters.settings).feature_id)
     if(known&&(new Set(ids).size!==ids.length||[...((m.kind==='contour'||dynamic)?[m.reference_feature_id]:[]),...(ratio?[h.reference_feature_id,h.target_feature_id]:[])].some(id=>!ids.includes(id))))issues.push(zh?'平面来源缺失或重复':'Plane sources are missing or duplicated')
     if(ratio&&(sources.evidence??[]).every(s=>['custom.metrology3d.measure-step','custom.metrology3d.height-query'].includes(s.nodeTypeId))&&!(sources.evidence??[]).some(s=>measurementNumericItems(s)?.some(item=>item.item_id===h.item_id)))issues.push(zh?'测量量不在当前证据输入中':'Measurement item is not in current evidence inputs')
+    if(ratio&&(sources.evidence??[]).some(s=>isThickness(s.parameters.settings)&&object(s.parameters.settings).item_id===h.item_id))issues.push(zh?'分窗厚度不能作为两平面比例等高来源':'Window thickness is not a two-plane contour ratio source')
   }
   if(kind!=='extract-boundary'&&!sources.features?.length)issues.push(zh?'必须连接边界特征':'Boundary features input is required')
   if(kind!=='extract-boundary'&&(sources.features??[]).some(s=>object(object(s.parameters.settings).method).kind==='visible-envelope'))issues.push(zh?'格剖面不能作为实测截线拟合':'Grid profiles are not measured sections for fitting')
@@ -48,11 +54,8 @@ export const boundaryMetrics:Record<string,string[]>={
   'fit-line':['support_count','span','direction_gap','plane_max_residual','rms','max_residual'],
   'fit-circle':['support_count','angular_coverage','jacobian_ratio','max_gap','plane_max_residual','rms','max_residual'],
 }
-export function newRegion():Form{return {roi_id:'',rois:[newRoi()]}}
-export function regionSource(value:unknown):Form{const p=object(value),rois=Array.isArray(p.rois)?p.rois.map(object):[];return {kind:'parameters',roi:rois.find(r=>r.roi_id===p.roi_id)??newRoi(),bounds:rois.filter(r=>r.roi_id!==p.roi_id)}}
-export function regionValue(value:Form):Form{if(value.kind!=='parameters')throw new Error('boundary_roi_source');return {roi_id:object(value.roi).roi_id,rois:[value.roi,...(Array.isArray(value.bounds)?value.bounds:[])]}}
 export function newContourHeight(kind:string):Form{return kind==='fixed'?{kind,value:null}:{kind:'measurement-ratio',item_id:'',reference_feature_id:'',target_feature_id:'',ratio:null,order:null}}
-export function newBoundaryMethod(kind:string):Form{return kind==='projection'?{kind}:kind==='section'?{kind,origin:[null,null,null],normal:[null,null,null],numeric_tolerance:null}:['pose-contour','visible-envelope'].includes(kind)?{kind,reference_feature_id:'',height:newContourHeight('fixed'),numeric_tolerance:null,...(kind==='visible-envelope'?{envelope:newEnvelope()}:{})}:{kind,reference_feature_id:'',positive_normal:[null,null,null],min_orientation_cosine:null,height:null,numeric_tolerance:null}}
+export function newBoundaryMethod(kind:string):Form{return kind==='local-half-height'?{kind,source:newThicknessContourSource({}),numeric_tolerance:null}:kind==='projection'?{kind}:kind==='section'?{kind,origin:[null,null,null],normal:[null,null,null],numeric_tolerance:null}:['pose-contour','visible-envelope'].includes(kind)?{kind,reference_feature_id:'',height:newContourHeight('fixed'),numeric_tolerance:null,...(kind==='visible-envelope'?{envelope:newEnvelope()}:{})}:{kind,reference_feature_id:'',positive_normal:[null,null,null],min_orientation_cosine:null,height:null,numeric_tolerance:null}}
 export function newBoundarySettings(kind:string):Form{
   const common={feature_id:'',evaluation:{frame_id:'',length_unit:null,origin:[null,null,null],rotation:identity()},quality_policy:{policy_id:'',policy_version:null,rules:(boundaryMetrics[kind]??[]).map(item_id=>normalizeLimitRule({item_id,unit:['support_count','direction_gap','jacobian_ratio'].includes(item_id)?'1':item_id==='angular_coverage'||kind==='fit-circle'&&item_id==='max_gap'?'rad':''}))}}
   if(kind==='extract-boundary')return {...common,region:newRegion(),surface:{alpha_radius:null,max_edge_length:null,max_normal_step:null,min_projected_area:null},method:{kind:null},targets:[]}
@@ -62,7 +65,6 @@ const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)
 const positive=(v:unknown)=>finite(v)&&v>0
 const id=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(v)
 const unit=(v:unknown)=>vector(v)&&Math.abs(v.reduce((a,b)=>a+b*b,0)-1)<=1e-8
-export function regionErrors(value:unknown,e:Form):string[]{const r=object(value),rois=Array.isArray(r.rois)?r.rois.map(object):[];return !rois.length||!rois.some(i=>i.roi_id===r.roi_id)?['ROI']: [...roiIssues(rois),...(rois.some(i=>i.frame_id!==e.frame_id||i.length_unit!==e.length_unit)?['ROI / space']:[])]}
 /** 表单只做现有规则的前置反馈，最终完整 Schema 与算法准入由后端校验。 */
 export function boundaryIssues(kind:string,value:unknown):string[]{
   if(kind==='extract-boundary'&&isEdge(value))return edgeIssues(value)
@@ -76,7 +78,8 @@ export function boundaryIssues(kind:string,value:unknown):string[]{
     issues.push(...regionErrors(p.region,e));const s=object(p.surface),m=object(p.method),targets=Array.isArray(p.targets)?p.targets.map(object):[]
     const visible=m.kind==='visible-envelope'
     if(visible?p.surface!==null:['alpha_radius','max_edge_length','max_normal_step','min_projected_area'].some(k=>!positive(s[k])))issues.push('surface')
-    if(!['projection','section','contour','pose-contour','visible-envelope'].includes(String(m.kind)))issues.push('method')
+    if(!['projection','section','contour','pose-contour','visible-envelope','local-half-height'].includes(String(m.kind)))issues.push('method')
+    if(m.kind==='local-half-height')issues.push(...thicknessContourIssues(m.source,e))
     if(['pose-contour','visible-envelope'].includes(String(m.kind))!==(e.kind==='pose'))issues.push('method / evaluation source')
     if(m.kind!=='projection'&&!positive(m.numeric_tolerance))issues.push('numeric_tolerance')
     if(m.kind==='section'&&(!vector(m.origin)||!unit(m.normal)))issues.push('section')

@@ -82,6 +82,7 @@ from backend.service.application.workflows.execution.registry import (
 from backend.service.application.workflows.execution.execution_control import (
     WORKFLOW_EXECUTION_DEADLINE_MONOTONIC_KEY,
     build_node_execution_control,
+    execution_control_scope,
 )
 from backend.service.application.workflows.execution.node_pack_timeout import (
     NodePackExecutionTimeoutPolicy,
@@ -134,6 +135,7 @@ class WorkflowGraphExecutor:
         input_values: dict[str, object],
         execution_metadata: dict[str, object],
         runtime_context: object | None,
+        inspection_input_port: str | None = None,
     ) -> dict[str, object]:
         """直接调用节点 handler，并在 Node Pack 边界发送轻量生命周期消息。"""
 
@@ -143,7 +145,7 @@ class WorkflowGraphExecutor:
             execution_metadata=execution_metadata,
             policy=policy,
         )
-        effective_parameters = resolve_node_parameters(
+        effective_parameters = dict(parameters) if inspection_input_port is not None else resolve_node_parameters(
             node_id=node_id,
             node_definition=node_definition,
             static_parameters=parameters,
@@ -180,12 +182,21 @@ class WorkflowGraphExecutor:
         try:
             control = build_node_execution_control(request)
             control.raise_if_cancelled_or_expired()
-            handler = self.registry.resolve_handler(node_definition=node_definition)
-            result = invoke_with_parallel_safety(
-                node_definition=node_definition,
-                request=request,
-                handler=handler,
+            handler = (
+                self.registry.get_input_inspector(
+                    node_definition.node_type_id, inspection_input_port
+                )
+                if inspection_input_port is not None
+                else self.registry.resolve_handler(node_definition=node_definition)
             )
+            if handler is None:
+                raise ServiceConfigurationError("节点输入未注册检查处理器")
+            with execution_control_scope(control, execution_metadata.get("workflow_run_id")):
+                result = invoke_with_parallel_safety(
+                    node_definition=node_definition,
+                    request=request,
+                    handler=handler,
+                )
             control.raise_if_cancelled_or_expired()
             return result
         except OperationTimeoutError:
@@ -210,6 +221,23 @@ class WorkflowGraphExecutor:
                         "outcome": outcome,
                     }
                 )
+
+    def inspect_node_input(
+        self, *, node_id, node_definition, input_port, value, parameters,
+        execution_metadata, runtime_context,
+    ) -> dict[str, object]:
+        """编辑态检查沿正常调用的 timeout、并发和取消控制，不执行测量。"""
+        if execution_metadata.get("_preview_execution") is not True:
+            raise InvalidRequestError("输入检查仅用于编辑态 Preview")
+        if self.registry.get_input_inspector(node_definition.node_type_id, input_port) is None:
+            raise InvalidRequestError("该节点端口不支持输入检查")
+        if node_definition.node_pack_id and self._resolve_node_pack_timeout_policy(node_definition) is None:
+            raise ServiceConfigurationError("输入检查缺少节点包 timeout 策略")
+        return self._invoke_node_handler(
+            node_id=node_id, node_definition=node_definition, parameters=parameters,
+            input_values={input_port: value}, execution_metadata=execution_metadata,
+            runtime_context=runtime_context, inspection_input_port=input_port,
+        )
 
     def _resolve_node_pack_timeout_policy(
         self, node_definition: NodeDefinition

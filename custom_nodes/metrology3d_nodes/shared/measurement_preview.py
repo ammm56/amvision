@@ -10,6 +10,12 @@ from backend.contracts.workflows.measurement3d_reference import reference_uses_e
 from backend.contracts.workflows.point_cloud import canonical_cloud_json
 from backend.contracts.workflows.relation3d_evidence import relation_coverage_policy
 from backend.contracts.workflows.deviation3d_evidence import deviation_result_policy
+from backend.contracts.workflows.thickness3d_evidence import thickness_result_policy
+from backend.contracts.workflows.bilateral_thickness_evidence import (
+    BilateralThicknessWindowEvidence,
+)
+from custom_nodes.metrology3d_nodes.shared.deviation_quality import deviation_quality
+from custom_nodes.metrology3d_nodes.shared.bilateral_datum import _AnchorPolicy
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
     require_quality_result,
@@ -38,9 +44,52 @@ def attach_measurements(cloud, body, values, *, policy, cancel):
                 if isinstance(parameters, MeasureStepParameters)
                 else parameters
             )
-            quality_policy = settings.quality_policy
+            quality_policy = (
+                thickness_result_policy()
+                if item.kind == "measure-thickness"
+                else settings.quality_policy
+            )
             if item.kind == "measure-deviation":
                 quality_policy = deviation_result_policy()
+            if item.kind == "measure-thickness":
+                populations = (
+                    (item,)
+                    if item.local_sampling is None
+                    else (item, item.local_sampling)
+                )
+                for config, window in (
+                    pair
+                    for population in populations
+                    for pair in zip(parameters.windows, population.windows)
+                ):
+                    cancel()
+                    for reference in window.references:
+                        plane = reference.plane
+                        require_quality_result(
+                            plane.quality, plane.method.quality_policy
+                        )
+                    if isinstance(window, BilateralThicknessWindowEvidence):
+                        for anchor, failure in (
+                            (config.datum.side_a, window.checks.failure_a),
+                            (config.datum.side_b, window.checks.failure_b),
+                        ):
+                            if failure:
+                                state, failed = deviation_quality(
+                                    failure.support.coverage,
+                                    failure.support.extension,
+                                    _AnchorPolicy(anchor, parameters.length_unit),
+                                    cloud.observation_id,
+                                )
+                                if (int(state), failed) != (
+                                    failure.state,
+                                    failure.failed_checks,
+                                ):
+                                    raise InvalidRequestError(
+                                        "双侧失败证据与原质量规则不一致"
+                                    )
+                    require_quality_result(
+                        window.side_quality, parameters.side_quality_policy
+                    )
             if item.kind in {"height-query", "measure-step"} and not isinstance(
                 settings, StatisticalStep
             ):
@@ -76,7 +125,11 @@ def attach_measurements(cloud, body, values, *, policy, cancel):
                     require_quality_result(
                         side.plane.quality, side.plane.method.quality_policy
                     )
-                elif item.kind not in {"height-query", "measure-step"} and side.feature:
+                elif (
+                    item.kind
+                    not in {"height-query", "measure-step", "measure-thickness"}
+                    and side.feature
+                ):
                     feature = side.feature
                     require_quality_result(
                         feature.quality, feature.method.quality_policy

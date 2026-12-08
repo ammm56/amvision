@@ -36,6 +36,9 @@ class WorkflowNodeRuntimeRegistry:
             str, Callable[[WorkflowNodeExecutionRequest], dict[str, object]]
         ] = {}
         self._model_session_providers: dict[str, WorkflowModelSessionProvider] = {}
+        self._input_inspectors: dict[
+            tuple[str, str], Callable[[WorkflowNodeExecutionRequest], dict[str, object]]
+        ] = {}
 
     def register_node_definition(self, node_definition: NodeDefinition) -> None:
         """幂等注册节点定义，并拒绝同 id 的冲突定义。"""
@@ -61,6 +64,22 @@ class WorkflowNodeRuntimeRegistry:
         self._python_callable_handlers.clear()
         self._worker_task_handlers.clear()
         self._model_session_providers.clear()
+        self._input_inspectors.clear()
+
+    def register_input_inspector(self, node_type_id, input_port, handler) -> None:
+        """绑定已声明输入的只读检查；不替换正常节点处理器。"""
+        definition = self.get_node_definition(node_type_id)
+        if not any(port.name == input_port for port in definition.input_ports):
+            raise ServiceConfigurationError("输入检查引用了未声明的端口")
+        key = (node_type_id, input_port)
+        existing = self._input_inspectors.get(key)
+        if existing is not None and existing is not handler:
+            raise ServiceConfigurationError("节点输入检查处理器重复注册")
+        self._input_inspectors[key] = handler
+
+    def get_input_inspector(self, node_type_id, input_port):
+        """未注册的端口不能使用任意格式检查或正常执行作为降级。"""
+        return self._input_inspectors.get((node_type_id, input_port))
 
     def register_model_session_provider(
         self,

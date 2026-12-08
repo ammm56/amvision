@@ -8,6 +8,10 @@ from custom_nodes.metrology3d_nodes.shared.step_node_parameters import (
     StepNodeParameters,
 )
 from backend.contracts.workflows.point_cloud_runtime import CloudReference
+from backend.contracts.workflows.thickness3d import LocalThicknessParameters
+from backend.contracts.workflows.bilateral_thickness3d import (
+    BilateralThicknessParameters,
+)
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.height_query import height_query
 from custom_nodes.metrology3d_nodes.shared.measure_step_node import measure_step_node
@@ -60,6 +64,25 @@ def step(request):
     """模式冲突由共享测量入口核对，不能用隐藏端口覆盖配方。"""
     p = StepNodeParameters.model_validate(request.parameters)
     env = require_node_runtime(request)
+    if isinstance(p.settings, (LocalThicknessParameters, BilateralThicknessParameters)):
+        if request.input_values.get("target") is None or any(
+            request.input_values.get(key) not in (None, [], ())
+            for key in ("features", "reference", "pose")
+        ):
+            raise InvalidRequestError(
+                "局部厚度仅接受 target 完整实测点云，不能连接外部基准或位姿"
+            )
+        from custom_nodes.metrology3d_nodes.shared.thickness_result import (
+            thickness_evidence,
+        )
+
+        evidence, features = thickness_evidence(
+            env.runtime,
+            CloudReference.model_validate(request.input_values["target"]),
+            p.settings,
+            cancel=env.cancel,
+        )
+        return {**_outputs(evidence), "features": features.model_dump(mode="json")}
     clouds = {
         name: CloudReference.model_validate(request.input_values[name])
         if request.input_values.get(name) is not None

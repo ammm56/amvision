@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from threading import Event
 from time import monotonic
@@ -25,6 +28,41 @@ WORKFLOW_EXECUTION_DEADLINE_MONOTONIC_KEY = (
     "_workflow_execution_deadline_monotonic"
 )
 _INTERRUPTIBLE_SLEEP_EVENT = Event()
+_CURRENT_CONTROL: ContextVar[tuple[ExecutionControl, object] | None] = ContextVar(
+    "workflow_current_execution_control", default=None
+)
+
+
+@contextmanager
+def execution_control_scope(
+    control: ExecutionControl, run_id: object
+) -> Iterator[None]:
+    """当前线程/任务的节点控制；退出和嵌套调用均恢复原上下文。"""
+    token = _CURRENT_CONTROL.set((control, run_id))
+    try:
+        yield
+    finally:
+        _CURRENT_CONTROL.reset(token)
+
+
+def resource_execution_check(request: WorkflowNodeExecutionRequest) -> Callable[[], None]:
+    """运行期资源不捕获创建节点时限；每次读取核对当前消费节点和 Run。"""
+    current = _CURRENT_CONTROL.get()
+    if current is None:
+        # 独立的显式节点调用没有图执行作用域，使用调用方提供的控制。
+        return build_node_execution_control(request).raise_if_cancelled_or_expired
+    run_id = request.execution_metadata.get("workflow_run_id")
+    if current[1] != run_id:
+        raise RuntimeError("运行资源的执行控制不属于当前 Run")
+
+    def check() -> None:
+        """只消费同一 Run 当前节点的取消与时限。"""
+        active = _CURRENT_CONTROL.get()
+        if active is None or active[1] != run_id:
+            raise RuntimeError("运行资源读取缺少同 Run 的当前节点控制")
+        active[0].raise_if_cancelled_or_expired()
+
+    return check
 
 
 @dataclass(frozen=True)
@@ -158,5 +196,7 @@ __all__ = [
     "ExecutionControl",
     "WORKFLOW_EXECUTION_DEADLINE_MONOTONIC_KEY",
     "build_node_execution_control",
+    "execution_control_scope",
+    "resource_execution_check",
     "prepare_execution_control_metadata",
 ]

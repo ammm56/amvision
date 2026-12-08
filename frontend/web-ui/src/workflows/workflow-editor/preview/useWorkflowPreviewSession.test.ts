@@ -59,6 +59,12 @@ it('shows node display before the graph finishes and ignores duplicate events', 
   expect(updates[0]![1].incremental).toBe(true)
   session.reset()
 })
+it('sends the local display only in the explicit input scope',async()=>{
+  const session=useWorkflowPreviewSession(),inputDisplay={region:{roi_id:'area',rois:[]}}
+  await session.execute({...input,executionScope:{kind:'node-input',targetNodeId:'fit',inputPort:'cloud',inputDisplay}},session.begin({projectId:'p',applicationId:'a'}))
+  expect(io.submit.mock.calls[0]![1].execution_scope).toEqual({kind:'node-input',target_node_id:'fit',input_port:'cloud',input_display:inputDisplay})
+  session.reset()
+})
 
 it('keeps successful execution separate from display loading failures', async () => {
   const session = useWorkflowPreviewSession(), feedback = vi.fn().mockImplementation((_run, options) => options?.markStale ? Promise.resolve() : Promise.reject(new Error('decode')))

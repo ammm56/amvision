@@ -332,6 +332,7 @@ def build_custom_node_catalog_document():
             [
                 port("measurements", "numeric-table.v1"),
                 port("evidence", "measurement-evidence3d.v1"),
+                port("features", "features3d.v1", False),
             ],
         ),
         (
@@ -461,8 +462,11 @@ def build_custom_node_catalog_document():
         definitions.append(
             dict(
                 node_type_id="custom.metrology3d." + key,
-                version="0.1.36"
-                if key == "measure-step"
+                version="0.1.38"
+                if key
+                in {"extract-boundary", "read-cloud", "save-cloud", "cloud-preview"}
+                else "0.1.37"
+                if key in {"raster-to-cloud", "measure-step"}
                 else "0.1.35"
                 if key == "fit-plane"
                 else "0.1.34"

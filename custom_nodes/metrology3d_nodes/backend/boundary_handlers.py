@@ -109,9 +109,13 @@ def extract(request):
         MeasurementEvidence3d.model_validate(raw)
         for raw in values.get("evidence") or ()
     ]
-    plane, measurement, measurement_planes = None, None, ()
+    plane, measurement, measurement_planes, thickness = None, None, (), None
     method = parameters.method
-    if method.kind in {"contour", "pose-contour", "visible-envelope"}:
+    if method.kind == "local-half-height":
+        if pose is not None or len(evidence) != 1:
+            raise InvalidRequestError("局部半高必须连接唯一的同次厚度证据，不接受位姿")
+        thickness = evidence[0]
+    elif method.kind in {"contour", "pose-contour", "visible-envelope"}:
         ids = [method.reference_feature_id]
         ratio = (
             method.kind in {"pose-contour", "visible-envelope"}
@@ -185,6 +189,8 @@ def extract(request):
         measurement=measurement,
         measurement_planes=measurement_planes,
         capture=capture,
+        thickness_evidence=thickness,
+        thickness_features=groups if thickness is not None else (),
     )
     feature = result.items[0]
     cloud = feature.support

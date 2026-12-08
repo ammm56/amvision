@@ -457,3 +457,171 @@ def test_active_query_cannot_be_closed_or_reentered():
         assert prepared.closed
     finally:
         assert not scope.close()
+
+
+@pytest.mark.parametrize("shift", [0, 1e8])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_normal_extension_partition_matches_every_exact_query(shift, reverse):
+    """倾斜、大坐标、重复最近点及临界距离逐点对照，分组不输出近似证据。"""
+    angle = 0.31
+    rotation = np.array(
+        [
+            [np.cos(angle), 0, np.sin(angle)],
+            [0, 1, 0],
+            [-np.sin(angle), 0, np.cos(angle)],
+        ]
+    )
+    origin = np.array([shift, -shift, shift])
+    scope, runtime, _, groups = offset_planes(
+        transform=(rotation, origin), reverse=reverse, nonuniform=True
+    )
+    runtime.policy = runtime.policy.model_copy(
+        update={"max_working_bytes": 1024**2, "max_live_array_bytes": 1024**2}
+    )
+    runtime.budget.limit = 1024**2
+    try:
+        feature = groups[0].items[0]
+        points = (
+            np.array([(x, 0, 0.2) for x in np.linspace(-5, 2, 101)]) @ rotation.T
+            + origin
+        )
+        with prepare_plane_support(
+            runtime, feature, "reference", cancel=lambda: None
+        ) as prepared:
+            p = settings(direction=feature.geometry.normal, radius=0.25)
+            before = runtime.budget.used
+            with prepared.normal_extension_partition(
+                runtime, feature, points, p, cancel=lambda: None
+            ) as labels:
+                assert 1 in labels and 2 in labels and 0 in labels
+                for point, label in zip(points, labels):
+                    if not label:
+                        continue
+                    scan = reference_coverage(
+                        runtime,
+                        feature,
+                        p.model_copy(update={"query_position": tuple(point)}),
+                        cancel=lambda: None,
+                        prepared=prepared,
+                    )
+                    assert not scan.support.coverage.covered
+                    assert scan.support.extension.state == (
+                        "used" if label == 1 else "limit-exceeded"
+                    )
+            assert runtime.budget.used == before
+            # 在原精确最近距离及两侧一个 ULP 内，不由索引近似数值决定成败。
+            point = points[-1]
+            exact = reference_coverage(
+                runtime,
+                feature,
+                p.model_copy(update={"query_position": tuple(point)}),
+                cancel=lambda: None,
+                prepared=prepared,
+            ).nearest.distance
+            for limit in (np.nextafter(exact, 0), exact, np.nextafter(exact, np.inf)):
+                near = p.model_copy(
+                    update={
+                        "reference_policy": p.reference_policy.model_copy(
+                            update={"max_extension_distance": limit}
+                        )
+                    }
+                )
+                with prepared.normal_extension_partition(
+                    runtime, feature, points[-1:], near, cancel=lambda: None
+                ) as labels:
+                    assert labels.tolist() == [0]
+            for radius in (np.nextafter(exact, 0), exact, np.nextafter(exact, np.inf)):
+                with prepared.normal_extension_partition(
+                    runtime,
+                    feature,
+                    points[-1:],
+                    p.model_copy(update={"support_radius": radius}),
+                    cancel=lambda: None,
+                ) as labels:
+                    assert labels.tolist() == [0]
+    finally:
+        assert not scope.close()
+
+
+def test_partition_identity_and_consumer_failure():
+    """不能以批量入口绕过当前来源；消费者异常后释放预算并保持原查询可用。"""
+    scope, runtime, _, _, _, groups = two_planes()
+    other_scope, other_runtime, *_ = two_planes()
+    points = np.array([[3.0, 0, 1]])
+    feature = groups[0].items[0]
+    try:
+        with prepare_plane_support(
+            runtime, feature, "reference", cancel=lambda: None
+        ) as prepared:
+            used, held = runtime.budget.used, prepared.held_working_bytes
+            for owner, selected in (
+                (other_runtime, feature),
+                (runtime, groups[1].items[0]),
+            ):
+                with pytest.raises(InvalidRequestError, match="身份不一致"):
+                    with prepared.normal_extension_partition(
+                        owner, selected, points, settings(), cancel=lambda: None
+                    ):
+                        pytest.fail("foreign identity")
+            with pytest.raises(RuntimeError, match="consumer-failed"):
+                with prepared.normal_extension_partition(
+                    runtime, feature, points, settings(), cancel=lambda: None
+                ):
+                    raise RuntimeError("consumer-failed")
+            assert runtime.budget.used == used and prepared.held_working_bytes == held
+            assert reference_coverage(
+                runtime, feature, settings(), cancel=lambda: None, prepared=prepared
+            ).support.coverage.covered
+        with pytest.raises(InvalidRequestError, match="失效"):
+            with prepared.normal_extension_partition(
+                runtime, feature, points, settings(), cancel=lambda: None
+            ):
+                pytest.fail("closed identity")
+    finally:
+        assert not scope.close()
+        assert not other_scope.close()
+        assert runtime.budget.used == 0
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3, 4, 5])
+def test_partition_cancel_and_budget_release(stage):
+    """批量分配、原生查询、交付和消费取消均回收，随后原查询仍可用。"""
+    scope, runtime, _, _, _, groups = two_planes()
+    try:
+        feature = groups[0].items[0]
+        with prepare_plane_support(
+            runtime, feature, "reference", cancel=lambda: None
+        ) as prepared:
+            used, held = runtime.budget.used, prepared.held_working_bytes
+            calls = 0
+
+            def cancel():
+                nonlocal calls
+                calls += 1
+                if calls == stage:
+                    raise InterruptedError("partition-cancel")
+
+            with pytest.raises(InterruptedError, match="partition-cancel"):
+                with prepared.normal_extension_partition(
+                    runtime, feature, np.array([[3.0, 0, 1]]), settings(), cancel=cancel
+                ):
+                    pass
+            assert runtime.budget.used == used and prepared.held_working_bytes == held
+            assert reference_coverage(
+                runtime, feature, settings(), cancel=lambda: None, prepared=prepared
+            ).support.coverage.covered
+            runtime.policy = runtime.policy.model_copy(
+                update={"max_working_bytes": prepared.held_bytes + 1}
+            )
+            with pytest.raises(InvalidRequestError, match="批量查询超过"):
+                with prepared.normal_extension_partition(
+                    runtime,
+                    feature,
+                    np.array([[3.0, 0, 1]]),
+                    settings(),
+                    cancel=lambda: None,
+                ):
+                    pytest.fail("budget must reject")
+            assert runtime.budget.used == used
+    finally:
+        assert not scope.close()

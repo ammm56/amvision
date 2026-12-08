@@ -94,6 +94,10 @@ export function extractRunResponseBody(run: WorkflowRun | null | undefined): Wor
   if (isRecord(httpResp) && isRecord(httpResp.body)) {
     return httpResp.body as WorkflowJsonObject
   }
+  // 普通工作流直接返回命名输出；保留全部端口，由现有查看器解析媒体和证据。
+  if (!('http_response' in outputs) && Object.keys(outputs).length) {
+    return outputs as WorkflowJsonObject
+  }
   return null
 }
 

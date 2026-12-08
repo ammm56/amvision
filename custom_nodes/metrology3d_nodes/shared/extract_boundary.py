@@ -10,6 +10,9 @@ from backend.contracts.workflows.boundary3d import (
 )
 from backend.contracts.workflows.geometry3d import PlaneGeometry
 from backend.service.application.errors import InvalidRequestError
+from backend.contracts.workflows.thickness_half_evidence import (
+    HalfHeightIntersectionEvidence,
+)
 from custom_nodes.metrology3d_nodes.shared.boundary_section import intersect_surface
 from custom_nodes.metrology3d_nodes.shared.boundary_surface import build_surface
 from custom_nodes.metrology3d_nodes.shared.boundary_topology import (
@@ -33,6 +36,7 @@ class BoundaryExtraction:
     source_faces: np.ndarray | None
     metrics: dict[str, float | int | None]
     failed_segment_id: str | None = None
+    thickness_intersection: HalfHeightIntersectionEvidence | None = None
 
 
 def extract_boundary_array(
@@ -43,6 +47,8 @@ def extract_boundary_array(
     cancel,
     contour_plane=None,
     capture=None,
+    thickness_contour=None,
+    scalar_section=None,
 ):
     """完整明确 ROI 内求边界；参数不允许选择本次连通域序号。"""
     cancel()
@@ -59,6 +65,20 @@ def extract_boundary_array(
         contour_plane, PlaneGeometry
     ):
         raise InvalidRequestError("等高方法必须且仅使用明确的基准平面")
+    if (parameters.method.kind == "local-half-height") != (
+        thickness_contour is not None
+    ):
+        raise InvalidRequestError("局部半高必须且仅使用同次厚度及窗界证据")
+    if (
+        thickness_contour is not None
+        and thickness_contour.parameters != parameters.method.source
+    ):
+        raise InvalidRequestError("局部半高参数与来源不一致")
+    if (
+        thickness_contour is not None
+        and thickness_contour.parameters.scalar is not None
+    ) != (scalar_section is not None):
+        raise InvalidRequestError("双侧半高必须使用同次实测支持求交入口")
     # 保守计入剖分、两向求交、来源字典和段数组同时存活，不等同原生 RSS 限额。
     geometry_working_bytes = len(points) * 12288
     if geometry_working_bytes > max_working_bytes:
@@ -85,11 +105,26 @@ def extract_boundary_array(
         length=None,
     )
 
+    intersection = None
+
     def missing(reason, segment_id=None):
         """缺测不返回半条成功边界，也不保留上一轮几何。"""
         return BoundaryExtraction(
-            reason, None, None, None, None, None, None, None, metrics, segment_id
+            reason,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            metrics,
+            segment_id,
+            intersection,
         )
+
+    if thickness_contour is not None and not thickness_contour.valid:
+        return missing(thickness_contour.reason)
 
     selected = np.flatnonzero(
         roi_mask(
@@ -114,7 +149,30 @@ def extract_boundary_array(
         return missing(surface.reason)
     metrics["face_count"] = len(surface.faces)
     section = None
-    if parameters.method.kind == "projection":
+    if thickness_contour is not None:
+        from custom_nodes.metrology3d_nodes.shared.thickness_section import (
+            intersect_thickness_surface,
+        )
+
+        available = max_working_bytes - local_points.nbytes - surface.faces.nbytes
+        if scalar_section is not None:
+            joined, intersection = scalar_section(
+                local_points, surface.faces, selected, available
+            )
+        else:
+            joined = intersect_thickness_surface(
+                local_points,
+                surface.faces,
+                thickness_contour,
+                numeric_tolerance=parameters.method.numeric_tolerance,
+                max_working_bytes=available,
+                cancel=cancel,
+            )
+        section = joined.section
+        if section.reason:
+            return missing(section.reason)
+        vertices, edges = section.positions, section.edges
+    elif parameters.method.kind == "projection":
         vertices, edges = local_points, surface.boundary_edges
     else:
         method = parameters.method
@@ -216,4 +274,5 @@ def extract_boundary_array(
         offsets,
         selected[surface.faces[face_ids]],
         metrics,
+        thickness_intersection=intersection,
     )

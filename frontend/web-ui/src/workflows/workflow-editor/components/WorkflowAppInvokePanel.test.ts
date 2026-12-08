@@ -6,6 +6,7 @@ import { i18n } from '@/platform/i18n'
 import * as runtimeService from '../services/workflow-runtime.service'
 import type { WorkflowAppRuntime, WorkflowRun } from '../types'
 import WorkflowAppInvokePanel from './WorkflowAppInvokePanel.vue'
+import WorkflowRuntimeBodyViewer from './WorkflowRuntimeBodyViewer.vue'
 
 function makeRuntime(recordMode: 'none' | 'minimal' | 'full'): WorkflowAppRuntime {
   return {
@@ -38,6 +39,41 @@ describe('WorkflowAppInvokePanel', () => {
     vi.restoreAllMocks()
     document.body.innerHTML = ''
     document.body.style.overflow = ''
+  })
+
+  it('直接三维输出进入现有查看器，切换实例不显示前一实例的结果', async () => {
+    const outputs = {
+      body: { type: 'point-cloud-preview', measurements: { items: [{ item_id: 'thickness', valid: false, value: null }] } },
+    }
+    vi.spyOn(runtimeService, 'invokeWorkflowAppRuntime').mockResolvedValueOnce({
+      format_id: 'workflow-run-v1', workflow_run_id: 'run-cloud',
+      workflow_runtime_id: 'runtime-minimal', project_id: 'project-1', application_id: 'app-1',
+      state: 'succeeded', created_at: '2026-11-27T01:00:00Z', requested_timeout_seconds: 30,
+      input_payload: {}, outputs, template_outputs: {}, node_records: [], error: null, metadata: {},
+    } as WorkflowRun)
+    const wrapper = mount(WorkflowAppInvokePanel, {
+      global: { plugins: [i18n, createPinia()], stubs: { WorkflowRuntimeBodyViewer: true } },
+      props: {
+        projectId: 'project-1', applicationId: 'app-1', application: null, graph: null,
+        runtimes: [makeRuntime('minimal'), makeRuntime('full')], selectedRuntimeId: 'runtime-minimal',
+        selectedRuntimeVersionLabel: 'v1', canWrite: true, requestExamples: null,
+        contract: { format_id: 'amvision.workflow-app-contract.v1', inputs: [], outputs: [] },
+      },
+    })
+    try {
+      await wrapper.get('[data-invoke-submit-btn]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('执行成功')
+      expect(wrapper.find('[data-invoke-biz-outcome]').exists()).toBe(false)
+      expect(wrapper.getComponent(WorkflowRuntimeBodyViewer).props('body')).toEqual(outputs)
+      expect(wrapper.getComponent(WorkflowRuntimeBodyViewer).props('statusCode')).toBeNull()
+      await wrapper.setProps({ selectedRuntimeId: 'runtime-full' })
+      expect(wrapper.findComponent(WorkflowRuntimeBodyViewer).exists()).toBe(false)
+      await wrapper.setProps({ selectedRuntimeId: 'runtime-minimal' })
+      expect(wrapper.getComponent(WorkflowRuntimeBodyViewer).props('body')).toEqual(outputs)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('不保存记录策略时禁用异步模式并显示提示横幅', async () => {

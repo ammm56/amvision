@@ -5,9 +5,16 @@
       <tbody><tr v-for="item in items" :key="item.item_id" :class="{selected:item.item_id===selected}"><td><button :aria-pressed="item.item_id===selected" @click="$emit('select',item.item_id)">{{ item.item_id }}</button><div v-if="item.component">{{ item.kind==='measure-relation'?(item.component==='angle'?(zh?'夹角':'Angle'):(zh?'距离':'Distance')):componentLabel(item.component) }}</div></td><td class="measurement-number"><span class="measurement-value" :title="item.valid?String(item.value):undefined">{{ displayValue(item) }}</span> <span class="measurement-unit">{{ measurementUnit(item,unit) }}</span></td><td>{{ item.valid?(zh?'几何有效':'Geometry valid'):(zh?'几何无效':'Geometry invalid') }}<div v-if="!item.valid">{{ measurementReason(item.reason,zh) }}</div><div v-if="ambiguous(item)">{{ zh?'尺寸一致，方向不唯一':'Consistent size, ambiguous orientation' }}</div></td><td>{{ item.support.map(s=>s.point_count??'-').join(' / ') }}</td></tr></tbody>
     </table>
     <dl v-if="current" class="extension-evidence"><dt>{{ zh?'测量方法':'Measurement method' }}</dt><dd>{{ measurementMethod(current,zh) }}</dd></dl>
+    <dl v-if="projectedSides.length" class="extension-evidence">
+      <template v-for="side in projectedSides" :key="side.role">
+        <dt>{{ side.role==='reference'?(zh?'参考侧投影值':'Reference projection'):(zh?'目标侧投影值':'Target projection') }}</dt>
+        <dd :title="side.value===null?undefined:String(side.value)">{{ side.value===null?(zh?'无数据':'No data'):displayNumber(side.value)+' '+unit }}</dd>
+      </template>
+    </dl>
     <ArcEvidenceSummary :item="current" :unit="unit" :zh="zh" :precision="precision" :selected-segment="selectedSegment" @select-segment="selectArcSegment" />
     <RelationEvidenceSummary :item="current" :zh="zh" />
     <DeviationEvidenceSummary :item="current" :zh="zh" :unit="unit" />
+    <ThicknessEvidenceSummary :item="current" :zh="zh" :unit="unit" :precision="precision" />
     <dl v-if="robust(current)" class="extension-evidence">
       <dt>{{ zh?'测量方法':'Measurement method' }}</dt><dd>{{ zh?'可见包络 · 稳健剖面跨度':'Visible envelope · robust profile spans' }}</dd>
       <dt>{{ zh?'低侧 / 高侧分位数':'Lower / upper quantiles' }}</dt><dd>{{ mode.lower_quantile }} / {{ mode.upper_quantile }} · linear</dd>
@@ -39,6 +46,7 @@ import {measurementUnit} from './arc-display'
 import ArcEvidenceSummary from './ArcEvidenceSummary.vue'
 import RelationEvidenceSummary from './RelationEvidenceSummary.vue'
 import DeviationEvidenceSummary from './DeviationEvidenceSummary.vue'
+import ThicknessEvidenceSummary from './ThicknessEvidenceSummary.vue'
 import {deviationComponentLabel} from './deviation-display'
 import {formatDisplayField} from '../preview/value-display'
 const props=defineProps<{items:MeasurementDisplay[];unit:string;selected:string;selectedSegment?:string}>()
@@ -47,14 +55,24 @@ function selectArcSegment(id:string){const feature=object(current.value?.support
 const {locale}=useI18n(),zh=computed(()=>locale.value==='zh-CN')
 const precision=ref<number|'raw'>(4)
 function displayValue(item:MeasurementDisplay){
-  if(!item.valid)return '-'
-  if(precision.value==='raw')return String(item.value)
-  const formatted=formatDisplayField({label:'',value:item.value,format:'number',precision:precision.value,states:{}})
+  return item.valid&&item.value!==null?displayNumber(item.value):'-'
+}
+function displayNumber(value:number){
+  if(precision.value==='raw')return String(value)
+  const formatted=formatDisplayField({label:'',value,format:'number',precision:precision.value,states:{}})
   // 非零量值不能因显示小数位被伪装为零，计算及证据始终保留原值。
-  return item.value!==0&&Number(formatted)===0?String(item.value):formatted
+  return value!==0&&Number(formatted)===0?String(value):formatted
 }
 const current=computed(()=>props.items.find(i=>i.item_id===props.selected)),metrics=computed(()=>{const raw=current.value?object(current.value.quality.metrics).items:[];return Array.isArray(raw)?raw.map(object):[]})
 const extension=computed(()=>current.value?referenceExtension(current.value.support):null)
+const projectedSides=computed(()=>{
+  const item=current.value
+  if(item?.kind!=='measure-step'||object(object(item.method.parameters).mode).kind!=='roi-statistic')return []
+  return item.support.map(side=>{
+    const value=side.statistic==null?null:object(side.statistic).value
+    return {role:String(side.role),value:typeof value==='number'&&Number.isFinite(value)?value:null}
+  })
+})
 const mode=computed(()=>robust(current.value)?object(object(current.value!.method.parameters).mode):{})
 const contacts=computed(()=>{const rows=current.value?.geometry?.contacts;return robust(current.value)&&Array.isArray(rows)?rows.map(c=>object(object(c).statistic)):[]})
 function robust(item:MeasurementDisplay|undefined){return item?.kind==='measure-extents'&&object(object(item.method.parameters).mode).kind==='robust-profile-spans'}

@@ -131,7 +131,7 @@ def test_actual_read_capture_survives_scope_cleanup_without_hidden_nodes(
             )
         )
         capture.close()
-        assert capture.input_cloud_renderer is None
+        assert capture.input_renderer is None
         assert [record.node_id for record in result.node_records] == ["read"]
         display = next(value for kind, value in events if kind == "display.updated")
         assert (

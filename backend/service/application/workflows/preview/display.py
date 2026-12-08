@@ -44,7 +44,7 @@ class PreviewDisplayCapture(RuntimePreviewCapture):
         self.failure = None
         self.encoding_sources = {}
         self.values = PreviewValues(bridge)
-        self.input_cloud_renderer = None
+        self.input_renderer = None
 
     def image(self, request, *, image_payload, save_location=None, **options):
         """保存是节点明确行为；显示图只复制到内存，保留原图尺寸和坐标空间。"""
@@ -326,8 +326,8 @@ class PreviewDisplayCapture(RuntimePreviewCapture):
             if port.name not in outputs:
                 continue
             value = outputs.get(port.name)
-            if self.input_cloud_renderer is not None:
-                source_id, source_port, render = self.input_cloud_renderer
+            if self.input_renderer is not None:
+                source_id, source_port, render = self.input_renderer
                 if (node_id, port.name) == (source_id, source_port):
                     display_ports.append((port.name + ".input-preview", render(value)))
             found = list(_display_bodies(value))

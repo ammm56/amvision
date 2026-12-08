@@ -8,6 +8,18 @@ vi.mock('@/platform/i18n', () => ({
 }))
 
 describe('workflow Preview image inputs', () => {
+  it('tracks replacement of same-name same-size files by object identity',()=>{
+    const binding=buildBinding('file','file-ref.v1')
+    const inputs=useWorkflowPreviewInputs({getBindingPayloadTypeId:item=>String(item.config.payload_type_id)})
+    inputs.initializePreviewInputs([binding])
+    const a=new File(['a'],'same.tiff',{lastModified:1}),b=new File(['b'],'same.tiff',{lastModified:1})
+    inputs.previewInputState.value.file.file=a
+    const revision=inputs.inputRevision.value
+    inputs.previewInputState.value.file.file=b
+    expect(inputs.inputRevision.value).toBe(revision+1)
+    inputs.previewInputState.value.file.file=b
+    expect(inputs.inputRevision.value).toBe(revision+1)
+  })
   it('defaults image-ref preview inputs to image upload', () => {
     const binding = buildBinding('request_image_ref', 'image-ref.v1')
     const previewInputs = useWorkflowPreviewInputs({

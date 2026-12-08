@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from backend.contracts.workflows.point_cloud_preview import CloudInputDisplayOptions
 
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
@@ -32,6 +33,7 @@ class PreviewMemoryExecutionRequest:
     execution_metadata: dict = field(default_factory=dict)
     target_node_id: str | None = None
     input_port: str | None = None
+    input_display: CloudInputDisplayOptions | None = None
 
 
 class PreviewMemoryExecutionService(SnapshotExecutionService):
@@ -39,24 +41,64 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
 
     def execute(self, request: PreviewMemoryExecutionRequest):
         """显式标识编辑器执行，不以是否订阅进度来判断文件副作用策略。"""
+        if request.input_display is not None:
+            from backend.service.application.errors import InvalidRequestError
+
+            if request.input_port is None:
+                raise InvalidRequestError("局部显示仅用于节点输入 Preview")
+            display_options = CloudInputDisplayOptions.model_validate(
+                request.input_display
+            )
+            request = replace(
+                request,
+                input_display=display_options,
+                execution_metadata={
+                    **request.execution_metadata,
+                    "_input_display_options": display_options,
+                },
+            )
         if request.input_port is not None:
+            from backend.service.application.workflows.preview.input_inspection import (
+                resolve_inspection,
+            )
             from backend.service.application.workflows.preview.input_scope import (
                 input_preview_scope,
             )
 
+            inspection = resolve_inspection(request, self.runtime_registry)
+            if inspection is not None and inspection.template_input is not None:
+                return super().execute(
+                    replace(
+                        request,
+                        target_node_id=None,
+                        execution_metadata={
+                            **request.execution_metadata,
+                            "_preview_execution": True,
+                            "_input_inspection": inspection,
+                        },
+                    )
+                )
             template, application, source = input_preview_scope(
                 request.template,
                 request.application,
                 request.target_node_id,
                 request.input_port,
                 self.runtime_registry.get_node_definition,
+                payload_type=next(
+                    port.payload_type_id
+                    for port in inspection.definition.input_ports
+                    if port.name == inspection.input_port
+                )
+                if inspection
+                else "point-cloud-ref.v1",
             )
             allowed = {binding.binding_id for binding in application.bindings}
             request = replace(
                 request,
                 template=template,
                 application=application,
-                target_node_id=None,
+                # 输入检查消费该输出，即使它没有业务输出连线也不能被纯节点剪枝。
+                target_node_id=source[0],
                 input_bindings={
                     key: value
                     for key, value in request.input_bindings.items()
@@ -65,6 +107,7 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
                 execution_metadata={
                     **request.execution_metadata,
                     "_input_preview_source": source,
+                    "_input_inspection": inspection,
                 },
             )
         return super().execute(
@@ -82,7 +125,8 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
         """在已有 Scope 内生成显示副本，完成后移除捕获回调，不保留原云。"""
         source = request.execution_metadata.get("_input_preview_source")
         capture = request.execution_metadata.get("_runtime_preview_capture")
-        if source is None:
+        inspection = request.execution_metadata.get("_input_inspection")
+        if source is None and inspection is None:
             return super()._execute_snapshot_graph(
                 request=request, model_session_scope_id=model_session_scope_id
             )
@@ -95,10 +139,23 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
             not isinstance(capture, PreviewDisplayCapture)
             or self.runtime_context.point_cloud_policy is None
         ):
-            raise ServiceConfigurationError("点云输入预览缺少显示捕获或显式运行策略")
+            raise ServiceConfigurationError("输入预览缺少显示捕获或显式运行策略")
+
+        if inspection is not None and inspection.template_input is not None:
+            from backend.service.application.workflows.preview.input_inspection import (
+                inspect_bound_input,
+            )
+
+            return inspect_bound_input(self, request, inspection, capture)
 
         def render(value):
             """使用当前运行身份、预算和取消期限，调用同一显示算法。"""
+            if inspection is not None:
+                from backend.service.application.workflows.preview.input_inspection import (
+                    inspect_value,
+                )
+
+                return inspect_value(self, request, inspection, value)
             from backend.contracts.workflows.point_cloud_runtime import CloudReference
             from backend.service.application.runtime.resource_scope import (
                 get_or_create_workflow_resource_scope,
@@ -138,13 +195,13 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
                 fit_budget=True,
             )
 
-        capture.input_cloud_renderer = (*source, render)
+        capture.input_renderer = (*source, render)
         try:
             return super()._execute_snapshot_graph(
                 request=request, model_session_scope_id=model_session_scope_id
             )
         finally:
-            capture.input_cloud_renderer = None
+            capture.input_renderer = None
 
     @staticmethod
     def _resolve_model_session_scope_id(request: PreviewMemoryExecutionRequest) -> str:

@@ -47,6 +47,10 @@ from backend.service.application.workflows.point_cloud.budget import CloudArrayB
 from backend.service.application.workflows.point_cloud.mapped_arrays import (
     MappedCloudArrays,
 )
+from backend.service.application.workflows.point_cloud.projected_arrays import (
+    ProjectedCloudArrays,
+    ProjectedCloudReader,
+)
 from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
 
 
@@ -55,7 +59,7 @@ class _CloudRecord:
     """可信引用快照及实际数组依赖；只存在于当前 Scope。"""
 
     reference: bytes
-    owner: OwnedCloudArrays | MappedCloudArrays | None
+    owner: OwnedCloudArrays | MappedCloudArrays | ProjectedCloudArrays | None
     parent: _CloudRecord | None = None
     indices: OwnedCloudArrays | None = None
     file_options: CloudFileOptions | None = None
@@ -73,7 +77,7 @@ class CloudView:
         self,
         *,
         reference: CloudReference,
-        arrays: Mapping[str, np.ndarray],
+        arrays: Mapping[str, np.ndarray] | ProjectedCloudReader,
         selectors: tuple[np.ndarray, ...],
         origin_selectors: tuple[np.ndarray, ...],
         lineage: Mapping[str, np.ndarray] | None,
@@ -99,7 +103,8 @@ class CloudView:
         ):
             raise InvalidRequestError("点云访问区间不合法")
         row_bytes = sum(
-            value.dtype.itemsize * value.shape[1] for value in self._arrays.values()
+            np.dtype(field.dtype).itemsize * field.components
+            for field in self.reference.fields
         )
         # 二级索引同时存在旧、新索引；不得将整个子集隐式 gather 为整云副本。
         if (
@@ -108,12 +113,16 @@ class CloudView:
         ):
             raise InvalidRequestError("点云访问块超过显式工作预算")
         if not self._selectors:
+            if isinstance(self._arrays, ProjectedCloudReader):
+                return self._arrays.read(np.arange(start, stop, dtype=np.int64))
             return MappingProxyType(
                 {name: value[start:stop] for name, value in self._arrays.items()}
             )
         selected = self._selectors[0][start:stop, 0]
         for selector in self._selectors[1:]:
             selected = selector[selected, 0]
+        if isinstance(self._arrays, ProjectedCloudReader):
+            return self._arrays.read(selected)
         # 全保留过滤或连续子集不必 gather 复制；仍检查实际索引，不能假设有序视图连续。
         if len(selected) and (
             int(selected[-1]) - int(selected[0]) == len(selected) - 1
@@ -162,7 +171,8 @@ class CloudView:
             raise RuntimeError("点云借用已结束")
         rows = np.asarray(logical)
         row_bytes = sum(
-            value.dtype.itemsize * value.shape[1] for value in self._arrays.values()
+            np.dtype(field.dtype).itemsize * field.components
+            for field in self.reference.fields
         )
         if (
             rows.ndim != 1
@@ -176,7 +186,11 @@ class CloudView:
         selected = rows
         for selector in self._selectors:
             selected = selector[selected, 0]
-        values = {name: value[selected] for name, value in self._arrays.items()}
+        values = (
+            self._arrays.read(selected)
+            if isinstance(self._arrays, ProjectedCloudReader)
+            else {name: value[selected] for name, value in self._arrays.items()}
+        )
         identity = rows.copy()
         if self.reference.vertex_kind == "source":
             for selector in self._origin_selectors:
@@ -295,7 +309,7 @@ class CloudRuntime:
     def register_source(
         self,
         *,
-        owner: OwnedCloudArrays | MappedCloudArrays,
+        owner: OwnedCloudArrays | MappedCloudArrays | ProjectedCloudArrays,
         point_count: int,
         fields: tuple[CloudField, ...],
         spatial: CloudSpatial,
@@ -328,6 +342,11 @@ class CloudRuntime:
                 require_file_ref_payload(source.file)
             if id(owner) in self._owners:
                 raise InvalidRequestError("同一原始 owner 已登记，不允许改写来源")
+            if (
+                isinstance(owner, ProjectedCloudArrays)
+                and source.kind != "calibrated-raster"
+            ):
+                raise InvalidRequestError("按需栅格存储必须保留完整标定来源")
             self._validate_arrays(owner, point_count, fields, cancel)
             self._validate_profile_observation(
                 source, profile_rows, owner, point_count, None, "source", cancel
@@ -505,6 +524,11 @@ class CloudRuntime:
             self._require_open()
             cloud = document.content.point_cloud
             origin_source, source_count = cloud.original_observation()
+            if (
+                isinstance(owner, ProjectedCloudArrays)
+                and cloud.representation != "raster-original"
+            ):
+                raise InvalidRequestError("按需栅格存储只用于原标量资产恢复")
             fields = tuple(
                 CloudField.model_validate(
                     f.model_dump(include=set(CloudField.model_fields))
@@ -1023,6 +1047,12 @@ class CloudRuntime:
         """核验可信存储与逻辑字段，不做隐式 reshape、cast 或字段丢弃。"""
         if not self.storage_scope.owns(owner):
             raise InvalidRequestError("点云数组未归属当前运行")
+        if isinstance(owner, ProjectedCloudArrays):
+            cancel()
+            with owner.borrow():
+                if owner.point_count != point_count or owner.fields != tuple(fields):
+                    raise InvalidRequestError("栅格存储数量或字段与引用不一致")
+            return
         with owner.borrow() as arrays:
             if set(arrays) != {field.name for field in fields}:
                 raise InvalidRequestError("点云存储字段与引用不一致")

@@ -22,6 +22,33 @@ vi.mock('three',async importOriginal=>{
 vi.stubGlobal('ResizeObserver',class{constructor(callback:ResizeObserverCallback){captured.resize=callback}observe(){}disconnect(){}})
 const policy={max_points:10,max_data_bytes:1000,max_cpu_bytes:10000,max_gpu_bytes:10000000,max_canvas_pixels:1000000,max_position_error:.001}
 
+it.each([[800,200],[300,600]])('frames a deep ROI by its visible projection at %s x %s without clipping its depth',(width,height)=>{
+  vi.useFakeTimers()
+  const host=document.createElement('div')
+  vi.spyOn(host,'getBoundingClientRect').mockReturnValue({width,height} as DOMRect)
+  const data={positions:new Float32Array([-1,-1,0,1,1,0]),colors:new Float32Array(6),origin:[0,0,0]} as CloudDisplayData
+  const failed=vi.fn(),view=createCloudRenderer(host,data,policy,()=>{},failed,()=>{})
+  const center=new Vector3(40.245,190.49,0)
+  const corners=[-.25,.25].flatMap(x=>[-.5,.5].flatMap(y=>[-10,10].map(z=>center.clone().add(new Vector3(x,y,z)))))
+  try{
+    view.geometry({payload:{spatial:{frame_id:'fixture',length_unit:'mm'}},rois:[{roi_id:'r',frame_id:'fixture',length_unit:'mm',kind:'box',geometry:{center:center.toArray(),size:[.5,1,20],rotation:[[1,0,0],[0,1,0],[0,0,1]]}}],selectedId:'r'})
+    for(const axis of ['z','x','iso'] as const){
+      view.fit(axis);const before=captured.controls.at(-1)!.object.quaternion.clone()
+      view.focus('roi');vi.advanceTimersByTime(20)
+      const camera=captured.camera as OrthographicCamera
+      camera.updateMatrixWorld()
+      expect(camera.quaternion.angleTo(before)).toBeLessThan(1e-7)
+      const projected=corners.map(point=>point.clone().project(camera))
+      expect(projected.every(p=>Math.abs(p.x)<=1&&Math.abs(p.y)<=1&&Math.abs(p.z)<=1)).toBe(true)
+      const spanX=Math.max(...projected.map(p=>p.x))-Math.min(...projected.map(p=>p.x))
+      const spanY=Math.max(...projected.map(p=>p.y))-Math.min(...projected.map(p=>p.y))
+      expect(Math.max(spanX,spanY)).toBeGreaterThan(1.6)
+      if(axis==='z')expect(camera.top-camera.bottom).toBeCloseTo(1.15,3)
+    }
+    expect(failed).not.toHaveBeenCalled()
+  }finally{view.dispose()}
+})
+
 it('centers diagnostic points without changing the current scale or orientation',()=>{
   vi.useFakeTimers()
   const host=document.createElement('div')

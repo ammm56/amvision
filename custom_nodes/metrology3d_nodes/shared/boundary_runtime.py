@@ -195,6 +195,8 @@ def extract_boundary(
     measurement=None,
     measurement_planes=(),
     capture=None,
+    thickness_evidence=None,
+    thickness_features=(),
 ):
     """ROI 分块裁剪后运行真实内核，统一发布引用、质量和失败目标。"""
     require_space(runtime, reference, parameters.evaluation)
@@ -208,6 +210,8 @@ def extract_boundary(
         pose=pose,
         measurement=measurement,
         measurement_planes=measurement_planes,
+        thickness_evidence=thickness_evidence,
+        thickness_features=thickness_features,
         cancel=cancel,
     )
     if resolution.reason:
@@ -297,6 +301,39 @@ def extract_boundary(
                     else None
                 )
             else:
+                scalar_section = None
+                if (
+                    resolution.thickness is not None
+                    and resolution.thickness.parameters.scalar is not None
+                ):
+                    from custom_nodes.metrology3d_nodes.shared.bilateral_thickness_windows import (
+                        intersect_bilateral_thickness_surface,
+                    )
+                    from custom_nodes.metrology3d_nodes.shared.bilateral_contour_evidence import (
+                        serialize_half_intersection,
+                    )
+
+                    def scalar_section(points, faces, selected, available):
+                        """计算与原像素映射共用本次物化输入，不从显示采样重建来源。"""
+                        joined = intersect_bilateral_thickness_surface(
+                            runtime,
+                            thickness_features,
+                            resolution.thickness.thickness,
+                            points,
+                            faces,
+                            observation_id=reference.observation_id,
+                            numeric_tolerance=parameters.method.numeric_tolerance,
+                            max_half_height_residual=parameters.method.source.scalar.max_half_height_residual,
+                            max_working_bytes=available,
+                            cancel=cancel,
+                        )
+                        snapshot = serialize_half_intersection(
+                            joined,
+                            sources[selected],
+                            source_point_count=resolution.thickness.thickness.input.source_point_count,
+                        )
+                        return joined.result, snapshot
+
                 result = extract_boundary_array(
                     positions,
                     kernel,
@@ -308,7 +345,21 @@ def extract_boundary(
                     if parameters.method.kind == "contour"
                     else None,
                     capture=capture,
+                    thickness_contour=resolution.thickness,
+                    scalar_section=scalar_section,
                 )
+                if result.thickness_intersection is not None:
+                    from backend.contracts.workflows.thickness_contour_evidence import (
+                        ThicknessContourEvidence,
+                    )
+
+                    updated = ThicknessContourEvidence.model_validate(
+                        {
+                            **resolution.thickness.model_dump(),
+                            "intersection": result.thickness_intersection,
+                        }
+                    )
+                    resolution = resolution.model_copy(update={"thickness": updated})
                 reason, values, failed = (
                     result.reason,
                     result.metrics,

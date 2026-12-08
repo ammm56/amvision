@@ -2,7 +2,8 @@
   <section class="preview-source">
     <div v-if="ports.length" class="input-preview">
       <label>{{ zh?'本节点点云输入':'This node input' }}<UiSelect v-model="inputPort" :options="[...(ports ?? []).flatMap((port) => [{ value: port, label: String(port), disabled: false }])]" floating /></label>
-      <button :disabled="!connected||busy||state().phase==='running'" @click="loadInput"><RefreshCw :size="16" />{{ zh?'查看输入点云':'Preview input cloud' }}</button>
+      <button :disabled="!connected||busy||state().phase==='running'" @click="loadInput(false)"><RefreshCw :size="16" />{{ zh?'查看输入点云':'Preview input cloud' }}</button>
+      <button v-if="localRegion!==undefined" :disabled="!localRegion||!connected||busy||state().phase==='running'" @click="loadInput(true)"><ScanSearch :size="16" />{{ zh?'查看 ROI 内点云':'Preview cloud inside ROI' }}</button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="state().error" role="alert">{{ state().error }}</p>
@@ -10,36 +11,51 @@
     <p v-if="changed" role="status">{{ zh?'参数已修改，结果未更新':'Parameters changed; results not updated' }}</p>
     <p v-if="selected" class="source-identity" :title="state().runId">{{ selected.id }} · {{ space(selected) }}</p>
     <p v-else role="status">{{ message }}</p>
+    <p v-if="localRun&&localRun===state().runId&&selected" role="status">{{ zh?'局部输入显示':'Local input view' }}</p>
   </section>
 </template>
 <script setup lang="ts">
 import UiSelect from '@/shared/ui/components/Select.vue'
 import {computed,inject,onBeforeUnmount,ref,watch} from 'vue'
-import {RefreshCw} from '@lucide/vue'
+import {RefreshCw,ScanSearch} from '@lucide/vue'
+import type {WorkflowJsonObject} from '@/workflows/workflow-editor/types'
 import {useI18n} from 'vue-i18n'
-import {parameterPreviewStateKey,parameterNodeContextKey,parameterInputPreviewKey,type ParameterCloudPreview} from '@/workflows/workflow-editor/parameters/editor-context'
+import {parameterPreviewStateKey,parameterNodeContextKey,parameterInputPreviewKey,parameterPreviewResetKey,parameterSourceSignature,type ParameterCloudPreview} from '@/workflows/workflow-editor/parameters/editor-context'
 import {object} from './form'
-const props=defineProps<{modelValue:string;previews:ParameterCloudPreview[];changed?:boolean}>(),emit=defineEmits<{'update:modelValue':[value:string]}>()
+const props=defineProps<{modelValue:string;previews:ParameterCloudPreview[];changed?:boolean;autoSelectSingle?:boolean;localRegion?:WorkflowJsonObject|null;allowedPorts?:string[]}>(),emit=defineEmits<{'update:modelValue':[value:string]}>()
 const {locale}=useI18n(),zh=computed(()=>locale.value==='zh-CN')
 const state=inject(parameterPreviewStateKey,()=>({runId:'',succeeded:false,phase:'idle' as const}))
 const context=inject(parameterNodeContextKey,undefined),request=inject(parameterInputPreviewKey,undefined)
-const ports=computed(()=>context?.().cloudPorts??[]),inputPort=ref(''),busy=ref(false),error=ref('')
+const reset=inject(parameterPreviewResetKey,undefined),acceptedRun=ref(''),localRun=ref(''),localRequest=ref(false)
+const ports=computed(()=>(context?.().cloudPorts??[]).filter(port=>!props.allowedPorts||props.allowedPorts.includes(port))),inputPort=ref(''),busy=ref(false),error=ref('')
 let generation=0
-function invalidateRequest(){generation++;busy.value=false;error.value=''}
+function invalidateRequest(){
+  const owned=busy.value||!!acceptedRun.value&&acceptedRun.value===state().runId
+  generation++;busy.value=false;error.value='';acceptedRun.value='';localRun.value='';localRequest.value=false
+  if(owned)reset?.()
+}
 onBeforeUnmount(invalidateRequest)
 watch(ports,values=>{if(!values.includes(inputPort.value))inputPort.value=values[0]??''},{immediate:true})
 const source=computed(()=>{const sources=context?.().sources[inputPort.value]??[];return sources.length===1?sources[0]:undefined})
 const connected=computed(()=>!!source.value&&!!request)
 const views=computed(()=>ports.value.length?props.previews.filter(view=>view.sourceNodeId===source.value?.nodeId&&view.sourcePort===source.value?.outputPort):props.previews)
 const selected=computed(()=>views.value.find(v=>v.id===props.modelValue))
-watch(()=>[inputPort.value,context?.().nodeId,source.value?.nodeId,source.value?.outputPort],()=>{invalidateRequest();emit('update:modelValue','')},{flush:'sync'})
-watch(()=>[views.value.map(view=>view.id).join('|'),props.modelValue],()=>{
-  if(!selected.value)emit('update:modelValue',source.value&&ports.value.length&&views.value.length===1?views.value[0]!.id:'')
+watch([()=>inputPort.value,()=>context?.().nodeId,()=>parameterSourceSignature(context?.().sources),()=>state().inputRevision],()=>{invalidateRequest();emit('update:modelValue','')},{flush:'sync'})
+watch(()=>JSON.stringify(props.localRegion),()=>{if(localRequest.value||localRun.value===state().runId&&!!localRun.value){invalidateRequest();emit('update:modelValue','')}},{flush:'sync'})
+watch(()=>[views.value.map(view=>view.id).join('|'),props.modelValue,props.autoSelectSingle],()=>{
+  // 自动选择与失效清除由同一组件负责，避免父子 post watcher 相互覆盖。
+  const automatic=props.autoSelectSingle||!!source.value&&ports.value.length>0
+  if(!selected.value)emit('update:modelValue',automatic&&views.value.length===1?views.value[0]!.id:'')
 },{immediate:true,flush:'post'})
-async function loadInput(){
-  if(!connected.value||busy.value)return
-  const ticket=++generation;busy.value=true;error.value=''
-  try{await request!(context!().nodeId,inputPort.value)}catch(cause){if(ticket===generation)error.value=cause instanceof Error?cause.message:String(cause)}finally{if(ticket===generation)busy.value=false}
+async function loadInput(local=false){
+  if(!connected.value||busy.value||local&&!props.localRegion)return
+  const display=local?{region:JSON.parse(JSON.stringify(props.localRegion)) as WorkflowJsonObject}:undefined
+  const ticket=++generation,previousRun=state().runId;busy.value=true;error.value='';acceptedRun.value='';localRun.value='';localRequest.value=local
+  try{
+    if(display)await request!(context!().nodeId,inputPort.value,undefined,()=>ticket===generation,display)
+    else await request!(context!().nodeId,inputPort.value,undefined,()=>ticket===generation)
+    if(ticket===generation&&state().runId!==previousRun){acceptedRun.value=state().runId;if(local)localRun.value=state().runId}
+  }catch(cause){if(ticket===generation)error.value=cause instanceof Error?cause.message:String(cause)}finally{if(ticket===generation)busy.value=false}
 }
 const message=computed(()=>{
   if(ports.value.length&&!source.value)return zh.value?'点云输入需连接唯一上游':'Connect a unique upstream cloud'

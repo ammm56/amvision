@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="open && image" class="image-viewer" :class="{'image-viewer--results':Boolean($slots.results)}" :style="{zIndex:dialogLayer?100:undefined,'--result-height':`${resultsHeight}vh`}" role="dialog" aria-modal="true" @keydown.esc="emit('close')">
+    <div v-if="open && image" ref="dialogRef" class="image-viewer" :class="{'image-viewer--results':Boolean($slots.results)}" :style="{zIndex:dialogLayer?dialogOrder:undefined,'--result-height':`${resultsHeight}vh`}" role="dialog" aria-modal="true" tabindex="-1" @keydown.esc.stop.prevent="closeDialog" @keydown.tab="trapDialogFocus">
       <div class="image-viewer__toolbar">
         <div class="image-viewer__title">
           <strong>{{ image.title }}</strong>
@@ -445,6 +445,7 @@
 import ImageResultGeometry from '@/shared/ui/image-viewer/ImageResultGeometry.vue'
 import {selectedResultShape,type ResultTable} from '@/shared/ui/image-viewer/result-geometry'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useModalLayer } from './modal-layer'
 import { useI18n } from 'vue-i18n'
 import { Check, Crosshair, Maximize2, Play, RotateCcw, Trash2, X, ZoomIn, ZoomOut } from '@lucide/vue'
 
@@ -1037,6 +1038,16 @@ const interactionStatusText = computed(() => {
   if (interactionTool.value === 'homography-overlay') return t('imageViewer.status.homographyOverlayHint')
   return ''
 })
+
+const dialogRef = ref<HTMLElement|null>(null)
+const {activate:activateDialog,deactivate:deactivateDialog,trapFocus:trapDialogFocus,isTop:isTopDialog,order:dialogOrder}=useModalLayer(dialogRef)
+function closeDialog(){
+  if(!props.dialogLayer||isTopDialog())emit('close')
+}
+watch(()=>Boolean(props.dialogLayer&&props.open&&props.image),open=>{
+  if(open)void activateDialog()
+  else deactivateDialog()
+},{immediate:true,flush:'sync'})
 
 watch(() => [
   props.open,
