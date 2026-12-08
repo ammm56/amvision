@@ -217,7 +217,9 @@ Node App 由用户在应用页手动启动，状态就绪后返回标注调用�
 
 自动传输重试在同一运行追加 attempt。用户选择“重试失败项”或“继续未完成项”时创建关联的新运行，原运行保持终态和历史摘要；原成功项不重新处理。更改配置、输入或模型版本同样新建运行并重新试跑。旧派发 generation 的迟到结果不得应用。首期不支持人工暂停正在执行的 GPU 算子，“等待”“取消中”与“已取消”分别显示。
 
-本地辅助模型缺失、disabled、依赖不兼容时模型选择器显示不可用。接入 LocateAnything 必须检查 Python 3.12、PyTorch/Transformers、Windows/Linux、CPU/CUDA 与实际 attention 路径兼容性，不能直接覆盖当前环境依赖。必要时使用受控、随包提供的独立运行时；不要求客户安装系统 Python/conda/Node，不把研究仓库全部训练依赖作为平台前提。SAM3 当前项目代码支持的设备不等于 LocateAnything 设备支持。
+本地辅助模型缺失、disabled、依赖不兼容时模型选择器显示不可用。接入 LocateAnything 必须检查 Python 3.12、PyTorch/Transformers、Windows/Linux、CPU/CUDA 与实际 attention 路径兼容性，不能直接覆盖当前环境依赖；节点包附加依赖（如 `custom_nodes/locateanything_nodes/requirements.txt` 中的 `accelerate>=1.1.0` 与 `bitsandbytes>=0.46.1`）仅随节点包按需声明与安装，不写入核心 `requirements.txt` 也不升级现有 `torch`/`transformers` 基线。必要时使用受控、随包提供的独立运行时；不要求客户安装系统 Python/conda/Node，不把研究仓库全部训练依赖作为平台前提。SAM3 当前项目代码支持的设备不等于 LocateAnything 设备支持。
+
+LocateAnything-3B 在 `precision="auto"` 且可用 CUDA 环境支持 `bitsandbytes` 4-bit（NF4）时，依据当前空闲显存按兄弟 loader 每路 `2.0 GiB` 预留扣除后的 `effective_free` 自动分级选型：`>= 8.5 GiB` 使用 CUDA `bf16`/`fp16`；`4.5–8.5 GiB` 使用 CUDA `nf4-llm-only`（仅 4-bit 量化 LLM，保留 `vision_model`/`mlp1`/`lm_head` 满精度，实测加载后 torch 已分配约 `3378.6 MiB`、推理峰值 `4273.2 MiB`）；`2.8–4.5 GiB` 使用 CUDA `nf4-full`（连同 MoonViT 视觉线性层一并 NF4 量化，仅保留 `mlp1`/`lm_head` 满精度，实测加载后 torch 已分配约 `2788.1 MiB`、推理峰值 `3682.7 MiB`）；`< 2.8 GiB` 或缺少 NF4 依赖时自动回退 `cpu / bf16`；支持通过 `quantize_vision`（`auto` / `never` / `always`）显式覆盖，但在 `auto` 双加载并发时优先确保不 OOM（RTX 3060 Laptop 6 GB 上与 SAM3 并发实测 `total_used=5448 MiB` 无 OOM，单跑试跑耗时由 CPU `bf16` 的 `216858 ms` 降至 `13797 ms`）。
 
 开发仍先 `conda activate amvision`；部署使用项目同目录 Python 或声明的同包独立运行时。代码、权重、tokenizer、运行依赖和许可证文件按固定版本登记；大资产不进 Git、默认运行不联网下载。具体 GPU 显存需求以目标图片和并发实测，不采用论文吞吐或单次示例作为本项目性能承诺。
 
