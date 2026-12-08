@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import gc
 import hashlib
-from io import BytesIO
+import importlib.machinery
+import importlib.util
 import json
-from pathlib import Path
+import logging
 import re
+import sys
+import types
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from io import BytesIO
+from pathlib import Path
 from time import perf_counter
-from typing import Callable
 
 from PIL import Image
 
@@ -34,14 +40,23 @@ from custom_nodes.locateanything_nodes.backend.parser import (
     parse_locateanything_output,
 )
 
+_LOGGER = logging.getLogger(__name__)
 
 LOCATEANYTHING_MODEL_FAMILY = "locateanything"
 LOCATEANYTHING_MODEL_SESSION_PAYLOAD_TYPE_ID = "locateanything-model-session.v1"
 DEFAULT_MODEL_ASSET_ID = "locateanything/default"
 DEFAULT_DEVICE = "auto"
 DEFAULT_PRECISION = "auto"
+DEFAULT_QUANTIZE_VISION = "auto"
 DEFAULT_DECODE_MODE = "hybrid"
-SUPPORTED_PRECISIONS = frozenset({"auto", "fp32", "fp16", "bf16"})
+DEFAULT_MAX_NEW_TOKENS = 256
+WARMUP_MAX_NEW_TOKENS = 32
+_MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO = int(8.5 * 1024**3)
+_MIN_CUDA_FREE_BYTES_FOR_NF4_LLM_ONLY = int(4.5 * 1024**3)
+_MIN_CUDA_FREE_BYTES_FOR_NF4_FULL = int(2.8 * 1024**3)
+_SIBLING_GPU_LOADER_RESERVE_BYTES = int(2.0 * 1024**3)
+SUPPORTED_PRECISIONS = frozenset({"auto", "fp32", "fp16", "bf16", "nf4"})
+SUPPORTED_QUANTIZE_VISION_MODES = frozenset({"auto", "never", "always"})
 SUPPORTED_DECODE_MODES = frozenset({"hybrid", "fast", "slow"})
 _CUDA_DEVICE_PATTERN = re.compile(r"^cuda:(0|[1-9][0-9]*)$")
 
@@ -103,10 +118,252 @@ def normalize_precision(value: object) -> str:
     normalized = str(value or DEFAULT_PRECISION).strip().lower() or DEFAULT_PRECISION
     if normalized not in SUPPORTED_PRECISIONS:
         raise InvalidRequestError(
-            "LocateAnything precision 仅支持 auto、fp32、fp16 或 bf16",
+            "LocateAnything precision 仅支持 auto、fp32、fp16、bf16 或 nf4",
             details={"precision": value},
         )
     return normalized
+
+
+def normalize_quantize_vision(value: object) -> str:
+    """规范化 4-bit 量化时视觉编码器的量化策略。"""
+
+    normalized = (
+        str(value or DEFAULT_QUANTIZE_VISION).strip().lower()
+        or DEFAULT_QUANTIZE_VISION
+    )
+    if normalized not in SUPPORTED_QUANTIZE_VISION_MODES:
+        raise InvalidRequestError(
+            "LocateAnything quantize_vision 仅支持 auto、never 或 always",
+            details={"quantize_vision": value},
+        )
+    return normalized
+
+
+@dataclass(frozen=True)
+class _LocateAnythingRuntimeSelection:
+    """描述经过设备与显存预算决策后的 LocateAnything 运行配置。"""
+
+    device_name: str
+    precision: str
+    compute_dtype_name: str
+    quantize_vision_layers: bool
+    quantization_mode: str
+
+
+def _is_bnb_4bit_runtime_available() -> tuple[bool, str | None]:
+    """检测当前 Python 运行时是否完整安装 bitsandbytes 与 accelerate 4-bit 依赖。"""
+
+    if (
+        importlib.util.find_spec("accelerate") is None
+        or importlib.util.find_spec("bitsandbytes") is None
+    ):
+        return False, "缺少 accelerate 或 bitsandbytes 包"
+    try:
+        from transformers.utils import (
+            is_accelerate_available,
+            is_bitsandbytes_available,
+        )
+    except (ImportError, AttributeError, RuntimeError, OSError) as exc:
+        return False, f"无法检测 transformers 量化后端: {exc}"
+    if not (is_accelerate_available() and is_bitsandbytes_available()):
+        return (
+            False,
+            "transformers 要求安装 accelerate>=1.1.0 与 bitsandbytes>=0.46.1",
+        )
+    return True, None
+
+
+def _resolve_device_and_precision(
+    *,
+    requested_device: str,
+    requested_precision: str,
+    quantize_vision: str,
+    cuda_available: bool,
+    cuda_free_bytes: int,
+    bf16_supported: bool,
+    bnb_available: bool,
+    sibling_loader_count: int = 1,
+) -> _LocateAnythingRuntimeSelection:
+    """按可用显存、可选量化依赖和同图并发 loader 数量决策运行设备与精度。"""
+
+    gpu_compute_dtype = "bf16" if bf16_supported else "fp16"
+    reserved_bytes = max(0, int(sibling_loader_count) - 1) * _SIBLING_GPU_LOADER_RESERVE_BYTES
+    effective_free = max(0, int(cuda_free_bytes) - reserved_bytes)
+
+    if requested_device == "cpu":
+        if requested_precision == "nf4":
+            raise InvalidRequestError(
+                "LocateAnything 4-bit (nf4) 量化需要 CUDA GPU",
+                details={
+                    "device": requested_device,
+                    "precision": requested_precision,
+                },
+            )
+        precision = "bf16" if requested_precision == "auto" else requested_precision
+        return _LocateAnythingRuntimeSelection(
+            device_name="cpu",
+            precision=precision,
+            compute_dtype_name=precision,
+            quantize_vision_layers=False,
+            quantization_mode="none",
+        )
+
+    if requested_device.startswith("cuda"):
+        if not cuda_available:
+            raise InvalidRequestError("当前机器未检测到 CUDA 设备")
+        device_name = requested_device
+        if requested_precision == "nf4":
+            if not bnb_available:
+                raise ServiceConfigurationError(
+                    "LocateAnything 4-bit (nf4) 量化需要安装 accelerate>=1.1.0 与 bitsandbytes>=0.46.1"
+                )
+            quantize_vision_layers = (
+                True
+                if quantize_vision == "always"
+                else (
+                    False
+                    if quantize_vision == "never"
+                    else effective_free < _MIN_CUDA_FREE_BYTES_FOR_NF4_LLM_ONLY
+                )
+            )
+            return _LocateAnythingRuntimeSelection(
+                device_name=device_name,
+                precision="nf4",
+                compute_dtype_name=gpu_compute_dtype,
+                quantize_vision_layers=quantize_vision_layers,
+                quantization_mode=(
+                    "nf4-full" if quantize_vision_layers else "nf4-llm-only"
+                ),
+            )
+        if requested_precision == "auto":
+            if effective_free >= _MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO:
+                return _LocateAnythingRuntimeSelection(
+                    device_name=device_name,
+                    precision=gpu_compute_dtype,
+                    compute_dtype_name=gpu_compute_dtype,
+                    quantize_vision_layers=False,
+                    quantization_mode="none",
+                )
+            if bnb_available:
+                quantize_vision_layers = (
+                    quantize_vision == "always"
+                    if effective_free >= _MIN_CUDA_FREE_BYTES_FOR_NF4_LLM_ONLY
+                    else quantize_vision != "never"
+                )
+                return _LocateAnythingRuntimeSelection(
+                    device_name=device_name,
+                    precision="nf4",
+                    compute_dtype_name=gpu_compute_dtype,
+                    quantize_vision_layers=quantize_vision_layers,
+                    quantization_mode=(
+                        "nf4-full" if quantize_vision_layers else "nf4-llm-only"
+                    ),
+                )
+            return _LocateAnythingRuntimeSelection(
+                device_name=device_name,
+                precision=gpu_compute_dtype,
+                compute_dtype_name=gpu_compute_dtype,
+                quantize_vision_layers=False,
+                quantization_mode="none",
+            )
+        return _LocateAnythingRuntimeSelection(
+            device_name=device_name,
+            precision=requested_precision,
+            compute_dtype_name=requested_precision,
+            quantize_vision_layers=False,
+            quantization_mode="none",
+        )
+
+    # requested_device == "auto"
+    if requested_precision == "nf4":
+        if not cuda_available:
+            raise InvalidRequestError(
+                "LocateAnything 4-bit (nf4) 量化需要 CUDA GPU",
+                details={
+                    "device": requested_device,
+                    "precision": requested_precision,
+                },
+            )
+        if not bnb_available:
+            raise ServiceConfigurationError(
+                "LocateAnything 4-bit (nf4) 量化需要安装 accelerate>=1.1.0 与 bitsandbytes>=0.46.1"
+            )
+        quantize_vision_layers = (
+            True
+            if quantize_vision == "always"
+            else (
+                False
+                if quantize_vision == "never"
+                else effective_free < _MIN_CUDA_FREE_BYTES_FOR_NF4_LLM_ONLY
+            )
+        )
+        return _LocateAnythingRuntimeSelection(
+            device_name="cuda:0",
+            precision="nf4",
+            compute_dtype_name=gpu_compute_dtype,
+            quantize_vision_layers=quantize_vision_layers,
+            quantization_mode="nf4-full" if quantize_vision_layers else "nf4-llm-only",
+        )
+
+    if requested_precision == "auto":
+        if cuda_available and effective_free >= _MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO:
+            return _LocateAnythingRuntimeSelection(
+                device_name="cuda:0",
+                precision=gpu_compute_dtype,
+                compute_dtype_name=gpu_compute_dtype,
+                quantize_vision_layers=False,
+                quantization_mode="none",
+            )
+        if (
+            cuda_available
+            and bnb_available
+            and effective_free >= _MIN_CUDA_FREE_BYTES_FOR_NF4_LLM_ONLY
+        ):
+            quantize_vision_layers = quantize_vision == "always"
+            return _LocateAnythingRuntimeSelection(
+                device_name="cuda:0",
+                precision="nf4",
+                compute_dtype_name=gpu_compute_dtype,
+                quantize_vision_layers=quantize_vision_layers,
+                quantization_mode=(
+                    "nf4-full" if quantize_vision_layers else "nf4-llm-only"
+                ),
+            )
+        if (
+            cuda_available
+            and bnb_available
+            and effective_free >= _MIN_CUDA_FREE_BYTES_FOR_NF4_FULL
+        ):
+            quantize_vision_layers = quantize_vision != "never"
+            return _LocateAnythingRuntimeSelection(
+                device_name="cuda:0",
+                precision="nf4",
+                compute_dtype_name=gpu_compute_dtype,
+                quantize_vision_layers=quantize_vision_layers,
+                quantization_mode=(
+                    "nf4-full" if quantize_vision_layers else "nf4-llm-only"
+                ),
+            )
+        return _LocateAnythingRuntimeSelection(
+            device_name="cpu",
+            precision="bf16",
+            compute_dtype_name="bf16",
+            quantize_vision_layers=False,
+            quantization_mode="none",
+        )
+
+    device_name = (
+        "cuda:0"
+        if cuda_available and effective_free >= _MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO
+        else "cpu"
+    )
+    return _LocateAnythingRuntimeSelection(
+        device_name=device_name,
+        precision=requested_precision,
+        compute_dtype_name=requested_precision,
+        quantize_vision_layers=False,
+        quantization_mode="none",
+    )
 
 
 def normalize_decode_mode(value: object) -> str:
@@ -226,6 +483,9 @@ class LocateAnythingWorkflowModelSession:
         infer_fn: Callable[[Image.Image, str], str] | None = None,
         model: object | None = None,
         processor: object | None = None,
+        tokenizer: object | None = None,
+        compute_dtype: object | None = None,
+        quantization_mode: str = "none",
         close_hook: Callable[[], None] | None = None,
     ) -> None:
         self.model_asset_id = model_asset_id
@@ -235,6 +495,9 @@ class LocateAnythingWorkflowModelSession:
         self._infer_fn = infer_fn
         self._model = model
         self._processor = processor
+        self._tokenizer = tokenizer
+        self._compute_dtype = compute_dtype
+        self.quantization_mode = quantization_mode
         self._close_hook = close_hook
         self.closed = False
 
@@ -245,6 +508,7 @@ class LocateAnythingWorkflowModelSession:
         prompt_items: tuple[LocateAnythingPromptItem, ...],
         min_box_area: float = 1.0,
         max_detections: int = 200,
+        max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
     ) -> tuple[tuple[LocateAnythingRegion, ...], dict[str, object]]:
         """执行单张图片的文本定位，并将 [0, 1000] 坐标还原为像素框。"""
 
@@ -257,7 +521,11 @@ class LocateAnythingWorkflowModelSession:
 
         query, _ = format_locateanything_query(prompt_items)
         started_at = perf_counter()
-        raw_answer = self._run_model_inference(rgb_image, query)
+        raw_answer = self._run_model_inference(
+            rgb_image,
+            query,
+            max_new_tokens=max_new_tokens,
+        )
         regions = parse_locateanything_output(
             raw_answer,
             image_width=image_width,
@@ -270,6 +538,7 @@ class LocateAnythingWorkflowModelSession:
             "model_asset_id": self.model_asset_id,
             "device": self.device_name,
             "precision": self.runtime_precision,
+            "quantization_mode": self.quantization_mode,
             "decode_mode": self.decode_mode,
             "query": query,
             "image_size": [image_width, image_height],
@@ -280,20 +549,105 @@ class LocateAnythingWorkflowModelSession:
         }
         return regions, summary
 
-    def _run_model_inference(self, image: Image.Image, query: str) -> str:
+    def _run_model_inference(
+        self,
+        image: Image.Image,
+        query: str,
+        *,
+        max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
+    ) -> str:
         """执行本地模型推理或测试注入推理回调；禁止访问 projectsrc 或外网下载。"""
 
         if self._infer_fn is not None:
             return str(self._infer_fn(image, query))
         if self._model is None or self._processor is None:
             raise ServiceConfigurationError("LocateAnything 本地推理权重尚未就绪")
+
+        tokenizer = self._tokenizer or getattr(self._processor, "tokenizer", self._processor)
+        if hasattr(self._processor, "py_apply_chat_template") and hasattr(
+            self._processor, "process_vision_info"
+        ):
+            import torch
+
+            prompt_text = (
+                f"Locate all the instances that matches the following description: {query}."
+            )
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "image": image},
+                        {"type": "text", "text": prompt_text},
+                    ],
+                }
+            ]
+            chat_text = self._processor.py_apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            images, videos = self._processor.process_vision_info(messages)
+            inputs = self._processor(
+                text=[chat_text],
+                images=images,
+                videos=videos,
+                return_tensors="pt",
+            )
+            # 4-bit Params4bit 参数底层为 uint8 存储，必须显式使用 compute_dtype 转换视觉输入，不能读取参数 dtype。
+            model_device = torch.device(self.device_name)
+            model_dtype = (
+                self._compute_dtype
+                if self._compute_dtype is not None
+                else torch.bfloat16
+            )
+            if self._compute_dtype is None and self.runtime_precision != "nf4":
+                params_fn = getattr(self._model, "parameters", None)
+                if callable(params_fn):
+                    first_param = next(params_fn(), None)
+                    if first_param is not None:
+                        model_device = first_param.device
+                        model_dtype = first_param.dtype
+
+            tensor_inputs: dict[str, object] = {}
+            for key, value in inputs.items():
+                if torch.is_tensor(value):
+                    moved = value.to(model_device)
+                    if key == "pixel_values":
+                        moved = moved.to(model_dtype)
+                    tensor_inputs[key] = moved
+                else:
+                    tensor_inputs[key] = value
+
+            # 使用 NVIDIA 官方默认采样参数（temperature=0.7, top_p=0.9, repetition_penalty=1.1），防止 greedy MTP 重复框死循环并确保生成 <|im_end|>。
+            with torch.no_grad():
+                response = self._model.generate(
+                    pixel_values=tensor_inputs["pixel_values"],
+                    input_ids=tensor_inputs["input_ids"],
+                    attention_mask=tensor_inputs["attention_mask"],
+                    image_grid_hws=tensor_inputs.get("image_grid_hws"),
+                    tokenizer=tokenizer,
+                    max_new_tokens=max_new_tokens,
+                    use_cache=True,
+                    generation_mode=self.decode_mode,
+                    temperature=0.7,
+                    do_sample=True,
+                    top_p=0.9,
+                    repetition_penalty=1.1,
+                    verbose=False,
+                )
+            raw_answer = response[0] if isinstance(response, tuple) else response
+            return str(raw_answer)
+
         prompt_text = f"Detect {query} in the image."
         inputs = self._processor(text=[prompt_text], images=[image], return_tensors="pt")
         to_fn = getattr(inputs, "to", None)
         if callable(to_fn) and self.device_name != "cpu":
             inputs = to_fn(self.device_name)
-        generated_ids = self._model.generate(**inputs, max_new_tokens=512, do_sample=False)
-        tokenizer = getattr(self._processor, "tokenizer", self._processor)
+        generated_ids = self._model.generate(
+            **inputs,
+            max_new_tokens=max_new_tokens,
+            do_sample=False,
+        )
         decode_fn = getattr(tokenizer, "batch_decode", None)
         if not callable(decode_fn):
             raise ServiceConfigurationError("LocateAnything processor 缺少 batch_decode 方法")
@@ -309,17 +663,89 @@ class LocateAnythingWorkflowModelSession:
         if self.closed:
             return
         self.closed = True
+        was_cuda = self.device_name.startswith("cuda")
         hook = self._close_hook
         self._close_hook = None
         self._infer_fn = None
         self._model = None
         self._processor = None
+        self._tokenizer = None
         if hook is not None:
             try:
                 hook()
-            except Exception:
-                pass
+            except (RuntimeError, OSError, ValueError, TypeError):
+                _LOGGER.debug("LocateAnything close_hook 执行异常", exc_info=True)
         gc.collect()
+        if was_cuda:
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except (RuntimeError, OSError):
+                _LOGGER.debug("释放 LocateAnything CUDA 缓存失败", exc_info=True)
+
+
+@contextmanager
+def _optional_dependency_stubs() -> Iterator[None]:
+    """为 checkpoint 自定义代码中的可选训练/数据依赖提供临时模块占位。"""
+
+    stub_specs: tuple[tuple[str, dict[str, object]], ...] = (
+        ("peft", {"LoraConfig": object, "get_peft_model": lambda model, _cfg: model}),
+        ("lmdb", {}),
+        ("decord", {}),
+    )
+    inserted: list[str] = []
+    try:
+        for name, attrs in stub_specs:
+            if name in sys.modules or importlib.util.find_spec(name) is not None:
+                continue
+            mod = types.ModuleType(name)
+            mod.__spec__ = importlib.machinery.ModuleSpec(name, loader=None)
+            for attr_name, attr_val in attrs.items():
+                setattr(mod, attr_name, attr_val)
+            sys.modules[name] = mod
+            inserted.append(name)
+        yield
+    finally:
+        for name in inserted:
+            sys.modules.pop(name, None)
+
+
+def _reinitialize_non_persistent_rope_buffers(
+    model: object,
+    *,
+    device: object,
+    dtype: object,
+) -> None:
+    """在 transformers 5.x meta 初始化后重建 Qwen2RotaryEmbedding 非持久化缓存。"""
+
+    import torch
+
+    modules_fn = getattr(model, "modules", None)
+    if not callable(modules_fn):
+        return
+    for module in modules_fn():
+        if (
+            hasattr(module, "inv_freq")
+            and hasattr(module, "_set_cos_sin_cache")
+            and hasattr(module, "base")
+            and hasattr(module, "dim")
+            and hasattr(module, "max_position_embeddings")
+        ):
+            inv_freq = 1.0 / (
+                module.base
+                ** (
+                    torch.arange(0, module.dim, 2, device=device, dtype=torch.float32)
+                    / module.dim
+                )
+            )
+            module.register_buffer("inv_freq", inv_freq, persistent=False)
+            module._set_cos_sin_cache(
+                seq_len=module.max_position_embeddings,
+                device=device,
+                dtype=dtype,
+            )
 
 
 def _load_local_transformers_components(
@@ -327,54 +753,197 @@ def _load_local_transformers_components(
     *,
     requested_device: str,
     requested_precision: str,
-) -> tuple[object, object, str, str]:
-    """严格以 local_files_only=True 从本地目录加载模型与处理器。"""
+    quantize_vision: str = DEFAULT_QUANTIZE_VISION,
+    sibling_loader_count: int = 1,
+) -> tuple[object, object, object, str, str, object, str]:
+    """严格以 local_files_only=True 从本地目录加载模型与处理器（含按显存分级 NF4 量化）。"""
 
     try:
         import torch
-        from transformers import AutoModelForCausalLM, AutoProcessor
+        from transformers import AutoConfig, AutoProcessor, AutoTokenizer
+        from transformers.cache_utils import DynamicCache
+        from transformers.dynamic_module_utils import get_class_from_dynamic_module
+        from transformers.modeling_utils import PreTrainedModel
     except Exception as exc:
         raise ServiceConfigurationError(
             "当前 Python 运行时缺少 LocateAnything 所需的 torch 或 transformers 依赖"
         ) from exc
 
-    if requested_device == "auto":
-        device_name = "cuda:0" if torch.cuda.is_available() else "cpu"
-    else:
-        if requested_device.startswith("cuda") and not torch.cuda.is_available():
-            raise InvalidRequestError("当前机器未检测到 CUDA 设备")
-        device_name = requested_device
+    class _CompatDynamicCache(DynamicCache):
+        """兼容 transformers 4.x legacy KV cache 元组读写协议的缓存适配器。"""
 
-    if requested_precision == "auto":
-        if device_name == "cpu":
-            torch_dtype = torch.float32
-            resolved_precision = "fp32"
-        elif torch.cuda.is_bf16_supported():
-            torch_dtype = torch.bfloat16
-            resolved_precision = "bf16"
-        else:
-            torch_dtype = torch.float16
-            resolved_precision = "fp16"
-    elif requested_precision == "bf16":
-        torch_dtype = torch.bfloat16
-        resolved_precision = "bf16"
-    elif requested_precision == "fp16":
-        torch_dtype = torch.float16
-        resolved_precision = "fp16"
-    else:
-        torch_dtype = torch.float32
-        resolved_precision = "fp32"
+        @classmethod
+        def from_legacy_cache(cls, past_key_values=None):
+            cache = cls()
+            if past_key_values is not None:
+                for layer_idx, (key_states, value_states) in enumerate(past_key_values):
+                    cache.update(key_states, value_states, layer_idx)
+            return cache
+
+        def to_legacy_cache(self):
+            if hasattr(self, "layers"):
+                return tuple((layer.keys, layer.values) for layer in self.layers)
+            return tuple(zip(self.key_cache, self.value_cache))
+
+    cuda_available = torch.cuda.is_available()
+    cuda_free_bytes = 0
+    bf16_supported = False
+    if cuda_available:
+        try:
+            cuda_index = 0
+            if requested_device.startswith("cuda:"):
+                cuda_index = int(requested_device.split(":", 1)[1])
+            cuda_free_bytes, _ = torch.cuda.mem_get_info(cuda_index)
+        except (RuntimeError, OSError, ValueError):
+            cuda_free_bytes = 0
+        try:
+            bf16_supported = bool(torch.cuda.is_bf16_supported())
+        except (RuntimeError, OSError):
+            bf16_supported = False
+    bnb_available, _ = _is_bnb_4bit_runtime_available()
+
+    selection = _resolve_device_and_precision(
+        requested_device=requested_device,
+        requested_precision=requested_precision,
+        quantize_vision=quantize_vision,
+        cuda_available=cuda_available,
+        cuda_free_bytes=cuda_free_bytes,
+        bf16_supported=bf16_supported,
+        bnb_available=bnb_available,
+        sibling_loader_count=sibling_loader_count,
+    )
+    dtype_map = {
+        "bf16": torch.bfloat16,
+        "fp16": torch.float16,
+        "fp32": torch.float32,
+    }
+    compute_dtype = dtype_map[selection.compute_dtype_name]
 
     model_path = str(variant.model_dir)
-    processor = AutoProcessor.from_pretrained(model_path, local_files_only=True)
-    model = AutoModelForCausalLM.from_pretrained(
-        model_path,
-        torch_dtype=torch_dtype,
-        local_files_only=True,
-    )
-    model.to(device_name)
+    with _optional_dependency_stubs():
+        tokenizer = AutoTokenizer.from_pretrained(
+            model_path,
+            trust_remote_code=True,
+            local_files_only=True,
+        )
+        processor = AutoProcessor.from_pretrained(
+            model_path,
+            trust_remote_code=True,
+            local_files_only=True,
+        )
+        cfg = AutoConfig.from_pretrained(
+            model_path,
+            trust_remote_code=True,
+            local_files_only=True,
+        )
+        # 在本地无 MagiAttention / FlashAttention2 环境下强制切换为标准 PyTorch SDPA。
+        cfg._attn_implementation = "sdpa"
+        cfg.text_config._attn_implementation = "sdpa"
+        cfg.vision_config._attn_implementation = "sdpa"
+        if not hasattr(cfg.text_config, "rope_theta"):
+            rope_params = getattr(cfg.text_config, "rope_parameters", None) or {}
+            cfg.text_config.rope_theta = rope_params.get("rope_theta", 1000000.0)
+
+        model_cls = get_class_from_dynamic_module(
+            "modeling_locateanything.LocateAnythingForConditionalGeneration",
+            model_path,
+            local_files_only=True,
+        )
+        model_mod = sys.modules[model_cls.__module__]
+        qwen2_mod = sys.modules[model_mod.Qwen2ForCausalLM.__module__]
+
+        def _compat_check_attn(self, attn_implementation, is_init_check=False, **kwargs):
+            if attn_implementation == "magi":
+                return "magi"
+            return PreTrainedModel._check_and_adjust_attn_implementation(
+                self,
+                attn_implementation,
+                is_init_check=is_init_check,
+                **kwargs,
+            )
+
+        model_mod.LocateAnythingPreTrainedModel._check_and_adjust_attn_implementation = (
+            _compat_check_attn
+        )
+        qwen2_mod.Qwen2PreTrainedModel._check_and_adjust_attn_implementation = (
+            _compat_check_attn
+        )
+        if not hasattr(qwen2_mod.DynamicCache, "to_legacy_cache"):
+            qwen2_mod.DynamicCache = _CompatDynamicCache
+        if isinstance(getattr(qwen2_mod.Qwen2ForCausalLM, "_tied_weights_keys", None), list):
+            qwen2_mod.Qwen2ForCausalLM._tied_weights_keys = {
+                "lm_head.weight": "model.embed_tokens.weight"
+            }
+        if not hasattr(model_cls, "all_tied_weights_keys"):
+            model_cls.all_tied_weights_keys = {
+                "language_model.lm_head.weight": "language_model.model.embed_tokens.weight"
+            }
+        if getattr(model_cls, "_tp_plan", None) is None:
+            model_cls._tp_plan = {}
+        if getattr(model_cls, "_ep_plan", None) is None:
+            model_cls._ep_plan = {}
+
+        if selection.precision == "nf4":
+            from transformers import BitsAndBytesConfig
+
+            skip_modules = (
+                ["mlp1", "lm_head"]
+                if selection.quantize_vision_layers
+                else ["vision_model", "mlp1", "lm_head"]
+            )
+            bnb_config = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_use_double_quant=True,
+                bnb_4bit_compute_dtype=compute_dtype,
+                llm_int8_skip_modules=skip_modules,
+            )
+            # bitsandbytes 量化模型不可再调用 .to()，必须通过 device_map 在加载时直接落卡。
+            model = model_cls.from_pretrained(
+                model_path,
+                config=cfg,
+                quantization_config=bnb_config,
+                device_map={"": selection.device_name},
+                local_files_only=True,
+            )
+        else:
+            try:
+                model = model_cls.from_pretrained(
+                    model_path,
+                    config=cfg,
+                    dtype=compute_dtype,
+                    local_files_only=True,
+                )
+            except TypeError:
+                model = model_cls.from_pretrained(
+                    model_path,
+                    config=cfg,
+                    torch_dtype=compute_dtype,
+                    local_files_only=True,
+                )
+            if selection.device_name != "cpu":
+                model.to(selection.device_name)
+
     model.eval()
-    return model, processor, device_name, resolved_precision
+    target_device = (
+        torch.device(selection.device_name)
+        if selection.precision == "nf4"
+        else next(model.parameters()).device
+    )
+    _reinitialize_non_persistent_rope_buffers(
+        model,
+        device=target_device,
+        dtype=compute_dtype,
+    )
+    return (
+        model,
+        processor,
+        tokenizer,
+        selection.device_name,
+        selection.precision,
+        compute_dtype,
+        selection.quantization_mode,
+    )
 
 
 def _build_warmup_png_bytes() -> bytes:
@@ -411,7 +980,6 @@ class LocateAnythingWorkflowModelSessionProvider:
     ) -> WorkflowModelSessionLoadResult:
         """解析本地资产并构造 LocateAnything 模型会话。"""
 
-        del runtime_context
         for node_type_id in consumer_node_type_ids:
             if node_type_id != "custom.locateanything.text-locate":
                 raise ServiceConfigurationError(
@@ -425,7 +993,22 @@ class LocateAnythingWorkflowModelSessionProvider:
         requested_precision = normalize_precision(
             loader_node.parameters.get("precision")
         )
+        quantize_vision = normalize_quantize_vision(
+            loader_node.parameters.get("quantize_vision")
+        )
         decode_mode = normalize_decode_mode(loader_node.parameters.get("decode_mode"))
+        sibling_loader_count = 1
+        require_manager = getattr(
+            runtime_context, "require_workflow_model_session_manager", None
+        )
+        if callable(require_manager):
+            try:
+                manager = require_manager()
+                get_count = getattr(manager, "get_preparing_loader_count", None)
+                if callable(get_count):
+                    sibling_loader_count = max(1, int(get_count()))
+            except (RuntimeError, ValueError, TypeError):
+                sibling_loader_count = 1
         started_at = perf_counter()
 
         if self._infer_factory is not None:
@@ -452,12 +1035,20 @@ class LocateAnythingWorkflowModelSessionProvider:
                 model_asset_id=model_asset_id,
                 pretrained_root=self._pretrained_root,
             )
-            model, processor, device_name, resolved_precision = (
-                _load_local_transformers_components(
-                    variant,
-                    requested_device=requested_device,
-                    requested_precision=requested_precision,
-                )
+            (
+                model,
+                processor,
+                tokenizer,
+                device_name,
+                resolved_precision,
+                compute_dtype,
+                quantization_mode,
+            ) = _load_local_transformers_components(
+                variant,
+                requested_device=requested_device,
+                requested_precision=requested_precision,
+                quantize_vision=quantize_vision,
+                sibling_loader_count=sibling_loader_count,
             )
             session = LocateAnythingWorkflowModelSession(
                 model_asset_id=variant.model_asset_id,
@@ -466,6 +1057,9 @@ class LocateAnythingWorkflowModelSessionProvider:
                 decode_mode=decode_mode,
                 model=model,
                 processor=processor,
+                tokenizer=tokenizer,
+                compute_dtype=compute_dtype,
+                quantization_mode=quantization_mode,
             )
 
         return WorkflowModelSessionLoadResult(
@@ -481,6 +1075,8 @@ class LocateAnythingWorkflowModelSessionProvider:
             metadata={
                 "architecture_id": variant.architecture_id,
                 "decode_mode": decode_mode,
+                "quantization_mode": session.quantization_mode,
+                "sibling_loader_count": sibling_loader_count,
                 "load_total_ms": round((perf_counter() - started_at) * 1000.0, 3),
             },
         )
@@ -505,6 +1101,7 @@ class LocateAnythingWorkflowModelSessionProvider:
                     display_name="object",
                 ),
             ),
+            max_new_tokens=WARMUP_MAX_NEW_TOKENS,
         )
         return {
             "warmup_regions_count": len(regions),

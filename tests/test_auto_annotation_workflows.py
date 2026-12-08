@@ -227,6 +227,11 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
 
     def handle_invoke(runtime_id, request):
         assert runtime_id == "wf-rt-ready"
+        assert request.input_bindings["prompts"] == {
+            "text": "metal bolt",
+            "media_type": "text/plain",
+            "charset": "utf-8",
+        }
         img_ref = request.input_bindings["image"]
         with Image.open(storage.resolve(img_ref["object_key"])) as im:
             width, height = im.size
@@ -477,3 +482,127 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
             json={"request_id": "wf-stale-retry", "scope": "failed"},
         )
         assert stale_retry.status_code == 409
+
+
+def test_encode_workflow_text_input_binding_covers_supported_payload_types() -> None:
+    """验证表单文本按 Workflow 契约类型封装，且对已封装字典保持幂等。"""
+    from backend.service.application.auto_annotation_workflows import (
+        encode_workflow_text_input_binding,
+    )
+
+    assert encode_workflow_text_input_binding("metal part, circle", "text.v1") == {
+        "text": "metal part, circle",
+        "media_type": "text/plain",
+        "charset": "utf-8",
+    }
+    assert encode_workflow_text_input_binding("metal part", "value.v1") == {
+        "value": "metal part"
+    }
+    assert encode_workflow_text_input_binding("metal part, circle", "text-prompts.v1") == {
+        "items": [
+            {"prompt_id": "prompt-1", "text": "metal part", "display_name": "metal part"},
+            {"prompt_id": "prompt-2", "text": "circle", "display_name": "circle"},
+        ]
+    }
+    already_wrapped = {"text": "kept", "media_type": "text/plain", "charset": "utf-8"}
+    assert encode_workflow_text_input_binding(already_wrapped, "text.v1") is already_wrapped
+
+
+def test_workflow_auto_annotation_client_propagates_error_code_and_timeout(tmp_path) -> None:
+    """验证 QueueBackedWorkflowAutoAnnotationClient 透传业务错误码及超时状态而不触发 TypeError。"""
+    import pytest
+
+    from backend.service.application.auto_annotation_workflows import (
+        WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX,
+        QueueBackedWorkflowAutoAnnotationClient,
+    )
+    from backend.service.application.errors import ServiceError
+
+    _, storage, queue = create_test_runtime(tmp_path, database_name="wf-client-err.db")
+    client = QueueBackedWorkflowAutoAnnotationClient(
+        queue_backend=queue,
+        dataset_storage=storage,
+        request_timeout_seconds=0.05,
+        response_poll_interval_seconds=0.01,
+    )
+
+    # 1. 超时分支：应返回 504 ServiceError(code="workflow_auto_annotation_timeout")
+    with pytest.raises(ServiceError) as timeout_exc:
+        client.execute_workflow(
+            workflow_runtime_id="wf-rt-1",
+            project_id="project-1",
+            input_bindings={},
+            image_input_binding="image",
+            image_key="dummy.png",
+            image_width=32,
+            image_height=32,
+            output_binding="regions",
+            expected_app_version_id=None,
+            expected_runtime_generation=None,
+            created_by="tester",
+            owner_id="svc-timeout",
+        )
+    assert timeout_exc.value.code == "workflow_auto_annotation_timeout"
+    assert timeout_exc.value.status_code == 504
+
+    # 2. 下游 409/busy 错误透传：应保留 workflow_runtime_busy 以支持 worker 重试
+    req_msg = queue.claim_next(
+        queue_name=f"{WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX}-svc-busy",
+        worker_id="fake-dispatcher",
+    )
+    if req_msg is not None:
+        queue.complete(req_msg, metadata={})
+
+    client_busy = QueueBackedWorkflowAutoAnnotationClient(
+        queue_backend=queue,
+        dataset_storage=storage,
+        request_timeout_seconds=2.0,
+        response_poll_interval_seconds=0.01,
+    )
+    from threading import Thread
+
+    def respond_busy() -> None:
+        from time import sleep
+
+        for _ in range(100):
+            msg = queue.claim_next(
+                queue_name=f"{WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX}-svc-busy",
+                worker_id="fake-dispatcher",
+            )
+            if msg is not None:
+                queue.enqueue(
+                    queue_name=str(msg.payload["response_queue_name"]),
+                    payload={
+                        "request_id": msg.payload["request_id"],
+                        "ok": False,
+                        "error": {
+                            "error_code": "workflow_runtime_busy",
+                            "error_message": "Workflow runtime 繁忙",
+                            "status_code": 409,
+                        },
+                    },
+                )
+                queue.complete(msg, metadata={})
+                return
+            sleep(0.01)
+
+    responder = Thread(target=respond_busy, daemon=True)
+    responder.start()
+    with pytest.raises(ServiceError) as busy_exc:
+        client_busy.execute_workflow(
+            workflow_runtime_id="wf-rt-1",
+            project_id="project-1",
+            input_bindings={},
+            image_input_binding="image",
+            image_key="dummy.png",
+            image_width=32,
+            image_height=32,
+            output_binding="regions",
+            expected_app_version_id=None,
+            expected_runtime_generation=None,
+            created_by="tester",
+            owner_id="svc-busy",
+        )
+    responder.join(timeout=2.0)
+    assert busy_exc.value.code == "workflow_runtime_busy"
+    assert busy_exc.value.status_code == 409

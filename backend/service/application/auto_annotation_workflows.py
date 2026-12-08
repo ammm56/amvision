@@ -9,6 +9,7 @@ import json
 import logging
 from math import isfinite
 from pathlib import Path
+import re
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 from typing import Protocol
@@ -24,7 +25,6 @@ from backend.service.application.annotations_rle import uncompress_rle
 from backend.service.application.error_serialization import serialize_error
 from backend.service.application.errors import (
     InvalidRequestError,
-    OperationTimeoutError,
     ResourceConflictError,
     ResourceNotFoundError,
     ServiceError,
@@ -47,6 +47,37 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX = "workflow-auto-annotation-gateway"
 WORKFLOW_AUTO_ANNOTATION_RESPONSE_QUEUE_PREFIX = "workflow-auto-annotation-response"
 _LOGGER = logging.getLogger(__name__)
+_TEXT_PROMPT_SPLIT_PATTERN = re.compile(r"</c>|[,;\r\n]+")
+
+
+def encode_workflow_text_input_binding(
+    value: object, payload_type_id: str | None = None
+) -> object:
+    """将表单文本输入按 Workflow 应用公开契约封装为对应 payload 结构。"""
+    if not isinstance(value, str):
+        return value
+    payload_type = (payload_type_id or "text.v1").strip()
+    if payload_type == "text.v1":
+        return {"text": value, "media_type": "text/plain", "charset": "utf-8"}
+    if payload_type == "value.v1":
+        return {"value": value}
+    if payload_type == "text-prompts.v1":
+        terms = [
+            term.strip()
+            for term in _TEXT_PROMPT_SPLIT_PATTERN.split(value)
+            if term and term.strip()
+        ]
+        if not terms and value.strip():
+            terms = [value.strip()]
+        return {
+            "items": [
+                {"prompt_id": f"prompt-{idx}", "text": term, "display_name": term}
+                for idx, term in enumerate(terms, start=1)
+            ]
+        }
+    if payload_type.startswith("text"):
+        return {"text": value, "media_type": "text/plain", "charset": "utf-8"}
+    return value
 
 
 def _encode_mask_png_to_rle(png_bytes: bytes, *, expected_size: tuple[int, int]) -> dict[str, object]:
@@ -266,7 +297,17 @@ class WorkflowAutoAnnotationGatewayDispatcher:
         image_width = int(payload["image_width"])
         image_height = int(payload["image_height"])
         created_by = str(payload["created_by"])
-        input_bindings = dict(payload.get("input_bindings") or {})
+        raw_input_bindings = dict(payload.get("input_bindings") or {})
+        raw_input_types = dict(payload.get("input_payload_types") or {})
+        input_bindings = {
+            key: encode_workflow_text_input_binding(
+                value,
+                str(raw_input_types.get(key) or "text.v1")
+                if isinstance(value, str)
+                else None,
+            )
+            for key, value in raw_input_bindings.items()
+        }
 
         # 将样本图打包为当前 Project 受管前缀下的不可变存储对象并附带清理项。
         path = self.dataset_storage.resolve(image_key)
@@ -319,7 +360,7 @@ class QueueBackedWorkflowAutoAnnotationClient:
 
     queue_backend: QueueBackend
     dataset_storage: LocalDatasetStorage
-    request_timeout_seconds: float = 120.0
+    request_timeout_seconds: float = 300.0
     response_poll_interval_seconds: float = 0.05
     client_id: str = "workflow-auto-annotation-client"
 
@@ -379,16 +420,11 @@ class QueueBackedWorkflowAutoAnnotationClient:
             code = str(err.get("error_code") or err.get("code") or "workflow_auto_annotation_error")
             message = str(err.get("error_message") or err.get("message") or "Workflow 应用执行失败")
             status_code = int(err.get("status_code") or 500)
-            if status_code == 409:
-                raise ResourceConflictError(message, code=code)
-            if status_code == 404:
-                raise ResourceNotFoundError(message, code=code)
-            if status_code in (400, 422):
-                raise InvalidRequestError(message, code=code)
             raise ServiceError(message, code=code, status_code=status_code)
-        raise OperationTimeoutError(
+        raise ServiceError(
             "Workflow 自动标注调用超时",
             code="workflow_auto_annotation_timeout",
+            status_code=504,
         )
 
 

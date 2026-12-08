@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
+import logging
 import re
-from typing import Iterable
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+_LOGGER = logging.getLogger(__name__)
 
 
-_REF_BOX_PATTERN = re.compile(
-    r"<ref>(?P<label>.*?)</ref>\s*<box><(?P<x1>-?\d+(?:\.\d+)?)><(?P<y1>-?\d+(?:\.\d+)?)><(?P<x2>-?\d+(?:\.\d+)?)><(?P<y2>-?\d+(?:\.\d+)?)></box>",
-    re.DOTALL,
+_TOKEN_PATTERN = re.compile(
+    r"<ref>(?P<label>.*?)</ref>"
+    r"|<box>\s*none\s*</box>"
+    r"|<box><(?P<x1>-?\d+(?:\.\d+)?)><(?P<y1>-?\d+(?:\.\d+)?)><(?P<x2>-?\d+(?:\.\d+)?)><(?P<y2>-?\d+(?:\.\d+)?)></box>",
+    re.DOTALL | re.IGNORECASE,
 )
-_BARE_BOX_PATTERN = re.compile(
-    r"<box><(?P<x1>-?\d+(?:\.\d+)?)><(?P<y1>-?\d+(?:\.\d+)?)><(?P<x2>-?\d+(?:\.\d+)?)><(?P<y2>-?\d+(?:\.\d+)?)></box>",
-)
-_NO_OBJECT_TOKEN = "<box>none</box>"
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,8 @@ def _resolve_prompt_match(
 
     ordered_positives = [item for item in prompt_items if not item.negative]
     if raw_label:
-        matched = lookup.get(raw_label.strip().lower())
+        normalized_raw = raw_label.strip().lower()
+        matched = lookup.get(normalized_raw)
         if matched is not None:
             class_id = next(
                 (
@@ -136,6 +138,22 @@ def _resolve_prompt_match(
                 0,
             )
             return class_id, matched
+        if normalized_raw:
+            # 当模型拆词输出标签（例如 <ref>orange</ref> 对应提示 "orange circle"）且唯一命中时直接映射。
+            partial_matches: list[tuple[int, LocateAnythingPromptItem]] = []
+            for idx, item in enumerate(ordered_positives):
+                candidates = (
+                    item.text.strip().lower(),
+                    item.display_name.strip().lower(),
+                )
+                if any(
+                    normalized_raw in cand or cand in normalized_raw
+                    for cand in candidates
+                    if cand
+                ):
+                    partial_matches.append((idx, item))
+            if len(partial_matches) == 1:
+                return partial_matches[0]
     fallback = ordered_positives[0]
     if raw_label and raw_label.strip():
         return 0, LocateAnythingPromptItem(
@@ -151,10 +169,10 @@ def _extract_raw_entries(answer: str) -> list[tuple[str | None, tuple[float, flo
     """从文本标记或结构化 JSON 中提取原始 [0, 1000] 边界框列表。"""
 
     text = answer.strip()
-    if not text or _NO_OBJECT_TOKEN in text.lower():
+    if not text:
         return []
 
-    if text.startswith("{") or text.startswith("["):
+    if text.startswith(("{", "[")):
         try:
             parsed = json.loads(text)
             rows = parsed.get("items") if isinstance(parsed, dict) else parsed
@@ -173,34 +191,25 @@ def _extract_raw_entries(answer: str) -> list[tuple[str | None, tuple[float, flo
                             )
                         )
                 return extracted
-        except Exception:
-            pass
+        except (ValueError, TypeError):
+            _LOGGER.debug("LocateAnything JSON 输出解析失败，回退至标签扫描")
 
+    # 顺序扫描 <ref>、<box>none</box> 与 <box><x1><y1><x2><y2></box>，保留同类别连续多框且仅跳过空框标记。
     entries: list[tuple[str | None, tuple[float, float, float, float]]] = []
-    consumed_spans: list[tuple[int, int]] = []
-    for match in _REF_BOX_PATTERN.finditer(text):
-        consumed_spans.append(match.span())
-        label = match.group("label").strip() or None
-        entries.append(
-            (
-                label,
-                (
-                    float(match.group("x1")),
-                    float(match.group("y1")),
-                    float(match.group("x2")),
-                    float(match.group("y2")),
-                ),
-            )
-        )
-    for match in _BARE_BOX_PATTERN.finditer(text):
-        start, end = match.span()
-        if any(s <= start and end <= e for s, e in consumed_spans):
+    current_label: str | None = None
+    for match in _TOKEN_PATTERN.finditer(text):
+        label_group = match.group("label")
+        if label_group is not None:
+            current_label = label_group.strip() or None
+            continue
+        x1 = match.group("x1")
+        if x1 is None:
             continue
         entries.append(
             (
-                None,
+                current_label,
                 (
-                    float(match.group("x1")),
+                    float(x1),
                     float(match.group("y1")),
                     float(match.group("x2")),
                     float(match.group("y2")),
@@ -248,6 +257,13 @@ def parse_locateanything_output(
         class_id, matched = _resolve_prompt_match(
             raw_label, prompt_items=prompt_items, lookup=lookup
         )
+        candidate_box = (px1, py1, px2, py2)
+        if any(
+            existing.class_id == class_id
+            and _bbox_iou_xyxy(existing.bbox_xyxy, candidate_box) >= 0.90
+            for existing in regions
+        ):
+            continue
         index = len(regions) + 1
         polygon = (
             (px1, py1),
@@ -261,12 +277,31 @@ def parse_locateanything_output(
                 prompt_id=matched.prompt_id,
                 class_id=class_id,
                 class_name=matched.display_name,
-                bbox_xyxy=(px1, py1, px2, py2),
+                bbox_xyxy=candidate_box,
                 polygon_xy=polygon,
-                area=max(1, int(round(area))),
+                area=max(1, round(area)),
                 score=None,
             )
         )
         if len(regions) >= int(max_detections):
             break
     return tuple(regions)
+
+
+def _bbox_iou_xyxy(
+    box_a: tuple[float, float, float, float],
+    box_b: tuple[float, float, float, float],
+) -> float:
+    """计算两个 [x1, y1, x2, y2] 像素边界框的 IoU，用于同类近似重框去重。"""
+
+    ix1 = max(box_a[0], box_b[0])
+    iy1 = max(box_a[1], box_b[1])
+    ix2 = min(box_a[2], box_b[2])
+    iy2 = min(box_a[3], box_b[3])
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, box_a[2] - box_a[0]) * max(0.0, box_a[3] - box_a[1])
+    area_b = max(0.0, box_b[2] - box_b[0]) * max(0.0, box_b[3] - box_b[1])
+    union = area_a + area_b - inter
+    return inter / union if union > 0.0 else 0.0

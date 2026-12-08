@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
-from contextlib import contextmanager
 import gc
-from io import BytesIO
 import json
-from pathlib import Path
 import threading
 import tracemalloc
+from collections.abc import Iterator
+from contextlib import contextmanager
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-import pytest
 
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
@@ -228,6 +228,53 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
     assert parsed[1].bbox_xyxy == (600.0, 200.0, 900.0, 600.0)
     assert parsed[1].score is None
 
+    # 同类连续多框继承、局部 <box>none</box> 混杂与唯一子串标签匹配。
+    multi_prompts = (
+        LocateAnythingPromptItem(prompt_id="rectangle", text="rectangle", display_name="rectangle"),
+        LocateAnythingPromptItem(
+            prompt_id="orange circle",
+            text="orange circle",
+            display_name="orange circle",
+        ),
+    )
+    multi_mixed = (
+        "<ref>rectangle</ref><box>none</box>"
+        "<ref>orange</ref>"
+        "<box><100><100><200><300></box>"
+        "<box><500><200><700><600></box>"
+    )
+    multi_parsed = parse_locateanything_output(
+        multi_mixed,
+        image_width=1000,
+        image_height=1000,
+        prompt_items=multi_prompts,
+    )
+    assert len(multi_parsed) == 2
+    assert multi_parsed[0].class_id == 1
+    assert multi_parsed[0].class_name == "orange circle"
+    assert multi_parsed[0].bbox_xyxy == (100.0, 100.0, 200.0, 300.0)
+    assert multi_parsed[1].class_id == 1
+    assert multi_parsed[1].class_name == "orange circle"
+    assert multi_parsed[1].bbox_xyxy == (500.0, 200.0, 700.0, 600.0)
+
+    # 同类近似重叠框去重（例如 <ref>orange</ref> 与 <ref>circle</ref> 命中同一目标）但保留同处异类框或分离同类框。
+    dedup_raw = (
+        "<ref>orange</ref><box><617><362><853><678></box>"
+        "<ref>circle</ref><box><618><364><852><680></box>"
+        "<ref>orange circle</ref><box><100><100><200><200></box>"
+    )
+    dedup_parsed = parse_locateanything_output(
+        dedup_raw,
+        image_width=1000,
+        image_height=1000,
+        prompt_items=multi_prompts,
+    )
+    assert len(dedup_parsed) == 2
+    assert dedup_parsed[0].class_id == 1
+    assert dedup_parsed[0].bbox_xyxy == (617.0, 362.0, 853.0, 678.0)
+    assert dedup_parsed[1].class_id == 1
+    assert dedup_parsed[1].bbox_xyxy == (100.0, 100.0, 200.0, 200.0)
+
     # 端到端连接 text-to-prompts -> text-locate -> normalize_workflow_candidates 与 regions-to-prompts。
     text_out = handle_text_to_prompts(
         WorkflowNodeExecutionRequest(
@@ -345,6 +392,7 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
     "template_name",
     [
         "annotation_sam3_text_segment",
+        "annotation_sam3_interactive_assist",
         "annotation_locateanything_text_locate",
         "annotation_locateanything_sam3_pipeline",
     ],
@@ -352,7 +400,7 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
 def test_annotation_workflow_app_templates_validate_against_catalog(
     template_name: str,
 ) -> None:
-    """验证 3 组可复用 SAM3 / LocateAnything 模板与 FlowApplication 均合法。"""
+    """验证 4 组可复用 SAM3 / LocateAnything 模板与 FlowApplication 均合法。"""
 
     loader = LocalNodePackLoader(_CUSTOM_NODES_ROOT)
     loader.refresh()
@@ -706,3 +754,171 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
             assert after_stop.status_code in (400, 409)
     finally:
         session_factory.engine.dispose()
+
+
+def test_locateanything_vram_tiering_and_nf4_selection() -> None:
+    """验证 LocateAnything 四级显存自动选型、quantize_vision 覆盖与双 loader 显存防竞争。"""
+
+    from backend.service.application.errors import (
+        InvalidRequestError,
+        ServiceConfigurationError,
+    )
+    from custom_nodes.locateanything_nodes.backend.runtime.workflow_session import (
+        _resolve_device_and_precision,
+        normalize_precision,
+        normalize_quantize_vision,
+    )
+
+    assert normalize_precision("nf4") == "nf4"
+    assert normalize_quantize_vision("never") == "never"
+    assert normalize_quantize_vision("always") == "always"
+
+    gib = 1024**3
+
+    # 档位 1：free >= 8.5 GiB -> 全精度 CUDA bf16/fp16，不量化。
+    s1 = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=9 * gib,
+        bf16_supported=True,
+        bnb_available=True,
+    )
+    assert (s1.device_name, s1.precision, s1.quantization_mode) == ("cuda:0", "bf16", "none")
+
+    # 档位 2：4.5 <= free < 8.5 GiB（例如 8 GB 显卡）-> NF4 仅量化 LLM，保留 MoonViT 满精度。
+    s2 = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=int(5.2 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+    )
+    assert (s2.device_name, s2.precision, s2.quantize_vision_layers, s2.quantization_mode) == (
+        "cuda:0",
+        "nf4",
+        False,
+        "nf4-llm-only",
+    )
+
+    # 档位 3：2.8 <= free < 4.5 GiB（例如 6 GB 笔记本开桌面/浏览器）-> NF4 全线性量化（含 MoonViT）。
+    s3 = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=int(3.3 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+    )
+    assert (s3.device_name, s3.precision, s3.quantize_vision_layers, s3.quantization_mode) == (
+        "cuda:0",
+        "nf4",
+        True,
+        "nf4-full",
+    )
+
+    # quantize_vision 覆盖行为。
+    s2_always = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="always",
+        cuda_available=True,
+        cuda_free_bytes=int(5.2 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+    )
+    assert s2_always.quantization_mode == "nf4-full"
+
+    s3_never = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="never",
+        cuda_available=True,
+        cuda_free_bytes=int(3.3 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+    )
+    assert s3_never.quantization_mode == "nf4-llm-only"
+
+    # 档位 4：显存不足或缺少 bitsandbytes 时回退 cpu / bf16。
+    s4_low_vram = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=int(2.2 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+    )
+    assert (s4_low_vram.device_name, s4_low_vram.precision, s4_low_vram.quantization_mode) == (
+        "cpu",
+        "bf16",
+        "none",
+    )
+
+    s4_no_bnb = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=int(5.0 * gib),
+        bf16_supported=True,
+        bnb_available=False,
+    )
+    assert (s4_no_bnb.device_name, s4_no_bnb.precision) == ("cpu", "bf16")
+
+    # 双 loader 并发预留 2.0 GiB：6 GB 场景自动让位给 SAM3，8 GB 场景双模型同卡加速。
+    s_dual_6g = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=int(4.5 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+        sibling_loader_count=2,
+    )
+    assert (s_dual_6g.device_name, s_dual_6g.precision) == ("cpu", "bf16")
+
+    s_dual_8g = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=int(7.0 * gib),
+        bf16_supported=True,
+        bnb_available=True,
+        sibling_loader_count=2,
+    )
+    assert (s_dual_8g.device_name, s_dual_8g.precision, s_dual_8g.quantization_mode) == (
+        "cuda:0",
+        "nf4",
+        "nf4-llm-only",
+    )
+
+    # 显式 nf4 校验拦截。
+    with pytest.raises(InvalidRequestError, match="CUDA GPU"):
+        _resolve_device_and_precision(
+            requested_device="cpu",
+            requested_precision="nf4",
+            quantize_vision="auto",
+            cuda_available=True,
+            cuda_free_bytes=5 * gib,
+            bf16_supported=True,
+            bnb_available=True,
+        )
+
+    with pytest.raises(ServiceConfigurationError, match="bitsandbytes"):
+        _resolve_device_and_precision(
+            requested_device="cuda:0",
+            requested_precision="nf4",
+            quantize_vision="auto",
+            cuda_available=True,
+            cuda_free_bytes=5 * gib,
+            bf16_supported=True,
+            bnb_available=False,
+        )

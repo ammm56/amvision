@@ -1,0 +1,74 @@
+{
+  "format_id": "amvision.workflow-graph-template.v1",
+  "template_id": "annotation-sam3-interactive-assist-template",
+  "template_version": "1.0.0",
+  "display_name": "SAM3 Interactive Point/Box Assist (Annotation)",
+  "description": "面向标注编辑器交互式辅助的 SAM3 点选/框选分割模板：接收原图与 prompt-regions.v1 视觉提示，调用 SAM3 Interactive Segment 输出精确掩膜与多边形区域 regions.v1。",
+  "nodes": [
+    {
+      "node_id": "input_image",
+      "node_type_id": "core.io.template-input.image",
+      "parameters": {}
+    },
+    {
+      "node_id": "load_sam3",
+      "node_type_id": "custom.sam3.load-checkpoint",
+      "parameters": {
+        "model_asset_id": "sam3/default",
+        "device": "auto",
+        "precision": "auto"
+      }
+    },
+    {
+      "node_id": "interactive_segment",
+      "node_type_id": "custom.sam3.interactive-segment",
+      "parameters": {
+        "mask_threshold": 0.0,
+        "stability_offset": 0.05,
+        "polygon_simplify_ratio": 0.002,
+        "refine_iterations": 2
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-sam3-model",
+      "source_node_id": "load_sam3",
+      "source_port": "model",
+      "target_node_id": "interactive_segment",
+      "target_port": "model"
+    },
+    {
+      "edge_id": "edge-sam3-image",
+      "source_node_id": "input_image",
+      "source_port": "image",
+      "target_node_id": "interactive_segment",
+      "target_port": "image"
+    }
+  ],
+  "template_inputs": [
+    {
+      "input_id": "image",
+      "display_name": "Input Image",
+      "payload_type_id": "image-ref.v1",
+      "target_node_id": "input_image",
+      "target_port": "payload"
+    },
+    {
+      "input_id": "prompts",
+      "display_name": "Visual Prompts",
+      "payload_type_id": "prompt-regions.v1",
+      "target_node_id": "interactive_segment",
+      "target_port": "prompts"
+    }
+  ],
+  "template_outputs": [
+    {
+      "output_id": "regions",
+      "display_name": "Segmented Regions",
+      "payload_type_id": "regions.v1",
+      "source_node_id": "interactive_segment",
+      "source_port": "regions"
+    }
+  ]
+}

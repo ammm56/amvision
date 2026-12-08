@@ -80,8 +80,15 @@
           "precision": {
             "type": "string",
             "title": "Precision",
-            "description": "Inference numeric precision (auto, fp32, fp16, or bf16).",
-            "enum": ["auto", "fp32", "fp16", "bf16"],
+            "description": "Inference numeric precision (auto, fp32, fp16, bf16, or nf4).",
+            "enum": ["auto", "fp32", "fp16", "bf16", "nf4"],
+            "default": "auto"
+          },
+          "quantize_vision": {
+            "type": "string",
+            "title": "Quantize Vision Encoder",
+            "description": "Whether 4-bit (nf4) quantization also quantizes MoonViT linear layers (auto, never, or always).",
+            "enum": ["auto", "never", "always"],
             "default": "auto"
           },
           "decode_mode": {

@@ -108,6 +108,14 @@ class WorkflowModelSessionManager:
         self._scope_locks: WeakValueDictionary[str, RLock] = WeakValueDictionary()
         self._scope_last_used_monotonic: dict[str, float] = {}
         self._lock = Lock()
+        # 记录当前 prepare_template 周期内的有效 loader 数，供并行加载的节点协调单机显存预算。
+        self._preparing_loader_count: int = 0
+
+    def get_preparing_loader_count(self) -> int:
+        """返回当前模板准备周期内的模型 loader 数量（非准备期返回 1）。"""
+
+        with self._lock:
+            return max(1, int(self._preparing_loader_count))
 
     @contextmanager
     def locked_scope(
@@ -254,10 +262,17 @@ class WorkflowModelSessionManager:
         # close 保持串行，设备 allocator 的释放顺序由 provider 明确控制。
         self._close_leases_best_effort(tuple(replaced_leases))
 
-        newly_prepared = self._prepare_sessions_parallel(
-            preparations=tuple(pending_preparations),
-            runtime_context=runtime_context,
-        )
+        active_loader_count = len(reused_references) + len(pending_preparations)
+        with self._lock:
+            self._preparing_loader_count = active_loader_count
+        try:
+            newly_prepared = self._prepare_sessions_parallel(
+                preparations=tuple(pending_preparations),
+                runtime_context=runtime_context,
+            )
+        finally:
+            with self._lock:
+                self._preparing_loader_count = 0
         published_references: dict[str, WorkflowModelSessionReference] = {}
         leases_to_publish: list[
             tuple[

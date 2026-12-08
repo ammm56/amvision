@@ -119,6 +119,7 @@ def test_yoloe_prompt_free_workflow_app_runtime_controlled_enable_smoke(
                     json={
                         "input_bindings": {
                             "request_image_base64": {
+                                "transport_kind": "storage",
                                 "object_key": image_object_key,
                                 "media_type": "image/png",
                             },
@@ -228,6 +229,7 @@ def test_yoloe_text_prompt_workflow_app_runtime_controlled_enable_smoke(
                     json={
                         "input_bindings": {
                             "request_image_base64": {
+                                "transport_kind": "storage",
                                 "object_key": image_object_key,
                                 "media_type": "image/png",
                             },
@@ -342,10 +344,12 @@ def test_yoloe_visual_prompt_workflow_app_runtime_controlled_enable_smoke(
                     json={
                         "input_bindings": {
                             "request_image_base64": {
+                                "transport_kind": "storage",
                                 "object_key": image_object_key,
                                 "media_type": "image/png",
                             },
                             "request_prompt_image": {
+                                "transport_kind": "storage",
                                 "object_key": prompt_image_object_key,
                                 "media_type": "image/png",
                             },
@@ -460,6 +464,7 @@ def test_sam3_semantic_workflow_app_runtime_controlled_enable_smoke(
                     json={
                         "input_bindings": {
                             "request_image_base64": {
+                                "transport_kind": "storage",
                                 "object_key": image_object_key,
                                 "media_type": "image/png",
                             },
@@ -1397,8 +1402,14 @@ def _build_visual_prompts_payload() -> dict[str, object]:
 def _write_test_image(dataset_storage: object, *, object_key: str) -> str:
     """写入一张本地 smoke 图片并返回 object key。"""
 
-    dataset_storage.write_bytes(object_key, _build_test_png_bytes())
-    return object_key
+    prefix = object_key.rsplit("/", 1)[0]
+    receipt = dataset_storage.write_immutable_object(
+        object_prefix=prefix,
+        content=_build_test_png_bytes(),
+        media_type="image/png",
+        extension="png",
+    )
+    return receipt.metadata.object_key
 
 
 def _build_local_video_payload_for_workflow(

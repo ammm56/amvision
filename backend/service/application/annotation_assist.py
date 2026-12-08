@@ -24,6 +24,7 @@ from backend.service.application.auto_annotation_workflows import (
     _materialize_workflow_outputs,
     _normalize_polygons,
     _polygon_bounds,
+    encode_workflow_text_input_binding,
 )
 from backend.service.application.auto_annotations import AutoAnnotationService
 from backend.service.application.errors import (
@@ -340,9 +341,16 @@ class AnnotationAssistService:
             category_name=target_category.name,
             upload_root=upload_root,
         )
+        text_payload_types = {
+            str(item["binding_id"]): str(item.get("payload_type_id") or "")
+            for item in source.get("text_inputs", [])
+            if isinstance(item, dict) and item.get("binding_id")
+        }
         input_bindings: dict[str, object] = {
             **{
-                key: {"text": value}
+                key: encode_workflow_text_input_binding(
+                    value, text_payload_types.get(key)
+                )
                 for key, value in body.text_inputs.items()
             },
             body.image_input: source_image_ref,

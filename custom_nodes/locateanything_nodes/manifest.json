@@ -20,8 +20,8 @@
     "runtime": ">=3.12"
   },
   "timeout": {
-    "defaultSeconds": 180,
-    "maxSeconds": 180,
+    "defaultSeconds": 300,
+    "maxSeconds": 300,
     "killGraceSeconds": 5
   },
   "enabledByDefault": true,

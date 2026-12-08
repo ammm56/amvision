@@ -10,6 +10,7 @@ from backend.service.application.auto_annotations import (
 )
 from backend.service.application.auto_annotation_deployments import normalize_candidates
 from backend.service.application.auto_annotation_workflows import (
+    encode_workflow_text_input_binding,
     normalize_workflow_candidates,
 )
 from backend.service.application.errors import (
@@ -166,10 +167,20 @@ class AutoAnnotationWorker:
                             code="workflow_auto_annotation_unavailable",
                             status_code=503,
                         )
+                    text_payload_types = {
+                        str(item["binding_id"]): str(item.get("payload_type_id") or "")
+                        for item in (config["source"].get("text_inputs") or [])
+                        if isinstance(item, dict) and item.get("binding_id")
+                    }
                     outputs = self.workflow_executor.execute_workflow(
                         workflow_runtime_id=runtime.workflow_runtime_id,
                         project_id=job["project_id"],
-                        input_bindings=dict(config.get("text_inputs") or {}),
+                        input_bindings={
+                            key: encode_workflow_text_input_binding(
+                                val, text_payload_types.get(key)
+                            )
+                            for key, val in (config.get("text_inputs") or {}).items()
+                        },
                         image_input_binding=str(config["image_input"]),
                         image_key=sample["image_key"],
                         image_width=sample["width"],

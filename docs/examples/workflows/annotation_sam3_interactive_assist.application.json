@@ -1,0 +1,51 @@
+{
+  "format_id": "amvision.flow-application.v1",
+  "application_id": "annotation-sam3-interactive-assist-app",
+  "display_name": "SAM3 Interactive Assist App",
+  "description": "面向标注编辑器点选/框选交互辅助的 SAM3 分割应用，消费原图与 prompt-regions.v1 并输出标准 regions.v1 实例多边形与掩膜结果。",
+  "template_ref": {
+    "template_id": "annotation-sam3-interactive-assist-template",
+    "template_version": "1.0.0",
+    "source_kind": "json-file",
+    "source_uri": "docs/examples/workflows/annotation_sam3_interactive_assist.template.json",
+    "metadata": {}
+  },
+  "runtime_mode": "python-json-workflow",
+  "bindings": [
+    {
+      "binding_id": "image",
+      "direction": "input",
+      "template_port_id": "image",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "image-ref.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "prompts",
+      "direction": "input",
+      "template_port_id": "prompts",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "prompt-regions.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "regions",
+      "direction": "output",
+      "template_port_id": "regions",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "regions.v1"
+      },
+      "metadata": {}
+    }
+  ],
+  "metadata": {
+    "annotation_template_kind": "sam3-interactive-assist"
+  }
+}
