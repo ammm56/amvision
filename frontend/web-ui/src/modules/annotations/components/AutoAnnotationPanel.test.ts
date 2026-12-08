@@ -6,18 +6,22 @@ import { i18n } from '@/platform/i18n'
 import * as api from '../services/auto-annotation.service'
 import AutoAnnotationPanel from './AutoAnnotationPanel.vue'
 
-vi.mock('../services/auto-annotation.service', () => ({
-  listSources: vi.fn(),
-  listWorkflowSources: vi.fn(),
-  listRuns: vi.fn(),
-  listTemplates: vi.fn(),
-  createTemplate: vi.fn(),
-  deleteTemplate: vi.fn(),
-  compareRuns: vi.fn(),
-  startRun: vi.fn(),
-  cancelRun: vi.fn(),
-  retryRun: vi.fn(),
-}))
+vi.mock('../services/auto-annotation.service', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/auto-annotation.service')>()
+  return {
+    ...actual,
+    listSources: vi.fn(),
+    listWorkflowSources: vi.fn(),
+    listRuns: vi.fn(),
+    listTemplates: vi.fn(),
+    createTemplate: vi.fn(),
+    deleteTemplate: vi.fn(),
+    compareRuns: vi.fn(),
+    startRun: vi.fn(),
+    cancelRun: vi.fn(),
+    retryRun: vi.fn(),
+  }
+})
 
 let wrapper: ReturnType<typeof mount> | undefined
 
@@ -343,4 +347,66 @@ it('guards stopped workflow apps, submits workflow-app segmentation trial with n
       trial_run_id: 'run-wf-trial-1',
     }),
   )
+})
+
+it('shows workflow model session badges, CPU fallback notice, and fills prompts + mappings from categories', async () => {
+  const nf4PlusSam3Source: api.WorkflowAutoAnnotationSource = {
+    ...readyWorkflowSource,
+    workflow_runtime_id: 'wf-rt-dual',
+    name: 'LocateAnything + SAM3',
+    model_sessions: [
+      {
+        loader_node_id: 'load_locateanything',
+        model_family: 'locateanything',
+        model_asset_id: 'locateanything/default',
+        device: 'cuda:0',
+        precision: 'nf4',
+        quantization_mode: 'nf4-full',
+        state: 'ready',
+      },
+      {
+        loader_node_id: 'load_sam3',
+        model_family: 'sam3',
+        model_asset_id: 'sam3/default',
+        device: 'cuda:0',
+        precision: 'fp16',
+        state: 'ready',
+      },
+    ],
+  }
+  const cpuFallbackSource: api.WorkflowAutoAnnotationSource = {
+    ...readyWorkflowSource,
+    workflow_runtime_id: 'wf-rt-cpu',
+    name: 'LocateAnything CPU 回退',
+    model_sessions: [
+      {
+        loader_node_id: 'load_locateanything',
+        model_family: 'locateanything',
+        model_asset_id: 'locateanything/default',
+        device: 'cpu',
+        precision: 'bf16',
+        state: 'ready',
+      },
+    ],
+  }
+  vi.mocked(api.listWorkflowSources).mockResolvedValue({
+    items: [nf4PlusSam3Source, cpuFallbackSource],
+  })
+  vi.mocked(api.listRuns).mockResolvedValue({ items: [] })
+
+  const panel = await mountPanel('segmentation')
+  await pickSelectOption('本地 Workflow 应用', 'LocateAnything + SAM3')
+  expect(panel.text()).toContain('locateanything · cuda:0 / nf4-full')
+  expect(panel.text()).toContain('sam3 · cuda:0 / fp16')
+  expect(panel.text()).not.toContain('检测到部分模型当前运行在 CPU 模式')
+
+  const fillBtn = panel.findAll('button').find(btn => btn.text().includes('从作业类别填充提示与映射'))!
+  await fillBtn.trigger('click')
+  await flushPromises()
+  const promptInput = panel.get('input[aria-label="文本输入 文本提示"]')
+  expect((promptInput.element as HTMLInputElement).value).toBe('bolt, nut')
+
+  await pickSelectOption('本地 Workflow 应用', 'LocateAnything CPU 回退')
+  expect(panel.text()).toContain('locateanything · cpu / bf16')
+  expect(panel.text()).toContain('检测到部分模型当前运行在 CPU 模式')
 })

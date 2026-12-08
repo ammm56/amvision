@@ -25,6 +25,11 @@ import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import type { AnnotationJob } from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
+import {
+  formatWorkflowModelSessionBadge,
+  formatWorkflowSessionsSummary,
+  isCpuWorkflowSession,
+} from '../services/auto-annotation.service'
 import AutoAnnotationTrialCompareDialog from './AutoAnnotationTrialCompareDialog.vue'
 
 const props = defineProps<{
@@ -114,12 +119,20 @@ const sourceOptions = computed(() => [
 
 const workflowSourceOptions = computed(() => [
   { value: '', label: text('请选择本地 Workflow 应用', 'Select a Workflow app') },
-  ...workflowSources.value.map(item => ({
-    value: item.workflow_runtime_id,
-    label: `${item.name} (${item.ready ? text('运行中', 'Running') : text('未启动', 'Stopped')})`,
-    description: item.display_version || item.workflow_app_version_id || item.application_id,
-  })),
+  ...workflowSources.value.map(item => {
+    const versionText = item.display_version || item.workflow_app_version_id || item.application_id
+    const sessionSummary = formatWorkflowSessionsSummary(item.model_sessions)
+    return {
+      value: item.workflow_runtime_id,
+      label: `${item.name} (${item.ready ? text('运行中', 'Running') : text('未启动', 'Stopped')})`,
+      description: sessionSummary ? `${versionText} · ${sessionSummary}` : versionText,
+    }
+  }),
 ])
+
+const workflowHasCpuSession = computed(() =>
+  Boolean(workflowSource.value?.ready && workflowSource.value.model_sessions?.some(isCpuWorkflowSession)),
+)
 
 const workflowImageOptions = computed(() => [
   { value: '', label: text('请选择图像输入', 'Select image input') },
@@ -332,6 +345,23 @@ function removeWorkflowMappingRow(rowId: number) {
 function setWorkflowTextInput(bindingId: string, nextValue: string) {
   workflowTextInputs.value = { ...workflowTextInputs.value, [bindingId]: nextValue }
   markConfigChanged()
+}
+
+function fillPromptsAndMappingsFromCategories() {
+  const inputs = workflowSource.value?.text_inputs ?? []
+  const primaryInput =
+    inputs.find(item => item.binding_id.toLowerCase().includes('prompt')) ?? inputs[0]
+  if (primaryInput) {
+    const joined = categories.value
+      .map(category => category.name.trim())
+      .filter(Boolean)
+      .join(', ')
+    workflowTextInputs.value = {
+      ...workflowTextInputs.value,
+      [primaryInput.binding_id]: joined,
+    }
+  }
+  seedWorkflowMappings(true)
 }
 
 function selectSource(nextId: string) {
@@ -864,6 +894,21 @@ void refresh()
             <span class="ann-check-pill" :class="workflowSource.ready ? 'is-ok' : 'is-bad'">
               {{ workflowSource.ready ? text('运行中 · 可用', 'Running · Ready') : text('未启动', 'Stopped') }}
             </span>
+            <span
+              v-for="sess in workflowSource.model_sessions ?? []"
+              :key="`${sess.loader_node_id}:${sess.model_asset_id}`"
+              class="ann-check-pill"
+              :class="isCpuWorkflowSession(sess) ? 'is-warn' : 'is-info'"
+            >
+              {{ formatWorkflowModelSessionBadge(sess) }}
+            </span>
+          </div>
+
+          <div v-if="workflowHasCpuSession" class="ann-callout is-warn">
+            <Info :size="16" />
+            <div class="ann-callout__content">
+              <span>{{ text('检测到部分模型当前运行在 CPU 模式，单图推理耗时较 GPU 明显偏慢；如需加速可在应用参数启用 NF4 或释放显存后重启。', 'One or more sessions are running on CPU; per-image inference will be slower than GPU/NF4.') }}</span>
+            </div>
           </div>
 
           <div v-if="workflowSource && !workflowSource.ready" class="ann-callout is-warn">
@@ -914,6 +959,15 @@ void refresh()
           <div v-if="workflowSource?.text_inputs.length" class="ann-wf-prompts">
             <div class="ann-panel-heading">
               <strong>{{ text('文本 / 提示输入（全批次共用）', 'Text / prompt inputs') }}</strong>
+              <Button
+                v-if="categories.length"
+                size="sm"
+                variant="ghost"
+                @click="fillPromptsAndMappingsFromCategories"
+              >
+                <Sparkles :size="14" />
+                {{ text('从作业类别填充提示与映射', 'Fill prompts & mappings') }}
+              </Button>
             </div>
             <div class="ann-wf-bindings-grid">
               <label v-for="item in workflowSource.text_inputs" :key="item.binding_id" class="ann-field">

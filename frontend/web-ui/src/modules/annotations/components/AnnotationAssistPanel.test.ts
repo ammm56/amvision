@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -47,7 +47,7 @@ describe('AnnotationAssistPanel', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', component: { template: '<div />' } },
-        { path: '/applications', component: { template: '<div />' } },
+        { path: '/workflows/apps', component: { template: '<div />' } },
       ],
     })
     await router.push('/')
@@ -106,6 +106,16 @@ describe('AnnotationAssistPanel', () => {
             generation: 1,
             worker_epoch: 'epoch-1',
             runtime_state: 'running',
+            model_sessions: [
+              {
+                loader_node_id: 'load_sam3',
+                model_family: 'sam3',
+                model_asset_id: 'sam3/default',
+                device: 'cuda:0',
+                precision: 'fp16',
+                state: 'ready',
+              },
+            ],
             image_inputs: [{ binding_id: 'image', label: '图像', payload_type_id: 'image-ref.v1' }],
             prompt_inputs: [{ binding_id: 'prompts', label: '提示', payload_type_id: 'prompt-regions.v1' }],
             text_inputs: [],
@@ -141,9 +151,14 @@ describe('AnnotationAssistPanel', () => {
     expect(text).toContain('未提供分数')
     expect(text).toContain('前往应用')
     expect(text).toContain('运行中')
+    expect(text).toContain('sam3 · cuda:0 / fp16')
     expect(text).not.toMatch(/契约|Runtime|binding_id|Generation/)
     expect(text).not.toContain('停止应用')
     expect(text).not.toContain('启动应用')
+
+    await wrapper.findAll('button').find(b => b.text().includes('前往应用'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/workflows/apps')
 
     await wrapper.findAll('button').find(b => b.text().includes('接受写入草稿'))!.trigger('click')
     expect(wrapper.emitted('acceptPreview')).toHaveLength(1)

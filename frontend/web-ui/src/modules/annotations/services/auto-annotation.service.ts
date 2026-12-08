@@ -11,6 +11,37 @@ export interface WorkflowBindingOption {
   required?: boolean
 }
 
+export interface WorkflowModelSessionSummary {
+  loader_node_id: string
+  model_family: string
+  model_asset_id: string
+  device: string
+  precision: string
+  quantization_mode?: string | null
+  state: string
+  capabilities?: string[]
+}
+
+export function isCpuWorkflowSession(session: WorkflowModelSessionSummary): boolean {
+  return String(session.device || '').trim().toLowerCase().startsWith('cpu')
+}
+
+export function formatWorkflowModelSessionBadge(session: WorkflowModelSessionSummary): string {
+  const family = String(session.model_family || session.loader_node_id || 'model').trim()
+  const device = String(session.device || 'unknown').trim()
+  const qmode = String(session.quantization_mode || '').trim()
+  const precision = String(session.precision || '').trim()
+  const mode = qmode.startsWith('nf4') ? qmode : precision
+  return mode ? `${family} · ${device} / ${mode}` : `${family} · ${device}`
+}
+
+export function formatWorkflowSessionsSummary(
+  sessions: WorkflowModelSessionSummary[] | undefined,
+): string {
+  if (!sessions?.length) return ''
+  return sessions.map(formatWorkflowModelSessionBadge).join(' + ')
+}
+
 export interface AutoAnnotationSource {
   kind?: 'deployment' | 'workflow-app'
   deployment_instance_id?: string
@@ -32,6 +63,7 @@ export interface AutoAnnotationSource {
   device?: string
   backend?: string
   runtime_state: string
+  model_sessions?: WorkflowModelSessionSummary[]
 }
 
 export interface WorkflowAutoAnnotationSource {
@@ -44,6 +76,7 @@ export interface WorkflowAutoAnnotationSource {
   revision_id: string | null
   generation: number
   runtime_state: string
+  model_sessions?: WorkflowModelSessionSummary[]
   image_inputs: WorkflowBindingOption[]
   text_inputs: WorkflowBindingOption[]
   outputs: WorkflowBindingOption[]
@@ -312,6 +345,7 @@ export interface AssistWorkflowSource {
   generation: number
   worker_epoch: string | null
   runtime_state: string
+  model_sessions?: WorkflowModelSessionSummary[]
   image_inputs: WorkflowBindingOption[]
   prompt_inputs: WorkflowBindingOption[]
   text_inputs: WorkflowBindingOption[]

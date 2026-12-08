@@ -20,6 +20,10 @@ import type {
   InteractivePromptPoint,
   SampleCandidateGroup,
 } from '../services/auto-annotation.service'
+import {
+  formatWorkflowModelSessionBadge,
+  isCpuWorkflowSession,
+} from '../services/auto-annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
 
 const props = defineProps<{
@@ -99,7 +103,7 @@ function formatScore(score: number | null | undefined) {
 }
 
 function goApplications() {
-  void router.push('/applications')
+  void router.push('/workflows/apps')
 }
 </script>
 
@@ -320,6 +324,14 @@ function goApplications() {
           <span class="ann-check-pill" :class="selectedAssistSource.ready ? 'is-ok' : 'is-bad'">
             {{ selectedAssistSource.ready ? text('运行中', 'Running') : text('未启动', 'Stopped') }}
           </span>
+          <span
+            v-for="sess in selectedAssistSource.model_sessions ?? []"
+            :key="`${sess.loader_node_id}:${sess.model_asset_id}`"
+            class="ann-check-pill"
+            :class="isCpuWorkflowSession(sess) ? 'is-warn' : 'is-info'"
+          >
+            {{ formatWorkflowModelSessionBadge(sess) }}
+          </span>
           <span class="annotation-muted ann-ellipsis">
             {{ selectedAssistSource.display_version || text('已发布版本', 'Published') }}
           </span>
@@ -529,8 +541,9 @@ function goApplications() {
 .ann-assist-status-strip {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   font-size: 12px;
 }
 .ann-assist-prompt-bar {
