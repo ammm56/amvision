@@ -15,9 +15,11 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="pending && state().error" role="alert">{{ state().error }}</p>
     <p v-else-if="busy || (pending && state().phase==='running')" role="status">{{ label('正在检查','Inspecting') }}</p>
-    <button v-if="currentDisplay?.image?.src && facts" class="overview" type="button" :aria-label="label('打开原值概览','Open raw overview')" @click="viewerOpen=true">
+    <slot v-if="currentDisplay?.image?.src && facts" name="overview" :image="currentDisplay.image.src" :width="Number(facts.width)" :height="Number(facts.height)">
+    <button class="overview" type="button" :aria-label="label('打开原值概览','Open raw overview')" @click="viewerOpen=true">
       <img :src="currentDisplay.image.src" :alt="label('原始标量采样概览','Sampled raw scalar overview')" @pointermove="locateSample" @pointerleave="samplePixel=null" />
     </button>
+    </slot>
     <dl v-if="facts">
       <dt>{{ label('文件','File') }}</dt><dd>{{ facts.file_name }}</dd>
       <dt>{{ label('列 × 行','Columns × rows') }}</dt><dd>{{ facts.width }} × {{ facts.height }}</dd>
@@ -48,9 +50,10 @@ import { parameterInputDisplaysKey, parameterInputPreviewKey, parameterNodeConte
 import GeometryFields from './GeometryFields.vue'
 import { object, type Form, type Field } from './form'
 
-const props=defineProps<{fileFormat:unknown;disabled?:boolean}>()
+const props=defineProps<{fileFormat:unknown;disabled?:boolean;sourceNodeId?:string}>()
 const {locale}=useI18n(),label=(cn:string,en:string)=>locale.value==='zh-CN'?cn:en
 const request=inject(parameterInputPreviewKey,undefined),context=inject(parameterNodeContextKey,undefined)
+const targetId=computed(()=>props.sourceNodeId??context?.().nodeId)
 const displays=inject(parameterInputDisplaysKey,()=>[]),state=inject(parameterPreviewStateKey,()=>({runId:'',succeeded:false}))
 const reset=inject(parameterPreviewResetKey,undefined)
 const busy=ref(false),pending=ref(false),error=ref(''),acceptedRun=ref('')
@@ -75,11 +78,11 @@ function invalidate(){
   generation++;busy.value=false;pending.value=false;error.value='';acceptedRun.value='';samplePixel.value=null;viewerOpen.value=false;rangeDraft.value={minimum:null,maximum:null}
   if(owned)reset?.()
 }
-watch([()=>props.fileFormat,()=>props.disabled,()=>context?.().nodeId,()=>parameterSourceSignature(context?.().sources),()=>state().inputRevision],invalidate,{flush:'sync'})
+watch([()=>props.fileFormat,()=>props.disabled,targetId,()=>context?.().nodeId,()=>parameterSourceSignature(context?.().sources),()=>state().inputRevision],invalidate,{flush:'sync'})
 onBeforeUnmount(invalidate)
 const currentDisplay=computed(()=>{
   if(!state().succeeded||!acceptedRun.value||state().runId!==acceptedRun.value||!context)return null
-  const values=displays(context().nodeId,'file').filter(item=>item.runId===acceptedRun.value&&item.payload.type==='image-preview')
+  const values=displays(targetId.value!,'file').filter(item=>item.runId===acceptedRun.value&&item.payload.type==='image-preview')
   if(values.length!==1)return null
   return values[0]!
 })
@@ -113,7 +116,7 @@ async function inspect(){
   try{
     const parameters:Record<string,unknown>={settings:{kind:'file',file_format:String(props.fileFormat)}}
     if(rangeDraft.value.minimum!==null)parameters.overview_range={minimum:rangeDraft.value.minimum,maximum:rangeDraft.value.maximum}
-    await request(context().nodeId,'file',parameters,()=>ticket===generation)
+    await request(targetId.value!,'file',parameters,()=>ticket===generation)
     if(ticket===generation&&state().runId!==previousRun)acceptedRun.value=state().runId
   }catch(cause){if(ticket===generation)error.value=cause instanceof Error?cause.message:String(cause)}
   finally{if(ticket===generation)busy.value=false}

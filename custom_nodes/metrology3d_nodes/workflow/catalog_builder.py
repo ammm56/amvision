@@ -69,6 +69,10 @@ from backend.contracts.workflows.boundary3d import (
 
 
 from backend.contracts.workflows.raster3d import RasterToCloudParameters
+from backend.contracts.workflows.raster_sites import (
+    ArrayOffsets, LocalProtrusion, RasterSiteParameters, RasterSiteRef, SiteLayout, SurfaceIntegral,
+    SampledSurface, TerminalPlane, SurfaceProfiles,
+)
 from backend.contracts.workflows.raster_trigger import WorkflowTriggerRasterInputV1
 from backend.contracts.workflows.profile3d import ProfilesToCloudParameters
 from backend.contracts.workflows.profile_trigger import WorkflowTriggerProfileInputV1
@@ -116,6 +120,10 @@ def build_custom_node_catalog_document():
                 "3D Measurement Evidence",
                 MeasurementEvidence3d,
             ),
+            ("raster-site-layout.v1", "Raster Site Layout", RasterSiteRef),
+            ("raster-site-measurements.v1", "Measured Raster Sites", RasterSiteRef),
+            ("raster-aligned-sites.v1", "Aligned Raster Sites", RasterSiteRef),
+            ("sampled-surface.v1", "Measured Surface Grid", RasterSiteRef),
         )
     )
 
@@ -131,6 +139,21 @@ def build_custom_node_catalog_document():
     cloud = port("cloud", "point-cloud-ref.v1")
     definitions = []
     for key, title, category, model, inputs, outputs in (
+        ("array-sites", "Array Sites", "metrology3d.geometry", RasterSiteParameters[SiteLayout],
+         [cloud], [port("sites", "raster-site-layout.v1"), port("summary", "value.v1")]),
+        ("local-protrusions", "Local Protrusions", "metrology3d.measurement", RasterSiteParameters[LocalProtrusion],
+         [port("sites", "raster-site-layout.v1")], [port("sites", "raster-site-measurements.v1"),
+         port("measurements", "numeric-table.v1"), port("summary", "value.v1")]),
+        ("array-offsets", "Array Offsets", "metrology3d.measurement", RasterSiteParameters[ArrayOffsets],
+         [port("sites", "raster-site-measurements.v1")], [port("aligned","raster-aligned-sites.v1"),port("measurements", "numeric-table.v1"), port("summary", "value.v1")]),
+        ("local-height-integral", "Local Height Integral", "metrology3d.measurement", RasterSiteParameters[SurfaceIntegral],
+         [port("sites", "raster-site-measurements.v1")], [port("measurements", "numeric-table.v1"), port("summary", "value.v1")]),
+        ("sampled-flatness", "Sampled Surface Flatness", "metrology3d.measurement", RasterSiteParameters[SampledSurface],
+         [port("sites", "raster-aligned-sites.v1")], [port("surface","sampled-surface.v1"),port("measurements", "numeric-table.v1"),port("summary","value.v1")]),
+        ("terminal-coplanarity", "Terminal Coplanarity", "metrology3d.measurement", RasterSiteParameters[TerminalPlane],
+         [port("sites", "sampled-surface.v1")], [port("measurements", "numeric-table.v1"),port("summary","value.v1")]),
+        ("surface-sections", "Measured Surface Sections", "metrology3d.measurement", RasterSiteParameters[SurfaceProfiles],
+         [port("sites", "sampled-surface.v1")], [port("measurements", "numeric-table.v1"),port("summary","value.v1")]),
         (
             "measure-deviation",
             "Measure Datum Deviation",
@@ -462,7 +485,10 @@ def build_custom_node_catalog_document():
         definitions.append(
             dict(
                 node_type_id="custom.metrology3d." + key,
-                version="0.1.38"
+                version="0.1.39"
+                if key in {"array-sites", "local-protrusions", "array-offsets", "local-height-integral",
+                           "sampled-flatness", "terminal-coplanarity", "surface-sections"}
+                else "0.1.38"
                 if key
                 in {"extract-boundary", "read-cloud", "save-cloud", "cloud-preview"}
                 else "0.1.37"

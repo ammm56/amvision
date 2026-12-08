@@ -75898,9 +75898,1054 @@
       },
       "artifact_kinds": [],
       "metadata": {}
+    },
+    {
+      "format_id": "amvision.workflow-payload-contract.v1",
+      "payload_type_id": "raster-site-layout.v1",
+      "display_name": "Raster Site Layout",
+      "transport_kind": "inline-json",
+      "json_schema": {
+        "additionalProperties": false,
+        "description": "公开端口只传身份；点位支持、基准和测得中心留在同次 Scope。",
+        "properties": {
+          "run_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "observation_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "layout",
+              "measured",
+              "aligned",
+              "surface"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "key",
+          "observation_id",
+          "stage"
+        ],
+        "title": "RasterSiteRef",
+        "type": "object"
+      },
+      "artifact_kinds": [],
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.workflow-payload-contract.v1",
+      "payload_type_id": "raster-site-measurements.v1",
+      "display_name": "Measured Raster Sites",
+      "transport_kind": "inline-json",
+      "json_schema": {
+        "additionalProperties": false,
+        "description": "公开端口只传身份；点位支持、基准和测得中心留在同次 Scope。",
+        "properties": {
+          "run_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "observation_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "layout",
+              "measured",
+              "aligned",
+              "surface"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "key",
+          "observation_id",
+          "stage"
+        ],
+        "title": "RasterSiteRef",
+        "type": "object"
+      },
+      "artifact_kinds": [],
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.workflow-payload-contract.v1",
+      "payload_type_id": "raster-aligned-sites.v1",
+      "display_name": "Aligned Raster Sites",
+      "transport_kind": "inline-json",
+      "json_schema": {
+        "additionalProperties": false,
+        "description": "公开端口只传身份；点位支持、基准和测得中心留在同次 Scope。",
+        "properties": {
+          "run_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "observation_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "layout",
+              "measured",
+              "aligned",
+              "surface"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "key",
+          "observation_id",
+          "stage"
+        ],
+        "title": "RasterSiteRef",
+        "type": "object"
+      },
+      "artifact_kinds": [],
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.workflow-payload-contract.v1",
+      "payload_type_id": "sampled-surface.v1",
+      "display_name": "Measured Surface Grid",
+      "transport_kind": "inline-json",
+      "json_schema": {
+        "additionalProperties": false,
+        "description": "公开端口只传身份；点位支持、基准和测得中心留在同次 Scope。",
+        "properties": {
+          "run_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "observation_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "layout",
+              "measured",
+              "aligned",
+              "surface"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "key",
+          "observation_id",
+          "stage"
+        ],
+        "title": "RasterSiteRef",
+        "type": "object"
+      },
+      "artifact_kinds": [],
+      "metadata": {}
     }
   ],
   "node_definitions": [
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.array-sites",
+      "display_name": "Array Sites",
+      "category": "metrology3d.geometry",
+      "description": "Array Sites",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "cloud",
+          "display_name": "Cloud",
+          "payload_type_id": "point-cloud-ref.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "raster-site-layout.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "description": "三个像素中心和整数间隔定义两个独立的步进向量。",
+            "properties": {
+              "rows": {
+                "exclusiveMinimum": 0,
+                "title": "Rows",
+                "type": "integer"
+              },
+              "columns": {
+                "exclusiveMinimum": 0,
+                "title": "Columns",
+                "type": "integer"
+              },
+              "origin": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "title": "Origin",
+                "type": "array"
+              },
+              "column_anchor": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "title": "Column Anchor",
+                "type": "array"
+              },
+              "row_anchor": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "title": "Row Anchor",
+                "type": "array"
+              },
+              "column_intervals": {
+                "exclusiveMinimum": 0,
+                "title": "Column Intervals",
+                "type": "integer"
+              },
+              "row_intervals": {
+                "exclusiveMinimum": 0,
+                "title": "Row Intervals",
+                "type": "integer"
+              },
+              "exclusions": {
+                "items": {
+                  "additionalProperties": false,
+                  "description": "闭合行列区间；配方使用从一开始的点位编号。",
+                  "properties": {
+                    "first_row": {
+                      "exclusiveMinimum": 0,
+                      "title": "First Row",
+                      "type": "integer"
+                    },
+                    "last_row": {
+                      "exclusiveMinimum": 0,
+                      "title": "Last Row",
+                      "type": "integer"
+                    },
+                    "first_column": {
+                      "exclusiveMinimum": 0,
+                      "title": "First Column",
+                      "type": "integer"
+                    },
+                    "last_column": {
+                      "exclusiveMinimum": 0,
+                      "title": "Last Column",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "first_row",
+                    "last_row",
+                    "first_column",
+                    "last_column"
+                  ],
+                  "title": "SiteExclusion",
+                  "type": "object"
+                },
+                "title": "Exclusions",
+                "type": "array"
+              }
+            },
+            "required": [
+              "rows",
+              "columns",
+              "origin",
+              "column_anchor",
+              "row_anchor",
+              "column_intervals",
+              "row_intervals",
+              "exclusions"
+            ],
+            "title": "SiteLayout",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[SiteLayout]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.local-protrusions",
+      "display_name": "Local Protrusions",
+      "category": "metrology3d.measurement",
+      "description": "Local Protrusions",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "raster-site-layout.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "raster-site-measurements.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "measurements",
+          "display_name": "Measurements",
+          "payload_type_id": "numeric-table.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "description": "实测盘及背景环；半径以像素定义，高度使用当前正交网格长度单位。",
+            "properties": {
+              "core_radius": {
+                "exclusiveMinimum": 0,
+                "title": "Core Radius",
+                "type": "number"
+              },
+              "disk_radius": {
+                "exclusiveMinimum": 0,
+                "title": "Disk Radius",
+                "type": "number"
+              },
+              "ring_inner": {
+                "exclusiveMinimum": 0,
+                "title": "Ring Inner",
+                "type": "number"
+              },
+              "ring_outer": {
+                "exclusiveMinimum": 0,
+                "title": "Ring Outer",
+                "type": "number"
+              },
+              "min_core": {
+                "exclusiveMinimum": 0,
+                "title": "Min Core",
+                "type": "integer"
+              },
+              "min_disk": {
+                "exclusiveMinimum": 0,
+                "title": "Min Disk",
+                "type": "integer"
+              },
+              "min_ring": {
+                "exclusiveMinimum": 0,
+                "title": "Min Ring",
+                "type": "integer"
+              },
+              "presence_quantile": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "Presence Quantile",
+                "type": "number"
+              },
+              "height_quantile": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "Height Quantile",
+                "type": "number"
+              },
+              "presence_height": {
+                "exclusiveMinimum": 0,
+                "title": "Presence Height",
+                "type": "number"
+              },
+              "center_fraction": {
+                "exclusiveMaximum": 1,
+                "minimum": 0,
+                "title": "Center Fraction",
+                "type": "number"
+              },
+              "noise_floor_raw": {
+                "exclusiveMinimum": 0,
+                "title": "Noise Floor Raw",
+                "type": "number"
+              }
+            },
+            "required": [
+              "core_radius",
+              "disk_radius",
+              "ring_inner",
+              "ring_outer",
+              "min_core",
+              "min_disk",
+              "min_ring",
+              "presence_quantile",
+              "height_quantile",
+              "presence_height",
+              "center_fraction",
+              "noise_floor_raw"
+            ],
+            "title": "LocalProtrusion",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[LocalProtrusion]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.array-offsets",
+      "display_name": "Array Offsets",
+      "category": "metrology3d.measurement",
+      "description": "Array Offsets",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "raster-site-measurements.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "aligned",
+          "display_name": "Aligned",
+          "payload_type_id": "raster-aligned-sites.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "measurements",
+          "display_name": "Measurements",
+          "payload_type_id": "numeric-table.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "description": "同板参考拟合的距离门限、稳健尺度下界和迭代次数。",
+            "properties": {
+              "min_distance": {
+                "exclusiveMinimum": 0,
+                "title": "Min Distance",
+                "type": "number"
+              },
+              "min_scale": {
+                "exclusiveMinimum": 0,
+                "title": "Min Scale",
+                "type": "number"
+              },
+              "scale_multiplier": {
+                "exclusiveMinimum": 0,
+                "title": "Scale Multiplier",
+                "type": "number"
+              },
+              "iterations": {
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Iterations",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "min_distance",
+              "min_scale",
+              "scale_multiplier",
+              "iterations"
+            ],
+            "title": "ArrayOffsets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[ArrayOffsets]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.local-height-integral",
+      "display_name": "Local Height Integral",
+      "category": "metrology3d.measurement",
+      "description": "Local Height Integral",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "raster-site-measurements.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "measurements",
+          "display_name": "Measurements",
+          "payload_type_id": "numeric-table.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "description": "凸包内估计的局部正高度积分，不提供中心未命中时的替代选区。",
+            "properties": {
+              "half_window": {
+                "exclusiveMinimum": 0,
+                "title": "Half Window",
+                "type": "integer"
+              },
+              "radius": {
+                "exclusiveMinimum": 0,
+                "title": "Radius",
+                "type": "number"
+              },
+              "height_threshold": {
+                "exclusiveMinimum": 0,
+                "title": "Height Threshold",
+                "type": "number"
+              },
+              "edge_band": {
+                "exclusiveMinimum": 0,
+                "title": "Edge Band",
+                "type": "number"
+              }
+            },
+            "required": [
+              "half_window",
+              "radius",
+              "height_threshold",
+              "edge_band"
+            ],
+            "title": "SurfaceIntegral",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[SurfaceIntegral]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.sampled-flatness",
+      "display_name": "Sampled Surface Flatness",
+      "category": "metrology3d.measurement",
+      "description": "Sampled Surface Flatness",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "raster-aligned-sites.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "surface",
+          "display_name": "Surface",
+          "payload_type_id": "sampled-surface.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "measurements",
+          "display_name": "Measurements",
+          "payload_type_id": "numeric-table.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "description": "局部板环筛层、正交代表格及最小区域求解精度。",
+            "properties": {
+              "layer_distance": {
+                "exclusiveMinimum": 0,
+                "title": "Layer Distance",
+                "type": "number"
+              },
+              "grid_pitch": {
+                "exclusiveMinimum": 0,
+                "title": "Grid Pitch",
+                "type": "number"
+              },
+              "min_cell_count": {
+                "exclusiveMinimum": 0,
+                "title": "Min Cell Count",
+                "type": "integer"
+              },
+              "zone_accuracy": {
+                "exclusiveMinimum": 0,
+                "title": "Zone Accuracy",
+                "type": "number"
+              }
+            },
+            "required": [
+              "layer_distance",
+              "grid_pitch",
+              "min_cell_count",
+              "zone_accuracy"
+            ],
+            "title": "SampledSurface",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[SampledSurface]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.terminal-coplanarity",
+      "display_name": "Terminal Coplanarity",
+      "category": "metrology3d.measurement",
+      "description": "Terminal Coplanarity",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "sampled-surface.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "measurements",
+          "display_name": "Measurements",
+          "payload_type_id": "numeric-table.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "description": "每个端点等权，秩区间左闭右开。",
+            "properties": {
+              "lower_fraction": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "Lower Fraction",
+                "type": "number"
+              },
+              "upper_fraction": {
+                "maximum": 1,
+                "minimum": 0,
+                "title": "Upper Fraction",
+                "type": "number"
+              },
+              "max_iterations": {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "title": "Max Iterations",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "lower_fraction",
+              "upper_fraction",
+              "max_iterations"
+            ],
+            "title": "TerminalPlane",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[TerminalPlane]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.metrology3d.surface-sections",
+      "display_name": "Measured Surface Sections",
+      "category": "metrology3d.measurement",
+      "description": "Measured Surface Sections",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.39",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "sites",
+          "display_name": "Sites",
+          "payload_type_id": "sampled-surface.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "measurements",
+          "display_name": "Measurements",
+          "payload_type_id": "numeric-table.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "summary",
+          "display_name": "Summary",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "exclusiveMinimum": 0,
+                "title": "Width",
+                "type": "number"
+              },
+              "bin_length": {
+                "exclusiveMinimum": 0,
+                "title": "Bin Length",
+                "type": "number"
+              },
+              "bands": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                      "title": "Name",
+                      "type": "string"
+                    },
+                    "start": {
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "title": "Start",
+                      "type": "array"
+                    },
+                    "end": {
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "title": "End",
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "start",
+                    "end"
+                  ],
+                  "title": "SectionBand",
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "title": "Bands",
+                "type": "array"
+              }
+            },
+            "required": [
+              "width",
+              "bin_length",
+              "bands"
+            ],
+            "title": "SurfaceProfiles",
+            "type": "object"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "RasterSiteParameters[SurfaceProfiles]",
+        "type": "object"
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "vision.metrology3d"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "metrology3d.nodes",
+      "node_pack_version": "0.1.39",
+      "metadata": {}
+    },
     {
       "format_id": "amvision.node-definition.v1",
       "node_type_id": "custom.metrology3d.measure-deviation",
@@ -76206,7 +77251,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -76494,7 +77539,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -76929,7 +77974,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -77465,7 +78510,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -78229,7 +79274,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -78306,7 +79351,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -78392,7 +79437,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -78941,7 +79986,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -79429,7 +80474,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -79838,7 +80883,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -80172,7 +81217,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -81316,7 +82361,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -88201,7 +89246,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -88598,7 +89643,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -89107,7 +90152,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -89725,7 +90770,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -96153,7 +97198,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -97589,7 +98634,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -98772,7 +99817,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -99131,7 +100176,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -99188,7 +100233,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -99595,7 +100640,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -99667,7 +100712,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -99805,7 +100850,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -99926,7 +100971,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -100154,7 +101199,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -100553,7 +101598,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -100796,7 +101841,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -100998,7 +102043,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     },
     {
@@ -101197,7 +102242,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.38",
+      "node_pack_version": "0.1.39",
       "metadata": {}
     }
   ],

@@ -1,6 +1,7 @@
 """现有 NodePack context 的处理器注册，不启动独立服务。"""
 
 from custom_nodes.metrology3d_nodes.backend import handlers
+from custom_nodes.metrology3d_nodes.backend import site_handlers
 from custom_nodes.metrology3d_nodes.backend import geometry_handlers
 from custom_nodes.metrology3d_nodes.backend import measurement_handlers
 from custom_nodes.metrology3d_nodes.backend import boundary_handlers
@@ -15,6 +16,13 @@ from custom_nodes.metrology3d_nodes.backend.height_map_handler import (
 )
 
 HANDLERS = {
+    "array-sites": site_handlers.layout_node,
+    "local-protrusions": site_handlers.protrusion_node,
+    "array-offsets": site_handlers.offset_node,
+    "local-height-integral": site_handlers.integral_node,
+    "sampled-flatness": site_handlers.flatness_node,
+    "terminal-coplanarity": site_handlers.terminal_node,
+    "surface-sections": site_handlers.profiles_node,
     "measure-deviation": dimension_handlers.deviation,
     "cloud-to-height-map": cloud_to_height_map_node,
     "raster-to-cloud": raster_to_cloud,

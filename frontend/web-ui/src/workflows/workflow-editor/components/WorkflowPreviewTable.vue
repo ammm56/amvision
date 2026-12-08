@@ -55,6 +55,10 @@ const emit=defineEmits<{select:[index:number]}>()
 const pageSize=ref(100)
 const offset=ref(0)
 watch(()=>props.rows,()=>{offset.value=0})
+watch(()=>props.selectedIndex,index=>{
+  if(props.selectable&&props.maxRows<=0&&typeof index==='number'&&index>=0&&index<props.rows.length)
+    offset.value=Math.floor(index/pageSize.value)*pageSize.value
+})
 const displayRows = computed(() => props.maxRows > 0 ? props.rows.slice(0, props.maxRows) : props.rows.slice(offset.value,offset.value+pageSize.value))
 const truncatedCount = computed(() => props.maxRows>0?Math.max(props.rows.length - displayRows.value.length, 0):0)
 const rowOffset=computed(()=>props.maxRows>0?0:offset.value)

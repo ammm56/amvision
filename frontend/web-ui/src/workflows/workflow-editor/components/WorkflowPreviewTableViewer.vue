@@ -12,6 +12,7 @@
           </Button>
         </div>
         <div class="workflow-preview-table-viewer__viewport">
+          <SiteResultView v-if="isSiteTable" :rows="table.rows" :selected-index="selected" @select="selected=$event"/>
           <WorkflowPreviewTable
             :columns="table.columns"
             :rows="table.rows"
@@ -33,12 +34,13 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
 import { useTranslation } from '@/platform/i18n'
-import {ref,watch} from 'vue'
+import {computed,ref,watch} from 'vue'
 import type {ResultColumn as PreviewTableColumnView} from '@/shared/ui/image-viewer/result-format'
 
 import Button from '@/shared/ui/components/Button.vue'
 
 import WorkflowPreviewTable from './WorkflowPreviewTable.vue'
+import SiteResultView from '../../../../../../custom_nodes/metrology3d_nodes/frontend/SiteResultView.vue'
 
 const { t } = useTranslation()
 
@@ -57,7 +59,8 @@ const props=defineProps<{
   table: PreviewTableView | null
 }>()
 const selected=ref<number|null>(null)
-watch(()=>props.table,()=>{selected.value=null})
+const isSiteTable=computed(()=>(props.table?.rows[0]?.site_geometry as {format_id?:string}|undefined)?.format_id==='amvision.raster-site-display.v1')
+watch([()=>props.table,()=>props.open],()=>{selected.value=props.open&&isSiteTable.value?0:null},{immediate:true})
 
 const emit = defineEmits<{
   close: []

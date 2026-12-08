@@ -17,6 +17,7 @@ import NormalsSettingsEditor from '../../../../../../custom_nodes/metrology3d_no
 import PoseSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/PoseSettingsEditor.vue'
 import RegistrationSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/RegistrationSettingsEditor.vue'
 import RasterSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/RasterSettingsEditor.vue'
+import SiteSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/SiteSettingsEditor.vue'
 import ProfileSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/ProfileSettingsEditor.vue'
 import HeightMapSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/HeightMapSettingsEditor.vue'
 import CloudFileSettingsEditor from '../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudFileSettingsEditor.vue'
@@ -34,6 +35,7 @@ export function trustedParameterEditor(nodeType: string, parameter: string): Com
   if(nodeType==='custom.metrology3d.cloud-to-height-map'&&parameter==='settings')return HeightMapSettingsEditor
   if(nodeType==='custom.metrology3d.profiles-to-cloud'&&parameter==='settings')return ProfileSettingsEditor
   if(nodeType==='custom.metrology3d.raster-to-cloud'&&parameter==='settings')return RasterSettingsEditor
+  if(parameter==='settings'&&['array-sites','local-protrusions','array-offsets','local-height-integral','sampled-flatness','terminal-coplanarity','surface-sections'].some(k=>nodeType==='custom.metrology3d.'+k))return SiteSettingsEditor
   if(nodeType==='custom.metrology3d.register-cloud'&&parameter==='settings')return RegistrationSettingsEditor
   if(['custom.metrology3d.invert-pose','custom.metrology3d.compose-pose'].includes(nodeType)&&parameter==='settings')return PoseSettingsEditor
   if(nodeType==='custom.metrology3d.estimate-normals'&&parameter==='settings')return NormalsSettingsEditor
