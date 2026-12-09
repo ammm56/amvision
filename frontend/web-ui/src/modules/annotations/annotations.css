@@ -216,21 +216,19 @@
   white-space: nowrap;
 }
 
-.annotation-state.approved,
+.annotation-state.annotated,
 .annotation-state.available {
   color: var(--am-success-text);
   background: var(--am-success-surface);
   border-color: var(--am-success-border);
 }
 
-.annotation-state.pending_review,
-.annotation-state.draft {
+.annotation-state.unannotated {
   color: var(--am-warning-text);
   background: var(--am-warning-surface);
   border-color: var(--am-warning-border);
 }
 
-.annotation-state.returned,
 .annotation-state.preparation_failed,
 .annotation-state.preparation_timed_out {
   color: var(--am-danger-text);

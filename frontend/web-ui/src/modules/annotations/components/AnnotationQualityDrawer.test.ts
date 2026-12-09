@@ -31,7 +31,7 @@ const job = {
     instructions: '',
   },
   source: { kind: 'image_batch' },
-  counts: { approved: 1 },
+  counts: { annotated: 1 },
   updated_at: '',
 } as unknown as api.AnnotationJob
 
@@ -43,7 +43,7 @@ beforeEach(() => {
       scope: 'all',
       total_samples: 2,
       checked_samples: 2,
-      status_counts: { approved: 1, draft: 1 },
+      status_counts: { annotated: 1, unannotated: 1 },
       disposition_counts: { normal: 2, negative: 0, skipped: 0 },
       empty_ratio: 0,
       skipped_ratio: 0,
@@ -94,7 +94,7 @@ it('runs quality check when opened, filters by severity, and navigates to sample
     history: createMemoryHistory(),
     routes: [
       { path: '/annotations/j1', component: { template: '<div />' } },
-      { path: '/annotations/:jobId/samples/:sampleId', component: { template: '<div />' } },
+      { path: '/annotations/:jobId/editor/:sampleId?', component: { template: '<div />' } },
     ],
   })
   await router.push('/annotations/j1')
@@ -128,5 +128,5 @@ it('runs quality check when opened, filters by severity, and navigates to sample
   const jumpBtn = wrapper.findAll('button').find(b => b.text().includes('前往定位'))!
   await jumpBtn.trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.fullPath).toBe('/annotations/j1/samples/s-1?object=obj-9')
+  expect(router.currentRoute.value.fullPath).toBe('/annotations/j1/editor/s-1?object=obj-9')
 })

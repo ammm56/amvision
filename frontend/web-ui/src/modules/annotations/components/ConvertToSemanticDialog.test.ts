@@ -34,7 +34,7 @@ const segJob = {
     instructions: '',
   },
   source: { kind: 'image_batch' },
-  counts: { approved: 1 },
+  counts: { annotated: 1 },
   updated_at: '',
 } as unknown as api.AnnotationJob
 

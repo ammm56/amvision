@@ -20,7 +20,7 @@ const job = {
     instructions: '',
   },
   source: { kind: 'image_batch' },
-  counts: { draft: 1 },
+  counts: { unannotated: 1, annotated: 0, skipped: 0 },
   updated_at: '',
 }
 
@@ -32,9 +32,9 @@ const sample = {
   height: 64,
   image_digest: 'd1',
   revision: 1,
-  status: 'draft',
+  status: 'unannotated',
+  annotation_source: 'none' as const,
   draft: { objects: [], disposition: 'normal' as const, reason: '', is_anomalous: null },
-  review: {},
 }
 
 describe('AnnotationAssistPanel', () => {
@@ -42,17 +42,31 @@ describe('AnnotationAssistPanel', () => {
     setActivePinia(createPinia())
   })
 
-  it('renders nullable scores as 未提供分数, never renders app stop buttons, and omits forbidden terms', async () => {
+  it('supports deployment quick predict, SAM3 interactive assist + preset import, and emits clean events', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/', component: { template: '<div />' } },
         { path: '/workflows/apps', component: { template: '<div />' } },
-        { path: '/annotations/:jobId/auto-label/runs/:runId/review', component: { template: '<div />' } },
       ],
     })
     await router.push('/')
     await router.isReady()
+
+    const preset = {
+      preset_id: 'sam3-interactive-assist',
+      name: 'SAM3 交互辅助分割',
+      description: '点击或框选生成实例轮廓',
+      mode: 'interactive',
+      task_types: ['segmentation' as const],
+      application_id: 'preset-sam3-interactive',
+      template_id: 'sam3-interactive-assist',
+      template_version: '1.0.0',
+      imported: false,
+      published: false,
+      runtime_ready: false,
+      workflow_runtime_id: null,
+    }
 
     const wrapper = mount(AnnotationAssistPanel, {
       global: { plugins: [router, i18n] },
@@ -60,72 +74,64 @@ describe('AnnotationAssistPanel', () => {
         job,
         sample,
         readOnly: false,
-        candidateGroups: [
+        quickSources: [
           {
-            run_id: 'run-1',
-            mode: 'trial',
-            source_kind: 'workflow-app',
-            source_name: 'SAM3 文本分割',
-            created_at: '2026-12-04T10:00:00Z',
-            stale: false,
-            pending_count: 1,
-            candidates: [
-              {
-                id: 'c1',
-                model_label: '缺陷',
-                score: null,
-                score_kind: null,
-                state: 'pending',
-                object: {
-                  id: 'obj-1',
-                  category_id: 0,
-                  bbox: [2, 2, 20, 20],
-                  polygons: [[2, 2, 22, 2, 22, 22]],
-                  rle: null,
-                  keypoints: [],
-                  rotation: 0,
-                },
-              },
-            ],
+            deployment_instance_id: 'dep-stopped',
+            name: '未启动模型',
+            revision: 'r0',
+            ready: false,
+            sync_ready: false,
+            async_ready: false,
+            available_modes: [],
+            device: 'cpu',
+            runtime_state: 'stopped',
+          },
+          {
+            deployment_instance_id: 'dep-1',
+            name: '质检模型 v1',
+            revision: 'r1',
+            ready: true,
+            sync_ready: true,
+            async_ready: false,
+            available_modes: ['sync'],
+            device: 'GPU0',
+            runtime_state: 'running',
           },
         ],
-        candidatesLoading: false,
-        deciding: false,
-        showPendingOnCanvas: true,
-        quickSources: [],
         quickBusy: false,
         interactiveSupported: true,
+        interactivePresets: [preset],
         assistSources: [
           {
             kind: 'workflow-app',
-            workflow_runtime_id: 'rt-1',
+            workflow_runtime_id: 'wf-1',
             application_id: 'app-1',
-            name: 'SAM3 交互分割',
-            workflow_app_version_id: 'ver-1',
+            name: 'SAM3 点选分割',
+            workflow_app_version_id: 'v1',
             display_version: 'v1',
             revision_id: 'rev-1',
             generation: 1,
-            worker_epoch: 'epoch-1',
+            worker_epoch: '1',
             runtime_state: 'running',
             model_sessions: [
               {
                 loader_node_id: 'load_sam3',
                 model_family: 'sam3',
                 model_asset_id: 'sam3/default',
-                device: 'cuda:0',
-                precision: 'fp16',
+                device: 'cpu',
+                precision: 'fp32',
                 state: 'ready',
               },
             ],
-            image_inputs: [{ binding_id: 'image', label: '图像', payload_type_id: 'image-ref.v1' }],
-            prompt_inputs: [{ binding_id: 'prompts', label: '提示', payload_type_id: 'prompt-regions.v1' }],
+            image_inputs: [{ binding_id: 'image', label: '图像', payload_type_id: 'image.v1', required: true }],
             text_inputs: [],
-            outputs: [{ binding_id: 'regions', label: '区域', payload_type_id: 'regions.v1' }],
+            prompt_inputs: [{ binding_id: 'prompts', label: '提示', payload_type_id: 'prompts.v1', required: true }],
+            outputs: [{ binding_id: 'regions', label: '分割结果', payload_type_id: 'regions.v1' }],
             ready: true,
             revision: 'a'.repeat(64),
           },
         ],
-        selectedAssistRuntimeId: 'rt-1',
+        selectedAssistRuntimeId: 'wf-1',
         assistMode: 'point',
         assistBusy: false,
         assistError: '',
@@ -133,10 +139,10 @@ describe('AnnotationAssistPanel', () => {
         assistBox: null,
         previewObjects: [
           {
-            id: 'prev-1',
+            id: 'tmp-1',
             category_id: 0,
-            bbox: [4, 4, 16, 16],
-            polygons: [[4, 4, 20, 4, 20, 20]],
+            bbox: [2, 2, 20, 20],
+            polygons: [[2, 2, 22, 2, 22, 22]],
             rle: null,
             keypoints: [],
             rotation: 0,
@@ -150,35 +156,28 @@ describe('AnnotationAssistPanel', () => {
 
     const text = wrapper.text()
     expect(text).toContain('未提供分数')
-    expect(text).toContain('前往应用')
-    expect(text).toContain('运行中')
-    expect(text).toContain('sam3 · cuda:0 / fp16')
-    expect(text).not.toMatch(/契约|Runtime|binding_id|Generation/)
-    expect(text).not.toContain('停止应用')
-    expect(text).not.toContain('启动应用')
+    expect(text).toContain('sam3 · cpu / fp32')
+    expect(text).toContain('SAM3 交互辅助分割')
+    // 默认优先选中就绪的同步部署，且下拉包含全部兼容部署（含未启动）
+    expect(text).toContain('质检模型 v1 (同步 · GPU0)')
 
-    await wrapper.findAll('button').find(b => b.text().includes('前往应用'))!.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/workflows/apps')
+    const importBtn = wrapper.find('button[aria-label*="一键导入预设"]')
+    expect(importBtn.exists()).toBe(true)
+    expect(importBtn.attributes('title')).toContain('自动发布默认版本 v1')
+    await importBtn.trigger('click')
+    expect(wrapper.emitted('importPreset')).toEqual([[preset]])
 
-    await wrapper.findAll('button').find(b => b.text().includes('接受写入草稿'))!.trigger('click')
-    expect(wrapper.emitted('acceptPreview')).toHaveLength(1)
+    await wrapper.findAll('button').find(b => b.text().includes('一键预测并写入画布'))!.trigger('click')
+    expect(wrapper.emitted('quickPredict')).toEqual([['dep-1']])
 
-    await wrapper.findAll('button').find(b => b.text().includes('取消'))!.trigger('click')
-    expect(wrapper.emitted('cancelPreview')).toHaveLength(1)
-
-    await wrapper.find('button[aria-label="接受写入草稿"]').trigger('click')
-    expect(wrapper.emitted('decideCandidate')).toEqual([['run-1', ['c1'], 'accept']])
+    await wrapper.findAll('button').find(b => b.text().includes('写入画布 (Enter)'))!.trigger('click')
+    expect(wrapper.emitted('acceptPreview')).toBeTruthy()
   })
 
-  it('renders Stage 6D video propagation section, emits propagateKeyframe, and routes to run review without forbidden terms', async () => {
+  it('triggers direct video propagation and renders applied frame stats without review redirect', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [
-        { path: '/', component: { template: '<div />' } },
-        { path: '/workflows/apps', component: { template: '<div />' } },
-        { path: '/annotations/:jobId/auto-label/runs/:runId/review', component: { template: '<div />' } },
-      ],
+      routes: [{ path: '/', component: { template: '<div />' } }],
     })
     await router.push('/')
     await router.isReady()
@@ -187,12 +186,26 @@ describe('AnnotationAssistPanel', () => {
       global: { plugins: [router, i18n] },
       props: {
         job,
-        sample,
+        sample: {
+          ...sample,
+          draft: {
+            objects: [
+              {
+                id: 'seed-1',
+                category_id: 0,
+                bbox: [2, 2, 20, 20],
+                polygons: [[2, 2, 22, 2, 22, 22]],
+                rle: null,
+                keypoints: [],
+                rotation: 0,
+              },
+            ],
+            disposition: 'normal',
+            reason: '',
+            is_anomalous: null,
+          },
+        },
         readOnly: false,
-        candidateGroups: [],
-        candidatesLoading: false,
-        deciding: false,
-        showPendingOnCanvas: true,
         quickSources: [],
         quickBusy: false,
         interactiveSupported: true,
@@ -207,18 +220,17 @@ describe('AnnotationAssistPanel', () => {
         previewScores: [],
         previewWarnings: [],
         canRunAutoLabel: true,
-        draftObjectCount: 1,
         propagationSources: [
           {
             kind: 'workflow-app',
             workflow_runtime_id: 'wf-prop-1',
-            application_id: 'app-prop',
-            name: 'SAM3 视频跨帧传播',
-            workflow_app_version_id: 'ver-prop-1',
+            application_id: 'app-prop-1',
+            name: 'SAM3 视频跨帧分割',
+            workflow_app_version_id: 'v1',
             display_version: 'v1',
             revision_id: 'rev-prop-1',
             generation: 1,
-            worker_epoch: 'epoch-prop-1',
+            worker_epoch: '1',
             runtime_state: 'running',
             model_sessions: [
               {
@@ -247,7 +259,8 @@ describe('AnnotationAssistPanel', () => {
           direction: 'forward',
           window_size: 5,
           propagated_frames: 4,
-          candidate_count: 6,
+          applied_frames: 4,
+          object_count: 6,
           elapsed_ms: 420,
           warnings: [],
           run: {} as never,
@@ -256,16 +269,13 @@ describe('AnnotationAssistPanel', () => {
     })
 
     const text = wrapper.text()
-    expect(text).toContain('视频跨帧传播（SAM3）')
+    expect(text).toContain('视频跨帧传播')
     expect(text).toContain('sam3 · cuda:0 / fp16')
-    expect(text).toContain('已向后续 4 帧生成 6 条待审候选')
-    expect(text).not.toMatch(/契约|Runtime|binding_id|Generation/)
+    expect(text).toContain('写入 4 帧（共 6 个对象，耗时 420 ms）')
+    expect(text).not.toMatch(/待审候选|逐帧审阅/)
 
-    await wrapper.findAll('button').find(b => b.text().includes('从当前帧传播候选'))!.trigger('click')
-    expect(wrapper.emitted('propagateKeyframe')).toEqual([[{ direction: 'forward', windowSize: 8 }]])
-
-    await wrapper.findAll('button').find(b => b.text().includes('逐帧审阅'))!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text().includes('从当前帧传播'))!.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/annotations/j1/auto-label/runs/prop-run-9/review')
+    expect(wrapper.emitted('propagateKeyframe')).toEqual([[{ direction: 'forward', windowSize: 8 }]])
   })
 })

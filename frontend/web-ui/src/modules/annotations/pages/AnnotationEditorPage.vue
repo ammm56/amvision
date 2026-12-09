@@ -7,7 +7,9 @@ import {
   ChevronRight,
   Maximize,
   Redo2,
+  RotateCcw,
   Save,
+  SkipForward,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -48,7 +50,6 @@ const sample = ref<api.AnnotationSample | null>(null)
 const samples = ref<api.AnnotationSample[]>([])
 const draft = ref<api.Draft | null>(null)
 const total = ref(0)
-const records = ref<{ id: string; action: string; actor: string; created_at: string; payload: Record<string, unknown> }[]>([])
 
 const canvas = ref<InstanceType<typeof AnnotationCanvas> | null>(null)
 const semanticCanvas = ref<InstanceType<typeof SemanticMaskTools> | null>(null)
@@ -56,6 +57,8 @@ const instanceCanvas = ref<InstanceType<typeof InstanceSegmentationTools> | null
 const anomalyCanvas = ref<InstanceType<typeof AnomalyTools> | null>(null)
 const activeCanvas = computed(() => semanticCanvas.value ?? instanceCanvas.value ?? anomalyCanvas.value ?? canvas.value)
 
+const editorMode = ref<'manual' | 'interactive'>('manual')
+const lastEditSource = ref<'manual' | 'interactive'>('manual')
 const selected = ref<string | null>(null)
 const selectedIds = ref<string[]>([])
 const hiddenIds = ref<string[]>([])
@@ -74,15 +77,12 @@ const queueCollapsed = ref(false)
 const queueFilter = ref('')
 const queueOffset = ref(0)
 const switchingSample = ref(false)
-let loadedReviewMode: boolean | null = null
 let loadedPrincipalId: string | undefined
 
 const error = ref('')
 const savedJson = ref('')
 const saving = ref(false)
 const conflict = ref(false)
-const returnOpen = ref(false)
-const returnReason = ref('')
 const localCopy = ref<RecoveryCopy | null>(null)
 const recoveryWarning = ref('')
 const loading = ref(false)
@@ -95,10 +95,8 @@ const skipOpen = ref(false)
 const skipReason = ref('')
 const leaveConfirmResolver = ref<((allow: boolean) => void) | null>(null)
 
-const candidateGroups = ref<autoApi.SampleCandidateGroup[]>([])
-const candidatesLoading = ref(false)
-const deciding = ref(false)
-const showPendingOnCanvas = ref(true)
+const interactivePresets = ref<api.WorkflowPreset[]>([])
+const importingPresetId = ref('')
 const quickSources = ref<autoApi.AutoAnnotationSource[]>([])
 const quickBusy = ref(false)
 const assistSources = ref<autoApi.AssistWorkflowSource[]>([])
@@ -117,34 +115,18 @@ const propagateBusy = ref(false)
 const propagateError = ref('')
 const propagateResult = ref<autoApi.VideoPropagateResponse | null>(null)
 
-const reviewMode = computed(() => route.path.endsWith('/review'))
-const readOnly = computed(() => reviewMode.value || !session.hasScopes(['annotations:write']) || localCopy.value !== null)
+const readOnly = computed(() => !session.hasScopes(['annotations:write']) || localCopy.value !== null)
 const showAssistTab = computed(
   () =>
-    !reviewMode.value &&
     !!job.value &&
     ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.value.task_type),
 )
 const interactiveSupported = computed(
   () =>
-    !reviewMode.value &&
     !!job.value &&
     ['detection', 'segmentation'].includes(job.value.task_type),
 )
-const pendingCandidateCount = computed(() =>
-  candidateGroups.value.reduce((acc, g) => acc + g.pending_count, 0),
-)
-const flatPendingCandidates = computed(() =>
-  candidateGroups.value.flatMap(g => g.candidates),
-)
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== savedJson.value)
-const anomalyReady = computed(
-  () =>
-    job.value?.task_type !== 'anomaly' ||
-    (!!draft.value &&
-      draft.value.is_anomalous !== null &&
-      (!draft.value.is_anomalous || !job.value.rules.anomaly_region_required || draft.value.objects.length > 0)),
-)
 const currentObject = computed(() => draft.value?.objects.find(o => o.id === selected.value))
 const cacheKey = computed(
   () =>
@@ -152,9 +134,7 @@ const cacheKey = computed(
 )
 
 let timer: ReturnType<typeof setTimeout> | undefined
-let quickPollTimer: ReturnType<typeof setTimeout> | undefined
 let assistAbortController: AbortController | null = null
-let candidateAbortController: AbortController | null = null
 let epoch = 0
 let savePromise: Promise<boolean> | null = null
 let toolBeforeSpace: 'select' | 'box' | 'pan' | 'point' | null = null
@@ -174,7 +154,7 @@ const statusIndicator = computed(() => {
 
 const enabledCategories = computed(() => job.value?.rules.categories.filter(c => c.enabled) ?? [])
 
-const activeQueueFilter = computed(() => (reviewMode.value ? 'pending_review' : queueFilter.value))
+const activeQueueFilter = computed(() => queueFilter.value)
 const currentQueueIndex = computed(() => {
   if (!sample.value) return -1
   const idx = samples.value.findIndex(item => item.id === sample.value!.id)
@@ -182,13 +162,13 @@ const currentQueueIndex = computed(() => {
   return activeQueueFilter.value ? -1 : sample.value.ordinal
 })
 const canGoPrev = computed(() => {
-  if (reviewMode.value || semanticBusy.value || !sample.value) return false
+  if (semanticBusy.value || !sample.value) return false
   if (!samples.value.length && total.value === 0) return false
   if (activeQueueFilter.value && currentQueueIndex.value === -1) return samples.value.length > 0
   return currentQueueIndex.value > 0
 })
 const canGoNext = computed(() => {
-  if (reviewMode.value || semanticBusy.value || !sample.value) return false
+  if (semanticBusy.value || !sample.value) return false
   if (!samples.value.length && total.value === 0) return false
   if (activeQueueFilter.value && currentQueueIndex.value === -1) return samples.value.length > 0
   return currentQueueIndex.value >= 0 && currentQueueIndex.value + 1 < total.value
@@ -200,7 +180,7 @@ function acknowledgeSample(value: api.AnnotationSample) {
 }
 
 async function loadQueue(jobData: api.AnnotationJob, statusKey: string, currentOrdinal = 0) {
-  const offset = !reviewMode.value && !statusKey && currentOrdinal >= 40 ? Math.floor(currentOrdinal / 40) * 40 : 0
+  const offset = !statusKey && currentOrdinal >= 40 ? Math.floor(currentOrdinal / 40) * 40 : 0
   const page = await api.listSamples(jobData.id, statusKey, offset)
   return { ...page, offset }
 }
@@ -218,21 +198,45 @@ function resetAssistState(exitMode = true) {
   if (exitMode) assistMode.value = 'off'
 }
 
-async function refreshSampleCandidates(ticket = epoch) {
-  if (!job.value || !sample.value || reviewMode.value) return
-  if (typeof autoApi.listSampleCandidates !== 'function') return
-  candidateAbortController?.abort()
-  const controller = new AbortController()
-  candidateAbortController = controller
-  candidatesLoading.value = true
+function switchEditorMode(mode: 'manual' | 'interactive') {
+  editorMode.value = mode
+  if (mode === 'manual') {
+    resetAssistState(true)
+  }
+}
+
+async function refreshInteractivePresets(ticket = epoch) {
+  if (!job.value || !session.hasScopes(['workflows:read'])) return
+  if (typeof api.listWorkflowPresets !== 'function') return
   try {
-    const res = await autoApi.listSampleCandidates(job.value.id, sample.value.id, controller.signal)
-    if (controller.signal.aborted || ticket !== epoch) return
-    candidateGroups.value = res.groups
+    const res = await api.listWorkflowPresets(job.value.project_id)
+    if (ticket === epoch) interactivePresets.value = res.items
   } catch {
-    if (!controller.signal.aborted && ticket === epoch) candidateGroups.value = []
+    // 预设列表为可选能力
+  }
+}
+
+async function handleImportPreset(preset: api.WorkflowPreset) {
+  if (!job.value || importingPresetId.value) return
+  importingPresetId.value = preset.preset_id
+  try {
+    const res = await api.importWorkflowPreset(job.value.project_id, preset.preset_id)
+    const versionSuffix = res.published ? `（已自动发布 ${res.display_version ?? 'v1'}，可直接启动）` : ''
+    feedback.success(
+      text(
+        `已导入内置预设「${preset.name}」${versionSuffix}`,
+        `Imported preset "${preset.name}"${res.published ? ` (${res.display_version ?? 'v1'} published)` : ''}`,
+      ),
+    )
+    await Promise.all([
+      refreshInteractivePresets(),
+      refreshAssistSources(),
+      refreshPropagationSources(),
+    ])
+  } catch (e) {
+    error.value = (e as Error).message
   } finally {
-    if (!controller.signal.aborted && ticket === epoch) candidatesLoading.value = false
+    importingPresetId.value = ''
   }
 }
 
@@ -330,10 +334,13 @@ async function handlePropagateKeyframe(payload: { direction: 'forward' | 'backwa
     propagateResult.value = res
     feedback.success(
       text(
-        `已生成 ${res.candidate_count} 条跨帧传播候选，可点击「逐帧审阅」批量确认`,
-        `Generated ${res.candidate_count} propagated candidates across ${res.propagated_frames} frames`,
+        `已向${res.direction === 'forward' ? '后续' : '前置'} ${res.propagated_frames} 帧传播并写入 ${res.applied_frames} 帧（共 ${res.object_count} 个对象）`,
+        `Propagated ${res.object_count} object(s) to ${res.applied_frames} adjacent frame(s)`,
       ),
     )
+    const refreshed = await api.listSamples(job.value.id, queueFilter.value, queueOffset.value)
+    samples.value = refreshed.items
+    total.value = refreshed.total
   } catch (e) {
     propagateError.value = (e as Error).message
   } finally {
@@ -420,10 +427,10 @@ function acceptAssistPreview() {
     id: crypto.randomUUID(),
   }))
   next.objects.push(...added)
-  edit(next)
+  edit(next, 'interactive')
   selected.value = added[added.length - 1]?.id ?? selected.value
   resetAssistState(false)
-  feedback.success(text(`已将 ${added.length} 个辅助对象写入草稿`, `Added ${added.length} preview object(s) to draft`))
+  feedback.success(text(`已将 ${added.length} 个交互预测对象写入画布`, `Added ${added.length} object(s) to canvas`))
 }
 
 function cancelAssistPreview() {
@@ -436,65 +443,31 @@ function toggleAssistMode() {
     resetAssistState(true)
     return
   }
+  editorMode.value = 'interactive'
   const src = assistSources.value.find(item => item.workflow_runtime_id === selectedAssistRuntimeId.value)
   if (!src?.ready) {
-    feedback.warning(text('请先在右侧 AI 辅助页选择运行中的交互辅助应用', 'Select a running interactive assist app in the AI Assist tab'))
+    feedback.warning(text('请先在右侧交互引擎页选择运行中的交互辅助应用', 'Select a running interactive assist app'))
     return
   }
   assistMode.value = 'point'
 }
 
-async function decideCandidate(runId: string, candidateIds: string[], action: 'accept' | 'reject') {
-  if (!job.value || !sample.value || !candidateIds.length || readOnly.value) return
-  const targetSample = {
-    sample_id: sample.value.id,
-    file_name: sample.value.file_name,
-    width: sample.value.width,
-    height: sample.value.height,
-    draft: sample.value.draft,
-    revision: sample.value.revision,
-    state: 'succeeded',
-    attempts: 1,
-    error: null,
-    elapsed_ms: null,
-    candidates: [],
-  }
-  deciding.value = true
-  try {
-    await autoApi.decideCandidates(job.value.id, runId, targetSample as autoApi.AutoAnnotationSample, candidateIds, action)
-    const updated = await api.getSample(job.value.id, sample.value.id)
-    if (!dirty.value) {
-      acknowledgeSample(updated)
-      draft.value = clone(updated.draft)
-      savedJson.value = JSON.stringify(updated.draft)
-      undoStack.value = []
-      redoStack.value = []
-    }
-    await refreshSampleCandidates()
-    feedback.success(action === 'accept' ? text('已采纳候选写入草稿', 'Accepted candidates into draft') : text('已拒绝候选', 'Rejected candidates'))
-  } catch (e) {
-    error.value = (e as Error).message
-  } finally {
-    deciding.value = false
-  }
-}
-
 async function handleQuickPredict(deploymentInstanceId: string) {
-  if (!job.value || !sample.value || readOnly.value) return
+  if (!job.value || !sample.value || !draft.value || readOnly.value || quickBusy.value) return
   const src = quickSources.value.find(item => item.deployment_instance_id === deploymentInstanceId)
-  if (!src) return
+  if (!src || !src.ready) return
   const labels = src.labels ?? []
   const enabledCats = job.value.rules.categories.filter(c => c.enabled)
   const fallbackCat = enabledCats[0]?.id ?? null
   const categoryMapping: Record<string, number | null> = {}
   labels.forEach((label, idx) => {
-    const exact = enabledCats.find(c => c.name === label)
+    const exact = enabledCats.find(c => c.name.trim().toLowerCase() === label.trim().toLowerCase())
     categoryMapping[String(idx)] = exact ? exact.id : fallbackCat
   })
   quickBusy.value = true
-  clearTimeout(quickPollTimer)
+  error.value = ''
   try {
-    const run = await autoApi.quickPredictSample(job.value.id, sample.value.id, {
+    const res = await autoApi.quickPredictSample(job.value.id, sample.value.id, {
       source_kind: 'deployment',
       deployment_instance_id: deploymentInstanceId,
       source_revision: src.revision,
@@ -503,28 +476,27 @@ async function handleQuickPredict(deploymentInstanceId: string) {
       category_mapping: categoryMapping,
       score_threshold: 0.3,
     })
-    const currentTicket = epoch
-    const poll = async () => {
-      if (!job.value || currentTicket !== epoch) {
-        quickBusy.value = false
-        return
-      }
-      try {
-        const latest = await autoApi.getRun(job.value.id, run.id)
-        if (['queued', 'running', 'paused', 'waiting'].includes(latest.state)) {
-          quickPollTimer = setTimeout(() => void poll(), 900)
-          return
-        }
-        quickBusy.value = false
-        await refreshSampleCandidates(currentTicket)
-      } catch {
-        quickBusy.value = false
-      }
+    const added = (res.objects ?? []).map(obj => ({
+      ...clone(obj),
+      id: crypto.randomUUID(),
+    }))
+    if (added.length) {
+      const next = clone(draft.value)
+      next.disposition = 'normal'
+      next.reason = ''
+      next.objects.push(...added)
+      edit(next, 'interactive')
+      selected.value = added[added.length - 1]?.id ?? selected.value
     }
-    void poll()
+    feedback.success(
+      added.length
+        ? text(`单图预测写入 ${added.length} 个对象（耗时 ${res.elapsed_ms} ms）`, `Added ${added.length} predicted object(s) (${res.elapsed_ms} ms)`)
+        : text('模型未检测到符合阈值的目标', 'No targets matched the threshold'),
+    )
   } catch (e) {
-    quickBusy.value = false
     error.value = (e as Error).message
+  } finally {
+    quickBusy.value = false
   }
 }
 
@@ -532,15 +504,12 @@ async function load() {
   resetAssistState(true)
   propagateError.value = ''
   propagateResult.value = null
-  candidateAbortController?.abort()
-  candidateGroups.value = []
-  clearTimeout(quickPollTimer)
   quickBusy.value = false
   selected.value = null
   selectedIds.value = []
   hiddenIds.value = []
   lockedIds.value = []
-  tool.value = reviewMode.value || job.value?.task_type === 'classification' ? 'pan' : 'select'
+  tool.value = job.value?.task_type === 'classification' ? 'pan' : 'select'
   clearTimeout(timer)
   const ticket = ++epoch
   const targetJobId = String(route.params.jobId)
@@ -548,7 +517,6 @@ async function load() {
     job.value?.id === targetJobId &&
       sample.value &&
       draft.value &&
-      loadedReviewMode === reviewMode.value &&
       loadedPrincipalId === session.currentUser?.principal_id,
   )
   loading.value = !sameJobSwitch
@@ -570,14 +538,13 @@ async function load() {
     const j = sameJobSwitch && job.value ? job.value : await api.getJob(targetJobId)
     if (ticket !== epoch) return
     job.value = j
-    loadedReviewMode = reviewMode.value
     loadedPrincipalId = session.currentUser?.principal_id
     if (!sameJobSwitch) {
       category.value = j.rules.categories.find(c => c.enabled)?.id ?? 0
       if (j.task_type === 'classification') tool.value = 'pan'
     }
     const queryStatus = typeof route.query.status === 'string' ? route.query.status : ''
-    const initialFilter = reviewMode.value ? 'pending_review' : (queryStatus || queueFilter.value)
+    const initialFilter = queryStatus || queueFilter.value
     queueFilter.value = initialFilter
 
     const requestedSample = typeof route.query.sample === 'string' ? route.query.sample : ''
@@ -601,16 +568,14 @@ async function load() {
     if (requestedObject && value.draft.objects.some(o => o.id === requestedObject)) {
       selectSingleObject(requestedObject)
     }
-    if (!reviewMode.value) lastSample(session.currentUser?.principal_id, j.project_id, j.id, value.id)
-    if (!reviewMode.value) {
-      void refreshSampleCandidates(ticket)
-      if (!sameJobSwitch) {
-        void refreshAssistSources(ticket)
-        void refreshQuickSources(ticket)
-        void refreshPropagationSources(ticket)
-      }
+    lastSample(session.currentUser?.principal_id, j.project_id, j.id, value.id)
+    if (!sameJobSwitch) {
+      void refreshInteractivePresets(ticket)
+      void refreshAssistSources(ticket)
+      void refreshQuickSources(ticket)
+      void refreshPropagationSources(ticket)
     }
-    if (!reviewMode.value && !initialFilter && value.ordinal >= 40 && !samples.value.some(item => item.id === value.id)) {
+    if (!initialFilter && value.ordinal >= 40 && !samples.value.some(item => item.id === value.id)) {
       const targetOffset = Math.floor(value.ordinal / 40) * 40
       const nearby = await api.listSamples(j.id, '', targetOffset)
       if (ticket !== epoch) return
@@ -618,7 +583,6 @@ async function load() {
       total.value = nearby.total
       queueOffset.value = targetOffset
     } else if (
-      !reviewMode.value &&
       initialFilter &&
       !samples.value.some(item => item.id === value.id) &&
       page.total > samples.value.length
@@ -633,14 +597,6 @@ async function load() {
           queueOffset.value = probeOffset
           break
         }
-      }
-    }
-    if (reviewMode.value && typeof api.listRecords === 'function') {
-      try {
-        const recResult = await api.listRecords(j.id)
-        if (ticket === epoch) records.value = recResult.items
-      } catch {
-        // 仅在记录可选加载失败时保留主体复核功能
       }
     }
     if (!readOnly.value) {
@@ -674,13 +630,13 @@ watch(() => route.query.object, nextObj => {
 })
 
 watch(
-  [() => route.params.jobId, () => route.params.sampleId, reviewMode, () => session.currentUser?.principal_id],
+  [() => route.params.jobId, () => route.params.sampleId, () => session.currentUser?.principal_id],
   () => void load(),
   { immediate: true },
 )
 
 watch(queueFilter, async nextFilter => {
-  if (!job.value || reviewMode.value || loading.value) return
+  if (!job.value || loading.value) return
   try {
     queueOffset.value = 0
     const page = await api.listSamples(job.value.id, nextFilter, 0)
@@ -695,8 +651,9 @@ watch(queueFilter, async nextFilter => {
   }
 })
 
-function edit(next: api.Draft) {
+function edit(next: api.Draft, source: 'manual' | 'interactive' = 'manual') {
   if (readOnly.value || !draft.value) return
+  lastEditSource.value = source
   undoStack.value.push(clone(draft.value))
   if (job.value?.task_type === 'semantic-segmentation') {
     let size = 0
@@ -753,7 +710,7 @@ async function save(): Promise<boolean> {
     try {
       while (dirty.value && epoch === currentEpoch && draft.value && sample.value) {
         const content = clone(draft.value)
-        const result = await api.saveDraft(j.id, s.id, sample.value.revision, j.rules_revision, content)
+        const result = await api.saveDraft(j.id, s.id, sample.value.revision, j.rules_revision, content, lastEditSource.value)
         if (epoch !== currentEpoch) return false
         acknowledgeSample(result)
         if (j.task_type === 'semantic-segmentation') {
@@ -826,9 +783,7 @@ window.addEventListener('beforeunload', protect)
 onBeforeUnmount(() => {
   epoch++
   clearTimeout(timer)
-  clearTimeout(quickPollTimer)
   assistAbortController?.abort()
-  candidateAbortController?.abort()
   window.removeEventListener('beforeunload', protect)
 })
 
@@ -1136,64 +1091,15 @@ function unskip() {
 
 async function openSampleRoute(sampleId: string) {
   if (!job.value) return
-  if (reviewMode.value) {
-    await router.push({ path: `/annotations/${job.value.id}/review`, query: { sample: sampleId } })
-    return
-  }
   const query = queueFilter.value ? { status: queueFilter.value } : undefined
   await router.push({
-    path: `/annotations/${job.value.id}/samples/${encodeURIComponent(sampleId)}`,
+    path: `/annotations/${encodeURIComponent(job.value.id)}/editor/${encodeURIComponent(sampleId)}`,
     query,
   })
 }
 
-async function review(action: 'submit' | 'approve' | 'return', advanceFiltered = false) {
-  if (!job.value || !sample.value || (!reviewMode.value && !(await save()))) return
-  if (job.value.task_type === 'semantic-segmentation' && action !== 'return' && !semanticReady.value) return
-  if (action !== 'return' && !anomalyReady.value) return
-  const currentId = sample.value.id
-  const currentIdx = samples.value.findIndex(item => item.id === currentId)
-  try {
-    acknowledgeSample(
-      await api.reviewSample(
-        job.value.id,
-        sample.value.id,
-        sample.value.revision,
-        job.value.rules_revision,
-        action,
-        returnReason.value,
-      ),
-    )
-    returnOpen.value = false
-    if (action === 'submit') feedback.success(text('已提交复核', 'Submitted for review'))
-    if (action === 'approve') feedback.success(text('已通过复核', 'Approved'))
-    if (action === 'return') feedback.warning(text('已退回修改', 'Returned to draft'))
-    if (reviewMode.value) {
-      returnReason.value = ''
-      await load()
-    } else if (advanceFiltered && action === 'submit' && queueFilter.value && queueFilter.value !== 'pending_review') {
-      const nextInWindow = currentIdx >= 0 ? samples.value[currentIdx + 1] : samples.value[0]
-      if (nextInWindow && nextInWindow.id !== currentId) {
-        await openSampleRoute(nextInWindow.id)
-      } else {
-        const refreshed = await api.listSamples(job.value.id, queueFilter.value, queueOffset.value)
-        samples.value = refreshed.items
-        total.value = refreshed.total
-        const fallback =
-          refreshed.items[Math.min(Math.max(0, currentIdx), Math.max(0, refreshed.items.length - 1))] ??
-          refreshed.items[0]
-        if (fallback && fallback.id !== currentId) {
-          await openSampleRoute(fallback.id)
-        }
-      }
-    }
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
-
 async function navigate(direction: number) {
-  if (!job.value || !sample.value || reviewMode.value) return
+  if (!job.value || !sample.value) return
   const filter = queueFilter.value
   try {
     if (filter) {
@@ -1308,35 +1214,6 @@ function key(event: KeyboardEvent) {
       duplicateSelected()
       return
     }
-    if (event.key === 'Enter') {
-      if (reviewMode.value) {
-        if (
-          sample.value &&
-          session.hasScopes(['annotations:review']) &&
-          anomalyReady.value &&
-          (job.value?.task_type !== 'semantic-segmentation' || semanticReady.value)
-        ) {
-          event.preventDefault()
-          void review('approve')
-        }
-        return
-      }
-      if (
-        !readOnly.value &&
-        sample.value &&
-        !saving.value &&
-        !conflict.value &&
-        !semanticBusy.value &&
-        anomalyReady.value &&
-        (job.value?.task_type !== 'semantic-segmentation' || (semanticReady.value && Boolean(draft.value?.semantic_mask?.valid_pixels))) &&
-        draft.value?.disposition !== 'skipped' &&
-        (['draft', 'returned'].includes(sample.value.status) || dirty.value)
-      ) {
-        event.preventDefault()
-        void review('submit', true)
-      }
-      return
-    }
   }
   if (event.key === 'Delete' && !readOnly.value) {
     if (selectedIds.value.length > 1) batchDelete()
@@ -1357,12 +1234,12 @@ function key(event: KeyboardEvent) {
     queueCollapsed.value = !queueCollapsed.value
     return
   }
-  if (event.key === 'ArrowLeft' && !reviewMode.value) {
+  if (event.key === 'ArrowLeft') {
     event.preventDefault()
     void navigate(-1)
     return
   }
-  if (event.key === 'ArrowRight' && !reviewMode.value) {
+  if (event.key === 'ArrowRight') {
     event.preventDefault()
     void navigate(1)
     return
@@ -1428,10 +1305,23 @@ const currentCategoryObj = computed(() =>
         </span>
       </div>
 
+      <div class="ann-editor-topbar__mode">
+        <SegmentedButtonGroup
+          v-if="showAssistTab && !readOnly"
+          :model-value="editorMode"
+          :label="text('标注模式切换', 'Annotation mode')"
+          :options="[
+            { value: 'manual', label: text('手动标注', 'Manual') },
+            { value: 'interactive', label: text('交互式标注', 'Interactive') },
+          ]"
+          @update:model-value="switchEditorMode($event as 'manual' | 'interactive')"
+        />
+      </div>
+
       <div class="ann-editor-topbar__right">
         <AnnotationHelp
           :label="text('快捷键', 'Keyboard shortcuts')"
-          :content="text('V 选择 · B 绘制框 · Space 抓手平移 · X 十字线 · Ctrl/Cmd+D 复制 · Shift+点击 多选 · 1–9 切类 · ←/→ 按当前筛选切换 · Ctrl/Cmd+Enter 提交/通过复核 · [ 折叠队列 · Ctrl/Cmd+S 保存 · Ctrl/Cmd+Z 撤销 · Delete 删除', 'V Select · B Box · Space Pan · X Crosshair · Ctrl+D Duplicate · Shift+Click Multi-select · 1–9 Class · Arrows Filtered Prev/Next · Ctrl+Enter Submit/Approve · [ Toggle queue · Ctrl+S Save · Ctrl+Z Undo · Delete Remove')"
+          :content="text('V 选择 · B 绘制框 · Space 抓手平移 · X 十字线 · Ctrl/Cmd+D 复制 · Shift+点击 多选 · 1–9 切类 · ←/→ 上/下一张 · [ 折叠队列 · Ctrl/Cmd+S 保存 · Ctrl/Cmd+Z 撤销 · Delete 删除', 'V Select · B Box · Space Pan · X Crosshair · Ctrl+D Duplicate · Shift+Click Multi-select · 1–9 Class · Arrows Prev/Next · [ Toggle queue · Ctrl+S Save · Ctrl+Z Undo · Delete Remove')"
         />
         <template v-if="!readOnly">
           <Button
@@ -1456,39 +1346,12 @@ const currentCategoryObj = computed(() =>
           </Button>
           <Button
             size="sm"
-            variant="secondary"
+            variant="primary"
             :disabled="!dirty || saving || conflict || semanticBusy"
             @click="save"
           >
             <Save :size="15" />
             {{ text('保存', 'Save') }}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            :disabled="!sample || saving || dirty || conflict || semanticBusy || !anomalyReady || (job?.task_type === 'semantic-segmentation' && (!semanticReady || !draft?.semantic_mask?.valid_pixels)) || draft?.disposition === 'skipped' || !['draft', 'returned'].includes(sample.status)"
-            @click="review('submit')"
-          >
-            {{ text('提交复核', 'Submit for review') }}
-          </Button>
-        </template>
-        <template v-if="reviewMode">
-          <span class="ann-type-pill">{{ text('只读复核', 'Read-only review') }} r{{ sample?.revision }}</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            :disabled="!sample || !session.hasScopes(['annotations:review'])"
-            @click="returnOpen = true"
-          >
-            {{ text('退回', 'Return') }}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            :disabled="!sample || !session.hasScopes(['annotations:review']) || !anomalyReady || (job?.task_type === 'semantic-segmentation' && !semanticReady)"
-            @click="review('approve')"
-          >
-            {{ text('通过复核', 'Approve') }}
           </Button>
         </template>
       </div>
@@ -1517,7 +1380,6 @@ const currentCategoryObj = computed(() =>
         :total="total"
         :collapsed="queueCollapsed"
         :status-filter="queueFilter"
-        :review-mode="reviewMode"
         @update:collapsed="queueCollapsed = $event"
         @update:status-filter="queueFilter = $event"
         @select-sample="openQueueSample"
@@ -1650,8 +1512,6 @@ const currentCategoryObj = computed(() =>
               :assist-points="assistPoints"
               :assist-box="assistBox"
               :preview-objects="previewObjects"
-              :pending-candidates="flatPendingCandidates"
-              :show-pending-candidates="showPendingOnCanvas"
               @change="edit"
               @scale="scale = $event"
               @select="selectSingleObject"
@@ -1681,8 +1541,6 @@ const currentCategoryObj = computed(() =>
               :assist-points="assistPoints"
               :assist-box="assistBox"
               :preview-objects="previewObjects"
-              :pending-candidates="flatPendingCandidates"
-              :show-pending-candidates="showPendingOnCanvas"
               :tool="tool"
               :readonly="readOnly"
               :selected="selected"
@@ -1746,6 +1604,28 @@ const currentCategoryObj = computed(() =>
               />
               <span>{{ text('无目标', 'Empty') }}</span>
             </label>
+            <template v-if="!readOnly">
+              <Button
+                v-if="draft.disposition !== 'skipped'"
+                size="sm"
+                variant="secondary"
+                :disabled="semanticBusy || (job.task_type === 'semantic-segmentation' && saving)"
+                @click="skipReason = draft.reason; skipOpen = true"
+              >
+                <SkipForward :size="14" />
+                {{ text('跳过样本', 'Skip sample') }}
+              </Button>
+              <Button
+                v-else
+                size="sm"
+                variant="secondary"
+                :disabled="semanticBusy || (job.task_type === 'semantic-segmentation' && saving)"
+                @click="unskip"
+              >
+                <RotateCcw :size="14" />
+                {{ text('取消跳过', 'Resume') }}
+              </Button>
+            </template>
           </div>
         </footer>
       </section>
@@ -1759,17 +1639,13 @@ const currentCategoryObj = computed(() =>
         :locked-ids="lockedIds"
         :selected-ids="selectedIds"
         :read-only="readOnly"
-        :review-mode="reviewMode"
-        :can-review="session.hasScopes(['annotations:review'])"
+        :editor-mode="editorMode"
         :semantic-busy="semanticBusy"
         :saving="saving"
         :dirty="dirty"
         :conflict="conflict"
         :point-index="pointIndex"
-        :records="records"
-        :return-reason="returnReason"
         :show-assist-tab="showAssistTab"
-        :pending-candidate-count="pendingCandidateCount"
         @select-object="selectSingleObject"
         @toggle-select-object="toggleSelectObject"
         @toggle-lock="toggleLock"
@@ -1785,23 +1661,17 @@ const currentCategoryObj = computed(() =>
         @change-angle="changeAngle"
         @place-point="placePoint"
         @set-visibility="setVisibility"
-        @open-skip="skipReason = draft.reason; skipOpen = true"
-        @unskip="unskip"
-        @update:return-reason="returnReason = $event"
-        @submit-return="review('return')"
       >
         <template #assist>
           <AnnotationAssistPanel
             :job="job"
             :sample="sample"
             :read-only="readOnly"
-            :candidate-groups="candidateGroups"
-            :candidates-loading="candidatesLoading"
-            :deciding="deciding"
-            :show-pending-on-canvas="showPendingOnCanvas"
             :quick-sources="quickSources"
             :quick-busy="quickBusy"
             :interactive-supported="interactiveSupported"
+            :interactive-presets="interactivePresets"
+            :importing-preset-id="importingPresetId"
             :assist-sources="assistSources"
             :selected-assist-runtime-id="selectedAssistRuntimeId"
             :assist-mode="assistMode"
@@ -1819,12 +1689,10 @@ const currentCategoryObj = computed(() =>
             :propagate-busy="propagateBusy"
             :propagate-error="propagateError"
             :propagate-result="propagateResult"
-            @update:show-pending-on-canvas="showPendingOnCanvas = $event"
             @update:selected-assist-runtime-id="selectedAssistRuntimeId = $event"
             @update:selected-propagation-runtime-id="selectedPropagationRuntimeId = $event"
-            @refresh-candidates="refreshSampleCandidates()"
-            @decide-candidate="decideCandidate"
             @quick-predict="handleQuickPredict"
+            @refresh-quick-sources="refreshQuickSources()"
             @refresh-assist-sources="refreshAssistSources()"
             @start-assist="assistMode = $event"
             @stop-assist="resetAssistState(true)"
@@ -1832,6 +1700,7 @@ const currentCategoryObj = computed(() =>
             @clear-prompts="cancelAssistPreview()"
             @accept-preview="acceptAssistPreview()"
             @cancel-preview="cancelAssistPreview()"
+            @import-preset="handleImportPreset"
             @refresh-propagation-sources="refreshPropagationSources()"
             @propagate-keyframe="handlePropagateKeyframe($event)"
           />
@@ -1855,22 +1724,6 @@ const currentCategoryObj = computed(() =>
       <label class="ann-drawer-field">
         <span class="ann-drawer-field__label">{{ text('跳过原因', 'Reason') }}</span>
         <textarea v-model="skipReason" maxlength="2000" />
-      </label>
-    </ConfirmDialog>
-
-    <ConfirmDialog
-      v-if="returnOpen"
-      :title="text('退回复核', 'Return annotation')"
-      :confirm-label="text('确认退回', 'Return')"
-      :cancel-label="text('取消', 'Cancel')"
-      :confirm-disabled="!returnReason.trim()"
-      confirm-variant="danger"
-      @confirm="review('return')"
-      @cancel="returnOpen = false"
-    >
-      <label class="ann-drawer-field">
-        <span class="ann-drawer-field__label">{{ text('退回原因', 'Reason') }}</span>
-        <textarea v-model="returnReason" maxlength="2000" />
       </label>
     </ConfirmDialog>
 
@@ -1931,7 +1784,7 @@ const currentCategoryObj = computed(() =>
   font-size: 14px;
   font-weight: 650;
   color: var(--am-text-strong);
-  max-width: min(360px, 34vw);
+  max-width: min(220px, 20vw);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1943,7 +1796,7 @@ const currentCategoryObj = computed(() =>
   background: var(--am-surface-soft);
   font-size: 12px;
   color: var(--am-text);
-  max-width: 220px;
+  max-width: 140px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1991,15 +1844,16 @@ const currentCategoryObj = computed(() =>
 }
 .ann-editor-bottombar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
-  padding: 6px 10px;
+  gap: 4px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
   background: var(--am-surface);
   font-size: 12px;
+  overflow-x: auto;
 }
 .ann-editor-bottombar__nav,
 .ann-editor-bottombar__viewport,
@@ -2012,7 +1866,8 @@ const currentCategoryObj = computed(() =>
   flex: 0 0 auto;
 }
 .ann-editor-bottombar :deep(.ui-button--sm:not(.ui-button--icon-only)) {
-  padding-inline: 8px;
+  padding-inline: 7px;
+  white-space: nowrap;
 }
 .ann-nav-pill {
   padding: 2px 6px;

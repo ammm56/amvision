@@ -120,13 +120,13 @@ const annotationTargetPath = computed(() => {
   const op = typeof task.task_spec?.operation === 'string' ? task.task_spec.operation : ''
   const runId = typeof task.task_spec?.run_id === 'string' ? task.task_spec.run_id : null
   if ((op === 'auto' || op === 'auto_label') && runId) {
-    return `/annotations/${encodeURIComponent(jobId)}/auto-label/runs/${encodeURIComponent(runId)}`
+    return `/annotations/${encodeURIComponent(jobId)}?tab=auto&run=${encodeURIComponent(runId)}`
   }
   return `/annotations/${encodeURIComponent(jobId)}`
 })
 const annotationTargetLabel = computed(() => {
   const isZh = String(locale.value || '').toLowerCase().startsWith('zh')
-  if (annotationTargetPath.value?.includes('/auto-label/runs/')) {
+  if (annotationTargetPath.value?.includes('tab=auto')) {
     return isZh ? '查看自动标注运行' : 'Open auto-label run'
   }
   return isZh ? '前往标注作业' : 'Open annotation job'

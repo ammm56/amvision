@@ -14,7 +14,6 @@ const props = defineProps<{
   total: number
   collapsed: boolean
   statusFilter: string
-  reviewMode: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,7 +27,7 @@ const countsExpanded = ref(false)
 
 const filterOptions = computed(() => [
   { value: '', label: text('全部状态', 'All statuses') },
-  ...['unannotated', 'draft', 'pending_review', 'approved', 'returned', 'skipped'].map(s => ({
+  ...(['unannotated', 'annotated', 'skipped'] as const).map(s => ({
     value: s,
     label: status(s),
   })),
@@ -38,12 +37,11 @@ const totalInJob = computed(() =>
   Object.values(props.job.counts).reduce((acc, count) => acc + count, 0),
 )
 
-const breakdownKeys = ['unannotated', 'draft', 'pending_review', 'approved', 'returned', 'skipped'] as const
+const breakdownKeys = ['unannotated', 'annotated', 'skipped'] as const
 
 function statusTone(value: string): StatusBadgeTone {
-  if (value === 'approved') return 'success'
-  if (value === 'pending_review') return 'info'
-  if (value === 'draft' || value === 'returned') return 'warning'
+  if (value === 'annotated') return 'success'
+  if (value === 'unannotated') return 'warning'
   if (value === 'preparation_failed' || value === 'preparation_timed_out') return 'danger'
   return 'neutral'
 }
@@ -82,7 +80,6 @@ function statusTone(value: string): StatusBadgeTone {
       <Select
         :model-value="statusFilter"
         floating
-        :disabled="reviewMode"
         :aria-label="text('队列状态筛选', 'Queue status filter')"
         :options="filterOptions"
         @update:model-value="emit('update:statusFilter', String($event))"
@@ -127,9 +124,6 @@ function statusTone(value: string): StatusBadgeTone {
           <span>{{ status(key) }}</span>
           <strong>
             {{ job.counts[key] ?? 0 }}
-            <small v-if="key === 'approved' && (job.approved_negative_count ?? 0) > 0">
-              ({{ text(`无目标 ${job.approved_negative_count}`, `${job.approved_negative_count} neg`) }})
-            </small>
           </strong>
         </div>
       </div>

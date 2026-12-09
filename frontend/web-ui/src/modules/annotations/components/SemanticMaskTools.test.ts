@@ -15,7 +15,7 @@ const draft: Draft = {
   objects: [], disposition: 'normal', reason: '', is_anomalous: null,
   semantic_mask: { sha256: 'saved', encoding: 'uint16le-gzip-v1', width: 5, height: 3, category_ids: [7], valid_pixels: 15 },
 }
-const sample: AnnotationSample = { id: 'sample', ordinal: 0, file_name: 'photo.png', width: 5, height: 3, image_digest: 'image', revision: 3, status: 'draft', draft, review: {} }
+const sample: AnnotationSample = { id: 'sample', ordinal: 0, file_name: 'photo.png', width: 5, height: 3, image_digest: 'image', revision: 3, status: 'annotated', annotation_source: 'manual', draft }
 const categories = [{ id: 7, name: 'part', color: '#9977cc', enabled: true, description: '' }]
 const pixels = () => Uint16Array.of(0, 0, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0, 0, 0, 0)
 let wrapper: ReturnType<typeof mount<typeof SemanticMaskTools>> | undefined

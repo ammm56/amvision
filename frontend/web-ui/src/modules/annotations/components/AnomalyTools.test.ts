@@ -27,14 +27,14 @@ const sample: api.AnnotationSample = {
   height: 100,
   image_digest: 'sha',
   revision: 1,
-  status: 'draft',
+  status: 'annotated',
+  annotation_source: 'manual',
   draft: {
     objects: [obj1],
     disposition: 'normal',
     reason: '',
     is_anomalous: true,
   },
-  review: {},
 }
 
 const categories: api.Category[] = [

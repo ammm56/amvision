@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useImageViewerViewport } from '@/shared/ui/image-viewer/useImageViewerViewport'
 import type { AnnotationObject, AnnotationSample, Category, Draft } from '../services/annotation.service'
-import type { AnnotationCandidate, InteractivePromptPoint } from '../services/auto-annotation.service'
+import type { InteractivePromptPoint } from '../services/auto-annotation.service'
 import { getImage } from '../services/annotation.service'
 import { boxCorners, boxPoint, containsPoint, fitsImage, resizeFromCorner, translateBox, type Box, type Point } from '../services/oriented-box'
 const props = withDefaults(
@@ -28,8 +28,6 @@ const props = withDefaults(
     assistPoints?: InteractivePromptPoint[]
     assistBox?: [number, number, number, number] | null
     previewObjects?: AnnotationObject[]
-    pendingCandidates?: AnnotationCandidate[]
-    showPendingCandidates?: boolean
   }>(),
   {
     hiddenIds: () => [],
@@ -41,8 +39,6 @@ const props = withDefaults(
     assistPoints: () => [],
     assistBox: null,
     previewObjects: () => [],
-    pendingCandidates: () => [],
-    showPendingCandidates: false,
   },
 )
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T
@@ -111,8 +107,6 @@ watch(
     () => props.assistPoints,
     () => props.assistBox,
     () => props.previewObjects,
-    () => props.pendingCandidates,
-    () => props.showPendingCandidates,
     viewport.scale,
     viewport.offsetX,
     viewport.offsetY,
@@ -189,17 +183,6 @@ function paint(){
         ctx.restore()
       })
     }
-  }
-  if(props.showPendingCandidates && props.pendingCandidates.length){
-    ctx.save();ctx.setLineDash([5,3]);ctx.lineWidth=1.75
-    for(const cand of props.pendingCandidates){
-      if(cand.state!=='pending'&&cand.state!=='stale')continue
-      const color=props.categories.find(c=>c.id===cand.object.category_id)?.color??'#f59e0b'
-      ctx.strokeStyle=color;ctx.globalAlpha=cand.state==='stale'?0.45:0.85
-      if(cand.object.bbox){const vs=boxCorners(cand.object.bbox,cand.object.rotation).map(([x,y])=>viewport.sourceToViewport(x,y))
-        ctx.beginPath();ctx.moveTo(vs[0]!.x,vs[0]!.y);for(const c of vs.slice(1))ctx.lineTo(c.x,c.y);ctx.closePath();ctx.stroke()}
-    }
-    ctx.restore()
   }
   if(props.previewObjects.length){
     ctx.save();ctx.setLineDash([6,4]);ctx.lineWidth=2.5;ctx.strokeStyle='#0ea5e9';ctx.fillStyle='rgba(14,165,233,0.18)'

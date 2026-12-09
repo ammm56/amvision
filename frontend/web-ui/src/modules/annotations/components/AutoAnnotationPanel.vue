@@ -1,7 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Info, Lock, Play, Square } from '@lucide/vue'
+import {
+  Check,
+  Cpu,
+  Download,
+  ExternalLink,
+  Eye,
+  Info,
+  Play,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Square,
+  Trash2,
+  Workflow,
+} from '@lucide/vue'
+import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -13,7 +28,7 @@ import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
-import type { AnnotationJob } from '../services/annotation.service'
+import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
 import {
   formatWorkflowSessionsSummary,
@@ -23,11 +38,10 @@ import AutoAnnotationHistoryTable from './AutoAnnotationHistoryTable.vue'
 import AutoAnnotationMappingSection, {
   type WorkflowMappingRow,
 } from './AutoAnnotationMappingSection.vue'
-import AutoAnnotationTargetBar from './AutoAnnotationTargetBar.vue'
-import AutoAnnotationTrialCompareDialog from './AutoAnnotationTrialCompareDialog.vue'
+import AutoAnnotationPreviewModal from './AutoAnnotationPreviewModal.vue'
 
 const props = defineProps<{
-  job: AnnotationJob
+  job: baseApi.AnnotationJob
   selectedSamples: string[]
   canRun: boolean
   canWrite: boolean
@@ -39,6 +53,7 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const session = useSessionStore()
+const feedback = useFeedbackStore()
 const { text, status } = useAnnotationText()
 
 const sourceKind = ref<'deployment' | 'workflow-app'>(
@@ -65,21 +80,27 @@ const workflowThresholdInput = ref('')
 let nextMappingRowId = 1
 const workflowMappings = ref<WorkflowMappingRow[]>([])
 
+const presets = ref<baseApi.WorkflowPreset[]>([])
+const importingPresetId = ref('')
+
 const mapping = ref<Record<number, string>>({})
 const threshold = ref(0.3)
-const applyMode = ref<'review_candidates' | 'auto_write_draft'>('review_candidates')
+const writeStrategy = ref<'unannotated_only' | 'overwrite'>('unannotated_only')
 const templates = ref<api.AutoAnnotationTemplate[]>([])
 const selectedTemplateId = ref('')
 const templateDialogOpen = ref(false)
 const templateName = ref('')
-const compareIds = ref<string[]>([])
-const compareOpen = ref(false)
 const limitToSelection = ref(props.selectedSamples.length > 0)
-const unannotatedOnly = ref(true)
 const history = ref<api.AutoAnnotationRun[]>([])
 const historyOffset = ref(0)
-const trial = ref<api.AutoAnnotationRun | null>(null)
-const configTainted = ref(false)
+const undoTarget = ref<api.AutoAnnotationRun | null>(null)
+
+// 5 张非落库预览模态框状态
+const previewOpen = ref(false)
+const previewLoading = ref(false)
+const previewError = ref('')
+const previewResult = ref<api.AutoAnnotationPreviewResponse | null>(null)
+
 const error = ref('')
 const busy = ref(false)
 const loading = ref(false)
@@ -87,6 +108,7 @@ const loading = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let pendingSubmission: { signature: string; id: string } | undefined
+let wasRunningActive = false
 
 const supportedTask = computed(() =>
   ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(props.job.task_type),
@@ -102,22 +124,35 @@ const activeRun = computed(
 )
 const latestRun = computed(() => activeRun.value ?? history.value[0] ?? null)
 
-const sourceTabs = computed(() => [
-  { id: 'deployment', label: text('已部署训练模型', 'Trained Deployment') },
-  { id: 'workflow-app', label: text('本地 Workflow 应用', 'Workflow App') },
-])
+const filteredPresets = computed(() =>
+  presets.value.filter(
+    preset =>
+      preset.task_types.includes(props.job.task_type) || preset.mode === 'auto',
+  ),
+)
+
+function formatDeploymentChannel(item: api.AutoAnnotationSource) {
+  if (!item.ready) return text('未启动', 'Stopped')
+  const modes = item.available_modes ?? []
+  const hasSync = modes.includes('sync') || Boolean(item.sync_ready)
+  const hasAsync = modes.includes('async') || Boolean(item.async_ready)
+  if (hasSync && hasAsync) return text('运行中 · 同步/异步', 'Running · Sync/Async')
+  if (hasSync) return text('运行中 · 同步', 'Running · Sync')
+  if (hasAsync) return text('运行中 · 异步', 'Running · Async')
+  return text('就绪', 'Ready')
+}
 
 const sourceOptions = computed(() => [
-  { value: '', label: text('请选择训练模型部署', 'Select a model deployment') },
+  { value: '', label: text('请选择模型部署…', 'Select a model deployment…') },
   ...sources.value.map(item => ({
     value: item.deployment_instance_id ?? '',
-    label: `${item.name} · ${item.device ?? ''} (${item.ready ? text('就绪', 'Ready') : text('未启动', 'Stopped')})`,
-    description: `${item.model_version_id ?? ''} · ${item.backend ?? ''}`,
+    label: `${item.name}${item.device ? ` · ${item.device}` : ''} (${formatDeploymentChannel(item)})`,
+    description: [item.model_version_id, item.backend].filter(Boolean).join(' · '),
   })),
 ])
 
 const workflowSourceOptions = computed(() => [
-  { value: '', label: text('请选择本地 Workflow 应用', 'Select a Workflow app') },
+  { value: '', label: text('请选择本地 Workflow 应用…', 'Select a Workflow app…') },
   ...workflowSources.value.map(item => {
     const versionText = item.display_version || item.workflow_app_version_id || item.application_id
     const sessionSummary = formatWorkflowSessionsSummary(item.model_sessions)
@@ -134,7 +169,7 @@ const workflowHasCpuSession = computed(() =>
 )
 
 const workflowImageOptions = computed(() => [
-  { value: '', label: text('请选择图像输入', 'Select image input') },
+  { value: '', label: text('选择图像输入', 'Image input') },
   ...(workflowSource.value?.image_inputs ?? []).map(item => ({
     value: item.binding_id,
     label: item.label || item.binding_id,
@@ -143,7 +178,7 @@ const workflowImageOptions = computed(() => [
 ])
 
 const workflowOutputOptions = computed(() => [
-  { value: '', label: text('请选择输出结果', 'Select output') },
+  { value: '', label: text('选择输出结果', 'Output') },
   ...(workflowSource.value?.outputs ?? []).map(item => ({
     value: item.binding_id,
     label: item.label || item.binding_id,
@@ -152,9 +187,9 @@ const workflowOutputOptions = computed(() => [
 ])
 
 const categoryFieldOptions = computed(() => [
-  { value: 'class_name', label: text('类别名称 (class_name)', 'Class name (class_name)') },
-  { value: 'class_id', label: text('类别编号 (class_id)', 'Class ID (class_id)') },
-  { value: 'prompt_id', label: text('提示词标识 (prompt_id)', 'Prompt ID (prompt_id)') },
+  { value: 'class_name', label: text('类别名称 (class_name)', 'Class name') },
+  { value: 'class_id', label: text('类别编号 (class_id)', 'Class ID') },
+  { value: 'prompt_id', label: text('提示词标识 (prompt_id)', 'Prompt ID') },
 ])
 
 const targetCategoryOptions = computed(() => [
@@ -167,17 +202,17 @@ const targetCategoryOptions = computed(() => [
 ])
 
 const templateOptions = computed(() => [
-  { value: '', label: text('加载已保存配置模板…', 'Load saved template…') },
+  { value: '', label: text('配置模板…', 'Templates…') },
   ...templates.value.map(tpl => ({
     value: tpl.id,
     label: tpl.name,
-    description: tpl.source_kind === 'workflow-app' ? text('本地 Workflow 应用', 'Workflow App') : text('已部署训练模型', 'Deployment'),
+    description: tpl.source_kind === 'workflow-app' ? text('本地 Workflow 应用', 'Workflow App') : text('已部署模型', 'Deployment'),
   })),
 ])
 
-const applyModeOptions = computed(() => [
-  { value: 'review_candidates', label: text('生成候选后人工审阅（默认）', 'Generate candidates for review') },
-  { value: 'auto_write_draft', label: text('批量运行自动写入草稿（仍需复核）', 'Auto-write batch results to draft') },
+const writeStrategyOptions = computed(() => [
+  { value: 'unannotated_only', label: text('仅填充未标注样本（跳过已有标注）', 'Fill unannotated only') },
+  { value: 'overwrite', label: text('覆盖非跳过样本的现有标注', 'Overwrite non-skipped annotations') },
 ])
 
 const parsedWorkflowThreshold = computed<{ valid: boolean; value: number | null }>(() => {
@@ -236,40 +271,7 @@ const valid = computed(() =>
   sourceKind.value === 'workflow-app' ? workflowValid.value : deploymentValid.value,
 )
 
-const eligible = computed(
-  () =>
-    Boolean(trial.value) &&
-    !configTainted.value &&
-    trial.value?.state === 'succeeded' &&
-    trial.value?.mode === 'trial',
-)
-
-const trialStatus = computed<{ tone: StatusBadgeTone; label: string }>(() => {
-  if (eligible.value) {
-    return {
-      tone: 'success',
-      label: text('试跑已通过，可启动批量运行', 'Trial passed, ready for batch'),
-    }
-  }
-  if (trial.value && isWorking(trial.value.state)) {
-    return {
-      tone: 'info',
-      label: text('试跑执行中…', 'Trial running…'),
-    }
-  }
-  if (configTainted.value && trial.value) {
-    return {
-      tone: 'warning',
-      label: text('配置已变更，需重新试跑', 'Config changed, re-run trial'),
-    }
-  }
-  return {
-    tone: 'neutral',
-    label: text('需先完成小批试跑（最多 12 张）', 'Run trial first (up to 12 images)'),
-  }
-})
-
-const showWorkbenchColumns = computed(() => {
+const showConfigBody = computed(() => {
   if (sourceKind.value === 'workflow-app') {
     return workflowSupportedTask.value && workflowSources.value.length > 0
   }
@@ -315,12 +317,10 @@ function resetAutoMapping() {
     )
     mapping.value[id] = exact ? String(exact.id) : ''
   }
-  markConfigChanged()
 }
 
 function updateDeploymentMapping(modelClassId: number, target: string) {
   mapping.value[modelClassId] = target
-  markConfigChanged()
 }
 
 function seedWorkflowMappings(reset = false) {
@@ -330,7 +330,6 @@ function seedWorkflowMappings(reset = false) {
     outputKey: category.name,
     target: String(category.id),
   }))
-  if (reset) markConfigChanged()
 }
 
 function addWorkflowMappingRow() {
@@ -338,18 +337,15 @@ function addWorkflowMappingRow() {
     ...workflowMappings.value,
     { id: nextMappingRowId++, outputKey: '', target: '' },
   ]
-  markConfigChanged()
 }
 
 function removeWorkflowMappingRow(rowId: number) {
   if (workflowMappings.value.length <= 1) return
   workflowMappings.value = workflowMappings.value.filter(row => row.id !== rowId)
-  markConfigChanged()
 }
 
 function setWorkflowTextInput(bindingId: string, nextValue: string) {
   workflowTextInputs.value = { ...workflowTextInputs.value, [bindingId]: nextValue }
-  markConfigChanged()
 }
 
 function fillPromptsAndMappingsFromCategories() {
@@ -388,18 +384,10 @@ function selectWorkflowSource(nextId: string) {
   }
   workflowTextInputs.value = nextTexts
   seedWorkflowMappings(false)
-  markConfigChanged()
 }
 
 function switchSourceKind(nextKind: 'deployment' | 'workflow-app') {
-  if (sourceKind.value === nextKind) return
   sourceKind.value = nextKind
-  markConfigChanged()
-}
-
-function markConfigChanged() {
-  if (trial.value) configTainted.value = true
-  trial.value = null
 }
 
 async function loadSources() {
@@ -409,7 +397,14 @@ async function loadSources() {
     return
   }
   const response = await api.listSources(props.job.id, sourceOffset.value)
-  if (!disposed) sources.value = response.items
+  if (disposed) return
+  sources.value = response.items
+  if (!sourceId.value) {
+    const firstReady = response.items.find(item => item.ready && item.deployment_instance_id)
+    if (firstReady?.deployment_instance_id) {
+      selectSource(firstReady.deployment_instance_id)
+    }
+  }
 }
 
 async function loadWorkflowSources() {
@@ -419,7 +414,28 @@ async function loadWorkflowSources() {
     return
   }
   const response = await api.listWorkflowSources(props.job.id, workflowSourceOffset.value)
-  if (!disposed) workflowSources.value = response.items
+  if (disposed) return
+  workflowSources.value = response.items
+  if (!workflowRuntimeId.value) {
+    const firstReady = response.items.find(item => item.ready)
+    if (firstReady?.workflow_runtime_id) {
+      selectWorkflowSource(firstReady.workflow_runtime_id)
+    }
+  }
+}
+
+async function loadWorkflowPresets() {
+  const canReadWorkflows = !session.currentUser || session.hasScopes(['workflows:read'])
+  if (!props.canRun || !canReadWorkflows || !baseApi.listWorkflowPresets) {
+    presets.value = []
+    return
+  }
+  try {
+    const response = await baseApi.listWorkflowPresets(props.job.project_id)
+    if (!disposed) presets.value = response.items
+  } catch {
+    if (!disposed) presets.value = []
+  }
 }
 
 async function loadTemplates() {
@@ -436,11 +452,12 @@ async function loadHistory() {
   const response = await api.listRuns(props.job.id, historyOffset.value)
   if (disposed) return
   history.value = response.items
-  if (trial.value) {
-    const updatedTrial = response.items.find(item => item.id === trial.value?.id)
-    if (updatedTrial) trial.value = updatedTrial
+  const runningNow = response.items.some(item => isWorking(item.state))
+  if (wasRunningActive && !runningNow) {
+    emit('changed')
   }
-  if (response.items.some(item => isWorking(item.state))) {
+  wasRunningActive = runningNow
+  if (runningNow) {
     timer = setTimeout(() => void loadHistory(), 1500)
   }
 }
@@ -449,12 +466,44 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    await Promise.all([loadSources(), loadWorkflowSources(), loadTemplates(), loadHistory()])
+    await Promise.all([
+      loadSources(),
+      loadWorkflowSources(),
+      loadWorkflowPresets(),
+      loadTemplates(),
+      loadHistory(),
+    ])
   } catch (cause) {
     if (!disposed) error.value = (cause as Error).message
   } finally {
     if (!disposed) loading.value = false
   }
+}
+
+async function importPreset(preset: baseApi.WorkflowPreset) {
+  if (importingPresetId.value || busy.value) return
+  importingPresetId.value = preset.preset_id
+  error.value = ''
+  try {
+    const res = await baseApi.importWorkflowPreset(props.job.project_id, preset.preset_id)
+    const versionNote = res.published
+      ? text(`（已自动发布 ${res.display_version ?? 'v1'}，可直接启动）`, ` (${res.display_version ?? 'v1'} published)`)
+      : ''
+    feedback.success(
+      text(`已导入内置标注预设「${preset.name}」${versionNote}`, `Imported workflow preset "${preset.name}"${versionNote}`),
+    )
+    await Promise.all([loadWorkflowPresets(), loadWorkflowSources()])
+  } catch (cause) {
+    error.value = (cause as Error).message
+  } finally {
+    importingPresetId.value = ''
+  }
+}
+
+function usePresetRuntime(preset: baseApi.WorkflowPreset) {
+  if (!preset.workflow_runtime_id) return
+  sourceKind.value = 'workflow-app'
+  selectWorkflowSource(preset.workflow_runtime_id)
 }
 
 function applyTemplate(templateId: string) {
@@ -485,8 +534,7 @@ function applyTemplate(templateId: string) {
       Object.entries(rawMap).map(([k, target]) => [k, target === null ? 'ignore' : String(target)]),
     )
   }
-  applyMode.value = cfg.apply_mode === 'auto_write_draft' ? 'auto_write_draft' : 'review_candidates'
-  markConfigChanged()
+  writeStrategy.value = cfg.write_strategy === 'overwrite' ? 'overwrite' : 'unannotated_only'
 }
 
 function openSaveTemplate() {
@@ -514,7 +562,7 @@ async function confirmSaveTemplate() {
             workflowMappings.value.map(row => [row.outputKey.trim(), row.target === 'ignore' ? null : Number(row.target)]),
           ),
           score_threshold: parsedWorkflowThreshold.value.value,
-          apply_mode: applyMode.value,
+          write_strategy: writeStrategy.value,
         }
       : {
           deployment_instance_id: sourceId.value,
@@ -522,7 +570,7 @@ async function confirmSaveTemplate() {
             Object.entries(mapping.value).map(([id, target]) => [id, target === 'ignore' ? null : Number(target)]),
           ),
           score_threshold: threshold.value,
-          apply_mode: applyMode.value,
+          write_strategy: writeStrategy.value,
         }
   await mutate(async () => {
     const created = await api.createTemplate({
@@ -547,161 +595,133 @@ function removeSelectedTemplate() {
   })
 }
 
-function toggleCompareRun(runId: string) {
-  if (compareIds.value.includes(runId)) {
-    compareIds.value = compareIds.value.filter(id => id !== runId)
-  } else if (compareIds.value.length < 2) {
-    compareIds.value = [...compareIds.value, runId]
-  } else {
-    compareIds.value = [compareIds.value[1]!, runId]
-  }
-}
-
-async function reuseTrial(run: api.AutoAnnotationRun) {
-  if (run.source.kind === 'workflow-app') {
-    const app = workflowSources.value.find(
-      item => item.workflow_runtime_id === run.source.workflow_runtime_id,
-    )
-    if (!app || app.revision !== run.source.revision || !app.ready) {
-      error.value = text(
-        '当前应用实例已停止、不可用或版本已变化，请重新试跑确认。',
-        'The workflow app is unavailable or changed. Please run a new trial.',
-      )
-      return
-    }
-    sourceKind.value = 'workflow-app'
-    workflowRuntimeId.value = app.workflow_runtime_id
-    workflowImageInput.value = run.image_input ?? app.image_inputs[0]?.binding_id ?? ''
-    workflowOutputBinding.value =
-      run.output_binding ??
-      app.outputs.find(item => item.payload_type_id === 'regions.v1')?.binding_id ??
-      app.outputs[0]?.binding_id ??
-      ''
-    workflowTextInputs.value = { ...(run.text_inputs ?? {}) }
-    workflowCategoryField.value = run.category_field ?? 'class_name'
-    workflowThresholdInput.value =
-      run.score_threshold === null || run.score_threshold === undefined
-        ? ''
-        : String(run.score_threshold)
-    workflowMappings.value = Object.entries(run.category_mapping).map(([outputKey, target]) => ({
-      id: nextMappingRowId++,
-      outputKey,
-      target: target === null ? 'ignore' : String(target),
-    }))
-    await nextTick()
-    trial.value = run
-    configTainted.value = false
-    return
-  }
-
-  const deployment = sources.value.find(
-    item => item.deployment_instance_id === run.source.deployment_instance_id,
-  )
-  if (!deployment || deployment.revision !== run.source.revision || !deployment.ready) {
-    error.value = text(
-      '当前部署已停止、不可用或版本已变化，请重新试跑确认。',
-      'The deployment is unavailable or changed. Please run a new trial.',
-    )
-    return
-  }
-  sourceKind.value = 'deployment'
-  sourceId.value = deployment.deployment_instance_id ?? ''
-  mapping.value = Object.fromEntries(
-    Object.entries(run.category_mapping).map(([id, target]) => [
-      id,
-      target === null ? 'ignore' : String(target),
-    ]),
-  )
-  threshold.value = run.score_threshold ?? 0.3
-  await nextTick()
-  trial.value = run
-  configTainted.value = false
-}
-
-async function mutate(action: () => Promise<void>) {
+async function mutate(work: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    await action()
-    emit('changed')
+    await work()
   } catch (cause) {
-    error.value = (cause as Error).message
+    if (!disposed) error.value = (cause as Error).message
   } finally {
-    busy.value = false
+    if (!disposed) busy.value = false
   }
 }
 
-async function submit(mode: 'trial' | 'batch') {
-  if (!valid.value || busy.value) return
-  const chosen = limitToSelection.value ? props.selectedSamples : []
-  const ids = mode === 'trial' ? chosen.slice(0, 12) : chosen
-  let body:
-    | Omit<api.StartDeploymentAutoAnnotation, 'request_id'>
-    | Omit<api.StartWorkflowAutoAnnotation, 'request_id'>
+function buildWorkflowPayload(ids: string[]): Omit<api.StartWorkflowAutoAnnotation, 'request_id'> | null {
+  if (!workflowSource.value) return null
+  const app = workflowSource.value
+  const cleanedTexts = Object.fromEntries(
+    app.text_inputs.map(item => [item.binding_id, workflowTextInputs.value[item.binding_id] ?? '']),
+  )
+  return {
+    source_kind: 'workflow-app',
+    workflow_runtime_id: app.workflow_runtime_id,
+    source_revision: app.revision,
+    sample_ids: ids,
+    write_strategy: writeStrategy.value,
+    image_input: workflowImageInput.value,
+    text_inputs: cleanedTexts,
+    output_binding: workflowOutputBinding.value,
+    category_field: workflowCategoryField.value,
+    category_mapping: Object.fromEntries(
+      workflowMappings.value.map(row => [
+        row.outputKey.trim(),
+        row.target === 'ignore' ? null : Number(row.target),
+      ]),
+    ),
+    score_threshold: parsedWorkflowThreshold.value.value,
+    expected_rules_revision: props.job.rules_revision,
+  }
+}
+
+function buildDeploymentPayload(ids: string[]): Omit<api.StartDeploymentAutoAnnotation, 'request_id'> | null {
+  if (!source.value) return null
+  const deployment = source.value
+  return {
+    source_kind: 'deployment',
+    deployment_instance_id: deployment.deployment_instance_id ?? '',
+    source_revision: deployment.revision,
+    sample_ids: ids,
+    write_strategy: writeStrategy.value,
+    category_mapping: Object.fromEntries(
+      Object.entries(mapping.value).map(([id, target]) => [
+        id,
+        target === 'ignore' ? null : Number(target),
+      ]),
+    ),
+    score_threshold: threshold.value,
+    expected_rules_revision: props.job.rules_revision,
+  }
+}
+
+async function runFiveSamplePreview() {
+  if (!valid.value || previewLoading.value || !api.previewAutoLabel) return
+  previewOpen.value = true
+  previewLoading.value = true
+  previewError.value = ''
+  const ids = limitToSelection.value ? props.selectedSamples.slice(0, 5) : []
+  let req: api.AutoAnnotationPreviewRequest | null = null
   if (sourceKind.value === 'workflow-app') {
-    if (!workflowSource.value) return
-    const app = workflowSource.value
-    const cleanedTexts = Object.fromEntries(
-      app.text_inputs.map(item => [item.binding_id, workflowTextInputs.value[item.binding_id] ?? '']),
-    )
-    body = {
-      source_kind: 'workflow-app',
-      workflow_runtime_id: app.workflow_runtime_id,
-      source_revision: app.revision,
-      mode,
-      sample_ids: ids,
-      unannotated_only: unannotatedOnly.value,
-      image_input: workflowImageInput.value,
-      text_inputs: cleanedTexts,
-      output_binding: workflowOutputBinding.value,
-      category_field: workflowCategoryField.value,
-      category_mapping: Object.fromEntries(
-        workflowMappings.value.map(row => [
-          row.outputKey.trim(),
-          row.target === 'ignore' ? null : Number(row.target),
-        ]),
-      ),
-      score_threshold: parsedWorkflowThreshold.value.value,
-      apply_mode: mode === 'batch' ? applyMode.value : 'review_candidates',
-      expected_rules_revision: props.job.rules_revision,
-      trial_run_id: mode === 'batch' ? trial.value?.id ?? null : null,
+    const wf = buildWorkflowPayload(ids)
+    if (wf) {
+      req = {
+        source_kind: 'workflow-app',
+        workflow_runtime_id: wf.workflow_runtime_id,
+        source_revision: wf.source_revision,
+        expected_rules_revision: wf.expected_rules_revision,
+        sample_ids: ids.length ? ids : undefined,
+        image_input: wf.image_input,
+        text_inputs: wf.text_inputs,
+        output_binding: wf.output_binding,
+        category_field: wf.category_field,
+        category_mapping: wf.category_mapping,
+        score_threshold: wf.score_threshold,
+      }
     }
   } else {
-    if (!source.value) return
-    const deployment = source.value
-    body = {
-      source_kind: 'deployment',
-      deployment_instance_id: deployment.deployment_instance_id ?? '',
-      source_revision: deployment.revision,
-      mode,
-      sample_ids: ids,
-      unannotated_only: unannotatedOnly.value,
-      category_mapping: Object.fromEntries(
-        Object.entries(mapping.value).map(([id, target]) => [
-          id,
-          target === 'ignore' ? null : Number(target),
-        ]),
-      ),
-      score_threshold: threshold.value,
-      apply_mode: mode === 'batch' ? applyMode.value : 'review_candidates',
-      expected_rules_revision: props.job.rules_revision,
-      trial_run_id: mode === 'batch' ? trial.value?.id ?? null : null,
+    const dep = buildDeploymentPayload(ids)
+    if (dep) {
+      req = {
+        source_kind: 'deployment',
+        deployment_instance_id: dep.deployment_instance_id,
+        source_revision: dep.source_revision,
+        expected_rules_revision: dep.expected_rules_revision,
+        sample_ids: ids.length ? ids : undefined,
+        category_mapping: dep.category_mapping,
+        score_threshold: dep.score_threshold,
+      }
     }
   }
+  if (!req) {
+    previewLoading.value = false
+    return
+  }
+  try {
+    previewResult.value = await api.previewAutoLabel(props.job.id, req)
+  } catch (cause) {
+    if (!disposed) previewError.value = (cause as Error).message
+  } finally {
+    if (!disposed) previewLoading.value = false
+  }
+}
+
+async function submitBatch() {
+  if (!valid.value || busy.value) return
+  const ids = limitToSelection.value ? props.selectedSamples : []
+  const body = sourceKind.value === 'workflow-app' ? buildWorkflowPayload(ids) : buildDeploymentPayload(ids)
+  if (!body) return
+
   const signature = JSON.stringify(body)
   const requestId =
-    pendingSubmission?.signature === signature
-      ? pendingSubmission.id
-      : crypto.randomUUID()
+    pendingSubmission?.signature === signature ? pendingSubmission.id : crypto.randomUUID()
   pendingSubmission = { signature, id: requestId }
+
   await mutate(async () => {
-    const run = await api.startRun(props.job.id, { ...body, request_id: requestId })
+    await api.startRun(props.job.id, { ...body, request_id: requestId })
     pendingSubmission = undefined
-    if (mode === 'trial') {
-      trial.value = run
-      configTainted.value = false
-    }
+    feedback.success(text('批量自动标注已启动，完成后将直接写入样本标注', 'Batch auto-labeling started'))
+    emit('changed')
     await loadHistory()
   })
 }
@@ -713,33 +733,30 @@ function cancelRun(runId: string) {
   })
 }
 
-function openRunDetail(runId: string) {
-  void router.push(
-    `/annotations/${encodeURIComponent(props.job.id)}/auto-label/runs/${encodeURIComponent(runId)}`,
-  )
+function retryFailed(run: api.AutoAnnotationRun) {
+  void mutate(async () => {
+    await api.retryRun(props.job.id, run.id, 'failed')
+    await loadHistory()
+  })
 }
 
-function openRunReview(runId: string) {
-  void router.push(
-    `/annotations/${encodeURIComponent(props.job.id)}/auto-label/runs/${encodeURIComponent(runId)}/review`,
-  )
+async function confirmUndoRun() {
+  const target = undoTarget.value
+  undoTarget.value = null
+  if (!target || busy.value) return
+  await mutate(async () => {
+    const result = await api.undoAutoLabelRun(props.job.id, target.id)
+    feedback.success(
+      text(
+        `已撤回 ${result.reverted_samples} 张样本的自动标注（保留了 ${result.skipped_modified_samples} 张人工后续编辑的样本）`,
+        `Reverted ${result.reverted_samples} samples (${result.skipped_modified_samples} manually edited skipped)`,
+      ),
+    )
+    emit('changed')
+    await loadHistory()
+  })
 }
 
-watch(
-  [
-    threshold,
-    workflowThresholdInput,
-    workflowImageInput,
-    workflowOutputBinding,
-    workflowCategoryField,
-    limitToSelection,
-    unannotatedOnly,
-    () => props.job.rules_revision,
-  ],
-  () => {
-    markConfigChanged()
-  },
-)
 watch(sourceOffset, () => void refresh())
 watch(workflowSourceOffset, () => void refresh())
 watch(historyOffset, () => void refresh())
@@ -762,15 +779,13 @@ void refresh()
     >
       <div class="ann-auto-status-card__head">
         <div class="ann-row-actions">
-          <span class="annotation-badge">
-            {{ latestRun.mode === 'trial' ? text('试跑', 'Trial') : text('批量', 'Batch') }}
-          </span>
           <strong>{{ latestRun.source.name }}</strong>
           <StatusBadge
             with-dot
             :tone="stateBadgeTone(latestRun.state)"
             :label="runStateLabel(latestRun.state)"
           />
+          <StatusBadge v-if="latestRun.reverted" tone="neutral" :label="text('已撤回', 'Reverted')" />
           <span class="annotation-muted">{{ formatSystemDateTime(latestRun.created_at, 'minutes') }}</span>
         </div>
 
@@ -786,15 +801,13 @@ void refresh()
             {{ text('取消运行', 'Cancel') }}
           </Button>
           <Button
-            v-if="latestRun.counts.succeeded > 0"
+            v-else-if="!latestRun.reverted && (latestRun.applied_samples ?? 0) > 0 && canRun"
             size="sm"
-            variant="primary"
-            @click="openRunReview(latestRun.id)"
+            variant="secondary"
+            :disabled="busy"
+            @click="undoTarget = latestRun"
           >
-            {{ text('审阅候选', 'Review candidates') }}
-          </Button>
-          <Button size="sm" variant="secondary" @click="openRunDetail(latestRun.id)">
-            {{ text('查看详情', 'Run details') }}
+            {{ text('撤回本批标注', 'Undo this run') }}
           </Button>
         </div>
       </div>
@@ -808,129 +821,281 @@ void refresh()
       <div class="ann-run-metrics">
         <span>{{ text('总样本', 'Total') }} <strong>{{ latestRun.counts.total }}</strong></span>
         <span>{{ text('成功', 'Succeeded') }} <strong>{{ latestRun.counts.succeeded }}</strong></span>
-        <span v-if="latestRun.zero_candidates">{{ text('零候选', 'Zero candidates') }} <strong>{{ latestRun.zero_candidates }}</strong></span>
-        <span>{{ text('失败', 'Failed') }} <strong>{{ latestRun.counts.failed }}</strong></span>
-        <span v-if="latestRun.counts.cancelled">{{ text('已取消', 'Cancelled') }} <strong>{{ latestRun.counts.cancelled }}</strong></span>
-        <span v-if="latestRun.candidate_counts">{{ text('待审候选', 'Pending candidates') }} <strong>{{ latestRun.candidate_counts.pending }}</strong></span>
-        <span v-if="latestRun.candidate_counts">{{ text('已转草稿', 'Accepted') }} <strong>{{ latestRun.candidate_counts.accepted }}</strong></span>
+        <span>{{ text('写入样本', 'Applied samples') }} <strong>{{ latestRun.applied_samples ?? 0 }}</strong></span>
+        <span>{{ text('写入对象', 'Applied objects') }} <strong>{{ latestRun.applied_objects ?? 0 }}</strong></span>
+        <span v-if="latestRun.zero_candidates">{{ text('零候选', 'Zero predictions') }} <strong>{{ latestRun.zero_candidates }}</strong></span>
+        <span v-if="latestRun.counts.failed">{{ text('失败', 'Failed') }} <strong>{{ latestRun.counts.failed }}</strong></span>
       </div>
 
       <InlineError v-if="latestRun.error" :message="latestRun.error" />
     </section>
 
-    <!-- 自动标注配置工作台（TargetBar + 左右双栏 + WizardFooter） -->
+    <!-- 自动标注配置工作台 -->
     <section
-      v-if="canRun && job.state === 'available'"
+      v-if="canRun && canWrite && job.state === 'available'"
       class="annotation-panel ann-auto-card"
       :aria-label="text('自动标注配置', 'Auto annotation configuration')"
     >
-      <AutoAnnotationTargetBar
-        :source-kind="sourceKind"
-        :source-tabs="sourceTabs"
-        :selected-template-id="selectedTemplateId"
-        :template-options="templateOptions"
-        :valid="valid"
-        :busy="busy"
-        :loading="loading"
-        :workflow-supported-task="workflowSupportedTask"
-        :supported-task="supportedTask"
-        :workflow-runtime-id="workflowRuntimeId"
-        :workflow-source="workflowSource"
-        :workflow-source-options="workflowSourceOptions"
-        :workflow-source-offset="workflowSourceOffset"
-        :workflow-sources-count="workflowSources.length"
-        :source-id="sourceId"
-        :source="source"
-        :source-options="sourceOptions"
-        :source-offset="sourceOffset"
-        :sources-count="sources.length"
-        @update:source-kind="switchSourceKind"
-        @update:workflow-runtime-id="selectWorkflowSource"
-        @update:source-id="selectSource"
-        @update:workflow-source-offset="workflowSourceOffset = $event"
-        @update:source-offset="sourceOffset = $event"
-        @apply-template="applyTemplate"
-        @open-save-template="openSaveTemplate"
-        @remove-selected-template="removeSelectedTemplate"
-        @refresh="refresh"
-        @open-external="router.push(sourceKind === 'workflow-app' ? '/workflows/apps' : '/deployments')"
-      />
+      <!-- 紧凑顶栏：左侧模型/应用选择 + 模板，右侧工具图标 + 引擎模式图标切换 -->
+      <header class="ann-auto-toolbar">
+        <div class="ann-auto-toolbar__main">
+          <div class="ann-auto-source-select">
+            <Select
+              v-if="sourceKind === 'workflow-app'"
+              :model-value="workflowRuntimeId"
+              floating
+              :disabled="loading || busy"
+              :options="workflowSourceOptions"
+              :aria-label="text('本地 Workflow 应用', 'Workflow app')"
+              @update:model-value="selectWorkflowSource(String($event))"
+            />
+            <Select
+              v-else
+              :model-value="sourceId"
+              floating
+              :disabled="loading || busy"
+              :options="sourceOptions"
+              :aria-label="text('训练部署', 'Deployment')"
+              @update:model-value="selectSource(String($event))"
+            />
+          </div>
+
+          <div v-if="templates.length" class="ann-auto-template-select">
+            <Select
+              :model-value="selectedTemplateId"
+              floating
+              :disabled="busy"
+              :options="templateOptions"
+              :aria-label="text('加载配置模板', 'Load config template')"
+              @update:model-value="applyTemplate(String($event))"
+            />
+            <Button
+              v-if="selectedTemplateId"
+              icon-only
+              size="sm"
+              variant="ghost"
+              :disabled="busy"
+              :title="text('删除当前已选模板', 'Delete selected template')"
+              :aria-label="text('删除模板', 'Delete template')"
+              @click="removeSelectedTemplate"
+            >
+              <Trash2 :size="14" />
+            </Button>
+          </div>
+        </div>
+
+        <div class="ann-auto-toolbar__right">
+          <Button
+            icon-only
+            size="sm"
+            variant="ghost"
+            :disabled="!valid || busy"
+            :title="text('将当前自动标注配置保存为项目模板', 'Save current settings as template')"
+            :aria-label="text('保存为模板', 'Save template')"
+            @click="openSaveTemplate"
+          >
+            <Save :size="15" />
+          </Button>
+          <Button
+            icon-only
+            size="sm"
+            variant="ghost"
+            :disabled="loading"
+            :title="text('刷新可用模型/应用与执行历史', 'Refresh sources and run history')"
+            :aria-label="text('刷新', 'Refresh')"
+            @click="void refresh()"
+          >
+            <RefreshCw :size="15" />
+          </Button>
+          <Button
+            icon-only
+            size="sm"
+            variant="ghost"
+            :title="
+              sourceKind === 'workflow-app'
+                ? text('前往 Workflow 应用页面管理与启动应用', 'Open Workflow Apps page')
+                : text('前往模型部署页面管理与启动部署', 'Open Deployments page')
+            "
+            :aria-label="
+              sourceKind === 'workflow-app'
+                ? text('Workflow 应用页', 'Workflow Apps')
+                : text('模型部署页', 'Deployments')
+            "
+            @click="router.push(sourceKind === 'workflow-app' ? '/workflows/apps' : '/deployments')"
+          >
+            <ExternalLink :size="15" />
+          </Button>
+
+          <span class="ann-toolbar-divider" aria-hidden="true" />
+
+          <!-- 最右侧引擎切换图标组（与图片样本网格/列表切换保持一致） -->
+          <div class="ann-view-controls" role="group" :aria-label="text('自动标注引擎切换', 'Auto-annotation engine switch')">
+            <Button
+              icon-only
+              size="sm"
+              variant="secondary"
+              :class="{ 'is-active': sourceKind === 'deployment' }"
+              :aria-pressed="sourceKind === 'deployment'"
+              :aria-label="text('本项目已部署模型', 'Project Deployment')"
+              :title="
+                text(
+                  '本项目已部署模型：使用当前项目已启动的同步或异步模型部署批量标注',
+                  'Project Deployment: batch label with a running sync or async project model deployment',
+                )
+              "
+              @click="switchSourceKind('deployment')"
+            >
+              <Cpu :size="16" />
+            </Button>
+            <Button
+              icon-only
+              size="sm"
+              variant="secondary"
+              :class="{ 'is-active': sourceKind === 'workflow-app' }"
+              :aria-pressed="sourceKind === 'workflow-app'"
+              :aria-label="text('本地 Workflow 应用（SAM3 / LocateAnything）', 'Workflow App (SAM3 / LocateAnything)')"
+              :title="
+                text(
+                  '本地 Workflow 应用（SAM3 / LocateAnything）：通过编排节点应用执行零样本或定制化自动标注',
+                  'Workflow App (SAM3 / LocateAnything): batch label with customizable workflow node apps',
+                )
+              "
+              @click="switchSourceKind('workflow-app')"
+            >
+              <Workflow :size="16" />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 紧凑内置 SAM3 / LocateAnything 预设胶囊栏 -->
+      <div v-if="sourceKind === 'workflow-app' && filteredPresets.length" class="ann-preset-chips-bar">
+        <div class="ann-preset-chips-bar__label">
+          <Sparkles :size="13" />
+          <span>{{ text('内置预设', 'Presets') }}</span>
+          <span
+            class="ann-help-icon"
+            :title="
+              text(
+                '一键导入内置 SAM3 / LocateAnything 标注 Workflow 预设（自动发布默认 v1 版本），随后点击启动图标即可在应用页直接启动。',
+                '1-click import built-in SAM3 / LocateAnything presets (auto-publishes v1) and start directly in Workflow Apps.',
+              )
+            "
+          >
+            <Info :size="13" />
+          </span>
+        </div>
+        <div class="ann-preset-chips">
+          <div
+            v-for="preset in filteredPresets"
+            :key="preset.preset_id"
+            class="ann-preset-chip"
+            :class="{ 'is-selected': preset.runtime_ready && workflowRuntimeId === preset.workflow_runtime_id }"
+          >
+            <span class="ann-preset-chip__name" :title="`${preset.name}：${preset.description}`">
+              {{ preset.name }}
+            </span>
+            <Button
+              v-if="!preset.imported || !preset.published"
+              icon-only
+              size="sm"
+              variant="ghost"
+              :disabled="importingPresetId === preset.preset_id"
+              :title="
+                preset.imported
+                  ? text(`补发默认版本 v1 后即可直接启动：${preset.description}`, `Publish default v1: ${preset.description}`)
+                  : text(`一键导入预设并自动发布默认版本 v1：${preset.description}`, `Import preset & auto-publish v1: ${preset.description}`)
+              "
+              :aria-label="`${text('一键导入预设', 'Import Preset')} ${preset.name}`"
+              @click="void importPreset(preset)"
+            >
+              <Download :size="13" />
+            </Button>
+            <Button
+              v-else-if="preset.runtime_ready && preset.workflow_runtime_id"
+              icon-only
+              size="sm"
+              :variant="workflowRuntimeId === preset.workflow_runtime_id ? 'primary' : 'ghost'"
+              :title="
+                workflowRuntimeId === preset.workflow_runtime_id
+                  ? text('当前已选用此运行中应用', 'Currently selected')
+                  : text(`选用运行中应用：${preset.name}`, `Select running app: ${preset.name}`)
+              "
+              :aria-label="`${text('选用', 'Select')} ${preset.name}`"
+              @click="usePresetRuntime(preset)"
+            >
+              <Check :size="13" />
+            </Button>
+            <Button
+              v-else
+              icon-only
+              size="sm"
+              variant="ghost"
+              :title="text('已发布默认版本 v1，点击前往应用页直接启动', 'v1 published — click to start in Workflow Apps')"
+              :aria-label="`${text('去应用页启动', 'Start in Apps')} ${preset.name}`"
+              @click="router.push(`/workflows/apps/${encodeURIComponent(preset.application_id)}`)"
+            >
+              <Play :size="13" />
+            </Button>
+          </div>
+        </div>
+      </div>
 
       <!-- 来源不支持 / 空状态 / 未启动提醒 -->
       <InlineMessage
         v-if="sourceKind === 'workflow-app' && !workflowSupportedTask"
         tone="warning"
-        :message="text('当前任务类型暂不支持本地 Workflow 应用自动预标注：支持图像分类、目标检测与实例分割任务。', 'Workflow apps currently support classification, detection, and segmentation jobs.')"
+        :message="text('当前任务类型暂不支持本地 Workflow 应用自动标注：支持图像分类、目标检测与实例分割任务。', 'Workflow apps support classification, detection, and segmentation jobs.')"
       />
       <InlineMessage
         v-else-if="sourceKind === 'workflow-app' && !workflowSources.length && !loading"
         tone="warning"
-        :message="text('暂无可用的本地 Workflow 应用实例：请先在应用页面为当前项目发布并手动启动一个本地 Workflow 应用实例。', 'No Workflow app instances. Create and manually start one on Workflow Apps first.')"
-      >
-        <template #actions>
-          <Button size="sm" variant="secondary" @click="router.push('/workflows/apps')">
-            {{ text('前往应用', 'Open apps') }}
-          </Button>
-        </template>
-      </InlineMessage>
+        :message="text('暂无已启动的本地 Workflow 应用：可点击上方内置预设一键导入（自动发布 v1）后前往应用页启动。', 'No running Workflow apps. Import a preset above (auto-publishes v1) and start it in Workflow Apps.')"
+      />
       <InlineMessage
         v-else-if="sourceKind === 'deployment' && !supportedTask"
         tone="warning"
-        :message="text('当前任务类型暂不支持训练部署自动预标注：支持分类、检测、实例分割、旋转框与关键点任务。', 'Trained deployments support classification, detection, segmentation, OBB, and pose jobs.')"
+        :message="text('当前任务类型暂不支持模型部署自动标注：支持分类、检测、实例分割、旋转框与关键点任务。', 'Model deployments support classification, detection, segmentation, OBB, and pose jobs.')"
       />
       <InlineMessage
         v-else-if="sourceKind === 'deployment' && !sources.length && !loading"
         tone="warning"
-        :message="text('暂无匹配的训练部署：请先在部署页面为当前项目创建一个同任务类型的训练模型部署并启动异步推理通道。', 'No matching deployments. Start an active training deployment for this project and task type first.')"
-      >
-        <template #actions>
-          <Button size="sm" variant="secondary" @click="router.push('/deployments')">
-            {{ text('前往部署', 'Go to deployments') }}
-          </Button>
-        </template>
-      </InlineMessage>
+        :message="text('暂无匹配的模型部署：请在部署页面为当前项目创建同任务类型的模型部署并启动同步或异步通道。', 'No matching deployments. Create and start a sync or async deployment for this project and task type.')"
+      />
 
       <InlineMessage
         v-if="sourceKind === 'workflow-app' && workflowSource && !workflowSource.ready"
         tone="warning"
-        :message="text('当前应用未处于运行中状态；系统不会自动启停应用，请先在应用页面手动启动后再试跑。', 'This app is stopped. Auto-annotation never auto-starts apps; start it manually in Workflow Apps first.')"
-      >
-        <template #actions>
-          <Button size="sm" variant="secondary" @click="router.push('/workflows/apps')">
-            {{ text('前往应用', 'Open apps') }}
-          </Button>
-        </template>
-      </InlineMessage>
+        :message="text('当前应用未处于运行中状态；系统不会自动启停应用，请先在应用页面手动启动。', 'This app is stopped. Start it manually in Workflow Apps first.')"
+      />
       <InlineMessage
         v-else-if="sourceKind === 'workflow-app' && workflowHasCpuSession"
         tone="warning"
-        :message="text('检测到部分模型当前运行在 CPU 模式，单图推理耗时较 GPU 明显偏慢；如需加速可在应用参数启用 NF4 或释放显存后重启。', 'One or more sessions are running on CPU; per-image inference will be slower than GPU/NF4.')"
+        :message="text('检测到部分模型当前运行在 CPU 模式，单图推理耗时较 GPU 明显偏慢。', 'One or more sessions are running on CPU; inference will be slower than GPU.')"
       />
       <InlineMessage
         v-if="sourceKind === 'deployment' && source && !source.ready"
         tone="warning"
-        :message="text('该部署需要启动异步推理通道并提供明确的类别列表后才能试跑。', 'Start asynchronous inference and ensure labels are defined before running.')"
+        :message="text('该部署尚未启动或缺少类别列表，请在部署页启动同步或异步推理通道后刷新。', 'Start sync or async inference and ensure labels are defined before running.')"
       />
 
-      <!-- 左右双栏工作区：左栏执行策略与接口参数 · 右栏提示词与类别映射 -->
-      <div v-if="showWorkbenchColumns" class="ann-auto-workbench">
-        <aside class="ann-auto-policy">
-          <div class="ann-auto-policy__title">{{ text('执行范围与策略', 'Scope & policy') }}</div>
-
-          <label v-if="sourceKind === 'workflow-app'" class="field">
-            <span>{{ text('最低分数阈值（可选）', 'Score threshold (optional)') }}</span>
+      <!-- 精简内联参数条 + 全宽类别映射与提示词区 -->
+      <template v-if="showConfigBody">
+        <div class="ann-auto-params-bar">
+          <label v-if="sourceKind === 'workflow-app'" class="ann-param-item ann-param-item--score">
+            <span>{{ text('最低分数（可选）', 'Min score') }}</span>
             <input
               v-model="workflowThresholdInput"
               type="number"
               min="0"
               max="1"
               step="0.05"
-              :placeholder="text('留空表示不过滤无分候选', 'Blank to keep unscored results')"
+              :placeholder="text('留空不限', 'Any')"
               :aria-label="text('Workflow 最低分数', 'Workflow minimum score')"
             />
           </label>
-          <label v-else class="field">
-            <span>{{ text('最低置信度阈值', 'Score threshold') }}</span>
+          <label v-else class="ann-param-item ann-param-item--score">
+            <span>{{ text('置信度阈值', 'Score threshold') }}</span>
             <input
               v-model.number="threshold"
               type="number"
@@ -941,9 +1106,20 @@ void refresh()
             />
           </label>
 
+          <label class="ann-param-item ann-param-item--strategy">
+            <span>{{ text('写入策略', 'Write strategy') }}</span>
+            <Select
+              :model-value="writeStrategy"
+              floating
+              :options="writeStrategyOptions"
+              :aria-label="text('写入策略', 'Write strategy')"
+              @update:model-value="writeStrategy = $event as 'unannotated_only' | 'overwrite'"
+            />
+          </label>
+
           <template v-if="sourceKind === 'workflow-app' && workflowSource">
-            <label class="field">
-              <span>{{ text('图像输入接口', 'Image input') }}</span>
+            <label class="ann-param-item ann-param-item--io">
+              <span>{{ text('图像输入', 'Image input') }}</span>
               <Select
                 :model-value="workflowImageInput"
                 floating
@@ -952,8 +1128,8 @@ void refresh()
                 @update:model-value="workflowImageInput = String($event)"
               />
             </label>
-            <label class="field">
-              <span>{{ text('输出结果接口', 'Output binding') }}</span>
+            <label class="ann-param-item ann-param-item--io">
+              <span>{{ text('输出结果', 'Output binding') }}</span>
               <Select
                 :model-value="workflowOutputBinding"
                 floating
@@ -962,8 +1138,8 @@ void refresh()
                 @update:model-value="workflowOutputBinding = String($event)"
               />
             </label>
-            <label class="field">
-              <span>{{ text('类别归属字段', 'Category field') }}</span>
+            <label class="ann-param-item ann-param-item--io">
+              <span>{{ text('类别字段', 'Category field') }}</span>
               <Select
                 :model-value="workflowCategoryField"
                 floating
@@ -974,90 +1150,64 @@ void refresh()
             </label>
           </template>
 
-          <label class="field">
-            <span>{{ text('批量结果应用方式', 'Batch apply mode') }}</span>
-            <Select
-              :model-value="applyMode"
-              floating
-              :options="applyModeOptions"
-              :aria-label="text('批量结果应用方式', 'Batch apply mode')"
-              @update:model-value="applyMode = $event as 'review_candidates' | 'auto_write_draft'"
-            />
+          <label class="ann-check-inline ann-param-item--check">
+            <input v-model="limitToSelection" type="checkbox" />
+            <span>{{ text('仅对已选样本运行', 'Selected only') }} ({{ selectedSamples.length }})</span>
           </label>
-
-          <div class="ann-auto-checks">
-            <label class="ann-check-inline">
-              <input v-model="limitToSelection" type="checkbox" />
-              <span>{{ text('仅选中样本', 'Selected only') }} ({{ selectedSamples.length }})</span>
-            </label>
-            <label class="ann-check-inline">
-              <input v-model="unannotatedOnly" type="checkbox" />
-              <span>{{ text('仅未标注样本', 'Unannotated only') }}</span>
-            </label>
-          </div>
-
-          <span
-            class="ann-protection-badge"
-            tabindex="0"
-            :title="text('自动标注仅写入待审阅候选或未编辑草稿；绝不会覆盖人工修改或自动设为已通过。', 'Auto-annotation never overwrites manual annotations or auto-approves drafts.')"
-          >
-            <Lock :size="13" />
-            {{ text('人工标注保护：已固定开启', 'Manual edits protected') }}
-            <Info :size="13" />
-          </span>
-        </aside>
-
-        <div class="ann-auto-main">
-          <AutoAnnotationMappingSection
-            :source-kind="sourceKind"
-            :workflow-source="workflowSource"
-            :source="source"
-            :has-categories="categories.length > 0"
-            :workflow-text-inputs="workflowTextInputs"
-            :workflow-mappings="workflowMappings"
-            :mapping="mapping"
-            :target-category-options="targetCategoryOptions"
-            @set-workflow-text-input="setWorkflowTextInput"
-            @fill-from-categories="fillPromptsAndMappingsFromCategories"
-            @seed-workflow-mappings="seedWorkflowMappings(true)"
-            @add-workflow-mapping-row="addWorkflowMappingRow"
-            @remove-workflow-mapping-row="removeWorkflowMappingRow"
-            @update-deployment-mapping="updateDeploymentMapping"
-            @reset-auto-mapping="resetAutoMapping"
-            @changed="markConfigChanged"
-          />
-          <p
-            v-if="sourceKind === 'workflow-app' ? !workflowSource : !source"
-            class="annotation-muted"
-            style="margin: 0"
-          >
-            {{
-              sourceKind === 'workflow-app'
-                ? text('请在上方选择本地 Workflow 应用以配置提示词与输出类别映射。', 'Select a Workflow app above to configure prompts and output mappings.')
-                : text('请在上方选择训练模型部署以配置模型输出类别映射。', 'Select a trained deployment above to configure category mappings.')
-            }}
-          </p>
         </div>
-      </div>
+
+        <AutoAnnotationMappingSection
+          v-if="sourceKind === 'workflow-app' ? Boolean(workflowSource) : Boolean(source)"
+          :source-kind="sourceKind"
+          :workflow-source="workflowSource"
+          :source="source"
+          :has-categories="categories.length > 0"
+          :workflow-text-inputs="workflowTextInputs"
+          :workflow-mappings="workflowMappings"
+          :mapping="mapping"
+          :target-category-options="targetCategoryOptions"
+          @set-workflow-text-input="setWorkflowTextInput"
+          @fill-from-categories="fillPromptsAndMappingsFromCategories"
+          @seed-workflow-mappings="seedWorkflowMappings(true)"
+          @add-workflow-mapping-row="addWorkflowMappingRow"
+          @remove-workflow-mapping-row="removeWorkflowMappingRow"
+          @update-deployment-mapping="updateDeploymentMapping"
+          @reset-auto-mapping="resetAutoMapping"
+        />
+        <p v-else class="annotation-muted ann-auto-select-hint">
+          {{
+            sourceKind === 'workflow-app'
+              ? text('请在上方选择本地 Workflow 应用以配置提示词与输出类别映射。', 'Select a Workflow app above to configure prompts and output mappings.')
+              : text('请在上方选择模型部署以配置模型输出类别映射。', 'Select a model deployment above to configure category mappings.')
+          }}
+        </p>
+      </template>
 
       <WizardFooter
         v-if="(sourceKind === 'workflow-app' && workflowSupportedTask) || (sourceKind === 'deployment' && supportedTask)"
         class="ann-auto-footer-bar"
       >
         <template #start>
-          <StatusBadge with-dot :tone="trialStatus.tone" :label="trialStatus.label" />
+          <span class="annotation-muted">
+            {{
+              limitToSelection
+                ? text(`目标范围：已选 ${selectedSamples.length} 张样本`, `Target: ${selectedSamples.length} selected`)
+                : text('目标范围：全作业样本（按写入策略）', 'Target: full job per write strategy')
+            }}
+          </span>
         </template>
-        <Button size="sm" variant="primary" :disabled="!valid || busy" @click="submit('trial')">
-          <Play :size="14" />
-          {{ text('试跑（最多 12 张）', 'Run trial (max 12)') }}
+        <Button size="sm" variant="secondary" :disabled="!valid || previewLoading || busy" @click="void runFiveSamplePreview()">
+          <Eye :size="14" />
+          {{ previewLoading ? text('预览推理中…', 'Previewing…') : text('先抽 5 张预览效果（不落库）', 'Preview 5 samples (no save)') }}
         </Button>
         <Button
           size="sm"
-          :variant="eligible ? 'primary' : 'secondary'"
-          :disabled="!valid || !eligible || busy"
-          @click="submit('batch')"
+          variant="primary"
+          :disabled="!valid || busy"
+          @click="void submitBatch()"
         >
-          {{ text('开始批量运行', 'Start batch run') }}
+          <Play :size="14" />
+          {{ text('开始批量自动标注', 'Start Batch Auto-Label') }}
         </Button>
       </WizardFooter>
     </section>
@@ -1065,15 +1215,23 @@ void refresh()
     <AutoAnnotationHistoryTable
       :history="history"
       :history-offset="historyOffset"
-      :compare-ids="compareIds"
       :can-run="canRun"
-      @toggle-compare="toggleCompareRun"
-      @open-compare="compareOpen = true"
+      :busy="busy"
       @prev-page="historyOffset = Math.max(0, historyOffset - 20)"
       @next-page="historyOffset += 20"
-      @open-review="openRunReview"
-      @open-detail="openRunDetail"
-      @reuse-trial="reuseTrial"
+      @retry="retryFailed"
+      @undo="undoTarget = $event"
+    />
+
+    <AutoAnnotationPreviewModal
+      :open="previewOpen"
+      :job-id="job.id"
+      :categories="job.rules.categories"
+      :loading="previewLoading"
+      :error="previewError"
+      :preview="previewResult"
+      @close="previewOpen = false"
+      @retry="void runFiveSamplePreview()"
     />
 
     <ConfirmDialog
@@ -1097,12 +1255,20 @@ void refresh()
       </label>
     </ConfirmDialog>
 
-    <AutoAnnotationTrialCompareDialog
-      v-if="compareOpen && compareIds.length === 2"
-      :job="job"
-      :left-run-id="compareIds[0]!"
-      :right-run-id="compareIds[1]!"
-      @close="compareOpen = false"
+    <ConfirmDialog
+      v-if="undoTarget"
+      :title="text('撤回整批自动标注', 'Undo Auto-Label Batch')"
+      :message="
+        text(
+          `确认撤回本批（${undoTarget.source.name}）写入的 ${undoTarget.applied_samples ?? 0} 张样本标注？仅还原自本批写入后未再被人工编辑的样本。`,
+          `Undo auto-annotations applied by '${undoTarget.source.name}' (${undoTarget.applied_samples ?? 0} samples)? Manually edited samples are preserved.`,
+        )
+      "
+      :confirm-label="text('确认撤回', 'Undo Batch')"
+      :cancel-label="text('取消', 'Cancel')"
+      confirm-variant="danger"
+      @confirm="void confirmUndoRun()"
+      @cancel="undoTarget = null"
     />
   </section>
 </template>
@@ -1115,7 +1281,7 @@ void refresh()
 .ann-auto-card,
 .ann-auto-status-card {
   display: grid;
-  gap: 16px;
+  gap: 14px;
 }
 .ann-auto-status-card__head {
   display: flex;
@@ -1124,52 +1290,168 @@ void refresh()
   flex-wrap: wrap;
   gap: 10px;
 }
-.ann-auto-workbench {
-  display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
+.ann-auto-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
 }
-.ann-auto-policy {
-  display: grid;
-  gap: 12px;
-  padding: 14px 16px;
+.ann-auto-toolbar__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.ann-auto-source-select {
+  flex: 1 1 280px;
+  max-width: 440px;
+  min-width: 200px;
+}
+.ann-auto-template-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 220px;
+  min-width: 150px;
+}
+.ann-auto-source-select :deep(.ui-select),
+.ann-auto-template-select :deep(.ui-select) {
+  width: 100%;
+  min-width: 0;
+}
+.ann-auto-toolbar__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.ann-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--am-border);
+  margin: 0 4px;
+}
+.ann-help-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--am-text-muted);
+  cursor: help;
+}
+.ann-help-icon:hover {
+  color: var(--am-brand-primary);
+}
+.ann-preset-chips-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 10px;
   border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-md);
+  border-radius: var(--am-radius-sm);
   background: var(--am-surface-soft);
 }
-.ann-auto-policy__title {
-  font-size: 13px;
+.ann-preset-chips-bar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--am-text-strong);
+  flex-shrink: 0;
 }
-.ann-auto-checks {
+.ann-preset-chips {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ann-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px 2px 10px;
+  border: 1px solid var(--am-border);
+  border-radius: 999px;
+  background: var(--am-surface);
+  font-size: 12px;
+  color: var(--am-text);
+  max-width: 100%;
+}
+.ann-preset-chip.is-selected {
+  border-color: var(--am-brand-primary);
+  background: color-mix(in srgb, var(--am-brand-primary) 10%, var(--am-surface));
+}
+.ann-preset-chip__name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ann-auto-params-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+}
+.ann-param-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ann-param-item > span {
+  font-size: 12px;
+  color: var(--am-text-muted);
+}
+.ann-param-item--score {
+  width: 112px;
+  flex-shrink: 0;
+}
+.ann-param-item--score input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ann-param-item--strategy {
+  flex: 1 1 230px;
+  max-width: 300px;
+}
+.ann-param-item--io {
+  flex: 1 1 150px;
+  max-width: 210px;
+}
+.ann-param-item--strategy :deep(.ui-select),
+.ann-param-item--io :deep(.ui-select) {
+  width: 100%;
+  min-width: 0;
 }
 .ann-check-inline {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 13px;
   cursor: pointer;
+  white-space: nowrap;
 }
-.ann-protection-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--am-border);
-  background: var(--am-surface);
-  font-size: 12px;
-  color: var(--am-text-muted);
+.ann-param-item--check {
+  margin-left: auto;
+  padding-bottom: 6px;
 }
-.ann-auto-main {
-  min-width: 0;
+.ann-auto-select-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+  font-size: 13px;
 }
 .ann-auto-footer-bar {
   margin: 0 calc(var(--am-space-2xl, 20px) * -1) calc(var(--am-space-2xl, 20px) * -1);
@@ -1186,10 +1468,5 @@ void refresh()
   color: var(--am-text-strong);
   margin-left: 4px;
   font-variant-numeric: tabular-nums;
-}
-@media (max-width: 1080px) {
-  .ann-auto-workbench {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

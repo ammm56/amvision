@@ -4,11 +4,10 @@ import { useRouter } from 'vue-router'
 import {
   ChevronDown,
   ChevronRight,
-  Database,
+  FolderOpen,
   Pencil,
   Plus,
   RefreshCw,
-  Save,
   Trash2,
 } from '@lucide/vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
@@ -20,20 +19,18 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import ListToolbar from '@/shared/ui/components/ListToolbar.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
-import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
-import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
+import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
+import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
-import AnnotationHelp from '../components/AnnotationHelp.vue'
 import {
   deleteJob,
   listJobs,
   listSamples,
-  saveVersion,
   updateJob,
   type AnnotationJob,
 } from '../services/annotation.service'
@@ -62,16 +59,11 @@ const expanded = ref('')
 const opening = ref('')
 const selectedId = ref('')
 
-// 编辑名称抽屉、保存版本弹窗与删除确认框状态
+// 重命名抽屉与删除确认框状态
 const editTarget = ref<AnnotationJob | null>(null)
 const editName = ref('')
 const editBusy = ref(false)
 const editError = ref('')
-
-const saveVersionTarget = ref<AnnotationJob | null>(null)
-const versionDescription = ref('')
-const versionBusy = ref(false)
-const versionError = ref('')
 
 const deleteTarget = ref<AnnotationJob | null>(null)
 const deleteBusy = ref(false)
@@ -79,7 +71,6 @@ const deleteError = ref('')
 
 const filtered = computed(() => !!(state.value || taskType.value || appliedQuery.value))
 const canWrite = computed(() => session.hasScopes(['annotations:write']))
-const canPublish = computed(() => session.hasScopes(['annotations:publish', 'datasets:write']))
 const canManage = computed(() => session.hasScopes(['annotations:manage']))
 
 const states = ['available', 'preparing', 'preparation_failed', 'preparation_cancelled', 'preparation_timed_out']
@@ -179,17 +170,17 @@ function goOffset(nextOffset: number) {
   void load()
 }
 
-async function resume(job: AnnotationJob) {
+async function startAnnotating(job: AnnotationJob) {
   if (opening.value) return
   opening.value = job.id
   const project = projects.selectedProjectId
   const user = session.currentUser?.principal_id
   try {
-    const pendingStatus = ['returned', 'draft', 'unannotated'].find(s => job.counts[s])
-    const sample =
-      lastSample(user, project, job.id) || (await listSamples(job.id, pendingStatus)).items[0]?.id
+    const remembered = lastSample(user, project, job.id)
+    const targetStatus = (job.counts.unannotated ?? 0) > 0 ? 'unannotated' : ''
+    const sample = remembered || (await listSamples(job.id, targetStatus, 0, { limit: 1 })).items[0]?.id
     if (project !== projects.selectedProjectId || user !== session.currentUser?.principal_id) return
-    await router.push('/annotations/' + job.id + (sample ? '/samples/' + encodeURIComponent(sample) : ''))
+    await router.push('/annotations/' + encodeURIComponent(job.id) + '/editor' + (sample ? '/' + encodeURIComponent(sample) : ''))
   } catch (cause) {
     if (project === projects.selectedProjectId) error.value = (cause as Error).message
   } finally {
@@ -198,17 +189,17 @@ async function resume(job: AnnotationJob) {
 }
 
 function totalCount(job: AnnotationJob) {
-  return Object.values(job.counts).reduce((a, b) => a + b, 0)
+  return (job.counts.unannotated ?? 0) + (job.counts.annotated ?? 0) + (job.counts.skipped ?? 0)
 }
 
-function pendingCount(job: AnnotationJob) {
-  return ['unannotated', 'draft', 'returned'].reduce((n, key) => n + (job.counts[key] ?? 0), 0)
+function annotatedCount(job: AnnotationJob) {
+  return job.counts.annotated ?? 0
 }
 
-function approvedPercent(job: AnnotationJob) {
+function annotatedPercent(job: AnnotationJob) {
   const totalSamples = totalCount(job)
   if (!totalSamples) return 0
-  return Math.round(((job.counts.approved ?? 0) / totalSamples) * 100)
+  return Math.round((annotatedCount(job) / totalSamples) * 100)
 }
 
 function statusTone(jobState: string): StatusBadgeTone {
@@ -219,59 +210,33 @@ function statusTone(jobState: string): StatusBadgeTone {
 }
 
 function sourceLabel(job: AnnotationJob) {
-  if (job.source.kind === 'image_batch') return text('未标注图片 ZIP', 'Image ZIP')
+  if (job.source.kind === 'image_batch') return text('图片 / 视频抽帧', 'Images / Video frames')
   if (job.source.kind === 'instance_segmentation_conversion') return text('实例分割转换', 'Instance -> semantic')
   const name = job.source.dataset_id || text('数据集', 'Dataset')
   return job.source.version_number ? `${name} v${job.source.version_number}` : name
 }
 
-function menuItems(job: AnnotationJob) {
+function menuItems(_job: AnnotationJob) {
   return [
+    { id: 'detail', label: text('作业工作台', 'Open workspace'), icon: FolderOpen },
     ...(canWrite.value
-      ? [{ id: 'edit', label: text('编辑名称', 'Rename job'), icon: Pencil }]
-      : []),
-    ...(canWrite.value
-      ? [{
-          id: 'version',
-          label: text('保存标注版本', 'Save version'),
-          icon: Save,
-          disabled: job.state !== 'available',
-        }]
-      : []),
-    ...(canPublish.value
-      ? [{
-          id: 'publish',
-          label: text('生成数据集版本', 'Publish dataset'),
-          icon: Database,
-          disabled: job.state !== 'available' || !(job.counts.approved ?? 0),
-        }]
+      ? [{ id: 'edit', label: text('重命名', 'Rename job'), icon: Pencil }]
       : []),
     ...(canManage.value
-      ? [{
-          id: 'delete',
-          label: text('删除作业', 'Delete job'),
-          icon: Trash2,
-          danger: true,
-        }]
+      ? [{ id: 'delete', label: text('删除作业', 'Delete job'), icon: Trash2, danger: true }]
       : []),
   ]
 }
 
 function handleRowAction(actionId: string, job: AnnotationJob) {
+  if (actionId === 'detail') {
+    void router.push(`/annotations/${encodeURIComponent(job.id)}`)
+    return
+  }
   if (actionId === 'edit') {
     editTarget.value = job
     editName.value = job.name
     editError.value = ''
-    return
-  }
-  if (actionId === 'version') {
-    saveVersionTarget.value = job
-    versionDescription.value = ''
-    versionError.value = ''
-    return
-  }
-  if (actionId === 'publish') {
-    void router.push(`/annotations/${encodeURIComponent(job.id)}/publish`)
     return
   }
   if (actionId === 'delete') {
@@ -295,23 +260,6 @@ async function submitEditName() {
     editError.value = String(e instanceof Error ? e.message : e)
   } finally {
     editBusy.value = false
-  }
-}
-
-async function submitSaveVersion() {
-  const target = saveVersionTarget.value
-  if (!target || versionBusy.value) return
-  versionBusy.value = true
-  versionError.value = ''
-  try {
-    const result = await saveVersion(target.id, target.revision, versionDescription.value.trim())
-    saveVersionTarget.value = null
-    feedback.success(text('已提交版本保存任务', 'Version snapshot queued'))
-    await router.push({ path: `/annotations/${encodeURIComponent(target.id)}`, query: { tab: 'versions', task: result.task_id } })
-  } catch (e) {
-    versionError.value = String(e instanceof Error ? e.message : e)
-  } finally {
-    versionBusy.value = false
   }
 }
 
@@ -409,31 +357,19 @@ async function confirmDelete() {
           <col class="col-name" />
           <col class="col-type" />
           <col class="col-source" />
-          <col class="col-pending" />
-          <col class="col-review" />
-          <col class="col-approved" />
           <col class="col-progress" />
+          <col class="col-status" />
           <col class="col-date" />
           <col class="col-actions" />
         </colgroup>
         <thead>
           <tr>
             <th :aria-label="text('展开明细', 'Expand details')" />
-            <th>{{ text('作业名称', 'Job') }}</th>
-            <th>{{ text('类型', 'Type') }}</th>
-            <th>{{ text('来源', 'Source') }}</th>
-            <th class="ann-th-pending">
-              <span class="ann-th-with-help">
-                <span>{{ text('待标注', 'Pending') }}</span>
-                <AnnotationHelp
-                  :label="text('待标注统计说明', 'Pending breakdown info')"
-                  :content="text('待标注包含：未标注、草稿与退回三类样本。点击行首箭头可展开明细。', 'Pending includes unannotated, draft, and returned samples. Expand row for details.')"
-                />
-              </span>
-            </th>
-            <th>{{ text('待复核', 'Review') }}</th>
-            <th>{{ text('已通过', 'Approved') }}</th>
-            <th>{{ text('进度', 'Progress') }}</th>
+            <th>{{ text('作业名称', 'Job name') }}</th>
+            <th>{{ text('标注类型', 'Task type') }}</th>
+            <th>{{ text('数据来源', 'Data source') }}</th>
+            <th>{{ text('标注进度', 'Progress') }}</th>
+            <th>{{ text('状态', 'Status') }}</th>
             <th>{{ text('更新时间', 'Updated') }}</th>
             <th>{{ text('操作', 'Actions') }}</th>
           </tr>
@@ -466,8 +402,8 @@ async function confirmDelete() {
                   <strong>{{ job.name }}</strong>
                 </button>
                 <div class="ann-job-sub">
-                  <span>{{ totalCount(job) }} {{ text('张', 'images') }}</span>
-                  <StatusBadge class="ann-badge-clean" with-dot :tone="statusTone(job.state)" :label="status(job.state)" />
+                  <span>{{ totalCount(job) }} {{ text('张图片', 'images') }}</span>
+                  <span>· {{ text(`未标 ${job.counts.unannotated ?? 0}`, `${job.counts.unannotated ?? 0} remaining`) }}</span>
                 </div>
               </td>
               <td>
@@ -476,18 +412,21 @@ async function confirmDelete() {
               <td :title="sourceLabel(job)">
                 <span class="ann-ellipsis">{{ sourceLabel(job) }}</span>
               </td>
-              <td class="ann-num">{{ pendingCount(job) }}</td>
-              <td class="ann-num">
-                <span>{{ job.counts.pending_review ?? 0 }}</span>
-              </td>
-              <td class="ann-num">{{ job.counts.approved ?? 0 }}</td>
               <td>
-                <div class="ann-progress-cell">
-                  <div class="ann-progress-bar">
-                    <div class="ann-progress-bar__fill" :style="{ width: `${approvedPercent(job)}%` }" />
+                <div class="ann-progress-stack">
+                  <div class="ann-progress-cell">
+                    <div class="ann-progress-bar">
+                      <div class="ann-progress-bar__fill" :style="{ width: `${annotatedPercent(job)}%` }" />
+                    </div>
+                    <span class="ann-num">{{ annotatedCount(job) }} / {{ totalCount(job) }}</span>
                   </div>
-                  <span class="annotation-muted">{{ approvedPercent(job) }}%</span>
+                  <span v-if="(job.counts.skipped ?? 0) > 0" class="ann-skip-chip">
+                    {{ text(`跳过 ${job.counts.skipped}`, `Skipped ${job.counts.skipped}`) }}
+                  </span>
                 </div>
+              </td>
+              <td>
+                <StatusBadge class="ann-badge-clean" with-dot :tone="statusTone(job.state)" :label="status(job.state)" />
               </td>
               <td class="ann-num" :title="formatSystemDateTime(job.updated_at, 'minutes')">
                 <span class="ann-ellipsis">{{ formatSystemDateTime(job.updated_at, 'minutes') }}</span>
@@ -495,14 +434,13 @@ async function confirmDelete() {
               <td class="ann-actions-cell" @click.stop>
                 <div class="ann-row-actions">
                   <Button
-                    v-if="job.state === 'available' && canWrite"
+                    v-if="job.state === 'available'"
                     size="sm"
-                    variant="ghost"
-                    class="ui-button--row-view"
+                    variant="primary"
                     :loading="opening === job.id"
-                    @click="resume(job)"
+                    @click="startAnnotating(job)"
                   >
-                    {{ text('继续标注', 'Continue') }}
+                    {{ text('开始标注', 'Annotate') }}
                   </Button>
                   <Button
                     size="sm"
@@ -510,16 +448,7 @@ async function confirmDelete() {
                     class="ui-button--row-view"
                     @click="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
                   >
-                    {{ text('查看', 'View') }}
-                  </Button>
-                  <Button
-                    v-if="(job.counts.pending_review ?? 0) > 0 && session.hasScopes(['annotations:review'])"
-                    size="sm"
-                    variant="ghost"
-                    class="ui-button--row-view"
-                    @click="router.push(`/annotations/${encodeURIComponent(job.id)}/review`)"
-                  >
-                    {{ text('复核', 'Review') }}
+                    {{ text('工作台', 'Open') }}
                   </Button>
                   <ResourceMenu
                     v-if="menuItems(job).length"
@@ -531,27 +460,27 @@ async function confirmDelete() {
               </td>
             </tr>
             <tr v-if="expanded === job.id" class="ann-expand-row">
-              <td colspan="10">
+              <td colspan="8">
                 <div class="ann-expand-strip">
                   <span class="ann-expand-strip__item">
-                    {{ text('待标注明细：未标注', 'Pending breakdown: Unannotated') }}
+                    {{ text('已标注', 'Annotated') }}
+                    <strong>{{ job.counts.annotated ?? 0 }}</strong>
+                  </span>
+                  <span class="ann-expand-strip__item">
+                    {{ text('未标注', 'Unannotated') }}
                     <strong>{{ job.counts.unannotated ?? 0 }}</strong>
                   </span>
                   <span class="ann-expand-strip__item">
-                    {{ text('草稿', 'Draft') }} <strong>{{ job.counts.draft ?? 0 }}</strong>
+                    {{ text('已跳过', 'Skipped') }}
+                    <strong>{{ job.counts.skipped ?? 0 }}</strong>
                   </span>
                   <span class="ann-expand-strip__item">
-                    {{ text('已退回', 'Returned') }} <strong>{{ job.counts.returned ?? 0 }}</strong>
+                    {{ text('总数', 'Total') }}
+                    <strong>{{ totalCount(job) }}</strong>
                   </span>
                   <span class="ann-expand-strip__item">
-                    {{ text('已跳过', 'Skipped') }} <strong>{{ job.counts.skipped ?? 0 }}</strong>
-                  </span>
-                  <span class="ann-expand-strip__item">
-                    {{ text('作业总数', 'Total samples') }} <strong>{{ totalCount(job) }}</strong>
-                  </span>
-                  <span class="ann-expand-strip__item">
-                    {{ text('已通过中无目标', 'Approved negatives') }}
-                    <strong>{{ job.approved_negative_count ?? 0 }}</strong>
+                    {{ text('无目标负样本', 'Negatives') }}
+                    <strong>{{ job.annotated_negative_count ?? 0 }}</strong>
                   </span>
                 </div>
               </td>
@@ -577,7 +506,7 @@ async function confirmDelete() {
     <EmptyState
       v-else
       :title="filtered ? text('未找到匹配的标注作业', 'No matching jobs') : text('暂无标注作业', 'No annotation jobs')"
-      :description="filtered ? text('请尝试调整搜索词或状态筛选条件。', 'Try clearing or adjusting your filters.') : text('可以从已有数据集版本或未标注图片包创建新的标注作业。', 'Start from a dataset version or an unannotated image ZIP.')"
+      :description="filtered ? text('请尝试调整搜索词或状态筛选条件。', 'Try clearing or adjusting your filters.') : text('可从图片压缩包、视频抽帧或已有数据集创建标注作业。', 'Start from an image ZIP, video frame extraction, or dataset version.')"
     >
       <Button v-if="filtered" variant="secondary" @click="clearFilters">
         {{ text('清空筛选', 'Clear filters') }}
@@ -591,18 +520,11 @@ async function confirmDelete() {
         <Plus :size="15" />
         {{ text('新建标注作业', 'New annotation job') }}
       </Button>
-      <Button
-        v-if="!filtered && session.hasScopes(['datasets:read'])"
-        variant="ghost"
-        @click="router.push('/datasets')"
-      >
-        {{ text('查看数据集 >', 'View datasets >') }}
-      </Button>
     </EmptyState>
 
     <SideDrawer
       :open="!!editTarget"
-      :title="text('编辑作业信息', 'Edit job info')"
+      :title="text('重命名作业', 'Rename job')"
       :close-label="text('关闭', 'Close')"
       size="compact"
       plain
@@ -642,30 +564,9 @@ async function confirmDelete() {
     </SideDrawer>
 
     <ConfirmDialog
-      v-if="saveVersionTarget"
-      :title="text('保存标注版本', 'Save annotation version')"
-      :confirm-label="text('保存版本', 'Save version')"
-      :cancel-label="text('取消', 'Cancel')"
-      confirm-variant="primary"
-      :busy="versionBusy"
-      @cancel="saveVersionTarget = null"
-      @confirm="submitSaveVersion"
-    >
-      <InlineError v-if="versionError" :message="versionError" />
-      <label class="field">
-        <span>{{ text('版本说明', 'Version description') }}</span>
-        <textarea
-          v-model="versionDescription"
-          maxlength="2000"
-          :placeholder="text('可选，记录本轮标注范围或复核情况', 'Optional notes for this version')"
-        />
-      </label>
-    </ConfirmDialog>
-
-    <ConfirmDialog
       v-if="deleteTarget"
       :title="text('确认删除作业', 'Delete annotation job')"
-      :message="text(`确认删除标注作业「${deleteTarget.name}」吗？该作业未发布的草稿和历史版本快照将被移除，已发布到数据集的版本不受影响。`, `Delete job '${deleteTarget.name}'? Unpublished drafts and versions inside this job will be removed. Published dataset versions remain intact.`)"
+      :message="text(`确认删除标注作业「${deleteTarget.name}」吗？该作业内未发布的草稿和历史快照将被清理，已发布数据集版本不受影响。`, `Delete job '${deleteTarget.name}'? Unpublished drafts and versions inside this job will be removed. Published dataset versions remain intact.`)"
       :confirm-label="text('确认删除', 'Delete')"
       :cancel-label="text('取消', 'Cancel')"
       confirm-variant="danger"
@@ -694,25 +595,22 @@ async function confirmDelete() {
   background: var(--am-hover-surface);
   color: var(--am-text-strong);
 }
-.ann-catalog-table .col-expand { width: 32px; }
-.ann-catalog-table .col-name { width: auto; }
-.ann-catalog-table .col-type { width: 92px; }
-.ann-catalog-table .col-source { width: 14%; }
-.ann-catalog-table .col-pending { width: 90px; }
-.ann-catalog-table .col-review { width: 68px; }
-.ann-catalog-table .col-approved { width: 68px; }
-.ann-catalog-table .col-progress { width: 100px; }
-.ann-catalog-table .col-date { width: 138px; }
-.ann-catalog-table .col-actions { width: 176px; }
-
-.ann-catalog-table .ann-row-actions :deep(.ui-button) {
-  padding-inline: 6px;
+.ann-catalog-table :deep(table) {
+  min-width: 960px;
 }
+.ann-catalog-table .col-expand { width: 32px; }
+.ann-catalog-table .col-name { width: 220px; min-width: 190px; }
+.ann-catalog-table .col-type { width: 100px; }
+.ann-catalog-table .col-source { width: 136px; }
+.ann-catalog-table .col-progress { width: 164px; }
+.ann-catalog-table .col-status { width: 92px; }
+.ann-catalog-table .col-date { width: 136px; }
+.ann-catalog-table .col-actions { width: 184px; }
 
 .ann-job-sub {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-top: 3px;
   font-size: 12px;
   color: var(--am-text-muted);
@@ -723,32 +621,27 @@ async function confirmDelete() {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.ann-th-pending {
-  overflow: visible !important;
-  text-overflow: clip !important;
+.ann-progress-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.ann-th-with-help {
+.ann-skip-chip {
   display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
+  align-self: flex-start;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--am-surface-subtle);
+  color: var(--am-text-muted);
 }
 
 @media (max-width: 1200px) {
-  .ann-catalog-table .col-expand { width: 26px; }
-  .ann-catalog-table .col-name { width: auto; }
-  .ann-catalog-table .col-type { width: 76px; }
-  .ann-catalog-table .col-source { width: 90px; }
-  .ann-catalog-table .col-pending { width: 76px; }
-  .ann-catalog-table .col-review { width: 56px; }
-  .ann-catalog-table .col-approved { width: 56px; }
-  .ann-catalog-table .col-progress { width: 68px; }
-  .ann-catalog-table .col-date { width: 130px; }
-  .ann-catalog-table .col-actions { width: 158px; }
-
-  .ann-catalog-table .ann-row-actions :deep(.ui-button) {
-    padding-inline: 5px;
-  }
+  .ann-catalog-table .col-expand { width: 28px; }
+  .ann-catalog-table .col-type { width: 88px; }
+  .ann-catalog-table .col-source { width: 118px; }
+  .ann-catalog-table .col-progress { width: 142px; }
+  .ann-catalog-table .col-date { width: 128px; }
+  .ann-catalog-table .col-actions { width: 170px; }
 }
 </style>

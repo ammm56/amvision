@@ -167,7 +167,7 @@ function taskDetailPath(task: TaskRecord): string {
     const operation = readStringField(task, ['operation'])
     const runId = readStringField(task, ['run_id'])
     if ((operation === 'auto' || operation === 'auto_label') && jobId && runId) {
-      return `/annotations/${encodeURIComponent(jobId)}/auto-label/runs/${encodeURIComponent(runId)}`
+      return `/annotations/${encodeURIComponent(jobId)}?tab=auto&run=${encodeURIComponent(runId)}`
     }
     if (jobId) {
       return `/annotations/${encodeURIComponent(jobId)}`

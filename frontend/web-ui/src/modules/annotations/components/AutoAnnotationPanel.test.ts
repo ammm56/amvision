@@ -3,8 +3,19 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '@/platform/i18n'
+import * as baseApi from '../services/annotation.service'
 import * as api from '../services/auto-annotation.service'
 import AutoAnnotationPanel from './AutoAnnotationPanel.vue'
+
+vi.mock('../services/annotation.service', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/annotation.service')>()
+  return {
+    ...actual,
+    listWorkflowPresets: vi.fn(),
+    importWorkflowPreset: vi.fn(),
+    getImage: vi.fn(),
+  }
+})
 
 vi.mock('../services/auto-annotation.service', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/auto-annotation.service')>()
@@ -16,10 +27,11 @@ vi.mock('../services/auto-annotation.service', async importOriginal => {
     listTemplates: vi.fn(),
     createTemplate: vi.fn(),
     deleteTemplate: vi.fn(),
-    compareRuns: vi.fn(),
+    previewAutoLabel: vi.fn(),
     startRun: vi.fn(),
     cancelRun: vi.fn(),
     retryRun: vi.fn(),
+    undoAutoLabelRun: vi.fn(),
   }
 })
 
@@ -43,7 +55,7 @@ const job = {
     skeleton: [],
   },
   source: { kind: 'dataset_version' as const, dataset_version_id: 'dv1' },
-  counts: { unannotated: 10, draft: 0, pending_review: 0, approved: 0, returned: 0, skipped: 0 },
+  counts: { unannotated: 10, annotated: 0, skipped: 0 },
   updated_at: '',
 }
 
@@ -55,24 +67,28 @@ const readySource: api.AutoAnnotationSource = {
   labels: ['bolt', 'washer'],
   revision: 'a'.repeat(64),
   ready: true,
+  sync_ready: true,
+  async_ready: false,
+  available_modes: ['sync'],
   device: 'GPU0',
   backend: 'tensorrt',
   runtime_state: 'running',
 }
 
-const succeededTrial: api.AutoAnnotationRun = {
-  id: 'run-trial-1',
+const completedBatch: api.AutoAnnotationRun = {
+  id: 'run-batch-1',
   task_id: 'task-1',
-  mode: 'trial',
   state: 'succeeded',
   source: readySource,
   created_at: '2026-12-04T10:00:00Z',
   error: null,
   score_threshold: 0.3,
+  write_strategy: 'unannotated_only',
   category_mapping: { 0: 0, 1: null },
-  zero_candidates: 0,
-  candidate_counts: { total: 4, pending: 4, accepted: 0, rejected: 0, stale: 0 },
-  counts: { total: 2, succeeded: 2, failed: 0, unfinished: 0, cancelled: 0 },
+  applied_samples: 8,
+  applied_objects: 22,
+  reverted: false,
+  counts: { total: 8, succeeded: 8, failed: 0, unfinished: 0, cancelled: 0 },
 }
 
 const readyWorkflowSource: api.WorkflowAutoAnnotationSource = {
@@ -106,8 +122,10 @@ beforeEach(() => {
   document.body.innerHTML = ''
   vi.mocked(api.listSources).mockResolvedValue({ items: [readySource] })
   vi.mocked(api.listWorkflowSources).mockResolvedValue({ items: [] })
+  vi.mocked(baseApi.listWorkflowPresets).mockResolvedValue({ items: [] })
+  vi.mocked(baseApi.getImage).mockResolvedValue(new Blob(['img'], { type: 'image/png' }))
   vi.mocked(api.listTemplates).mockResolvedValue({ items: [], total: 0 })
-  vi.mocked(api.listRuns).mockResolvedValue({ items: [succeededTrial] })
+  vi.mocked(api.listRuns).mockResolvedValue({ items: [completedBatch] })
 })
 
 afterEach(() => {
@@ -120,14 +138,13 @@ async function mountPanel(taskType: string = 'detection') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/annotations/:jobId/auto-label', component: { template: '<div />' } },
-      { path: '/annotations/:jobId/auto-label/runs/:runId', component: { template: '<div />' } },
-      { path: '/annotations/:jobId/auto-label/runs/:runId/review', component: { template: '<div />' } },
+      { path: '/annotations/:jobId', component: { template: '<div />' } },
       { path: '/deployments', component: { template: '<div />' } },
       { path: '/workflows/apps', component: { template: '<div />' } },
+      { path: '/workflows/apps/:appId', component: { template: '<div />' } },
     ],
   })
-  await router.push('/annotations/j1/auto-label')
+  await router.push('/annotations/j1?tab=auto')
   await router.isReady()
   wrapper = mount(AutoAnnotationPanel, {
     props: {
@@ -153,260 +170,160 @@ async function pickSelectOption(ariaLabel: string, optionLabel: string) {
   await flushPromises()
 }
 
-it('auto-matches deployment labels, runs trial, and unlocks batch run', async () => {
+it('auto-matches deployment labels, previews 5 samples without saving, and starts direct batch run', async () => {
   vi.mocked(api.listRuns).mockResolvedValue({ items: [] })
-  vi.mocked(api.startRun).mockResolvedValueOnce(succeededTrial).mockResolvedValueOnce({
-    ...succeededTrial,
-    id: 'run-batch-1',
-    mode: 'batch',
+  vi.mocked(api.previewAutoLabel).mockResolvedValue({
+    sample_count: 1,
+    items: [
+      {
+        sample_id: 's1',
+        file_name: 'part_01.jpg',
+        width: 800,
+        height: 600,
+        objects: [{ id: 'p1', category_id: 0, bbox: [10, 10, 50, 50], polygons: [], rle: null, keypoints: [], rotation: 0 }],
+        scores: [0.92],
+        elapsed_ms: 42,
+        error: null,
+      },
+    ],
+    warnings: [],
   })
+  vi.mocked(api.startRun).mockResolvedValue(completedBatch)
 
   const panel = await mountPanel('detection')
+  // 验证最右侧图标式引擎切换（部署模型 vs Workflow 应用）
+  const depToggle = panel.get('button[aria-label="本项目已部署模型"]')
+  const wfToggle = panel.get('button[aria-label="本地 Workflow 应用（SAM3 / LocateAnything）"]')
+  expect(depToggle.attributes('aria-pressed')).toBe('true')
+  expect(wfToggle.attributes('aria-pressed')).toBe('false')
+
   await pickSelectOption('训练部署', '零件检测-工作站')
 
-  // bolt 应自动匹配到同名类别；washer 未匹配，需手动选择“忽略此类别”。
+  // bolt 自动匹配；washer 未匹配，选择忽略
   expect(panel.find('table[aria-label="模型类别映射表"]').text()).toContain('bolt')
-  const trialButton = panel.findAll('button').find(btn => btn.text().includes('试跑（最多 12 张）'))!
-  expect(trialButton.attributes('disabled')).toBeDefined()
+  const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量自动标注'))!
+  expect(batchButton.attributes('disabled')).toBeDefined()
 
   await pickSelectOption('映射类别 washer', '忽略此类别')
-  expect(trialButton.attributes('disabled')).toBeUndefined()
+  expect(batchButton.attributes('disabled')).toBeUndefined()
 
-  await trialButton.trigger('click')
+  // 触发 5 张非落库预览
+  const previewBtn = panel.findAll('button').find(btn => btn.text().includes('先抽 5 张预览效果'))!
+  await previewBtn.trigger('click')
   await flushPromises()
-  expect(api.startRun).toHaveBeenCalledWith(
+  expect(api.previewAutoLabel).toHaveBeenCalledWith(
     'j1',
     expect.objectContaining({
+      source_kind: 'deployment',
       deployment_instance_id: 'dep-1',
-      mode: 'trial',
       category_mapping: { 0: 0, 1: null },
       expected_rules_revision: 2,
     }),
   )
+  expect(document.body.textContent).toContain('part_01.jpg')
 
-  const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量运行'))!
-  expect(batchButton.attributes('disabled')).toBeUndefined()
+  // 直接发起批量运行（无需前置试跑）
+  await pickSelectOption('写入策略', '覆盖非跳过样本的现有标注')
   await batchButton.trigger('click')
   await flushPromises()
-  expect(api.startRun).toHaveBeenLastCalledWith(
+  expect(api.startRun).toHaveBeenCalledWith(
     'j1',
     expect.objectContaining({
-      mode: 'batch',
-      trial_run_id: 'run-trial-1',
+      source_kind: 'deployment',
+      deployment_instance_id: 'dep-1',
+      write_strategy: 'overwrite',
+      category_mapping: { 0: 0, 1: null },
     }),
   )
 })
 
-it('shows unsupported notice for non-auto-label tasks while rendering history', async () => {
-  const panel = await mountPanel('semantic-segmentation')
-  expect(panel.text()).toContain('当前任务类型暂不支持训练部署自动预标注')
-  expect(panel.text()).toContain('零件检测-工作站')
-  expect(panel.text()).toContain('待审 4 / 4')
-})
-
-it('supports obb deployment auto-label, templates, auto_write_draft batch mode, and A/B run selection', async () => {
-  vi.mocked(api.listRuns).mockResolvedValue({
+it('shows built-in workflow presets, supports 1-click import, and launches workflow batch', async () => {
+  vi.mocked(baseApi.listWorkflowPresets).mockResolvedValue({
     items: [
-      succeededTrial,
-      { ...succeededTrial, id: 'run-trial-2', score_threshold: 0.5 },
+      {
+        preset_id: 'sam3-text-segment',
+        name: 'SAM3 文本批分割',
+        description: '使用文本提示词进行分割',
+        mode: 'auto',
+        task_types: ['segmentation'],
+        application_id: 'preset-sam3-seg',
+        template_id: 'sam3-text-segment',
+        template_version: '1.0.0',
+        imported: false,
+        published: false,
+        runtime_ready: false,
+        workflow_runtime_id: null,
+      },
     ],
   })
-  vi.mocked(api.createTemplate).mockResolvedValue({
-    id: 'tpl-1',
-    project_id: 'p1',
-    task_type: 'obb',
-    name: 'OBB 螺栓模板',
-    source_kind: 'deployment',
-    config: { deployment_instance_id: 'dep-1', category_mapping: { 0: 0, 1: null }, score_threshold: 0.3, apply_mode: 'auto_write_draft' },
-    created_by: 'u1',
-    created_at: '',
-    updated_at: '',
+  vi.mocked(baseApi.importWorkflowPreset).mockResolvedValue({
+    preset_id: 'sam3-text-segment',
+    name: 'SAM3 文本批分割',
+    application_id: 'preset-sam3-seg',
+    template_id: 'sam3-text-segment',
+    template_version: '1.0.0',
+    imported: true,
+    already_existed: false,
+    published: true,
+    workflow_app_version_id: 'wfv-v1',
+    display_version: 'v1',
   })
-  vi.mocked(api.startRun)
-    .mockResolvedValueOnce(succeededTrial)
-    .mockResolvedValueOnce({ ...succeededTrial, id: 'run-batch-aw', mode: 'batch', apply_mode: 'auto_write_draft' })
-
-  const panel = await mountPanel('obb')
-  expect(panel.text()).not.toContain('当前任务类型暂不支持训练部署自动预标注')
-
-  await pickSelectOption('训练部署', '零件检测-工作站')
-  await pickSelectOption('映射类别 washer', '忽略此类别')
-
-  // 切换批量应用模式为自动写入草稿，并保存为模板。
-  await pickSelectOption('批量结果应用方式', '批量运行自动写入草稿（仍需复核）')
-  const saveTplBtn = panel.findAll('button').find(btn => btn.text().includes('保存为模板'))!
-  await saveTplBtn.trigger('click')
-  await flushPromises()
-  const tplNameInput = panel.get('input[aria-label="模板名称输入框"]')
-  await tplNameInput.setValue('OBB 螺栓模板')
-  await flushPromises()
-  const confirmSaveTpl = panel.findAll('button').find(btn => btn.text() === '保存模板')!
-  await confirmSaveTpl.trigger('click')
-  await flushPromises()
-  expect(api.createTemplate).toHaveBeenCalledWith(
-    expect.objectContaining({ task_type: 'obb', name: 'OBB 螺栓模板' }),
-  )
-
-  // 试跑始终传 review_candidates，批量传入 auto_write_draft。
-  const trialButton = panel.findAll('button').find(btn => btn.text().includes('试跑（最多 12 张）'))!
-  await trialButton.trigger('click')
-  await flushPromises()
-  expect(api.startRun).toHaveBeenCalledWith(
-    'j1',
-    expect.objectContaining({ mode: 'trial', apply_mode: 'review_candidates' }),
-  )
-
-  const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量运行'))!
-  await batchButton.trigger('click')
-  await flushPromises()
-  expect(api.startRun).toHaveBeenLastCalledWith(
-    'j1',
-    expect.objectContaining({ mode: 'batch', apply_mode: 'auto_write_draft' }),
-  )
-
-  // 选择两条历史运行以启用 A/B 对比按钮。
-  const boxes = panel.findAll('input[type="checkbox"][aria-label*="参与对比"]')
-  await boxes[0]!.setValue(true)
-  await boxes[1]!.setValue(true)
-  await flushPromises()
-  expect(panel.text()).toContain('A/B 对比 (2/2)')
-})
-
-it('guards stopped workflow apps, submits workflow-app segmentation trial with null score threshold, and unlocks batch run', async () => {
-  const wfTrialRun: api.AutoAnnotationRun = {
-    ...succeededTrial,
-    id: 'run-wf-trial-1',
-    score_threshold: null,
-    category_mapping: { bolt: 0, nut: 1 },
-    image_input: 'image_in',
-    text_inputs: { prompt_in: 'bolt, nut' },
-    output_binding: 'regions_out',
-    category_field: 'class_name',
-    source: {
-      kind: 'workflow-app',
-      workflow_runtime_id: 'wf-rt-1',
-      name: 'SAM3 文本分割',
-      display_version: 'v1',
-      revision: 'c'.repeat(64),
-      ready: true,
-      runtime_state: 'running',
-    },
-  }
   vi.mocked(api.listWorkflowSources).mockResolvedValue({
     items: [stoppedWorkflowSource, readyWorkflowSource],
   })
   vi.mocked(api.listRuns).mockResolvedValue({ items: [] })
-  vi.mocked(api.startRun)
-    .mockResolvedValueOnce(wfTrialRun)
-    .mockResolvedValueOnce({ ...wfTrialRun, id: 'run-wf-batch-1', mode: 'batch' })
+  vi.mocked(api.startRun).mockResolvedValue({ ...completedBatch, id: 'run-wf-1' })
 
-  // segmentation 作业默认进入“本地 Workflow 应用”页签。
   const panel = await mountPanel('segmentation')
-  expect(panel.find('[role="tab"][aria-selected="true"]').text()).toContain('本地 Workflow 应用')
+  expect(panel.text()).toContain('SAM3 文本批分割')
 
-  // 选中未启动应用时给出提示且禁止试跑。
+  const importBtn = panel.get('button[aria-label*="一键导入预设"]')
+  expect(importBtn.attributes('title')).toContain('自动发布默认版本 v1')
+  await importBtn.trigger('click')
+  await flushPromises()
+  expect(baseApi.importWorkflowPreset).toHaveBeenCalledWith('p1', 'sam3-text-segment')
+
   await pickSelectOption('本地 Workflow 应用', '未启动分割应用')
   expect(panel.text()).toContain('当前应用未处于运行中状态')
-  const trialButton = panel.findAll('button').find(btn => btn.text().includes('试跑（最多 12 张）'))!
-  expect(trialButton.attributes('disabled')).toBeDefined()
 
-  // 切换为运行中的应用，填写必填提示词，保留空分数阈值（发送 null）。
   await pickSelectOption('本地 Workflow 应用', 'SAM3 文本分割')
-  const promptInput = panel.get('input[aria-label="文本输入 文本提示"]')
-  await promptInput.setValue('bolt, nut')
+  await panel.get('input[aria-label="文本输入 文本提示"]').setValue('bolt, nut')
   await flushPromises()
-  expect(trialButton.attributes('disabled')).toBeUndefined()
 
-  await trialButton.trigger('click')
+  const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量自动标注'))!
+  await batchButton.trigger('click')
   await flushPromises()
   expect(api.startRun).toHaveBeenCalledWith(
     'j1',
     expect.objectContaining({
       source_kind: 'workflow-app',
       workflow_runtime_id: 'wf-rt-1',
-      mode: 'trial',
-      image_input: 'image_in',
-      output_binding: 'regions_out',
-      category_field: 'class_name',
+      write_strategy: 'unannotated_only',
       text_inputs: { prompt_in: 'bolt, nut' },
-      category_mapping: { bolt: 0, nut: 1 },
-      score_threshold: null,
-      expected_rules_revision: 2,
-    }),
-  )
-
-  const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量运行'))!
-  expect(batchButton.attributes('disabled')).toBeUndefined()
-  await batchButton.trigger('click')
-  await flushPromises()
-  expect(api.startRun).toHaveBeenLastCalledWith(
-    'j1',
-    expect.objectContaining({
-      source_kind: 'workflow-app',
-      mode: 'batch',
-      trial_run_id: 'run-wf-trial-1',
     }),
   )
 })
 
-it('shows workflow model session badges, CPU fallback notice, and fills prompts + mappings from categories', async () => {
-  const nf4PlusSam3Source: api.WorkflowAutoAnnotationSource = {
-    ...readyWorkflowSource,
-    workflow_runtime_id: 'wf-rt-dual',
-    name: 'LocateAnything + SAM3',
-    model_sessions: [
-      {
-        loader_node_id: 'load_locateanything',
-        model_family: 'locateanything',
-        model_asset_id: 'locateanything/default',
-        device: 'cuda:0',
-        precision: 'nf4',
-        quantization_mode: 'nf4-full',
-        state: 'ready',
-      },
-      {
-        loader_node_id: 'load_sam3',
-        model_family: 'sam3',
-        model_asset_id: 'sam3/default',
-        device: 'cuda:0',
-        precision: 'fp16',
-        state: 'ready',
-      },
-    ],
-  }
-  const cpuFallbackSource: api.WorkflowAutoAnnotationSource = {
-    ...readyWorkflowSource,
-    workflow_runtime_id: 'wf-rt-cpu',
-    name: 'LocateAnything CPU 回退',
-    model_sessions: [
-      {
-        loader_node_id: 'load_locateanything',
-        model_family: 'locateanything',
-        model_asset_id: 'locateanything/default',
-        device: 'cpu',
-        precision: 'bf16',
-        state: 'ready',
-      },
-    ],
-  }
-  vi.mocked(api.listWorkflowSources).mockResolvedValue({
-    items: [nf4PlusSam3Source, cpuFallbackSource],
+it('supports batch undo confirmation for applied auto-label runs', async () => {
+  vi.mocked(api.undoAutoLabelRun).mockResolvedValue({
+    run_id: 'run-batch-1',
+    reverted_samples: 6,
+    skipped_modified_samples: 2,
+    total_applications: 8,
   })
-  vi.mocked(api.listRuns).mockResolvedValue({ items: [] })
 
-  const panel = await mountPanel('segmentation')
-  await pickSelectOption('本地 Workflow 应用', 'LocateAnything + SAM3')
-  expect(panel.text()).toContain('locateanything · cuda:0 / nf4-full')
-  expect(panel.text()).toContain('sam3 · cuda:0 / fp16')
-  expect(panel.text()).not.toContain('检测到部分模型当前运行在 CPU 模式')
+  const panel = await mountPanel('detection')
+  expect(panel.text()).toContain('8 张')
+  expect(panel.text()).toContain('22 对象')
 
-  const fillBtn = panel.findAll('button').find(btn => btn.text().includes('从作业类别填充提示与映射'))!
-  await fillBtn.trigger('click')
+  const undoBtn = panel.findAll('button').find(btn => btn.text().includes('撤回本批'))!
+  await undoBtn.trigger('click')
   await flushPromises()
-  const promptInput = panel.get('input[aria-label="文本输入 文本提示"]')
-  expect((promptInput.element as HTMLInputElement).value).toBe('bolt, nut')
 
-  await pickSelectOption('本地 Workflow 应用', 'LocateAnything CPU 回退')
-  expect(panel.text()).toContain('locateanything · cpu / bf16')
-  expect(panel.text()).toContain('检测到部分模型当前运行在 CPU 模式')
+  const confirmBtn = panel.findAll('button').find(el => el.text().includes('确认撤回'))!
+  expect(confirmBtn).toBeDefined()
+  await confirmBtn.trigger('click')
+  await flushPromises()
+
+  expect(api.undoAutoLabelRun).toHaveBeenCalledWith('j1', 'run-batch-1')
 })

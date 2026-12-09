@@ -7,7 +7,7 @@ import AnnotationCanvas from './AnnotationCanvas.vue'
 import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import type { AnnotationObject, AnnotationSample, Category, Draft } from '../services/annotation.service'
-import type { AnnotationCandidate, InteractivePromptPoint } from '../services/auto-annotation.service'
+import type { InteractivePromptPoint } from '../services/auto-annotation.service'
 import { holesInside, instancePixels, polygonArea, rasterInstance, splitInstance, type InstancePoint } from '../services/instance-mask'
 import { paintMask } from '../services/semantic-mask'
 
@@ -26,8 +26,6 @@ const props = withDefaults(
     assistPoints?: InteractivePromptPoint[]
     assistBox?: [number, number, number, number] | null
     previewObjects?: AnnotationObject[]
-    pendingCandidates?: AnnotationCandidate[]
-    showPendingCandidates?: boolean
   }>(),
   {
     showCrosshair: false,
@@ -37,8 +35,6 @@ const props = withDefaults(
     assistPoints: () => [],
     assistBox: null,
     previewObjects: () => [],
-    pendingCandidates: () => [],
-    showPendingCandidates: false,
   },
 )
 const emit = defineEmits<{ change: [draft: Draft]; select: [id: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: []; assistPoint: [point: InteractivePromptPoint]; assistBox: [box: [number, number, number, number]] }>()
@@ -82,7 +78,7 @@ let vertexDrag: { object: AnnotationObject; hole: boolean; ring: number; index: 
 let brush: { object: AnnotationObject; pixels: Uint8Array; pointer: number; previous: InstancePoint; changed: boolean; path: InstancePoint[] } | null = null
 let assistBoxDrag: { start: InstancePoint; current: InstancePoint } | null = null
 
-watch(() => [props.draft, props.selected, props.categories, props.lockedIds, props.hiddenIds, props.showCrosshair, points.value, hover.value, pointerHover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects, props.pendingCandidates, props.showPendingCandidates], schedulePaint, { deep: true, flush: 'post' })
+watch(() => [props.draft, props.selected, props.categories, props.lockedIds, props.hiddenIds, props.showCrosshair, points.value, hover.value, pointerHover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects], schedulePaint, { deep: true, flush: 'post' })
 watch(overlay, schedulePaint)
 watch(() => props.sample.id, () => { cancel(); unlocked.clear(); feedback.value = '' })
 watch(() => props.selected, cancel)
@@ -229,21 +225,6 @@ function paint() {
     ctx.stroke()
     const p = canvas.value.sourceToViewport(...points.value[0]!)
     ctx.strokeRect(p.x - 3, p.y - 3, 6, 6)
-  }
-  if (props.showPendingCandidates && props.pendingCandidates.length) {
-    for (const cand of props.pendingCandidates) {
-      if (cand.state !== 'pending' && cand.state !== 'stale') continue
-      const color = props.categories.find(entry => entry.id === cand.object.category_id)?.color ?? '#f59e0b'
-      drawMask(maskCtx, cand.object, color)
-      ctx.save()
-      ctx.globalAlpha = cand.state === 'stale' ? 0.2 : 0.35
-      ctx.drawImage(scratch, 0, 0, width, height)
-      ctx.globalAlpha = 1
-      ctx.setLineDash([4, 3])
-      ctx.strokeStyle = color
-      for (const ring of cand.object.polygons) { path(ctx, ring, true); ctx.stroke() }
-      ctx.restore()
-    }
   }
   if (props.previewObjects.length) {
     for (const obj of props.previewObjects) {

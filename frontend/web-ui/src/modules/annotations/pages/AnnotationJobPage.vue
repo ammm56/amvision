@@ -3,16 +3,16 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
-  Database,
   Layers,
   LayoutGrid,
   List,
   Pencil,
   Play,
+  Plus,
   RefreshCw,
-  Save,
   ShieldCheck,
-  Sparkles,
+  SlidersHorizontal,
+  Trash2,
 } from '@lucide/vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useSessionStore } from '@/app/stores/session.store'
@@ -23,6 +23,7 @@ import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SearchField from '@/shared/ui/components/SearchField.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
 import StatusBadge, { type StatusBadgeTone } from '@/shared/ui/data-display/StatusBadge.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
@@ -35,29 +36,32 @@ import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import * as api from '../services/annotation.service'
 import { lastSample } from '../services/last-sample'
 import AnnotationImage from '../components/AnnotationImage.vue'
+import AnnotationQualityDrawer from '../components/AnnotationQualityDrawer.vue'
 import AnnotationRulesPanel from '../components/AnnotationRulesPanel.vue'
 import AnnotationVersionsPanel from '../components/AnnotationVersionsPanel.vue'
+import AppendSamplesDrawer from '../components/AppendSamplesDrawer.vue'
 import AutoAnnotationPanel from '../components/AutoAnnotationPanel.vue'
-import AnnotationHandoffDrawer from '../components/AnnotationHandoffDrawer.vue'
-import AnnotationQualityDrawer from '../components/AnnotationQualityDrawer.vue'
 import ConvertToSemanticDialog from '../components/ConvertToSemanticDialog.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import '../annotations.css'
+
+type JobTab = 'samples' | 'auto' | 'versions'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 const feedback = useFeedbackStore()
-const { text, status, typeName } = useAnnotationText()
+const { text, status, typeName, annotationSourceLabel } = useAnnotationText()
 
 const jobId = computed(() => String(route.params.jobId))
 const job = ref<api.AnnotationJob | null>(null)
 const samples = ref<api.AnnotationSample[]>([])
-const records = ref<Awaited<ReturnType<typeof api.listRecords>>['items']>([])
 const error = ref('')
 const loading = ref(false)
 const busy = ref(false)
+
 const filter = ref('')
+const sourceFilter = ref('')
 const sampleQuery = ref('')
 const appliedSampleQuery = ref('')
 const sampleSort = ref<'ordinal_asc' | 'ordinal_desc' | 'name_asc' | 'name_desc' | 'status'>('ordinal_asc')
@@ -69,84 +73,72 @@ const activeTask = ref('')
 const progress = ref<number | null>(null)
 const openingEditor = ref(false)
 
-function resolveInitialTab() {
-  if (route.path.endsWith('/versions')) return 'versions'
-  if (route.path.endsWith('/rules')) return 'rules'
-  if (route.path.endsWith('/auto-label')) return 'auto'
-  if (route.path.endsWith('/records')) return 'records'
-  return String(route.query.tab || 'samples')
+function resolveTab(raw: unknown): JobTab {
+  if (raw === 'auto' || raw === 'versions') return raw
+  return 'samples'
 }
 
-const tab = ref(resolveInitialTab())
+const tab = ref<JobTab>(resolveTab(route.query.tab))
 watch(
-  () => [route.path, route.query.tab],
-  () => {
-    tab.value = resolveInitialTab()
+  () => route.query.tab,
+  next => {
+    tab.value = resolveTab(next)
   },
 )
 
+const rulesDrawerOpen = ref(false)
+const appendOpen = ref(false)
 const saveDialogOpen = ref(false)
-const handoffOpen = ref(false)
 const qualityOpen = ref(false)
 const convertSemanticOpen = ref(false)
 const description = ref('')
 const restoreTarget = ref<api.AnnotationVersion | null>(null)
 const versionsRefresh = ref(0)
+const renameOpen = ref(false)
+const renameInput = ref('')
+const deleteOpen = ref(false)
+const batchConfirmAction = ref<'skip' | 'clear' | null>(null)
 
 const selectedSamples = ref<string[]>([])
-const selectedTargets = new Map<string, number>()
-watch(selectedSamples, ids => {
-  for (const item of samples.value) {
-    if (ids.includes(item.id) && !selectedTargets.has(item.id)) {
-      selectedTargets.set(item.id, item.revision)
-    }
-  }
-  for (const id of selectedTargets.keys()) {
-    if (!ids.includes(id)) selectedTargets.delete(id)
-  }
-})
-
-const batchRequest = ref<api.BatchReviewRequest | null>(null)
-const batchPreview = ref<Awaited<ReturnType<typeof api.batchReview>> | null>(null)
-const batchAction = ref<api.BatchReviewRequest['action']>(
-  session.hasScopes(['annotations:review']) ? 'approve' : 'submit',
-)
-const batchReason = ref('')
 
 const writable = computed(() => session.hasScopes(['annotations:write']))
-const reviewable = computed(() => session.hasScopes(['annotations:review']))
-const publishable = computed(() => session.hasScopes(['annotations:publish', 'datasets:write']))
+const manageable = computed(() => session.hasScopes(['annotations:manage']))
 const canRun = computed(
   () =>
     session.hasScopes(['annotations:read', 'annotations:run']) &&
     (session.hasScopes(['models:read']) || session.hasScopes(['workflows:read'])),
 )
 
-const tabs = computed(() => [
-  { id: 'samples', label: text('样本', 'Samples'), count: totalSamplesCount.value || undefined },
-  {
-    id: 'auto',
-    label: text('自动标注', 'Auto annotation'),
-    disabled:
-      job.value?.state !== 'available' ||
-      !['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.value.task_type),
-  },
-  { id: 'rules', label: text('类别与规则', 'Classes & rules'), count: job.value?.rules.categories.length },
-  { id: 'versions', label: text('版本', 'Versions') },
-  { id: 'records', label: text('记录', 'Records') },
-])
-
 const totalSamplesCount = computed(() =>
   job.value ? Object.values(job.value.counts).reduce((a, b) => a + b, 0) : 0,
 )
 
+const tabs = computed(() => [
+  { id: 'samples', label: text('图片样本', 'Samples'), count: totalSamplesCount.value || undefined },
+  {
+    id: 'auto',
+    label: text('完全自动标注', 'Batch Auto-Label'),
+    disabled:
+      job.value?.state !== 'available' ||
+      !['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.value.task_type),
+  },
+  { id: 'versions', label: text('数据集版本', 'Dataset Releases') },
+])
+
 const statusTabs = computed(() => [
   { id: '', label: text('全部', 'All'), count: totalSamplesCount.value },
-  ...['unannotated', 'draft', 'pending_review', 'approved', 'returned', 'skipped'].map(s => ({
+  ...(['unannotated', 'annotated', 'skipped'] as const).map(s => ({
     id: s,
     label: status(s),
     count: job.value?.counts[s] ?? 0,
   })),
+])
+
+const sourceFilterOptions = computed(() => [
+  { value: '', label: text('全部来源', 'All sources') },
+  { value: 'manual', label: text('手动标注', 'Manual') },
+  { value: 'interactive', label: text('交互标注', 'Interactive') },
+  { value: 'auto', label: text('自动标注', 'Auto') },
 ])
 
 const sortOptions = computed(() => [
@@ -154,7 +146,7 @@ const sortOptions = computed(() => [
   { value: 'ordinal_desc', label: text('按序号倒序', 'Order descending') },
   { value: 'name_asc', label: text('按文件名 A–Z', 'Filename A–Z') },
   { value: 'name_desc', label: text('按文件名 Z–A', 'Filename Z–A') },
-  { value: 'status', label: text('按样本状态', 'By status') },
+  { value: 'status', label: text('按标注状态', 'By status') },
 ])
 
 let dialogRequestId = crypto.randomUUID()
@@ -178,6 +170,7 @@ async function load() {
         q: appliedSampleQuery.value,
         sort: sampleSort.value,
         limit: limit.value,
+        annotation_source: sourceFilter.value || undefined,
       })
       if (ticket === epoch) {
         samples.value = page.items
@@ -185,10 +178,6 @@ async function load() {
       }
     }
     if (tab.value === 'versions') versionsRefresh.value++
-    if (tab.value === 'records') {
-      const result = await api.listRecords(value.id)
-      if (ticket === epoch) records.value = result.items
-    }
   } catch (e) {
     if (ticket === epoch) error.value = (e as Error).message
   } finally {
@@ -218,24 +207,19 @@ async function poll(task: string) {
   }
 }
 
-watch([jobId, tab, filter, appliedSampleQuery, sampleSort, offset, limit], () => void load(), { immediate: true })
+watch([jobId, tab, filter, sourceFilter, appliedSampleQuery, sampleSort, offset, limit], () => void load(), { immediate: true })
 watch([saveDialogOpen, restoreTarget, description], () => {
   dialogRequestId = crypto.randomUUID()
 })
-watch([filter, appliedSampleQuery, sampleSort, jobId], () => {
+watch([filter, sourceFilter, appliedSampleQuery, sampleSort, jobId], () => {
   offset.value = 0
   selectedSamples.value = []
-  selectedTargets.clear()
 })
 watch(sampleQuery, () => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     appliedSampleQuery.value = sampleQuery.value.trim()
   }, 240)
-})
-watch([batchAction, batchReason], () => {
-  batchPreview.value = null
-  batchRequest.value = null
 })
 
 if (typeof route.query.task === 'string') void poll(route.query.task)
@@ -246,16 +230,15 @@ onBeforeUnmount(() => {
 })
 
 function switchTab(nextTab: string) {
-  tab.value = nextTab
+  const target = resolveTab(nextTab)
+  tab.value = target
   const nextQuery = { ...route.query }
-  delete nextQuery.tab
-  const targetPath =
-    nextTab === 'samples'
-      ? `/annotations/${encodeURIComponent(jobId.value)}`
-      : nextTab === 'auto'
-        ? `/annotations/${encodeURIComponent(jobId.value)}/auto-label`
-        : `/annotations/${encodeURIComponent(jobId.value)}/${nextTab}`
-  void router.replace({ path: targetPath, query: nextQuery })
+  if (target === 'samples') delete nextQuery.tab
+  else nextQuery.tab = target
+  void router.replace({
+    path: `/annotations/${encodeURIComponent(jobId.value)}`,
+    query: nextQuery,
+  })
 }
 
 function selectPageSamples() {
@@ -263,7 +246,6 @@ function selectPageSamples() {
   for (const s of samples.value) {
     if (next.size >= 100) break
     next.add(s.id)
-    selectedTargets.set(s.id, s.revision)
   }
   selectedSamples.value = [...next]
 }
@@ -283,19 +265,17 @@ function toggleSelectPage() {
 
 function clearSelection() {
   selectedSamples.value = []
-  selectedTargets.clear()
 }
 
-async function continueAnnotation() {
+async function enterEditor() {
   if (!job.value || openingEditor.value) return
   openingEditor.value = true
   try {
-    const pendingStatus = ['returned', 'draft', 'unannotated'].find(s => job.value!.counts[s])
     const remembered = filter.value ? '' : lastSample(session.currentUser?.principal_id, job.value.project_id, job.value.id)
     const sampleId =
       remembered ||
       samples.value[0]?.id ||
-      (await api.listSamples(job.value.id, filter.value || pendingStatus, 0, { limit: 1 })).items[0]?.id
+      (await api.listSamples(job.value.id, filter.value || ((job.value.counts.unannotated ?? 0) > 0 ? 'unannotated' : ''), 0, { limit: 1 })).items[0]?.id
     if (sampleId) {
       await openSampleEditor(sampleId)
     }
@@ -308,20 +288,13 @@ async function continueAnnotation() {
 
 function openSampleEditor(sampleId: string) {
   return router.push({
-    path: `/annotations/${encodeURIComponent(jobId.value)}/samples/${encodeURIComponent(sampleId)}`,
+    path: `/annotations/${encodeURIComponent(jobId.value)}/editor/${encodeURIComponent(sampleId)}`,
     ...(filter.value ? { query: { status: filter.value } } : {}),
   })
 }
 
-function openSampleReview(sampleId: string) {
-  return router.push({
-    path: `/annotations/${encodeURIComponent(jobId.value)}/review`,
-    query: { sample: sampleId },
-  })
-}
-
 function sourceSummary(current: api.AnnotationJob & { source: { source_job_name?: string } }) {
-  if (current.source.kind === 'image_batch') return text('未标注图片 ZIP', 'Image ZIP')
+  if (current.source.kind === 'image_batch') return text('本地图片 / 视频抽帧', 'Uploaded / Extracted')
   if (current.source.kind === 'instance_segmentation_conversion') {
     return current.source.source_job_name
       ? `${text('实例分割转换', 'Instance -> semantic')} · ${current.source.source_job_name}`
@@ -339,64 +312,36 @@ function jobStatusTone(stateValue: string): StatusBadgeTone {
 }
 
 function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
-  if (sampleStatus === 'approved') return 'success'
-  if (sampleStatus === 'pending_review' || sampleStatus === 'draft') return 'warning'
-  if (sampleStatus === 'returned') return 'danger'
+  if (sampleStatus === 'annotated') return 'success'
+  if (sampleStatus === 'unannotated') return 'warning'
   return 'neutral'
-}
-
-function pendingSamplesCount(current: api.AnnotationJob) {
-  return ['unannotated', 'draft', 'returned'].reduce((sum, key) => sum + (current.counts[key] ?? 0), 0)
-}
-
-function handoffMenuLabel(taskTypeValue: api.AnnotationType) {
-  if (taskTypeValue === 'obb') return text('外部 YOLO-OBB 交接', 'External YOLO-OBB handoff')
-  if (taskTypeValue === 'semantic-segmentation') return text('外部语义掩膜交接', 'External mask handoff')
-  return text('外部 COCO 交接', 'External COCO handoff')
 }
 
 const headerMenuItems = computed(() => [
   ...(job.value?.state === 'available'
     ? [{ id: 'quality', label: text('质量预检', 'Quality check'), icon: ShieldCheck }]
     : []),
-  ...(writable.value && job.value?.state === 'available' && !activeTask.value
-    ? [{ id: 'save-version', label: text('保存标注版本', 'Save version'), icon: Save }]
-    : []),
-  ...(publishable.value && job.value?.state === 'available'
-    ? [{
-        id: 'publish',
-        label: text('生成数据集版本', 'Publish dataset version'),
-        icon: Database,
-        disabled: !(job.value.counts.approved ?? 0),
-      }]
-    : []),
-  ...(reviewable.value && (job.value?.counts.pending_review ?? 0) > 0
-    ? [{ id: 'review', label: text('进入复核队列', 'Open review queue'), icon: Sparkles }]
-    : []),
-  ...(writable.value &&
-  job.value?.state === 'available' &&
-  ['detection', 'segmentation', 'pose', 'obb', 'semantic-segmentation'].includes(job.value.task_type)
-    ? [{ id: 'handoff', label: handoffMenuLabel(job.value.task_type), icon: Database }]
-    : []),
   ...(writable.value &&
   job.value?.state === 'available' &&
   job.value.task_type === 'segmentation'
     ? [{ id: 'convert-semantic', label: text('转为语义分割作业', 'Convert to semantic job'), icon: Layers }]
     : []),
-  { id: 'rules', label: text('类别与规则设置', 'Classes & rules'), icon: Pencil },
+  ...(manageable.value && job.value
+    ? [
+        { id: 'rename', label: text('重命名作业', 'Rename job'), icon: Pencil },
+        { id: 'delete', label: text('删除作业', 'Delete job'), icon: Trash2, tone: 'danger' as const },
+      ]
+    : []),
 ])
 
 function handleHeaderMenu(action: string) {
   if (action === 'quality') qualityOpen.value = true
-  if (action === 'save-version') {
-    description.value = ''
-    saveDialogOpen.value = true
-  }
-  if (action === 'publish') void router.push(`/annotations/${encodeURIComponent(jobId.value)}/publish`)
-  if (action === 'review') void router.push(`/annotations/${encodeURIComponent(jobId.value)}/review`)
-  if (action === 'handoff') handoffOpen.value = true
   if (action === 'convert-semantic') convertSemanticOpen.value = true
-  if (action === 'rules') switchTab('rules')
+  if (action === 'rename' && job.value) {
+    renameInput.value = job.value.name
+    renameOpen.value = true
+  }
+  if (action === 'delete') deleteOpen.value = true
 }
 
 function handleSemanticCreated(result: { job_id: string; task_id: string }) {
@@ -415,7 +360,7 @@ async function confirmSaveVersion() {
   try {
     const result = await api.saveVersion(jobId.value, job.value.revision, description.value, dialogRequestId)
     saveDialogOpen.value = false
-    feedback.success(text('已开始生成标注版本', 'Saving annotation version'))
+    feedback.success(text('已开始保存标注快照', 'Saving annotation snapshot'))
     void poll(result.task_id)
   } catch (e) {
     error.value = (e as Error).message
@@ -431,7 +376,7 @@ async function confirmRestore() {
   try {
     const result = await api.restoreVersion(jobId.value, restoreTarget.value.id, job.value.revision, dialogRequestId)
     restoreTarget.value = null
-    feedback.success(text('已开始恢复版本为草稿', 'Restoring version as draft'))
+    feedback.success(text('已开始恢复快照内容', 'Restoring snapshot'))
     void poll(result.task_id)
   } catch (e) {
     error.value = (e as Error).message
@@ -440,11 +385,62 @@ async function confirmRestore() {
   }
 }
 
-function goPublishVersion(version: api.AnnotationVersion) {
-  void router.push({
-    path: `/annotations/${encodeURIComponent(jobId.value)}/publish`,
-    query: { versionId: version.id },
-  })
+async function confirmBatchSampleAction() {
+  const action = batchConfirmAction.value
+  if (!job.value || !action || !selectedSamples.value.length) return
+  busy.value = true
+  error.value = ''
+  try {
+    const res = await api.batchSampleAction(job.value.id, {
+      expected_rules_revision: job.value.rules_revision,
+      action,
+      sample_ids: selectedSamples.value,
+    })
+    batchConfirmAction.value = null
+    clearSelection()
+    feedback.success(
+      action === 'skip'
+        ? text(`已批量跳过 ${res.updated_count} 张样本`, `Skipped ${res.updated_count} samples`)
+        : text(`已清空 ${res.updated_count} 张样本标注`, `Cleared ${res.updated_count} samples`),
+    )
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function confirmRename() {
+  if (!job.value || !renameInput.value.trim()) return
+  busy.value = true
+  error.value = ''
+  try {
+    await api.updateJob(job.value.id, job.value.revision, renameInput.value.trim())
+    renameOpen.value = false
+    feedback.success(text('作业名称已更新', 'Job renamed'))
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function confirmDelete() {
+  if (!job.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await api.deleteJob(job.value.id)
+    deleteOpen.value = false
+    feedback.success(text('标注作业已删除', 'Job deleted'))
+    void router.push('/annotations')
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
 }
 
 async function retryPreparation() {
@@ -463,40 +459,6 @@ async function cancel() {
     await load()
   } catch (e) {
     error.value = (e as Error).message
-  }
-}
-
-async function previewBatch() {
-  if (!job.value) return
-  error.value = ''
-  try {
-    batchRequest.value = {
-      request_id: crypto.randomUUID(),
-      expected_rules_revision: job.value.rules_revision,
-      action: batchAction.value,
-      reason: batchReason.value,
-      samples: selectedSamples.value.map(id => ({ sample_id: id, expected_revision: selectedTargets.get(id)! })),
-    }
-    batchPreview.value = await api.batchReview(jobId.value, batchRequest.value, true)
-  } catch (e) {
-    error.value = (e as Error).message
-    batchRequest.value = null
-  }
-}
-
-async function confirmBatch() {
-  if (!batchRequest.value) return
-  busy.value = true
-  try {
-    await api.batchReview(jobId.value, batchRequest.value)
-    batchPreview.value = null
-    clearSelection()
-    feedback.success(text('批量操作已完成', 'Batch action applied'))
-    await load()
-  } catch (e) {
-    error.value = (e as Error).message
-  } finally {
-    busy.value = false
   }
 }
 </script>
@@ -521,25 +483,23 @@ async function confirmBatch() {
           <RefreshCw v-if="!loading" :size="15" />
           {{ text('刷新', 'Refresh') }}
         </Button>
+        <Button v-if="job" variant="secondary" @click="rulesDrawerOpen = true">
+          <SlidersHorizontal :size="15" />
+          {{ text('类别与规则', 'Classes & Rules') }}
+          <span class="annotation-badge">{{ job.rules.categories.length }}</span>
+        </Button>
         <Button
           v-if="writable && job?.state === 'available'"
           variant="primary"
           :loading="openingEditor"
           :disabled="!totalSamplesCount"
-          @click="continueAnnotation"
+          @click="void enterEditor()"
         >
           <Play :size="15" />
-          {{ text('继续标注', 'Continue annotating') }}
-        </Button>
-        <Button
-          v-else-if="reviewable && (job?.counts.pending_review ?? 0) > 0"
-          variant="primary"
-          @click="router.push(`/annotations/${encodeURIComponent(jobId)}/review`)"
-        >
-          {{ text('开始复核', 'Start review') }}
+          {{ text('进入标注', 'Enter Annotator') }}
         </Button>
         <ResourceMenu
-          v-if="job"
+          v-if="job && headerMenuItems.length"
           :label="text('更多操作', 'More actions')"
           :items="headerMenuItems"
           @action="handleHeaderMenu"
@@ -557,16 +517,16 @@ async function confirmBatch() {
         <span>{{ text('样本总计', 'Images') }}</span>
       </div>
       <div class="ann-stats-strip__item">
-        <strong>{{ pendingSamplesCount(job) }}</strong>
-        <span>{{ text('待标注', 'Pending') }}</span>
+        <strong>{{ job.counts.unannotated ?? 0 }}</strong>
+        <span>{{ text('未标注', 'Unannotated') }}</span>
       </div>
       <div class="ann-stats-strip__item">
-        <strong>{{ job.counts.approved ?? 0 }} / {{ job.approved_negative_count ?? 0 }}</strong>
-        <span>{{ text('已通过 / 无目标', 'Approved / Neg') }}</span>
+        <strong>{{ job.counts.annotated ?? 0 }}</strong>
+        <span>{{ text('已标注', 'Annotated') }}</span>
       </div>
       <div class="ann-stats-strip__item">
-        <strong>r{{ job.revision }}</strong>
-        <span>{{ text('当前修订', 'Revision') }}</span>
+        <strong>{{ job.counts.skipped ?? 0 }}</strong>
+        <span>{{ text('已跳过', 'Skipped') }}</span>
       </div>
       <div class="ann-stats-strip__item ann-stats-strip__item--wide">
         <strong>{{ formatSystemDateTime(job.updated_at, 'minutes') }}</strong>
@@ -601,6 +561,7 @@ async function confirmBatch() {
 
     <PageLoading v-if="loading && !job" />
 
+    <!-- Tab 1: 图片样本 -->
     <template v-else-if="job && tab === 'samples'">
       <div class="ann-count-tabs" role="tablist" :aria-label="text('样本状态筛选', 'Sample status filter')">
         <button
@@ -621,10 +582,17 @@ async function confirmBatch() {
       <div class="ann-filter-toolbar">
         <SearchField
           v-model="sampleQuery"
-          style="min-width: 210px; max-width: 300px"
+          style="min-width: 200px; max-width: 280px"
           :placeholder="text('搜索文件名', 'Search filename')"
           :aria-label="text('搜索文件名', 'Search filename')"
           :clear-label="text('清除搜索', 'Clear search')"
+        />
+        <Select
+          v-model="sourceFilter"
+          fit-options
+          floating
+          :aria-label="text('标注来源筛选', 'Annotation source filter')"
+          :options="sourceFilterOptions"
         />
         <Select
           v-model="sampleSort"
@@ -634,12 +602,22 @@ async function confirmBatch() {
           :options="sortOptions"
         />
         <Button
-          v-if="(writable || reviewable || canRun) && samples.length"
+          v-if="(writable || canRun) && samples.length"
           size="sm"
           variant="secondary"
           @click="toggleSelectPage"
         >
           {{ allPageSelected ? text('取消本页', 'Unselect page') : text('选择本页', 'Select page') }}
+        </Button>
+        <Button
+          v-if="writable && job.state === 'available'"
+          size="sm"
+          variant="secondary"
+          :disabled="!!activeTask"
+          @click="appendOpen = true"
+        >
+          <Plus :size="15" />
+          {{ text('追加图片 / 视频抽帧', 'Append / Extract Video') }}
         </Button>
         <span class="grow" />
         <div class="ann-view-controls">
@@ -669,7 +647,7 @@ async function confirmBatch() {
       </div>
 
       <div
-        v-if="(writable || reviewable || canRun) && selectedSamples.length > 0"
+        v-if="(writable || canRun) && selectedSamples.length > 0"
         class="ann-selection-strip has-selection"
       >
         <div class="ann-selection-strip__summary">
@@ -680,43 +658,28 @@ async function confirmBatch() {
         </div>
 
         <div class="ann-selection-strip__actions">
-          <Select
-            v-if="writable || reviewable"
-            v-model="batchAction"
-            floating
-            fit-options
-            :aria-label="text('批量操作', 'Batch action')"
-            :options="[
-              ...(writable ? [{ value: 'submit', label: text('批量提交复核', 'Submit selected') }] : []),
-              ...(reviewable
-                ? [
-                    { value: 'approve', label: text('批量通过', 'Approve selected') },
-                    { value: 'return', label: text('批量退回', 'Return selected') },
-                  ]
-                : []),
-            ]"
-          />
-          <input
-            v-if="batchAction === 'return'"
-            v-model="batchReason"
-            :aria-label="text('退回原因', 'Return reason')"
-            :placeholder="text('请填写退回原因', 'Return reason')"
-            maxlength="2000"
-            style="min-width: 180px"
-          />
           <Button
-            v-if="writable || reviewable"
+            v-if="writable"
             size="sm"
             variant="secondary"
-            :disabled="batchAction === 'return' && !batchReason.trim()"
-            @click="previewBatch"
+            :disabled="busy"
+            @click="batchConfirmAction = 'skip'"
           >
-            {{ text('检查资格并执行', 'Check & apply') }}
+            {{ text('批量跳过', 'Skip selected') }}
+          </Button>
+          <Button
+            v-if="writable"
+            size="sm"
+            variant="secondary"
+            :disabled="busy"
+            @click="batchConfirmAction = 'clear'"
+          >
+            {{ text('批量清空标注', 'Clear selected') }}
           </Button>
           <Button
             v-if="canRun && ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.task_type)"
             size="sm"
-            variant="secondary"
+            variant="primary"
             @click="switchTab('auto')"
           >
             {{ text('自动标注所选', 'Auto-label selected') }}
@@ -733,7 +696,7 @@ async function confirmBatch() {
             :class="{ 'is-selected': selectedSamples.includes(sample.id) }"
           >
             <label
-              v-if="canRun || writable || reviewable"
+              v-if="canRun || writable"
               class="annotation-sample-select"
               :title="text('选中样本', 'Select sample')"
             >
@@ -762,18 +725,9 @@ async function confirmBatch() {
             <div class="ann-sample-card__footer">
               <div class="ann-sample-card__head">
                 <strong class="ann-sample-card__name" :title="sample.file_name">{{ sample.file_name }}</strong>
-                <div class="ann-sample-card__tail">
-                  <ResourceMenu
-                    :label="text('样本操作', 'Sample actions') + ' ' + sample.file_name"
-                    :items="[
-                      { id: 'open', label: text('打开编辑', 'Open editor') },
-                      ...(sample.status === 'pending_review' && reviewable
-                        ? [{ id: 'review', label: text('进入复核', 'Review sample') }]
-                        : []),
-                    ]"
-                    @action="$event === 'review' ? openSampleReview(sample.id) : openSampleEditor(sample.id)"
-                  />
-                </div>
+                <span v-if="sample.annotation_source && sample.annotation_source !== 'none'" class="annotation-badge">
+                  {{ annotationSourceLabel(sample.annotation_source) }}
+                </span>
               </div>
               <div class="ann-sample-card__meta">
                 <span class="ann-sample-card__counts">#{{ sample.ordinal + 1 }} · {{ sample.draft.objects.length }} {{ text('对象', 'obj') }}</span>
@@ -790,7 +744,7 @@ async function confirmBatch() {
         >
           <thead>
             <tr>
-              <th v-if="canRun || writable || reviewable" style="width: 38px">
+              <th v-if="canRun || writable" style="width: 38px">
                 <input
                   type="checkbox"
                   :checked="allPageSelected"
@@ -800,8 +754,9 @@ async function confirmBatch() {
               </th>
               <th style="width: 64px">{{ text('序号', '#') }}</th>
               <th>{{ text('文件名', 'File name') }}</th>
-              <th style="width: 120px">{{ text('分辨率', 'Resolution') }}</th>
-              <th style="width: 104px">{{ text('状态', 'Status') }}</th>
+              <th style="width: 112px">{{ text('分辨率', 'Resolution') }}</th>
+              <th style="width: 96px">{{ text('状态', 'Status') }}</th>
+              <th style="width: 96px">{{ text('来源', 'Source') }}</th>
               <th style="width: 84px; text-align: right">{{ text('对象数', 'Objects') }}</th>
               <th style="width: 96px">{{ text('操作', 'Action') }}</th>
             </tr>
@@ -814,7 +769,7 @@ async function confirmBatch() {
               :class="{ 'is-selected': selectedSamples.includes(sample.id) }"
               @click="openSampleEditor(sample.id)"
             >
-              <td v-if="canRun || writable || reviewable" @click.stop>
+              <td v-if="canRun || writable" @click.stop>
                 <input
                   v-model="selectedSamples"
                   type="checkbox"
@@ -835,15 +790,14 @@ async function confirmBatch() {
               </td>
               <td class="ann-num">{{ sample.width }} × {{ sample.height }}</td>
               <td><StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" /></td>
+              <td>
+                <span class="annotation-muted">{{ annotationSourceLabel(sample.annotation_source) }}</span>
+              </td>
               <td class="ann-num" style="text-align: right">{{ sample.draft.objects.length }}</td>
               <td @click.stop>
                 <div class="ann-row-actions">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    @click="openSampleEditor(sample.id)"
-                  >
-                    {{ text('编辑', 'Edit') }}
+                  <Button size="sm" variant="secondary" @click="openSampleEditor(sample.id)">
+                    {{ text('标注', 'Edit') }}
                   </Button>
                 </div>
               </td>
@@ -872,6 +826,7 @@ async function confirmBatch() {
       </div>
     </template>
 
+    <!-- Tab 2: 完全自动标注 -->
     <AutoAnnotationPanel
       v-if="job && tab === 'auto'"
       :key="job.id"
@@ -882,8 +837,7 @@ async function confirmBatch() {
       @changed="load"
     />
 
-    <AnnotationRulesPanel v-if="job && tab === 'rules'" :job="job" @updated="load" />
-
+    <!-- Tab 3: 数据集版本 -->
     <AnnotationVersionsPanel
       v-if="tab === 'versions' && job?.id === jobId"
       :key="jobId"
@@ -892,32 +846,34 @@ async function confirmBatch() {
       :blocked="job.state !== 'available' || !!activeTask"
       @save="description = ''; error = ''; saveDialogOpen = true"
       @restore="restoreTarget = $event"
-      @publish="goPublishVersion"
+      @published="poll($event)"
     />
 
-    <ResourceTable v-if="tab === 'records'" class="ann-table-wrap ann-table" :label="text('操作记录', 'Activity records')">
-      <thead>
-        <tr>
-          <th>{{ text('操作类型', 'Action') }}</th>
-          <th>{{ text('操作人', 'Actor') }}</th>
-          <th>{{ text('时间', 'Date') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-if="!records.length">
-          <td colspan="3" class="annotation-muted">{{ text('暂无操作记录', 'No activity records yet') }}</td>
-        </tr>
-        <tr v-for="record in records" :key="record.id">
-          <td>{{ record.action }}</td>
-          <td>{{ record.actor }}</td>
-          <td class="ann-num">{{ formatSystemDateTime(record.created_at, 'minutes') }}</td>
-        </tr>
-      </tbody>
-    </ResourceTable>
+    <!-- 类别与规则抽屉 -->
+    <SideDrawer
+      v-if="job"
+      :open="rulesDrawerOpen"
+      :title="text('类别与标注规则', 'Classes & Annotation Rules')"
+      :close-label="text('关闭', 'Close')"
+      size="default"
+      plain
+      @close="rulesDrawerOpen = false"
+    >
+      <AnnotationRulesPanel :job="job" @updated="load" />
+    </SideDrawer>
+
+    <!-- 追加样本 / 视频抽帧抽屉 -->
+    <AppendSamplesDrawer
+      v-if="job"
+      :open="appendOpen"
+      :job="job"
+      @close="appendOpen = false"
+      @appended="poll($event)"
+    />
 
     <ConfirmDialog
       v-if="saveDialogOpen"
-      :title="text('保存标注版本', 'Save annotation version')"
+      :title="text('保存标注快照', 'Save annotation snapshot')"
       :confirm-label="text('确认保存', 'Save')"
       :cancel-label="text('取消', 'Cancel')"
       :busy="busy"
@@ -927,15 +883,15 @@ async function confirmBatch() {
     >
       <InlineError v-if="error" :message="error" />
       <label class="ann-drawer-field">
-        <span class="ann-drawer-field__label">{{ text('版本说明', 'Version description') }}</span>
+        <span class="ann-drawer-field__label">{{ text('快照说明', 'Snapshot description') }}</span>
         <textarea v-model="description" maxlength="2000" :placeholder="text('可选说明', 'Optional notes')" />
       </label>
     </ConfirmDialog>
 
     <ConfirmDialog
       v-if="restoreTarget"
-      :title="text('恢复为当前草稿', 'Restore as current draft')"
-      :message="text(`恢复前会先保存当前草稿为一个历史版本，再将 v${restoreTarget.number} 恢复为新的草稿修订。恢复后样本需重新复核。`, `Current drafts will be preserved in a snapshot before restoring v${restoreTarget.number} as new drafts requiring review.`)"
+      :title="text('恢复快照内容', 'Restore snapshot')"
+      :message="text(`恢复前会先保留当前状态快照，再将 v${restoreTarget.number} 恢复为当前作业内容。`, `A safety snapshot is saved before restoring v${restoreTarget.number} as current working labels.`)"
       :confirm-label="text('确认恢复', 'Restore')"
       :cancel-label="text('取消', 'Cancel')"
       :busy="busy"
@@ -947,42 +903,48 @@ async function confirmBatch() {
     </ConfirmDialog>
 
     <ConfirmDialog
-      v-if="batchPreview"
-      :title="text('批量操作资格检查', 'Batch action eligibility check')"
-      :confirm-label="
-        batchAction === 'submit'
-          ? text('确认提交复核', 'Submit for review')
-          : batchAction === 'return'
-            ? text('确认退回', 'Return')
-            : text('确认通过复核', 'Approve')
+      v-if="batchConfirmAction"
+      :title="batchConfirmAction === 'skip' ? text('确认批量跳过样本', 'Skip Selected Samples') : text('确认批量清空标注', 'Clear Selected Annotations')"
+      :message="
+        batchConfirmAction === 'skip'
+          ? text(`将把选中的 ${selectedSamples.length} 张样本标记为「已跳过」；自动标注与发布数据集时将忽略这些样本。`, `Mark ${selectedSamples.length} selected samples as skipped?`)
+          : text(`将清空选中的 ${selectedSamples.length} 张样本的全部标注对象，并恢复为「未标注」状态。`, `Clear all annotations on ${selectedSamples.length} selected samples?`)
       "
+      :confirm-label="batchConfirmAction === 'skip' ? text('确认跳过', 'Skip') : text('确认清空', 'Clear')"
       :cancel-label="text('取消', 'Cancel')"
-      confirm-variant="primary"
-      :confirm-disabled="!!batchPreview.rejected.length"
+      :confirm-variant="batchConfirmAction === 'clear' ? 'danger' : 'primary'"
       :busy="busy"
-      @confirm="confirmBatch"
-      @cancel="batchPreview = null"
+      @confirm="void confirmBatchSampleAction()"
+      @cancel="batchConfirmAction = null"
+    />
+
+    <ConfirmDialog
+      v-if="renameOpen"
+      :title="text('重命名标注作业', 'Rename Annotation Job')"
+      :confirm-label="text('保存名称', 'Save')"
+      :cancel-label="text('取消', 'Cancel')"
+      :confirm-disabled="!renameInput.trim()"
+      :busy="busy"
+      confirm-variant="primary"
+      @confirm="void confirmRename()"
+      @cancel="renameOpen = false"
     >
-      <InlineError v-if="error" :message="error" />
-      <p>
-        {{ text('可提交', 'Eligible') }}: <strong>{{ batchPreview.eligible }}</strong> / {{ batchPreview.total }}
-        <template v-if="batchPreview.rejected.length">
-          · {{ text('排除', 'Excluded') }}: <strong>{{ batchPreview.rejected.length }}</strong>
-        </template>
-      </p>
-      <ul v-if="batchPreview.rejected.length" class="ann-rejected-list">
-        <li v-for="rejected in batchPreview.rejected" :key="rejected.sample_id">
-          <span>{{ rejected.sample_id }}</span> · {{ rejected.reason }}
-        </li>
-      </ul>
+      <label class="ann-drawer-field">
+        <span class="ann-drawer-field__label">{{ text('作业名称', 'Job name') }}</span>
+        <input v-model="renameInput" maxlength="255" />
+      </label>
     </ConfirmDialog>
 
-    <AnnotationHandoffDrawer
-      v-if="handoffOpen && job"
-      :job="job"
-      :selected-sample-ids="selectedSamples"
-      @close="handoffOpen = false"
-      @applied="load()"
+    <ConfirmDialog
+      v-if="deleteOpen"
+      :title="text('删除标注作业', 'Delete Annotation Job')"
+      :message="text(`确认删除作业「${job?.name ?? ''}」及其全部标注草稿？已发布到数据集的版本不受影响。`, `Delete '${job?.name ?? ''}'? Published dataset versions remain intact.`)"
+      :confirm-label="text('确认删除', 'Delete')"
+      :cancel-label="text('取消', 'Cancel')"
+      confirm-variant="danger"
+      :busy="busy"
+      @confirm="void confirmDelete()"
+      @cancel="deleteOpen = false"
     />
 
     <AnnotationQualityDrawer
@@ -1040,21 +1002,8 @@ async function confirmBatch() {
 .annotation-operation :deep(.task-progress__track) {
   height: 10px;
 }
-.ann-selection-bar {
-  padding: 12px 16px;
-}
 .ann-num {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.ann-rejected-list {
-  margin: 8px 0 0;
-  padding-inline-start: 18px;
-  font-size: 13px;
-  color: var(--am-text-muted);
-  display: grid;
-  gap: 4px;
-  max-height: 180px;
-  overflow: auto;
 }
 </style>

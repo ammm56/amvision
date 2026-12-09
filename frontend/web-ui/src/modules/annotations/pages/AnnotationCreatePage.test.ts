@@ -7,11 +7,14 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { i18n } from '@/platform/i18n'
 import * as datasets from '@/modules/datasets/services/dataset-workspace.service'
 import * as annotations from '../services/annotation.service'
+import SegmentedButtonGroup from '@/shared/ui/components/SegmentedButtonGroup.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import AnnotationCreatePage from './AnnotationCreatePage.vue'
 
 vi.mock('@/modules/datasets/services/dataset-workspace.service', () => ({
-  listDatasetVersionPage: vi.fn(), getDatasetWorkspace: vi.fn(), listDatasetSamples: vi.fn(),
+  listDatasetVersionPage: vi.fn(),
+  getDatasetWorkspace: vi.fn(),
+  listDatasetSamples: vi.fn(),
 }))
 vi.mock('../services/annotation.service', () => ({
   createJob: vi.fn(),
@@ -26,51 +29,81 @@ vi.mock('../services/annotation.service', () => ({
 it('retains selected samples across pages and prevents cross-type annotation copying', async () => {
   setActivePinia(createPinia())
   vi.mocked(annotations.getAnnotationCapabilities).mockResolvedValue({
-    task_types: ['detection', 'classification'], auto_annotation: false, workflow_annotation: false,
+    task_types: ['detection', 'classification'],
+    auto_annotation: false,
+    workflow_annotation: false,
   })
   useProjectStore().selectedProjectId = 'project-1'
-  useSessionStore().currentUser = { scopes: ['datasets:read', 'annotations:write'], project_ids: ['project-1'] } as never
-  const version = { dataset_version_id: 'v1', dataset_id: 'parts', version_number: 2, task_type: 'detection',
-    sample_count: 25, metadata: { content_revision: 'r2' }, split_counts: { train: 25 } }
+  useSessionStore().currentUser = {
+    scopes: ['datasets:read', 'annotations:write'],
+    project_ids: ['project-1'],
+  } as never
+  const version = {
+    dataset_version_id: 'v1',
+    dataset_id: 'parts',
+    version_number: 2,
+    task_type: 'detection',
+    sample_count: 25,
+    metadata: { content_revision: 'r2' },
+    split_counts: { train: 25 },
+  }
   vi.mocked(datasets.listDatasetVersionPage).mockResolvedValue({ items: [version], total: 1 } as never)
-  vi.mocked(datasets.getDatasetWorkspace).mockResolvedValue({ ...version, categories: [{ category_id: 1, name: 'part' }] } as never)
+  vi.mocked(datasets.getDatasetWorkspace).mockResolvedValue({
+    ...version,
+    categories: [{ category_id: 1, name: 'part' }],
+  } as never)
   vi.mocked(datasets.listDatasetSamples).mockImplementation(async (_, __, query) => ({
     items: [{ sample_id: 's' + query.offset, file_name: 'part.jpg', split: 'train' }],
-    total: 25, offset: query.offset, limit: 24,
+    total: 25,
+    offset: query.offset,
+    limit: 24,
   }) as never)
   vi.mocked(annotations.createJob).mockResolvedValue({ job_id: 'created', task_id: 'prepare' } as never)
-  const router = createRouter({ history: createMemoryHistory(), routes: [
-    { path: '/annotations/new', component: AnnotationCreatePage },
-    { path: '/annotations/:id', component: { template: '<div />' } },
-  ] })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/annotations/new', component: AnnotationCreatePage },
+      { path: '/annotations/:id', component: { template: '<div />' } },
+    ],
+  })
   await router.push('/annotations/new')
   const page = mount(AnnotationCreatePage, { global: { plugins: [router, i18n] } })
   try {
     await flushPromises()
+    // 切换左侧数据来源为 dataset
+    const sourceSegment = page.findAllComponents(SegmentedButtonGroup)[0]!
+    sourceSegment.vm.$emit('update:modelValue', 'dataset')
+    await flushPromises()
+
     page.getComponent(Select).vm.$emit('update:modelValue', 'v1')
     await flushPromises()
-    await page.get('input[type=checkbox]').setValue(true)
+    await page.get('.ann-dataset-options input[type=checkbox]').setValue(true)
     await flushPromises()
     await page.get('.sample-list input').setValue(true)
     await page.findAll('.sample-picker button').at(-1)!.trigger('click')
     await flushPromises()
     await page.get('.sample-list input').setValue(true)
-    await page.get('.ui-wizard-footer__end button:last-child').trigger('click')
-    await flushPromises()
+
     await page.get('input[maxlength="255"]').setValue('classify parts')
-    await page.get('input[type=checkbox]').setValue(true)
-    page.getComponent(Select).vm.$emit('update:modelValue', 'classification')
+    const copyCheckbox = page.findAll('.ann-dataset-options input[type=checkbox]')[1]!
+    await copyCheckbox.setValue(true)
+    const typeSelect = page.findAllComponents(Select)[1]!
+    typeSelect.vm.$emit('update:modelValue', 'classification')
     await flushPromises()
-    expect(page.get<HTMLInputElement>('input[type=checkbox]').element.disabled).toBe(true)
-    expect(page.get<HTMLInputElement>('input[type=checkbox]').element.checked).toBe(false)
-    await page.get('.ui-wizard-footer__end button:last-child').trigger('click')
+    expect((copyCheckbox.element as HTMLInputElement).disabled).toBe(true)
+    expect((copyCheckbox.element as HTMLInputElement).checked).toBe(false)
+
+    await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
-    await page.get('.ui-wizard-footer__end button:last-child').trigger('click')
-    await flushPromises()
-    expect(annotations.createJob).toHaveBeenCalledWith(expect.objectContaining({
-      task_type: 'classification', copy_annotations: false, sample_ids: ['s0', 's24'],
-      expected_content_revision: 'r2', dataset_version_id: 'v1',
-    }))
+    expect(annotations.createJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task_type: 'classification',
+        copy_annotations: false,
+        sample_ids: ['s0', 's24'],
+        expected_content_revision: 'r2',
+        dataset_version_id: 'v1',
+      }),
+    )
     expect(router.currentRoute.value.fullPath).toBe('/annotations/created?task=prepare')
   } finally {
     page.unmount()
@@ -81,7 +114,9 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
   vi.resetAllMocks()
   setActivePinia(createPinia())
   vi.mocked(annotations.getAnnotationCapabilities).mockResolvedValue({
-    task_types: ['detection', 'obb', 'semantic-segmentation'], auto_annotation: false, workflow_annotation: false,
+    task_types: ['detection', 'obb', 'semantic-segmentation'],
+    auto_annotation: false,
+    workflow_annotation: false,
   })
   useProjectStore().selectedProjectId = 'project-1'
   useSessionStore().currentUser = { scopes: ['annotations:write'], project_ids: ['project-1'] } as never
@@ -104,20 +139,21 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
   })
   vi.mocked(annotations.createJob).mockResolvedValue({ job_id: 'vid-job', task_id: 'task-prep-vid' } as never)
 
-  const router = createRouter({ history: createMemoryHistory(), routes: [
-    { path: '/annotations/new', component: AnnotationCreatePage },
-    { path: '/annotations/:id', component: { template: '<div />' } },
-  ] })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/annotations/new', component: AnnotationCreatePage },
+      { path: '/annotations/:id', component: { template: '<div />' } },
+    ],
+  })
   await router.push('/annotations/new')
   const page = mount(AnnotationCreatePage, { global: { plugins: [router, i18n] } })
   try {
     await flushPromises()
-    // 权限无 datasets:read 时默认进入 image_batch；切换批次模式为 video
-    const selectComps = page.findAllComponents(Select)
-    selectComps[0]!.vm.$emit('update:modelValue', 'video')
+    const sourceSegment = page.findAllComponents(SegmentedButtonGroup)[0]!
+    sourceSegment.vm.$emit('update:modelValue', 'video')
     await flushPromises()
 
-    // 验证默认上限 300 与近似帧去重默认开启
     const maxInput = page.find('input[max="2000"]').element as HTMLInputElement
     expect(maxInput.value).toBe('300')
     const dedupCheck = page.find('.ann-video-dedup-row input[type="checkbox"]').element as HTMLInputElement
@@ -139,20 +175,17 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
     expect(page.text()).toContain('已抽取 6 帧')
     expect(page.text()).toContain('已跳过重复帧 2 张')
 
-    // 下一步 -> 填写类名 -> 下一步 -> 创建作业
-    await page.get('.ui-wizard-footer__end button:last-child').trigger('click')
-    await flushPromises()
     const classNameInput = page.find('.ann-table .ann-cell-input')
     await classNameInput.setValue('scratch')
-    await page.get('.ui-wizard-footer__end button:last-child').trigger('click')
+    await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
-    await page.get('.ui-wizard-footer__end button:last-child').trigger('click')
-    await flushPromises()
-
-    expect(annotations.createJob).toHaveBeenCalledWith(expect.objectContaining({
-      source_kind: 'image_batch',
-      image_batch_id: 'batch-from-video',
-    }))
+    expect(annotations.createJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source_kind: 'image_batch',
+        image_batch_id: 'batch-from-video',
+      }),
+    )
+    expect(router.currentRoute.value.fullPath).toBe('/annotations/vid-job?task=task-prep-vid')
   } finally {
     page.unmount()
   }

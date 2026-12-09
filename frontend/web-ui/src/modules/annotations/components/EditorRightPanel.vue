@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Eye, EyeOff, Lock, RotateCcw, Settings2, SkipForward, Trash2, Unlock } from '@lucide/vue'
-import { formatSystemDateTime } from '@/shared/formatters/date-time'
+import { Eye, EyeOff, Lock, Settings2, Trash2, Unlock } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
@@ -19,17 +18,13 @@ const props = defineProps<{
   lockedIds?: string[]
   selectedIds?: string[]
   readOnly: boolean
-  reviewMode: boolean
-  canReview: boolean
+  editorMode: 'manual' | 'interactive'
   semanticBusy: boolean
   saving: boolean
   dirty: boolean
   conflict: boolean
   pointIndex: number
-  records: { id: string; action: string; actor: string; created_at: string; payload: Record<string, unknown> }[]
-  returnReason: string
   showAssistTab?: boolean
-  pendingCandidateCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -48,39 +43,31 @@ const emit = defineEmits<{
   changeAngle: [value: number]
   placePoint: [index: number]
   setVisibility: [index: number, value: number]
-  openSkip: []
-  unskip: []
-  'update:returnReason': [value: string]
-  submitReturn: []
 }>()
 
 const router = useRouter()
 const { text } = useAnnotationText()
 
-const activeTab = ref<'objects' | 'properties' | 'assist' | 'issues' | 'records'>('objects')
+const activeTab = ref<'objects' | 'properties' | 'assist'>('objects')
 watch(
-  () => props.reviewMode,
-  isReview => {
-    activeTab.value = isReview ? 'objects' : 'objects'
+  () => props.editorMode,
+  mode => {
+    if (mode === 'interactive' && props.showAssistTab) {
+      activeTab.value = 'assist'
+    } else if (activeTab.value === 'assist') {
+      activeTab.value = 'objects'
+    }
   },
   { immediate: true },
 )
 
-const tabs = computed(() =>
-  props.reviewMode
-    ? [
-        { id: 'objects', label: text('对象', 'Objects'), count: props.draft.objects.length || undefined },
-        { id: 'issues', label: text('问题', 'Issues') },
-        { id: 'records', label: text('记录', 'Records'), count: sampleRecords.value.length || undefined },
-      ]
-    : [
-        { id: 'objects', label: text('对象', 'Objects'), count: props.draft.objects.length || undefined },
-        { id: 'properties', label: text('属性', 'Properties') },
-        ...(props.showAssistTab
-          ? [{ id: 'assist', label: text('AI 辅助', 'AI Assist'), count: props.pendingCandidateCount || undefined }]
-          : []),
-      ],
-)
+const tabs = computed(() => [
+  ...(props.editorMode === 'interactive' && props.showAssistTab
+    ? [{ id: 'assist', label: text('交互引擎', 'Assist Engine') }]
+    : []),
+  { id: 'objects', label: text('对象', 'Objects'), count: props.draft.objects.length || undefined },
+  { id: 'properties', label: text('属性', 'Properties') },
+])
 
 const currentObject = computed(() =>
   props.draft.objects.find(o => o.id === props.selectedId) ?? null,
@@ -109,17 +96,6 @@ watch(
   { immediate: true },
 )
 
-const sampleRecords = computed(() =>
-  props.records.filter(r => r.payload?.sample_id === props.sample.id),
-)
-
-const commonIssueTags = computed(() => [
-  text('边界偏大/偏小', 'Inaccurate bounds'),
-  text('类别错误', 'Wrong class'),
-  text('存在漏标目标', 'Missing target'),
-  text('多余误标', 'False positive'),
-])
-
 function categoryFor(categoryId: number) {
   return props.job.rules.categories.find(c => c.id === categoryId)
 }
@@ -127,19 +103,6 @@ function categoryFor(categoryId: number) {
 function objectDisplayName(obj: api.AnnotationObject, index: number) {
   const cat = categoryFor(obj.category_id)
   return `${cat?.name || `#${obj.category_id}`} ${index + 1}`
-}
-
-function appendIssueSnippet(snippet: string) {
-  const base = props.returnReason.trim()
-  emit('update:returnReason', base ? `${base}；${snippet}` : snippet)
-}
-
-function selectIssueObject(obj: api.AnnotationObject, index: number) {
-  emit('selectObject', obj.id)
-  const label = objectDisplayName(obj, index)
-  if (!props.returnReason.includes(label)) {
-    appendIssueSnippet(`[${label}] `)
-  }
 }
 </script>
 
@@ -181,7 +144,7 @@ function selectIssueObject(obj: api.AnnotationObject, index: number) {
               <button
                 type="button"
                 class="ann-link-btn"
-                @click="router.push(`/annotations/${encodeURIComponent(job.id)}/rules`)"
+                @click="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
               >
                 <Settings2 :size="13" />
                 {{ text('管理规则', 'Rules') }}
@@ -223,7 +186,7 @@ function selectIssueObject(obj: api.AnnotationObject, index: number) {
               <button
                 type="button"
                 class="ann-link-btn"
-                @click="router.push(`/annotations/${encodeURIComponent(job.id)}/rules`)"
+                @click="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
               >
                 <Settings2 :size="13" />
                 {{ text('管理规则', 'Rules') }}
@@ -442,85 +405,9 @@ function selectIssueObject(obj: api.AnnotationObject, index: number) {
         </div>
       </template>
 
-      <template v-else-if="activeTab === 'assist' && !reviewMode">
+      <template v-else-if="activeTab === 'assist' && editorMode === 'interactive'">
         <slot name="assist" />
       </template>
-
-      <template v-else-if="activeTab === 'issues'">
-        <div class="ann-panel-block">
-          <strong>{{ text('退回原因填写', 'Return reason') }} *</strong>
-          <div v-if="draft.objects.length" class="ann-issue-objects">
-            <small class="annotation-muted">{{ text('点击对象快捷引用问题对象：', 'Reference an object:') }}</small>
-            <div class="ann-category-badges">
-              <button
-                v-for="(obj, idx) in draft.objects"
-                :key="obj.id"
-                type="button"
-                class="ann-tag-chip"
-                @click="selectIssueObject(obj, idx)"
-              >
-                <i class="ann-color-dot" :style="{ background: categoryFor(obj.category_id)?.color || '#3385ff' }" />
-                {{ objectDisplayName(obj, idx) }}
-              </button>
-            </div>
-          </div>
-          <div class="ann-category-badges">
-            <button
-              v-for="preset in commonIssueTags"
-              :key="preset"
-              type="button"
-              class="ann-tag-chip"
-              @click="appendIssueSnippet(preset)"
-            >
-              + {{ preset }}
-            </button>
-          </div>
-          <textarea
-            :value="returnReason"
-            maxlength="2000"
-            style="min-height: 110px; width: 100%; box-sizing: border-box"
-            :placeholder="text('请描述需要修改的问题，退回后将流转回标注草稿状态', 'Describe what should be corrected')"
-            @input="emit('update:returnReason', ($event.target as HTMLTextAreaElement).value)"
-          />
-          <div class="ann-issue-footer">
-            <small class="annotation-muted">{{ returnReason.length }}/2000</small>
-            <div class="ann-row-actions">
-              <Button size="sm" variant="ghost" :disabled="!returnReason" @click="emit('update:returnReason', '')">
-                {{ text('清空', 'Clear') }}
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                :disabled="!canReview || !returnReason.trim()"
-                @click="emit('submitReturn')"
-              >
-                {{ text('确认退回', 'Confirm return') }}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </template>
-
-      <template v-else-if="activeTab === 'records'">
-        <div class="ann-panel-block">
-          <strong>{{ text('当前样本操作记录', 'Sample history') }}</strong>
-          <ul v-if="sampleRecords.length" class="ann-record-list">
-            <li v-for="rec in sampleRecords" :key="rec.id">
-              <strong>{{ rec.action }}</strong>
-              <span>{{ rec.actor }} · {{ formatSystemDateTime(rec.created_at, 'minutes') }}</span>
-              <small v-if="typeof rec.payload?.reason === 'string' && rec.payload.reason" class="annotation-muted">
-                {{ rec.payload.reason }}
-              </small>
-            </li>
-          </ul>
-          <p v-else class="annotation-muted">{{ text('暂无当前样本的操作记录。', 'No records for this sample yet.') }}</p>
-        </div>
-      </template>
-
-      <div v-if="sample.review.reason" class="ann-panel-block ann-review-callout">
-        <strong>{{ text('上次复核备注', 'Last review note') }}</strong>
-        <p style="margin: 0; font-size: 12px">{{ sample.review.reason }}</p>
-      </div>
 
       <div v-if="draft.disposition === 'skipped'" class="ann-panel-block ann-skip-callout">
         <strong>{{ text('已标记跳过', 'Sample skipped') }}</strong>
@@ -528,30 +415,9 @@ function selectIssueObject(obj: api.AnnotationObject, index: number) {
       </div>
     </div>
 
-    <footer class="ann-right-panel__footer">
-      <div v-if="(dirty || conflict) && !readOnly" class="ann-unsynced-note" role="status">
+    <footer v-if="(dirty || conflict) && !readOnly" class="ann-right-panel__footer">
+      <div class="ann-unsynced-note" role="status">
         {{ text('存在本地未同步的修改', 'Local unsaved changes pending sync') }}
-      </div>
-      <div v-if="!readOnly" class="ann-right-footer-btns">
-        <Button
-          size="sm"
-          variant="secondary"
-          :disabled="semanticBusy || (job.task_type === 'semantic-segmentation' && saving)"
-          @click="emit('openSkip')"
-        >
-          <SkipForward :size="14" />
-          {{ text('跳过样本', 'Skip sample') }}
-        </Button>
-        <Button
-          v-if="draft.disposition === 'skipped'"
-          size="sm"
-          variant="secondary"
-          :disabled="semanticBusy || (job.task_type === 'semantic-segmentation' && saving)"
-          @click="emit('unskip')"
-        >
-          <RotateCcw :size="14" />
-          {{ text('恢复处理', 'Resume annotation') }}
-        </Button>
       </div>
     </footer>
   </aside>
@@ -589,17 +455,21 @@ function selectIssueObject(obj: api.AnnotationObject, index: number) {
   overflow-x: hidden;
   padding: 12px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 14px;
+  min-width: 0;
 }
 .ann-right-panel__footer {
   padding: 10px 12px;
   border-top: 1px solid var(--am-border);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .ann-panel-block {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
 }

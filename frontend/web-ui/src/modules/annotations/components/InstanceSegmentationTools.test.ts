@@ -7,7 +7,7 @@ import type { AnnotationSample, Draft } from '../services/annotation.service'
 import { instancePixels } from '../services/instance-mask'
 
 const draft: Draft = { objects: [], disposition: 'normal', reason: '', is_anomalous: null }
-const sample: AnnotationSample = { id: 'sample', ordinal: 0, file_name: 'test.png', width: 80, height: 60, image_digest: 'image', revision: 0, status: 'draft', draft, review: {} }
+const sample: AnnotationSample = { id: 'sample', ordinal: 0, file_name: 'test.png', width: 80, height: 60, image_digest: 'image', revision: 0, status: 'unannotated', annotation_source: 'none', draft }
 const categories = [{ id: 7, name: 'part', color: '#6699ee', description: '', enabled: true }]
 const canvasStub = defineComponent({
   template: '<div></div>',

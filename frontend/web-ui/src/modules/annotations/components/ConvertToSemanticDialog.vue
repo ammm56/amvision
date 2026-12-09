@@ -21,7 +21,7 @@ const { text } = useAnnotationText()
 
 const name = ref(`${props.job.name}（${text('语义分割', 'Semantic')}）`.slice(0, 120))
 const sourceVersionId = ref<string>('')
-const scope = ref<'all' | 'approved'>('all')
+const scope = ref<'all' | 'annotated'>('all')
 const versions = ref<api.AnnotationVersion[]>([])
 const orderedCategoryIds = ref<number[]>(props.job.rules.categories.map(c => c.id))
 const loadingVersions = ref(false)
@@ -109,8 +109,8 @@ void loadVersions()
       <p class="annotation-muted">
         {{
           text(
-            '将在当前项目内新建一个独立的语义分割作业，按下方类别优先级将实例轮廓确定性栅格化为单通道索引掩膜（背景为 0）。衍生样本初始状态为草稿或未标注，需人工复核确认。',
-            'Creates a separate semantic-segmentation job in the same project, rasterizing instances deterministically by class priority (background = 0). Derived samples start as draft/unannotated.',
+            '将在当前项目内新建一个独立的语义分割作业，按下方类别优先级将实例轮廓确定性栅格化为单通道索引掩膜（背景为 0）。衍生样本初始状态会按是否有有效掩膜对象自动归类为已标注或未标注。',
+            'Creates a separate semantic-segmentation job in the same project, rasterizing instances deterministically by class priority (background = 0). Derived samples are classified as annotated or unannotated.',
           )
         }}
       </p>
@@ -140,8 +140,8 @@ void loadVersions()
             :disabled="submitting"
             :aria-label="text('样本包含范围', 'Sample scope')"
             :options="[
-              { value: 'all', label: text('全部样本（含草稿与跳过）', 'All samples') },
-              { value: 'approved', label: text('仅已复核通过样本', 'Approved samples only') },
+              { value: 'all', label: text('全部样本（含未跳过与已标注）', 'All samples') },
+              { value: 'annotated', label: text('仅已标注样本', 'Annotated samples only') },
             ]"
           />
         </label>

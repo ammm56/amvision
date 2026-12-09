@@ -13,7 +13,7 @@ import { useAnnotationText } from '../composables/useAnnotationText'
 const props = defineProps<{
   open: boolean
   job: api.AnnotationJob
-  initialScope?: 'all' | 'approved' | 'active'
+  initialScope?: 'all' | 'annotated'
 }>()
 
 const emit = defineEmits<{
@@ -23,7 +23,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const { text } = useAnnotationText()
 
-const scope = ref<'all' | 'approved' | 'active'>(props.initialScope ?? 'all')
+const scope = ref<'all' | 'annotated'>(props.initialScope ?? 'all')
 const iouThreshold = ref(0.85)
 const minAreaPx = ref(16)
 const minEdgePx = ref(4)
@@ -75,7 +75,7 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
   if (!issue.sample_id) return
   emit('close')
   void router.push({
-    path: `/annotations/${encodeURIComponent(props.job.id)}/samples/${encodeURIComponent(issue.sample_id)}`,
+    path: `/annotations/${encodeURIComponent(props.job.id)}/editor/${encodeURIComponent(issue.sample_id)}`,
     query: issue.object_id ? { object: issue.object_id } : undefined,
   })
 }
@@ -102,8 +102,7 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
             :aria-label="text('检查范围', 'Scope')"
             :options="[
               { value: 'all', label: text('全部样本', 'All samples') },
-              { value: 'active', label: text('排除跳过样本', 'Active (non-skipped)') },
-              { value: 'approved', label: text('仅已通过样本', 'Approved only') },
+              { value: 'annotated', label: text('仅已标注样本', 'Annotated only') },
             ]"
           />
         </label>

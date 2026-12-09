@@ -181,7 +181,7 @@ async function confirmInvalidation() {
     pendingRules.value = null
     categoryDrawerOpen.value = false
     instructionsDrawerOpen.value = false
-    feedback.success(text('类别与规则已更新，受影响样本已回到草稿状态', 'Rules updated; affected samples marked draft'))
+    feedback.success(text('类别与规则已更新，受影响样本标注状态已同步重算', 'Rules updated; affected sample statuses recomputed'))
     emit('updated')
   } catch (e) {
     previewError.value = String(e instanceof Error ? e.message : e)
@@ -203,8 +203,8 @@ async function confirmInvalidation() {
         <strong>{{ sourceSummary(job) }}</strong>
       </div>
       <div class="ann-meta-item">
-        <small>{{ text('复核流程', 'Review mode') }}</small>
-        <strong>{{ text('逐张人工复核', 'Per-sample review') }}</strong>
+        <small>{{ text('标注模式', 'Mode') }}</small>
+        <strong>{{ text('直接标注 / 可随时修改', 'Direct labeling') }}</strong>
       </div>
       <div class="ann-meta-item">
         <small>{{ text('规则版本', 'Rules revision') }}</small>
@@ -349,7 +349,7 @@ async function confirmInvalidation() {
         <p class="annotation-muted">
           {{
             manageable
-              ? text('修改颜色或快捷键不会影响已通过样本；改名或停用类别会提示受影响样本。', 'Color or shortcut edits do not invalidate approved samples; renaming or disabling may require re-review.')
+              ? text('修改颜色或快捷键不会影响已标注样本；改名或停用类别会检查并重算受影响样本状态。', 'Color or shortcut edits preserve annotated samples; renaming or disabling recalculates affected samples.')
               : text('当前账号具备编辑权限，可调整展示颜色和快捷键。', 'With write scope you can customize class color and shortcut.')
           }}
         </p>
@@ -407,7 +407,7 @@ async function confirmInvalidation() {
     <ConfirmDialog
       v-if="confirmAffected !== null"
       :title="text('确认规则变更影响范围', 'Confirm rule change impact')"
-      :message="text(`本次修改将使 ${confirmAffected} 个已通过或待复核样本回到草稿状态以便重新核对，已绘制对象不会被删除；未处理的自动标注候选也会同步标记为已过期，需重新试跑。是否继续保存？`, `This change moves ${confirmAffected} approved or pending samples back to draft for re-review without deleting annotations, and marks pending auto-label candidates stale. Continue?`)"
+      :message="text(`本次修改将重算 ${confirmAffected} 个样本的标注状态与修订版本，已绘制对象不会被删除。是否继续保存？`, `This change recomputes status for ${confirmAffected} affected samples without deleting drawn objects. Continue?`)"
       :confirm-label="text('确认保存', 'Confirm save')"
       :cancel-label="text('取消', 'Cancel')"
       confirm-variant="primary"
