@@ -719,6 +719,13 @@ class BackendServiceBootstrap(
                 "pose": pose_sync_deployment_supervisor,
                 "obb": obb_sync_deployment_supervisor,
             },
+            async_deployment_process_supervisors_by_task_type={
+                "detection": detection_async_deployment_process_supervisor,
+                "classification": classification_async_deployment_supervisor,
+                "segmentation": segmentation_async_deployment_supervisor,
+                "pose": pose_async_deployment_supervisor,
+                "obb": obb_async_deployment_supervisor,
+            },
         )
         deployment_runtime_reconciler = DeploymentRuntimeReconciler(
             state_service=DeploymentRuntimeStateService(

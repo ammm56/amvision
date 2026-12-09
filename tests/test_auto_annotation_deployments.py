@@ -234,38 +234,37 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         assert source["ready"] and source["labels"] == ["bolt"]
         runs = job_path + "/auto-label-runs"
         config = {
-            "request_id": "trial-1",
+            "request_id": "single-1",
             "deployment_instance_id": source["deployment_instance_id"],
             "source_revision": source["revision"],
-            "mode": "trial",
+            "write_strategy": "unannotated_only",
             "category_mapping": {"0": 0},
             "sample_ids": [samples[0]["id"]],
             "expected_rules_revision": 1,
         }
         assert client.post(runs, headers=writer, json=config).status_code == 403
         assert client.post(runs, headers=outsider, json=config).status_code == 404
-        trial = client.post(runs, headers=runner, json=config)
-        assert trial.status_code == 202, trial.text
-        assert client.post(runs, headers=runner, json=config).json() == trial.json()
-        trial_path = runs + "/" + trial.json()["id"]
+        first_run = client.post(runs, headers=runner, json=config)
+        assert first_run.status_code == 202, first_run.text
+        assert client.post(runs, headers=runner, json=config).json() == first_run.json()
+        first_path = runs + "/" + first_run.json()["id"]
         work()
-        trial = client.get(trial_path, headers=runner).json()
-        assert trial["state"] == "succeeded", trial
-        (trial_row,) = client.get(trial_path + "/samples", headers=writer).json()[
-            "items"
-        ]
-        assert trial_row["draft"]["objects"] == []
-        assert trial_row["candidates"][0]["state"] == "pending"
+        first_detail = client.get(first_path, headers=runner).json()
+        assert first_detail["state"] == "succeeded", first_detail
+        assert first_detail["applied_samples"] == 1
+        assert first_detail["applied_objects"] == 1
+        s0_detail = client.get(job_path + "/samples/" + samples[0]["id"], headers=writer).json()
+        assert s0_detail["status"] == "annotated"
+        assert s0_detail["annotation_source"] == "auto"
+        assert len(s0_detail["draft"]["objects"]) == 1
 
         batch = client.post(
             runs,
             headers=runner,
             json={
                 **config,
-                "mode": "batch",
                 "sample_ids": [],
                 "request_id": "batch-1",
-                "trial_run_id": trial["id"],
             },
         )
         assert batch.status_code == 202, batch.text
@@ -279,35 +278,15 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         result = client.get(batch_path, headers=runner).json()
         assert result["state"] == "partial", result
         assert result["counts"] == {
-            "total": 4,
+            "total": 3,
             "failed": 1,
-            "succeeded": 3,
+            "succeeded": 2,
             "cancelled": 0,
             "unfinished": 0,
         }
-        batch_rows = client.get(batch_path + "/samples", headers=writer).json()["items"]
-        assert batch_rows[0]["candidates"] == trial_row["candidates"]
-        decision_path = (
-            batch_path + "/samples/" + batch_rows[0]["sample_id"] + "/decision"
-        )
-        body = {
-            "request_id": "accept-1",
-            "expected_revision": 0,
-            "action": "accept",
-            "candidate_ids": [batch_rows[0]["candidates"][0]["id"]],
-        }
-        assert client.post(decision_path, headers=runner, json=body).status_code == 403
-        accepted = client.post(decision_path, headers=writer, json=body)
-        assert accepted.status_code == 200, accepted.text
-        assert (
-            accepted.json()
-            == client.post(decision_path, headers=writer, json=body).json()
-        )
-        sample_path = job_path + "/samples/" + batch_rows[0]["sample_id"]
-        draft = client.get(sample_path, headers=writer).json()
-        assert draft["status"] == "draft" and len(draft["draft"]["objects"]) == 1
-        (updated,) = client.get(trial_path + "/samples", headers=writer).json()["items"]
-        assert updated["candidates"][0]["state"] == "accepted"
+        assert result["applied_samples"] == 2
+        s2_detail = client.get(job_path + "/samples/" + samples[2]["id"], headers=writer).json()
+        assert s2_detail["status"] == "annotated" and len(s2_detail["draft"]["objects"]) == 1
 
         invalid.clear()
         retry = client.post(
@@ -321,6 +300,15 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         assert final["state"] == "succeeded", final
         assert len(calls) == 5 and final["counts"]["total"] == 1
 
+        # 撤销 batch 批量结果：samples[2], samples[3] 恢复 unannotated；人工编辑过的样本跳过不覆盖
+        undo_res = client.post(
+            batch_path + "/undo",
+            headers=writer,
+            json={"request_id": "undo-batch-1"},
+        )
+        assert undo_res.status_code == 200, undo_res.text
+        assert undo_res.json()["reverted_samples"] == 2
+
         last_config = {**config, "sample_ids": [samples[2]["id"]]}
         late = client.post(
             runs, headers=runner, json={**last_config, "request_id": "cancel-late"}
@@ -333,10 +321,7 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         assert (
             cancelled["state"] == "cancelled" and cancelled["counts"]["cancelled"] == 1
         )
-        (late_sample,) = client.get(late_path + "/samples", headers=writer).json()[
-            "items"
-        ]
-        assert late_sample["candidates"] == []
+        assert cancelled["applied_samples"] == 0
         assert len(calls) == 6
 
         revoked = client.post(
@@ -504,24 +489,6 @@ def test_run_summary_sample_filters_and_bulk_decision_isolation(tmp_path):
         (source,) = client.get(
             job_path + "/auto-label-sources", headers=writer
         ).json()["items"]
-        trial_req = client.post(
-            job_path + "/auto-label-runs",
-            headers=writer,
-            json={
-                "request_id": "bulk-trial-1",
-                "deployment_instance_id": source["deployment_instance_id"],
-                "source_revision": source["revision"],
-                "mode": "trial",
-                "category_mapping": {"0": 0},
-                "sample_ids": [samples[0]["id"]],
-                "expected_rules_revision": 1,
-                "score_threshold": 0.3,
-            },
-        )
-        assert trial_req.status_code == 202
-        work()
-        trial_id = trial_req.json()["id"]
-
         with annotation_transaction(factory) as repo:
             empty_images.add(repo.sample(job_id, samples[2]["id"])["image_key"])
             fail_images.add(repo.sample(job_id, samples[3]["id"])["image_key"])
@@ -533,43 +500,16 @@ def test_run_summary_sample_filters_and_bulk_decision_isolation(tmp_path):
                 "request_id": "bulk-batch-1",
                 "deployment_instance_id": source["deployment_instance_id"],
                 "source_revision": source["revision"],
-                "mode": "batch",
+                "write_strategy": "unannotated_only",
                 "category_mapping": {"0": 0},
                 "sample_ids": [],
                 "expected_rules_revision": 1,
                 "score_threshold": 0.3,
-                "trial_run_id": trial_id,
             },
         )
-        assert batch_req.status_code == 202
-        work()
-        run_id = batch_req.json()["id"]
-        run_path = f"{job_path}/auto-label-runs/{run_id}"
-        run_detail = client.get(run_path, headers=writer).json()
-        assert run_detail["state"] == "partial"
-        assert run_detail["zero_candidates"] == 1
-        assert run_detail["percent"] == 100
-        assert run_detail["candidate_counts"]["pending"] == 4
-        assert run_detail["candidate_counts"]["total"] == 4
+        assert batch_req.status_code == 202, batch_req.text
 
-        zero_page = client.get(
-            run_path + "/samples?filter=zero_candidates", headers=writer
-        ).json()
-        assert zero_page["total"] == 1
-        assert zero_page["items"][0]["sample_id"] == samples[2]["id"]
-
-        failed_page = client.get(
-            run_path + "/samples?filter=failed", headers=writer
-        ).json()
-        assert failed_page["total"] == 1
-        assert failed_page["items"][0]["sample_id"] == samples[3]["id"]
-
-        pending_page = client.get(
-            run_path + "/samples?filter=pending", headers=writer
-        ).json()
-        assert pending_page["total"] == 2
-
-        # 人工先修改 samples[1]，使该样本在批量接受时发生修订冲突并被隔离跳过。
+        # 在 worker 执行前先人工修改 samples[1]，使批量直写隔离跳过人工冲突。
         manual_save = client.put(
             f"{job_path}/samples/{samples[1]['id']}/draft",
             headers=writer,
@@ -580,45 +520,54 @@ def test_run_summary_sample_filters_and_bulk_decision_isolation(tmp_path):
             },
         )
         assert manual_save.status_code == 200
+        work()
+        run_id = batch_req.json()["id"]
+        run_path = f"{job_path}/auto-label-runs/{run_id}"
+        run_detail = client.get(run_path, headers=writer).json()
+        assert run_detail["state"] == "partial"
+        assert run_detail["zero_candidates"] == 1
+        assert run_detail["percent"] == 100
+        # samples[0] 写入 2 个对象 (0.95 & 0.45 >= 0.3), samples[1] 人工修订冲突隔离, samples[2] 零目标, samples[3] 失败
+        assert run_detail["applied_samples"] == 1
+        assert run_detail["applied_objects"] == 2
 
-        bulk_payload = {
-            "request_id": "bulk-accept-high-score",
-            "action": "accept",
-            "category_id": 0,
-            "min_score": 0.8,
-        }
-        bulk_res = client.post(
-            run_path + "/bulk-decision", headers=writer, json=bulk_payload
-        )
-        assert bulk_res.status_code == 200, bulk_res.text
-        summary = bulk_res.json()
-        assert summary["succeeded_samples"] == 1
-        assert summary["conflicted_samples"] == 1
-        assert summary["skipped_samples"] == 2
-        assert summary["applied_candidates"] == 1
-
-        # 幂等重放应返回完全一致结果，不重复写入对象。
-        replay = client.post(
-            run_path + "/bulk-decision", headers=writer, json=bulk_payload
-        )
-        assert replay.status_code == 200
-        assert replay.json() == summary
-
-        # 确认只有 score >= 0.8 的 1 个候选被接受并写入 samples[0] 草稿，0.45 的候选仍保持 pending。
         s0_draft = client.get(
             f"{job_path}/samples/{samples[0]['id']}", headers=writer
         ).json()
-        assert len(s0_draft["draft"]["objects"]) == 1
-        after_detail = client.get(run_path, headers=writer).json()
-        assert after_detail["candidate_counts"]["accepted"] == 1
-        assert after_detail["candidate_counts"]["pending"] == 1
-        assert after_detail["candidate_counts"]["stale"] == 2
+        assert s0_draft["status"] == "annotated"
+        assert s0_draft["annotation_source"] == "auto"
+        assert len(s0_draft["draft"]["objects"]) == 2
+        s1_draft = client.get(
+            f"{job_path}/samples/{samples[1]['id']}", headers=writer
+        ).json()
+        assert s1_draft["draft"]["disposition"] == "negative"
+        assert s1_draft["annotation_source"] == "manual"
+
+        # 整批撤销幂等性验证
+        undo_res = client.post(
+            run_path + "/undo",
+            headers=writer,
+            json={"request_id": "bulk-undo-1"},
+        )
+        assert undo_res.status_code == 200, undo_res.text
+        assert undo_res.json()["reverted_samples"] == 1
+        assert (
+            client.post(
+                run_path + "/undo",
+                headers=writer,
+                json={"request_id": "bulk-undo-1"},
+            ).json()
+            == undo_res.json()
+        )
 
 
 def test_normalize_candidates_supports_segmentation_obb_and_pose():
     """验证训练部署候选归一化支持分割轮廓、旋转框弧度转角度及关键点可见性。"""
     import math
-    from backend.service.application.auto_annotation_deployments import normalize_candidates
+
+    from backend.service.application.auto_annotation_deployments import (
+        normalize_candidates,
+    )
     from backend.service.application.errors import InvalidRequestError
 
     sample = {"id": "s1", "width": 100, "height": 100}

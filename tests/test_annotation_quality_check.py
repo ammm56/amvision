@@ -61,7 +61,7 @@ def test_quality_domain_detects_duplicates_tiny_disabled_and_obb_overlap():
             "file_name": "a.png",
             "width": 200,
             "height": 200,
-            "status": "approved",
+            "status": "annotated",
             "draft": {
                 "disposition": "normal",
                 "reason": "",
@@ -83,7 +83,7 @@ def test_quality_domain_detects_duplicates_tiny_disabled_and_obb_overlap():
             "file_name": "b.png",
             "width": 200,
             "height": 200,
-            "status": "draft",
+            "status": "unannotated",
             "draft": {"disposition": "normal", "reason": "", "is_anomalous": None, "objects": []},
         },
     ]
@@ -96,16 +96,16 @@ def test_quality_domain_detects_duplicates_tiny_disabled_and_obb_overlap():
     assert "duplicate_overlap" in codes
     assert "tiny_object" in codes
     assert "zero_sample_category" in codes
-    assert "unapproved_samples" in codes
+    assert "unannotated_samples" in codes
 
     dup = next(item for item in report["issues"] if item["code"] == "duplicate_overlap")
     assert dup["object_id"] == "o2"
     assert dup["metrics"]["iou"] >= 0.9
 
-    # 作用域切为 approved 时只检查 s-0，且移除 unapproved_samples 告警
-    approved_report = analyze_job_quality(det_job, samples, QualityCheckRequest(scope="approved"))
-    assert approved_report["summary"]["checked_samples"] == 1
-    assert all(item["code"] != "unapproved_samples" for item in approved_report["issues"])
+    # 作用域切为 annotated 时只检查 s-0，且移除 unannotated_samples 告警
+    annotated_report = analyze_job_quality(det_job, samples, QualityCheckRequest(scope="annotated"))
+    assert annotated_report["summary"]["checked_samples"] == 1
+    assert all(item["code"] != "unannotated_samples" for item in annotated_report["issues"])
 
     # 验证旋转框 OBB 重叠 IoU 计算
     obb_job = {
@@ -125,7 +125,7 @@ def test_quality_domain_detects_duplicates_tiny_disabled_and_obb_overlap():
             "file_name": "obb.png",
             "width": 200,
             "height": 200,
-            "status": "approved",
+            "status": "annotated",
             "draft": {
                 "disposition": "normal",
                 "reason": "",
@@ -161,7 +161,7 @@ def test_quality_domain_anomaly_missing_region_blocking():
             "file_name": "a.png",
             "width": 100,
             "height": 100,
-            "status": "approved",
+            "status": "annotated",
             "draft": {"disposition": "normal", "reason": "", "is_anomalous": True, "objects": []},
         }
     ]

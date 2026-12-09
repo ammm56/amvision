@@ -1,7 +1,7 @@
 """新增标注作业、样本、不可变版本和操作记录。"""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "f3a8c2e7b901"
 down_revision = "4e8b2c1a9f03"
@@ -18,6 +18,8 @@ def _create_table(name, *columns, **kwargs):
         if inspector.has_table(name):
             expected = {c.name for c in columns if isinstance(c, sa.Column)}
             actual = {c["name"] for c in inspector.get_columns(name)}
+            if name == "annotation_samples" and "annotation_source" in actual:
+                expected.discard("review")
             if not expected.issubset(actual):
                 raise RuntimeError(f"标注表结构不完整: {name}")
             return

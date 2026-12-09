@@ -1,8 +1,27 @@
 """标注规则与几何验证，不依赖数据库或模型运行时。"""
 
-from backend.service.domain.annotation_obb import corners
-from backend.contracts.annotations import Draft, Rules, SEMANTIC_MAX_CATEGORY_ID
+from typing import Literal
+
+from backend.contracts.annotations import SEMANTIC_MAX_CATEGORY_ID, Draft, Rules
 from backend.service.application.errors import InvalidRequestError
+from backend.service.domain.annotation_obb import corners
+
+
+def resolve_sample_status(
+    draft: Draft | dict, task_type: str
+) -> Literal["unannotated", "annotated", "skipped"]:
+    """根据草稿内容收敛样本状态为三态（unannotated / annotated / skipped）。"""
+    parsed = draft if isinstance(draft, Draft) else Draft.model_validate(draft or {})
+    if parsed.disposition == "skipped":
+        return "skipped"
+    if parsed.disposition == "negative":
+        return "annotated"
+    if task_type == "semantic-segmentation":
+        mask = parsed.semantic_mask
+        return "annotated" if mask is not None and mask.valid_pixels > 0 else "unannotated"
+    if task_type == "anomaly":
+        return "annotated" if parsed.is_anomalous is not None else "unannotated"
+    return "annotated" if parsed.objects else "unannotated"
 
 
 def validate_semantic_rules(task_type: str, rules: Rules) -> None:
@@ -39,16 +58,13 @@ def validate_draft(
         "无目标不能同时保存对象",
     )
     require(
-        draft.disposition != "skipped" or bool(draft.reason.strip()), "跳过需要说明原因"
-    )
-    require(
         task_type != "classification" or draft.disposition != "negative",
         "分类不使用无目标状态",
     )
     if task_type == "anomaly":
         require(draft.disposition != "negative", "异常作业使用正常或异常标签")
     if draft.disposition == "skipped":
-        require(not complete, "跳过样本不能提交复核")
+        require(not complete, "跳过样本不能参与数据集发布")
     if task_type == "semantic-segmentation":
         require(not draft.objects and draft.is_anomalous is None, "语义分割只接受索引掩膜")
         require(draft.disposition != "negative", "请用背景掩膜标注无目标样本")

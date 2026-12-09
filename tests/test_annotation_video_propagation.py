@@ -471,7 +471,7 @@ def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path):
         assert stopped_err.status_code == 409
         assert len(stub_runtime.calls) == 0
 
-        # 4. 正向传播：frame_002 -> frame_003, frame_004（生成候选但不改动任何草稿）
+        # 4. 正向传播：frame_002 -> frame_003, frame_004（直接写回目标帧并记录可撤销批次）
         fwd_res = client.post(
             f"/api/v1/annotations/jobs/{job_id}/samples/{f2['id']}/propagate",
             headers=headers,
@@ -488,26 +488,17 @@ def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path):
                 "window_size": 3,
             },
         )
-        assert fwd_res.status_code == 200
+        assert fwd_res.status_code == 200, fwd_res.text
         fwd_body = fwd_res.json()
         assert fwd_body["direction"] == "forward"
         assert fwd_body["window_size"] == 3
         assert fwd_body["propagated_frames"] == 2
-        assert fwd_body["candidate_count"] == 2
+        assert fwd_body["applied_frames"] == 2
+        assert fwd_body["object_count"] == 2
+        assert fwd_body["run_id"]
         assert stub_runtime.calls[0][1].input_bindings["prompts"]["items"][0]["prompt_kind"] == "polygon"
 
-        # 确认目标帧收到带 mask_rle 的待审候选，且关键帧与目标帧人工草稿都未改变
-        c3 = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/samples/{f3['id']}/candidates",
-            headers=headers,
-        ).json()
-        assert len(c3["groups"]) == 1
-        cand3 = c3["groups"][0]["candidates"][0]
-        assert cand3["state"] == "pending"
-        assert cand3["object"]["rle"] is not None
-        assert cand3["object"]["rle"]["size"] == [32, 32]
-        assert sum(cand3["object"]["rle"]["counts"]) == 32 * 32
-
+        # 确认目标帧收到带 mask_rle 的直接写入结果（annotation_source="interactive"），且关键帧未改变
         f2_latest = client.get(
             f"/api/v1/annotations/jobs/{job_id}/samples/{f2['id']}", headers=headers
         ).json()
@@ -515,15 +506,37 @@ def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path):
             f"/api/v1/annotations/jobs/{job_id}/samples/{f3['id']}", headers=headers
         ).json()
         assert f2_latest["revision"] == f2_rev_after_save
-        assert f3_latest["draft"]["objects"] == []
-        assert f3_latest["revision"] == f3["revision"]
+        assert f3_latest["status"] == "annotated"
+        assert f3_latest["annotation_source"] == "interactive"
+        assert len(f3_latest["draft"]["objects"]) == 1
+        written_obj = f3_latest["draft"]["objects"][0]
+        assert written_obj["rle"] is not None
+        assert written_obj["rle"]["size"] == [32, 32]
+        assert sum(written_obj["rle"]["counts"]) == 32 * 32
+
+        # 支持按 run_id 整批撤销刚传播的目标帧结果
+        undo_prop = client.post(
+            f"/api/v1/annotations/jobs/{job_id}/auto-label-runs/{fwd_body['run_id']}/undo",
+            headers=headers,
+            json={"request_id": "undo-fwd-prop"},
+        )
+        assert undo_prop.status_code == 200, undo_prop.text
+        assert undo_prop.json()["reverted_samples"] == 2
+        f3_reverted = client.get(
+            f"/api/v1/annotations/jobs/{job_id}/samples/{f3['id']}", headers=headers
+        ).json()
+        assert f3_reverted["status"] == "unannotated"
+        assert f3_reverted["draft"]["objects"] == []
 
         # 5. 反向传播：frame_004 -> frame_003, frame_002（多边形提示）
+        f4_cur = client.get(
+            f"/api/v1/annotations/jobs/{job_id}/samples/{f4['id']}", headers=headers
+        ).json()
         save_f4 = client.put(
             f"/api/v1/annotations/jobs/{job_id}/samples/{f4['id']}/draft",
             headers=headers,
             json={
-                "expected_revision": f4["revision"],
+                "expected_revision": f4_cur["revision"],
                 "expected_rules_revision": 1,
                 "draft": {
                     "disposition": "normal",

@@ -1,4 +1,4 @@
-"""标注作业内的自动标注公开入口。"""
+"""标注作业内的全自动标注、5 图无落库预览、整批撤销与编辑器交互式 AI 辅助接口。"""
 
 from typing import Annotated
 
@@ -6,12 +6,11 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from backend.contracts.auto_annotations import (
     AnyAutoAnnotationStart,
-    AutoAnnotationBulkDecision,
-    AutoAnnotationDecision,
+    AutoAnnotationPreviewRequest,
     AutoAnnotationRetry,
+    AutoAnnotationUndoRun,
     InteractiveAssistPredictRequest,
     SampleQuickPredictRequest,
-    UndoAutoAnnotationApplication,
     VideoPropagateRequest,
 )
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
@@ -62,6 +61,32 @@ AssistRunner = Annotated[
 ]
 
 
+_TASK_ASYNC_GATEWAY_REGISTRY_ATTRS: dict[str, str] = {
+    "detection": "detection_async_inference_gateway_dispatcher_registry",
+    "classification": "classification_async_inference_gateway_dispatcher_registry",
+    "segmentation": "segmentation_async_inference_gateway_dispatcher_registry",
+    "pose": "pose_async_inference_gateway_dispatcher_registry",
+    "obb": "obb_async_inference_gateway_dispatcher_registry",
+}
+
+
+def _ensure_deployment_gateway_dispatcher(
+    request: Request,
+    task_type: str,
+    deployment_instance_id: str | None,
+) -> None:
+    """为部署批量自动标注确保队列转发器就绪，使仅开启同步通道的部署也能被 worker 消费。"""
+    if not deployment_instance_id:
+        return
+    attr_name = _TASK_ASYNC_GATEWAY_REGISTRY_ATTRS.get(str(task_type).strip().lower())
+    if not attr_name:
+        return
+    registry = getattr(request.app.state, attr_name, None)
+    ensure_dispatcher = getattr(registry, "ensure_dispatcher_for_deployment", None)
+    if callable(ensure_dispatcher):
+        ensure_dispatcher(deployment_instance_id)
+
+
 def grant(principal):
     """保存可重新检查的凭据身份，不保存调用 token。"""
     return {
@@ -79,10 +104,9 @@ def sources(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
-    """查询本项目、同任务类型的训练模型部署。"""
+    """发现可复用的同类训练部署及其运行状态。"""
     job = checked_job(factory, principal, job_id)
-    service = AutoAnnotationService(factory, storage)
-    return {"items": service.deployments.sources(job, offset, limit)}
+    return {"items": AutoAnnotationService(factory, storage).deployments.sources(job, offset, limit)}
 
 
 @router.get("/auto-label-workflow-sources")
@@ -94,10 +118,36 @@ def workflow_sources(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
-    """查询本项目已配置的本地 Workflow 应用运行实例。"""
+    """发现本项目已发布的本地 Workflow 标注应用及实时就绪状态。"""
     job = checked_job(factory, principal, job_id)
-    service = AutoAnnotationService(factory, storage)
-    return {"items": service.workflows.sources(job, offset, limit)}
+    return {"items": AutoAnnotationService(factory, storage).workflows.sources(job, offset, limit)}
+
+
+@router.post("/auto-label/preview")
+def preview_auto_label(
+    job_id: str,
+    body: AutoAnnotationPreviewRequest,
+    request: Request,
+    principal: Runner,
+    factory: Factory,
+    storage: Storage,
+):
+    """同步抽取最多 5 张图片运行只读自动标注预览，绝不写入数据库。"""
+    needed_scope = required_source_scope(body.source_kind)
+    if not scope_granted(principal.scopes, needed_scope):
+        raise PermissionDeniedError(f"缺少执行该预览来源所需的 {needed_scope} 权限")
+    job = checked_job(factory, principal, job_id)
+    published_gateway = getattr(request.app.state, "published_inference_gateway", None)
+    runtime_service = getattr(request.app.state, "workflow_runtime_service", None)
+    if runtime_service is None and body.source_kind == "workflow-app":
+        runtime_service = build_workflow_runtime_service(request)
+    return AutoAnnotationService(factory, storage).preview_samples(
+        job,
+        body,
+        actor=principal.principal_id,
+        published_gateway=published_gateway,
+        workflow_runtime_service=runtime_service,
+    )
 
 
 @router.post("/auto-label-runs", status_code=202)
@@ -109,10 +159,10 @@ def start(
     factory: Factory,
     storage: Storage,
 ):
-    """提交试跑或通过试跑配置的批量运行（支持训练部署与本地 Workflow 应用）。"""
+    """提交全自动批量标注任务，推理完成后直接写入样本并支持整批撤销。"""
     needed_scope = required_source_scope(body.source_kind)
     if not scope_granted(principal.scopes, needed_scope):
-        raise PermissionDeniedError(f"缺少执行该自动标注来源所需的 {needed_scope} 权限")
+        raise PermissionDeniedError(f"缺少启动该自动标注来源所需的 {needed_scope} 权限")
     job = checked_job(factory, principal, job_id)
     owner_id = (
         read_async_inference_service_id(request, task_type=job["task_type"])
@@ -130,7 +180,7 @@ def start(
         mutation_kind="annotation-auto-label",
         resource_id=job_id,
     ):
-        return AutoAnnotationService(factory, storage).start(
+        result = AutoAnnotationService(factory, storage).start(
             job,
             body,
             principal.principal_id,
@@ -138,6 +188,13 @@ def start(
             grant(principal),
             workflow_owner_id=workflow_owner_id,
         )
+    if body.source_kind == "deployment":
+        _ensure_deployment_gateway_dispatcher(
+            request,
+            job["task_type"],
+            getattr(body, "deployment_instance_id", None),
+        )
+    return result
 
 
 @router.get("/auto-label-runs")
@@ -149,62 +206,33 @@ def runs(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
-    """分页读取运行历史。"""
+    """分页读取作业内全自动标注及视频传播执行历史。"""
     checked_job(factory, principal, job_id)
-    return {
-        "items": AutoAnnotationService(factory, storage).list(job_id, offset, limit)
-    }
+    return {"items": AutoAnnotationService(factory, storage).list(job_id, offset, limit)}
 
 
 @router.get("/auto-label-runs/{run_id}")
 def detail(
-    job_id: str, run_id: str, principal: Reader, factory: Factory, storage: Storage
+    job_id: str,
+    run_id: str,
+    principal: Reader,
+    factory: Factory,
+    storage: Storage,
 ):
-    """读取运行状态和固定来源。"""
+    """轮询单次自动标注进度与样本写入汇总。"""
     checked_job(factory, principal, job_id)
     return AutoAnnotationService(factory, storage).get(job_id, run_id)
 
 
-@router.get("/auto-label-runs/{run_id}/metrics")
-def run_metrics(
-    job_id: str,
-    run_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-    iou_threshold: float = Query(0.5, ge=0.05, le=0.99),
-):
-    """基于作业内已复核参考样本计算自动标注运行量化评估指标。"""
-    checked_job(factory, principal, job_id)
-    return AutoAnnotationService(factory, storage).evaluate_run(
-        job_id, run_id, iou_threshold=iou_threshold
-    )
-
-
-@router.get("/auto-label-runs/{run_id}/samples")
-def samples(
-    job_id: str,
-    run_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    filter: str = Query("", max_length=32),
-    sort: str = Query("ordinal", max_length=32),
-):
-    """分页读取样本结果、候选和当前草稿修订，支持按难例/候选数量排序。"""
-    checked_job(factory, principal, job_id)
-    return AutoAnnotationService(factory, storage).sample_results(
-        job_id, run_id, offset, limit, state_filter=filter, sort=sort
-    )
-
-
 @router.post("/auto-label-runs/{run_id}/cancel")
 def cancel(
-    job_id: str, run_id: str, principal: Runner, factory: Factory, storage: Storage
+    job_id: str,
+    run_id: str,
+    principal: Runner,
+    factory: Factory,
+    storage: Storage,
 ):
-    """取消后续派发，保留已完成样本。"""
+    """取消执行中的自动标注任务。"""
     checked_job(factory, principal, job_id)
     return AutoAnnotationService(factory, storage).cancel(
         job_id, run_id, principal.principal_id
@@ -216,18 +244,19 @@ def retry(
     job_id: str,
     run_id: str,
     body: AutoAnnotationRetry,
+    request: Request,
     principal: Runner,
     factory: Factory,
     storage: Storage,
 ):
-    """从原运行固定版本重试选定的未成功范围。"""
+    """仅重试失败或未完成的样本。"""
     job = checked_job(factory, principal, job_id)
     with ProjectMutationAdmissionService(factory).operation(
         project_id=job["project_id"],
         mutation_kind="annotation-auto-label",
         resource_id=job_id,
     ):
-        return AutoAnnotationService(factory, storage).retry(
+        result = AutoAnnotationService(factory, storage).retry(
             job,
             run_id,
             body,
@@ -235,107 +264,35 @@ def retry(
             grant(principal),
             principal_scopes=principal.scopes,
         )
-
-
-@router.post("/auto-label-runs/{run_id}/samples/{sample_id}/decision")
-def decide(
-    job_id: str,
-    run_id: str,
-    sample_id: str,
-    body: AutoAnnotationDecision,
-    principal: Writer,
-    factory: Factory,
-    storage: Storage,
-):
-    """对候选显式接受或拒绝；接受只进入草稿。"""
-    job = checked_job(factory, principal, job_id)
-    with ProjectMutationAdmissionService(factory).operation(
-        project_id=job["project_id"],
-        mutation_kind="annotation-candidate-decision",
-        resource_id=job_id,
-    ):
-        return AutoAnnotationService(factory, storage).decide(
-            job_id, run_id, sample_id, body, principal.principal_id
+    source_meta = result.get("source") if isinstance(result, dict) else None
+    if isinstance(source_meta, dict) and source_meta.get("kind") == "deployment":
+        _ensure_deployment_gateway_dispatcher(
+            request,
+            job["task_type"],
+            source_meta.get("deployment_instance_id"),
         )
+    return result
 
 
-@router.post("/auto-label-runs/{run_id}/bulk-decision")
-def bulk_decide(
+@router.post("/auto-label-runs/{run_id}/undo")
+def undo_run(
     job_id: str,
     run_id: str,
-    body: AutoAnnotationBulkDecision,
+    body: AutoAnnotationUndoRun,
     principal: Writer,
     factory: Factory,
     storage: Storage,
 ):
-    """按运行或筛选范围逐样本原子写入候选决策，单样本冲突不影响其余样本。"""
+    """一键撤销整批自动标注或跨帧传播写入，保留人工后续编辑过的样本。"""
     job = checked_job(factory, principal, job_id)
     with ProjectMutationAdmissionService(factory).operation(
         project_id=job["project_id"],
-        mutation_kind="annotation-candidate-decision",
+        mutation_kind="annotation-auto-label-undo",
         resource_id=job_id,
     ):
-        return AutoAnnotationService(factory, storage).bulk_decide(
+        return AutoAnnotationService(factory, storage).undo_run(
             job_id, run_id, body, principal.principal_id
         )
-
-
-@router.get("/auto-label-runs/{run_id}/applications")
-def applications(
-    job_id: str,
-    run_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(40, ge=1, le=100),
-):
-    """分页读取自动标注运行的草稿写入与撤销记录。"""
-    checked_job(factory, principal, job_id)
-    return AutoAnnotationService(factory, storage).list_applications(
-        job_id, run_id, offset, limit
-    )
-
-
-@router.post("/auto-label-runs/{run_id}/applications/{application_id}/undo")
-def undo_application(
-    job_id: str,
-    run_id: str,
-    application_id: str,
-    body: UndoAutoAnnotationApplication,
-    principal: Writer,
-    factory: Factory,
-    storage: Storage,
-):
-    """撤回尚未发生人工后续改动的自动标注写入记录。"""
-    job = checked_job(factory, principal, job_id)
-    with ProjectMutationAdmissionService(factory).operation(
-        project_id=job["project_id"],
-        mutation_kind="annotation-candidate-decision",
-        resource_id=job_id,
-    ):
-        return AutoAnnotationService(factory, storage).undo_application(
-            job_id, run_id, application_id, body, principal.principal_id
-        )
-
-
-@router.get("/auto-label-runs/{run_id}/compare/{other_run_id}")
-def compare_runs(
-    job_id: str,
-    run_id: str,
-    other_run_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    iou_threshold: float = Query(0.5, ge=0.05, le=0.99),
-):
-    """按共同样本对齐两次自动标注运行，输出视觉对比所需候选、耗时与参考集指标。"""
-    checked_job(factory, principal, job_id)
-    return AutoAnnotationService(factory, storage).compare_runs(
-        job_id, run_id, other_run_id, offset, limit, iou_threshold=iou_threshold
-    )
 
 
 @router.get("/assist-sources")
@@ -384,7 +341,7 @@ def propagate_keyframe(
     factory: Factory,
     storage: Storage,
 ):
-    """基于当前关键帧已标注目标，向邻近连续帧传播生成待审候选。"""
+    """基于当前关键帧已标注目标，向邻近连续帧传播并直接写入目标帧。"""
     job = checked_job(factory, principal, job_id)
     runtime_service = getattr(request.app.state, "workflow_runtime_service", None)
     if runtime_service is None:
@@ -405,21 +362,6 @@ def propagate_keyframe(
         )
 
 
-@router.get("/samples/{sample_id}/candidates")
-def sample_candidates(
-    job_id: str,
-    sample_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-):
-    """查询单样本在近期自动标注运行中生成的候选及当前失效状态。"""
-    checked_job(factory, principal, job_id)
-    return AutoAnnotationService(factory, storage).sample_pending_candidates(
-        job_id, sample_id
-    )
-
-
 @router.post("/samples/{sample_id}/assist/predict")
 def assist_predict(
     job_id: str,
@@ -430,7 +372,7 @@ def assist_predict(
     factory: Factory,
     storage: Storage,
 ):
-    """在严格版本与代次校验下，对当前样本发起单次无状态交互式辅助预测。"""
+    """单次交互式点选/框选 AI 辅助，直接返回结果供画布编辑。"""
     job = checked_job(factory, principal, job_id)
     runtime_service = getattr(request.app.state, "workflow_runtime_service", None)
     if runtime_service is None:
@@ -444,7 +386,7 @@ def assist_predict(
     )
 
 
-@router.post("/samples/{sample_id}/quick-predict", status_code=202)
+@router.post("/samples/{sample_id}/quick-predict")
 def sample_quick_predict(
     job_id: str,
     sample_id: str,
@@ -454,35 +396,22 @@ def sample_quick_predict(
     factory: Factory,
     storage: Storage,
 ):
-    """在编辑器内为当前单个样本提交自动预标任务（仅生成待审候选）。"""
+    """在编辑器内同步执行单图预标，直接返回对象供写入画布微调。"""
     needed_scope = required_source_scope(body.source_kind)
     if not scope_granted(principal.scopes, needed_scope):
         raise PermissionDeniedError(
             f"缺少执行该单图预标来源所需的 {needed_scope} 权限"
         )
     job = checked_job(factory, principal, job_id)
-    owner_id = (
-        read_async_inference_service_id(request, task_type=job["task_type"])
-        if body.source_kind == "deployment"
-        else None
+    published_gateway = getattr(request.app.state, "published_inference_gateway", None)
+    runtime_service = getattr(request.app.state, "workflow_runtime_service", None)
+    if runtime_service is None and body.source_kind == "workflow-app":
+        runtime_service = build_workflow_runtime_service(request)
+    return AnnotationAssistService(factory, storage).quick_predict(
+        job,
+        sample_id,
+        body,
+        actor=principal.principal_id,
+        published_gateway=published_gateway,
+        workflow_runtime_service=runtime_service,
     )
-    workflow_owner_id = (
-        getattr(request.app.state, "workflow_auto_annotation_service_id", None)
-        or getattr(request.app.state, "async_inference_service_id", None)
-        if body.source_kind == "workflow-app"
-        else None
-    )
-    with ProjectMutationAdmissionService(factory).operation(
-        project_id=job["project_id"],
-        mutation_kind="annotation-auto-label",
-        resource_id=job_id,
-    ):
-        return AnnotationAssistService(factory, storage).quick_predict(
-            job,
-            sample_id,
-            body,
-            actor=principal.principal_id,
-            owner_id=owner_id,
-            grant=grant(principal),
-            workflow_owner_id=workflow_owner_id,
-        )

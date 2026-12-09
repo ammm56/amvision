@@ -1,7 +1,16 @@
 """标注作业、独立样本、不可变版本和操作记录。"""
 
-from sqlalchemy import BigInteger, ForeignKey, Index, Integer, JSON, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
+
 from backend.service.infrastructure.persistence.base import Base
 
 
@@ -58,7 +67,7 @@ class AnnotationSampleRecord(Base):
     draft: Mapped[dict] = mapped_column(JSON)
     revision: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(32), default="unannotated")
-    review: Mapped[dict] = mapped_column(JSON, default=dict)
+    annotation_source: Mapped[str] = mapped_column(String(16), default="none")
 
 
 class AnnotationVersionRecord(Base):
@@ -178,6 +187,8 @@ class AutoAnnotationApplicationRecord(Base):
     object_ids: Mapped[list] = mapped_column(JSON, default=list)
     before_revision: Mapped[int] = mapped_column(Integer)
     after_revision: Mapped[int] = mapped_column(Integer)
+    before_draft: Mapped[dict | None] = mapped_column(JSON, default=None)
+    before_status: Mapped[str] = mapped_column(String(32), default="unannotated")
     reverted_by_application_id: Mapped[str | None] = mapped_column(String(128))
     actor: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[str] = mapped_column(String(64))

@@ -1,11 +1,12 @@
 """Phase 6 测试：编辑器内嵌 AI 候选、单图预标与单次无状态交互式辅助。"""
 
 import base64
+import json
 from contextlib import ExitStack
 from io import BytesIO
-import json
 from zipfile import ZipFile
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
@@ -666,11 +667,34 @@ def test_phase6_sample_candidates_and_quick_predict(tmp_path):
         created_by="test",
     )
     with factory.create_session() as session:
-        state = session.get(
-            DeploymentRuntimeStateRecord, (dep.deployment_instance_id, "async")
-        )
-        state.desired_state = state.observed_state = "running"
+        for mode_name in ("async", "sync"):
+            state = session.get(
+                DeploymentRuntimeStateRecord, (dep.deployment_instance_id, mode_name)
+            )
+            state.desired_state = state.observed_state = "running"
         session.commit()
+
+    class _StubQuickPublishedGateway:
+        """同步推理网关桩，模拟已启动部署的即时预标返回。"""
+
+        def infer(self, req):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(
+                image_width=32,
+                image_height=32,
+                top_category=None,
+                instances=[],
+                detections=[
+                    {
+                        "bbox_xyxy": [4.0, 6.0, 24.0, 24.0],
+                        "class_id": 0,
+                        "score": 0.87,
+                    }
+                ],
+            )
+
+    app.state.published_inference_gateway = _StubQuickPublishedGateway()
 
     def execute_inference(*, process_config, request, request_id):
         _ = (process_config, request_id)
@@ -765,7 +789,6 @@ def test_phase6_sample_candidates_and_quick_predict(tmp_path):
             f"/api/v1/annotations/jobs/{job_id}/samples/{sample['id']}/quick-predict",
             headers=headers,
             json={
-                "request_id": "quick-1",
                 "source_kind": "deployment",
                 "deployment_instance_id": dep.deployment_instance_id,
                 "source_revision": src["revision"],
@@ -775,48 +798,17 @@ def test_phase6_sample_candidates_and_quick_predict(tmp_path):
                 "score_threshold": 0.3,
             },
         )
-        assert quick.status_code == 202
-        work()
+        assert quick.status_code == 200, quick.text
+        payload = quick.json()
+        assert payload["sample_id"] == sample["id"]
+        assert len(payload["objects"]) == 1
+        assert payload["objects"][0]["bbox"] == [4.0, 6.0, 20.0, 18.0]
+        assert payload["scores"][0] == pytest.approx(0.87)
 
-        cand_res = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/samples/{sample['id']}/candidates",
-            headers=headers,
-        )
-        assert cand_res.status_code == 200
-        groups = cand_res.json()["groups"]
-        assert len(groups) == 1
-        assert groups[0]["stale"] is False
-        assert groups[0]["pending_count"] == 1
-        assert groups[0]["candidates"][0]["state"] == "pending"
-
-        # 人工修改草稿后，未应用的候选应立即显示为 stale
-        save_res = client.put(
-            f"/api/v1/annotations/jobs/{job_id}/samples/{sample['id']}/draft",
-            headers=headers,
-            json={
-                "expected_revision": sample["revision"],
-                "expected_rules_revision": 1,
-                "draft": {
-                    "disposition": "normal",
-                    "reason": "",
-                    "objects": [
-                        {
-                            "id": "manual-1",
-                            "category_id": 0,
-                            "bbox": [2, 2, 10, 10],
-                            "polygons": [],
-                            "rle": None,
-                            "keypoints": [],
-                            "rotation": 0,
-                        }
-                    ],
-                },
-            },
-        )
-        assert save_res.status_code == 200
-        stale_res = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/samples/{sample['id']}/candidates",
+        # 单图即时预测仅返回结果，不擅自修改样本草稿或递增修订
+        current_sample = client.get(
+            f"/api/v1/annotations/jobs/{job_id}/samples/{sample['id']}",
             headers=headers,
         ).json()
-        assert stale_res["groups"][0]["stale"] is True
-        assert stale_res["groups"][0]["candidates"][0]["state"] == "stale"
+        assert current_sample["revision"] == sample["revision"]
+        assert current_sample["draft"]["objects"] == []

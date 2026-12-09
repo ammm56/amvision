@@ -1,9 +1,11 @@
 """草稿保留、精确规则失效和批量复核的事务验证。"""
 
 from copy import deepcopy
+
 import pytest
+
 from backend.contracts.annotations import (
-    BatchReview,
+    BatchSampleActionRequest,
     Draft,
     Rules,
     SaveDraft,
@@ -17,9 +19,9 @@ from backend.service.application.errors import (
 )
 from backend.service.infrastructure.db.session import DatabaseSettings, SessionFactory
 from backend.service.infrastructure.persistence.annotation_orm import (
+    AnnotationEventRecord,
     AnnotationJobRecord,
     AnnotationSampleRecord,
-    AnnotationEventRecord,
     AutoAnnotationRunRecord,
     AutoAnnotationSampleRecord,
 )
@@ -90,8 +92,8 @@ def workspace(tmp_path):
                     source={},
                     draft=draft.model_dump(mode="json"),
                     revision=2,
-                    status="approved",
-                    review={"actor": "reviewer", "revision": 1, "rules_revision": 1},
+                    status="annotated",
+                    annotation_source="manual",
                 )
             )
     try:
@@ -100,8 +102,8 @@ def workspace(tmp_path):
         factory.engine.dispose()
 
 
-def test_skip_and_resume_keep_objects_but_invalidate_review(workspace):
-    """跳过保留内容并排除复核；恢复不会重新继承审核通过。"""
+def test_skip_and_resume_keep_objects(workspace):
+    """跳过保留既有标注对象；恢复直接回到已标注状态。"""
     service, factory, _ = workspace
     with annotation_transaction(factory) as repo:
         sample = repo.sample("job", "0")
@@ -115,16 +117,7 @@ def test_skip_and_resume_keep_objects_but_invalidate_review(workspace):
         "editor",
     )
     assert result["draft"]["objects"] == sample["draft"]["objects"]
-    assert result["status"] == "skipped" and not result["review"]
-    batch = BatchReview(
-        request_id="skip-submit",
-        expected_rules_revision=1,
-        action="submit",
-        samples=[{"sample_id": "0", "expected_revision": 3}],
-    )
-    assert service.batch_review("job", batch, "editor", preview=True)["eligible"] == 0
-    with pytest.raises(ResourceConflictError):
-        service.batch_review("job", batch, "editor")
+    assert result["status"] == "skipped"
     resumed = service.save(
         "job",
         "0",
@@ -135,7 +128,8 @@ def test_skip_and_resume_keep_objects_but_invalidate_review(workspace):
         ),
         "editor",
     )
-    assert resumed["status"] == "draft" and not resumed["review"]
+    assert resumed["status"] == "annotated"
+    assert resumed["annotation_source"] == "manual"
     assert resumed["draft"]["objects"] == sample["draft"]["objects"]
 
 
@@ -155,17 +149,19 @@ def test_semantic_rules_only_invalidate_affected_samples(workspace):
         service.rules("job", body, "editor", can_manage=False)
     service.rules("job", body, "manager")
     with annotation_transaction(factory) as repo:
-        assert repo.sample("job", "0")["status"] == "draft"
-        assert repo.sample("job", "2")["status"] == "draft"
+        s0 = repo.sample("job", "0")
+        s2 = repo.sample("job", "2")
+        assert s0["status"] == "annotated" and s0["revision"] == 3
+        assert s2["status"] == "annotated" and s2["revision"] == 3
         untouched = repo.sample("job", "1")
-        assert untouched["status"] == "approved" and untouched["revision"] == 2
-        assert untouched["review"]["rules_revision"] == 1
+        assert untouched["status"] == "annotated" and untouched["revision"] == 2
+        assert untouched["annotation_source"] == "manual"
     assert service.get("job")["rules_revision"] == 2
     assert service.rules("job", body, "manager")["revision"] == 2
 
 
-def test_color_and_order_preserve_review_and_rules_revision(workspace):
-    """展示颜色和顺序可由写权限调整，不制造新的审核依据。"""
+def test_color_and_order_preserve_annotation_source_and_rules_revision(workspace):
+    """展示颜色和顺序可由写权限调整，不重算规则版本也不重置样本状态。"""
     service, factory, rules = workspace
     modified = deepcopy(rules)
     modified.categories.reverse()
@@ -181,44 +177,47 @@ def test_color_and_order_preserve_review_and_rules_revision(workspace):
     assert service.get("job")["rules_revision"] == 1
     with annotation_transaction(factory) as repo:
         assert all(
-            s["status"] == "approved" and s["revision"] == 2
+            s["status"] == "annotated" and s["revision"] == 2
             for s in repo.samples("job")["items"]
         )
 
 
-def test_batch_submit_return_atomic_conflict_and_idempotency(workspace):
-    """批量提交和退回绑定每图修订；失败整批回滚，重放不重复审核。"""
+def test_batch_skip_and_clear_atomic_conflict_and_idempotency(workspace):
+    """批量跳过与清空绑定规则修订；规则冲突整体拦截，重放保持幂等。"""
     service, factory, _ = workspace
     with annotation_transaction(factory) as repo:
         for sample in repo.samples("job")["items"][:2]:
-            repo.update_sample("job", sample["id"], 2, status="draft", review={})
-    body = BatchReview(
-        request_id="submit",
+            repo.update_sample("job", sample["id"], 2, status="unannotated", annotation_source="none")
+    body = BatchSampleActionRequest(
+        request_id="skip-batch",
         expected_rules_revision=1,
-        action="submit",
-        samples=[{"sample_id": str(i), "expected_revision": 3} for i in range(2)],
+        action="skip",
+        reason="遮挡",
+        sample_ids=["0", "1"],
     )
-    assert service.batch_review("job", body, "editor")["eligible"] == 2
-    assert service.batch_review("job", body, "editor")["eligible"] == 2
-    returned = BatchReview(
-        request_id="return",
-        expected_rules_revision=1,
-        action="return",
-        reason="边界不完整",
-        samples=[
-            {"sample_id": "0", "expected_revision": 4},
-            {"sample_id": "1", "expected_revision": 3},
-        ],
+    res = service.batch_sample_action("job", body, "editor")
+    assert res["updated_count"] == 2
+    assert service.batch_sample_action("job", body, "editor") == res
+    stale_clear = BatchSampleActionRequest(
+        request_id="clear-batch-stale",
+        expected_rules_revision=99,
+        action="clear",
+        sample_ids=["0", "1"],
     )
     with pytest.raises(ResourceConflictError):
-        service.batch_review("job", returned, "reviewer")
+        service.batch_sample_action("job", stale_clear, "editor")
     with annotation_transaction(factory) as repo:
-        assert repo.sample("job", "0")["status"] == "pending_review"
-    returned.samples[1].expected_revision = 4
-    service.batch_review("job", returned, "reviewer")
+        assert repo.sample("job", "0")["status"] == "skipped"
+    clear = BatchSampleActionRequest(
+        request_id="clear-batch",
+        expected_rules_revision=1,
+        action="clear",
+        sample_ids=["0", "1"],
+    )
+    assert service.batch_sample_action("job", clear, "editor")["updated_count"] == 2
     with annotation_transaction(factory) as repo:
         assert all(
-            s["status"] == "returned" and s["review"]["reason"] == "边界不完整"
+            s["status"] == "unannotated" and s["draft"]["objects"] == []
             for s in repo.samples("job")["items"][:2]
         )
 

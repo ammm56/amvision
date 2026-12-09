@@ -5,7 +5,11 @@ from sqlalchemy import func, select
 from backend.service.application.errors import ResourceNotFoundError
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationSampleRecord as Sample,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationRunRecord as Run,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationSampleRecord as Result,
 )
 from backend.service.infrastructure.persistence.task_orm import TaskRecordEntity as Task
@@ -58,7 +62,7 @@ class AutoAnnotationRepository:
         )
 
     def scope(self, job_id, *, selected, unannotated_only, limit):
-        """读取轻量固定输入；显式范围内的样本仍必须符合处理规则。"""
+        """读取轻量固定输入；仅未标注或允许覆盖全部非跳过样本。"""
         query = select(
             Sample.id, Sample.ordinal, Sample.image_digest, Sample.revision
         ).where(Sample.job_id == job_id)
@@ -67,8 +71,7 @@ class AutoAnnotationRepository:
         if unannotated_only:
             query = query.where(Sample.status == "unannotated")
         else:
-            query = query.where(Sample.status.in_(("unannotated", "draft", "returned")))
-            query = query.where(Sample.draft["disposition"].as_string() == "normal")
+            query = query.where(Sample.status != "skipped")
         return self.session.execute(query.order_by(Sample.ordinal).limit(limit)).all()
 
     def result(self, run, sample_id):
@@ -96,46 +99,25 @@ class AutoAnnotationRepository:
         )
 
     def candidate_summary(self, run, *, stale_job_rules: bool = False):
-        """汇总零候选样本数与待审/已接受/已拒绝/已失效候选数量。"""
+        """汇总零结果样本数、已写入对象总数及撤销状态。"""
         zero_candidates = 0
-        candidate_counts = {
-            "total": 0,
-            "pending": 0,
-            "accepted": 0,
-            "rejected": 0,
-            "stale": 0,
-        }
+        applied_objects = 0
+        applied_samples = 0
         rows = self.results(run.id)
         if not rows:
-            return zero_candidates, candidate_counts
-        sample_rows = {
-            row.id: row
-            for row in self.session.scalars(
-                select(Sample).where(
-                    Sample.job_id == run.job_id,
-                    Sample.id.in_([item.sample_id for item in rows]),
-                )
-            )
-        }
+            return zero_candidates, {
+                "applied_samples": 0,
+                "applied_objects": 0,
+            }
         for row in rows:
             origin = self.candidate_result(run, row)
             items = origin.candidates or []
             if row.state == "succeeded" and not items:
                 zero_candidates += 1
-            sample = sample_rows.get(row.sample_id)
-            expected_rev = (
-                origin.applied_revision
-                if origin.applied_revision is not None
-                else origin.draft_revision
-            )
-            stale = stale_job_rules or (
-                sample is None
-                or sample.image_digest != origin.image_digest
-                or sample.revision != expected_rev
-            )
-            for item in items:
-                candidate_counts["total"] += 1
-                state = "stale" if (stale and item.get("state") == "pending") else item.get("state", "pending")
-                if state in candidate_counts:
-                    candidate_counts[state] += 1
-        return zero_candidates, candidate_counts
+            if row.applied_revision is not None:
+                applied_samples += 1
+                applied_objects += len(items)
+        return zero_candidates, {
+            "applied_samples": applied_samples,
+            "applied_objects": applied_objects,
+        }

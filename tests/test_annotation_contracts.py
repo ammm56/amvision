@@ -2,15 +2,17 @@
 
 import importlib.util
 from pathlib import Path
+
 import pytest
-from pydantic import ValidationError
-from sqlalchemy import create_engine, inspect
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from backend.contracts.annotations import Draft, Rules, CreateJob
-from backend.service.domain.annotations import validate_draft
-from backend.service.application.errors import InvalidRequestError
+from pydantic import ValidationError
+from sqlalchemy import create_engine, inspect
+
+from backend.contracts.annotations import CreateJob, Draft, Rules
 from backend.service.application.auth.permissions import validate_page_access
+from backend.service.application.errors import InvalidRequestError
+from backend.service.domain.annotations import validate_draft
 
 RULES = Rules(categories=[{"id": 0, "name": "bolt"}])
 
@@ -39,11 +41,10 @@ RULES = Rules(categories=[{"id": 0, "name": "bolt"}])
             },
             "segmentation",
         ),
-        ({"disposition": "skipped"}, "detection"),
     ],
 )
 def test_invalid_geometry_and_disposition(draft, kind):
-    """非法几何、未知类别、错误像素数和无原因跳过不能持久化。"""
+    """非法几何、未知类别和错误像素数不能持久化。"""
     with pytest.raises(InvalidRequestError):
         validate_draft(Draft.model_validate(draft), kind, RULES, 100, 80)
 

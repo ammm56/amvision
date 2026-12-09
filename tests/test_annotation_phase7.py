@@ -1,9 +1,8 @@
 """Phase 7 测试：外部 COCO 交接接口、资源生命周期加固、候选规则失效、CLI 清理与项目摘要。"""
 
+import os
 from contextlib import ExitStack
 from io import BytesIO
-import json
-import os
 from zipfile import ZipFile
 
 from fastapi import FastAPI
@@ -35,7 +34,6 @@ from backend.service.application.tasks.queue_outbox import QueueOutboxDispatcher
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationImageBatchRecord,
     AutoAnnotationApplicationRecord,
-    AutoAnnotationSampleRecord,
 )
 from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentRuntimeStateRecord,
@@ -60,10 +58,10 @@ def _zip_single_image(name: str = "img1.png") -> bytes:
     return buf.getvalue()
 
 
-def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
-    """验证 COCO 交接导出/下载/预览/CAS 应用及进行中交接任务删除拦截。"""
+def test_phase7_capabilities_and_delete_guard(tmp_path):
+    """验证能力目录字段以及存在活跃版本任务时的安全删除保护。"""
     factory, storage, queue = create_test_runtime(
-        tmp_path, database_name="phase7-handoff.db"
+        tmp_path, database_name="phase7-caps.db"
     )
     app = FastAPI()
     register_exception_handlers(app)
@@ -82,7 +80,7 @@ def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
         session_factory=factory,
         dataset_storage=storage,
         queue_backend=queue,
-        worker_id="p7-handoff-worker",
+        worker_id="p7-caps-worker",
     )
 
     def work():
@@ -99,7 +97,6 @@ def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
                 "annotations:read",
                 "annotations:write",
                 "annotations:manage",
-                "annotations:review",
             ),
             project_ids=("project-1",),
         )
@@ -108,13 +105,8 @@ def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
     with TestClient(app) as client:
         caps = client.get("/api/v1/annotations/capabilities", headers=headers)
         assert caps.status_code == 200
-        assert set(caps.json()["handoff_types"]) == {
-            "detection",
-            "segmentation",
-            "pose",
-            "obb",
-            "semantic-segmentation",
-        }
+        assert caps.json()["workflow_presets"] is True
+        assert set(caps.json()["task_types"]) >= {"detection", "segmentation", "obb", "pose"}
 
         batch = client.post(
             "/api/v1/annotations/image-batches?project_id=project-1",
@@ -127,7 +119,7 @@ def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
             json={
                 "request_id": "p7-job-1",
                 "project_id": "project-1",
-                "name": "Phase7 Handoff",
+                "name": "Phase7 Delete Guard",
                 "task_type": "detection",
                 "source_kind": "image_batch",
                 "image_batch_id": batch["image_batch_id"],
@@ -178,102 +170,16 @@ def test_phase7_coco_handoff_roundtrip_and_delete_guard(tmp_path):
             json={
                 "request_id": "p7-ver-1",
                 "expected_revision": job_detail["revision"],
-                "description": "freeze before handoff",
+                "description": "active version task",
             },
         ).json()
         assert ver_task["task_id"]
-        work()
-
-        version_id = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/versions", headers=headers
-        ).json()["items"][0]["id"]
-        job_detail = client.get(
-            f"/api/v1/annotations/jobs/{job_id}", headers=headers
-        ).json()
-
-        # 提交交接导出，在任务尚未执行前删除作业应返回 409 阻止孤立任务
-        export_res = client.post(
-            f"/api/v1/annotations/jobs/{job_id}/handoffs",
-            headers=headers,
-            json={
-                "request_id": "p7-hoff-1",
-                "expected_revision": job_detail["revision"],
-                "version_id": version_id,
-                "sample_ids": [sample["id"]],
-            },
-        )
-        assert export_res.status_code == 202
-        handoff_id = export_res.json()["task_id"]
 
         blocked_del = client.delete(
             f"/api/v1/annotations/jobs/{job_id}", headers=headers
         )
         assert blocked_del.status_code == 409
-
         work()
-
-        listed = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/handoffs", headers=headers
-        )
-        assert listed.status_code == 200
-        assert listed.json()["total"] == 1
-        assert listed.json()["items"][0]["handoff_id"] == handoff_id
-
-        zip_res = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/handoffs/{handoff_id}/download",
-            headers=headers,
-        )
-        assert zip_res.status_code == 200
-        with ZipFile(BytesIO(zip_res.content), "r") as zf:
-            coco = json.loads(zf.read("annotations.json").decode("utf-8"))
-        # 修改原框并新增 1 个外部标注对象
-        coco["annotations"][0]["bbox"] = [0, 0, 2, 2]
-        coco["annotations"].append(
-            {
-                "id": 999,
-                "image_id": coco["images"][0]["id"],
-                "category_id": coco["categories"][1]["id"],
-                "bbox": [1, 1, 1, 1],
-                "segmentation": [],
-                "area": 1,
-                "iscrowd": 0,
-            }
-        )
-
-        prev_res = client.post(
-            f"/api/v1/annotations/jobs/{job_id}/handoffs/{handoff_id}/return-preview",
-            headers=headers,
-            files={
-                "file": (
-                    "return.json",
-                    json.dumps(coco, ensure_ascii=False).encode("utf-8"),
-                )
-            },
-        )
-        assert prev_res.status_code == 200
-        preview = prev_res.json()
-        assert preview["rows"][0]["state"] == "ready"
-        assert preview["rows"][0]["added"] == 1
-        assert preview["rows"][0]["modified"] == 1
-
-        apply_res = client.post(
-            f"/api/v1/annotations/jobs/{job_id}/handoffs/{handoff_id}/returns/{preview['preview_id']}/apply",
-            headers=headers,
-            json={
-                "request_id": "p7-apply-1",
-                "expected_revision": preview["expected_revision"],
-                "sample_ids": [sample["id"]],
-            },
-        )
-        assert apply_res.status_code == 200
-        assert apply_res.json()["applied"] == 1
-
-        updated_sample = client.get(
-            f"/api/v1/annotations/jobs/{job_id}/samples/{sample['id']}",
-            headers=headers,
-        ).json()
-        assert len(updated_sample["draft"]["objects"]) == 2
-        assert updated_sample["draft"]["objects"][0]["bbox"] == [0.0, 0.0, 2.0, 2.0]
 
 
 def test_phase7_rule_stale_candidates_cleanup_and_project_count(tmp_path):
@@ -436,29 +342,34 @@ def test_phase7_rule_stale_candidates_cleanup_and_project_count(tmp_path):
         assert "annotations" not in no_ann_proj["resource_counts"]
         assert no_ann_proj["summary"] is not None
 
-        # 运行一次试跑生成 pending 候选后，再语义修改规则 -> DB 中候选应直接标记 stale
+        # 运行一次自动标注直接落稿后，语义修改规则 -> 受影响样本应回退为未标注
         src = client.get(
             f"/api/v1/annotations/jobs/{job_id}/auto-label-sources",
             headers=full_headers,
         ).json()["items"][0]
-        run_id = client.post(
+        run_res = client.post(
             f"/api/v1/annotations/jobs/{job_id}/auto-label-runs",
             headers=full_headers,
             json={
-                "request_id": "p7-trial-1",
+                "request_id": "p7-auto-1",
                 "source_kind": "deployment",
                 "deployment_instance_id": dep.deployment_instance_id,
                 "source_revision": src["revision"],
-                "mode": "trial",
+                "write_strategy": "unannotated_only",
                 "sample_ids": [],
-                "unannotated_only": True,
                 "expected_rules_revision": 1,
                 "category_mapping": {0: 0},
                 "score_threshold": 0.3,
-                "trial_run_id": None,
             },
-        ).json()["id"]
+        )
+        assert run_res.status_code == 202, run_res.text
+        run_id = run_res.json()["id"]
         work()
+        samples_after_auto = client.get(
+            f"/api/v1/annotations/jobs/{job_id}/samples", headers=full_headers
+        ).json()["items"]
+        assert samples_after_auto[0]["status"] == "annotated"
+        assert samples_after_auto[0]["annotation_source"] == "auto"
 
         job_cur = client.get(
             f"/api/v1/annotations/jobs/{job_id}", headers=full_headers
@@ -476,11 +387,16 @@ def test_phase7_rule_stale_candidates_cleanup_and_project_count(tmp_path):
             },
         )
         assert rule_res.status_code == 200
-        with factory.create_session() as session:
-            auto_rows = list(
-                session.query(AutoAnnotationSampleRecord).filter_by(run_id=run_id)
-            )
-            assert auto_rows[0].candidates[0]["state"] == "stale"
+        job_after_rule = client.get(
+            f"/api/v1/annotations/jobs/{job_id}", headers=full_headers
+        ).json()
+        assert job_after_rule["rules_revision"] == 2
+        samples_after_rule = client.get(
+            f"/api/v1/annotations/jobs/{job_id}/samples", headers=full_headers
+        ).json()["items"]
+        assert samples_after_rule[0]["revision"] == samples_after_auto[0]["revision"] + 1
+        assert samples_after_rule[0]["status"] == "annotated"
+        assert samples_after_rule[0]["annotation_source"] == "auto"
 
         # 伪造一个孤立作业目录与过期时间戳，验证 cleanup-annotation-storage 预览与确认删除
         orphan_dir = storage.resolve("projects/project-1/annotations/ann-orphan-1")

@@ -11,7 +11,6 @@ from PIL import Image
 from backend.contracts.annotations import (
     CreateJob,
     Draft,
-    Review,
     Rules,
     SaveDraft,
     UpdateRules,
@@ -149,18 +148,7 @@ def test_anomaly_frozen_publication_reopen_and_selective_review_invalidation(tmp
                     ),
                     "editor",
                 )
-                for action in ("submit", "approve"):
-                    saved = service.review(
-                        job,
-                        sample["id"],
-                        Review(
-                            expected_revision=saved["revision"],
-                            expected_rules_revision=1,
-                            action=action,
-                        ),
-                        "editor",
-                    )
-                assert saved["status"] == "approved"
+                assert saved["status"] == "annotated"
 
             frozen = operation(job, "version")["version_id"]
             revised_rules = UpdateRules(
@@ -176,8 +164,8 @@ def test_anomaly_frozen_publication_reopen_and_selective_review_invalidation(tmp
             )
             service.rules(job, revised_rules, "editor")
             assert [sample["status"] for sample in record_samples(job)] == [
-                "approved",
-                "draft",
+                "annotated",
+                "annotated",
             ]
 
             published = operation(
@@ -185,7 +173,7 @@ def test_anomaly_frozen_publication_reopen_and_selective_review_invalidation(tmp
                 "publish",
                 version_id=frozen,
                 dataset_id="anomaly-published",
-                mode="approved",
+                mode="annotated",
                 train_ratio=1,
             )
             with service.jobs.unit() as unit:
@@ -227,7 +215,7 @@ def test_anomaly_frozen_publication_reopen_and_selective_review_invalidation(tmp
             )
             run(copied["task_id"])
             reopened = record_samples(copied["job_id"])
-            assert [sample["status"] for sample in reopened] == ["draft", "draft"]
+            assert [sample["status"] for sample in reopened] == ["annotated", "annotated"]
             assert [sample["draft"]["is_anomalous"] for sample in reopened] == [
                 False,
                 True,

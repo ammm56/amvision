@@ -29,13 +29,13 @@ from backend.service.domain.deployments.deployment_runtime_configuration import 
 )
 from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentInstanceRecord as Deployment,
+)
+from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentRuntimeStateRecord as Runtime,
 )
 from backend.service.infrastructure.persistence.model_orm import (
     ModelRecord,
-    ModelVersionRecord,
 )
-
 
 DEPLOYMENT_TASK_TYPES = {"classification", "detection", "segmentation", "obb", "pose"}
 
@@ -51,25 +51,18 @@ class AutoAnnotationDeployments:
         )
 
     def sources(self, job, offset, limit):
-        """只查询本项目的匹配任务类型及训练版本。"""
+        """查询本项目内所有匹配任务类型的活跃模型部署，运行中实例优先排列。"""
         if job["task_type"] not in DEPLOYMENT_TASK_TYPES:
             return []
         query = (
             select(Deployment.deployment_instance_id)
             .join(ModelRecord, ModelRecord.model_id == Deployment.model_id)
-            .join(
-                ModelVersionRecord,
-                ModelVersionRecord.model_version_id == Deployment.model_version_id,
-            )
             .where(
                 Deployment.project_id == job["project_id"],
                 ModelRecord.task_type == job["task_type"],
-                ModelVersionRecord.source_kind == "training-output",
                 Deployment.status == "active",
             )
             .order_by(Deployment.display_name, Deployment.deployment_instance_id)
-            .offset(offset)
-            .limit(limit)
         )
         with self.factory.create_session() as session:
             ids = list(session.scalars(query))
@@ -80,10 +73,17 @@ class AutoAnnotationDeployments:
             except ServiceError:
                 continue
             result.append(source)
-        return result
+        result.sort(
+            key=lambda item: (
+                0 if item.get("ready") else 1,
+                str(item.get("name") or ""),
+                str(item.get("deployment_instance_id") or ""),
+            )
+        )
+        return result[offset : offset + limit]
 
     def resolve(self, job, deployment_id):
-        """返回公开版本摘要和单次内部执行配置。"""
+        """返回公开版本摘要和单次内部执行配置，同步或异步通道运行中均视为就绪。"""
         deployment, process = self.service.resolve_visible_process_context(
             deployment_id, visible_project_ids=(job["project_id"],)
         )
@@ -92,14 +92,34 @@ class AutoAnnotationDeployments:
             deployment.status != "active"
             or target.task_type != job["task_type"]
             or target.task_type not in DEPLOYMENT_TASK_TYPES
-            or target.source_kind != "training-output"
         ):
             raise InvalidRequestError("当前部署与标注作业类型不兼容")
         with self.factory.create_session() as session:
-            state = session.get(Runtime, (deployment_id, "async"))
-            ready = bool(
-                state and state.desired_state == state.observed_state == "running"
+            async_state = session.get(Runtime, (deployment_id, "async"))
+            sync_state = session.get(Runtime, (deployment_id, "sync"))
+            async_running = bool(
+                async_state
+                and async_state.desired_state == async_state.observed_state == "running"
             )
+            sync_running = bool(
+                sync_state
+                and sync_state.desired_state == sync_state.observed_state == "running"
+            )
+        has_labels = bool(target.labels)
+        available_modes = [
+            mode
+            for mode, is_running in (("sync", sync_running), ("async", async_running))
+            if is_running
+        ]
+        ready = (async_running or sync_running) and has_labels
+        if async_running or sync_running:
+            runtime_state = "running"
+        elif sync_state and sync_state.observed_state != "stopped":
+            runtime_state = sync_state.observed_state
+        elif async_state:
+            runtime_state = async_state.observed_state
+        else:
+            runtime_state = "stopped"
         return {
             "kind": "deployment",
             "deployment_instance_id": deployment_id,
@@ -110,8 +130,11 @@ class AutoAnnotationDeployments:
             "device": target.device_name,
             "backend": target.runtime_backend,
             "labels": list(target.labels),
-            "ready": ready and bool(target.labels),
-            "runtime_state": state.observed_state if state else "stopped",
+            "ready": ready,
+            "sync_ready": sync_running and has_labels,
+            "async_ready": async_running and has_labels,
+            "available_modes": available_modes,
+            "runtime_state": runtime_state,
             "revision": digest(
                 {
                     "target": serialize_runtime_target_snapshot(target),
@@ -123,12 +146,12 @@ class AutoAnnotationDeployments:
         }, process
 
     def verify(self, job, source):
-        """拒绝已修改版本，并确保异步部署仍由原服务管理。"""
+        """拒绝已修改版本，并确保部署的同步或异步推理通道处于运行状态。"""
         current, process = self.resolve(job, source["deployment_instance_id"])
         if current["revision"] != source["revision"]:
             raise ResourceConflictError("模型部署版本或运行配置已变化")
         if not current["ready"]:
-            raise ResourceConflictError("模型部署异步通道已停止或不可用")
+            raise ResourceConflictError("模型部署已停止或不可用，请先启动同步或异步推理通道")
         return process
 
     @staticmethod
@@ -260,6 +283,19 @@ def _extract_keypoints(
     return points
 
 
+def published_result_to_raw(result) -> dict[str, object]:
+    """将 PublishedInferenceResult 转换为 normalize_candidates 消费的标准字典。"""
+    if isinstance(result, dict):
+        return result
+    return {
+        "image_width": getattr(result, "image_width", 0),
+        "image_height": getattr(result, "image_height", 0),
+        "detections": list(getattr(result, "detections", ()) or ()),
+        "top_category": getattr(result, "top_category", None),
+        "instances": list(getattr(result, "instances", ()) or ()),
+    }
+
+
 def normalize_candidates(result, *, run_id, sample, config, job):
     """保留模型类别与分数，按任务契约校验原图几何。"""
     if not isinstance(result, dict) or (
@@ -301,7 +337,9 @@ def normalize_candidates(result, *, run_id, sample, config, job):
         ):
             raise InvalidRequestError("模型分数无效")
         category_id = mapping[str(model_category)]
-        if category_id is None or score < config["score_threshold"]:
+        raw_thresh = config.get("score_threshold")
+        thresh = 0.0 if raw_thresh is None else float(raw_thresh)
+        if category_id is None or score < thresh:
             continue
 
         bbox = None

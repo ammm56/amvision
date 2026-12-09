@@ -1,8 +1,8 @@
 """本地 Workflow 应用自动标注的权限、契约、掩膜持久化与重试边界回归。"""
 
+import json
 from contextlib import ExitStack
 from io import BytesIO
-import json
 from zipfile import ZipFile
 
 from fastapi import FastAPI
@@ -404,15 +404,15 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
         stopped_src = source_map["wf-rt-stopped"]
 
         # 未启动应用必须明确拒绝，不得自动唤醒。
-        stopped_req = client.post(
+        stopped_err = client.post(
             job_path + "/auto-label-runs",
             headers=runner,
             json={
                 "source_kind": "workflow-app",
-                "request_id": "wf-stopped-trial",
+                "request_id": "wf-stopped-run",
                 "workflow_runtime_id": stopped_src["workflow_runtime_id"],
                 "source_revision": stopped_src["revision"],
-                "mode": "trial",
+                "write_strategy": "unannotated_only",
                 "sample_ids": [samples[0]["id"]],
                 "image_input": "image",
                 "text_inputs": {"prompts": "metal bolt"},
@@ -422,13 +422,14 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
                 "expected_rules_revision": 1,
             },
         )
-        assert stopped_req.status_code == 409
+        assert stopped_err.status_code == 409
 
         # 无 workflows:read 权限不能发起 workflow-app 运行。
         base_payload = {
             "source_kind": "workflow-app",
             "workflow_runtime_id": ready_src["workflow_runtime_id"],
             "source_revision": ready_src["revision"],
+            "write_strategy": "unannotated_only",
             "image_input": "image",
             "text_inputs": {"prompts": "metal bolt"},
             "output_binding": "regions",
@@ -440,51 +441,39 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
         assert client.post(
             job_path + "/auto-label-runs",
             headers=model_only_runner,
-            json={**base_payload, "request_id": "wf-forbidden", "mode": "trial", "sample_ids": [samples[0]["id"]]},
+            json={**base_payload, "request_id": "wf-forbidden", "sample_ids": [samples[0]["id"]]},
         ).status_code == 403
 
-        # 试跑 1 张并校验 nullable score + 无损 RLE 掩膜保存。
-        trial_res = client.post(
+        # 单张批量运行：直接将无损 RLE 掩膜写入样本草稿（annotation_source="auto"）。
+        single_res = client.post(
             job_path + "/auto-label-runs",
             headers=runner,
-            json={**base_payload, "request_id": "wf-trial-1", "mode": "trial", "sample_ids": [samples[0]["id"]]},
+            json={**base_payload, "request_id": "wf-single-1", "sample_ids": [samples[0]["id"]]},
         )
-        assert trial_res.status_code == 202, trial_res.text
+        assert single_res.status_code == 202, single_res.text
         work()
-        trial_id = trial_res.json()["id"]
-        trial_detail = client.get(f"{job_path}/auto-label-runs/{trial_id}", headers=runner).json()
-        trial_rows = client.get(f"{job_path}/auto-label-runs/{trial_id}/samples", headers=runner).json()
-        assert trial_detail["state"] == "succeeded", (
-            f"run_err={trial_detail.get('error')} sample_err={trial_rows['items'][0].get('error')} code={trial_rows['items'][0].get('error_code')}"
-        )
-        assert trial_detail["score_threshold"] is None
+        single_id = single_res.json()["id"]
+        single_detail = client.get(f"{job_path}/auto-label-runs/{single_id}", headers=runner).json()
+        assert single_detail["state"] == "succeeded", single_detail
+        assert single_detail["score_threshold"] is None
+        assert single_detail["applied_samples"] == 1
 
-        # 批量执行剩余样本并通过 bulk-decision 转草稿。
+        # 批量执行剩余样本：直接落稿且无损保存 RLE + polygons。
         batch_res = client.post(
             job_path + "/auto-label-runs",
             headers=runner,
-            json={**base_payload, "request_id": "wf-batch-1", "mode": "batch", "sample_ids": [], "trial_run_id": trial_id},
+            json={**base_payload, "request_id": "wf-batch-1", "sample_ids": []},
         )
         assert batch_res.status_code == 202, batch_res.text
         work()
         batch_id = batch_res.json()["id"]
-        rows = client.get(f"{job_path}/auto-label-runs/{batch_id}/samples", headers=runner).json()["items"]
-        assert len(rows) == 2
-        cand = rows[0]["candidates"][0]
-        assert cand["score"] is None and cand["score_kind"] is None
-        assert cand["object"]["rle"] is not None
-        assert cand["object"]["polygons"]
-
-        bulk_res = client.post(
-            f"{job_path}/auto-label-runs/{batch_id}/bulk-decision",
-            headers=runner,
-            json={"request_id": "wf-bulk-accept", "action": "accept"},
-        )
-        assert bulk_res.status_code == 200
-        assert bulk_res.json()["succeeded_samples"] == 2
+        batch_detail = client.get(f"{job_path}/auto-label-runs/{batch_id}", headers=runner).json()
+        assert batch_detail["state"] == "succeeded", batch_detail
         saved_sample = client.get(f"{job_path}/samples/{samples[0]['id']}", headers=runner).json()
-        assert saved_sample["status"] == "draft"
+        assert saved_sample["status"] == "annotated"
+        assert saved_sample["annotation_source"] == "auto"
         assert saved_sample["draft"]["objects"][0]["rle"] is not None
+        assert saved_sample["draft"]["objects"][0]["polygons"]
 
         # 未映射类别必须明确报错为样本失败，不静默建类。
         unmapped_mode["active"] = True
@@ -506,7 +495,7 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
         bad_run = client.post(
             f"/api/v1/annotations/jobs/{bad_det_job}/auto-label-runs",
             headers=runner,
-            json={**base_payload, "request_id": "wf-unmapped-run", "mode": "trial", "sample_ids": [det_samples[0]["id"]]},
+            json={**base_payload, "request_id": "wf-unmapped-run", "sample_ids": [det_samples[0]["id"]]},
         )
         assert bad_run.status_code == 202
         work()
@@ -517,7 +506,9 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
         assert bad_detail["state"] == "failed"
 
         # 模拟运行版本代次变化后，重试旧运行必须被拒绝（409）。
-        from backend.service.infrastructure.persistence.workflow_runtime_orm import WorkflowAppRuntimeRecord
+        from backend.service.infrastructure.persistence.workflow_runtime_orm import (
+            WorkflowAppRuntimeRecord,
+        )
 
         with factory.create_session() as session:
             record = session.get(WorkflowAppRuntimeRecord, "wf-rt-ready")

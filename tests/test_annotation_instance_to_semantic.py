@@ -5,14 +5,17 @@ from __future__ import annotations
 from io import BytesIO
 from zipfile import ZipFile
 
+import numpy as np
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-import numpy as np
 from PIL import Image
 
 from backend.service.api.error_handlers import register_exception_handlers
 from backend.service.api.rest.v1.routes.annotations import router as annotations_router
-from backend.service.application.annotation_semantic_masks import inspect_mask, read_mask
+from backend.service.application.annotation_semantic_masks import (
+    inspect_mask,
+    read_mask,
+)
 from backend.service.application.project_bootstrap import (
     LocalProjectBootstrapService,
     ProjectBootstrapRequest,
@@ -151,36 +154,9 @@ def test_convert_instance_to_semantic_priority_and_independent_copy(tmp_path):
         },
     )
     assert save0.status_code == 200
-    s0_v1 = save0.json()
 
-    # 提交并审核通过 sample-0；sample-1 保持 unannotated
-    assert (
-        client.post(
-            f"/api/v1/annotations/jobs/{src_job_id}/samples/{s0['id']}/review",
-            headers=headers,
-            json={
-                "expected_revision": s0_v1["revision"],
-                "expected_rules_revision": src_job["rules_revision"],
-                "action": "submit",
-            },
-        ).status_code
-        == 200
-    )
-    s0_pending = client.get(f"/api/v1/annotations/jobs/{src_job_id}/samples/{s0['id']}", headers=headers).json()
-    assert (
-        client.post(
-            f"/api/v1/annotations/jobs/{src_job_id}/samples/{s0['id']}/review",
-            headers=headers,
-            json={
-                "expected_revision": s0_pending["revision"],
-                "expected_rules_revision": src_job["rules_revision"],
-                "action": "approve",
-            },
-        ).status_code
-        == 200
-    )
-
-    # 先保存一个历史版本，验证按 version_id 转换与按 scope="approved" 转换
+    # sample-0 保持 annotated；sample-1 保持 unannotated
+    # 先保存一个历史版本，验证按 version_id 转换与按 scope="annotated" 转换
     src_job = client.get(f"/api/v1/annotations/jobs/{src_job_id}", headers=headers).json()
     ver_res = client.post(
         f"/api/v1/annotations/jobs/{src_job_id}/versions",
@@ -201,7 +177,7 @@ def test_convert_instance_to_semantic_priority_and_independent_copy(tmp_path):
             "request_id": "conv-req-1",
             "name": "sem-derived",
             "source_version_id": version_id,
-            "scope": "approved",
+            "scope": "annotated",
             "category_priority": [2, 0],
             "expected_revision": src_job["revision"],
         },
@@ -217,7 +193,7 @@ def test_convert_instance_to_semantic_priority_and_independent_copy(tmp_path):
             "request_id": "conv-req-1",
             "name": "sem-derived",
             "source_version_id": version_id,
-            "scope": "approved",
+            "scope": "annotated",
             "category_priority": [2, 0],
             "expected_revision": src_job["revision"],
         },
@@ -232,13 +208,14 @@ def test_convert_instance_to_semantic_priority_and_independent_copy(tmp_path):
     assert target_job["state"] == "available", f"prep failed: {target_job.get('preparation')}"
     assert target_job["source"]["kind"] == "instance_segmentation_conversion"
 
-    # scope="approved" 仅包含 sample-0，且初始状态不得伪造 approved
+    # scope="annotated" 仅包含 sample-0
     target_samples = client.get(
         f"/api/v1/annotations/jobs/{target_job_id}/samples", headers=headers
     ).json()["items"]
     assert len(target_samples) == 1
     ts0 = target_samples[0]
-    assert ts0["status"] == "draft"
+    assert ts0["status"] == "annotated"
+    assert ts0["annotation_source"] == "manual"
     mask_meta = ts0["draft"]["semantic_mask"]
     assert mask_meta["encoding"] == "uint16le-gzip-v1"
     assert set(mask_meta["category_ids"]) == {0, 2}

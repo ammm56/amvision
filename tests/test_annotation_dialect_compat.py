@@ -9,6 +9,7 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from backend.maintenance.database_migrations import _build_alembic_config
+from backend.service.infrastructure.db.session import DatabaseSettings, SessionFactory
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationEventRecord,
     AnnotationImageBatchRecord,
@@ -21,7 +22,6 @@ from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationTemplateRecord,
 )
 from backend.service.settings import BackendServiceSettings
-from backend.service.infrastructure.db.session import DatabaseSettings, SessionFactory
 
 _ANNOTATION_TABLES = (
     AnnotationImageBatchRecord,
@@ -51,6 +51,7 @@ def test_annotation_migration_chain_and_fresh_sqlite_upgrade(tmp_path) -> None:
     assert script.get_revision("104e9bc37ad2").down_revision == "aa43f9271b0e"
     assert script.get_revision("c489de714a2e").down_revision == "104e9bc37ad2"
     assert script.get_revision("d72f9a4b8103").down_revision == "c489de714a2e"
+    assert script.get_revision("e9b4d1c2a701").down_revision == "d72f9a4b8103"
 
     command.upgrade(config, "head")
 

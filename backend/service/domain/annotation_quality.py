@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from math import isfinite
-from typing import Iterable
 
 from backend.contracts.annotations import QualityCheckRequest, Rules
 from backend.service.domain.annotation_obb import corners
@@ -50,13 +50,25 @@ def _clip_convex_polygon(
         inp = output
         output = []
 
-        def inside(p: tuple[float, float]) -> bool:
-            return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -1e-9
+        def inside(
+            p: tuple[float, float],
+            edge_a: tuple[float, float] = a,
+            edge_b: tuple[float, float] = b,
+        ) -> bool:
+            return (
+                (edge_b[0] - edge_a[0]) * (p[1] - edge_a[1])
+                - (edge_b[1] - edge_a[1]) * (p[0] - edge_a[0])
+            ) >= -1e-9
 
-        def intersect(p1: tuple[float, float], p2: tuple[float, float]) -> tuple[float, float]:
-            dc_x, dc_y = a[0] - b[0], a[1] - b[1]
+        def intersect(
+            p1: tuple[float, float],
+            p2: tuple[float, float],
+            edge_a: tuple[float, float] = a,
+            edge_b: tuple[float, float] = b,
+        ) -> tuple[float, float]:
+            dc_x, dc_y = edge_a[0] - edge_b[0], edge_a[1] - edge_b[1]
             dp_x, dp_y = p1[0] - p2[0], p1[1] - p2[1]
-            n1 = a[0] * b[1] - a[1] * b[0]
+            n1 = edge_a[0] * edge_b[1] - edge_a[1] * edge_b[0]
             n2 = p1[0] * p2[1] - p1[1] * p2[0]
             denom = dc_x * dp_y - dc_y * dp_x
             if abs(denom) <= 1e-12:
@@ -146,19 +158,14 @@ def analyze_job_quality(
     categories_by_id = {c.id: c for c in rules.categories}
     enabled_ids = {c.id for c in rules.categories if c.enabled}
 
-    if cfg.scope == "approved":
-        checked = [s for s in samples if s["status"] == "approved"]
-    elif cfg.scope == "active":
-        checked = [s for s in samples if (s.get("draft") or {}).get("disposition") != "skipped"]
+    if cfg.scope == "annotated":
+        checked = [s for s in samples if s["status"] == "annotated"]
     else:
         checked = list(samples)
 
     status_counts = {
         "unannotated": 0,
-        "draft": 0,
-        "pending_review": 0,
-        "approved": 0,
-        "returned": 0,
+        "annotated": 0,
         "skipped": 0,
     }
     disposition_counts = {"normal": 0, "negative": 0, "skipped": 0}
@@ -231,44 +238,40 @@ def analyze_job_quality(
                         sample=sample,
                         category_id=cid,
                     )
-            if disp != "skipped":
-                if not mask or valid_px <= 0:
-                    empty_active_count += 1
-                    if status_val in {"pending_review", "approved"}:
-                        add_issue(
-                            severity="blocking",
-                            code="semantic_missing_mask",
-                            message="语义分割样本处于复核或通过状态但缺少有效掩膜像素",
-                            sample=sample,
-                        )
+            if disp != "skipped" and (not mask or valid_px <= 0):
+                empty_active_count += 1
+                if status_val == "annotated":
+                    add_issue(
+                        severity="blocking",
+                        code="semantic_missing_mask",
+                        message="语义分割已标注样本缺少有效掩膜像素",
+                        sample=sample,
+                    )
             continue
 
         total_objects += len(objects)
-        if disp != "skipped":
-            if disp == "negative" or len(objects) == 0:
-                if task_type == "anomaly":
-                    if draft.get("is_anomalous") is None and status_val in {"pending_review", "approved"}:
-                        add_issue(
-                            severity="blocking",
-                            code="anomaly_missing_verdict",
-                            message="异常检测样本未设置正常/异常结论",
-                            sample=sample,
-                        )
-                    elif (
-                        draft.get("is_anomalous") is True
-                        and rules.anomaly_region_required
-                        and len(objects) == 0
-                    ):
-                        add_issue(
-                            severity="blocking",
-                            code="anomaly_missing_region",
-                            message="规则要求异常样本标注缺陷区域，但当前区域为空",
-                            sample=sample,
-                        )
-                elif task_type != "classification":
-                    empty_active_count += 1
-                elif len(objects) == 0:
-                    empty_active_count += 1
+        if disp != "skipped" and (disp == "negative" or len(objects) == 0):
+            if task_type == "anomaly":
+                if draft.get("is_anomalous") is None and status_val == "annotated":
+                    add_issue(
+                        severity="blocking",
+                        code="anomaly_missing_verdict",
+                        message="异常检测样本未设置正常/异常结论",
+                        sample=sample,
+                    )
+                elif (
+                    draft.get("is_anomalous") is True
+                    and rules.anomaly_region_required
+                    and len(objects) == 0
+                ):
+                    add_issue(
+                        severity="blocking",
+                        code="anomaly_missing_region",
+                        message="规则要求异常样本标注缺陷区域，但当前区域为空",
+                        sample=sample,
+                    )
+            elif task_type != "classification" or len(objects) == 0:
+                empty_active_count += 1
 
         if disp == "skipped":
             # 跳过样本不参与几何/类别/重复框检查
@@ -348,19 +351,21 @@ def analyze_job_quality(
                         object_id=oid or None,
                         category_id=cid if isinstance(cid, int) else None,
                     )
-                if task_type == "pose":
-                    if len(keypoints) != len(rules.keypoint_names) or any(
+                if task_type == "pose" and (
+                    len(keypoints) != len(rules.keypoint_names)
+                    or any(
                         kp[2] > 0 and (kp[0] < 0 or kp[1] < 0 or kp[0] > width or kp[1] > height)
                         for kp in keypoints
-                    ):
-                        add_issue(
-                            severity="blocking",
-                            code="invalid_geometry",
-                            message="关键点数量或坐标与当前规则不一致",
-                            sample=sample,
-                            object_id=oid or None,
-                            category_id=cid if isinstance(cid, int) else None,
-                        )
+                    )
+                ):
+                    add_issue(
+                        severity="blocking",
+                        code="invalid_geometry",
+                        message="关键点数量或坐标与当前规则不一致",
+                        sample=sample,
+                        object_id=oid or None,
+                        category_id=cid if isinstance(cid, int) else None,
+                    )
                 area = bw * bh
                 min_edge = min(bw, bh)
                 if area < cfg.min_area_px or min_edge < cfg.min_edge_px:
@@ -481,14 +486,12 @@ def analyze_job_quality(
                 message=f"无目标或未标注样本占比较高（{empty_ratio * 100:.1f}%）",
                 metrics={"empty_ratio": empty_ratio},
             )
-        pending_work = (
-            status_counts["unannotated"] + status_counts["draft"] + status_counts["returned"]
-        )
+        pending_work = status_counts["unannotated"]
         if cfg.scope == "all" and pending_work > 0:
             add_issue(
                 severity="warning",
-                code="unapproved_samples",
-                message=f"仍有 {pending_work} 张样本未提交/未通过复核",
+                code="unannotated_samples",
+                message=f"仍有 {pending_work} 张样本尚未标注",
                 metrics={"pending_work": pending_work},
             )
 

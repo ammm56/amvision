@@ -30,6 +30,7 @@ from backend.service.application.errors import (
 from backend.service.application.tasks.task_service import TaskStateCommandRequest
 from backend.service.domain.annotation_pose import require_pose_source
 from backend.service.domain.annotation_version_statistics import version_statistics
+from backend.service.domain.annotations import resolve_sample_status
 from backend.service.domain.datasets.dataset_version import serialize_dataset_annotation
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationImageBatchRecord,
@@ -102,16 +103,16 @@ class AnnotationOperations:
             job = repo.job(spec["job_id"])
         if operation == "prepare":
             result, persist = self.prepare(task, job, tick)
+        elif operation == "append_samples":
+            result, persist = self.append_samples(task, job, tick)
         elif operation in {"version", "restore"}:
             result, persist = self.version(task, job, tick)
         elif operation == "publish":
             from backend.workers.datasets.annotation_publication import publish
 
             result, persist = publish(self, task, job, tick)
-        elif operation == "handoff":
-            from backend.workers.datasets.annotation_handoff import export_handoff
-
-            result, persist = export_handoff(self, task, job, tick)
+        elif operation == "publish_job":
+            result, persist = self.publish_job(task, job, tick)
         elif operation == "convert_to_semantic":
             from backend.workers.datasets.annotation_conversion import (
                 convert_instance_to_semantic,
@@ -144,6 +145,80 @@ class AnnotationOperations:
             ),
             persist_result=persist,
         )
+
+    def _extract_image_batch_items(
+        self,
+        *,
+        project_id: str,
+        batch_id: str,
+        task_type: str,
+        prefix: str,
+        tick,
+        id_prefix: str = "sample",
+    ) -> tuple[list[dict], str | None]:
+        """从受管 ZIP 批次读取并标准化图片列表。"""
+        batch_key = f"projects/{project_id}/annotation-image-batches/{batch_id}"
+        checksum = verify_batch(self.factory, self.storage, project_id, batch_id, tick)
+        extracted = f"{prefix}/extracted"
+        self.storage.extract_zip(f"{batch_key}/images.zip", extracted, check_free_space=True)
+        paths = sorted(
+            p for p in self.storage.resolve(extracted).rglob("*") if p.is_file()
+        )
+        items: list[dict] = []
+        converted_bytes = 0
+        for index, path in enumerate(paths):
+            tick(index, len(paths))
+            if path.suffix.lower() not in {
+                ".jpg",
+                ".jpeg",
+                ".png",
+                ".bmp",
+                ".tif",
+                ".tiff",
+                ".webp",
+            }:
+                continue
+            if len(items) >= self.storage.settings.max_import_sample_count:
+                raise InvalidRequestError("图片数量超出导入上限")
+            with Image.open(path) as original:
+                if original.width * original.height > self.storage.settings.max_annotation_image_pixels:
+                    raise InvalidRequestError("批次图片像素数超出标注上限")
+                original.load()
+                img = ImageOps.exif_transpose(original).convert("RGB")
+                width, height = img.size
+                if task_type in {"segmentation", "semantic-segmentation"}:
+                    require_mask_size(width, height)
+                if task_type == "anomaly":
+                    from backend.service.application.annotation_anomaly import (
+                        require_anomaly_size,
+                    )
+
+                    require_anomaly_size(width, height)
+                buffer = BytesIO()
+                img.save(buffer, format="PNG")
+            content = buffer.getvalue()
+            key = f"{prefix}/images/{index}.png"
+            converted_bytes += len(content)
+            if converted_bytes > self.storage.settings.max_import_extracted_bytes:
+                raise InvalidRequestError("批次图像转换后超出容量上限")
+            if len(content) > shutil.disk_usage(path.parent).free:
+                raise InvalidRequestError("可用磁盘空间不足以保存标注图片")
+            self.storage.write_bytes(key, content)
+            items.append(
+                {
+                    "id": f"{id_prefix}-{index}",
+                    "file_name": path.name,
+                    "width": width,
+                    "height": height,
+                    "image_key": key,
+                    "image_digest": sha256(content).hexdigest(),
+                    "split": "",
+                    "source": {"annotations": []},
+                    "selected": True,
+                }
+            )
+        self.storage.delete_tree(extracted)
+        return items, checksum
 
     def prepare(self, task, job, tick):
         """复制受管图像；保留完整来源快照以支持后续完整来源发布。"""
@@ -239,69 +314,16 @@ class AnnotationOperations:
                 if source.task_type == "pose":
                     source_info["pose_category_schemas"] = source.metadata.get("pose_category_schemas", {})
         else:
-            batch_key = f"projects/{job['project_id']}/annotation-image-batches/{body.image_batch_id}"
-            checksum = verify_batch(self.factory, self.storage, job["project_id"], body.image_batch_id, tick)
-            extracted = f"{prefix}/extracted"
-            self.storage.extract_zip(f"{batch_key}/images.zip", extracted, check_free_space=True)
-            paths = sorted(
-                p for p in self.storage.resolve(extracted).rglob("*") if p.is_file()
+            items, checksum = self._extract_image_batch_items(
+                project_id=job["project_id"],
+                batch_id=body.image_batch_id,
+                task_type=body.task_type,
+                prefix=prefix,
+                tick=tick,
             )
-            converted_bytes = 0
-            for index, path in enumerate(paths):
-                tick(index, len(paths))
-                if path.suffix.lower() not in {
-                    ".jpg",
-                    ".jpeg",
-                    ".png",
-                    ".bmp",
-                    ".tif",
-                    ".tiff",
-                    ".webp",
-                }:
-                    continue
-                if len(items) >= self.storage.settings.max_import_sample_count:
-                    raise InvalidRequestError("图片数量超出导入上限")
-                with Image.open(path) as original:
-                    if original.width * original.height > self.storage.settings.max_annotation_image_pixels:
-                        raise InvalidRequestError("批次图片像素数超出标注上限")
-                    original.load()
-                    img = ImageOps.exif_transpose(original).convert("RGB")
-                    width, height = img.size
-                    if body.task_type in {"segmentation", "semantic-segmentation"}:
-                        require_mask_size(width, height)
-                    if body.task_type == "anomaly":
-                        from backend.service.application.annotation_anomaly import (
-                            require_anomaly_size,
-                        )
-
-                        require_anomaly_size(width, height)
-                    buffer = BytesIO()
-                    img.save(buffer, format="PNG")
-                content = buffer.getvalue()
-                key = f"{prefix}/images/{index}.png"
-                converted_bytes += len(content)
-                if converted_bytes > self.storage.settings.max_import_extracted_bytes:
-                    raise InvalidRequestError("批次图像转换后超出容量上限")
-                if len(content) > shutil.disk_usage(path.parent).free:
-                    raise InvalidRequestError("可用磁盘空间不足以保存标注图片")
-                self.storage.write_bytes(key, content)
-                items.append(
-                    {
-                        "id": f"sample-{index}",
-                        "file_name": path.name,
-                        "width": width,
-                        "height": height,
-                        "image_key": key,
-                        "image_digest": sha256(content).hexdigest(),
-                        "split": "",
-                        "source": {"annotations": []},
-                        "selected": True,
-                    }
-                )
             source_info = {"kind": "image_batch", "image_batch_id": body.image_batch_id}
             if checksum:
                 source_info["sha256"] = checksum
-            self.storage.delete_tree(extracted)
         if not items:
             raise InvalidRequestError("来源没有可标注图片")
         source_info.update(
@@ -327,7 +349,12 @@ class AnnotationOperations:
                 validate_draft(Draft.model_validate(draft), body.task_type, body.rules, item["width"], item["height"])
             rows.append(
                 {k: v for k, v in item.items() if k != "selected"}
-                | {"ordinal": ordinal, "draft": draft}
+                | {
+                    "ordinal": ordinal,
+                    "draft": draft,
+                    "status": resolve_sample_status(draft, body.task_type),
+                    "annotation_source": "manual" if body.copy_annotations else "none",
+                }
             )
 
         def persist(unit):
@@ -345,8 +372,6 @@ class AnnotationOperations:
                     job_id=job["id"],
                     **row,
                     revision=0,
-                    status="draft" if body.copy_annotations else "unannotated",
-                    review={},
                 )
                 for row in rows
             )
@@ -360,8 +385,67 @@ class AnnotationOperations:
 
         return {"job_id": job["id"], "sample_count": len(rows)}, persist
 
-    def version(self, task, job, tick):
-        """版本快照和恢复都使用作业 revision 防止读写交错。"""
+    def append_samples(self, task, job, tick):
+        """向已有可用作业顺序追加图片包或视频抽帧批次样本。"""
+        config = task.task_spec["config"]
+        expected = config["expected_revision"]
+        if job["state"] != "available" or job["revision"] != expected:
+            raise ResourceConflictError("作业已更新，请重新确认追加图片")
+        batch_id = config["image_batch_id"]
+        append_token = uuid4().hex[:8]
+        prefix = f"projects/{job['project_id']}/annotations/{job['id']}/sources/append-{append_token}"
+        self.staged_prefixes.append(prefix)
+        items, _ = self._extract_image_batch_items(
+            project_id=job["project_id"],
+            batch_id=batch_id,
+            task_type=job["task_type"],
+            prefix=prefix,
+            tick=tick,
+            id_prefix=f"sample-{append_token}",
+        )
+        if not items:
+            raise InvalidRequestError("追加来源中没有有效图片")
+
+        with annotation_transaction(self.factory) as repo:
+            max_ordinal = repo.session.scalar(
+                select(func.max(Sample.ordinal)).where(Sample.job_id == job["id"])
+            )
+            start_ordinal = int(max_ordinal) + 1 if max_ordinal is not None else 0
+
+        empty_draft = Draft().model_dump(mode="json")
+        rows = [
+            {k: v for k, v in item.items() if k != "selected"}
+            | {
+                "ordinal": start_ordinal + idx,
+                "draft": empty_draft,
+                "status": "unannotated",
+                "annotation_source": "none",
+            }
+            for idx, item in enumerate(items)
+        ]
+
+        def persist(unit):
+            repo = AnnotationRepository(unit.session)
+            batch = unit.session.get(AnnotationImageBatchRecord, batch_id)
+            if batch is not None:
+                batch.state = "validated"
+                batch.sample_count = len(items)
+            repo.cas_job(job["id"], expected)
+            unit.session.add_all(
+                Sample(job_id=job["id"], **row, revision=0) for row in rows
+            )
+            repo.event(
+                job["id"],
+                "samples.appended",
+                task.created_by,
+                {"sample_count": len(rows), "image_batch_id": batch_id},
+                task.task_id,
+            )
+
+        return {"job_id": job["id"], "appended_count": len(rows)}, persist
+
+    def _build_version_snapshot(self, task, job, tick):
+        """采集全部样本与规则快照；供创建版本与一步发布共用。"""
         config = task.task_spec["config"]
         expected = config["expected_revision"]
         if job["state"] != "available" or job["revision"] != expected:
@@ -401,6 +485,22 @@ class AnnotationOperations:
         summary = version_statistics(samples)
         version_id = "av-" + uuid4().hex
         description = "恢复前自动保存" if target else config.get("description", "")
+        version_dict = {
+            "id": version_id,
+            "job_id": job["id"],
+            "number": number,
+            "description": description,
+            "created_by": task.created_by,
+            "created_at": now(),
+            "snapshot": snapshot,
+            "digest": digest(snapshot),
+            "summary": summary,
+        }
+        return expected, samples, target, version_dict
+
+    def version(self, task, job, tick):
+        """版本快照和恢复都使用作业 revision 防止读写交错。"""
+        expected, samples, target, ver = self._build_version_snapshot(task, job, tick)
 
         def persist(unit):
             repo = AnnotationRepository(unit.session)
@@ -411,39 +511,28 @@ class AnnotationOperations:
                     "rules_revision": job["rules_revision"] + 1,
                 }
             repo.cas_job(job["id"], expected, **changes)
-            unit.session.add(
-                Version(
-                    id=version_id,
-                    job_id=job["id"],
-                    number=number,
-                    description=description,
-                    created_by=task.created_by,
-                    created_at=now(),
-                    snapshot=snapshot,
-                    digest=digest(snapshot),
-                    summary=summary,
-                )
-            )
+            unit.session.add(Version(**ver))
             if target:
                 current = {sample["id"]: sample for sample in samples}
+                rules_changed_task = job["task_type"]
                 for old in target["snapshot"]["samples"]:
                     sample = current[old["id"]]
+                    restored_draft = deepcopy(old["draft"])
+                    restored_status = resolve_sample_status(restored_draft, rules_changed_task)
                     repo.update_sample(
                         job["id"],
                         old["id"],
                         sample["revision"],
-                        draft=deepcopy(old["draft"]),
-                        status="skipped"
-                        if old["draft"]["disposition"] == "skipped"
-                        else "draft",
-                        review={},
+                        draft=restored_draft,
+                        status=restored_status,
+                        annotation_source=old.get("annotation_source") or ("manual" if restored_status == "annotated" else "none"),
                     )
             repo.event(
                 job["id"],
                 "version.restored" if target else "version.saved",
                 task.created_by,
                 {
-                    "version_id": version_id,
+                    "version_id": ver["id"],
                     "restored_version_id": target["id"] if target else None,
                 },
                 task.task_id,
@@ -451,6 +540,29 @@ class AnnotationOperations:
 
         return {
             "job_id": job["id"],
-            "version_id": version_id,
-            "number": number,
+            "version_id": ver["id"],
+            "number": ver["number"],
         }, persist
+
+    def publish_job(self, task, job, tick):
+        """一步锁定当前已标注快照并直接物化为数据集版本。"""
+        from backend.workers.datasets.annotation_publication import (
+            publish_version_record,
+        )
+
+        expected, _, _, ver = self._build_version_snapshot(task, job, tick)
+        pub_result, persist_pub = publish_version_record(self, task, job, ver, tick)
+
+        def persist(unit):
+            repo = AnnotationRepository(unit.session)
+            repo.cas_job(job["id"], expected)
+            unit.session.add(Version(**ver))
+            repo.event(
+                job["id"],
+                "version.saved",
+                task.created_by,
+                {"version_id": ver["id"], "restored_version_id": None},
+            )
+            persist_pub(unit)
+
+        return pub_result, persist

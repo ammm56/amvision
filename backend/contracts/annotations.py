@@ -1,6 +1,7 @@
 """标注 v1 请求契约；草稿、审核与版本分别表达。"""
 
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AnnotationType = Literal[
@@ -151,15 +152,7 @@ class SaveDraft(StrictModel):
     expected_revision: int = Field(ge=0)
     expected_rules_revision: int = Field(ge=1)
     draft: Draft
-
-
-class Review(StrictModel):
-    """审核准确的草稿修订。"""
-
-    expected_revision: int = Field(ge=0)
-    expected_rules_revision: int = Field(ge=1)
-    action: Literal["submit", "approve", "return"]
-    reason: str = Field(default="", max_length=2000)
+    annotation_source: Literal["manual", "interactive"] = "manual"
 
 
 class RevisionRequest(StrictModel):
@@ -170,29 +163,26 @@ class RevisionRequest(StrictModel):
     description: str = Field(default="", max_length=2000)
 
 
-class ReviewTarget(StrictModel):
-    """批量复核中每个样本的固定修订。"""
+class AppendSamplesRequest(RevisionRequest):
+    """向已有作业追加上传图片包或视频抽帧批次。"""
 
-    sample_id: str = Field(min_length=1, max_length=128)
-    expected_revision: int = Field(ge=0)
+    image_batch_id: str = Field(pattern=r"^[a-f0-9]{32}$")
 
 
-class BatchReview(StrictModel):
-    """批量复核全部通过资格检查才原子提交。"""
+class BatchSampleActionRequest(StrictModel):
+    """对勾选样本批量标记跳过或清空标注。"""
 
     request_id: str = Field(min_length=1, max_length=128)
     expected_rules_revision: int = Field(ge=1)
-    action: Literal["submit", "approve", "return"]
+    action: Literal["skip", "clear"]
     reason: str = Field(default="", max_length=2000)
-    samples: list[ReviewTarget] = Field(min_length=1, max_length=100)
+    sample_ids: list[str] = Field(min_length=1, max_length=1000)
 
     @model_validator(mode="after")
     def unique_samples(self):
-        """重复样本不允许被计入两次审核。"""
-        if len({s.sample_id for s in self.samples}) != len(self.samples):
-            raise ValueError("批量复核样本不能重复")
-        if self.action == "return" and not self.reason:
-            raise ValueError("退回需要填写原因")
+        """禁止同一请求内重复传入样本身份。"""
+        if len(set(self.sample_ids)) != len(self.sample_ids):
+            raise ValueError("批量操作样本不能重复")
         return self
 
 
@@ -207,7 +197,7 @@ class PublishVersion(RevisionRequest):
     """固定标注版本发布，输出身份由服务端分配。"""
 
     dataset_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
-    mode: Literal["approved", "preserve_source"] = "approved"
+    mode: Literal["annotated", "preserve_source"] = "annotated"
     train_ratio: float = Field(default=0.8, ge=0, le=1)
 
 
@@ -224,7 +214,7 @@ class QualityCheckRequest(StrictModel):
     iou_threshold: float = Field(default=0.85, ge=0.5, le=0.99)
     min_area_px: float = Field(default=16.0, ge=1.0, le=100000.0)
     min_edge_px: float = Field(default=4.0, ge=1.0, le=1000.0)
-    scope: Literal["all", "approved", "active"] = "all"
+    scope: Literal["all", "annotated"] = "all"
 
 
 class ConvertToSemanticRequest(StrictModel):
@@ -233,7 +223,7 @@ class ConvertToSemanticRequest(StrictModel):
     request_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=120)
     source_version_id: str | None = Field(default=None, max_length=128)
-    scope: Literal["all", "approved"] = "all"
+    scope: Literal["all", "annotated"] = "all"
     category_priority: list[int] = Field(default_factory=list, max_length=1000)
     expected_revision: int = Field(ge=1)
 

@@ -3,7 +3,7 @@
 from io import BytesIO
 from uuid import uuid4
 
-from backend.contracts.annotations import CreateJob, Review, SaveDraft
+from backend.contracts.annotations import CreateJob, SaveDraft
 from backend.service.application.annotation_image_batches import store_batch
 from backend.service.application.annotations import AnnotationService
 from backend.service.application.tasks.queue_outbox import QueueOutboxDispatcher
@@ -88,17 +88,7 @@ def test_pose_publication_and_copy(tmp_path):
                 },
             )
             current = service.save(job, sample["id"], payload, "editor")
-            for action in ("submit", "approve"):
-                current = service.review(
-                    job,
-                    sample["id"],
-                    Review(
-                        expected_revision=current["revision"],
-                        expected_rules_revision=1,
-                        action=action,
-                    ),
-                    "editor",
-                )
+            assert current["status"] == "annotated"
 
             def operation(name, **params):
                 """在当前作业修订上提交并等待后台操作。"""
@@ -118,7 +108,7 @@ def test_pose_publication_and_copy(tmp_path):
                 "publish",
                 version_id=frozen["version_id"],
                 dataset_id="pose-export",
-                mode="approved",
+                mode="annotated",
                 train_ratio=1,
             )
             with service.jobs.unit() as unit:
@@ -143,7 +133,7 @@ def test_pose_publication_and_copy(tmp_path):
             run(copied["task_id"])
             with annotation_transaction(factory) as repo:
                 result = repo.samples(copied["job_id"])["items"][0]
-                assert result["status"] == "draft"
+                assert result["status"] == "annotated"
                 assert result["draft"]["objects"][0]["keypoints"] == points
     finally:
         factory.engine.dispose()

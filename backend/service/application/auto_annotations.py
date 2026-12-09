@@ -1,7 +1,9 @@
-"""固定自动标注配置和样本范围，提交任务并管理候选状态。"""
+"""全自动标注任务提交、直写样本、整批撤销及 5 图无落库预览服务。"""
 
 from __future__ import annotations
 
+from copy import deepcopy
+from time import perf_counter
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import func, select
@@ -9,29 +11,52 @@ from sqlalchemy import func, select
 from backend.contracts.annotations import AnnotationObject, Draft, Rules
 from backend.contracts.auto_annotations import (
     MAX_BATCH_SAMPLES,
-    MAX_TRIAL_SAMPLES,
-    AutoAnnotationDecision,
+    MAX_PREVIEW_SAMPLES,
+    AutoAnnotationPreviewRequest,
+    AutoAnnotationUndoRun,
 )
 from backend.service.application.annotations import AnnotationService, digest
 from backend.service.application.auth.permissions import scope_granted
 from backend.service.application.auto_annotation_deployments import (
     AutoAnnotationDeployments,
+    normalize_candidates,
+    published_result_to_raw,
 )
 from backend.service.application.auto_annotation_workflows import (
     AutoAnnotationWorkflows,
+    _guess_media_type,
+    _materialize_workflow_outputs,
+    encode_workflow_text_input_binding,
+    normalize_workflow_candidates,
+)
+from backend.service.application.deployments.published_inference_gateway import (
+    PublishedInferenceRequest,
 )
 from backend.service.application.errors import (
     InvalidRequestError,
     PermissionDeniedError,
     ResourceConflictError,
     ResourceNotFoundError,
+    ServiceError,
 )
-from backend.service.domain.annotations import validate_draft
-from backend.service.domain.auto_annotation_metrics import evaluate_run_against_reference
+from backend.service.application.workflows.execution_cleanup import (
+    WORKFLOW_EXECUTION_CLEANUP_ITEMS_KEY,
+    WORKFLOW_EXECUTION_CLEANUP_KIND_DATASET_STORAGE_TREE,
+)
+from backend.service.application.workflows.runtime.invokes import (
+    WorkflowRuntimeInvokeRequest,
+)
+from backend.service.domain.annotations import resolve_sample_status, validate_draft
 from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationApplicationRecord as Application,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationRunRecord as Run,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationSampleRecord as Result,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationTemplateRecord as Template,
 )
 from backend.service.infrastructure.persistence.annotation_repository import (
@@ -48,7 +73,6 @@ from backend.service.infrastructure.persistence.local_auth_orm import (
     LocalAuthUserRecord,
     LocalAuthUserTokenRecord,
 )
-
 
 RUN_SCOPES = ("annotations:read", "annotations:run")
 ACTIVE_TASK_STATES = {"queued", "running", "paused"}
@@ -97,7 +121,7 @@ def published_input_source(job):
 
 
 def response(run, task, counts, *, extra=None):
-    """映射 Task 与实际样本结局，区分部分成功与所有成功。"""
+    """映射 Task 与样本写入汇总。"""
     status = task.state
     if (status == "succeeded" and counts.get("failed")) or (
         status in {"failed", "timed_out"} and counts.get("succeeded")
@@ -110,8 +134,10 @@ def response(run, task, counts, *, extra=None):
     total = sum(counts.values())
     done = counts.get("succeeded", 0) + counts.get("failed", 0)
     terminal = status in {"succeeded", "partial", "failed", "cancelled"}
-    raw_percent = 100 if terminal else task.progress_json.get(
-        "percent", int(100 * done / total) if total else 0
+    raw_percent = (
+        100
+        if terminal
+        else task.progress_json.get("percent", int(100 * done / total) if total else 0)
     )
     summary = extra or {}
     payload = {
@@ -129,14 +155,13 @@ def response(run, task, counts, *, extra=None):
         "created_at": run.created_at,
         "created_by": run.created_by,
         "error": task.error_message,
-        "apply_mode": run.config.get("apply_mode", "review_candidates"),
+        "write_strategy": run.config.get("write_strategy", "unannotated_only"),
         "score_threshold": run.config["score_threshold"],
         "category_mapping": run.config["mapping"],
         "zero_candidates": summary.get("zero_candidates", 0),
-        "candidate_counts": summary.get(
-            "candidate_counts",
-            {"total": 0, "pending": 0, "accepted": 0, "rejected": 0, "stale": 0},
-        ),
+        "applied_samples": summary.get("applied_samples", 0),
+        "applied_objects": summary.get("applied_objects", 0),
+        "reverted": summary.get("reverted", False),
         "counts": {
             "total": total,
             "succeeded": counts.get("succeeded", 0),
@@ -153,8 +178,8 @@ def response(run, task, counts, *, extra=None):
     return payload
 
 
-def insert_result(repo, run_id, sample, *, reuse=None):
-    """登记固定样本身份；同一结果对象只存一次。"""
+def insert_result(repo, run_id, sample):
+    """登记本次自动标注运行的固定样本列表。"""
     repo.session.add(
         Result(
             run_id=run_id,
@@ -162,68 +187,86 @@ def insert_result(repo, run_id, sample, *, reuse=None):
             ordinal=sample.ordinal,
             image_digest=sample.image_digest,
             draft_revision=sample.revision,
-            state="succeeded" if reuse else "queued",
+            state="queued",
             attempts=0,
-            elapsed_ms=reuse.elapsed_ms if reuse else None,
-            result_run_id=(reuse.result_run_id or reuse.run_id) if reuse else None,
+            elapsed_ms=None,
+            result_run_id=None,
             candidates=[],
         )
     )
 
 
 class AutoAnnotationService:
-    """可从浏览器或 worker 使用的自动标注应用服务。"""
+    """全自动批量直写、整批撤销与 5 图同步无落库预览服务。"""
 
     def __init__(self, factory, storage):
-        """共享标注任务体系和部署/Workflow 解析服务。"""
         self.factory = factory
         self.annotation = AnnotationService(factory, storage)
         self.deployments = AutoAnnotationDeployments(factory, storage)
         self.workflows = AutoAnnotationWorkflows(factory, storage)
+        self.storage = storage
 
-    def start(self, job, body, actor, owner_id, grant, *, workflow_owner_id=None):
-        """固定版本、映射、试跑及样本修订，并原子提交至 Outbox。"""
-        request_digest = digest(body.model_dump(mode="json"))
-        run_id, existing = self._existing(
-            job["id"], body.request_id, actor, request_digest
-        )
-        if existing:
-            return existing
+    def _validate_run_config(
+        self,
+        job: dict,
+        *,
+        source_kind: str,
+        deployment_instance_id: str | None,
+        workflow_runtime_id: str | None,
+        source_revision: str,
+        image_input: str | None,
+        text_inputs: dict[str, str],
+        output_binding: str | None,
+        category_field: str,
+        category_mapping: dict,
+        score_threshold: float | None,
+        write_strategy: str,
+        rules_revision: int,
+        owner_id: str | None,
+        grant: dict,
+        workflow_owner_id: str | None,
+        require_async_owner: bool = True,
+    ) -> tuple[dict, str]:
+        """校验部署或 Workflow 应用来源及类别映射并构造运行/预览配置。"""
         categories = {c["id"] for c in job["rules"]["categories"] if c["enabled"]}
-        if body.source_kind == "workflow-app":
-            source, _ = self.workflows.resolve(job, body.workflow_runtime_id)
-            if not workflow_owner_id or not source["ready"]:
+        if source_kind == "workflow-app":
+            source, _ = self.workflows.resolve(job, workflow_runtime_id)
+            if (require_async_owner and not workflow_owner_id) or not source["ready"]:
                 raise ResourceConflictError("Workflow 应用未启动，请先在应用页手动启动")
-            if source["revision"] != body.source_revision:
-                raise ResourceConflictError("Workflow 应用版本或运行配置已变化，请重新选择")
-            if body.image_input not in {item["binding_id"] for item in source["image_inputs"]}:
-                raise InvalidRequestError("所选图像输入不在当前 Workflow 应用公开接口中")
-            if body.output_binding not in {item["binding_id"] for item in source["outputs"]}:
-                raise InvalidRequestError("所选输出结果不在当前 Workflow 应用公开接口中")
+            if source["revision"] != source_revision:
+                raise ResourceConflictError(
+                    "Workflow 应用版本或运行配置已变化，请重新选择"
+                )
+            if image_input not in {item["binding_id"] for item in source["image_inputs"]}:
+                raise InvalidRequestError(
+                    "所选图像输入不在当前 Workflow 应用公开接口中"
+                )
+            if output_binding not in {item["binding_id"] for item in source["outputs"]}:
+                raise InvalidRequestError(
+                    "所选输出结果不在当前 Workflow 应用公开接口中"
+                )
             declared_text = {item["binding_id"] for item in source["text_inputs"]}
-            if not set(body.text_inputs) <= declared_text:
+            if not set(text_inputs) <= declared_text:
                 raise InvalidRequestError("包含未声明的 Workflow 文本或提示输入")
             if (
                 any(
                     category is not None and category not in categories
-                    for category in body.category_mapping.values()
+                    for category in category_mapping.values()
                 )
-                or all(category is None for category in body.category_mapping.values())
+                or all(category is None for category in category_mapping.values())
             ):
                 raise InvalidRequestError("请至少为一个输出类别映射启用中的标注类别")
             config = {
                 "source": source,
                 "input_source": published_input_source(job),
-                "rules_revision": body.expected_rules_revision,
-                "image_input": body.image_input,
-                "text_inputs": dict(body.text_inputs),
-                "output_binding": body.output_binding,
-                "category_field": body.category_field,
-                "mapping": {
-                    str(key): target for key, target in body.category_mapping.items()
-                },
-                "score_threshold": body.score_threshold,
-                "apply_mode": body.apply_mode,
+                "rules_revision": rules_revision,
+                "image_input": image_input,
+                "text_inputs": dict(text_inputs),
+                "output_binding": output_binding,
+                "category_field": category_field,
+                "mapping": {str(key): target for key, target in category_mapping.items()},
+                "score_threshold": score_threshold,
+                "write_strategy": write_strategy,
                 "owner_id": owner_id,
                 "workflow_owner_id": workflow_owner_id,
                 "grant": grant,
@@ -247,83 +290,98 @@ class AutoAnnotationService:
                     "revision": source["revision"],
                 }
             )
-        else:
-            source, _ = self.deployments.resolve(job, body.deployment_instance_id)
+            return config, config_digest
+
+        source, _ = self.deployments.resolve(job, deployment_instance_id)
+        if require_async_owner:
             if not owner_id or not source["ready"]:
-                raise ResourceConflictError("先启动部署的异步推理通道")
-            if source["revision"] != body.source_revision:
-                raise ResourceConflictError("模型部署已更新，请重新选择")
-            if (
-                set(body.category_mapping) != set(range(len(source["labels"])))
-                or any(
-                    category is not None and category not in categories
-                    for category in body.category_mapping.values()
-                )
-                or all(category is None for category in body.category_mapping.values())
-            ):
-                raise InvalidRequestError("请为所有模型类别指定启用类别或明确忽略")
-            config = {
-                "source": source,
-                "input_source": published_input_source(job),
-                "rules_revision": body.expected_rules_revision,
-                "mapping": {
-                    str(key): target for key, target in body.category_mapping.items()
-                },
-                "score_threshold": body.score_threshold,
-                "apply_mode": body.apply_mode,
-                "owner_id": owner_id,
-                "grant": grant,
-            }
-            config_digest = digest(
-                {
-                    **{
-                        key: config[key]
-                        for key in (
-                            "input_source",
-                            "rules_revision",
-                            "mapping",
-                            "score_threshold",
-                        )
-                    },
-                    "deployment": source["deployment_instance_id"],
-                    "revision": source["revision"],
-                }
+                raise ResourceConflictError("请先在部署页启动模型部署（同步或异步推理通道均可）")
+        elif not source["ready"]:
+            raise ResourceConflictError("所选模型部署尚未启动，请先在部署页启动同步或异步通道")
+        if source["revision"] != source_revision:
+            raise ResourceConflictError("模型部署已更新，请重新选择")
+        int_keys = {int(key) for key in category_mapping}
+        if (
+            int_keys != set(range(len(source["labels"])))
+            or any(
+                category is not None and category not in categories
+                for category in category_mapping.values()
             )
+            or all(category is None for category in category_mapping.values())
+        ):
+            raise InvalidRequestError("请为所有模型类别指定启用类别或明确忽略")
+        config = {
+            "source": source,
+            "input_source": published_input_source(job),
+            "rules_revision": rules_revision,
+            "mapping": {str(key): target for key, target in category_mapping.items()},
+            "score_threshold": 0.3 if score_threshold is None else float(score_threshold),
+            "write_strategy": write_strategy,
+            "owner_id": owner_id,
+            "grant": grant,
+        }
+        config_digest = digest(
+            {
+                **{
+                    key: config[key]
+                    for key in (
+                        "input_source",
+                        "rules_revision",
+                        "mapping",
+                        "score_threshold",
+                    )
+                },
+                "deployment": source["deployment_instance_id"],
+                "revision": source["revision"],
+            }
+        )
+        return config, config_digest
+
+    def start(self, job, body, actor, owner_id, grant, *, workflow_owner_id=None):
+        """固定来源、映射与样本范围并直接提交全自动批量标注任务。"""
+        request_digest = digest(body.model_dump(mode="json"))
+        run_id, existing = self._existing(
+            job["id"], body.request_id, actor, request_digest
+        )
+        if existing:
+            return existing
+        config, config_digest = self._validate_run_config(
+            job,
+            source_kind=body.source_kind,
+            deployment_instance_id=getattr(body, "deployment_instance_id", None),
+            workflow_runtime_id=getattr(body, "workflow_runtime_id", None),
+            source_revision=body.source_revision,
+            image_input=getattr(body, "image_input", None),
+            text_inputs=dict(getattr(body, "text_inputs", {}) or {}),
+            output_binding=getattr(body, "output_binding", None),
+            category_field=getattr(body, "category_field", "class_name"),
+            category_mapping=body.category_mapping,
+            score_threshold=body.score_threshold,
+            write_strategy=body.write_strategy,
+            rules_revision=body.expected_rules_revision,
+            owner_id=owner_id,
+            grant=grant,
+            workflow_owner_id=workflow_owner_id,
+            require_async_owner=True,
+        )
 
         def register(repo, domain, run):
             current = domain.job(job["id"])
             self._check_job(current, run)
-            ceiling = MAX_TRIAL_SAMPLES if body.mode == "trial" else MAX_BATCH_SAMPLES
             sample_rows = repo.scope(
                 job["id"],
                 selected=body.sample_ids,
-                unannotated_only=body.unannotated_only,
-                limit=ceiling if body.mode == "trial" else ceiling + 1,
+                unannotated_only=(body.write_strategy == "unannotated_only"),
+                limit=MAX_BATCH_SAMPLES + 1,
             )
             if (
                 not sample_rows
-                or len(sample_rows) > ceiling
+                or len(sample_rows) > MAX_BATCH_SAMPLES
                 or (body.sample_ids and len(sample_rows) != len(body.sample_ids))
             ):
                 raise InvalidRequestError("没有符合范围的样本，或所选样本不可用")
-            reusable = {}
-            if body.trial_run_id:
-                trial = repo.run(job["id"], body.trial_run_id)
-                if (
-                    trial.mode != "trial"
-                    or trial.config_digest != run.config_digest
-                    or repo.task(trial).state != "succeeded"
-                    or repo.counts(trial.id).get("failed")
-                ):
-                    raise ResourceConflictError("批量运行需要同配置的成功试跑")
-                reusable = {item.sample_id: item for item in repo.results(trial.id)}
-                for item in reusable.values():
-                    if not self.current_sample(
-                        domain.sample(job["id"], item.sample_id), item
-                    ):
-                        raise ResourceConflictError("试跑样本草稿已修改，请重新试跑")
             for sample in sample_rows:
-                insert_result(repo, run.id, sample, reuse=reusable.get(sample.id))
+                insert_result(repo, run.id, sample)
 
         return self._submit(
             job,
@@ -332,13 +390,233 @@ class AutoAnnotationService:
             request_digest,
             config,
             config_digest,
-            body.mode,
-            body.trial_run_id,
+            "batch",
+            None,
             register,
         )
 
+    def infer_single_sample_sync(
+        self,
+        *,
+        job: dict,
+        sample: dict,
+        config: dict,
+        actor: str,
+        published_gateway,
+        workflow_runtime_service,
+    ) -> tuple[list[dict], int]:
+        """对单张样本同步执行部署或 Workflow 推理并返回规范化候选与耗时。"""
+        source = config["source"]
+        started = perf_counter()
+        if source.get("kind") == "workflow-app":
+            if workflow_runtime_service is None:
+                raise ServiceError(
+                    "Workflow 运行时服务尚未就绪",
+                    code="workflow_runtime_unavailable",
+                    status_code=503,
+                )
+            runtime = self.workflows.verify(job, source)
+            path = self.storage.resolve(sample["image_key"])
+            if not path.is_file():
+                raise ResourceNotFoundError(f"找不到样本图片：{sample['file_name']}")
+            media_type = _guess_media_type(path)
+            upload_root = (
+                f"workflows/runtime-inputs/{job['project_id']}/"
+                f"{runtime.workflow_runtime_id}/sync-{uuid4().hex}"
+            )
+            receipt = self.storage.write_immutable_object(
+                object_prefix=upload_root,
+                content=path.read_bytes(),
+                media_type=media_type,
+                extension=path.suffix.lstrip(".") or None,
+            )
+            text_payload_types = {
+                str(item["binding_id"]): str(item.get("payload_type_id") or "")
+                for item in (source.get("text_inputs") or [])
+                if isinstance(item, dict) and item.get("binding_id")
+            }
+            input_bindings = {
+                key: encode_workflow_text_input_binding(
+                    val, text_payload_types.get(key)
+                )
+                for key, val in (config.get("text_inputs") or {}).items()
+            }
+            input_bindings[str(config["image_input"])] = {
+                "transport_kind": "storage",
+                "object_key": receipt.metadata.object_key,
+                "media_type": media_type,
+                "width": int(sample["width"]),
+                "height": int(sample["height"]),
+            }
+            invoke_request = WorkflowRuntimeInvokeRequest(
+                input_bindings=input_bindings,
+                execution_metadata={
+                    "created_by": actor,
+                    "annotation_sync_job_id": job["id"],
+                    "annotation_sync_sample_id": sample["id"],
+                    WORKFLOW_EXECUTION_CLEANUP_ITEMS_KEY: [
+                        {
+                            "resource_kind": WORKFLOW_EXECUTION_CLEANUP_KIND_DATASET_STORAGE_TREE,
+                            "resource_id": upload_root,
+                            "metadata": {},
+                        }
+                    ],
+                },
+                expected_app_version_id=source.get("workflow_app_version_id"),
+                expected_runtime_generation=source.get("generation"),
+                expected_worker_instance_id=source.get("worker_epoch"),
+            )
+            invoke_result = workflow_runtime_service.invoke_workflow_app_runtime_with_response(
+                runtime.workflow_runtime_id,
+                invoke_request,
+                created_by=actor,
+                execution_acquisition_mode="reject",
+            )
+            outputs = _materialize_workflow_outputs(
+                invoke_result.raw_outputs,
+                expected_size=(int(sample["width"]), int(sample["height"])),
+                dataset_storage=self.storage,
+            )
+            candidates = normalize_workflow_candidates(
+                outputs, run_id="sync", sample=sample, config=config, job=job
+            )
+        else:
+            if published_gateway is None:
+                raise ServiceError(
+                    "同步模型推理网关尚未初始化",
+                    code="published_inference_gateway_unavailable",
+                    status_code=503,
+                )
+            chosen_runtime_mode = (
+                "sync"
+                if source.get("sync_ready")
+                else ("async" if source.get("async_ready") else "sync")
+            )
+            req = PublishedInferenceRequest(
+                task_type=job["task_type"],
+                deployment_instance_id=str(source["deployment_instance_id"]),
+                image_payload={
+                    "transport_kind": "storage",
+                    "object_key": sample["image_key"],
+                },
+                score_threshold=float(config["score_threshold"]),
+                top_k=1 if job["task_type"] == "classification" else None,
+                mask_threshold=0.5 if job["task_type"] == "segmentation" else None,
+                keypoint_confidence_threshold=(
+                    0.0 if job["task_type"] == "pose" else None
+                ),
+                auto_start_process=False,
+                runtime_mode=chosen_runtime_mode,
+                save_result_image=False,
+            )
+            raw = published_result_to_raw(published_gateway.infer(req))
+            candidates = normalize_candidates(
+                raw, run_id="sync", sample=sample, config=config, job=job
+            )
+        elapsed_ms = round((perf_counter() - started) * 1000)
+        return candidates, elapsed_ms
+
+    def preview_samples(
+        self,
+        job: dict,
+        body: AutoAnnotationPreviewRequest,
+        *,
+        actor: str,
+        published_gateway,
+        workflow_runtime_service,
+    ) -> dict:
+        """对最多 5 张图片运行只读同步自动标注预览，绝不写入数据库或创建任务。"""
+        with annotation_transaction(self.factory) as domain:
+            current_job = domain.job(job["id"])
+            AnnotationService.require_available(current_job)
+            AnnotationService.require_rules(current_job, body.expected_rules_revision)
+            if body.sample_ids:
+                selected_samples = [
+                    domain.sample(job["id"], sid)
+                    for sid in body.sample_ids[:MAX_PREVIEW_SAMPLES]
+                ]
+            else:
+                unannotated = domain.samples(
+                    job["id"], status="unannotated", offset=0, limit=MAX_PREVIEW_SAMPLES
+                )["items"]
+                selected_samples = list(unannotated)
+                if len(selected_samples) < MAX_PREVIEW_SAMPLES:
+                    seen = {s["id"] for s in selected_samples}
+                    extra_page = domain.samples(
+                        job["id"], status="annotated", offset=0, limit=MAX_PREVIEW_SAMPLES
+                    )["items"]
+                    for item in extra_page:
+                        if item["id"] not in seen:
+                            selected_samples.append(item)
+                        if len(selected_samples) >= MAX_PREVIEW_SAMPLES:
+                            break
+        if not selected_samples:
+            raise InvalidRequestError("没有可供预览的非跳过样本")
+
+        config, _ = self._validate_run_config(
+            current_job,
+            source_kind=body.source_kind,
+            deployment_instance_id=body.deployment_instance_id,
+            workflow_runtime_id=body.workflow_runtime_id,
+            source_revision=body.source_revision,
+            image_input=body.image_input,
+            text_inputs=dict(body.text_inputs),
+            output_binding=body.output_binding,
+            category_field=body.category_field,
+            category_mapping=body.category_mapping,
+            score_threshold=body.score_threshold,
+            write_strategy="overwrite",
+            rules_revision=body.expected_rules_revision,
+            owner_id=None,
+            grant={"kind": "user", "id": actor},
+            workflow_owner_id=None,
+            require_async_owner=False,
+        )
+
+        items: list[dict] = []
+        for sample in selected_samples:
+            try:
+                candidates, elapsed_ms = self.infer_single_sample_sync(
+                    job=current_job,
+                    sample=sample,
+                    config=config,
+                    actor=actor,
+                    published_gateway=published_gateway,
+                    workflow_runtime_service=workflow_runtime_service,
+                )
+                items.append(
+                    {
+                        "sample_id": sample["id"],
+                        "file_name": sample["file_name"],
+                        "width": sample["width"],
+                        "height": sample["height"],
+                        "objects": [c["object"] for c in candidates],
+                        "scores": [c.get("score") for c in candidates],
+                        "elapsed_ms": elapsed_ms,
+                        "error": None,
+                    }
+                )
+            except ServiceError as exc:
+                items.append(
+                    {
+                        "sample_id": sample["id"],
+                        "file_name": sample["file_name"],
+                        "width": sample["width"],
+                        "height": sample["height"],
+                        "objects": [],
+                        "scores": [],
+                        "elapsed_ms": 0,
+                        "error": exc.message,
+                    }
+                )
+        return {
+            "sample_count": len(items),
+            "items": items,
+            "warnings": [],
+        }
+
     def retry(self, job, parent_id, body, actor, grant, *, principal_scopes=None):
-        """复制原运行固定配置，仅派发明确要求的失败或未完成样本。"""
+        """复制原运行固定配置，仅重新运行失败或未完成样本。"""
         request_digest = digest(
             {"parent_id": parent_id, **body.model_dump(mode="json")}
         )
@@ -376,7 +654,7 @@ class AutoAnnotationService:
             for item in rows:
                 sample = domain.sample(job["id"], item.sample_id)
                 if not self.current_sample(sample, item):
-                    raise ResourceConflictError("原运行样本草稿有修改，请创建新运行")
+                    raise ResourceConflictError("原运行样本草稿有修改，请重新创建运行")
                 repo.session.add(
                     Result(
                         run_id=run.id,
@@ -403,7 +681,7 @@ class AutoAnnotationService:
         )
 
     def _existing(self, job_id, request_id, actor, request_digest):
-        """请求去重的边界为作业，其他用户不可重用发起请求。"""
+        """请求去重边界为作业，其他用户不可重用请求身份。"""
         run_id = "auto-" + uuid5(NAMESPACE_URL, f"{job_id}:{request_id}").hex
         with annotation_transaction(self.factory) as domain:
             existing = domain.session.get(Run, run_id)
@@ -428,7 +706,7 @@ class AutoAnnotationService:
         parent_id,
         register,
     ):
-        """数据库登记若失败，Task 及 Outbox 同时回滚。"""
+        """数据库登记失败时与 Task / Outbox 一起回滚。"""
 
         def persist(unit):
             domain = AnnotationRepository(unit.session)
@@ -465,7 +743,7 @@ class AutoAnnotationService:
 
     @staticmethod
     def _check_job(job, run):
-        """输入来源和语义规则的任何变化使旧运行失效。"""
+        """输入来源和语义规则变更后使既有配置失效。"""
         AnnotationService.require_available(job)
         AnnotationService.require_rules(job, run.config["rules_revision"])
         if run.config["input_source"] != published_input_source(job):
@@ -473,7 +751,7 @@ class AutoAnnotationService:
 
     @staticmethod
     def current_sample(sample, item, *, allow_owned_append=False):
-        """比较固定修订；同一结果可识别上一笔由自己追加的草稿修订。"""
+        """比对样本图摘要与修订。"""
         revision = item.draft_revision
         if allow_owned_append and item.applied_revision is not None:
             revision = item.applied_revision
@@ -483,19 +761,46 @@ class AutoAnnotationService:
         )
 
     def _run_extra(self, repo, domain, job_id, run, job=None):
-        """汇总运行响应所需的零候选及候选状态计数。"""
+        """汇总运行响应所需的零结果、写入及撤销状态。"""
         current_job = job or domain.job(job_id)
         stale_rules = current_job["rules_revision"] != run.config["rules_revision"]
-        zero_candidates, candidate_counts = repo.candidate_summary(
+        zero_candidates, counts_summary = repo.candidate_summary(
             run, stale_job_rules=stale_rules
+        )
+        active_apps = (
+            domain.session.scalar(
+                select(func.count())
+                .select_from(Application)
+                .where(
+                    Application.job_id == job_id,
+                    Application.run_id == run.id,
+                    Application.mode == "auto_write",
+                    Application.reverted_by_application_id.is_(None),
+                )
+            )
+            or 0
+        )
+        total_apps = (
+            domain.session.scalar(
+                select(func.count())
+                .select_from(Application)
+                .where(
+                    Application.job_id == job_id,
+                    Application.run_id == run.id,
+                    Application.mode == "auto_write",
+                )
+            )
+            or 0
         )
         return {
             "zero_candidates": zero_candidates,
-            "candidate_counts": candidate_counts,
+            "applied_samples": counts_summary["applied_samples"],
+            "applied_objects": counts_summary["applied_objects"],
+            "reverted": total_apps > 0 and active_apps == 0,
         }
 
     def get(self, job_id, run_id):
-        """读取任务和持久化结果汇总。"""
+        """读取单次自动标注运行与样本汇总。"""
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
             run = repo.run(job_id, run_id)
@@ -508,7 +813,7 @@ class AutoAnnotationService:
             )
 
     def list(self, job_id, offset, limit):
-        """返回作业下按时间排列的运行。"""
+        """分页列出作业内自动标注运行历史。"""
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
             job = domain.job(job_id)
@@ -522,491 +827,78 @@ class AutoAnnotationService:
                 for run in repo.runs(job_id, offset, limit)
             ]
 
-    def _serialize_sample_row(self, repo, domain, job_id, job, task, run, row):
-        """序列化单个样本结果并实时反映候选失效状态。"""
-        sample = domain.sample(job_id, row.sample_id)
-        origin = repo.candidate_result(run, row)
-        stale = job["rules_revision"] != run.config["rules_revision"] or (
-            not self.current_sample(sample, origin, allow_owned_append=True)
-        )
-        candidates = [
-            {**item, "state": "stale"}
-            if stale and item["state"] == "pending"
-            else item
-            for item in origin.candidates
-        ]
-        scores = [
-            float(item["score"])
-            for item in candidates
-            if isinstance(item.get("score"), (int, float))
-            and not isinstance(item.get("score"), bool)
-        ]
-        state = row.state
-        if state not in TERMINAL_RESULT_STATES and task.state == "cancelled":
-            state = "cancelled"
-        elif state == "running" and task.state not in ACTIVE_TASK_STATES:
-            state = "queued"
-        return {
-            "sample_id": row.sample_id,
-            "file_name": sample["file_name"],
-            "ordinal": row.ordinal,
-            "width": sample["width"],
-            "height": sample["height"],
-            "draft": sample["draft"],
-            "state": state,
-            "revision": sample["revision"],
-            "input_revision": row.draft_revision,
-            "image_digest": row.image_digest,
-            "attempts": row.attempts,
-            "elapsed_ms": row.elapsed_ms,
-            "error": row.error,
-            "error_code": row.error_code,
-            "candidates": candidates,
-            "min_score": min(scores) if scores else None,
-            "reused_from": row.result_run_id,
-        }
-
-    def _collect_reference_samples(self, repo, domain, job_id: str, run, rows) -> list[dict]:
-        """筛选已复核且未跳过的成功样本，作为参考真值与对应候选输入。"""
-        evaluated: list[dict] = []
-        for row in rows:
-            if row.state != "succeeded":
-                continue
-            sample = domain.sample(job_id, row.sample_id)
-            draft = sample.get("draft") or {}
-            if sample.get("status") != "approved" or draft.get("disposition") == "skipped":
-                continue
-            origin = repo.candidate_result(run, row)
-            evaluated.append(
-                {
-                    "sample_id": row.sample_id,
-                    "gt_objects": list(draft.get("objects") or []),
-                    "candidates": list(origin.candidates or []),
-                }
-            )
-        return evaluated
-
-    def evaluate_run(self, job_id: str, run_id: str, *, iou_threshold: float = 0.5) -> dict:
-        """基于作业内已复核参考样本计算单次自动标注运行的量化指标。"""
-        if not (0.05 <= iou_threshold <= 0.99):
-            raise InvalidRequestError("IoU 阈值必须在 0.05 至 0.99 之间")
-        with annotation_transaction(self.factory) as domain:
-            repo = AutoAnnotationRepository(domain.session)
-            run = repo.run(job_id, run_id)
-            job = domain.job(job_id)
-            rows = repo.results(run_id)
-            evaluated_samples = self._collect_reference_samples(repo, domain, job_id, run, rows)
-            return evaluate_run_against_reference(
-                job,
-                evaluated_samples,
-                total_run_samples=len(rows),
-                iou_threshold=iou_threshold,
-            )
-
-    def sample_results(
-        self,
-        job_id,
-        run_id,
-        offset,
-        limit,
-        *,
-        state_filter: str = "",
-        sort: str = "ordinal",
-    ):
-        """返回分页结果，支持按状态筛选与按序号/低置信度/候选数量排序。"""
-        normalized_filter = (state_filter or "").strip()
-        allowed_filters = {
-            "",
-            "all",
-            "succeeded",
-            "failed",
-            "unfinished",
-            "zero_candidates",
-            "pending",
-        }
-        if normalized_filter not in allowed_filters:
-            raise InvalidRequestError("不支持的样本筛选条件")
-        normalized_sort = (sort or "ordinal").strip()
-        allowed_sorts = {"ordinal", "lowest_confidence", "most_candidates"}
-        if normalized_sort not in allowed_sorts:
-            raise InvalidRequestError("不支持的样本排序方式")
-        with annotation_transaction(self.factory) as domain:
-            repo = AutoAnnotationRepository(domain.session)
-            run = repo.run(job_id, run_id)
-            task, job = repo.task(run), domain.job(job_id)
-            counts = repo.counts(run_id)
-            if (
-                normalized_sort == "ordinal"
-                and normalized_filter in {"", "all", "succeeded", "failed", "unfinished"}
-            ):
-                states_map = {
-                    "succeeded": ("succeeded",),
-                    "failed": ("failed",),
-                    "unfinished": ("queued", "running"),
-                }
-                states = states_map.get(normalized_filter)
-                if normalized_filter in {"", "all"}:
-                    total = sum(counts.values())
-                elif normalized_filter == "unfinished":
-                    total = counts.get("queued", 0) + counts.get("running", 0)
-                else:
-                    total = counts.get(normalized_filter, 0)
-                items = [
-                    self._serialize_sample_row(repo, domain, job_id, job, task, run, row)
-                    for row in repo.results(
-                        run_id, states=states, offset=offset, limit=limit
-                    )
-                ]
-                return {"items": items, "total": total}
-            matched = []
-            for row in repo.results(run_id):
-                serialized = self._serialize_sample_row(
-                    repo, domain, job_id, job, task, run, row
-                )
-                if normalized_filter == "succeeded" and serialized["state"] != "succeeded":
-                    continue
-                if normalized_filter == "failed" and serialized["state"] != "failed":
-                    continue
-                if (
-                    normalized_filter == "unfinished"
-                    and serialized["state"] not in {"queued", "running"}
-                ):
-                    continue
-                if normalized_filter == "zero_candidates" and not (
-                    serialized["state"] == "succeeded" and not serialized["candidates"]
-                ):
-                    continue
-                if normalized_filter == "pending" and not any(
-                    item["state"] == "pending" for item in serialized["candidates"]
-                ):
-                    continue
-                matched.append(serialized)
-            if normalized_sort == "lowest_confidence":
-                matched.sort(
-                    key=lambda item: (
-                        0 if item["min_score"] is not None else 1,
-                        item["min_score"] if item["min_score"] is not None else 2.0,
-                        item["ordinal"],
-                        item["sample_id"],
-                    )
-                )
-            elif normalized_sort == "most_candidates":
-                matched.sort(
-                    key=lambda item: (
-                        -len(item["candidates"]),
-                        item["ordinal"],
-                        item["sample_id"],
-                    )
-                )
-            else:
-                matched.sort(key=lambda item: (item["ordinal"], item["sample_id"]))
-            return {
-                "items": matched[offset : offset + limit],
-                "total": len(matched),
-            }
-
     def cancel(self, job_id, run_id, actor):
-        """利用 Task 取消撤销后续派发，不清除已持久化的样本结果。"""
+        """取消在途自动标注任务。"""
         with annotation_transaction(self.factory) as domain:
             run = AutoAnnotationRepository(domain.session).run(job_id, run_id)
             task_id = run.task_id
         self.annotation.jobs.tasks.cancel_task(task_id, cancelled_by=actor)
         return self.get(job_id, run_id)
 
-    def decide(self, job_id, run_id, sample_id, body, actor):
-        """在同事务内写入候选决策和追加草稿，保护已审核或修改过的样本。"""
-        receipt = "auto:" + digest([run_id, sample_id, body.request_id])
-        signature = digest(body.model_dump(mode="json"))
-        with annotation_transaction(self.factory) as domain:
-            domain.lock_job(job_id)
-            repo = AutoAnnotationRepository(domain.session)
-            run = repo.run(job_id, run_id)
-            previous = domain.receipt(job_id, receipt)
-            if previous:
-                if (
-                    previous["actor"] != actor
-                    or previous["payload"]["signature"] != signature
-                ):
-                    raise ResourceConflictError("该候选审阅请求身份已被使用")
-                return previous["payload"]["result"]
-            job, sample = domain.job(job_id), domain.sample(job_id, sample_id)
-            origin = repo.candidate_result(run, repo.result(run, sample_id))
-            candidates = {item["id"]: item for item in origin.candidates}
-            if not set(body.candidate_ids) <= candidates.keys():
-                raise InvalidRequestError("有候选不属于该样本")
-            decided = "accepted" if body.action == "accept" else "rejected"
-            selected = [candidates[key] for key in body.candidate_ids]
-            if all(item["state"] == decided for item in selected):
-                return {"revision": sample["revision"], "state": decided}
-            if any(item["state"] != "pending" for item in selected):
-                raise ResourceConflictError("候选已有处理结果")
-            revision = sample["revision"]
-            before_revision = revision
-            applied_object_ids: list[str] = []
-            if body.action == "accept":
-                self._check_job(job, run)
-                if (
-                    revision != body.expected_revision
-                    or not self.current_sample(sample, origin, allow_owned_append=True)
-                    or sample["status"] not in {"unannotated", "draft", "returned"}
-                    or sample["draft"]["disposition"] != "normal"
-                ):
-                    raise ResourceConflictError("样本草稿已更新，不能应用旧候选")
-                draft = Draft.model_validate(sample["draft"])
-                new_objects = [
-                    AnnotationObject.model_validate(item["object"]) for item in selected
-                ]
-                applied_object_ids = [obj.id for obj in new_objects]
-                draft.objects.extend(new_objects)
-                # 重新验证完整草稿以应用总对象数及单标签限制。
-                if len(draft.objects) > 10000:
-                    raise InvalidRequestError("应用后草稿对象超过 10000 个")
-                validate_draft(
-                    draft,
-                    job["task_type"],
-                    Rules.model_validate(job["rules"]),
-                    sample["width"],
-                    sample["height"],
-                )
-                domain.cas_job(job_id, job["revision"])
-                domain.update_sample(
-                    job_id,
-                    sample_id,
-                    revision,
-                    draft=draft.model_dump(mode="json"),
-                    status="draft",
-                    review={},
-                )
-                revision += 1
-                origin.applied_revision = revision
-                repo.session.add(
-                    Application(
-                        id=uuid4().hex,
-                        job_id=job_id,
-                        run_id=run_id,
-                        sample_id=sample_id,
-                        mode="manual_accept",
-                        candidate_ids=list(body.candidate_ids),
-                        object_ids=applied_object_ids,
-                        before_revision=before_revision,
-                        after_revision=revision,
-                        reverted_by_application_id=None,
-                        actor=actor,
-                        created_at=now(),
-                    )
-                )
-            origin.candidates = [
-                {**item, "state": decided} if item["id"] in body.candidate_ids else item
-                for item in origin.candidates
-            ]
-            result = {"revision": revision, "state": decided}
-            domain.event(
-                job_id,
-                f"auto_annotation.{decided}",
-                actor,
-                {
-                    "run_id": run_id,
-                    "sample_id": sample_id,
-                    "candidate_ids": body.candidate_ids,
-                    "result": result,
-                    "signature": signature,
-                },
-                receipt,
-            )
-            return result
-
-    def bulk_decide(self, job_id, run_id, body, actor):
-        """按运行或筛选范围逐样本提交候选决策；单样本冲突不阻断其余样本。"""
-        bulk_receipt = "auto-bulk:" + digest([run_id, body.request_id])[:40]
-        signature = digest(body.model_dump(mode="json"))
-        plan = []
-        with annotation_transaction(self.factory) as domain:
-            repo = AutoAnnotationRepository(domain.session)
-            repo.run(job_id, run_id)
-            previous = domain.receipt(job_id, bulk_receipt)
-            if previous:
-                if (
-                    previous["actor"] != actor
-                    or previous["payload"]["signature"] != signature
-                ):
-                    raise ResourceConflictError("该批量审阅请求身份已被使用")
-                return previous["payload"]["result"]
-            run = repo.run(job_id, run_id)
-            selected_set = set(body.sample_ids) if body.sample_ids else None
-            for row in repo.results(run_id):
-                if selected_set is not None and row.sample_id not in selected_set:
-                    continue
-                sample = domain.sample(job_id, row.sample_id)
-                origin = repo.candidate_result(run, row)
-                matched_ids = []
-                if row.state == "succeeded":
-                    for item in origin.candidates or []:
-                        if item.get("state") != "pending":
-                            continue
-                        if (
-                            body.category_id is not None
-                            and item.get("object", {}).get("category_id")
-                            != body.category_id
-                        ):
-                            continue
-                        if body.min_score is not None:
-                            score = item.get("score")
-                            if score is None or score < body.min_score:
-                                continue
-                        matched_ids.append(item["id"])
-                plan.append(
-                    (
-                        row.sample_id,
-                        sample["file_name"],
-                        sample["revision"],
-                        matched_ids,
-                    )
-                )
-        items = []
-        succeeded_samples = 0
-        conflicted_samples = 0
-        failed_samples = 0
-        skipped_samples = 0
-        applied_candidates = 0
-        for sample_id, file_name, sample_revision, matched_ids in plan:
-            if not matched_ids:
-                skipped_samples += 1
-                items.append(
-                    {
-                        "sample_id": sample_id,
-                        "file_name": file_name,
-                        "status": "skipped",
-                        "candidate_count": 0,
-                        "error": None,
-                    }
-                )
-                continue
-            single_body = AutoAnnotationDecision(
-                request_id="bulk:" + digest([body.request_id, sample_id])[:40],
-                expected_revision=sample_revision,
-                candidate_ids=matched_ids,
-                action=body.action,
-            )
-            try:
-                self.decide(job_id, run_id, sample_id, single_body, actor)
-                succeeded_samples += 1
-                applied_candidates += len(matched_ids)
-                items.append(
-                    {
-                        "sample_id": sample_id,
-                        "file_name": file_name,
-                        "status": "succeeded",
-                        "candidate_count": len(matched_ids),
-                        "error": None,
-                    }
-                )
-            except ResourceConflictError as exc:
-                conflicted_samples += 1
-                items.append(
-                    {
-                        "sample_id": sample_id,
-                        "file_name": file_name,
-                        "status": "conflict",
-                        "candidate_count": len(matched_ids),
-                        "error": exc.message,
-                    }
-                )
-            except InvalidRequestError as exc:
-                failed_samples += 1
-                items.append(
-                    {
-                        "sample_id": sample_id,
-                        "file_name": file_name,
-                        "status": "failed",
-                        "candidate_count": len(matched_ids),
-                        "error": exc.message,
-                    }
-                )
-        summary = {
-            "action": body.action,
-            "processed_samples": len(plan),
-            "succeeded_samples": succeeded_samples,
-            "conflicted_samples": conflicted_samples,
-            "failed_samples": failed_samples,
-            "skipped_samples": skipped_samples,
-            "applied_candidates": applied_candidates,
-            "items": items,
-        }
-        with annotation_transaction(self.factory) as domain:
-            previous = domain.receipt(job_id, bulk_receipt)
-            if previous:
-                return previous["payload"]["result"]
-            domain.event(
-                job_id,
-                f"auto_annotation.bulk_{body.action}",
-                actor,
-                {
-                    "run_id": run_id,
-                    "result": summary,
-                    "signature": signature,
-                },
-                bulk_receipt,
-            )
-        return summary
-
     def auto_apply_sample(self, job_id: str, run_id: str, sample_id: str, actor: str) -> dict:
-        """按规则把单样本待审候选自动写入草稿（不自动通过复核），保护已有修改。"""
+        """按 write_strategy 将模型结果直接写入样本（保留撤销前快照）。"""
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
             run = repo.run(job_id, run_id)
             job = domain.job(job_id)
             sample = domain.sample(job_id, sample_id)
             item = repo.result(run, sample_id)
-            origin = repo.candidate_result(run, item)
-            pending = [c for c in (origin.candidates or []) if c.get("state") == "pending"]
-            if not pending:
-                return {"status": "skipped", "applied": 0}
+            candidates = list(item.candidates or [])
+            if not candidates:
+                return {"status": "empty", "applied": 0}
+
+            write_strategy = (run.config or {}).get("write_strategy", "unannotated_only")
             try:
                 self._check_job(job, run)
-                if (
-                    not self.current_sample(sample, origin, allow_owned_append=True)
-                    or sample["status"] not in {"unannotated", "draft", "returned"}
-                    or sample["draft"]["disposition"] != "normal"
-                ):
-                    raise ResourceConflictError("样本草稿已更新或当前状态不允许自动写入")
-                draft = Draft.model_validate(sample["draft"])
+                if sample["status"] == "skipped":
+                    raise ResourceConflictError("样本已标记跳过")
+                if write_strategy == "unannotated_only" and sample["status"] != "unannotated":
+                    raise ResourceConflictError("样本已有人工标注（仅未标注策略不覆盖）")
+                if not self.current_sample(sample, item):
+                    raise ResourceConflictError("样本修订在推理期间发生变化")
                 new_objects = [
-                    AnnotationObject.model_validate(c["object"]) for c in pending
+                    AnnotationObject.model_validate(c["object"]) for c in candidates
                 ]
-                if len(draft.objects) + len(new_objects) > 10000:
-                    raise InvalidRequestError("应用后草稿对象超过 10000 个")
-                draft.objects.extend(new_objects)
+                if job["task_type"] == "classification":
+                    new_objects = new_objects[:1]
+                next_draft = Draft(
+                    objects=new_objects,
+                    disposition="normal",
+                    reason="",
+                    is_anomalous=None,
+                )
                 validate_draft(
-                    draft,
+                    next_draft,
                     job["task_type"],
                     Rules.model_validate(job["rules"]),
                     sample["width"],
                     sample["height"],
                 )
             except (ResourceConflictError, InvalidRequestError) as exc:
-                item.error_code = "auto_write_draft_conflict"
-                item.error = f"推理成功但未自动写草稿（{exc.message}），候选已保留待审阅"[:1024]
+                item.error_code = "auto_write_skipped"
+                item.error = f"跳过直接写入（{exc.message}）"[:1024]
                 return {"status": "conflict", "applied": 0}
 
             before_revision = int(sample["revision"])
-            candidate_ids = [str(c["id"]) for c in pending]
+            before_draft = deepcopy(sample["draft"])
+            before_status = str(sample["status"])
+            next_status = resolve_sample_status(next_draft, job["task_type"])
+            next_source = "auto" if next_status == "annotated" else "none"
+            candidate_ids = [str(c["id"]) for c in candidates]
             object_ids = [obj.id for obj in new_objects]
+
             domain.cas_job(job_id, job["revision"])
             domain.update_sample(
                 job_id,
                 sample_id,
                 before_revision,
-                draft=draft.model_dump(mode="json"),
-                status="draft",
-                review={},
+                draft=next_draft.model_dump(mode="json"),
+                status=next_status,
+                annotation_source=next_source,
             )
             after_revision = before_revision + 1
-            origin.applied_revision = after_revision
             item.applied_revision = after_revision
-            origin.candidates = [
-                {**c, "state": "accepted"} if c.get("id") in set(candidate_ids) else c
-                for c in (origin.candidates or [])
-            ]
+            item.candidates = [{**c, "state": "accepted"} for c in candidates]
             app_id = uuid4().hex
             repo.session.add(
                 Application(
@@ -1019,6 +911,8 @@ class AutoAnnotationService:
                     object_ids=object_ids,
                     before_revision=before_revision,
                     after_revision=after_revision,
+                    before_draft=before_draft,
+                    before_status=before_status,
                     reverted_by_application_id=None,
                     actor=actor,
                     created_at=now(),
@@ -1032,61 +926,16 @@ class AutoAnnotationService:
                     "run_id": run_id,
                     "sample_id": sample_id,
                     "application_id": app_id,
-                    "candidate_ids": candidate_ids,
+                    "object_count": len(object_ids),
                 },
             )
-            return {"status": "applied", "applied": len(pending)}
+            return {"status": "applied", "applied": len(object_ids)}
 
-    def list_applications(self, job_id: str, run_id: str, offset: int, limit: int) -> dict:
-        """分页读取一次自动标注运行的草稿写入及补偿撤销历史。"""
-        with annotation_transaction(self.factory) as domain:
-            repo = AutoAnnotationRepository(domain.session)
-            repo.run(job_id, run_id)
-            where = (Application.job_id == job_id, Application.run_id == run_id)
-            total = domain.session.scalar(
-                select(func.count()).select_from(Application).where(*where)
-            ) or 0
-            rows = list(
-                domain.session.scalars(
-                    select(Application)
-                    .where(*where)
-                    .order_by(Application.created_at.desc(), Application.id.desc())
-                    .offset(offset)
-                    .limit(limit)
-                )
-            )
-            sample_ids = list({row.sample_id for row in rows})
-            file_names: dict[str, str] = {}
-            if sample_ids:
-                from backend.service.infrastructure.persistence.annotation_orm import (
-                    AnnotationSampleRecord,
-                )
-
-                for sid, fname in domain.session.execute(
-                    select(AnnotationSampleRecord.id, AnnotationSampleRecord.file_name).where(
-                        AnnotationSampleRecord.job_id == job_id,
-                        AnnotationSampleRecord.id.in_(sample_ids),
-                    )
-                ):
-                    file_names[sid] = fname
-            return {
-                "items": [
-                    {
-                        **record_dict(row),
-                        "file_name": file_names.get(row.sample_id, row.sample_id),
-                    }
-                    for row in rows
-                ],
-                "total": int(total),
-                "offset": offset,
-                "limit": limit,
-            }
-
-    def undo_application(
-        self, job_id: str, run_id: str, application_id: str, body, actor: str
+    def undo_run(
+        self, job_id: str, run_id: str, body: AutoAnnotationUndoRun, actor: str
     ) -> dict:
-        """以补偿修订撤销一次未经历后续人工改动的自动标注写入。"""
-        receipt = "auto-undo:" + digest([run_id, application_id, body.request_id])[:40]
+        """按批次一键撤销尚未经历后续人工修改的所有自动/传播写入。"""
+        receipt = "auto-run-undo:" + digest([run_id, body.request_id])[:40]
         signature = digest(body.model_dump(mode="json"))
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
@@ -1097,267 +946,122 @@ class AutoAnnotationService:
                     previous["actor"] != actor
                     or previous["payload"]["signature"] != signature
                 ):
-                    raise ResourceConflictError("该撤销请求身份已被使用")
+                    raise ResourceConflictError("该整批撤销请求身份已被使用")
                 return previous["payload"]["result"]
-            app = domain.session.get(Application, application_id)
-            if app is None or app.job_id != job_id or app.run_id != run_id:
-                raise ResourceNotFoundError("找不到对应的草稿写入记录")
-            if app.mode not in {"manual_accept", "auto_write"}:
-                raise InvalidRequestError("补偿记录不能再次撤销")
-            if app.reverted_by_application_id is not None:
-                raise ResourceConflictError("该草稿写入记录已被撤销")
 
             job = domain.job(job_id)
-            self._check_job(job, run)
-            sample = domain.sample(job_id, app.sample_id)
-            if (
-                sample["status"] not in {"unannotated", "draft", "returned"}
-                or sample["draft"]["disposition"] != "normal"
-            ):
-                raise ResourceConflictError("样本已提交复核或已审核，不能自动撤销")
-
-            item = repo.result(run, app.sample_id)
-            origin = repo.candidate_result(run, item)
-            expected_by_id = {
-                str(c["object"]["id"]): c["object"]
-                for c in (origin.candidates or [])
-                if c.get("id") in set(app.candidate_ids or [])
-            }
-            current_objects = list(sample["draft"].get("objects") or [])
-            current_by_id = {str(obj["id"]): obj for obj in current_objects}
-            target_object_ids = [str(oid) for oid in (app.object_ids or [])]
-            for oid in target_object_ids:
-                current_obj = current_by_id.get(oid)
-                expected_obj = expected_by_id.get(oid)
-                if current_obj is None or expected_obj is None or current_obj != expected_obj:
-                    raise ResourceConflictError(
-                        "该次写入的对象已被人工修改或删除，请在编辑器中手动处理"
+            AnnotationService.require_available(job)
+            apps = list(
+                domain.session.scalars(
+                    select(Application).where(
+                        Application.job_id == job_id,
+                        Application.run_id == run_id,
+                        Application.mode == "auto_write",
+                        Application.reverted_by_application_id.is_(None),
                     )
-
-            remaining = [
-                obj for obj in current_objects if str(obj["id"]) not in set(target_object_ids)
-            ]
-            new_draft = Draft(
-                **{
-                    **sample["draft"],
-                    "objects": remaining,
-                }
-            )
-            validate_draft(
-                new_draft,
-                job["task_type"],
-                Rules.model_validate(job["rules"]),
-                sample["width"],
-                sample["height"],
-            )
-            before_revision = int(sample["revision"])
-            after_revision = before_revision + 1
-            next_status = "draft" if remaining else "unannotated"
-            domain.cas_job(job_id, job["revision"])
-            domain.update_sample(
-                job_id,
-                app.sample_id,
-                before_revision,
-                draft=new_draft.model_dump(mode="json"),
-                status=next_status,
-                review={},
-            )
-            undo_id = uuid4().hex
-            app.reverted_by_application_id = undo_id
-            domain.session.add(
-                Application(
-                    id=undo_id,
-                    job_id=job_id,
-                    run_id=run_id,
-                    sample_id=app.sample_id,
-                    mode="undo",
-                    candidate_ids=list(app.candidate_ids or []),
-                    object_ids=target_object_ids,
-                    before_revision=before_revision,
-                    after_revision=after_revision,
-                    reverted_by_application_id=None,
-                    actor=actor,
-                    created_at=now(),
                 )
             )
+            if not apps:
+                result = {
+                    "run_id": run_id,
+                    "reverted_samples": 0,
+                    "skipped_modified_samples": 0,
+                    "total_applications": 0,
+                }
+                domain.event(
+                    job_id,
+                    "auto_annotation.run_undone",
+                    actor,
+                    {"run_id": run_id, "result": result, "signature": signature},
+                    receipt,
+                )
+                return result
+
+            domain.cas_job(job_id, job["revision"])
+            reverted = 0
+            skipped_modified = 0
+            for app in apps:
+                sample = domain.sample(job_id, app.sample_id)
+                if sample["revision"] != app.after_revision:
+                    skipped_modified += 1
+                    continue
+                restored_draft = (
+                    deepcopy(app.before_draft)
+                    if app.before_draft is not None
+                    else Draft().model_dump(mode="json")
+                )
+                restored_status = str(
+                    app.before_status
+                    or resolve_sample_status(restored_draft, job["task_type"])
+                )
+                restored_source = "none" if restored_status != "annotated" else "manual"
+                before_revision = int(sample["revision"])
+                after_revision = before_revision + 1
+                domain.update_sample(
+                    job_id,
+                    app.sample_id,
+                    before_revision,
+                    draft=restored_draft,
+                    status=restored_status,
+                    annotation_source=restored_source,
+                )
+                undo_id = uuid4().hex
+                app.reverted_by_application_id = undo_id
+                domain.session.add(
+                    Application(
+                        id=undo_id,
+                        job_id=job_id,
+                        run_id=run.id,
+                        sample_id=app.sample_id,
+                        mode="undo",
+                        candidate_ids=list(app.candidate_ids or []),
+                        object_ids=list(app.object_ids or []),
+                        before_revision=before_revision,
+                        after_revision=after_revision,
+                        before_draft=deepcopy(sample["draft"]),
+                        before_status=str(sample["status"]),
+                        reverted_by_application_id=None,
+                        actor=actor,
+                        created_at=now(),
+                    )
+                )
+                reverted += 1
+
             result = {
-                "undo_application_id": undo_id,
-                "reverted_application_id": app.id,
-                "sample_id": app.sample_id,
-                "before_revision": before_revision,
-                "after_revision": after_revision,
-                "removed_objects": len(target_object_ids),
+                "run_id": run_id,
+                "reverted_samples": reverted,
+                "skipped_modified_samples": skipped_modified,
+                "total_applications": len(apps),
             }
             domain.event(
                 job_id,
-                "auto_annotation.application_undone",
+                "auto_annotation.run_undone",
                 actor,
-                {
-                    "run_id": run_id,
-                    "application_id": app.id,
-                    "result": result,
-                    "signature": signature,
-                },
+                {"run_id": run_id, "result": result, "signature": signature},
                 receipt,
             )
             return result
 
-    def compare_runs(
-        self,
-        job_id: str,
-        run_id: str,
-        other_run_id: str,
-        offset: int,
-        limit: int,
-        *,
-        iou_threshold: float = 0.5,
-    ) -> dict:
-        """对齐两次自动标注运行在共同样本上的候选、耗时与参考集量化指标，提供视觉 A/B 对比。"""
-        if not (0.05 <= iou_threshold <= 0.99):
-            raise InvalidRequestError("IoU 阈值必须在 0.05 至 0.99 之间")
-        with annotation_transaction(self.factory) as domain:
-            repo = AutoAnnotationRepository(domain.session)
-            job = domain.job(job_id)
-            left_run = repo.run(job_id, run_id)
-            right_run = repo.run(job_id, other_run_id)
-            left_task, right_task = repo.task(left_run), repo.task(right_run)
-            left_summary = response(
-                left_run,
-                left_task,
-                repo.counts(left_run.id),
-                extra=self._run_extra(repo, domain, job_id, left_run, job),
-            )
-            right_summary = response(
-                right_run,
-                right_task,
-                repo.counts(right_run.id),
-                extra=self._run_extra(repo, domain, job_id, right_run, job),
-            )
-            left_rows = {row.sample_id: row for row in repo.results(left_run.id)}
-            right_rows = {row.sample_id: row for row in repo.results(right_run.id)}
-            shared_ids = sorted(
-                set(left_rows) & set(right_rows),
-                key=lambda sid: (left_rows[sid].ordinal, sid),
-            )
-            left_shared_rows = [left_rows[sid] for sid in shared_ids]
-            right_shared_rows = [right_rows[sid] for sid in shared_ids]
-            left_metrics = evaluate_run_against_reference(
-                job,
-                self._collect_reference_samples(repo, domain, job_id, left_run, left_shared_rows),
-                total_run_samples=len(shared_ids),
-                iou_threshold=iou_threshold,
-            )
-            right_metrics = evaluate_run_against_reference(
-                job,
-                self._collect_reference_samples(repo, domain, job_id, right_run, right_shared_rows),
-                total_run_samples=len(shared_ids),
-                iou_threshold=iou_threshold,
-            )
-            page_ids = shared_ids[offset : offset + limit]
-            items = []
-            for sid in page_ids:
-                left_ser = self._serialize_sample_row(
-                    repo, domain, job_id, job, left_task, left_run, left_rows[sid]
-                )
-                right_ser = self._serialize_sample_row(
-                    repo, domain, job_id, job, right_task, right_run, right_rows[sid]
-                )
-                items.append(
-                    {
-                        "sample_id": sid,
-                        "file_name": left_ser["file_name"],
-                        "ordinal": left_ser["ordinal"],
-                        "width": left_ser["width"],
-                        "height": left_ser["height"],
-                        "left": {
-                            "state": left_ser["state"],
-                            "elapsed_ms": left_ser["elapsed_ms"],
-                            "error": left_ser["error"],
-                            "candidates": left_ser["candidates"],
-                        },
-                        "right": {
-                            "state": right_ser["state"],
-                            "elapsed_ms": right_ser["elapsed_ms"],
-                            "error": right_ser["error"],
-                            "candidates": right_ser["candidates"],
-                        },
-                    }
-                )
-            return {
-                "left_run": left_summary,
-                "right_run": right_summary,
-                "left_metrics": left_metrics,
-                "right_metrics": right_metrics,
-                "items": items,
-                "total": len(shared_ids),
-                "offset": offset,
-                "limit": limit,
-            }
-
-    def sample_pending_candidates(self, job_id: str, sample_id: str) -> dict:
-        """读取单样本在近期自动标注运行中生成的候选，按来源分组并实时标记失效状态。"""
-        with annotation_transaction(self.factory) as domain:
-            repo = AutoAnnotationRepository(domain.session)
-            job = domain.job(job_id)
-            sample = domain.sample(job_id, sample_id)
-            recent_runs = repo.runs(job_id, 0, 20)
-            seen_origins: set[tuple[str, str]] = set()
-            groups: list[dict] = []
-            for run in recent_runs:
-                row = domain.session.get(Result, (run.id, sample_id))
-                if row is None:
-                    continue
-                origin = repo.candidate_result(run, row)
-                origin_key = (origin.run_id, origin.sample_id)
-                if origin_key in seen_origins:
-                    continue
-                seen_origins.add(origin_key)
-                if not origin.candidates:
-                    continue
-                stale = job["rules_revision"] != run.config["rules_revision"] or (
-                    not self.current_sample(sample, origin, allow_owned_append=True)
-                )
-                candidates = [
-                    {**item, "state": "stale"}
-                    if stale and item.get("state") == "pending"
-                    else item
-                    for item in origin.candidates
-                ]
-                pending_count = sum(
-                    1 for item in candidates if item.get("state") == "pending"
-                )
-                source = dict(run.config.get("source") or {})
-                groups.append(
-                    {
-                        "run_id": origin.run_id,
-                        "mode": run.mode,
-                        "source_kind": source.get("kind") or "deployment",
-                        "source_name": source.get("name") or run.id,
-                        "created_at": run.created_at,
-                        "stale": stale,
-                        "pending_count": pending_count,
-                        "candidates": candidates,
-                    }
-                )
-            return {
-                "sample_id": sample_id,
-                "sample_revision": sample["revision"],
-                "rules_revision": job["rules_revision"],
-                "groups": groups,
-            }
-
     @staticmethod
     def list_templates(
-        factory, project_id: str, *, task_type: str | None = None, offset: int = 0, limit: int = 50
+        factory,
+        project_id: str,
+        *,
+        task_type: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
     ) -> dict:
         """查询项目内自动标注配置模板。"""
         with annotation_transaction(factory) as domain:
             conditions = [Template.project_id == project_id]
             if task_type:
                 conditions.append(Template.task_type == task_type)
-            total = domain.session.scalar(
-                select(func.count()).select_from(Template).where(*conditions)
-            ) or 0
+            total = (
+                domain.session.scalar(
+                    select(func.count()).select_from(Template).where(*conditions)
+                )
+                or 0
+            )
             rows = list(
                 domain.session.scalars(
                     select(Template)

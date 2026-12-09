@@ -2,30 +2,23 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Query, Request
-from fastapi import UploadFile as FastApiUploadFile
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from backend.contracts.annotation_handoff import (
-    HANDOFF_MAX_RETURN_BYTES,
-    HANDOFF_TYPES,
-    HandoffApply,
-    HandoffExport,
-)
 from backend.contracts.annotation_video import VideoExtractConfig
 from backend.contracts.annotations import (
     ENABLED_ANNOTATION_TYPES,
     AnnotationType,
-    BatchReview,
+    AppendSamplesRequest,
+    BatchSampleActionRequest,
     ConvertToSemanticRequest,
     CreateJob,
     Draft,
     PublishVersion,
     QualityCheckRequest,
-    Review,
     RevisionRequest,
     SaveDraft,
     UpdateJob,
@@ -34,11 +27,11 @@ from backend.contracts.annotations import (
 from backend.contracts.auto_annotations import CreateAutoAnnotationTemplate
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
+from backend.service.api.deps.nodes import get_node_catalog_registry
 from backend.service.api.deps.storage import get_dataset_storage
 from backend.service.api.rest.v1.routes.projects.services import (
     ensure_project_known_and_visible,
 )
-from backend.service.application.annotation_handoff import AnnotationHandoffs
 from backend.service.application.annotation_image_batches import (
     list_image_batches,
     store_batch,
@@ -103,8 +96,75 @@ def capabilities(principal: Reader):
             "detection",
             "segmentation",
         ],
-        "handoff_types": list(HANDOFF_TYPES),
+        "workflow_presets": True,
     }
+
+
+@router.get("/workflow-presets")
+def list_workflow_presets(
+    principal: Reader,
+    factory: Factory,
+    storage: Storage,
+    project_id: str,
+    catalog: Annotated[object, Depends(get_node_catalog_registry)],
+):
+    """查询内置默认 SAM3 / LocateAnything 标注 Workflow 应用及当前项目导入与运行状态。"""
+    from backend.service.application.annotation_workflow_presets import (
+        list_annotation_workflow_presets,
+    )
+    from backend.service.application.workflows.workflow_service import (
+        LocalWorkflowJsonService,
+    )
+
+    visible(principal, project_id)
+    wf_service = LocalWorkflowJsonService(
+        dataset_storage=storage, node_catalog_registry=catalog
+    )
+    return {
+        "items": list_annotation_workflow_presets(
+            project_id=project_id,
+            session_factory=factory,
+            workflow_service=wf_service,
+        )
+    }
+
+
+@router.post("/workflow-presets/{preset_id}/import", status_code=201)
+def import_workflow_preset(
+    preset_id: str,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal,
+        Depends(require_scopes("annotations:read", "workflows:write")),
+    ],
+    factory: Factory,
+    storage: Storage,
+    project_id: str,
+    catalog: Annotated[object, Depends(get_node_catalog_registry)],
+):
+    """将内置默认 SAM3 / LocateAnything 标注应用一键导入到当前项目。"""
+    from backend.service.application.annotation_workflow_presets import (
+        import_annotation_workflow_preset,
+    )
+    from backend.service.application.workflows.workflow_service import (
+        LocalWorkflowJsonService,
+    )
+
+    ensure_project_known_and_visible(
+        request=request, principal=principal, project_id=project_id
+    )
+    wf_service = LocalWorkflowJsonService(
+        dataset_storage=storage, node_catalog_registry=catalog
+    )
+    return import_annotation_workflow_preset(
+        preset_id=preset_id,
+        project_id=project_id,
+        actor=principal.principal_id,
+        session_factory=factory,
+        dataset_storage=storage,
+        workflow_service=wf_service,
+        node_catalog_registry=catalog,
+    )
 
 
 @router.get("/templates")
@@ -441,16 +501,55 @@ def list_samples(
     principal: Reader,
     factory: Factory,
     status: str = "",
+    annotation_source: str = "",
     q: str = Query("", max_length=200),
     sort: Literal["ordinal_asc", "ordinal_desc", "name_asc", "name_desc", "status"] = "ordinal_asc",
     offset: int = Query(0, ge=0),
     limit: int = Query(40, ge=1, le=100),
 ):
-    """按状态、文件名与排序分页读取样本。"""
+    """按三态状态、标注来源、文件名与排序分页读取样本。"""
     checked_job(factory, principal, job_id)
     with annotation_transaction(factory) as repo:
-        page = repo.samples(job_id, status, offset, limit, q=q.strip(), sort=sort)
+        page = repo.samples(
+            job_id,
+            status,
+            offset,
+            limit,
+            q=q.strip(),
+            sort=sort,
+            annotation_source=annotation_source.strip(),
+        )
     return {**page, "items": [public_sample(sample) for sample in page["items"]]}
+
+
+@router.post("/jobs/{job_id}/append-samples", status_code=202)
+def append_job_samples(
+    job_id: str,
+    body: AppendSamplesRequest,
+    principal: Writer,
+    factory: Factory,
+    storage: Storage,
+):
+    """向已有标注作业追加图片包或视频抽帧产生的图片批次。"""
+    checked_job(factory, principal, job_id)
+    return AnnotationService(factory, storage).append_samples(
+        job_id, body, principal.principal_id
+    )
+
+
+@router.post("/jobs/{job_id}/samples/batch-action")
+def batch_sample_action(
+    job_id: str,
+    body: BatchSampleActionRequest,
+    principal: Writer,
+    factory: Factory,
+    storage: Storage,
+):
+    """对勾选样本批量标记跳过或清空已有标注。"""
+    checked_job(factory, principal, job_id)
+    return AnnotationService(factory, storage).batch_sample_action(
+        job_id, body, principal.principal_id
+    )
 
 
 @router.post("/jobs/{job_id}/prepare", status_code=202)
@@ -588,27 +687,6 @@ async def save_sample_semantic_mask(
     return public_sample(saved)
 
 
-@router.post("/jobs/{job_id}/samples/{sample_id}/review")
-def review_sample(
-    job_id: str,
-    sample_id: str,
-    body: Review,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-):
-    """编辑者可提交，复核者可通过或退回；允许本人复核。"""
-    checked_job(factory, principal, job_id)
-    required = "annotations:write" if body.action == "submit" else "annotations:review"
-    if not scope_granted(principal.scopes, required):
-        raise PermissionDeniedError("没有当前标注操作权限")
-    return public_sample(
-        AnnotationService(factory, storage).review(
-            job_id, sample_id, body, principal.principal_id
-        )
-    )
-
-
 @router.post("/jobs/{job_id}/rules")
 def update_rules(
     job_id: str,
@@ -629,25 +707,6 @@ def update_rules(
         can_write=scope_granted(principal.scopes, "annotations:write"),
     )
     return result if preview else public_job(result)
-
-
-@router.post("/jobs/{job_id}/review")
-def batch_review(
-    job_id: str,
-    body: BatchReview,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-    preview: bool = False,
-):
-    """批量复核先报告资格，正式提交再次检查所有样本。"""
-    checked_job(factory, principal, job_id)
-    required = "annotations:write" if body.action == "submit" else "annotations:review"
-    if not scope_granted(principal.scopes, required):
-        raise PermissionDeniedError("没有当前批量标注操作权限")
-    return AnnotationService(factory, storage).batch_review(
-        job_id, body, principal.principal_id, preview=preview
-    )
 
 
 @router.get("/jobs/{job_id}/versions")
@@ -703,8 +762,8 @@ def get_version(
                 "id": sample["id"],
                 "file_name": sample["file_name"],
                 "status": sample["status"],
+                "annotation_source": sample.get("annotation_source", "none"),
                 "revision": sample["revision"],
-                "review": sample.get("review", {}),
                 "object_count": len(sample["draft"].get("objects", [])),
                 "disposition": sample["draft"].get("disposition", "normal"),
                 "reason": sample["draft"].get("reason", ""),
@@ -748,37 +807,6 @@ def create_version(
     return {"task_id": task.task_id}
 
 
-@router.get("/jobs/{job_id}/versions/{version_id}/compare/{other_id}")
-def compare_annotation_versions(
-    job_id: str,
-    version_id: str,
-    other_id: str,
-    principal: Reader,
-    factory: Factory,
-    q: str = Query("", max_length=200),
-    changed_only: bool = True,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(40, ge=1, le=100),
-):
-    """比较两个固定版本，按样本分页并移除内部存储路径。"""
-    from backend.service.application.annotation_versions import compare_versions
-
-    job = checked_job(factory, principal, job_id)
-    with annotation_transaction(factory) as repo:
-        result = compare_versions(
-            repo.version(job_id, version_id),
-            repo.version(job_id, other_id),
-            q=q,
-            changed_only=changed_only,
-            offset=offset,
-            limit=limit,
-        )
-    for row in result["items"]:
-        row["before"] = public_sample(row["before"]) if row["before"] else None
-        row["after"] = public_sample(row["after"]) if row["after"] else None
-    return {**result, "task_type": job["task_type"]}
-
-
 @router.get("/jobs/{job_id}/versions/{version_id}/publications")
 def version_publications(
     job_id: str, version_id: str, principal: Reader, factory: Factory
@@ -811,20 +839,6 @@ def restore_version(
         principal.principal_id,
     )
     return {"task_id": task.task_id}
-
-
-@router.get("/jobs/{job_id}/records")
-def list_records(
-    job_id: str,
-    principal: Reader,
-    factory: Factory,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(40, ge=1, le=100),
-):
-    """分页操作记录。"""
-    checked_job(factory, principal, job_id)
-    with annotation_transaction(factory) as repo:
-        return {"items": repo.events(job_id, offset, limit)}
 
 
 @router.get("/jobs/{job_id}/operations/{task_id}")
@@ -878,6 +892,37 @@ def cancel_operation(
         task_id, cancelled_by=principal.principal_id
     )
     return {"task_id": task_id, "state": result.task.state}
+
+
+@router.post("/jobs/{job_id}/publish", status_code=202)
+def publish_job_dataset(
+    job_id: str,
+    body: PublishVersion,
+    principal: Reader,
+    factory: Factory,
+    storage: Storage,
+):
+    """一步锁定当前全部已标注样本为不可变版本并直接生成数据集版本。"""
+    job = checked_job(factory, principal, job_id)
+    if not all(
+        scope_granted(principal.scopes, scope)
+        for scope in ("annotations:publish", "datasets:write")
+    ):
+        raise PermissionDeniedError("生成数据集版本需要标注发布和数据集写入权限")
+    from backend.service.infrastructure.persistence.dataset_orm import DatasetRecord
+
+    with factory.create_session() as session:
+        target = session.get(DatasetRecord, (job["project_id"], body.dataset_id))
+        if target and target.task_type != job["task_type"]:
+            raise InvalidRequestError("目标数据集类型不兼容")
+    task = AnnotationService(factory, storage).submit(
+        job_id,
+        "publish_job",
+        body.request_id,
+        body.model_dump(mode="json"),
+        principal.principal_id,
+    )
+    return {"task_id": task.task_id}
 
 
 @router.post("/jobs/{job_id}/versions/{version_id}/publish", status_code=202)
@@ -936,103 +981,3 @@ def publish_version(
         principal.principal_id,
     )
     return {"task_id": task.task_id}
-
-
-@router.get("/jobs/{job_id}/handoffs")
-def list_handoffs(
-    job_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-):
-    """分页读取作业内已导出的外部标注交接记录。"""
-    checked_job(factory, principal, job_id)
-    return AnnotationHandoffs(factory, storage).list(job_id, offset=offset, limit=limit)
-
-
-@router.post("/jobs/{job_id}/handoffs", status_code=202)
-def create_handoff(
-    job_id: str,
-    body: HandoffExport,
-    principal: Writer,
-    factory: Factory,
-    storage: Storage,
-):
-    """提交异步外部标注交接导出任务，冻结版本与样本范围。"""
-    job = checked_job(factory, principal, job_id)
-    return AnnotationHandoffs(factory, storage).export(
-        job, body, principal.principal_id
-    )
-
-
-@router.get("/jobs/{job_id}/handoffs/{handoff_id}/download")
-def download_handoff(
-    job_id: str,
-    handoff_id: str,
-    principal: Reader,
-    factory: Factory,
-    storage: Storage,
-):
-    """下载已完成外部交接 ZIP 包，路径由受管任务身份决定。"""
-    job = checked_job(factory, principal, job_id)
-    root = AnnotationHandoffs(factory, storage).resolve(job, handoff_id)
-    zip_path = storage.resolve(f"{root}/handoff.zip")
-    if not zip_path.is_file():
-        raise ResourceNotFoundError("找不到已导出的交接压缩包")
-    return FileResponse(
-        zip_path,
-        media_type="application/zip",
-        filename=f"{job_id}-{handoff_id[:8]}-handoff.zip",
-    )
-
-
-@router.post("/jobs/{job_id}/handoffs/{handoff_id}/return-preview")
-async def preview_handoff_return(
-    job_id: str,
-    handoff_id: str,
-    principal: Writer,
-    factory: Factory,
-    storage: Storage,
-    file: Annotated[FastApiUploadFile, File()],
-):
-    """校验上传的外部回传文件（COCO JSON / YOLO-OBB ZIP / 语义掩膜 ZIP）并生成差异预览，不写入草稿。"""
-    job = checked_job(factory, principal, job_id)
-    chunks: list[bytes] = []
-    total_size = 0
-    while chunk := await file.read(1024 * 1024):
-        total_size += len(chunk)
-        if total_size > HANDOFF_MAX_RETURN_BYTES:
-            raise InvalidRequestError("回传文件超过 32 MB 限制")
-        chunks.append(chunk)
-    content = b"".join(chunks)
-    return await run_in_threadpool(
-        AnnotationHandoffs(factory, storage).preview,
-        job,
-        handoff_id,
-        content,
-        principal.principal_id,
-    )
-
-
-@router.post("/jobs/{job_id}/handoffs/{handoff_id}/returns/{preview_id}/apply")
-def apply_handoff_return(
-    job_id: str,
-    handoff_id: str,
-    preview_id: str,
-    body: HandoffApply,
-    principal: Writer,
-    factory: Factory,
-    storage: Storage,
-):
-    """在样本级修订 CAS 保护下将选定回传差异应用为草稿。"""
-    job = checked_job(factory, principal, job_id)
-    with ProjectMutationAdmissionService(factory).operation(
-        project_id=job["project_id"],
-        mutation_kind="annotation-handoff-apply",
-        resource_id=job_id,
-    ):
-        return AnnotationHandoffs(factory, storage).apply(
-            job, handoff_id, preview_id, body, principal.principal_id
-        )

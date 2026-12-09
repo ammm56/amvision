@@ -255,83 +255,24 @@ def test_phase5_capabilities_auto_write_undo_compare_and_templates(tmp_path):
             == 200
         )
 
-        # 3. 试跑拒绝 auto_write_draft，且试跑(review_candidates)可解锁 auto_write_draft 批量运行。
+        # 3. 验证批量直写、人工隔离保护、撤销整批与冲突跳过。
         base_cfg = {
             "source_kind": "deployment",
             "deployment_instance_id": source["deployment_instance_id"],
             "source_revision": source["revision"],
-            "sample_ids": [s1_id, s2_id],
-            "unannotated_only": True,
             "category_mapping": {"0": 0},
             "score_threshold": 0.4,
             "expected_rules_revision": 1,
+            "write_strategy": "unannotated_only",
         }
-        bad_trial = client.post(
-            job_path + "/auto-label-runs",
-            headers=writer,
-            json={
-                **base_cfg,
-                "request_id": "p5-bad-trial",
-                "mode": "trial",
-                "apply_mode": "auto_write_draft",
-                "trial_run_id": None,
-            },
-        )
-        assert bad_trial.status_code == 422
-
-        trial_1 = client.post(
-            job_path + "/auto-label-runs",
-            headers=writer,
-            json={
-                **base_cfg,
-                "request_id": "p5-trial-1",
-                "mode": "trial",
-                "sample_ids": [s1_id],
-                "trial_run_id": None,
-            },
-        )
-        assert trial_1.status_code == 202, trial_1.text
-        work()
-        trial_1_id = trial_1.json()["id"]
-
-        # 运行第二次不同阈值的试跑用于 A/B 对比。
-        trial_2 = client.post(
-            job_path + "/auto-label-runs",
-            headers=writer,
-            json={
-                **base_cfg,
-                "request_id": "p5-trial-2",
-                "mode": "trial",
-                "sample_ids": [s1_id, s2_id],
-                "score_threshold": 0.6,
-                "trial_run_id": None,
-            },
-        )
-        assert trial_2.status_code == 202, trial_2.text
-        work()
-        trial_2_id = trial_2.json()["id"]
-
-        ab = client.get(
-            f"{job_path}/auto-label-runs/{trial_1_id}/compare/{trial_2_id}",
-            headers=writer,
-        )
-        assert ab.status_code == 200, ab.text
-        assert ab.json()["total"] == 1
-        assert len(ab.json()["items"][0]["left"]["candidates"]) == 1, ab.json()["items"][0]
-        assert len(ab.json()["items"][0]["right"]["candidates"]) == 1, ab.json()["items"][0]
-
-        # 启动批量运行（auto_write_draft，复用 s1 试跑结果并推理 s2），同时在 worker 执行前人工修改 s2。
+        # 提交对 [s1_id, s2_id] 的自动标注运行，在 worker 执行前先手动修改 s2。
         batch_run = client.post(
             job_path + "/auto-label-runs",
             headers=writer,
             json={
                 **base_cfg,
                 "request_id": "p5-batch-auto-write",
-                "mode": "batch",
-                "apply_mode": "auto_write_draft",
-                "unannotated_only": False,
                 "sample_ids": [s1_id, s2_id],
-                "trial_run_id": trial_1_id,
             },
         )
         assert batch_run.status_code == 202, batch_run.text
@@ -349,32 +290,34 @@ def test_phase5_capabilities_auto_write_undo_compare_and_templates(tmp_path):
         work()
         batch_id = batch_run.json()["id"]
 
-        # s1 应自动写入草稿（status="draft"，绝不是 "approved"），s2 保持人工 negative 结论！
+        # s1 应自动写入草稿（status="annotated", annotation_source="auto"），s2 保持人工 negative 结论！
         s1_after = client.get(f"{job_path}/samples/{s1_id}", headers=writer).json()
         s2_after = client.get(f"{job_path}/samples/{s2_id}", headers=writer).json()
-        assert s1_after["status"] == "draft"
+        assert s1_after["status"] == "annotated"
+        assert s1_after["annotation_source"] == "auto"
         assert len(s1_after["draft"]["objects"]) == 1
         assert s2_after["draft"]["disposition"] == "negative"
+        assert s2_after["annotation_source"] == "manual"
 
-        apps = client.get(
-            f"{job_path}/auto-label-runs/{batch_id}/applications", headers=writer
-        )
-        assert apps.status_code == 200
-        assert apps.json()["total"] == 1
-        app_id = apps.json()["items"][0]["id"]
-        assert apps.json()["items"][0]["mode"] == "auto_write"
+        run_summary = client.get(
+            f"{job_path}/auto-label-runs/{batch_id}", headers=writer
+        ).json()
+        assert run_summary["applied_samples"] == 1
+        assert run_summary["applied_objects"] == 1
+        assert run_summary["reverted"] is False
 
-        # 4. 撤销未修改的草稿写入（幂等补偿修订）。
+        # 4. 整批撤销未修改的自动写入结果（幂等补偿修订）。
         undo_res = client.post(
-            f"{job_path}/auto-label-runs/{batch_id}/applications/{app_id}/undo",
+            f"{job_path}/auto-label-runs/{batch_id}/undo",
             headers=writer,
             json={"request_id": "undo-1"},
         )
         assert undo_res.status_code == 200, undo_res.text
-        assert undo_res.json()["removed_objects"] == 1
+        assert undo_res.json()["reverted_samples"] == 1
+        assert undo_res.json()["skipped_modified_samples"] == 0
         assert (
             client.post(
-                f"{job_path}/auto-label-runs/{batch_id}/applications/{app_id}/undo",
+                f"{job_path}/auto-label-runs/{batch_id}/undo",
                 headers=writer,
                 json={"request_id": "undo-1"},
             ).json()
@@ -382,4 +325,9 @@ def test_phase5_capabilities_auto_write_undo_compare_and_templates(tmp_path):
         )
         s1_undone = client.get(f"{job_path}/samples/{s1_id}", headers=writer).json()
         assert s1_undone["status"] == "unannotated"
+        assert s1_undone["annotation_source"] == "none"
         assert s1_undone["draft"]["objects"] == []
+        undone_summary = client.get(
+            f"{job_path}/auto-label-runs/{batch_id}", headers=writer
+        ).json()
+        assert undone_summary["reverted"] is True

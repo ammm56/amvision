@@ -52,7 +52,7 @@ def convert_instance_to_semantic(ops, task, target_job: dict, tick):
             raw_samples = list(current_samples.values())
 
     selected = [
-        item for item in raw_samples if scope != "approved" or item.get("status") == "approved"
+        item for item in raw_samples if scope != "annotated" or item.get("status") == "annotated"
     ]
     if not selected:
         raise InvalidRequestError("当前转换范围内没有可用样本")
@@ -156,8 +156,8 @@ def convert_instance_to_semantic(ops, task, target_job: dict, tick):
                     "is_anomalous": None,
                     "semantic_mask": mask_meta.model_dump(mode="json"),
                 },
-                # 衍生作业不得伪造复核通过状态，保持草稿或未标注以便复核确认
-                "status": "draft" if mask_meta.category_ids else "unannotated",
+                "status": "annotated" if mask_meta.category_ids else "unannotated",
+                "annotation_source": "manual" if mask_meta.category_ids else "none",
             }
         )
 
@@ -168,7 +168,6 @@ def convert_instance_to_semantic(ops, task, target_job: dict, tick):
             Sample(
                 job_id=target_job["id"],
                 revision=0,
-                review={},
                 **row,
             )
             for row in rows

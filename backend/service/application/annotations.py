@@ -1,41 +1,48 @@
 """标注应用服务：权限在 API 边界，业务一致性在事务内。"""
 
-from hashlib import sha256
 import json
-from uuid import uuid5, NAMESPACE_URL
+from hashlib import sha256
+from uuid import NAMESPACE_URL, uuid5
+
 from sqlalchemy.exc import IntegrityError
+
 from backend.contracts.annotations import (
+    AppendSamplesRequest,
+    BatchSampleActionRequest,
     ConvertToSemanticRequest,
     CreateJob,
     Draft,
     Rules,
     SaveDraft,
-    Review,
     UpdateJob,
 )
-from backend.service.domain.annotations import validate_draft, validate_semantic_rules
-from backend.service.domain.annotation_rules import rule_change, semantic_change
+from backend.service.application.datasets.workspace_jobs import (
+    WORKSPACE_QUEUE,
+    DatasetWorkspaceJobs,
+)
 from backend.service.application.errors import (
     InvalidRequestError,
-    ResourceConflictError,
     PermissionDeniedError,
+    ResourceConflictError,
     ServiceError,
 )
 from backend.service.application.tasks.task_service import (
     CreateTaskRequest,
     TaskQueueSubmission,
 )
-from backend.service.application.datasets.workspace_jobs import (
-    DatasetWorkspaceJobs,
-    WORKSPACE_QUEUE,
-)
-from backend.service.infrastructure.persistence.annotation_repository import (
-    annotation_transaction,
-    AnnotationRepository,
-    now,
+from backend.service.domain.annotation_rules import rule_change, semantic_change
+from backend.service.domain.annotations import (
+    resolve_sample_status,
+    validate_draft,
+    validate_semantic_rules,
 )
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationJobRecord,
+)
+from backend.service.infrastructure.persistence.annotation_repository import (
+    AnnotationRepository,
+    annotation_transaction,
+    now,
 )
 
 
@@ -158,7 +165,7 @@ class AnnotationService:
                 raw_samples = repo.all_samples(job_id)
 
             matched = [
-                s for s in raw_samples if body.scope != "approved" or s.get("status") == "approved"
+                s for s in raw_samples if body.scope != "annotated" or s.get("status") == "annotated"
             ]
             if not matched:
                 raise InvalidRequestError("当前选定范围内没有可转换的样本")
@@ -252,12 +259,13 @@ class AnnotationService:
             task_kind="annotation-workspace",
             display_name={
                 "prepare": "准备标注样本",
+                "append_samples": "追加标注图片",
                 "version": "保存标注版本",
                 "restore": "恢复标注草稿",
                 "publish": "生成数据集版本",
+                "publish_job": "一键发布数据集版本",
                 "publication_preview": "检查标注发布范围",
                 "auto_label": "自动标注",
-                "handoff": "导出外部交接包",
                 "convert_to_semantic": "实例转语义分割",
             }[operation],
             created_by=actor,
@@ -276,20 +284,20 @@ class AnnotationService:
                 persist_submission(unit)
             repo = AnnotationRepository(unit.session)
             repo.lock_job(job_id)
-            if operation in {"publish", "publication_preview"} and config.get("expected_revision") != repo.job(job_id)["revision"]:
-                raise ResourceConflictError("发布范围检查时作业已更新，请刷新后重试")
+            if operation in {"publish", "publish_job", "publication_preview", "append_samples"} and config.get("expected_revision") != repo.job(job_id)["revision"]:
+                raise ResourceConflictError("操作检查时作业已更新，请刷新后重试")
             if operation in {"prepare", "convert_to_semantic"} and repo.job(job_id)["state"] != "preparing":
                 raise ResourceConflictError("样本已经准备完成，不能重新导入")
-            if operation == "restore":
+            if operation in {"restore", "append_samples"}:
                 blocked = repo.active_writers(job_id, project_id, excluding=task_id)
             else:
                 blocked = repo.active_writers(
                     job_id,
                     project_id,
                     excluding=task_id,
-                    operations={"restore", "prepare", "convert_to_semantic"}
+                    operations={"restore", "prepare", "convert_to_semantic", "append_samples"}
                     if operation in {"prepare", "convert_to_semantic"}
-                    else {"restore"},
+                    else {"restore", "append_samples"},
                 )
             if blocked:
                 raise ResourceConflictError(
@@ -342,7 +350,7 @@ class AnnotationService:
         return {"deleted": True, "job_id": job_id}
 
     def save(self, job_id, sample_id, body: SaveDraft, actor, *, mask_content: bytes | None = None):
-        """保存草稿并清除原审核；事务冲突不覆盖。"""
+        """并发安全保存标注并自动推导三态样本状态。"""
         with annotation_transaction(self.factory) as repo:
             job, sample = repo.job(job_id), repo.sample(job_id, sample_id)
             self.require_available(job)
@@ -374,18 +382,22 @@ class AnnotationService:
                 sample["height"],
             )
             if job["task_type"] == "segmentation" and draft.objects:
-                from backend.service.application.annotation_instance_masks import instance_mask
+                from backend.service.application.annotation_instance_masks import (
+                    instance_mask,
+                )
 
                 for obj in draft.objects:
                     instance_mask(obj, sample["width"], sample["height"])
+            next_status = resolve_sample_status(draft, job["task_type"])
+            next_source = body.annotation_source if next_status == "annotated" else "none"
             repo.cas_job(job_id, job["revision"])
             repo.update_sample(
                 job_id,
                 sample_id,
                 body.expected_revision,
                 draft=draft.model_dump(mode="json"),
-                status="skipped" if draft.disposition == "skipped" else "draft",
-                review={},
+                status=next_status,
+                annotation_source=next_source,
             )
             if mask_content is not None:
                 self.storage.write_bytes_if_absent(mask_key(sample, mask.sha256), mask_content)
@@ -393,55 +405,92 @@ class AnnotationService:
                 job_id,
                 "draft.saved",
                 actor,
-                {"sample_id": sample_id, "revision": body.expected_revision + 1},
+                {
+                    "sample_id": sample_id,
+                    "revision": body.expected_revision + 1,
+                    "status": next_status,
+                    "annotation_source": next_source,
+                },
             )
         with annotation_transaction(self.factory) as repo:
             return repo.sample(job_id, sample_id)
 
-    def review(self, job_id, sample_id, body: Review, actor):
-        """提交、通过与退回分别审计，审核界面不修改几何。"""
+    def append_samples(self, job_id: str, body: AppendSamplesRequest, actor: str):
+        """向已有可用作业提交异步追加图片/视频抽帧批次任务。"""
+        from backend.service.application.errors import ResourceNotFoundError
+        from backend.service.infrastructure.persistence.annotation_orm import (
+            AnnotationImageBatchRecord,
+        )
+
         with annotation_transaction(self.factory) as repo:
-            job, sample = repo.job(job_id), repo.sample(job_id, sample_id)
+            job = repo.job(job_id)
             self.require_available(job)
+            if job["revision"] != body.expected_revision:
+                raise ResourceConflictError("作业修订已变化，请刷新后重试")
+            batch = repo.session.get(AnnotationImageBatchRecord, body.image_batch_id)
+            if batch is None or batch.project_id != job["project_id"]:
+                raise ResourceNotFoundError("找不到要追加的图片批次")
+        task = self.submit(
+            job_id,
+            "append_samples",
+            body.request_id,
+            body.model_dump(mode="json"),
+            actor,
+            project_id=job["project_id"],
+        )
+        return {"job_id": job_id, "task_id": task.task_id}
+
+    def batch_sample_action(
+        self, job_id: str, body: BatchSampleActionRequest, actor: str
+    ):
+        """批量将勾选样本标记为跳过或清空已有标注。"""
+        with annotation_transaction(self.factory) as repo:
+            job = repo.job(job_id)
+            self.require_available(job)
+            signature = digest(body.model_dump(mode="json"))
+            receipt = repo.receipt(job_id, body.request_id)
+            if receipt:
+                if receipt["payload"].get("signature") != signature:
+                    raise ResourceConflictError("请求身份与原批量操作不一致")
+                return receipt["payload"]["result"]
             self.require_rules(job, body.expected_rules_revision)
-            if body.action == "submit":
-                if sample["status"] not in {"draft", "returned"}:
-                    raise InvalidRequestError("仅已保存草稿或退回样本可提交复核")
-                validate_draft(
-                    Draft.model_validate(sample["draft"]),
-                    job["task_type"],
-                    Rules.model_validate(job["rules"]),
-                    sample["width"],
-                    sample["height"],
-                    complete=True,
-                )
-                status = "pending_review"
-            else:
-                if sample["status"] != "pending_review":
-                    raise ResourceConflictError("样本不再处于待复核状态")
-                if body.action == "return" and not body.reason:
-                    raise InvalidRequestError("退回需要填写原因")
-                status = "approved" if body.action == "approve" else "returned"
+            samples = [repo.sample(job_id, sid) for sid in body.sample_ids]
             repo.cas_job(job_id, job["revision"])
-            review = {
-                "actor": actor,
+            for sample in samples:
+                current_draft = dict(sample["draft"] or {})
+                if body.action == "skip":
+                    next_draft = {
+                        **current_draft,
+                        "disposition": "skipped",
+                        "reason": body.reason.strip(),
+                    }
+                    next_status = "skipped"
+                    next_source = sample.get("annotation_source") or "none"
+                else:
+                    next_draft = Draft().model_dump(mode="json")
+                    next_status = "unannotated"
+                    next_source = "none"
+                repo.update_sample(
+                    job_id,
+                    sample["id"],
+                    sample["revision"],
+                    draft=next_draft,
+                    status=next_status,
+                    annotation_source=next_source,
+                )
+            result = {
+                "job_id": job_id,
                 "action": body.action,
-                "revision": body.expected_revision,
-                "rules_revision": job["rules_revision"],
-                "reason": body.reason,
-                "at": now(),
+                "updated_count": len(samples),
             }
-            repo.update_sample(
-                job_id, sample_id, body.expected_revision, status=status, review=review
-            )
             repo.event(
                 job_id,
-                "review." + body.action,
+                f"samples.batch_{body.action}",
                 actor,
-                {"sample_id": sample_id, **review},
+                {"signature": signature, "result": result, "sample_ids": list(body.sample_ids)},
+                body.request_id,
             )
-        with annotation_transaction(self.factory) as repo:
-            return repo.sample(job_id, sample_id)
+            return result
 
     def rules(
         self, job_id, body, actor, *, preview=False, can_manage=True, can_write=True
@@ -482,7 +531,7 @@ class AnnotationService:
                 return job
             if changed and not body.confirm_invalidation:
                 raise ResourceConflictError(
-                    "规则变化需要确认重新复核范围", details={"affected_samples": count}
+                    "规则变化需要确认受影响样本范围", details={"affected_samples": count}
                 )
             old_ids = {c["id"] for c in job["rules"]["categories"]}
             if not old_ids.issubset({c.id for c in body.rules.categories}):
@@ -495,9 +544,7 @@ class AnnotationService:
                 rules=new_rules,
                 rules_revision=job["rules_revision"] + (1 if changed else 0),
             )
-            repo.invalidate_samples(job_id, affected)
-            if changed:
-                self._mark_auto_candidates_stale(repo.session, job_id)
+            repo.invalidate_samples(job_id, job["task_type"], affected)
             repo.event(
                 job_id,
                 "rules.updated",
@@ -506,132 +553,6 @@ class AnnotationService:
                 body.request_id,
             )
         return self.get(job_id)
-
-    @staticmethod
-    def _mark_auto_candidates_stale(session, job_id: str) -> None:
-        """规则语义变更后，同步将该作业下未处理的自动标注候选标记为 stale。"""
-        from sqlalchemy import select
-        from backend.service.infrastructure.persistence.annotation_orm import (
-            AutoAnnotationRunRecord,
-            AutoAnnotationSampleRecord,
-        )
-
-        run_ids = list(
-            session.scalars(
-                select(AutoAnnotationRunRecord.id).where(
-                    AutoAnnotationRunRecord.job_id == job_id
-                )
-            )
-        )
-        if not run_ids:
-            return
-        sample_rows = session.scalars(
-            select(AutoAnnotationSampleRecord).where(
-                AutoAnnotationSampleRecord.run_id.in_(run_ids)
-            )
-        )
-        for row in sample_rows:
-            if not row.candidates:
-                continue
-            if any(item.get("state") == "pending" for item in row.candidates):
-                row.candidates = [
-                    {**item, "state": "stale"} if item.get("state") == "pending" else item
-                    for item in row.candidates
-                ]
-
-    def batch_review(self, job_id, body, actor, *, preview=False):
-        """资格预览和提交使用相同修订检查，整批原子写入并审计。"""
-        with annotation_transaction(self.factory) as repo:
-            job = repo.job(job_id)
-            self.require_available(job)
-            signature = digest(body.model_dump(mode="json"))
-            receipt = repo.receipt(job_id, body.request_id)
-            if receipt and not preview:
-                if receipt["payload"].get("signature") != signature:
-                    raise ResourceConflictError("该请求身份已经用于其他复核配置")
-                return receipt["payload"]["result"]
-            self.require_rules(job, body.expected_rules_revision)
-            eligible, rejected = [], []
-            for target in body.samples:
-                sample = repo.sample(job_id, target.sample_id)
-                states = (
-                    {"draft", "returned"}
-                    if body.action == "submit"
-                    else {"pending_review"}
-                )
-                reason = None
-                if (
-                    sample["revision"] != target.expected_revision
-                    or sample["status"] not in states
-                ):
-                    reason = "修订变化或状态不符合当前操作"
-                elif body.action == "submit":
-                    try:
-                        validate_draft(
-                            Draft.model_validate(sample["draft"]),
-                            job["task_type"],
-                            Rules.model_validate(job["rules"]),
-                            sample["width"],
-                            sample["height"],
-                            complete=True,
-                        )
-                    except InvalidRequestError as exc:
-                        reason = str(exc)
-                if reason:
-                    rejected.append(
-                        {
-                            "sample_id": target.sample_id,
-                            "reason": reason,
-                        }
-                    )
-                else:
-                    eligible.append(sample)
-            result = {
-                "eligible": len(eligible),
-                "rejected": rejected,
-                "total": len(body.samples),
-            }
-            if preview:
-                return result
-            if rejected:
-                raise ResourceConflictError(
-                    "部分样本不再符合复核条件，请重新选择", details=result
-                )
-            repo.cas_job(job_id, job["revision"])
-            for sample in eligible:
-                review = {
-                    "actor": actor,
-                    "action": body.action,
-                    "revision": sample["revision"],
-                    "rules_revision": job["rules_revision"],
-                    "reason": body.reason,
-                    "at": now(),
-                }
-                repo.update_sample(
-                    job_id,
-                    sample["id"],
-                    sample["revision"],
-                    status={
-                        "submit": "pending_review",
-                        "approve": "approved",
-                        "return": "returned",
-                    }[body.action],
-                    review=review,
-                )
-                repo.event(
-                    job_id,
-                    "review." + body.action,
-                    actor,
-                    {"sample_id": sample["id"], **review},
-                )
-            repo.event(
-                job_id,
-                "review.batch",
-                actor,
-                {"signature": signature, "result": result},
-                body.request_id,
-            )
-            return result
 
     @staticmethod
     def require_available(job):

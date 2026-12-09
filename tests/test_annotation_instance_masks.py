@@ -6,14 +6,19 @@ import numpy as np
 import pytest
 from pycocotools import mask as coco_mask
 
-from backend.contracts.annotations import AnnotationObject, CreateJob, SaveDraft, Review
-from backend.service.application.annotation_instance_masks import dataset_instance, instance_mask
+from backend.contracts.annotations import AnnotationObject, CreateJob, SaveDraft
+from backend.service.application.annotation_instance_masks import (
+    dataset_instance,
+    instance_mask,
+)
 from backend.service.application.annotation_sources import source_draft
 from backend.service.application.annotations import AnnotationService
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.tasks.queue_outbox import QueueOutboxDispatcher
 from backend.service.domain.datasets.dataset_version import serialize_dataset_annotation
-from backend.service.infrastructure.persistence.annotation_repository import annotation_transaction
+from backend.service.infrastructure.persistence.annotation_repository import (
+    annotation_transaction,
+)
 from backend.workers.datasets.workspace_queue_worker import DatasetWorkspaceQueueWorker
 from tests.test_dataset_import_api import (
     _build_coco_zip_bytes,
@@ -94,10 +99,9 @@ def test_instance_segmentation_can_reopen_published_version(tmp_path):
         job, sample = create(source)
         obj = indexed_object()
         saved = service.save(job, sample["id"], SaveDraft(expected_revision=0, expected_rules_revision=1, draft={"objects": [obj]}), "editor")
-        for action in ("submit", "approve"):
-            saved = service.review(job, sample["id"], Review(expected_revision=saved["revision"], expected_rules_revision=1, action=action), "editor")
+        assert saved["status"] == "annotated"
         version = operation(job, "version")
-        published = operation(job, "publish", version_id=version["version_id"], dataset_id="instance-published", mode="approved", train_ratio=1)
+        published = operation(job, "publish", version_id=version["version_id"], dataset_id="instance-published", mode="annotated", train_ratio=1)
         with service.jobs.unit() as unit:
             dataset = unit.datasets.get_dataset_version(published["dataset_version_id"])
             annotation = dataset.samples[0].annotations[0]

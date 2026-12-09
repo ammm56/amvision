@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from math import isfinite
 from time import perf_counter
 from uuid import uuid4
 
-from backend.contracts.annotations import AnnotationObject, Rules
+from backend.contracts.annotations import AnnotationObject, Draft, Rules
 from backend.contracts.auto_annotations import VideoPropagateRequest
 from backend.service.application.annotations import digest
 from backend.service.application.annotations_rle import uncompress_rle
@@ -34,9 +35,13 @@ from backend.service.application.workflows.execution_cleanup import (
 from backend.service.application.workflows.runtime.invokes import (
     WorkflowRuntimeInvokeRequest,
 )
+from backend.service.domain.annotations import resolve_sample_status, validate_draft
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
+    AutoAnnotationApplicationRecord as Application,
 )
 from backend.service.infrastructure.persistence.annotation_orm import (
     AutoAnnotationRunRecord as Run,
@@ -598,7 +603,7 @@ class AnnotationVideoPropagationService:
             expected_size=(key_width, key_height),
             dataset_storage=self.storage,
         )
-        per_sample, total_candidates, warnings = self._normalize_tracks_by_frame(
+        per_sample, _total_candidates, warnings = self._normalize_tracks_by_frame(
             outputs=outputs,
             output_binding=body.output_binding,
             target_samples=target_samples,
@@ -608,14 +613,14 @@ class AnnotationVideoPropagationService:
             score_threshold=body.score_threshold,
         )
 
-        # 持久化为受管 trial Run + 目标帧候选行，不触碰关键帧及既有草稿
+        # 直接将传播结果写入非跳过目标帧（annotation_source="interactive"）并记录整批可撤销快照
         ts = now()
         run_id = f"auto-{uuid4().hex[:28]}"
         task_id = f"auto-prop-{uuid4().hex[:24]}"
         config_snapshot = {
             "source": source,
             "input_source": published_input_source(current_job),
-            "apply_mode": "review_candidates",
+            "write_strategy": "overwrite",
             "score_threshold": body.score_threshold,
             "mapping": {k: v for k, v in prompt_to_category.items()},
             "rules_revision": current_job["rules_revision"],
@@ -629,7 +634,10 @@ class AnnotationVideoPropagationService:
             },
             "grant": {"kind": "user", "id": actor},
         }
+        applied_frames = 0
+        written_objects = 0
         with annotation_transaction(self.factory) as domain:
+            latest_job = domain.job(current_job["id"])
             task = TaskRecordEntity(
                 task_id=task_id,
                 task_kind="annotation-video-propagate",
@@ -649,7 +657,7 @@ class AnnotationVideoPropagationService:
                 id=run_id,
                 job_id=current_job["id"],
                 task_id=task_id,
-                mode="trial",
+                mode="batch",
                 parent_id=None,
                 request_digest=digest([current_job["id"], sample_id, body.request_id]),
                 config_digest=digest(config_snapshot),
@@ -659,7 +667,62 @@ class AnnotationVideoPropagationService:
             )
             domain.session.add(run_record)
             domain.session.flush()
+            domain.cas_job(current_job["id"], latest_job["revision"])
             for target_sample in target_samples:
+                cands = per_sample[target_sample["id"]]
+                applied_rev = None
+                fresh_sample = domain.sample(current_job["id"], target_sample["id"])
+                if cands and fresh_sample["status"] != "skipped":
+                    new_objects = [
+                        AnnotationObject.model_validate(c["object"]) for c in cands
+                    ]
+                    next_draft = Draft(
+                        objects=new_objects,
+                        disposition="normal",
+                        reason="",
+                        is_anomalous=None,
+                    )
+                    validate_draft(
+                        next_draft,
+                        current_job["task_type"],
+                        rules,
+                        int(fresh_sample["width"]),
+                        int(fresh_sample["height"]),
+                    )
+                    before_rev = int(fresh_sample["revision"])
+                    before_draft = deepcopy(fresh_sample["draft"])
+                    before_status = str(fresh_sample["status"])
+                    next_status = resolve_sample_status(next_draft, current_job["task_type"])
+                    domain.update_sample(
+                        current_job["id"],
+                        target_sample["id"],
+                        before_rev,
+                        draft=next_draft.model_dump(mode="json"),
+                        status=next_status,
+                        annotation_source="interactive" if next_status == "annotated" else "none",
+                    )
+                    applied_rev = before_rev + 1
+                    applied_frames += 1
+                    written_objects += len(new_objects)
+                    domain.session.add(
+                        Application(
+                            id=uuid4().hex,
+                            job_id=current_job["id"],
+                            run_id=run_id,
+                            sample_id=target_sample["id"],
+                            mode="auto_write",
+                            candidate_ids=[str(c["id"]) for c in cands],
+                            object_ids=[obj.id for obj in new_objects],
+                            before_revision=before_rev,
+                            after_revision=applied_rev,
+                            before_draft=before_draft,
+                            before_status=before_status,
+                            reverted_by_application_id=None,
+                            actor=actor,
+                            created_at=ts,
+                        )
+                    )
+                    cands = [{**c, "state": "accepted"} for c in cands]
                 domain.session.add(
                     Result(
                         run_id=run_id,
@@ -667,14 +730,14 @@ class AnnotationVideoPropagationService:
                         ordinal=int(target_sample["ordinal"]),
                         image_digest=target_sample["image_digest"],
                         draft_revision=int(target_sample["revision"]),
-                        applied_revision=None,
+                        applied_revision=applied_rev,
                         state="succeeded",
                         attempts=1,
                         elapsed_ms=elapsed_ms,
                         error_code=None,
                         error=None,
                         result_run_id=None,
-                        candidates=per_sample[target_sample["id"]],
+                        candidates=cands,
                     )
                 )
             domain.session.flush()
@@ -685,13 +748,9 @@ class AnnotationVideoPropagationService:
                 repo.counts(run_id),
                 extra={
                     "zero_candidates": sum(1 for cands in per_sample.values() if not cands),
-                    "candidate_counts": {
-                        "total": total_candidates,
-                        "pending": total_candidates,
-                        "accepted": 0,
-                        "rejected": 0,
-                        "stale": 0,
-                    },
+                    "applied_samples": applied_frames,
+                    "applied_objects": written_objects,
+                    "reverted": False,
                 },
             )
 
@@ -702,7 +761,8 @@ class AnnotationVideoPropagationService:
             "direction": body.direction,
             "window_size": len(ordered_window),
             "propagated_frames": len(target_samples),
-            "candidate_count": total_candidates,
+            "applied_frames": applied_frames,
+            "object_count": written_objects,
             "elapsed_ms": elapsed_ms,
             "warnings": warnings,
             "run": run_summary,

@@ -3,15 +3,15 @@
 from hashlib import file_digest
 from time import monotonic, sleep
 
-from backend.service.application.auto_annotations import (
-    AutoAnnotationService,
-    TERMINAL_RESULT_STATES,
-    check_run_actor,
-)
 from backend.service.application.auto_annotation_deployments import normalize_candidates
 from backend.service.application.auto_annotation_workflows import (
     encode_workflow_text_input_binding,
     normalize_workflow_candidates,
+)
+from backend.service.application.auto_annotations import (
+    TERMINAL_RESULT_STATES,
+    AutoAnnotationService,
+    check_run_actor,
 )
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -104,28 +104,27 @@ class AutoAnnotationWorker:
             elapsed = int(1000 * (monotonic() - started))
             tick()
 
-            def store(row):
+            def store(row, err=error, ms=elapsed, cands=candidates):
                 """样本结果与当前 TaskAttempt 进度原子提交。"""
-                row.state = "failed" if error else "succeeded"
-                row.elapsed_ms = elapsed
-                row.error_code = error.code if error else None
-                row.error = error.message[:1024] if error else None
-                row.candidates = candidates
+                row.state = "failed" if err else "succeeded"
+                row.elapsed_ms = ms
+                row.error_code = err.code if err else None
+                row.error = err.message[:1024] if err else None
+                row.candidates = cands
 
             completed += 1
             self._checkpoint(task, fence, sample_id, completed, total, "running", store)
-        if config.get("apply_mode") == "auto_write_draft":
-            with annotation_transaction(self.jobs.factory) as domain:
-                reused_or_pending = [
-                    row.sample_id
-                    for row in AutoAnnotationRepository(domain.session).results(
-                        run_id, states=("succeeded",)
-                    )
-                    if row.applied_revision is None and not row.error_code
-                ]
-            for sid in reused_or_pending:
-                tick()
-                self.service.auto_apply_sample(job_id, run_id, sid, task.created_by)
+        with annotation_transaction(self.jobs.factory) as domain:
+            succeeded_ids = [
+                row.sample_id
+                for row in AutoAnnotationRepository(domain.session).results(
+                    run_id, states=("succeeded",)
+                )
+                if row.applied_revision is None and not row.error_code
+            ]
+        for sid in succeeded_ids:
+            tick()
+            self.service.auto_apply_sample(job_id, run_id, sid, task.created_by)
         with annotation_transaction(self.jobs.factory) as domain:
             counts = AutoAnnotationRepository(domain.session).counts(run_id)
         if not counts.get("succeeded"):

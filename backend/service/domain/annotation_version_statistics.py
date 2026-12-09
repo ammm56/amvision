@@ -4,7 +4,7 @@ from collections import Counter
 
 
 def version_statistics(samples: list[dict]) -> dict:
-    """统计冻结样本的对象与审核状态，兼容无对象的旧草稿。"""
+    """统计冻结样本的对象与三态分布。"""
     counts = Counter(sample["status"] for sample in samples)
     return {
         "sample_count": len(samples),

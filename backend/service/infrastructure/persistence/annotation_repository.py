@@ -1,24 +1,34 @@
 """标注仓储：跨数据库 CAS、分页与原子审计。"""
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
-from sqlalchemy import case, select, update, func
+
+from sqlalchemy import case, func, select, update
+
+from backend.contracts.annotations import Draft
 from backend.service.application.errors import (
-    ResourceNotFoundError,
     ResourceConflictError,
+    ResourceNotFoundError,
+)
+from backend.service.domain.annotations import resolve_sample_status
+from backend.service.infrastructure.persistence.annotation_orm import (
+    AnnotationEventRecord as Event,
 )
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationJobRecord as Job,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationSampleRecord as Sample,
+)
+from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationVersionRecord as Version,
-    AnnotationEventRecord as Event,
 )
 
 
 def now():
     """使用 UTC ISO 时间。"""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def record_dict(record):
@@ -43,7 +53,9 @@ class AnnotationRepository:
 
     def list_jobs(self, project_id, q="", offset=0, limit=20, *, task_type=None, state=None):
         """先按项目、名称、类型及最近准备结果筛选，再分页。"""
-        from backend.service.infrastructure.persistence.task_orm import TaskRecordEntity as Task
+        from backend.service.infrastructure.persistence.task_orm import (
+            TaskRecordEntity as Task,
+        )
 
         preparation_state = (
             select(Task.state)
@@ -78,7 +90,7 @@ class AnnotationRepository:
         counts = {}
         negatives = {}
         if rows:
-            negative = case(((Sample.status == "approved") &
+            negative = case(((Sample.status == "annotated") &
                              (Sample.draft["disposition"].as_string() == "negative"), 1), else_=0)
             for job_id, status, count, negative_count in self.session.execute(
                 select(Sample.job_id, Sample.status, func.count(), func.sum(negative))
@@ -86,12 +98,12 @@ class AnnotationRepository:
                 .group_by(Sample.job_id, Sample.status)
             ):
                 counts.setdefault(job_id, {})[status] = count
-                if status == "approved":
+                if status == "annotated":
                     negatives[job_id] = int(negative_count)
         for row, current_state in rows:
             item = record_dict(row)
             item.update(state=current_state, counts=counts.get(row.id, {}),
-                        approved_negative_count=negatives.get(row.id, 0))
+                        annotated_negative_count=negatives.get(row.id, 0))
             items.append(item)
         return {"items": items, "total": total, "offset": offset, "limit": limit}
 
@@ -105,11 +117,23 @@ class AnnotationRepository:
             ).all()
         )
 
-    def samples(self, job_id, status="", offset=0, limit=40, *, q="", sort="ordinal_asc"):
-        """样本按稳定顺序分页；支持状态、文件名筛选与排序切换。"""
+    def samples(
+        self,
+        job_id,
+        status="",
+        offset=0,
+        limit=40,
+        *,
+        q="",
+        sort="ordinal_asc",
+        annotation_source="",
+    ):
+        """样本按稳定顺序分页；支持状态、来源、文件名筛选与排序切换。"""
         where = [Sample.job_id == job_id]
         if status:
             where.append(Sample.status == status)
+        if annotation_source:
+            where.append(Sample.annotation_source == annotation_source)
         if q:
             where.append(Sample.file_name.contains(q, autoescape=True))
         order_map = {
@@ -164,20 +188,21 @@ class AnnotationRepository:
             .execution_options(yield_per=500)
         )
         return [
-            (sample_id, revision, draft.get("disposition") == "skipped")
+            (sample_id, revision, draft)
             for sample_id, draft, revision in rows
             if sample_affected(draft, task_type, change)
         ]
 
-    def invalidate_samples(self, job_id, affected):
-        """只清除受影响样本审核；跳过状态及已有对象保持不变。"""
-        for sample_id, revision, skipped in affected:
+    def invalidate_samples(self, job_id, task_type, affected):
+        """规则语义变化后重算受影响样本的三态状态。"""
+        for sample_id, revision, raw_draft in affected:
+            status = resolve_sample_status(Draft.model_validate(raw_draft or {}), task_type)
             self.update_sample(
                 job_id,
                 sample_id,
                 revision,
-                status="skipped" if skipped else "draft",
-                review={},
+                status=status,
+                annotation_source="none" if status != "annotated" else Sample.annotation_source,
             )
 
     def cas_job(self, job_id, revision, **changes):
@@ -200,9 +225,14 @@ class AnnotationRepository:
     def delete_job(self, job_id):
         """锁定并检查无运行中任务后清理作业及其下属子记录。"""
         from sqlalchemy import delete
+
         from backend.service.infrastructure.persistence.annotation_orm import (
             AutoAnnotationApplicationRecord as AutoApp,
+        )
+        from backend.service.infrastructure.persistence.annotation_orm import (
             AutoAnnotationRunRecord as AutoRun,
+        )
+        from backend.service.infrastructure.persistence.annotation_orm import (
             AutoAnnotationSampleRecord as AutoSample,
         )
 
@@ -213,11 +243,12 @@ class AnnotationRepository:
             job["project_id"],
             operations={
                 "prepare",
+                "append_samples",
                 "version",
                 "restore",
                 "publish",
+                "publish_job",
                 "publication_preview",
-                "handoff",
                 "auto",
                 "auto_label",
             },
@@ -331,6 +362,8 @@ class AnnotationRepository:
         """按版本读取成功发布引用；名单只取最近一条，详情保留发布审计。"""
         from backend.service.infrastructure.persistence.dataset_orm import (
             DatasetRecord,
+        )
+        from backend.service.infrastructure.persistence.dataset_orm import (
             DatasetVersionRecord as DatasetVersion,
         )
 

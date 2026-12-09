@@ -1,23 +1,25 @@
 """标注真实队列、独立来源、并发保存与不可变版本回归。"""
 
 from uuid import uuid4
+
+import pytest
+
+from backend.contracts.annotations import BatchSampleActionRequest, CreateJob, SaveDraft
 from backend.service.application.annotations import AnnotationService
-from backend.contracts.annotations import CreateJob, SaveDraft, Review, BatchReview
 from backend.service.application.errors import ResourceConflictError
 from backend.service.application.tasks.queue_outbox import QueueOutboxDispatcher
-from backend.workers.datasets.workspace_queue_worker import DatasetWorkspaceQueueWorker
 from backend.service.infrastructure.persistence.annotation_repository import (
     annotation_transaction,
 )
+from backend.workers.datasets.workspace_queue_worker import DatasetWorkspaceQueueWorker
+from tests.api_test_support import build_bearer_headers, issue_test_user_token
 from tests.test_dataset_import_api import (
-    _create_test_client,
     _build_coco_zip_bytes,
-    _build_dataset_write_headers,
     _build_dataset_read_headers,
+    _build_dataset_write_headers,
+    _create_test_client,
     _run_import_worker_once,
 )
-from tests.api_test_support import issue_test_user_token, build_bearer_headers
-import pytest
 
 
 def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
@@ -57,13 +59,14 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
                 dataset_version_id=source_id,
                 rules={"categories": [{"id": 0, "name": "part"}]},
             )
-            from backend.service.infrastructure.persistence.queue_outbox_repository import (
-                SqlAlchemyQueueOutboxRepository,
-            )
+            from sqlalchemy import func, select
+
             from backend.service.infrastructure.persistence.annotation_orm import (
                 AnnotationJobRecord,
             )
-            from sqlalchemy import select, func
+            from backend.service.infrastructure.persistence.queue_outbox_repository import (
+                SqlAlchemyQueueOutboxRepository,
+            )
 
             def unavailable_outbox(*args, **kwargs):
                 """模拟业务登记后 Outbox 写入失败。"""
@@ -172,46 +175,17 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
                 },
             )
             saved = service.save(job_id, sample["id"], save, "editor")
+            assert saved["status"] == "annotated"
+            assert saved["annotation_source"] == "manual"
             with pytest.raises(ResourceConflictError):
                 service.save(job_id, sample["id"], save, "other")
-            submitted = service.review(
-                job_id,
-                sample["id"],
-                Review(
-                    expected_revision=saved["revision"],
-                    expected_rules_revision=1,
-                    action="submit",
-                ),
-                "editor",
-            )
-            batch = BatchReview(
-                request_id="review-one",
+            batch = BatchSampleActionRequest(
+                request_id="skip-one",
                 expected_rules_revision=1,
-                action="approve",
-                samples=[
-                    {
-                        "sample_id": sample["id"],
-                        "expected_revision": submitted["revision"],
-                    }
-                ],
+                action="skip",
+                reason="临时验证",
+                sample_ids=[sample["id"]],
             )
-            assert (
-                service.batch_review(job_id, batch, "editor", preview=True)["eligible"]
-                == 1
-            )
-            approved = service.review(
-                job_id,
-                sample["id"],
-                Review(
-                    expected_revision=submitted["revision"],
-                    expected_rules_revision=1,
-                    action="approve",
-                ),
-                "editor",
-            )
-            assert approved["status"] == "approved"
-            with pytest.raises(ResourceConflictError):
-                service.batch_review(job_id, batch, "editor")
             config = {
                 "request_id": str(uuid4()),
                 "expected_revision": service.get(job_id)["revision"],
@@ -224,21 +198,21 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
             edited = service.save(
                 job_id,
                 sample["id"],
-                save.model_copy(update={"expected_revision": approved["revision"]}),
+                save.model_copy(update={"expected_revision": saved["revision"]}),
                 "editor",
             )
-            assert edited["status"] == "draft" and not edited["review"]
+            assert edited["status"] == "annotated"
             with annotation_transaction(factory) as repo:
                 frozen = repo.version(job_id, version["version_id"])
-            assert frozen["snapshot"]["samples"][0]["status"] == "approved"
+            assert frozen["snapshot"]["samples"][0]["status"] == "annotated"
             config = {
                 "request_id": str(uuid4()),
                 "expected_revision": service.get(job_id)["revision"],
                 "version_id": version["version_id"],
                 "dataset_id": "published-annotation",
-                "mode": "approved",
+                "mode": "annotated",
                 "train_ratio": 1,
-                "description": "已复核版本",
+                "description": "已标注版本",
             }
             task = service.submit(
                 job_id, "publish", config["request_id"], config, "editor"
@@ -300,33 +274,20 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
                 )
             run(task.task_id)
             with annotation_transaction(factory) as repo:
-                assert repo.sample(job_id, sample["id"])["status"] == "draft"
+                assert repo.sample(job_id, sample["id"])["status"] == "annotated"
                 assert len(repo.versions(job_id)) == 2
                 restored = repo.sample(job_id, sample["id"])
-            submitted = service.review(
-                job_id,
-                sample["id"],
-                Review(
-                    expected_revision=restored["revision"],
-                    expected_rules_revision=2,
-                    action="submit",
-                ),
-                "editor",
-            )
-            batch = BatchReview(
-                request_id="review-restored",
+            assert restored["annotation_source"] == "manual"
+            batch = BatchSampleActionRequest(
+                request_id="skip-restored",
                 expected_rules_revision=2,
-                action="approve",
-                samples=[
-                    {
-                        "sample_id": sample["id"],
-                        "expected_revision": submitted["revision"],
-                    }
-                ],
+                action="skip",
+                reason="复用验证",
+                sample_ids=[sample["id"]],
             )
-            reviewed = service.batch_review(job_id, batch, "editor")
-            assert reviewed["eligible"] == 1
-            assert service.batch_review(job_id, batch, "editor") == reviewed
+            skipped = service.batch_sample_action(job_id, batch, "editor")
+            assert skipped["updated_count"] == 1
+            assert service.batch_sample_action(job_id, batch, "editor") == skipped
 
             batch_id = uuid4().hex
             batch_prefix = f"projects/project-1/annotation-image-batches/{batch_id}"
@@ -393,7 +354,7 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
             assert service.get(prepared["job_id"])["source"]["sha256"] == item["sha256"]
             validated = client.get(batches, params=scope, headers=reader).json()["items"][0]
             assert validated["state"] == "validated" and validated["sample_count"] > 0
-            # 旋转框通过同一准备、复核、版本、数据集发布与再次复制链路往返。
+            # 旋转框通过保存、版本、数据集发布与再次复制链路往返。
             obb_body = config.model_copy(update={"request_id": str(uuid4()), "task_type": "obb"})
             obb_job = service.create(obb_body, "editor")
             run(obb_job["task_id"])
@@ -404,17 +365,13 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
             side = min(w, h)/3
             bbox = [w/2-side/2, h/2-side/4, side, side/2]
             obj = {"id": "rotated", "category_id": 0, "bbox": bbox, "rotation": 37.5}
-            changed = service.save(obb_id, example["id"], SaveDraft(
+            service.save(obb_id, example["id"], SaveDraft(
                 expected_revision=0, expected_rules_revision=1, draft={"objects": [obj]}
             ), "editor")
-            for action in ("submit", "approve"):
-                changed = service.review(obb_id, example["id"], Review(
-                    expected_revision=changed["revision"], expected_rules_revision=1, action=action
-                ), "editor")
             fixed_config = {"request_id": str(uuid4()), "expected_revision": service.get(obb_id)["revision"]}
             fixed = run(service.submit(obb_id, "version", fixed_config["request_id"], fixed_config, "editor").task_id)
             publish_config = {**fixed_config, "request_id": str(uuid4()), "expected_revision": service.get(obb_id)["revision"],
-                              "dataset_id": "published-obb", "version_id": fixed["version_id"], "mode": "approved", "train_ratio": 1}
+                              "dataset_id": "published-obb", "version_id": fixed["version_id"], "mode": "annotated", "train_ratio": 1}
             out = run(service.submit(obb_id, "publish", publish_config["request_id"], publish_config, "editor").task_id)
             copied = service.create(CreateJob(
                 request_id=str(uuid4()), project_id="project-1", name="旋转框复用", task_type="obb",
@@ -424,7 +381,7 @@ def test_annotation_snapshot_revision_review_and_version(tmp_path, monkeypatch):
             run(copied["task_id"])
             with annotation_transaction(factory) as repo:
                 check = repo.samples(copied["job_id"])["items"][0]
-                assert check["status"] == "draft"
+                assert check["status"] == "annotated"
                 assert check["draft"]["objects"][0]["bbox"] == pytest.approx(bbox)
                 assert check["draft"]["objects"][0]["rotation"] == pytest.approx(37.5)
             storage.write_bytes(f"projects/project-1/annotation-image-batches/{item['id']}/images.zip", b"changed")
@@ -568,8 +525,8 @@ def test_annotation_job_update_delete_sample_sort_and_shortcut_compatibility(tmp
                 == 0
             )
 
-            # 保存、通过并生成版本后检查同步预览扩展字段。
-            saved = service.save(
+            # 保存并生成版本后检查同步预览扩展字段。
+            service.save(
                 job_id,
                 sample["id"],
                 SaveDraft(
@@ -577,18 +534,6 @@ def test_annotation_job_update_delete_sample_sort_and_shortcut_compatibility(tmp
                     expected_rules_revision=1,
                     draft={"objects": [{"id": "o1", "category_id": 0, "bbox": [0, 0, 2, 2]}]},
                 ),
-                "editor",
-            )
-            submitted = service.review(
-                job_id,
-                sample["id"],
-                Review(expected_revision=saved["revision"], expected_rules_revision=1, action="submit"),
-                "editor",
-            )
-            service.review(
-                job_id,
-                sample["id"],
-                Review(expected_revision=submitted["revision"], expected_rules_revision=1, action="approve"),
                 "editor",
             )
             v_task = service.submit(
@@ -609,7 +554,7 @@ def test_annotation_job_update_delete_sample_sort_and_shortcut_compatibility(tmp
                     "request_id": str(uuid4()),
                     "expected_revision": service.get(job_id)["revision"],
                     "dataset_id": "new-ds-output",
-                    "mode": "approved",
+                    "mode": "annotated",
                     "train_ratio": 0.8,
                 },
             )

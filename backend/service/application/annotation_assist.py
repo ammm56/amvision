@@ -11,10 +11,8 @@ from pycocotools import mask as coco_mask
 
 from backend.contracts.annotations import AnnotationObject, Draft, Rules
 from backend.contracts.auto_annotations import (
-    AutoAnnotationStart,
     InteractiveAssistPredictRequest,
     SampleQuickPredictRequest,
-    WorkflowAutoAnnotationStart,
 )
 from backend.service.application.annotations import digest
 from backend.service.application.annotations_rle import uncompress_rle
@@ -48,7 +46,6 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 from backend.service.infrastructure.persistence.annotation_repository import (
     annotation_transaction,
 )
-
 
 INTERACTIVE_ASSIST_TYPES = {"detection", "segmentation"}
 PROMPT_REGIONS_PAYLOAD_TYPES = {"prompt-regions.v1"}
@@ -391,7 +388,7 @@ class AnnotationAssistService:
             created_by=actor,
             execution_acquisition_mode="reject",
         )
-        elapsed_ms = int(round((perf_counter() - started) * 1000))
+        elapsed_ms = round((perf_counter() - started) * 1000)
 
         outputs = _materialize_workflow_outputs(
             invoke_result.raw_outputs,
@@ -426,11 +423,10 @@ class AnnotationAssistService:
         body: SampleQuickPredictRequest,
         *,
         actor: str,
-        owner_id: str | None,
-        grant: dict,
-        workflow_owner_id: str | None = None,
+        published_gateway,
+        workflow_runtime_service,
     ) -> dict:
-        """在编辑器内触发当前单张样本的异步自动预标试跑，仅生成待审候选。"""
+        """在编辑器内同步执行单图智能预标，直接返回对象列表供画布写入与微调。"""
         with annotation_transaction(self.factory) as domain:
             current_job = domain.job(job["id"])
             sample = domain.sample(job["id"], sample_id)
@@ -446,56 +442,43 @@ class AnnotationAssistService:
                 details={"reason": "rules_revision_conflict"},
             )
 
-        if body.source_kind == "workflow-app":
-            start_body = WorkflowAutoAnnotationStart(
-                source_kind="workflow-app",
-                request_id=body.request_id,
-                workflow_runtime_id=str(body.workflow_runtime_id),
-                source_revision=body.source_revision,
-                mode="trial",
-                sample_ids=[sample_id],
-                unannotated_only=False,
-                apply_mode="review_candidates",
-                expected_rules_revision=body.expected_rules_revision,
-                trial_run_id=None,
-                image_input=str(body.image_input),
-                text_inputs=dict(body.text_inputs),
-                output_binding=str(body.output_binding),
-                category_field=body.category_field,
-                category_mapping={
-                    str(key): target for key, target in body.category_mapping.items()
-                },
-                score_threshold=body.score_threshold,
-            )
-        else:
-            start_body = AutoAnnotationStart(
-                source_kind="deployment",
-                request_id=body.request_id,
-                deployment_instance_id=str(body.deployment_instance_id),
-                source_revision=body.source_revision,
-                mode="trial",
-                sample_ids=[sample_id],
-                unannotated_only=False,
-                apply_mode="review_candidates",
-                expected_rules_revision=body.expected_rules_revision,
-                trial_run_id=None,
-                category_mapping={
-                    int(key): target for key, target in body.category_mapping.items()
-                },
-                score_threshold=(
-                    float(body.score_threshold)
-                    if body.score_threshold is not None
-                    else 0.3
-                ),
-            )
-        return AutoAnnotationService(self.factory, self.storage).start(
+        auto_svc = AutoAnnotationService(self.factory, self.storage)
+        config, _ = auto_svc._validate_run_config(
             current_job,
-            start_body,
-            actor,
-            owner_id,
-            grant,
-            workflow_owner_id=workflow_owner_id,
+            source_kind=body.source_kind,
+            deployment_instance_id=body.deployment_instance_id,
+            workflow_runtime_id=body.workflow_runtime_id,
+            source_revision=body.source_revision,
+            image_input=body.image_input,
+            text_inputs=dict(body.text_inputs),
+            output_binding=body.output_binding,
+            category_field=body.category_field,
+            category_mapping=body.category_mapping,
+            score_threshold=body.score_threshold,
+            write_strategy="overwrite",
+            rules_revision=body.expected_rules_revision,
+            owner_id=None,
+            grant={"kind": "user", "id": actor},
+            workflow_owner_id=None,
+            require_async_owner=False,
         )
+        candidates, elapsed_ms = auto_svc.infer_single_sample_sync(
+            job=current_job,
+            sample=sample,
+            config=config,
+            actor=actor,
+            published_gateway=published_gateway,
+            workflow_runtime_service=workflow_runtime_service,
+        )
+        return {
+            "sample_id": sample_id,
+            "draft_revision": sample["revision"],
+            "rules_revision": current_job["rules_revision"],
+            "objects": [c["object"] for c in candidates],
+            "scores": [c.get("score") for c in candidates],
+            "elapsed_ms": elapsed_ms,
+            "warnings": [],
+        }
 
     def _validate_prompt_geometry(
         self,

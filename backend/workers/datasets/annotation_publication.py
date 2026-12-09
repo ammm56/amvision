@@ -1,20 +1,29 @@
 """从固定标注版本物化数据集，输出图片与来源文件独立。"""
 
 from dataclasses import replace
+from types import SimpleNamespace
+from uuid import uuid4
+
+from backend.contracts.annotations import Draft, Rules
+from backend.contracts.datasets.workspace_jobs import DatasetDerivation
+from backend.service.application.annotation_semantic_masks import (
+    dataset_mask_metadata,
+    write_dataset_mask,
+)
+from backend.service.application.annotation_versions import (
+    publication_rows,
+    publication_summary,
+)
+from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.annotation_obb import corners
 from backend.service.domain.annotation_pose import pose_schemas
-from uuid import uuid4
-from backend.contracts.annotations import Draft, Rules
-from types import SimpleNamespace
-from backend.contracts.datasets.workspace_jobs import DatasetDerivation
-from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.annotations import validate_draft
 from backend.service.domain.datasets.dataset_version import (
-    DatasetVersion,
+    ClassificationAnnotation,
     DatasetCategory,
     DatasetSample,
+    DatasetVersion,
     DetectionAnnotation,
-    ClassificationAnnotation,
     ObbAnnotation,
     PoseAnnotation,
 )
@@ -22,11 +31,6 @@ from backend.service.infrastructure.persistence.annotation_repository import (
     AnnotationRepository,
     annotation_transaction,
 )
-from backend.service.application.annotation_versions import (
-    publication_rows,
-    publication_summary,
-)
-from backend.service.application.annotation_semantic_masks import dataset_mask_metadata, write_dataset_mask
 
 
 def build_annotation(obj, task_type, identity, width, height):
@@ -35,7 +39,9 @@ def build_annotation(obj, task_type, identity, width, height):
     if task_type == "classification":
         return ClassificationAnnotation(**common)
     if task_type == "segmentation":
-        from backend.service.application.annotation_instance_masks import dataset_instance
+        from backend.service.application.annotation_instance_masks import (
+            dataset_instance,
+        )
 
         return dataset_instance(obj, identity, width, height)
     bbox = obj.bbox
@@ -68,9 +74,15 @@ def publish(operations, task, job, tick):
     config = task.task_spec["config"]
     with annotation_transaction(operations.factory) as repo:
         version = repo.version(job["id"], config["version_id"])
+    return publish_version_record(operations, task, job, version, tick)
+
+
+def publish_version_record(operations, task, job, version, tick):
+    """基于固定版本快照物化数据集版本并返回提交回调。"""
+    config = task.task_spec["config"]
     snapshot = version["snapshot"]
     summary = publication_summary(version, job["task_type"], config, operations.storage)
-    rows, approved = publication_rows(
+    rows, annotated = publication_rows(
         snapshot, job["task_type"], config["mode"], operations.storage
     )
     rules = Rules.model_validate(snapshot["rules"])
@@ -88,7 +100,7 @@ def publish(operations, task, job, tick):
             rules,
             row["width"],
             row["height"],
-            complete=row["id"] in approved,
+            complete=row["id"] in annotated,
         )
         if draft.semantic_mask is not None:
             masks[row["id"]] = (row, draft.semantic_mask)
@@ -97,7 +109,7 @@ def publish(operations, task, job, tick):
             from backend.service.application.annotation_anomaly import anomaly_output
 
             annotations, anomaly_metadata = anomaly_output(
-                draft, row, category_ids, f"annotation-{version_id}-{index}", inherited=row["id"] not in approved,
+                draft, row, category_ids, f"annotation-{version_id}-{index}", inherited=row["id"] not in annotated,
             )
             if draft.objects:
                 anomaly_masks[row["id"]] = row
@@ -159,7 +171,9 @@ def publish(operations, task, job, tick):
         if entry := masks.get(sample.sample_id):
             write_dataset_mask(operations.storage, *entry, target_key)
         if row := anomaly_masks.get(sample.sample_id):
-            from backend.service.application.annotation_anomaly import write_anomaly_assets
+            from backend.service.application.annotation_anomaly import (
+                write_anomaly_assets,
+            )
 
             write_anomaly_assets(operations.storage, row, Draft.model_validate(row["draft"]), target_key)
 
@@ -172,7 +186,7 @@ def publish(operations, task, job, tick):
         "version_id": version["id"],
         "digest": version["digest"],
         "mode": config["mode"],
-        "approved_count": len(approved),
+        "annotated_count": len(annotated),
         "sample_count": len(rows),
     }
     derived = replace(

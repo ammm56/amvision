@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from backend.contracts.annotations import CreateJob, SEMANTIC_IGNORE
+from backend.contracts.annotations import SEMANTIC_IGNORE, CreateJob
 from backend.service.application.annotation_semantic_masks import inspect_mask
 from backend.service.application.annotations import AnnotationService
 from backend.service.application.errors import InvalidRequestError
@@ -114,26 +114,13 @@ def test_semantic_mask_review_snapshot_publication_and_reopen(tmp_path):
         assert decompress(client.get(mask_url, headers=read_only).content) == original
         assert save(pixels, 0).status_code == 409
 
-        def approve(url, revision):
-            """先提交原始修订，再复核该草稿。"""
-            for action in ("submit", "approve"):
-                review = client.post(url + "/review", headers=editor, json={
-                    "expected_revision": revision, "expected_rules_revision": 1, "action": action,
-                })
-                assert review.status_code == 200, review.text
-                revision = review.json()["revision"]
-            return revision
-
-        revision = approve(sample_url, saved["revision"])
         version = operation(job, "version", description="保留孔洞")
         pixels.fill(0)
-        edited = save(pixels, revision)
+        edited = save(pixels, saved["revision"])
         assert edited.status_code == 200, edited.text
-        replacement = operation(job, "version", description="整图背景")
-        comparison = client.get(f"/api/v1/annotations/jobs/{job}/versions/{version['version_id']}/compare/{replacement['version_id']}", headers=editor).json()
-        assert comparison["items"][0]["mask_changed"]
+        operation(job, "version", description="整图背景")
 
-        published = operation(job, "publish", version_id=version["version_id"], dataset_id="indexed-semantics", mode="approved", train_ratio=1)
+        published = operation(job, "publish", version_id=version["version_id"], dataset_id="indexed-semantics", mode="annotated", train_ratio=1)
         published_id = published["dataset_version_id"]
         dataset_url = f"/api/v1/datasets/indexed-semantics/versions/{published_id}/samples"
         detail = client.get(dataset_url, headers=dataset_read).json()["items"][0]
@@ -147,6 +134,5 @@ def test_semantic_mask_review_snapshot_publication_and_reopen(tmp_path):
         reopened_job, reopened_url, reopened = create(published_id, copy=True)
         assert reopened["draft"]["semantic_mask"] == mask
         assert decompress(client.get(reopened_url + "/semantic-mask", headers=read_only).content) == original
-        approve(reopened_url, reopened["revision"])
         reopened_version = operation(reopened_job, "version")
         operation(reopened_job, "publish", version_id=reopened_version["version_id"], dataset_id="indexed-semantic-preserved", mode="preserve_source", train_ratio=1)

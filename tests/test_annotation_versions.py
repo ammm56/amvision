@@ -1,6 +1,5 @@
 """版本内容对比及完整来源发布边界。"""
 
-from copy import deepcopy
 from importlib import import_module
 
 import pytest
@@ -8,11 +7,10 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import MetaData, Table, event, select
 
+from backend.contracts.annotations import Draft, Rules
 from backend.service.application.annotation_versions import (
-    compare_versions,
     publication_summary,
 )
-from backend.contracts.annotations import Draft, Rules
 from backend.service.infrastructure.persistence.annotation_orm import (
     AnnotationJobRecord,
 )
@@ -30,52 +28,20 @@ from tests.api_test_support import (
 )
 
 
-def test_comparison_keeps_review_separate_and_matches_stable_objects():
-    """相同对象身份修改只计修改；审核变化不增加几何统计。"""
-    sample = {
-        "id": "s",
-        "file_name": "sample.png",
-        "width": 100,
-        "height": 80,
-        "status": "draft",
-        "review": {},
-        "draft": Draft(
-            objects=[
-                {"id": "o", "category_id": 0, "bbox": [1, 2, 3, 4]},
-            ]
-        ).model_dump(mode="json"),
-    }
-    before = {"id": "v1", "snapshot": {"samples": [sample], "rules": {}}}
-    after = deepcopy(before)
-    after["id"] = "v2"
-    after["snapshot"]["samples"][0]["status"] = "approved"
-    result = compare_versions(before, after)
-    assert result["summary"] == {
-        "added": 0,
-        "modified": 0,
-        "deleted": 0,
-        "changed_samples": 1,
-    }
-    assert result["items"][0]["review_changed"]
-    after["snapshot"]["samples"][0]["draft"]["objects"][0]["bbox"][0] = 10
-    assert compare_versions(before, after)["summary"]["modified"] == 1
-    assert compare_versions(before, after, q="missing")["total"] == 0
-
-
-def test_complete_source_ignores_unapproved_drafts():
-    """未通过草稿不覆盖来源；已通过范围与划分准确固定。"""
+def test_complete_source_ignores_unannotated_drafts():
+    """未标注样本不覆盖来源；已标注范围与划分准确固定。"""
     rules = Rules(categories=[{"id": 0, "name": "part"}]).model_dump(mode="json")
     draft = Draft(disposition="negative").model_dump(mode="json")
-    approved = {
+    annotated = {
         "id": "a",
-        "status": "approved",
+        "status": "annotated",
         "split": "train",
         "image_digest": "a",
         "draft": draft,
     }
-    rejected = {
+    unannotated = {
         "id": "b",
-        "status": "draft",
+        "status": "unannotated",
         "split": "val",
         "image_digest": "b",
         "draft": Draft(
@@ -102,7 +68,7 @@ def test_complete_source_ignores_unapproved_drafts():
         "digest": "fixed",
         "snapshot": {
             "rules": rules,
-            "samples": [approved, rejected],
+            "samples": [annotated, unannotated],
             "source": {
                 "kind": "dataset_version_snapshot",
                 "task_type": "detection",
@@ -146,7 +112,7 @@ def test_version_pages_and_publications_after_resumable_backfill(tmp_path, monke
                 "file_name": f"part-{index}.png",
                 "revision": index,
                 "image_key": f"internal/{index}",
-                "status": "approved" if index < 4 else "draft",
+                "status": "annotated" if index < 4 else "unannotated",
                 "draft": {"objects": [{"id": f"o-{index}"}]} if index < 4 else {},
             }
             for index in range(25)
@@ -255,7 +221,7 @@ def test_version_pages_and_publications_after_resumable_backfill(tmp_path, monke
                     {
                         "sample_count": 25,
                         "object_count": 4,
-                        "counts": {"approved": 4, "draft": 21},
+                        "counts": {"annotated": 4, "unannotated": 21},
                     },
                     None,
                     None,

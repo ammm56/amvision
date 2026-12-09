@@ -85,6 +85,7 @@ def build_task_type_deployment_runtimes(
         queue_backend=queue_backend,
         execution_handler=_build_async_inference_gateway_execution_handler(
             deployment_process_supervisor=async_supervisor,
+            sync_deployment_process_supervisor=sync_supervisor,
             async_inference_service_id=async_inference_service_id,
         ),
         service_id=async_inference_service_id,
@@ -143,8 +144,9 @@ def _build_async_inference_gateway_execution_handler(
     *,
     deployment_process_supervisor: DeploymentProcessSupervisor,
     async_inference_service_id: str,
+    sync_deployment_process_supervisor: DeploymentProcessSupervisor | None = None,
 ):
-    """构造 async gateway 的 deployment 执行处理器。"""
+    """构造 async gateway 的 deployment 执行处理器，异步通道未启动时自动回退到运行中的同步通道。"""
 
     def execute(
         *,
@@ -152,7 +154,19 @@ def _build_async_inference_gateway_execution_handler(
         process_config: DeploymentProcessConfig,
         request: object,
     ) -> dict[str, object]:
-        """通过指定 async supervisor 执行一次推理。"""
+        """优先使用运行中的 async supervisor，未启动时复用已运行的 sync supervisor。"""
+
+        active_supervisor = deployment_process_supervisor
+        if (
+            sync_deployment_process_supervisor is not None
+            and deployment_process_supervisor.get_status(process_config).process_state
+            != "running"
+            and sync_deployment_process_supervisor.get_status(
+                process_config
+            ).process_state
+            == "running"
+        ):
+            active_supervisor = sync_deployment_process_supervisor
 
         preview_image_object_key = (
             build_async_inference_preview_object_key(
@@ -163,7 +177,7 @@ def _build_async_inference_gateway_execution_handler(
             if bool(getattr(request, "save_result_image", False))
             else None
         )
-        execution_result = deployment_process_supervisor.run_inference(
+        execution_result = active_supervisor.run_inference(
             config=process_config,
             request=request,
             preview_output_object_key=preview_image_object_key,

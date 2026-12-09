@@ -193,7 +193,10 @@ class TaskTypeDeploymentPublishedInferenceGateway:
     deployment_services_by_task_type: dict[str, object]
     deployment_process_supervisors_by_task_type: dict[str, DeploymentProcessSupervisor]
     runtime_mode: str = "sync"
-    _prepared_process_configs: OrderedDict[tuple[str, str, str], object] = field(
+    async_deployment_process_supervisors_by_task_type: dict[
+        str, DeploymentProcessSupervisor
+    ] = field(default_factory=dict)
+    _prepared_process_configs: OrderedDict[tuple[str, str, str, str], object] = field(
         default_factory=OrderedDict,
         init=False,
         repr=False,
@@ -206,7 +209,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         compare=False,
     )
     _prepared_process_config_flights: dict[
-        tuple[str, str, str], _PreparedContextFlight
+        tuple[str, str, str, str], _PreparedContextFlight
     ] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def infer(self, request: PublishedInferenceRequest) -> PublishedInferenceResult:
@@ -216,21 +219,16 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         timings: dict[str, object] = {}
         normalized_task_type = _normalize_task_type(request.task_type)
         normalized_runtime_mode = request.runtime_mode.strip().lower()
-        if normalized_runtime_mode != self.runtime_mode:
-            raise InvalidRequestError(
-                "PublishedInferenceGateway 当前只支持指定 deployment runtime_mode",
-                details={
-                    "runtime_mode": request.runtime_mode,
-                    "supported_runtime_mode": self.runtime_mode,
-                },
-            )
-        deployment_service = self._require_deployment_service(normalized_task_type)
-        deployment_process_supervisor = self._require_deployment_process_supervisor(
-            normalized_task_type
+        deployment_process_supervisor = self._resolve_deployment_process_supervisor(
+            normalized_task_type,
+            normalized_runtime_mode,
+            raw_runtime_mode=request.runtime_mode,
         )
+        deployment_service = self._require_deployment_service(normalized_task_type)
         process_config, prepared_context_reused = self._resolve_process_context(
             request=request,
             normalized_task_type=normalized_task_type,
+            normalized_runtime_mode=normalized_runtime_mode,
             deployment_service=deployment_service,
             deployment_process_supervisor=deployment_process_supervisor,
             timings=timings,
@@ -258,10 +256,12 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             self._forget_prepared_process_config(
                 request=request,
                 normalized_task_type=normalized_task_type,
+                normalized_runtime_mode=normalized_runtime_mode,
             )
             process_config, _ = self._resolve_process_context(
                 request=request,
                 normalized_task_type=normalized_task_type,
+                normalized_runtime_mode=normalized_runtime_mode,
                 deployment_service=deployment_service,
                 deployment_process_supervisor=deployment_process_supervisor,
                 timings=timings,
@@ -296,22 +296,17 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         first_request = requests[0]
         normalized_task_type = _normalize_task_type(first_request.task_type)
         normalized_runtime_mode = first_request.runtime_mode.strip().lower()
-        if normalized_runtime_mode != self.runtime_mode:
-            raise InvalidRequestError(
-                "PublishedInferenceGateway 当前只支持指定 deployment runtime_mode",
-                details={
-                    "runtime_mode": first_request.runtime_mode,
-                    "supported_runtime_mode": self.runtime_mode,
-                },
-            )
-        deployment_service = self._require_deployment_service(normalized_task_type)
-        deployment_process_supervisor = self._require_deployment_process_supervisor(
-            normalized_task_type
+        deployment_process_supervisor = self._resolve_deployment_process_supervisor(
+            normalized_task_type,
+            normalized_runtime_mode,
+            raw_runtime_mode=first_request.runtime_mode,
         )
+        deployment_service = self._require_deployment_service(normalized_task_type)
         timings: dict[str, object] = {}
         process_config, prepared_context_reused = self._resolve_process_context(
             request=first_request,
             normalized_task_type=normalized_task_type,
+            normalized_runtime_mode=normalized_runtime_mode,
             deployment_service=deployment_service,
             deployment_process_supervisor=deployment_process_supervisor,
             timings=timings,
@@ -375,6 +370,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         *,
         request: PublishedInferenceRequest,
         normalized_task_type: str,
+        normalized_runtime_mode: str,
         deployment_service: object,
         deployment_process_supervisor: DeploymentProcessSupervisor,
         timings: dict[str, object],
@@ -384,6 +380,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         cache_key = self._build_prepared_context_key(
             request=request,
             normalized_task_type=normalized_task_type,
+            normalized_runtime_mode=normalized_runtime_mode,
         )
         flight: _PreparedContextFlight | None = None
         flight_owner = False
@@ -434,6 +431,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
                 deployment_process_supervisor=deployment_process_supervisor,
                 process_config=process_config,
                 auto_start_process=request.auto_start_process,
+                runtime_mode=normalized_runtime_mode,
             )
             timings["published_inference_gateway_ensure_process_ms"] = _elapsed_ms(
                 ensure_started_at
@@ -452,7 +450,8 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         *,
         request: PublishedInferenceRequest,
         normalized_task_type: str,
-    ) -> tuple[str, str, str] | None:
+        normalized_runtime_mode: str,
+    ) -> tuple[str, str, str, str] | None:
         """构造只在一个 Workflow Run 内有效的 deployment 上下文缓存键。"""
 
         execution_scope_id = request.execution_scope_id
@@ -461,12 +460,13 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         return (
             execution_scope_id.strip(),
             normalized_task_type,
+            normalized_runtime_mode,
             request.deployment_instance_id.strip(),
         )
 
     def _remember_prepared_process_config(
         self,
-        cache_key: tuple[str, str, str],
+        cache_key: tuple[str, str, str, str],
         process_config: object,
     ) -> None:
         """保存有界的执行作用域缓存，避免长期服务持续增长。"""
@@ -484,12 +484,14 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         *,
         request: PublishedInferenceRequest,
         normalized_task_type: str,
+        normalized_runtime_mode: str,
     ) -> None:
         """在 deployment 进程失效时移除当前作用域缓存。"""
 
         cache_key = self._build_prepared_context_key(
             request=request,
             normalized_task_type=normalized_task_type,
+            normalized_runtime_mode=normalized_runtime_mode,
         )
         if cache_key is None:
             return
@@ -546,15 +548,41 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             )
         return supervisor
 
+    def _resolve_deployment_process_supervisor(
+        self,
+        task_type: str,
+        normalized_runtime_mode: str,
+        *,
+        raw_runtime_mode: str,
+    ) -> DeploymentProcessSupervisor:
+        """按 runtime_mode 与 task_type 选择对应的 deployment supervisor。"""
+
+        if normalized_runtime_mode == self.runtime_mode:
+            return self._require_deployment_process_supervisor(task_type)
+        if (
+            normalized_runtime_mode == "async"
+            and task_type in self.async_deployment_process_supervisors_by_task_type
+        ):
+            return self.async_deployment_process_supervisors_by_task_type[task_type]
+        raise InvalidRequestError(
+            "PublishedInferenceGateway 当前只支持指定 deployment runtime_mode",
+            details={
+                "runtime_mode": raw_runtime_mode,
+                "supported_runtime_mode": self.runtime_mode,
+            },
+        )
+
     def _ensure_running_process(
         self,
         *,
         deployment_process_supervisor: DeploymentProcessSupervisor,
         process_config: object,
         auto_start_process: bool,
+        runtime_mode: str | None = None,
     ) -> None:
         """确保目标 deployment worker 已运行。"""
 
+        effective_mode = runtime_mode or self.runtime_mode
         status = deployment_process_supervisor.get_status(process_config)
         if status.process_state != "running" and auto_start_process:
             deployment_process_supervisor.start_deployment(process_config)
@@ -565,11 +593,11 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             "当前 deployment 进程尚未启动，请先调用 start 或 warmup 接口",
             details={
                 "deployment_instance_id": request_fallback_id(process_config),
-                "runtime_mode": self.runtime_mode,
+                "runtime_mode": effective_mode,
                 "process_state": status.process_state,
                 "required_actions": [
-                    f"{self.runtime_mode}/start",
-                    f"{self.runtime_mode}/warmup",
+                    f"{effective_mode}/start",
+                    f"{effective_mode}/warmup",
                 ],
             },
         )
