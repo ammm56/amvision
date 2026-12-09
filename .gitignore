@@ -248,6 +248,7 @@ projectsrc/
 !backend/service/application/models/yolox_core/data/
 !backend/service/application/models/yolox_core/data/*.py
 release/
+/logs/
 
 # frontend
 node_modules/
