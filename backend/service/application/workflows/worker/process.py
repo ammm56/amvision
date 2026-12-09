@@ -339,6 +339,10 @@ def run_workflow_runtime_worker_process(
                 },
             )
         expected_snapshot_fingerprint = snapshot_fingerprint
+        from backend.runtime.processes.cpu_cores import bind_workflow_cpu_cores
+
+        core_type = snapshot_template.cpu_core_policy().core_type
+        selected_cpus = bind_workflow_cpu_cores(core_type)
         # snapshot 在 runtime worker 生命周期内不可变，所属 project 只需在启动时读取一次。
         # 避免每次 Workflow Run 都重复读取、解析 application snapshot。
         snapshot_project_id = read_project_id_from_snapshot(
@@ -418,13 +422,16 @@ def run_workflow_runtime_worker_process(
         def build_current_health_summary() -> dict[str, object]:
             """返回当前 runtime 的 broker 与模型 session 健康摘要。"""
 
-            return build_runtime_health_summary(
+            summary = build_runtime_health_summary(
                 local_buffer_reader,
                 model_session_manager.build_health_summary(
                     scope_id=model_session_scope_id
                 ),
                 storage_image_cache.build_decoded_cache_summary(),
             )
+            if selected_cpus:
+                summary["cpu_core_policy"] = {"core_type": core_type, "logical_cpus": list(selected_cpus)}
+            return summary
 
         def attach_worker_identity(payload: dict[str, object]) -> dict[str, object]:
             """给执行响应附加不可变的 worker revision 与 epoch 身份。"""

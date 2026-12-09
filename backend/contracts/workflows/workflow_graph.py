@@ -35,6 +35,7 @@ FLOW_BINDING_DIRECTION_OUTPUT = "output"
 FLOW_BINDING_KIND_API_REQUEST = "api-request"
 FLOW_BINDING_KIND_HTTP_RESPONSE = "http-response"
 
+CPU_CORE_POLICY_NODE = "core.logic.cpu-core-policy"
 WORKFLOW_GRAPH_NOTE_MAX_COUNT = 128
 WORKFLOW_GRAPH_NOTE_MAX_CONTENT_BYTES = 64 * 1024
 WORKFLOW_GRAPH_NOTE_MAX_TOTAL_CONTENT_BYTES = 1024 * 1024
@@ -42,6 +43,20 @@ WORKFLOW_GRAPH_NOTE_MIN_WIDTH = 220
 WORKFLOW_GRAPH_NOTE_MIN_HEIGHT = 120
 WORKFLOW_GRAPH_NOTE_MAX_WIDTH = 1600
 WORKFLOW_GRAPH_NOTE_MAX_HEIGHT = 1200
+
+
+class WorkflowCpuCorePolicy(BaseModel):
+    """App 的 CPU 核心声明；不指定时保留操作系统的调度策略。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    core_type: Literal["auto", "performance", "efficiency", "low-power-efficiency"] = Field(
+        default="auto", title="CPU 核心类型",
+        description="在预览和发布执行前应用。指定的核心不可用时拒绝执行。",
+        json_schema_extra={"x-amvision-ui": {"enum_labels": {
+            "auto": "自动（系统调度）", "performance": "性能核（P-core）",
+            "efficiency": "能效核（E-core）", "low-power-efficiency": "低功耗能效核（LP E-core）",
+        }}},
+    )
 
 
 def _require_stripped_text(value: str, field_name: str) -> str:
@@ -772,6 +787,13 @@ class WorkflowGraphTemplate(BaseModel):
     notes: tuple[WorkflowGraphNote, ...] = ()
     metadata: dict[str, object] = Field(default_factory=dict)
 
+    def cpu_core_policy(self) -> WorkflowCpuCorePolicy:
+        """在完整图上解析唯一启用的声明，不依赖边、画布位置或 Preview 目标。"""
+        policies = [node for node in self.nodes if node.enabled and node.node_type_id == CPU_CORE_POLICY_NODE]
+        if len(policies) > 1:
+            raise ValueError("每个 Workflow App 只能启用一个 CPU 核心策略节点：" + ", ".join(n.node_id for n in policies))
+        return WorkflowCpuCorePolicy.model_validate(policies[0].parameters if policies else {})
+
     @model_validator(mode="after")
     def validate_template(self) -> WorkflowGraphTemplate:
         """校验图模板内部引用关系。"""
@@ -782,6 +804,7 @@ class WorkflowGraphTemplate(BaseModel):
         if not self.nodes:
             raise ValueError("图模板至少需要一个节点")
         _ensure_unique_names(tuple(node.node_id for node in self.nodes), "图模板节点")
+        self.cpu_core_policy()
         _ensure_unique_names(tuple(edge.edge_id for edge in self.edges), "图模板边")
         _ensure_unique_names(tuple(item.input_id for item in self.template_inputs), "图模板输入")
         _ensure_unique_names(tuple(item.output_id for item in self.template_outputs), "图模板输出")

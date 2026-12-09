@@ -92,6 +92,8 @@ class WorkflowApplicationRuntimeExecutor:
             template_id=application.template_ref.template_id,
             template_version=application.template_ref.template_version,
         )
+        if template_document.template.cpu_core_policy().core_type != "auto":
+            raise InvalidRequestError("指定 CPU 核心的图必须使用独立的 Preview 或已发布运行实例，不能修改共享服务进程")
         snapshot_result = SnapshotExecutionService(
             dataset_storage=self.dataset_storage,
             node_catalog_registry=self.node_catalog_registry,

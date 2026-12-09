@@ -42,6 +42,7 @@ def run_preview_worker(
     replies,
     gateway_channel=None,
     local_buffer_channel=None,
+    core_type="auto",
 ):
     """只消费内存请求和发送控制事件；进程数、退出及超时由父进程监督。"""
     from backend.contracts.workflows.workflow_graph import (
@@ -54,6 +55,13 @@ def run_preview_worker(
     )
 
     runtime_process.configure_managed_child_signals()
+    from backend.runtime.processes.cpu_cores import bind_workflow_cpu_cores
+
+    try:
+        bind_workflow_cpu_cores(core_type)
+    except (ValueError, OSError, RuntimeError) as error:
+        responses.put(("start-failed", {"message": str(error)}), timeout=2)
+        return
     parent = runtime_process.multiprocessing.parent_process()
     with ExitStack() as resources:
         watch_stop = runtime_process.Event()
@@ -168,6 +176,8 @@ def run_preview_worker(
                 bindings = dict(body.get("input_bindings", {}))
                 application = FlowApplication.model_validate(body["application"])
                 template = WorkflowGraphTemplate.model_validate(body["template"])
+                if template.cpu_core_policy().core_type != core_type:
+                    raise ValueError("Preview 快照 CPU 核心策略与执行进程不一致")
                 ports = {
                     port.input_id: port.payload_type_id
                     for port in template.template_inputs
