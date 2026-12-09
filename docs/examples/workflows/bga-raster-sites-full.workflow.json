@@ -123,6 +123,7 @@
         "node_type_id": "custom.metrology3d.local-protrusions",
         "parameters": {
           "settings": {
+            "retain_ring_support": true,
             "core_radius": 20,
             "disk_radius": 60,
             "ring_inner": 75,
@@ -171,7 +172,8 @@
         "node_type_id": "custom.metrology3d.local-height-integral",
         "parameters": {
           "settings": {
-            "half_window": 100,
+            "method": "grid-nearest",
+            "max_support_distance": 0.15,
             "radius": 70.0,
             "height_threshold": 0.05,
             "edge_band": 1.5
@@ -182,6 +184,21 @@
           "title": "表面高度积分估计",
           "x": 1660,
           "y": 760,
+          "width": 295
+        },
+        "metadata": {}
+      },
+      {
+        "node_id": "cpu-policy",
+        "node_type_id": "core.logic.cpu-core-policy",
+        "parameters": {
+          "core_type": "performance"
+        },
+        "enabled": true,
+        "ui_state": {
+          "title": "整板执行 · 性能核",
+          "x": 300,
+          "y": 412,
           "width": 295
         },
         "metadata": {}
@@ -264,7 +281,7 @@
             },
             {
               "key": "evidence.interpolated_fraction",
-              "label": "插值占比",
+              "label": "代估面积占比",
               "path": "evidence.interpolated_fraction"
             },
             {
@@ -601,7 +618,8 @@
         },
         "member_node_ids": [
           "raster",
-          "grid"
+          "grid",
+          "cpu-policy"
         ],
         "member_note_ids": [],
         "membership_policy": "full-containment",

@@ -1,5 +1,6 @@
 """固定栅格阵列的公开节点；沿当前 Workflow Scope 发布和借用结果。"""
 
+from contextlib import ExitStack
 from uuid import uuid4
 
 import numpy as np
@@ -28,6 +29,7 @@ from custom_nodes.metrology3d_nodes.shared.raster_sites import (
     measure_site,
 )
 from custom_nodes.metrology3d_nodes.shared.raster_site_integral import integrate_sites
+from custom_nodes.metrology3d_nodes.shared.raster_site_rings import ObservedRings
 from custom_nodes.metrology3d_nodes.shared.raster_surface import (
     grid_surface,
     surface_sections,
@@ -97,7 +99,7 @@ def pixel_reader(env, view):
         for start in range(0, len(indices), limit):
             env.cancel()
             part = indices[start : start + limit]
-            fields, ids = view.gather(part)
+            fields, ids = view.gather(part, fields=("raw_samples", "validity"))
             if not np.array_equal(ids, part):
                 raise InvalidRequestError("实测像素身份发生变化")
             sl = slice(start, start + len(part))
@@ -158,9 +160,12 @@ def layout_node(request):
 def protrusion_node(request):
     env = require_node_runtime(request)
     settings = LocalProtrusion.model_validate(request.parameters["settings"])
-    with env.runtime.producing():
+    with env.runtime.producing(), ExitStack() as cleanup:
         cloud, sites = resolve(request, env, "layout")
         spec = raster_spec(cloud)
+        rings = ObservedRings(env.runtime.budget, spec.dtype) if settings.retain_ring_support else None
+        if rings is not None:
+            cleanup.callback(rings.close)
         with env.runtime.borrow(cloud) as view:
             read = pixel_reader(env, view)
             obs = tuple(
@@ -171,6 +176,7 @@ def protrusion_node(request):
                     read,
                     env.runtime.policy.max_working_bytes,
                     env.cancel,
+                    rings=rings,
                 )
                 for s in sites
             )
@@ -185,6 +191,7 @@ def protrusion_node(request):
                 counts=o.counts,
                 center=o.center,
                 H=o.height,
+                site_geometry=site_geometry(o, settings, cloud),
             )
             for o in obs
             if o.state != "excluded"
@@ -203,7 +210,8 @@ def protrusion_node(request):
             ),
         )
         env.cancel()
-        ref = publish(env.runtime, cloud, "measured", (settings, obs))
+        ref = publish(env.runtime, cloud, "measured", (settings, obs, rings), rings.close if rings else None)
+        cleanup.pop_all()
     return {
         "sites": ref,
         "measurements": measurements,
@@ -215,7 +223,7 @@ def offset_node(request):
     env = require_node_runtime(request)
     settings = ArrayOffsets.model_validate(request.parameters["settings"])
     with env.runtime.producing():
-        cloud, (measured, obs) = resolve(request, env, "measured")
+        cloud, (measured, obs, rings) = resolve(request, env, "measured")
         if sum(o.state != "excluded" for o in obs) * 2 > 8192:
             raise InvalidRequestError("阵列偏移数值项超过 8192")
         with env.runtime.borrow(cloud):
@@ -253,7 +261,7 @@ def offset_node(request):
             if o.state != "excluded"
         ]
         return {
-            "aligned": publish(env.runtime, cloud, "aligned", (measured, obs, model)),
+            "aligned": publish(env.runtime, cloud, "aligned", (measured, obs, model, rings)),
             "measurements": table(cloud, items),
             "summary": build_value_payload(
                 dict(
@@ -272,7 +280,7 @@ def integral_node(request):
     env = require_node_runtime(request)
     settings = SurfaceIntegral.model_validate(request.parameters["settings"])
     with env.runtime.producing():
-        cloud, (measured, obs) = resolve(request, env, "measured")
+        cloud, (measured, obs, _) = resolve(request, env, "measured")
         items, rows = [], []
         with env.runtime.borrow(cloud) as view:
             read = pixel_reader(env, view)
@@ -284,6 +292,10 @@ def integral_node(request):
                 read,
                 env.runtime.policy.max_working_bytes,
                 env.cancel,
+                max_workers=(
+                    env.policy.grid_integral_max_workers
+                    if settings.method == "grid-nearest" else 8
+                ),
             ):
                 items.append(
                     make_item(
@@ -295,6 +307,7 @@ def integral_node(request):
                         id=o.site.id,
                         state=o.state,
                         estimate=v,
+                        method=settings.method,
                         reason=reason,
                         evidence=evidence,
                         site_geometry=site_geometry(o, measured, cloud),
@@ -311,7 +324,7 @@ def flatness_node(request):
     env = require_node_runtime(request)
     p = SampledSurface.model_validate(request.parameters["settings"])
     with env.runtime.producing():
-        cloud, (measured, obs, model) = resolve(request, env, "aligned")
+        cloud, (measured, obs, model, rings) = resolve(request, env, "aligned")
         with env.runtime.borrow(cloud) as view:
             result, reason = grid_surface(
                 obs,
@@ -322,6 +335,7 @@ def flatness_node(request):
                 pixel_reader(env, view),
                 env.runtime.policy.max_working_bytes,
                 env.cancel,
+                rings=rings,
             )
         owner = None
         meta = None

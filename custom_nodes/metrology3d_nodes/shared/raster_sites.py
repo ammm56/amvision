@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import ceil
 
 import numpy as np
+from scipy.linalg.lapack import dgelsd, dgelsd_lwork, dgeqrf, dormqr
 
 from backend.service.application.errors import InvalidRequestError
 
@@ -68,17 +69,15 @@ def read_patch(site, half, spec, read, budget, cancel):
     """先检查工作预算和窗口边界，再按连续像素行生成有限索引。"""
     cancel()
     cx, cy = round(site.x), round(site.y)
-    side = 2 * half + 1
-    if (
-        cx - half < 0
-        or cy - half < 0
-        or cx + half >= spec.width
-        or cy + half >= spec.height
-    ):
+    hy, hx = half if isinstance(half, tuple) else (half, half)
+    if cx - hx < 0 or cy - hy < 0 or cx + hx >= spec.width or cy + hy >= spec.height:
         return None
-    if side * side * 768 > budget:
+    if (2 * hy + 1) * (2 * hx + 1) * 768 > budget:
         raise InvalidRequestError("局部栅格窗口超过算法工作预算")
-    y, x = np.mgrid[cy - half : cy + half + 1, cx - half : cx + half + 1]
+    shape = (2 * hy + 1, 2 * hx + 1)
+    # 坐标只读，分别广播列、行；只有提交给原像素校验器的编号需要实体化。
+    x = np.broadcast_to(np.arange(cx - hx, cx + hx + 1, dtype=np.int64), shape)
+    y = np.broadcast_to(np.arange(cy - hy, cy + hy + 1, dtype=np.int64)[:, None], shape)
     raw, valid = read((y * spec.width + x).ravel())
     return x, y, raw.reshape(x.shape), valid.reshape(x.shape)
 
@@ -88,24 +87,116 @@ def basis(x, y):
     return np.stack((np.ones_like(x), x, y, x * x, x * y, y * y), axis=-1)
 
 
+def _middle_in_place(work, left, right):
+    """只分割一次；偶数个值的下中位数就是左半区最大值。"""
+    work.partition(right)
+    # NumPy 将 NaN 排在有限数之后；有 NaN 时不能返回有限的中位数。
+    if np.isnan(work[right:]).any():
+        return np.nan
+    if left == right:
+        return work[right]
+    return (work[:right].max() + work[right]) * 0.5
+
+
+def _robust_weights(error, noise_floor, scratch):
+    """用当前残差与已释放的求解右端计算权重；二者均为本轮私有数组。"""
+    left, right = (len(error) - 1) // 2, len(error) // 2
+    np.copyto(scratch, error)
+    middle = _middle_in_place(scratch, left, right)
+    np.subtract(error, middle, out=scratch)
+    np.abs(scratch, out=scratch)
+    scale = max(noise_floor, 1.4826 * _middle_in_place(scratch, left, right))
+    np.abs(error, out=error)
+    np.maximum(error, 1e-12, out=error)
+    np.divide(3 * scale, error, out=error)
+    np.minimum(1, error, out=error)
+    return np.sqrt(error, out=error)
+
+
+def _fill_equations(design, samples, source, raw, weight):
+    """在本窗私有工作区写入完整方程，不更改原始点或权重。"""
+    if weight is None:
+        np.copyto(design, source)
+        np.copyto(samples[:, 0], raw)
+    else:
+        np.multiply(source, weight[:, None], out=design)
+        np.multiply(raw, weight, out=samples[:, 0])
+
+
+_SCALE_FLOOR = np.sqrt(np.finfo(np.float64).tiny)
+
+
+def _reduce_quadratic(design, samples):
+    """用 Householder QR 约简单右端方程；异常小的投影交回完整 DGELSD。"""
+    qr, tau, _, info = dgeqrf(design, overwrite_a=1)
+    if info:
+        raise np.linalg.LinAlgError("局部拟面 QR 约简失败")
+    projected, _, info = dormqr("L", "T", qr, tau, samples, 1, overwrite_c=1)
+    if info:
+        raise np.linalg.LinAlgError("局部拟面右端正交投影失败")
+    columns = design.shape[1]
+    rhs = projected[:columns]
+    if abs(rhs[0, 0]) < _SCALE_FLOOR and np.max(np.abs(rhs)) < _SCALE_FLOOR:
+        return None
+    return np.triu(qr[:columns]), rhs
+
+
 def fit_background(matrix, raw, noise_floor, cancel):
-    """全部环带点参与五轮稳健加权；退化的设计矩阵不产生测量值。"""
-    weight = np.ones(len(raw))
+    """全部实测点参与稳健拟合；权重逐项完全不变时，相同方程不再重解。"""
+    rows, columns = matrix.shape
+    if rows < columns:
+        return None
+    # 与 float64 lstsq(rcond=None) 使用相同的 SVD 和秩阈值。LAPACK 只覆写本窗工作区。
+    cancel()
+    cutoff = np.finfo(np.float64).eps * rows
+    lwork, iwork, info = dgelsd_lwork(rows, columns, 1, cutoff)
+    if info:
+        raise np.linalg.LinAlgError("局部拟面 SVD 工作区查询失败")
+    design = np.empty(matrix.shape, dtype=np.float64, order="F")
+    samples = np.empty((rows, 1), dtype=np.float64)
+    # 用按列连续的原矩阵构造加权方程，避免逐轮分配高瘦矩阵。
+    source = np.asfortranarray(matrix, dtype=np.float64)
+    scratch = samples[:, 0]
+    # 权重不超过 1。为 QR 留出足够的指数余量；极端尺度由完整 DGELSD 自行缩放。
+    bound = np.sqrt(np.finfo(np.float64).max) / rows
+    reduce = (columns == 6 and rows >= 256
+              and source.min() >= -bound and source.max() <= bound
+              and raw.min() >= -bound and raw.max() <= bound)
+    weight = None
     for iteration in range(6):
         cancel()
-        coef, _, rank, _ = np.linalg.lstsq(
-            matrix * weight[:, None], raw * weight, rcond=None
+        _fill_equations(design, samples, source, raw, weight)
+        a, b = design, samples
+        if reduce and abs(design[0, 0]) >= _SCALE_FLOOR and abs(samples[0, 0]) >= _SCALE_FLOOR:
+            reduced = _reduce_quadratic(design, samples)
+            if reduced is None:
+                _fill_equations(design, samples, source, raw, weight)
+            else:
+                a, b = reduced
+        solved, _, rank, info = dgelsd(
+            a, b, int(lwork), iwork, cond=cutoff, overwrite_a=1, overwrite_b=1,
         )
+        if info:
+            raise np.linalg.LinAlgError("局部拟面 SVD 求解失败")
+        coef = solved[:columns, 0].copy()
         if rank != matrix.shape[1]:
             return None
         if iteration < 5:
             error = raw - matrix @ coef
-            scale = max(noise_floor, 1.4826 * np.median(abs(error - np.median(error))))
-            weight = np.sqrt(np.minimum(1, 3 * scale / np.maximum(abs(error), 1e-12)))
+            updated = _robust_weights(error, noise_floor, scratch)
+            unchanged = (
+                (updated == 1).all()
+                if weight is None
+                else np.array_equal(updated, weight)
+            )
+            if unchanged:
+                cancel()
+                break
+            weight = updated
     return coef
 
 
-def measure_site(site, settings, spec, read, budget, cancel):
+def measure_site(site, settings, spec, read, budget, cancel, *, rings=None):
     """H 使用搜索中心处法向修正；加权中心仅使用原始有效像素。"""
     if site.state == "excluded":
         return Observation(site, "excluded", "excluded")
@@ -125,6 +216,9 @@ def measure_site(site, settings, spec, read, budget, cancel):
         int(disk.sum()),
         int((valid & (radius <= s.core_radius)).sum()),
     )
+    ring_raw = raw[ring]
+    if rings is not None:
+        rings.capture(site, ring, ring_raw)
     if any(
         n < required
         for n, required in zip(
@@ -134,7 +228,7 @@ def measure_site(site, settings, spec, read, budget, cancel):
         return Observation(site, "invalid", "insufficient_support", counts)
     scale = s.ring_outer
     coef = fit_background(
-        basis(u[ring] / scale, v[ring] / scale), raw[ring], s.noise_floor_raw, cancel
+        basis(u[ring] / scale, v[ring] / scale), ring_raw, s.noise_floor_raw, cancel
     )
     if coef is None:
         return Observation(site, "invalid", "degenerate_background", counts)

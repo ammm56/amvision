@@ -28,7 +28,7 @@ def make_owner(
         fields=(field,),
         read=read
         or (
-            lambda rows: {
+            lambda rows, names: {
                 "positions": np.repeat(rows[:, None], 3, axis=1).astype("<f4")
             }
         ),
@@ -77,7 +77,7 @@ def test_blocks_and_slices_keep_budget_until_released():
     ],
 )
 def test_bad_indices_rejected_before_callback(rows):
-    def fail(_):
+    def fail(_, names):
         pytest.fail("bad indices reached projection")
 
     owner, budget = make_owner(read=fail)
@@ -102,7 +102,7 @@ def test_held_blocks_cannot_bypass_budget():
 
 @pytest.mark.parametrize("failure", ["cancel", "field", "alias", "dtype"])
 def test_failed_block_does_not_leak_reservation(failure):
-    def read(rows):
+    def read(rows, names):
         if failure == "cancel":
             raise InterruptedError("cancel")
         array = np.zeros((len(rows), 3), dtype="f4")
@@ -147,7 +147,7 @@ def test_projection_splits_existing_consumer_chunk_without_changing_rows():
         name="positions", semantic="position", dtype="float32", components=3, unit=None
     )
 
-    def read(rows):
+    def read(rows, names):
         calls.append(len(rows))
         return {"positions": np.repeat(rows[:, None], 3, axis=1).astype("<f4")}
 

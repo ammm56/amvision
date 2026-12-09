@@ -75,6 +75,7 @@ def read_raster_file(
                 policy=runtime.policy,
                 budget=runtime.budget,
                 cancel=cancel,
+                immutable_file=True,
             )
             stack.callback(blocks.close)
             result = project_raster(

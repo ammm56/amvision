@@ -35,6 +35,163 @@ def open_blocks(stream, dtype, *, limits=None, cancel=lambda: None):
     return source, spec, p, budget
 
 
+def test_raw_field_gather_skips_projection_only_after_full_validation(monkeypatch):
+    from custom_nodes.metrology3d_nodes.shared import raster_conversion
+
+    a = np.arange(19 * 23, dtype=np.uint16).reshape(19, 23)
+    with write(a, byteorder=">", rowsperstrip=19) as stream:
+        source, spec, p, budget = open_blocks(stream, "uint16")
+        scope = ResourceScope(kind="scalar-fields")
+        try:
+            original = raster_conversion.project_samples
+            projected_ids = []
+            output_fields = []
+            block = raster_conversion.project_block
+
+            def trace_projection(values, indices, calibration):
+                projected_ids.append(indices.copy())
+                return original(values, indices, calibration)
+
+            def trace_block(*args, **kwargs):
+                result = block(*args, **kwargs)
+                output_fields.append(set(result))
+                return result
+
+            monkeypatch.setattr(raster_conversion, "project_samples", trace_projection)
+            monkeypatch.setattr(raster_conversion, "project_block", trace_block)
+            result = project_raster(
+                source.read,
+                spec,
+                has_mask=False,
+                close_input=source.close,
+                policy=p,
+                budget=budget,
+                scope=scope,
+                cancel=lambda: None,
+            )
+            # 针孔深度的首个零码无效，其余原始像素逐一核验，不构造坐标输出。
+            np.testing.assert_array_equal(np.concatenate(projected_ids), np.arange(1, a.size))
+            assert all(names == {"sample_status"} for names in output_fields)
+            with result.arrays.borrow() as reader:
+                rows = np.array([4, 1, 1, 3])
+                expected = reader.read(rows)
+                monkeypatch.setattr(
+                    raster_conversion,
+                    "project_samples",
+                    lambda *args: pytest.fail("不应计算 XYZ"),
+                )
+                selected = reader.read(rows, ("raw_samples", "validity"))
+                assert set(selected) == {"raw_samples", "validity"}
+                for name, values in selected.items():
+                    np.testing.assert_array_equal(values, expected[name])
+                    assert not values.flags.writeable
+                with pytest.raises(InvalidRequestError):
+                    reader.read(rows, ("typo",))
+                del values, selected, expected
+        finally:
+            assert scope.close() == ()
+            assert budget.used == 0
+
+
+def test_wide_raw_strip_window_reads_only_requested_rows():
+    class CountingStream(BytesIO):
+        count = 0
+
+        def read(self, n=-1):
+            data = super().read(n)
+            self.count += len(data)
+            return data
+
+    raw = np.arange(8 * 8192, dtype=np.uint16).reshape(8, 8192)
+    with write(raw, byteorder=">", rowsperstrip=8) as encoded:
+        stream = CountingStream(encoded.getvalue())
+    p = policy(
+        max_decoded_bytes=raw.nbytes,
+        max_live_array_bytes=4 * raw.nbytes,
+        max_working_bytes=raw.nbytes,
+        max_header_bytes=65536,
+        chunk_bytes=32768,
+        chunk_rows=9000,
+    )
+
+    def cancel():
+        pass
+
+    info = inspect_raster(stream, "tiff", None, p, cancel)
+    reader = TiffScalarBlocks(
+        stream,
+        info.tiff,
+        policy=p,
+        budget=CloudArrayBudget(p.max_live_array_bytes),
+        cancel=cancel,
+    )
+    try:
+        # 顺序已打乱、有重复行号；稀疏行间隙不得作为像素输出或额外 I/O。
+        ids = np.r_[
+            (np.arange(7, -1, -1)[:, None] * 8192 + np.arange(1100)).ravel(), 1, 1
+        ]
+        stream.count = 0
+        values, _ = reader.read(ids)
+        np.testing.assert_array_equal(values, raw.ravel()[ids])
+        assert stream.count == 8 * 1100 * raw.itemsize
+    finally:
+        reader.close()
+        stream.close()
+
+
+@pytest.mark.parametrize("endian", ["<", ">"])
+def test_local_snapshot_gather_is_bounded_and_detached(tmp_path, monkeypatch, endian):
+    """映射只覆盖有界地址窗；重复点、字节序和释放后的独立输出必须与原数组相同。"""
+    from custom_nodes.metrology3d_nodes.shared.io import raster_blocks
+
+    a = np.arange(384 * 512, dtype=np.int32).reshape(384, 512)
+    target = tmp_path / "snapshot.tiff"
+    tifffile.imwrite(target, a, byteorder=endian, rowsperstrip=384, metadata=None)
+    p = policy(
+        max_decoded_bytes=a.nbytes,
+        max_header_bytes=65536,
+        max_working_bytes=a.nbytes,
+        chunk_bytes=131072,
+        max_live_array_bytes=a.nbytes,
+    )
+    budget = CloudArrayBudget(p.max_live_array_bytes)
+    mapped = []
+    original = raster_blocks.mmap.mmap
+
+    def capture(fd, length, *, access, offset):
+        window = original(fd, length, access=access, offset=offset)
+        mapped.append((length, offset, window))
+        return window
+
+    with target.open("rb") as stream:
+        info = inspect_raster(stream, "tiff", None, p, lambda: None)
+        source = TiffScalarBlocks(
+            stream,
+            info.tiff,
+            policy=p,
+            budget=budget,
+            cancel=lambda: None,
+            immutable_file=True,
+        )
+        monkeypatch.setattr(raster_blocks.mmap, "mmap", capture)
+        # 跨多个分配粒度，重复行内像素，确保读取相对于段和映射的偏移都正确。
+        ids = (np.arange(212, 224)[:, None] * 512 + np.r_[2:130, 129]).ravel()
+        values, _ = source.read(ids)
+        assert len(mapped) == 1
+        length, offset, window = mapped[0]
+        assert 0 < length <= p.chunk_bytes and offset > 0 and window.closed
+        for subset in (ids[::-1], np.array([0, a.size - 1]), np.arange(200)):
+            other, _ = source.read(subset)
+            np.testing.assert_array_equal(other, a.ravel()[subset])
+        assert len(mapped) == 1
+        source.close()
+        with pytest.raises(RuntimeError, match="已释放"):
+            source.read(ids)
+    target.unlink()
+    np.testing.assert_array_equal(values, a.ravel()[ids])
+    assert values.dtype == np.dtype("<i4") and budget.used == 0
+
+
 @pytest.mark.parametrize("dtype", ["uint8", "uint16", "int16", "int32", "float32"])
 @pytest.mark.parametrize("endian", ["<", ">"])
 @pytest.mark.parametrize("layout", [{"rowsperstrip": 7}, {"tile": (16, 16)}])

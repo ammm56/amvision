@@ -54,6 +54,146 @@ def test_layout_identities():
         SiteLayout(**{**p, "column_anchor": p["row_anchor"]})
 
 
+@pytest.mark.parametrize("columns", [3, 6])
+def test_exact_weight_fixed_point_preserves_rank_and_robust_solution(columns):
+    from custom_nodes.metrology3d_nodes.shared.raster_sites import fit_background
+
+    rng = np.random.default_rng(539)
+    matrix = rng.normal(size=(860, columns))
+    clean = matrix @ np.arange(columns)
+    for noise in [np.zeros(len(clean)), rng.standard_t(2, len(clean))]:
+        raw = clean + noise
+        weights = np.ones(len(raw))
+        for _ in range(6):
+            coef = np.linalg.lstsq(matrix * weights[:, None], raw * weights, rcond=None)[0]
+            residual = raw - matrix @ coef
+            scale = max(.01, 1.4826 * np.median(abs(residual - np.median(residual))))
+            weights = np.sqrt(np.minimum(1, 3 * scale / np.maximum(abs(residual), 1e-12)))
+        np.testing.assert_array_equal(fit_background(matrix, raw, .01, lambda: None), coef)
+    matrix[:, -1] = matrix[:, 0]
+    assert fit_background(matrix, clean, .01, lambda: None) is None
+
+
+@pytest.mark.parametrize("relative", [0.5, 2.0])
+def test_local_fit_svd_rank_cutoff_and_input_ownership(relative):
+    """临近秩阈值按原矩阵行数判断，LAPACK 不得覆写调用者或共享窗口。"""
+    from custom_nodes.metrology3d_nodes.shared.raster_sites import fit_background
+
+    rows = 512
+    matrix = np.zeros((rows, 6), order="F")
+    matrix[:6] = np.eye(6)
+    matrix[5, 5] = relative * np.finfo(float).eps * rows
+    samples = matrix @ np.arange(6, dtype=float)
+    matrix.setflags(write=False)
+    samples.setflags(write=False)
+    ref, _, rank, _ = np.linalg.lstsq(matrix, samples, rcond=None)
+    result = fit_background(matrix, samples, 1.0, lambda: None)
+    if rank < 6:
+        assert result is None
+    else:
+        np.testing.assert_array_equal(result, ref)
+
+
+@pytest.mark.parametrize("relative", [0.5, 2.0])
+def test_reduced_quadratic_keeps_original_row_rank_cutoff(relative, monkeypatch):
+    """让约简实际生效，验证截断依据不是约简后六行的秩阈值。"""
+    from custom_nodes.metrology3d_nodes.shared import raster_sites as rs
+
+    a = np.eye(512, 6, order="F")
+    a[5, 5] = relative * np.finfo(float).eps * len(a)
+    b = a @ np.arange(1., 7.)
+    a.setflags(write=False)
+    b.setflags(write=False)
+    solve = rs.dgelsd
+    shapes = []
+
+    def record(matrix, *args, **kwargs):
+        shapes.append(matrix.shape)
+        return solve(matrix, *args, **kwargs)
+
+    monkeypatch.setattr(rs, "dgelsd", record)
+    result = rs.fit_background(a, b, 1., lambda: None)
+    coef, _, rank, _ = np.linalg.lstsq(a, b, rcond=None)
+    assert shapes == [(6, 6)]
+    if rank == 6:
+        np.testing.assert_array_equal(result, coef)
+    else:
+        assert result is None
+
+
+def test_quadratic_orthogonal_rhs_restores_original_system(monkeypatch):
+    """右端在列空间外；原地 QR 后需重建原方程，不能用被覆盖的数组重试。"""
+    from custom_nodes.metrology3d_nodes.shared import raster_sites as rs
+
+    a = np.eye(256, 6)
+    a[6, 0], a[0, 0] = 4., -3.
+    b = np.zeros(256)
+    b[0], b[6] = 4., 3.
+    original = rs._reduce_quadratic
+
+    retries = []
+
+    def check_rebuild(design, samples):
+        reduced = original(design, samples)
+        retries.append(reduced is None)
+        return reduced
+
+    monkeypatch.setattr(rs, "_reduce_quadratic", check_rebuild)
+    np.testing.assert_array_equal(
+        rs.fit_background(a, b, 10., lambda: None), np.linalg.lstsq(a, b, rcond=None)[0]
+    )
+    assert retries == [True]
+
+
+@pytest.mark.parametrize("scale", [1e-220, 1e200])
+def test_quadratic_extreme_scale_uses_complete_lapack(scale, monkeypatch):
+    from custom_nodes.metrology3d_nodes.shared import raster_sites as rs
+    from tests.integration.metrology3d.test_bga_measurement_costs import _reference_fit
+
+    a = np.eye(256, 6) * scale
+    b = a @ np.arange(1., 7.)
+
+    def unexpected(*_args):
+        pytest.fail("极端尺度不能绕过 DGELSD 的整矩阵缩放")
+
+    monkeypatch.setattr(rs, "_reduce_quadratic", unexpected)
+    expected = _reference_fit(a, b, 1., lambda: None)
+    result = rs.fit_background(a, b, 1., lambda: None)
+    if expected is None:
+        assert result is None
+    else:
+        np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("size", [3, 4, 127, 128, 5000])
+def test_robust_weights_match_two_exact_medians_in_source_order(size):
+    from custom_nodes.metrology3d_nodes.shared.raster_sites import _robust_weights
+
+    rng = np.random.default_rng(252)
+    for errors in (rng.standard_t(2, size), rng.integers(-2, 3, size).astype(float),
+                   np.zeros(size)):
+        errors[-1] = 1e9
+        for floor in (1e-16, .01, 10.0):
+            scale = max(floor, 1.4826 * np.median(abs(errors - np.median(errors))))
+            expected = np.sqrt(np.minimum(1, 3 * scale / np.maximum(abs(errors), 1e-12)))
+            actual = _robust_weights(errors.copy(), floor, np.empty_like(errors))
+            np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("values", [
+    [1.0], [4., 2.], [9., -4., 0., 1.], [9., -4., 0., 1., 8.],
+    [1., 1., 1., 2.], [np.inf, -1., 0.], [-np.inf, 2., 7., np.inf],
+    [0., 1., np.nan], [np.nan, 0., 0., 1.], [np.nan, np.nan, 1., 2.],
+])
+def test_residual_middle_matches_numpy_with_duplicates_and_missing_values(values):
+    from custom_nodes.metrology3d_nodes.shared.raster_sites import _middle_in_place
+
+    data = np.array(values)
+    np.testing.assert_equal(
+        _middle_in_place(data.copy(), (data.size - 1) // 2, data.size // 2), np.median(data)
+    )
+
+
 def test_zone_support_and_sections_with_missing_bins():
     from backend.contracts.workflows.raster_sites import SurfaceProfiles
     from custom_nodes.metrology3d_nodes.shared.raster_surface import (
@@ -166,6 +306,51 @@ def test_sloped_patch_and_missing_center():
         )
 
 
+@pytest.mark.parametrize("dtype", [np.uint16, np.float32, np.float64])
+def test_reused_ring_matches_source_even_without_disk_support(dtype):
+    from backend.contracts.workflows.raster_sites import SampledSurface
+    from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+    from custom_nodes.metrology3d_nodes.shared.raster_site_rings import ObservedRings
+    from custom_nodes.metrology3d_nodes.shared.raster_surface import grid_surface
+
+    y, x = np.indices((225, 225))
+    site = Site(1, 1, 110.375, 112.25, "candidate")
+    radius = np.hypot(x - site.x, y - site.y)
+    raw = (12000 + x + y * 0.375).astype(dtype)
+    raw[(radius < 70) | ((x + y) % 17 == 0)] = 0
+    spec, read, working, cancel = arguments(raw)
+    p = recipe_parameters()
+    s = LocalProtrusion(**p["height"])
+    mask = (raw != 0) & (radius >= s.ring_inner) & (radius <= s.ring_outer)
+    cost = (191**2 + 7) // 8 + mask.sum().item() * raw.itemsize
+    budget = CloudArrayBudget(cost)
+    rings = ObservedRings(budget, spec.dtype)
+    try:
+        o = measure_site(site, s, spec, read, working, cancel, rings=rings)
+        assert budget.used == cost and o.reason == "insufficient_support"
+        xx, yy, zz = rings.samples(site, 95)
+        for actual, expected in zip((xx, yy, zz), (x[mask], y[mask], raw[mask]), strict=True):
+            np.testing.assert_array_equal(actual, expected)
+        with pytest.raises(InvalidRequestError):
+            measure_site(replace(site, column=2), s, spec, read, working, cancel, rings=rings)
+        assert budget.used == cost
+        common = ([o], {"axes": [[1., 0.], [0., 1.]]}, s,
+                  SampledSurface(**{**p["surface"], "grid_pitch": 0.1, "min_cell_count": 2}), spec)
+        (grid, meta), why = grid_surface(*common, read, working, cancel)
+        def no_read(_):
+            pytest.fail("板面不应重新访问栅格")
+        (restored, stats), reason = grid_surface(*common, no_read, working, cancel, rings=rings)
+        np.testing.assert_array_equal(restored, grid)
+        assert stats == meta and reason == why
+        with pytest.raises(InvalidRequestError):
+            rings.samples(replace(site, column=2), 95)
+        with pytest.raises(InterruptedError):
+            grid_surface(*common, no_read, working, lambda: (_ for _ in ()).throw(InterruptedError()), rings=rings)
+    finally:
+        rings.close()
+    assert budget.used == 0
+
+
 @pytest.mark.skipif(not os.environ.get("AMVISION_BGA_TIFF"), reason="需要本机实测原图")
 def test_original_samples_against_reference():
     raw = tifffile.memmap(os.environ["AMVISION_BGA_TIFF"], mode="r")
@@ -194,7 +379,7 @@ def test_original_samples_against_reference():
             )
         if o.site.id in {"R03C16", "R31C08", "R01C01"}:
             v, reason, evidence = integrate_site(
-                o, SurfaceIntegral(**p["volume"]), s, *args
+                o, SurfaceIntegral(half_window=100, radius=70, height_threshold=.05, edge_band=1.5), s, *args
             )
             assert reason is None and v == pytest.approx(r["volume_mm3"], abs=1e-9)
             assert evidence["interpolated_fraction"] == pytest.approx(

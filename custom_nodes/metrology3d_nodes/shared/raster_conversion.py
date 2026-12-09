@@ -48,12 +48,20 @@ def project_samples(values, logical_indices, spec: CalibratedRaster):
         if p.depth_kind == "ray-range":
             rays /= np.hypot(np.hypot(rays[:, 0], rays[:, 1]), rays[:, 2])[:, None]
         return rays * values[:, None]
-    return (
-        np.asarray(p.origin)
-        + column[:, None] * p.column_step * np.asarray(p.column_direction)
-        + row[:, None] * p.row_step * np.asarray(p.row_direction)
-        + values[:, None] * np.asarray(p.height_direction)
-    )
+    # 轴对齐与旋转网格使用同一仿射式；避免为每一项分配 N×3 广播临时矩阵。
+    result = np.empty((len(values), 3), dtype=np.float64)
+    result[:] = p.origin
+    for coordinate, direction in (
+        (column * p.column_step, p.column_direction),
+        (row * p.row_step, p.row_direction),
+        (values, p.height_direction),
+    ):
+        for axis, coefficient in enumerate(direction):
+            if coefficient:
+                result[:, axis] += (
+                    coordinate if coefficient == 1 else coordinate * coefficient
+                )
+    return result
 
 
 def convert_raster(
@@ -100,7 +108,7 @@ def convert_raster(
     )
 
 
-def project_block(raw, part_mask, indices, spec):
+def project_block(raw, part_mask, indices, spec, fields, *, validate_positions=False):
     """一次状态判定与投影，同时用于全量核验和后续消费者，不修改原值。"""
     status = np.zeros(len(indices), dtype=np.uint8)
     status[~np.isfinite(raw)] = 1
@@ -121,22 +129,28 @@ def project_block(raw, part_mask, indices, spec):
     if isinstance(spec.projection, PinholeDepth):
         status[(status == 0) & (physical <= 0)] = 5
     valid = status == 0
-    positions = np.full((len(indices), 3), np.nan)
-    with np.errstate(all="ignore"):
-        positions[valid] = project_samples(physical[valid], indices[valid], spec)
-        stored = positions.astype(np.dtype(spec.position_dtype).newbyteorder("<"))
-    if not np.isfinite(stored[valid]).all():
-        raise InvalidRequestError("有效标定位置超过声明坐标精度的可表示范围")
-    # 每个返回字段独立拥有底层数组，切片才能继续承担该块的真实预算。
-    result = {
-        "positions": stored,
-        "raw_samples": np.array(
+    result = {}
+    if validate_positions or "positions" in fields:
+        # 先按声明精度检查每一个有效点；只有消费者请求 XYZ 时才恢复原块布局。
+        dtype = np.dtype(spec.position_dtype).newbyteorder("<")
+        with np.errstate(all="ignore"):
+            coordinates = project_samples(physical[valid], indices[valid], spec)
+            coordinates = coordinates.astype(dtype, copy=False)
+        if not np.isfinite(coordinates).all():
+            raise InvalidRequestError("有效标定位置超过声明坐标精度的可表示范围")
+        if "positions" in fields:
+            stored = np.full((len(indices), 3), np.nan, dtype=dtype)
+            stored[valid] = coordinates
+            result["positions"] = stored
+    if "raw_samples" in fields:
+        result["raw_samples"] = np.array(
             raw[:, None], dtype=np.dtype(spec.dtype).newbyteorder("<"), copy=True
-        ),
-        "validity": np.array(valid[:, None], dtype="u1", copy=True),
-        "sample_status": np.array(status[:, None], copy=True),
-    }
-    if part_mask is not None:
+        )
+    if "validity" in fields:
+        result["validity"] = np.array(valid[:, None], dtype="u1", copy=True)
+    if "sample_status" in fields:
+        result["sample_status"] = np.array(status[:, None], copy=True)
+    if "input_mask" in fields:
         result["input_mask"] = np.array(part_mask[:, None], dtype="u1", copy=True)
     return result
 
@@ -175,7 +189,10 @@ def project_raster(
         if encoded != value:
             raise InvalidRequestError("无效哨兵不能由输入类型精确表示")
 
-    def read(indices):
+    # 登记期间 owner 尚未发布；只有这次扫描需要在请求状态字段时也校验坐标。
+    validating_input = True
+
+    def read(indices, names):
         """原始值读取与单一投影公式保持同一块生命周期。"""
         raw, mask = read_samples(indices)
         if (
@@ -184,7 +201,9 @@ def project_raster(
             or (mask is not None) != has_mask
         ):
             raise InvalidRequestError("栅格源块与声明不一致")
-        return project_block(raw, mask, indices, spec)
+        return project_block(
+            raw, mask, indices, spec, names, validate_positions=validating_input
+        )
 
     owner = ProjectedCloudArrays(
         point_count=count,
@@ -203,7 +222,8 @@ def project_raster(
         with owner.borrow() as reader:
             for start in range(0, count, rows):
                 block = reader.read(
-                    np.arange(start, min(count, start + rows), dtype=np.int64)
+                    np.arange(start, min(count, start + rows), dtype=np.int64),
+                    ("sample_status",),
                 )
                 for index, total in enumerate(
                     np.bincount(
@@ -212,6 +232,7 @@ def project_raster(
                 ):
                     counts[STATUS_NAMES[index]] += int(total)
                 block = None
+        validating_input = False
         cancel()
         scope.register(
             ("point-cloud-arrays", uuid4().hex), owner, lambda value: value.close()

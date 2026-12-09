@@ -25,10 +25,15 @@ def test_formal_implementation_is_discovered_once():
         sum(m.node_pack_id == "metrology3d.nodes" for m in snapshot.node_pack_manifests)
         == 1
     )
-    assert (
-        sum(d.node_pack_id == "metrology3d.nodes" for d in snapshot.node_definitions)
-        == 30
+    catalog = json.loads(
+        (root / "metrology3d_nodes/workflow/catalog.json").read_text("utf-8")
     )
+    expected = [d["node_type_id"] for d in catalog["node_definitions"]]
+    actual = [
+        d.node_type_id for d in snapshot.node_definitions if d.node_pack_id == "metrology3d.nodes"
+    ]
+    assert expected and len(set(expected)) == len(expected)
+    assert sorted(actual) == sorted(expected)
     status = next(
         s
         for s in loader.get_node_pack_status_snapshot().items
@@ -47,6 +52,12 @@ def test_workstation_example_has_explicit_capacity_and_rejects_over_budget():
     )
     assert policy.io.max_live_array_bytes == 1024**3
     assert policy.io.max_working_bytes == 4 * 1024**3
+    assert policy.grid_integral_max_workers == 2
+    for invalid in (0, 9, True, 1.5):
+        with pytest.raises(ValueError, match="grid_integral_max_workers"):
+            PointCloudExecutionPolicy.model_validate(
+                {**policy.model_dump(), "grid_integral_max_workers": invalid}
+            )
     assert policy.preview.max_points == policy.renderer.max_points == 1000000
     budget = CloudArrayBudget(policy.io.max_live_array_bytes)
     reservation = budget.reserve(budget.limit)

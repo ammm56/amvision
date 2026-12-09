@@ -77,6 +77,34 @@ def project_grid_block(points, parameters, edges, *, target_from_source=None):
     return cells, local[:, 2]
 
 
+def _middle_heights(values, starts, counts, low, high, cancel):
+    """在各格自己的实测高度中选中间两项；不改 CSR 成员或原始高度顺序。"""
+    a, b = low.copy(), high.copy()
+    groups = np.flatnonzero(counts > 2)
+    if not len(groups):
+        return a, b
+    # 相同点数的格可以一次沿末轴选秩。临时索引和数值每批各不超过 65536 项。
+    groups = groups[np.argsort(counts[groups], kind="stable")]
+    sizes, offsets = np.unique(counts[groups], return_index=True)
+    for size, begin, end in zip(
+        sizes, offsets, np.r_[offsets[1:], len(groups)], strict=True
+    ):
+        left, right = (size - 1) // 2, size // 2
+        batch = max(1, 65536 // int(size))
+        for start in range(begin, end, batch):
+            cancel()
+            subset = groups[start : min(start + batch, end)]
+            if len(subset) == 1:
+                offset = starts[subset[0]]
+                # values 是按格提取的私有副本；超大单格不再生成等长索引。
+                block = values[offset : offset + size].reshape(1, -1)
+            else:
+                block = values[starts[subset, None] + np.arange(size)]
+            block.partition((left, right), axis=1)
+            a[subset], b[subset] = block[:, left], block[:, right]
+    return a, b
+
+
 def aggregate_grid(cells, heights, identities, parameters, *, dtype, cancel):
     """成员按格和输入身份排序；min/max/均值/中位数均保留所有贡献记录。"""
     cancel()
@@ -118,15 +146,12 @@ def aggregate_grid(cells, heights, identities, parameters, *, dtype, cancel):
             del scale, safe
         else:
             cancel()
-            sorting = np.lexsort((values, cells[members]))
-            sorted_heights = values[sorting]
-            a = sorted_heights[starts + (counts - 1) // 2]
-            b = sorted_heights[starts + counts // 2]
+            a, b = _middle_heights(values, starts, counts, low, high, cancel)
             result = np.empty_like(a)
             same_sign = np.signbit(a) == np.signbit(b)
             result[same_sign] = a[same_sign] + (b[same_sign] - a[same_sign]) / 2
             result[~same_sign] = a[~same_sign] / 2 + b[~same_sign] / 2
-            del sorting, sorted_heights, a, b, same_sign
+            del a, b, same_sign
         cancel()
         for name, source in (("heights", result), ("minimum", low), ("maximum", high)):
             with np.errstate(over="ignore", invalid="ignore"):

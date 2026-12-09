@@ -1,6 +1,7 @@
 {
   "workflow_runtime": {
     "point_cloud": {
+      "grid_integral_max_workers": 2,
       "io": {
         "max_header_bytes": 65536,
         "max_decoded_bytes": 400000000,

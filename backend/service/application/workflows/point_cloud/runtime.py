@@ -164,7 +164,7 @@ class CloudView:
         return result
 
     def gather(
-        self, logical: np.ndarray
+        self, logical: np.ndarray, *, fields: tuple[str, ...] | None = None
     ) -> tuple[Mapping[str, np.ndarray], np.ndarray]:
         """有界随机读复用当前父链；返回属性与真实身份，不扩展借用生命周期。"""
         if not self._active:
@@ -186,10 +186,19 @@ class CloudView:
         selected = rows
         for selector in self._selectors:
             selected = selector[selected, 0]
+        names = (
+            tuple(f.name for f in self.reference.fields) if fields is None else fields
+        )
+        if (
+            not names
+            or len(set(names)) != len(names)
+            or not set(names) <= {f.name for f in self.reference.fields}
+        ):
+            raise InvalidRequestError("随机读取的点字段未声明或重复")
         values = (
-            self._arrays.read(selected)
+            self._arrays.read(selected, names)
             if isinstance(self._arrays, ProjectedCloudReader)
-            else {name: value[selected] for name, value in self._arrays.items()}
+            else {name: self._arrays[name][selected] for name in names}
         )
         identity = rows.copy()
         if self.reference.vertex_kind == "source":

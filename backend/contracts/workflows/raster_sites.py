@@ -87,6 +87,7 @@ class LocalProtrusion(Contract):
     presence_height: Positive
     center_fraction: Annotated[Finite, Field(ge=0, lt=1)]
     noise_floor_raw: Positive
+    retain_ring_support: Annotated[bool, Field(strict=True)] = False
 
     @model_validator(mode="after")
     def check_windows(self) -> Self:
@@ -113,14 +114,21 @@ class ArrayOffsets(Contract):
 class SurfaceIntegral(Contract):
     """凸包内估计的局部正高度积分，不提供中心未命中时的替代选区。"""
 
-    half_window: Count
+    method: Literal["triangle-linear", "grid-nearest"] = "triangle-linear"
+    half_window: Count | None = None
+    max_support_distance: Positive | None = None
     radius: Positive
     height_threshold: Positive
     edge_band: Positive
 
     @model_validator(mode="after")
     def check_window(self) -> Self:
-        if not self.edge_band < self.radius <= self.half_window:
+        if not self.edge_band < self.radius:
+            raise ValueError("触边带必须小于评价半径")
+        if self.method == "grid-nearest":
+            if self.max_support_distance is None or self.half_window is not None:
+                raise ValueError("栅格面积积分需要最大支持距离，不指定方窗")
+        elif self.max_support_distance is not None or self.half_window is None or self.radius > self.half_window:
             raise ValueError("积分盘或触边带超出支持窗口")
         return self
 

@@ -283,3 +283,28 @@ def test_chunk_equivalence_and_cancel_releases_output():
 
     with pytest.raises(InterruptedError):
         execute(data, spec, p=policy(chunk_rows=1), cancel=cancel)
+
+
+def test_registration_checks_last_coordinate_before_publishing():
+    """末块的深度可用 float64 表示，但坐标转成配方 float32 后溢出。"""
+    raw = np.ones((3, 4), dtype="float64")
+    raw[-1, -1] = 1e39
+    raw.setflags(write=False)
+    p = policy(chunk_rows=3)
+    budget = CloudArrayBudget(p.max_live_array_bytes)
+    scope = ResourceScope(kind="last-coordinate")
+    spec = specification(dtype="float64", position_dtype="float32")
+    try:
+        with pytest.raises(InvalidRequestError, match="超过声明坐标精度"):
+            convert_raster(
+                raw, None, spec, policy=p, budget=budget, scope=scope, cancel=lambda: None
+            )
+        assert budget.used == 0
+        mask = np.ones_like(raw, dtype=np.uint8)
+        mask[-1, -1] = 0
+        fields, counts = execute(raw, spec, readonly(mask), p=p)
+        assert counts["valid"] == 11 and counts["masked"] == 1
+        assert np.isnan(fields["positions"][-1]).all()
+        assert fields["raw_samples"][-1, 0] == raw[-1, -1]
+    finally:
+        assert scope.close() == ()

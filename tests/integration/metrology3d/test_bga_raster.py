@@ -23,12 +23,27 @@ from tests.integration.metrology3d.published_client import wait_for
 from tests.integration.metrology3d.test_glue_selected import workstation_policy
 
 
-def invoke(system, stream):
-    response = system.call(
+def invoke_response(system, stream, *, timings=False):
+    """只在隔离诊断时请求现有节点计时；结果契约保持不变。"""
+    return system.call(
         "POST",
         f"/app-runtimes/{system.runtime_id}/invoke/upload",
         files={"cloud": ("board.tiff", stream, "image/tiff")},
+        data={
+            "execution_metadata_json": json.dumps(
+                {
+                    "workflow_run_record_mode": "full",
+                    "return_node_timings_enabled": True,
+                }
+            )
+        }
+        if timings
+        else None,
     )
+
+
+def invoke(system, stream):
+    response = invoke_response(system, stream)
     assert response["state"] == "succeeded", response
     return response["results"]
 
@@ -49,7 +64,25 @@ def delivered_documents(full):
         FlowApplication.model_validate(payload["application"]),
     )
     assert delivered == (graph, app)
+    # 同一工艺在无宿主物理核信息的 WSL 上须显式选择自动，不改变交付图或生产准入。
+    if full and os.environ.get("AMVISION_BGA_TEST_CPU_AUTO") == "1":
+        graph = delivered[0].model_copy(deep=True)
+        next(n for n in graph.nodes if n.node_id == "cpu-policy").parameters["core_type"] = "auto"
+        return graph, delivered[1]
     return delivered
+
+
+def test_board_recipe_applies_performance_cores_without_changing_measurements():
+    graph, _ = build_documents(full=True)
+    assert graph.cpu_core_policy().core_type == "performance"
+    assert sum(n.node_type_id == "core.logic.cpu-core-policy" for n in graph.nodes) == 1
+    assert not any("cpu-policy" in (e.source_node_id, e.target_node_id) for e in graph.edges)
+    assert "cpu-policy" in next(g for g in graph.groups if g.group_id == "input").member_node_ids
+    settings = {n.node_id: n.parameters.get("settings", {}) for n in graph.nodes}
+    assert settings["surface"]["grid_pitch"] == 0.5
+    assert settings["height"]["retain_ring_support"] is True
+    assert settings["volume"]["method"] == "grid-nearest"
+    assert build_documents()[0].cpu_core_policy().core_type == "auto"
 
 
 def invoke_profiled(system, stream):
@@ -57,10 +90,13 @@ def invoke_profiled(system, stream):
     root = psutil.Process()
     done = Event()
     peak = 0
+    sampled_seconds = {}
 
     def monitor():
         nonlocal peak
         while not done.is_set():
+            tick = monotonic()
+            active = system.executing()
             total = 0
             for child in [root, *root.children(recursive=True)]:
                 try:
@@ -69,22 +105,50 @@ def invoke_profiled(system, stream):
                     pass
             peak = max(peak, total)
             done.wait(0.5)
+            node = active["node_id"] if active else "between_nodes"
+            sampled_seconds[node] = sampled_seconds.get(node, 0) + monotonic() - tick
 
     observer = Thread(target=monitor)
     start = monotonic()
+    elapsed = None
     observer.start()
     try:
-        return invoke(system, stream)
+        diagnostics = os.environ.get("AMVISION_BGA_PROFILE") == "1"
+        response = invoke_response(system, stream, timings=diagnostics)
+        elapsed = monotonic() - start
+        assert response["state"] == "succeeded", response
+        if diagnostics:
+            run = system.call(
+                "GET", f"/runs/{response['workflow_run_id']}?response_mode=run"
+            )
+            timings = run["metadata"]["node_timings"]
+            assert timings and all(t["duration_ms"] is not None for t in timings)
+            print(
+                "Recorded node ms:",
+                {t["node_id"]: t["duration_ms"] for t in timings},
+                flush=True,
+            )
+        return response["results"]
     finally:
         done.set()
         observer.join()
         print(
-            f"BGA upload-to-result={monotonic() - start:.3f}s sampled_tree_rss={peak / 1024**2:.1f}MiB",
+            f"BGA upload-to-result={elapsed:.3f}s sampled_tree_rss={peak / 1024**2:.1f}MiB"
+            if elapsed is not None
+            else "BGA request did not return",
+            flush=True,
+        )
+        print(
+            "Sampled active node seconds:",
+            {k: round(v, 1) for k, v in sampled_seconds.items()},
             flush=True,
         )
 
 
-def test_analytic_board(tmp_path):
+@pytest.mark.parametrize(
+    "height_only", [False, True], ids=["board", "independent-height"]
+)
+def test_analytic_board(tmp_path, height_only):
     """解析高度场、平区、缺采和中心命中；从正式草稿发布并调用，不读参考结果。"""
     raw = np.full((172, 172), 20000, dtype=np.uint16)
     y, x = np.indices(raw.shape)
@@ -115,12 +179,30 @@ def test_analytic_board(tmp_path):
         min_disk=20,
         min_ring=30,
     )
-    p["volume"].update(half_window=19, radius=10)
+    p["volume"].update(max_support_distance=0.09, radius=10)
     stream = BytesIO()
     tifffile.imwrite(stream, raw, byteorder=">", metadata=None)
     stream.seek(0)
+    graph, app = build_documents(settings=p, volume=not height_only)
+    if height_only:
+        # 直接将局部凸起的数组摘要接入表格；此图不运行阵列偏移或体积。
+        doc = graph.model_dump()
+        doc["nodes"] = [n for n in doc["nodes"] if n["node_id"] != "offset"]
+        doc["edges"] = [e for e in doc["edges"] if e["target_node_id"] != "offset"]
+        viewer = next(n for n in doc["nodes"] if n["node_id"] == "offset-result")
+        viewer["parameters"].pop("path")
+        viewer["parameters"]["columns"] = [
+            c
+            for c in viewer["parameters"]["columns"]
+            if c["key"] in {"id", "state", "H"}
+        ]
+        next(e for e in doc["edges"] if e["target_node_id"] == "offset-result")[
+            "source_node_id"
+        ] = "height"
+        doc["groups"] = []
+        graph = WorkflowGraphTemplate.model_validate(doc)
     with published_system(tmp_path, point_cloud_policy=workstation_policy()) as system:
-        system.start(system.publish(documents=build_documents(settings=p, volume=True)))
+        system.start(system.publish(documents=(graph, app)))
         result = invoke(system, stream)
         by_id = {r["id"]: r for r in result["offset"]["rows"]}
         assert len(by_id) == 9
@@ -129,6 +211,18 @@ def test_analytic_board(tmp_path):
             and by_id["R03C03"]["state"] == "absent"
         )
         r = by_id["R02C02"]
+        if height_only:
+            assert r["H"] == pytest.approx(0.5)
+            assert r["site_geometry"]["unit"] == "mm"
+            assert r["site_geometry"]["center"] == pytest.approx([85, 85])
+            assert (
+                by_id["R03C03"]["H"]
+                is by_id["R03C03"]["site_geometry"]["center"]
+                is None
+            )
+            system.call("POST", f"/app-runtimes/{system.runtime_id}/stop")
+            system.assert_reclaimed()
+            return
         assert [r["H"], r["dx"], r["dy"]] == pytest.approx([0.5, 0, 0], abs=1e-10)
         assert result["volume"]["rows"][4]["estimate"] == pytest.approx(
             np.sum(np.hypot(x - 85, y - 85) <= 6) * 0.5 * 0.01**2
@@ -204,12 +298,23 @@ def test_full_report_published(tmp_path):
     source = json.loads(Path(os.environ["AMVISION_BGA_REFERENCE"]).read_text("utf-8"))
     full = os.environ.get("AMVISION_BGA_FULL") == "1"
     volume = full or os.environ.get("AMVISION_BGA_INTEGRAL") == "1"
-    with published_system(tmp_path, point_cloud_policy=workstation_policy()) as system:
+    policy = workstation_policy()
+    # A/B 只替换服务侧并发，不替换图、测量参数或完整工作预算。
+    if workers := os.environ.get("AMVISION_BGA_PUBLISHED_GRID_WORKERS"):
+        policy = type(policy).model_validate(
+            {**policy.model_dump(), "grid_integral_max_workers": int(workers)}
+        )
+    with published_system(tmp_path, point_cloud_policy=policy) as system:
         documents = (
             build_documents(volume=True)
             if volume and not full
             else delivered_documents(full)
         )
+        if full and os.environ.get("AMVISION_BGA_REREAD_RINGS") == "1":
+            # 对照只关闭本次环带复用；同一 TIFF、格距、并发与报告对照均不变。
+            graph = documents[0].model_copy(deep=True)
+            next(n for n in graph.nodes if n.node_id == "height").parameters["settings"]["retain_ring_support"] = False
+            documents = graph, documents[1]
         system.start(
             system.publish(documents=documents),
             request_timeout_seconds=600 if full else 180,
@@ -241,23 +346,32 @@ def test_full_report_published(tmp_path):
                     and row["H"] is row["dx"] is row["dy"] is None
                 )
         if volume:
-            touches = 0
+            touches = set()
+            quality = hashlib.sha256()
             for row in result["volume"]["rows"]:
                 ref = records[row["id"]]
+                assert row["method"] == "grid-nearest"
                 if ref["state"] == "ball_present":
-                    assert row["estimate"] == pytest.approx(ref["volume_mm3"], abs=1e-8)
                     q = ref["volume_quality"]
-                    assert row["evidence.touches_window"] is q["boundary_touches_roi"]
-                    assert row["evidence.interpolated_fraction"] == pytest.approx(
-                        q["interpolated_fraction"], abs=1e-9
-                    )
-                    assert row["evidence.max_gap"] == pytest.approx(
-                        q["max_missing_distance_mm"], abs=1e-9
-                    )
-                    touches += int(row["evidence.touches_window"])
+                    assert row["estimate"] == pytest.approx(q["nearest_interpolation_volume_mm3"], abs=1e-9, rel=0)
+                    assert 0 < row["evidence.interpolated_fraction"] < 1
+                    assert 0 < row["evidence.max_gap"] <= 0.15
+                    ev = row["evidence"]
+                    assert 0 < ev["observed_volume"] <= row["estimate"]
+                    seen = round(ev["observed_area"] / .0001)
+                    filled = round(ev["interpolated_area"] / .0001)
+                    gap2 = round((ev["max_gap"] / .01)**2)
+                    quality.update(f"{row['id']}:{seen+filled}:{filled}:{gap2}\n".encode())
+                    if row["evidence.touches_window"]:
+                        touches.add(row["id"])
                 else:
                     assert row["estimate"] is None
-            assert touches == 22
+            # 独立栅格原型逐点位统计：足迹像素数、代估像素数、最远缺测格平方距离。
+            assert quality.hexdigest() == "2f1eda3bdcdbe6ea7835790c3501138b3c112992302e6c7420c466aa825c0fa8"
+            assert touches == set(
+                "R01C01 R01C02 R01C24 R01C26 R03C01 R08C31 R09C07 R12C27 R15C01 R20C31 "
+                "R23C01 R23C22 R24C01 R26C01 R28C31 R29C01 R30C01 R30C02 R30C31 R31C31".split()
+            )
         if full:
             from backend.service.application.workflows.runtime_preview import (
                 MAX_PREVIEW_BYTES,

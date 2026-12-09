@@ -54,6 +54,31 @@ def truth(points, params):
     return groups
 
 
+def test_segmented_median_matches_sorted_ranks_and_preserves_members():
+    from custom_nodes.metrology3d_nodes.shared.height_grid import aggregate_grid
+
+    rng = np.random.default_rng(912)
+    sizes = np.array([1, 2, 3, 4, 999, 1000, 65537, 65537])
+    keys = np.repeat(np.arange(len(sizes)), sizes)
+    identities = rng.permutation(len(keys))
+    heights = rng.integers(-40, 42, len(keys)).astype(np.float64)
+    order = rng.permutation(len(keys))
+    keys, heights = keys[order], heights[order]
+    original = heights.copy()
+    p = parameters("median").model_copy(update={"width": len(sizes), "height": 1})
+    result = aggregate_grid(
+        keys, heights, identities, p, dtype="<f8", cancel=lambda: None
+    ).arrays
+    np.testing.assert_array_equal(
+        result["heights"][:, 0],
+        [np.median(heights[keys == i]) for i in range(len(sizes))],
+    )
+    np.testing.assert_array_equal(
+        result["input_rows"][:, 0], np.lexsort((identities, keys))
+    )
+    np.testing.assert_array_equal(heights, original)
+
+
 @pytest.mark.parametrize("aggregation", ["minimum", "maximum", "mean", "median"])
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 @pytest.mark.parametrize("rows", [1, 7, 1000])

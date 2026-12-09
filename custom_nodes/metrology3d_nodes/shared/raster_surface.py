@@ -108,27 +108,35 @@ def minimum_zone(points, accuracy, cancel):
     return None, "zone_not_converged"
 
 
-def grid_surface(obs, array_model, measured, params, spec, read, budget, cancel):
+def grid_surface(obs, array_model, measured, params, spec, read, budget, cancel, *, rings=None):
     """每个环均处理原像素；重复环支持按像素身份去重，再调用现有格中位数内核。"""
     ids, samples, count, rejected = [], [], 0, 0
     sx, sy = spec.projection.column_step, spec.projection.row_step
     ring_names, ring_counts = [], []
+    half = ceil(measured.ring_outer)
+    window_pixels = (2 * half + 1) ** 2
     for o in obs:
         if o.state == "excluded":
             continue
-        patch = read_patch(
-            o.site, ceil(measured.ring_outer), spec, read, budget, cancel
-        )
-        if patch is None:
-            return None, "window_outside"
-        x, y, raw, valid = patch
-        u, v = x - o.site.x, y - o.site.y
-        radius = np.hypot(u, v)
-        mask = valid & (radius >= measured.ring_inner) & (radius <= measured.ring_outer)
-        if mask.sum() < measured.min_ring:
+        cancel()
+        if rings is None:
+            patch = read_patch(o.site, half, spec, read, budget, cancel)
+            if patch is None:
+                return None, "window_outside"
+            x, y, raw, valid = patch
+            radius = np.hypot(x - o.site.x, y - o.site.y)
+            mask = valid & (radius >= measured.ring_inner) & (radius <= measured.ring_outer)
+            x, y, raw = x[mask], y[mask], raw[mask]
+        else:
+            if o.reason == "window_outside":
+                return None, "window_outside"
+            if window_pixels * 768 > budget:
+                raise InvalidRequestError("局部栅格窗口超过算法工作预算")
+            x, y, raw = rings.samples(o.site, half)
+        if raw.size < measured.min_ring:
             return None, "insufficient_ring"
-        a = np.column_stack([np.ones(mask.sum()), u[mask] * sx, v[mask] * sy])
-        z = raw[mask] * spec.value_scale + spec.value_offset
+        a = np.column_stack([np.ones(raw.size), (x - o.site.x) * sx, (y - o.site.y) * sy])
+        z = raw * spec.value_scale + spec.value_offset
         coef = fit_background(a, z, measured.noise_floor_raw * spec.value_scale, cancel)
         if coef is None:
             return None, "degenerate_local_plane"
@@ -139,9 +147,9 @@ def grid_surface(obs, array_model, measured, params, spec, read, budget, cancel)
         ring_names.append(o.site.id)
         ring_counts.append((len(keep), int((~keep).sum())))
         count += int(keep.sum())
-        if count * 448 + (x.size * 768) > budget:
+        if count * 448 + window_pixels * 768 > budget:
             raise InvalidRequestError("实测板面支持超过工作预算")
-        ids.append((y[mask][keep] * spec.width + x[mask][keep]))
+        ids.append((y[keep] * spec.width + x[keep]))
         samples.append(z[keep])
     if not ids:
         return None, "insufficient_ring"

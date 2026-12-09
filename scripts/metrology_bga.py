@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from backend.contracts.workflows.workflow_graph import (
+    CPU_CORE_POLICY_NODE,
     FlowApplication,
     WorkflowGraphTemplate,
 )
@@ -75,7 +76,8 @@ def recipe_parameters():
             min_distance=0.025, min_scale=0.003, scale_multiplier=4.0, iterations=8
         ),
         "volume": dict(
-            half_window=100, radius=70.0, height_threshold=0.05, edge_band=1.5
+            method="grid-nearest", max_support_distance=0.15,
+            radius=70.0, height_threshold=0.05, edge_band=1.5
         ),
         "surface": dict(
             layer_distance=0.030,
@@ -105,6 +107,8 @@ def recipe_parameters():
 def build_documents(*, settings=None, volume=False, full=False):
     """构造独立可导入的图和 App；默认只执行首批点位测量。"""
     p = recipe_parameters() if settings is None else settings
+    if full:
+        p = {**p, "height": {"retain_ring_support": True, **p["height"]}}
     volume = volume or full
     app_id = "bga-raster-sites" + ("-full" if full else "-integral" if volume else "")
     nodes, edges, groups, outputs, displays, bindings = [], [], [], [], [], []
@@ -153,7 +157,12 @@ def build_documents(*, settings=None, volume=False, full=False):
         else []
     ):
         node(key, "custom.metrology3d." + kind, title, x, y, {"settings": p[key]})
-    group("input", "输入与阵列示教", ["raster", "grid"], 300, 100, 760)
+    input_members = ["raster", "grid"]
+    if full:
+        node("cpu-policy", CPU_CORE_POLICY_NODE, "整板执行 · 性能核", 300, 412,
+             {"core_type": "performance"})
+        input_members.append("cpu-policy")
+    group("input", "输入与阵列示教", input_members, 300, 100, 760)
     group("local", "局部凸起测量", ["height"], 1190, 100, 355)
     edge("raster", "cloud", "grid", "cloud")
     edge("grid", "sites", "height", "sites")
@@ -177,7 +186,7 @@ def build_documents(*, settings=None, volume=False, full=False):
                 ("id", "位置"),
                 ("estimate", "V 估计 / mm³"),
                 ("reason", "原因"),
-                ("evidence.interpolated_fraction", "插值占比"),
+                ("evidence.interpolated_fraction", "代估面积占比"),
                 ("evidence.max_gap", "最大缺测距离 / mm"),
                 ("evidence.touches_window", "触窗"),
             ]

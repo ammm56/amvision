@@ -76386,6 +76386,11 @@
                 "exclusiveMinimum": 0,
                 "title": "Noise Floor Raw",
                 "type": "number"
+              },
+              "retain_ring_support": {
+                "default": false,
+                "title": "Retain Ring Support",
+                "type": "boolean"
               }
             },
             "required": [
@@ -76573,10 +76578,40 @@
             "additionalProperties": false,
             "description": "凸包内估计的局部正高度积分，不提供中心未命中时的替代选区。",
             "properties": {
+              "method": {
+                "default": "triangle-linear",
+                "enum": [
+                  "triangle-linear",
+                  "grid-nearest"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
               "half_window": {
-                "exclusiveMinimum": 0,
-                "title": "Half Window",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Half Window"
+              },
+              "max_support_distance": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Support Distance"
               },
               "radius": {
                 "exclusiveMinimum": 0,
@@ -76595,7 +76630,6 @@
               }
             },
             "required": [
-              "half_window",
               "radius",
               "height_threshold",
               "edge_band"
