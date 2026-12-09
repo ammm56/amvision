@@ -1,7 +1,7 @@
 <template>
   <button type="button" class="geometry-open" :disabled="disabled" @click="show">{{ title }}</button>
   <Teleport to="body">
-    <ConfirmDialog v-if="open" :title="title" size="wide" scroll-body :confirm-label="zh?'应用':'Apply'" :cancel-label="zh?'取消':'Cancel'" :confirm-disabled="disabled||!!issue"
+    <ConfirmDialog v-if="open" :title="title" size="wide" scroll-body confirm-variant="primary" :confirm-label="zh?'应用':'Apply'" :cancel-label="zh?'取消':'Cancel'" :confirm-disabled="disabled||!!issue"
       @confirm="apply" @cancel="open=false">
       <section class="site-form">
         <template v-if="layout || rings">
@@ -23,7 +23,11 @@
             </template>
           </RasterFileInspection>
         </template>
-        <GeometryFields v-model="draft" :fields="fields"/>
+        <fieldset v-for="group in fieldGroups" :key="group.title">
+          <legend>{{group.title}}</legend>
+          <GeometryFields :model-value="formValues" :fields="group.fields" @update:model-value="updateFields($event)"/>
+        </fieldset>
+        <label v-if="rings"><input v-model="draft.retain_ring_support" type="checkbox" :disabled="disabled"> {{ zh?'供本次板面测量复用实测环带':'Reuse observed rings for this run’s surface measurement' }}</label>
         <template v-if="kind==='surface-sections'">
           <fieldset v-for="(band,i) in bands" :key="i">
             <legend>{{zh?'截面':'Section'}} {{i+1}}</legend>
@@ -68,22 +72,52 @@ const arrayInput=computed(()=>props.inputSources?.sites?.find(s=>s.nodeTypeId===
 const cloudSources=computed(()=>layout.value?props.inputSources:arrayInput.value?sourcesFor?.(arrayInput.value.nodeId):undefined)
 const keys:Record<string,string[]>={'array-sites':['rows','columns',...anchors,'column_intervals','row_intervals'],
   'local-protrusions':['core_radius','disk_radius','ring_inner','ring_outer','min_core','min_disk','min_ring','presence_quantile','height_quantile','presence_height','center_fraction','noise_floor_raw'],
-  'array-offsets':['min_distance','min_scale','scale_multiplier','iterations'],'local-height-integral':['half_window','radius','height_threshold','edge_band'],'surface-sections':['width','bin_length'],
+  'array-offsets':['min_distance','min_scale','scale_multiplier','iterations'],'surface-sections':['width','bin_length'],
   'terminal-coplanarity':['lower_fraction','upper_fraction','max_iterations'],'sampled-flatness':['layer_distance','grid_pitch','min_cell_count','zone_accuracy']}
 const names:Record<string,string>={rows:'行数',columns:'列数',origin:'原点',column_anchor:'同行参照',row_anchor:'同列参照',column_intervals:'列间隔数',row_intervals:'行间隔数',
 core_radius:'中央半径 (px)',disk_radius:'测量盘半径 (px)',ring_inner:'板环内半径 (px)',ring_outer:'板环外半径 (px)',min_core:'最少中央点数',min_disk:'最少盘内点数',min_ring:'最少板环点数',presence_quantile:'有无分位数',height_quantile:'高度分位数',presence_height:'凸起高度阈值',center_fraction:'中心权重起始比例',noise_floor_raw:'原码稳健尺度下界',
 min_distance:'最小距离门限',min_scale:'尺度下界',scale_multiplier:'尺度倍数',iterations:'迭代上限',half_window:'支持方窗半宽 (px)',radius:'积分半径 (px)',height_threshold:'高度阈值',edge_band:'触边带宽 (px)',first_row:'起始行',last_row:'终止行',first_column:'起始列',last_column:'终止列',lower_fraction:'帽区起始分位',upper_fraction:'帽区终止分位',max_iterations:'迭代上限',layer_distance:'板层距离',grid_pitch:'代表格距',min_cell_count:'每格最少点数',zone_accuracy:'求解允许误差'}
-const displayName=(k:string)=>zh.value?(({width:'带宽',bin_length:'分箱长度',start:'起点 U/V',end:'终点 U/V'} as Record<string,string>)[k]??names[k]??k):k.replaceAll('_',' ')
+const displayName=(k:string)=>zh.value?(({width:'带宽',bin_length:'分箱长度',start:'起点 U/V',end:'终点 U/V',method:'积分方法',max_support_distance:'最大支持距离（标定长度单位）'} as Record<string,string>)[k]??names[k]??k):k.replaceAll('_',' ')
 const bandFields=computed<Field[]>(()=>['start','end'].map(path=>({path,label:displayName(path),type:'pair'})))
-const fields=computed<Field[]>(()=>(keys[kind.value]??[]).map(k=>({path:k,label:displayName(k),type:anchors.includes(k)?'pair':'number'})))
+const percentages=['presence_quantile','height_quantile','center_fraction','lower_fraction','upper_fraction']
+const activeKeys=computed(()=>kind.value==='local-height-integral'?['method','radius','height_threshold','edge_band',draft.value.method==='grid-nearest'?'max_support_distance':'half_window']:keys[kind.value]??[])
+const fields=computed<Field[]>(()=>activeKeys.value.map(k=>({path:k,label:displayName(k),type:k==='method'?'select':anchors.includes(k)?'pair':'number',
+  options:k==='method'?['grid-nearest','triangle-linear']:undefined,
+  unit:anchors.includes(k)?'px':percentages.includes(k)?'%':undefined,
+  components:anchors.includes(k)?(zh.value?['列 X','行 Y']:['Column X','Row Y']):undefined})))
+const fieldGroups=computed(()=>{
+  const definitions=layout.value?[
+    [zh.value?'阵列大小':'Array size',['rows','columns']],
+    [zh.value?'原图示教':'Image anchors',[...anchors,'column_intervals','row_intervals']],
+  ] as const:rings.value?[
+    [zh.value?'测量盘与背景环':'Disk and background ring',radii],
+    [zh.value?'最少实测点数':'Minimum observed points',['min_core','min_disk','min_ring']],
+    [zh.value?'高度与中心':'Height and center',['presence_quantile','height_quantile','presence_height','center_fraction','noise_floor_raw']],
+  ] as const:[[title.value,activeKeys.value]] as const
+  return definitions.map(([title,paths])=>({title,fields:fields.value.filter(f=>(paths as readonly string[]).includes(f.path))}))
+})
 const rangeFields=computed<Field[]>(()=>['first_row','last_row','first_column','last_column'].map(k=>({path:k,label:displayName(k),type:'number'})))
 const open=ref(false),draft=ref<Form>({})
+const formValues=computed(()=>Object.fromEntries(Object.entries(draft.value).map(([k,v])=>[k,percentages.includes(k)&&typeof v==='number'?Number((v*100).toPrecision(15)):v])))
+function updateFields(next:Form){
+  // 只换算实际编辑的百分数字段，不因改动其他参数而重舍入原配方。
+  const result={...next}
+  if(kind.value==='local-height-integral'&&next.method!==draft.value.method){
+    delete result[next.method==='grid-nearest'?'half_window':'max_support_distance']
+  }
+  for(const k of percentages){
+    if(!(k in next))continue
+    const v=next[k]
+    result[k]=Object.is(v,formValues.value[k])?draft.value[k]:typeof v==='number'?v/100:v
+  }
+  draft.value=result
+}
 const exclusions=computed<Form[]>(()=>Array.isArray(draft.value.exclusions)?draft.value.exclusions:[])
 const bands=computed<Form[]>(()=>Array.isArray(draft.value.bands)?draft.value.bands:[])
 function updateBand(i:number,next:Form){draft.value.bands=bands.value.map((r,j)=>i===j?next:r)}
 const upstream=computed(()=>cloudSources.value?.cloud?.find(s=>s.nodeTypeId==='custom.metrology3d.raster-to-cloud'&&object(s.parameters.settings).file_format==='tiff')?.nodeId)
 function updateRange(i:number,next:Form){draft.value.exclusions=exclusions.value.map((r,j)=>i===j?next:r)}
-function show(){draft.value=copy(object(props.modelValue));if(layout.value&&!draft.value.exclusions)draft.value.exclusions=[];pick.value=rings.value?'disk_radius':'origin';selectedSite.value='';open.value=true}
+function show(){draft.value=copy(object(props.modelValue));if(layout.value&&!draft.value.exclusions)draft.value.exclusions=[];if(kind.value==='local-height-integral'&&draft.value.method===undefined)draft.value.method=draft.value.half_window!==undefined?'triangle-linear':'grid-nearest';pick.value=rings.value?'disk_radius':'origin';selectedSite.value='';open.value=true}
 function apply(){if(!props.disabled&&!issue.value){emit('update:modelValue',copy(draft.value));open.value=false}}
 watch([()=>props.nodeType,()=>props.modelValue,()=>props.disabled,()=>parameterSourceSignature(props.inputSources??{}),()=>parameterSourceSignature(cloudSources.value)],()=>{open.value=false})
 function setPoint(e:MouseEvent,w:number,h:number){
@@ -103,7 +137,7 @@ function setPoint(e:MouseEvent,w:number,h:number){
 }
 const issue=computed(()=>{
   const d=draft.value,bad=zh.value?'检查数值、区间和示教方向':'Check values, ranges and teach direction'
-  for(const f of fields.value){const v=d[f.path];if(f.type==='pair'?!(Array.isArray(v)&&v.length===2&&v.every(Number.isFinite)):!Number.isFinite(v))return bad}
+  for(const f of fields.value){const v=d[f.path];if(f.type==='select'?!f.options?.includes(String(v)):f.type==='pair'?!(Array.isArray(v)&&v.length===2&&v.every(Number.isFinite)):!Number.isFinite(v))return (zh.value?'请填写：':'Enter: ')+f.label}
   const n=(k:string)=>Number(d[k])
   const positiveInts=['min_core','min_disk','min_ring','iterations','max_iterations','half_window','min_cell_count']
   for(const f of fields.value){
@@ -111,9 +145,13 @@ const issue=computed(()=>{
     if(f.type==='number' && !(layout.value || ['presence_quantile','height_quantile','center_fraction','lower_fraction','upper_fraction'].includes(f.path)) && n(f.path)<=0)return displayName(f.path)
     if(['presence_quantile','height_quantile','center_fraction','lower_fraction','upper_fraction'].includes(f.path)&&(n(f.path)<0||n(f.path)>1))return displayName(f.path)
   }
-  if(kind.value==='local-protrusions'&&!(n('core_radius')<=n('disk_radius')&&n('disk_radius')<n('ring_inner')&&n('ring_inner')<n('ring_outer')&&n('min_ring')>=6&&n('min_core')<=n('min_disk')&&n('presence_quantile')<=n('height_quantile')&&n('center_fraction')<1))return bad
+  if(rings.value){
+    if(!(n('core_radius')<=n('disk_radius')&&n('disk_radius')<n('ring_inner')&&n('ring_inner')<n('ring_outer')))return zh.value?'半径顺序：中央 ≤ 测量盘 < 背景环内半径 < 背景环外半径':'Radii: core ≤ disk < inner ring < outer ring'
+    if(n('min_ring')<6||n('min_core')>n('min_disk'))return zh.value?'背景环至少 6 个点；中央最少点数不能超过盘内最少点数':'Ring needs at least 6 points; core minimum cannot exceed disk minimum'
+    if(n('presence_quantile')>n('height_quantile')||n('center_fraction')>=1)return zh.value?'有无分位数不能超过高度分位数；中心权重起始比例必须小于 100%':'Presence percentile cannot exceed height percentile; center fraction must be below 100%'
+  }
   if(kind.value==='terminal-coplanarity'&&!(n('lower_fraction')<n('upper_fraction')&&n('max_iterations')<=100))return bad
-  if(kind.value==='local-height-integral'&&!(n('edge_band')<n('radius')&&n('radius')<=n('half_window')))return bad
+  if(kind.value==='local-height-integral'&&!(n('edge_band')<n('radius')&&(d.method==='grid-nearest'||n('radius')<=n('half_window'))))return bad
   if(kind.value==='array-offsets'&&n('iterations')>100)return displayName('iterations')
   if(kind.value==='surface-sections'){
     const unique=new Set(),pair=(v:unknown):v is number[]=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite)

@@ -10,7 +10,7 @@
         </thead>
         <tbody>
           <tr v-for="(row, rowIndex) in displayRows" :key="`row-${rowIndex}`" :tabindex="selectable?0:undefined" :role="selectable?'button':undefined" :aria-pressed="selectable?selectedIndex===rowIndex+rowOffset:undefined" :class="{selected:selectedIndex===rowIndex+rowOffset}" @click="selectable&&emit('select',rowIndex+rowOffset)" @keydown.enter="selectable&&emit('select',rowIndex+rowOffset)" @keydown.space.prevent="selectable&&emit('select',rowIndex+rowOffset)">
-            <td v-for="column in columns" :key="`${rowIndex}-${column.key}`" :title="String(row[column.key]??'')">{{ formatResultCell(row[column.key],column.format,locale==='zh-CN',reasonLabels) }}</td>
+            <td v-for="column in columns" :key="`${rowIndex}-${column.key}`" :title="cell(row,column)">{{ cell(row,column) }}</td>
           </tr>
         </tbody>
       </table>
@@ -30,7 +30,7 @@ import { computed,ref,watch,inject } from 'vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import { useTranslation } from '@/platform/i18n'
 import {useI18n} from 'vue-i18n'
-import {formatResultCell,resultReasonLabelsKey,type ResultColumn as PreviewTableColumnView} from '@/shared/ui/image-viewer/result-format'
+import {formatTableCell,resultReasonLabelsKey,type ResultColumn as PreviewTableColumnView} from '@/shared/ui/image-viewer/result-format'
 
 type PreviewTableRow = Record<string, unknown>
 
@@ -51,6 +51,9 @@ const props = withDefaults(defineProps<{
 const { t } = useTranslation()
 const {locale}=useI18n()
 const reasonLabels=inject(resultReasonLabelsKey,{})
+function cell(row:PreviewTableRow,column:PreviewTableColumnView) {
+  return formatTableCell(row,column,locale.value==='zh-CN',reasonLabels)
+}
 const emit=defineEmits<{select:[index:number]}>()
 const pageSize=ref(100)
 const offset=ref(0)

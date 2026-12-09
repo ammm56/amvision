@@ -7,7 +7,7 @@
     </div>
     <div class="result-table__scroll"><table><thead><tr><th v-for="column in table.columns" :key="column.key">{{ column.label }}</th></tr></thead><tbody>
       <tr v-for="row in pageRows" :key="String(row.item_id)" tabindex="0" role="button" :aria-label="String(row.item_id)" :aria-pressed="modelValue===row.item_id" :class="{selected:modelValue===row.item_id,failed:row.passed===false}" @click="select(row)" @keydown.enter.prevent="select(row)" @keydown.space.prevent="select(row)">
-        <td v-for="column in table.columns" :key="column.key" :title="String(row[column.key]??'')">{{ formatResultCell(row[column.key],column.format??resultFormats[column.key],zh,reasonLabels) }}</td>
+        <td v-for="column in table.columns" :key="column.key" :title="cell(row,column)">{{ cell(row,column) }}</td>
       </tr>
     </tbody></table></div>
     <PaginationControls v-if="visible.length > 20" :offset="offset" :limit="pageSize" :page-sizes="[20, 50, 100]"
@@ -24,7 +24,7 @@ import {computed,ref,watch,nextTick,inject} from 'vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import {useI18n} from 'vue-i18n'
 import {selectedResultShape,type ResultTable} from '@/shared/ui/image-viewer/result-geometry'
-import {formatResultCell,resultReasonLabelsKey,type ResultColumnFormat} from '@/shared/ui/image-viewer/result-format'
+import {formatTableCell,resultReasonLabelsKey,type ResultColumnFormat,type ResultColumn} from '@/shared/ui/image-viewer/result-format'
 const props=defineProps<{table:ResultTable;modelValue?:string|null}>()
 const emit=defineEmits<{'update:modelValue':[id:string|null]}>()
 const {locale}=useI18n(),zh=computed(()=>locale.value==='zh-CN')
@@ -41,6 +41,9 @@ const shape=computed(()=>selectedResultShape(props.table,props.modelValue))
 watch(()=>props.table.observation_id,()=>{emit('update:modelValue',null)})
 function select(row:Record<string,unknown>){emit('update:modelValue',typeof row.item_id==='string'?row.item_id:null)}
 const resultFormats:Record<string,ResultColumnFormat>={unit:'unit',passed:'result',valid:'validity',reason:'reason'}
+function cell(row:Record<string,unknown>,column:ResultColumn){
+  return formatTableCell(row,{...column,format:column.format??resultFormats[column.key]},zh.value,reasonLabels)
+}
 </script>
 <style scoped>
 .result-table { display:flex;flex-direction:column;gap:var(--am-pagination-gap);min-height:0;max-height:100%;font-size:12px;color:var(--am-text);background:var(--am-surface);padding:8px;overflow:auto; }

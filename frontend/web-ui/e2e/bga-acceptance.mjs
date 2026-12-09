@@ -21,6 +21,7 @@ try {
   const base='http://127.0.0.1:'+vite.httpServer.address().port
   browser=await chromium.launch({channel:'msedge',headless:true})
   const page=await browser.newPage({viewport:{width:1440,height:1000}})
+  page.setDefaultTimeout(30000)
   const errors=[]
   let onDraftFinish
   page.on('websocket',s=>s.on('framereceived',({payload})=>{
@@ -66,6 +67,13 @@ try {
       await settings.locator('[data-confirm-cancel]').click()
       await page.getByRole('button',{name:'局部凸起',exact:true}).first().click()
       const ball=page.getByRole('dialog').last()
+      const percentile=ball.getByRole('spinbutton',{name:'高度分位数',exact:true})
+      assert.equal(await percentile.inputValue(),'99.5')
+      await percentile.fill('95')
+      await ball.getByRole('alert').filter({hasText:'有无分位数不能超过高度分位数'}).waitFor()
+      assert.ok(await percentile.evaluate(e=>e===document.activeElement),'editing must not lose keyboard focus')
+      await percentile.fill('99.5')
+      assert.ok(await ball.getByRole('button',{name:'应用',exact:true}).isEnabled())
       await ball.getByRole('button',{name:'检查本次文件',exact:true}).click()
       await ball.locator('figure.ring-detail').waitFor({timeout:120000})
       await ball.locator('svg.teach').first().locator('circle').nth(1).click({force:true})
@@ -82,6 +90,14 @@ try {
     assert.ok((await save).ok())
     await page.reload()
     await teach.waitFor()
+    if(process.env.AMVISION_BGA_FULL==='1'){
+      await page.getByRole('button',{name:'高度积分估计',exact:true}).first().click()
+      const settings=page.getByRole('dialog').last()
+      await settings.getByText('栅格面积估计',{exact:true}).first().waitFor()
+      assert.equal(await settings.getByRole('spinbutton',{name:'最大支持距离（标定长度单位）'}).inputValue(),'0.15')
+      assert.equal(await settings.getByRole('spinbutton',{name:'支持方窗半宽 (px)'}).count(),0)
+      await settings.locator('[data-confirm-cancel]').click()
+    }
     if(process.env.AMVISION_BGA_DRAFT_PREVIEW==='1'){
       const inputs=page.locator('.workflow-graph-preview-inputs input[type=file]')
       if(!await inputs.count())await page.locator('.workflow-graph-toolbar__inspector-action').click()
@@ -104,23 +120,34 @@ try {
     console.log('PUBLISHED='+(await response.json()).workflow_app_version_id)
   } else {
   await page.locator('.app-mode-inputs input[type=file]').setInputFiles(input)
-  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/invoke/upload'),{timeout:600000})
-  await page.locator('.runtime-app-mode').getByRole('button',{name:'运行',exact:true}).click()
-  const run=await (await response).json()
+  const start=performance.now()
+  const [request]=await Promise.all([
+    page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('/invoke/upload')),
+    page.locator('.runtime-app-mode').getByRole('button',{name:'运行',exact:true}).click(),
+  ])
+  const response=await request.response()
+  assert.ok(response,request.failure()?.errorText??'Upload did not return a response')
+  const run=await response.json()
+  console.log('Browser upload-to-result seconds: '+((performance.now()-start)/1000).toFixed(3))
   assert.equal(run.state,'succeeded',JSON.stringify(run.error))
   const show=page.locator('.app-mode-displays__slot').first().locator('header button')
   await show.click()
   const panel=page.locator('.workflow-preview-table-viewer')
   await panel.locator('.site-results').waitFor()
   assert.equal(await panel.locator('.site-results figure').first().locator('circle').count(),792)
+  assert.equal(await panel.locator('tbody tr').first().locator('td').nth(3).innerText(),'0.468')
   await panel.locator('.workflow-preview-table tbody tr').nth(1).click()
   assert.match(await panel.locator('.site-results figure').nth(1).textContent(),/R01C02/)
   if(process.env.AMVISION_BGA_FULL==='1'){
     await panel.locator('.workflow-preview-table-viewer__toolbar button').click()
     await page.locator('.app-mode-displays__slot').nth(1).locator('header button').click()
     await panel.locator('.site-results figure').nth(2).waitFor()
+    assert.match(await panel.locator('.site-results figure').nth(1).textContent(),/栅格面积估计/)
     await panel.locator('.workflow-preview-table-viewer__toolbar button').click()
-    assert.match(await page.locator('.surface-result').allTextContents().then(x=>x.join(' ')),/R02C30/)
+    const surfaces=await page.locator('.surface-result').allTextContents().then(x=>x.join(' '))
+    assert.match(surfaces,/R02C30/)
+    assert.match(surfaces,/F = 0\.349 mm/)
+    assert.match(surfaces,/y = 0\.382 mm/)
     assert.equal(await page.locator('.surface-result figcaption').count(),4)
   }
   assert.deepEqual(errors,[])

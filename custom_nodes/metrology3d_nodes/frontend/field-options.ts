@@ -13,6 +13,8 @@ const roles:Record<string,[string,string]>={outer:['外边界','Outer boundary']
 const sides:Record<string,[string,string]>={high:['高侧实测边','Measured high side'],low:['低侧实测边','Measured low side'],a:['A 侧实测边','Measured side A'],b:['B 侧实测边','Measured side B']}
 const units:Record<string,[string,string]>={m:['米 (m)','Meter (m)'],mm:['毫米 (mm)','Millimeter (mm)'],um:['微米 (um)','Micrometer (um)']}
 export function geometryOptionLabel(path:string,value:string,zh:boolean):string{
+  if(path==='method'&&value==='grid-nearest')return zh?'栅格面积估计':'Raster area estimate'
+  if(path==='method'&&value==='triangle-linear')return zh?'三角线性复核':'Triangular linear reference'
   const labels=path.endsWith('length_unit')?units:path==='statistic.method'?quantiles:path==='role'?roles:path.endsWith('.side')?sides:undefined
   return labels?.[value]?.[zh?0:1]??value
 }

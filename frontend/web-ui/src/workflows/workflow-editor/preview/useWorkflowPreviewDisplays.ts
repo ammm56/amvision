@@ -2,6 +2,7 @@ import { computed, ref, toRaw } from 'vue'
 import { ApiError } from '@/shared/api/error'
 import {readResultTable,type ResultTable} from '@/shared/ui/image-viewer/result-geometry'
 import {resultColumnFormats,type ResultColumn,type ResultColumnFormat} from '@/shared/ui/image-viewer/result-format'
+import {siteDisplayColumns} from '../../../../../../custom_nodes/metrology3d_nodes/frontend/site-display'
 
 import { translate } from '@/platform/i18n'
 import { readProjectObjectContentBlob } from '../services/workflow-runtime.service'
@@ -665,7 +666,7 @@ function buildTablePreviewNodeDisplay(displayOutput: PreviewNodeOutput): Preview
       return [{ key, label: readDisplayText(column.label) || key,format }]
     })
     : []
-  const rows = Array.isArray(payload.rows)
+  const rows: WorkflowJsonObject[] = Array.isArray(payload.rows)
     ? payload.rows.map((row) => (isPreviewJsonObject(row) ? row : { value: row }))
     : []
   const rowCount = readDisplayNumber(payload.row_count) ?? rows.length
@@ -683,7 +684,7 @@ function buildTablePreviewNodeDisplay(displayOutput: PreviewNodeOutput): Preview
     formattedValue: '',
     image: null,
     galleryItems: [],
-    columns,
+    columns: siteDisplayColumns(columns,rows),
     rows,
     rowCount,
     emptyText,

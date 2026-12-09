@@ -41,6 +41,7 @@ import Button from '@/shared/ui/components/Button.vue'
 
 import WorkflowPreviewTable from './WorkflowPreviewTable.vue'
 import SiteResultView from '../../../../../../custom_nodes/metrology3d_nodes/frontend/SiteResultView.vue'
+import {siteGeometry} from '../../../../../../custom_nodes/metrology3d_nodes/frontend/site-display'
 
 const { t } = useTranslation()
 
@@ -59,7 +60,7 @@ const props=defineProps<{
   table: PreviewTableView | null
 }>()
 const selected=ref<number|null>(null)
-const isSiteTable=computed(()=>(props.table?.rows[0]?.site_geometry as {format_id?:string}|undefined)?.format_id==='amvision.raster-site-display.v1')
+const isSiteTable=computed(()=>!!siteGeometry(props.table?.rows[0]))
 watch([()=>props.table,()=>props.open],()=>{selected.value=props.open&&isSiteTable.value?0:null},{immediate:true})
 
 const emit = defineEmits<{
