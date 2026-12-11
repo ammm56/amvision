@@ -11,7 +11,10 @@ from PIL import Image, ImageOps
 from sqlalchemy import func, select
 
 from backend.contracts.annotations import CreateJob, Draft
-from backend.service.application.annotation_image_batches import verify_batch
+from backend.service.application.annotation_image_batches import (
+    image_batch_source_names,
+    verify_batch,
+)
 from backend.service.application.annotation_semantic_masks import (
     copy_source_mask,
     require_mask_size,
@@ -78,12 +81,15 @@ class AnnotationOperations:
         task = self.jobs.tasks.get_task(task_id).task
         spec = task.task_spec
         operation = spec["operation"]
-        if operation == "extract_video_frames":
+        if operation in {"derive_image_batch", "extract_video_frames"}:
             from backend.workers.datasets.annotation_video_extract import (
                 extract_video_frames,
             )
 
-            result, persist = extract_video_frames(self, task, tick)
+            from backend.workers.datasets.annotation_frame_edits import derive_images
+
+            execute = derive_images if operation == "derive_image_batch" else extract_video_frames
+            result, persist = execute(self, task, tick)
             tick()
             self.jobs.tasks.execute_task_state_command(
                 TaskStateCommandRequest(
@@ -94,7 +100,7 @@ class AnnotationOperations:
                     fence=fence,
                     result_patch=result,
                     progress_patch={"percent": 100, "stage": "completed"},
-                    message="视频抽帧完成",
+                    message="图片批次已准备",
                 ),
                 persist_result=persist,
             )
@@ -322,6 +328,11 @@ class AnnotationOperations:
                 tick=tick,
             )
             source_info = {"kind": "image_batch", "image_batch_id": body.image_batch_id}
+            names = image_batch_source_names(
+                self.factory, self.storage, job["project_id"], body.image_batch_id
+            )
+            if video_name := names.get("video_file_name"):
+                source_info["video_file_name"] = video_name
             if checksum:
                 source_info["sha256"] = checksum
         if not items:
@@ -406,6 +417,10 @@ class AnnotationOperations:
         if not items:
             raise InvalidRequestError("追加来源中没有有效图片")
 
+        source_names = image_batch_source_names(
+            self.factory, self.storage, job["project_id"], batch_id
+        )
+
         with annotation_transaction(self.factory) as repo:
             max_ordinal = repo.session.scalar(
                 select(func.max(Sample.ordinal)).where(Sample.job_id == job["id"])
@@ -417,6 +432,7 @@ class AnnotationOperations:
             {k: v for k, v in item.items() if k != "selected"}
             | {
                 "ordinal": start_ordinal + idx,
+                "source": {**item["source"], **source_names},
                 "draft": empty_draft,
                 "status": "unannotated",
                 "annotation_source": "none",

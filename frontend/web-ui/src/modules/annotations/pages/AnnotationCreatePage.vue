@@ -16,6 +16,8 @@ import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import AnnotationColorPicker from '../components/AnnotationColorPicker.vue'
+import AnnotationFrameResults from '../components/AnnotationFrameResults.vue'
+import AnnotationVideoPlayer from '../components/AnnotationVideoPlayer.vue'
 import AnnotationSourceSamples from '../components/AnnotationSourceSamples.vue'
 import {
   listDatasetVersionPage,
@@ -25,7 +27,9 @@ import {
 import {
   cancelVideoBatchOperation,
   createJob,
+  editedFrameBatch,
   listBatchMembers,
+  type FrameEdit,
   getAnnotationCapabilities,
   getVideoBatchOperation,
   listImageBatches,
@@ -168,9 +172,16 @@ const videoProgress = ref<number | null>(null)
 const videoBusy = ref(false)
 const videoError = ref('')
 const videoResult = ref<VideoBatchExtractResult | null>(null)
+const showOriginalVideo = ref(false)
+const edits = ref<Record<number, FrameEdit>>({})
+const retained = computed(() => (videoResult.value?.extracted_frames ?? 0) - Object.values(edits.value).filter(item => item.excluded).length)
 const checkedCount = ref(0)
 const submission = new AbortController()
 onBeforeUnmount(() => submission.abort())
+watch(videoResult, () => {
+  edits.value = {}
+  showOriginalVideo.value = false
+})
 let videoPollTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
@@ -231,7 +242,7 @@ const sourceReady = computed(() => {
       (range.value === 'all' || (range.value === 'subset' && sampleIds.value.length > 0))
   }
   if (sourceTab.value === 'video') {
-    return !!videoResult.value?.image_batch_id && !videoBusy.value
+    return !!videoResult.value?.image_batch_id && !videoBusy.value && retained.value > 0
   }
   return uploadSubMode.value === 'existing' ? !!existingBatch.value : !!file.value
 })
@@ -251,7 +262,7 @@ const canSubmit = computed(() => {
 const step = ref(0)
 const steps = computed(() => [
   text('选择来源', 'Source'),
-  ...(sourceTab.value === 'video' ? [text('设置抽帧', 'Extract frames')] : []),
+  ...(sourceTab.value === 'video' ? [text('设置抽帧', 'Extract frames'), text('整理图片', 'Review images')] : []),
   ...(sourceTab.value === 'dataset' ? [text('选择样本', 'Sample range')] : []),
   text('作业与类别', 'Job and classes'),
   text('确认创建', 'Confirm'),
@@ -605,7 +616,7 @@ async function create() {
     }
     const imageBatchId =
       sourceTab.value === 'video'
-        ? videoResult.value!.image_batch_id
+        ? await editedFrameBatch(project, videoResult.value!.image_batch_id, videoResult.value!.extracted_frames, edits.value, submission.signal)
         : sourceTab.value === 'upload'
           ? uploadSubMode.value === 'existing'
             ? existingId.value
@@ -762,6 +773,7 @@ async function create() {
         </template>
 
         <template v-else-if="sourceTab === 'video'">
+          <AnnotationVideoPlayer v-if="step < 2 || (step === 2 && showOriginalVideo)" :file="videoFile" />
           <FilePicker
             v-if="step === 0"
             :model-value="videoFile"
@@ -867,6 +879,13 @@ async function create() {
           </template>
           <InlineError v-if="videoError" :message="videoError" />
 
+          <div v-if="step === 2 && videoResult" class="ann-row-actions">
+            <Button size="sm" variant="secondary" @click="showOriginalVideo = !showOriginalVideo">
+              {{ showOriginalVideo ? text('收起源视频', 'Hide source video') : text('预览源视频', 'Preview source video') }}
+            </Button>
+            <Button size="sm" variant="secondary" @click="step = 1">{{ text('调整参数并重新抽帧', 'Adjust parameters and extract again') }}</Button>
+          </div>
+          <AnnotationFrameResults v-if="videoResult" v-show="step === 2" v-model="edits" :project="projects.selectedProjectId" :batch="videoResult.image_batch_id" :count="videoResult.extracted_frames" />
           <div v-if="videoResult" class="ann-check-pills">
             <span class="ann-check-pill is-ok">
               <CheckCircle2 :size="14" aria-hidden="true" />
@@ -876,7 +895,6 @@ async function create() {
               </template>
             </span>
           </div>
-
         </template>
 
         <template v-else>
@@ -1093,7 +1111,7 @@ async function create() {
         <h2 class="ann-col-title">{{ name }}</h2>
         <dl class="ann-review-list">
           <dt>{{ text('来源', 'Source') }}</dt><dd>{{ sourceTab === 'dataset' ? selectedVersion?.dataset_id + ' v' + selectedVersion?.version_number : sourceTab === 'video' ? videoFile?.name : existingBatch?.file_name || file?.name }}</dd>
-          <dt>{{ text('样本数', 'Samples') }}</dt><dd>{{ sourceTab === 'dataset' ? (range === 'subset' ? sampleIds.length : selectedVersion?.sample_count) : sourceTab === 'video' ? videoResult?.extracted_frames : checkedCount }}</dd>
+          <dt>{{ text('样本数', 'Samples') }}</dt><dd>{{ sourceTab === 'dataset' ? (range === 'subset' ? sampleIds.length : selectedVersion?.sample_count) : sourceTab === 'video' ? retained : checkedCount }}</dd>
           <dt>{{ text('标注类型', 'Task type') }}</dt><dd>{{ typeName(taskType) }}</dd>
           <dt>{{ text('类别', 'Classes') }}</dt><dd>{{ rules.categories.map(c => c.name).join(' · ') }}</dd>
           <template v-if="sourceTab === 'dataset'"><dt>{{ text('复制已有标注', 'Copy annotations') }}</dt><dd>{{ copy && compatible ? text('是','Yes') : text('否','No') }}</dd></template>

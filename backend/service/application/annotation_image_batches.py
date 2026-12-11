@@ -1,7 +1,9 @@
 """受管图片批次的上传、目录查询与固定内容检查。"""
 
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import PureWindowsPath
+from re import fullmatch
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
@@ -124,6 +126,43 @@ def verify_batch(factory, storage, project_id, batch_id, tick):
     return checksum
 
 
+def image_batch_source_names(factory, storage, project_id, batch_id: str) -> dict[str, str]:
+    """读取同项目原批次与源视频的显示名称；旧批次缺少来源时省略字段。"""
+    seen: set[str] = set()
+    with annotation_transaction(factory) as repo:
+        while fullmatch(r"[a-f0-9]{32}", batch_id) and batch_id not in seen:
+            seen.add(batch_id)
+            row = repo.session.get(Batch, batch_id)
+            if row is not None and row.project_id != project_id:
+                return {}
+            prefix = f"projects/{project_id}/annotation-image-batches/{batch_id}"
+            try:
+                manifest = storage.read_json(f"{prefix}/upload.json")
+            except (OSError, ValueError):
+                manifest = {}
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("project_id", project_id) != project_id
+            ):
+                return {}
+            if manifest.get("source_kind") == "edited_frames":
+                parent = manifest.get("source_batch_id")
+                if not isinstance(parent, str):
+                    return {}
+                batch_id = parent
+                continue
+            names: dict[str, str] = {}
+            if row is not None and row.file_name:
+                names["batch_file_name"] = PureWindowsPath(row.file_name).name
+            video = manifest.get("source_video")
+            if manifest.get("source_kind") == "video_extract" and isinstance(video, str):
+                video_name = PureWindowsPath(video).name
+                if video_name:
+                    names["video_file_name"] = video_name
+            return names
+    return {}
+
+
 @contextmanager
 def batch_archive(factory, storage, project_id, batch_id):
     """获取项目内的原始包，校验索引后按成员序号只读访问。"""
@@ -146,3 +185,30 @@ def batch_members(factory, storage, project_id, batch_id, offset, limit):
         items = [{"id": i, "file_name": PureWindowsPath(members[i].filename).name}
                  for i in range(offset, min(offset + limit, len(members)))]
         return {"items": items, "total": len(members), "offset": offset, "limit": limit}
+
+
+def render_image(stream, max_pixels, *, thumbnail=False, crop=None, rotation=0):
+    """在原图像素坐标中执行裁剪、旋转，生成预览 JPEG 或无损 PNG。"""
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(stream) as original:
+            if original.width * original.height > max_pixels:
+                raise InvalidRequestError("图片像素数超过上限")
+            if thumbnail and not crop and not rotation:
+                original.draft("RGB", (320, 240))
+            image = ImageOps.exif_transpose(original)
+            if crop:
+                x, y, width, height = crop
+                if min(x, y) < 0 or min(width, height) < 1 or x + width > image.width or y + height > image.height:
+                    raise InvalidRequestError("裁剪范围超出原图")
+                image = image.crop((x, y, x + width, y + height))
+            if rotation:
+                image = image.rotate(-rotation, expand=True)
+            if thumbnail:
+                image.thumbnail((320, 240))
+            output = BytesIO()
+            image.convert("RGB").save(output, "JPEG" if thumbnail else "PNG")
+            return output.getvalue()
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise InvalidRequestError("图片无法解码") from exc

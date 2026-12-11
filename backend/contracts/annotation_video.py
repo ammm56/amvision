@@ -34,3 +34,27 @@ class VideoExtractConfig(BaseModel):
         ):
             raise ValueError("结束时间必须大于开始时间")
         return self
+
+
+class FrameEdit(BaseModel):
+    """成员序号以及原图坐标系下的裁剪矩形，先裁剪再顺时针旋转。"""
+
+    member_id: int = Field(ge=0)
+    crop: tuple[int, int, int, int] | None = None
+    rotation: Literal[0, 90, 180, 270] = 0
+
+
+    @model_validator(mode="after")
+    def validate_crop(self):
+        """裁剪需要非负原点和正尺寸。"""
+        if self.crop:
+            x, y, width, height = self.crop
+            if min(x, y) < 0 or min(width, height) <= 0:
+                raise ValueError("裁剪原点或尺寸无效")
+        return self
+
+
+class DeriveImageBatch(BaseModel):
+    """按原始成员 ID 固定最终保留的帧。"""
+
+    members: list[FrameEdit] = Field(min_length=1, max_length=2000)

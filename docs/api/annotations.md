@@ -6,6 +6,7 @@
 
 - **样本三态（`status`）**：`unannotated`（未标注）、`annotated`（已标注）、`skipped`（已跳过）。不再包含 `draft`、`pending_review`、`approved`、`returned` 复核流转状态。
 - **标注来源（`annotation_source`）**：`none`、`manual`（手动标注）、`interactive`（交互式标注）、`auto`（完全自动标注）。
+- **追加图片来源**：样本的 `source` 可包含 `batch_file_name`（原图片批次名）和 `video_file_name`（源视频名）。仅返回有记录的文件名。筛选参数 `annotation_source` 仍按标注方式筛选。由视频创建的作业在 `source.video_file_name` 提供原始视频名。
 - **无复核 / 无候选审阅层**：编辑即保存，自动标注与交互辅助均直接写入样本草稿，并通过 `annotation_auto_applications` 支持按批次安全撤回。
 
 ## 资源与权限

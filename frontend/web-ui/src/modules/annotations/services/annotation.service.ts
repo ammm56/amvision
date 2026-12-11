@@ -68,7 +68,7 @@ export interface AnnotationJob {
   revision: number
   rules_revision: number
   rules: Rules
-  source: { kind: string; dataset_version_id?: string; dataset_id?: string; version_number?: number; source_job_name?: string }
+  source: { kind: string; dataset_version_id?: string; dataset_id?: string; version_number?: number; source_job_name?: string; video_file_name?: string }
   annotated_negative_count?: number
   counts: Record<string, number>
   updated_at: string
@@ -85,6 +85,7 @@ export interface AnnotationSample {
   revision: number
   status: AnnotationSampleStatus | string
   annotation_source: AnnotationSourceKind
+  source?: { batch_file_name?: string; video_file_name?: string }
   draft: Draft
 }
 
@@ -619,7 +620,53 @@ export const convertToSemantic = (job: string, body: ConvertToSemanticRequest) =
     body: { request_id: body.request_id ?? crypto.randomUUID(), ...body },
   })
 
+export interface FrameEdit {
+  crop?: [number, number, number, number]
+  rotation?: number
+  excluded?: boolean
+}
 export interface BatchMember { id: number; file_name: string }
 const batchPath = (batch: string) => '/annotations/image-batches/' + encodeURIComponent(batch)
 export const listBatchMembers = (project: string, batch: string, offset = 0, limit = 24, signal?: AbortSignal) =>
   apiRequest<Page<BatchMember>>(batchPath(batch) + '/members', { query: { project_id: project, offset, limit }, signal })
+export function batchImage(project: string, batch: string, id: number, thumbnail: boolean, signal?: AbortSignal, edit?: FrameEdit) {
+  const crop = new URLSearchParams()
+  for (const coordinate of edit?.crop ?? []) crop.append('crop', String(coordinate))
+  const path = batchPath(batch) + '/members/' + id + '/image' + (crop.size ? '?' + crop.toString() : '')
+  return apiRequest<Blob>(path, {
+    query: { project_id: project, thumbnail, rotation: edit?.rotation }, responseType: 'blob', signal,
+  })
+}
+
+const frameTasks = new WeakMap<AbortSignal, { signature:string; taskId:string; result?:string }>()
+
+export async function editedFrameBatch(project: string, batch: string, count: number, edits: Record<number, FrameEdit>, signal: AbortSignal) {
+  if (!Object.keys(edits).length) return batch
+  const members = Array.from({ length: count }, (_, id) => ({ member_id: id, ...edits[id] }))
+    .filter(item => !item.excluded).map(({ member_id, crop, rotation }) => ({ member_id, crop, rotation }))
+  if (members.length === count && members.every(item => !item.rotation && !item.crop)) return batch
+  const signature = JSON.stringify([project, batch, members])
+  let entry = frameTasks.get(signal)
+  if (entry?.signature !== signature) {
+    const task = await apiRequest<{ task_id: string }>(batchPath(batch) + '/derive', {
+      method: 'POST', query: { project_id: project }, body: { members }, signal,
+    })
+    entry = {signature, taskId:task.task_id}
+    frameTasks.set(signal, entry)
+  }
+  if (entry.result) return entry.result
+  for (;;) {
+    signal.throwIfAborted()
+    const op = await apiRequest<{ state: string; error?: string; result?: { image_batch_id?: string } }>(
+      '/annotations/video-batches/' + encodeURIComponent(entry.taskId), { query: { project_id: project }, signal })
+    if (op.state === 'succeeded' && op.result?.image_batch_id) {
+      entry.result = op.result.image_batch_id
+      return entry.result
+    }
+    if (!['queued', 'running', 'paused'].includes(op.state)) {
+      frameTasks.delete(signal)
+      throw new Error(op.error || op.state)
+    }
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+}

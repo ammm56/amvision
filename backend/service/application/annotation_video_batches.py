@@ -25,7 +25,7 @@ def _require_video_task(jobs: DatasetWorkspaceJobs, project_id: str, task_id: st
     if (
         task.task_kind != "annotation-workspace"
         or task.project_id != project_id
-        or task.task_spec.get("operation") != "extract_video_frames"
+        or task.task_spec.get("operation") not in {"extract_video_frames", "derive_image_batch"}
     ):
         raise ResourceNotFoundError("找不到视频抽帧任务")
     return task
@@ -111,3 +111,23 @@ def cancel_video_batch_operation(
     _require_video_task(jobs, project_id, task_id)
     result = jobs.tasks.cancel_task(task_id, cancelled_by=actor)
     return {"task_id": task_id, "state": result.task.state}
+
+
+def submit_derived_batch(factory, storage, project_id, batch_id, actor, config):
+    """提交确认过的帧保留和编辑操作，原始批次始终只读。"""
+    from backend.service.application.annotation_image_batches import batch_archive
+
+    with batch_archive(factory, storage, project_id, batch_id) as (_, members):
+        ids = [edit.member_id for edit in config.members]
+        if len(ids) != len(set(ids)) or max(ids) >= len(members):
+            raise InvalidRequestError("保留的图片成员无效")
+    task_id = f"task-frames-{uuid4().hex[:20]}"
+    with ProjectMutationAdmissionService(factory).operation(project_id=project_id, mutation_kind="annotation-upload", resource_id=task_id):
+        task = DatasetWorkspaceJobs(factory, storage).tasks.create_task(CreateTaskRequest(
+            task_id=task_id, project_id=project_id, task_kind="annotation-workspace",
+            display_name="整理抽帧图片", created_by=actor,
+            task_spec={"operation": "derive_image_batch", "project_id": project_id,
+                       "image_batch_id": batch_id, "config": config.model_dump(mode="json")},
+            queue_submission=TaskQueueSubmission(queue_name=WORKSPACE_QUEUE),
+        ))
+    return {"task_id": task.task_id, "state": task.state}

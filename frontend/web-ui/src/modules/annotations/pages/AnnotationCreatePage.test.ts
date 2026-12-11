@@ -9,6 +9,7 @@ import * as datasets from '@/modules/datasets/services/dataset-workspace.service
 import * as annotations from '../services/annotation.service'
 import SegmentedButtonGroup from '@/shared/ui/components/SegmentedButtonGroup.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import AnnotationCreatePage from './AnnotationCreatePage.vue'
 
 vi.mock('@/modules/datasets/services/dataset-workspace.service', () => ({
@@ -24,6 +25,8 @@ vi.mock('../services/annotation.service', () => ({
   cancelVideoBatchOperation: vi.fn(),
   listImageBatches: vi.fn(),
   listBatchMembers: vi.fn(),
+  batchImage: vi.fn(),
+  editedFrameBatch: vi.fn(),
   getAnnotationCapabilities: vi.fn(),
 }))
 
@@ -141,8 +144,14 @@ it.each(['r2', 'r3'])('retains sample selection and checks source revision %s be
   }
 })
 
-it('extracts video frames into a managed batch with defaults (max 300, dedup on) and creates a job', async () => {
+it('confirms and restores frame removals before deriving a 50-image batch and creating a job', async () => {
   vi.resetAllMocks()
+  Object.defineProperties(URL, { createObjectURL: {value: () => 'blob:test', configurable:true}, revokeObjectURL: {value: () => undefined, configurable:true} })
+  vi.mocked(annotations.listBatchMembers).mockResolvedValue({
+    items: [0, 1, 2, 3].map(id => ({ id, file_name: `frame_${id}.jpg` })), total: 52, offset: 0, limit: 24,
+  })
+  vi.mocked(annotations.batchImage).mockResolvedValue(new Blob())
+  vi.mocked(annotations.editedFrameBatch).mockResolvedValue('batch-from-video-edited')
   setActivePinia(createPinia())
   vi.mocked(annotations.getAnnotationCapabilities).mockResolvedValue({
     task_types: ['detection', 'obb', 'semantic-segmentation'],
@@ -160,9 +169,9 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
     result: {
       image_batch_id: 'batch-from-video',
       file_name: 'line_frames.zip',
-      extracted_frames: 6,
+      extracted_frames: 52,
       skipped_duplicates: 2,
-      scanned_frames: 8,
+      scanned_frames: 54,
       fps: 25,
       size: 1024,
       sha256: 'abc',
@@ -193,7 +202,6 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
 
     await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
-
     const maxInput = page.find('input[max="2000"]').element as HTMLInputElement
     expect(maxInput.value).toBe('300')
     const dedupCheck = page.find('.ann-video-dedup-row input[type="checkbox"]').element as HTMLInputElement
@@ -206,22 +214,44 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
       videoFile,
       expect.objectContaining({ mode: 'interval_frames', max_frames: 300, dedup_enabled: true }),
     )
-    expect(page.text()).toContain('已抽取 6 帧')
+    expect(page.text()).toContain('已抽取 52 帧')
     expect(page.text()).toContain('已跳过重复帧 2 张')
 
     await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
-
+    const frames = page.get('.ann-frame-results')
+    const frameCheckboxes = frames.findAll('.ann-frames input')
+    await frameCheckboxes[2]!.setValue(true)
+    await frameCheckboxes[3]!.setValue(true)
+    const remove = () => frames.findAll('button').find(button => button.text() === '移除所选')!
+    await remove().trigger('click')
+    expect(frames.text()).toContain('保留图片 52 / 52')
+    page.getComponent(ConfirmDialog).vm.$emit('confirm')
+    await flushPromises()
+    expect(frames.text()).toContain('保留图片 50 / 52')
+    expect(frames.findAll('.ann-frames article')).toHaveLength(2)
+    await frames.findAll('button').find(button => button.text() === '撤销上次移除')!.trigger('click')
+    expect(frames.text()).toContain('保留图片 52 / 52')
+    await frames.findAll('.ann-frames input')[2]!.setValue(true)
+    await frames.findAll('.ann-frames input')[3]!.setValue(true)
+    await remove().trigger('click')
+    page.getComponent(ConfirmDialog).vm.$emit('confirm')
+    await flushPromises()
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
     const classNameInput = page.find('.ann-table .ann-cell-input')
     await classNameInput.setValue('scratch')
     await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
     await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
+    expect(annotations.editedFrameBatch).toHaveBeenCalledWith(
+      'project-1', 'batch-from-video', 52, { 2: { excluded: true }, 3: { excluded: true } }, expect.any(AbortSignal),
+    )
     expect(annotations.createJob).toHaveBeenCalledWith(
       expect.objectContaining({
         source_kind: 'image_batch',
-        image_batch_id: 'batch-from-video',
+        image_batch_id: 'batch-from-video-edited',
       }),
     )
     expect(router.currentRoute.value.fullPath).toBe('/annotations/vid-job?task=task-prep-vid')

@@ -263,3 +263,90 @@ def test_video_batch_fps_limit_and_validation_errors(tmp_path: Path):
     ).json()
     assert failed_op["state"] == "failed"
     assert "未抽取到可用图像帧" in (failed_op["error"] or "")
+
+
+def test_review_frames_append_and_reopen(tmp_path: Path):
+    """52 帧经裁剪、旋转、删除和追加后，逐项核对作业图片与原批次。"""
+    from PIL import Image
+
+    client, headers, work, storage = _build_runtime(tmp_path, "frame-review.db")
+    root = "/api/v1/annotations"
+    project = {"project_id": "project-1"}
+    movie = tmp_path / "frames.mp4"
+    _write_synthetic_video(movie, total_frames=52)
+    response = client.post(f"{root}/video-batches", params=project, headers=headers,
+        files={"file": ("frames.mp4", movie.read_bytes(), "video/mp4")},
+        data={"mode": "interval_frames", "frame_interval": "1", "dedup_enabled": "false"})
+    assert response.status_code == 202, response.text
+
+    def result(response):
+        """读取已提交操作的真实 Worker 回执。"""
+        assert response.status_code == 202, response.text
+        work()
+        op = client.get(f"{root}/video-batches/{response.json()['task_id']}", params=project, headers=headers).json()
+        assert op["state"] == "succeeded", op
+        return op["result"]["image_batch_id"]
+
+    original = result(response)
+    def members(batch):
+        return client.get(f"{root}/image-batches/{batch}/members", params={**project, "limit": 100}, headers=headers).json()
+
+    assert members(original)["total"] == 52
+    def derive(kept, source=original):
+        return result(client.post(f"{root}/image-batches/{source}/derive", params=project, headers=headers,
+            json={"members": kept}))
+
+    kept = [{"member_id": i} for i in range(50)]
+    kept[0].update(crop=[8, 9, 60, 30], rotation=90)
+    derived = derive(kept)
+    assert members(derived)["total"] == 50
+    def dimensions(batch):
+        img = client.get(f"{root}/image-batches/{batch}/members/0/image", params=project, headers=headers)
+        assert img.status_code == 200
+        with Image.open(BytesIO(img.content)) as image:
+            return image.size
+
+    assert dimensions(original) == (128, 96)
+    assert dimensions(derived) == (30, 60)
+    created = client.post(f"{root}/jobs", headers=headers, json={
+        "request_id": "review-job", **project, "name": "review", "task_type": "detection", "source_kind": "image_batch",
+        "image_batch_id": derived, "rules": {"categories": [{"id": 1, "name": "part", "color": "#3385ff"}]}})
+    assert created.status_code == 202, created.text
+    work()
+    job = f"{root}/jobs/{created.json()['job_id']}"
+    def current():
+        return client.get(job, headers=headers).json()
+    assert current()["counts"]["unannotated"] == 50
+    assert current()["source"]["video_file_name"] == "frames.mp4"
+    png = client.get(f"{root}/image-batches/{derived}/members/0/image", params=project, headers=headers).content
+    blob = BytesIO()
+    with ZipFile(blob, "w") as archive:
+        for i in range(6):
+            archive.writestr(f"additional_{i}.png", png)
+    response = client.post(f"{root}/image-batches", params=project, headers=headers, files={"file": ("six.zip",blob.getvalue(),"application/zip")})
+    assert response.status_code == 201, response.text
+    zip_batch = response.json()["image_batch_id"]
+    second_movie = tmp_path / "additional.mp4"
+    _write_synthetic_video(second_movie, total_frames=12)
+    second_batch = result(client.post(f"{root}/video-batches", params=project, headers=headers,
+        files={"file": ("additional.mp4", second_movie.read_bytes(), "video/mp4")},
+        data={"mode": "interval_frames", "frame_interval": "1", "dedup_enabled": "false"}))
+    selected = [{"member_id": i} for i in range(12) if i not in (2, 3)]
+    for batch, count in [(zip_batch, 56), (derive(selected, second_batch), 66)]:
+        appended = client.post(f"{job}/append-samples", headers=headers, json={"request_id": f"append-{count}",
+            "expected_revision": current()["revision"], "image_batch_id": batch})
+        assert appended.status_code == 202, appended.text
+        work()
+        assert current()["counts"]["unannotated"] == count
+    samples = client.get(f"{job}/samples", params={"limit": 100}, headers=headers).json()["items"]
+    first = samples[0]
+    assert (first["width"], first["height"]) == (30, 60)
+    assert "batch_file_name" not in first["source"]
+    assert "video_file_name" not in first["source"]
+    assert all(item["source"].get("batch_file_name") == "six.zip" for item in samples[50:56])
+    assert all("video_file_name" not in item["source"] for item in samples[50:56])
+    assert all(item["source"].get("batch_file_name") == "additional_frames.zip" for item in samples[56:])
+    assert all(item["source"].get("video_file_name") == "additional.mp4" for item in samples[56:])
+    assert all("image_key" not in item for item in samples)
+    assert members(original)["total"] == 52
+    assert members(second_batch)["total"] == 12

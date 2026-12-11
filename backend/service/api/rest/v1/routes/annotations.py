@@ -3,12 +3,12 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from backend.contracts.annotation_video import VideoExtractConfig
+from backend.contracts.annotation_video import DeriveImageBatch, VideoExtractConfig
 from backend.contracts.annotations import (
     ENABLED_ANNOTATION_TYPES,
     AnnotationType,
@@ -33,13 +33,16 @@ from backend.service.api.rest.v1.routes.projects.services import (
     ensure_project_known_and_visible,
 )
 from backend.service.application.annotation_image_batches import (
+    batch_archive,
     batch_members,
     list_image_batches,
+    render_image,
     store_batch,
 )
 from backend.service.application.annotation_video_batches import (
     cancel_video_batch_operation,
     get_video_batch_operation,
+    submit_derived_batch,
     submit_video_batch,
 )
 from backend.service.application.annotations import AnnotationService
@@ -337,6 +340,28 @@ def image_batch_members(batch_id: str, principal: Reader, factory: Factory, stor
     """返回已校验清单的分页成员，不泄露存储路径。"""
     visible(principal, project_id)
     return batch_members(factory, storage, project_id, batch_id, offset, limit)
+
+
+@router.get("/image-batches/{batch_id}/members/{member_id}/image")
+def image_batch_member(batch_id: str, member_id: int, principal: Reader, factory: Factory, storage: Storage,
+                       project_id: str, thumbnail: bool = False,
+                       crop: Annotated[list[int] | None, Query(min_length=4, max_length=4)] = None,
+                       rotation: int = Query(0, ge=0, le=270, multiple_of=90)):
+    """读取包内原始成员或缩略图，成员身份以序号为准。"""
+    visible(principal, project_id)
+    with batch_archive(factory, storage, project_id, batch_id) as (package, items):
+        if not 0 <= member_id < len(items):
+            raise ResourceNotFoundError("图片成员不存在")
+        with package.open(items[member_id]) as stream:
+            data = render_image(stream, storage.settings.max_annotation_image_pixels, thumbnail=thumbnail, crop=crop, rotation=rotation)
+    return Response(data, media_type="image/jpeg" if thumbnail else "image/png", headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.post("/image-batches/{batch_id}/derive", status_code=202)
+def derive_image_batch(batch_id: str, body: DeriveImageBatch, principal: Writer, factory: Factory, storage: Storage, project_id: str):
+    """完成编辑后生成独立受管批次。"""
+    visible(principal, project_id)
+    return submit_derived_batch(factory, storage, project_id, batch_id, principal.principal_id, body)
 
 
 def _parse_video_extract_form(form) -> VideoExtractConfig:
