@@ -100,10 +100,27 @@ class AnnotationRepository:
                 counts.setdefault(job_id, {})[status] = count
                 if status == "annotated":
                     negatives[job_id] = int(negative_count)
+        preparing_ids = [row.id for row, _ in rows if row.state == "preparing"]
+        preparations = {}
+        if preparing_ids:
+            task_job = Task.task_spec_json["job_id"].as_string()
+            ranked = select(
+                task_job.label("job_id"), Task.task_id, Task.state,
+                Task.progress_json, Task.error_message,
+                func.row_number().over(partition_by=task_job,
+                    order_by=(Task.created_at.desc(), Task.task_id.desc())).label("position"),
+            ).where(Task.project_id == project_id, Task.task_kind == "annotation-workspace",
+                    task_job.in_(preparing_ids),
+                    Task.task_spec_json["operation"].as_string().in_(("prepare", "convert_to_semantic"))).subquery()
+            for task in self.session.execute(select(ranked).where(ranked.c.position == 1)):
+                preparations[task.job_id] = {"task_id": task.task_id, "state": task.state,
+                    "progress": task.progress_json or {}, "error": task.error_message}
         for row, current_state in rows:
             item = record_dict(row)
             item.update(state=current_state, counts=counts.get(row.id, {}),
                         annotated_negative_count=negatives.get(row.id, 0))
+            if row.id in preparations:
+                item["preparation"] = preparations[row.id]
             items.append(item)
         return {"items": items, "total": total, "offset": offset, "limit": limit}
 

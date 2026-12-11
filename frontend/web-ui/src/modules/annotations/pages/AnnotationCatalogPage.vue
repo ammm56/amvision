@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ChevronDown,
-  ChevronRight,
   FolderOpen,
   Pencil,
   Plus,
@@ -29,6 +27,7 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import {
   deleteJob,
+  retryPreparation,
   listJobs,
   listSamples,
   updateJob,
@@ -55,7 +54,7 @@ const limit = ref(20)
 const total = ref(0)
 const state = ref('')
 const taskType = ref('')
-const expanded = ref('')
+const retrying = ref('')
 const opening = ref('')
 const selectedId = ref('')
 
@@ -86,11 +85,19 @@ const typeOptions = computed(() => [
   ...types.map(value => ({ value, label: typeName(value) })),
 ])
 
+const savedFilters = () => 'annotations.catalog.' + JSON.stringify([session.currentUser?.principal_id, projects.selectedProjectId])
 let epoch = 0
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
+let pollTimer: ReturnType<typeof setTimeout> | undefined
 async function load() {
+  clearTimeout(pollTimer)
   const current = ++epoch
+  if (projects.selectedProjectId) {
+    try {
+      sessionStorage.setItem(savedFilters(), JSON.stringify({ query: appliedQuery.value, state: state.value, type: taskType.value, offset: offset.value, limit: limit.value }))
+    } catch { /* Storage is optional. */ }
+  }
   error.value = ''
   loading.value = true
   try {
@@ -109,7 +116,13 @@ async function load() {
       limit.value,
     )
     if (current === epoch) {
+      if (!response.items.length && offset.value > 0 && offset.value >= response.total) {
+        offset.value = Math.max(0, Math.ceil(response.total / limit.value) - 1) * limit.value
+        await load()
+        return
+      }
       rows.value = response.items
+      if (response.items.some(row => row.state === 'preparing')) pollTimer = setTimeout(load, 2000)
       total.value = response.total
       hasLoaded.value = true
     }
@@ -123,24 +136,36 @@ async function load() {
   }
 }
 
-watch(
-  [() => projects.selectedProjectId, state, taskType],
-  () => {
-    offset.value = 0
-    expanded.value = ''
-    void load()
-  },
-  { immediate: true },
-)
+let restoring = false
+watch([() => projects.selectedProjectId, () => session.currentUser?.principal_id], () => {
+  clearTimeout(searchTimer)
+  restoring = true
+  let saved: Record<string, unknown> = {}
+  try { saved = JSON.parse(sessionStorage.getItem(savedFilters()) || '{}') || {} } catch { /* Start on page one. */ }
+  query.value = appliedQuery.value = typeof saved.query === 'string' ? saved.query : ''
+  state.value = states.includes(String(saved.state)) ? String(saved.state) : ''
+  taskType.value = types.includes(String(saved.type)) ? String(saved.type) : ''
+  offset.value = Number.isSafeInteger(saved.offset) ? Math.max(0, Number(saved.offset)) : 0
+  limit.value = [20, 50, 100].includes(Number(saved.limit)) ? Number(saved.limit) : 20
+  restoring = false
+  void load()
+}, { immediate: true })
+watch([state, taskType], () => {
+  if (restoring) return
+  offset.value = 0
+  void load()
+}, { flush: 'sync' })
+onBeforeUnmount(() => { ++epoch; clearTimeout(pollTimer); clearTimeout(searchTimer) })
 
 watch(query, () => {
+  if (restoring) return
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     appliedQuery.value = query.value.trim()
     offset.value = 0
     void load()
   }, 260)
-})
+}, { flush: 'sync' })
 
 function searchNow() {
   clearTimeout(searchTimer)
@@ -151,11 +176,13 @@ function searchNow() {
 
 function clearFilters() {
   clearTimeout(searchTimer)
+  restoring = true
   query.value = ''
   appliedQuery.value = ''
   state.value = ''
   taskType.value = ''
   offset.value = 0
+  restoring = false
   void load()
 }
 
@@ -245,6 +272,14 @@ function handleRowAction(actionId: string, job: AnnotationJob) {
   }
 }
 
+async function retry(job: AnnotationJob) {
+  if (retrying.value) return
+  retrying.value = job.id
+  try { await retryPreparation(job.id, job.revision); await load() }
+  catch (cause) { error.value = (cause as Error).message }
+  finally { retrying.value = '' }
+}
+
 async function submitEditName() {
   const target = editTarget.value
   const trimmed = editName.value.trim()
@@ -283,6 +318,23 @@ async function confirmDelete() {
 
 <template>
   <section class="annotation-page paged-workbench">
+    <header class="ann-page-header">
+      <div class="ann-page-header__left">
+        <h1 class="ann-page-header__title">{{ text('标注作业', 'Annotation jobs') }}</h1>
+      </div>
+      <div v-if="projects.selectedProjectId" class="ann-page-header__actions">
+
+        <Button
+          v-if="canWrite"
+          variant="primary"
+          :disabled="!projects.selectedProjectId"
+          @click="router.push('/annotations/new')"
+        >
+          <Plus :size="15" />
+          {{ text('新建标注作业', 'New annotation job') }}
+        </Button>
+      </div>
+    </header>
     <ListToolbar v-if="projects.selectedProjectId">
       <template #search>
         <SearchField
@@ -316,20 +368,10 @@ async function confirmDelete() {
         />
       </div>
 
-      <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
-        <RefreshCw v-if="!loading" :size="15" />
-        {{ text('刷新', 'Refresh') }}
-      </Button>
-
-      <Button
-        v-if="canWrite"
-        variant="primary"
-        :disabled="!projects.selectedProjectId"
-        @click="router.push('/annotations/new')"
-      >
-        <Plus :size="15" />
-        {{ text('新建标注作业', 'New annotation job') }}
-      </Button>
+        <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
+          <RefreshCw v-if="!loading" :size="15" />
+          {{ text('刷新', 'Refresh') }}
+        </Button>
     </ListToolbar>
 
     <InlineError v-if="error" :message="error" />
@@ -353,7 +395,6 @@ async function confirmDelete() {
         :aria-busy="loading"
       >
         <colgroup>
-          <col class="col-expand" />
           <col class="col-name" />
           <col class="col-type" />
           <col class="col-source" />
@@ -364,7 +405,6 @@ async function confirmDelete() {
         </colgroup>
         <thead>
           <tr>
-            <th :aria-label="text('展开明细', 'Expand details')" />
             <th>{{ text('作业名称', 'Job name') }}</th>
             <th>{{ text('标注类型', 'Task type') }}</th>
             <th>{{ text('数据来源', 'Data source') }}</th>
@@ -381,17 +421,6 @@ async function confirmDelete() {
               :class="{ 'is-selected': selectedId === job.id }"
               @click="selectedId = job.id"
             >
-              <td>
-                <button
-                  type="button"
-                  class="ann-expand-btn"
-                  :aria-expanded="expanded === job.id"
-                  :aria-label="text('样本统计', 'Sample breakdown') + ' ' + job.name"
-                  @click.stop="expanded = expanded === job.id ? '' : job.id"
-                >
-                  <component :is="expanded === job.id ? ChevronDown : ChevronRight" :size="16" />
-                </button>
-              </td>
               <td :title="job.name">
                 <button
                   type="button"
@@ -427,6 +456,9 @@ async function confirmDelete() {
               </td>
               <td>
                 <StatusBadge class="ann-badge-clean" with-dot :tone="statusTone(job.state)" :label="status(job.state)" />
+                <small v-if="job.state === 'preparing' && job.preparation?.progress?.percent != null">{{ job.preparation.progress.percent }}%</small>
+                <small v-if="job.state.startsWith('preparation_') && job.preparation?.error">{{ job.preparation.error }}</small>
+                <Button v-if="canWrite && job.state.startsWith('preparation_')" size="sm" variant="ghost" :disabled="!!retrying" :loading="retrying === job.id" @click.stop="retry(job)">{{ text('重试', 'Retry') }}</Button>
               </td>
               <td class="ann-num" :title="formatSystemDateTime(job.updated_at, 'minutes')">
                 <span class="ann-ellipsis">{{ formatSystemDateTime(job.updated_at, 'minutes') }}</span>
@@ -456,32 +488,6 @@ async function confirmDelete() {
                     :items="menuItems(job)"
                     @action="handleRowAction($event, job)"
                   />
-                </div>
-              </td>
-            </tr>
-            <tr v-if="expanded === job.id" class="ann-expand-row">
-              <td colspan="8">
-                <div class="ann-expand-strip">
-                  <span class="ann-expand-strip__item">
-                    {{ text('已标注', 'Annotated') }}
-                    <strong>{{ job.counts.annotated ?? 0 }}</strong>
-                  </span>
-                  <span class="ann-expand-strip__item">
-                    {{ text('未标注', 'Unannotated') }}
-                    <strong>{{ job.counts.unannotated ?? 0 }}</strong>
-                  </span>
-                  <span class="ann-expand-strip__item">
-                    {{ text('已跳过', 'Skipped') }}
-                    <strong>{{ job.counts.skipped ?? 0 }}</strong>
-                  </span>
-                  <span class="ann-expand-strip__item">
-                    {{ text('总数', 'Total') }}
-                    <strong>{{ totalCount(job) }}</strong>
-                  </span>
-                  <span class="ann-expand-strip__item">
-                    {{ text('无目标负样本', 'Negatives') }}
-                    <strong>{{ job.annotated_negative_count ?? 0 }}</strong>
-                  </span>
                 </div>
               </td>
             </tr>
@@ -580,6 +586,7 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
+.paged-list { gap: 10px; }
 .ann-expand-btn {
   display: inline-flex;
   align-items: center;
