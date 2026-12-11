@@ -375,6 +375,9 @@ it('aborts in-flight interactive assist prediction when switching samples and di
   await page.vm.$nextTick()
   expect(capturedSignal?.aborted).toBe(false)
 
+  page.findComponent({ name: 'AnnotationCanvas' }).vm.$emit('assistPoint', { x: 12, y: 14, label: 'negative' })
+  await flushPromises()
+  expect(autoApi.predictInteractiveAssist).toHaveBeenCalledTimes(1)
   // 切换到下一张样本后应立即 abort 旧请求并清空预览
   vi.mocked(api.getSample).mockResolvedValueOnce(s2 as never)
   await page.findComponent({ name: 'EditorSampleQueue' }).vm.$emit('selectSample', 's2')
@@ -394,7 +397,8 @@ it('aborts in-flight interactive assist prediction when switching samples and di
     warnings: [],
   })
   await flushPromises()
-  expect(page.findAll('button').some(b => b.text().includes('写入画布 (Enter)'))).toBe(false)
+  expect(autoApi.predictInteractiveAssist).toHaveBeenCalledTimes(1)
+  expect(page.findAll('button').some(b => b.text().includes('采纳到草稿'))).toBe(false)
 })
 
 it('shows rules conflict warning and blocks picking local objects whose category was disabled', async () => {

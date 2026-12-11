@@ -105,6 +105,14 @@ const interactivePresets = ref<api.WorkflowPreset[]>([])
 const importingPresetId = ref('')
 const quickSources = ref<autoApi.AutoAnnotationSource[]>([])
 const quickBusy = ref(false)
+const locateSources = ref<autoApi.WorkflowAutoAnnotationSource[]>([])
+const locateRuntime = ref('')
+const locateText = ref('')
+const locateSource = computed(() => locateSources.value.find(item => item.workflow_runtime_id === locateRuntime.value))
+const locateReady = computed(() => !!locateSource.value?.ready && !!locateText.value.trim() && enabledCategories.value.some(c => c.id === category.value))
+const candidateKind = ref<'sam' | 'locate'>('sam')
+let locateGeneration = 0
+
 const assistSources = ref<autoApi.AssistWorkflowSource[]>([])
 const selectedAssistRuntimeId = ref('')
 const assistMode = ref<'off' | 'point' | 'box'>('off')
@@ -141,6 +149,7 @@ const cacheKey = computed(
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let assistAbortController: AbortController | null = null
+let assistInFlight: AbortController | null = null
 let epoch = 0
 let savePromise: Promise<boolean> | null = null
 let toolBeforeSpace: 'select' | 'box' | 'pan' | 'point' | null = null
@@ -192,7 +201,11 @@ async function loadQueue(jobData: api.AnnotationJob, statusKey: string, currentO
 }
 
 function resetAssistState(exitMode = true) {
-  assistAbortController?.abort()
+  ++locateGeneration
+  if (exitMode) {
+    assistAbortController?.abort()
+    assistInFlight?.abort()
+  }
   assistAbortController = null
   assistPoints.value = []
   assistBox.value = null
@@ -237,6 +250,7 @@ async function handleImportPreset(preset: api.WorkflowPreset) {
     await Promise.all([
       refreshInteractivePresets(),
       refreshAssistSources(),
+      refreshLocateSources(),
       refreshPropagationSources(),
     ])
   } catch (e) {
@@ -266,6 +280,43 @@ async function refreshAssistSources(ticket = epoch) {
   } catch (e) {
     if (ticket === epoch) assistError.value = (e as Error).message
   }
+}
+
+async function refreshLocateSources(ticket = epoch) {
+  if (!job.value || job.value.task_type !== 'detection' || !session.hasScopes(['workflows:read','annotations:run'])) return
+  try {
+    const response = await autoApi.listWorkflowSources(job.value.id)
+    if (ticket !== epoch) return
+    locateSources.value = response.items.filter(item => item.text_inputs.length && item.image_inputs.length && item.outputs.length)
+    if (!locateSources.value.some(item => item.workflow_runtime_id === locateRuntime.value)) {
+      locateRuntime.value = locateSources.value.find(item => item.ready)?.workflow_runtime_id ?? ''
+    }
+  } catch (cause) { if (ticket === epoch) assistError.value = (cause as Error).message }
+}
+
+async function locate() {
+  const src = locateSource.value, current = sample.value, currentJob = job.value
+  if (!src || !current || !currentJob || !locateReady.value || readOnly.value) return
+  resetAssistState()
+  const generation = locateGeneration
+  const prompt = locateText.value.trim()
+  candidateKind.value = 'locate'
+  assistBusy.value = true
+  try {
+    const result = await autoApi.quickPredictSample(currentJob.id, current.id, {
+      source_kind: 'workflow-app', workflow_runtime_id: src.workflow_runtime_id, source_revision: src.revision,
+      expected_draft_revision: current.revision, expected_rules_revision: currentJob.rules_revision,
+      image_input: src.image_inputs[0]!.binding_id, output_binding: src.outputs[0]!.binding_id,
+      text_inputs: { [src.text_inputs[0]!.binding_id]: prompt }, category_field: 'class_name',
+      category_mapping: { [prompt]: category.value }, score_threshold: null,
+    })
+    if (generation !== locateGeneration || result.sample_id !== sample.value?.id || result.draft_revision !== sample.value?.revision || result.rules_revision !== job.value?.rules_revision) return
+    previewObjects.value = result.objects
+    previewScores.value = result.scores
+    previewWarnings.value = result.warnings
+    if (!result.objects.length) assistError.value = text('未找到匹配目标','No matching objects')
+  } catch (cause) { if (generation === locateGeneration) assistError.value = (cause as Error).message }
+  finally { if (generation === locateGeneration) assistBusy.value = false }
 }
 
 async function refreshQuickSources(ticket = epoch) {
@@ -354,6 +405,7 @@ async function handlePropagateKeyframe(payload: { direction: 'forward' | 'backwa
   }
 }
 
+let assistWork: Promise<unknown> = Promise.resolve()
 async function runInteractivePredict(promptKind: 'point' | 'box') {
   if (!job.value || !sample.value || readOnly.value) return
   const src = assistSources.value.find(item => item.workflow_runtime_id === selectedAssistRuntimeId.value)
@@ -368,18 +420,18 @@ async function runInteractivePredict(promptKind: 'point' | 'box') {
     assistError.value = text('所选交互辅助应用缺少图像或提示接口', 'Selected app lacks required ports')
     return
   }
-  assistAbortController?.abort()
   const controller = new AbortController()
   assistAbortController = controller
   const ticket = epoch
+  candidateKind.value = 'sam'
+  previewObjects.value = []
+  previewScores.value = []
   const reqSampleId = sample.value.id
   assistBusy.value = true
   assistError.value = ''
   try {
-    const res = await autoApi.predictInteractiveAssist(
-      job.value.id,
-      sample.value.id,
-      {
+    const requestJob = job.value.id
+    const body: autoApi.InteractiveAssistPredictRequest = {
         workflow_runtime_id: src.workflow_runtime_id,
         expected_source_revision: src.revision,
         expected_worker_epoch: src.worker_epoch,
@@ -392,15 +444,25 @@ async function runInteractivePredict(promptKind: 'point' | 'box') {
         prompt_kind: promptKind,
         points: promptKind === 'point' ? assistPoints.value : [],
         bbox_xyxy: promptKind === 'box' && assistBox.value ? assistBox.value : undefined,
-      },
-      controller.signal,
-    )
-    if (controller.signal.aborted || ticket !== epoch || sample.value?.id !== reqSampleId) return
+    }
+    const prediction = assistWork.then(() => {
+      if (assistAbortController !== controller || ticket !== epoch) return
+      assistInFlight = controller
+      return autoApi.predictInteractiveAssist(requestJob, reqSampleId, body, controller.signal).finally(() => {
+        if (assistInFlight === controller) assistInFlight = null
+      })
+    })
+    assistWork = prediction.catch(() => undefined)
+    const res = await prediction
+    if (!res || assistAbortController !== controller || ticket !== epoch || sample.value?.id !== reqSampleId) return
+    if (res.sample_id !== reqSampleId || res.draft_revision !== sample.value.revision ||
+        res.rules_revision !== job.value?.rules_revision || res.source_revision !== src.revision ||
+        res.worker_epoch !== src.worker_epoch) return
     previewObjects.value = res.objects
     previewScores.value = res.scores
     previewWarnings.value = res.warnings
   } catch (e) {
-    if (controller.signal.aborted || ticket !== epoch || sample.value?.id !== reqSampleId) return
+    if (assistAbortController !== controller || ticket !== epoch || sample.value?.id !== reqSampleId) return
     assistError.value = (e as Error).message
   } finally {
     if (assistAbortController === controller && ticket === epoch) {
@@ -470,6 +532,10 @@ async function handleQuickPredict(deploymentInstanceId: string) {
     const exact = enabledCats.find(c => c.name.trim().toLowerCase() === label.trim().toLowerCase())
     categoryMapping[String(idx)] = exact ? exact.id : fallbackCat
   })
+  const ticket = epoch
+  const revision = sample.value.revision
+  const rulesRevision = job.value.rules_revision
+  const generation = locateGeneration
   quickBusy.value = true
   error.value = ''
   try {
@@ -482,6 +548,7 @@ async function handleQuickPredict(deploymentInstanceId: string) {
       category_mapping: categoryMapping,
       score_threshold: 0.3,
     })
+    if (generation !== locateGeneration || res.sample_id !== sample.value?.id || ticket !== epoch || revision !== sample.value?.revision || rulesRevision !== job.value?.rules_revision || editorMode.value !== 'interactive') return
     const added = (res.objects ?? []).map(obj => ({
       ...clone(obj),
       id: crypto.randomUUID(),
@@ -502,7 +569,7 @@ async function handleQuickPredict(deploymentInstanceId: string) {
   } catch (e) {
     error.value = (e as Error).message
   } finally {
-    quickBusy.value = false
+    if (ticket === epoch) quickBusy.value = false
   }
 }
 
@@ -577,6 +644,7 @@ async function load() {
     lastSample(session.currentUser?.principal_id, j.project_id, j.id, value.id)
     if (!sameJobSwitch) {
       void refreshInteractivePresets(ticket)
+      void refreshLocateSources(ticket)
       void refreshAssistSources(ticket)
       void refreshQuickSources(ticket)
       void refreshPropagationSources(ticket)
@@ -628,6 +696,10 @@ async function load() {
     }
   }
 }
+
+watch([locateRuntime, locateText, selectedAssistRuntimeId, category, () => sample.value?.revision, () => job.value?.rules_revision,
+  () => locateSource.value?.revision, () => assistSources.value.find(s => s.workflow_runtime_id === selectedAssistRuntimeId.value)?.revision],
+  () => resetAssistState(false), { flush:'sync' })
 
 watch(() => route.query.object, nextObj => {
   if (typeof nextObj === 'string' && nextObj && draft.value?.objects.some(o => o.id === nextObj)) {
@@ -697,6 +769,7 @@ function persistRecovery() {
 }
 
 function schedule() {
+  resetAssistState(false)
   persistRecovery()
   clearTimeout(timer)
   if (!conflict.value) timer = setTimeout(() => void save(), 700)
@@ -790,6 +863,7 @@ onBeforeUnmount(() => {
   epoch++
   clearTimeout(timer)
   assistAbortController?.abort()
+  assistInFlight?.abort()
   window.removeEventListener('beforeunload', protect)
 })
 
@@ -1709,6 +1783,18 @@ const currentCategoryObj = computed(() =>
         @set-visibility="setVisibility"
       >
         <template #assist>
+          <section v-if="job.task_type === 'detection' && session.hasScopes(['workflows:read','annotations:run'])" class="ann-locate">
+            <strong>{{ text('文本定位','Text localization') }}</strong>
+            <Select v-model="locateRuntime" floating :label="text('本地工作流应用','Local workflow')" :options="locateSources.map(i => ({ value:i.workflow_runtime_id,label:i.name }))" />
+            <label>{{ text('提示词','Prompt') }}<input v-model="locateText" placeholder="hex nut" /></label>
+            <Select v-model="category" floating :aria-label="text('映射类别','Target class')" :options="enabledCategories.map(c => ({value:c.id,label:c.name}))" />
+            <Button size="sm" :disabled="!locateReady || assistBusy || readOnly" @click="locate">{{ text('运行定位','Locate') }}</Button>
+            <template v-if="candidateKind === 'locate' && previewObjects.length">
+              <span>{{ text('候选框','Candidates') }} {{ previewObjects.length }}</span>
+              <div v-for="(obj, i) in previewObjects" :key="obj.id">{{ obj.bbox?.join(' · ') }} px <span v-if="previewScores[i] != null">{{ Math.round(previewScores[i]! * 100) }}%</span></div>
+              <div class="ann-row-actions"><Button size="sm" variant="primary" @click="acceptAssistPreview">{{ text('采纳到草稿','Accept into draft') }}</Button><Button size="sm" @click="cancelAssistPreview">{{ text('放弃','Discard') }}</Button></div>
+            </template>
+          </section>
           <AnnotationAssistPanel
             :job="job"
             :sample="sample"
@@ -1742,7 +1828,7 @@ const currentCategoryObj = computed(() =>
             @refresh-assist-sources="refreshAssistSources()"
             @start-assist="assistMode = $event"
             @stop-assist="resetAssistState(true)"
-            @set-prompt-mode="assistMode = $event; assistPoints = []; assistBox = null; previewObjects = []"
+            @set-prompt-mode="resetAssistState(false); assistMode = $event"
             @clear-prompts="cancelAssistPreview()"
             @accept-preview="acceptAssistPreview()"
             @cancel-preview="cancelAssistPreview()"
@@ -1976,4 +2062,7 @@ const currentCategoryObj = computed(() =>
 
 <style scoped>
 .ann-editor-topbar__right { justify-self:end; }
+</style>
+<style scoped>
+.ann-locate { display:grid;gap:8px;min-width:0;font-size:13px; }.ann-locate label { display:grid;gap:4px; }
 </style>

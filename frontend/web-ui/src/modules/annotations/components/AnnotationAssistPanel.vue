@@ -500,16 +500,19 @@ function goApplications(applicationId?: string) {
               <strong>{{ text(`预测结果 (${previewObjects.length})`, `Preview (${previewObjects.length})`) }}</strong>
               <small class="annotation-muted">{{ formatScore(previewScores[0]) }}</small>
             </div>
+            <small v-for="obj in previewObjects.filter(o => o.polygons?.length)" :key="obj.id">
+              {{ text('外轮廓','Contours') }} {{ obj.polygons.length }} · {{ text('孔洞','Holes') }} {{ obj.holes?.length ?? 0 }}
+            </small>
             <p v-for="warn in previewWarnings" :key="warn" class="annotation-muted" style="margin: 0">
               {{ warn }}
             </p>
             <div class="ann-row-actions">
               <Button size="sm" variant="primary" @click="emit('acceptPreview')">
                 <Check :size="13" />
-                {{ text('写入画布 (Enter)', 'Apply (Enter)') }}
+                {{ text('采纳到草稿', 'Accept into draft') }}
               </Button>
               <Button size="sm" variant="ghost" @click="emit('cancelPreview')">
-                {{ text('取消 (Esc)', 'Cancel (Esc)') }}
+                {{ text('放弃', 'Discard') }}
               </Button>
             </div>
           </div>
@@ -525,8 +528,8 @@ function goApplications(applicationId?: string) {
       </template>
     </section>
 
-    <!-- 区块 3：视频关键帧 + SAM3 跨帧直接传播 -->
-    <section v-if="interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
+    <!-- 同源帧传播仅对具备序列来源的应用提供入口。 -->
+    <section v-if="safePropagationSources.length && interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
       <div class="ann-assist-head">
         <div class="ann-assist-head__title">
           <Film :size="13" class="ann-head-icon" />

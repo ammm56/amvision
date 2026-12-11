@@ -870,6 +870,20 @@ def test_postprocess_sam3_interactive_masks_builds_regions() -> None:
     assert 0.0 <= region.score <= 1.0
 
 
+def test_interactive_mask_keeps_editable_outer_rings_and_hole() -> None:
+    """多区域实例的轮廓和孔洞可以编辑，旧 polygon_xy 仍表示最大外轮廓。"""
+    mask = torch.full((1, 1, 40, 40), -2.0)
+    mask[:, :, 3:27, 3:27] = 2
+    mask[:, :, 9:19, 9:19] = -2
+    mask[:, :, 30:37, 30:37] = 2
+    region, = postprocess_sam3_interactive_masks(
+        mask, source_width=40, source_height=40, prompt_items=(),
+    )
+    assert len(region.polygons) == 2
+    assert len(region.holes) == 1
+    assert region.polygons[0] == tuple(v for point in region.polygon_xy for v in point)
+
+
 def test_postprocess_sam3_interactive_masks_filters_small_components() -> None:
     """验证后处理会过滤掉面积过小的碎片连通域。"""
 

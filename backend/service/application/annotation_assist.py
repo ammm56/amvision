@@ -652,9 +652,11 @@ class AnnotationAssistService:
                             "size": [int(v) for v in raw_rle["size"]],
                             "counts": [int(v) for v in raw_counts],
                         }
-                polygons = _normalize_polygons(
-                    row.get("polygon_xy") or row.get("polygons")
-                )
+                polygons = _normalize_polygons(row.get("polygons") or row.get("polygon_xy"))
+                holes = _normalize_polygons(row.get("holes"))
+                if polygons and "holes" in row:
+                    # 完整可编辑轮廓取代像素底图，移动顶点后可以缩小前景。
+                    rle = None
                 if rle is None and not polygons:
                     raise InvalidRequestError("实例分割交互辅助要求返回掩膜或轮廓")
 
@@ -725,6 +727,7 @@ class AnnotationAssistService:
                     category_id=category_id,
                     bbox=bbox,
                     polygons=polygons if task_type == "segmentation" else [],
+                    holes=holes if task_type == "segmentation" else [],
                     rle=rle if task_type == "segmentation" else None,
                 )
             )

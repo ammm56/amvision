@@ -729,7 +729,11 @@ def normalize_workflow_candidates(
                             "size": [int(v) for v in raw_rle["size"]],
                             "counts": [int(v) for v in raw_counts],
                         }
-                polygons = _normalize_polygons(row.get("polygon_xy") or row.get("polygons"))
+                polygons = _normalize_polygons(row.get("polygons") or row.get("polygon_xy"))
+                holes = _normalize_polygons(row.get("holes"))
+                if polygons and "holes" in row:
+                    # 完整可编辑轮廓取代像素底图，移动顶点后可以缩小前景。
+                    rle = None
                 if rle is None and not polygons:
                     raise InvalidRequestError("实例分割作业要求应用输出有效的掩膜或轮廓")
             raw_bbox_xyxy = row.get("bbox_xyxy")
@@ -753,6 +757,7 @@ def normalize_workflow_candidates(
             category_id=target_category_id,
             bbox=bbox,
             polygons=polygons,
+            holes=holes if task_type == "segmentation" else [],
             rle=rle,
         )
         candidates.append(

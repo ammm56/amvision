@@ -43,6 +43,9 @@ def build_regions_payload(
             "polygon_xy": [list(point) for point in item.polygon_xy],
             "area": int(item.area),
         }
+        if getattr(item, "polygons", ()):
+            normalized_item["polygons"] = [list(ring) for ring in item.polygons]
+            normalized_item["holes"] = [list(ring) for ring in item.holes]
         prompt_id = getattr(item, "prompt_id", None)
         source_prompt_text = getattr(item, "source_prompt_text", None)
         source_prompt_positive_texts = getattr(item, "source_prompt_positive_texts", None)

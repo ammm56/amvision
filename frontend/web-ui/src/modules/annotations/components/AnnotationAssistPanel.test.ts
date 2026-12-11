@@ -170,7 +170,7 @@ describe('AnnotationAssistPanel', () => {
     await wrapper.findAll('button').find(b => b.text().includes('一键预测并写入画布'))!.trigger('click')
     expect(wrapper.emitted('quickPredict')).toEqual([['dep-1']])
 
-    await wrapper.findAll('button').find(b => b.text().includes('写入画布 (Enter)'))!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text().includes('采纳到草稿'))!.trigger('click')
     expect(wrapper.emitted('acceptPreview')).toBeTruthy()
   })
 

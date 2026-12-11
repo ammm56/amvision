@@ -39,6 +39,8 @@ class Sam3RegionItem:
     source_prompt_text: str | None = None
     source_prompt_positive_texts: tuple[str, ...] | None = None
     source_prompt_negative_texts: tuple[str, ...] | None = None
+    polygons: tuple[tuple[float, ...], ...] = ()
+    holes: tuple[tuple[float, ...], ...] = ()
 
 
 DEFAULT_MASK_THRESHOLD = 0.0
@@ -95,7 +97,7 @@ def postprocess_sam3_interactive_masks(
         if filtered_area < resolved_min_region_area:
             continue
         bbox_xyxy = _build_bbox_xyxy_from_mask(filtered_mask)
-        polygon_xy = _build_polygon_xy_from_mask(
+        polygons, holes = _build_contour_rings(
             filtered_mask,
             fallback_bbox_xyxy=bbox_xyxy,
             simplify_ratio=polygon_simplify_ratio,
@@ -127,7 +129,9 @@ def postprocess_sam3_interactive_masks(
                 class_id=index,
                 class_name=class_name,
                 bbox_xyxy=bbox_xyxy,
-                polygon_xy=polygon_xy,
+                polygon_xy=tuple(zip(polygons[0][::2], polygons[0][1::2])),
+                polygons=polygons,
+                holes=holes,
                 area=filtered_area,
                 prompt_id=prompt_id,
                 mask_array=filtered_mask,
@@ -167,24 +171,22 @@ def _build_bbox_xyxy_from_mask(binary_mask: np.ndarray) -> tuple[float, float, f
     return (x1_value, y1_value, x2_value, y2_value)
 
 
-def _build_polygon_xy_from_mask(
-    binary_mask: np.ndarray,
-    *,
-    fallback_bbox_xyxy: tuple[float, float, float, float],
-    simplify_ratio: float,
-) -> tuple[tuple[float, float], ...]:
-    """从二值 mask 中提取 polygon，失败时回退到 bbox polygon。"""
-
-    contour_result = cv2.findContours(binary_mask.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    contours = contour_result[0] if len(contour_result) == 2 else contour_result[1]
-    if not contours:
-        return _build_bbox_polygon_xy(fallback_bbox_xyxy)
-    contour = max(contours, key=cv2.contourArea)
-    epsilon = float(max(0.0, simplify_ratio)) * cv2.arcLength(contour, True)
-    approx = cv2.approxPolyDP(contour, epsilon, True)
-    if approx.ndim != 3 or approx.shape[0] < 3:
-        return _build_bbox_polygon_xy(fallback_bbox_xyxy)
-    return tuple((float(point[0][0]), float(point[0][1])) for point in approx)
+def _build_contour_rings(binary_mask, *, fallback_bbox_xyxy, simplify_ratio):
+    """保留同一实例的外轮廓和孔洞，首个外轮廓继续供旧版 polygon_xy 消费。"""
+    contours, hierarchy = cv2.findContours(binary_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    outer, holes = [], []
+    if hierarchy is not None:
+        for index in sorted(range(len(contours)), key=lambda i: cv2.contourArea(contours[i]), reverse=True):
+            contour = contours[index]
+            epsilon = max(0.0, simplify_ratio) * cv2.arcLength(contour, True)
+            ring = cv2.approxPolyDP(contour, epsilon, True)
+            if len(ring) < 3 or not cv2.contourArea(ring):
+                continue
+            group = outer if hierarchy[0][index][3] < 0 else holes
+            group.append(tuple(float(v) for v in ring.reshape(-1)))
+    if not outer:
+        outer.append(tuple(v for point in _build_bbox_polygon_xy(fallback_bbox_xyxy) for v in point))
+    return tuple(outer), tuple(holes)
 
 
 def _build_bbox_polygon_xy(bbox_xyxy: tuple[float, float, float, float]) -> tuple[tuple[float, float], ...]:
