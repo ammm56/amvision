@@ -1,7 +1,7 @@
 <template>
   <div role="radiogroup" class="ui-segments" :aria-label="label">
     <label v-for="option in options" :key="option.value" class="ui-segment">
-      <input v-model="selection" type="radio" :disabled="disabled" :name="groupName" :value="option.value" />
+      <input v-model="selection" type="radio" :disabled="disabled || option.disabled" :name="groupName" :value="option.value" />
       <span>{{ option.label }}</span>
     </label>
   </div>
@@ -10,7 +10,7 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 
-defineProps<{ label: string; disabled?: boolean; options: { value: string; label: string }[] }>()
+defineProps<{ label: string; disabled?: boolean; options: { value: string; label: string; disabled?: boolean }[] }>()
 const groupName = useId()
 const selection = defineModel<string>({ required: true })
 </script>
@@ -57,5 +57,11 @@ const selection = defineModel<string>({ required: true })
   color: var(--am-brand-primary);
   font-weight: 600;
 }
+.ui-segment:has(:disabled:not(:checked)) {
+  color: var(--am-text-disabled);
+  background: transparent;
+}
+.ui-segment:has(:disabled),
+.ui-segment input:disabled { cursor: not-allowed; }
 .ui-segment:has(:focus-visible) { z-index: 2; outline: 2px solid var(--am-text-muted); outline-offset: 2px; }
 </style>

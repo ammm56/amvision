@@ -52,11 +52,14 @@ const { text } = useAnnotationText()
 
 const activeTab = ref<'objects' | 'properties' | 'assist'>('objects')
 const semanticLayers = ref<HTMLElement | null>(null)
-defineExpose({ semanticLayers })
+const panelBody = ref<HTMLElement | null>(null)
+const assistAvailable = computed(() => props.editorMode === 'interactive' && props.showAssistTab)
+function showObjects() { activeTab.value = 'objects' }
+defineExpose({ semanticLayers, showObjects })
 watch(
-  () => props.editorMode,
-  mode => {
-    if (mode === 'interactive' && props.showAssistTab) {
+  assistAvailable,
+  available => {
+    if (available) {
       activeTab.value = 'assist'
     } else if (activeTab.value === 'assist') {
       activeTab.value = 'objects'
@@ -64,12 +67,13 @@ watch(
   },
   { immediate: true },
 )
+watch(activeTab, () => { if (panelBody.value) panelBody.value.scrollTop = 0 }, { flush: 'post' })
 
 const tabs = computed(() => [
-  ...(props.editorMode === 'interactive' && props.showAssistTab
+  ...(assistAvailable.value
     ? [{ id: 'assist', label: text('交互引擎', 'Assist Engine') }]
     : []),
-  { id: 'objects', label: text('对象', 'Objects'), count: props.draft.objects.length || undefined },
+  { id: 'objects', label: text('对象', 'Objects'), count: props.editorMode === 'interactive' ? props.draft.objects.length : props.draft.objects.length || undefined },
   { id: 'properties', label: text('属性', 'Properties') },
 ])
 
@@ -164,7 +168,7 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
       class="ann-right-panel__tabs"
     />
 
-    <div class="ann-right-panel__body">
+    <div ref="panelBody" class="ann-right-panel__body">
       <div v-if="job.task_type === 'semantic-segmentation'" v-show="activeTab === 'objects'" class="ann-panel-block">
         <strong>{{ text('语义掩膜图层', 'Semantic mask') }}</strong>
         <div ref="semanticLayers" />
@@ -471,9 +475,9 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
         </div>
       </template>
 
-      <template v-else-if="activeTab === 'assist' && editorMode === 'interactive'">
+      <div v-if="assistAvailable" v-show="activeTab === 'assist'" class="ann-right-panel__assist">
         <slot name="assist" />
-      </template>
+      </div>
 
       <div v-if="draft.disposition === 'skipped'" class="ann-panel-block ann-skip-callout">
         <strong>{{ text('已标记跳过', 'Sample skipped') }}</strong>
@@ -500,6 +504,7 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: 0;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 .ann-right-panel__tabs {
@@ -509,7 +514,7 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
   box-sizing: border-box;
   overflow: hidden;
 }
-.ann-right-panel__tabs :deep(.local-tabs--underline) {
+.ann-right-panel__tabs.local-tabs--underline {
   display: flex;
   width: 100%;
   gap: 2px;
@@ -520,7 +525,10 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
   min-width: 0;
   min-height: 40px;
   padding-inline: 6px;
+  gap: 3px;
+  white-space: nowrap;
 }
+.ann-right-panel__assist { min-width: 0; }
 .ann-right-panel__body {
   overflow-y: auto;
   overflow-x: hidden;

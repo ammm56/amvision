@@ -29,6 +29,7 @@ const props = withDefaults(
     assistPoints?: InteractivePromptPoint[]
     assistBox?: [number, number, number, number] | null
     previewObjects?: AnnotationObject[]
+    focusedPreviewId?: string
   }>(),
   {
     hiddenIds: () => [],
@@ -45,6 +46,7 @@ const props = withDefaults(
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T
 const emit=defineEmits<{change:[draft:Draft];select:[id:string|null];toggleSelect:[id:string];scale:[value:number];placed:[index:number];assistPoint:[point:InteractivePromptPoint];assistBox:[box:[number,number,number,number]]}>()
 const host=ref<HTMLElement|null>(null), canvas=ref<HTMLCanvasElement|null>(null), image=ref<HTMLImageElement|null>(null), error=ref('')
+const editing = ref(false)
 const viewport=useImageViewerViewport({viewportRef:host,imageWidth:computed(()=>props.sample.width),imageHeight:computed(()=>props.sample.height)})
 let controller:AbortController|undefined, url='', drawing:AnnotationObject|null=null
 let hoverPoint:[number,number]|null=null
@@ -62,6 +64,7 @@ watch(
     const current = controller
     error.value = ''
     drag = null
+    editing.value = false
     drawing = null
     assistBoxDrag = null
     try {
@@ -109,6 +112,7 @@ watch(
     () => props.assistPoints,
     () => props.assistBox,
     () => props.previewObjects,
+    () => props.focusedPreviewId,
     viewport.scale,
     viewport.offsetX,
     viewport.offsetY,
@@ -206,13 +210,33 @@ function paint(){
   if(props.previewObjects.length){
     ctx.save();ctx.setLineDash([6,4]);ctx.lineWidth=2.5;ctx.strokeStyle='#0ea5e9';ctx.fillStyle='rgba(14,165,233,0.18)'
     for(const obj of props.previewObjects){
+      ctx.save()
+      const focused = props.focusedPreviewId === obj.id
+      if (props.focusedPreviewId) {
+        ctx.strokeStyle = props.categories.find(c => c.id === obj.category_id)?.color || '#0ea5e9'
+        ctx.setLineDash([])
+        ctx.globalAlpha = focused ? 1 : 0.45
+      }
       if(obj.bbox){const vs=boxCorners(obj.bbox,obj.rotation).map(([x,y])=>viewport.sourceToViewport(x,y))
         ctx.beginPath();ctx.moveTo(vs[0]!.x,vs[0]!.y);for(const c of vs.slice(1))ctx.lineTo(c.x,c.y);ctx.closePath();ctx.fill();ctx.stroke()}
-      obj.keypoints?.forEach(([x,y,visibility])=>{
+      if (props.showSkeleton && focused) {
+        for (const [a,b] of props.skeleton ?? []) {
+          const left=obj.keypoints[a], right=obj.keypoints[b]
+          if (!left?.[2] || !right?.[2]) continue
+          const start=viewport.sourceToViewport(left[0],left[1]), end=viewport.sourceToViewport(right[0],right[1])
+          ctx.beginPath(); ctx.moveTo(start.x,start.y); ctx.lineTo(end.x,end.y); ctx.stroke()
+        }
+      }
+      obj.keypoints?.forEach(([x,y,visibility],i)=>{
         if (!visibility) return
         const pt=viewport.sourceToViewport(x,y)
-        ctx.beginPath();ctx.arc(pt.x,pt.y,4,0,Math.PI*2);ctx.stroke()
+        ctx.fillStyle=ctx.strokeStyle
+        ctx.beginPath();ctx.arc(pt.x,pt.y,4,0,Math.PI*2)
+        if (visibility===2) ctx.fill()
+        ctx.stroke()
+        if (focused) { ctx.font='12px sans-serif'; ctx.fillText(String(i+1),pt.x+6,pt.y-5) }
       })
+      ctx.restore()
     }
     ctx.restore()
   }
@@ -305,6 +329,7 @@ function down(e:PointerEvent){
     emit('select',object?.id??null)
     if(object&&!locked.has(object.id)){drawing=clone(object);drag={start:raw,original:clone(props.draft),object:object.id,handle}}
   }
+  editing.value = !!drag
   paint()
 }
 function move(e:PointerEvent){
@@ -363,11 +388,11 @@ function up(event: PointerEvent){
     }
     if(drag.handle>=5)emit('placed',drag.handle-5)
   }
-  drawing=null;drag=null;paint()
+  editing.value=false;drawing=null;drag=null;paint()
 }
-function cancel(){drawing=null;drag=null;assistBoxDrag=null;paint()}
+function cancel(){editing.value=false;drawing=null;drag=null;assistBoxDrag=null;paint()}
 function leave(){hoverPoint=null;if(props.showCrosshair)paint()}
-defineExpose({fit:viewport.fitImage,zoom100:viewport.showOriginalSize,zoomIn:viewport.zoomIn,zoomOut:viewport.zoomOut,sourceToViewport:viewport.sourceToViewport,pointerToSource:point,startPan:viewport.startPan,handleWheel:viewport.handleWheel})
+defineExpose({editing,fit:viewport.fitImage,zoom100:viewport.showOriginalSize,zoomIn:viewport.zoomIn,zoomOut:viewport.zoomOut,sourceToViewport:viewport.sourceToViewport,pointerToSource:point,startPan:viewport.startPan,handleWheel:viewport.handleWheel})
 </script>
 <template><div ref="host" class="annotation-canvas" @wheel.prevent="viewport.handleWheel"><canvas ref="canvas" tabindex="0" :aria-label="sample.file_name" @contextmenu.prevent @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @pointerleave="leave" @keydown.esc="cancel"/><p v-if="error" class="annotation-error" role="alert">{{error}}</p></div></template>
 <style scoped>.annotation-canvas{position:relative;width:100%;height:100%;min-height:240px;overflow:hidden;background:var(--am-page)}canvas{width:100%;height:100%;display:block;touch-action:none}.annotation-error{position:absolute;inset:12px auto auto 12px}</style>

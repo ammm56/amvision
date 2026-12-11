@@ -200,10 +200,18 @@ it('auto-matches deployment labels, previews 5 samples without saving, and start
   expect(depToggle.attributes('aria-pressed')).toBe('true')
   expect(wfToggle.attributes('aria-pressed')).toBe('false')
 
+  const configBody = panel.get<HTMLElement>('.ann-auto-panel__body').element
+  configBody.scrollTop = 240
+  await wfToggle.trigger('click')
+  expect(configBody.scrollTop).toBe(0)
+  await depToggle.trigger('click')
+
   await pickSelectOption('训练部署', '零件检测-工作站')
 
   // bolt 自动匹配；washer 未匹配，选择忽略
-  expect(panel.find('table[aria-label="模型类别映射表"]').text()).toContain('bolt')
+  expect(panel.get('ul[aria-label="模型类别映射"]').text()).toContain('bolt')
+  expect(panel.find('table').exists()).toBe(false)
+  expect(panel.get('button[aria-label="运行范围"]').text()).toContain('已选样本 · 2 张')
   const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量自动标注'))!
   expect(batchButton.attributes('disabled')).toBeDefined()
 
@@ -211,7 +219,7 @@ it('auto-matches deployment labels, previews 5 samples without saving, and start
   expect(batchButton.attributes('disabled')).toBeUndefined()
 
   // 触发 5 张非落库预览
-  const previewBtn = panel.findAll('button').find(btn => btn.text().includes('先抽 5 张预览效果'))!
+  const previewBtn = panel.findAll('button').find(btn => btn.text().includes('抽样预览'))!
   await previewBtn.trigger('click')
   await flushPromises()
   expect(api.previewAutoLabel).toHaveBeenCalledWith(
@@ -221,6 +229,7 @@ it('auto-matches deployment labels, previews 5 samples without saving, and start
       deployment_instance_id: 'dep-1',
       category_mapping: { 0: 0, 1: null },
       expected_rules_revision: 2,
+      sample_ids: ['s1', 's2'],
     }),
   )
   expect(panel.emitted('preview')?.at(-1)?.[0]).toMatchObject({items:[expect.objectContaining({file_name:'part_01.jpg'})]})
@@ -293,7 +302,9 @@ it('shows built-in workflow presets, supports 1-click import, and launches workf
   expect(panel.text()).toContain('当前应用未处于运行中状态')
 
   await pickSelectOption('本地 Workflow 应用', 'SAM3 文本分割')
-  await panel.get('input[aria-label="文本输入 文本提示"]').setValue('bolt, nut')
+  expect(panel.find('ul[aria-label="Workflow 类别映射"]').exists()).toBe(true)
+  expect(panel.find('table').exists()).toBe(false)
+  await panel.get('textarea[aria-label="文本输入 文本提示"]').setValue('bolt, nut')
   await flushPromises()
 
   const batchButton = panel.findAll('button').find(btn => btn.text().includes('开始批量自动标注'))!

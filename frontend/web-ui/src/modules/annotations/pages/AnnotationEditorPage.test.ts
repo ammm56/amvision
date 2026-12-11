@@ -139,6 +139,19 @@ it('continues to accept older auto-label selection links', async () => {
   expect(panel.props('selectedSamples')).toEqual(['s1', 's8'])
 })
 
+it('groups viewport controls beside the filename and keeps sample actions in the footer', async () => {
+  const page = await open()
+  const caption = page.get('.ann-canvas-caption')
+  expect(caption.text()).toContain(sample.file_name)
+  expect(caption.findAll('.ann-canvas-caption__actions > *').map(action => action.attributes('aria-label') ?? action.text())).toEqual([
+    '缩小', '100%', '放大', '显示标注', '适应视图', '1:1',
+  ])
+
+  const footer = page.get('.ann-editor-bottombar')
+  expect(footer.findAll('button').map(button => button.text())).toEqual(['上一张', '下一张', '跳过样本'])
+  expect(footer.text()).toContain('无目标')
+})
+
 it('persists exact sample and rules revisions with manual source, and only acknowledges server success', async () => {
   const page = await open()
   vi.useFakeTimers()
@@ -201,6 +214,7 @@ it('switches between manual and interactive modes, runs sync quick predict, and 
   await page.findAll('.ui-segment').find(el => el.text().includes('交互式标注'))!.get('input').setValue(true)
   await flushPromises()
 
+  await page.get('button[data-method="quick"]').trigger('click')
   await page.findAll('button').find(b => b.text().includes('一键预测并写入画布'))!.trigger('click')
   await flushPromises()
   expect(autoApi.quickPredictSample).toHaveBeenCalledWith(
@@ -397,6 +411,7 @@ it('aborts in-flight interactive assist prediction when switching samples and di
 
   await page.findAll('.ui-segment').find(el => el.text().includes('交互式标注'))!.get('input').setValue(true)
   await flushPromises()
+  await page.get('button[data-method="sam"]').trigger('click')
   await page.findAll('button').find(b => b.text().includes('开始点选/框选交互'))!.trigger('click')
   page.findComponent({ name: 'AnnotationCanvas' }).vm.$emit('assistPoint', { x: 10, y: 12, label: 'positive' })
   await page.vm.$nextTick()

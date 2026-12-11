@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Copy, Crosshair, Hand, MousePointer2, Pentagon } from '@lucide/vue'
+import { Copy, Crosshair, Hand, MousePointer2, Pentagon, Scan, Trash2, ZoomIn, ZoomOut } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -33,7 +33,7 @@ const props = withDefaults(
     hiddenIds: () => [],
   },
 )
-const emit = defineEmits<{ change: [draft: Draft]; select: [objectId: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: [] }>()
+const emit = defineEmits<{ change: [draft: Draft]; select: [objectId: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: []; deleteSelected: [] }>()
 const selectedVertex = defineModel<InstanceVertex | null>('vertex', { default: null })
 const { text } = useAnnotationText()
 const viewportRef = ref<HTMLElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null)
@@ -393,21 +393,29 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
         unit="%"
       />
     </div>
-    <div class="ann-context-bar">
-      <Button size="sm" :variant="tool === 'select' ? 'primary' : 'secondary'" :aria-label="text('编辑区域','Edit region')" @click="chooseTool('select')"><MousePointer2 :size="15" />{{ text('编辑', 'Select') }}</Button>
-      <Button size="sm" :variant="tool === 'polygon' ? 'primary' : 'secondary'" :disabled="!editable || draft.is_anomalous !== true || !options.length" :aria-label="text('绘制多边形','Draw polygon')" @click="chooseTool('polygon')"><Pentagon :size="15" />{{ text('多边形', 'Polygon') }}</Button>
-      <Button size="sm" :variant="tool === 'pan' ? 'primary' : 'secondary'" :aria-label="text('平移','Pan')" @click="chooseTool('pan')"><Hand :size="15" />{{ text('平移', 'Pan') }}</Button>
-      <Button size="sm" :variant="showCrosshair ? 'primary' : 'secondary'" :aria-pressed="showCrosshair" :aria-label="text('切换十字准星 (X)','Crosshair (X)')" @click="emit('toggleCrosshair')"><Crosshair :size="15" />{{ text('十字线', 'Crosshair') }}</Button>
-      <Button v-if="editable" size="sm" variant="secondary" :disabled="!selected || lockedSet.has(selected)" :aria-label="text('复制所选 (Ctrl+D)','Duplicate (Ctrl+D)')" @click="emit('duplicateSelected')"><Copy :size="15" />{{ text('复制', 'Duplicate') }}</Button>
+    <div v-if="tool === 'polygon' || polygonError" class="ann-context-bar">
       <Select v-if="tool === 'polygon'" v-model="category" floating :options="options" :aria-label="text('缺陷类别', 'Defect class')" />
       <Button v-if="polygon.length" size="sm" :disabled="polygon.length < 3" @click="finishPolygon">{{ text('完成区域', 'Finish region') }}</Button>
       <Button v-if="polygon.length" size="sm" @click="cancelPolygon">{{ text('取消绘制', 'Cancel drawing') }}</Button>
       <span v-if="polygonError" role="alert">{{ polygonError }}</span>
     </div>
+    <div class="anomaly-stage">
+      <div class="anomaly-rail" role="toolbar" :aria-label="text('缺陷区域工具', 'Defect region tools')">
+        <button type="button" :aria-label="text('编辑区域', 'Edit region')" :title="text('编辑区域', 'Edit region')" :aria-pressed="tool === 'select'" @click="chooseTool('select')"><MousePointer2 :size="16" /></button>
+        <button type="button" :aria-label="text('绘制多边形', 'Draw polygon')" :title="text('绘制多边形', 'Draw polygon')" :aria-pressed="tool === 'polygon'" :disabled="!editable || draft.is_anomalous !== true || !options.length" @click="chooseTool('polygon')"><Pentagon :size="16" /></button>
+        <button type="button" :aria-label="text('平移', 'Pan')" :title="text('平移', 'Pan')" :aria-pressed="tool === 'pan'" @click="chooseTool('pan')"><Hand :size="16" /></button>
+        <button type="button" :aria-label="text('放大', 'Zoom in')" :title="text('放大', 'Zoom in')" @click="viewport.zoomIn()"><ZoomIn :size="16" /></button>
+        <button type="button" :aria-label="text('缩小', 'Zoom out')" :title="text('缩小', 'Zoom out')" @click="viewport.zoomOut()"><ZoomOut :size="16" /></button>
+        <button type="button" :aria-label="text('适应窗口', 'Fit view')" :title="text('适应窗口', 'Fit view')" @click="viewport.fitImage()"><Scan :size="16" /></button>
+        <button type="button" :aria-label="text('切换十字准星 (X)', 'Crosshair (X)')" :title="text('切换十字准星 (X)', 'Crosshair (X)')" :aria-pressed="showCrosshair" @click="emit('toggleCrosshair')"><Crosshair :size="16" /></button>
+        <button type="button" :aria-label="text('复制所选 (Ctrl+D)', 'Duplicate (Ctrl+D)')" :title="text('复制所选 (Ctrl+D)', 'Duplicate (Ctrl+D)')" :disabled="!editable || !selected || lockedSet.has(selected)" @click="emit('duplicateSelected')"><Copy :size="16" /></button>
+        <button type="button" :aria-label="text('删除对象', 'Delete object')" :title="text('删除对象', 'Delete object')" :disabled="!editable || !selected || lockedSet.has(selected)" @click="emit('deleteSelected')"><Trash2 :size="16" /></button>
+      </div>
     <div ref="viewportRef" class="anomaly-viewport" @wheel.prevent="viewport.handleWheel">
       <canvas ref="canvas" tabindex="0" :aria-label="sample.file_name" @pointerdown="pointerDown" @pointermove="moveVertex" @pointerup="finishVertex" @pointerleave="hoverPoint = null"
         @pointercancel="cancelPolygon" @dblclick="finishPolygon" @keydown.enter.prevent="finishPolygon" @keydown.esc.stop.prevent="cancelPolygon" />
       <InlineError v-if="imageError" class="anomaly-viewport__error" :message="imageError" />
+    </div>
     </div>
     <ConfirmDialog v-if="confirmNormal" :title="text('设为正常样本？','Mark the image as normal?')"
       :message="text(`这会清除当前样本的 ${draft.objects.length} 个缺陷区域。`, `This clears the ${draft.objects.length} defect region(s) in the current image.`)"
@@ -416,8 +424,13 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
 </template>
 
 <style scoped>
-.anomaly-editor-tools { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; min-width: 0; min-height: 0; }
-.anomaly-viewport { position: relative; min-height: 180px; overflow: hidden; border: 1px solid var(--am-border); background: var(--am-page); }
+.anomaly-editor-tools { display: flex; flex-direction: column; flex: 1; gap: 8px; min-width: 0; min-height: 0; }
+.anomaly-stage { display: flex; flex: 1; min-height: 0; gap: 8px; }
+.anomaly-rail { align-self: start; display: grid; gap: 2px; padding: 3px; flex: 0 0 auto; max-height: 100%; overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; border: 1px solid var(--am-border); border-radius: var(--am-radius-md); background: var(--am-surface); }
+.anomaly-rail button { display: grid; place-items: center; width: 31px; height: 31px; padding: 0; color: var(--am-text); background: transparent; border: 1px solid transparent; border-radius: var(--am-radius-sm); cursor: pointer; }
+.anomaly-rail button:hover:enabled, .anomaly-rail button[aria-pressed=true] { background: var(--am-brand-soft); color: var(--am-brand-primary); }
+.anomaly-rail button:disabled { opacity: .4; cursor: default; }
+.anomaly-viewport { border-radius: var(--am-radius-md); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--am-border); background: var(--am-page); }
 .anomaly-viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .anomaly-viewport__error { position: absolute; inset: 8px auto auto 8px; }
 </style>

@@ -49,6 +49,7 @@ const supportsPoint = props.taskType === 'pose'
       type="button"
       class="ann-rail-btn"
       :class="{ 'is-active': tool === 'select' }"
+      :aria-pressed="tool === 'select'"
       :title="text('选择与编辑 (V)', 'Select (V)')"
       :aria-label="text('选择', 'Select')"
       @click="emit('update:tool', 'select')"
@@ -61,6 +62,7 @@ const supportsPoint = props.taskType === 'pose'
       type="button"
       class="ann-rail-btn"
       :class="{ 'is-active': tool === 'box' }"
+      :aria-pressed="tool === 'box'"
       :disabled="readonly"
       :title="taskType === 'obb' ? text('绘制旋转框 (B)', 'Draw oriented box (B)') : text('绘制矩形框 (B)', 'Draw box (B)')"
       :aria-label="text('绘制框', 'Draw box')"
@@ -74,6 +76,7 @@ const supportsPoint = props.taskType === 'pose'
       type="button"
       class="ann-rail-btn"
       :class="{ 'is-active': tool === 'point' }"
+      :aria-pressed="tool === 'point'"
       :disabled="readonly || !hasSelection"
       :title="text('放置关键点 (P)', 'Place keypoint (P)')"
       :aria-label="text('放置关键点', 'Place keypoint')"
@@ -86,6 +89,7 @@ const supportsPoint = props.taskType === 'pose'
       type="button"
       class="ann-rail-btn"
       :class="{ 'is-active': tool === 'pan' }"
+      :aria-pressed="tool === 'pan'"
       :title="text('抓手平移 (按住 Space)', 'Pan (Hold Space)')"
       :aria-label="text('平移', 'Pan')"
       @click="emit('update:tool', 'pan')"
@@ -151,6 +155,7 @@ const supportsPoint = props.taskType === 'pose'
         type="button"
         class="ann-rail-btn"
         :class="{ 'is-active': assistActive }"
+        :aria-pressed="Boolean(assistActive)"
         :title="text('交互式 AI 辅助', 'Interactive AI assist')"
         :aria-label="text('交互式 AI 辅助', 'Interactive AI assist')"
         @click="emit('toggleAssist')"
@@ -184,13 +189,20 @@ const supportsPoint = props.taskType === 'pose'
   border-radius: var(--am-radius-md);
   background: var(--am-surface);
   flex-shrink: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
 }
+.ann-tool-rail::-webkit-scrollbar { display: none; }
 .ann-rail-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 34px;
   height: 34px;
+  flex: none;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
@@ -221,5 +233,10 @@ const supportsPoint = props.taskType === 'pose'
   height: 1px;
   background: var(--am-border);
   margin: 2px 0;
+  flex: none;
+}
+@container annotation-center (width < 510px) {
+  .ann-tool-rail { width: 38px; gap: 3px; padding: 4px 3px; }
+  .ann-rail-btn { width: 30px; height: 30px; }
 }
 </style>

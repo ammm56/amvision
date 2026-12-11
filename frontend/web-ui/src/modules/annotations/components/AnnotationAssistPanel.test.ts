@@ -70,6 +70,7 @@ describe('AnnotationAssistPanel', () => {
 
     const wrapper = mount(AnnotationAssistPanel, {
       global: { plugins: [router, i18n] },
+      slots: { locate: '<div data-qa="localization-controls">本地运行实例</div>' },
       props: {
         job,
         sample,
@@ -158,8 +159,7 @@ describe('AnnotationAssistPanel', () => {
     expect(text).toContain('未提供分数')
     expect(text).toContain('sam3 · cpu / fp32')
     expect(text).toContain('SAM3 交互辅助分割')
-    // 默认优先选中就绪的同步部署，且下拉包含全部兼容部署（含未启动）
-    expect(text).toContain('质检模型 v1 (同步 · GPU0)')
+    expect(text).not.toContain('一键预测并写入画布')
 
     const importBtn = wrapper.find('button[aria-label*="一键导入预设"]')
     expect(importBtn.exists()).toBe(true)
@@ -167,11 +167,35 @@ describe('AnnotationAssistPanel', () => {
     await importBtn.trigger('click')
     expect(wrapper.emitted('importPreset')).toEqual([[preset]])
 
+    await wrapper.findAll('button').find(b => b.text().includes('采纳到草稿'))!.trigger('click')
+    expect(wrapper.emitted('acceptPreview')).toBeTruthy()
+
+    await wrapper.get('button[aria-label="返回辅助方式"]').trigger('click')
+    expect(wrapper.emitted('changeMethod')).toEqual([[]])
+    expect(wrapper.text()).not.toContain('采纳到草稿')
+    await wrapper.get('button[data-method="quick"]').trigger('click')
+    // 默认优先选中就绪的同步部署，且下拉包含全部兼容部署（含未启动）
+    expect(wrapper.text()).toContain('质检模型 v1 (同步 · GPU0)')
     await wrapper.findAll('button').find(b => b.text().includes('一键预测并写入画布'))!.trigger('click')
     expect(wrapper.emitted('quickPredict')).toEqual([['dep-1']])
 
-    await wrapper.findAll('button').find(b => b.text().includes('采纳到草稿'))!.trigger('click')
-    expect(wrapper.emitted('acceptPreview')).toBeTruthy()
+    await wrapper.setProps({
+      job: { ...job, task_type: 'detection' },
+      assistMode: 'off',
+      locateSupported: true,
+      locateReady: true,
+      candidateKind: 'locate',
+    })
+    await wrapper.get('button[aria-label="返回辅助方式"]').trigger('click')
+    await wrapper.get('button[data-method="locate"]').trigger('click')
+    expect(wrapper.find('[data-qa="localization-controls"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('候选框 1')
+    expect(wrapper.text()).toContain('20 × 20 px')
+    expect(wrapper.text()).not.toContain('未提供分数')
+    await wrapper.findAll('button').find(b => b.text().includes('放弃'))!.trigger('click')
+    expect(wrapper.emitted('cancelPreview')).toEqual([[]])
+    await wrapper.setProps({ previewObjects: [] })
+    expect(wrapper.find('.ann-assist-preview-card').exists()).toBe(false)
   })
 
   it('triggers direct video propagation and renders applied frame stats without review redirect', async () => {
@@ -268,8 +292,10 @@ describe('AnnotationAssistPanel', () => {
       },
     })
 
+    expect(wrapper.text()).toContain('视频跨帧传播')
+    expect(wrapper.text()).not.toContain('从当前帧传播')
+    await wrapper.get('button[data-method="propagate"]').trigger('click')
     const text = wrapper.text()
-    expect(text).toContain('视频跨帧传播')
     expect(text).toContain('sam3 · cuda:0 / fp16')
     expect(text).toContain('写入 4 帧（共 6 个对象，耗时 420 ms）')
     expect(text).not.toMatch(/待审候选|逐帧审阅/)

@@ -48,6 +48,8 @@ const overlay = ref<HTMLCanvasElement | null>(null)
 const tool = ref<Tool>(props.readonly ? 'pan' : 'select')
 const category = ref(props.categories.find(entry => entry.enabled)?.id ?? 0)
 const points = ref<InstancePoint[]>([])
+const pointerEditing = ref(false)
+const editing = computed(() => pointerEditing.value || points.value.length > 0)
 const hover = ref<InstancePoint | null>(null)
 const pointerHover = ref<InstancePoint | null>(null)
 const scale = ref(1)
@@ -96,6 +98,7 @@ function selectTool(next: Tool) {
 }
 
 function cancel() {
+  pointerEditing.value = false
   points.value = []
   hover.value = null
   vertexDrag = null
@@ -105,6 +108,7 @@ function cancel() {
 
 function cancelVertexDrag() {
   if (!vertexDrag && !brush) return
+  pointerEditing.value = false
   vertexDrag = null
   brush = null
   schedulePaint()
@@ -452,6 +456,7 @@ function down(event: PointerEvent) {
     const pixel: InstancePoint = [Math.min(props.sample.width - 1, Math.floor(point[0])), Math.min(props.sample.height - 1, Math.floor(point[1]))]
     overlay.value?.setPointerCapture(event.pointerId)
     brush = { object: obj, pixels: resolvePixels(obj), pointer: event.pointerId, previous: pixel, changed: false, path: [point] }
+    pointerEditing.value = true
     move(event)
     return
   }
@@ -485,6 +490,7 @@ function down(event: PointerEvent) {
       } else {
         overlay.value?.setPointerCapture(event.pointerId)
         vertexDrag = { object: next, hole: handle.hole, ring: handle.ring, index: handle.index, pointer: event.pointerId }
+        pointerEditing.value = true
       }
       return
     }
@@ -558,6 +564,7 @@ function up(event: PointerEvent) {
     move(event)
     const data = brush
     brush = null
+    pointerEditing.value = false
     if (data.changed && data.pixels.includes(1)) {
       vertex.value = null
       replace(rasterInstance(data.object, data.pixels, props.sample.width, props.sample.height))
@@ -570,12 +577,13 @@ function up(event: PointerEvent) {
   move(event)
   const obj = vertexDrag.object
   vertexDrag = null
+  pointerEditing.value = false
   if (validate(obj)) replace(obj)
   schedulePaint()
 }
 
 function scaledView(value: number) { scale.value = value; emit('scale', value); schedulePaint() }
-defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom100(), zoomIn: () => canvas.value?.zoomIn(), zoomOut: () => canvas.value?.zoomOut(), changeVertex })
+defineExpose({ editing, fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom100(), zoomIn: () => canvas.value?.zoomIn(), zoomOut: () => canvas.value?.zoomOut(), changeVertex })
 </script>
 
 <template>
@@ -633,7 +641,7 @@ defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom
 .instance-rail button:hover,.instance-rail button[aria-pressed=true] { background:var(--am-brand-soft); color:var(--am-brand-primary); }
 .instance-rail button:disabled { opacity:.4; cursor:default; }
 .instance-more { position:absolute; z-index:5; left:48px; bottom:8px; background:var(--am-surface); padding:6px; border:1px solid var(--am-border); border-radius:var(--am-radius-md); }
-.instance-view { position:relative; display:grid; flex:1; min-height:240px; }
+.instance-view { position:relative; display:grid; min-width:0; flex:1; min-height:0; border:1px solid var(--am-border); border-radius:var(--am-radius-md); overflow:hidden; }
 .instance-overlay { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:none; }
 .instance-overlay.instance-pan { cursor:grab; }
 </style>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronRight,
   Cpu,
   Crosshair,
   Download,
@@ -14,6 +16,7 @@ import {
   RefreshCw,
   Sparkles,
   Square,
+  TextSearch,
   Trash2,
   X,
 } from '@lucide/vue'
@@ -42,6 +45,9 @@ const props = defineProps<{
   quickSources: AutoAnnotationSource[]
   quickBusy: boolean
   interactiveSupported: boolean
+  locateSupported?: boolean
+  locateReady?: boolean
+  candidateKind?: 'sam' | 'locate'
   assistSources: AssistWorkflowSource[]
   selectedAssistRuntimeId: string
   assistMode: 'off' | 'point' | 'box'
@@ -75,6 +81,7 @@ const emit = defineEmits<{
   clearPrompts: []
   acceptPreview: []
   cancelPreview: []
+  changeMethod: []
   importPreset: [preset: WorkflowPreset]
   refreshPropagationSources: []
   propagateKeyframe: [payload: { direction: 'forward' | 'backward'; windowSize: number }]
@@ -82,6 +89,29 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const { text } = useAnnotationText()
+
+type AssistMethod = 'sam' | 'locate' | 'quick' | 'propagate'
+const method = ref<AssistMethod | null>(null)
+const heading = ref<HTMLElement>()
+const methods = computed(() => [
+  ...(props.interactiveSupported ? [{ id: 'sam' as const, title: text('点选 / 框选', 'Point / box'), description: 'SAM3', icon: Crosshair, ready: props.assistSources.some(source => source.ready) }] : []),
+  ...(props.locateSupported ? [{ id: 'locate' as const, title: text('文本定位', 'Text localization'), description: 'LocateAnything', icon: TextSearch, ready: props.locateReady }] : []),
+  ...(props.canRunAutoLabel ? [{ id: 'quick' as const, title: text('整图预测', 'Whole-image prediction'), description: selectedQuickSource.value?.name || text('项目模型部署', 'Project deployment'), icon: Cpu, ready: allQuickSources.value.some(source => source.ready) }] : []),
+  ...(props.interactiveSupported && safePropagationSources.value.length ? [{ id: 'propagate' as const, title: text('视频跨帧传播', 'Video propagation'), description: 'SAM3', icon: Film, ready: safePropagationSources.value.some(source => source.ready) }] : []),
+])
+
+async function selectMethod(value: AssistMethod | null) {
+  if (method.value === value) return
+  if (method.value === 'sam' || method.value === 'locate') emit('changeMethod')
+  method.value = value
+  await nextTick()
+  heading.value?.focus()
+}
+
+watch(() => props.assistMode, mode => {
+  if (mode !== 'off' && props.interactiveSupported) method.value = 'sam'
+}, { immediate: true })
+watch(() => props.job.id, () => { method.value = null })
 
 const quickDeploymentId = ref('')
 
@@ -131,6 +161,14 @@ const propagationPresetItems = computed(() =>
 const propagationDirection = ref<'forward' | 'backward'>('forward')
 const propagationWindowSize = ref(8)
 const seedObjectCount = computed(() => props.draftObjectCount ?? props.sample.draft.objects.length)
+const hasCandidates = computed(() => props.previewObjects.length > 0 &&
+  (method.value === 'sam' || method.value === 'locate') && (!props.candidateKind || method.value === props.candidateKind))
+const positiveCount = computed(() => props.assistPoints.filter(point => point.label === 'positive').length)
+const negativeCount = computed(() => props.assistPoints.length - positiveCount.value)
+
+function categoryName(object: AnnotationObject) {
+  return props.job.rules.categories.find(category => category.id === object.category_id)?.name ?? '#' + object.category_id
+}
 
 function formatChannelTag(src: AutoAnnotationSource) {
   if (!src.ready) return text('未启动', 'Stopped')
@@ -171,12 +209,32 @@ function goApplications(applicationId?: string) {
 
 <template>
   <div class="ann-assist-panel">
+    <p v-if="readOnly" class="ann-assist-notice annotation-muted">{{ text('当前样本为只读。', 'This sample is read-only.') }}</p>
+    <template v-else-if="!method">
+      <h3 ref="heading" class="ann-assist-heading" tabindex="-1">{{ text('选择辅助方式', 'Choose an assist method') }}</h3>
+      <div v-if="methods.length" class="ann-assist-methods">
+        <button v-for="item in methods" :key="item.id" type="button" class="ann-assist-method" :data-method="item.id" @click="selectMethod(item.id)">
+          <component :is="item.icon" :size="17" class="ann-assist-method__icon" aria-hidden="true" />
+          <span class="ann-assist-method__label"><strong>{{ item.title }}</strong><small :title="item.description">{{ item.description }}</small></span>
+          <span class="ann-assist-method__status" :class="{ 'is-ready': item.ready }">{{ item.ready ? text('就绪', 'Ready') : text('未就绪', 'Not ready') }}</span>
+          <ChevronRight :size="12" aria-hidden="true" />
+        </button>
+      </div>
+      <p v-else class="ann-assist-notice annotation-muted">{{ text('当前作业没有可用的辅助方式。', 'No assist methods are available for this job.') }}</p>
+    </template>
+    <div v-if="method && !readOnly" class="ann-assist-detail-header">
+      <Button size="sm" variant="ghost" icon-only :aria-label="text('返回辅助方式', 'Back to assist methods')" @click="selectMethod(null)"><ArrowLeft :size="15" /></Button>
+      <h3 ref="heading" class="ann-assist-heading" tabindex="-1">{{ methods.find(item => item.id === method)?.title }}</h3>
+    </div>
+    <section v-if="method === 'locate' && locateSupported && !readOnly" class="ann-panel-block ann-assist-locate">
+      <slot name="locate" />
+    </section>
     <!-- 区块 1：本项目已部署模型单图一键预测 -->
-    <section v-if="canRunAutoLabel && !readOnly" class="ann-panel-block">
+    <section v-if="method === 'quick' && canRunAutoLabel && !readOnly" class="ann-panel-block">
       <div class="ann-assist-head">
         <div class="ann-assist-head__title">
           <Cpu :size="13" class="ann-head-icon" />
-          <strong class="ann-ellipsis">{{ text('已部署模型 · 单图预测', 'Deployments · Quick Predict') }}</strong>
+          <strong class="ann-ellipsis">{{ text('部署实例', 'Deployment instance') }}</strong>
           <span
             class="ann-help-icon"
             :title="
@@ -265,11 +323,11 @@ function goApplications(applicationId?: string) {
     </section>
 
     <!-- 区块 2：本地 Workflow 点/框交互辅助 -->
-    <section v-if="interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
+    <section v-if="method === 'sam' && interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
       <div class="ann-assist-head">
         <div class="ann-assist-head__title">
           <Crosshair :size="13" class="ann-head-icon" />
-          <strong class="ann-ellipsis">{{ text('点 / 框交互辅助', 'Point / Box Assist') }}</strong>
+          <strong class="ann-ellipsis">{{ text('运行实例', 'Runtime') }}</strong>
           <span
             class="ann-help-icon"
             :title="
@@ -306,7 +364,9 @@ function goApplications(applicationId?: string) {
         </div>
       </div>
 
-      <div v-if="assistPresetItems.length" class="ann-preset-inline-list">
+      <details v-if="assistPresetItems.length" class="ann-assist-presets" :open="!selectedAssistSource?.ready">
+        <summary>{{ text('SAM3 预设', 'SAM3 presets') }}</summary>
+        <div class="ann-preset-inline-list">
         <div v-for="preset in assistPresetItems" :key="preset.preset_id" class="ann-preset-compact-row">
           <span class="ann-ellipsis" :title="`${preset.name}：${preset.description}`">{{ preset.name }}</span>
           <Button
@@ -348,7 +408,8 @@ function goApplications(applicationId?: string) {
             <CheckCircle2 :size="14" />
           </span>
         </div>
-      </div>
+        </div>
+      </details>
 
       <div v-if="!assistSources.length" class="ann-empty-inline">
         <span class="annotation-muted">{{ text('暂无运行中应用', 'No running assist app') }}</span>
@@ -417,6 +478,7 @@ function goApplications(applicationId?: string) {
             <Button
               size="sm"
               :variant="assistMode === 'point' ? 'primary' : 'secondary'"
+              :aria-pressed="assistMode === 'point'"
               :disabled="assistBusy"
               :title="text('点选模式：左键前景点，右键或 Alt+左键背景排除点', 'Point mode: left-click foreground, right-click or Alt+click background')"
               @click="emit('setPromptMode', 'point')"
@@ -427,6 +489,7 @@ function goApplications(applicationId?: string) {
             <Button
               size="sm"
               :variant="assistMode === 'box' ? 'primary' : 'secondary'"
+              :aria-pressed="assistMode === 'box'"
               :disabled="assistBusy"
               :title="text('框选模式：按住左键拖拽框选目标区域', 'Box mode: drag a prompt box around the target')"
               @click="emit('setPromptMode', 'box')"
@@ -454,7 +517,7 @@ function goApplications(applicationId?: string) {
                 {{ text('交互预测中…', 'Predicting…') }}
               </template>
               <template v-else-if="assistPoints.length">
-                {{ text(`已选 ${assistPoints.length} 个点`, `${assistPoints.length} pts`) }}
+                {{ text(`正点 ${positiveCount} · 负点 ${negativeCount}`, `Positive ${positiveCount} · Negative ${negativeCount}`) }}
               </template>
               <template v-else-if="assistBox">
                 {{ text('已选 1 个框', '1 box') }}
@@ -495,27 +558,7 @@ function goApplications(applicationId?: string) {
             </div>
           </div>
 
-          <div v-if="previewObjects.length" class="ann-assist-preview-card">
-            <div class="ann-assist-head">
-              <strong>{{ text(`预测结果 (${previewObjects.length})`, `Preview (${previewObjects.length})`) }}</strong>
-              <small class="annotation-muted">{{ formatScore(previewScores[0]) }}</small>
-            </div>
-            <small v-for="obj in previewObjects.filter(o => o.polygons?.length)" :key="obj.id">
-              {{ text('外轮廓','Contours') }} {{ obj.polygons.length }} · {{ text('孔洞','Holes') }} {{ obj.holes?.length ?? 0 }}
-            </small>
-            <p v-for="warn in previewWarnings" :key="warn" class="annotation-muted" style="margin: 0">
-              {{ warn }}
-            </p>
-            <div class="ann-row-actions">
-              <Button size="sm" variant="primary" @click="emit('acceptPreview')">
-                <Check :size="13" />
-                {{ text('采纳到草稿', 'Accept into draft') }}
-              </Button>
-              <Button size="sm" variant="ghost" @click="emit('cancelPreview')">
-                {{ text('放弃', 'Discard') }}
-              </Button>
-            </div>
-          </div>
+          <p v-if="assistMode === 'point' && !assistBusy" class="ann-assist-notice annotation-muted">{{ text('左键加正点，右键加负点。', 'Left-click to include, right-click to exclude.') }}</p>
         </div>
 
         <InlineMessage v-if="assistError" tone="danger" :message="assistError">
@@ -529,11 +572,11 @@ function goApplications(applicationId?: string) {
     </section>
 
     <!-- 同源帧传播仅对具备序列来源的应用提供入口。 -->
-    <section v-if="safePropagationSources.length && interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
+    <section v-if="method === 'propagate' && safePropagationSources.length && !readOnly" class="ann-panel-block ann-assist-interactive">
       <div class="ann-assist-head">
         <div class="ann-assist-head__title">
           <Film :size="13" class="ann-head-icon" />
-          <strong class="ann-ellipsis">{{ text('视频跨帧传播', 'Video Propagation') }}</strong>
+          <strong class="ann-ellipsis">{{ text('运行实例', 'Runtime') }}</strong>
           <span
             class="ann-help-icon"
             :title="
@@ -745,6 +788,23 @@ function goApplications(applicationId?: string) {
         />
       </template>
     </section>
+    <section v-if="hasCandidates && !readOnly" class="ann-assist-preview-card">
+      <div class="ann-assist-head" aria-live="polite">
+        <strong>{{ method === 'locate' ? text('候选框', 'Candidate boxes') : text('候选轮廓', 'Candidate contours') }} {{ previewObjects.length }}</strong>
+        <small class="annotation-muted">{{ text('待采纳', 'Pending') }}</small>
+      </div>
+      <div v-for="(object, index) in previewObjects" :key="object.id" class="ann-assist-candidate">
+        <strong>{{ categoryName(object) }}</strong>
+        <small v-if="method === 'locate' && object.bbox">{{ Math.round(object.bbox[2]) }} × {{ Math.round(object.bbox[3]) }} px</small>
+        <small v-else-if="object.polygons.length">{{ text('外轮廓', 'Contours') }} {{ object.polygons.length }} · {{ text('孔洞', 'Holes') }} {{ object.holes?.length ?? 0 }}</small>
+        <small v-if="method === 'sam' || previewScores[index] != null" class="annotation-muted">{{ formatScore(previewScores[index]) }}</small>
+      </div>
+      <p v-for="warning in previewWarnings" :key="warning" class="ann-assist-notice annotation-muted">{{ warning }}</p>
+      <div class="ann-row-actions">
+        <Button size="sm" variant="primary" :disabled="assistBusy" @click="emit('acceptPreview')"><Check :size="13" />{{ text('采纳到草稿', 'Accept into draft') }}</Button>
+        <Button size="sm" variant="ghost" @click="emit('cancelPreview')"><X :size="13" />{{ text('放弃', 'Discard') }}</Button>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -759,6 +819,55 @@ function goApplications(applicationId?: string) {
 .ann-assist-panel > section {
   min-width: 0;
   max-width: 100%;
+}
+.ann-assist-heading { margin: 0; min-width: 0; font-size: 14px; color: var(--am-text-strong); }
+.ann-assist-detail-header { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ann-assist-methods { display: grid; gap: 5px; }
+.ann-assist-method {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) max-content 12px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 1px 6px;
+  min-width: 0;
+  min-height: 49px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--am-radius-sm);
+  background: transparent;
+  color: var(--am-text-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ann-assist-method:hover { background: var(--am-hover-surface); border-color: var(--am-border); }
+.ann-assist-method__icon { grid-row: 1 / span 2; width: 30px; height: 30px; padding: 7px; border-radius: var(--am-radius-sm); background: var(--am-surface-muted); color: var(--am-text); }
+.ann-assist-method__label { display: contents; }
+.ann-assist-method__label strong { grid-area: 1 / 2; color: var(--am-text-strong); font-size: 13px; }
+.ann-assist-method__label small { grid-area: 2 / 2 / 3 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-assist-method__status { grid-area: 1 / 3; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+.ann-assist-method__status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.ann-assist-method__status.is-ready { color: var(--am-success-text); }
+.ann-assist-method > svg:last-child { grid-area: 1 / 4; }
+.ann-assist-notice { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.ann-assist-presets { min-width: 0; color: var(--am-text-muted); font-size: 12px; }
+.ann-assist-presets summary { cursor: pointer; }
+.ann-assist-presets[open] summary { margin-bottom: 5px; }
+.ann-assist-candidate { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 7px; overflow-wrap: anywhere; font-size: 12px; }
+.ann-assist-candidate strong { color: var(--am-text-strong); }
+.ann-assist-locate :deep(.ann-locate-field) { display: grid; gap: 4px; min-width: 0; }
+.ann-assist-locate :deep(.ann-locate-field > span) { font-size: 12px; color: var(--am-text-muted); }
+.ann-assist-locate :deep(.ann-assist-locate-unavailable) { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
+.ann-assist-locate :deep(input) {
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface);
+  color: var(--am-text);
+  font: inherit;
 }
 .ann-assist-interactive {
   border-top: 1px solid var(--am-border);
@@ -879,6 +988,7 @@ function goApplications(applicationId?: string) {
   border-radius: var(--am-radius-sm);
   background: color-mix(in srgb, var(--am-brand-primary) 8%, var(--am-surface));
 }
+.ann-assist-preview-card .ann-row-actions { flex-wrap: wrap; }
 .ann-prop-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 86px;

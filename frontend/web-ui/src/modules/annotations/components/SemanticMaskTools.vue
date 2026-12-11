@@ -275,7 +275,8 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
 
 <style scoped>
 .semantic-tools { display:flex; flex:1; flex-direction:column; min-height:240px; }
-.semantic-toolbar { padding-bottom:8px; }
+.semantic-tools { gap:8px; }
+.semantic-toolbar { flex-wrap:wrap; }
 .semantic-stage { display:flex; flex:1; gap:8px; min-height:0; }
 .semantic-rail { display:grid; align-self:start; justify-items:center; gap:2px; width:44px; padding:3px; box-sizing:border-box; border:1px solid var(--am-border); border-radius:var(--am-radius-md); background:var(--am-surface); }
 .semantic-toolbar input[type=range] { width:92px; padding:0; }
@@ -285,7 +286,7 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
 .semantic-target[aria-pressed=true] { border-color:var(--am-brand-primary); background:var(--am-brand-soft); }
 .semantic-target:disabled { opacity:.65; cursor:default; }
 .semantic-swatch { width:12px; height:12px; border:1px solid var(--am-border); border-radius:2px; }
-.semantic-viewport { position:relative; flex:1; min-height:240px; background:var(--am-page); overflow:hidden; touch-action:none; cursor:crosshair; }
+.semantic-viewport { position:relative; flex:1; min-width:0; min-height:0; border:1px solid var(--am-border); border-radius:var(--am-radius-md); background:var(--am-page); overflow:hidden; touch-action:none; cursor:crosshair; }
 .semantic-pan { cursor:grab; }
 .semantic-frame { position:absolute; left:50%; top:50%; pointer-events:none; }
 .semantic-frame img, .semantic-frame canvas { position:absolute; inset:0; width:100%; height:100%; }

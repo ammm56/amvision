@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { defineAsyncComponent, computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useResizeObserver } from '@vueuse/core'
 import {
   ArrowLeft,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -30,6 +32,7 @@ import InstanceSegmentationTools from '../components/InstanceSegmentationTools.v
 import AnnotationImage from '../components/AnnotationImage.vue'
 import EditorSampleQueue from '../components/EditorSampleQueue.vue'
 import EditorToolRail from '../components/EditorToolRail.vue'
+import AutoAnnotationResultPanel from '../components/AutoAnnotationResultPanel.vue'
 import EditorRightPanel from '../components/EditorRightPanel.vue'
 import AnnotationAssistPanel from '../components/AnnotationAssistPanel.vue'
 import EditorShortcutHelp from '../components/EditorShortcutHelp.vue'
@@ -63,15 +66,22 @@ const anomalyCanvas = ref<InstanceType<typeof AnomalyTools> | null>(null)
 const rightPanel = ref<InstanceType<typeof EditorRightPanel> | null>(null)
 const activeCanvas = computed(() => semanticCanvas.value ?? instanceCanvas.value ?? anomalyCanvas.value ?? canvas.value)
 
-const AutoAnnotationPanel = defineAsyncComponent(() => import('../components/AutoAnnotationPanel.vue'))
-const autoMode = computed(() => route.query.mode === 'auto' && showAssistTab.value)
+const AutoAnnotationPanel = defineAsyncComponent({
+  loader: () => import('../components/AutoAnnotationPanel.vue'),
+  loadingComponent: PageLoading,
+  delay: 0,
+})
+const canRunAnnotation = computed(() => session.hasScopes(['annotations:run']))
+const autoMode = computed(() => route.query.mode === 'auto' && showAssistTab.value && canRunAnnotation.value)
 const batchPreview = ref<autoApi.AutoAnnotationPreviewResponse | null>(null)
+const pendingBatchSample = ref<api.AnnotationSample | null>(null)
 const validPreviewItems = computed(() => {
   const result = batchPreview.value
   const items = new Map<string, autoApi.AutoAnnotationPreviewItem>()
   if (!result || (result.rules_revision != null && result.rules_revision !== job.value?.rules_revision)) return items
   const revisions = new Map(samples.value.map(item => [item.id, item.revision]))
-  if (sample.value) revisions.set(sample.value.id, sample.value.revision)
+  if (sample.value) revisions.set(sample.value.id, Math.max(revisions.get(sample.value.id) ?? 0, sample.value.revision))
+  if (pendingBatchSample.value) revisions.set(pendingBatchSample.value.id, pendingBatchSample.value.revision)
   for (const item of result.items) {
     const revision = revisions.get(item.sample_id)
     if (revision == null || item.draft_revision == null || revision === item.draft_revision) items.set(item.sample_id, item)
@@ -79,16 +89,50 @@ const validPreviewItems = computed(() => {
   return items
 })
 const previewItem = computed(() => autoMode.value && sample.value ? validPreviewItems.value.get(sample.value.id) : undefined)
+const selectedPrediction = ref('')
+const focusedPrediction = computed(() => {
+  if (job.value?.task_type !== 'obb' && job.value?.task_type !== 'pose') return undefined
+  const objects = previewItem.value?.objects
+  return objects?.find(obj => obj.id === selectedPrediction.value)?.id ?? objects?.[0]?.id
+})
+const filmstripImages = ref<HTMLElement | null>(null)
 const filmItems = computed(() => {
-  const items = new Map(samples.value.map(item => [item.id, { id:item.id, file_name:item.file_name }]))
+  const items = new Map<string, Pick<api.AnnotationSample, 'id' | 'file_name'> & { persisted?: api.AnnotationSample }>(
+    samples.value.map(item => [item.id, { id: item.id, file_name: item.file_name, persisted: item }]),
+  )
+  const current = pendingBatchSample.value ?? sample.value
+  if (current && (!items.has(current.id) || current.revision > (items.get(current.id)?.persisted?.revision ?? -1))) {
+    items.set(current.id, { id: current.id, file_name: current.file_name, persisted: current })
+  }
   for (const item of validPreviewItems.value.values()) {
     if (!items.has(item.sample_id)) items.set(item.sample_id, { id:item.sample_id, file_name:item.file_name })
   }
   return [...items.values()].map(item => {
     const candidate = validPreviewItems.value.get(item.id)
-    return { ...item, preview: candidate && { width: candidate.width, height: candidate.height, draft: { objects: candidate.objects } } }
+    return {
+      ...item,
+      previewError: candidate?.error,
+      sampled: !!candidate && !candidate.error,
+      written: item.persisted?.annotation_source === 'auto' && item.persisted.status === 'annotated',
+      preview: candidate && !candidate.error
+        ? { width: candidate.width, height: candidate.height, draft: { objects: candidate.objects } }
+        : item.persisted,
+    }
   })
 })
+
+function scrollCurrentThumbnailIntoView() {
+  const strip = filmstripImages.value
+  const current = strip?.querySelector('button[aria-pressed="true"]')
+  if (!strip || !current) return
+  const bounds = strip.getBoundingClientRect()
+  const thumbnail = current.getBoundingClientRect()
+  if (thumbnail.left < bounds.left) strip.scrollLeft += thumbnail.left - bounds.left
+  else if (thumbnail.right > bounds.right) strip.scrollLeft += thumbnail.right - bounds.right
+}
+
+watch([filmstripImages, () => sample.value?.id, () => filmItems.value.length], scrollCurrentThumbnailIntoView, { flush: 'post' })
+useResizeObserver(filmstripImages, scrollCurrentThumbnailIntoView)
 const selectedScope = computed(() => route.query.scope === 'selected' || route.query.selection !== undefined)
 const scopeKey = computed(() => JSON.stringify([job.value?.id, selectedScope.value, route.query.selection ?? route.query.ids]))
 const scopeIds = computed(() => {
@@ -102,26 +146,55 @@ async function showBatchPreview(result: autoApi.AutoAnnotationPreviewResponse | 
   batchPreview.value = result
   if (result?.items.length && !result.items.some(item => item.sample_id === sample.value?.id)) await openSampleRoute(result.items[0]!.sample_id)
 }
-async function reloadAfterBatch() {
-  batchPreview.value = null
-  if (dirty.value || saving.value || !job.value || !sample.value) return
-  const ticket = epoch
-  try {
-    const [current, latestJob] = await Promise.all([api.getSample(job.value.id, sample.value.id), api.getJob(job.value.id)])
-    if (ticket !== epoch || dirty.value || saving.value) return
-    if (current.revision !== sample.value?.revision) {
-      undoStack.value = []
-      redoStack.value = []
-      selected.value = null
-      selectedIds.value = []
-    }
-    job.value = latestJob
-    acknowledgeSample(current)
-    draft.value = clone(current.draft)
-    savedJson.value = JSON.stringify(current.draft)
-  } catch (cause) {
-    if (ticket === epoch) error.value = (cause as Error).message
+let readingBatch = false
+let queuedBatchRead = false
+let queuedJobRead = false
+async function refreshBatchSamples(refreshJob = false) {
+  if (!autoMode.value || !job.value || !sample.value) return
+  if (readingBatch) {
+    queuedBatchRead = true
+    queuedJobRead ||= refreshJob
+    return
   }
+  readingBatch = true
+  const ticket = epoch
+  const id = job.value.id
+  const currentId = sample.value.id
+  const status = queueFilter.value
+  const offset = queueOffset.value
+  const stillCurrent = () => ticket === epoch && autoMode.value
+    && status === queueFilter.value && offset === queueOffset.value
+  try {
+    const [page, latestJob] = await Promise.all([
+      api.listSamples(id, status, offset),
+      refreshJob ? api.getJob(id) : undefined,
+    ])
+    if (!stillCurrent()) return
+    const current = page.items.find(item => item.id === currentId) ?? await api.getSample(id, currentId)
+    if (!stillCurrent() || currentId !== sample.value?.id) return
+    const known = new Map(samples.value.map(item => [item.id, item]))
+    samples.value = page.items.map(item => {
+      const newer = known.get(item.id)
+      return newer && newer.revision > item.revision ? newer : item
+    })
+    total.value = page.total
+    if (latestJob && latestJob.revision >= job.value.revision) job.value = latestJob
+    if (current.revision > sample.value.revision) pendingBatchSample.value = current
+  } catch (cause) {
+    if (stillCurrent()) error.value = (cause as Error).message
+  } finally {
+    readingBatch = false
+    if (queuedBatchRead) {
+      const includeJob = queuedJobRead
+      queuedBatchRead = false
+      queuedJobRead = false
+      void refreshBatchSamples(includeJob)
+    }
+  }
+}
+function reloadAfterBatch() {
+  batchPreview.value = null
+  return refreshBatchSamples(true)
 }
 const editorMode = ref<'manual' | 'interactive'>('manual')
 const lastEditSource = ref<'manual' | 'interactive'>('manual')
@@ -129,10 +202,10 @@ const vertex = ref<InstanceVertex | null>(null)
 const selected = ref<string | null>(null)
 const selectedIds = ref<string[]>([])
 const hiddenIds = ref<string[]>([])
-const showAutoAnnotations = ref(true)
-const canvasHiddenIds = computed(() => autoMode.value && !showAutoAnnotations.value
+const showCanvasAnnotations = ref(true)
+const canvasHiddenIds = computed(() => !showCanvasAnnotations.value
   ? (draft.value?.objects ?? []).map(object => object.id) : hiddenIds.value)
-const canvasCandidates = computed(() => autoMode.value && !showAutoAnnotations.value ? [] : previewItem.value?.objects ?? previewObjects.value)
+const canvasCandidates = computed(() => !showCanvasAnnotations.value ? [] : previewItem.value?.objects ?? previewObjects.value)
 const lockedIds = ref<string[]>([])
 const showCrosshair = ref(false)
 const category = ref(0)
@@ -145,7 +218,6 @@ const showSkeleton = ref(true)
 const pointIndex = ref(0)
 const preferPointIndex = ref(false)
 
-const queueCollapsed = ref(false)
 const queueFilter = ref('')
 const queueOffset = ref(0)
 const switchingSample = ref(false)
@@ -206,13 +278,30 @@ const interactiveSupported = computed(
     !!job.value &&
     ['detection', 'segmentation'].includes(job.value.task_type),
 )
-const canRunAnnotation = computed(() => session.hasScopes(['annotations:run']))
 const canUseInteractive = computed(() => showAssistTab.value && (
   (interactiveSupported.value && session.hasScopes(['workflows:read'])) ||
   (canRunAnnotation.value && session.hasScopes(['models:read']))
 ))
 const currentMode = computed(() => autoMode.value ? 'auto' : canUseInteractive.value ? editorMode.value : 'manual')
+watch(autoMode, () => { showCanvasAnnotations.value = true })
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== savedJson.value)
+watch(() => [
+  pendingBatchSample.value, dirty.value, saving.value, conflict.value, localCopy.value,
+  canvas.value?.editing, instanceCanvas.value?.editing, switchingSample.value,
+], () => {
+  const next = pendingBatchSample.value
+  if (!next || next.id !== sample.value?.id || switchingSample.value || dirty.value || saving.value
+    || conflict.value || localCopy.value || canvas.value?.editing || instanceCanvas.value?.editing) return
+  pendingBatchSample.value = null
+  if (next.revision <= sample.value.revision) return
+  selected.value = null
+  selectedIds.value = []
+  undoStack.value = []
+  redoStack.value = []
+  acknowledgeSample(next)
+  draft.value = clone(next.draft)
+  savedJson.value = JSON.stringify(next.draft)
+}, { flush: 'post' })
 const currentObject = computed(() => draft.value?.objects.find(o => o.id === selected.value))
 const cacheKey = computed(
   () =>
@@ -290,6 +379,9 @@ function resetAssistState(exitMode = true) {
 }
 
 async function switchEditorMode(mode: 'manual' | 'interactive' | 'auto') {
+  if (readOnly.value ||
+      (mode === 'interactive' && !canUseInteractive.value) ||
+      (mode === 'auto' && (!showAssistTab.value || !canRunAnnotation.value))) return
   if (mode === 'auto' || autoMode.value) {
     if (!(await guardLeave())) return
     resetAssistState()
@@ -580,6 +672,7 @@ function acceptAssistPreview() {
   edit(next, 'interactive')
   selected.value = added[added.length - 1]?.id ?? selected.value
   resetAssistState(false)
+  rightPanel.value?.showObjects()
   feedback.success(text(`已将 ${added.length} 个交互预测对象写入画布`, `Added ${added.length} object(s) to canvas`))
 }
 
@@ -599,6 +692,7 @@ function toggleAssistMode() {
     feedback.warning(text('请先在右侧交互引擎页选择运行中的交互辅助应用', 'Select a running interactive assist app'))
     return
   }
+  resetAssistState(true)
   assistMode.value = 'point'
 }
 
@@ -656,6 +750,7 @@ async function handleQuickPredict(deploymentInstanceId: string) {
 }
 
 async function load() {
+  pendingBatchSample.value = null
   resetAssistState(true)
   propagateError.value = ''
   propagateResult.value = null
@@ -1416,10 +1511,6 @@ function key(event: KeyboardEvent) {
     cancelAssistPreview()
     return
   }
-  if (event.key === '[') {
-    queueCollapsed.value = !queueCollapsed.value
-    return
-  }
   if (event.key === 'ArrowLeft') {
     event.preventDefault()
     void navigate(-1)
@@ -1485,27 +1576,29 @@ const currentCategoryObj = computed(() =>
   <section class="annotation-page annotation-editor" @keydown="key" @keyup="keyUp">
     <header class="ann-editor-topbar">
       <div class="ann-editor-topbar__left">
-        <Button size="sm" variant="secondary" @click="router.push('/annotations/' + job?.id)">
+        <Button class="ann-editor-back" size="sm" variant="secondary" @click="router.push(job ? '/annotations/' + encodeURIComponent(job.id) : '/annotations')">
           <ArrowLeft :size="15" />
-          {{ text('返回作业', 'Back to job') }}
+          {{ text('返回', 'Back') }}
         </Button>
-        <strong class="ann-editor-title">{{ job?.name }}</strong>
-        <span v-if="job" class="ann-type-pill">{{ typeName(job.task_type) }}</span>
-        <span class="ann-status-pill" :class="statusIndicator.tone" role="status">
+        <strong class="ann-editor-title" :title="job?.name">{{ job?.name }}</strong>
+        <span v-if="job" class="ann-type-pill" :title="typeName(job.task_type)">
+          <span>{{ typeName(job.task_type) }}</span>
+        </span>
+        <span class="ann-status-pill" :class="statusIndicator.tone" :title="statusIndicator.label" role="status">
           <i class="ann-dot" />
-          {{ statusIndicator.label }}
+          <span>{{ statusIndicator.label }}</span>
         </span>
       </div>
 
       <div class="ann-editor-topbar__mode">
         <SegmentedButtonGroup
-          v-if="showAssistTab && !readOnly"
-          :model-value="autoMode ? 'auto' : editorMode"
+          v-if="job && !readOnly"
+          :model-value="currentMode"
           :label="text('标注模式切换', 'Annotation mode')"
           :options="[
             { value: 'manual', label: text('手动标注', 'Manual') },
-            { value: 'interactive', label: text('交互式标注', 'Interactive') },
-            ...(session.hasScopes(['annotations:run']) ? [{ value: 'auto', label: text('自动标注','Automatic') }] : []),
+            { value: 'interactive', label: text('交互式标注', 'Interactive'), disabled: !canUseInteractive },
+            { value: 'auto', label: text('自动标注', 'Automatic'), disabled: !showAssistTab || !canRunAnnotation },
           ]"
           @update:model-value="switchEditorMode($event as 'manual' | 'interactive' | 'auto')"
         />
@@ -1517,6 +1610,7 @@ const currentCategoryObj = computed(() =>
           <Button
             size="sm"
             variant="secondary"
+            icon-only
             :disabled="!undoStack.length || saving || semanticBusy"
             :aria-label="text('撤销', 'Undo')"
             :title="text('撤销 (Ctrl+Z)', 'Undo')"
@@ -1527,6 +1621,7 @@ const currentCategoryObj = computed(() =>
           <Button
             size="sm"
             variant="secondary"
+            icon-only
             :disabled="!redoStack.length || saving || semanticBusy"
             :aria-label="text('重做', 'Redo')"
             :title="text('重做 (Ctrl+Shift+Z)', 'Redo')"
@@ -1561,18 +1656,18 @@ const currentCategoryObj = computed(() =>
     <div
       v-if="job && sample && draft"
       class="ann-editor-workspace"
-      :class="{ 'is-queue-collapsed': queueCollapsed && !autoMode, 'is-auto': autoMode }"
+      :class="{ 'is-auto': autoMode }"
     >
-      <AutoAnnotationPanel v-if="autoMode" :key="scopeKey" :job="job" :selected-samples="scopeIds" :selected-only="selectedScope"
-        :can-run="session.hasScopes(['annotations:run'])" :can-write="!readOnly" @preview="showBatchPreview" @changed="reloadAfterBatch" />
+      <div v-if="autoMode" class="ann-auto-settings">
+        <AutoAnnotationPanel :key="scopeKey" :job="job" :selected-samples="scopeIds" :selected-only="selectedScope"
+          :can-run="canRunAnnotation" :can-write="!readOnly" @preview="showBatchPreview" @changed="reloadAfterBatch" @writes="refreshBatchSamples()" />
+      </div>
       <EditorSampleQueue v-else
         :job="job"
         :samples="samples"
         :current-sample-id="sample.id"
         :total="total"
-        :collapsed="queueCollapsed"
         :status-filter="queueFilter"
-        @update:collapsed="queueCollapsed = $event"
         @update:status-filter="queueFilter = $event"
         @select-sample="openQueueSample"
       />
@@ -1583,7 +1678,7 @@ const currentCategoryObj = computed(() =>
       >
         <div
           v-if="!['segmentation', 'semantic-segmentation', 'anomaly'].includes(job.task_type)"
-          class="ann-context-bar"
+          class="ann-context-bar ann-editor-context"
         >
           <strong>
             {{
@@ -1601,6 +1696,7 @@ const currentCategoryObj = computed(() =>
             <span class="annotation-muted">{{ text('类别', 'Class') }}</span>
             <Select
               v-model="category"
+              class="ann-editor-class"
               floating
               :disabled="readOnly"
               :aria-label="text('绘制类别', 'Drawing class')"
@@ -1632,16 +1728,39 @@ const currentCategoryObj = computed(() =>
         </div>
 
         <div class="ann-canvas-caption">
-          <strong :title="sample.file_name">{{ sample.file_name }}</strong>
-          <span>{{ sample.width }} × {{ sample.height }}</span>
-          <Button v-if="job.task_type === 'semantic-segmentation'" size="sm" variant="ghost" icon-only
-            :aria-label="semanticCanvas?.maskVisible ? text('隐藏掩膜', 'Hide mask') : text('显示掩膜', 'Show mask')" :aria-pressed="semanticCanvas?.maskVisible ?? true" @click="semanticCanvas?.toggleMaskVisibility()">
-            <component :is="semanticCanvas?.maskVisible ? Eye : EyeOff" :size="15" />
-          </Button>
-          <template v-if="autoMode">
-            <Button v-if="job.task_type !== 'semantic-segmentation'" size="sm" icon-only variant="ghost" :title="text('显示标注','Show annotations')" :aria-label="text('显示标注','Show annotations')" :aria-pressed="showAutoAnnotations" @click="showAutoAnnotations = !showAutoAnnotations"><component :is="showAutoAnnotations ? Eye : EyeOff" :size="15" /></Button>
-            <Button icon-only size="sm" variant="ghost" :aria-label="text('适应视图','Fit view')" :title="text('适应视图','Fit view')" @click="activeCanvas?.fit()"><Maximize :size="15" /></Button>
-          </template>
+          <div class="ann-canvas-caption__file">
+            <strong :title="sample.file_name">{{ sample.file_name }}</strong>
+            <span>{{ sample.width }} × {{ sample.height }}</span>
+          </div>
+          <div class="ann-canvas-caption__actions">
+            <template v-if="!autoMode">
+              <Button size="sm" variant="secondary" icon-only
+                :title="text('缩小', 'Zoom out')" :aria-label="text('缩小', 'Zoom out')" @click="activeCanvas?.zoomOut()">
+                <ZoomOut :size="14" />
+              </Button>
+              <span class="ann-zoom-readout">{{ Math.round(scale * 100) }}%</span>
+              <Button size="sm" variant="secondary" icon-only
+                :title="text('放大', 'Zoom in')" :aria-label="text('放大', 'Zoom in')" @click="activeCanvas?.zoomIn()">
+                <ZoomIn :size="14" />
+              </Button>
+            </template>
+            <Button v-if="job.task_type === 'semantic-segmentation'" size="sm" variant="secondary" icon-only
+              :aria-label="text('显示掩膜', 'Show mask')" :aria-pressed="semanticCanvas?.maskVisible ?? true" @click="semanticCanvas?.toggleMaskVisibility()">
+              <component :is="semanticCanvas?.maskVisible ? Eye : EyeOff" :size="15" />
+            </Button>
+            <Button v-else size="sm" icon-only variant="secondary"
+              :title="text('显示标注', 'Show annotations')" :aria-label="text('显示标注', 'Show annotations')"
+              :aria-pressed="showCanvasAnnotations" @click="showCanvasAnnotations = !showCanvasAnnotations">
+              <component :is="showCanvasAnnotations ? Eye : EyeOff" :size="15" />
+            </Button>
+            <Button icon-only size="sm" variant="secondary" :aria-label="text('适应视图', 'Fit view')" :title="text('适应视图', 'Fit view')" @click="activeCanvas?.fit()">
+              <Maximize :size="15" />
+            </Button>
+            <Button v-if="!autoMode" class="ann-zoom-original" size="sm" variant="secondary"
+              :title="text('原始尺寸', 'Original size')" @click="activeCanvas?.zoom100()">
+              1:1
+            </Button>
+          </div>
         </div>
         <div class="ann-canvas-stage">
           <EditorToolRail
@@ -1700,6 +1819,7 @@ const currentCategoryObj = computed(() =>
               @scale="scale = $event"
               @toggle-crosshair="showCrosshair = !showCrosshair"
               @duplicate-selected="duplicateSelected()"
+              @delete-selected="remove()"
             />
             <InstanceSegmentationTools v-model:vertex="vertex"
               v-else-if="job.task_type === 'segmentation'"
@@ -1736,6 +1856,7 @@ const currentCategoryObj = computed(() =>
               :oriented="job.task_type === 'obb'"
               :point-names="job.task_type === 'pose' ? job.rules.keypoint_names : undefined"
               :skeleton="job.rules.skeleton"
+              :focused-preview-id="focusedPrediction"
               :point-index="pointIndex"
               :prefer-point-index="preferPointIndex"
               :hidden-ids="canvasHiddenIds"
@@ -1762,14 +1883,20 @@ const currentCategoryObj = computed(() =>
         </div>
 
         <div v-if="autoMode" class="ann-filmstrip">
-          <Button size="sm" variant="ghost" :disabled="!canGoPrev" :aria-label="text('上一张','Previous')" @click="navigate(-1)"><ChevronLeft :size="15" /></Button>
-          <div class="ann-filmstrip__images">
+          <Button icon-only size="sm" variant="ghost" :disabled="!canGoPrev" :aria-label="text('上一张','Previous')" @click="navigate(-1)"><ChevronLeft :size="15" /></Button>
+          <div ref="filmstripImages" class="ann-filmstrip__images">
             <button v-for="item in filmItems" :key="item.id"
               type="button" :title="item.file_name" :aria-label="item.file_name" :aria-pressed="item.id === sample.id" @click="openQueueSample(item.id)">
-              <AnnotationImage :job="job.id" :sample="item.id" :alt="item.file_name" :preview="item.preview" :categories="enabledCategories" :classification="job.task_type === 'classification'" /><span v-if="item.preview" class="ann-preview-mark" :title="text('已预览','Previewed')">✓</span>
+              <span class="ann-filmstrip__thumbnail">
+                <AnnotationImage :job="job.id" :sample="item.id" :alt="item.file_name" :preview="item.preview" :categories="enabledCategories" :classification="job.task_type === 'classification'" />
+              </span>
+              <span class="ann-filmstrip__filename">{{ item.file_name }}</span>
+              <span v-if="item.previewError" class="ann-preview-mark is-error" :title="item.previewError">!</span>
+              <span v-else-if="item.sampled" class="ann-preview-mark" :title="text('已预览','Previewed')">✓</span>
+              <span v-else-if="item.written" class="ann-preview-mark is-written" :title="text('已写入','Written')"><CheckCheck :size="12" /></span>
             </button>
           </div>
-          <Button size="sm" variant="ghost" :disabled="!canGoNext" :aria-label="text('下一张','Next')" @click="navigate(1)"><ChevronRight :size="15" /></Button>
+          <Button icon-only size="sm" variant="ghost" :disabled="!canGoNext" :aria-label="text('下一张','Next')" @click="navigate(1)"><ChevronRight :size="15" /></Button>
         </div>
         <footer v-else class="ann-editor-bottombar">
           <div class="ann-editor-bottombar__nav ann-row-actions">
@@ -1783,24 +1910,6 @@ const currentCategoryObj = computed(() =>
             <Button size="sm" variant="secondary" :disabled="!canGoNext" @click="navigate(1)">
               {{ text('下一张', 'Next') }}
               <ChevronRight :size="14" />
-            </Button>
-          </div>
-
-          <div class="ann-editor-bottombar__viewport ann-row-actions">
-            <Button size="sm" variant="secondary" icon-only :aria-label="text('缩小', 'Zoom out')" @click="activeCanvas?.zoomOut()">
-              <ZoomOut :size="14" />
-            </Button>
-            <span class="ann-zoom-readout">{{ Math.round(scale * 100) }}%</span>
-            <Button size="sm" variant="secondary" icon-only :aria-label="text('放大', 'Zoom in')" @click="activeCanvas?.zoomIn()">
-              <ZoomIn :size="14" />
-            </Button>
-            <span class="ann-ctx-sep" aria-hidden="true" />
-            <Button size="sm" variant="secondary" :aria-label="text('适应窗口', 'Fit image')" @click="activeCanvas?.fit()">
-              <Maximize :size="14" />
-              {{ text('适应窗口', 'Fit') }}
-            </Button>
-            <Button size="sm" variant="secondary" @click="activeCanvas?.zoom100?.()">
-              1:1
             </Button>
           </div>
 
@@ -1845,21 +1954,9 @@ const currentCategoryObj = computed(() =>
         </footer>
       </section>
 
-      <aside v-if="previewItem" class="annotation-panel ann-predictions">
-        <strong>{{ text('抽样结果','Preview results') }} · {{ previewItem.objects.length }}</strong>
-        <p v-if="previewItem.error" role="alert">{{ previewItem.error }}</p>
-        <div v-for="(obj,i) in previewItem.objects" :key="obj.id">
-          {{ enabledCategories.find(c=>c.id===obj.category_id)?.name }} <span v-if="previewItem.scores[i] != null">{{ Math.round(previewItem.scores[i]! * 100) }}%</span>
-          <template v-if="obj.polygons?.length">
-            <details v-for="(ring, index) in [...obj.polygons, ...(obj.holes ?? [])]" :key="index">
-              <summary>{{ index < obj.polygons.length ? text('外轮廓','Contour') : text('孔洞','Hole') }} · {{ ring.length / 2 }} {{ text('点','points') }}</summary>
-              <div v-for="n in Math.floor(ring.length / 2)" :key="n">P{{ String(n).padStart(2, '0') }}　{{ ring[2*n-2] }}, {{ ring[2*n-1] }}</div>
-            </details>
-          </template>
-          <small v-else-if="obj.bbox">{{ text('左上角','Origin') }} ({{ obj.bbox[0] }}, {{ obj.bbox[1] }}) · {{ obj.bbox[2] }} × {{ obj.bbox[3] }} px</small>
-        </div>
-        <span>{{ text('未写入','Not written') }}</span>
-      </aside>
+      <AutoAnnotationResultPanel v-if="previewItem" :key="sample.id" :item="previewItem" :categories="job.rules.categories" :task="job.task_type"
+        :point-names="job.rules.keypoint_names" :has-skeleton="!!job.rules.skeleton.length"
+        v-model:selection="selectedPrediction" v-model:show-skeleton="showSkeleton" />
       <EditorRightPanel v-else ref="rightPanel" v-model:vertex="vertex"
         :job="job"
         :sample="sample"
@@ -1894,18 +1991,6 @@ const currentCategoryObj = computed(() =>
         @set-visibility="setVisibility"
       >
         <template #assist>
-          <section v-if="job.task_type === 'detection' && session.hasScopes(['workflows:read','annotations:run'])" class="ann-locate">
-            <strong>{{ text('文本定位','Text localization') }}</strong>
-            <Select v-model="locateRuntime" floating :label="text('本地工作流应用','Local workflow')" :options="locateSources.map(i => ({ value:i.workflow_runtime_id,label:i.name }))" />
-            <label>{{ text('提示词','Prompt') }}<input v-model="locateText" placeholder="hex nut" /></label>
-            <Select v-model="category" floating :aria-label="text('映射类别','Target class')" :options="enabledCategories.map(c => ({value:c.id,label:c.name}))" />
-            <Button size="sm" :disabled="!locateReady || assistBusy || readOnly" @click="locate">{{ text('运行定位','Locate') }}</Button>
-            <template v-if="candidateKind === 'locate' && previewObjects.length">
-              <span>{{ text('候选框','Candidates') }} {{ previewObjects.length }}</span>
-              <div v-for="(obj, i) in previewObjects" :key="obj.id">{{ obj.bbox?.join(' · ') }} px <span v-if="previewScores[i] != null">{{ Math.round(previewScores[i]! * 100) }}%</span></div>
-              <div class="ann-row-actions"><Button size="sm" variant="primary" @click="acceptAssistPreview">{{ text('采纳到草稿','Accept into draft') }}</Button><Button size="sm" @click="cancelAssistPreview">{{ text('放弃','Discard') }}</Button></div>
-            </template>
-          </section>
           <AnnotationAssistPanel
             :job="job"
             :sample="sample"
@@ -1913,6 +1998,9 @@ const currentCategoryObj = computed(() =>
             :quick-sources="quickSources"
             :quick-busy="quickBusy"
             :interactive-supported="interactiveSupported"
+            :locate-supported="job.task_type === 'detection' && session.hasScopes(['workflows:read', 'annotations:run'])"
+            :locate-ready="Boolean(locateSource?.ready)"
+            :candidate-kind="candidateKind"
             :interactive-presets="interactivePresets"
             :importing-preset-id="importingPresetId"
             :assist-sources="assistSources"
@@ -1943,10 +2031,35 @@ const currentCategoryObj = computed(() =>
             @clear-prompts="cancelAssistPreview()"
             @accept-preview="acceptAssistPreview()"
             @cancel-preview="cancelAssistPreview()"
+            @change-method="resetAssistState(true)"
             @import-preset="handleImportPreset"
             @refresh-propagation-sources="refreshPropagationSources()"
             @propagate-keyframe="handlePropagateKeyframe($event)"
-          />
+          >
+            <template #locate>
+              <div class="ann-locate-field">
+                <span>{{ text('运行实例', 'Runtime') }}</span>
+                <Select
+                  v-model="locateRuntime" floating :aria-label="text('文本定位运行实例', 'Text localization runtime')"
+                  :placeholder="text('选择运行实例', 'Choose a runtime')" :disabled="assistBusy"
+                  :options="locateSources.map(source => ({ value: source.workflow_runtime_id, label: source.ready ? source.name : `${source.name} (${text('未启动', 'Stopped')})` }))"
+                />
+              </div>
+              <div v-if="!locateSources.some(source => source.ready)" class="ann-assist-locate-unavailable">
+                <small class="annotation-muted">{{ text('暂无就绪的文本定位应用。', 'No text localization app is ready.') }}</small>
+                <Button size="sm" variant="ghost" @click="refreshLocateSources()">{{ text('刷新状态', 'Refresh status') }}</Button>
+              </div>
+              <label class="ann-locate-field"><span>{{ text('提示词', 'Prompt') }}</span><input v-model="locateText" type="text" placeholder="hex nut" /></label>
+              <div class="ann-locate-field">
+                <span>{{ text('映射到作业类别', 'Map to job class') }}</span>
+                <Select v-model="category" floating :aria-label="text('映射类别', 'Target class')" :options="enabledCategories.map(item => ({ value: item.id, label: item.name }))" />
+              </div>
+              <Button size="sm" :loading="assistBusy" :disabled="!locateReady || readOnly" @click="locate">
+                {{ assistBusy ? text('定位中…', 'Locating…') : candidateKind === 'locate' && previewObjects.length ? text('重新定位', 'Locate again') : text('运行定位', 'Locate') }}
+              </Button>
+              <p v-if="assistError" class="annotation-muted ann-locate-error" role="status">{{ assistError }}</p>
+            </template>
+          </AnnotationAssistPanel>
         </template>
       </EditorRightPanel>
     </div>
@@ -1999,66 +2112,132 @@ const currentCategoryObj = computed(() =>
 
 <style scoped>
 .annotation-editor {
+  container: annotation-editor / inline-size;
   height: 100%;
   min-height: 0;
   gap: 10px;
-  overflow: hidden;
 }
 .ann-editor-topbar {
   display: grid;
-  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+  grid-template-areas: 'identity modes actions';
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  flex: none;
   gap: 8px 12px;
-  padding: 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-md);
+  background: var(--am-surface);
 }
 .ann-editor-topbar__left,
 .ann-editor-topbar__right {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
+.ann-editor-topbar__left { grid-area: identity; }
+.ann-editor-topbar__right { grid-area: actions; justify-self: end; }
+.ann-editor-topbar__mode { grid-area: modes; display: flex; justify-self: center; }
+.ann-editor-topbar__left > .ann-editor-back,
+.ann-editor-topbar__right > * { flex: none; }
+.ann-editor-back { white-space: nowrap; }
+.ann-editor-topbar__mode :deep(.ui-segment) { min-height: 32px; }
+.ann-editor-topbar__left > .ann-type-pill,
+.ann-editor-topbar__left > .ann-status-pill {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-inline-size: 32%;
+}
+.ann-editor-topbar__left > .ann-type-pill > span,
+.ann-editor-topbar__left > .ann-status-pill > span,
 .ann-editor-title {
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--am-text-strong);
-  max-width: min(220px, 20vw);
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.ann-editor-title {
+  flex-shrink: 2;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--am-text-strong);
+}
+.ann-editor-context {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ann-editor-class {
+  min-width: 90px;
+  max-width: min(180px, 100%);
 }
 .ann-canvas-caption {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px; border: 1px solid var(--am-border); border-radius: var(--am-radius-md); background: var(--am-surface);
+  min-width: 0;
+  gap: 8px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-md);
+  background: var(--am-surface);
   font-size: 12px;
 }
-.ann-canvas-caption strong { margin-right:auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ann-canvas-caption span { flex-shrink: 0; color: var(--am-text-muted); font-variant-numeric: tabular-nums; }
+.ann-canvas-caption__file,
+.ann-canvas-caption__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ann-canvas-caption__actions { flex: none; gap: 4px; margin-inline-start: auto; }
+.ann-canvas-caption__file strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ann-canvas-caption__file span { flex: none; color: var(--am-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ann-zoom-readout {
+  min-width: 44px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.ann-zoom-original { padding-inline: 7px; white-space: nowrap; }
 .ann-editor-workspace {
+  --ann-editor-left: clamp(148px, 16cqi, 220px);
+  --ann-editor-right: clamp(205px, 23cqi, 288px);
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 288px;
+  grid-template-columns: var(--ann-editor-left) minmax(0, 1fr) var(--ann-editor-right);
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
 }
-.ann-editor-workspace.is-queue-collapsed {
-  grid-template-columns: 42px minmax(0, 1fr) 288px;
+.ann-editor-workspace > * { min-width: 0; min-height: 0; }
+.ann-editor-workspace.is-auto {
+  --ann-editor-left: clamp(216px, 25cqi, 350px);
+  --ann-editor-right: clamp(184px, 20cqi, 275px);
+}
+.ann-auto-settings {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .ann-editor-center {
+  container: annotation-center / inline-size;
   display: grid;
-  grid-template-rows: auto auto minmax(120px, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 8px;
   min-height: 0;
   min-width: 0;
 }
 .ann-editor-center.is-semantic {
-  grid-template-rows: auto minmax(120px, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .ann-ctx-sep {
   width: 1px;
@@ -2076,10 +2255,16 @@ const currentCategoryObj = computed(() =>
   min-width: 0;
   min-height: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
   overflow: hidden;
   background: var(--am-page);
+}
+.is-semantic .ann-canvas-host {
+  border: 0;
+  background: transparent;
+  overflow: visible;
 }
 .ann-editor-bottombar {
   display: flex;
@@ -2092,17 +2277,15 @@ const currentCategoryObj = computed(() =>
   border-radius: var(--am-radius-md);
   background: var(--am-surface);
   font-size: 12px;
-  overflow-x: auto;
 }
 .ann-editor-bottombar__nav,
-.ann-editor-bottombar__viewport,
 .ann-editor-bottombar__meta {
   display: inline-flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 4px;
   white-space: nowrap;
-  flex: 0 0 auto;
+  max-width: 100%;
 }
 .ann-editor-bottombar :deep(.ui-button--sm:not(.ui-button--icon-only)) {
   padding-inline: 7px;
@@ -2116,20 +2299,6 @@ const currentCategoryObj = computed(() =>
   color: var(--am-text-muted);
   font-variant-numeric: tabular-nums;
 }
-.ann-zoom-readout {
-  min-width: 44px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface-soft);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
 .ann-neg-toggle {
   display: inline-flex;
   align-items: center;
@@ -2142,48 +2311,87 @@ const currentCategoryObj = computed(() =>
   opacity: 0.6;
 }
 
-@media (max-width: 1440px) {
-  .ann-editor-workspace {
-    grid-template-columns: 200px minmax(0, 1fr) 268px;
-  }
-  .ann-editor-workspace.is-queue-collapsed {
-    grid-template-columns: 42px minmax(0, 1fr) 268px;
+@container annotation-editor (width < 960px) {
+  .ann-editor-topbar__mode :deep(.ui-segment) { padding-inline: 10px; }
+  .ann-editor-topbar__right,
+  .ann-editor-topbar__left { gap: 5px; }
+}
+@container annotation-editor (width < 720px) {
+  .ann-editor-topbar {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: 'identity actions' 'modes modes';
   }
 }
 
-@media (max-width: 1080px) {
-  .ann-editor-workspace {
-    grid-template-columns: 184px minmax(0, 1fr) 248px;
+@container annotation-center (width < 510px) {
+  .ann-editor-bottombar > * {
+    flex: 0 1 auto;
   }
-  .ann-editor-workspace.is-queue-collapsed {
-    grid-template-columns: 42px minmax(0, 1fr) 248px;
-  }
+  .ann-editor-bottombar :deep(.ui-button--sm:not(.ui-button--icon-only)) { padding-inline: 4px; }
+  .ann-canvas-caption__actions :deep(.ui-button--icon-only) { width: 28px; }
+  .ann-zoom-readout { min-width: 38px; }
 }
 
-@media (max-width: 820px) {
-  .ann-editor-workspace,
-  .ann-editor-workspace.is-queue-collapsed {
-    grid-template-columns: minmax(0, 1fr) 248px;
+@container annotation-center (width < 310px) {
+  .ann-canvas-caption { flex-wrap: wrap; }
+}
+
+@container annotation-editor (width < 630px) {
+  .ann-editor-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-auto-rows: auto;
+    overflow-y: auto;
   }
-  .ann-editor-workspace > :first-child {
+  .ann-editor-workspace > :first-child { max-height: 220px; }
+  .ann-editor-center { min-height: 440px; }
+}
+
+@container annotation-editor (width < 440px) {
+  .ann-editor-topbar__left .ann-type-pill {
     display: none;
+  }
+  .ann-editor-topbar__mode :deep(.ui-segment) { padding-inline: 5px; }
+}
+
+@container annotation-editor (width < 340px) {
+  .ann-editor-topbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'identity' 'modes' 'actions';
   }
 }
 </style>
 
 <style scoped>
-.ann-editor-topbar__right { justify-self:end; }
-.ann-editor-workspace.is-auto { grid-template-columns:clamp(260px,24vw,350px) minmax(0,1fr) clamp(190px,18vw,275px); }
-.ann-filmstrip { display:flex; gap:6px; align-items:center; padding:6px; background:var(--am-surface); border:1px solid var(--am-border); border-radius:var(--am-radius-md); }
-.ann-filmstrip__images { flex:1; min-width:0; display:flex; gap:6px; overflow-x:auto; }
+.ann-filmstrip {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 6px;
+  background: var(--am-surface);
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-md);
+}
+.ann-filmstrip__images {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ann-filmstrip__images::-webkit-scrollbar { display: none; }
 .ann-preview-mark { position:absolute; bottom:2px; right:2px; padding:0 3px; border-radius:3px; background:var(--am-brand-primary); color:var(--am-surface); font-size:11px; }
-.ann-filmstrip__images button { position:relative; flex:0 0 76px; height:50px; overflow:hidden; padding:2px; border:1px solid var(--am-border); border-radius:4px; background:var(--am-page); }
+.ann-filmstrip__images button { position:relative; flex:0 0 80px; display:grid; grid-template-rows:42px 17px; min-width:0; overflow:hidden; padding:2px; color:var(--am-text); border:1px solid var(--am-border); border-radius:4px; background:var(--am-surface); }
+.ann-filmstrip__thumbnail { display:block; min-width:0; min-height:0; background:var(--am-page); }
+.ann-filmstrip__filename { padding-inline:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:inherit; font-size:12px; }
+.ann-preview-mark.is-error { background:var(--am-danger-text); }
+.ann-preview-mark.is-written { display:inline-flex; align-items:center; top:4px; bottom:auto; }
 .ann-filmstrip__images button[aria-pressed=true] { border-color:var(--am-brand-primary); }
 .ann-filmstrip__images :deep(.annotation-thumbnail) { width:100%; height:100%; }
 .ann-filmstrip__images :deep(img) { width:100%;height:100%;object-fit:contain; }
-.ann-predictions { display:grid;align-content:start;gap:12px;font-size:13px;overflow:auto; }
-.ann-predictions small {display:block;}
 </style>
 <style scoped>
-.ann-locate { display:grid;gap:8px;min-width:0;font-size:13px; }.ann-locate label { display:grid;gap:4px; }
+.ann-locate-error { margin: 0; overflow-wrap: anywhere; }
 </style>
