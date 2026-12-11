@@ -4,6 +4,7 @@ from contextlib import ExitStack
 from io import BytesIO
 from zipfile import ZipFile
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -15,6 +16,9 @@ from backend.service.api.rest.v1.routes.auto_annotations import (
     router as auto_annotations_router,
 )
 from backend.service.application.auto_annotation_deployments import normalize_candidates
+from backend.service.application.auto_annotation_workflows import (
+    WorkflowAutoAnnotationGatewayDispatcher,
+)
 from backend.service.application.deployments.deployment_instance_service import (
     DeploymentInstanceCreateRequest,
     SqlAlchemyDeploymentInstanceService,
@@ -77,7 +81,8 @@ def test_classification_candidate_has_mapped_category_and_no_geometry():
     )
 
 
-def test_trial_batch_and_candidate_authorization(tmp_path):
+@pytest.mark.parametrize("runtime_mode", ["async", "sync"])
+def test_trial_batch_and_candidate_authorization(tmp_path, runtime_mode):
     """真实标注队列逐图执行，批量引用试跑，并保护未授权项目和草稿。"""
     factory, storage, queue = create_test_runtime(
         tmp_path, database_name="auto-tests.db"
@@ -105,24 +110,25 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         assert (
             request_id and process_config.runtime_target.model_version_id == version_id
         )
-        calls.append(request.input_uri)
+        return {"execution_result": predict_image(request.input_uri)}
+
+    def predict_image(image_key):
+        calls.append(image_key)
         if cancel_on:
             cancelled = client.post(cancel_on.pop() + "/cancel", headers=runner)
             assert cancelled.status_code == 200, cancelled.text
-        with Image.open(storage.resolve(request.input_uri)) as image:
+        with Image.open(storage.resolve(image_key)) as image:
             width, height = image.size
         return {
-            "execution_result": {
-                "image_width": width,
-                "image_height": height,
-                "detections": [
-                    {
-                        "bbox_xyxy": [0, 0, width, height],
-                        "class_id": 99 if request.input_uri in invalid else 0,
-                        "score": 0.9,
-                    }
-                ],
-            }
+            "image_width": width,
+            "image_height": height,
+            "detections": [
+                {
+                    "bbox_xyxy": [0, 0, width, height],
+                    "class_id": 99 if image_key in invalid else 0,
+                    "score": 0.9,
+                }
+            ],
         }
 
     def work():
@@ -207,17 +213,30 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         with factory.create_session() as session:
             state = session.get(
                 DeploymentRuntimeStateRecord,
-                (deployment.deployment_instance_id, "async"),
+                (deployment.deployment_instance_id, runtime_mode),
             )
             state.desired_state = state.observed_state = "running"
             session.commit()
-        gateway = AsyncInferenceGatewayDispatcher(
-            queue_backend=queue,
-            execution_handler=execute,
-            service_id="auto-annotations-test",
-            deployment_instance_id=deployment.deployment_instance_id,
-        )
-        gateway.dataset_storage = storage
+        if runtime_mode == "sync":
+            class PublishedGateway:
+                def infer(self, request):
+                    assert request.runtime_mode == "sync" and not request.auto_start_process
+                    assert request.deployment_instance_id == deployment.deployment_instance_id
+                    return predict_image(request.image_payload["object_key"])
+
+            app.state.workflow_auto_annotation_service_id = "annotation-service-owner"
+            gateway = WorkflowAutoAnnotationGatewayDispatcher(
+                queue_backend=queue, dataset_storage=storage, runtime_service=None,
+                service_id="annotation-service-owner", published_gateway=PublishedGateway(),
+            )
+        else:
+            gateway = AsyncInferenceGatewayDispatcher(
+                queue_backend=queue,
+                execution_handler=execute,
+                service_id="auto-annotations-test",
+                deployment_instance_id=deployment.deployment_instance_id,
+            )
+            gateway.dataset_storage = storage
         gateway.start()
         resources.callback(gateway.stop)
         assert (

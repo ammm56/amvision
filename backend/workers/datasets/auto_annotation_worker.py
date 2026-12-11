@@ -1,4 +1,4 @@
-"""自动标注 worker，异步网关只承担模型执行。"""
+"""自动标注 worker，按部署通道或 Workflow 契约逐图执行并写入。"""
 
 from hashlib import file_digest
 from time import monotonic, sleep
@@ -36,10 +36,10 @@ class AutoAnnotationWorker:
     """以图像边界保存结果，恢复时继续未持久化的范围。"""
 
     def __init__(self, jobs, executor, workflow_executor=None):
-        """复用工作区任务服务与异步部署/Workflow 网关客户端。"""
+        """复用异步部署客户端及主服务持有的同步部署、Workflow 网关。"""
         self.jobs = jobs
         self.executor = executor
-        self.workflow_executor = workflow_executor
+        self.service_gateway = workflow_executor
         self.service = AutoAnnotationService(jobs.factory, jobs.storage)
 
     def run(self, task, fence, tick):
@@ -59,6 +59,14 @@ class AutoAnnotationWorker:
                 row.sample_id
                 for row in repo.results(run_id, states=("queued", "running"))
             ]
+            # 旧 Worker 可能已持久化候选，但尚未将其写入样本。
+            uncommitted = [
+                row.sample_id for row in repo.results(run_id, states=("succeeded",))
+                if row.candidates and row.applied_revision is None and not row.error_code
+            ]
+        for sample_id in uncommitted:
+            tick()
+            self._checkpoint(task, fence, sample_id, completed, total, "running", write_sample=True)
         for sample_id in pending:
             tick()
             with annotation_transaction(self.jobs.factory) as domain:
@@ -113,18 +121,8 @@ class AutoAnnotationWorker:
                 row.candidates = cands
 
             completed += 1
-            self._checkpoint(task, fence, sample_id, completed, total, "running", store)
-        with annotation_transaction(self.jobs.factory) as domain:
-            succeeded_ids = [
-                row.sample_id
-                for row in AutoAnnotationRepository(domain.session).results(
-                    run_id, states=("succeeded",)
-                )
-                if row.applied_revision is None and not row.error_code
-            ]
-        for sid in succeeded_ids:
-            tick()
-            self.service.auto_apply_sample(job_id, run_id, sid, task.created_by)
+            self._checkpoint(task, fence, sample_id, completed, total, "running", store,
+                             write_sample=not error and bool(candidates))
         with annotation_transaction(self.jobs.factory) as domain:
             counts = AutoAnnotationRepository(domain.session).counts(run_id)
         if not counts.get("succeeded"):
@@ -160,18 +158,12 @@ class AutoAnnotationWorker:
                     task, fence, sample["id"], completed, total, "running", attempt
                 )
                 try:
-                    if self.workflow_executor is None:
-                        raise ServiceError(
-                            "缺少 Workflow 自动标注调用客户端",
-                            code="workflow_auto_annotation_unavailable",
-                            status_code=503,
-                        )
                     text_payload_types = {
                         str(item["binding_id"]): str(item.get("payload_type_id") or "")
                         for item in (config["source"].get("text_inputs") or [])
                         if isinstance(item, dict) and item.get("binding_id")
                     }
-                    outputs = self.workflow_executor.execute_workflow(
+                    outputs = self.service_gateway.execute_workflow(
                         workflow_runtime_id=runtime.workflow_runtime_id,
                         project_id=job["project_id"],
                         input_bindings={
@@ -201,18 +193,23 @@ class AutoAnnotationWorker:
                     outputs, run_id=run_id, sample=sample, config=config, job=job
                 )
 
-            process = self.service.deployments.verify(job, config["source"])
+            source, process = self.service.deployments.verified_runtime(job, config["source"])
             self._checkpoint(
                 task, fence, sample["id"], completed, total, "running", attempt
             )
             try:
-                raw = self.service.deployments.predict(
-                    self.executor,
-                    process,
-                    task_type=job["task_type"],
-                    config=config,
-                    image_key=sample["image_key"],
-                )
+                if source["async_ready"]:
+                    raw = self.service.deployments.predict(
+                        self.executor, process, task_type=job["task_type"],
+                        config=config, image_key=sample["image_key"],
+                    )
+                else:
+                    raw = self.service_gateway.predict_sync_deployment(
+                        owner_id=config.get("annotation_gateway_owner_id") or config["owner_id"],
+                        deployment_id=source["deployment_instance_id"],
+                        task_type=job["task_type"], image_key=sample["image_key"],
+                        score_threshold=config["score_threshold"],
+                    )
             except ServiceError as error:
                 if error.code != "deployment_inference_busy" or not remaining:
                     raise
@@ -224,7 +221,7 @@ class AutoAnnotationWorker:
                 raw, run_id=run_id, sample=sample, config=config, job=job
             )
 
-    def _checkpoint(self, task, fence, sample_id, completed, total, stage, mutate=None):
+    def _checkpoint(self, task, fence, sample_id, completed, total, stage, mutate=None, *, write_sample=False):
         """通过 Task 进度事务拒绝已取消或过期 worker 追加检查点。"""
 
         def persist(unit):
@@ -232,8 +229,12 @@ class AutoAnnotationWorker:
             domain = AnnotationRepository(unit.session)
             run = repo.run(task.task_spec["job_id"], task.task_spec["config"]["run_id"])
             check_run_actor(unit.session, run, domain.job(run.job_id)["project_id"])
-            if mutate:
-                mutate(repo.result(run, sample_id))
+            if mutate or write_sample:
+                row = repo.result(run, sample_id)
+                if mutate:
+                    mutate(row)
+                if write_sample:
+                    self.service.apply_sample_result(domain, repo, run, row, task.created_by)
 
         self.jobs.tasks.record_task_progress(
             RecordTaskProgressRequest(

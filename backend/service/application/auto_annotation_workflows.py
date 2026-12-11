@@ -187,7 +187,7 @@ class WorkflowAutoAnnotationExecutor(Protocol):
 
 
 class WorkflowAutoAnnotationGatewayDispatcher:
-    """运行在 backend-service 内，消费 worker 发来的 Workflow 自动标注执行请求。"""
+    """在拥有运行时连接的主服务中执行 Workflow 或同步部署的逐图请求。"""
 
     def __init__(
         self,
@@ -196,12 +196,14 @@ class WorkflowAutoAnnotationGatewayDispatcher:
         dataset_storage: LocalDatasetStorage,
         runtime_service: object,
         service_id: str,
+        published_gateway=None,
         poll_interval_seconds: float = 0.05,
         shutdown_timeout_seconds: float = 5.0,
     ) -> None:
         self.queue_backend = queue_backend
         self.dataset_storage = dataset_storage
         self.runtime_service = runtime_service
+        self.published_gateway = published_gateway
         self.service_id = str(service_id).strip()
         self.queue_name = f"{WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX}-{self.service_id}"
         self.poll_interval_seconds = poll_interval_seconds
@@ -290,6 +292,25 @@ class WorkflowAutoAnnotationGatewayDispatcher:
             self.queue_backend.complete(message, metadata={"status": "error"})
 
     def _dispatch_payload(self, payload: dict[str, object]) -> dict[str, object]:
+        if payload.get("source_kind") == "deployment":
+            from backend.service.application.auto_annotation_deployments import (
+                predict_published_sample,
+            )
+
+            if self.published_gateway is None:
+                raise ServiceError(
+                    "同步模型推理网关尚未初始化",
+                    code="published_inference_gateway_unavailable",
+                    status_code=503,
+                )
+            return predict_published_sample(
+                self.published_gateway,
+                task_type=str(payload["task_type"]),
+                deployment_id=str(payload["deployment_instance_id"]),
+                image_key=str(payload["image_key"]),
+                score_threshold=float(payload["score_threshold"]),
+                runtime_mode="sync",
+            )
         project_id = str(payload["project_id"])
         workflow_runtime_id = str(payload["workflow_runtime_id"])
         image_input_binding = str(payload["image_input_binding"])
@@ -356,13 +377,20 @@ class WorkflowAutoAnnotationGatewayDispatcher:
 
 @dataclass
 class QueueBackedWorkflowAutoAnnotationClient:
-    """运行在 dataset workspace worker 内，通过队列请求主服务调用已启动的 Workflow 应用。"""
+    """通过已有标注队列请求主服务调用已启动的 Workflow 应用或同步模型。"""
 
     queue_backend: QueueBackend
     dataset_storage: LocalDatasetStorage
     request_timeout_seconds: float = 300.0
     response_poll_interval_seconds: float = 0.05
     client_id: str = "workflow-auto-annotation-client"
+
+    def predict_sync_deployment(self, *, owner_id, deployment_id, task_type, image_key, score_threshold):
+        """只发送图片存储键，由持有主 LocalBuffer 的服务完成同步推理。"""
+        return self._request(owner_id, {
+            "source_kind": "deployment", "deployment_instance_id": deployment_id,
+            "task_type": task_type, "image_key": image_key, "score_threshold": score_threshold,
+        })
 
     def execute_workflow(
         self,
@@ -382,6 +410,16 @@ class QueueBackedWorkflowAutoAnnotationClient:
     ) -> dict[str, object]:
         """发送单图执行请求并等待主服务响应。"""
         _ = output_binding
+        return self._request(owner_id, {
+            "workflow_runtime_id": workflow_runtime_id, "project_id": project_id,
+            "input_bindings": input_bindings, "image_input_binding": image_input_binding,
+            "image_key": image_key, "image_width": image_width, "image_height": image_height,
+            "expected_app_version_id": expected_app_version_id,
+            "expected_runtime_generation": expected_runtime_generation, "created_by": created_by,
+        })
+
+    def _request(self, owner_id: str, payload: dict[str, object]) -> dict[str, object]:
+        """逐图收发标注队列消息；超时结果未知，交给任务记录，避免重复推理。"""
         request_id = f"wf-auto-{uuid4().hex}"
         response_queue_name = (
             f"{WORKFLOW_AUTO_ANNOTATION_RESPONSE_QUEUE_PREFIX}-{uuid4().hex[:12]}"
@@ -389,18 +427,9 @@ class QueueBackedWorkflowAutoAnnotationClient:
         self.queue_backend.enqueue(
             queue_name=f"{WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX}-{owner_id}",
             payload={
+                **payload,
                 "request_id": request_id,
                 "response_queue_name": response_queue_name,
-                "workflow_runtime_id": workflow_runtime_id,
-                "project_id": project_id,
-                "input_bindings": input_bindings,
-                "image_input_binding": image_input_binding,
-                "image_key": image_key,
-                "image_width": image_width,
-                "image_height": image_height,
-                "expected_app_version_id": expected_app_version_id,
-                "expected_runtime_generation": expected_runtime_generation,
-                "created_by": created_by,
             },
         )
         deadline = monotonic() + self.request_timeout_seconds
@@ -422,8 +451,8 @@ class QueueBackedWorkflowAutoAnnotationClient:
             status_code = int(err.get("status_code") or 500)
             raise ServiceError(message, code=code, status_code=status_code)
         raise ServiceError(
-            "Workflow 自动标注调用超时",
-            code="workflow_auto_annotation_timeout",
+            "同步部署自动标注调用超时" if payload.get("source_kind") == "deployment" else "Workflow 自动标注调用超时",
+            code="deployment_auto_annotation_timeout" if payload.get("source_kind") == "deployment" else "workflow_auto_annotation_timeout",
             status_code=504,
         )
 

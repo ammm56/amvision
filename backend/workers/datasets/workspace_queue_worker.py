@@ -80,13 +80,13 @@ class DatasetWorkspaceQueueWorker:
                         dataset_storage=self.service.storage,
                         client_id=self.worker_id,
                     )
-                    workflow_executor = QueueBackedWorkflowAutoAnnotationClient(
+                    service_gateway = QueueBackedWorkflowAutoAnnotationClient(
                         queue_backend=self.queue.queue_backend,
                         dataset_storage=self.service.storage,
                         client_id=self.worker_id,
                     )
                     AutoAnnotationWorker(
-                        self.service, executor, workflow_executor=workflow_executor
+                        self.service, executor, service_gateway
                     ).run(task, fence, tick)
                 else:
                     from backend.workers.datasets.annotation_operations import AnnotationOperations

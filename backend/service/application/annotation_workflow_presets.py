@@ -71,7 +71,7 @@ ANNOTATION_WORKFLOW_PRESETS: tuple[AnnotationWorkflowPresetSpec, ...] = (
         name="LocateAnything 文本提示目标定位",
         description="单图/批量自动标注预设：基于零样本文本定位输出候选边界框。",
         mode="auto",
-        task_types=("detection", "segmentation"),
+        task_types=("detection",),
         template_file="annotation_locateanything_text_locate.template.json",
         application_file="annotation_locateanything_text_locate.application.json",
     ),

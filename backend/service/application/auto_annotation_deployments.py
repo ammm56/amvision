@@ -12,6 +12,9 @@ from backend.service.application.annotations_rle import uncompress_rle
 from backend.service.application.deployments.deployment_instance_service import (
     SqlAlchemyDeploymentInstanceService,
 )
+from backend.service.application.deployments.published_inference_gateway import (
+    PublishedInferenceRequest,
+)
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceConflictError,
@@ -145,13 +148,18 @@ class AutoAnnotationDeployments:
             ),
         }, process
 
-    def verify(self, job, source):
-        """拒绝已修改版本，并确保部署的同步或异步推理通道处于运行状态。"""
+    def verified_runtime(self, job, source):
+        """同时取得已校验的部署配置和当前通道状态，供每张图片派发时选择。"""
         current, process = self.resolve(job, source["deployment_instance_id"])
         if current["revision"] != source["revision"]:
             raise ResourceConflictError("模型部署版本或运行配置已变化")
         if not current["ready"]:
             raise ResourceConflictError("模型部署已停止或不可用，请先启动同步或异步推理通道")
+        return current, process
+
+    def verify(self, job, source):
+        """拒绝已修改版本或已停止的部署。"""
+        _, process = self.verified_runtime(job, source)
         return process
 
     @staticmethod
@@ -281,6 +289,23 @@ def _extract_keypoints(
             vis = 2 if (conf_val is None or conf_val >= 0.5) else 1
             points.append((cx, cy, vis))
     return points
+
+
+def predict_published_sample(gateway, *, task_type, deployment_id, image_key, score_threshold, runtime_mode):
+    """单图预览与批量任务共用已启动部署、受管图片输入和各任务的推理参数。"""
+    request = PublishedInferenceRequest(
+        task_type=task_type,
+        deployment_instance_id=deployment_id,
+        image_payload={"transport_kind": "storage", "object_key": image_key},
+        score_threshold=score_threshold,
+        top_k=1 if task_type == "classification" else None,
+        mask_threshold=0.5 if task_type == "segmentation" else None,
+        keypoint_confidence_threshold=0.0 if task_type == "pose" else None,
+        runtime_mode=runtime_mode,
+        auto_start_process=False,
+        save_result_image=False,
+    )
+    return published_result_to_raw(gateway.infer(request))
 
 
 def published_result_to_raw(result) -> dict[str, object]:

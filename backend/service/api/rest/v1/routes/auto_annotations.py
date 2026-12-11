@@ -172,8 +172,6 @@ def start(
     workflow_owner_id = (
         getattr(request.app.state, "workflow_auto_annotation_service_id", None)
         or getattr(request.app.state, "async_inference_service_id", None)
-        if body.source_kind == "workflow-app"
-        else None
     )
     with ProjectMutationAdmissionService(factory).operation(
         project_id=job["project_id"],
@@ -188,7 +186,7 @@ def start(
             grant(principal),
             workflow_owner_id=workflow_owner_id,
         )
-    if body.source_kind == "deployment":
+    if body.source_kind == "deployment" and result["source"].get("async_ready"):
         _ensure_deployment_gateway_dispatcher(
             request,
             job["task_type"],
@@ -265,7 +263,7 @@ def retry(
             principal_scopes=principal.scopes,
         )
     source_meta = result.get("source") if isinstance(result, dict) else None
-    if isinstance(source_meta, dict) and source_meta.get("kind") == "deployment":
+    if isinstance(source_meta, dict) and source_meta.get("kind") == "deployment" and source_meta.get("async_ready"):
         _ensure_deployment_gateway_dispatcher(
             request,
             job["task_type"],

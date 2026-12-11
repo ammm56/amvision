@@ -20,7 +20,7 @@ from backend.service.application.auth.permissions import scope_granted
 from backend.service.application.auto_annotation_deployments import (
     AutoAnnotationDeployments,
     normalize_candidates,
-    published_result_to_raw,
+    predict_published_sample,
 )
 from backend.service.application.auto_annotation_workflows import (
     AutoAnnotationWorkflows,
@@ -28,9 +28,6 @@ from backend.service.application.auto_annotation_workflows import (
     _materialize_workflow_outputs,
     encode_workflow_text_input_binding,
     normalize_workflow_candidates,
-)
-from backend.service.application.deployments.published_inference_gateway import (
-    PublishedInferenceRequest,
 )
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -318,6 +315,7 @@ class AutoAnnotationService:
             "score_threshold": 0.3 if score_threshold is None else float(score_threshold),
             "write_strategy": write_strategy,
             "owner_id": owner_id,
+            "annotation_gateway_owner_id": workflow_owner_id or owner_id,
             "grant": grant,
         }
         config_digest = digest(
@@ -488,24 +486,14 @@ class AutoAnnotationService:
                 if source.get("sync_ready")
                 else ("async" if source.get("async_ready") else "sync")
             )
-            req = PublishedInferenceRequest(
+            raw = predict_published_sample(
+                published_gateway,
                 task_type=job["task_type"],
-                deployment_instance_id=str(source["deployment_instance_id"]),
-                image_payload={
-                    "transport_kind": "storage",
-                    "object_key": sample["image_key"],
-                },
+                deployment_id=source["deployment_instance_id"],
+                image_key=sample["image_key"],
                 score_threshold=float(config["score_threshold"]),
-                top_k=1 if job["task_type"] == "classification" else None,
-                mask_threshold=0.5 if job["task_type"] == "segmentation" else None,
-                keypoint_confidence_threshold=(
-                    0.0 if job["task_type"] == "pose" else None
-                ),
-                auto_start_process=False,
                 runtime_mode=chosen_runtime_mode,
-                save_result_image=False,
             )
-            raw = published_result_to_raw(published_gateway.infer(req))
             candidates = normalize_candidates(
                 raw, run_id="sync", sample=sample, config=config, job=job
             )
@@ -840,96 +828,103 @@ class AutoAnnotationService:
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
             run = repo.run(job_id, run_id)
-            job = domain.job(job_id)
-            sample = domain.sample(job_id, sample_id)
-            item = repo.result(run, sample_id)
-            candidates = list(item.candidates or [])
-            if not candidates:
-                return {"status": "empty", "applied": 0}
+            return self.apply_sample_result(domain, repo, run, repo.result(run, sample_id), actor)
 
-            write_strategy = (run.config or {}).get("write_strategy", "unannotated_only")
-            try:
-                self._check_job(job, run)
-                if sample["status"] == "skipped":
-                    raise ResourceConflictError("样本已标记跳过")
-                if write_strategy == "unannotated_only" and sample["status"] != "unannotated":
-                    raise ResourceConflictError("样本已有人工标注（仅未标注策略不覆盖）")
-                if not self.current_sample(sample, item):
-                    raise ResourceConflictError("样本修订在推理期间发生变化")
-                new_objects = [
-                    AnnotationObject.model_validate(c["object"]) for c in candidates
-                ]
-                if job["task_type"] == "classification":
-                    new_objects = new_objects[:1]
-                next_draft = Draft(
-                    objects=new_objects,
-                    disposition="normal",
-                    reason="",
-                    is_anomalous=None,
-                )
-                validate_draft(
-                    next_draft,
-                    job["task_type"],
-                    Rules.model_validate(job["rules"]),
-                    sample["width"],
-                    sample["height"],
-                )
-            except (ResourceConflictError, InvalidRequestError) as exc:
-                item.error_code = "auto_write_skipped"
-                item.error = f"跳过直接写入（{exc.message}）"[:1024]
-                return {"status": "conflict", "applied": 0}
+    def apply_sample_result(self, domain: AnnotationRepository, repo: AutoAnnotationRepository,
+                            run: Run, item: Result, actor: str) -> dict:
+        """在调用方事务内校验固定修订、写入样本并登记可撤回记录。"""
+        if item.applied_revision is not None:
+            return {"status": "already_applied", "applied": 0}
+        job_id, run_id, sample_id = run.job_id, run.id, item.sample_id
+        job = domain.job(job_id)
+        sample = domain.sample(job_id, sample_id)
+        candidates = list(item.candidates or [])
+        if not candidates:
+            return {"status": "empty", "applied": 0}
 
-            before_revision = int(sample["revision"])
-            before_draft = deepcopy(sample["draft"])
-            before_status = str(sample["status"])
-            next_status = resolve_sample_status(next_draft, job["task_type"])
-            next_source = "auto" if next_status == "annotated" else "none"
-            candidate_ids = [str(c["id"]) for c in candidates]
-            object_ids = [obj.id for obj in new_objects]
+        write_strategy = (run.config or {}).get("write_strategy", "unannotated_only")
+        try:
+            self._check_job(job, run)
+            if sample["status"] == "skipped":
+                raise ResourceConflictError("样本已标记跳过")
+            if write_strategy == "unannotated_only" and sample["status"] != "unannotated":
+                raise ResourceConflictError("样本已有人工标注（仅未标注策略不覆盖）")
+            if not self.current_sample(sample, item):
+                raise ResourceConflictError("样本修订在推理期间发生变化")
+            new_objects = [
+                AnnotationObject.model_validate(c["object"]) for c in candidates
+            ]
+            if job["task_type"] == "classification":
+                new_objects = new_objects[:1]
+            next_draft = Draft(
+                objects=new_objects,
+                disposition="normal",
+                reason="",
+                is_anomalous=None,
+            )
+            validate_draft(
+                next_draft,
+                job["task_type"],
+                Rules.model_validate(job["rules"]),
+                sample["width"],
+                sample["height"],
+            )
+        except (ResourceConflictError, InvalidRequestError) as exc:
+            item.error_code = "auto_write_skipped"
+            item.error = f"跳过直接写入（{exc.message}）"[:1024]
+            return {"status": "conflict", "applied": 0}
 
-            domain.cas_job(job_id, job["revision"])
-            domain.update_sample(
-                job_id,
-                sample_id,
-                before_revision,
-                draft=next_draft.model_dump(mode="json"),
-                status=next_status,
-                annotation_source=next_source,
+        before_revision = int(sample["revision"])
+        before_draft = deepcopy(sample["draft"])
+        before_status = str(sample["status"])
+        next_status = resolve_sample_status(next_draft, job["task_type"])
+        next_source = "auto" if next_status == "annotated" else "none"
+        candidate_ids = [str(c["id"]) for c in candidates]
+        object_ids = [obj.id for obj in new_objects]
+
+        domain.cas_job(job_id, job["revision"])
+        domain.update_sample(
+            job_id,
+            sample_id,
+            before_revision,
+            draft=next_draft.model_dump(mode="json"),
+            status=next_status,
+            annotation_source=next_source,
+        )
+        after_revision = before_revision + 1
+        item.applied_revision = after_revision
+        item.candidates = [{**c, "state": "accepted"} for c in candidates]
+        app_id = uuid4().hex
+        repo.session.add(
+            Application(
+                id=app_id,
+                job_id=job_id,
+                run_id=run_id,
+                sample_id=sample_id,
+                mode="auto_write",
+                candidate_ids=candidate_ids,
+                object_ids=object_ids,
+                before_revision=before_revision,
+                after_revision=after_revision,
+                before_draft=before_draft,
+                before_status=before_status,
+                reverted_by_application_id=None,
+                actor=actor,
+                created_at=now(),
             )
-            after_revision = before_revision + 1
-            item.applied_revision = after_revision
-            item.candidates = [{**c, "state": "accepted"} for c in candidates]
-            app_id = uuid4().hex
-            repo.session.add(
-                Application(
-                    id=app_id,
-                    job_id=job_id,
-                    run_id=run_id,
-                    sample_id=sample_id,
-                    mode="auto_write",
-                    candidate_ids=candidate_ids,
-                    object_ids=object_ids,
-                    before_revision=before_revision,
-                    after_revision=after_revision,
-                    before_draft=before_draft,
-                    before_status=before_status,
-                    reverted_by_application_id=None,
-                    actor=actor,
-                    created_at=now(),
-                )
-            )
-            domain.event(
-                job_id,
-                "auto_annotation.auto_written",
-                actor,
-                {
-                    "run_id": run_id,
-                    "sample_id": sample_id,
-                    "application_id": app_id,
-                    "object_count": len(object_ids),
-                },
-            )
-            return {"status": "applied", "applied": len(object_ids)}
+        )
+        domain.event(
+            job_id,
+            "auto_annotation.auto_written",
+            actor,
+            {
+                "run_id": run_id,
+                "sample_id": sample_id,
+                "application_id": app_id,
+                "object_count": len(object_ids),
+            },
+        )
+        return {"status": "applied", "applied": len(object_ids)}
 
     def undo_run(
         self, job_id: str, run_id: str, body: AutoAnnotationUndoRun, actor: str

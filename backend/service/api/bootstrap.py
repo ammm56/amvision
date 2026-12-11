@@ -835,6 +835,7 @@ class BackendServiceBootstrap(
                 queue_backend=queue_backend,
                 dataset_storage=dataset_storage,
                 runtime_service=trigger_workflow_runtime_service,
+                published_gateway=published_inference_gateway,
                 service_id=async_inference_service_id,
             )
         )
