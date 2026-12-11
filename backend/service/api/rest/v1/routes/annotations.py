@@ -620,7 +620,7 @@ def get_sample(job_id: str, sample_id: str, principal: Reader, factory: Factory)
 
 @router.get("/jobs/{job_id}/samples/{sample_id}/image")
 def sample_image(
-    job_id: str, sample_id: str, principal: Reader, factory: Factory, storage: Storage
+    job_id: str, sample_id: str, principal: Reader, factory: Factory, storage: Storage, thumbnail: bool = False
 ):
     """从独立快照读取原图，使用鉴权 Blob 请求。"""
     checked_job(factory, principal, job_id)
@@ -629,6 +629,9 @@ def sample_image(
     path = storage.resolve(sample["image_key"])
     if not path.is_file():
         raise ResourceNotFoundError("样本图片不可用")
+    if thumbnail:
+        return Response(render_image(path, storage.settings.max_annotation_image_pixels, thumbnail=True),
+                        media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
     return FileResponse(
         path,
         headers={

@@ -272,8 +272,8 @@ export const listSamples = (
 export const getSample = (job: string, sample: string) =>
   apiRequest<AnnotationSample>(samplePath(job, sample))
 
-export const getImage = (job: string, sample: string, signal?: AbortSignal) =>
-  apiRequest<Blob>(`${samplePath(job, sample)}/image`, { responseType: 'blob', signal })
+export const getImage = (job: string, sample: string, signal?: AbortSignal, thumbnail = false) =>
+  apiRequest<Blob>(`${samplePath(job, sample)}/image`, { responseType: 'blob', signal, query: { thumbnail } })
 
 export const getSemanticMask = (job: string, sample: string, digest: string, signal?: AbortSignal) =>
   apiRequest<Blob>(`${samplePath(job, sample)}/semantic-mask`, {

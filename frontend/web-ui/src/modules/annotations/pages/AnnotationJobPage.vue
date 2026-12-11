@@ -34,13 +34,13 @@ import TabList from '@/shared/ui/navigation/TabList.vue'
 import { apiRequest } from '@/shared/api/http-client'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import * as api from '../services/annotation.service'
+import AutoAnnotationPanel from '../components/AutoAnnotationPanel.vue'
 import { lastSample } from '../services/last-sample'
 import AnnotationImage from '../components/AnnotationImage.vue'
 import AnnotationQualityDrawer from '../components/AnnotationQualityDrawer.vue'
 import AnnotationRulesPanel from '../components/AnnotationRulesPanel.vue'
 import AnnotationVersionsPanel from '../components/AnnotationVersionsPanel.vue'
 import AppendSamplesDrawer from '../components/AppendSamplesDrawer.vue'
-import AutoAnnotationPanel from '../components/AutoAnnotationPanel.vue'
 import ConvertToSemanticDialog from '../components/ConvertToSemanticDialog.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import '../annotations.css'
@@ -70,8 +70,11 @@ const offset = ref(0)
 const limit = ref(40)
 const total = ref(0)
 const activeTask = ref('')
+const taskResult = ref<'succeeded'|'failed'|'cancelled'|''>('')
+let pollGeneration = 0
 const progress = ref<number | null>(null)
 const openingEditor = ref(false)
+const retryingPreparation = ref(false)
 
 function resolveTab(raw: unknown): JobTab {
   if (raw === 'auto' || raw === 'versions') return raw
@@ -100,6 +103,7 @@ const deleteOpen = ref(false)
 const batchConfirmAction = ref<'skip' | 'clear' | null>(null)
 
 const selectedSamples = ref<string[]>([])
+const maxSelectedSamples = 1000 // 与批量跳过和批量清空请求的样本上限一致。
 
 const writable = computed(() => session.hasScopes(['annotations:write']))
 const manageable = computed(() => session.hasScopes(['annotations:manage']))
@@ -154,6 +158,10 @@ let epoch = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
+function workbenchKey(id: string) {
+  return 'annotations.workbench.' + JSON.stringify([session.currentUser?.principal_id, id])
+}
+
 async function load() {
   const ticket = ++epoch
   error.value = ''
@@ -165,7 +173,7 @@ async function load() {
     if (value.preparation && ['queued', 'running', 'paused'].includes(value.preparation.state) && !activeTask.value) {
       void poll(value.preparation.task_id)
     }
-    if (tab.value === 'samples') {
+    if (tab.value === 'samples' && value.state === 'available') {
       const page = await api.listSamples(value.id, filter.value, offset.value, {
         q: appliedSampleQuery.value,
         sort: sampleSort.value,
@@ -173,9 +181,16 @@ async function load() {
         annotation_source: sourceFilter.value || undefined,
       })
       if (ticket === epoch) {
+        if (offset.value && offset.value >= page.total) {
+          offset.value = Math.max(0, Math.ceil(page.total / limit.value) - 1) * limit.value
+          return
+        }
         samples.value = page.items
         total.value = page.total
       }
+    } else if (value.state !== 'available') {
+      samples.value = []
+      total.value = 0
     }
     if (tab.value === 'versions') versionsRefresh.value++
   } catch (e) {
@@ -187,43 +202,93 @@ async function load() {
 
 async function poll(task: string) {
   clearTimeout(timer)
+  const generation = ++pollGeneration
+  const owner = jobId.value
   activeTask.value = task
+  taskResult.value = ''
   try {
     const operation = await apiRequest<{ state: string; error: string | null; progress: { percent?: number } }>(
       `${api.jobPath(jobId.value)}/operations/${encodeURIComponent(task)}`,
     )
+    if (owner !== jobId.value || generation !== pollGeneration) return
     progress.value = operation.progress?.percent ?? null
     if (['succeeded', 'failed', 'timed_out', 'cancelled'].includes(operation.state)) {
       activeTask.value = ''
       await load()
-      if (operation.error) error.value = operation.error
-      else feedback.success(text('后台操作已完成', 'Operation completed'))
+      if (owner !== jobId.value || generation !== pollGeneration) return
+      taskResult.value = operation.state === 'cancelled' ? 'cancelled' : operation.state === 'succeeded' ? 'succeeded' : 'failed'
+      if (taskResult.value === 'failed') error.value = operation.error || text('任务失败','Task failed')
       return
     }
     timer = setTimeout(() => void poll(task), 1000)
   } catch (e) {
+    if (owner !== jobId.value || generation !== pollGeneration) return
     activeTask.value = ''
     error.value = (e as Error).message
   }
 }
 
-watch([jobId, tab, filter, sourceFilter, appliedSampleQuery, sampleSort, offset, limit], () => void load(), { immediate: true })
-watch([saveDialogOpen, restoreTarget, description], () => {
-  dialogRequestId = crypto.randomUUID()
-})
-watch([filter, sourceFilter, appliedSampleQuery, sampleSort, jobId], () => {
+watch([filter, sourceFilter, appliedSampleQuery, sampleSort], () => {
   offset.value = 0
   selectedSamples.value = []
-})
+}, { flush: 'sync' })
 watch(sampleQuery, () => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     appliedSampleQuery.value = sampleQuery.value.trim()
   }, 240)
+}, { flush: 'sync' })
+
+watch([jobId, () => session.currentUser?.principal_id], ([id]) => {
+  ++pollGeneration
+  clearTimeout(timer)
+  job.value = null
+  samples.value = []
+  total.value = 0
+  activeTask.value = ''
+  taskResult.value = ''
+  progress.value = null
+  retryingPreparation.value = false
+  rulesDrawerOpen.value = false
+  appendOpen.value = false
+  saveDialogOpen.value = false
+  qualityOpen.value = false
+  convertSemanticOpen.value = false
+  restoreTarget.value = null
+  renameOpen.value = false
+  deleteOpen.value = false
+  batchConfirmAction.value = null
+  selectedSamples.value = []
+  let saved: Record<string, unknown> = {}
+  try { saved = JSON.parse(sessionStorage.getItem(workbenchKey(id)) || '{}') || {} } catch { /* Storage is optional. */ }
+  filter.value = ['annotated', 'unannotated', 'skipped'].includes(String(saved.filter)) ? String(saved.filter) : ''
+  sourceFilter.value = ['manual', 'interactive', 'auto'].includes(String(saved.source)) ? String(saved.source) : ''
+  sampleQuery.value = appliedSampleQuery.value = typeof saved.query === 'string' ? saved.query : ''
+  clearTimeout(searchTimer)
+  sampleSort.value = (sortOptions.value.find(option => option.value === saved.sort)?.value ?? 'ordinal_asc') as typeof sampleSort.value
+  viewMode.value = saved.view === 'list' ? 'list' : 'grid'
+  limit.value = [20, 40, 80].includes(Number(saved.limit)) ? Number(saved.limit) : 40
+  offset.value = Number.isSafeInteger(saved.offset) ? Math.max(0, Number(saved.offset)) : 0
+}, { immediate: true })
+
+watch([jobId, () => session.currentUser?.principal_id, tab, filter, sourceFilter, appliedSampleQuery, sampleSort, offset, limit], () => void load(), { immediate: true })
+watch([filter, sourceFilter, appliedSampleQuery, sampleSort, viewMode, offset, limit], () => {
+  try {
+    sessionStorage.setItem(workbenchKey(jobId.value), JSON.stringify({
+      filter: filter.value, source: sourceFilter.value, query: appliedSampleQuery.value,
+      sort: sampleSort.value, view: viewMode.value, offset: offset.value, limit: limit.value,
+    }))
+  } catch { /* Storage is optional. */ }
+})
+watch([saveDialogOpen, restoreTarget, description], () => {
+  dialogRequestId = crypto.randomUUID()
 })
 
-if (typeof route.query.task === 'string') void poll(route.query.task)
+watch([jobId, () => route.query.task], ([, task]) => {
+  if (typeof task === 'string' && task !== activeTask.value) void poll(task)
+}, { immediate: true })
 onBeforeUnmount(() => {
+  pollGeneration++
   epoch++
   clearTimeout(timer)
   clearTimeout(searchTimer)
@@ -244,7 +309,7 @@ function switchTab(nextTab: string) {
 function selectPageSamples() {
   const next = new Set(selectedSamples.value)
   for (const s of samples.value) {
-    if (next.size >= 100) break
+    if (next.size >= maxSelectedSamples) break
     next.add(s.id)
   }
   selectedSamples.value = [...next]
@@ -294,7 +359,11 @@ function openSampleEditor(sampleId: string) {
 }
 
 function sourceSummary(current: api.AnnotationJob & { source: { source_job_name?: string } }) {
-  if (current.source.kind === 'image_batch') return text('本地图片 / 视频抽帧', 'Uploaded / Extracted')
+  if (current.source.kind === 'image_batch') {
+    return current.source.video_file_name
+      ? `${text('视频抽帧', 'Extracted video')} · ${current.source.video_file_name}`
+      : text('本地图片 / 视频抽帧', 'Uploaded / Extracted')
+  }
   if (current.source.kind === 'instance_segmentation_conversion') {
     return current.source.source_job_name
       ? `${text('实例分割转换', 'Instance -> semantic')} · ${current.source.source_job_name}`
@@ -302,6 +371,16 @@ function sourceSummary(current: api.AnnotationJob & { source: { source_job_name?
   }
   const name = current.source.dataset_id || text('数据集', 'Dataset')
   return current.source.version_number ? `${name} v${current.source.version_number}` : name
+}
+
+function sampleSourceTitle(sample: api.AnnotationSample) {
+  const batch = sample.source?.batch_file_name
+  return batch ? `${sample.file_name}\n${text('追加批次', 'Appended batch')} · ${batch}` : sample.file_name
+}
+
+function distinctSampleVideo(sample: api.AnnotationSample) {
+  const video = sample.source?.video_file_name
+  return video === job.value?.source.video_file_name ? undefined : video
 }
 
 function jobStatusTone(stateValue: string): StatusBadgeTone {
@@ -444,12 +523,16 @@ async function confirmDelete() {
 }
 
 async function retryPreparation() {
-  if (!job.value) return
+  if (!job.value || retryingPreparation.value || activeTask.value) return
+  const owner = jobId.value
+  retryingPreparation.value = true
   try {
-    const result = await api.retryPreparation(jobId.value, job.value.revision)
-    void poll(result.task_id)
+    const result = await api.retryPreparation(owner, job.value.revision)
+    if (owner === jobId.value) void poll(result.task_id)
   } catch (e) {
-    error.value = (e as Error).message
+    if (owner === jobId.value) error.value = (e as Error).message
+  } finally {
+    if (owner === jobId.value) retryingPreparation.value = false
   }
 }
 
@@ -507,37 +590,17 @@ async function cancel() {
       </div>
     </header>
 
-    <div v-if="job" class="ann-stats-strip">
-      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
-        <strong :title="sourceSummary(job)">{{ sourceSummary(job) }}</strong>
-        <span>{{ text('数据来源', 'Source') }}</span>
-      </div>
-      <div class="ann-stats-strip__item">
-        <strong>{{ totalSamplesCount }}</strong>
-        <span>{{ text('样本总计', 'Images') }}</span>
-      </div>
-      <div class="ann-stats-strip__item">
-        <strong>{{ job.counts.unannotated ?? 0 }}</strong>
-        <span>{{ text('未标注', 'Unannotated') }}</span>
-      </div>
-      <div class="ann-stats-strip__item">
-        <strong>{{ job.counts.annotated ?? 0 }}</strong>
-        <span>{{ text('已标注', 'Annotated') }}</span>
-      </div>
-      <div class="ann-stats-strip__item">
-        <strong>{{ job.counts.skipped ?? 0 }}</strong>
-        <span>{{ text('已跳过', 'Skipped') }}</span>
-      </div>
-      <div class="ann-stats-strip__item ann-stats-strip__item--wide">
-        <strong>{{ formatSystemDateTime(job.updated_at, 'minutes') }}</strong>
-        <span>{{ text('更新时间', 'Updated') }}</span>
-      </div>
-    </div>
+    <dl v-if="job" class="ann-job-meta">
+      <div><dt>{{ text('数据来源', 'Source') }}</dt><dd>{{ sourceSummary(job) }}</dd></div>
+      <div><dt>{{ text('标注进度', 'Progress') }}</dt><dd>{{ job.counts.annotated ?? 0 }} / {{ totalSamplesCount }}</dd></div>
+      <div><dt>{{ text('更新时间', 'Updated') }}</dt><dd>{{ formatSystemDateTime(job.updated_at, 'minutes') }}</dd></div>
+    </dl>
 
     <TabList :model-value="tab" :tabs="tabs" :label="text('标注作业', 'Annotation job')" variant="underline" @update:model-value="switchTab" />
 
     <InlineError v-if="error" :message="error" />
 
+    <p v-if="taskResult === 'cancelled'" role="status">{{ text('任务已取消','Task cancelled') }}</p>
     <section v-if="activeTask" class="annotation-panel annotation-operation" role="status">
       <TaskProgress
         :percent="progress"
@@ -553,7 +616,7 @@ async function cancel() {
       :message="job.preparation?.error || text('样本准备未完成', 'Preparation did not finish')"
     >
       <template #actions>
-        <Button v-if="writable" size="sm" variant="secondary" :disabled="!!activeTask" @click="retryPreparation">
+        <Button v-if="writable" size="sm" variant="secondary" :disabled="!!activeTask || retryingPreparation" :loading="retryingPreparation" @click="retryPreparation">
           {{ text('重新准备样本', 'Retry preparation') }}
         </Button>
       </template>
@@ -562,7 +625,7 @@ async function cancel() {
     <PageLoading v-if="loading && !job" />
 
     <!-- Tab 1: 图片样本 -->
-    <template v-else-if="job && tab === 'samples'">
+    <template v-else-if="job?.state === 'available' && tab === 'samples'">
       <div class="ann-count-tabs" role="tablist" :aria-label="text('样本状态筛选', 'Sample status filter')">
         <button
           v-for="item in statusTabs"
@@ -605,6 +668,7 @@ async function cancel() {
           v-if="(writable || canRun) && samples.length"
           size="sm"
           variant="secondary"
+          :disabled="loading || (!allPageSelected && selectedSamples.length >= maxSelectedSamples)"
           @click="toggleSelectPage"
         >
           {{ allPageSelected ? text('取消本页', 'Unselect page') : text('选择本页', 'Select page') }}
@@ -652,6 +716,7 @@ async function cancel() {
       >
         <div class="ann-selection-strip__summary">
           <span>{{ text('已选', 'Selected') }} <strong>{{ selectedSamples.length }}</strong> {{ text('张', 'items') }}</span>
+          <span v-if="selectedSamples.length === maxSelectedSamples" class="annotation-muted">{{ text('已达选择上限', 'Selection limit reached') }}</span>
           <Button size="sm" variant="ghost" @click="clearSelection">
             {{ text('取消选择', 'Clear') }}
           </Button>
@@ -704,8 +769,8 @@ async function cancel() {
                 v-model="selectedSamples"
                 type="checkbox"
                 :value="sample.id"
-                :disabled="!selectedSamples.includes(sample.id) && selectedSamples.length >= 100"
-                :aria-label="text('选择样本', 'Select sample') + ' ' + sample.file_name"
+                :disabled="loading || (!selectedSamples.includes(sample.id) && selectedSamples.length >= maxSelectedSamples)"
+                :aria-label="text('选择样本', 'Select sample') + ` #${sample.ordinal + 1} ${sample.file_name}`"
               />
             </label>
             <button
@@ -724,13 +789,16 @@ async function cancel() {
             </button>
             <div class="ann-sample-card__footer">
               <div class="ann-sample-card__head">
-                <strong class="ann-sample-card__name" :title="sample.file_name">{{ sample.file_name }}</strong>
+                <strong class="ann-sample-card__name" :title="sampleSourceTitle(sample)">{{ sample.file_name }}</strong>
                 <span v-if="sample.annotation_source && sample.annotation_source !== 'none'" class="annotation-badge">
                   {{ annotationSourceLabel(sample.annotation_source) }}
                 </span>
               </div>
+              <span v-if="distinctSampleVideo(sample)" class="ann-sample-video" :title="sampleSourceTitle(sample)">
+                {{ distinctSampleVideo(sample) }}
+              </span>
               <div class="ann-sample-card__meta">
-                <span class="ann-sample-card__counts">#{{ sample.ordinal + 1 }} · {{ sample.draft.objects.length }} {{ text('对象', 'obj') }}</span>
+                <span class="ann-sample-card__counts" :title="sample.id">#{{ sample.ordinal + 1 }} · {{ sample.draft.objects.length }} {{ text('对象', 'obj') }}</span>
                 <StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" />
               </div>
             </div>
@@ -748,6 +816,8 @@ async function cancel() {
                 <input
                   type="checkbox"
                   :checked="allPageSelected"
+                  :indeterminate="!allPageSelected && samples.some(sample => selectedSamples.includes(sample.id))"
+                  :disabled="loading || (!allPageSelected && selectedSamples.length >= maxSelectedSamples)"
                   :aria-label="text('全选本页样本', 'Select all samples on page')"
                   @change="toggleSelectPage"
                 />
@@ -774,12 +844,12 @@ async function cancel() {
                   v-model="selectedSamples"
                   type="checkbox"
                   :value="sample.id"
-                  :disabled="!selectedSamples.includes(sample.id) && selectedSamples.length >= 100"
-                  :aria-label="text('选择样本', 'Select sample') + ' ' + sample.file_name"
+                  :disabled="loading || (!selectedSamples.includes(sample.id) && selectedSamples.length >= maxSelectedSamples)"
+                  :aria-label="text('选择样本', 'Select sample') + ` #${sample.ordinal + 1} ${sample.file_name}`"
                 />
               </td>
-              <td class="ann-num">#{{ sample.ordinal + 1 }}</td>
-              <td :title="sample.file_name">
+              <td class="ann-num" :title="sample.id">#{{ sample.ordinal + 1 }}</td>
+              <td :title="sampleSourceTitle(sample)">
                 <button
                   type="button"
                   class="resource-table__row-action"
@@ -787,6 +857,7 @@ async function cancel() {
                 >
                   <strong>{{ sample.file_name }}</strong>
                 </button>
+                <small v-if="distinctSampleVideo(sample)" class="ann-sample-video">{{ distinctSampleVideo(sample) }}</small>
               </td>
               <td class="ann-num">{{ sample.width }} × {{ sample.height }}</td>
               <td><StatusBadge :tone="sampleBadgeTone(sample.status)" :label="status(sample.status)" /></td>
@@ -807,7 +878,7 @@ async function cancel() {
 
         <EmptyState
           v-else
-          :title="job.state === 'preparing' ? text('正在准备样本…', 'Preparing samples…') : text('当前筛选下没有样本', 'No samples match this filter')"
+          :title="loading ? text('正在读取样本…', 'Loading samples…') : text('当前筛选下没有样本', 'No samples match this filter')"
         />
 
         <PaginationControls
@@ -825,6 +896,8 @@ async function cancel() {
         />
       </div>
     </template>
+
+
 
     <!-- Tab 2: 完全自动标注 -->
     <AutoAnnotationPanel
@@ -964,6 +1037,19 @@ async function cancel() {
 </template>
 
 <style scoped>
+.ann-job-meta, .ann-job-meta > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.ann-job-meta {
+  gap: 6px 24px;
+  margin: 0;
+  font-size: 13px;
+}
+.ann-job-meta > div { gap: 6px; min-width: 0; }
+.ann-job-meta dt { color: var(--am-text-muted); }
+.ann-job-meta dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .ann-job-header {
   flex-wrap: nowrap;
 }
@@ -1004,6 +1090,15 @@ async function cancel() {
 }
 .ann-num {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ann-sample-video {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--am-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 </style>
