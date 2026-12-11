@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle2, Film, Plus, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Check, CheckCircle2, Film, Plus, Trash2 } from '@lucide/vue'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useProjectStore } from '@/app/stores/project.store'
@@ -11,8 +11,8 @@ import FilePicker from '@/shared/ui/components/FilePicker.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import SegmentedButtonGroup from '@/shared/ui/components/SegmentedButtonGroup.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import WizardFooter from '@/shared/ui/components/WizardFooter.vue'
 import ResourceTable from '@/shared/ui/data-display/ResourceTable.vue'
-import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import AnnotationColorPicker from '../components/AnnotationColorPicker.vue'
@@ -173,6 +173,7 @@ const videoBusy = ref(false)
 const videoError = ref('')
 const videoResult = ref<VideoBatchExtractResult | null>(null)
 const showOriginalVideo = ref(false)
+const editingFrame = ref(false)
 const edits = ref<Record<number, FrameEdit>>({})
 const retained = computed(() => (videoResult.value?.extracted_frames ?? 0) - Object.values(edits.value).filter(item => item.excluded).length)
 const checkedCount = ref(0)
@@ -181,6 +182,7 @@ onBeforeUnmount(() => submission.abort())
 watch(videoResult, () => {
   edits.value = {}
   showOriginalVideo.value = false
+  editingFrame.value = false
 })
 let videoPollTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
@@ -260,10 +262,25 @@ const canSubmit = computed(() => {
 })
 
 const step = ref(0)
+const wizardBody = ref<HTMLElement | null>(null)
+const reviewVideo = ref(false)
+let frameListScroll = 0
+
+function setFrameEditing(active: boolean) {
+  if (active) frameListScroll = wizardBody.value?.scrollTop ?? 0
+  editingFrame.value = active
+}
+
+watch(editingFrame, active => {
+  if (step.value === 2 && wizardBody.value) wizardBody.value.scrollTop = active ? 0 : frameListScroll
+}, { flush: 'post' })
+
 const steps = computed(() => [
-  text('选择来源', 'Source'),
-  ...(sourceTab.value === 'video' ? [text('设置抽帧', 'Extract frames'), text('整理图片', 'Review images')] : []),
-  ...(sourceTab.value === 'dataset' ? [text('选择样本', 'Sample range')] : []),
+  ...(sourceTab.value === 'video'
+    ? [text('选择视频', 'Choose video'), text('采样与去重', 'Sampling'), text('抽帧结果', 'Frames')]
+    : sourceTab.value === 'dataset'
+      ? [text('选择版本', 'Choose version'), text('样本范围', 'Sample range')]
+      : [text('选择图片', 'Choose images')]),
   text('作业与类别', 'Job and classes'),
   text('确认创建', 'Confirm'),
 ])
@@ -275,6 +292,22 @@ const stepReady = computed(() => {
   return sourceReady.value
 })
 watch([sourceTab, () => projects.selectedProjectId], () => { step.value = 0 })
+watch([step, sourceTab], () => {
+  if (wizardBody.value) wizardBody.value.scrollTop = 0
+  reviewVideo.value = false
+})
+const canGoAuto = computed(() => ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(taskType.value))
+const sourceVersionLabel = computed(() => {
+  const version = selectedVersion.value
+  return version ? `${version.display_name || version.dataset_id} v${version.version_number}` : '—'
+})
+
+function fileSizeLabel(bytes: number) {
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${bytes} B`
+}
+
 let epoch = 0
 
 watch(
@@ -647,11 +680,10 @@ async function create() {
     }
     const result = await createJob({ ...config, request_id: requestId })
     if (disposed || ticket !== epoch) return
-    const autoSupported = ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(taskType.value)
     await router.push({
       path: `/annotations/${encodeURIComponent(result.job_id)}`,
       query: {
-        ...(goAutoAfterCreate.value && autoSupported ? { tab: 'auto' } : {}),
+        ...(goAutoAfterCreate.value && canGoAuto.value ? { tab: 'auto' } : {}),
         task: result.task_id,
       },
     })
@@ -664,26 +696,33 @@ async function create() {
 </script>
 
 <template>
-  <section class="annotation-page ann-create-page">
+  <section class="annotation-page ann-create-page paged-workbench">
     <header class="ann-page-header">
       <div class="ann-page-header__left">
-        <Button variant="secondary" @click="router.push(backPath)">
+        <Button variant="secondary" :disabled="busy" @click="router.push(backPath)">
           <ArrowLeft :size="15" />
-          {{ text('返回', 'Back') }}
+          {{ origin ? text('返回数据集', 'Back to dataset') : text('返回', 'Back') }}
         </Button>
         <h1 class="ann-page-header__title">{{ text('新建标注作业', 'New annotation job') }}</h1>
       </div>
-      <div class="ann-create-actions">
-        <Button variant="secondary" :disabled="busy" @click="router.push(backPath)">
-          {{ text('取消', 'Cancel') }}
-        </Button>
-        <Button v-if="step > 0" variant="secondary" :disabled="busy || videoBusy" @click="sourceChanged && !selected ? reselectVersion() : step--">{{ text('上一步', 'Back') }}</Button>
-        <Button v-if="step < steps.length - 1" variant="primary" :disabled="!stepReady || busy || videoBusy" @click="advance">{{ text('下一步', 'Next') }}</Button>
-        <Button v-else variant="primary" :disabled="!canSubmit" :loading="busy" @click="create">
-          {{ text('创建作业', 'Create job') }}
-        </Button>
-      </div>
     </header>
+
+    <ol class="ann-stepper ann-wizard-steps" :aria-label="text('操作步骤', 'Steps')">
+      <li
+        v-for="(label, index) in steps"
+        :key="label"
+        class="ann-step"
+        :class="{ 'is-active': step === index, 'is-done': step > index, 'ann-step--last': index === steps.length - 1 }"
+        :aria-current="step === index ? 'step' : undefined"
+      >
+        <span class="ann-step__num" aria-hidden="true">
+          <Check v-if="step > index" :size="18" />
+          <template v-else>{{ index + 1 }}</template>
+        </span>
+        <span class="ann-wizard-step-label">{{ label }}</span>
+        <span v-if="index < steps.length - 1" class="ann-step__line" :class="{ 'is-active': step > index }" aria-hidden="true" />
+      </li>
+    </ol>
 
     <InlineError v-if="error" :message="error" />
     <InlineMessage v-if="capabilityError" tone="danger" :message="capabilityError">
@@ -692,16 +731,11 @@ async function create() {
       </template>
     </InlineMessage>
 
-    <ol class="ann-wizard-steps">
-      <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined">{{ index + 1 }} · {{ label }}</li>
-    </ol>
-    <div class="ann-create-columns" :aria-busy="busy">
-      <!-- 左栏 (~60%)：数据来源选择与配置 -->
+    <div ref="wizardBody" class="ann-create-columns paged-workbench__scroll" :aria-busy="busy">
       <section v-show="step < configStep" class="annotation-panel ann-create-col">
-        <div class="ann-col-head">
-          <h2 class="ann-col-title">{{ steps[step] }}</h2>
+        <div v-if="step === 0 && !origin" class="ann-create-field">
+          <span class="ann-field-heading">{{ text('数据来源', 'Data source') }}</span>
           <SegmentedButtonGroup
-            v-if="step === 0 && !origin"
             v-model="sourceTab"
             :label="text('数据来源类型', 'Data source type')"
             :options="sourceTabOptions"
@@ -710,10 +744,10 @@ async function create() {
         </div>
 
         <template v-if="sourceTab === 'upload'">
-          <div class="ann-submode-row">
+          <div class="ann-create-field">
+            <span class="ann-field-heading">{{ text('上传方式', 'Upload method') }}</span>
             <SegmentedButtonGroup
               v-model="uploadSubMode"
-              size="sm"
               :label="text('上传方式', 'Upload method')"
               :disabled="busy"
               :options="[
@@ -725,32 +759,32 @@ async function create() {
 
           <template v-if="uploadSubMode === 'new'">
             <FilePicker
+              class="ann-source-file"
               :model-value="file"
               :label="text('选择或拖拽图片 ZIP 压缩包', 'Choose or drop image ZIP')"
               :description="text('支持标准图片文件打包后的 .zip 文件，服务端自动解压校验。', 'Supports .zip image archives; server will extract and validate images.')"
               accept=".zip"
               icon="archive"
+              :show-label="false"
               show-clear
               :disabled="busy"
               @update:model-value="handleFileUpdate"
             />
-            <div v-if="file" class="ann-check-pills">
-              <StatusBadge
-                with-dot
-                tone="success"
-                :label="`${file.name} · ${text('下一步校验图片包', 'Validate on next step')}`"
-              />
-            </div>
           </template>
 
           <template v-else>
-            <Select
-              v-model="existingId"
-              :disabled="batchLoading || busy"
-              :aria-label="text('选择已有图片批次', 'Select image batch')"
-              :placeholder="text('请选择已有图片批次', 'Select existing image batch')"
-              :options="batchPage.map(b => ({ value: b.id, label: b.file_name, description: b.sample_count === null ? text('待验证', 'Pending validation') : `${b.sample_count} ${text('张', 'images')}` }))"
-            />
+            <div class="ann-create-field">
+              <span class="ann-field-heading">{{ text('图片批次', 'Image batch') }}</span>
+              <Select
+                v-model="existingId"
+                class="ann-batch-select"
+                floating
+                :disabled="batchLoading || busy"
+                :aria-label="text('选择已有图片批次', 'Select image batch')"
+                :placeholder="text('请选择已有图片批次', 'Select existing image batch')"
+                :options="batchPage.map(b => ({ value: b.id, label: b.file_name, description: b.sample_count === null ? text('待验证', 'Pending validation') : `${b.sample_count} ${text('张', 'images')}` }))"
+              />
+            </div>
             <InlineMessage v-if="batchError" tone="danger" :message="batchError">
               <template #actions><Button size="sm" @click="batchRetry++">{{ text('重试', 'Retry') }}</Button></template>
             </InlineMessage>
@@ -773,48 +807,60 @@ async function create() {
         </template>
 
         <template v-else-if="sourceTab === 'video'">
-          <AnnotationVideoPlayer v-if="step < 2 || (step === 2 && showOriginalVideo)" :file="videoFile" />
           <FilePicker
             v-if="step === 0"
+            class="ann-source-file"
             :model-value="videoFile"
             :label="text('选择或拖拽现场视频文件', 'Choose or drop site video')"
-            :description="text('支持 .mp4 / .avi / .mov / .mkv / .webm，按配置自动抽帧后进入标准图片标注流程。', 'Supports .mp4 / .avi / .mov / .mkv / .webm; extracted frames feed directly into image annotation.')"
+            description=".mp4 / .avi / .mov / .mkv / .webm"
             accept=".mp4,.avi,.mov,.mkv,.webm"
             icon="upload"
+            :show-label="false"
             show-clear
             :disabled="videoBusy || busy"
             @update:model-value="handleVideoFileUpdate"
           />
+          <AnnotationVideoPlayer v-if="step === 0 || (step === 2 && showOriginalVideo && !editingFrame)" :file="videoFile" />
 
           <template v-if="step === 1">
+          <h2 class="ann-col-title">{{ text('抽帧参数', 'Frame extraction settings') }}</h2>
+          <div class="ann-video-setup">
+          <div class="ann-video-settings">
           <div class="ann-video-grid">
             <div class="ann-drawer-field">
               <span class="ann-drawer-field__label">{{ text('采样方式', 'Sampling mode') }}</span>
-              <Select
+              <SegmentedButtonGroup
                 v-model="videoExtractMode"
-                floating
                 :disabled="videoBusy || busy"
-                :aria-label="text('采样方式', 'Sampling mode')"
+                :label="text('采样方式', 'Sampling mode')"
                 :options="[
-                  { value: 'interval_frames', label: text('按固定帧间隔抽取', 'Every N frames') },
-                  { value: 'target_fps', label: text('按目标 FPS 抽取', 'Target FPS') },
+                  { value: 'interval_frames', label: text('每 N 帧', 'Every N frames') },
+                  { value: 'target_fps', label: text('目标 FPS', 'Target FPS') },
                 ]"
               />
             </div>
             <label v-if="videoExtractMode === 'interval_frames'" class="ann-drawer-field">
-              <span class="ann-drawer-field__label">{{ text('帧间隔 (每 N 帧取 1 帧)', 'Frame interval') }}</span>
+              <span class="ann-drawer-field__label">{{ text('帧间隔', 'Frame interval') }}</span>
               <input v-model.number="videoFrameInterval" type="number" min="1" max="10000" :disabled="videoBusy || busy" />
             </label>
             <label v-else class="ann-drawer-field">
-              <span class="ann-drawer-field__label">{{ text('目标每秒帧数 (FPS)', 'Target FPS') }}</span>
+              <span class="ann-drawer-field__label">{{ text('目标 FPS', 'Target FPS') }}</span>
               <input v-model.number="videoTargetFps" type="number" min="0.1" max="60" step="0.5" :disabled="videoBusy || busy" />
             </label>
             <label class="ann-drawer-field">
-              <span class="ann-drawer-field__label">{{ text('最大抽帧上限 (默认 300，上限 2000)', 'Max frames (1–2000)') }}</span>
+              <span class="ann-drawer-field__label">{{ text('开始时间（秒）', 'Start time (s)') }}</span>
+              <input v-model="videoStartSec" type="number" min="0" step="0.5" :disabled="videoBusy || busy" :placeholder="text('从头开始', '0')" />
+            </label>
+            <label class="ann-drawer-field">
+              <span class="ann-drawer-field__label">{{ text('结束时间（秒）', 'End time (s)') }}</span>
+              <input v-model="videoEndSec" type="number" min="0" step="0.5" :disabled="videoBusy || busy" :placeholder="text('直到末尾', 'End')" />
+            </label>
+            <label class="ann-drawer-field">
+              <span class="ann-drawer-field__label">{{ text('最大图片数', 'Max frames') }}</span>
               <input v-model.number="videoMaxFrames" type="number" min="1" max="2000" :disabled="videoBusy || busy" />
             </label>
             <div class="ann-drawer-field">
-              <span class="ann-drawer-field__label">{{ text('输出图片格式', 'Image format') }}</span>
+              <span class="ann-drawer-field__label">{{ text('输出格式', 'Image format') }}</span>
               <Select
                 v-model="videoImageFormat"
                 floating
@@ -826,45 +872,33 @@ async function create() {
                 ]"
               />
             </div>
-            <label class="ann-drawer-field">
-              <span class="ann-drawer-field__label">{{ text('起始秒数 (可选)', 'Start sec (optional)') }}</span>
-              <input v-model="videoStartSec" type="number" min="0" step="0.5" :disabled="videoBusy || busy" :placeholder="text('从头开始', '0')" />
-            </label>
-            <label class="ann-drawer-field">
-              <span class="ann-drawer-field__label">{{ text('结束秒数 (可选)', 'End sec (optional)') }}</span>
-              <input v-model="videoEndSec" type="number" min="0" step="0.5" :disabled="videoBusy || busy" :placeholder="text('直到末尾', 'End')" />
-            </label>
           </div>
 
           <div class="ann-video-dedup-row">
             <label class="ann-inline-check">
               <input v-model="videoDedupEnabled" type="checkbox" :disabled="videoBusy || busy" />
-              <span>{{ text('启用近似帧去重 (默认开启，跳过静止重复画面)', 'Deduplicate near-identical frames') }}</span>
+              <span>{{ text('启用近似帧去重', 'Deduplicate similar frames') }}</span>
             </label>
             <label v-if="videoDedupEnabled" class="ann-video-threshold">
-              <span>{{ text('去重灵敏度阈值', 'Diff threshold') }}</span>
+              <span>{{ text('去重阈值', 'Diff threshold') }}</span>
               <input v-model.number="videoDedupThreshold" type="number" min="0.5" max="50" step="0.5" :disabled="videoBusy || busy" />
             </label>
           </div>
+          </div>
+          <div v-if="videoFile" class="ann-video-preview">
+            <p><Film :size="20" aria-hidden="true" /> <strong>{{ videoFile.name }}</strong></p>
+            <AnnotationVideoPlayer :file="videoFile" />
+          </div>
+          </div>
 
-          <div class="ann-row-actions">
+          <div v-if="videoResult" class="ann-row-actions">
             <Button
-              size="sm"
-              variant="primary"
-              :disabled="!videoFile || videoBusy || busy"
-              :loading="videoBusy"
-              @click="startVideoExtraction"
-            >
-              <Film :size="14" />
-              {{ videoResult ? text('重新抽帧', 'Re-extract frames') : text('开始抽帧', 'Extract frames') }}
-            </Button>
-            <Button
-              v-if="videoBusy && videoTaskId"
               size="sm"
               variant="secondary"
-              @click="cancelVideoExtraction"
+              :disabled="busy"
+              @click="startVideoExtraction"
             >
-              {{ text('取消抽帧', 'Cancel') }}
+              {{ text('重新抽帧', 'Re-extract frames') }}
             </Button>
           </div>
 
@@ -879,14 +913,22 @@ async function create() {
           </template>
           <InlineError v-if="videoError" :message="videoError" />
 
-          <div v-if="step === 2 && videoResult" class="ann-row-actions">
+          <div v-if="step === 2 && videoResult && !editingFrame" class="ann-row-actions">
             <Button size="sm" variant="secondary" @click="showOriginalVideo = !showOriginalVideo">
               {{ showOriginalVideo ? text('收起源视频', 'Hide source video') : text('预览源视频', 'Preview source video') }}
             </Button>
             <Button size="sm" variant="secondary" @click="step = 1">{{ text('调整参数并重新抽帧', 'Adjust parameters and extract again') }}</Button>
           </div>
-          <AnnotationFrameResults v-if="videoResult" v-show="step === 2" v-model="edits" :project="projects.selectedProjectId" :batch="videoResult.image_batch_id" :count="videoResult.extracted_frames" />
-          <div v-if="videoResult" class="ann-check-pills">
+          <AnnotationFrameResults
+            v-if="videoResult"
+            v-show="step === 2"
+            v-model="edits"
+            :project="projects.selectedProjectId"
+            :batch="videoResult.image_batch_id"
+            :count="videoResult.extracted_frames"
+            @editing="setFrameEditing"
+          />
+          <div v-if="videoResult && !editingFrame" class="ann-check-pills">
             <span class="ann-check-pill is-ok">
               <CheckCircle2 :size="14" aria-hidden="true" />
               {{ videoResult.file_name }} · {{ text(`已抽取 ${videoResult.extracted_frames} 帧`, `Extracted ${videoResult.extracted_frames} frames`) }}
@@ -900,20 +942,48 @@ async function create() {
         <template v-else>
           <div class="ann-form-block">
             <template v-if="step === 0">
-            <span class="ann-field-heading">{{ text('选择数据集版本', 'Select dataset version') }}</span>
-            <p v-if="origin && selectedVersion" class="ann-field-heading">
-              {{ selectedVersion.dataset_id }} v{{ selectedVersion.version_number }} · {{ typeName(selectedVersion.task_type) }} ·
-              {{ selectedVersion.sample_count }} {{ text('张', 'images') }}
-            </p>
-            <Select
-              v-else-if="!origin"
-              v-model="selected"
-              :disabled="versionLoading || busy"
-              :aria-label="text('数据集版本', 'Dataset version')"
-              :placeholder="text('请选择数据集版本', 'Select dataset version')"
-              :options="versions.map(v => ({ value: v.dataset_version_id, label: `${v.dataset_id} v${v.version_number} · ${v.sample_count} ${text('张', 'images')}` }))"
-            />
-            <div class="annotation-toolbar">
+            <h2 class="ann-col-title">{{ origin ? text('来源版本', 'Source version') : text('选择数据集版本', 'Select dataset version') }}</h2>
+            <dl v-if="origin && selectedVersion" class="ann-review-list">
+              <div><dt>{{ text('数据集', 'Dataset') }}</dt><dd>{{ selectedVersion.display_name || selectedVersion.dataset_id }}</dd></div>
+              <div><dt>{{ text('版本', 'Version') }}</dt><dd>v{{ selectedVersion.version_number }}</dd></div>
+              <div><dt>{{ text('标注类型', 'Annotation type') }}</dt><dd>{{ typeName(selectedVersion.task_type) }}</dd></div>
+              <div><dt>{{ text('样本数', 'Samples') }}</dt><dd>{{ selectedVersion.sample_count }}</dd></div>
+            </dl>
+            <ResourceTable v-else-if="versions.length" class="ann-table ann-version-table" :label="text('数据集版本', 'Dataset versions')">
+              <thead>
+                <tr>
+                  <th scope="col" class="ann-version-radio"><span class="visually-hidden">{{ text('选择', 'Select') }}</span></th>
+                  <th scope="col">{{ text('数据集名称', 'Dataset name') }}</th>
+                  <th scope="col">{{ text('版本', 'Version') }}</th>
+                  <th scope="col">{{ text('标注类型', 'Annotation type') }}</th>
+                  <th scope="col">{{ text('样本数', 'Samples') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="version in versions"
+                  :key="version.dataset_version_id"
+                  class="is-clickable"
+                  :class="{ 'is-selected': selected === version.dataset_version_id }"
+                  @click="selected = version.dataset_version_id"
+                >
+                  <td class="ann-version-radio">
+                    <input
+                      v-model="selected"
+                      type="radio"
+                      name="annotation-source-version"
+                      :value="version.dataset_version_id"
+                      :aria-label="`${version.display_name || version.dataset_id} v${version.version_number}`"
+                    />
+                  </td>
+                  <td>{{ version.display_name || version.dataset_id }}</td>
+                  <td>v{{ version.version_number }}</td>
+                  <td>{{ typeName(version.task_type) }}</td>
+                  <td>{{ version.sample_count }}</td>
+                </tr>
+              </tbody>
+            </ResourceTable>
+            <div v-if="versionError || versionLoading || versionDetailsLoading || !versionTotal || (selectedVersion && !versionDetailsReady)" class="annotation-toolbar">
               <span v-if="versionError" role="alert" class="annotation-error grow">{{ versionError }}</span>
               <span v-else role="status" class="annotation-muted grow">
                 {{
@@ -922,30 +992,25 @@ async function create() {
                     : versionDetailsLoading
                       ? text('正在读取类别…', 'Loading classes…')
                     : versionTotal
-                      ? `${versionOffset + 1}–${Math.min(versionOffset + pageSize, versionTotal)} / ${versionTotal}`
+                      ? text('未能读取版本类别', 'Could not load version classes')
                       : text('没有可选版本', 'No available versions')
                 }}
               </span>
               <Button v-if="versionError" size="sm" @click="reload++">{{ text('重新读取', 'Reload') }}</Button>
               <Button v-else-if="selectedVersion && !versionDetailsReady && !versionDetailsLoading" size="sm" @click="detailsRetry++">{{ text('重新读取类别', 'Reload classes') }}</Button>
-              <Button
-                v-if="versionOffset || versionTotal > pageSize"
-                size="sm"
-                :disabled="busy || versionLoading || !versionOffset"
-                @click="versionOffset -= pageSize"
-              >
-                {{ text('上一页', 'Previous') }}
-              </Button>
-              <Button
-                v-if="versionOffset || versionTotal > pageSize"
-                size="sm"
-                :disabled="busy || versionLoading || versionOffset + pageSize >= versionTotal"
-                @click="versionOffset += pageSize"
-              >
-                {{ text('下一页', 'Next') }}
-              </Button>
             </div>
-
+            <PaginationControls
+              v-if="versionOffset || versionTotal > pageSize"
+              :offset="versionOffset"
+              :limit="pageSize"
+              :item-count="versions.length"
+              :total-count="versionTotal"
+              :page-sizes="[]"
+              :disabled="busy || versionLoading"
+              @previous="versionOffset -= pageSize"
+              @next="versionOffset += pageSize"
+              @go="versionOffset = $event"
+            />
             </template>
             <InlineMessage v-if="step === 1 && sourceChanged && !selectedVersion" tone="warning"
               :message="text('来源版本已变化，请重新选择范围。', 'The source changed. Select the range again.')">
@@ -975,52 +1040,55 @@ async function create() {
         </template>
       </section>
 
-      <!-- 右栏 (~40%)：基础配置、类别与立即创建 -->
       <section v-show="step === configStep" class="annotation-panel ann-create-col">
-        <h2 class="ann-col-title">{{ steps[configStep] }}</h2>
-        <template v-if="sourceTab === 'dataset'">
-          <label class="ann-inline-check">
-            <input v-model="copy" :disabled="!compatible" type="checkbox" />
-            <span>{{ text('复制已有标注', 'Copy existing annotations') }}</span>
-          </label>
-          <small v-if="!compatible && selectedVersion" class="annotation-muted">
-            {{ text(`来源标注类型为「${typeName(selectedVersion.task_type)}」，所选作业类型无法复制这些标注。`, `The source uses ${typeName(selectedVersion.task_type)}. Its annotations cannot be copied to the selected task type.`) }}
-          </small>
-        </template>
-
-        <label class="ann-drawer-field">
-          <span class="ann-drawer-field__label">{{ text('作业名称', 'Job name') }} *</span>
+        <h2 class="visually-hidden">{{ steps[configStep] }}</h2>
+        <label class="ann-create-field">
+          <span class="ann-field-heading">{{ text('作业名称', 'Job name') }} <span class="ann-required" aria-hidden="true">*</span></span>
           <input
             v-model="name"
             maxlength="255"
+            required
             :placeholder="text('例如：产线检测-01', 'e.g. Defect labeling 01')"
           />
         </label>
 
-        <div class="ann-drawer-field">
-          <span class="ann-drawer-field__label">{{ text('标注类型', 'Annotation type') }} *</span>
+        <div class="ann-create-field">
+          <span class="ann-field-heading">{{ text('标注类型', 'Annotation type') }} <span class="ann-required" aria-hidden="true">*</span></span>
           <Select
             v-model="taskType"
+            floating
             :aria-label="text('标注类型', 'Annotation type')"
             :options="types.map(t => ({ value: t, label: typeName(t) }))"
           />
         </div>
 
+        <div v-if="sourceTab === 'dataset'" class="ann-copy-options">
+          <label class="ann-inline-check">
+            <input v-model="copy" :disabled="!compatible" :aria-describedby="selectedVersion ? 'ann-copy-source' : undefined" type="checkbox" />
+            <span>{{ text('复制已有标注', 'Copy existing annotations') }}</span>
+          </label>
+          <small v-if="selectedVersion" id="ann-copy-source" class="annotation-muted">
+            {{ compatible
+              ? `${sourceVersionLabel} · ${typeName(selectedVersion.task_type)}`
+              : text(`来源标注类型为「${typeName(selectedVersion.task_type)}」，所选作业类型无法复制这些标注。`, `The source uses ${typeName(selectedVersion.task_type)}. Its annotations cannot be copied to the selected task type.`) }}
+          </small>
+        </div>
+
         <div class="ann-form-block">
           <div class="ann-page-header">
-            <span class="ann-field-heading">{{ text('类别定义', 'Classes') }}</span>
-            <Button size="sm" variant="secondary" @click="addCategory">
+            <h3 class="ann-col-title">{{ text('类别定义', 'Classes') }}</h3>
+            <Button class="ann-add-class" variant="secondary" @click="addCategory">
               <Plus :size="14" />
               {{ text('添加类别', 'Add class') }}
             </Button>
           </div>
-          <ResourceTable embedded class="ann-table-wrap ann-table" :label="text('标注类别定义表', 'Class definitions table')">
+          <ResourceTable class="ann-table-wrap ann-table ann-category-table" :label="text('标注类别定义表', 'Class definitions table')">
             <thead>
               <tr>
-                <th style="width: 112px">{{ text('颜色', 'Color') }}</th>
-                <th>{{ text('类别名称', 'Name') }} *</th>
-                <th style="width: 64px">{{ text('键', 'Key') }}</th>
-                <th style="width: 48px">{{ text('删', 'Del') }}</th>
+                <th scope="col" class="ann-category-color">{{ text('颜色', 'Color') }}</th>
+                <th scope="col">{{ text('类别名称', 'Name') }}</th>
+                <th scope="col" class="ann-category-key">{{ text('快捷键', 'Shortcut') }}</th>
+                <th scope="col" class="ann-category-actions"><span class="visually-hidden">{{ text('操作', 'Actions') }}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -1028,13 +1096,15 @@ async function create() {
                 <td>
                   <AnnotationColorPicker
                     v-model="category.color"
-                    :aria-label="text('类别颜色', 'Class color')"
+                    :aria-label="text(`类别 ${idx + 1} 颜色 ${category.color}`, `Class ${idx + 1} color ${category.color}`)"
                   />
                 </td>
                 <td>
                   <input
                     v-model="category.name"
                     class="ann-cell-input"
+                    :aria-label="text(`类别 ${idx + 1} 名称`, `Class ${idx + 1} name`)"
+                    required
                     :placeholder="text('输入类别名称', 'Class name')"
                   />
                 </td>
@@ -1043,6 +1113,7 @@ async function create() {
                     v-model="category.shortcut"
                     maxlength="8"
                     class="ann-cell-input"
+                    :aria-label="text(`类别 ${idx + 1} 快捷键`, `Class ${idx + 1} shortcut`)"
                     :placeholder="String(idx + 1)"
                   />
                 </td>
@@ -1091,50 +1162,166 @@ async function create() {
           <span class="ann-drawer-field__label">{{ text('标注规范说明 (可选)', 'Annotation guidelines (optional)') }}</span>
           <textarea
             v-model="rules.instructions"
-            rows="2"
+            rows="3"
             maxlength="10000"
             :placeholder="text('用于向团队成员提示边界框或掩膜口径要求', 'Optional shared labeling guidelines')"
           />
         </label>
 
         <label
-          v-if="['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(taskType)"
+          v-if="canGoAuto"
           class="ann-inline-check"
         >
           <input v-model="goAutoAfterCreate" type="checkbox" />
-          <span>{{ text('创建后前往编辑器的「自动标注」模式', 'Open full auto-label tab after creation') }}</span>
+          <span>{{ text('创建后进入完全自动标注', 'Open full auto-label tab after creation') }}</span>
         </label>
-
-
       </section>
       <section v-if="step === steps.length - 1" class="annotation-panel ann-create-col">
-        <h2 class="ann-col-title">{{ name }}</h2>
+        <h2 class="ann-col-title">{{ text('作业信息', 'Job details') }}</h2>
         <dl class="ann-review-list">
-          <dt>{{ text('来源', 'Source') }}</dt><dd>{{ sourceTab === 'dataset' ? selectedVersion?.dataset_id + ' v' + selectedVersion?.version_number : sourceTab === 'video' ? videoFile?.name : existingBatch?.file_name || file?.name }}</dd>
-          <dt>{{ text('样本数', 'Samples') }}</dt><dd>{{ sourceTab === 'dataset' ? (range === 'subset' ? sampleIds.length : selectedVersion?.sample_count) : sourceTab === 'video' ? retained : checkedCount }}</dd>
-          <dt>{{ text('标注类型', 'Task type') }}</dt><dd>{{ typeName(taskType) }}</dd>
-          <dt>{{ text('类别', 'Classes') }}</dt><dd>{{ rules.categories.map(c => c.name).join(' · ') }}</dd>
-          <template v-if="sourceTab === 'dataset'"><dt>{{ text('复制已有标注', 'Copy annotations') }}</dt><dd>{{ copy && compatible ? text('是','Yes') : text('否','No') }}</dd></template>
+          <div><dt>{{ text('作业名称', 'Job name') }}</dt><dd>{{ name }}</dd></div>
+          <div><dt>{{ text('标注类型', 'Annotation type') }}</dt><dd>{{ typeName(taskType) }}</dd></div>
+          <template v-if="sourceTab === 'dataset'">
+            <div><dt>{{ text('来源版本', 'Source version') }}</dt><dd>{{ sourceVersionLabel }}</dd></div>
+            <div>
+              <dt>{{ text('样本范围', 'Sample range') }}</dt>
+              <dd>
+                {{ range === 'subset'
+                  ? text(`指定样本 · ${sampleIds.length} / ${selectedVersion?.sample_count} 张`, `Selected samples · ${sampleIds.length} / ${selectedVersion?.sample_count}`)
+                  : text(`全部样本 · ${selectedVersion?.sample_count} 张`, `All samples · ${selectedVersion?.sample_count}`) }}
+              </dd>
+            </div>
+            <div><dt>{{ text('复制已有标注', 'Copy annotations') }}</dt><dd>{{ copy && compatible ? text('是', 'Yes') : text('否', 'No') }}</dd></div>
+          </template>
+          <template v-else-if="sourceTab === 'video' && videoResult">
+            <div><dt>{{ text('数据来源', 'Data source') }}</dt><dd>{{ text('视频抽帧', 'Video frames') }}</dd></div>
+            <div>
+              <dt>{{ text('源视频', 'Source video') }}</dt>
+              <dd class="ann-review-with-action">
+                <span>{{ videoFile?.name }}</span>
+                <Button size="sm" :aria-expanded="reviewVideo" @click="reviewVideo = !reviewVideo">
+                  {{ reviewVideo ? text('收起源视频', 'Hide source video') : text('预览源视频', 'Preview source video') }}
+                </Button>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ text('原始图片批次', 'Original image batch') }}</dt>
+              <dd>{{ videoResult.file_name }} · {{ text(`${videoResult.extracted_frames} 张`, `${videoResult.extracted_frames} images`) }}</dd>
+            </div>
+            <div>
+              <dt>{{ text('本次作业图片', 'Job images') }}</dt>
+              <dd class="ann-review-with-action">
+                <span>{{ text(`${retained} 张`, `${retained} images`) }}</span>
+                <Button size="sm" variant="ghost" @click="step = 2">{{ text('查看图片', 'Review images') }}</Button>
+              </dd>
+            </div>
+          </template>
+          <template v-else>
+            <div><dt>{{ text('数据来源', 'Data source') }}</dt><dd>{{ uploadSubMode === 'new' ? text('本地图片包', 'Local image ZIP') : text('已上传批次', 'Existing image batch') }}</dd></div>
+            <div>
+              <dt>{{ text('文件', 'File') }}</dt>
+              <dd>
+                {{ uploadSubMode === 'new'
+                  ? file && `${file.name} · ${fileSizeLabel(file.size)}`
+                  : existingBatch && `${existingBatch.file_name} · ${fileSizeLabel(existingBatch.size_bytes)}` }}
+                · {{ text(`${checkedCount} 张`, `${checkedCount} images`) }}
+              </dd>
+            </div>
+          </template>
+          <div>
+            <dt>{{ text('类别', 'Classes') }}</dt>
+            <dd class="ann-review-classes">
+              <span v-for="category in rules.categories" :key="category.id">
+                <span class="ann-color-dot" aria-hidden="true" :style="{ backgroundColor: category.color }" />
+                {{ category.name }}<template v-if="category.shortcut"> ({{ category.shortcut }})</template>
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ text('标注规范', 'Annotation guidelines') }}</dt>
+            <dd class="ann-review-instructions">{{ rules.instructions.trim() || '—' }}</dd>
+          </div>
+          <div v-if="canGoAuto">
+            <dt>{{ text('创建后进入完全自动标注', 'Open auto-label after creation') }}</dt>
+            <dd>{{ goAutoAfterCreate ? text('是', 'Yes') : text('否', 'No') }}</dd>
+          </div>
         </dl>
+        <AnnotationVideoPlayer v-if="reviewVideo" :file="videoFile" />
       </section>
     </div>
+    <WizardFooter v-if="!editingFrame" class="ann-create-actions">
+      <template #start>
+        <Button v-if="step === 0" :disabled="busy" @click="router.push(backPath)">
+          {{ text('取消', 'Cancel') }}
+        </Button>
+        <Button v-else :disabled="busy || videoBusy" @click="sourceChanged && !selected ? reselectVersion() : step--">
+          {{ text('上一步', 'Previous') }}
+        </Button>
+      </template>
+      <Button
+        v-if="sourceTab === 'video' && step === 1 && videoBusy && videoTaskId"
+        @click="cancelVideoExtraction"
+      >
+        {{ text('取消抽帧', 'Cancel extraction') }}
+      </Button>
+      <Button
+        v-if="sourceTab === 'video' && step === 1 && !videoResult"
+        variant="primary"
+        :disabled="!projects.selectedProjectId || !videoFile || busy"
+        :loading="videoBusy"
+        @click="startVideoExtraction"
+      >
+        {{ text('开始抽帧', 'Extract frames') }}
+      </Button>
+      <Button
+        v-else-if="step < steps.length - 1"
+        variant="primary"
+        :disabled="!stepReady || videoBusy"
+        :loading="busy"
+        @click="advance"
+      >
+        {{ text('下一步', 'Next') }}
+      </Button>
+      <Button v-else variant="primary" :disabled="!canSubmit" :loading="busy" @click="create">
+        {{ text('创建作业', 'Create job') }}
+      </Button>
+    </WizardFooter>
   </section>
 </template>
 
 <style scoped>
-.ann-wizard-steps { display: flex; flex-wrap: wrap; gap: 20px; margin: 0; padding: 8px 0; list-style: none; color: var(--am-text-muted); }
-.ann-wizard-steps [aria-current] { color: var(--am-text-strong); font-weight: 650; }
-.ann-review-list { display: grid; grid-template-columns: max-content 1fr; gap: 14px 24px; margin: 0; }
-.ann-review-list dd { margin: 0; }
-
-.ann-create-page {
-  max-width: 1280px;
+.annotation-page.ann-create-page {
+  container: annotation-create / inline-size;
+  gap: clamp(12px, 2vh, 22px);
 }
-.ann-create-columns {
+.ann-wizard-steps {
+  flex: none;
+  padding: 6px clamp(0px, 4cqi, 52px);
+  border: 0;
+  background: transparent;
+}
+.ann-wizard-steps .ann-step__num {
+  inline-size: 34px;
+  block-size: 34px;
+}
+.ann-wizard-steps .is-active,
+.ann-wizard-steps .is-done {
+  color: var(--am-text-strong);
+  font-weight: 650;
+}
+.ann-wizard-steps .is-done .ann-step__num {
+  color: var(--am-on-action);
+  background: var(--am-brand-primary);
+}
+.ann-wizard-step-label { overflow-wrap: anywhere; }
+.ann-wizard-steps .ann-step__line {
+  min-inline-size: 5px;
+  margin-inline: 4px 10px;
+}
+.ann-create-page > .ann-create-columns {
+  flex: 1 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  align-items: stretch;
   border: 1px solid var(--am-border);
   background: var(--am-surface);
   border-radius: var(--am-radius-md);
@@ -1142,27 +1329,91 @@ async function create() {
 
 .ann-create-col {
   border: 0;
+  border-radius: 0;
+  padding: clamp(14px, 2cqi, 24px);
   min-width: 0;
   align-content: start;
   display: grid;
-  gap: 16px;
-}
-.ann-col-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(12px, 1.8cqi, 22px);
 }
 .ann-col-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   color: var(--am-text-strong);
 }
-.ann-submode-row {
-  display: flex;
+.ann-create-field {
+  display: grid;
+  grid-template-columns: clamp(96px, 14%, 128px) minmax(0, 1fr);
   align-items: center;
+  gap: 10px;
+}
+.ann-create-field > * { min-inline-size: 0; }
+.ann-create-field :deep(.ui-segments) {
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+}
+.ann-create-field :deep(.ui-segment) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: center;
+}
+.ann-create-field :deep(.ui-select__button) { min-height: 36px; }
+.ann-batch-select { inline-size: min(100%, 320px); }
+.ann-source-file:not(.file-picker--has-file) :deep(.file-picker__dropzone) {
+  min-block-size: clamp(178px, 34vh, 340px);
+  grid-template-columns: minmax(0, 1fr);
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+}
+.ann-source-file:not(.file-picker--has-file) :deep(.file-picker__actions) {
+  justify-content: center;
+}
+.ann-source-file.file-picker--has-file :deep(.file-picker__files li) {
+  display: grid;
+  gap: 4px;
+}
+.ann-version-table {
+  width: 100%;
+  border-radius: var(--am-radius-sm);
+}
+.ann-version-table :deep(table) { min-width: 0; }
+.ann-version-table td { overflow-wrap: anywhere; }
+.ann-version-radio { width: 44px; text-align: center; }
+.ann-version-radio input,
+.ann-inline-check input { accent-color: var(--am-brand-primary); }
+.ann-version-table tbody tr.is-selected { background: var(--am-row-selected); }
+.ann-copy-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+.ann-copy-options small { overflow-wrap: anywhere; }
+.ann-required { color: var(--am-danger-icon); }
+.ann-add-class {
+  border-color: var(--am-brand-primary);
+  color: var(--am-action-primary-strong);
+}
+.ann-category-color { width: clamp(64px, 13cqi, 132px); }
+.ann-category-key { width: clamp(74px, 20cqi, 240px); }
+.ann-category-actions { width: 52px; }
+.ann-category-table td { overflow: visible; }
+.ann-category-table td:last-child { text-align: center; }
+.ann-category-table td:nth-child(2) input { max-inline-size: 440px; }
+.ann-category-table td:nth-child(3) input { max-inline-size: 135px; }
+.ann-category-table :deep(.ann-color-trigger) {
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 2px;
+}
+.ann-category-table :deep(.ann-color-trigger__hex) { display: none; }
+.ann-category-table :deep(.ann-color-trigger__swatch) {
+  inline-size: 100%;
+  block-size: 100%;
 }
 .ann-dataset-options {
   display: flex;
@@ -1199,11 +1450,50 @@ async function create() {
   width: 100%;
   box-sizing: border-box;
 }
+.ann-video-setup {
+  display: grid;
+  grid-template-columns: minmax(250px, 2fr) minmax(0, 3fr);
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+}
+.ann-video-settings,
+.ann-video-preview {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-inline-size: 0;
+  padding: clamp(10px, 1.4cqi, 18px);
+}
+.ann-video-preview {
+  border-inline-start: 1px solid var(--am-border);
+}
+.ann-video-preview p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.ann-video-preview p svg { flex: none; }
 .ann-video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
 }
+.ann-video-grid .ann-drawer-field {
+  grid-template-columns: 98px minmax(0, 1fr);
+  align-items: center;
+}
+.ann-video-grid :deep(.ui-segments) {
+  display: flex;
+  width: 100%;
+}
+.ann-video-grid :deep(.ui-segment) {
+  flex: 1 1 auto;
+  padding-inline: 6px;
+  white-space: normal;
+  text-align: center;
+}
+.ann-video-grid input { min-inline-size: 0; }
 .ann-video-dedup-row {
   display: flex;
   align-items: center;
@@ -1226,17 +1516,59 @@ async function create() {
   border-radius: var(--am-radius-sm);
   background: var(--am-surface-soft);
 }
-.ann-create-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
+.ann-review-list {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
 }
+.ann-review-list > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 24%) minmax(0, 1fr);
+  align-items: center;
+  padding: 10px 14px;
+  gap: 10px;
+  border-block-end: 1px solid var(--am-border);
+}
+.ann-review-list > div:last-child { border-block-end: 0; }
+.ann-review-list dt { color: var(--am-text-muted); }
+.ann-review-list dd {
+  margin: 0;
+  color: var(--am-text-strong);
+  overflow-wrap: anywhere;
+}
+.ann-review-instructions { white-space: pre-wrap; }
+.ann-review-classes,
+.ann-review-classes > span,
+.ann-review-with-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.ann-review-classes .ann-color-dot { inline-size: 18px; block-size: 18px; }
+.ann-review-with-action { justify-content: space-between; }
+.ui-wizard-footer.ann-create-actions {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.ann-create-actions :deep(button) { min-inline-size: 104px; }
+.ann-create-actions :deep(.ui-button--primary) { min-inline-size: 128px; }
 
-@media (max-width: 1024px) {
-
-  .ann-create-columns {
-    grid-template-columns: 1fr;
+@container annotation-create (width < 650px) {
+  .ann-wizard-steps { padding-inline: 0; }
+  .ann-wizard-steps .ann-step { gap: 4px; }
+  .ann-wizard-steps .ann-step__num { inline-size: 24px; block-size: 24px; }
+  .ann-wizard-steps .ann-step__line { margin-inline: 2px 4px; }
+  .ann-video-setup { grid-template-columns: minmax(0, 1fr); }
+  .ann-video-preview {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--am-border);
   }
+}
+@container annotation-create (width < 450px) {
+  .ann-create-field { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .ann-category-actions { width: 40px; }
 }
 </style>

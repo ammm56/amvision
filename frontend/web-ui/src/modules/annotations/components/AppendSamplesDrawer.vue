@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Film, Plus, Upload } from '@lucide/vue'
+import { Check, Film, Plus, Upload } from '@lucide/vue'
 import AnnotationVideoPlayer from './AnnotationVideoPlayer.vue'
 import AnnotationFrameResults from './AnnotationFrameResults.vue'
+import BatchMemberImage from './BatchMemberImage.vue'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { ApiError } from '@/shared/api/error'
@@ -52,13 +53,23 @@ const videoResult = ref<api.VideoBatchExtractResult | null>(null)
 const showOriginalVideo = ref(false)
 
 const step = ref(0)
+const editingFrame = ref(false)
 const edits = ref<Record<number, api.FrameEdit>>({})
 const checkedCount = ref(0)
+const checkedImages = ref<api.BatchMember[]>([])
 const finalStep = computed(() => appendMode.value === 'video' ? 2 : 1)
+const jobTotal = computed(() => Object.values(props.job.counts).reduce((total, count) => total + count, 0))
+const stepLabels = computed(() => appendMode.value === 'video' ? [
+  text('选择视频', 'Choose video'),
+  text('抽帧与整理', 'Extract and review'),
+  text('确认追加', 'Confirm append'),
+] : [text('选择图片包', 'Choose image archive'), text('确认追加', 'Confirm append')])
+const displayStep = computed(() => appendMode.value === 'video' && videoFile.value && step.value === 0 ? 1 : step.value)
 const retained = computed(() => appendMode.value === 'upload' ? checkedCount.value : (videoResult.value?.extracted_frames ?? 0) - Object.values(edits.value).filter(e => e.excluded).length)
 let submission = new AbortController()
 watch(appendMode, () => {
   step.value = 0
+  editingFrame.value = false
   error.value = ''
 })
 watch(videoResult, () => {
@@ -78,9 +89,10 @@ async function advance() {
         if (ticket !== epoch) return
         uploadedBatchId.value = response.image_batch_id
       }
-      const page = await api.listBatchMembers(props.job.project_id, uploadedBatchId.value, 0, 1, submission.signal)
+      const page = await api.listBatchMembers(props.job.project_id, uploadedBatchId.value, 0, 6, submission.signal)
       if (ticket !== epoch) return
       checkedCount.value = page.total
+      checkedImages.value = page.items
     } catch (cause) { if (ticket === epoch) error.value = (cause as Error).message; return }
     finally { if (ticket === epoch) submitting.value = false }
   }
@@ -95,7 +107,9 @@ function resetState() {
   submission.abort()
   submission = new AbortController()
   step.value = 0
+  editingFrame.value = false
   checkedCount.value = 0
+  checkedImages.value = []
   epoch++
   clearTimeout(videoPollTimer)
   appendMode.value = 'upload'
@@ -136,6 +150,7 @@ function onZipSelected(file: File | null) {
   zipFile.value = file
   uploadedBatchId.value = ''
   checkedCount.value = 0
+  checkedImages.value = []
   error.value = ''
 }
 
@@ -304,8 +319,12 @@ async function submitAppend() {
     @close="emit('close')"
   >
     <div class="ann-drawer-form">
+      <div v-if="!editingFrame" class="ann-append-context">
+        <span>{{ text('目标作业', 'Target job') }} <strong :title="job.name">{{ job.name }}</strong></span>
+        <span>{{ text('现有样本', 'Existing samples') }} <strong>{{ jobTotal }} {{ text('张', 'images') }}</strong></span>
+      </div>
       <SegmentedButtonGroup
-        v-if="step === 0"
+        v-if="step === 0 && !editingFrame"
         :disabled="submitting || videoBusy"
         v-model="appendMode"
         :label="text('追加样本方式', 'Append mode')"
@@ -314,6 +333,12 @@ async function submitAppend() {
           { value: 'video', label: text('视频自动抽帧', 'Extract Video Frames') },
         ]"
       />
+      <ol v-if="!editingFrame" class="ann-append-steps" :aria-label="text('追加步骤', 'Append steps')">
+        <li v-for="(label, index) in stepLabels" :key="label" :aria-current="index === displayStep ? 'step' : undefined" :class="{ 'is-current': index === displayStep, 'is-complete': index < displayStep }">
+          <span class="ann-append-steps__count" aria-hidden="true"><Check v-if="index < displayStep" :size="12" /><template v-else>{{ index + 1 }}</template></span>
+          <span>{{ label }}</span>
+        </li>
+      </ol>
 
       <InlineMessage v-if="needsReview" tone="warning" :message="error">
         <template #actions><Button size="sm" :loading="submitting" @click="refreshReview">{{ text('刷新并重新核对', 'Refresh and review again') }}</Button></template>
@@ -345,7 +370,6 @@ async function submitAppend() {
       </template>
 
       <template v-else-if="step === 0 && appendMode === 'video'">
-        <AnnotationVideoPlayer :file="videoFile" />
         <div class="ann-drawer-field">
           <span class="ann-drawer-field__label">{{ text('上传视频文件', 'Select video file') }}</span>
           <FilePicker
@@ -359,7 +383,8 @@ async function submitAppend() {
             @update:model-value="onVideoSelected(Array.isArray($event) ? ($event[0] ?? null) : $event)"
           />
         </div>
-        <div class="ann-append-grid">
+        <AnnotationVideoPlayer v-if="videoFile" class="ann-append-video-preview" :file="videoFile" />
+        <div v-if="videoFile" class="ann-append-grid">
           <label class="ann-drawer-field">
             <span class="ann-drawer-field__label">{{ text('抽帧方式', 'Sampling mode') }}</span>
             <Select
@@ -407,23 +432,24 @@ async function submitAppend() {
           </label>
         </div>
 
-        <label class="ann-check-row">
+        <label v-if="videoFile" class="ann-check-row">
           <input v-model="dedupEnabled" type="checkbox" :disabled="videoBusy" />
           <span>{{ text('自动剔除相似连续帧', 'Deduplicate similar frames') }}</span>
         </label>
-        <label v-if="dedupEnabled" class="ann-drawer-field">
+        <label v-if="videoFile && dedupEnabled" class="ann-drawer-field">
           <span class="ann-drawer-field__label">{{ text('去重灵敏度阈值', 'Diff threshold') }}</span>
           <input v-model.number="dedupThreshold" type="number" min="0.5" max="50" step="0.5" :disabled="videoBusy" />
         </label>
 
-        <div class="ann-row-actions">
+        <div v-if="videoResult || (videoBusy && videoTaskId)" class="ann-row-actions">
           <Button
+            v-if="videoResult"
             variant="secondary"
             :disabled="!videoFile || videoBusy || submitting"
             @click="void startVideoExtraction()"
           >
             <Film :size="15" />
-            {{ videoBusy ? text('正在抽帧…', 'Extracting…') : videoResult ? text('重新抽帧', 'Extract again') : text('开始抽取帧图片', 'Extract frames') }}
+            {{ text('重新抽帧', 'Extract again') }}
           </Button>
           <Button v-if="videoBusy && videoTaskId" variant="ghost" @click="void cancelVideoExtraction()">
             {{ text('取消抽帧', 'Cancel') }}
@@ -441,29 +467,47 @@ async function submitAppend() {
           }}
         </InlineMessage>
       </template>
-      <div v-if="step === 1 && appendMode === 'video' && videoResult" class="ann-row-actions">
-        <Button size="sm" variant="secondary" @click="showOriginalVideo = !showOriginalVideo">
-          {{ showOriginalVideo ? text('收起源视频', 'Hide source video') : text('预览源视频', 'Preview source video') }}
-        </Button>
-        <Button size="sm" variant="secondary" @click="step = 0">{{ text('调整参数并重新抽帧', 'Adjust parameters and extract again') }}</Button>
+      <div v-if="step === 1 && appendMode === 'video' && videoResult && !editingFrame" class="ann-append-batch">
+        <strong :title="videoResult.file_name">{{ videoResult.file_name }}</strong>
+        <p>{{ text(`扫描 ${videoResult.scanned_frames} 帧 · 跳过相似帧 ${videoResult.skipped_duplicates} 张 · 抽取 ${videoResult.extracted_frames} 张`, `Scanned ${videoResult.scanned_frames} frames · skipped ${videoResult.skipped_duplicates} duplicates · extracted ${videoResult.extracted_frames} images`) }}</p>
+        <div class="ann-row-actions">
+          <Button size="sm" variant="secondary" @click="showOriginalVideo = !showOriginalVideo">
+            {{ showOriginalVideo ? text('收起源视频', 'Hide source video') : text('预览源视频', 'Preview source video') }}
+          </Button>
+          <Button size="sm" variant="secondary" @click="step = 0">{{ text('调整参数并重新抽帧', 'Adjust parameters and extract again') }}</Button>
+        </div>
       </div>
-      <AnnotationVideoPlayer v-if="step === 1 && showOriginalVideo" :file="videoFile" />
-      <AnnotationFrameResults v-if="appendMode === 'video' && videoResult" v-show="step === 1" v-model="edits" :project="job.project_id" :batch="videoResult.image_batch_id" :count="videoResult.extracted_frames" />
+      <AnnotationVideoPlayer v-if="step === 1 && showOriginalVideo && !editingFrame" :file="videoFile" />
+      <AnnotationFrameResults
+        v-if="open && appendMode === 'video' && videoResult" v-show="step === 1" v-model="edits"
+        :project="job.project_id" :batch="videoResult.image_batch_id" :count="videoResult.extracted_frames"
+        @editing="editingFrame = $event"
+      />
       <div v-if="step === finalStep" class="ann-drawer-field">
         <strong>{{ job.name }}</strong><span>{{ appendMode === 'upload' ? zipFile?.name : videoFile?.name }}</span>
         <span v-if="appendMode === 'video' && videoResult">{{ videoResult.file_name }} · {{ videoResult.extracted_frames }} {{ text('张原始抽帧图片', 'original frames') }}</span>
         <span>{{ needsReview ? text('上次读取', 'Previously loaded') : text('当前作业', 'Current job') }} {{ reviewedTotal }} {{ text('张', 'images') }}</span>
         <span>{{ text('本次追加','Add to this job') }} {{ retained }} {{ text('张','images') }}</span>
         <span v-if="!needsReview">{{ text('追加后预计', 'Expected total') }} {{ reviewedTotal + retained }} {{ text('张', 'images') }}</span>
+        <Button v-if="appendMode === 'video'" size="sm" class="ann-append-review-link" :disabled="submitting" @click="step = 1">{{ text('查看本次图片', 'View images to append') }}</Button>
+        <ul v-if="appendMode === 'upload' && checkedImages.length" class="ann-append-zip-images" :aria-label="text('图片包预览', 'Archive preview')">
+          <li v-for="image in checkedImages" :key="image.id">
+            <div><BatchMemberImage :project="job.project_id" :batch="uploadedBatchId" :member="image.id" :alt="image.file_name" thumbnail /></div>
+            <span :title="image.file_name">{{ image.file_name }}</span>
+          </li>
+        </ul>
       </div>
     </div>
 
-    <template #footer>
+    <template v-if="!editingFrame" #footer>
       <Button variant="secondary" :disabled="submitting" @click="emit('close')">
         {{ text('取消', 'Cancel') }}
       </Button>
       <Button v-if="step" variant="secondary" :disabled="submitting || videoBusy" @click="step--">{{ text('上一步','Back') }}</Button>
-      <Button v-if="step < finalStep" variant="primary" :disabled="!canSubmit || videoBusy" @click="advance">{{ text('下一步','Next') }}</Button>
+      <Button v-if="step === 0 && appendMode === 'video' && !videoResult" variant="primary" :disabled="!videoFile || submitting" :loading="videoBusy" @click="void startVideoExtraction()">
+        <Film v-if="!videoBusy" :size="15" />{{ videoBusy ? text('正在抽帧…', 'Extracting…') : text('开始抽取帧图片', 'Extract frames') }}
+      </Button>
+      <Button v-else-if="step < finalStep" variant="primary" :disabled="!canSubmit || videoBusy" @click="advance">{{ text('下一步','Next') }}</Button>
       <Button v-else variant="primary" :disabled="!canSubmit || !retained" @click="void submitAppend()">
         <Upload v-if="appendMode === 'upload'" :size="15" />
         <Plus v-else :size="15" />
@@ -474,6 +518,56 @@ async function submitAppend() {
 </template>
 
 <style scoped>
+.ann-append-context {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-width: 0;
+  color: var(--am-text-muted);
+  font-size: 13px;
+}
+.ann-append-context > span { min-width: 0; overflow-wrap: anywhere; }
+.ann-append-context strong { color: var(--am-text); }
+.ann-append-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--am-text-muted);
+}
+.ann-append-steps li { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ann-append-steps li:not(:last-child) { flex: 1 1 auto; }
+.ann-append-steps li:not(:last-child)::after { content: ''; flex: 1; min-width: 5px; margin-inline: 3px; border-top: 1px solid var(--am-border); }
+.ann-append-steps__count { display: grid; place-items: center; width: 21px; height: 21px; flex: 0 0 21px; border: 1px solid var(--am-border); border-radius: 50%; }
+.ann-append-steps .is-current { color: var(--am-text-strong); font-weight: 600; }
+.ann-append-steps .is-current .ann-append-steps__count { color: var(--am-brand-on-primary); background: var(--am-brand-primary); border-color: var(--am-brand-primary); }
+.ann-append-steps .is-complete .ann-append-steps__count { color: var(--am-brand-primary); border-color: var(--am-brand-primary); }
+.ann-append-batch { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--am-border); }
+.ann-append-batch strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-append-batch p { margin: 0; font-size: 12px; color: var(--am-text-muted); }
+.ann-append-review-link { justify-self: start; }
+.ann-append-zip-images { padding: 0; margin: 6px 0 0; overflow: hidden; list-style: none; border: 1px solid var(--am-border); border-radius: var(--am-radius-md); }
+.ann-append-zip-images li { display: flex; align-items: center; gap: 10px; padding: 6px 9px; min-width: 0; }
+.ann-append-zip-images li + li { border-top: 1px solid var(--am-border); }
+.ann-append-zip-images li > div { display: grid; place-items: center; width: 84px; height: 42px; flex: 0 0 84px; border-radius: 4px; background: var(--am-surface-muted); overflow: hidden; }
+.ann-append-zip-images img { width: 100%; height: 42px; object-fit: contain; }
+.ann-append-zip-images li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-drawer-form .ann-append-video-preview { max-height: clamp(160px, 31vh, 260px); }
+.ann-drawer-form input[type='number'] {
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface);
+  color: var(--am-text);
+  font: inherit;
+}
 .ann-append-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

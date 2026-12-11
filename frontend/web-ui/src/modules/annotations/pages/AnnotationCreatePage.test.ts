@@ -10,6 +10,7 @@ import * as annotations from '../services/annotation.service'
 import SegmentedButtonGroup from '@/shared/ui/components/SegmentedButtonGroup.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
+import AnnotationFrameResults from '../components/AnnotationFrameResults.vue'
 import AnnotationCreatePage from './AnnotationCreatePage.vue'
 
 vi.mock('@/modules/datasets/services/dataset-workspace.service', () => ({
@@ -46,6 +47,7 @@ it.each(['r2', 'r3'])('retains sample selection and checks source revision %s be
   const version = {
     dataset_version_id: 'v1',
     dataset_id: 'parts',
+    display_name: 'Parts dataset',
     version_number: 2,
     task_type: 'detection',
     sample_count: 25,
@@ -72,28 +74,32 @@ it.each(['r2', 'r3'])('retains sample selection and checks source revision %s be
     ],
   })
   await router.push('/annotations/new')
-  const page = mount(AnnotationCreatePage, { global: { plugins: [router, i18n] } })
+  const page = mount(AnnotationCreatePage, { global: { plugins: [router, i18n], stubs: { DatasetSampleImage: true } } })
   try {
     await flushPromises()
-    // 切换左侧数据来源为 dataset
+    // 从数据来源选择数据集后，通过行内单选控件选择版本。
     const sourceSegment = page.findAllComponents(SegmentedButtonGroup)[0]!
     sourceSegment.vm.$emit('update:modelValue', 'dataset')
     await flushPromises()
 
-    page.getComponent(Select).vm.$emit('update:modelValue', 'v1')
+    expect(page.get('.ann-wizard-steps [aria-current="step"]').text()).toContain('选择版本')
+    expect(page.get('.ann-version-table').text()).toContain('Parts dataset')
+    await page.get('.ann-version-table input[value="v1"]').setValue(true)
     await flushPromises()
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
+    expect(page.get('.ann-wizard-steps [aria-current="step"]').text()).toContain('样本范围')
+    expect(page.findAll('.ann-wizard-steps .is-done')).toHaveLength(1)
     const range = page.findAll('.ann-dataset-options input[type=radio]')
     expect((range[0]!.element as HTMLInputElement).checked).toBe(true)
     await range[1]!.setValue(true)
     await flushPromises()
     await page.get('.sample-list input').setValue(true)
-    await page.findAll('.sample-picker button').at(-1)!.trigger('click')
+    await page.get('.sample-picker .pagination-controls__buttons button:last-child').trigger('click')
     await flushPromises()
     await page.get('.sample-list input').setValue(true)
 
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     await page.get('input[maxlength="255"]').setValue('classify parts')
     const copyCheckbox = page.get('.ann-create-col .ann-inline-check input:disabled, .ann-create-col .ann-inline-check input[type=checkbox]')
@@ -104,29 +110,31 @@ it.each(['r2', 'r3'])('retains sample selection and checks source revision %s be
     expect((copyCheckbox.element as HTMLInputElement).disabled).toBe(true)
     expect((copyCheckbox.element as HTMLInputElement).checked).toBe(false)
 
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
+    expect(page.get('.ann-review-list').text()).toContain('Parts dataset v2')
+    expect(page.get('.ann-review-list').text()).toContain('指定样本 · 2 / 25 张')
     if (revision === 'r3') {
       const updated = { ...version, metadata: { content_revision: revision } }
       vi.mocked(datasets.listDatasetVersionPage).mockResolvedValue({ items: [updated], total: 1 } as never)
       vi.mocked(datasets.getDatasetWorkspace).mockResolvedValue({ ...updated, categories: [{ category_id: 1, name: 'part' }] } as never)
     }
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     if (revision === 'r3') {
       expect(annotations.createJob).not.toHaveBeenCalled()
       expect(page.text()).toContain('来源版本已变化，请重新选择范围。')
       expect(page.findAll<HTMLInputElement>('.ann-dataset-options input').map(input => input.element.checked)).toEqual([false, false])
-      expect((page.get('.ann-create-actions button:last-child').element as HTMLButtonElement).disabled).toBe(true)
+      expect((page.get('.ann-create-actions .ui-button--primary').element as HTMLButtonElement).disabled).toBe(true)
       await page.findAll('button').find(button => button.text() === '重新选择版本')!.trigger('click')
       await flushPromises()
-      page.getComponent(Select).vm.$emit('update:modelValue', 'v1')
+      await page.get('.ann-version-table input[value="v1"]').setValue(true)
       await flushPromises()
-      await page.get('.ann-create-actions button:last-child').trigger('click')
+      await page.get('.ann-create-actions .ui-button--primary').trigger('click')
       await page.get('.ann-dataset-options input[value=all]').setValue(true)
-      await page.get('.ann-create-actions button:last-child').trigger('click')
-      await page.get('.ann-create-actions button:last-child').trigger('click')
-      await page.get('.ann-create-actions button:last-child').trigger('click')
+      await page.get('.ann-create-actions .ui-button--primary').trigger('click')
+      await page.get('.ann-create-actions .ui-button--primary').trigger('click')
+      await page.get('.ann-create-actions .ui-button--primary').trigger('click')
       await flushPromises()
     }
     expect(annotations.createJob).toHaveBeenCalledWith(
@@ -200,14 +208,15 @@ it('confirms and restores frame removals before deriving a 50-image batch and cr
     await page.find('input[type="file"]').trigger('change')
     await flushPromises()
 
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     const maxInput = page.find('input[max="2000"]').element as HTMLInputElement
     expect(maxInput.value).toBe('300')
     const dedupCheck = page.find('.ann-video-dedup-row input[type="checkbox"]').element as HTMLInputElement
     expect(dedupCheck.checked).toBe(true)
 
-    await page.findAll('button').find(b => b.text().includes('开始抽帧'))!.trigger('click')
+    expect(page.get('.ann-create-actions .ui-button--primary').text()).toBe('开始抽帧')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     expect(annotations.uploadVideoBatch).toHaveBeenCalledWith(
       'project-1',
@@ -217,9 +226,16 @@ it('confirms and restores frame removals before deriving a 50-image batch and cr
     expect(page.text()).toContain('已抽取 52 帧')
     expect(page.text()).toContain('已跳过重复帧 2 张')
 
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     const frames = page.get('.ann-frame-results')
+    page.getComponent(AnnotationFrameResults).vm.$emit('editing', true)
+    await flushPromises()
+    expect(page.find('.ann-create-actions').exists()).toBe(false)
+    expect(page.get('.ann-wizard-steps [aria-current="step"]').text()).toContain('抽帧结果')
+    page.getComponent(AnnotationFrameResults).vm.$emit('editing', false)
+    await flushPromises()
+    expect(page.get('.ann-wizard-steps [aria-current="step"]').text()).toContain('抽帧结果')
     const frameCheckboxes = frames.findAll('.ann-frames input')
     await frameCheckboxes[2]!.setValue(true)
     await frameCheckboxes[3]!.setValue(true)
@@ -237,13 +253,13 @@ it('confirms and restores frame removals before deriving a 50-image batch and cr
     await remove().trigger('click')
     page.getComponent(ConfirmDialog).vm.$emit('confirm')
     await flushPromises()
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     const classNameInput = page.find('.ann-table .ann-cell-input')
     await classNameInput.setValue('scratch')
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
-    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
     await flushPromises()
     expect(annotations.editedFrameBatch).toHaveBeenCalledWith(
       'project-1', 'batch-from-video', 52, { 2: { excluded: true }, 3: { excluded: true } }, expect.any(AbortSignal),
