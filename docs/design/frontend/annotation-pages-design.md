@@ -37,3 +37,5 @@
 - **编辑与保存保持视口状态**：修改标注框、多边形、语义掩膜或自动保存推进修订号时，画布不重置缩放比例和平移偏移；仅切换至不同 `sample.id` 时自动适应窗口。
 - **底部栏三段式布局与去重**：左侧 `上一张 · i/N · 下一张`，中间缩放 `- / 100% / + / 适应窗口 / 1:1`，右侧 `原图尺寸 · 无目标 · 跳过样本 / 取消跳过`。右侧检查面板不再重复放置跳过按钮。
 - **主题与设计系统一致**：统一复用 `@/shared/ui` 组件（`Button`、`Select`、`SegmentedButtonGroup`、`SideDrawer`、`ConfirmDialog`、`ResourceTable`、`StatusBadge`）及 CSS 语义变量 `var(--am-...)`，全面适配 `1024×768` Light 与 `1440×900` Dark 双主题。
+
+[标注前端实现与接口兼容说明](annotation-frontend-implementation.md)

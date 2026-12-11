@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { getImage, getSemanticMask, type Draft, type AnnotationObject, type AnnotationSample, type Category } from '../services/annotation.service'
+import { getImage, getSourceImage, getSemanticMask, type Draft, type AnnotationObject, type AnnotationSample, type Category } from '../services/annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import { decodeMask, IGNORE } from '../services/semantic-mask'
 const host = ref<HTMLElement | null>(null)
@@ -39,7 +39,7 @@ watch([maskCanvas, () => props.preview?.draft.semantic_mask?.sha256, palette, ()
   cleanup(() => controller.abort())
   const { width, height } = props.preview
   try {
-    const blob = await getSemanticMask(props.job, props.sample, digest, controller.signal)
+    const blob = await getSemanticMask(props.job, props.sample, digest, controller.signal, props.inherited)
     const indexes = await decodeMask(blob, width * height)
     if (controller.signal.aborted) return
     const ctx = canvas.getContext('2d')
@@ -70,7 +70,7 @@ watch([() => props.job, () => props.sample, visible, () => props.inherited, () =
   controller?.abort(); controller = new AbortController(); const current = controller
   if (url.value) URL.revokeObjectURL(url.value)
   url.value = ''; error.value = false; imgLoaded.value = false
-  try { const blob = await getImage(nextJob, nextSample, current.signal, !props.fullSize); if (!current.signal.aborted) url.value = URL.createObjectURL(blob) }
+  try { const blob = await (props.inherited ? getSourceImage : getImage)(nextJob, nextSample, current.signal, !props.fullSize); if (!current.signal.aborted) url.value = URL.createObjectURL(blob) }
   catch { if (!current.signal.aborted) error.value = true }
 }, { immediate:true })
 onBeforeUnmount(() => { controller?.abort(); if(url.value) URL.revokeObjectURL(url.value) })

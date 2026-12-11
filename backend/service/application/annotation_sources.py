@@ -1,7 +1,12 @@
 """来源标注转换，保留 RLE 与多区域内容。"""
 
+import json
+from functools import lru_cache
+from pathlib import Path
+
 from backend.contracts.annotations import Draft
 from backend.service.domain.annotation_obb import from_polygon
+from backend.service.infrastructure.filesystem.shared_files import open_shared_read
 
 
 def source_draft(annotations, semantic_mask=None):
@@ -34,3 +39,20 @@ def source_draft(annotations, semantic_mask=None):
             }
         )
     return Draft.model_validate({"objects": objects, "semantic_mask": semantic_mask}).model_dump(mode="json")
+
+
+@lru_cache(maxsize=4)
+def _source_media_index(path: Path, mtime_ns: int, size: int) -> dict[str, tuple[str, str | None]]:
+    """按路径、修改时间和长度缓存最多四份来源清单中的图片和掩膜引用。"""
+    with open_shared_read(path) as stream:
+        return {
+            item["id"]: (item["image_key"], ((item.get("source") or {}).get("semantic_mask") or {}).get("sha256"))
+            for item in json.load(stream)
+        }
+
+
+def source_media(storage, manifest_key: str, sample_id: str) -> tuple[str, str | None] | None:
+    """查找已授权作业中指定来源样本的图片键和固定掩膜摘要。"""
+    path = storage.resolve(manifest_key)
+    stat = path.stat()
+    return _source_media_index(path, stat.st_mtime_ns, stat.st_size).get(sample_id)

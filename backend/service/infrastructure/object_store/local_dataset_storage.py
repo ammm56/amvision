@@ -213,6 +213,28 @@ class LocalDatasetStorage:
         - 该版本对应的目录布局。
         """
 
+        layout = self.version_layout(
+            project_id=project_id,
+            dataset_id=dataset_id,
+            dataset_version_id=dataset_version_id,
+            content_revision=content_revision,
+        )
+        for directory in (
+            layout.manifests_dir, layout.images_dir, layout.samples_dir, layout.indexes_dir
+        ):
+            self._mkdir(self.resolve(directory))
+        return layout
+
+    def version_layout(
+        self,
+        *,
+        project_id: str,
+        dataset_id: str,
+        dataset_version_id: str,
+        content_revision: str = "",
+    ) -> DatasetVersionLayout:
+        """根据项目、数据集、版本和可选内容修订计算存储布局。"""
+
         version_root = (
             self._dataset_root(project_id, dataset_id) / "versions" / dataset_version_id
         )
@@ -226,9 +248,6 @@ class LocalDatasetStorage:
         images_dir = version_root / "images"
         samples_dir = version_root / "samples"
         indexes_dir = version_root / "indexes"
-
-        for directory in (manifests_dir, images_dir, samples_dir, indexes_dir):
-            self._mkdir(self.resolve(str(directory)))
 
         return DatasetVersionLayout(
             version_path=str(version_root),
@@ -1017,6 +1036,17 @@ class LocalDatasetStorage:
             filesystem_target_path.unlink(missing_ok=True)
         if filesystem_target_path.exists():
             raise OSError(f"本地对象删除后仍然存在：{relative_path}")
+
+    def delete_empty_directory(self, relative_path: str) -> None:
+        """清理相对路径上的空目录；其他写入正在使用的目录保持原状。"""
+        target_path = self.resolve_deletion_path(relative_path)
+        try:
+            to_filesystem_path(target_path).rmdir()
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if error.errno not in {errno.ENOTEMPTY, errno.EEXIST}:
+                raise
 
     def resolve_deletion_path(self, relative_path: str) -> Path:
         """校验删除路径及其祖先，拒绝根目录和重解析点越界。"""

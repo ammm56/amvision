@@ -70,6 +70,7 @@ const offset = ref(0)
 const limit = ref(40)
 const total = ref(0)
 const activeTask = ref('')
+const publicationTask = ref('')
 const taskResult = ref<'succeeded'|'failed'|'cancelled'|''>('')
 let pollGeneration = 0
 const progress = ref<number | null>(null)
@@ -202,6 +203,7 @@ async function poll(task: string) {
   clearTimeout(timer)
   const generation = ++pollGeneration
   const owner = jobId.value
+  if (publicationTask.value !== task) publicationTask.value = ''
   activeTask.value = task
   taskResult.value = ''
   try {
@@ -244,6 +246,7 @@ watch([jobId, () => session.currentUser?.principal_id], ([id]) => {
   samples.value = []
   total.value = 0
   activeTask.value = ''
+  publicationTask.value = ''
   taskResult.value = ''
   progress.value = null
   retryingPreparation.value = false
@@ -916,11 +919,11 @@ async function cancel() {
       v-if="tab === 'versions' && job?.id === jobId"
       :key="jobId"
       :job="job"
-      :refresh="versionsRefresh"
+      :refresh="versionsRefresh" :retry-publication="taskResult === 'failed' && !!publicationTask"
       :blocked="job.state !== 'available' || !!activeTask"
-      @save="description = ''; error = ''; saveDialogOpen = true"
+      @save="description = $event; error = ''; saveDialogOpen = true"
       @restore="restoreTarget = $event"
-      @published="poll($event)"
+      @published="publicationTask = $event; poll($event)"
     />
 
     <!-- 类别与规则抽屉 -->

@@ -20,6 +20,20 @@ from backend.service.domain.datasets.dataset_version import (
 )
 
 
+def assign_group_splits(group_sizes, ratios, seed):
+    """按稳定散列顺序分配整组样本，优先补足缺口最大的划分。"""
+    order = sorted(group_sizes, key=lambda key: sha256(f"{seed}:{key}".encode()).hexdigest())
+    total = sum(group_sizes.values())
+    targets = [total * value / 100 for value in ratios]
+    used = [0, 0, 0]
+    assignments = {}
+    for key in order:
+        candidate = max((i for i in range(3) if ratios[i] > 0), key=lambda i: targets[i] - used[i])
+        assignments[key] = ("train", "val", "test")[candidate]
+        used[candidate] += group_sizes[key]
+    return assignments
+
+
 def image_path(storage, version, sample):
     """只读取版本登记的受管文件，禁止路径逃逸及符号链接越界。"""
     root = storage.resolve(
@@ -197,19 +211,10 @@ def derivation_plan(
         groups[str(group)].append(sample)
     assignments = {}
     if config.split_ratios is not None:
-        order = sorted(
-            groups, key=lambda key: sha256(f"{config.seed}:{key}".encode()).hexdigest()
-        )
-        targets = [len(samples) * value / 100 for value in config.split_ratios]
-        used = [0, 0, 0]
-        for key in order:
-            candidate = max(
-                (i for i in range(3) if config.split_ratios[i] > 0),
-                key=lambda i: targets[i] - used[i],
-            )
-            for sample in groups[key]:
-                assignments[sample.sample_id] = ("train", "val", "test")[candidate]
-            used[candidate] += len(groups[key])
+        split_by_group = assign_group_splits({key: len(group) for key, group in groups.items()}, config.split_ratios, config.seed)
+        for key, group in groups.items():
+            for sample in group:
+                assignments[sample.sample_id] = split_by_group[key]
     planned = tuple(
         replace(
             s,

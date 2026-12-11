@@ -12,6 +12,7 @@ from backend.service.application.annotation_semantic_masks import (
 )
 from backend.service.application.annotation_versions import (
     publication_rows,
+    publication_splits,
     publication_summary,
 )
 from backend.service.application.errors import InvalidRequestError
@@ -90,7 +91,7 @@ def publish_version_record(operations, task, job, version, tick):
     samples, images, masks = [], {}, {}
     anomaly_masks = {}
     category_ids = {category.name: category.id for category in rules.categories}
-    boundary = int(len(rows) * config["train_ratio"])
+    assignment = publication_splits(rows, config)
     for index, row in enumerate(rows):
         tick(index, len(rows))
         draft = Draft.model_validate(row["draft"])
@@ -121,11 +122,7 @@ def publish_version_record(operations, task, job, version, tick):
                 )
                 for number, obj in enumerate(draft.objects)
             )
-        split = (
-            row["split"]
-            if config["mode"] == "preserve_source"
-            else ("train" if index < boundary else "val")
-        )
+        split = assignment[row["id"]]
         samples.append(
             DatasetSample(
                 sample_id=row["id"],
@@ -159,12 +156,12 @@ def publish_version_record(operations, task, job, version, tick):
         operation="annotation-publish",
         config=DatasetDerivation(description=config.get("description", "")[:500]),
     )
-    layout = operations.storage.prepare_version_layout(
+    layout = operations.storage.version_layout(
         project_id=job["project_id"],
         dataset_id=config["dataset_id"],
         dataset_version_id=version_id,
     )
-    operations.staged_prefixes.append(layout.version_path)
+    operations.stage_publication(layout.version_path)
 
     def write_sample_assets(sample, target_key):
         """发布索引或异常二值 PNG 到独立的数据集版本。"""
@@ -199,11 +196,6 @@ def publish_version_record(operations, task, job, version, tick):
             "annotation_publication": summary,
         },
     )
-    layout = operations.storage.prepare_version_layout(
-        project_id=job["project_id"],
-        dataset_id=config["dataset_id"],
-        dataset_version_id=version_id,
-    )
     operations.storage.write_json(
         layout.dataset_version_path,
         {
@@ -217,6 +209,12 @@ def publish_version_record(operations, task, job, version, tick):
     )
 
     def persist(unit):
+        if config.get("dataset_name"):
+            from backend.service.infrastructure.persistence.dataset_catalog_repository import DatasetCatalogRepository
+
+            DatasetCatalogRepository(unit.session).ensure(
+                job["project_id"], config["dataset_id"], job["task_type"], display_name=config["dataset_name"]
+            )
         unit.datasets.save_dataset_version(derived)
         AnnotationRepository(unit.session).event(
             job["id"],

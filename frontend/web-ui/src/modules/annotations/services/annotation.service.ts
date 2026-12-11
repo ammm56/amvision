@@ -275,10 +275,10 @@ export const getSample = (job: string, sample: string) =>
 export const getImage = (job: string, sample: string, signal?: AbortSignal, thumbnail = false) =>
   apiRequest<Blob>(`${samplePath(job, sample)}/image`, { responseType: 'blob', signal, query: { thumbnail } })
 
-export const getSemanticMask = (job: string, sample: string, digest: string, signal?: AbortSignal) =>
+export const getSemanticMask = (job: string, sample: string, digest: string, signal?: AbortSignal, inherited = false) =>
   apiRequest<Blob>(`${samplePath(job, sample)}/semantic-mask`, {
     responseType: 'blob',
-    query: { sha256: digest },
+    query: { sha256: digest, inherited: inherited || undefined },
     signal,
   })
 
@@ -371,13 +371,15 @@ export const publishJob = (
   mode: 'annotated' | 'preserve_source',
   trainRatio: number,
   requestId = crypto.randomUUID(),
+  options?: { dataset_name?: string; split_ratios?: [number, number, number]; description?: string },
 ) =>
   apiRequest<{ task_id: string }>(`${jobPath(job)}/publish`, {
     method: 'POST',
     body: {
       request_id: requestId,
       expected_revision: revision,
-      dataset_id: datasetId,
+      dataset_id: options?.dataset_name ? undefined : datasetId,
+      ...options,
       mode,
       train_ratio: trainRatio,
     },
@@ -391,10 +393,11 @@ export const publishVersion = (
   mode: 'annotated' | 'preserve_source',
   ratio: number,
   requestId = crypto.randomUUID(),
+  options?: { dataset_name?: string; split_ratios?: [number, number, number]; description?: string },
 ) =>
   apiRequest<{ task_id: string }>(`${jobPath(job)}/versions/${encodeURIComponent(version)}/publish`, {
     method: 'POST',
-    body: { request_id: requestId, expected_revision: revision, dataset_id: dataset, mode, train_ratio: ratio },
+    body: { request_id: requestId, expected_revision: revision, dataset_id: options?.dataset_name ? undefined : dataset, mode, train_ratio: ratio, ...options },
   })
 
 export const updateRules = (
@@ -670,3 +673,10 @@ export async function editedFrameBatch(project: string, batch: string, count: nu
     await new Promise(resolve => setTimeout(resolve, 500))
   }
 }
+
+export interface PublicationSample extends Pick<AnnotationSample, 'id'|'file_name'|'width'|'height'|'draft'> { inherited:boolean; split:string }
+export const listPublicationSamples = (job:string, options:{ mode:string; train:number; val:number; split?:string; q?:string; offset:number; limit:number }, signal:AbortSignal) =>
+  apiRequest<Page<PublicationSample> & { splits:Record<string,number>; annotated_count:number; inherited_count:number; revision:number }>(
+    jobPath(job) + '/publication-samples', { query:options, signal })
+export const getSourceImage = (job:string, sample:string, signal?:AbortSignal, thumbnail=false) =>
+  apiRequest<Blob>(jobPath(job) + '/source-images/' + encodeURIComponent(sample), {query:{thumbnail},signal,responseType:'blob'})

@@ -45,7 +45,7 @@
 | POST `/jobs/{job_id}/versions/{version_id}/restore` | 保留当前安全快照并将历史快照恢复为当前工作内容（202） | `annotations:read` + `annotations:manage` |
 | POST `/jobs/{job_id}/versions/{version_id}/publish` | 基于指定历史快照生成数据集版本（202，支持 `?preview=true`） | `annotations:read` + `annotations:publish` + `datasets:write` |
 | GET `/jobs/{job_id}/operations/{task_id}` | 查询作业后台任务进度与状态 | `annotations:read` |
-| POST `/jobs/{job_id}/operations/{task_id}/cancel` | 取消作业后台任务 | 对应操作写/发布/管理权限 |
+| POST `/jobs/{job_id}/operations/{task_id}/cancel` | 取消作业后台任务。发布失败或取消时清理本次输出，保留已有快照与数据集版本 | 对应操作写/发布/管理权限，一步发布及固定快照发布均须有发布权限 |
 | POST `/jobs/{job_id}/quality-check` | 只读质量预检（`scope`: `all` / `annotated`），返回类别分布与阻断/告警列表 | `annotations:read` |
 | POST `/jobs/{job_id}/convert-to-semantic` | 将实例分割作业按类别优先级栅格化为新的语义分割作业（202） | `annotations:read` + `annotations:write` |
 

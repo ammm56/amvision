@@ -663,6 +663,7 @@ def save_draft(
 def sample_semantic_mask(
     job_id: str, sample_id: str, principal: Reader, factory: Factory, storage: Storage,
     sha256: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
+    inherited: bool = False,
 ):
     """读取当前或指定摘要的同样本语义掩膜，支持撤销和历史版本。"""
     from backend.service.application.annotation_semantic_masks import mask_key
@@ -670,9 +671,20 @@ def sample_semantic_mask(
     job = checked_job(factory, principal, job_id)
     if job["task_type"] != "semantic-segmentation":
         raise ResourceNotFoundError("语义掩膜不可用")
-    with annotation_transaction(factory) as repo:
-        sample = repo.sample(job_id, sample_id)
-    digest = sha256 or (sample["draft"].get("semantic_mask") or {}).get("sha256")
+    if inherited:
+        from backend.service.application.annotation_sources import source_media
+
+        source = job["source"]
+        if source.get("kind") != "dataset_version_snapshot":
+            raise ResourceNotFoundError("找不到来源样本")
+        media = source_media(storage, source["manifest_key"], sample_id)
+        if media is None or (sha256 is not None and sha256 != media[1]):
+            raise ResourceNotFoundError("找不到来源掩膜")
+        sample, digest = {"image_key": media[0]}, media[1]
+    else:
+        with annotation_transaction(factory) as repo:
+            sample = repo.sample(job_id, sample_id)
+        digest = sha256 or (sample["draft"].get("semantic_mask") or {}).get("sha256")
     if digest is None:
         raise ResourceNotFoundError("语义掩膜不可用")
     path = storage.resolve(mask_key(sample, digest))
@@ -912,7 +924,7 @@ def cancel_operation(
         or task.task_spec.get("job_id") != job_id
     ):
         raise ResourceNotFoundError("找不到标注操作")
-    if task.task_spec.get("operation") == "publish" and not scope_granted(
+    if task.task_spec.get("operation") in {"publish", "publish_job"} and not scope_granted(
         principal.scopes, "annotations:publish"
     ):
         raise PermissionDeniedError("取消发布需要发布权限")
@@ -929,6 +941,43 @@ def cancel_operation(
         task_id, cancelled_by=principal.principal_id
     )
     return {"task_id": task_id, "state": result.task.state}
+
+
+@router.get("/jobs/{job_id}/publication-samples")
+def publication_samples(job_id: str, principal: Reader, factory: Factory, storage: Storage,
+                        mode: Literal["annotated", "preserve_source"] = "annotated",
+                        train: int = Query(60, ge=0, le=100), val: int = Query(20, ge=0, le=100),
+                        split: Literal["", "train", "val", "test"] = "", q: str = Query("", max_length=200),
+                        offset: int = Query(0, ge=0), limit: int = Query(24, ge=1, le=100)):
+    """发布设置中的分页预览和来源统计。"""
+    from backend.service.application.annotation_versions import publication_page
+
+    if train + val > 100:
+        raise InvalidRequestError("划分比例超过 100%")
+    with annotation_transaction(factory) as repo:
+        job = repo.job(job_id)
+        visible(principal, job["project_id"])
+        return publication_page(repo, job, storage, {"mode": mode, "split_ratios": (train, val, 100-train-val)},
+                                split, q, offset, limit)
+
+
+@router.get("/jobs/{job_id}/source-images/{sample_id}")
+def source_image(job_id: str, sample_id: str, principal: Reader, factory: Factory, storage: Storage, thumbnail: bool = False):
+    """读取复标作业创建时已固定、可能不在编辑队列中的来源图片。"""
+    job = checked_job(factory, principal, job_id)
+    source = job["source"]
+    if source.get("kind") != "dataset_version_snapshot":
+        raise ResourceNotFoundError("找不到来源样本")
+    from backend.service.application.annotation_sources import source_media
+
+    media = source_media(storage, source["manifest_key"], sample_id)
+    if media is None:
+        raise ResourceNotFoundError("找不到来源样本")
+    path = storage.resolve(media[0])
+    if thumbnail:
+        return Response(render_image(path, storage.settings.max_annotation_image_pixels, thumbnail=True),
+                        media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=300"})
 
 
 @router.post("/jobs/{job_id}/publish", status_code=202)
@@ -948,15 +997,16 @@ def publish_job_dataset(
         raise PermissionDeniedError("生成数据集版本需要标注发布和数据集写入权限")
     from backend.service.infrastructure.persistence.dataset_orm import DatasetRecord
 
+    config = body.publication_config(job_id)
     with factory.create_session() as session:
-        target = session.get(DatasetRecord, (job["project_id"], body.dataset_id))
+        target = session.get(DatasetRecord, (job["project_id"], config["dataset_id"]))
         if target and target.task_type != job["task_type"]:
             raise InvalidRequestError("目标数据集类型不兼容")
     task = AnnotationService(factory, storage).submit(
         job_id,
         "publish_job",
         body.request_id,
-        body.model_dump(mode="json"),
+        config,
         principal.principal_id,
     )
     return {"task_id": task.task_id}
@@ -992,14 +1042,15 @@ def publish_version(
         DatasetVersionRecord,
     )
 
+    config = body.publication_config(job_id)
     with factory.create_session() as session:
-        target = session.get(DatasetRecord, (job["project_id"], body.dataset_id))
+        target = session.get(DatasetRecord, (job["project_id"], config["dataset_id"]))
         if target and target.task_type != job["task_type"]:
             raise InvalidRequestError("目标数据集类型不兼容")
         max_version = session.scalar(
             select(func.max(DatasetVersionRecord.version_number)).where(
                 DatasetVersionRecord.project_id == job["project_id"],
-                DatasetVersionRecord.dataset_id == body.dataset_id,
+                DatasetVersionRecord.dataset_id == config["dataset_id"],
             )
         )
         next_version_number = (max_version or 0) + 1
@@ -1007,14 +1058,14 @@ def publish_version(
         from backend.service.application.annotation_versions import publication_summary
 
         summary = publication_summary(
-            version, job["task_type"], body.model_dump(mode="json"), storage
+            version, job["task_type"], config, storage
         )
         return {**summary, "next_version_number": next_version_number}
     task = AnnotationService(factory, storage).submit(
         job_id,
         "publication_preview" if preview else "publish",
         body.request_id,
-        {**body.model_dump(mode="json"), "version_id": version_id},
+        {**config, "version_id": version_id},
         principal.principal_id,
     )
     return {"task_id": task.task_id}

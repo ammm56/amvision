@@ -351,3 +351,314 @@ def test_version_pages_and_publications_after_resumable_backfill(tmp_path, monke
             )
     finally:
         engine.dispose()
+
+
+def test_publication_failure_cancellation_and_reuse_of_fixed_snapshot(tmp_path, monkeypatch):
+    """真实 Worker 回滚失败和取消，重试成功后从同一快照发布两次。"""
+    from tests.test_annotation_v2_features import _zip_images
+    from tests.test_annotation_video_batches import _build_runtime
+
+    client, writer, work, storage = _build_runtime(tmp_path, "publication-lifecycle.db")
+    factory = client.app.state.session_factory
+    headers = build_bearer_headers(issue_test_user_token(
+        factory,
+        username="publisher",
+        scopes=("annotations:read", "annotations:write", "annotations:publish", "datasets:read", "datasets:write"),
+        project_ids=("project-1",),
+    ))
+    root = "/api/v1/annotations"
+    batch = client.post(
+        f"{root}/image-batches?project_id=project-1", headers=headers,
+        files={"file": ("part.zip", _zip_images(["part.png"]), "application/zip")},
+    )
+    assert batch.status_code == 201, batch.text
+    created = client.post(f"{root}/jobs", headers=headers, json={
+        "request_id": "publication-lifecycle", "project_id": "project-1", "name": "测试作业",
+        "task_type": "detection", "source_kind": "image_batch", "image_batch_id": batch.json()["image_batch_id"],
+        "rules": {"categories": [{"id": 1, "name": "零件"}]},
+    })
+    assert created.status_code == 202, created.text
+    job_id = created.json()["job_id"]
+    job_path = f"{root}/jobs/{job_id}"
+
+    def operation(task_id, state="succeeded"):
+        """执行队列消息，并从 API 核对真实任务终态。"""
+        work()
+        response = client.get(f"{job_path}/operations/{task_id}", headers=headers)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["state"] == state, result
+        return result["result"]
+
+    def revision():
+        """取当前作业修订号用于发布请求的并发校验。"""
+        return client.get(job_path, headers=headers).json()["revision"]
+
+    def submit(path, request_id, **payload):
+        """提交异步操作并返回其任务 ID。"""
+        response = client.post(path, headers=headers, json={
+            "request_id": request_id, "expected_revision": revision(), **payload,
+        })
+        assert response.status_code == 202, response.text
+        return response.json()["task_id"]
+
+    operation(created.json()["task_id"])
+    sample_id = client.get(f"{job_path}/samples", headers=headers).json()["items"][0]["id"]
+    saved = client.put(f"{job_path}/samples/{sample_id}/draft", headers=headers, json={
+        "expected_revision": 0, "expected_rules_revision": 1, "draft": {"disposition": "negative"},
+    })
+    assert saved.status_code == 200, saved.text
+    fixed = operation(submit(f"{job_path}/versions", "save-fixed"))["version_id"]
+    fixed_path = f"{job_path}/versions/{fixed}"
+    with annotation_transaction(factory) as repo:
+        original = repo.version(job_id, fixed)
+
+    dataset_root = storage.resolve("projects/project-1/datasets")
+
+    def assert_no_publication():
+        """取消和失败后保留原快照，同时不留下目标或关联记录。"""
+        with annotation_transaction(factory) as repo:
+            assert [item["id"] for item in repo.versions(job_id)] == [fixed]
+            assert repo.version(job_id, fixed) == original
+        with factory.create_session() as session:
+            assert session.scalars(select(DatasetRecord)).all() == []
+            assert session.scalars(select(DatasetVersionRecord)).all() == []
+        assert not dataset_root.exists() or not list(dataset_root.iterdir())
+        assert client.get(f"{fixed_path}/publications", headers=headers).json()["items"] == []
+
+    write_json = storage.write_json
+
+    def fail_after_writing_sample(path, body):
+        """实际写出样本文件后模拟中途写盘失败。"""
+        write_json(path, body)
+        normalized = path.replace("\\", "/")
+        if "/datasets/" in normalized and "/samples/" in normalized:
+            raise OSError("测试写盘失败")
+
+    failed = submit(f"{job_path}/publish", "failed", dataset_name="测试输出", train_ratio=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "write_json", fail_after_writing_sample)
+        assert not operation(failed, "failed")
+    assert_no_publication()
+
+    cancelled = submit(f"{job_path}/publish", "cancelled", dataset_name="测试输出", train_ratio=1)
+    cancel_path = f"{job_path}/operations/{cancelled}/cancel"
+    cancelled_while_running = False
+
+    def cancel_before_recording_version(path, body):
+        """Worker 写出数据集清单后取消真实任务，再由提交凭证阻止登记。"""
+        nonlocal cancelled_while_running
+        write_json(path, body)
+        if path.endswith("dataset-version.json") and not cancelled_while_running:
+            assert client.post(cancel_path, headers=writer).status_code == 403
+            response = client.post(cancel_path, headers=headers)
+            assert response.status_code == 200, response.text
+            assert response.json()["state"] == "cancelled"
+            cancelled_while_running = True
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "write_json", cancel_before_recording_version)
+        assert not operation(cancelled, "cancelled")
+    assert cancelled_while_running
+    assert_no_publication()
+
+    retried = operation(submit(f"{job_path}/publish", "retry", dataset_name="测试输出", train_ratio=1))
+    dataset_id = retried["dataset_id"]
+    versions_dir = dataset_root / dataset_id / "versions"
+    existing_directories = list(versions_dir.iterdir())
+    assert [path.name for path in existing_directories] == [retried["dataset_version_id"]]
+    failed_existing = submit(f"{fixed_path}/publish", "failed-existing", dataset_id=dataset_id, train_ratio=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "write_json", fail_after_writing_sample)
+        assert not operation(failed_existing, "failed")
+    assert list(versions_dir.iterdir()) == existing_directories
+
+    outputs = [
+        operation(submit(f"{fixed_path}/publish", f"republish-{index}", dataset_id=dataset_id, train_ratio=1))
+        for index in (1, 2)
+    ]
+    known_versions = {output["dataset_version_id"] for output in outputs}
+    assert len(known_versions) == 2
+    publications = client.get(f"{fixed_path}/publications", headers=headers).json()["items"]
+    assert {item["dataset_version_id"] for item in publications} == known_versions
+    assert {item["version_number"] for item in publications} == {2, 3}
+    with annotation_transaction(factory) as repo:
+        assert len(repo.versions(job_id)) == 2
+        assert repo.version(job_id, fixed) == original
+    with factory.create_session() as session:
+        assert len(session.scalars(select(DatasetRecord)).all()) == 1
+        assert len(session.scalars(select(DatasetVersionRecord)).all()) == 3
+
+
+def test_publication_preview_matches_materialized_split_per_sample(tmp_path):
+    """用 2,400 张样本逐个核对预览、物化版本及复标保留的来源划分。"""
+    from collections import Counter
+    from io import BytesIO
+
+    from PIL import Image
+    from sqlalchemy import insert
+
+    from backend.service.application.annotations import AnnotationService
+    from backend.service.infrastructure.persistence.annotation_orm import (
+        AnnotationSampleRecord,
+    )
+    from backend.service.infrastructure.persistence.annotation_repository import now
+    from tests.test_annotation_video_batches import _build_runtime
+
+    client, _, work, storage = _build_runtime(tmp_path, "publication.db")
+    factory = client.app.state.session_factory
+    headers = build_bearer_headers(
+        issue_test_user_token(
+            factory,
+            username="publisher",
+            scopes=(
+                "annotations:read",
+                "annotations:write",
+                "annotations:publish",
+                "datasets:write",
+                "datasets:read",
+            ),
+            project_ids=("project-1",),
+        )
+    )
+    service = AnnotationService(factory, storage)
+    path = "/api/v1/annotations/jobs/split-job"
+    rules = Rules(categories=[{"id": 1, "name": "螺母"}]).model_dump(mode="json")
+    draft = Draft(disposition="negative").model_dump(mode="json")
+    stamp = now()
+    buffer = BytesIO()
+    Image.new("RGB", (12, 12)).save(buffer, format="PNG")
+    image_key = "projects/project-1/qa/original.png"
+    storage.write_bytes(image_key, buffer.getvalue())
+    rows = [
+        {
+            "id": f"sample-{i:04d}",
+            "ordinal": i,
+            "file_name": f"part-{i}.png",
+            "width": 12,
+            "height": 12,
+            "image_key": image_key,
+            "image_digest": "QA",
+            "split": "train",
+            "source": {"annotations": []},
+            "draft": draft,
+            "status": "annotated",
+            "revision": 1,
+            "annotation_source": "manual",
+        }
+        for i in range(2400)
+    ]
+
+    def seed(job_id, source, samples):
+        with factory.create_session() as session, session.begin():
+            session.add(
+                AnnotationJobRecord(
+                    id=job_id,
+                    project_id="project-1",
+                    name=job_id,
+                    task_type="detection",
+                    state="available",
+                    rules=rules,
+                    source=source,
+                    created_by="QA",
+                    created_at=stamp,
+                    updated_at=stamp,
+                )
+            )
+            session.flush()
+            session.execute(
+                insert(AnnotationSampleRecord),
+                [{**row, "job_id": job_id} for row in samples],
+            )
+
+    seed("split-job", {"kind": "image_batch"}, rows)
+    params = {"train": 60, "val": 30, "limit": 100}
+
+    def all_splits(job_path, mode):
+        entries = {}
+        for offset in range(0, 2400, 100):
+            response = client.get(
+                job_path + "/publication-samples",
+                params={**params, "offset": offset, "mode": mode},
+                headers=headers,
+            )
+            assert response.status_code == 200, response.text
+            page = response.json()
+            entries.update({s["id"]: s["split"] for s in page["items"]})
+        return entries, page
+
+    preview, page = all_splits(path, "annotated")
+    assert len(preview) == 2400
+    assert (
+        page["splits"]
+        == Counter(preview.values())
+        == {"train": 1440, "val": 720, "test": 240}
+    )
+
+    def publish(job_path, body):
+        response = client.post(
+            job_path + "/publish",
+            json={"expected_revision": 1, **body},
+            headers=headers,
+        )
+        assert response.status_code == 202, response.text
+        assert (
+            client.post(
+                job_path + "/publish",
+                json={"expected_revision": 1, **body},
+                headers=headers,
+            ).json()
+            == response.json()
+        )
+        work()
+        task = service.jobs.tasks.get_task(response.json()["task_id"]).task
+        assert task.state == "succeeded", task.error_message
+        with service.jobs.unit() as unit:
+            version = unit.datasets.get_dataset_version(
+                task.result["dataset_version_id"]
+            )
+            assert {
+                s.metadata["annotation_sample_id"]: s.split for s in version.samples
+            } == preview
+        return task.result
+
+    result = publish(
+        path,
+        {
+            "request_id": "first-version",
+            "dataset_name": "连接器轮廓分割",
+            "split_ratios": [60, 30, 10],
+        },
+    )
+    with factory.create_session() as session:
+        dataset = session.get(DatasetRecord, ("project-1", result["dataset_id"]))
+        assert dataset.display_name == "连接器轮廓分割"
+    manifest = [{**row, "split": preview[row["id"]]} for row in rows]
+    manifest_key = "projects/project-1/qa/source-manifest.json"
+    storage.write_json(manifest_key, manifest)
+    seed(
+        "reannotate",
+        {
+            "kind": "dataset_version_snapshot",
+            "task_type": "detection",
+            "categories": rules["categories"],
+            "manifest_key": manifest_key,
+        },
+        manifest[:96],
+    )
+    second_path = path.replace("split-job", "reannotate")
+    inherited_image = client.get(f"{second_path}/source-images/sample-2399", headers=headers)
+    assert inherited_image.status_code == 200
+    assert inherited_image.content == buffer.getvalue()
+    assert client.get(f"{second_path}/source-images/unrelated", headers=headers).status_code == 404
+    inherited, page = all_splits(second_path, "preserve_source")
+    assert inherited == preview
+    assert (page["annotated_count"], page["inherited_count"]) == (96, 2304)
+    publish(
+        second_path,
+        {
+            "request_id": "second-version",
+            "dataset_id": result["dataset_id"],
+            "mode": "preserve_source",
+        },
+    )

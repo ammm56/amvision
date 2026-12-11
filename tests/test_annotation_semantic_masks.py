@@ -134,5 +134,9 @@ def test_semantic_mask_review_snapshot_publication_and_reopen(tmp_path):
         reopened_job, reopened_url, reopened = create(published_id, copy=True)
         assert reopened["draft"]["semantic_mask"] == mask
         assert decompress(client.get(reopened_url + "/semantic-mask", headers=read_only).content) == original
+        inherited_mask = client.get(reopened_url + "/semantic-mask", params={"inherited": True, "sha256": mask["sha256"]}, headers=read_only)
+        assert inherited_mask.status_code == 200
+        assert decompress(inherited_mask.content) == original
+        assert client.get(reopened_url + "/semantic-mask", params={"inherited": True, "sha256": "0" * 64}, headers=read_only).status_code == 404
         reopened_version = operation(reopened_job, "version")
         operation(reopened_job, "publish", version_id=reopened_version["version_id"], dataset_id="indexed-semantic-preserved", mode="preserve_source", train_ratio=1)

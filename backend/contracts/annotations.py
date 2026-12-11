@@ -196,9 +196,31 @@ class UpdateRules(RevisionRequest):
 class PublishVersion(RevisionRequest):
     """固定标注版本发布，输出身份由服务端分配。"""
 
-    dataset_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    dataset_id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    dataset_name: str | None = Field(default=None, min_length=1, max_length=255)
     mode: Literal["annotated", "preserve_source"] = "annotated"
     train_ratio: float = Field(default=0.8, ge=0, le=1)
+    split_ratios: tuple[int, int, int] | None = None
+
+    @model_validator(mode="after")
+    def validate_publication(self):
+        """已有目标使用 ID，新建目标使用名称，三段比例之和为 100。"""
+        if self.dataset_name is not None:
+            self.dataset_name = self.dataset_name.strip()
+        if bool(self.dataset_id) == bool(self.dataset_name):
+            raise ValueError("请选择目标数据集或输入新建数据集名称")
+        if self.split_ratios and (min(self.split_ratios) < 0 or sum(self.split_ratios) != 100):
+            raise ValueError("训练、验证与测试比例之和必须为 100")
+        return self
+
+    def publication_config(self, job_id):
+        """对同一作业的同一提交稳定分配目标 ID，以支持重试。"""
+        from uuid import NAMESPACE_URL, uuid5
+
+        config = self.model_dump(mode="json")
+        if not self.dataset_id:
+            config["dataset_id"] = "dataset-" + uuid5(NAMESPACE_URL, f"amvision:{job_id}:{self.request_id}").hex
+        return config
 
 
 class UpdateJob(StrictModel):

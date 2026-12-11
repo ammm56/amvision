@@ -188,6 +188,20 @@ class AnnotationRepository:
         )
         return [record_dict(r) for r in rows]
 
+    def publication_sample_index(self, job_id):
+        """按原始样本顺序读取发布划分需要的身份和文件名，避免装载所有草稿。"""
+        rows = self.session.execute(
+            select(Sample.id, Sample.file_name, Sample.split)
+            .where(Sample.job_id == job_id, Sample.status == "annotated")
+            .order_by(Sample.ordinal)
+        ).mappings()
+        return {row["id"]: dict(row) for row in rows}
+
+    def publication_sample_records(self, job_id, ids):
+        """只装载当前预览页命中的已标注样本。"""
+        rows = self.session.scalars(select(Sample).where(Sample.job_id == job_id, Sample.id.in_(ids)))
+        return {row.id: row for row in rows}
+
     def sample(self, job_id, sample_id):
         """联合身份防止跨作业样本访问。"""
         row = self.session.get(Sample, (job_id, sample_id))

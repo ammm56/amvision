@@ -5,6 +5,7 @@ import shutil
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
+from pathlib import PurePosixPath
 from uuid import uuid4
 
 from PIL import Image, ImageOps
@@ -58,6 +59,15 @@ class AnnotationOperations:
         self.jobs = jobs
         self.factory, self.storage = jobs.factory, jobs.storage
         self.staged_prefixes = []
+        self.staged_empty_parents = []
+
+    def stage_publication(self, version_path: str) -> None:
+        """在写盘前登记版本目录和此前不存在的目标数据集目录。"""
+        self.staged_prefixes.append(version_path)
+        for parent in PurePosixPath(version_path).parents[:2]:
+            prefix = str(parent)
+            if not self.storage.resolve_filesystem_path(prefix).exists():
+                self.staged_empty_parents.append(prefix)
 
     def run(self, task_id, fence, tick):
         """在任务 CAS 成功事务内发布可见结果。"""
@@ -70,9 +80,16 @@ class AnnotationOperations:
                 for prefix in self.staged_prefixes:
                     try:
                         self.storage.delete_tree(prefix)
-                    except OSError:
+                    except (OSError, InvalidRequestError):
                         logging.getLogger(__name__).exception(
                             "标注暂存目录清理失败：%s", prefix
+                        )
+                for prefix in self.staged_empty_parents:
+                    try:
+                        self.storage.delete_empty_directory(prefix)
+                    except (OSError, InvalidRequestError):
+                        logging.getLogger(__name__).exception(
+                            "标注发布空目录清理失败：%s", prefix
                         )
             raise
 

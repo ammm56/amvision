@@ -5,6 +5,8 @@ import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { listDatasetCatalog, type DatasetItem } from '@/modules/datasets/services/dataset-workspace.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
+import AnnotationPublicationPreview from './AnnotationPublicationPreview.vue'
+import AnnotationSplitControl from './AnnotationSplitControl.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
@@ -19,9 +21,9 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import * as api from '../services/annotation.service'
 
-const props = defineProps<{ job: api.AnnotationJob; refresh: number; blocked: boolean }>()
+const props = defineProps<{ job: api.AnnotationJob; refresh: number; blocked: boolean; retryPublication?: boolean }>()
 const emit = defineEmits<{
-  save: []
+  save: [description: string]
   restore: [version: api.AnnotationVersion]
   published: [taskId: string]
 }>()
@@ -56,9 +58,21 @@ const datasets = ref<DatasetItem[]>([])
 const loadingDatasets = ref(false)
 const targetMode = ref<'existing' | 'new'>('new')
 const existingDatasetId = ref('')
-const newDatasetId = ref('')
+const newDatasetName = ref('')
 const publishMode = ref<'annotated' | 'preserve_source'>('annotated')
-const trainRatio = ref(0.8)
+const ratios = ref<[number, number, number]>([60, 20, 20])
+const sourceCounts = ref<Record<string, number> | null>(null)
+const sourceRatios = computed<[number, number, number] | null>(() => {
+  if (!sourceCounts.value || publishMode.value !== 'preserve_source') return null
+  const { train = 0, val = 0, test = 0 } = sourceCounts.value
+  const total = train + val + test
+  if (!total) return null
+  const first = Math.round(1000 * train / total)
+  const second = Math.round(1000 * (train + val) / total)
+  return [first / 10, (second - first) / 10, (1000 - second) / 10]
+})
+watch([publishMode, () => props.job.id], () => { sourceCounts.value = null })
+const description = ref('')
 const publishing = ref(false)
 const publishError = ref('')
 const publishVersionTarget = ref<api.AnnotationVersion | null>(null)
@@ -76,7 +90,7 @@ const datasetOptions = computed(() =>
 
 const modeOptions = computed(() => {
   const options = [{ value: 'annotated', label: text('仅发布已标注样本', 'Annotated samples only') }]
-  if (props.job.source?.kind === 'dataset_version') {
+  if (['dataset_version', 'dataset_version_snapshot'].includes(props.job.source?.kind)) {
     options.push({
       value: 'preserve_source',
       label: text('保留来源数据集原划分并更新已标注样本', 'Preserve source splits & update annotated'),
@@ -86,11 +100,10 @@ const modeOptions = computed(() => {
 })
 
 const resolvedDatasetId = computed(() =>
-  targetMode.value === 'existing' ? existingDatasetId.value.trim() : newDatasetId.value.trim(),
+  targetMode.value === 'existing' ? existingDatasetId.value.trim() : newDatasetName.value.trim(),
 )
 
-const datasetIdValid = computed(() => /^[A-Za-z0-9_-]{1,128}$/.test(resolvedDatasetId.value))
-const ratioValid = computed(() => publishMode.value !== 'annotated' || (trainRatio.value >= 0.1 && trainRatio.value <= 0.95))
+const datasetIdValid = computed(() => !!resolvedDatasetId.value)
 
 const allowedActions = computed(() => [
   ...(canPublish.value
@@ -101,12 +114,6 @@ const allowedActions = computed(() => [
     : []),
 ])
 
-function defaultNewDatasetId(job: api.AnnotationJob): string {
-  const sourceId = job.source?.dataset_id
-  if (sourceId && /^[A-Za-z0-9_-]+$/.test(sourceId)) return sourceId
-  const slug = job.name.trim().replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
-  return slug ? `${slug}-dataset`.slice(0, 128) : `ann-${job.id.slice(0, 8)}`
-}
 
 async function loadCompatibleDatasets() {
   if (!canPublish.value) return
@@ -123,7 +130,7 @@ async function loadCompatibleDatasets() {
       if (!existingDatasetId.value) {
         existingDatasetId.value = sourceMatch?.dataset_id ?? page.items[0].dataset_id
       }
-      if (targetMode.value === 'new' && !newDatasetId.value) {
+      if (targetMode.value === 'new' && !newDatasetName.value) {
         targetMode.value = 'existing'
       }
     } else {
@@ -140,7 +147,7 @@ async function loadCompatibleDatasets() {
 watch(
   () => [props.job.id, props.job.project_id, props.job.task_type, props.refresh],
   () => {
-    if (!newDatasetId.value) newDatasetId.value = defaultNewDatasetId(props.job)
+    if (!newDatasetName.value) newDatasetName.value = props.job.name
     void loadCompatibleDatasets()
   },
   { immediate: true },
@@ -213,11 +220,15 @@ watch([selected, detailReload], async ([version], _old, onCleanup) => {
   }
 })
 
+const lastPublishedSnapshot = ref<api.AnnotationVersion | null>(null)
+let pendingRequest: {signature:string; id:ReturnType<typeof crypto.randomUUID>} | undefined
 async function submitDirectPublish() {
-  if (publishing.value || props.blocked || !datasetIdValid.value || !ratioValid.value) return
+  if (publishing.value || props.blocked || !datasetIdValid.value) return
   publishing.value = true
   publishError.value = ''
   try {
+    const signature = JSON.stringify([props.job.id, props.job.revision, publishVersionTarget.value?.id, targetMode.value, resolvedDatasetId.value, publishMode.value, ratios.value, description.value])
+    if (pendingRequest?.signature !== signature) pendingRequest = {signature, id:crypto.randomUUID()}
     const task = publishVersionTarget.value
       ? await api.publishVersion(
           props.job.id,
@@ -225,15 +236,23 @@ async function submitDirectPublish() {
           props.job.revision,
           resolvedDatasetId.value,
           publishMode.value,
-          trainRatio.value,
+          ratios.value[0] / 100,
+          pendingRequest.id,
+          { dataset_name: targetMode.value === 'new' ? newDatasetName.value.trim() : undefined,
+            split_ratios: publishMode.value === 'annotated' ? ratios.value : undefined, description: description.value },
         )
       : await api.publishJob(
           props.job.id,
           props.job.revision,
           resolvedDatasetId.value,
           publishMode.value,
-          trainRatio.value,
+          ratios.value[0] / 100,
+          pendingRequest.id,
+          { dataset_name: targetMode.value === 'new' ? newDatasetName.value.trim() : undefined,
+            split_ratios: publishMode.value === 'annotated' ? ratios.value : undefined, description: description.value },
         )
+    pendingRequest = undefined
+    lastPublishedSnapshot.value = publishVersionTarget.value
     publishVersionTarget.value = null
     selected.value = null
     feedback.success(
@@ -257,6 +276,7 @@ function showVersion(version: api.AnnotationVersion) {
 
 function openSnapshotPublish(version: api.AnnotationVersion) {
   publishError.value = ''
+  selected.value = null
   publishVersionTarget.value = version
 }
 
@@ -292,13 +312,14 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
 
 <template>
   <section class="annotation-versions">
-    <!-- 一键生成数据集版本卡片 -->
-    <div v-if="canPublish" class="ann-publish-card">
+    <!-- 生成数据集版本卡片 -->
+    <div v-if="canPublish" class="ann-publish-workspace">
+    <div class="ann-publish-card">
       <div class="ann-publish-card__head">
         <div>
           <h3 class="ann-publish-card__title">
             <Sparkles :size="16" />
-            {{ text('一键生成数据集版本', 'Publish Dataset Version') }}
+            {{ text('生成数据集版本', 'Publish Dataset Version') }}
           </h3>
           <p class="annotation-muted ann-publish-card__desc">
             {{
@@ -309,7 +330,7 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
             }}
           </p>
         </div>
-        <Button v-if="session.hasScopes(['annotations:write'])" variant="secondary" :disabled="blocked" @click="emit('save')">
+        <Button v-if="session.hasScopes(['annotations:write'])" variant="secondary" :disabled="blocked" @click="emit('save', description)">
           <Save :size="15" />
           {{ text('仅保存标注快照', 'Save snapshot only') }}
         </Button>
@@ -322,7 +343,7 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
           <span class="ann-drawer-field__label">{{ text('目标数据集', 'Target dataset') }}</span>
           <div class="ann-publish-card__target-row">
             <SegmentedButtonGroup
-              v-model="targetMode"
+              v-model="targetMode" :disabled="blocked || publishing"
               :label="text('目标数据集方式', 'Target dataset mode')"
               :options="[
                 ...(datasetOptions.length ? [{ value: 'existing', label: text('已有数据集', 'Existing') }] : []),
@@ -333,24 +354,22 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
               v-if="targetMode === 'existing'"
               v-model="existingDatasetId"
               floating
-              :disabled="loadingDatasets || publishing"
+              :disabled="blocked || loadingDatasets || publishing"
               :options="datasetOptions"
               :placeholder="text('选择目标数据集', 'Select dataset')"
               :aria-label="text('选择目标数据集', 'Select target dataset')"
             />
             <input
               v-else
-              v-model="newDatasetId"
+              v-model="newDatasetName"
               type="text"
-              maxlength="128"
-              :disabled="publishing"
-              :placeholder="text('字母/数字/下划线/短横线，如 defect-v1', 'Alphanumeric, _ or -, e.g. defect-v1')"
-              :aria-label="text('新建数据集 ID', 'New dataset ID')"
+              maxlength="255"
+              :disabled="blocked || publishing"
+              :placeholder="text('输入数据集名称', 'Dataset name')"
+              :aria-label="text('新建数据集名称', 'New dataset name')"
             />
           </div>
-          <small v-if="targetMode === 'new' && resolvedDatasetId && !datasetIdValid" class="ann-publish-card__hint">
-            {{ text('数据集 ID 仅支持英文字母、数字、下划线和短横线', 'ID must match [A-Za-z0-9_-]+') }}
-          </small>
+
         </div>
 
         <label class="ann-drawer-field">
@@ -358,36 +377,30 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
           <Select
             v-model="publishMode"
             floating
-            :disabled="publishing"
+            :disabled="blocked || publishing"
             :options="modeOptions"
             :aria-label="text('样本筛选与划分方式', 'Publish mode')"
           />
         </label>
 
-        <label v-if="publishMode === 'annotated'" class="ann-drawer-field">
-          <span class="ann-drawer-field__label">{{ text('训练集比例 (Train Ratio)', 'Train split ratio') }}</span>
-          <input
-            v-model.number="trainRatio"
-            type="number"
-            min="0.1"
-            max="0.95"
-            step="0.05"
-            :disabled="publishing"
-            :aria-label="text('训练集比例', 'Train ratio')"
-          />
-        </label>
+        <AnnotationSplitControl v-if="publishMode === 'annotated'" v-model="ratios" :disabled="blocked || publishing" />
+        <AnnotationSplitControl v-else-if="sourceRatios" :model-value="sourceRatios" disabled />
 
+        <label class="ann-drawer-field"><span>{{ text('快照说明', 'Snapshot description') }}</span><input v-model="description" maxlength="2000" :disabled="blocked || publishing" /></label>
         <div class="ann-publish-card__submit">
           <Button
             variant="primary"
-            :disabled="blocked || publishing || !datasetIdValid || !ratioValid || annotatedCount === 0"
-            @click="publishVersionTarget = null; void submitDirectPublish()"
+            :disabled="blocked || publishing || !datasetIdValid || annotatedCount === 0"
+            @click="retryPublication && lastPublishedSnapshot ? openSnapshotPublish(lastPublishedSnapshot) : submitDirectPublish()"
           >
             <Database :size="15" />
-            {{ publishing ? text('提交发布中…', 'Publishing…') : text('一键生成数据集版本', 'Publish Dataset Version') }}
+            {{ publishing ? text('提交发布中…', 'Publishing…') : retryPublication ? text('重新提交','Retry publish') : text('生成数据集版本', 'Publish Dataset Version') }}
           </Button>
         </div>
       </div>
+    </div>
+
+    <AnnotationPublicationPreview :job="job" :mode="publishMode" :ratios="ratios" @counts="sourceCounts = $event" />
     </div>
 
     <div class="annotation-toolbar">
@@ -405,7 +418,7 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
         v-if="!canPublish && session.hasScopes(['annotations:write'])"
         variant="primary"
         :disabled="blocked"
-        @click="emit('save')"
+        @click="emit('save', description)"
       >
         <Save :size="15" />
         {{ text('保存标注快照', 'Save snapshot') }}
@@ -633,11 +646,13 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
       @close="publishVersionTarget = null"
     >
       <div v-if="publishVersionTarget" class="ann-drawer-form">
+        <dl class="ann-snapshot-source"><dt>{{ text('来源快照','Source snapshot') }}</dt><dd>v{{ publishVersionTarget.number }} · {{ publishVersionTarget.description }}</dd>
+          <dt>{{ text('已标注样本','Annotated samples') }}</dt><dd>{{ publishVersionTarget.summary?.counts.annotated ?? '—' }}</dd></dl>
         <InlineError v-if="publishError" :message="publishError" />
         <label class="ann-drawer-field">
           <span class="ann-drawer-field__label">{{ text('目标数据集方式', 'Target dataset mode') }}</span>
           <SegmentedButtonGroup
-            v-model="targetMode"
+            v-model="targetMode" :disabled="blocked || publishing"
             :label="text('目标数据集方式', 'Target dataset mode')"
             :options="[
               ...(datasetOptions.length ? [{ value: 'existing', label: text('已有数据集', 'Existing') }] : []),
@@ -650,23 +665,21 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
           <Select v-model="existingDatasetId" floating :options="datasetOptions" :aria-label="text('选择已有数据集', 'Existing dataset')" />
         </label>
         <label v-else class="ann-drawer-field">
-          <span class="ann-drawer-field__label">{{ text('新建数据集 ID', 'New dataset ID') }}</span>
-          <input v-model="newDatasetId" type="text" maxlength="128" :aria-label="text('新建数据集 ID', 'New dataset ID')" />
+          <span class="ann-drawer-field__label">{{ text('新建数据集名称', 'New dataset name') }}</span>
+          <input v-model="newDatasetName" type="text" maxlength="255" :aria-label="text('新建数据集名称', 'New dataset name')" />
         </label>
         <label class="ann-drawer-field">
           <span class="ann-drawer-field__label">{{ text('样本筛选与划分方式', 'Publish mode') }}</span>
           <Select v-model="publishMode" floating :options="modeOptions" :aria-label="text('样本筛选与划分方式', 'Publish mode')" />
         </label>
-        <label v-if="publishMode === 'annotated'" class="ann-drawer-field">
-          <span class="ann-drawer-field__label">{{ text('训练集比例 (Train Ratio)', 'Train split ratio') }}</span>
-          <input v-model.number="trainRatio" type="number" min="0.1" max="0.95" step="0.05" />
-        </label>
+        <AnnotationSplitControl v-if="publishMode === 'annotated'" v-model="ratios" :disabled="blocked || publishing" />
+        <AnnotationSplitControl v-else-if="sourceRatios" :model-value="sourceRatios" disabled />
       </div>
       <template #footer>
-        <Button variant="secondary" :disabled="publishing" @click="publishVersionTarget = null">{{ text('取消', 'Cancel') }}</Button>
+        <Button variant="secondary" :disabled="blocked || publishing" @click="publishVersionTarget = null">{{ text('取消', 'Cancel') }}</Button>
         <Button
           variant="primary"
-          :disabled="publishing || !datasetIdValid || !ratioValid"
+          :disabled="blocked || publishing || !datasetIdValid"
           @click="void submitDirectPublish()"
         >
           {{ publishing ? text('提交发布中…', 'Publishing…') : text('确认生成', 'Confirm publish') }}
@@ -677,6 +690,10 @@ function sampleBadgeTone(sampleStatus: string): StatusBadgeTone {
 </template>
 
 <style scoped>
+.ann-publish-workspace { display:grid;grid-template-columns:minmax(245px,.8fr) minmax(0,1.35fr);gap:12px;align-items:start; }
+.ann-publish-workspace .ann-publish-card__form { display:grid;grid-template-columns:minmax(0,1fr); }
+@media(max-width:900px){.ann-publish-workspace { grid-template-columns:1fr; }}
+
 .annotation-versions {
   display: grid;
   gap: 14px;

@@ -337,7 +337,8 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
         preset_items = presets.json()["items"]
         assert len(preset_items) == 5
         assert any(p["preset_id"] == "sam3-text-segment" for p in preset_items)
-        assert any(p["preset_id"] == "locateanything-text-locate" for p in preset_items)
+        locate_preset = next(p for p in preset_items if p["preset_id"] == "locateanything-text-locate")
+        assert locate_preset["task_types"] == ["detection"]
 
         first_import = client.post(
             "/api/v1/annotations/workflow-presets/locateanything-text-locate/import",
@@ -449,6 +450,15 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
         assert [s["ordinal"] for s in samples_after] == [0, 1, 2, 3, 4, 5]
         assert samples_after[0]["status"] == "annotated"
         assert samples_after[0]["draft"]["objects"][0]["id"] == "obj-keep"
+        samples_url = f"/api/v1/annotations/jobs/{job_id}/samples"
+        filtered = client.get(samples_url, headers=headers, params={
+            "status": "annotated", "annotation_source": "manual",
+        }).json()
+        assert filtered["total"] == 1
+        assert filtered["items"][0]["id"] == samples_before[0]["id"]
+        assert client.get(samples_url, headers=headers, params={
+            "status": "unannotated", "annotation_source": "manual",
+        }).json()["total"] == 0
 
         # 3. 批量跳过与批量清空（含幂等性校验）
         skip_body = {
