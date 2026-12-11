@@ -618,3 +618,8 @@ export const convertToSemantic = (job: string, body: ConvertToSemanticRequest) =
     method: 'POST',
     body: { request_id: body.request_id ?? crypto.randomUUID(), ...body },
   })
+
+export interface BatchMember { id: number; file_name: string }
+const batchPath = (batch: string) => '/annotations/image-batches/' + encodeURIComponent(batch)
+export const listBatchMembers = (project: string, batch: string, offset = 0, limit = 24, signal?: AbortSignal) =>
+  apiRequest<Page<BatchMember>>(batchPath(batch) + '/members', { query: { project_id: project, offset, limit }, signal })

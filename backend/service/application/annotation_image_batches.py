@@ -1,7 +1,9 @@
 """受管图片批次的上传、目录查询与固定内容检查。"""
 
+from contextlib import contextmanager
 from pathlib import PureWindowsPath
 from uuid import uuid4
+from zipfile import BadZipFile, ZipFile
 
 from sqlalchemy import func, select
 
@@ -120,3 +122,27 @@ def verify_batch(factory, storage, project_id, batch_id, tick):
         if checksum != actual or (size is not None and length != size):
             raise InvalidRequestError("图片批次内容与上传摘要不符")
     return checksum
+
+
+@contextmanager
+def batch_archive(factory, storage, project_id, batch_id):
+    """获取项目内的原始包，校验索引后按成员序号只读访问。"""
+    with annotation_transaction(factory) as repo:
+        row = repo.session.get(Batch, batch_id)
+        if row is None or row.project_id != project_id:
+            raise ResourceNotFoundError("找不到图片批次")
+    path = storage.resolve(f"projects/{project_id}/annotation-image-batches/{batch_id}/images.zip")
+    try:
+        with ZipFile(path) as package:
+            members = storage.image_zip_members(package)
+            yield package, members
+    except (BadZipFile, FileNotFoundError) as exc:
+        raise InvalidRequestError("图片包无效或不可读") from exc
+
+
+def batch_members(factory, storage, project_id, batch_id, offset, limit):
+    """按稳定的文件顺序分页，名称仅用于展示。"""
+    with batch_archive(factory, storage, project_id, batch_id) as (_, members):
+        items = [{"id": i, "file_name": PureWindowsPath(members[i].filename).name}
+                 for i in range(offset, min(offset + limit, len(members)))]
+        return {"items": items, "total": len(members), "offset": offset, "limit": limit}

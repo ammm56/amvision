@@ -23,10 +23,12 @@ vi.mock('../services/annotation.service', () => ({
   getVideoBatchOperation: vi.fn(),
   cancelVideoBatchOperation: vi.fn(),
   listImageBatches: vi.fn(),
+  listBatchMembers: vi.fn(),
   getAnnotationCapabilities: vi.fn(),
 }))
 
-it('retains selected samples across pages and prevents cross-type annotation copying', async () => {
+it.each(['r2', 'r3'])('retains sample selection and checks source revision %s before creation', async revision => {
+  vi.resetAllMocks()
   setActivePinia(createPinia())
   vi.mocked(annotations.getAnnotationCapabilities).mockResolvedValue({
     task_types: ['detection', 'classification'],
@@ -77,17 +79,23 @@ it('retains selected samples across pages and prevents cross-type annotation cop
 
     page.getComponent(Select).vm.$emit('update:modelValue', 'v1')
     await flushPromises()
-    await page.get('.ann-dataset-options input[type=checkbox]').setValue(true)
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
+    const range = page.findAll('.ann-dataset-options input[type=radio]')
+    expect((range[0]!.element as HTMLInputElement).checked).toBe(true)
+    await range[1]!.setValue(true)
     await flushPromises()
     await page.get('.sample-list input').setValue(true)
     await page.findAll('.sample-picker button').at(-1)!.trigger('click')
     await flushPromises()
     await page.get('.sample-list input').setValue(true)
 
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
     await page.get('input[maxlength="255"]').setValue('classify parts')
-    const copyCheckbox = page.findAll('.ann-dataset-options input[type=checkbox]')[1]!
+    const copyCheckbox = page.get('.ann-create-col .ann-inline-check input:disabled, .ann-create-col .ann-inline-check input[type=checkbox]')
     await copyCheckbox.setValue(true)
-    const typeSelect = page.findAllComponents(Select)[1]!
+    const typeSelect = page.findAllComponents(Select).find(c => c.attributes('aria-label') === '标注类型' || c.props('ariaLabel') === '标注类型')!
     typeSelect.vm.$emit('update:modelValue', 'classification')
     await flushPromises()
     expect((copyCheckbox.element as HTMLInputElement).disabled).toBe(true)
@@ -95,12 +103,35 @@ it('retains selected samples across pages and prevents cross-type annotation cop
 
     await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
+    if (revision === 'r3') {
+      const updated = { ...version, metadata: { content_revision: revision } }
+      vi.mocked(datasets.listDatasetVersionPage).mockResolvedValue({ items: [updated], total: 1 } as never)
+      vi.mocked(datasets.getDatasetWorkspace).mockResolvedValue({ ...updated, categories: [{ category_id: 1, name: 'part' }] } as never)
+    }
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
+    if (revision === 'r3') {
+      expect(annotations.createJob).not.toHaveBeenCalled()
+      expect(page.text()).toContain('来源版本已变化，请重新选择范围。')
+      expect(page.findAll<HTMLInputElement>('.ann-dataset-options input').map(input => input.element.checked)).toEqual([false, false])
+      expect((page.get('.ann-create-actions button:last-child').element as HTMLButtonElement).disabled).toBe(true)
+      await page.findAll('button').find(button => button.text() === '重新选择版本')!.trigger('click')
+      await flushPromises()
+      page.getComponent(Select).vm.$emit('update:modelValue', 'v1')
+      await flushPromises()
+      await page.get('.ann-create-actions button:last-child').trigger('click')
+      await page.get('.ann-dataset-options input[value=all]').setValue(true)
+      await page.get('.ann-create-actions button:last-child').trigger('click')
+      await page.get('.ann-create-actions button:last-child').trigger('click')
+      await page.get('.ann-create-actions button:last-child').trigger('click')
+      await flushPromises()
+    }
     expect(annotations.createJob).toHaveBeenCalledWith(
       expect.objectContaining({
-        task_type: 'classification',
+        task_type: revision === 'r2' ? 'classification' : 'detection',
         copy_annotations: false,
-        sample_ids: ['s0', 's24'],
-        expected_content_revision: 'r2',
+        sample_ids: revision === 'r2' ? ['s0', 's24'] : [],
+        expected_content_revision: revision,
         dataset_version_id: 'v1',
       }),
     )
@@ -154,16 +185,19 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
     sourceSegment.vm.$emit('update:modelValue', 'video')
     await flushPromises()
 
-    const maxInput = page.find('input[max="2000"]').element as HTMLInputElement
-    expect(maxInput.value).toBe('300')
-    const dedupCheck = page.find('.ann-video-dedup-row input[type="checkbox"]').element as HTMLInputElement
-    expect(dedupCheck.checked).toBe(true)
-
     const fileInput = page.find('input[type="file"]').element as HTMLInputElement
     const videoFile = new File(['mp4-bytes'], 'line.mp4', { type: 'video/mp4' })
     Object.defineProperty(fileInput, 'files', { value: [videoFile], configurable: true })
     await page.find('input[type="file"]').trigger('change')
     await flushPromises()
+
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
+
+    const maxInput = page.find('input[max="2000"]').element as HTMLInputElement
+    expect(maxInput.value).toBe('300')
+    const dedupCheck = page.find('.ann-video-dedup-row input[type="checkbox"]').element as HTMLInputElement
+    expect(dedupCheck.checked).toBe(true)
 
     await page.findAll('button').find(b => b.text().includes('开始抽帧'))!.trigger('click')
     await flushPromises()
@@ -175,8 +209,13 @@ it('extracts video frames into a managed batch with defaults (max 300, dedup on)
     expect(page.text()).toContain('已抽取 6 帧')
     expect(page.text()).toContain('已跳过重复帧 2 张')
 
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
+
     const classNameInput = page.find('.ann-table .ann-cell-input')
     await classNameInput.setValue('scratch')
+    await page.get('.ann-create-actions button:last-child').trigger('click')
+    await flushPromises()
     await page.get('.ann-create-actions button:last-child').trigger('click')
     await flushPromises()
     expect(annotations.createJob).toHaveBeenCalledWith(

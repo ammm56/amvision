@@ -25,6 +25,7 @@ import {
 import {
   cancelVideoBatchOperation,
   createJob,
+  listBatchMembers,
   getAnnotationCapabilities,
   getVideoBatchOperation,
   listImageBatches,
@@ -142,7 +143,6 @@ const poseRulesReady = computed(() => {
   )
 })
 
-const subset = ref(false)
 const sampleIds = ref<string[]>([])
 const existingId = ref('')
 const batchPage = ref<ImageBatch[]>([])
@@ -168,6 +168,9 @@ const videoProgress = ref<number | null>(null)
 const videoBusy = ref(false)
 const videoError = ref('')
 const videoResult = ref<VideoBatchExtractResult | null>(null)
+const checkedCount = ref(0)
+const submission = new AbortController()
+onBeforeUnmount(() => submission.abort())
 let videoPollTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
@@ -204,6 +207,11 @@ const reload = ref(0)
 const versionError = ref('')
 const pageSize = 30
 const canReadDatasets = computed(() => session.hasScopes(['datasets:read']))
+const versionDetailsReady = ref(false)
+const versionDetailsLoading = ref(false)
+const detailsRetry = ref(0)
+const sourceChanged = ref(false)
+const range = ref<'all' | 'subset' | ''>('all')
 
 const sourceTabOptions = computed(() => [
   { value: 'upload', label: text('上传图片包', 'Upload Images') },
@@ -219,7 +227,8 @@ const sourceKind = computed<'dataset_version_snapshot' | 'image_batch'>(() =>
 const sourceReady = computed(() => {
   if (!projects.selectedProjectId) return false
   if (sourceTab.value === 'dataset') {
-    return !!selectedVersion.value?.sample_count && (!subset.value || sampleIds.value.length > 0)
+    return versionDetailsReady.value && !!selectedVersion.value?.sample_count &&
+      (range.value === 'all' || (range.value === 'subset' && sampleIds.value.length > 0))
   }
   if (sourceTab.value === 'video') {
     return !!videoResult.value?.image_batch_id && !videoBusy.value
@@ -239,12 +248,35 @@ const canSubmit = computed(() => {
   )
 })
 
+const step = ref(0)
+const steps = computed(() => [
+  text('选择来源', 'Source'),
+  ...(sourceTab.value === 'video' ? [text('设置抽帧', 'Extract frames')] : []),
+  ...(sourceTab.value === 'dataset' ? [text('选择样本', 'Sample range')] : []),
+  text('作业与类别', 'Job and classes'),
+  text('确认创建', 'Confirm'),
+])
+const configStep = computed(() => steps.value.length - 2)
+const stepReady = computed(() => {
+  if (step.value === configStep.value) return canSubmit.value
+  if (step.value === 0 && sourceTab.value === 'dataset') return versionDetailsReady.value && !!selectedVersion.value?.sample_count
+  if (step.value === 0 && sourceTab.value === 'video') return !!videoFile.value
+  return sourceReady.value
+})
+watch([sourceTab, () => projects.selectedProjectId], () => { step.value = 0 })
 let epoch = 0
 
 watch(
   [() => projects.selectedProjectId, origin, canReadDatasets],
   ([_project, nextOrigin, hasDatasets]) => {
     epoch++
+    step.value = 0
+    error.value = ''
+    sourceChanged.value = false
+    range.value = 'all'
+    sampleIds.value = []
+    copy.value = false
+    goAutoAfterCreate.value = false
     rules.value = initialRules()
     skeletonInput.value = ''
     name.value = ''
@@ -252,6 +284,7 @@ watch(
     versionOffset.value = 0
     file.value = null
     batchId.value = ''
+    checkedCount.value = 0
     uploadSubMode.value = 'new'
     batchOffset.value = 0
     clearTimeout(videoPollTimer)
@@ -310,25 +343,30 @@ watch(
 )
 
 watch(
-  [sourceTab, selected],
+  [sourceTab, selected, detailsRetry],
   async ([tab, verId], _, invalidate) => {
-    subset.value = false
+    versionDetailsReady.value = false
+    versionDetailsLoading.value = false
+    range.value = sourceChanged.value ? '' : 'all'
     sampleIds.value = []
     copy.value = false
     if (tab !== 'dataset' || !verId) return
     const v = selectedVersion.value
     if (!v) return
+    error.value = ''
+    versionDetailsLoading.value = true
     const abort = new AbortController()
     invalidate(() => abort.abort())
     try {
       const details = await getDatasetWorkspace(v.dataset_id, v.dataset_version_id, abort.signal)
       if (abort.signal.aborted || verId !== selected.value || sourceTab.value !== 'dataset') return
       if (details.metadata.content_revision !== v.metadata.content_revision) {
-        reload.value++
-        error.value = text('来源版本已变化，请重新选择范围。', 'The source changed. Select the range again.')
+        resetChangedSource()
         return
       }
-      taskType.value = types.value.includes(v.task_type as AnnotationType) ? (v.task_type as AnnotationType) : (types.value[0] ?? 'detection')
+      taskType.value = (types.value.length === 0 || types.value.includes(v.task_type as AnnotationType))
+        ? v.task_type as AnnotationType
+        : types.value[0]!
       rules.value.categories = details.categories.map((c, i) => ({
         id: c.category_id,
         name: c.name,
@@ -353,12 +391,29 @@ watch(
       if (!name.value.trim()) {
         name.value = `${v.dataset_id} v${v.version_number} ${text('标注作业', 'job')}`
       }
+      versionDetailsReady.value = true
     } catch (cause) {
       if (!abort.signal.aborted) error.value = (cause as Error).message
+    } finally {
+      if (!abort.signal.aborted) versionDetailsLoading.value = false
     }
   },
   { flush: 'sync' },
 )
+
+function resetChangedSource() {
+  sourceChanged.value = true
+  step.value = 1
+  selected.value = ''
+  range.value = ''
+  sampleIds.value = []
+  copy.value = false
+}
+
+function reselectVersion() {
+  step.value = 0
+  reload.value++
+}
 
 watch(existingBatch, batch => {
   if (sourceTab.value === 'upload' && uploadSubMode.value === 'existing' && batch && !name.value.trim()) {
@@ -373,6 +428,8 @@ watch(taskType, () => {
 function handleFileUpdate(next: File | File[] | null) {
   file.value = Array.isArray(next) ? (next[0] ?? null) : next
   batchId.value = ''
+  checkedCount.value = 0
+  error.value = ''
   if (file.value && !name.value.trim()) {
     name.value = file.value.name.replace(/\.zip$/i, '')
   }
@@ -390,8 +447,8 @@ function handleVideoFileUpdate(next: File | File[] | null) {
 async function startVideoExtraction() {
   const project = projects.selectedProjectId
   if (!project || !videoFile.value || videoBusy.value) return
-  const parsedStart = videoStartSec.value.trim() ? Number(videoStartSec.value) : null
-  const parsedEnd = videoEndSec.value.trim() ? Number(videoEndSec.value) : null
+  const parsedStart = String(videoStartSec.value).trim() ? Number(videoStartSec.value) : null
+  const parsedEnd = String(videoEndSec.value).trim() ? Number(videoEndSec.value) : null
   if (parsedStart !== null && (!Number.isFinite(parsedStart) || parsedStart < 0)) {
     videoError.value = text('开始秒数无效', 'Invalid start time')
     return
@@ -413,7 +470,7 @@ async function startVideoExtraction() {
   try {
     const submitted = await uploadVideoBatch(project, videoFile.value, {
       mode: videoExtractMode.value,
-      frame_interval: Math.max(1, Math.round(Number(videoFrameInterval.value) || 15)),
+      frame_interval: Math.max(1, Math.min(10000, Math.round(Number(videoFrameInterval.value) || 15))),
       target_fps: Math.max(0.1, Math.min(60, Number(videoTargetFps.value) || 1)),
       start_sec: parsedStart,
       end_sec: parsedEnd,
@@ -498,6 +555,30 @@ function removeCategory(index: number) {
   rules.value.categories.splice(index, 1)
 }
 
+async function advance() {
+  if (!stepReady.value || busy.value) return
+  if (step.value === 0 && sourceTab.value === 'upload') {
+    busy.value = true
+    error.value = ''
+    const ticket = epoch
+    try {
+      let batch = existingId.value
+      if (uploadSubMode.value === 'new' && file.value) {
+        if (!batchId.value) {
+          const uploaded = await uploadImages(projects.selectedProjectId, file.value)
+          if (ticket !== epoch) return
+          batchId.value = uploaded.image_batch_id
+        }
+        batch = batchId.value
+      }
+      const page = await listBatchMembers(projects.selectedProjectId, batch, 0, 1, submission.signal)
+      if (disposed || ticket !== epoch) return
+      checkedCount.value = page.total
+    } catch (cause) { if (ticket === epoch) error.value = (cause as Error).message; return }
+    finally { if (ticket === epoch) busy.value = false }
+  }
+  step.value++
+}
 let requestId = crypto.randomUUID()
 let lastConfig = ''
 
@@ -508,6 +589,15 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
+    const version = sourceTab.value === 'dataset' ? selectedVersion.value : undefined
+    if (version) {
+      const fresh = await getDatasetWorkspace(version.dataset_id, version.dataset_version_id, submission.signal)
+      if (disposed || ticket !== epoch) return
+      if (fresh.metadata.content_revision !== version.metadata.content_revision) {
+        resetChangedSource()
+        return
+      }
+    }
     if (sourceTab.value === 'upload' && uploadSubMode.value === 'new' && file.value && !batchId.value) {
       const uploaded = await uploadImages(project, file.value)
       if (ticket !== epoch) return
@@ -515,13 +605,14 @@ async function create() {
     }
     const imageBatchId =
       sourceTab.value === 'video'
-        ? (videoResult.value?.image_batch_id ?? '')
+        ? videoResult.value!.image_batch_id
         : sourceTab.value === 'upload'
           ? uploadSubMode.value === 'existing'
             ? existingId.value
             : batchId.value
           : null
 
+    if (disposed || ticket !== epoch) return
     const config = {
       project_id: project,
       name: name.value.trim(),
@@ -532,7 +623,7 @@ async function create() {
         sourceTab.value === 'dataset' ? String(selectedVersion.value?.metadata.content_revision ?? '') : null,
       image_batch_id: imageBatchId,
       copy_annotations: sourceTab.value === 'dataset' && compatible.value && copy.value,
-      sample_ids: sourceTab.value === 'dataset' && subset.value ? sampleIds.value : [],
+      sample_ids: sourceTab.value === 'dataset' && range.value === 'subset' ? sampleIds.value : [],
       rules: {
         ...rules.value,
         anomaly_region_required: (taskType.value === 'anomaly' && rules.value.anomaly_region_required) || undefined,
@@ -544,8 +635,7 @@ async function create() {
       lastConfig = signature
     }
     const result = await createJob({ ...config, request_id: requestId })
-    if (ticket !== epoch) return
-    feedback.success(text('标注作业已创建，正在准备样本', 'Annotation job created'))
+    if (disposed || ticket !== epoch) return
     const autoSupported = ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(taskType.value)
     await router.push({
       path: `/annotations/${encodeURIComponent(result.job_id)}`,
@@ -572,6 +662,16 @@ async function create() {
         </Button>
         <h1 class="ann-page-header__title">{{ text('新建标注作业', 'New annotation job') }}</h1>
       </div>
+      <div class="ann-create-actions">
+        <Button variant="secondary" :disabled="busy" @click="router.push(backPath)">
+          {{ text('取消', 'Cancel') }}
+        </Button>
+        <Button v-if="step > 0" variant="secondary" :disabled="busy || videoBusy" @click="sourceChanged && !selected ? reselectVersion() : step--">{{ text('上一步', 'Back') }}</Button>
+        <Button v-if="step < steps.length - 1" variant="primary" :disabled="!stepReady || busy || videoBusy" @click="advance">{{ text('下一步', 'Next') }}</Button>
+        <Button v-else variant="primary" :disabled="!canSubmit" :loading="busy" @click="create">
+          {{ text('创建作业', 'Create job') }}
+        </Button>
+      </div>
     </header>
 
     <InlineError v-if="error" :message="error" />
@@ -581,12 +681,16 @@ async function create() {
       </template>
     </InlineMessage>
 
+    <ol class="ann-wizard-steps">
+      <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined">{{ index + 1 }} · {{ label }}</li>
+    </ol>
     <div class="ann-create-columns" :aria-busy="busy">
       <!-- 左栏 (~60%)：数据来源选择与配置 -->
-      <section class="annotation-panel ann-create-col">
+      <section v-show="step < configStep" class="annotation-panel ann-create-col">
         <div class="ann-col-head">
-          <h2 class="ann-col-title">{{ text('1. 数据来源', '1. Data source') }}</h2>
+          <h2 class="ann-col-title">{{ steps[step] }}</h2>
           <SegmentedButtonGroup
+            v-if="step === 0 && !origin"
             v-model="sourceTab"
             :label="text('数据来源类型', 'Data source type')"
             :options="sourceTabOptions"
@@ -623,7 +727,7 @@ async function create() {
               <StatusBadge
                 with-dot
                 tone="success"
-                :label="`${file.name} · ${text('创建时自动上传解压', 'Ready to upload & extract on create')}`"
+                :label="`${file.name} · ${text('下一步校验图片包', 'Validate on next step')}`"
               />
             </div>
           </template>
@@ -636,7 +740,9 @@ async function create() {
               :placeholder="text('请选择已有图片批次', 'Select existing image batch')"
               :options="batchPage.map(b => ({ value: b.id, label: b.file_name, description: b.sample_count === null ? text('待验证', 'Pending validation') : `${b.sample_count} ${text('张', 'images')}` }))"
             />
-            <InlineError v-if="batchError" :message="batchError" />
+            <InlineMessage v-if="batchError" tone="danger" :message="batchError">
+              <template #actions><Button size="sm" @click="batchRetry++">{{ text('重试', 'Retry') }}</Button></template>
+            </InlineMessage>
             <div v-else-if="batchLoading || !batchPage.length" class="annotation-muted" role="status">
               {{ batchLoading ? text('正在读取…', 'Loading…') : text('暂无已上传的图片批次', 'No image batches uploaded yet') }}
             </div>
@@ -657,6 +763,7 @@ async function create() {
 
         <template v-else-if="sourceTab === 'video'">
           <FilePicker
+            v-if="step === 0"
             :model-value="videoFile"
             :label="text('选择或拖拽现场视频文件', 'Choose or drop site video')"
             :description="text('支持 .mp4 / .avi / .mov / .mkv / .webm，按配置自动抽帧后进入标准图片标注流程。', 'Supports .mp4 / .avi / .mov / .mkv / .webm; extracted frames feed directly into image annotation.')"
@@ -667,6 +774,7 @@ async function create() {
             @update:model-value="handleVideoFileUpdate"
           />
 
+          <template v-if="step === 1">
           <div class="ann-video-grid">
             <div class="ann-drawer-field">
               <span class="ann-drawer-field__label">{{ text('采样方式', 'Sampling mode') }}</span>
@@ -756,6 +864,7 @@ async function create() {
             />
           </div>
 
+          </template>
           <InlineError v-if="videoError" :message="videoError" />
 
           <div v-if="videoResult" class="ann-check-pills">
@@ -767,12 +876,19 @@ async function create() {
               </template>
             </span>
           </div>
+
         </template>
 
         <template v-else>
           <div class="ann-form-block">
+            <template v-if="step === 0">
             <span class="ann-field-heading">{{ text('选择数据集版本', 'Select dataset version') }}</span>
+            <p v-if="origin && selectedVersion" class="ann-field-heading">
+              {{ selectedVersion.dataset_id }} v{{ selectedVersion.version_number }} · {{ typeName(selectedVersion.task_type) }} ·
+              {{ selectedVersion.sample_count }} {{ text('张', 'images') }}
+            </p>
             <Select
+              v-else-if="!origin"
               v-model="selected"
               :disabled="versionLoading || busy"
               :aria-label="text('数据集版本', 'Dataset version')"
@@ -785,12 +901,15 @@ async function create() {
                 {{
                   versionLoading
                     ? text('正在读取版本…', 'Loading versions…')
+                    : versionDetailsLoading
+                      ? text('正在读取类别…', 'Loading classes…')
                     : versionTotal
                       ? `${versionOffset + 1}–${Math.min(versionOffset + pageSize, versionTotal)} / ${versionTotal}`
                       : text('没有可选版本', 'No available versions')
                 }}
               </span>
               <Button v-if="versionError" size="sm" @click="reload++">{{ text('重新读取', 'Reload') }}</Button>
+              <Button v-else-if="selectedVersion && !versionDetailsReady && !versionDetailsLoading" size="sm" @click="detailsRetry++">{{ text('重新读取类别', 'Reload classes') }}</Button>
               <Button
                 v-if="versionOffset || versionTotal > pageSize"
                 size="sm"
@@ -809,19 +928,26 @@ async function create() {
               </Button>
             </div>
 
-            <div v-if="selectedVersion" class="ann-dataset-options">
+            </template>
+            <InlineMessage v-if="step === 1 && sourceChanged && !selectedVersion" tone="warning"
+              :message="text('来源版本已变化，请重新选择范围。', 'The source changed. Select the range again.')">
+              <template #actions><Button size="sm" @click="reselectVersion">{{ text('重新选择版本', 'Select version again') }}</Button></template>
+            </InlineMessage>
+            <fieldset v-if="step === 1" class="ann-dataset-options" :disabled="!versionDetailsReady">
+              <legend>{{ text('样本范围', 'Sample range') }}</legend>
               <label class="ann-inline-check">
-                <input v-model="subset" type="checkbox" />
-                <span>{{ text('仅使用选中样本', 'Use selected samples only') }}</span>
+                <input v-model="range" type="radio" value="all" />
+                <span>{{ text('使用版本全部样本', 'Use every sample in the version') }}{{ selectedVersion ? ` (${selectedVersion.sample_count})` : '' }}</span>
               </label>
               <label class="ann-inline-check">
-                <input v-model="copy" :disabled="!compatible" type="checkbox" />
-                <span>{{ text('复制已有标注', 'Copy existing annotations') }}</span>
+                <input v-model="range" type="radio" value="subset" />
+                <span>{{ text('选择指定样本', 'Select specific samples') }}</span>
               </label>
-            </div>
+            </fieldset>
 
             <AnnotationSourceSamples
-              v-if="subset && selectedVersion"
+              v-if="range === 'subset' && selectedVersion"
+              v-show="step === 1"
               :key="selected"
               v-model="sampleIds"
               :dataset="selectedVersion.dataset_id"
@@ -832,8 +958,17 @@ async function create() {
       </section>
 
       <!-- 右栏 (~40%)：基础配置、类别与立即创建 -->
-      <section class="annotation-panel ann-create-col">
-        <h2 class="ann-col-title">{{ text('2. 基础配置与类别', '2. Job & classes') }}</h2>
+      <section v-show="step === configStep" class="annotation-panel ann-create-col">
+        <h2 class="ann-col-title">{{ steps[configStep] }}</h2>
+        <template v-if="sourceTab === 'dataset'">
+          <label class="ann-inline-check">
+            <input v-model="copy" :disabled="!compatible" type="checkbox" />
+            <span>{{ text('复制已有标注', 'Copy existing annotations') }}</span>
+          </label>
+          <small v-if="!compatible && selectedVersion" class="annotation-muted">
+            {{ text(`来源标注类型为「${typeName(selectedVersion.task_type)}」，所选作业类型无法复制这些标注。`, `The source uses ${typeName(selectedVersion.task_type)}. Its annotations cannot be copied to the selected task type.`) }}
+          </small>
+        </template>
 
         <label class="ann-drawer-field">
           <span class="ann-drawer-field__label">{{ text('作业名称', 'Job name') }} *</span>
@@ -949,33 +1084,48 @@ async function create() {
           class="ann-inline-check"
         >
           <input v-model="goAutoAfterCreate" type="checkbox" />
-          <span>{{ text('创建后前往「完全自动标注」标签页', 'Open full auto-label tab after creation') }}</span>
+          <span>{{ text('创建后前往编辑器的「自动标注」模式', 'Open full auto-label tab after creation') }}</span>
         </label>
 
-        <div class="ann-create-actions">
-          <Button variant="secondary" :disabled="busy" @click="router.push(backPath)">
-            {{ text('取消', 'Cancel') }}
-          </Button>
-          <Button variant="primary" :disabled="!canSubmit" :loading="busy" @click="create">
-            {{ text('创建作业', 'Create job') }}
-          </Button>
-        </div>
+
+      </section>
+      <section v-if="step === steps.length - 1" class="annotation-panel ann-create-col">
+        <h2 class="ann-col-title">{{ name }}</h2>
+        <dl class="ann-review-list">
+          <dt>{{ text('来源', 'Source') }}</dt><dd>{{ sourceTab === 'dataset' ? selectedVersion?.dataset_id + ' v' + selectedVersion?.version_number : sourceTab === 'video' ? videoFile?.name : existingBatch?.file_name || file?.name }}</dd>
+          <dt>{{ text('样本数', 'Samples') }}</dt><dd>{{ sourceTab === 'dataset' ? (range === 'subset' ? sampleIds.length : selectedVersion?.sample_count) : sourceTab === 'video' ? videoResult?.extracted_frames : checkedCount }}</dd>
+          <dt>{{ text('标注类型', 'Task type') }}</dt><dd>{{ typeName(taskType) }}</dd>
+          <dt>{{ text('类别', 'Classes') }}</dt><dd>{{ rules.categories.map(c => c.name).join(' · ') }}</dd>
+          <template v-if="sourceTab === 'dataset'"><dt>{{ text('复制已有标注', 'Copy annotations') }}</dt><dd>{{ copy && compatible ? text('是','Yes') : text('否','No') }}</dd></template>
+        </dl>
       </section>
     </div>
   </section>
 </template>
 
 <style scoped>
+.ann-wizard-steps { display: flex; flex-wrap: wrap; gap: 20px; margin: 0; padding: 8px 0; list-style: none; color: var(--am-text-muted); }
+.ann-wizard-steps [aria-current] { color: var(--am-text-strong); font-weight: 650; }
+.ann-review-list { display: grid; grid-template-columns: max-content 1fr; gap: 14px 24px; margin: 0; }
+.ann-review-list dd { margin: 0; }
+
 .ann-create-page {
   max-width: 1280px;
 }
 .ann-create-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  border: 1px solid var(--am-border);
+  background: var(--am-surface);
+  border-radius: var(--am-radius-md);
 }
+
 .ann-create-col {
+  border: 0;
+  min-width: 0;
+  align-content: start;
   display: grid;
   gap: 16px;
 }
@@ -1000,6 +1150,10 @@ async function create() {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 20px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
 .ann-form-block {
   display: grid;
@@ -1058,11 +1212,11 @@ async function create() {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--am-border);
+  flex-wrap: wrap;
 }
 
 @media (max-width: 1024px) {
+
   .ann-create-columns {
     grid-template-columns: 1fr;
   }

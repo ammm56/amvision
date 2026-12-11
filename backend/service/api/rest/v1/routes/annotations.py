@@ -33,6 +33,7 @@ from backend.service.api.rest.v1.routes.projects.services import (
     ensure_project_known_and_visible,
 )
 from backend.service.application.annotation_image_batches import (
+    batch_members,
     list_image_batches,
     store_batch,
 )
@@ -328,6 +329,14 @@ def image_batches(principal: Reader, factory: Factory, project_id: str,
     """列出项目内已上传的受管图片包。"""
     visible(principal, project_id)
     return list_image_batches(factory, project_id, offset, limit)
+
+
+@router.get("/image-batches/{batch_id}/members")
+def image_batch_members(batch_id: str, principal: Reader, factory: Factory, storage: Storage, project_id: str,
+                        offset: int = Query(0, ge=0), limit: int = Query(24, ge=1, le=100)):
+    """返回已校验清单的分页成员，不泄露存储路径。"""
+    visible(principal, project_id)
+    return batch_members(factory, storage, project_id, batch_id, offset, limit)
 
 
 def _parse_video_extract_form(form) -> VideoExtractConfig:

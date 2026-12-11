@@ -930,6 +930,24 @@ class LocalDatasetStorage:
 
         return to_filesystem_path(target_path).stat().st_size
 
+    def image_zip_members(self, package: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+        """验证图片包的清单，返回顺序固定的普通图片成员。"""
+        members = package.infolist()
+        self._validate_zip_limits(members)
+        images = []
+        names = set()
+        for member in members:
+            path = PurePosixPath(member.filename.replace(chr(92), "/"))
+            self._validate_zip_member(member_path=path, member=member)
+            if ":" in str(path) or str(path).casefold() in names:
+                raise InvalidRequestError("图片包中存在重复或无效的成员路径")
+            names.add(str(path).casefold())
+            if not member.is_dir() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}:
+                images.append(member)
+        if not images or len(images) > self.settings.max_import_sample_count:
+            raise InvalidRequestError("图片数量无效")
+        return sorted(images, key=lambda item: item.filename)
+
     def extract_zip(self, archive_path: str, destination_path: str, *, check_free_space: bool = False) -> None:
         """把 zip 包安全解压到目标目录。
 
