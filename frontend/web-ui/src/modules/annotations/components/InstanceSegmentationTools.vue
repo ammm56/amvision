@@ -580,7 +580,9 @@ defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom
 
 <template>
   <div class="instance-tools">
-    <div v-if="writable && (drawing || brushing || feedback)" class="ann-context-bar">
+    <div class="ann-context-bar">
+      <strong>{{ assistMode === 'point' ? text('点提示', 'Point prompt') : assistMode === 'box' ? text('框提示', 'Box prompt') : readonly || tool === 'pan' ? text('平移', 'Pan') : tools.find(entry => entry.value === tool)?.label }}</strong>
+      <span v-if="!readonly && tool === 'new'" class="annotation-muted">{{ text('类别', 'Class') }}</span>
       <Select v-if="tool === 'new'" v-model="category" floating :aria-label="text('实例类别', 'Instance class')" :options="categories.filter(c => c.enabled).map(c => ({value:c.id,label:c.name}))"/>
       <Button v-if="drawing" size="sm" variant="primary" :disabled="points.length < 3" @click="closeRing">{{text('闭合轮廓', 'Close contour')}}</Button>
       <AnnotationRangeSlider

@@ -32,7 +32,7 @@ import EditorSampleQueue from '../components/EditorSampleQueue.vue'
 import EditorToolRail from '../components/EditorToolRail.vue'
 import EditorRightPanel from '../components/EditorRightPanel.vue'
 import AnnotationAssistPanel from '../components/AnnotationAssistPanel.vue'
-import AnnotationHelp from '../components/AnnotationHelp.vue'
+import EditorShortcutHelp from '../components/EditorShortcutHelp.vue'
 import AnnotationConflictDialog from '../components/AnnotationConflictDialog.vue'
 import { fitsImage } from '../services/oriented-box'
 import type { InstanceVertex } from '../services/instance-mask'
@@ -206,6 +206,12 @@ const interactiveSupported = computed(
     !!job.value &&
     ['detection', 'segmentation'].includes(job.value.task_type),
 )
+const canRunAnnotation = computed(() => session.hasScopes(['annotations:run']))
+const canUseInteractive = computed(() => showAssistTab.value && (
+  (interactiveSupported.value && session.hasScopes(['workflows:read'])) ||
+  (canRunAnnotation.value && session.hasScopes(['models:read']))
+))
+const currentMode = computed(() => autoMode.value ? 'auto' : canUseInteractive.value ? editorMode.value : 'manual')
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== savedJson.value)
 const currentObject = computed(() => draft.value?.objects.find(o => o.id === selected.value))
 const cacheKey = computed(
@@ -1506,10 +1512,7 @@ const currentCategoryObj = computed(() =>
       </div>
 
       <div class="ann-editor-topbar__right">
-        <AnnotationHelp
-          :label="text('快捷键', 'Keyboard shortcuts')"
-          :content="text('V 选择 · B 绘制框 · Space 抓手平移 · X 十字线 · Ctrl/Cmd+D 复制 · Shift+点击 多选 · 1–9 切类 · ←/→ 上/下一张 · [ 折叠队列 · Ctrl/Cmd+S 保存 · Ctrl/Cmd+Z 撤销 · Delete 删除', 'V Select · B Box · Space Pan · X Crosshair · Ctrl+D Duplicate · Shift+Click Multi-select · 1–9 Class · Arrows Prev/Next · [ Toggle queue · Ctrl+S Save · Ctrl+Z Undo · Delete Remove')"
-        />
+        <EditorShortcutHelp v-if="job" :task-type="job.task_type" :read-only="readOnly" :interactive="currentMode === 'interactive'" />
         <template v-if="!readOnly">
           <Button
             size="sm"
@@ -1582,7 +1585,6 @@ const currentCategoryObj = computed(() =>
           v-if="!['segmentation', 'semantic-segmentation', 'anomaly'].includes(job.task_type)"
           class="ann-context-bar"
         >
-          <span class="annotation-muted">{{ text('当前工具', 'Tool') }}</span>
           <strong>
             {{
               tool === 'select'

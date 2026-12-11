@@ -565,9 +565,14 @@ async function cancel() {
   <section class="annotation-page" :class="{ 'paged-workbench': tab === 'samples' }">
     <header class="ann-page-header ann-job-header">
       <div class="ann-page-header__left ann-job-header__left">
-        <Button variant="secondary" @click="router.push('/annotations')">
-          <ArrowLeft :size="15" />
-          {{ text('返回工作台', 'Back to jobs') }}
+        <Button
+          variant="secondary"
+          icon-only
+          :aria-label="text('返回工作台', 'Back to jobs')"
+          :title="text('返回工作台', 'Back to jobs')"
+          @click="router.push('/annotations')"
+        >
+          <ArrowLeft :size="15" aria-hidden="true" />
         </Button>
         <h1 class="ann-page-header__title ann-job-title" :title="job?.name || text('标注作业', 'Annotation job')">
           {{ job?.name || text('标注作业', 'Annotation job') }}
