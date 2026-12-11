@@ -92,6 +92,15 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
     @close="emit('close')"
   >
     <div class="ann-qc-body">
+      <div class="ann-panel-heading">
+        <strong>{{ text('检查设置', 'Check settings') }}</strong>
+        <div class="ann-qc-run">
+          <Button size="sm" variant="primary" :loading="loading" @click="executeCheck">
+            <RefreshCw v-if="!loading" :size="14" />
+            {{ text('运行预检', 'Run check') }}
+          </Button>
+        </div>
+      </div>
       <div class="ann-qc-controls">
         <label class="ann-qc-field">
           <span>{{ text('检查范围', 'Scope') }}</span>
@@ -139,33 +148,20 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
             :disabled="loading"
           />
         </label>
-        <div class="ann-qc-run">
-          <Button size="sm" variant="primary" :loading="loading" @click="executeCheck">
-            <RefreshCw v-if="!loading" :size="14" />
-            {{ text('运行预检', 'Run check') }}
-          </Button>
-        </div>
+
       </div>
 
       <InlineError v-if="error" :message="error" />
 
       <template v-if="report">
         <div class="ann-qc-summary" :class="report.summary.passed ? 'is-pass' : 'is-fail'">
-          <div class="ann-qc-stat">
-            <small>{{ text('预检结论', 'Result') }}</small>
+          <div class="ann-qc-result">
             <strong class="ann-qc-badge">
               <CheckCircle2 v-if="report.summary.passed" :size="15" />
               <ShieldAlert v-else :size="15" />
               {{ report.summary.passed ? text('无阻断问题', 'No blocking errors') : text('存在阻断问题', 'Blocking errors found') }}
             </strong>
-          </div>
-          <div class="ann-qc-stat">
-            <small>{{ text('阻断项', 'Blocking') }}</small>
-            <strong :class="{ 'is-bad-num': report.summary.blocking_count > 0 }">{{ report.summary.blocking_count }}</strong>
-          </div>
-          <div class="ann-qc-stat">
-            <small>{{ text('警告项', 'Warnings') }}</small>
-            <strong :class="{ 'is-warn-num': report.summary.warning_count > 0 }">{{ report.summary.warning_count }}</strong>
+            <span>{{ text('阻断', 'Blocking') }} {{ report.summary.blocking_count }} · {{ text('警告', 'Warnings') }} {{ report.summary.warning_count }}</span>
           </div>
           <div class="ann-qc-stat">
             <small>{{ text('已检样本', 'Checked') }}</small>
@@ -176,37 +172,19 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
             <strong>{{ report.summary.total_objects }}</strong>
           </div>
           <div class="ann-qc-stat">
-            <small>{{ text('空图 / 跳过', 'Empty / Skipped') }}</small>
-            <strong>{{ Math.round(report.summary.empty_ratio * 100) }}% / {{ Math.round(report.summary.skipped_ratio * 100) }}%</strong>
+            <small>{{ text('空图占比', 'Empty images') }}</small>
+            <strong>{{ Math.round(report.summary.empty_ratio * 100) }}%</strong>
+          </div>
+          <div class="ann-qc-stat"><small>{{ text('跳过占比','Skipped images') }}</small><strong>{{ Math.round(report.summary.skipped_ratio * 100) }}%</strong>
           </div>
         </div>
 
-        <section class="ann-qc-section">
-          <strong>{{ text('类别样本与目标分布', 'Class distribution') }}</strong>
-          <div class="ann-qc-dist-list">
-            <div v-for="cat in report.category_distribution" :key="cat.category_id" class="ann-qc-dist-row">
-              <span class="ann-qc-cat-name">
-                <i class="ann-color-dot" :style="{ background: cat.color }" />
-                <span>{{ cat.name }}</span>
-                <small v-if="!cat.enabled" class="annotation-muted">{{ text('已禁用', 'Disabled') }}</small>
-              </span>
-              <div class="ann-qc-bar-track">
-                <div
-                  class="ann-qc-bar-fill"
-                  :style="{ width: `${Math.min(100, (cat.object_count / maxCategoryObjects) * 100)}%`, background: cat.color }"
-                />
-              </div>
-              <span class="ann-num annotation-muted">
-                {{ cat.sample_count }} {{ text('图', 'img') }} · {{ cat.object_count }} {{ text('个', 'obj') }}
-              </span>
-            </div>
-          </div>
-        </section>
+
 
         <section class="ann-qc-section">
           <div class="ann-panel-heading">
             <strong>
-              {{ text('异常与告警明细', 'Issues & warnings') }}
+              {{ text('问题明细', 'Issues') }}
               ({{ filteredIssues.length }}<template v-if="report.truncated">+</template>)
             </strong>
             <SegmentedButtonGroup
@@ -240,7 +218,8 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
                 <strong v-if="issue.file_name" class="ann-qc-file">
                   #{{ (issue.ordinal ?? 0) + 1 }} {{ issue.file_name }}
                 </strong>
-                <span>{{ issue.message }}</span>
+                <span class="ann-qc-message">{{ issue.message }}</span>
+                <small v-if="issue.object_id">{{ job.rules.categories.find(c => c.id === issue.category_id)?.name }} · {{ issue.object_id }}</small>
               </div>
               <Button
                 v-if="issue.sample_id"
@@ -253,6 +232,27 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
               </Button>
             </li>
           </ul>
+        </section>
+        <section class="ann-qc-section">
+          <strong>{{ text('类别样本与目标分布', 'Class distribution') }}</strong>
+          <div class="ann-qc-dist-list">
+            <div v-for="cat in report.category_distribution" :key="cat.category_id" class="ann-qc-dist-row">
+              <span class="ann-qc-cat-name">
+                <i class="ann-color-dot" :style="{ background: cat.color }" />
+                <span>{{ cat.name }}</span>
+                <small v-if="!cat.enabled" class="annotation-muted">{{ text('已禁用', 'Disabled') }}</small>
+              </span>
+              <div class="ann-qc-bar-track">
+                <div
+                  class="ann-qc-bar-fill"
+                  :style="{ width: `${Math.min(100, (cat.object_count / maxCategoryObjects) * 100)}%`, background: cat.color }"
+                />
+              </div>
+              <span class="ann-num annotation-muted">
+                {{ cat.sample_count }} {{ text('图', 'img') }} · {{ cat.object_count }} {{ text('个', 'obj') }}
+              </span>
+            </div>
+          </div>
         </section>
       </template>
     </div>
@@ -275,10 +275,7 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
   grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
   gap: 10px;
   align-items: end;
-  padding: 12px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface-soft);
+
 }
 .ann-qc-field {
   display: grid;
@@ -298,19 +295,17 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
 }
 .ann-qc-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   padding: 12px;
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-sm);
   background: var(--am-surface);
 }
-.ann-qc-summary.is-pass {
-  border-color: color-mix(in srgb, #16a34a 40%, var(--am-border));
-}
-.ann-qc-summary.is-fail {
-  border-color: color-mix(in srgb, #dc2626 45%, var(--am-border));
-}
+.ann-qc-result { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.ann-qc-summary.is-fail .ann-qc-badge { color: var(--am-danger-text); }
+.ann-qc-message { flex-basis: 100%; }
+.ann-qc-issue-main { overflow-wrap: anywhere; }
 .ann-qc-stat {
   display: grid;
   gap: 3px;
@@ -324,12 +319,6 @@ function jumpToIssue(issue: api.QualityCheckIssue) {
   align-items: center;
   gap: 5px;
   font-size: 13px;
-}
-.is-bad-num {
-  color: #dc2626;
-}
-.is-warn-num {
-  color: #d97706;
 }
 .ann-qc-section {
   display: grid;

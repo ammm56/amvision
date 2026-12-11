@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
+  FileSearch,
+  Images,
   Layers,
   LayoutGrid,
   List,
@@ -16,7 +18,6 @@ import {
 } from '@lucide/vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useSessionStore } from '@/app/stores/session.store'
-import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
@@ -44,6 +45,7 @@ import AppendSamplesDrawer from '../components/AppendSamplesDrawer.vue'
 import ConvertToSemanticDialog from '../components/ConvertToSemanticDialog.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import '../annotations.css'
+import '@/shared/styles/image-card-selection.css'
 
 type JobTab = 'samples' | 'auto' | 'versions'
 
@@ -64,10 +66,13 @@ const filter = ref('')
 const sourceFilter = ref('')
 const sampleQuery = ref('')
 const appliedSampleQuery = ref('')
+const hasSampleFilters = computed(() => Boolean(filter.value || sourceFilter.value || appliedSampleQuery.value))
 const sampleSort = ref<'ordinal_asc' | 'ordinal_desc' | 'name_asc' | 'name_desc' | 'status'>('ordinal_asc')
 const viewMode = ref<'grid' | 'list'>('grid')
 const offset = ref(0)
-const limit = ref(40)
+const defaultPageSize = 20
+const samplePageSizes = [defaultPageSize, 40, 80]
+const limit = ref(defaultPageSize)
 const total = ref(0)
 const activeTask = ref('')
 const publicationTask = ref('')
@@ -268,7 +273,8 @@ watch([jobId, () => session.currentUser?.principal_id], ([id]) => {
   clearTimeout(searchTimer)
   sampleSort.value = (sortOptions.value.find(option => option.value === saved.sort)?.value ?? 'ordinal_asc') as typeof sampleSort.value
   viewMode.value = saved.view === 'list' ? 'list' : 'grid'
-  limit.value = [20, 40, 80].includes(Number(saved.limit)) ? Number(saved.limit) : 40
+  const savedLimit = Number(saved.limit)
+  limit.value = samplePageSizes.includes(savedLimit) ? savedLimit : defaultPageSize
   offset.value = Number.isSafeInteger(saved.offset) ? Math.max(0, Number(saved.offset)) : 0
 }, { immediate: true })
 
@@ -373,21 +379,6 @@ function openSampleEditor(sampleId: string) {
   })
 }
 
-function sourceSummary(current: api.AnnotationJob & { source: { source_job_name?: string } }) {
-  if (current.source.kind === 'image_batch') {
-    return current.source.video_file_name
-      ? `${text('视频抽帧', 'Extracted video')} · ${current.source.video_file_name}`
-      : text('本地图片 / 视频抽帧', 'Uploaded / Extracted')
-  }
-  if (current.source.kind === 'instance_segmentation_conversion') {
-    return current.source.source_job_name
-      ? `${text('实例分割转换', 'Instance -> semantic')} · ${current.source.source_job_name}`
-      : text('实例分割转换', 'Instance -> semantic')
-  }
-  const name = current.source.dataset_id || text('数据集', 'Dataset')
-  return current.source.version_number ? `${name} v${current.source.version_number}` : name
-}
-
 function sampleSourceTitle(sample: api.AnnotationSample) {
   const batch = sample.source?.batch_file_name
   return batch ? `${sample.file_name}\n${text('追加批次', 'Appended batch')} · ${batch}` : sample.file_name
@@ -418,12 +409,12 @@ const headerMenuItems = computed(() => [
   ...(writable.value &&
   job.value?.state === 'available' &&
   job.value.task_type === 'segmentation'
-    ? [{ id: 'convert-semantic', label: text('转为语义分割作业', 'Convert to semantic job'), icon: Layers }]
+    ? [{ id: 'convert-semantic', label: text('转为语义分割', 'Convert to semantic segmentation'), icon: Layers }]
     : []),
   ...(manageable.value && job.value
     ? [
-        { id: 'rename', label: text('重命名作业', 'Rename job'), icon: Pencil },
-        { id: 'delete', label: text('删除作业', 'Delete job'), icon: Trash2, tone: 'danger' as const },
+        { id: 'rename', label: text('重命名', 'Rename'), icon: Pencil },
+        { id: 'delete', label: text('删除', 'Delete'), icon: Trash2, danger: true },
       ]
     : []),
 ])
@@ -562,7 +553,7 @@ async function cancel() {
 </script>
 
 <template>
-  <section class="annotation-page" :class="{ 'paged-workbench': tab === 'samples' }">
+  <section class="annotation-page" :class="{ 'ann-job-samples-page paged-workbench': tab === 'samples' }">
     <header class="ann-page-header ann-job-header">
       <div class="ann-page-header__left ann-job-header__left">
         <Button
@@ -582,14 +573,13 @@ async function cancel() {
       </div>
 
       <div class="ann-page-header__actions">
-        <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
+        <Button variant="secondary" :icon-only="tab === 'versions'" :aria-label="text('刷新','Refresh')" :title="text('刷新','Refresh')" :disabled="loading" :loading="loading" @click="load">
           <RefreshCw v-if="!loading" :size="15" />
-          {{ text('刷新', 'Refresh') }}
+          <span v-if="tab !== 'versions'">{{ text('刷新', 'Refresh') }}</span>
         </Button>
-        <Button v-if="job" variant="secondary" @click="rulesDrawerOpen = true">
+        <Button v-if="job" variant="secondary" :icon-only="tab === 'versions'" :aria-label="text('类别与规则','Classes & Rules')" :title="text('类别与规则','Classes & Rules')" @click="rulesDrawerOpen = true">
           <SlidersHorizontal :size="15" />
-          {{ text('类别与规则', 'Classes & Rules') }}
-          <span class="annotation-badge">{{ job.rules.categories.length }}</span>
+          <span v-if="tab !== 'versions'">{{ text('类别与规则', 'Classes & Rules') }}</span>
         </Button>
         <Button
           v-if="writable && job?.state === 'available'"
@@ -603,18 +593,13 @@ async function cancel() {
         </Button>
         <ResourceMenu
           v-if="job && headerMenuItems.length"
+          size="md"
           :label="text('更多操作', 'More actions')"
           :items="headerMenuItems"
           @action="handleHeaderMenu"
         />
       </div>
     </header>
-
-    <dl v-if="job" class="ann-job-meta">
-      <div><dt>{{ text('数据来源', 'Source') }}</dt><dd>{{ sourceSummary(job) }}</dd></div>
-      <div><dt>{{ text('标注进度', 'Progress') }}</dt><dd>{{ job.counts.annotated ?? 0 }} / {{ totalSamplesCount }}</dd></div>
-      <div><dt>{{ text('更新时间', 'Updated') }}</dt><dd>{{ formatSystemDateTime(job.updated_at, 'minutes') }}</dd></div>
-    </dl>
 
     <TabList :model-value="tab" :tabs="tabs" :label="text('标注作业', 'Annotation job')" variant="underline" @update:model-value="switchTab" />
 
@@ -665,7 +650,7 @@ async function cancel() {
       <div class="ann-filter-toolbar">
         <SearchField
           v-model="sampleQuery"
-          style="min-width: 200px; max-width: 280px"
+          class="ann-sample-search"
           :placeholder="text('搜索文件名', 'Search filename')"
           :aria-label="text('搜索文件名', 'Search filename')"
           :clear-label="text('清除搜索', 'Clear search')"
@@ -701,9 +686,8 @@ async function cancel() {
           @click="appendOpen = true"
         >
           <Plus :size="15" />
-          {{ text('追加图片 / 视频抽帧', 'Append / Extract Video') }}
+          {{ text('追加图片 / 视频', 'Add images / video') }}
         </Button>
-        <span class="grow" />
         <div class="ann-view-controls">
           <Button
             icon-only
@@ -772,7 +756,7 @@ async function cancel() {
         </div>
       </div>
 
-      <div class="paged-list">
+      <div class="ann-job-samples paged-list">
         <div v-if="samples.length && viewMode === 'grid'" class="ann-sample-grid paged-list__scroll">
           <article
             v-for="sample in samples"
@@ -782,7 +766,7 @@ async function cancel() {
           >
             <label
               v-if="canRun || writable"
-              class="annotation-sample-select"
+              class="image-card-selection"
               :title="text('选中样本', 'Select sample')"
             >
               <input
@@ -827,12 +811,23 @@ async function cancel() {
 
         <ResourceTable
           v-else-if="samples.length && viewMode === 'list'"
-          class="ann-table-wrap ann-table paginated-table"
+          class="ann-table-wrap ann-table ann-job-sample-table paginated-table"
           :label="text('样本列表', 'Sample list')"
+          :aria-busy="loading"
         >
+          <colgroup>
+            <col v-if="canRun || writable" class="ann-sample-col-select" />
+            <col class="ann-sample-col-index" />
+            <col />
+            <col class="ann-sample-col-resolution" />
+            <col class="ann-sample-col-status" />
+            <col class="ann-sample-col-source" />
+            <col class="ann-sample-col-count" />
+            <col class="ann-sample-col-action" />
+          </colgroup>
           <thead>
             <tr>
-              <th v-if="canRun || writable" style="width: 38px">
+              <th v-if="canRun || writable">
                 <input
                   type="checkbox"
                   :checked="allPageSelected"
@@ -842,13 +837,13 @@ async function cancel() {
                   @change="toggleSelectPage"
                 />
               </th>
-              <th style="width: 64px">{{ text('序号', '#') }}</th>
+              <th>{{ text('序号', '#') }}</th>
               <th>{{ text('文件名', 'File name') }}</th>
-              <th style="width: 112px">{{ text('分辨率', 'Resolution') }}</th>
-              <th style="width: 96px">{{ text('状态', 'Status') }}</th>
-              <th style="width: 96px">{{ text('来源', 'Source') }}</th>
-              <th style="width: 84px; text-align: right">{{ text('对象数', 'Objects') }}</th>
-              <th style="width: 96px">{{ text('操作', 'Action') }}</th>
+              <th>{{ text('分辨率', 'Resolution') }}</th>
+              <th>{{ text('状态', 'Status') }}</th>
+              <th>{{ text('标注来源', 'Annotation source') }}</th>
+              <th class="ann-sample-count-cell">{{ text('对象数', 'Objects') }}</th>
+              <th class="ann-sample-action-cell">{{ text('操作', 'Action') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -884,13 +879,11 @@ async function cancel() {
               <td>
                 <span class="annotation-muted">{{ annotationSourceLabel(sample.annotation_source) }}</span>
               </td>
-              <td class="ann-num" style="text-align: right">{{ sample.draft.objects.length }}</td>
-              <td @click.stop>
-                <div class="ann-row-actions">
-                  <Button size="sm" variant="secondary" @click="openSampleEditor(sample.id)">
-                    {{ text('标注', 'Edit') }}
-                  </Button>
-                </div>
+              <td class="ann-num ann-sample-count-cell">{{ sample.draft.objects.length }}</td>
+              <td class="ann-sample-action-cell" @click.stop>
+                <Button size="sm" variant="ghost" class="ui-button--row-view" @click="openSampleEditor(sample.id)">
+                  {{ text('标注', 'Edit') }}
+                </Button>
               </td>
             </tr>
           </tbody>
@@ -898,7 +891,9 @@ async function cancel() {
 
         <EmptyState
           v-else
-          :title="loading ? text('正在读取样本…', 'Loading samples…') : text('当前筛选下没有样本', 'No samples match this filter')"
+          role="status"
+          :icon="loading ? undefined : hasSampleFilters ? FileSearch : Images"
+          :title="loading ? text('正在读取样本…', 'Loading samples…') : hasSampleFilters ? text('未找到匹配的样本', 'No matching samples') : text('暂无样本', 'No samples yet')"
         />
 
         <PaginationControls
@@ -907,7 +902,7 @@ async function cancel() {
           :limit="limit"
           :item-count="samples.length"
           :total-count="total"
-          :page-sizes="[20, 40, 80]"
+          :page-sizes="samplePageSizes"
           :disabled="loading"
           @previous="offset = Math.max(0, offset - limit)"
           @next="offset += limit"
@@ -937,7 +932,7 @@ async function cancel() {
       :open="rulesDrawerOpen"
       :title="text('类别与标注规则', 'Classes & Annotation Rules')"
       :close-label="text('关闭', 'Close')"
-      size="default"
+      size="compact"
       plain
       @close="rulesDrawerOpen = false"
     >
@@ -1046,19 +1041,6 @@ async function cancel() {
 </template>
 
 <style scoped>
-.ann-job-meta, .ann-job-meta > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-}
-.ann-job-meta {
-  gap: 6px 24px;
-  margin: 0;
-  font-size: 13px;
-}
-.ann-job-meta > div { gap: 6px; min-width: 0; }
-.ann-job-meta dt { color: var(--am-text-muted); }
-.ann-job-meta dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .ann-job-header {
   flex-wrap: nowrap;
 }
@@ -1067,6 +1049,7 @@ async function cancel() {
   flex-wrap: nowrap;
   min-width: 0;
 }
+.ann-job-header__left > .ui-button { flex: none; white-space: nowrap; }
 .ann-job-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -1086,6 +1069,101 @@ async function cancel() {
   .ann-job-header__left {
     flex-wrap: wrap;
   }
+}
+.ann-job-samples-page {
+  container: annotation-job / inline-size;
+  gap: 14px;
+}
+.ann-job-samples-page .ann-job-header {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.ann-job-samples-page .ann-job-header__left {
+  flex: 1 1 310px;
+  flex-wrap: nowrap;
+  gap: 8px 12px;
+}
+.ann-job-samples-page .ann-job-header__left > :not(.ann-job-title) { flex: none; }
+.ann-job-samples-page .ann-page-header__actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+.ann-job-samples-page .ann-count-pill {
+  min-height: 30px;
+  padding-inline: 10px;
+  border-radius: var(--am-radius-sm);
+  white-space: nowrap;
+}
+.ann-filter-toolbar { gap: 8px 10px; }
+.ann-filter-toolbar .ann-sample-search {
+  flex: 1 1 148px;
+  min-inline-size: min(148px, 100%);
+  max-inline-size: 260px;
+}
+.ann-sample-search :deep(input) { min-inline-size: 0; }
+.ann-filter-toolbar :deep(.ui-select__button) { min-height: 36px; }
+.ann-filter-toolbar .ann-view-controls {
+  flex: none;
+  margin-inline-start: auto;
+}
+.ann-view-controls .ui-button.is-active {
+  border-color: var(--am-brand-primary);
+  background: var(--am-action-soft);
+  color: var(--am-action-primary-strong);
+}
+.ann-selection-strip__summary,
+.ann-selection-strip__actions { min-inline-size: 0; }
+.ann-selection-strip__actions { margin-inline-start: auto; }
+.ann-job-samples-page > .ann-job-samples { flex: 1 1 0; }
+.ann-job-samples > .pagination-controls { margin-block-start: auto; }
+.ann-job-samples > :is(.ann-sample-grid, .ann-job-sample-table) { padding-block-end: 0; }
+.ann-job-samples > .ann-sample-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block-end: 0;
+}
+.ann-sample-card__media {
+  min-block-size: 0;
+  aspect-ratio: 16 / 9;
+}
+.ann-sample-card__media:focus-visible {
+  outline: 2px solid var(--am-focus-ring);
+  outline-offset: -3px;
+}
+.ann-sample-card__footer { min-inline-size: 0; }
+.ann-sample-card__name { font-weight: 650; }
+.ann-sample-card__head > .annotation-badge {
+  flex: none;
+  white-space: nowrap;
+}
+.ann-job-sample-table .ann-sample-col-select { width: clamp(32px, 4cqi, 48px); }
+.ann-job-sample-table .ann-sample-col-index { width: clamp(48px, 8cqi, 92px); }
+.ann-job-sample-table .ann-sample-col-resolution { width: clamp(88px, 13cqi, 180px); }
+.ann-job-sample-table .ann-sample-col-status { width: clamp(80px, 11cqi, 148px); }
+.ann-job-sample-table .ann-sample-col-source { width: clamp(78px, 11cqi, 145px); }
+.ann-job-sample-table .ann-sample-col-count { width: clamp(60px, 8cqi, 120px); }
+.ann-job-sample-table .ann-sample-col-action { width: clamp(60px, 9cqi, 120px); }
+.ann-job-sample-table :is(.ann-sample-count-cell, .ann-sample-action-cell) { text-align: center; }
+.ann-job-sample-table :deep(.resource-table__row-action) { font-weight: 650; }
+
+@container annotation-job (width < 900px) {
+  .ann-job-samples > .ann-sample-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+@container annotation-job (width < 620px) {
+  .ann-job-samples > .ann-sample-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ann-job-sample-table .ann-sample-col-index { width: 36px; }
+  .ann-job-sample-table .ann-sample-col-resolution { width: 78px; }
+  .ann-job-sample-table .ann-sample-col-status { width: 64px; }
+  .ann-job-sample-table .ann-sample-col-source { width: 62px; }
+  .ann-job-sample-table .ann-sample-col-count { width: 48px; }
+  .ann-job-sample-table .ann-sample-col-action { width: 52px; }
+}
+@container annotation-job (width < 380px) {
+  .ann-job-samples > .ann-sample-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .annotation-operation {
   display: grid;

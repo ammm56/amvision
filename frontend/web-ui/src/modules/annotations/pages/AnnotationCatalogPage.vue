@@ -231,7 +231,6 @@ function annotatedPercent(job: AnnotationJob) {
 
 function statusTone(jobState: string): StatusBadgeTone {
   if (jobState === 'available') return 'success'
-  if (jobState === 'preparing') return 'info'
   if (jobState.startsWith('preparation_')) return 'danger'
   return 'neutral'
 }
@@ -317,25 +316,15 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <section class="annotation-page paged-workbench">
-    <header class="ann-page-header">
-      <div class="ann-page-header__left">
-        <h1 class="ann-page-header__title">{{ text('标注作业', 'Annotation jobs') }}</h1>
-      </div>
-      <div v-if="projects.selectedProjectId" class="ann-page-header__actions">
-
-        <Button
-          v-if="canWrite"
-          variant="primary"
-          :disabled="!projects.selectedProjectId"
-          @click="router.push('/annotations/new')"
-        >
-          <Plus :size="15" />
-          {{ text('新建标注作业', 'New annotation job') }}
-        </Button>
-      </div>
+  <section class="annotation-page ann-catalog paged-workbench" aria-labelledby="ann-catalog-title">
+    <h1 id="ann-catalog-title" class="visually-hidden">{{ text('标注作业', 'Annotation jobs') }}</h1>
+    <header v-if="projects.selectedProjectId && canWrite" class="ann-catalog-header">
+      <Button variant="primary" @click="router.push('/annotations/new')">
+        <Plus :size="15" />
+        {{ text('新建标注作业', 'New annotation job') }}
+      </Button>
     </header>
-    <ListToolbar v-if="projects.selectedProjectId">
+    <ListToolbar v-if="projects.selectedProjectId" class="ann-catalog-toolbar">
       <template #search>
         <SearchField
           v-model="query"
@@ -346,32 +335,27 @@ async function confirmDelete() {
         />
       </template>
 
-      <div class="ann-filter-group">
-        <span class="ann-filter-label">{{ text('类型', 'Type') }}</span>
-        <Select
-          v-model="taskType"
-          fit-options
-          floating
-          :aria-label="text('标注类型', 'Annotation type')"
-          :options="typeOptions"
-        />
-      </div>
+      <Select
+        v-model="taskType"
+        fit-options
+        floating
+        :aria-label="text('标注类型', 'Annotation type')"
+        :options="typeOptions"
+      />
 
-      <div class="ann-filter-group">
-        <span class="ann-filter-label">{{ text('状态', 'Status') }}</span>
-        <Select
-          v-model="state"
-          fit-options
-          floating
-          :aria-label="text('作业状态', 'Job status')"
-          :options="stateOptions"
-        />
-      </div>
+      <Select
+        v-model="state"
+        fit-options
+        floating
+        :aria-label="text('作业状态', 'Job status')"
+        :options="stateOptions"
+      />
 
-        <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
-          <RefreshCw v-if="!loading" :size="15" />
-          {{ text('刷新', 'Refresh') }}
-        </Button>
+      <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
+        <RefreshCw v-if="!loading" :size="15" />
+        {{ text('刷新', 'Refresh') }}
+      </Button>
+
     </ListToolbar>
 
     <InlineError v-if="error" :message="error" />
@@ -395,7 +379,7 @@ async function confirmDelete() {
         :aria-busy="loading"
       >
         <colgroup>
-          <col class="col-name" />
+          <col />
           <col class="col-type" />
           <col class="col-source" />
           <col class="col-progress" />
@@ -405,13 +389,13 @@ async function confirmDelete() {
         </colgroup>
         <thead>
           <tr>
-            <th>{{ text('作业名称', 'Job name') }}</th>
-            <th>{{ text('标注类型', 'Task type') }}</th>
-            <th>{{ text('数据来源', 'Data source') }}</th>
-            <th>{{ text('标注进度', 'Progress') }}</th>
-            <th>{{ text('状态', 'Status') }}</th>
-            <th>{{ text('更新时间', 'Updated') }}</th>
-            <th>{{ text('操作', 'Actions') }}</th>
+            <th scope="col">{{ text('作业名称', 'Job name') }}</th>
+            <th scope="col">{{ text('标注类型', 'Task type') }}</th>
+            <th scope="col" class="ann-catalog-secondary">{{ text('数据来源', 'Data source') }}</th>
+            <th scope="col">{{ text('标注进度', 'Progress') }}</th>
+            <th scope="col">{{ text('状态', 'Status') }}</th>
+            <th scope="col" class="ann-catalog-secondary">{{ text('更新时间', 'Updated') }}</th>
+            <th scope="col">{{ text('操作', 'Actions') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -425,59 +409,57 @@ async function confirmDelete() {
                 <button
                   type="button"
                   class="resource-table__row-action"
+                  data-row-action
                   :title="job.name"
                   @click.stop="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
                 >
                   <strong>{{ job.name }}</strong>
                 </button>
-                <div class="ann-job-sub">
-                  <span>{{ totalCount(job) }} {{ text('张图片', 'images') }}</span>
-                  <span>· {{ text(`未标 ${job.counts.unannotated ?? 0}`, `${job.counts.unannotated ?? 0} remaining`) }}</span>
-                </div>
+                <small class="ann-catalog-meta">
+                  <span class="ann-ellipsis" :title="sourceLabel(job)">{{ sourceLabel(job) }}</span>
+                  <span class="ann-num" :title="formatSystemDateTime(job.updated_at, 'minutes')">{{ formatSystemDateTime(job.updated_at, 'step') }}</span>
+                </small>
               </td>
-              <td>
-                <span class="ann-type-pill">{{ typeName(job.task_type) }}</span>
-              </td>
-              <td :title="sourceLabel(job)">
+              <td class="ann-catalog-type">{{ typeName(job.task_type) }}</td>
+              <td class="ann-catalog-secondary" :title="sourceLabel(job)">
                 <span class="ann-ellipsis">{{ sourceLabel(job) }}</span>
               </td>
               <td>
-                <div class="ann-progress-stack">
-                  <div class="ann-progress-cell">
-                    <div class="ann-progress-bar">
-                      <div class="ann-progress-bar__fill" :style="{ width: `${annotatedPercent(job)}%` }" />
-                    </div>
-                    <span class="ann-num">{{ annotatedCount(job) }} / {{ totalCount(job) }}</span>
+                <div class="ann-progress-cell">
+                  <div class="ann-progress-bar" aria-hidden="true">
+                    <div class="ann-progress-bar__fill" :style="{ width: `${annotatedPercent(job)}%` }" />
                   </div>
-                  <span v-if="(job.counts.skipped ?? 0) > 0" class="ann-skip-chip">
-                    {{ text(`跳过 ${job.counts.skipped}`, `Skipped ${job.counts.skipped}`) }}
-                  </span>
+                  <span
+                    class="ann-num"
+                    :title="text(`未标注 ${job.counts.unannotated ?? 0} · 跳过 ${job.counts.skipped ?? 0}`, `${job.counts.unannotated ?? 0} unannotated · ${job.counts.skipped ?? 0} skipped`)"
+                  >{{ annotatedCount(job) }} / {{ totalCount(job) }}</span>
                 </div>
               </td>
               <td>
-                <StatusBadge class="ann-badge-clean" with-dot :tone="statusTone(job.state)" :label="status(job.state)" />
-                <small v-if="job.state === 'preparing' && job.preparation?.progress?.percent != null">{{ job.preparation.progress.percent }}%</small>
-                <small v-if="job.state.startsWith('preparation_') && job.preparation?.error">{{ job.preparation.error }}</small>
+                <StatusBadge class="ann-badge-clean" with-dot :tone="statusTone(job.state)" :label="status(job.state)" :title="status(job.state)" />
+                <small v-if="job.state === 'preparing' && job.preparation?.progress?.percent != null" class="ann-ellipsis">{{ job.preparation.progress.percent }}%</small>
+                <small v-if="job.state.startsWith('preparation_') && job.preparation?.error" class="ann-ellipsis" :title="job.preparation.error">{{ job.preparation.error }}</small>
                 <Button v-if="canWrite && job.state.startsWith('preparation_')" size="sm" variant="ghost" :disabled="!!retrying" :loading="retrying === job.id" @click.stop="retry(job)">{{ text('重试', 'Retry') }}</Button>
               </td>
-              <td class="ann-num" :title="formatSystemDateTime(job.updated_at, 'minutes')">
-                <span class="ann-ellipsis">{{ formatSystemDateTime(job.updated_at, 'minutes') }}</span>
+              <td class="ann-num ann-catalog-secondary" :title="formatSystemDateTime(job.updated_at, 'minutes')">
+                {{ formatSystemDateTime(job.updated_at, 'step') }}
               </td>
               <td class="ann-actions-cell" @click.stop>
                 <div class="ann-row-actions">
                   <Button
                     v-if="job.state === 'available'"
                     size="sm"
-                    variant="primary"
+                    variant="ghost"
+                    class="ann-catalog-row-button ann-catalog-start"
                     :loading="opening === job.id"
                     @click="startAnnotating(job)"
                   >
-                    {{ text('开始标注', 'Annotate') }}
+                    <span>{{ text('开始标注', 'Annotate') }}</span>
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="ui-button--row-view"
+                    class="ann-catalog-row-button"
                     @click="router.push(`/annotations/${encodeURIComponent(job.id)}`)"
                   >
                     {{ text('工作台', 'Open') }}
@@ -586,69 +568,103 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
-.paged-list { gap: 10px; }
-.ann-expand-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--am-text-muted);
-  padding: 4px;
-  border-radius: 4px;
-  cursor: pointer;
+.annotation-page.ann-catalog {
+  container: annotation-catalog / inline-size;
+  gap: var(--am-space-md);
 }
-.ann-expand-btn:hover {
-  background: var(--am-hover-surface);
-  color: var(--am-text-strong);
+.ann-catalog-header {
+  display: flex;
+  justify-content: flex-end;
+}
+.ann-catalog-toolbar {
+  --am-list-search-width: 360px;
+}
+.ann-catalog-toolbar :deep(.ui-select) {
+  min-inline-size: 108px;
+}
+.ann-catalog-toolbar :deep(.ui-select__button) {
+  min-height: 36px;
+}
+.paged-list > .ann-catalog-table {
+  padding-block-end: 0;
 }
 .ann-catalog-table :deep(table) {
-  min-width: 960px;
+  min-width: 0;
 }
-.ann-catalog-table .col-expand { width: 32px; }
-.ann-catalog-table .col-name { width: 220px; min-width: 190px; }
-.ann-catalog-table .col-type { width: 100px; }
-.ann-catalog-table .col-source { width: 136px; }
-.ann-catalog-table .col-progress { width: 164px; }
-.ann-catalog-table .col-status { width: 92px; }
-.ann-catalog-table .col-date { width: 136px; }
-.ann-catalog-table .col-actions { width: 184px; }
+.ann-catalog-table .col-type { width: 10.5%; }
+.ann-catalog-table .col-source { width: 15%; }
+.ann-catalog-table .col-progress { width: 21%; }
+.ann-catalog-table .col-status { width: 10%; }
+.ann-catalog-table .col-date { width: 11.5%; }
+.ann-catalog-table .col-actions { width: clamp(156px, 18cqi, 200px); }
 
-.ann-job-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-  font-size: 12px;
+.ann-catalog-type {
+  overflow-wrap: anywhere;
+}
+.ann-catalog-meta {
+  display: none;
   color: var(--am-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
 }
 .ann-num {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ann-progress-stack {
+.ann-catalog-table .ann-progress-bar {
+  display: block;
+  min-inline-size: 0;
+  flex-basis: 0;
+  max-inline-size: 116px;
+}
+.ann-catalog-table .ann-badge-clean {
+  box-shadow: none;
+  color: var(--am-text-strong);
+}
+.ann-catalog-table .ann-badge-clean :deep(.status-badge__dot) {
+  background: var(--am-text-muted);
+}
+.ann-catalog-table .ann-badge-clean.status-badge--success :deep(.status-badge__dot) {
+  background: var(--am-progress-fill, var(--am-brand-primary));
+}
+.ann-catalog-table .ann-badge-clean.status-badge--danger :deep(.status-badge__dot) {
+  background: var(--am-danger-icon);
+}
+.ann-row-actions {
   display: flex;
-  flex-direction: column;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 4px;
 }
-.ann-skip-chip {
-  display: inline-flex;
-  align-self: flex-start;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--am-surface-subtle);
-  color: var(--am-text-muted);
+.ann-row-actions .ann-catalog-row-button:not(:disabled) {
+  color: var(--am-action-primary-strong);
+}
+.ann-catalog-row-button {
+  padding-inline: 4px;
+  font-size: inherit;
+}
+.ann-catalog-start {
+  position: relative;
+}
+.ann-catalog-start.is-loading span {
+  visibility: hidden;
+}
+.ann-catalog-start :deep(.ui-button__spinner) {
+  position: absolute;
 }
 
-@media (max-width: 1200px) {
-  .ann-catalog-table .col-expand { width: 28px; }
-  .ann-catalog-table .col-type { width: 88px; }
-  .ann-catalog-table .col-source { width: 118px; }
-  .ann-catalog-table .col-progress { width: 142px; }
-  .ann-catalog-table .col-date { width: 128px; }
-  .ann-catalog-table .col-actions { width: 170px; }
+/* 按目录内容宽度收紧，侧栏展开和收起时共用同一套列布局。 */
+@container annotation-catalog (width <= 820px) {
+  .ann-catalog-table th,
+  .ann-catalog-table td { padding: 8px 6px; font-size: 12px; }
+}
+
+@container annotation-catalog (width < 650px) {
+  .ann-catalog-secondary,
+  .ann-catalog-table .col-source,
+  .ann-catalog-table .col-date { display: none; }
+  .ann-catalog-meta { display: grid; gap: 2px; }
+  .ann-catalog-table .col-type { width: 14%; }
+  .ann-catalog-table .col-status { width: 15%; }
+  .ann-catalog-table .col-actions { width: min(156px, 32%); }
+  .ann-catalog-table .ann-progress-cell { flex-wrap: wrap; }
 }
 </style>

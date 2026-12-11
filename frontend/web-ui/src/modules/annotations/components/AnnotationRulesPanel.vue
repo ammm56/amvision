@@ -55,6 +55,17 @@ const busy = ref(false)
 const confirmAffected = ref<number | null>(null)
 const pendingRules = ref<api.Rules | null>(null)
 const pendingRequestId = ref(crypto.randomUUID())
+const impactMessage = computed(() => {
+  const disabled = pendingRules.value?.categories.find(
+    next => !next.enabled && props.job.rules.categories.some(current => current.id === next.id && current.enabled),
+  )
+  const count = confirmAffected.value ?? 0
+  return disabled
+    ? text(`停用「${disabled.name}」后，将重算 ${count} 张样本的标注状态和修订版本。已画对象保留。`,
+        `Disabling “${disabled.name}” will recompute the status and revision of ${count} samples. Existing objects are retained.`)
+    : text(`将重算 ${count} 张样本的标注状态和修订版本。已画对象保留。`,
+        `The status and revision of ${count} samples will be recomputed. Existing objects are retained.`)
+})
 
 function sourceSummary(job: api.AnnotationJob) {
   if (job.source.kind === 'image_batch') return text('未标注图片 ZIP', 'Image ZIP')
@@ -203,10 +214,6 @@ async function confirmInvalidation() {
         <strong>{{ sourceSummary(job) }}</strong>
       </div>
       <div class="ann-meta-item">
-        <small>{{ text('标注模式', 'Mode') }}</small>
-        <strong>{{ text('直接标注 / 可随时修改', 'Direct labeling') }}</strong>
-      </div>
-      <div class="ann-meta-item">
         <small>{{ text('规则版本', 'Rules revision') }}</small>
         <strong>r{{ job.rules_revision }}</strong>
       </div>
@@ -280,7 +287,10 @@ async function confirmInvalidation() {
             <td>
               <span class="ann-color-dot" :style="{ background: cat.color }" />
             </td>
-            <td :title="cat.name"><strong class="ann-ellipsis">{{ cat.name }}</strong></td>
+            <td :title="cat.name">
+              <strong class="ann-ellipsis">{{ cat.name }}</strong>
+              <small v-if="cat.description" class="ann-rule-description" :title="cat.description">{{ cat.description }}</small>
+            </td>
             <td>
               <kbd v-if="cat.shortcut" class="ann-keycap">{{ cat.shortcut }}</kbd>
               <span v-else class="annotation-muted">—</span>
@@ -404,19 +414,21 @@ async function confirmInvalidation() {
       </template>
     </SideDrawer>
 
-    <ConfirmDialog
-      v-if="confirmAffected !== null"
-      :title="text('确认规则变更影响范围', 'Confirm rule change impact')"
-      :message="text(`本次修改将重算 ${confirmAffected} 个样本的标注状态与修订版本，已绘制对象不会被删除。是否继续保存？`, `This change recomputes status for ${confirmAffected} affected samples without deleting drawn objects. Continue?`)"
-      :confirm-label="text('确认保存', 'Confirm save')"
-      :cancel-label="text('取消', 'Cancel')"
-      confirm-variant="primary"
-      :busy="busy"
-      @cancel="confirmAffected = null; pendingRules = null"
-      @confirm="confirmInvalidation"
-    >
-      <InlineError v-if="previewError" :message="previewError" />
-    </ConfirmDialog>
+    <Teleport to="body">
+      <ConfirmDialog
+        v-if="confirmAffected !== null"
+        :title="text('确认规则变更影响范围', 'Confirm rule change impact')"
+        :message="impactMessage"
+        :confirm-label="text('确认保存', 'Confirm save')"
+        :cancel-label="text('取消', 'Cancel')"
+        confirm-variant="primary"
+        :busy="busy"
+        @cancel="confirmAffected = null; pendingRules = null"
+        @confirm="confirmInvalidation"
+      >
+        <InlineError v-if="previewError" :message="previewError" />
+      </ConfirmDialog>
+    </Teleport>
   </section>
 </template>
 
@@ -463,6 +475,8 @@ async function confirmInvalidation() {
   flex-wrap: wrap;
   gap: 6px;
 }
+.ann-rules-panel { container-type: inline-size; }
+.ann-rule-description { display: none; }
 .ann-rules-table .col-rule-id { width: 64px; }
 .ann-rules-table .col-rule-color { width: 64px; }
 .ann-rules-table .col-rule-name { width: 22%; }
@@ -477,5 +491,17 @@ async function confirmInvalidation() {
   .ann-rules-table .col-rule-key { width: 68px; }
   .ann-rules-table .col-rule-state { width: 78px; }
   .ann-rules-table .col-rule-actions { width: 96px; }
+}
+@container (max-width: 540px) {
+  .ann-rules-table .col-rule-id { width: 44px; }
+  .ann-rules-table .col-rule-color { width: 42px; }
+  .ann-rules-table .col-rule-name { width: auto; }
+  .ann-rules-table .col-rule-key { width: 56px; }
+  .ann-rules-table .col-rule-state { width: 66px; }
+  .ann-rules-table .col-rule-actions { width: 86px; }
+  .ann-rules-table .col-rule-desc,
+  .ann-rules-table tr > :nth-child(5) { display: none; }
+  .ann-rules-table td, .ann-rules-table th { padding-inline: 6px; }
+  .ann-rule-description { display: block; color: var(--am-text-muted); overflow-wrap: anywhere; }
 }
 </style>

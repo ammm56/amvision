@@ -185,7 +185,7 @@
             >
               <label
                 v-if="canWrite"
-                class="dataset-card-selection"
+                class="image-card-selection"
                 @click.stop
                 @dblclick.stop
               >
@@ -357,6 +357,7 @@
   </section>
 </template>
 <script setup lang='ts'>
+import '@/shared/styles/image-card-selection.css'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -1085,21 +1086,6 @@ function selectFiltered() {
 .dataset-sample-card.is-focused:not(.is-selected) {
   border-color: var(--am-border-strong);
 }
-.dataset-card-selection {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  padding: 1px;
-  background: var(--am-surface);
-  border-radius: var(--am-radius-sm);
-  box-shadow: var(--am-shadow-sm);
-}
-.dataset-card-selection input {
-  margin: 0;
-}
 .dataset-version-content {
   display: grid;
   gap: 16px;
@@ -1267,7 +1253,6 @@ function selectFiltered() {
 .dataset-sample-card :deep(.dataset-sample-image) { height:164px; }
 .dataset-list-thumbnail { height:44px; width:60px; border-radius:var(--am-radius-sm); }
 .dataset-selection-actions { margin-left:auto; }
-.dataset-card-selection input:not(:checked) { border-color:var(--am-text-muted); }
 .dataset-view-controls :deep(.ui-button.is-active) { color:var(--am-brand-on-primary); background:var(--am-brand-primary); }
 .dataset-sample-filters .dataset-sort-filter { margin-left:auto; display:flex; align-items:center; flex:0 1 130px; max-width:130px; }
 .dataset-sample-filters .dataset-sort-filter > div { flex:1; }

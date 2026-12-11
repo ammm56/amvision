@@ -1,0 +1,16 @@
+.image-card-selection {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 1px;
+  background: var(--am-surface);
+  border-radius: var(--am-radius-sm);
+  box-shadow: var(--am-shadow-sm);
+  cursor: pointer;
+}
+
+.image-card-selection input { margin: 0; }
+.image-card-selection input:not(:checked) { border-color: var(--am-text-muted); }

@@ -187,21 +187,6 @@
   gap: 8px;
 }
 
-.annotation-sample-select {
-  position: absolute;
-  z-index: 2;
-  left: 8px;
-  top: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--am-surface);
-  border: 1px solid var(--am-border);
-  border-radius: 5px;
-  padding: 4px;
-  cursor: pointer;
-}
-
 .annotation-state {
   display: inline-flex;
   align-items: center;
@@ -905,8 +890,16 @@
 
 .ann-sample-card.is-selected {
   border-color: var(--am-brand-primary);
-  outline: 2px solid var(--am-brand-primary);
-  outline-offset: -2px;
+}
+
+.ann-sample-card.is-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 2px solid var(--am-brand-primary);
+  border-radius: calc(var(--am-radius-md) - 1px);
+  pointer-events: none;
 }
 
 .ann-sample-card__media {

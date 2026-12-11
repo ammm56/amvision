@@ -62,6 +62,8 @@ it('opens auto-label from several pages with a short scope URL and restores the 
   const click = (label: string) => page.findAll('button').find(button => button.text() === label)!.trigger('click')
   try {
     await flushPromises()
+    expect(page.getComponent(PaginationControls).props('limit')).toBe(20)
+    page.getComponent(PaginationControls).vm.$emit('update:limit', 40)
     await page.get('button[aria-label="列表视图"]').trigger('click')
     for (const offset of [0, 40, 80]) {
       if (offset) page.getComponent(PaginationControls).vm.$emit('go', offset)
@@ -78,6 +80,7 @@ it('opens auto-label from several pages with a short scope URL and restores the 
     expect(readAnnotationSelection('operator', 'job', current.query.selection)).toEqual(ids.slice(0, 120))
     await router.push('/annotations/job')
     await flushPromises()
+    expect(page.getComponent(PaginationControls).props('limit')).toBe(40)
     expect(page.getComponent(PaginationControls).props('offset')).toBe(80)
     expect(page.get('button[aria-label="列表视图"]').attributes('aria-pressed')).toBe('true')
   } finally {
@@ -123,7 +126,7 @@ it('retries sample preparation and only reads the sample queue after the job is 
   }
 })
 
-it('shows source video names when known and keeps batch names in the workbench tooltip', async () => {
+it('shows video sources on individual samples and keeps batch names in the workbench tooltip', async () => {
   vi.clearAllMocks()
   setActivePinia(createPinia())
   sessionStorage.clear()
@@ -161,7 +164,7 @@ it('shows source video names when known and keeps batch names in the workbench t
   })
   try {
     await flushPromises()
-    expect(page.text()).toContain('视频抽帧 · original.mp4')
+    expect(page.text()).not.toContain('original.mp4')
     expect(page.findAll('.ann-sample-video').map(label => label.text())).toEqual(['additional.mp4'])
     expect(page.text()).not.toContain('.zip')
     expect(page.findAll('.ann-sample-card__name').map(name => name.attributes('title'))).toEqual([
