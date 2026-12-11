@@ -12,6 +12,6 @@ export const annotationRoutes: RouteRecordRaw[] = [
   {
     path: '/annotations/:jobId/editor/:sampleId?',
     component: () => import('./pages/AnnotationEditorPage.vue'),
-    meta,
+    meta: { ...meta, compactSidebar: true },
   },
 ]

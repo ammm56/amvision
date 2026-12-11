@@ -10,6 +10,7 @@ import AnnotationHelp from './AnnotationHelp.vue'
 import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import { getImage, type AnnotationObject, type AnnotationSample, type Category, type Draft } from '../services/annotation.service'
+import type { InstanceVertex } from '../services/instance-mask'
 
 type Point = [number, number]
 type Tool = 'select' | 'polygon' | 'pan'
@@ -33,6 +34,7 @@ const props = withDefaults(
   },
 )
 const emit = defineEmits<{ change: [draft: Draft]; select: [objectId: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: [] }>()
+const selectedVertex = defineModel<InstanceVertex | null>('vertex', { default: null })
 const { text } = useAnnotationText()
 const viewportRef = ref<HTMLElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null)
 const viewport = useImageViewerViewport({ viewportRef, imageWidth: computed(() => props.sample.width), imageHeight: computed(() => props.sample.height) })
@@ -58,7 +60,9 @@ watch([() => props.job, () => props.sample.id], async ([nextJob, nextSampleId], 
   const request = new AbortController()
   onCleanup(() => request.abort())
   imageError.value = ''
-  vertex = null
+  confirmNormal.value = false
+  selectedVertex.value = null
+  cancelPolygon()
   try {
     const blob = await getImage(nextJob, nextSampleId, request.signal)
     if (request.signal.aborted) return
@@ -87,11 +91,12 @@ watch([() => props.job, () => props.sample.id], async ([nextJob, nextSampleId], 
   }
 }, { immediate: true })
 
-watch([() => props.draft, () => props.selected, () => props.lockedIds, () => props.hiddenIds, () => props.showCrosshair, hoverPoint, opacity, polygon, viewport.scale, viewport.offsetX, viewport.offsetY, viewport.viewportWidth, viewport.viewportHeight], () => {
+watch([() => props.draft, () => props.selected, () => props.lockedIds, () => props.hiddenIds, () => props.showCrosshair, selectedVertex, hoverPoint, opacity, polygon, viewport.scale, viewport.offsetX, viewport.offsetY, viewport.viewportWidth, viewport.viewportHeight], () => {
   paint()
   emit('scale', viewport.scale.value)
 }, { flush: 'post' })
 watch(() => props.draft.is_anomalous, value => { if (value !== true) chooseTool('select') })
+watch(() => props.selected, () => { selectedVertex.value = null; vertex = null })
 onBeforeUnmount(() => { if (url) URL.revokeObjectURL(url) })
 
 function changeLabel(value: boolean) {
@@ -156,9 +161,19 @@ function contains(coordinates: number[], [x, y]: Point) {
   return inside
 }
 
+function maskContains(rle: NonNullable<AnnotationObject['rle']>, x: number, y: number) {
+  let offset = x * props.sample.height + y
+  for (const [i, count] of rle.counts.entries()) {
+    if (offset < count) return i % 2 === 1
+    offset -= count
+  }
+  return false
+}
+
 function pointerDown(event: PointerEvent) {
   if (event.button !== 0 || !image.value) return
   if (tool.value === 'pan') { viewport.startPan(event); return }
+  canvas.value?.focus({ preventScroll: true })
   const point = imagePoint(event)
   if (tool.value === 'polygon' && editable.value && props.draft.is_anomalous === true) {
     const [x, y] = point
@@ -168,10 +183,11 @@ function pointerDown(event: PointerEvent) {
     return
   }
   const active = props.draft.objects.find(object => object.id === props.selected)
-  if (active && editable.value && !lockedSet.value.has(active.id)) {
+  if (active && editable.value && !lockedSet.value.has(active.id) && !hiddenSet.value.has(active.id)) {
     for (const [ring, coordinates] of active.polygons.entries()) {
       for (let i = 0; i < coordinates.length; i += 2) {
         if (Math.hypot(coordinates[i]! - point[0], coordinates[i + 1]! - point[1]) * viewport.scale.value <= 8) {
+          selectedVertex.value = { hole: false, ring, index: i }
           vertex = { object: active.id, polygon: ring, offset: i, point, start: point }
           canvas.value?.setPointerCapture(event.pointerId)
           return
@@ -179,7 +195,13 @@ function pointerDown(event: PointerEvent) {
       }
     }
   }
-  const hit = [...props.draft.objects].reverse().find(object => !hiddenSet.value.has(object.id) && object.polygons.some(coordinates => contains(coordinates, point)))
+  const { width, height } = props.sample
+  const [x, y] = point.map(Math.floor) as Point
+  const isPixel = x >= 0 && x < width && y >= 0 && y < height
+  const hit = [...props.draft.objects].reverse().find(object => !hiddenSet.value.has(object.id) && (
+    object.polygons.some(coordinates => contains(coordinates, point)) ||
+    (object.rle && isPixel && maskContains(object.rle, x, y))
+  ))
   emit('select', hit?.id ?? null)
 }
 
@@ -203,8 +225,22 @@ function finishVertex() {
   if (!source || !original) return
   const points = [...original]
   points.splice(edit.offset, 2, ...edit.point)
-  if (area(points) <= 0.001) { paint(); return }
-  const polygons = source.polygons.map((coordinates, index) => index === edit.polygon ? points : coordinates)
+  replaceRing(source, edit.polygon, points)
+}
+
+function changeVertex(address: InstanceVertex, axis: 0 | 1, value: number) {
+  const source = props.draft.objects.find(object => object.id === props.selected)
+  const original = source?.polygons[address.ring]
+  const max = axis === 0 ? props.sample.width : props.sample.height
+  if (!source || !original || address.hole || address.index >= original.length || !Number.isFinite(value) || value < 0 || value > max || original[address.index + axis] === value) return
+  const points = [...original]
+  points[address.index + axis] = value
+  replaceRing(source, address.ring, points)
+}
+
+function replaceRing(source: AnnotationObject, ring: number, points: number[]) {
+  if (!editable.value || lockedSet.value.has(source.id) || hiddenSet.value.has(source.id) || area(points) <= 0.001) { paint(); return }
+  const polygons = source.polygons.map((coordinates, index) => index === ring ? points : coordinates)
   emit('change', { ...props.draft, objects: props.draft.objects.map(object => object.id === source.id ? { ...source, polygons } : object) })
 }
 
@@ -275,8 +311,14 @@ function paint() {
       if (active && editable.value && !isLocked && tool.value === 'select') {
         for (let i = 0; i < shape.length; i += 2) {
           const point = viewport.sourceToViewport(shape[i]!, shape[i + 1]!)
-          ctx.fillStyle = '#fff'; ctx.fillRect(point.x - 3, point.y - 3, 6, 6)
+          const selected = selectedVertex.value?.ring === index && selectedVertex.value.index === i
+          ctx.fillStyle = selected ? color : '#fff'
+          ctx.fillRect(point.x - 3, point.y - 3, 6, 6)
           ctx.strokeRect(point.x - 3, point.y - 3, 6, 6)
+          if (selected) {
+            ctx.font = '12px sans-serif'
+            ctx.fillText(`P${String(i / 2 + 1).padStart(2, '0')}`, point.x + 6, point.y - 6)
+          }
         }
       }
     }
@@ -329,7 +371,7 @@ function paint() {
   }
 }
 
-defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomIn: viewport.zoomIn, zoomOut: viewport.zoomOut })
+defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomIn: viewport.zoomIn, zoomOut: viewport.zoomOut, changeVertex })
 </script>
 
 <template>
@@ -339,7 +381,8 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
       <Button size="sm" :variant="draft.is_anomalous === false ? 'primary' : 'secondary'" :aria-pressed="draft.is_anomalous === false" :disabled="!editable" @click="changeLabel(false)">{{ text('正常', 'Normal') }}</Button>
       <AnnotationHelp :label="text('正常标签说明', 'Normal label help')" :content="text('切换为正常会清除缺陷区域。', 'Switching to normal clears defect regions.')" />
       <Button size="sm" :variant="draft.is_anomalous === true ? 'primary' : 'secondary'" :aria-pressed="draft.is_anomalous === true" :disabled="!editable" @click="changeLabel(true)">{{ text('异常', 'Anomaly') }}</Button>
-      <span class="annotation-muted">{{ text('缺陷区域', 'Defect regions') }} {{ draft.objects.length }}<template v-if="required"> · {{ text('必填', 'Required') }}</template></span>
+      <span class="annotation-muted">{{ text('缺陷区域', 'Defect regions') }} {{ draft.objects.length }} · {{ required ? text('必填', 'Required') : text('可选', 'Optional') }}</span>
+      <span v-if="required && draft.is_anomalous && !draft.objects.length" class="annotation-muted" role="status">{{ text('缺少必填的缺陷区域。', 'A required defect region is missing.') }}</span>
       <span class="grow" />
       <AnnotationRangeSlider
         v-model="opacity"
@@ -366,9 +409,9 @@ defineExpose({ fit: viewport.fitImage, zoom100: viewport.showOriginalSize, zoomI
         @pointercancel="cancelPolygon" @dblclick="finishPolygon" @keydown.enter.prevent="finishPolygon" @keydown.esc.stop.prevent="cancelPolygon" />
       <InlineError v-if="imageError" class="anomaly-viewport__error" :message="imageError" />
     </div>
-    <ConfirmDialog v-if="confirmNormal" :title="text('设为正常样本','Mark the image as normal')"
-      :message="text('确认后将清除当前缺陷区域。','Confirming clears the current defect regions.')"
-      :confirm-label="text('设为正常','Mark normal')" :cancel-label="text('取消','Cancel')" @confirm="applyLabel(false)" @cancel="confirmNormal = false" />
+    <ConfirmDialog v-if="confirmNormal" :title="text('设为正常样本？','Mark the image as normal?')"
+      :message="text(`这会清除当前样本的 ${draft.objects.length} 个缺陷区域。`, `This clears the ${draft.objects.length} defect region(s) in the current image.`)"
+      :confirm-label="text('清除并设为正常','Clear and mark normal')" :cancel-label="text('取消','Cancel')" @confirm="applyLabel(false)" @cancel="confirmNormal = false" />
   </div>
 </template>
 

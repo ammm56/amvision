@@ -1,6 +1,7 @@
 import type { AnnotationObject } from './annotation.service'
 
 export type InstancePoint = [number, number]
+export type InstanceVertex = { hole: boolean; ring: number; index: number }
 
 export function polygonArea(ring: number[]): number {
   let area = 0

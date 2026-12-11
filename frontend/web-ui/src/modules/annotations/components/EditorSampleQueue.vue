@@ -244,6 +244,7 @@ function statusTone(value: string): StatusBadgeTone {
   justify-items: start;
 }
 .ann-queue-item__name {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   width: 100%;
   font-size: 12px;
   font-weight: 500;

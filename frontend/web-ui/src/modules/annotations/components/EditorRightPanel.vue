@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Eye, EyeOff, Lock, Settings2, Trash2, Unlock } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
@@ -7,6 +7,7 @@ import Select from '@/shared/ui/components/Select.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import PosePointList from './PosePointList.vue'
 import * as api from '../services/annotation.service'
+import type { InstanceVertex } from '../services/instance-mask'
 import { useAnnotationText } from '../composables/useAnnotationText'
 
 const props = defineProps<{
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   clearClassification: []
   changeBox: [index: number, value: number]
   changeAngle: [value: number]
+  changeVertex: [vertex: InstanceVertex, axis: 0 | 1, value: number]
   placePoint: [index: number]
   setVisibility: [index: number, value: number]
 }>()
@@ -49,6 +51,8 @@ const router = useRouter()
 const { text } = useAnnotationText()
 
 const activeTab = ref<'objects' | 'properties' | 'assist'>('objects')
+const semanticLayers = ref<HTMLElement | null>(null)
+defineExpose({ semanticLayers })
 watch(
   () => props.editorMode,
   mode => {
@@ -73,6 +77,50 @@ const currentObject = computed(() =>
   props.draft.objects.find(o => o.id === props.selectedId) ?? null,
 )
 
+const vertex = defineModel<InstanceVertex | null>('vertex', { default: null })
+const rings = computed(() => {
+  const object = currentObject.value
+  if (!object) return []
+  return [...object.polygons.map((points, ring) => ({ hole:false, ring, points })),
+    ...(object.holes ?? []).map((points, ring) => ({ hole:true, ring, points }))]
+})
+const activeRing = computed(() => rings.value.find(r => r.hole === vertex.value?.hole && r.ring === vertex.value.ring) ?? rings.value[0])
+const activeVertex = computed(() => {
+  const ring = activeRing.value
+  const point = vertex.value
+  if (ring && point && ring.hole === point.hole && ring.ring === point.ring) return point.index
+})
+function pickRing(value: string) {
+  const ring = rings.value[Number(value)]
+  if (ring) vertex.value = {hole:ring.hole, ring:ring.ring, index:0}
+}
+
+function changeVertexCoordinate(event: Event, axis: 0 | 1) {
+  const input = event.target as HTMLInputElement
+  const selectedVertex = vertex.value
+  if (!selectedVertex || activeVertex.value === undefined) return
+  emit('changeVertex', selectedVertex, axis, input.valueAsNumber)
+  void nextTick(() => { input.value = String(activeRing.value?.points[selectedVertex.index + axis] ?? '') })
+}
+
+const boxValues = computed(() => {
+  const box = currentObject.value?.bbox
+  if (!box) return []
+  const [x, y, width, height] = box
+  return props.job.task_type === 'obb' ? [x + width / 2, y + height / 2, width, height] : box
+})
+
+function changeBoxCoordinate(event: Event, index: number) {
+  const input = event.target as HTMLInputElement
+  emit('changeBox', index, input.valueAsNumber)
+  void nextTick(() => { input.value = String(Number(boxValues.value[index]?.toFixed(1))) })
+}
+
+function changeAngle(event: Event) {
+  const input = event.target as HTMLInputElement
+  emit('changeAngle', input.valueAsNumber)
+  void nextTick(() => { input.value = String(Number(currentObject.value?.rotation.toFixed(2))) })
+}
 const currentLocked = computed(() =>
   !!currentObject.value && (props.lockedIds ?? []).includes(currentObject.value.id),
 )
@@ -117,27 +165,25 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
     />
 
     <div class="ann-right-panel__body">
-      <template v-if="activeTab === 'objects'">
-        <template v-if="job.task_type === 'semantic-segmentation'">
-          <div class="ann-panel-block">
-            <strong>{{ text('语义掩膜图层', 'Semantic mask') }}</strong>
-            <p class="annotation-muted">
-              {{ text('每个像素对应一个类别；锁定类别像素受画笔保护，忽略像素不参与训练与指标计算。', 'One label per pixel. Locked classes are protected from brush strokes.') }}
-            </p>
-            <div v-if="draft.semantic_mask" class="ann-meta-compact">
-              <div>
-                <small>{{ text('有效像素', 'Valid pixels') }}</small>
-                <strong>{{ draft.semantic_mask.valid_pixels.toLocaleString() }} / {{ (sample.width * sample.height).toLocaleString() }}</strong>
-              </div>
-              <div>
-                <small>{{ text('覆盖类别数', 'Active classes') }}</small>
-                <strong>{{ draft.semantic_mask.category_ids.length }}</strong>
-              </div>
-            </div>
+      <div v-if="job.task_type === 'semantic-segmentation'" v-show="activeTab === 'objects'" class="ann-panel-block">
+        <strong>{{ text('语义掩膜图层', 'Semantic mask') }}</strong>
+        <div ref="semanticLayers" />
+        <p class="annotation-muted">
+          {{ text('锁定类别像素受画笔保护，忽略像素不参与训练与指标计算。', 'Locked classes are protected from brush strokes. Ignored pixels are excluded from training and metrics.') }}
+        </p>
+        <div v-if="draft.semantic_mask" class="ann-meta-compact">
+          <div>
+            <small>{{ text('有效像素', 'Valid pixels') }}</small>
+            <strong>{{ draft.semantic_mask.valid_pixels.toLocaleString() }} / {{ (sample.width * sample.height).toLocaleString() }}</strong>
           </div>
-        </template>
-
-        <template v-else-if="job.task_type === 'classification'">
+          <div>
+            <small>{{ text('覆盖类别数', 'Active classes') }}</small>
+            <strong>{{ draft.semantic_mask.category_ids.length }}</strong>
+          </div>
+        </div>
+      </div>
+      <template v-if="activeTab === 'objects'">
+        <template v-if="job.task_type === 'classification'">
           <div class="ann-panel-block">
             <div class="ann-panel-heading">
               <strong>{{ text('图像级类别（单标签）', 'Image class (single label)') }}</strong>
@@ -179,7 +225,7 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
           </div>
         </template>
 
-        <template v-else>
+        <template v-else-if="job.task_type !== 'semantic-segmentation'">
           <div class="ann-panel-block">
             <div class="ann-panel-heading">
               <strong>{{ text('类别', 'Classes') }}</strong>
@@ -355,21 +401,41 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
                 class="ann-compact-input"
                 :disabled="readOnly || currentLocked"
                 :value="Number(currentObject.rotation.toFixed(2))"
-                @change="emit('changeAngle', ($event.target as HTMLInputElement).valueAsNumber)"
+                @change="changeAngle"
               />
             </label>
 
+            <template v-if="['segmentation', 'anomaly'].includes(job.task_type) && activeRing">
+              <select :aria-label="text('轮廓','Contour')" :value="rings.indexOf(activeRing)" @change="pickRing(($event.target as HTMLSelectElement).value)">
+                <option v-for="(r,i) in rings" :key="i" :value="i">{{ r.hole ? text('孔洞','Hole') : text('外轮廓','Contour') }} {{ r.ring + 1 }} · {{ r.points.length / 2 }} {{ text('点','points') }}</option>
+              </select>
+              <div class="ann-point-table">
+                <table>
+                  <thead><tr><th>{{ text('顶点','Vertex') }}</th><th>X</th><th>Y</th></tr></thead>
+                  <tbody>
+                    <tr v-for="i in Math.floor(activeRing.points.length / 2)" :key="i" :class="{ active: activeVertex === 2 * i - 2 }">
+                      <td><button type="button" :aria-pressed="activeVertex === 2 * i - 2" @click="vertex = { hole: activeRing.hole, ring: activeRing.ring, index: 2 * i - 2 }">P{{ String(i).padStart(2, '0') }}</button></td>
+                      <td v-for="axis in [0, 1] as const" :key="axis">
+                        <input v-if="activeVertex === 2 * i - 2 && !readOnly && !currentLocked" type="number" step="any" min="0" :max="axis === 0 ? sample.width : sample.height"
+                          class="ann-compact-input" :aria-label="`P${String(i).padStart(2, '0')} ${axis === 0 ? 'X' : 'Y'}`" :value="activeRing.points[2 * i - 2 + axis]" @change="changeVertexCoordinate($event, axis)" />
+                        <template v-else>{{ activeRing.points[2 * i - 2 + axis] }}</template>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
             <div v-if="currentObject.bbox && job.task_type !== 'segmentation'" class="ann-box-grid">
-              <label v-for="(label, index) in ['X', 'Y', 'W', 'H']" :key="label" class="ann-box-cell">
+              <label v-for="(label, index) in job.task_type === 'obb' ? [text('中心 X', 'Center X'), text('中心 Y', 'Center Y'), 'W', 'H'] : ['X', 'Y', 'W', 'H']" :key="label" class="ann-box-cell">
                 <span>{{ label }}</span>
                 <input
                   type="number"
                   class="ann-compact-input"
-                  :value="Number(currentObject.bbox[index]!.toFixed(1))"
+                  :value="Number(boxValues[index]!.toFixed(1))"
                   :disabled="readOnly || currentLocked"
                   :min="index < 2 ? 0 : 0.01"
                   step="0.5"
-                  @change="emit('changeBox', index, Number(($event.target as HTMLInputElement).value))"
+                  @change="changeBoxCoordinate($event, index)"
                 />
               </label>
             </div>
@@ -424,6 +490,11 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
 </template>
 
 <style scoped>
+.ann-point-table { max-height:260px; overflow:auto; font-size:13px; font-variant-numeric:tabular-nums; }
+.ann-point-table table { width:100%; text-align:left; table-layout:fixed; }
+.ann-point-table tr.active { background:var(--am-brand-soft); }
+.ann-point-table button { color:inherit; border:0; background:transparent; cursor:pointer; }
+.ann-point-table input { width:100%; box-sizing:border-box; }
 .ann-right-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;

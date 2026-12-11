@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Copy, Crosshair } from '@lucide/vue'
+import { Brush, CircleDashed, CircleMinus, CirclePlus, Copy, CopyPlus, Crosshair, Ellipsis, Eraser, Hand, Merge, MousePointer2, Pentagon, Scan, Split, SquareMinus, ZoomIn, ZoomOut } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import AnnotationCanvas from './AnnotationCanvas.vue'
@@ -8,7 +8,7 @@ import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import type { AnnotationObject, AnnotationSample, Category, Draft } from '../services/annotation.service'
 import type { InteractivePromptPoint } from '../services/auto-annotation.service'
-import { holesInside, instancePixels, polygonArea, rasterInstance, splitInstance, type InstancePoint } from '../services/instance-mask'
+import { holesInside, instancePixels, polygonArea, rasterInstance, splitInstance, type InstancePoint, type InstanceVertex } from '../services/instance-mask'
 import { paintMask } from '../services/semantic-mask'
 
 const props = withDefaults(
@@ -40,6 +40,9 @@ const props = withDefaults(
 const emit = defineEmits<{ change: [draft: Draft]; select: [id: string | null]; scale: [value: number]; toggleCrosshair: []; duplicateSelected: []; assistPoint: [point: InteractivePromptPoint]; assistBox: [box: [number, number, number, number]] }>()
 const { text } = useAnnotationText()
 type Tool = 'select' | 'new' | 'region' | 'hole' | 'insert' | 'remove' | 'remove-ring' | 'split' | 'merge' | 'brush' | 'erase' | 'pan'
+const vertex = defineModel<InstanceVertex | null>('vertex', { default: null })
+const icons = { select:MousePointer2, new:Pentagon, region:CopyPlus, hole:CircleDashed, insert:CirclePlus,
+  remove:CircleMinus, 'remove-ring':SquareMinus, brush:Brush, erase:Eraser, split:Split, merge:Merge, pan:Hand }
 const canvas = ref<InstanceType<typeof AnnotationCanvas> | null>(null)
 const overlay = ref<HTMLCanvasElement | null>(null)
 const tool = ref<Tool>(props.readonly ? 'pan' : 'select')
@@ -49,6 +52,7 @@ const hover = ref<InstancePoint | null>(null)
 const pointerHover = ref<InstancePoint | null>(null)
 const scale = ref(1)
 const diameter = ref(24)
+const moreTools = ref(false)
 const feedback = ref('')
 const prepared = computed<Draft>(() => ({ ...props.draft, objects: [] }))
 const selectedObject = computed(() => props.draft.objects.find(obj => obj.id === props.selected))
@@ -61,11 +65,11 @@ const tools = computed<{ value: Tool; label: string; needsSelection?: boolean }[
   { value: 'new', label: text('新建实例', 'New instance') },
   { value: 'region', label: text('添加区域', 'Add region'), needsSelection: true },
   { value: 'hole', label: text('添加孔洞', 'Add hole'), needsSelection: true },
-  { value: 'brush', label: text('画笔', 'Brush'), needsSelection: true },
-  { value: 'erase', label: text('橡皮', 'Eraser'), needsSelection: true },
   { value: 'insert', label: text('插入顶点', 'Insert vertex'), needsSelection: true },
   { value: 'remove', label: text('移除顶点', 'Remove vertex'), needsSelection: true },
   { value: 'remove-ring', label: text('移除轮廓', 'Remove contour'), needsSelection: true },
+  { value: 'brush', label: text('画笔', 'Brush'), needsSelection: true },
+  { value: 'erase', label: text('橡皮', 'Eraser'), needsSelection: true },
   { value: 'split', label: text('拆分独立区域', 'Split disconnected region'), needsSelection: true },
   { value: 'merge', label: text('合并同类实例', 'Merge instances of this class'), needsSelection: true },
 ])
@@ -78,10 +82,10 @@ let vertexDrag: { object: AnnotationObject; hole: boolean; ring: number; index: 
 let brush: { object: AnnotationObject; pixels: Uint8Array; pointer: number; previous: InstancePoint; changed: boolean; path: InstancePoint[] } | null = null
 let assistBoxDrag: { start: InstancePoint; current: InstancePoint } | null = null
 
-watch(() => [props.draft, props.selected, props.categories, props.lockedIds, props.hiddenIds, props.showCrosshair, points.value, hover.value, pointerHover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects], schedulePaint, { deep: true, flush: 'post' })
+watch(() => [vertex.value, props.draft, props.selected, props.categories, props.lockedIds, props.hiddenIds, props.showCrosshair, points.value, hover.value, pointerHover.value, props.readonly, props.assistMode, props.assistPoints, props.assistBox, props.previewObjects], schedulePaint, { deep: true, flush: 'post' })
 watch(overlay, schedulePaint)
 watch(() => props.sample.id, () => { cancel(); unlocked.clear(); feedback.value = '' })
-watch(() => props.selected, cancel)
+watch(() => props.selected, () => { cancel(); vertex.value = null })
 watch(() => props.readonly, value => { if (value) selectTool('pan') })
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 
@@ -190,15 +194,21 @@ function paint() {
     ctx.save()
     ctx.strokeStyle = color
     if (isLocked) ctx.setLineDash([5, 3])
+    const activeRing = (vertex.value && ringAt(obj, vertex.value.hole, vertex.value.ring)) ?? obj.polygons[0] ?? obj.holes?.[0]
     for (const ring of [...obj.polygons, ...(obj.holes ?? [])]) {
       path(ctx, ring, true)
       ctx.stroke()
-      if (current && writable.value && !isLocked) {
+      if (current && writable.value && !isLocked && ring === activeRing) {
         for (let i = 0; i < ring.length; i += 2) {
           const point = canvas.value.sourceToViewport(ring[i]!, ring[i + 1]!)
-          ctx.fillStyle = 'white'
+          const selected = vertex.value?.index === i
+          ctx.fillStyle = selected ? color : 'white'
           ctx.fillRect(point.x - 3, point.y - 3, 6, 6)
           ctx.strokeRect(point.x - 3, point.y - 3, 6, 6)
+          if (selected) {
+            ctx.font = '12px sans-serif'
+            ctx.fillText(`P${String(i / 2 + 1).padStart(2, '0')}`, point.x + 6, point.y - 6)
+          }
         }
       }
     }
@@ -236,7 +246,7 @@ function paint() {
       ctx.setLineDash([6, 4])
       ctx.lineWidth = 2
       ctx.strokeStyle = '#0ea5e9'
-      for (const ring of obj.polygons) { path(ctx, ring, true); ctx.stroke() }
+      for (const ring of [...obj.polygons, ...(obj.holes ?? [])]) { path(ctx, ring, true); ctx.stroke() }
       ctx.restore()
     }
   }
@@ -345,7 +355,11 @@ function closeRing() {
   else obj.polygons.push(ring)
   if (!validate(obj)) return
   if (tool.value === 'new') saveObjects([...props.draft.objects, obj], obj.id)
-  else replace(obj)
+  else {
+    const hole = tool.value === 'hole'
+    vertex.value = { hole, ring: (hole ? obj.holes! : obj.polygons).length - 1, index: 0 }
+    replace(obj)
+  }
   selectTool('select')
 }
 
@@ -356,6 +370,17 @@ function hit(point: InstancePoint, exclude?: string): AnnotationObject | undefin
 }
 
 function ringAt(obj: AnnotationObject, hole: boolean, ring: number) { return (hole ? obj.holes : obj.polygons)?.[ring] }
+
+function changeVertex(address: InstanceVertex, axis: 0 | 1, value: number) {
+  const original = selectedObject.value
+  const max = axis === 0 ? props.sample.width : props.sample.height
+  if (!original || !writable.value || selectedLocked.value || !Number.isFinite(value) || value < 0 || value > max) return
+  const next = objectCopy(original)
+  const ring = ringAt(next, address.hole, address.ring)
+  if (!ring || address.index >= ring.length || ring[address.index + axis] === value) return
+  ring[address.index + axis] = value
+  if (validate(next)) replace(next)
+}
 
 function nearest(obj: AnnotationObject, point: InstancePoint, edge = false) {
   let result: { hole: boolean; ring: number; index: number; point: InstancePoint } | null = null
@@ -433,16 +458,30 @@ function down(event: PointerEvent) {
   if (obj && !lockedSet.value.has(obj.id) && ['select', 'insert', 'remove', 'remove-ring'].includes(tool.value)) {
     const handle = nearest(obj, point, tool.value === 'insert' || tool.value === 'remove-ring')
     if (handle) {
+      vertex.value = { hole:handle.hole, ring:handle.ring, index:handle.index }
       const next = objectCopy(obj)
       const ring = ringAt(next, handle.hole, handle.ring)!
-      if (tool.value === 'insert') { ring.splice(handle.index + 2, 0, ...handle.point); replace(next) }
+      if (tool.value === 'insert') {
+        const index = handle.index + 2
+        ring.splice(index, 0, ...handle.point)
+        if (validate(next)) {
+          vertex.value = { hole: handle.hole, ring: handle.ring, index }
+          replace(next)
+        }
+      }
       else if (tool.value === 'remove') {
-        if (ring.length > 6) { ring.splice(handle.index, 2); if (validate(next)) replace(next) }
+        if (ring.length > 6) {
+          ring.splice(handle.index, 2)
+          if (validate(next)) {
+            vertex.value = { hole: handle.hole, ring: handle.ring, index: Math.min(handle.index, ring.length - 2) }
+            replace(next)
+          }
+        }
         else feedback.value = text('轮廓至少保留三个顶点。', 'Keep at least three vertices in a ring.')
       } else if (tool.value === 'remove-ring') {
         const rings = handle.hole ? next.holes : next.polygons
         rings?.splice(handle.ring, 1)
-        if (validate(next)) replace(next)
+        if (validate(next)) { vertex.value = null; replace(next) }
       } else {
         overlay.value?.setPointerCapture(event.pointerId)
         vertexDrag = { object: next, hole: handle.hole, ring: handle.ring, index: handle.index, pointer: event.pointerId }
@@ -462,9 +501,14 @@ function down(event: PointerEvent) {
       feedback.value = text('请选择另一个同类别实例。', 'Select another instance of the same class.')
       return
     }
+    if (lockedSet.value.has(other.id)) {
+      feedback.value = text('对象已锁定，解锁后再编辑。', 'Unlock this object before editing.')
+      return
+    }
     const pixels = resolvePixels(obj), incoming = resolvePixels(other)
     incoming.forEach((value, i) => { if (value) pixels[i] = 1 })
     const merged = rasterInstance(obj, pixels, props.sample.width, props.sample.height)
+    vertex.value = null
     saveObjects(props.draft.objects.filter(item => item.id !== other.id).map(item => item.id === obj.id ? merged : item), obj.id)
   } else if (tool.value === 'select') emit('select', hit(point)?.id ?? null)
 }
@@ -514,7 +558,10 @@ function up(event: PointerEvent) {
     move(event)
     const data = brush
     brush = null
-    if (data.changed && data.pixels.includes(1)) replace(rasterInstance(data.object, data.pixels, props.sample.width, props.sample.height))
+    if (data.changed && data.pixels.includes(1)) {
+      vertex.value = null
+      replace(rasterInstance(data.object, data.pixels, props.sample.width, props.sample.height))
+    }
     else if (data.changed) feedback.value = text('清除最后的像素请使用删除对象。', 'Use Delete object to remove its last pixels.')
     schedulePaint()
     return
@@ -528,23 +575,13 @@ function up(event: PointerEvent) {
 }
 
 function scaledView(value: number) { scale.value = value; emit('scale', value); schedulePaint() }
-defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom100(), zoomIn: () => canvas.value?.zoomIn(), zoomOut: () => canvas.value?.zoomOut() })
+defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom100(), zoomIn: () => canvas.value?.zoomIn(), zoomOut: () => canvas.value?.zoomOut(), changeVertex })
 </script>
 
 <template>
   <div class="instance-tools">
-    <div v-if="writable" class="ann-context-bar">
+    <div v-if="writable && (drawing || brushing || feedback)" class="ann-context-bar">
       <Select v-if="tool === 'new'" v-model="category" floating :aria-label="text('实例类别', 'Instance class')" :options="categories.filter(c => c.enabled).map(c => ({value:c.id,label:c.name}))"/>
-      <Button v-for="entry in tools" :key="entry.value" size="sm" :disabled="(entry.needsSelection && !selectedObject) || (entry.value === 'new' && !categories.some(c => c.enabled))" :variant="tool === entry.value ? 'primary' : 'secondary'" @click="selectTool(entry.value)">{{ entry.label }}</Button>
-      <Button size="sm" :variant="tool === 'pan' ? 'primary' : 'secondary'" @click="selectTool('pan')">{{text('平移', 'Pan')}}</Button>
-      <Button size="sm" :variant="showCrosshair ? 'primary' : 'secondary'" :aria-pressed="showCrosshair" :aria-label="text('切换十字准星 (X)', 'Crosshair (X)')" @click="emit('toggleCrosshair')">
-        <Crosshair :size="14" />
-        {{ text('十字线', 'Crosshair') }}
-      </Button>
-      <Button size="sm" variant="secondary" :disabled="!selectedObject || selectedLocked" :aria-label="text('复制所选 (Ctrl+D)', 'Duplicate (Ctrl+D)')" @click="emit('duplicateSelected')">
-        <Copy :size="14" />
-        {{ text('复制', 'Duplicate') }}
-      </Button>
       <Button v-if="drawing" size="sm" variant="primary" :disabled="points.length < 3" @click="closeRing">{{text('闭合轮廓', 'Close contour')}}</Button>
       <AnnotationRangeSlider
         v-if="brushing"
@@ -556,16 +593,44 @@ defineExpose({ fit: () => canvas.value?.fit(), zoom100: () => canvas.value?.zoom
       />
       <span v-if="feedback" class="annotation-muted" role="status">{{feedback}}</span>
     </div>
+    <div class="instance-stage">
+      <div v-if="writable" class="instance-rail" role="toolbar" :aria-label="text('实例分割工具','Instance tools')">
+        <button v-for="entry in tools" :key="entry.value" type="button" :title="entry.label" :aria-label="entry.label"
+          :aria-pressed="tool === entry.value" :disabled="(entry.needsSelection && !selectedObject) || (entry.value === 'new' && !categories.some(c => c.enabled))"
+          @click="selectTool(entry.value)"><component :is="icons[entry.value]" :size="16" /></button>
+        <button type="button" :aria-pressed="tool === 'pan'" :title="text('平移','Pan')" :aria-label="text('平移','Pan')" @click="selectTool('pan')"><Hand :size="16" /></button>
+        <button type="button" :title="text('放大','Zoom in')" :aria-label="text('放大','Zoom in')" @click="canvas?.zoomIn()"><ZoomIn :size="16" /></button>
+        <button type="button" :title="text('缩小','Zoom out')" :aria-label="text('缩小','Zoom out')" @click="canvas?.zoomOut()"><ZoomOut :size="16" /></button>
+        <button type="button" :title="text('更多工具','More tools')" :aria-label="text('更多工具','More tools')" :aria-expanded="moreTools" @click="moreTools = !moreTools"><Ellipsis :size="16" /></button>
+      </div>
+      <div v-if="writable" v-show="moreTools" class="instance-more">
+        <Button size="sm" @click="canvas?.fit()"><Scan :size="14" />{{ text('适应窗口','Fit view') }}</Button>
+      <Button size="sm" :variant="showCrosshair ? 'primary' : 'secondary'" :aria-pressed="showCrosshair" :aria-label="text('切换十字准星 (X)', 'Crosshair (X)')" @click="emit('toggleCrosshair')">
+        <Crosshair :size="14" />
+        {{ text('十字线', 'Crosshair') }}
+      </Button>
+      <Button size="sm" variant="secondary" :disabled="!selectedObject || selectedLocked" :aria-label="text('复制所选 (Ctrl+D)', 'Duplicate (Ctrl+D)')" @click="emit('duplicateSelected')">
+        <Copy :size="14" />
+        {{ text('复制', 'Duplicate') }}
+      </Button>
+      </div>
     <div class="instance-view" @wheel.prevent="canvas?.handleWheel($event)">
       <AnnotationCanvas ref="canvas" :job="job" :sample="sample" :draft="prepared" :categories="[]" :category="0" tool="pan" readonly :selected="null" @scale="scaledView"/>
       <canvas ref="overlay" class="instance-overlay" :class="{'instance-pan': readonly || tool === 'pan'}" tabindex="0" :aria-label="text('实例分割画布','Instance segmentation canvas')"
         @contextmenu.prevent @pointerdown="down" @pointermove="move" @pointerup="up" @pointerleave="pointerHover = null" @pointercancel="cancel" @lostpointercapture="cancelVertexDrag" @keydown.esc="cancel" @keydown.enter.prevent="closeRing"/>
+    </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 .instance-tools { display:flex; flex-direction:column; gap:8px; min-height:240px; }
+.instance-stage { position:relative; display:flex; align-items:stretch; gap:8px; flex:1; min-height:0; }
+.instance-rail { display:flex; flex-direction:column; align-self:flex-start; align-items:center; padding:3px; gap:2px; width:44px; max-height:100%; box-sizing:border-box; overflow:auto; scrollbar-width:thin; border:1px solid var(--am-border); background:var(--am-surface); border-radius:var(--am-radius-md); }
+.instance-rail button { flex:0 0 30px; width:32px; display:grid; place-items:center; color:var(--am-text); background:transparent; border:0; border-radius:4px; cursor:pointer; }
+.instance-rail button:hover,.instance-rail button[aria-pressed=true] { background:var(--am-brand-soft); color:var(--am-brand-primary); }
+.instance-rail button:disabled { opacity:.4; cursor:default; }
+.instance-more { position:absolute; z-index:5; left:48px; bottom:8px; background:var(--am-surface); padding:6px; border:1px solid var(--am-border); border-radius:var(--am-radius-md); }
 .instance-view { position:relative; display:grid; flex:1; min-height:240px; }
 .instance-overlay { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:none; }
 .instance-overlay.instance-pan { cursor:grab; }

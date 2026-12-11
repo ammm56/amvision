@@ -22,7 +22,7 @@ it('creates and updates one instance with two regions and a hole, then renders i
     props: { job: 'job', sample, draft, categories, readonly: false, selected: null },
     global: { plugins: [i18n], stubs: { AnnotationCanvas: canvasStub } },
   })
-  const button = (label: RegExp) => view.findAll('button').find(item => label.test(item.text()))!
+  const button = (label: RegExp) => view.findAll('button').find(item => label.test(item.attributes('aria-label') || item.text()))!
   const draw = async (points: [number, number][]) => {
     const overlay = view.get('.instance-overlay').element
     for (const [clientX, clientY] of points) {
@@ -90,7 +90,7 @@ it('supports crosshair toggle, duplicate emit, and blocks locked edits', async (
     expect(dupBtn.attributes('disabled')).toBeDefined()
 
     // 锁定对象尝试使用编辑工具时应被阻断且不触发 change
-    const removeBtn = view.findAll('button').find(b => b.text().includes('移除轮廓'))!
+    const removeBtn = view.findAll('button').find(b => b.attributes('aria-label') === '移除轮廓')!
     await removeBtn.trigger('click')
     view.get('.instance-overlay').element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 20, clientY: 10, bubbles: true }))
     await view.vm.$nextTick()
@@ -102,5 +102,51 @@ it('supports crosshair toggle, duplicate emit, and blocks locked edits', async (
     expect(dupBtn.attributes('disabled')).toBeUndefined()
     await dupBtn.trigger('click')
     expect(view.emitted('duplicateSelected')).toHaveLength(1)
+  } finally { view.unmount() }
+})
+
+it('keeps contour vertex edits, splits a disconnected region, and protects the locked merge target', async () => {
+  const object = {
+    id: 'instance', category_id: 7, bbox: null, rle: null, keypoints: [], rotation: 0,
+    polygons: [[5, 5, 35, 5, 35, 35, 5, 35], [52, 12, 74, 12, 74, 34, 52, 34]],
+    holes: [[12, 12, 22, 12, 22, 22, 12, 22]],
+  }
+  const view = mount(InstanceSegmentationTools, {
+    props: { job: 'job', sample, draft: { ...draft, objects: [object] }, categories, readonly: false, selected: object.id },
+    global: { plugins: [i18n], stubs: { AnnotationCanvas: canvasStub } },
+  })
+  const latestDraft = () => view.emitted('change')!.at(-1)![0] as Draft
+  const point = (clientX: number, clientY: number) => view.get('.instance-overlay').element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX, clientY, bubbles: true }))
+  try {
+    expect(view.findAll('.instance-rail button')).toHaveLength(15)
+    await view.get('button[aria-label="插入顶点"]').trigger('click')
+    point(17, 12)
+    const inserted = latestDraft()
+    expect(inserted.objects[0]!.holes![0]).toEqual([12, 12, 17, 12, 22, 12, 22, 22, 12, 22])
+    const vertex = { hole: true, ring: 0, index: 2 }
+    expect(view.emitted('update:vertex')?.at(-1)).toEqual([vertex])
+    await view.setProps({ draft: inserted })
+    view.vm.changeVertex(vertex, 1, 13)
+    const edited = latestDraft()
+    expect(edited.objects[0]!.holes![0]?.slice(2, 4)).toEqual([17, 13])
+    await view.setProps({ draft: edited })
+
+    await view.get('button[aria-label="拆分独立区域"]').trigger('click')
+    point(62, 20)
+    const split = latestDraft()
+    expect(split.objects).toHaveLength(2)
+    const region = split.objects[1]!
+    await view.setProps({ draft: split, selected: region.id, lockedIds: [object.id] })
+    await view.get('button[aria-label="合并同类实例"]').trigger('click')
+    point(8, 8)
+    await view.vm.$nextTick()
+    expect(latestDraft()).toBe(split)
+    expect(view.text()).toContain('对象已锁定')
+
+    await view.setProps({ lockedIds: [] })
+    point(8, 8)
+    const merged = latestDraft()
+    expect(merged.objects).toHaveLength(1)
+    expect(instancePixels(merged.objects[0]!, sample.width, sample.height)).toEqual(instancePixels(edited.objects[0]!, sample.width, sample.height))
   } finally { view.unmount() }
 })

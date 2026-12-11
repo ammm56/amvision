@@ -1,6 +1,6 @@
 <template>
-  <main class="workbench-shell" :class="{ 'workbench-shell--sidebar-collapsed': sidebarCollapsed }">
-    <AppSidebar :collapsed="sidebarCollapsed" @toggle-collapsed="toggleSidebarCollapsed" />
+  <main class="workbench-shell" :class="{ 'workbench-shell--sidebar-collapsed': effectiveSidebarCollapsed }">
+    <AppSidebar :collapsed="effectiveSidebarCollapsed" @toggle-collapsed="toggleSidebarCollapsed" />
     <section class="workbench-shell__main">
       <div class="workbench-shell__content" :class="{ 'workbench-shell__content--full-bleed': isFullBleed }">
         <slot />
@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import AppSidebar from './components/AppSidebar.vue'
@@ -28,6 +28,10 @@ function refreshPermissionsOnFocus(): void {
   void sessionStore.refreshPermissions()
 }
 const sidebarCollapsed = ref(readStorageValue(SIDEBAR_COLLAPSED_STORAGE_KEY, 'localStorage') === 'true')
+const compactSidebar = computed(() => route.meta.compactSidebar === true)
+const editorCollapsed = ref(true)
+const effectiveSidebarCollapsed = computed(() => compactSidebar.value ? editorCollapsed.value : sidebarCollapsed.value)
+watch(compactSidebar, () => { editorCollapsed.value = true })
 let sidebarAutoCollapseMedia: MediaQueryList | null = null
 let removeSidebarAutoCollapseListener: (() => void) | null = null
 
@@ -39,7 +43,8 @@ function setSidebarCollapsed(collapsed: boolean): void {
 }
 
 function toggleSidebarCollapsed(): void {
-  setSidebarCollapsed(!sidebarCollapsed.value)
+  if (compactSidebar.value) editorCollapsed.value = !editorCollapsed.value
+  else setSidebarCollapsed(!sidebarCollapsed.value)
 }
 
 function collapseSidebarWhenViewportIsNarrow(mediaQuery: MediaQueryList): void {

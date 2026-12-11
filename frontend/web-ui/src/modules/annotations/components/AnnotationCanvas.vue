@@ -19,6 +19,7 @@ const props = withDefaults(
     pointNames?: string[]
     skeleton?: [number, number][]
     pointIndex?: number
+    preferPointIndex?: boolean
     hiddenIds?: string[]
     lockedIds?: string[]
     selectedIds?: string[]
@@ -47,7 +48,7 @@ const host=ref<HTMLElement|null>(null), canvas=ref<HTMLCanvasElement|null>(null)
 const viewport=useImageViewerViewport({viewportRef:host,imageWidth:computed(()=>props.sample.width),imageHeight:computed(()=>props.sample.height)})
 let controller:AbortController|undefined, url='', drawing:AnnotationObject|null=null
 let hoverPoint:[number,number]|null=null
-let drag:{start:[number,number];original:Draft;object:string;handle:number}|null=null
+let drag:{start:Point;original:Draft;object:string;handle:number;pointOffset?:Point;snapped?:boolean}|null=null
 let assistBoxDrag:{start:[number,number];current:[number,number]}|null=null
 let lastLoadedUrl = ''
 watch(
@@ -103,6 +104,7 @@ watch(
     () => props.categories,
     () => props.hiddenIds,
     () => props.showSkeleton,
+    () => props.pointIndex,
     () => props.assistMode,
     () => props.assistPoints,
     () => props.assistBox,
@@ -157,8 +159,18 @@ function paint(){
         if(props.oriented){
           const mid=viewport.sourceToViewport(...boxPoint(obj.bbox,obj.rotation,0,-obj.bbox[3]/2))
           const handle=viewport.sourceToViewport(...rotationHandle(obj.bbox,obj.rotation))
+          const center=viewport.sourceToViewport(...boxPoint(obj.bbox,obj.rotation,0,0))
+          const snapped=drag?.handle===4&&drag.snapped
+          ctx.save()
+          if(snapped)ctx.strokeStyle='#10b981'
           ctx.beginPath();ctx.moveTo(mid.x,mid.y);ctx.lineTo(handle.x,handle.y);ctx.stroke()
-          ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(handle.x,handle.y,6,0,2*Math.PI);ctx.fill();ctx.stroke()
+          ctx.fillStyle=snapped?'#10b981':'#fff';ctx.beginPath();ctx.arc(handle.x,handle.y,6,0,2*Math.PI);ctx.fill();ctx.stroke()
+          ctx.beginPath();ctx.moveTo(center.x-4,center.y);ctx.lineTo(center.x+4,center.y);ctx.moveTo(center.x,center.y-4);ctx.lineTo(center.x,center.y+4);ctx.stroke()
+          const angle=`${Number(obj.rotation.toFixed(1))}°`, labelWidth=ctx.measureText(angle).width+10
+          const labelX=Math.max(0,Math.min(width-labelWidth,handle.x+10)), labelY=Math.max(0,Math.min(height-18,handle.y-9))
+          ctx.fillStyle='rgba(15,23,42,0.82)';ctx.fillRect(labelX,labelY,labelWidth,18)
+          ctx.fillStyle='#fff';ctx.fillText(angle,labelX+5,labelY+13)
+          ctx.restore()
         }
       }
     }
@@ -179,7 +191,14 @@ function paint(){
         ctx.beginPath();ctx.arc(point.x,point.y,5,0,2*Math.PI)
         if(visibility===2)ctx.fill()
         ctx.stroke()
-        if(obj.id===props.selected)ctx.fillText(props.pointNames?.[i]??String(i+1),point.x+8,point.y-5)
+        if(isPrimary){
+          ctx.font='12px sans-serif'
+          ctx.fillText(`P${String(i+1).padStart(2,'0')}`,point.x+9,point.y-5)
+          if(i===props.pointIndex){
+            ctx.setLineDash([]);ctx.strokeStyle='#10b981';ctx.lineWidth=2
+            ctx.beginPath();ctx.arc(point.x,point.y,8,0,2*Math.PI);ctx.stroke()
+          }
+        }
         ctx.restore()
       })
     }
@@ -189,6 +208,11 @@ function paint(){
     for(const obj of props.previewObjects){
       if(obj.bbox){const vs=boxCorners(obj.bbox,obj.rotation).map(([x,y])=>viewport.sourceToViewport(x,y))
         ctx.beginPath();ctx.moveTo(vs[0]!.x,vs[0]!.y);for(const c of vs.slice(1))ctx.lineTo(c.x,c.y);ctx.closePath();ctx.fill();ctx.stroke()}
+      obj.keypoints?.forEach(([x,y,visibility])=>{
+        if (!visibility) return
+        const pt=viewport.sourceToViewport(x,y)
+        ctx.beginPath();ctx.arc(pt.x,pt.y,4,0,Math.PI*2);ctx.stroke()
+      })
     }
     ctx.restore()
   }
@@ -219,7 +243,14 @@ function paint(){
 function rotationHandle(box: Box, angle: number): Point {
   return boxPoint(box, angle, 0, -box[3]/2-24/viewport.scale.value)
 }
-function point(e:PointerEvent):[number,number]{const bounds=host.value!.getBoundingClientRect(),origin=viewport.sourceToViewport(0,0);return[Math.max(0,Math.min(props.sample.width,(e.clientX-bounds.left-origin.x)/viewport.scale.value)),Math.max(0,Math.min(props.sample.height,(e.clientY-bounds.top-origin.y)/viewport.scale.value))]}
+function rawPoint(event: PointerEvent): Point {
+  const bounds=host.value!.getBoundingClientRect(),origin=viewport.sourceToViewport(0,0)
+  return [(event.clientX-bounds.left-origin.x)/viewport.scale.value,(event.clientY-bounds.top-origin.y)/viewport.scale.value]
+}
+function constrainPoint([x,y]:Point):Point {
+  return [Math.max(0,Math.min(props.sample.width,x)),Math.max(0,Math.min(props.sample.height,y))]
+}
+function point(event:PointerEvent):Point { return constrainPoint(rawPoint(event)) }
 function down(e:PointerEvent){
   if(!image.value)return
   if(props.assistMode!=='off'&&!props.readonly&&props.tool!=='pan'){
@@ -240,35 +271,39 @@ function down(e:PointerEvent){
   if(props.tool==='pan'){viewport.startPan(e);return}
   const p=point(e)
   if(props.readonly)return
+  const raw=rawPoint(e)
   canvas.value?.setPointerCapture(e.pointerId)
   if(props.tool==='box'){
     drawing={id:crypto.randomUUID(),category_id:props.category,bbox:[p[0],p[1],0,0],polygons:[],rle:null,keypoints:(props.pointNames??[]).map(()=>[0,0,0]),rotation:0}
     drag={start:p,original:clone(props.draft),object:drawing.id,handle:-2};emit('select',drawing.id)
   }else if(props.tool==='point'){
     const selected=props.draft.objects.find(o=>o.id===props.selected)
-    if(!selected || !selected.keypoints.length || props.lockedIds.includes(selected.id))return
-    const hit=selected.keypoints.findIndex(([x,y,v])=>v>0&&Math.hypot(x-p[0],y-p[1])<=7/viewport.scale.value)
-    const index=hit>=0?hit:props.pointIndex??0
+    if(!selected || !selected.keypoints.length || props.lockedIds.includes(selected.id) || props.hiddenIds.includes(selected.id))return
+    const hit=selected.keypoints.findIndex(([x,y,v])=>v>0&&Math.hypot(x-raw[0],y-raw[1])<=7/viewport.scale.value)
+    const requested=props.pointIndex??0
+    const index=props.preferPointIndex||!selected.keypoints[requested]?.[2]||hit<0?requested:hit
     if(index<0||index>=selected.keypoints.length)return
     drawing=clone(selected)
-    drawing.keypoints[index]=[p[0],p[1],drawing.keypoints[index]![2]||2]
-    drag={start:p,original:clone(props.draft),object:selected.id,handle:index+5}
+    const [x,y,visibility]=drawing.keypoints[index]!
+    const pointOffset:Point=hit===index?[x-raw[0],y-raw[1]]:[0,0]
+    if(hit!==index)drawing.keypoints[index]=[p[0],p[1],visibility||2]
+    drag={start:raw,original:clone(props.draft),object:selected.id,handle:index+5,pointOffset}
   }else{
     const tolerance=8/viewport.scale.value
     const hidden=new Set(props.hiddenIds)
     const locked=new Set(props.lockedIds)
     const selected=props.draft.objects.find(o=>o.id===props.selected)
-    const canDragHandles=selected&&!locked.has(selected.id)&&props.selectedIds.length<=1
+    const canDragHandles=selected&&!hidden.has(selected.id)&&!locked.has(selected.id)&&props.selectedIds.length<=1
     const handles=canDragHandles&&selected?.bbox?boxCorners(selected.bbox,selected.rotation):[]
     if(canDragHandles&&props.oriented && selected?.bbox)handles.push(rotationHandle(selected.bbox,selected.rotation))
-    const handle=handles.findIndex(c=>Math.hypot(c[0]-p[0],c[1]-p[1])<tolerance)
-    const object=handle>=0?selected:[...props.draft.objects].reverse().find(o=>!hidden.has(o.id)&&o.bbox&&containsPoint(o.bbox,o.rotation,p))
-    if(e.shiftKey&&object){
+    const handle=handles.findIndex(c=>Math.hypot(c[0]-raw[0],c[1]-raw[1])<tolerance)
+    const object=handle>=0?selected:[...props.draft.objects].reverse().find(o=>!hidden.has(o.id)&&o.bbox&&containsPoint(o.bbox,o.rotation,raw))
+    if(e.shiftKey&&object&&handle<0){
       emit('toggleSelect',object.id)
       paint();return
     }
     emit('select',object?.id??null)
-    if(object&&!locked.has(object.id)){drawing=clone(object);drag={start:p,original:clone(props.draft),object:object.id,handle}}
+    if(object&&!locked.has(object.id)){drawing=clone(object);drag={start:raw,original:clone(props.draft),object:object.id,handle}}
   }
   paint()
 }
@@ -281,11 +316,15 @@ function move(e:PointerEvent){
   else{const original=drag.original.objects.find(o=>o.id===drag!.object)!.bbox!
     if(drag.handle>=5){
       const index=drag.handle-5
-      drawing.keypoints[index]=[p[0],p[1],drawing.keypoints[index]![2]]
+      const [x,y]=rawPoint(e),[dx,dy]=drag.pointOffset??[0,0]
+      drawing.keypoints[index]=[...constrainPoint([x+dx,y+dy]),drawing.keypoints[index]![2]]
     } else if(drag.handle===4){
-      let angle=Math.atan2(p[1]-original[1]-original[3]/2,p[0]-original[0]-original[2]/2)*180/Math.PI+90
+      const [x,y]=rawPoint(e)
+      let angle=Math.atan2(y-original[1]-original[3]/2,x-original[0]-original[2]/2)*180/Math.PI+90
       if(e.shiftKey)angle=Math.round(angle/15)*15
-      if(fitsImage(original,angle,props.sample.width,props.sample.height))drawing.rotation=(angle+540)%360-180
+      const fits=fitsImage(original,angle,props.sample.width,props.sample.height)
+      drag.snapped=e.shiftKey&&fits
+      if(fits)drawing.rotation=(angle+540)%360-180
     } else if(drag.handle>=0){
       const resized=resizeFromCorner(original,drawing.rotation,drag.handle,p)
       if(fitsImage(resized,drawing.rotation,props.sample.width,props.sample.height))drawing.bbox=resized
@@ -300,7 +339,7 @@ function move(e:PointerEvent){
     }
   }paint()
 }
-function up(){
+function up(event: PointerEvent){
   if(assistBoxDrag){
     const x1=Math.min(assistBoxDrag.start[0],assistBoxDrag.current[0]),y1=Math.min(assistBoxDrag.start[1],assistBoxDrag.current[1])
     const x2=Math.max(assistBoxDrag.start[0],assistBoxDrag.current[0]),y2=Math.max(assistBoxDrag.start[1],assistBoxDrag.current[1])
@@ -308,16 +347,21 @@ function up(){
     if(x2-x1>=2&&y2-y1>=2)emit('assistBox',[x1,y1,x2,y2])
     paint();return
   }
-  if(drawing?.bbox && drag && drawing.bbox[2]>=1 && drawing.bbox[3]>=1){
+  if(drag && drawing){
+    const [x,y]=drag.handle===-2?point(event):rawPoint(event)
+    if(x!==drag.start[0]||y!==drag.start[1])move(event)
+  }
+  if(drawing?.bbox && drag && (drag.handle!==-2 || (drawing.bbox[2]>=1 && drawing.bbox[3]>=1))){
     const draft=clone(drag.original)
     const index=draft.objects.findIndex(object=>object.id===drawing!.id)
     if(index<0 || JSON.stringify(draft.objects[index])!==JSON.stringify(drawing)){
       if(index<0)draft.objects.push(drawing)
       else draft.objects[index]=drawing
       draft.disposition='normal'
+      draft.reason=''
       emit('change',draft)
-      if(drag.handle>=5)emit('placed',drag.handle-5)
     }
+    if(drag.handle>=5)emit('placed',drag.handle-5)
   }
   drawing=null;drag=null;paint()
 }

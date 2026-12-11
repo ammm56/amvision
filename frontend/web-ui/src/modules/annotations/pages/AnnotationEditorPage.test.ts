@@ -302,6 +302,36 @@ it('assigns image-level label with classification card and shortcut key', async 
   )
 })
 
+it('changes a saved class via its custom shortcut and clears it via Delete', async () => {
+  const original = { id: 'saved-class', category_id: 0, bbox: null, polygons: [], rle: null, keypoints: [], rotation: 0 }
+  vi.mocked(api.getJob).mockResolvedValue({
+    ...job,
+    task_type: 'classification',
+    rules: { ...job.rules, categories: [...job.rules.categories, { id: 2, name: 'nut', color: '#00a36c', shortcut: 'N', enabled: true, description: '' }] },
+  } as never)
+  vi.mocked(api.getSample).mockResolvedValue({ ...sample, draft: { ...draft, objects: [original] } } as never)
+  vi.mocked(api.saveDraft).mockImplementation(async (_job, _sample, revision, _rules, content) => ({
+    ...sample, revision: revision + 1, draft: content,
+  }) as never)
+
+  const page = await open()
+  const editor = page.get('.annotation-editor')
+  expect(page.get('.ann-classify-card.is-selected').text()).toContain('bolt')
+  await editor.trigger('keydown', { key: 'n', ctrlKey: true })
+  expect(page.get('.ann-classify-card.is-selected').text()).toContain('bolt')
+  await editor.trigger('keydown', { key: 'n' })
+  expect(page.get('.ann-classify-card.is-selected').text()).toContain('nut')
+  await editor.trigger('keydown', { key: 's', ctrlKey: true })
+  await flushPromises()
+  expect(api.saveDraft).toHaveBeenLastCalledWith('j1', 's1', 3, 2, { ...draft, objects: [{ ...original, category_id: 2 }] }, 'manual')
+
+  await editor.trigger('keydown', { key: 'Delete' })
+  expect(page.find('.ann-classify-card.is-selected').exists()).toBe(false)
+  await editor.trigger('keydown', { key: 's', ctrlKey: true })
+  await flushPromises()
+  expect(api.saveDraft).toHaveBeenLastCalledWith('j1', 's1', 4, 2, draft, 'manual')
+})
+
 it('aborts in-flight interactive assist prediction when switching samples and discards late responses', async () => {
   vi.mocked(autoApi.listAssistSources).mockResolvedValue({
     items: [

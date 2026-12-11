@@ -58,8 +58,8 @@ it('loads the referred mask and paints Ignore around a locked class', async () =
   const page = await open()
   expect(getSemanticMask).toHaveBeenCalledWith('job', 'sample', 'saved', expect.any(AbortSignal))
   expect(page.emitted('ready')?.at(-1)).toEqual([true])
-  await page.get('input[type="range"]').setValue('1')
-  await page.get('input[aria-label$=" part"]').setValue(true)
+  await page.get('input[aria-label="画笔直径"]').setValue('1')
+  await page.get('button[aria-label="锁定 part"]').trigger('click')
   await page.findAll('button').find(button => /忽略|Ignore/.test(button.text()))!.trigger('click')
   const viewport = page.get('.semantic-viewport')
   Object.defineProperty(viewport.element, 'setPointerCapture', { value: () => {} })
@@ -74,7 +74,34 @@ it('renders the saved mask in read-only review without editing controls', async 
   const page = await open(true)
   expect(getSemanticMask).toHaveBeenCalled()
   expect(page.emitted('ready')?.at(-1)).toEqual([true])
-  expect(page.findAll('button').some(button => /画笔|Brush/.test(button.text()))).toBe(false)
-  expect(page.find('input[type="checkbox"]').exists()).toBe(false)
+  expect(page.find('button[aria-label="画笔"]').exists()).toBe(false)
+  expect(page.find('button[aria-label="锁定 part"]').exists()).toBe(false)
   expect(page.emitted('change')).toBeUndefined()
+})
+
+it('hides a layer without editing its pixels and erases to background independently of the brush class', async () => {
+  const page = await open()
+  const context = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results[0]?.value as CanvasRenderingContext2D
+  const imageData = () => vi.mocked(context.putImageData).mock.lastCall?.[0].data
+  expect(imageData()?.[6 * 4 + 3]).toBe(255)
+  await page.get('button[aria-label="隐藏 part"]').trigger('click')
+  expect(imageData()?.[6 * 4 + 3]).toBe(0)
+  expect(page.emitted('change')).toBeUndefined()
+  await page.get('button[aria-label="显示 part"]').trigger('click')
+  expect(imageData()?.[6 * 4 + 3]).toBe(255)
+  await page.get('input[aria-label="叠加透明度"]').setValue('75')
+  expect(page.get('canvas').element.style.opacity).toBe('0.75')
+
+  await page.get('input[aria-label="画笔直径"]').setValue('1')
+  await page.get('button[aria-label="橡皮"]').trigger('click')
+  expect(page.get('.semantic-toolbar').text()).toContain('背景')
+  const viewport = page.get('.semantic-viewport')
+  Object.defineProperty(viewport.element, 'setPointerCapture', { value: () => {} })
+  for (const type of ['pointerdown', 'pointerup']) {
+    viewport.element.dispatchEvent(new PointerEvent(type, { button: 0, clientX: 1, clientY: 1, pointerId: 1, bubbles: true }))
+  }
+  await flushPromises()
+  expect(encodeMaskEdit).toHaveBeenCalledWith(Uint16Array.of(0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0))
+  await page.get('button[aria-label="画笔"]').trigger('click')
+  expect(page.get('.semantic-toolbar').text()).toContain('part')
 })

@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Maximize,
   Redo2,
   RotateCcw,
@@ -32,6 +34,7 @@ import AnnotationAssistPanel from '../components/AnnotationAssistPanel.vue'
 import AnnotationHelp from '../components/AnnotationHelp.vue'
 import AnnotationConflictDialog from '../components/AnnotationConflictDialog.vue'
 import { fitsImage } from '../services/oriented-box'
+import type { InstanceVertex } from '../services/instance-mask'
 import { lastSample } from '../services/last-sample'
 import { readRecovery, writeRecovery, removeRecovery, type RecoveryCopy } from '../services/draft-recovery'
 import * as api from '../services/annotation.service'
@@ -55,10 +58,12 @@ const canvas = ref<InstanceType<typeof AnnotationCanvas> | null>(null)
 const semanticCanvas = ref<InstanceType<typeof SemanticMaskTools> | null>(null)
 const instanceCanvas = ref<InstanceType<typeof InstanceSegmentationTools> | null>(null)
 const anomalyCanvas = ref<InstanceType<typeof AnomalyTools> | null>(null)
+const rightPanel = ref<InstanceType<typeof EditorRightPanel> | null>(null)
 const activeCanvas = computed(() => semanticCanvas.value ?? instanceCanvas.value ?? anomalyCanvas.value ?? canvas.value)
 
 const editorMode = ref<'manual' | 'interactive'>('manual')
 const lastEditSource = ref<'manual' | 'interactive'>('manual')
+const vertex = ref<InstanceVertex | null>(null)
 const selected = ref<string | null>(null)
 const selectedIds = ref<string[]>([])
 const hiddenIds = ref<string[]>([])
@@ -72,6 +77,7 @@ const semanticReady = ref(false)
 const poseMode = ref<'sequential' | 'free'>('sequential')
 const showSkeleton = ref(true)
 const pointIndex = ref(0)
+const preferPointIndex = ref(false)
 
 const queueCollapsed = ref(false)
 const queueFilter = ref('')
@@ -771,7 +777,7 @@ function confirmLeaveWithRecovery(allow: boolean) {
 }
 
 onBeforeRouteLeave(() => guardLeave())
-onBeforeRouteUpdate(() => guardLeave())
+onBeforeRouteUpdate((to, from) => to.path === from.path || guardLeave())
 
 function protect(event: BeforeUnloadEvent) {
   if (dirty.value || semanticBusy.value) {
@@ -1024,11 +1030,28 @@ function classify(value: number) {
   })
 }
 
+function clearClassification() {
+  if (!draft.value?.objects.length) return
+  edit({ ...draft.value, disposition: 'normal', reason: '', objects: [] })
+}
+
+function changeVertex(address: InstanceVertex, axis: 0 | 1, value: number) {
+  if (job.value?.task_type === 'anomaly') anomalyCanvas.value?.changeVertex(address, axis, value)
+  else instanceCanvas.value?.changeVertex(address, axis, value)
+}
+
 function changeBox(index: number, value: number) {
-  if (!draft.value || !sample.value || !currentObject.value?.bbox || readOnly.value || lockedIds.value.includes(currentObject.value.id)) return
+  if (!draft.value || !sample.value || !currentObject.value?.bbox || readOnly.value || lockedIds.value.includes(currentObject.value.id) || !Number.isFinite(value)) return
   const next = clone(draft.value)
   const object = next.objects.find(o => o.id === selected.value)!
-  object.bbox![index] = value
+  const box = object.bbox!
+  if (job.value?.task_type === 'obb') {
+    if (index === 0 || index === 1) box[index] = value - box[index + 2]! / 2
+    else {
+      box[index - 2] = box[index - 2]! + (box[index]! - value) / 2
+      box[index] = value
+    }
+  } else box[index] = value
   if (!fitsImage(object.bbox!, object.rotation, sample.value.width, sample.value.height)) {
     error.value = text('框坐标必须位于原图范围内。', 'Box coordinates must be within the original image.')
     return
@@ -1050,19 +1073,22 @@ function changeAngle(value: number) {
   edit(next)
 }
 
-watch([selected, () => sample.value?.id], () => {
-  pointIndex.value = 0
+watch([selected, () => sample.value?.id, poseMode], () => {
+  preferPointIndex.value = false
+  const firstMissing = currentObject.value?.keypoints.findIndex(point => point[2] === 0) ?? -1
+  pointIndex.value = poseMode.value === 'sequential' && firstMissing >= 0 ? firstMissing : 0
 })
 
 function handlePointPlaced(placedIdx: number) {
-  if (!job.value) return
-  if (poseMode.value === 'sequential') {
-    pointIndex.value = Math.min(placedIdx + 1, job.value.rules.keypoint_names.length - 1)
-  }
+  preferPointIndex.value = false
+  const points = currentObject.value?.keypoints ?? []
+  const nextMissing = points.findIndex((point, index) => index > placedIdx && point[2] === 0)
+  pointIndex.value = poseMode.value === 'sequential' && nextMissing >= 0 ? nextMissing : placedIdx
 }
 
 function placePoint(index: number) {
   pointIndex.value = index
+  preferPointIndex.value = true
   tool.value = 'point'
 }
 
@@ -1070,7 +1096,7 @@ function setVisibility(index: number, value: number) {
   if (!draft.value || !currentObject.value || readOnly.value || lockedIds.value.includes(currentObject.value.id)) return
   const next = clone(draft.value)
   const point = next.objects.find(o => o.id === selected.value)?.keypoints[index]
-  if (!point) return
+  if (!point || (value !== 0 && !point[2]) || ![0, 1, 2].includes(value)) return
   point[2] = value
   if (value === 0) {
     point[0] = 0
@@ -1091,7 +1117,7 @@ function unskip() {
 
 async function openSampleRoute(sampleId: string) {
   if (!job.value) return
-  const query = queueFilter.value ? { status: queueFilter.value } : undefined
+  const query = { ...route.query, object: undefined, sample: undefined, status: queueFilter.value || undefined }
   await router.push({
     path: `/annotations/${encodeURIComponent(job.value.id)}/editor/${encodeURIComponent(sampleId)}`,
     query,
@@ -1192,7 +1218,8 @@ function resolveConflict(value: api.Draft) {
 }
 
 function key(event: KeyboardEvent) {
-  if ((event.target as HTMLElement).matches('input,textarea,[contenteditable=true]')) return
+  const target = event.target as HTMLElement
+  if (event.defaultPrevented || target.matches('input,textarea,select,[contenteditable=true]') || target.closest('[role="dialog"][aria-modal="true"]')) return
   if (event.ctrlKey || event.metaKey) {
     if (event.key.toLowerCase() === 's') {
       event.preventDefault()
@@ -1214,9 +1241,11 @@ function key(event: KeyboardEvent) {
       duplicateSelected()
       return
     }
+    return
   }
   if (event.key === 'Delete' && !readOnly.value) {
-    if (selectedIds.value.length > 1) batchDelete()
+    if (job.value?.task_type === 'classification') clearClassification()
+    else if (selectedIds.value.length > 1) batchDelete()
     else remove()
     return
   }
@@ -1245,6 +1274,7 @@ function key(event: KeyboardEvent) {
     return
   }
   if (event.code === 'Space') {
+    if (target.closest('button,[role="button"],[role="tab"],a')) return
     event.preventDefault()
     if (tool.value !== 'pan') {
       toolBeforeSpace = tool.value
@@ -1253,11 +1283,21 @@ function key(event: KeyboardEvent) {
     return
   }
   const lower = event.key.toLowerCase()
+  if (!event.altKey && job.value?.task_type === 'classification' && !readOnly.value) {
+    const numericIndex = /^[1-9]$/.test(lower) ? Number(lower) - 1 : -1
+    const matched = enabledCategories.value.find(c => c.shortcut?.trim().toLowerCase() === lower) ?? enabledCategories.value[numericIndex]
+    if (matched) {
+      event.preventDefault()
+      category.value = matched.id
+      classify(matched.id)
+      return
+    }
+  }
   if (lower === 'x' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     showCrosshair.value = !showCrosshair.value
     return
   }
-  if (lower === 'v') tool.value = 'select'
+  if (lower === 'v' && job.value?.task_type !== 'classification') tool.value = 'select'
   else if (lower === 'b' && !readOnly.value && job.value && ['detection', 'obb', 'pose'].includes(job.value.task_type)) {
     tool.value = 'box'
   } else if (lower === 'p' && !readOnly.value && job.value?.task_type === 'pose' && selected.value) {
@@ -1268,7 +1308,6 @@ function key(event: KeyboardEvent) {
       enabledCategories.value[Number(event.key) - 1]
     if (matched) {
       category.value = matched.id
-      if (job.value.task_type === 'classification') classify(matched.id)
     }
   }
 }
@@ -1295,10 +1334,6 @@ const currentCategoryObj = computed(() =>
         </Button>
         <strong class="ann-editor-title">{{ job?.name }}</strong>
         <span v-if="job" class="ann-type-pill">{{ typeName(job.task_type) }}</span>
-        <span v-if="sample" class="ann-file-pill" :title="sample.file_name">{{ sample.file_name }}</span>
-        <span v-if="sample && total" class="annotation-muted">
-          {{ currentQueueIndex >= 0 ? `${currentQueueIndex + 1} / ${total}` : `- / ${total}` }}
-        </span>
         <span class="ann-status-pill" :class="statusIndicator.tone" role="status">
           <i class="ann-dot" />
           {{ statusIndicator.label }}
@@ -1440,6 +1475,14 @@ const currentCategoryObj = computed(() =>
           </template>
         </div>
 
+        <div class="ann-canvas-caption">
+          <strong :title="sample.file_name">{{ sample.file_name }}</strong>
+          <span>{{ sample.width }} × {{ sample.height }}</span>
+          <Button v-if="job.task_type === 'semantic-segmentation'" size="sm" variant="ghost" icon-only
+            :aria-label="semanticCanvas?.maskVisible ? text('隐藏掩膜', 'Hide mask') : text('显示掩膜', 'Show mask')" :aria-pressed="semanticCanvas?.maskVisible ?? true" @click="semanticCanvas?.toggleMaskVisibility()">
+            <component :is="semanticCanvas?.maskVisible ? Eye : EyeOff" :size="15" />
+          </Button>
+        </div>
         <div class="ann-canvas-stage">
           <EditorToolRail
             v-if="!['segmentation', 'semantic-segmentation', 'anomaly'].includes(job.task_type)"
@@ -1472,6 +1515,7 @@ const currentCategoryObj = computed(() =>
               :categories="job.rules.categories"
               :readonly="readOnly"
               :saving="saving || conflict"
+              :layer-panel="rightPanel?.semanticLayers"
               @change="edit"
               @scale="scale = $event"
               @busy="semanticBusy = $event"
@@ -1479,6 +1523,7 @@ const currentCategoryObj = computed(() =>
             />
             <AnomalyTools
               v-else-if="job.task_type === 'anomaly'"
+              v-model:vertex="vertex"
               ref="anomalyCanvas"
               :job="job.id"
               :sample="sample"
@@ -1496,7 +1541,7 @@ const currentCategoryObj = computed(() =>
               @toggle-crosshair="showCrosshair = !showCrosshair"
               @duplicate-selected="duplicateSelected()"
             />
-            <InstanceSegmentationTools
+            <InstanceSegmentationTools v-model:vertex="vertex"
               v-else-if="job.task_type === 'segmentation'"
               ref="instanceCanvas"
               :job="job.id"
@@ -1532,6 +1577,7 @@ const currentCategoryObj = computed(() =>
               :point-names="job.task_type === 'pose' ? job.rules.keypoint_names : undefined"
               :skeleton="job.rules.skeleton"
               :point-index="pointIndex"
+              :prefer-point-index="preferPointIndex"
               :hidden-ids="hiddenIds"
               :locked-ids="lockedIds"
               :selected-ids="selectedIds"
@@ -1589,7 +1635,6 @@ const currentCategoryObj = computed(() =>
           </div>
 
           <div class="ann-editor-bottombar__meta ann-row-actions">
-            <span class="annotation-muted" :title="text('原图尺寸', 'Image size')">{{ `${sample.width}×${sample.height}` }}</span>
             <label
               v-if="!['classification', 'semantic-segmentation', 'anomaly'].includes(job.task_type)"
               class="ann-neg-toggle"
@@ -1630,7 +1675,7 @@ const currentCategoryObj = computed(() =>
         </footer>
       </section>
 
-      <EditorRightPanel
+      <EditorRightPanel ref="rightPanel" v-model:vertex="vertex"
         :job="job"
         :sample="sample"
         :draft="draft"
@@ -1656,9 +1701,10 @@ const currentCategoryObj = computed(() =>
         @delete-object="remove"
         @change-class="changeClass"
         @classify="classify"
-        @clear-classification="edit({ ...clone(draft), objects: [] })"
+        @clear-classification="clearClassification"
         @change-box="changeBox"
         @change-angle="changeAngle"
+        @change-vertex="changeVertex"
         @place-point="placePoint"
         @set-visibility="setVisibility"
       >
@@ -1762,15 +1808,13 @@ const currentCategoryObj = computed(() =>
   overflow: hidden;
 }
 .ann-editor-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-md);
-  background: var(--am-surface);
+  padding: 6px 0;
 }
 .ann-editor-topbar__left,
 .ann-editor-topbar__right {
@@ -1789,18 +1833,16 @@ const currentCategoryObj = computed(() =>
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ann-file-pill {
-  padding: 2px 8px;
-  border: 1px solid var(--am-border);
-  border-radius: 5px;
-  background: var(--am-surface-soft);
+.ann-canvas-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px; border: 1px solid var(--am-border); border-radius: var(--am-radius-md); background: var(--am-surface);
   font-size: 12px;
-  color: var(--am-text);
-  max-width: 140px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+.ann-canvas-caption strong { margin-right:auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ann-canvas-caption span { flex-shrink: 0; color: var(--am-text-muted); font-variant-numeric: tabular-nums; }
 .ann-editor-workspace {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) 288px;
@@ -1813,13 +1855,13 @@ const currentCategoryObj = computed(() =>
 }
 .ann-editor-center {
   display: grid;
-  grid-template-rows: auto minmax(200px, 1fr) auto;
+  grid-template-rows: auto auto minmax(120px, 1fr) auto;
   gap: 8px;
   min-height: 0;
   min-width: 0;
 }
 .ann-editor-center.is-semantic {
-  grid-template-rows: minmax(220px, 1fr) auto;
+  grid-template-rows: auto minmax(120px, 1fr) auto;
 }
 .ann-ctx-sep {
   width: 1px;
@@ -1844,7 +1886,7 @@ const currentCategoryObj = computed(() =>
 }
 .ann-editor-bottombar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px 8px;
@@ -1930,4 +1972,8 @@ const currentCategoryObj = computed(() =>
     display: none;
   }
 }
+</style>
+
+<style scoped>
+.ann-editor-topbar__right { justify-self:end; }
 </style>
