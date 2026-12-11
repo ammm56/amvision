@@ -5,7 +5,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { useSessionStore } from '@/app/stores/session.store'
 import { i18n } from '@/platform/i18n'
 import { apiRequest } from '@/shared/api/http-client'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import { readAnnotationSelection } from '../services/annotation-selection'
 import * as api from '../services/annotation.service'
 import AnnotationJobPage from './AnnotationJobPage.vue'
 
@@ -22,6 +24,66 @@ const job: api.AnnotationJob = {
   counts: {}, rules_revision: 1, rules: { categories: [], instructions: '', keypoint_names: [], skeleton: [] },
   source: { kind: 'image_batch' }, updated_at: '',
 }
+
+it('opens auto-label from several pages with a short scope URL and restores the workbench on return', async () => {
+  setActivePinia(createPinia())
+  sessionStorage.clear()
+  useSessionStore().currentUser = {
+    principal_id: 'operator', scopes: ['annotations:read', 'annotations:write', 'annotations:run', 'models:read'],
+  } as never
+  const ids = Array.from({ length: 130 }, (_, i) => `sample-${i}`)
+  vi.mocked(api.getJob).mockResolvedValue({ ...job, counts: { unannotated: ids.length } })
+  vi.mocked(api.listSamples).mockImplementation(async (_, __, offset = 0, options) => {
+    const limit = options?.limit ?? 40
+    return {
+      items: ids.slice(offset, offset + limit).map<api.AnnotationSample>((id, i) => ({
+        id, ordinal: offset + i, width: 100, height: 50, file_name: 'same-name.jpg', status: 'unannotated',
+        annotation_source: 'none', image_digest: id, revision: 0,
+        draft: { objects: [], disposition: 'normal', reason: '', is_anomalous: null },
+      })), total: ids.length, offset, limit,
+    }
+  })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/annotations/:jobId', component: AnnotationJobPage },
+      { path: '/annotations/:jobId/editor/:sampleId', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/annotations/job')
+  const page = mount({ template: '<router-view />' }, {
+    global: {
+      plugins: [router, i18n],
+      stubs: {
+        AnnotationImage: true, AnnotationRulesPanel: true, AppendSamplesDrawer: true, AnnotationQualityDrawer: true,
+      },
+    },
+  })
+  const click = (label: string) => page.findAll('button').find(button => button.text() === label)!.trigger('click')
+  try {
+    await flushPromises()
+    await page.get('button[aria-label="列表视图"]').trigger('click')
+    for (const offset of [0, 40, 80]) {
+      if (offset) page.getComponent(PaginationControls).vm.$emit('go', offset)
+      await flushPromises()
+      await click('选择本页')
+    }
+    expect(page.text()).toContain('已选 120 张')
+    await click('自动标注所选')
+    await flushPromises()
+    const current = router.currentRoute.value
+    expect(current.path).toBe('/annotations/job/editor/sample-0')
+    expect(current.query.scope).toBe('selected')
+    expect(current.query.ids).toBeUndefined()
+    expect(readAnnotationSelection('operator', 'job', current.query.selection)).toEqual(ids.slice(0, 120))
+    await router.push('/annotations/job')
+    await flushPromises()
+    expect(page.getComponent(PaginationControls).props('offset')).toBe(80)
+    expect(page.get('button[aria-label="列表视图"]').attributes('aria-pressed')).toBe('true')
+  } finally {
+    page.unmount()
+  }
+})
 
 it('retries sample preparation and only reads the sample queue after the job is available', async () => {
   vi.clearAllMocks()

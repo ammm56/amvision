@@ -103,7 +103,10 @@ const readyWorkflowSource: api.WorkflowAutoAnnotationSource = {
   runtime_state: 'running',
   image_inputs: [{ binding_id: 'image_in', label: '输入图像', payload_type_id: 'image.v1', required: true }],
   text_inputs: [{ binding_id: 'prompt_in', label: '文本提示', payload_type_id: 'text.v1', required: true }],
-  outputs: [{ binding_id: 'regions_out', label: '分割结果', payload_type_id: 'regions.v1' }],
+  outputs: [
+    { binding_id: 'located_regions', label: '定位框', payload_type_id: 'regions.v1' },
+    { binding_id: 'regions', label: '分割结果', payload_type_id: 'regions.v1' },
+  ],
   ready: true,
   revision: 'c'.repeat(64),
 }
@@ -220,7 +223,13 @@ it('auto-matches deployment labels, previews 5 samples without saving, and start
       expected_rules_revision: 2,
     }),
   )
-  expect(document.body.textContent).toContain('part_01.jpg')
+  expect(panel.emitted('preview')?.at(-1)?.[0]).toMatchObject({items:[expect.objectContaining({file_name:'part_01.jpg'})]})
+
+  const emissions = panel.emitted('preview')?.length
+  await panel.setProps({ selectedSamples: ['s1', 's2'] })
+  expect(panel.emitted('preview')?.length).toBe(emissions)
+  await panel.get('input[aria-label="最低分数"]').setValue(0.55)
+  expect(panel.emitted('preview')?.at(-1)?.[0]).toBeNull()
 
   // 直接发起批量运行（无需前置试跑）
   await pickSelectOption('写入策略', '覆盖非跳过样本的现有标注')
@@ -238,22 +247,17 @@ it('auto-matches deployment labels, previews 5 samples without saving, and start
 })
 
 it('shows built-in workflow presets, supports 1-click import, and launches workflow batch', async () => {
+  const preset: baseApi.WorkflowPreset = {
+    preset_id: 'sam3-text-segment', name: 'SAM3 文本批分割', description: '使用文本提示词进行分割',
+    mode: 'auto', task_types: ['segmentation'], application_id: 'preset-sam3-seg',
+    template_id: 'sam3-text-segment', template_version: '1.0.0',
+    imported: false, published: false, runtime_ready: false, workflow_runtime_id: null,
+  }
   vi.mocked(baseApi.listWorkflowPresets).mockResolvedValue({
     items: [
-      {
-        preset_id: 'sam3-text-segment',
-        name: 'SAM3 文本批分割',
-        description: '使用文本提示词进行分割',
-        mode: 'auto',
-        task_types: ['segmentation'],
-        application_id: 'preset-sam3-seg',
-        template_id: 'sam3-text-segment',
-        template_version: '1.0.0',
-        imported: false,
-        published: false,
-        runtime_ready: false,
-        workflow_runtime_id: null,
-      },
+      preset,
+      { ...preset, preset_id: 'interactive', mode: 'interactive', name: '交互专用预设' },
+      { ...preset, preset_id: 'other-task', task_types: ['classification'], name: '分类专用预设' },
     ],
   })
   vi.mocked(baseApi.importWorkflowPreset).mockResolvedValue({
@@ -276,6 +280,8 @@ it('shows built-in workflow presets, supports 1-click import, and launches workf
 
   const panel = await mountPanel('segmentation')
   expect(panel.text()).toContain('SAM3 文本批分割')
+  expect(panel.text()).not.toContain('交互专用预设')
+  expect(panel.text()).not.toContain('分类专用预设')
 
   const importBtn = panel.get('button[aria-label*="一键导入预设"]')
   expect(importBtn.attributes('title')).toContain('自动发布默认版本 v1')
@@ -299,6 +305,7 @@ it('shows built-in workflow presets, supports 1-click import, and launches workf
       source_kind: 'workflow-app',
       workflow_runtime_id: 'wf-rt-1',
       write_strategy: 'unannotated_only',
+      output_binding: 'regions',
       text_inputs: { prompt_in: 'bolt, nut' },
     }),
   )

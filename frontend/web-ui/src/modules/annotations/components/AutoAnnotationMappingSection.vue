@@ -103,10 +103,10 @@ function mappingTone(value: string | undefined) {
 
         <ResourceTable class="ann-table-wrap ann-table" :label="text('Workflow 类别映射表', 'Workflow category mapping table')">
           <colgroup>
-            <col style="width: 34%" />
-            <col style="width: 42%" />
-            <col style="width: 14%" />
-            <col style="width: 10%" />
+            <col style="width: auto" />
+            <col style="width: 35%" />
+            <col style="width: 58px" />
+            <col style="width: 38px" />
           </colgroup>
           <thead>
             <tr>
@@ -174,15 +174,15 @@ function mappingTone(value: string | undefined) {
 
         <ResourceTable class="ann-table-wrap ann-table" :label="text('模型类别映射表', 'Category mapping table')">
           <colgroup>
-            <col style="width: 34%" />
-            <col style="width: 48%" />
-            <col style="width: 18%" />
+            <col style="width: auto" />
+            <col style="width: 44%" />
+            <col style="width: 66px" />
           </colgroup>
           <thead>
             <tr>
               <th>{{ text('模型输出类别', 'Model class') }}</th>
               <th>{{ text('目标标注类别', 'Target class') }}</th>
-              <th>{{ text('映射状态', 'Status') }}</th>
+              <th>{{ text('状态', 'Status') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -237,6 +237,9 @@ function mappingTone(value: string | undefined) {
   flex-wrap: wrap;
   gap: 8px;
 }
+.ann-mapping-section :deep(.resource-table th),
+.ann-mapping-section :deep(.resource-table td) { padding: 6px 4px; }
+.ann-mapping-section :deep(.ui-select) { min-width:0; }
 .ann-inline-input {
   width: 100%;
   min-width: 0;

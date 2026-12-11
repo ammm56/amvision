@@ -6,6 +6,7 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { i18n } from '@/platform/i18n'
 import * as api from '../services/annotation.service'
 import * as autoApi from '../services/auto-annotation.service'
+import { readAnnotationSelection, storeAnnotationSelection } from '../services/annotation-selection'
 import AnnotationEditorPage from './AnnotationEditorPage.vue'
 
 vi.mock('../services/annotation.service', () => ({
@@ -64,6 +65,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   setActivePinia(createPinia())
   localStorage.clear()
+  sessionStorage.clear()
   useSessionStore().currentUser = {
     principal_id: 'editor',
     scopes: ['annotations:read', 'annotations:write', 'annotations:run', 'workflows:read', 'models:read'],
@@ -104,6 +106,9 @@ async function open(path = '/annotations/j1/editor/s1') {
             emits: ['change', 'select', 'toggleSelect', 'assistPoint', 'assistBox'],
           },
           AnnotationImage: true,
+          AutoAnnotationPanel: {
+            name: 'AutoAnnotationPanel', props: ['selectedOnly', 'selectedSamples'], template: '<div />',
+          },
         },
       },
     },
@@ -111,6 +116,28 @@ async function open(path = '/annotations/j1/editor/s1') {
   await flushPromises()
   return wrapper
 }
+
+it.each([true, false])('locks auto-label selection when the stored scope is available: %s', async found => {
+  const ids = Array.from({ length: 450 }, (_, i) => `s${i + 1}`)
+  const scope = storeAnnotationSelection('editor', 'j1', ids)
+  expect(scope).toBeTruthy()
+  expect(readAnnotationSelection('another-user', 'j1', scope)).toEqual([])
+  expect(readAnnotationSelection('editor', 'another-job', scope)).toEqual([])
+  const reference = found ? scope : 'expired'
+  const page = await open(`/annotations/j1/editor/s1?mode=auto&scope=selected&selection=${reference}&ids=ignored`)
+  await vi.waitFor(() => expect(page.findComponent({ name: 'AutoAnnotationPanel' }).exists()).toBe(true))
+  const panel = page.getComponent({ name: 'AutoAnnotationPanel' })
+  expect(panel.props('selectedOnly')).toBe(true)
+  expect(panel.props('selectedSamples')).toEqual(found ? ids : [])
+})
+
+it('continues to accept older auto-label selection links', async () => {
+  const page = await open('/annotations/j1/editor/s1?mode=auto&scope=selected&ids=s1&ids=s8')
+  await vi.waitFor(() => expect(page.findComponent({ name: 'AutoAnnotationPanel' }).exists()).toBe(true))
+  const panel = page.getComponent({ name: 'AutoAnnotationPanel' })
+  expect(panel.props('selectedOnly')).toBe(true)
+  expect(panel.props('selectedSamples')).toEqual(['s1', 's8'])
+})
 
 it('persists exact sample and rules revisions with manual source, and only acknowledges server success', async () => {
   const page = await open()

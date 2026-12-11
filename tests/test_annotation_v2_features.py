@@ -519,6 +519,9 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
         )
         assert dep_preview.status_code == 200, dep_preview.text
         dep_prev_body = dep_preview.json()
+        assert dep_prev_body["source_revision"] == dep_src["revision"]
+        assert dep_prev_body["rules_revision"] == 1
+        assert all("draft_revision" in item for item in dep_prev_body["items"])
         assert dep_prev_body["sample_count"] == 5
         assert len(dep_prev_body["items"]) == 5
         assert len(dep_prev_body["items"][0]["objects"]) == 1

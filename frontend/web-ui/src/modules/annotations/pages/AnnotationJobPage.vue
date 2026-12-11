@@ -34,7 +34,7 @@ import TabList from '@/shared/ui/navigation/TabList.vue'
 import { apiRequest } from '@/shared/api/http-client'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import * as api from '../services/annotation.service'
-import AutoAnnotationPanel from '../components/AutoAnnotationPanel.vue'
+import { storeAnnotationSelection } from '../services/annotation-selection'
 import { lastSample } from '../services/last-sample'
 import AnnotationImage from '../components/AnnotationImage.vue'
 import AnnotationQualityDrawer from '../components/AnnotationQualityDrawer.vue'
@@ -119,13 +119,6 @@ const totalSamplesCount = computed(() =>
 
 const tabs = computed(() => [
   { id: 'samples', label: text('图片样本', 'Samples'), count: totalSamplesCount.value || undefined },
-  {
-    id: 'auto',
-    label: text('完全自动标注', 'Batch Auto-Label'),
-    disabled:
-      job.value?.state !== 'available' ||
-      !['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.value.task_type),
-  },
   { id: 'versions', label: text('数据集版本', 'Dataset Releases') },
 ])
 
@@ -172,6 +165,11 @@ async function load() {
     job.value = value
     if (value.preparation && ['queued', 'running', 'paused'].includes(value.preparation.state) && !activeTask.value) {
       void poll(value.preparation.task_id)
+    }
+    if (tab.value === 'auto' && value.state === 'available') {
+      await router.replace({ path: '/annotations/' + encodeURIComponent(value.id) + '/editor',
+        query: { ...route.query, tab: undefined, task: undefined, mode: 'auto' } })
+      return
     }
     if (tab.value === 'samples' && value.state === 'available') {
       const page = await api.listSamples(value.id, filter.value, offset.value, {
@@ -330,6 +328,20 @@ function toggleSelectPage() {
 
 function clearSelection() {
   selectedSamples.value = []
+}
+
+function enterAutoSelection() {
+  const first = selectedSamples.value[0]
+  if (!first) return
+  const selection = storeAnnotationSelection(session.currentUser?.principal_id, jobId.value, selectedSamples.value)
+  if (!selection) {
+    error.value = text('无法保存所选样本，请重试。', 'Could not save the selected samples. Try again.')
+    return
+  }
+  void router.push({
+    path: `/annotations/${encodeURIComponent(jobId.value)}/editor/${encodeURIComponent(first)}`,
+    query: { mode: 'auto', scope: 'selected', selection },
+  })
 }
 
 async function enterEditor() {
@@ -745,7 +757,7 @@ async function cancel() {
             v-if="canRun && ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.task_type)"
             size="sm"
             variant="primary"
-            @click="switchTab('auto')"
+            @click="enterAutoSelection"
           >
             {{ text('自动标注所选', 'Auto-label selected') }}
           </Button>
@@ -898,17 +910,6 @@ async function cancel() {
     </template>
 
 
-
-    <!-- Tab 2: 完全自动标注 -->
-    <AutoAnnotationPanel
-      v-if="job && tab === 'auto'"
-      :key="job.id"
-      :job="job"
-      :selected-samples="selectedSamples"
-      :can-run="canRun"
-      :can-write="writable"
-      @changed="load"
-    />
 
     <!-- Tab 3: 数据集版本 -->
     <AnnotationVersionsPanel

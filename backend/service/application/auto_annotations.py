@@ -374,11 +374,7 @@ class AutoAnnotationService:
                 unannotated_only=(body.write_strategy == "unannotated_only"),
                 limit=MAX_BATCH_SAMPLES + 1,
             )
-            if (
-                not sample_rows
-                or len(sample_rows) > MAX_BATCH_SAMPLES
-                or (body.sample_ids and len(sample_rows) != len(body.sample_ids))
-            ):
+            if not sample_rows or len(sample_rows) > MAX_BATCH_SAMPLES:
                 raise InvalidRequestError("没有符合范围的样本，或所选样本不可用")
             for sample in sample_rows:
                 insert_result(repo, run.id, sample)
@@ -588,6 +584,7 @@ class AutoAnnotationService:
                     {
                         "sample_id": sample["id"],
                         "file_name": sample["file_name"],
+                        "draft_revision": sample["revision"],
                         "width": sample["width"],
                         "height": sample["height"],
                         "objects": [c["object"] for c in candidates],
@@ -601,6 +598,7 @@ class AutoAnnotationService:
                     {
                         "sample_id": sample["id"],
                         "file_name": sample["file_name"],
+                        "draft_revision": sample["revision"],
                         "width": sample["width"],
                         "height": sample["height"],
                         "objects": [],
@@ -611,6 +609,8 @@ class AutoAnnotationService:
                 )
         return {
             "sample_count": len(items),
+            "rules_revision": current_job["rules_revision"],
+            "source_revision": body.source_revision,
             "items": items,
             "warnings": [],
         }

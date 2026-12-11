@@ -258,12 +258,18 @@ def test_trial_batch_and_candidate_authorization(tmp_path):
         assert s0_detail["annotation_source"] == "auto"
         assert len(s0_detail["draft"]["objects"]) == 1
 
+        missing = client.post(
+            runs, headers=runner,
+            json={**config, "sample_ids": [samples[1]["id"], "expired-sample"], "request_id": "stale-selection"},
+        )
+        assert missing.status_code == 400, missing.text
+
         batch = client.post(
             runs,
             headers=runner,
             json={
                 **config,
-                "sample_ids": [],
+                "sample_ids": [sample["id"] for sample in samples],
                 "request_id": "batch-1",
             },
         )

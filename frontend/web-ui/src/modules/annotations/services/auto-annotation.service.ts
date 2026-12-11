@@ -160,6 +160,7 @@ export interface AutoAnnotationPreviewRequest {
 }
 
 export interface AutoAnnotationPreviewItem {
+  draft_revision?: number
   sample_id: string
   file_name: string
   width: number
@@ -171,6 +172,8 @@ export interface AutoAnnotationPreviewItem {
 }
 
 export interface AutoAnnotationPreviewResponse {
+  rules_revision?: number
+  source_revision?: string
   sample_count: number
   items: AutoAnnotationPreviewItem[]
   warnings: string[]

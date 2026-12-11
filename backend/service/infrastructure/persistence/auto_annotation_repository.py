@@ -67,7 +67,13 @@ class AutoAnnotationRepository:
             Sample.id, Sample.ordinal, Sample.image_digest, Sample.revision
         ).where(Sample.job_id == job_id)
         if selected:
-            query = query.where(Sample.id.in_(selected))
+            rows = self.session.execute(
+                query.add_columns(Sample.status).where(Sample.id.in_(selected)).order_by(Sample.ordinal).limit(limit)
+            ).all()
+            if len(rows) != len(selected):
+                return []
+            eligible = {"unannotated"} if unannotated_only else {"unannotated", "annotated"}
+            return [row for row in rows if row.status in eligible]
         if unannotated_only:
             query = query.where(Sample.status == "unannotated")
         else:

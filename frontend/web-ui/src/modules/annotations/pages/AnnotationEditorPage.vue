@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { defineAsyncComponent, computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -27,6 +27,7 @@ import AnnotationCanvas from '../components/AnnotationCanvas.vue'
 import SemanticMaskTools from '../components/SemanticMaskTools.vue'
 import AnomalyTools from '../components/AnomalyTools.vue'
 import InstanceSegmentationTools from '../components/InstanceSegmentationTools.vue'
+import AnnotationImage from '../components/AnnotationImage.vue'
 import EditorSampleQueue from '../components/EditorSampleQueue.vue'
 import EditorToolRail from '../components/EditorToolRail.vue'
 import EditorRightPanel from '../components/EditorRightPanel.vue'
@@ -36,6 +37,7 @@ import AnnotationConflictDialog from '../components/AnnotationConflictDialog.vue
 import { fitsImage } from '../services/oriented-box'
 import type { InstanceVertex } from '../services/instance-mask'
 import { lastSample } from '../services/last-sample'
+import { readAnnotationSelection } from '../services/annotation-selection'
 import { readRecovery, writeRecovery, removeRecovery, type RecoveryCopy } from '../services/draft-recovery'
 import * as api from '../services/annotation.service'
 import * as autoApi from '../services/auto-annotation.service'
@@ -61,12 +63,76 @@ const anomalyCanvas = ref<InstanceType<typeof AnomalyTools> | null>(null)
 const rightPanel = ref<InstanceType<typeof EditorRightPanel> | null>(null)
 const activeCanvas = computed(() => semanticCanvas.value ?? instanceCanvas.value ?? anomalyCanvas.value ?? canvas.value)
 
+const AutoAnnotationPanel = defineAsyncComponent(() => import('../components/AutoAnnotationPanel.vue'))
+const autoMode = computed(() => route.query.mode === 'auto' && showAssistTab.value)
+const batchPreview = ref<autoApi.AutoAnnotationPreviewResponse | null>(null)
+const validPreviewItems = computed(() => {
+  const result = batchPreview.value
+  const items = new Map<string, autoApi.AutoAnnotationPreviewItem>()
+  if (!result || (result.rules_revision != null && result.rules_revision !== job.value?.rules_revision)) return items
+  const revisions = new Map(samples.value.map(item => [item.id, item.revision]))
+  if (sample.value) revisions.set(sample.value.id, sample.value.revision)
+  for (const item of result.items) {
+    const revision = revisions.get(item.sample_id)
+    if (revision == null || item.draft_revision == null || revision === item.draft_revision) items.set(item.sample_id, item)
+  }
+  return items
+})
+const previewItem = computed(() => autoMode.value && sample.value ? validPreviewItems.value.get(sample.value.id) : undefined)
+const filmItems = computed(() => {
+  const items = new Map(samples.value.map(item => [item.id, { id:item.id, file_name:item.file_name }]))
+  for (const item of validPreviewItems.value.values()) {
+    if (!items.has(item.sample_id)) items.set(item.sample_id, { id:item.sample_id, file_name:item.file_name })
+  }
+  return [...items.values()].map(item => {
+    const candidate = validPreviewItems.value.get(item.id)
+    return { ...item, preview: candidate && { width: candidate.width, height: candidate.height, draft: { objects: candidate.objects } } }
+  })
+})
+const selectedScope = computed(() => route.query.scope === 'selected' || route.query.selection !== undefined)
+const scopeKey = computed(() => JSON.stringify([job.value?.id, selectedScope.value, route.query.selection ?? route.query.ids]))
+const scopeIds = computed(() => {
+  if (route.query.selection !== undefined) {
+    return readAnnotationSelection(session.currentUser?.principal_id, String(route.params.jobId), route.query.selection)
+  }
+  const ids = route.query.ids
+  return (Array.isArray(ids) ? ids : [ids]).filter((id): id is string => typeof id === 'string' && !!id)
+})
+async function showBatchPreview(result: autoApi.AutoAnnotationPreviewResponse | null) {
+  batchPreview.value = result
+  if (result?.items.length && !result.items.some(item => item.sample_id === sample.value?.id)) await openSampleRoute(result.items[0]!.sample_id)
+}
+async function reloadAfterBatch() {
+  batchPreview.value = null
+  if (dirty.value || saving.value || !job.value || !sample.value) return
+  const ticket = epoch
+  try {
+    const [current, latestJob] = await Promise.all([api.getSample(job.value.id, sample.value.id), api.getJob(job.value.id)])
+    if (ticket !== epoch || dirty.value || saving.value) return
+    if (current.revision !== sample.value?.revision) {
+      undoStack.value = []
+      redoStack.value = []
+      selected.value = null
+      selectedIds.value = []
+    }
+    job.value = latestJob
+    acknowledgeSample(current)
+    draft.value = clone(current.draft)
+    savedJson.value = JSON.stringify(current.draft)
+  } catch (cause) {
+    if (ticket === epoch) error.value = (cause as Error).message
+  }
+}
 const editorMode = ref<'manual' | 'interactive'>('manual')
 const lastEditSource = ref<'manual' | 'interactive'>('manual')
 const vertex = ref<InstanceVertex | null>(null)
 const selected = ref<string | null>(null)
 const selectedIds = ref<string[]>([])
 const hiddenIds = ref<string[]>([])
+const showAutoAnnotations = ref(true)
+const canvasHiddenIds = computed(() => autoMode.value && !showAutoAnnotations.value
+  ? (draft.value?.objects ?? []).map(object => object.id) : hiddenIds.value)
+const canvasCandidates = computed(() => autoMode.value && !showAutoAnnotations.value ? [] : previewItem.value?.objects ?? previewObjects.value)
 const lockedIds = ref<string[]>([])
 const showCrosshair = ref(false)
 const category = ref(0)
@@ -217,7 +283,17 @@ function resetAssistState(exitMode = true) {
   if (exitMode) assistMode.value = 'off'
 }
 
-function switchEditorMode(mode: 'manual' | 'interactive') {
+async function switchEditorMode(mode: 'manual' | 'interactive' | 'auto') {
+  if (mode === 'auto' || autoMode.value) {
+    if (!(await guardLeave())) return
+    resetAssistState()
+    batchPreview.value = null
+    const query = { ...route.query }
+    if (mode === 'auto') query.mode = 'auto'
+    else delete query.mode
+    await router.replace({ query })
+    if (mode === 'auto') { editorMode.value = 'manual'; return }
+  }
   editorMode.value = mode
   if (mode === 'manual') {
     resetAssistState(true)
@@ -548,7 +624,7 @@ async function handleQuickPredict(deploymentInstanceId: string) {
       category_mapping: categoryMapping,
       score_threshold: 0.3,
     })
-    if (generation !== locateGeneration || res.sample_id !== sample.value?.id || ticket !== epoch || revision !== sample.value?.revision || rulesRevision !== job.value?.rules_revision || editorMode.value !== 'interactive') return
+    if (generation !== locateGeneration || res.sample_id !== sample.value?.id || ticket !== epoch || revision !== sample.value?.revision || rulesRevision !== job.value?.rules_revision || autoMode.value || editorMode.value !== 'interactive') return
     const added = (res.objects ?? []).map(obj => ({
       ...clone(obj),
       id: crypto.randomUUID(),
@@ -770,6 +846,7 @@ function persistRecovery() {
 
 function schedule() {
   resetAssistState(false)
+  batchPreview.value = null
   persistRecovery()
   clearTimeout(timer)
   if (!conflict.value) timer = setTimeout(() => void save(), 700)
@@ -1417,13 +1494,14 @@ const currentCategoryObj = computed(() =>
       <div class="ann-editor-topbar__mode">
         <SegmentedButtonGroup
           v-if="showAssistTab && !readOnly"
-          :model-value="editorMode"
+          :model-value="autoMode ? 'auto' : editorMode"
           :label="text('标注模式切换', 'Annotation mode')"
           :options="[
             { value: 'manual', label: text('手动标注', 'Manual') },
             { value: 'interactive', label: text('交互式标注', 'Interactive') },
+            ...(session.hasScopes(['annotations:run']) ? [{ value: 'auto', label: text('自动标注','Automatic') }] : []),
           ]"
-          @update:model-value="switchEditorMode($event as 'manual' | 'interactive')"
+          @update:model-value="switchEditorMode($event as 'manual' | 'interactive' | 'auto')"
         />
       </div>
 
@@ -1480,9 +1558,11 @@ const currentCategoryObj = computed(() =>
     <div
       v-if="job && sample && draft"
       class="ann-editor-workspace"
-      :class="{ 'is-queue-collapsed': queueCollapsed }"
+      :class="{ 'is-queue-collapsed': queueCollapsed && !autoMode, 'is-auto': autoMode }"
     >
-      <EditorSampleQueue
+      <AutoAnnotationPanel v-if="autoMode" :key="scopeKey" :job="job" :selected-samples="scopeIds" :selected-only="selectedScope"
+        :can-run="session.hasScopes(['annotations:run'])" :can-write="!readOnly" @preview="showBatchPreview" @changed="reloadAfterBatch" />
+      <EditorSampleQueue v-else
         :job="job"
         :samples="samples"
         :current-sample-id="sample.id"
@@ -1556,6 +1636,10 @@ const currentCategoryObj = computed(() =>
             :aria-label="semanticCanvas?.maskVisible ? text('隐藏掩膜', 'Hide mask') : text('显示掩膜', 'Show mask')" :aria-pressed="semanticCanvas?.maskVisible ?? true" @click="semanticCanvas?.toggleMaskVisibility()">
             <component :is="semanticCanvas?.maskVisible ? Eye : EyeOff" :size="15" />
           </Button>
+          <template v-if="autoMode">
+            <Button v-if="job.task_type !== 'semantic-segmentation'" size="sm" icon-only variant="ghost" :title="text('显示标注','Show annotations')" :aria-label="text('显示标注','Show annotations')" :aria-pressed="showAutoAnnotations" @click="showAutoAnnotations = !showAutoAnnotations"><component :is="showAutoAnnotations ? Eye : EyeOff" :size="15" /></Button>
+            <Button icon-only size="sm" variant="ghost" :aria-label="text('适应视图','Fit view')" :title="text('适应视图','Fit view')" @click="activeCanvas?.fit()"><Maximize :size="15" /></Button>
+          </template>
         </div>
         <div class="ann-canvas-stage">
           <EditorToolRail
@@ -1604,7 +1688,7 @@ const currentCategoryObj = computed(() =>
               :draft="draft"
               :categories="job.rules.categories"
               :selected="selected"
-              :hidden-ids="hiddenIds"
+              :hidden-ids="canvasHiddenIds"
               :locked-ids="lockedIds"
               :show-crosshair="showCrosshair"
               :readonly="readOnly"
@@ -1624,13 +1708,13 @@ const currentCategoryObj = computed(() =>
               :categories="job.rules.categories"
               :readonly="readOnly"
               :selected="selected"
-              :hidden-ids="hiddenIds"
+              :hidden-ids="canvasHiddenIds"
               :locked-ids="lockedIds"
               :show-crosshair="showCrosshair"
               :assist-mode="assistMode"
               :assist-points="assistPoints"
               :assist-box="assistBox"
-              :preview-objects="previewObjects"
+              :preview-objects="canvasCandidates"
               @change="edit"
               @scale="scale = $event"
               @select="selectSingleObject"
@@ -1652,7 +1736,7 @@ const currentCategoryObj = computed(() =>
               :skeleton="job.rules.skeleton"
               :point-index="pointIndex"
               :prefer-point-index="preferPointIndex"
-              :hidden-ids="hiddenIds"
+              :hidden-ids="canvasHiddenIds"
               :locked-ids="lockedIds"
               :selected-ids="selectedIds"
               :show-crosshair="showCrosshair"
@@ -1660,7 +1744,7 @@ const currentCategoryObj = computed(() =>
               :assist-mode="assistMode"
               :assist-points="assistPoints"
               :assist-box="assistBox"
-              :preview-objects="previewObjects"
+              :preview-objects="canvasCandidates"
               :tool="tool"
               :readonly="readOnly"
               :selected="selected"
@@ -1675,7 +1759,17 @@ const currentCategoryObj = computed(() =>
           </div>
         </div>
 
-        <footer class="ann-editor-bottombar">
+        <div v-if="autoMode" class="ann-filmstrip">
+          <Button size="sm" variant="ghost" :disabled="!canGoPrev" :aria-label="text('上一张','Previous')" @click="navigate(-1)"><ChevronLeft :size="15" /></Button>
+          <div class="ann-filmstrip__images">
+            <button v-for="item in filmItems" :key="item.id"
+              type="button" :title="item.file_name" :aria-label="item.file_name" :aria-pressed="item.id === sample.id" @click="openQueueSample(item.id)">
+              <AnnotationImage :job="job.id" :sample="item.id" :alt="item.file_name" :preview="item.preview" :categories="enabledCategories" :classification="job.task_type === 'classification'" /><span v-if="item.preview" class="ann-preview-mark" :title="text('已预览','Previewed')">✓</span>
+            </button>
+          </div>
+          <Button size="sm" variant="ghost" :disabled="!canGoNext" :aria-label="text('下一张','Next')" @click="navigate(1)"><ChevronRight :size="15" /></Button>
+        </div>
+        <footer v-else class="ann-editor-bottombar">
           <div class="ann-editor-bottombar__nav ann-row-actions">
             <Button size="sm" variant="secondary" :disabled="!canGoPrev" @click="navigate(-1)">
               <ChevronLeft :size="14" />
@@ -1749,7 +1843,22 @@ const currentCategoryObj = computed(() =>
         </footer>
       </section>
 
-      <EditorRightPanel ref="rightPanel" v-model:vertex="vertex"
+      <aside v-if="previewItem" class="annotation-panel ann-predictions">
+        <strong>{{ text('抽样结果','Preview results') }} · {{ previewItem.objects.length }}</strong>
+        <p v-if="previewItem.error" role="alert">{{ previewItem.error }}</p>
+        <div v-for="(obj,i) in previewItem.objects" :key="obj.id">
+          {{ enabledCategories.find(c=>c.id===obj.category_id)?.name }} <span v-if="previewItem.scores[i] != null">{{ Math.round(previewItem.scores[i]! * 100) }}%</span>
+          <template v-if="obj.polygons?.length">
+            <details v-for="(ring, index) in [...obj.polygons, ...(obj.holes ?? [])]" :key="index">
+              <summary>{{ index < obj.polygons.length ? text('外轮廓','Contour') : text('孔洞','Hole') }} · {{ ring.length / 2 }} {{ text('点','points') }}</summary>
+              <div v-for="n in Math.floor(ring.length / 2)" :key="n">P{{ String(n).padStart(2, '0') }}　{{ ring[2*n-2] }}, {{ ring[2*n-1] }}</div>
+            </details>
+          </template>
+          <small v-else-if="obj.bbox">{{ text('左上角','Origin') }} ({{ obj.bbox[0] }}, {{ obj.bbox[1] }}) · {{ obj.bbox[2] }} × {{ obj.bbox[3] }} px</small>
+        </div>
+        <span>{{ text('未写入','Not written') }}</span>
+      </aside>
+      <EditorRightPanel v-else ref="rightPanel" v-model:vertex="vertex"
         :job="job"
         :sample="sample"
         :draft="draft"
@@ -2062,6 +2171,16 @@ const currentCategoryObj = computed(() =>
 
 <style scoped>
 .ann-editor-topbar__right { justify-self:end; }
+.ann-editor-workspace.is-auto { grid-template-columns:clamp(260px,24vw,350px) minmax(0,1fr) clamp(190px,18vw,275px); }
+.ann-filmstrip { display:flex; gap:6px; align-items:center; padding:6px; background:var(--am-surface); border:1px solid var(--am-border); border-radius:var(--am-radius-md); }
+.ann-filmstrip__images { flex:1; min-width:0; display:flex; gap:6px; overflow-x:auto; }
+.ann-preview-mark { position:absolute; bottom:2px; right:2px; padding:0 3px; border-radius:3px; background:var(--am-brand-primary); color:var(--am-surface); font-size:11px; }
+.ann-filmstrip__images button { position:relative; flex:0 0 76px; height:50px; overflow:hidden; padding:2px; border:1px solid var(--am-border); border-radius:4px; background:var(--am-page); }
+.ann-filmstrip__images button[aria-pressed=true] { border-color:var(--am-brand-primary); }
+.ann-filmstrip__images :deep(.annotation-thumbnail) { width:100%; height:100%; }
+.ann-filmstrip__images :deep(img) { width:100%;height:100%;object-fit:contain; }
+.ann-predictions { display:grid;align-content:start;gap:12px;font-size:13px;overflow:auto; }
+.ann-predictions small {display:block;}
 </style>
 <style scoped>
 .ann-locate { display:grid;gap:8px;min-width:0;font-size:13px; }.ann-locate label { display:grid;gap:4px; }
