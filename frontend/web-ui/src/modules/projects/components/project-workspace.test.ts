@@ -6,6 +6,7 @@ import { defineComponent, h } from 'vue'
 import { i18n } from '@/platform/i18n'
 import { ApiError } from '@/shared/api/error'
 import ProjectMetadataDrawer from './ProjectMetadataDrawer.vue'
+import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import ProjectSdkDialog from './ProjectSdkDialog.vue'
 import ProjectDeleteDialog from './ProjectDeleteDialog.vue'
 import ProjectDialogs from './ProjectDialogs.vue'
@@ -296,7 +297,7 @@ it.each(['edit', 'info'] as const)('从 %s 保存完成才显示项目已更新�
   vi.spyOn(useSessionStore(), 'loadBootstrap').mockRejectedValue(new Error('后台刷新暂不可用'))
   let complete!: (value: typeof project) => void
   vi.mocked(updateProject).mockImplementation(() => new Promise(resolve => { complete = resolve }))
-  const wrapper = mount(ProjectDialogs, { props: { action, project }, attachTo: document.body, global: { plugins: [i18n], stubs: { transition: false } } }); wrappers.push(wrapper)
+  const wrapper = mount(ProjectDialogs, { props: { action, project }, attachTo: document.body, global: { plugins: [i18n] } }); wrappers.push(wrapper)
   if (action === 'info') wrapper.getComponent(ProjectMetadataDrawer).vm.$emit('edit')
   await flushPromises()
   const input = document.querySelector<HTMLInputElement>('#project-metadata input')!
@@ -305,8 +306,10 @@ it.each(['edit', 'info'] as const)('从 %s 保存完成才显示项目已更新�
   expect(useFeedbackStore().notices).toHaveLength(0)
   expect(wrapper.emitted('close')).toBeUndefined()
   complete({ ...project, display_name: input.value }); await flushPromises()
+  const drawer = wrapper.getComponent(SideDrawer)
+  expect(drawer.props('open')).toBe(false)
   expect(wrapper.emitted('close')).toBeUndefined()
-  await vi.waitFor(() => expect(wrapper.emitted('close')).toHaveLength(1))
+  drawer.vm.$emit('after-leave')
   expect(wrapper.emitted('close')).toHaveLength(1)
   expect(wrapper.emitted('changed')).toHaveLength(1)
   expect(useFeedbackStore().notices).toMatchObject([{ variant: 'success', title: '项目已更新' }])

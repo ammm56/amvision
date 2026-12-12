@@ -145,7 +145,10 @@ def test_actual_child_affinity(kind):
     )
     script = "import json,psutil,sys; from backend.runtime.processes.cpu_cores import bind_workflow_cpu_cores; bind_workflow_cpu_cores(sys.argv[1]); print(json.dumps(psutil.Process().cpu_affinity()))"
     result = subprocess.run(
-        [sys.executable, "-c", script, kind], capture_output=True, text=True, timeout=15
+        [sys.executable, "-X", "utf8", "-c", script, kind],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=15,
     )
     if expected:
         assert result.returncode == 0, result.stderr

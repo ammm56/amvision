@@ -60,7 +60,7 @@
 
 <script setup lang="ts">
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { Copy, FileArchive } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
@@ -81,7 +81,7 @@ const formats = computed(() => {
   return (options?.include_checkpoint ? ['PyTorch', ...builds] : builds).join(' · ')
 })
 type PackageFile = NonNullable<ModelPackageRecord['files']>[number]
-const openChecksum = ref<PackageFile | null>(null)
+const openChecksum = shallowRef<PackageFile | null>(null)
 const copyMessage = ref('')
 watch(() => props.record.operation_id, () => {
   openChecksum.value = null

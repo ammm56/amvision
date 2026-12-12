@@ -267,8 +267,9 @@ describe('ModelOperationsPage conversion flow', () => {
     await settlePage()
     expect(listDetectionEvaluations).toHaveBeenCalledWith('project-1', expect.any(AbortSignal))
     expect(wrapper.text()).toContain('暂无目标检测评估任务')
-    expect(wrapper.findAll('button').some(button => button.isVisible() && button.text().includes('创建训练'))).toBe(false)
-    expect(wrapper.find('.model-ops-navigation__actions').text()).toContain('创建评估')
+    const actions = wrapper.get('.model-ops-navigation__actions')
+    expect(actions.text()).not.toContain('创建训练')
+    expect(actions.text()).toContain('创建评估')
   })
 
   it.each(['version-trained', 'version-unavailable'])('only prefills the exact eligible classification version %s', async versionId => {

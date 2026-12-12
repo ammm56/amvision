@@ -47,7 +47,7 @@ describe('模态层级', () => {
     const outer = document.querySelector('.side-drawer') as HTMLElement
     const dialog = mount(ConfirmDialog, { attachTo: document.body, props: { title: '放弃修改？', confirmLabel: '放弃', cancelLabel: '继续编辑' } })
     await flushPromises()
-    expect(document.querySelector<HTMLElement>('.side-drawer__backdrop')?.style.background).toBe('transparent')
+    expect(document.querySelector<HTMLElement>('.side-drawer__backdrop')?.style.backgroundColor).toBe('transparent')
     expect(opener.inert).toBe(true)
     dialog.unmount()
     expect(document.body.style.overflow).toBe('hidden')

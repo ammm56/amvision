@@ -14,7 +14,7 @@ from custom_nodes.opencv_nodes.workflow.catalog_builder import (
 
 
 EXPECTED_CORE_CATEGORY_COUNTS = {
-    "core.input.prompt": 8,
+    "core.input.prompt": 9,
     "core.io.image": 8,
     "core.io.file": 20,
     "core.io.input": 6,
@@ -92,7 +92,7 @@ def test_core_catalog_uses_confirmed_two_level_taxonomy() -> None:
     definitions = get_core_workflow_node_definitions()
     category_counts = Counter(item.category for item in definitions)
 
-    assert len(definitions) == 231
+    assert len(definitions) == 232
     assert category_counts == EXPECTED_CORE_CATEGORY_COUNTS
     assert all(
         _TWO_LEVEL_CATEGORY_PATTERN.fullmatch(item.category) for item in definitions

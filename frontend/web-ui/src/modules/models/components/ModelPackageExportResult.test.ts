@@ -40,7 +40,7 @@ describe('ModelPackageExportResult', () => {
       const row = wrapper.get('tbody tr')
       expect(row.text()).not.toContain(sha256.slice(0, 12))
       const trigger = row.get('button[aria-label="查看 SHA256"]')
-      await trigger.trigger('pointermove', { pointerType: 'mouse' })
+      trigger.element.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }))
       await vi.waitFor(() => expect(document.querySelector('.model-file-checksum code')?.textContent).toBe(sha256))
       await trigger.trigger('keydown', { key: 'Escape' })
       expect(document.querySelector('.model-file-checksum')).toBeNull()
