@@ -10,6 +10,14 @@
     @view-source="viewCreatedSource"
   />
   <section v-else class="trigger-source-list page-stack paged-workbench" :aria-label="t('triggerSources.title')">
+    <header class="trigger-source-list__header">
+      <Button :loading="loading" :variant="listStale ? 'primary' : 'secondary'" @click="refresh">
+        <RefreshCw :size="16" />{{ listStale ? aftercare('reconnect') : t('common.refresh') }}
+      </Button>
+      <Button v-if="canWrite" :variant="listStale ? 'secondary' : 'primary'" :disabled="!projectId || listStale" @click="openCreate">
+        <Plus :size="16" />{{ label('create') }}
+      </Button>
+    </header>
     <ListToolbar class="trigger-source-list__toolbar">
       <template #search>
         <SearchField v-model="search" maxlength="200" :aria-label="label('search')" :placeholder="label('search')" />
@@ -22,12 +30,6 @@
         <span>{{ t('triggerSources.fields.state') }}</span>
         <SelectField v-model="state" floating :options="stateOptions" :aria-label="t('triggerSources.fields.state')" />
       </label>
-      <Button :loading="loading" :variant="listStale ? 'primary' : 'secondary'" @click="refresh">
-        <RefreshCw :size="16" />{{ listStale ? aftercare('reconnect') : t('common.refresh') }}
-      </Button>
-      <Button v-if="canWrite" :variant="listStale ? 'secondary' : 'primary'" :disabled="!projectId || listStale" @click="openCreate">
-        <Plus :size="16" />{{ label('create') }}
-      </Button>
     </ListToolbar>
 
     <InlineMessage v-if="listStale" tone="warning" :title="aftercare('offline')" :message="listCheckedAt ? aftercare('cachedAt', { time: formatSystemDateTime(listCheckedAt) }) : aftercare('noCache')" />
@@ -677,6 +679,14 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.trigger-source-list { gap: var(--am-space-md); }
+.trigger-source-list__header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--am-space-sm);
+}
 .trigger-source-list__filter { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .trigger-source-list__filter > :deep(.ui-select) { min-width: 118px; }
 .trigger-source-list__row-actions { display: flex; align-items: center; gap: 4px; }

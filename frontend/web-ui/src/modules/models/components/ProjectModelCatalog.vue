@@ -9,7 +9,7 @@
       <div v-if="!initialEmpty" class="model-catalog__filter"><span>{{ zh ? '任务类型' : 'Task type' }}</span>
         <Select :model-value="taskType" :options="taskOptions" :aria-label="zh ? '任务类型' : 'Task type'" @update:model-value="updateTaskType($event)" />
       </div>
-      <Button v-if="!initialEmpty" :loading="loading" @click="load"><RefreshCw v-if="!loading" :size="16" />{{ zh ? '刷新' : 'Refresh' }}</Button>
+      <Button v-if="!initialEmpty && showRefresh !== false" :loading="loading" @click="load"><RefreshCw v-if="!loading" :size="16" />{{ zh ? '刷新' : 'Refresh' }}</Button>
     </ModelListToolbar>
     <div v-if="!canEdit && !canTrain" class="model-catalog__notice model-catalog__notice--warning" role="status">
       <LockKeyhole :size="17" aria-hidden="true" /><div><strong>{{ zh ? '只读访问' : 'Read-only access' }}</strong>
@@ -289,7 +289,7 @@ const ModelBuildDetail = defineAsyncComponent(() => import('./ModelBuildDetail.v
 const ModelBuildDeleteDialog = defineAsyncComponent(() => import('./ModelBuildDeleteDialog.vue'))
 const ModelPackageExport = defineAsyncComponent(() => import('./ModelPackageExport.vue'))
 
-const props = withDefaults(defineProps<{ projectId: string; principalKey?: string; active?: boolean; canEdit?: boolean; canTrain?: boolean; canConvert?: boolean; canDeploy?: boolean; launchingConversion?: boolean; launchError?: string; openModelId?: string; openVersionId?: string; requestedTaskType?: string }>(), { active: true, canEdit: false })
+const props = withDefaults(defineProps<{ projectId: string; principalKey?: string; active?: boolean; canEdit?: boolean; canTrain?: boolean; canConvert?: boolean; canDeploy?: boolean; launchingConversion?: boolean; launchError?: string; openModelId?: string; openVersionId?: string; requestedTaskType?: string; showRefresh?: boolean }>(), { active: true, canEdit: false, showRefresh: true })
 const emit = defineEmits<{ 'open-base-models': []; 'create-training': []; 'import-model-package': []; 'empty-state': [empty: boolean]; 'create-conversion': [source: ModelVersionAction]; 'create-deployment': [source: ModelVersionAction]; 'version-change': [versionId: string]; 'version-deleted': [versionId: string]; 'change-task-type': [task: string] }>()
 const { locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
@@ -553,7 +553,7 @@ async function allowNavigation(): Promise<boolean> {
   if (allowed) editing.value = null
   return allowed
 }
-defineExpose({ allowNavigation })
+defineExpose({ allowNavigation, refresh: load, loading })
 function reconnect(): void { if (props.active && connectionLost.value && !loading.value) void load() }
 onMounted(() => window.addEventListener('online', reconnect))
 onBeforeUnmount(() => { clearTimeout(scheduledLoad); catalogRequest?.abort(); referenceRequest?.abort(); window.removeEventListener('online', reconnect) })

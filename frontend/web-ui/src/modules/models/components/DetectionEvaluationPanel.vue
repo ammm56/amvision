@@ -7,7 +7,7 @@
         <div class="evaluation-filter-item evaluation-filter-item--dataset"><span>{{ zh ? '数据版本' : 'Dataset version' }}</span><Select v-model="filterDataset" floating :options="datasetFilters" :aria-label="zh ? '数据版本' : 'Dataset version'" /></div>
         <div class="evaluation-filter-item evaluation-filter-item--split"><span>{{ zh ? '数据划分' : 'Dataset split' }}</span><Select v-model="filterSplit" floating :options="splitFilters" :aria-label="zh ? '数据划分' : 'Dataset split'" /></div>
       </div>
-      <div class="evaluation-toolbar__end">
+      <div v-if="showRefresh" class="evaluation-toolbar__end">
         <Button :loading="loading" @click="load"><RefreshCw v-if="!loading" :size="16" />{{ zh ? '刷新' : 'Refresh' }}</Button>
       </div>
     </header>
@@ -235,7 +235,7 @@ import { formatSmallModelNumber } from '../model-number-format'
 import { listDeploymentSourceModels, type DeploymentSourceModelSummary } from '../services/model.service'
 import { createDetectionEvaluation, getDetectionEvaluation, getDetectionEvaluationReport, listDetectionEvaluations, previewDetectionEvaluation, type DetectionEvaluationInput, type DetectionEvaluationPreview, type DetectionEvaluationTask } from '../services/model-evaluation.service'
 
-const props = defineProps<{ projectId: string; zh: boolean; canWrite: boolean }>()
+const props = withDefaults(defineProps<{ projectId: string; zh: boolean; canWrite: boolean; showRefresh?: boolean }>(), { showRefresh: true })
 const emit = defineEmits<{ focusMode: [active: boolean] }>()
 const router = useRouter()
 const route = useRoute()
@@ -648,7 +648,7 @@ watch([() => route.query.evaluationFrom, () => route.query.datasetFrom, () => pr
     }
   }, { immediate: true })
 onBeforeUnmount(() => { inputRevision++; loadRequest?.abort(); compareRequest?.abort() })
-defineExpose({ openCreate: () => openWizard() })
+defineExpose({ openCreate: () => openWizard(), refresh: load, loading })
 </script>
 
 <style scoped>

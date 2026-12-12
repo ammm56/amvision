@@ -1,14 +1,16 @@
 <template>
   <section class="project-workspace paged-workbench">
+    <header class="project-list-header">
+      <Button :loading="loading" @click="load"><RefreshCw :size="16" />{{ text('refresh') }}</Button>
+      <Button v-if="canSdk" :disabled="!store.selectedProject" @click="open('sdk', store.selectedProject || undefined)"><Package :size="16" />{{ text('sdk') }}</Button>
+      <Button v-if="canCreate" variant="primary" @click="open('create')"><Plus :size="16" />{{ text('create') }}</Button>
+    </header>
     <ListToolbar class="project-toolbar">
       <template #search>
         <form @submit.prevent="search">
           <SearchField v-model="query" :aria-label="text('search')" @update:model-value="scheduleSearch" />
         </form>
       </template>
-      <Button v-if="canSdk" :disabled="!store.selectedProject" @click="open('sdk', store.selectedProject || undefined)"><Package :size="16" />{{ text('sdk') }}</Button>
-      <Button :loading="loading" @click="load"><RefreshCw :size="16" />{{ text('refresh') }}</Button>
-      <Button v-if="canCreate" variant="primary" @click="open('create')"><Plus :size="16" />{{ text('create') }}</Button>
     </ListToolbar>
     <InlineError v-if="error" :message="error" />
     <div v-if="hiddenCurrent" class="project-current-location"><span>{{ text('current') }} · {{ projectName(hiddenCurrent) }}</span><Button size="sm" @click="locate(hiddenCurrent)">{{ text('locate') }}</Button></div>
@@ -141,3 +143,17 @@ watch(() => route.fullPath, () => { clearTimeout(timer); query.value = String(ro
 onMounted(() => { readPending(); window.addEventListener(projectRecoveryEvent, readPending); window.addEventListener('storage', readPending) })
 onBeforeUnmount(() => { generation++; clearTimeout(timer); window.removeEventListener(projectRecoveryEvent, readPending); window.removeEventListener('storage', readPending) })
 </script>
+
+<style scoped>
+.project-workspace {
+  gap: var(--am-space-md);
+}
+
+.project-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--am-space-sm);
+}
+</style>

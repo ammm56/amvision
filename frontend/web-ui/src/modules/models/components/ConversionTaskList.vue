@@ -4,7 +4,7 @@
       @update:search="setSearch" @open-base-models="$emit('open-base-models')">
       <label><span>{{ zh ? '任务类型' : 'Task type' }}</span><SelectField :model-value="selectedTaskType" :options="taskTypeOptions || []" fit-options floating :aria-label="zh ? '任务类型' : 'Task type'" @update:model-value="$emit('change-task-type', String($event))" /></label>
       <label><span>{{ zh ? '状态' : 'Status' }}</span><SelectField floating :model-value="status" @update:model-value="setStatus(String($event))" :options="statusOptions" :aria-label="zh ? '状态' : 'Status'" /></label>
-      <Button :loading="loading" @click="$emit('refresh')"><RefreshCw v-if="!loading" :size="16" />{{ t('common.refresh') }}</Button>
+      <Button v-if="showRefresh" :loading="loading" @click="$emit('refresh')"><RefreshCw v-if="!loading" :size="16" />{{ t('common.refresh') }}</Button>
     </ModelListToolbar>
     <div class="paged-list">
       <div class="model-task-list__section">
@@ -78,7 +78,7 @@ import SelectField from '@/shared/ui/components/Select.vue'
 import ModelListPagination from './ModelListPagination.vue'
 import { conversionFormatName } from '../conversion-task-presentation'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   selectedTaskType: ModelTaskType
   conversionTasks: ModelConversionTaskSummary[]
   loading?: boolean
@@ -87,7 +87,8 @@ const props = defineProps<{
   taskTypeOptions?: Array<{ label: string; value: string }>
   sourceNames?: Map<string, string>
   canReuse?: boolean
-}>()
+  showRefresh?: boolean
+}>(), { showRefresh: true })
 defineEmits<{ 'change-task-type': [value: string]; 'open-base-models': []; refresh: [] }>()
 
 const { t, locale } = useI18n()

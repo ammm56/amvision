@@ -12,12 +12,17 @@
           {{ text(item) }}
         </button>
       </div>
-      <Button
-        v-if="canWrite"
-        variant="primary"
-        @click="router.push(tab === 'exports' ? '/datasets/export' : '/datasets/import')"
-        ><Download v-if="tab === 'exports'" :size="16" /><Upload v-else :size="16" />{{ text(tab === 'exports' ? 'export' : 'import') }}</Button
-      >
+      <div class="dataset-actions">
+        <Button :loading="loading" @click="load">
+          <RefreshCw :size="16" />{{ text('refresh') }}
+        </Button>
+        <Button
+          v-if="canWrite"
+          variant="primary"
+          @click="router.push(tab === 'exports' ? '/datasets/export' : '/datasets/import')"
+          ><Download v-if="tab === 'exports'" :size="16" /><Upload v-else :size="16" />{{ text(tab === 'exports' ? 'export' : 'import') }}</Button
+        >
+      </div>
     </div>
     <div class="dataset-toolbar">
       <form class="dataset-search" @submit.prevent="search">
@@ -41,9 +46,6 @@
           @update:model-value="search" /></label
       ><label v-if="tab === 'imports'" class="dataset-filter"><span>{{ text('timeRange') }}</span><SelectField v-model="period" :options="periodOptions" @update:model-value="search" /></label>
       <label v-if="tab === 'exports'" class="dataset-filter"><span>{{ text('fileState') }}</span><SelectField v-model="fileState" :options="fileOptions" @update:model-value="search" /></label>
-      <Button :loading="loading" @click="load"
-        ><RefreshCw :size="16" />{{ text('refresh') }}</Button
-      >
     </div>
     <div v-if="error && rowsTab === tab && rows.length" class="dataset-stale-warning" role="status">
       <span>{{ label('刷新失败，当前显示上次加载的数据。', 'Refresh failed; showing previously loaded data.') }} <template v-if="lastLoadedAt">{{ label('上次更新：', 'Last updated: ') }}{{ datasetDate(lastLoadedAt) }}</template></span>

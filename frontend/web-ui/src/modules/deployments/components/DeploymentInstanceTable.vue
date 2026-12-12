@@ -54,10 +54,6 @@
               @update:model-value="emit('update:runtimeMode', $event === 'async' ? 'async' : 'sync')"
             />
           </div>
-          <Button variant="secondary" :disabled="loading" :loading="loading" @click="emit('refresh')">
-            <RefreshCw v-if="!loading" :size="16" aria-hidden="true" />
-            {{ t('common.refresh') }}
-          </Button>
         </div>
       </div>
 
@@ -198,7 +194,7 @@
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
-import { Box, Download, Play, Plus, RefreshCw, Rocket, RotateCcw, Square, Trash2, Upload, Zap } from '@lucide/vue'
+import { Box, Download, Play, Plus, Rocket, RotateCcw, Square, Trash2, Upload, Zap } from '@lucide/vue'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
 import Button from '@/shared/ui/components/Button.vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
@@ -237,7 +233,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  refresh: []
   'update:runtimeMode': [mode: DeploymentRuntimeMode]
   'runtime-targets': [visible: TaskDeploymentInstance[], remaining: TaskDeploymentInstance[]]
   'open-capabilities': []

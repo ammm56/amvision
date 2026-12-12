@@ -4,7 +4,7 @@
       @update:search="setSearch" @open-base-models="$emit('open-base-models')">
       <label><span>{{ zh ? '任务类型' : 'Task type' }}</span><SelectField :model-value="selectedTaskType" :options="taskTypeOptions || []" fit-options floating :aria-label="zh ? '任务类型' : 'Task type'" @update:model-value="$emit('change-task-type', String($event))" /></label>
       <label><span>{{ zh ? '状态' : 'Status' }}</span><SelectField :model-value="status" @update:model-value="setStatus(String($event))" :options="statusOptions" :aria-label="zh ? '状态' : 'Status'" /></label>
-      <Button :loading="loading" @click="$emit('refresh')"><RefreshCw v-if="!loading" :size="16" />{{ t('common.refresh') }}</Button>
+      <Button v-if="showRefresh" :loading="loading" @click="$emit('refresh')"><RefreshCw v-if="!loading" :size="16" />{{ t('common.refresh') }}</Button>
     </ModelListToolbar>
     <p v-if="trainingTasks.length >= 100" class="training-list__hint">{{ zh ? '当前最多加载 100 条任务，筛选在已加载的任务内进行。' : 'At most 100 tasks are loaded; filters apply to those tasks.' }}</p>
     <p v-if="trainingTasks.length && loadError" class="training-list__hint" role="status">{{ zh ? '刷新失败，当前显示上次加载的任务。' : 'Refresh failed; showing the last loaded tasks.' }} <template v-if="updatedAt">{{ zh ? '最后更新：' : 'Last updated: ' }}{{ formatSystemDateTime(updatedAt, 'minutes') }}</template></p>
@@ -87,7 +87,7 @@ import ResourceMenu from '@/shared/ui/components/ResourceMenu.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import ModelListPagination from './ModelListPagination.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   selectedTaskType: ModelTaskType
   trainingTasks: ModelTrainingTaskSummary[]
   loading?: boolean
@@ -97,7 +97,8 @@ const props = defineProps<{
   datasetNames?: Map<string, string>
   versionNames?: Map<string, string>
   canReuse?: boolean
-}>()
+  showRefresh?: boolean
+}>(), { showRefresh: true })
 defineEmits<{ 'change-task-type': [value: string]; 'open-base-models': []; refresh: [] }>()
 
 const { t, locale } = useI18n()

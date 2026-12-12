@@ -318,8 +318,12 @@ async function confirmDelete() {
 <template>
   <section class="annotation-page ann-catalog paged-workbench" aria-labelledby="ann-catalog-title">
     <h1 id="ann-catalog-title" class="visually-hidden">{{ text('标注作业', 'Annotation jobs') }}</h1>
-    <header v-if="projects.selectedProjectId && canWrite" class="ann-catalog-header">
-      <Button variant="primary" @click="router.push('/annotations/new')">
+    <header v-if="projects.selectedProjectId" class="ann-catalog-header">
+      <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
+        <RefreshCw v-if="!loading" :size="15" />
+        {{ text('刷新', 'Refresh') }}
+      </Button>
+      <Button v-if="canWrite" variant="primary" @click="router.push('/annotations/new')">
         <Plus :size="15" />
         {{ text('新建标注作业', 'New annotation job') }}
       </Button>
@@ -350,11 +354,6 @@ async function confirmDelete() {
         :aria-label="text('作业状态', 'Job status')"
         :options="stateOptions"
       />
-
-      <Button variant="secondary" :disabled="loading" :loading="loading" @click="load">
-        <RefreshCw v-if="!loading" :size="15" />
-        {{ text('刷新', 'Refresh') }}
-      </Button>
 
     </ListToolbar>
 
@@ -574,7 +573,10 @@ async function confirmDelete() {
 }
 .ann-catalog-header {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--am-space-sm);
 }
 .ann-catalog-toolbar {
   --am-list-search-width: 360px;

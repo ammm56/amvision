@@ -1,5 +1,29 @@
 <template>
   <section class="app-list-page paged-workbench">
+    <header v-if="selectedProjectId" class="app-list-header">
+      <Button variant="secondary" :disabled="loading" :loading="loading" @click="refreshPage">
+        <RefreshCw v-if="!loading" :size="15" />
+        刷新
+      </Button>
+      <Button
+        v-if="canWriteWorkflows"
+        variant="secondary"
+        data-app-import-btn
+        @click="importDrawerOpen = true"
+      >
+        <FileUp :size="15" />
+        导入
+      </Button>
+      <Button
+        v-if="canWriteWorkflows"
+        variant="primary"
+        data-app-create-btn
+        @click="openNewGraph"
+      >
+        <Plus :size="15" />
+        新建应用
+      </Button>
+    </header>
     <ListToolbar v-if="selectedProjectId" class="app-list-toolbar">
       <template #search>
         <SearchField v-model="searchQuery" placeholder="搜索应用名称" aria-label="搜索应用名称" clear-label="清空搜索" />
@@ -29,30 +53,6 @@
         />
       </div>
 
-      <Button
-        v-if="canWriteWorkflows"
-        variant="secondary"
-        data-app-import-btn
-        @click="importDrawerOpen = true"
-      >
-        <FileUp :size="15" />
-        导入文档
-      </Button>
-
-      <Button variant="secondary" :disabled="loading" :loading="loading" @click="refreshPage">
-        <RefreshCw v-if="!loading" :size="15" />
-        刷新
-      </Button>
-
-      <Button
-        v-if="canWriteWorkflows"
-        variant="primary"
-        data-app-create-btn
-        @click="openNewGraph"
-      >
-        <Plus :size="15" />
-        新建应用
-      </Button>
     </ListToolbar>
 
     <InlineError :message="errorMessage" />
@@ -620,7 +620,15 @@ async function refreshPage(): Promise<void> {
 
 <style scoped>
 .app-list-page {
-  gap: 14px;
+  gap: var(--am-space-md);
+}
+
+.app-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--am-space-sm);
 }
 
 .app-filter-group {

@@ -280,7 +280,8 @@ describe('Deployment workspace P6 architecture & interactions', () => {
 
     const filterGroup = wrapper.get('.deployment-toolbar .deployment-filter-group')
     expect(filterGroup.findAll('.ui-select')).toHaveLength(3)
-    expect(filterGroup.text()).toContain('刷新')
+    expect(filterGroup.text()).not.toContain('刷新')
+    expect(navActions.findAll('button')[0]?.text()).toBe('刷新')
 
     const row = wrapper.get('[data-deployment-id="deploy-1"]')
     expect(row.text()).toContain('连接器检测服务')

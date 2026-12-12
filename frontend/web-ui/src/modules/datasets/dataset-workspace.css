@@ -291,10 +291,11 @@
   border-bottom: 0;
   scrollbar-width: thin;
 }
-.dataset-catalog > .dataset-heading > .ui-button {
+.dataset-catalog > .dataset-heading > .dataset-actions {
   flex: none;
   align-self: center;
   margin-inline-start: auto;
+  gap: var(--am-space-sm);
 }
 @media (max-width: 767px) {
   .dataset-catalog > .dataset-heading {

@@ -12,6 +12,16 @@
         <Button
           v-if="activeTab === 'instances'"
           variant="secondary"
+          :disabled="loading"
+          :loading="loading"
+          @click="refreshPage"
+        >
+          <RefreshCw v-if="!loading" :size="16" aria-hidden="true" />
+          {{ t('common.refresh') }}
+        </Button>
+        <Button
+          v-if="activeTab === 'instances'"
+          variant="secondary"
           data-deployment-action="capabilities"
           @click="openCapabilitiesDrawer"
         >
@@ -162,7 +172,6 @@
       :loading="loading"
       :export-for="id => transferPanel?.exportFor(id)"
       :version-labels-by-id="versionLabelsById"
-      @refresh="refreshPage"
       @update:runtime-mode="setRuntimeMode"
       @runtime-targets="setRuntimeTargets"
       @open-capabilities="openCapabilitiesDrawer"
@@ -454,7 +463,7 @@ import { modelDisplayName, modelVersionDisplayName } from '@/modules/models/mode
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { AlertCircle, AlertTriangle, Cpu, Plus, Trash2, Upload } from '@lucide/vue'
+import { AlertCircle, AlertTriangle, Cpu, Plus, RefreshCw, Trash2, Upload } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 
@@ -2164,7 +2173,7 @@ async function loadDeploymentRuntimeHealthBeforeWarmup(
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: var(--am-space-sm);
   margin-inline-start: auto;
   padding-block: 4px 8px;
 }

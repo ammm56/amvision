@@ -5,7 +5,7 @@
         <Select :model-value="kind" :options="evaluationTypeOptions(zh)" :aria-label="zh ? '评估任务类型' : 'Evaluation task type'" @update:model-value="changeKind" />
       </template>
     </DetectionEvaluationPanel>
-    <AdditionalEvaluationPanel v-else-if="supported" :key="kind" ref="additionalPanelRef" :project-id="projectId" :zh="zh" :can-write="canWrite" :kind="supported" @focus-mode="setFocusMode">
+    <AdditionalEvaluationPanel v-else-if="supported" :key="kind" ref="additionalPanelRef" :project-id="projectId" :zh="zh" :can-write="canWrite" :kind="supported" :show-refresh="showRefresh" @focus-mode="setFocusMode">
       <template #task-type>
         <Select :model-value="kind" :options="evaluationTypeOptions(zh)" :aria-label="zh ? '评估任务类型' : 'Evaluation task type'" @update:model-value="changeKind" />
       </template>
@@ -22,7 +22,7 @@ import { additionalEvaluationKinds, type AdditionalEvaluationKind } from '../ser
 import DetectionEvaluationPanel from './DetectionEvaluationPanel.vue'
 import AdditionalEvaluationPanel from './AdditionalEvaluationPanel.vue'
 
-const props = defineProps<{ projectId: string; zh: boolean; canWrite: boolean }>()
+const props = withDefaults(defineProps<{ projectId: string; zh: boolean; canWrite: boolean; showRefresh?: boolean }>(), { showRefresh: true })
 const emit = defineEmits<{ focusMode: [active: boolean] }>()
 const focusMode = ref(false)
 const detectionPanelRef = ref<InstanceType<typeof DetectionEvaluationPanel> | null>(null)
@@ -49,7 +49,16 @@ function openCreate(): void {
   if (kind.value === 'detection') void detectionPanelRef.value?.openCreate()
   else additionalPanelRef.value?.openCreate()
 }
-defineExpose({ openCreate })
+const loading = computed(() => kind.value === 'detection'
+  ? detectionPanelRef.value?.loading ?? false
+  : additionalPanelRef.value?.loading ?? false)
+
+function refresh(): Promise<void> | void {
+  if (kind.value === 'detection') return detectionPanelRef.value?.refresh()
+  return additionalPanelRef.value?.refresh()
+}
+
+defineExpose({ openCreate, refresh, loading })
 </script>
 
 <style scoped>

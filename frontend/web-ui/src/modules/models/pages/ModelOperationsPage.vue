@@ -3,6 +3,7 @@
     <div v-show="!trainingWizardOpen && !conversionWizardOpen && !packageImportOpen && (activeTab !== 'evaluation' || !evaluationFocusMode)" class="model-ops-navigation">
       <TabList v-model="activeTab" variant="underline" :tabs="modelTabs" :label="zh ? '模型管理' : 'Models'" />
       <div class="model-ops-navigation__actions">
+        <Button :loading="activeTabLoading" @click="refreshActiveTab"><RefreshCw v-if="!activeTabLoading" :size="16" />{{ zh ? '刷新' : 'Refresh' }}</Button>
         <Button v-if="activeTab === 'conversion' && canWriteModels" @click="packageExportRecordsOpen = true">{{ zh ? '导出记录' : 'Export records' }}</Button>
         <Button v-if="activeTab === 'conversion'" :variant="canWriteTasks ? 'primary' : 'secondary'" :disabled="!canWriteTasks || conversionSubmissionUncertain || conversionSubmitting || conversionCopyLoading" @click="startConversionWizard"><Plus :size="16" />{{ zh ? '创建转换' : 'Create conversion' }}</Button>
         <Button
@@ -17,6 +18,7 @@
 
     <ProjectModelCatalog
       ref="projectModelCatalog"
+      :show-refresh="false"
       v-show="activeTab === 'versions' && !trainingWizardOpen && !packageImportOpen"
       :active="activeTab === 'versions' && !trainingWizardOpen && !packageImportOpen"
       :project-id="selectedProjectId"
@@ -175,6 +177,7 @@
 
     <ModelSubmissionResolution v-if="activeTab === 'training' && !trainingWizardOpen && trainingReceipt.visible.value && !trainingSubmitting" :receipt="trainingReceipt" :zh="zh" :can-check="canWriteTasks" @check="checkModelSubmission('training')" />
     <TrainingTaskList
+      :show-refresh="false"
       v-if="activeTab === 'training' && !trainingWizardOpen"
       :selected-task-type="selectedTaskType"
       :training-tasks="trainingTasks"
@@ -194,6 +197,7 @@
     <div v-if="activeTab === 'conversion' || packageImportOpen" class="model-conversion-workspace" :class="{ 'paged-workbench__scroll': !conversionWizardOpen && !packageImportOpen }">
       <ModelSubmissionResolution v-if="activeTab === 'conversion' && !conversionWizardOpen && conversionReceipt.visible.value && !conversionSubmitting && !packageImportOpen" :receipt="conversionReceipt" :zh="zh" :can-check="canWriteTasks" @check="checkModelSubmission('conversion')" />
       <ConversionTaskList
+        :show-refresh="false"
         v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen"
         :selected-task-type="selectedTaskType"
         :conversion-tasks="conversionTasks"
@@ -212,7 +216,7 @@
       <ModelPackageRecords v-if="canWriteModels && ((activeTab === 'conversion' && !conversionWizardOpen) || packageImportOpen)" v-model:import-open="packageImportOpen" v-model:export-records-open="packageExportRecordsOpen" :project-id="selectedProjectId" :project-name="projectStore.selectedProject?.display_name || selectedProjectId" :zh="zh" :version-names="modelVersionNames" @create-import="startPackageImport" />
       <ImportedModelAssets v-if="activeTab === 'conversion' && !conversionWizardOpen && !packageImportOpen && canWriteModels" :project-id="selectedProjectId" />
     </div>
-    <ModelEvaluationPanel v-if="activeTab === 'evaluation'" ref="evaluationPanel" :project-id="selectedProjectId" :can-write="canWriteTasks && sessionStore.hasScopes(['datasets:read'])" :zh="zh" @focus-mode="evaluationFocusMode = $event" />
+    <ModelEvaluationPanel v-if="activeTab === 'evaluation'" ref="evaluationPanel" :show-refresh="false" :project-id="selectedProjectId" :can-write="canWriteTasks && sessionStore.hasScopes(['datasets:read'])" :zh="zh" @focus-mode="evaluationFocusMode = $event" />
 
     <PlatformBaseModelPickerDialog
       v-if="baseModelPickerOpen"
@@ -290,7 +294,7 @@
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { Plus } from '@lucide/vue'
+import { Plus, RefreshCw } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import {
@@ -1268,6 +1272,19 @@ watch([selectedProjectId, submissionPrincipal], async () => {
   await refreshPage()
 })
 
+const activeTabLoading = computed(() => {
+  if (activeTab.value === 'versions') return projectModelCatalog.value?.loading ?? false
+  if (activeTab.value === 'training') return trainingList.loading.value
+  if (activeTab.value === 'conversion') return conversionList.loading.value
+  return evaluationPanel.value?.loading ?? false
+})
+
+async function refreshActiveTab(): Promise<void> {
+  if (activeTab.value === 'versions') await projectModelCatalog.value?.refresh()
+  else if (activeTab.value === 'evaluation') await evaluationPanel.value?.refresh()
+  else await refreshPage()
+}
+
 async function refreshPage(options: { training?: boolean; conversion?: boolean } = {}): Promise<boolean> {
   if (activeTab.value === 'training' && !trainingWizardOpen.value) void refreshTrainingTasks().catch(() => undefined)
   if (activeTab.value === 'conversion' && !conversionWizardOpen.value) void refreshConversionTasks().catch(() => undefined)
@@ -1464,7 +1481,7 @@ async function refreshPickerCatalog(): Promise<void> {
   grid-template-columns: minmax(0, 1fr);
 }
 .model-ops-navigation { display:flex; justify-content:space-between; align-items:flex-end; gap:10px 24px; margin-block-end:4px; }
-.model-ops-navigation__actions { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:12px; margin-inline-start:auto; padding-block:4px 8px; }
+.model-ops-navigation__actions { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--am-space-sm); margin-inline-start:auto; padding-block:4px 8px; }
 .model-ops-navigation__actions:empty { display:none; }
 @media (max-width:767px) {
   .model-ops-navigation { flex-wrap:wrap; }

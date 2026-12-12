@@ -19,7 +19,7 @@
           <slot name="task-type" />
         </div>
       </div>
-      <div class="evaluation-toolbar__end">
+      <div v-if="showRefresh" class="evaluation-toolbar__end">
         <Button :loading="loading" @click="revision++">
           <RefreshCw v-if="!loading" :size="16" />{{ zh ? '刷新' : 'Refresh' }}
         </Button>
@@ -97,7 +97,7 @@ import { classificationEvaluationTitle, evaluationHeadline, evaluationModelVersi
 import { listDeploymentSourceModels, type DeploymentSourceModelSummary } from '../services/model.service'
 import { createDenseEvaluation, createModelEvaluation, isDenseEvaluation, listModelEvaluations, type AdditionalEvaluationKind, type ModelEvaluationRecord } from '../services/model-evaluation.service'
 
-const props = defineProps<{ projectId: string; zh: boolean; canWrite: boolean; kind: AdditionalEvaluationKind }>()
+const props = withDefaults(defineProps<{ projectId: string; zh: boolean; canWrite: boolean; kind: AdditionalEvaluationKind; showRefresh?: boolean }>(), { showRefresh: true })
 const emit = defineEmits<{ focusMode: [active: boolean] }>()
 const route = useRoute()
 const router = useRouter()
@@ -255,7 +255,7 @@ async function submit(): Promise<void> {
   } catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
   finally { submitting.value = false }
 }
-defineExpose({ openCreate: () => { if (props.canWrite) creating.value = true } })
+defineExpose({ openCreate: () => { if (props.canWrite) creating.value = true }, refresh: () => { revision.value++ }, loading })
 </script>
 
 <style scoped>
