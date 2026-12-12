@@ -42,7 +42,7 @@ it('does not expose unchecked members via their eye controls',async()=>{
   const value=source();value.roi.geometry.roi_ids=['right']
   const w=mount(RoiForm,{props:{modelValue:value,canView:true},global:{plugins:[createI18n({legacy:false,locale:'en-US'})]}})
   expect(w.get('[aria-label="Region display unavailable · left"]').attributes('disabled')).toBeDefined()
-  const view=w.emitted('view')!.at(-1)![0] as {rois:{roi_id:string}[]}
+  const view=w.emitted('view')!.at(-1)![0]
   expect(view.rois.map(r=>r.roi_id)).toEqual(['all','right']);w.unmount()
 })
 

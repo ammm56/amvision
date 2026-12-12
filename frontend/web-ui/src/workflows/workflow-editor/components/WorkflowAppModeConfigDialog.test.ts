@@ -75,7 +75,7 @@ describe('WorkflowAppModeConfigDialog', () => {
     await wrapper.get('.app-mode-dialog__usage button').trigger('click')
     expect(wrapper.emitted('locate')).toEqual([['values']])
     await wrapper.get('footer .ui-button--primary').trigger('click')
-    const config = wrapper.emitted('apply')![0]![0] as { displays: Array<Record<string, unknown>> }
+    const config = wrapper.emitted('apply')![0]![0]
     expect(config.displays).toHaveLength(1)
     expect(config.displays[0]).not.toHaveProperty('overlay')
     expect(config.displays[0]).not.toHaveProperty('presentationSource')
