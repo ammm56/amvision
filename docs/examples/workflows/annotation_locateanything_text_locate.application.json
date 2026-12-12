@@ -1,11 +1,11 @@
 {
   "format_id": "amvision.flow-application.v1",
-  "application_id": "annotation-locateanything-text-locate-app",
-  "display_name": "LocateAnything Text-Prompt Locate App",
+  "application_id": "annotation-locateanything-text-locate-v2-app",
+  "display_name": "LocateAnything Text-Prompt Locate App · NF4",
   "description": "面向标注工作区的 LocateAnything 文本定位应用，输出原图像素 regions.v1（score=null）。",
   "template_ref": {
     "template_id": "annotation-locateanything-text-locate-template",
-    "template_version": "1.0.0",
+    "template_version": "1.1.0",
     "source_kind": "json-file",
     "source_uri": "docs/examples/workflows/annotation_locateanything_text_locate.template.json",
     "metadata": {}
@@ -46,6 +46,7 @@
     }
   ],
   "metadata": {
-    "annotation_template_kind": "locateanything-text-locate"
+    "annotation_template_kind": "locateanything-text-locate",
+    "default_request_timeout_seconds": 180
   }
 }

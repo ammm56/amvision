@@ -279,8 +279,9 @@ const interactiveSupported = computed(
     !!job.value &&
     ['detection', 'segmentation'].includes(job.value.task_type),
 )
+const workflowAssistSupported = computed(() => interactiveSupported.value && session.hasScopes(['workflows:read', 'annotations:run']))
 const canUseInteractive = computed(() => showAssistTab.value && (
-  (interactiveSupported.value && session.hasScopes(['workflows:read'])) ||
+  workflowAssistSupported.value ||
   (canRunAnnotation.value && session.hasScopes(['models:read']))
 ))
 const currentMode = computed(() => autoMode.value ? 'auto' : canUseInteractive.value ? editorMode.value : 'manual')
@@ -458,7 +459,7 @@ async function refreshAssistSources(ticket = epoch) {
 }
 
 async function refreshLocateSources(ticket = epoch) {
-  if (!job.value || job.value.task_type !== 'detection' || !session.hasScopes(['workflows:read','annotations:run'])) return
+  if (!job.value || !workflowAssistSupported.value) return
   locateSourcesError.value = ''
   try {
     const response = await autoApi.listTextLocalizationSources(job.value.id)
@@ -2003,8 +2004,8 @@ const currentCategoryObj = computed(() =>
             :read-only="readOnly"
             :quick-sources="quickSources"
             :quick-busy="quickBusy"
-            :interactive-supported="interactiveSupported"
-            :locate-supported="job.task_type === 'detection' && session.hasScopes(['workflows:read', 'annotations:run'])"
+            :interactive-supported="workflowAssistSupported"
+            :locate-supported="workflowAssistSupported"
             :locate-ready="Boolean(locateSource?.ready)"
             :candidate-kind="candidateKind"
             :interactive-presets="interactivePresets"
@@ -2031,6 +2032,7 @@ const currentCategoryObj = computed(() =>
             @quick-predict="handleQuickPredict"
             @refresh-quick-sources="refreshQuickSources()"
             @refresh-assist-sources="refreshAssistSources()"
+            @refresh-locate-sources="refreshLocateSources()"
             @start-assist="assistMode = $event"
             @stop-assist="resetAssistState(true)"
             @set-prompt-mode="resetAssistState(false); assistMode = $event"
@@ -2043,27 +2045,27 @@ const currentCategoryObj = computed(() =>
             @propagate-keyframe="handlePropagateKeyframe($event)"
           >
             <template #locate>
-              <div class="ann-locate-field">
-                <span>{{ text('运行实例', 'Runtime') }}</span>
-                <Select
-                  v-model="locateRuntime" floating :aria-label="text('文本定位运行实例', 'Text localization runtime')"
-                  :placeholder="text('选择运行实例', 'Choose a runtime')" :disabled="assistBusy"
-                  :options="locateSources.map(source => ({ value: source.workflow_runtime_id, label: source.ready ? source.name : `${source.name} (${text('未就绪', 'Not ready')})` }))"
-                />
+              <Select
+                v-if="locateSources.length" v-model="locateRuntime" floating :aria-label="text('文本定位运行实例', 'Text localization runtime')"
+                :placeholder="text('选择运行实例', 'Choose a runtime')" :disabled="assistBusy"
+                :options="locateSources.map(source => ({ value: source.workflow_runtime_id, label: source.ready ? source.name : `${source.name} (${text('未就绪', 'Not ready')})` }))"
+              />
+              <p v-else class="annotation-muted ann-locate-error" role="status">
+                {{ locateSourcesError || text('暂无兼容的运行实例', 'No compatible runtime instances') }}
+              </p>
+              <div class="ann-locate-settings">
+                <label class="ann-locate-field"><span>{{ text('提示词', 'Prompt') }}</span><input v-model="locateText" type="text" placeholder="hex nut" /></label>
+                <div class="ann-locate-field">
+                  <span>{{ text('映射到作业类别', 'Map to job class') }}</span>
+                  <Select v-model="category" floating :aria-label="text('映射类别', 'Target class')" :options="enabledCategories.map(item => ({ value: item.id, label: item.name }))" />
+                </div>
+                <Button size="sm" :loading="assistBusy" :disabled="!locateReady || readOnly" @click="locate">
+                  {{ job.task_type === 'segmentation'
+                    ? (assistBusy ? text('分割中…', 'Segmenting…') : text('预览分割', 'Preview segmentation'))
+                    : (assistBusy ? text('定位中…', 'Locating…') : text('运行定位', 'Locate')) }}
+                </Button>
+                <p v-if="assistError" class="annotation-muted ann-locate-error" role="status">{{ assistError }}</p>
               </div>
-              <div v-if="!locateSource?.ready" class="ann-assist-locate-unavailable">
-                <small class="annotation-muted" role="status">{{ locateSourcesError || text('暂无选中的就绪文本定位应用。', 'Select a ready text localization app.') }}</small>
-                <Button size="sm" variant="ghost" @click="refreshLocateSources()">{{ text('刷新状态', 'Refresh status') }}</Button>
-              </div>
-              <label class="ann-locate-field"><span>{{ text('提示词', 'Prompt') }}</span><input v-model="locateText" type="text" placeholder="hex nut" /></label>
-              <div class="ann-locate-field">
-                <span>{{ text('映射到作业类别', 'Map to job class') }}</span>
-                <Select v-model="category" floating :aria-label="text('映射类别', 'Target class')" :options="enabledCategories.map(item => ({ value: item.id, label: item.name }))" />
-              </div>
-              <Button size="sm" :loading="assistBusy" :disabled="!locateReady || readOnly" @click="locate">
-                {{ assistBusy ? text('定位中…', 'Locating…') : candidateKind === 'locate' && previewObjects.length ? text('重新定位', 'Locate again') : text('运行定位', 'Locate') }}
-              </Button>
-              <p v-if="assistError" class="annotation-muted ann-locate-error" role="status">{{ assistError }}</p>
             </template>
           </AnnotationAssistPanel>
         </template>

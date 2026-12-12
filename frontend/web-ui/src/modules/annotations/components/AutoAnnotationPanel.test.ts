@@ -299,7 +299,7 @@ it('shows built-in workflow presets, supports 1-click import, and launches workf
   expect(baseApi.importWorkflowPreset).toHaveBeenCalledWith('p1', 'sam3-text-segment')
 
   await pickSelectOption('本地 Workflow 应用', '未启动分割应用')
-  expect(panel.text()).toContain('当前应用未处于运行中状态')
+  expect(panel.get('.ann-auto-source__status').text()).toContain('未启动')
 
   await pickSelectOption('本地 Workflow 应用', 'SAM3 文本分割')
   expect(panel.find('ul[aria-label="Workflow 类别映射"]').exists()).toBe(true)

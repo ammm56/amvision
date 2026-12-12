@@ -69,7 +69,7 @@ ANNOTATION_WORKFLOW_PRESETS: tuple[AnnotationWorkflowPresetSpec, ...] = (
     AnnotationWorkflowPresetSpec(
         preset_id="locateanything-text-locate",
         name="LocateAnything 文本提示目标定位",
-        description="单图/批量自动标注预设：基于零样本文本定位输出候选边界框。",
+        description="按文本定位输出候选框。CUDA 默认使用全 NF4，可在应用节点中调整设备和精度。",
         mode="auto",
         task_types=("detection",),
         template_file="annotation_locateanything_text_locate.template.json",
@@ -78,20 +78,11 @@ ANNOTATION_WORKFLOW_PRESETS: tuple[AnnotationWorkflowPresetSpec, ...] = (
     AnnotationWorkflowPresetSpec(
         preset_id="locateanything-sam3-pipeline",
         name="LocateAnything + SAM3 定位分割串联",
-        description="LocateAnything 优先用 NF4 定位，SAM3 按空闲显存选择设备并每批最多解码 8 个提示框。",
+        description="默认在 CUDA 0 上使用 LocateAnything 全 NF4 和 SAM3 FP16。SAM3 每批最多解码 8 个提示框。",
         mode="auto",
         task_types=("detection", "segmentation"),
         template_file="annotation_locateanything_sam3_pipeline.template.json",
         application_file="annotation_locateanything_sam3_pipeline.application.json",
-    ),
-    AnnotationWorkflowPresetSpec(
-        preset_id="sam3-video-propagate",
-        name="SAM3 视频关键帧跨帧传播",
-        description="视频抽帧序列专用交互预设：基于关键帧已标目标自动向前后连续帧传播标注。",
-        mode="interactive",
-        task_types=("detection", "segmentation"),
-        template_file="annotation_sam3_video_propagate.template.json",
-        application_file="annotation_sam3_video_propagate.application.json",
     ),
 )
 

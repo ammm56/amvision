@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 
 from backend.service.api.error_handlers import register_exception_handlers
 from backend.service.api.rest.v1.routes.annotations import router as annotations_router
+from backend.service.api.rest.v1.routes import auto_annotations as auto_annotation_routes
 from backend.service.api.rest.v1.routes.auto_annotations import (
     router as auto_annotations_router,
 )
@@ -259,7 +260,7 @@ def _seed_runtimes(factory, propagation_key: str, interactive_key: str) -> None:
         unit.close()
 
 
-def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path):
+def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path, monkeypatch):
     """验证 propagation-sources 过滤、forward/backward 跨帧传播持久化及严格前置校验。"""
     factory, storage, queue = create_test_runtime(
         tmp_path, database_name="video-prop-6d.db"
@@ -379,7 +380,15 @@ def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path):
         QueueOutboxDispatcher(session_factory=factory, queue_backend=queue).dispatch_once()
         assert worker.run_once()
 
-        # 1. propagation-sources 只保留含 frame-window.v1 + prompt-regions.v1 + tracks.v1 的应用
+        # 停用时即使项目有运行中的传播实例，也不对标注页提供来源。
+        disabled_sources = client.get(
+            f"/api/v1/annotations/jobs/{job_id}/propagation-sources", headers=headers
+        )
+        assert disabled_sources.status_code == 200
+        assert disabled_sources.json() == {"items": []}
+        monkeypatch.setattr(auto_annotation_routes, "ANNOTATION_VIDEO_PROPAGATION_ENABLED", True)
+
+        # 保留对停用前传播链路的回归验证。
         src_res = client.get(
             f"/api/v1/annotations/jobs/{job_id}/propagation-sources", headers=headers
         )
@@ -472,22 +481,29 @@ def test_stage6d_propagation_sources_and_keyframe_mask_propagation(tmp_path):
         assert len(stub_runtime.calls) == 0
 
         # 4. 正向传播：frame_002 -> frame_003, frame_004（直接写回目标帧并记录可撤销批次）
-        fwd_res = client.post(
-            f"/api/v1/annotations/jobs/{job_id}/samples/{f2['id']}/propagate",
-            headers=headers,
-            json={
-                "request_id": "prop-fwd-1",
-                "workflow_runtime_id": "wf-rt-prop",
-                "expected_source_revision": ready_src["revision"],
-                "expected_worker_epoch": ready_src["worker_epoch"],
-                "expected_rules_revision": 1,
-                "frame_input": "frames",
-                "prompt_input": "prompts",
-                "output_binding": "tracks",
-                "direction": "forward",
-                "window_size": 3,
-            },
-        )
+        fwd_path = f"/api/v1/annotations/jobs/{job_id}/samples/{f2['id']}/propagate"
+        fwd_request = {
+            "request_id": "prop-fwd-1",
+            "workflow_runtime_id": "wf-rt-prop",
+            "expected_source_revision": ready_src["revision"],
+            "expected_worker_epoch": ready_src["worker_epoch"],
+            "expected_rules_revision": 1,
+            "frame_input": "frames",
+            "prompt_input": "prompts",
+            "output_binding": "tracks",
+            "direction": "forward",
+            "window_size": 3,
+        }
+        with monkeypatch.context() as paused:
+            paused.setattr(auto_annotation_routes, "ANNOTATION_VIDEO_PROPAGATION_ENABLED", False)
+            disabled = client.post(fwd_path, headers=headers, json=fwd_request)
+            assert disabled.status_code == 409
+            assert disabled.json()["error"]["code"] == "annotation_video_propagation_disabled"
+            assert not stub_runtime.calls
+            unchanged = client.get(f"/api/v1/annotations/jobs/{job_id}/samples/{f3['id']}", headers=headers).json()
+            assert unchanged["revision"] == f3["revision"]
+
+        fwd_res = client.post(fwd_path, headers=headers, json=fwd_request)
         assert fwd_res.status_code == 200, fwd_res.text
         fwd_body = fwd_res.json()
         assert fwd_body["direction"] == "forward"

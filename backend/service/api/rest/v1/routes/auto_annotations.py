@@ -37,10 +37,12 @@ from backend.service.application.auto_annotations import (
     AutoAnnotationService,
     required_source_scope,
 )
-from backend.service.application.errors import PermissionDeniedError
+from backend.service.application.errors import PermissionDeniedError, ServiceError
 from backend.service.application.project_mutation import ProjectMutationAdmissionService
 
 router = APIRouter(prefix="/annotations/jobs/{job_id}", tags=["annotations"])
+# 恢复前需能确认源视频和帧顺序，并保护已有标注和新修订。
+ANNOTATION_VIDEO_PROPAGATION_ENABLED = False
 Runner = Annotated[AuthenticatedPrincipal, Depends(require_scopes(*RUN_SCOPES))]
 SourceReader = Annotated[
     AuthenticatedPrincipal, Depends(require_scopes("annotations:read", "models:read"))
@@ -325,6 +327,8 @@ def propagation_sources(
 ):
     """发现本项目支持关键帧跨帧传播（tracks.v1）的本地 Workflow 应用。"""
     job = checked_job(factory, principal, job_id)
+    if not ANNOTATION_VIDEO_PROPAGATION_ENABLED:
+        return {"items": []}
     return {
         "items": AnnotationVideoPropagationService(factory, storage).propagation_sources(
             job, offset=offset, limit=limit
@@ -344,6 +348,12 @@ def propagate_keyframe(
 ):
     """基于当前关键帧已标注目标，向邻近连续帧传播并直接写入目标帧。"""
     job = checked_job(factory, principal, job_id)
+    if not ANNOTATION_VIDEO_PROPAGATION_ENABLED:
+        raise ServiceError(
+            "标注作业中的视频跨帧传播已停用",
+            code="annotation_video_propagation_disabled",
+            status_code=409,
+        )
     runtime_service = getattr(request.app.state, "workflow_runtime_service", None)
     if runtime_service is None:
         runtime_service = build_workflow_runtime_service(request)

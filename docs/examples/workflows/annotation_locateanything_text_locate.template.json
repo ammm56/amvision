@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.workflow-graph-template.v1",
   "template_id": "annotation-locateanything-text-locate-template",
-  "template_version": "1.0.0",
+  "template_version": "1.1.0",
   "display_name": "LocateAnything Text-Prompt Locate (Annotation)",
   "description": "面向标注自动检测的 LocateAnything 文本定位流程模板：将 [0, 1000] 归一化坐标还原为原图像素框并保留可空分数 score=null。",
   "nodes": [
@@ -28,7 +28,8 @@
       "parameters": {
         "model_asset_id": "locateanything/default",
         "device": "auto",
-        "precision": "auto",
+        "precision": "auto-nf4",
+        "quantize_vision": "always",
         "decode_mode": "hybrid"
       }
     },

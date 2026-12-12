@@ -19,7 +19,7 @@ from backend.service.application.annotations_rle import uncompress_rle
 from backend.service.application.auto_annotation_workflows import (
     AutoAnnotationWorkflows,
     _guess_media_type,
-    _materialize_workflow_outputs,
+    materialize_annotation_workflow_result,
     _normalize_polygons,
     _polygon_bounds,
     encode_workflow_text_input_binding,
@@ -78,11 +78,10 @@ class AnnotationAssistService:
         self, unit: SqlAlchemyUnitOfWork, runtime
     ) -> dict[str, object] | None:
         """抽取同时具备图像、prompt-regions.v1 与输出结果绑定的交互式 Workflow 应用摘要。"""
+        revision_id = runtime.active_revision_id or runtime.desired_revision_id
         revision = (
-            unit.workflow_runtime.get_workflow_runtime_revision(
-                runtime.active_revision_id
-            )
-            if runtime.active_revision_id
+            unit.workflow_runtime.get_workflow_runtime_revision(revision_id)
+            if revision_id
             else None
         )
         version = (
@@ -157,6 +156,7 @@ class AnnotationAssistService:
         ready = (
             runtime.desired_state == "running"
             and runtime.observed_state == "running"
+            and bool(runtime.active_revision_id)
             and version is not None
             and bool(worker_epoch)
         )
@@ -390,8 +390,8 @@ class AnnotationAssistService:
         )
         elapsed_ms = round((perf_counter() - started) * 1000)
 
-        outputs = _materialize_workflow_outputs(
-            invoke_result.raw_outputs,
+        outputs = materialize_annotation_workflow_result(
+            invoke_result,
             expected_size=(width, height),
             dataset_storage=self.storage,
         )

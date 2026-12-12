@@ -327,7 +327,7 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
     )
 
     with TestClient(app) as client:
-        # 1. 内置 5 个 SAM3 / LocateAnything 预设查询与幂等一键导入
+        # 查询当前提供的 SAM3 / LocateAnything 预设，并验证幂等导入。
         presets = client.get(
             "/api/v1/annotations/workflow-presets",
             params={"project_id": "project-1"},
@@ -335,7 +335,8 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
         )
         assert presets.status_code == 200, presets.text
         preset_items = presets.json()["items"]
-        assert len(preset_items) == 5
+        assert len(preset_items) == 4
+        assert all(p["preset_id"] != "sam3-video-propagate" for p in preset_items)
         assert any(p["preset_id"] == "sam3-text-segment" for p in preset_items)
         locate_preset = next(p for p in preset_items if p["preset_id"] == "locateanything-text-locate")
         assert locate_preset["task_types"] == ["detection"]
@@ -786,7 +787,7 @@ def test_migration_e9b4d1c2a701_wipes_legacy_data_and_replaces_review(tmp_path):
 
 
 def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
-    """验证同步/异步/导入部署全量可见可用，且全部 5 个内置预设导入即自动发布 v1。"""
+    """验证同步/异步/导入部署全量可见可用，且现用内置预设导入即发布 v1。"""
     from backend.service.application.auto_annotation_workflows import (
         WorkflowAutoAnnotationGatewayDispatcher,
     )
@@ -1010,13 +1011,13 @@ def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
     try:
         annotation_gateway.start()
         with TestClient(app) as client:
-            # 1. 全部 5 个内置预设导入后均自动发布默认 v1 版本
+            # 当前提供的内置预设导入后自动发布默认 v1。
             presets = client.get(
                 "/api/v1/annotations/workflow-presets",
                 params={"project_id": "project-1"},
                 headers=headers,
             ).json()["items"]
-            assert len(presets) == 5
+            assert len(presets) == 4
             for spec in presets:
                 imp = client.post(
                     f"/api/v1/annotations/workflow-presets/{spec['preset_id']}/import",

@@ -25,8 +25,8 @@ from backend.service.application.auto_annotation_deployments import (
 from backend.service.application.auto_annotation_workflows import (
     AutoAnnotationWorkflows,
     _guess_media_type,
-    _materialize_workflow_outputs,
     encode_workflow_text_input_binding,
+    materialize_annotation_workflow_result,
     normalize_workflow_candidates,
 )
 from backend.service.application.errors import (
@@ -234,17 +234,7 @@ class AutoAnnotationService:
                 raise ResourceConflictError(
                     "Workflow 应用版本或运行配置已变化，请重新选择"
                 )
-            if image_input not in {item["binding_id"] for item in source["image_inputs"]}:
-                raise InvalidRequestError(
-                    "所选图像输入不在当前 Workflow 应用公开接口中"
-                )
-            if output_binding not in {item["binding_id"] for item in source["outputs"]}:
-                raise InvalidRequestError(
-                    "所选输出结果不在当前 Workflow 应用公开接口中"
-                )
-            declared_text = {item["binding_id"] for item in source["text_inputs"]}
-            if not set(text_inputs) <= declared_text:
-                raise InvalidRequestError("包含未声明的 Workflow 文本或提示输入")
+            self.workflows.validate_bindings(source, image_input, output_binding, text_inputs)
             if (
                 any(
                     category is not None and category not in categories
@@ -466,8 +456,8 @@ class AutoAnnotationService:
                 created_by=actor,
                 execution_acquisition_mode="reject",
             )
-            outputs = _materialize_workflow_outputs(
-                invoke_result.raw_outputs,
+            outputs = materialize_annotation_workflow_result(
+                invoke_result,
                 expected_size=(int(sample["width"]), int(sample["height"])),
                 dataset_storage=self.storage,
             )
@@ -629,7 +619,7 @@ class AutoAnnotationService:
         ):
             raise PermissionDeniedError("缺少重试该自动标注来源所需的权限")
         if source_kind == "workflow-app":
-            self.workflows.verify(job, config["source"])
+            self.workflows.verify(job, config["source"], config=config)
         else:
             self.deployments.verify(job, config["source"])
 

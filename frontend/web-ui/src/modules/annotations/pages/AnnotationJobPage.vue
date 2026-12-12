@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   FileSearch,
   Images,
-  Layers,
   LayoutGrid,
   List,
   Pencil,
@@ -42,7 +41,6 @@ import AnnotationQualityDrawer from '../components/AnnotationQualityDrawer.vue'
 import AnnotationRulesPanel from '../components/AnnotationRulesPanel.vue'
 import AnnotationVersionsPanel from '../components/AnnotationVersionsPanel.vue'
 import AppendSamplesDrawer from '../components/AppendSamplesDrawer.vue'
-import ConvertToSemanticDialog from '../components/ConvertToSemanticDialog.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import '../annotations.css'
 import '@/shared/styles/image-card-selection.css'
@@ -99,7 +97,6 @@ const rulesDrawerOpen = ref(false)
 const appendOpen = ref(false)
 const saveDialogOpen = ref(false)
 const qualityOpen = ref(false)
-const convertSemanticOpen = ref(false)
 const description = ref('')
 const restoreTarget = ref<api.AnnotationVersion | null>(null)
 const versionsRefresh = ref(0)
@@ -259,7 +256,6 @@ watch([jobId, () => session.currentUser?.principal_id], ([id]) => {
   appendOpen.value = false
   saveDialogOpen.value = false
   qualityOpen.value = false
-  convertSemanticOpen.value = false
   restoreTarget.value = null
   renameOpen.value = false
   deleteOpen.value = false
@@ -406,11 +402,6 @@ const headerMenuItems = computed(() => [
   ...(job.value?.state === 'available'
     ? [{ id: 'quality', label: text('质量预检', 'Quality check'), icon: ShieldCheck }]
     : []),
-  ...(writable.value &&
-  job.value?.state === 'available' &&
-  job.value.task_type === 'segmentation'
-    ? [{ id: 'convert-semantic', label: text('转为语义分割', 'Convert to semantic segmentation'), icon: Layers }]
-    : []),
   ...(manageable.value && job.value
     ? [
         { id: 'rename', label: text('重命名', 'Rename'), icon: Pencil },
@@ -421,21 +412,11 @@ const headerMenuItems = computed(() => [
 
 function handleHeaderMenu(action: string) {
   if (action === 'quality') qualityOpen.value = true
-  if (action === 'convert-semantic') convertSemanticOpen.value = true
   if (action === 'rename' && job.value) {
     renameInput.value = job.value.name
     renameOpen.value = true
   }
   if (action === 'delete') deleteOpen.value = true
-}
-
-function handleSemanticCreated(result: { job_id: string; task_id: string }) {
-  convertSemanticOpen.value = false
-  feedback.success(text('已创建语义分割转换任务', 'Semantic conversion queued'))
-  void router.push({
-    path: `/annotations/${encodeURIComponent(result.job_id)}`,
-    query: { task: result.task_id },
-  })
 }
 
 async function confirmSaveVersion() {
@@ -1031,12 +1012,6 @@ async function cancel() {
       @close="qualityOpen = false"
     />
 
-    <ConvertToSemanticDialog
-      v-if="convertSemanticOpen && job"
-      :job="job"
-      @close="convertSemanticOpen = false"
-      @created="handleSemanticCreated"
-    />
   </section>
 </template>
 

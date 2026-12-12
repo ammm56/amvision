@@ -196,6 +196,22 @@ describe('AnnotationAssistPanel', () => {
     expect(wrapper.emitted('cancelPreview')).toEqual([[]])
     await wrapper.setProps({ previewObjects: [] })
     expect(wrapper.find('.ann-assist-preview-card').exists()).toBe(false)
+
+    const pipeline = { ...preset, mode: 'auto', preset_id: 'locateanything-sam3-pipeline', name: 'LocateAnything + SAM3 定位分割串联' }
+    await wrapper.setProps({
+      job,
+      interactivePresets: [preset, pipeline],
+      previewObjects: [{
+        id: 'mask', category_id: 0, bbox: [2, 2, 20, 20],
+        polygons: [[2, 2, 22, 2, 22, 22]], holes: [[5, 5, 7, 5, 7, 7]],
+        rle: null, keypoints: [], rotation: 0,
+      }],
+    })
+    expect(wrapper.text()).toContain('文本定位与分割')
+    expect(wrapper.text()).toContain(pipeline.name)
+    expect(wrapper.text()).toContain('候选轮廓 1')
+    expect(wrapper.text()).toContain('外轮廓 1 · 孔洞 1')
+    expect(wrapper.text()).not.toContain('候选框')
   })
 
   it('triggers direct video propagation and renders applied frame stats without review redirect', async () => {

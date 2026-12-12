@@ -1,11 +1,11 @@
 {
   "format_id": "amvision.flow-application.v1",
-  "application_id": "annotation-locateanything-sam3-pipeline-v3-app",
-  "display_name": "LocateAnything + SAM3 定位分割 · NF4 显存预算",
-  "description": "LocateAnything 优先使用 NF4，SAM3 按空闲显存选择设备并分批处理提示框。输出候选框和掩膜轮廓 regions.v1。",
+  "application_id": "annotation-locateanything-sam3-pipeline-v4-app",
+  "display_name": "LocateAnything + SAM3 定位分割 · 全 NF4 / FP16",
+  "description": "默认在 CUDA 0 上使用 LocateAnything 全 NF4 定位和 SAM3 FP16 分割，输出候选框和掩膜轮廓 regions.v1。",
   "template_ref": {
     "template_id": "annotation-locateanything-sam3-pipeline-template",
-    "template_version": "1.2.0",
+    "template_version": "1.3.0",
     "source_kind": "json-file",
     "source_uri": "docs/examples/workflows/annotation_locateanything_sam3_pipeline.template.json",
     "metadata": {}

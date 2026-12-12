@@ -24,6 +24,8 @@ import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
+import AnnotationHelp from './AnnotationHelp.vue'
+import { useProjectStore } from '@/app/stores/project.store'
 import type { AnnotationJob, AnnotationObject, AnnotationSample, WorkflowPreset } from '../services/annotation.service'
 import type {
   AssistWorkflowSource,
@@ -32,10 +34,7 @@ import type {
   PropagationWorkflowSource,
   VideoPropagateResponse,
 } from '../services/auto-annotation.service'
-import {
-  formatWorkflowModelSessionBadge,
-  isCpuWorkflowSession,
-} from '../services/auto-annotation.service'
+import { formatWorkflowModelSessionBadge } from '../services/auto-annotation.service'
 import { useAnnotationText } from '../composables/useAnnotationText'
 
 const props = defineProps<{
@@ -75,6 +74,7 @@ const emit = defineEmits<{
   quickPredict: [deploymentInstanceId: string]
   refreshQuickSources: []
   refreshAssistSources: []
+  refreshLocateSources: []
   startAssist: [mode: 'point' | 'box']
   stopAssist: []
   setPromptMode: [mode: 'point' | 'box']
@@ -88,14 +88,19 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const projects = useProjectStore()
 const { text } = useAnnotationText()
 
 type AssistMethod = 'sam' | 'locate' | 'quick' | 'propagate'
 const method = ref<AssistMethod | null>(null)
 const heading = ref<HTMLElement>()
+const segmentFromText = computed(() => props.job.task_type === 'segmentation')
 const methods = computed(() => [
   ...(props.interactiveSupported ? [{ id: 'sam' as const, title: text('点选 / 框选', 'Point / box'), description: 'SAM3', icon: Crosshair, ready: props.assistSources.some(source => source.ready) }] : []),
-  ...(props.locateSupported ? [{ id: 'locate' as const, title: text('文本定位', 'Text localization'), description: 'LocateAnything', icon: TextSearch, ready: props.locateReady }] : []),
+  ...(props.locateSupported ? [{ id: 'locate' as const,
+    title: segmentFromText.value ? text('文本定位与分割', 'Text localization and segmentation') : text('文本定位', 'Text localization'),
+    description: segmentFromText.value ? 'LocateAnything + SAM3' : 'LocateAnything',
+    icon: TextSearch, ready: props.locateReady }] : []),
   ...(props.canRunAutoLabel ? [{ id: 'quick' as const, title: text('整图预测', 'Whole-image prediction'), description: selectedQuickSource.value?.name || text('项目模型部署', 'Project deployment'), icon: Cpu, ready: allQuickSources.value.some(source => source.ready) }] : []),
   ...(props.interactiveSupported && safePropagationSources.value.length ? [{ id: 'propagate' as const, title: text('视频跨帧传播', 'Video propagation'), description: 'SAM3', icon: Film, ready: safePropagationSources.value.some(source => source.ready) }] : []),
 ])
@@ -154,6 +159,10 @@ const assistPresetItems = computed(() =>
     preset => preset.mode === 'interactive' && !preset.preset_id.includes('propagate'),
   ),
 )
+const textPresetId = computed(() => segmentFromText.value ? 'locateanything-sam3-pipeline' : 'locateanything-text-locate')
+const workflowPresetItems = computed(() => method.value === 'locate'
+  ? (props.interactivePresets ?? []).filter(preset => preset.preset_id === textPresetId.value)
+  : assistPresetItems.value)
 const propagationPresetItems = computed(() =>
   (props.interactivePresets ?? []).filter(preset => preset.preset_id.includes('propagate')),
 )
@@ -163,6 +172,7 @@ const propagationWindowSize = ref(8)
 const seedObjectCount = computed(() => props.draftObjectCount ?? props.sample.draft.objects.length)
 const hasCandidates = computed(() => props.previewObjects.length > 0 &&
   (method.value === 'sam' || method.value === 'locate') && (!props.candidateKind || method.value === props.candidateKind))
+const hasBoxPreview = computed(() => method.value === 'locate' && !segmentFromText.value)
 const positiveCount = computed(() => props.assistPoints.filter(point => point.label === 'positive').length)
 const negativeCount = computed(() => props.assistPoints.length - positiveCount.value)
 
@@ -195,10 +205,12 @@ function formatScore(score: number | null | undefined) {
 }
 
 function goDeployments() {
+  if (projects.selectedProjectId !== props.job.project_id) projects.selectProject(props.job.project_id)
   void router.push('/deployments')
 }
 
 function goApplications(applicationId?: string) {
+  if (projects.selectedProjectId !== props.job.project_id) projects.selectProject(props.job.project_id)
   if (applicationId) {
     void router.push(`/workflows/apps/${encodeURIComponent(applicationId)}`)
     return
@@ -226,9 +238,6 @@ function goApplications(applicationId?: string) {
       <Button size="sm" variant="ghost" icon-only :aria-label="text('返回辅助方式', 'Back to assist methods')" @click="selectMethod(null)"><ArrowLeft :size="15" /></Button>
       <h3 ref="heading" class="ann-assist-heading" tabindex="-1">{{ methods.find(item => item.id === method)?.title }}</h3>
     </div>
-    <section v-if="method === 'locate' && locateSupported && !readOnly" class="ann-panel-block ann-assist-locate">
-      <slot name="locate" />
-    </section>
     <!-- 区块 1：本项目已部署模型单图一键预测 -->
     <section v-if="method === 'quick' && canRunAutoLabel && !readOnly" class="ann-panel-block">
       <div class="ann-assist-head">
@@ -322,32 +331,31 @@ function goApplications(applicationId?: string) {
       </div>
     </section>
 
-    <!-- 区块 2：本地 Workflow 点/框交互辅助 -->
-    <section v-if="method === 'sam' && interactiveSupported && !readOnly" class="ann-panel-block ann-assist-interactive">
+    <section v-if="!readOnly && ((method === 'sam' && interactiveSupported) || (method === 'locate' && locateSupported))"
+      class="ann-panel-block ann-assist-interactive ann-assist-workflow" :class="{ 'ann-assist-locate': method === 'locate' }">
       <div class="ann-assist-head">
         <div class="ann-assist-head__title">
-          <Crosshair :size="13" class="ann-head-icon" />
+          <component :is="method === 'locate' ? TextSearch : Crosshair" :size="13" class="ann-head-icon" />
           <strong class="ann-ellipsis">{{ text('运行实例', 'Runtime') }}</strong>
-          <span
-            class="ann-help-icon"
-            :title="
-              text(
-                '通过本地 Workflow 节点应用（如 SAM3）执行实时点选或框选分割。支持先一键导入预设（自动发布 v1），再前往应用页启动后使用。',
-                'Interactive point/box segmentation via local Workflow apps (e.g. SAM3). Import preset (auto-publishes v1) and start in Apps.',
+          <AnnotationHelp
+            in-panel
+            :label="text('运行实例说明', 'Runtime instance help')"
+            :content="method === 'locate'
+              ? text('在应用页启动实例后刷新。选择实例、输入提示词并映射类别，即可预览当前图片的结果。', 'Start the instance in Workflow Apps and refresh. Select the instance, enter a prompt, and map the class to preview results for this image.')
+              : text(
+                '在应用页启动实例后刷新。没有实例时，可先导入 SAM3 预设，再启动实例进行点选或框选。',
+                'Start the instance in Workflow Apps and refresh. If needed, import the SAM3 preset first, then start an instance for point or box prompts.',
               )
             "
-          >
-            <Info :size="13" />
-          </span>
+          />
         </div>
         <div class="ann-assist-head__actions">
           <Button
             icon-only
             size="sm"
             variant="ghost"
-            :title="text('刷新交互式辅助应用状态', 'Refresh interactive assist apps')"
             :aria-label="text('刷新交互式辅助应用', 'Refresh assist apps')"
-            @click="emit('refreshAssistSources')"
+            @click="method === 'locate' ? emit('refreshLocateSources') : emit('refreshAssistSources')"
           >
             <RefreshCw :size="13" />
           </Button>
@@ -364,10 +372,10 @@ function goApplications(applicationId?: string) {
         </div>
       </div>
 
-      <details v-if="assistPresetItems.length" class="ann-assist-presets" :open="!selectedAssistSource?.ready">
-        <summary>{{ text('SAM3 预设', 'SAM3 presets') }}</summary>
+      <details v-if="workflowPresetItems.length" class="ann-assist-presets" :open="method === 'locate' ? !locateReady : !selectedAssistSource?.ready">
+        <summary>{{ method === 'locate' ? text('工作流预设', 'Workflow presets') : text('SAM3 预设', 'SAM3 presets') }}</summary>
         <div class="ann-preset-inline-list">
-        <div v-for="preset in assistPresetItems" :key="preset.preset_id" class="ann-preset-compact-row">
+        <div v-for="preset in workflowPresetItems" :key="preset.preset_id" class="ann-preset-compact-row">
           <span class="ann-ellipsis" :title="`${preset.name}：${preset.description}`">{{ preset.name }}</span>
           <Button
             v-if="!preset.imported || !preset.published"
@@ -411,19 +419,9 @@ function goApplications(applicationId?: string) {
         </div>
       </details>
 
-      <div v-if="!assistSources.length" class="ann-empty-inline">
-        <span class="annotation-muted">{{ text('暂无运行中应用', 'No running assist app') }}</span>
-        <span
-          class="ann-help-icon"
-          :title="
-            text(
-              '可点击上方预设右侧图标导入（自动发布 v1）并前往应用页启动，启动完成后点击右上角刷新图标。',
-              'Click the preset icon above to import (auto-publishes v1), start it in Workflow Apps, then click refresh.',
-            )
-          "
-        >
-          <Info :size="13" />
-        </span>
+      <slot v-if="method === 'locate'" name="locate" />
+      <div v-else-if="!assistSources.length" class="ann-empty-inline">
+        <span class="annotation-muted">{{ text('暂无兼容的点框交互实例', 'No compatible point/box assist instances') }}</span>
       </div>
 
       <template v-else>
@@ -450,7 +448,7 @@ function goApplications(applicationId?: string) {
           <StatusBadge
             v-for="sess in selectedAssistSource.model_sessions ?? []"
             :key="`${sess.loader_node_id}:${sess.model_asset_id}`"
-            :tone="isCpuWorkflowSession(sess) ? 'warning' : 'info'"
+            tone="neutral"
             :label="formatWorkflowModelSessionBadge(sess)"
           />
           <span class="annotation-muted ann-ellipsis">
@@ -697,7 +695,7 @@ function goApplications(applicationId?: string) {
           <StatusBadge
             v-for="sess in selectedPropagationSource.model_sessions ?? []"
             :key="`${sess.loader_node_id}:${sess.model_asset_id}`"
-            :tone="isCpuWorkflowSession(sess) ? 'warning' : 'info'"
+            tone="neutral"
             :label="formatWorkflowModelSessionBadge(sess)"
           />
           <span class="annotation-muted ann-ellipsis">
@@ -790,12 +788,12 @@ function goApplications(applicationId?: string) {
     </section>
     <section v-if="hasCandidates && !readOnly" class="ann-assist-preview-card">
       <div class="ann-assist-head" aria-live="polite">
-        <strong>{{ method === 'locate' ? text('候选框', 'Candidate boxes') : text('候选轮廓', 'Candidate contours') }} {{ previewObjects.length }}</strong>
+        <strong>{{ hasBoxPreview ? text('候选框', 'Candidate boxes') : text('候选轮廓', 'Candidate contours') }} {{ previewObjects.length }}</strong>
         <small class="annotation-muted">{{ text('待采纳', 'Pending') }}</small>
       </div>
       <div v-for="(object, index) in previewObjects" :key="object.id" class="ann-assist-candidate">
         <strong>{{ categoryName(object) }}</strong>
-        <small v-if="method === 'locate' && object.bbox">{{ Math.round(object.bbox[2]) }} × {{ Math.round(object.bbox[3]) }} px</small>
+        <small v-if="hasBoxPreview && object.bbox">{{ Math.round(object.bbox[2]) }} × {{ Math.round(object.bbox[3]) }} px</small>
         <small v-else-if="object.polygons.length">{{ text('外轮廓', 'Contours') }} {{ object.polygons.length }} · {{ text('孔洞', 'Holes') }} {{ object.holes?.length ?? 0 }}</small>
         <small v-if="method === 'sam' || previewScores[index] != null" class="annotation-muted">{{ formatScore(previewScores[index]) }}</small>
       </div>
@@ -857,7 +855,8 @@ function goApplications(applicationId?: string) {
 .ann-assist-candidate strong { color: var(--am-text-strong); }
 .ann-assist-locate :deep(.ann-locate-field) { display: grid; gap: 4px; min-width: 0; }
 .ann-assist-locate :deep(.ann-locate-field > span) { font-size: 12px; color: var(--am-text-muted); }
-.ann-assist-locate :deep(.ann-assist-locate-unavailable) { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
+.ann-assist-locate :deep(.ann-locate-settings) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ann-assist-locate :deep(.ann-locate-settings > .ui-button) { justify-self: start; }
 .ann-assist-locate :deep(input) {
   min-width: 0;
   width: 100%;
@@ -873,6 +872,12 @@ function goApplications(applicationId?: string) {
   border-top: 1px solid var(--am-border);
   padding-top: 12px;
 }
+.ann-assist-workflow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.ann-assist-workflow > .ann-assist-head { position: relative; }
 .ann-assist-head {
   display: flex;
   flex-wrap: nowrap;

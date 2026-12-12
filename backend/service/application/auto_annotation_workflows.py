@@ -36,6 +36,7 @@ from backend.service.application.workflows.execution_cleanup import (
 )
 from backend.service.application.workflows.runtime.invokes import (
     WorkflowRuntimeInvokeRequest,
+    WorkflowRuntimeSyncInvokeResult,
 )
 from backend.service.domain.annotations import validate_draft
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
@@ -49,6 +50,12 @@ _LOGGER = logging.getLogger(__name__)
 _TEXT_PROMPT_SPLIT_PATTERN = re.compile(r"</c>|[,;\r\n]+")
 _TEXT_LOCALIZATION_NODE_TYPE = "custom.locateanything.text-locate"
 _TEXT_LOCALIZATION_INPUT_TYPES = {"text.v1", "text-prompts.v1"}
+_BATCH_TEXT_INPUT_TYPES = _TEXT_LOCALIZATION_INPUT_TYPES | {"value.v1"}
+_BATCH_OUTPUT_TYPES = {
+    "classification": {"categories.v1"},
+    "detection": {"detections.v1", "regions.v1", "segments.v1"},
+    "segmentation": {"regions.v1", "segments.v1"},
+}
 
 
 def encode_workflow_text_input_binding(
@@ -163,6 +170,25 @@ def _materialize_workflow_outputs(
             next_payload["items"] = next_items
         materialized[binding_id] = next_payload
     return materialized
+
+
+def materialize_annotation_workflow_result(
+    result: WorkflowRuntimeSyncInvokeResult,
+    *,
+    expected_size: tuple[int, int],
+    dataset_storage: LocalDatasetStorage,
+) -> dict[str, object]:
+    """先返回运行失败原因，再解析成功调用的标注输出。"""
+    run = result.workflow_run
+    if run.state != "succeeded":
+        raise ServiceError(
+            run.error_message or "Workflow 应用执行失败",
+            code="annotation_workflow_execution_failed",
+            status_code=502,
+        )
+    return _materialize_workflow_outputs(
+        result.raw_outputs, expected_size=expected_size, dataset_storage=dataset_storage
+    )
 
 
 class WorkflowAutoAnnotationExecutor(Protocol):
@@ -369,8 +395,8 @@ class WorkflowAutoAnnotationGatewayDispatcher:
             created_by=created_by,
             execution_acquisition_mode="reject",
         )
-        return _materialize_workflow_outputs(
-            invoke_result.raw_outputs,
+        return materialize_annotation_workflow_result(
+            invoke_result,
             expected_size=(image_width, image_height),
             dataset_storage=self.dataset_storage,
         )
@@ -529,11 +555,12 @@ class AutoAnnotationWorkflows:
             raise InvalidRequestError("无法读取 Workflow 应用接口说明") from exc
 
     def _summarize(
-        self, unit: SqlAlchemyUnitOfWork, runtime, *, text_localization: bool = False
+        self, unit: SqlAlchemyUnitOfWork, runtime, *, task_type: str, text_localization: bool = False
     ) -> dict[str, object] | None:
+        revision_id = runtime.active_revision_id or runtime.desired_revision_id
         revision = (
-            unit.workflow_runtime.get_workflow_runtime_revision(runtime.active_revision_id)
-            if runtime.active_revision_id
+            unit.workflow_runtime.get_workflow_runtime_revision(revision_id)
+            if revision_id
             else None
         )
         version = (
@@ -541,9 +568,9 @@ class AutoAnnotationWorkflows:
             if revision is not None
             else None
         )
-        contract: dict[str, object] = {}
-        if version is not None and version.contract_snapshot_object_key:
-            contract = self._load_contract(version.contract_snapshot_object_key)
+        if version is None or not version.contract_snapshot_object_key:
+            return None
+        contract = self._load_contract(version.contract_snapshot_object_key)
         raw_inputs = contract.get("inputs") if isinstance(contract.get("inputs"), list) else []
         raw_outputs = contract.get("outputs") if isinstance(contract.get("outputs"), list) else []
 
@@ -579,8 +606,6 @@ class AutoAnnotationWorkflows:
         ]
 
         if text_localization:
-            if version is None:
-                return None
             prompts = [
                 item for item in text_inputs
                 if item["payload_type_id"] in _TEXT_LOCALIZATION_INPUT_TYPES
@@ -589,20 +614,38 @@ class AutoAnnotationWorkflows:
                 item["required"] and item not in prompts for item in text_inputs
             ):
                 return None
-            output_id = self._text_localization_output(
-                version.template_snapshot_object_key, raw_outputs
+            output_id = self._text_assist_output(
+                version.template_snapshot_object_key, raw_outputs, task_type
             )
             if output_id is None:
                 return None
             text_inputs = prompts
             outputs = [item for item in outputs if item["binding_id"] == output_id]
+        else:
+            required_images = [item for item in image_inputs if item["required"]]
+            if len(required_images) > 1 or any(
+                item["payload_type_id"] != "image-ref.v1" for item in required_images
+            ):
+                return None
+            image_inputs = required_images or [
+                item for item in image_inputs if item["payload_type_id"] == "image-ref.v1"
+            ]
+            if any(
+                item["payload_type_id"] == "prompt-regions.v1"
+                or (item["required"] and item["payload_type_id"] not in _BATCH_TEXT_INPUT_TYPES)
+                for item in text_inputs
+            ):
+                return None
+            text_inputs = [item for item in text_inputs if item["payload_type_id"] in _BATCH_TEXT_INPUT_TYPES]
+            output_ids = self._batch_output_ids(version.template_snapshot_object_key, raw_outputs, task_type)
+            outputs = [item for item in outputs if item["binding_id"] in output_ids]
+        if not image_inputs or not outputs:
+            return None
 
         ready = (
             runtime.desired_state == "running"
             and runtime.observed_state == "running"
-            and version is not None
-            and bool(image_inputs)
-            and bool(outputs)
+            and bool(runtime.active_revision_id)
             and (not text_localization or bool(runtime.worker_instance_id))
         )
         return {
@@ -610,8 +653,8 @@ class AutoAnnotationWorkflows:
             "workflow_runtime_id": runtime.workflow_runtime_id,
             "application_id": runtime.application_id,
             "name": runtime.display_name,
-            "workflow_app_version_id": version.workflow_app_version_id if version else None,
-            "display_version": version.display_version if version else None,
+            "workflow_app_version_id": version.workflow_app_version_id,
+            "display_version": version.display_version,
             "revision_id": runtime.active_revision_id,
             "generation": runtime.revision_generation,
             "runtime_state": runtime.observed_state,
@@ -626,32 +669,74 @@ class AutoAnnotationWorkflows:
                     "active_revision_id": runtime.active_revision_id,
                     "generation": runtime.revision_generation,
                     "snapshot_fingerprint": runtime.loaded_snapshot_fingerprint
-                    or (revision.expected_snapshot_fingerprint if revision else None),
-                    "contract_fingerprint": version.contract_fingerprint if version else None,
+                    or revision.expected_snapshot_fingerprint,
+                    "contract_fingerprint": version.contract_fingerprint,
                 }
             ),
         }
 
-    def _text_localization_output(self, template_key: str, public_outputs: list) -> str | None:
-        """识别独立文本定位图的公开输出，避免单图定位触发 SAM3 串联推理。"""
+    def _batch_output_ids(self, template_key: str, outputs: list, task_type: str) -> set[str]:
+        """筛选单图任务的结果端口，区分 LocateAnything 的定位框与分割轮廓。"""
+        allowed = _BATCH_OUTPUT_TYPES.get(task_type, set())
+        compatible = [
+            item for item in outputs
+            if isinstance(item, dict) and item.get("binding_id") and item.get("payload_type_id") in allowed
+        ]
+        box_ports: set[str] = set()
+        if task_type == "segmentation" and any(
+            item.get("payload_type_id") == "regions.v1" and item.get("template_port_id")
+            for item in compatible
+        ):
+            template = self._load_contract(template_key)
+            locate_nodes = {
+                node["node_id"] for node in template.get("nodes", [])
+                if node.get("node_type_id") == _TEXT_LOCALIZATION_NODE_TYPE
+            }
+            box_ports = {
+                port["output_id"] for port in template.get("template_outputs", [])
+                if port.get("source_node_id") in locate_nodes
+            }
+        return {str(item["binding_id"]) for item in compatible if item.get("template_port_id") not in box_ports}
+
+    def _text_assist_output(
+        self, template_key: str, public_outputs: list, task_type: str
+    ) -> str | None:
+        """按作业类型选择独立定位框或串联工作流的 SAM3 轮廓输出。"""
         template = self._load_contract(template_key)
         nodes = template.get("nodes", [])
-        if any(str(node.get("node_type_id", "")).startswith("custom.sam3.") for node in nodes):
-            return None
-        locate_nodes = {
+        output_nodes = {
             node["node_id"] for node in nodes
             if node.get("node_type_id") == _TEXT_LOCALIZATION_NODE_TYPE
         }
-        locate_output_ports = {
+        if task_type == "segmentation":
+            node_types = {node["node_id"]: node["node_type_id"] for node in nodes}
+            edges = template.get("edges", [])
+            bridges = {
+                edge["target_node_id"] for edge in edges
+                if edge.get("source_node_id") in output_nodes
+                and edge.get("source_port") == "regions"
+                and edge.get("target_port") == "regions"
+                and node_types.get(edge.get("target_node_id")) == "custom.locateanything.regions-to-prompts"
+            }
+            output_nodes = {
+                edge["target_node_id"] for edge in edges
+                if edge.get("source_node_id") in bridges
+                and edge.get("source_port") == "prompts"
+                and edge.get("target_port") == "prompts"
+                and node_types.get(edge.get("target_node_id")) == "custom.sam3.interactive-segment"
+            }
+        elif any(str(node.get("node_type_id", "")).startswith("custom.sam3.") for node in nodes):
+            return None
+        output_ports = {
             output["output_id"] for output in template.get("template_outputs", [])
-            if output.get("source_node_id") in locate_nodes and output.get("source_port") == "regions"
+            if output.get("source_node_id") in output_nodes and output.get("source_port") == "regions"
         }
         for output in public_outputs:
             if (
                 isinstance(output, dict)
                 and output.get("binding_id")
                 and output.get("payload_type_id") == "regions.v1"
-                and output.get("template_port_id") in locate_output_ports
+                and output.get("template_port_id") in output_ports
             ):
                 return str(output["binding_id"])
         return None
@@ -660,7 +745,9 @@ class AutoAnnotationWorkflows:
         self, job, offset: int, limit: int, *, text_localization: bool = False
     ) -> list[dict[str, object]]:
         """列出当前项目内的 Workflow 应用运行实例（包含未启动状态以便 UI 明确提示）。"""
-        if text_localization and job["task_type"] != "detection":
+        task_type = job["task_type"]
+        supported = {"detection", "segmentation"} if text_localization else _BATCH_OUTPUT_TYPES
+        if task_type not in supported:
             return []
         unit = SqlAlchemyUnitOfWork(self.factory.create_session())
         try:
@@ -668,19 +755,16 @@ class AutoAnnotationWorkflows:
             sorted_runtimes = sorted(
                 runtimes, key=lambda item: (item.display_name, item.workflow_runtime_id)
             )
-            page = sorted_runtimes if text_localization else sorted_runtimes[offset : offset + limit]
             result: list[dict[str, object]] = []
-            for runtime in page:
+            for runtime in sorted_runtimes:
                 try:
-                    summary = self._summarize(unit, runtime, text_localization=text_localization)
+                    summary = self._summarize(unit, runtime, task_type=task_type, text_localization=text_localization)
                     if summary is not None:
                         result.append(summary)
                 except ServiceError:
                     continue
-            if text_localization:
-                result.sort(key=lambda item: not item["ready"])
-                return result[offset : offset + limit]
-            return result
+            result.sort(key=lambda item: not item["ready"])
+            return result[offset : offset + limit]
         finally:
             unit.close()
 
@@ -694,19 +778,35 @@ class AutoAnnotationWorkflows:
             )
             if runtime is None:
                 raise ResourceNotFoundError("找不到指定的本地 Workflow 应用运行实例")
-            summary = self._summarize(unit, runtime)
-            assert summary is not None  # 通用入口保留所有已配置实例。
+            summary = self._summarize(unit, runtime, task_type=job["task_type"])
+            if summary is None:
+                raise InvalidRequestError("Workflow 应用的输入或输出与当前标注任务不兼容")
             return summary, runtime
         finally:
             unit.close()
 
-    def verify(self, job, source: dict[str, object]):
+    @staticmethod
+    def validate_bindings(source, image_input, output_binding, text_inputs) -> None:
+        """校验预览、提交及历史重试使用的端口是否仍与标注任务兼容。"""
+        if image_input not in {item["binding_id"] for item in source["image_inputs"]}:
+            raise InvalidRequestError("所选图像输入与当前 Workflow 标注任务不兼容")
+        if output_binding not in {item["binding_id"] for item in source["outputs"]}:
+            raise InvalidRequestError("所选输出结果与当前 Workflow 标注任务不兼容")
+        declared = {item["binding_id"]: item for item in source["text_inputs"]}
+        if not text_inputs.keys() <= declared.keys():
+            raise InvalidRequestError("包含未声明的 Workflow 文本或提示输入")
+        if any(item["required"] and not text_inputs.get(key, "").strip() for key, item in declared.items()):
+            raise InvalidRequestError("请填写 Workflow 必需的文本或提示输入")
+
+    def verify(self, job, source: dict[str, object], *, config: dict[str, object] | None = None):
         """确保应用仍处于已启动状态且版本未发生变化；绝不代为启动应用。"""
         current, runtime = self.resolve(job, str(source["workflow_runtime_id"]))
         if current["revision"] != source.get("revision"):
             raise ResourceConflictError("Workflow 应用版本或运行配置已变化，请重新试跑")
         if not current["ready"]:
             raise ResourceConflictError("Workflow 应用未启动或不可用，请先在应用页手动启动")
+        if config is not None:
+            self.validate_bindings(current, config["image_input"], config["output_binding"], config["text_inputs"])
         return runtime
 
 
@@ -752,7 +852,7 @@ def normalize_workflow_candidates(
     task_type = str(job["task_type"])
     classification = task_type == "classification"
     if classification:
-        top = payload.get("top_category")
+        top = payload.get("top_item") or payload.get("top_category")
         if isinstance(top, dict):
             raw_items = [top]
         elif isinstance(payload.get("items"), list):

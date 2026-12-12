@@ -2,7 +2,9 @@
 
 import json
 from contextlib import ExitStack
+from dataclasses import replace
 from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 from fastapi import FastAPI
@@ -15,7 +17,9 @@ from backend.service.api.rest.v1.routes.auto_annotations import (
     router as auto_annotations_router,
 )
 from backend.service.application.auto_annotation_workflows import (
+    AutoAnnotationWorkflows,
     WorkflowAutoAnnotationGatewayDispatcher,
+    materialize_annotation_workflow_result,
 )
 from backend.service.application.project_bootstrap import (
     LocalProjectBootstrapService,
@@ -113,6 +117,67 @@ def _build_test_rgb_png(width: int = 32, height: int = 32) -> bytes:
     return buf.getvalue()
 
 
+def test_workflow_annotation_reports_run_error_before_reading_outputs(tmp_path):
+    """失败的同步调用没有输出时，保留具体运行错误。"""
+    import pytest
+
+    from backend.service.application.errors import ServiceError
+
+    _, storage, _ = create_test_runtime(tmp_path, database_name="workflow-result.db")
+    error_message = "等待 workflow runtime worker 同步调用结果超时"
+    result = WorkflowRuntimeSyncInvokeResult(
+        workflow_run=WorkflowRun(
+            workflow_run_id="wf-run-timeout",
+            workflow_runtime_id="wf-rt-1",
+            project_id="project-1",
+            application_id="app-1",
+            state="timed_out",
+            error_message=error_message,
+        ),
+    )
+
+    with pytest.raises(ServiceError) as error:
+        materialize_annotation_workflow_result(result, expected_size=(32, 32), dataset_storage=storage)
+
+    assert error.value.code == "annotation_workflow_execution_failed"
+    assert str(error.value) == error_message
+
+
+def test_single_image_text_assist_selects_output_for_job_geometry(tmp_path):
+    """使用公开绑定挑选定位框或串联轮廓，仅有 SAM3 节点不足以证明串联。"""
+    factory, storage, _ = create_test_runtime(tmp_path, database_name="text-assist.db")
+    examples = Path(__file__).resolve().parents[1] / "docs" / "examples" / "workflows"
+    workflows = AutoAnnotationWorkflows(factory, storage)
+    for name, detection, segmentation in (
+        ("annotation_locateanything_text_locate", "regions", None),
+        ("annotation_locateanything_sam3_pipeline", None, "regions"),
+    ):
+        graph = (examples / f"{name}.template.json").read_bytes()
+        app = json.loads((examples / f"{name}.application.json").read_text(encoding="utf-8"))
+        outputs = [
+            {**item, "payload_type_id": item["config"]["payload_type_id"]}
+            for item in app["bindings"] if item["direction"] == "output"
+        ]
+        key = f"workflows/{name}.json"
+        storage.write_bytes(key, graph)
+        assert workflows._text_assist_output(key, outputs, "detection") == detection
+        assert workflows._text_assist_output(key, outputs, "segmentation") == segmentation
+        assert workflows._batch_output_ids(key, outputs, "classification") == set()
+        assert workflows._batch_output_ids(key, outputs, "detection") == {
+            item["binding_id"] for item in outputs
+        }
+        assert workflows._batch_output_ids(key, outputs, "segmentation") == (
+            {segmentation} if segmentation else set()
+        )
+        if segmentation:
+            disconnected = json.loads(graph)
+            disconnected["edges"] = [
+                edge for edge in disconnected["edges"] if edge["edge_id"] != "edge-sam3-box-prompts"
+            ]
+            storage.write_bytes(key, json.dumps(disconnected).encode("utf-8"))
+            assert workflows._text_assist_output(key, outputs, "segmentation") is None
+
+
 def _build_hollow_mask_png(width: int, height: int) -> bytes:
     image = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(image)
@@ -146,6 +211,10 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
 
     contract_key = "workflows/projects/project-1/app-1/contract-v1.json"
     _seed_contract(storage, contract_key)
+    point_contract_key = "workflows/projects/project-1/app-point/contract-v1.json"
+    point_contract = json.loads(storage.resolve(contract_key).read_text(encoding="utf-8"))
+    point_contract["inputs"][1].update(payload_type_id="prompt-regions.v1", required=True)
+    storage.write_bytes(point_contract_key, json.dumps(point_contract).encode("utf-8"))
 
     unit = SqlAlchemyUnitOfWork(factory.create_session())
     try:
@@ -218,6 +287,22 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
                 state="active",
             )
         )
+        unit.session.flush()
+        point_version = unit.workflow_runtime.get_workflow_app_version("wf-ver-1")
+        point_runtime = unit.workflow_runtime.get_workflow_app_runtime("wf-rt-ready")
+        unit.workflow_runtime.add_workflow_app_version(replace(
+            point_version, workflow_app_version_id="wf-ver-point", application_id="app-point",
+            contract_snapshot_object_key=point_contract_key,
+        ))
+        unit.workflow_runtime.save_workflow_app_runtime(replace(
+            point_runtime, workflow_runtime_id="wf-rt-point", application_id="app-point",
+            display_name="A SAM3 点框", active_revision_id="wf-rev-point", desired_revision_id="wf-rev-point",
+        ))
+        unit.workflow_runtime.add_workflow_runtime_revision(WorkflowRuntimeRevision(
+            workflow_runtime_revision_id="wf-rev-point", workflow_runtime_id="wf-rt-point",
+            generation=1, workflow_app_version_id="wf-ver-point", expected_snapshot_fingerprint="c" * 64,
+            execution_policy_snapshot_object_key=None, state="active",
+        ))
         unit.workflow_runtime.save_workflow_app_runtime(
             WorkflowAppRuntime(
                 workflow_runtime_id="wf-rt-stopped",
@@ -374,6 +459,9 @@ def test_workflow_auto_annotation_sources_stopped_guard_and_e2e_masks(tmp_path):
         sources_res = client.get(job_path + "/auto-label-workflow-sources", headers=runner)
         assert sources_res.status_code == 200
         source_map = {item["workflow_runtime_id"]: item for item in sources_res.json()["items"]}
+        assert "wf-rt-point" not in source_map
+        first = client.get(job_path + "/auto-label-workflow-sources?limit=1", headers=runner)
+        assert first.json()["items"][0]["workflow_runtime_id"] == "wf-rt-ready"
         assert source_map["wf-rt-ready"]["ready"] is True
         assert source_map["wf-rt-ready"]["model_sessions"] == [
             {
