@@ -58,7 +58,7 @@ python -m pip check
 python -m custom_nodes.metrology3d_nodes.workflow.generate_catalog
 ```
 
-manifest 锁定 NumPy 2.4.4、SciPy 1.18.0、Open3D 0.20.0+amvision.1、Pillow 12.2.0、trimesh 5.1.1+amvision.2、pypcd4 1.5.1+amvision.2、python-neo-lzf 0.3.5。受控 Open3D 安装位置和离线复制见[开发环境说明](../../docs/development/README.md)。缺包或版本不符时包仍显示在节点管理中，但不注册可执行节点；安装不会由业务请求或节点自动触发。发行包的 bundled Python 必须安装同一组依赖及其传递依赖，不能只复制节点目录。
+项目与节点包统一锁定 NumPy 2.5.5、SciPy 1.18.1 和 Pillow 13.0.0。节点包另锁定 Open3D 0.20.0+amvision.1、trimesh 5.1.1+amvision.2、pypcd4 1.5.1+amvision.2、python-neo-lzf 0.3.5、tifffile 2026.11.26 和 imagecodecs 2026.11.11。受控 Open3D 安装位置和离线复制见[开发环境说明](../../docs/development/README.md)。缺包或版本不符时包仍显示在节点管理中，但不注册可执行节点；安装不会由业务请求或节点自动触发。发行包的 bundled Python 必须安装同一组依赖及其传递依赖，不能只复制节点目录。
 
 Windows/Ubuntu x64 为当前支持范围。Ubuntu Open3D 需要可加载的 `libusb-1.0.so.0`；开发环境须满足该依赖，当前 CPU 离线包已将受控 libusb 及许可随包装配，不依赖临时 sysroot 或现场 apt 安装。实际发行验收覆盖 Windows x64 / WSL Ubuntu 24.04 x64，见[CPU 离线发行](../../docs/deployment/cpu-offline-release.md)，不外推任意 Linux。Ubuntu 运行数据库、锁、共享内存及输出目录使用原生文件系统，不使用 `/mnt/w` 的 DrvFS。源码与输入样本可以从挂载盘只读访问。
 

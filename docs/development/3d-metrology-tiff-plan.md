@@ -123,7 +123,7 @@
 
 ### 8.2 依赖与运行
 
-节点 requirements 和 manifest 同步锁定 `tifffile==2026.5.2`、`imagecodecs==2026.3.6`。项目 amvision 环境安装这两项正式 wheel，不修改系统 Python，不编译原生库。发行装配沿已有 manifest 依赖校验，必须将它们安装到自带 Python；本轮不是完整离线发行验收。
+节点 requirements 和 manifest 同步锁定 `tifffile==2026.11.26`、`imagecodecs==2026.11.11`。开发环境使用正式 wheel，发行装配按 manifest 校验自带 Python 中的版本。NumPy 2.5.5、SciPy 1.18.1 和 Pillow 13.0.0 与项目依赖一致，Open3D 使用受控 wheel `0.20.0+amvision.1`。
 
 两包自身 metadata 声明 BSD-3-Clause；imagecodecs 包含第三方 codec，发行时保留其 `licenses/` 和 distribution 许可文件，不能用 Python 包的许可证替代全部内嵌库清单。本项目只启用上述明确 TIFF 编码，不自动开放其他 codec。
 

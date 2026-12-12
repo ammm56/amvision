@@ -2,6 +2,6 @@
 # 使用 --no-index --find-links 指定完整的离线 wheelhouse，禁止上游原版回退。
 trimesh==5.1.1+amvision.2
 pypcd4==1.5.1+amvision.2
-numpy==2.4.4
-pydantic==2.13.4
+numpy==2.5.5
+pydantic==2.14.4
 python-neo-lzf==0.3.5

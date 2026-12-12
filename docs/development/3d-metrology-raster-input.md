@@ -43,7 +43,7 @@
 | TIFF | 单页 uint8/uint16/int16/int32/float32；无损压缩 1/5/8/32946/32773；BlackIsZero、原方向；拒绝多页、额外通道、SubIFD、损坏块和有损压缩 |
 | 同机数组 | 与 NPY 相同的七种 dtype；可选原始 mask；实际字节长度必须与描述一致 |
 
-TIFF float64/uint32 不在已公开类型矩阵内，明确拒绝，不改成 float32 或 int32；这些精度仍可通过 NPY/数组输入。NPY 使用 NumPy 2.4.4，PNG 使用 Pillow 12.2.0。2026-12-02 T1 将 TIFF 路径替换为 tifffile 2026.5.2 / imagecodecs 2026.3.6 的严格适配，新增页链、段长度及地址检查，见[实施记录](3d-metrology-tiff-plan.md#8-t1-实施记录)。OpenCV 只在测试中作为独立写出器，不作为坏文件解码失败后的备用路径。
+TIFF float64/uint32 不在已公开类型矩阵内，明确拒绝，不改成 float32 或 int32；这些精度仍可通过 NPY/数组输入。NPY 使用 NumPy 2.5.5，PNG 使用 Pillow 13.0.0。TIFF 严格适配当前锁定 tifffile 2026.11.26 和 imagecodecs 2026.11.11。2026-12-02 T1 引入该适配并新增页链、段长度及地址检查，见[实施记录](3d-metrology-tiff-plan.md#8-t1-实施记录)。OpenCV 只在测试中作为独立写出器，不作为坏文件解码失败后的备用路径。
 
 输出字段为 `positions`、原 dtype 的 `raw_samples`、uint8 `validity`、uint8 `sample_status`，有输入 mask 时还保留 `input_mask`。状态按顺序互斥归类：0 有效、1 非有限原值、2 mask 屏蔽、3 原始哨兵、4 超出物理范围、5 非正针孔深度。所有原像素均占位，不补洞、不先过滤或重新编号。
 

@@ -1,7 +1,7 @@
 # 推荐 Python 版本：3.12
 
 # 基础依赖
-fastapi[standard]>=0.136
+fastapi[standard]>=0.168.0
 # Windows HTTP loop factory 与发行校验使用同一已验证版本。
 uvicorn[standard]==0.48.0
 wsproto==1.3.2
@@ -13,27 +13,27 @@ jsonschema>=4.23,<5
 PyYAML>=6.0.3,<7
 packaging>=24,<27
 chardet>=5.2,<8
-numpy>=2.2,<3
+numpy==2.5.5
 threadpoolctl==3.8.0
 opencv-python>=4.11,<6
-Pillow>=12.2.0,<14
-regex>=2026.5.0,<2027
+Pillow==13.0.0
+regex>=2026.12.10,<2027
 tensorboard>=2.19,<3
 torch==2.12.1
 torchvision==0.27.1
-transformers>=5.9.0,<6
-httpx2>=2.3,<3
+transformers>=5.27.1,<6
+httpx2>=2.18.1,<3
 
 # 开发工具依赖
 pytest>=8.3,<10
-ruff>=0.15.12,<0.20
+ruff>=0.17.7,<0.20
 
 # 数据库迁移
 alembic>=1.18,<2
 
 # COCO 数据集与评估
 pycocotools>=2.0.8,<3
-scipy>=1.17,<2
+scipy==1.18.1
 
 # RF-DETR full core 训练、数据集和评估
 tqdm>=4.67,<5
@@ -53,11 +53,11 @@ polygraphy>=0.50,<1
 onnxruntime>=1.22,<2
 
 # openvino 推理
-openvino>=2026.1.0
+openvino>=2026.5.1
 nncf>=3.4,<4
 
 # 自定义节点依赖
-zxing-cpp>=3.0,<4
+zxing-cpp>=3.2.2,<4
 
 # 图触发调用层依赖
 pyzmq>=27.1.0,<30

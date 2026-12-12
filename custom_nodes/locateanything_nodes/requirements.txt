@@ -1,4 +1,4 @@
 # LocateAnything-3B 低显存（< 8 GB）CUDA 4-bit (NF4) 量化可选依赖；
 # 未安装时节点自动回退至 cpu / bf16，不影响核心平台及 CPU 发行版。
 accelerate>=1.1.0
-bitsandbytes>=0.46.1
+bitsandbytes>=0.51.0

@@ -14,8 +14,8 @@
     "operatingSystems": ["windows", "linux"],
     "architectures": ["amd64", "x86_64"],
     "pythonDistributions": [
-      "numpy==2.4.4", "scipy==1.18.0", "Pillow==12.2.0",
-      "tifffile==2026.5.2", "imagecodecs==2026.3.6",
+      "numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0",
+      "tifffile==2026.11.26", "imagecodecs==2026.11.11",
       "trimesh==5.1.1+amvision.2", "pypcd4==1.5.1+amvision.2", "python-neo-lzf==0.3.5"
     ],
     "platformPythonDistributions": {

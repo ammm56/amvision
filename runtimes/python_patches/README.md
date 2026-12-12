@@ -24,6 +24,8 @@
 ## 构建与验证
 
 开发命令先执行 `conda activate amvision`，确认 `python` 来自该环境。
+受控 I/O 安装清单与项目依赖统一锁定 NumPy 2.5.5 和 Pydantic 2.14.4。
+这两个版本均满足现有 trimesh 和 pypcd4 wheel 的依赖范围。
 纯 Python I/O 构建在独立 Python 环境进行，不联网、不安装依赖、不改环境。
 Open3D 原生分支按上游 CMake 下载并校验第三方构建输入，不属于离线构建步骤。
 归档从 manifest 中的固定 URL 获取。示例中的目录必须尚不存在：
