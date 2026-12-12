@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-pack-manifest.v1",
   "id": "connector.nodes",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "displayName": "Connector Nodes",
   "description": "二维连接器 PIN 观测与命名尺寸测量；产品布局和公差通过 Workflow 配置。",
   "category": "vision",

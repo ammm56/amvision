@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.roi-array",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "ROI Array",
   "category": "opencv.image.transform",
   "description": "复制首槽矩形或多边形；行列二维向量阵列。Frame 可选：首槽使用矩形裁图局部坐标，输出父图坐标。越界拒绝。",
@@ -128,5 +128,5 @@
     ]
   },
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

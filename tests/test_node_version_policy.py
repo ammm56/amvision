@@ -122,8 +122,8 @@ def test_node_pack_manifest_accepts_version_independent_from_backend() -> None:
     assert manifest.version == "18.4.2"
 
 
-def test_repository_node_versions_are_valid_and_pack_identity_matches() -> None:
-    """验证仓库节点版本有效，custom node 与所属 manifest 身份严格一致。"""
+def test_repository_nodes_match_the_current_release_versions() -> None:
+    """验证仓库内置节点包及其节点实现均采用当前发布版本。"""
 
     core_definitions = {
         item.node_type_id: item for item in get_core_workflow_node_definitions()
@@ -137,36 +137,25 @@ def test_repository_node_versions_are_valid_and_pack_identity_matches() -> None:
     manifest_versions = {
         manifest.node_pack_id: manifest.version for manifest in loader.get_node_pack_manifests()
     }
-    for definition in (*core_definitions.values(), *custom_definitions.values()):
+    assert custom_definitions
+    assert set(manifest_versions.values()) == {BACKEND_VERSION}
+    assert set(item.version for item in custom_definitions.values()) == {BACKEND_VERSION}
+    for definition in custom_definitions.values():
+        assert definition.node_pack_version == manifest_versions[definition.node_pack_id]
+    for definition in core_definitions.values():
         Version(definition.version)
-        if definition.node_pack_id is not None:
-            assert definition.node_pack_version == manifest_versions[definition.node_pack_id]
 
-    expected_changed_nodes = {
+    backend_versioned_core_nodes = {
         "core.model.classification",
         "core.model.detection",
         "core.model.obb",
         "core.model.pose",
         "core.model.sahi-inference",
         "core.model.segmentation",
-        "custom.camera.usb.capture-frame",
-        "custom.camera.usb.read-latest-frame",
-        "custom.camera.usb.read-window",
-        "custom.sam3.interactive-segment",
-        "custom.sam3.semantic-segment",
-        "custom.sam3.video-interactive-segment",
-        "custom.sam3.video-semantic-segment",
-        "custom.yoloe.prompt-free-detect",
-        "custom.yoloe.text-prompt-detect",
-        "custom.yoloe.visual-prompt-detect",
     }
-    combined_definitions = {**core_definitions, **custom_definitions}
-    assert expected_changed_nodes <= combined_definitions.keys()
+    assert backend_versioned_core_nodes <= core_definitions.keys()
     assert {
         node_type_id
-        for node_type_id in expected_changed_nodes
-        if combined_definitions[node_type_id].version != BACKEND_VERSION
+        for node_type_id in backend_versioned_core_nodes
+        if core_definitions[node_type_id].version != BACKEND_VERSION
     } == set()
-
-    Version(custom_definitions["custom.camera.usb.close-device"].version)
-    Version(custom_definitions["custom.sam3.load-checkpoint"].version)

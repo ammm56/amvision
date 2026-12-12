@@ -2940,7 +2940,7 @@
       "description": "按 2x3 仿射矩阵或三对点关系对图片执行几何矫正，支持直接读取上游 value.v1 变换对象，适合平移、缩放、轻微旋转或剪切对位。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3110,7 +3110,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3121,7 +3121,7 @@
       "description": "计算两个圆的中心距、间隙、相交/相切/包含/同心状态和交点。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3191,7 +3191,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3202,7 +3202,7 @@
       "description": "从中心和正半径创建规范 circles.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [],
       "output_ports": [
@@ -3273,7 +3273,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3284,7 +3284,7 @@
       "description": "按一基位置和可选数值字段范围选择 circles.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3351,7 +3351,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3362,7 +3362,7 @@
       "description": "从中心、长短轴和角度创建规范 ellipses.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [],
       "output_ports": [
@@ -3442,7 +3442,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3453,7 +3453,7 @@
       "description": "按一基位置和可选数值字段范围选择 ellipses.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3520,7 +3520,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3531,7 +3531,7 @@
       "description": "沿水平、垂直或双轴翻转图像。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3585,7 +3585,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3596,7 +3596,7 @@
       "description": "围绕浮点中心坐标提取指定尺寸的亚像素矩形 patch。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3657,7 +3657,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3668,7 +3668,7 @@
       "description": "计算无限直线与圆的交点、相切状态和间隙。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3738,7 +3738,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3749,7 +3749,7 @@
       "description": "从两个端点或恰好两个 points.v1 项创建一条规范线段。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3829,7 +3829,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3840,7 +3840,7 @@
       "description": "按角度、法向距离和线段投影重叠关系过滤重复直线；保持输入顺序并默认最多输出 10 条。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3908,7 +3908,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -3919,7 +3919,7 @@
       "description": "按显式 line index 计算两个 lines.v1 输入的无限直线交点；平行、近似平行或来源不一致时快速失败。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -3989,7 +3989,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4000,7 +4000,7 @@
       "description": "计算两条无限直线的交点、最小夹角、平行或重合状态。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4070,7 +4070,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4081,7 +4081,7 @@
       "description": "按一基位置和可选数值字段范围选择 lines.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4148,7 +4148,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4304,7 +4304,7 @@
       "description": "按 constant、replicate、reflect 或 wrap 策略扩展图像边界。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4393,7 +4393,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4404,7 +4404,7 @@
       "description": "按四点透视关系把输入图片矫正为规则矩形输出，支持直接使用 roi.v1 或固定 source_points，适合治具面矫正、标签拍扁和视角收正。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4541,7 +4541,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4552,7 +4552,7 @@
       "description": "使用明确的像素到世界平面 planar transform 转换 points.v1；不把相机内参误作平面标定。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4621,7 +4621,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4632,7 +4632,7 @@
       "description": "把 structured planar-transform.v1 显式桥接为图片 warp 和 ROI 投影输出，适合把 ORB/homography 结果继续接到参考帧校正、后续量测或 ROI 对位链。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4768,7 +4768,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4779,7 +4779,7 @@
       "description": "计算点相对圆的内外状态、圆心距离、圆周距离和最近点。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4849,7 +4849,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4860,7 +4860,7 @@
       "description": "从显式二维坐标创建带 coordinate space 和 unit 的 points.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -4937,7 +4937,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -4948,7 +4948,7 @@
       "description": "按一基位置和可选数值字段范围选择 points.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5015,7 +5015,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5026,7 +5026,7 @@
       "description": "从显式连接的 TL、TR、BR、BL 四个 circles.v1 输入构建凸四边形 ROI；不猜测角点语义。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5183,7 +5183,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5194,7 +5194,7 @@
       "description": "从显式连接的 Top、Right、Bottom、Left lines.v1 输入构建凸四边形 ROI；不猜测边线语义。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5332,7 +5332,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5343,7 +5343,7 @@
       "description": "按显式映射表执行像素级重映射，支持 map_xy 或 map_x/map_y，适合配合本地标定映射文件做展开、对位和固定几何校正。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5471,7 +5471,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5482,7 +5482,7 @@
       "description": "复制首槽矩形或多边形；行列二维向量阵列。Frame 可选：首槽使用矩形裁图局部坐标，输出父图坐标。越界拒绝。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "thread-safe",
       "input_ports": [
         {
@@ -5623,7 +5623,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5634,7 +5634,7 @@
       "description": "按给定角度或上游 value.v1 输入对图片做旋转矫正，并输出摘要，适合先把工件姿态收正再进入后续 ROI、量测和规则链。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5763,7 +5763,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5774,7 +5774,7 @@
       "description": "按输入顺序组合至少两个坐标空间连续的二维变换。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5824,7 +5824,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5835,7 +5835,7 @@
       "description": "创建 rigid、similarity、affine 或 homography 的明确方向二维变换；矩阵可连接 value 输入。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -5948,7 +5948,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.9",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -5959,7 +5959,7 @@
       "description": "反演二维变换并交换 source/target coordinate space，奇异或病态矩阵快速失败。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -6009,7 +6009,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -6020,7 +6020,7 @@
       "description": "按 planar-transform.v1 的明确方向变换 points.v1，并更新 coordinate space。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -6089,7 +6089,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -6100,7 +6100,7 @@
       "description": "交换图像行列轴。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -6145,7 +6145,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -6156,7 +6156,7 @@
       "description": "按相机标定参数执行镜头畸变矫正，支持参数默认值或 value.v1 动态配置对象，适合先把桶形/枕形畸变收正再进入定位和量测链。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -6342,7 +6342,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -6353,7 +6353,7 @@
       "description": "执行线性或对数极坐标变换，适用于圆形标签、密封圈、瓶盖和环形焊缝展开。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -6428,7 +6428,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -6439,7 +6439,7 @@
       "description": "使用明确的世界平面到像素 planar transform 投影 points.v1。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -6498,7 +6498,7 @@
         ]
       },
       "node_pack_id": "opencv.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     }
   ],

@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.circle-pattern-locate",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "Circle Pattern Locate",
   "category": "opencv.matching.registration",
   "description": "匹配带名称的参考圆心与候选圆，验证整个图案后输出刚性变换；不使用圆的列表顺序。",
@@ -115,5 +115,5 @@
     ]
   },
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

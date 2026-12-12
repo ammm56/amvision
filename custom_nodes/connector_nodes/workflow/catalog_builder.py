@@ -125,14 +125,14 @@ def build_custom_node_catalog_document() -> CustomNodeCatalogDocument:
         nodes.append(
             dict(
                 node_type_id="custom.connector." + key,
-                version="0.1.8",
+                version="0.1.10",
                 display_name=name,
                 category=category,
                 description=description,
                 implementation_kind="custom-node",
                 runtime_kind="python-callable",
                 node_pack_id="connector.nodes",
-                node_pack_version="0.1.8",
+                node_pack_version="0.1.10",
                 input_ports=inputs,
                 output_ports=outputs,
                 parameter_schema=schema,

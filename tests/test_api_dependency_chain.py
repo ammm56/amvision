@@ -30,6 +30,7 @@ from backend.service.settings import (
     BackendServiceZeroMqTriggerConfig,
     get_backend_service_settings,
 )
+from backend.version import BACKEND_VERSION
 from tests.api_test_support import (
     build_bearer_headers,
     build_test_headers,
@@ -244,7 +245,7 @@ def test_diagnostics_route_requires_auth_read_and_returns_system_summary(
     payload = allowed_response.json()
     assert payload["request_id"]
     assert payload["about"]["app_name"]
-    assert payload["about"]["app_version"] == "0.1.8"
+    assert payload["about"]["app_version"] == BACKEND_VERSION
     assert payload["about"]["license"] == "PolyForm Noncommercial License 1.0.0"
     assert payload["about"]["license_spdx"] == "PolyForm-Noncommercial-1.0.0"
     assert payload["system"]["working_directory"]

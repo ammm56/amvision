@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.roi-mask-extract",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "ROI Mask Extract",
   "category": "opencv.inspection.measurement",
   "description": "在显式允许 ROI 和搜索余量中提取二值前景与允许域，不执行阈值分割。",
@@ -64,5 +64,5 @@
     ]
   },
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

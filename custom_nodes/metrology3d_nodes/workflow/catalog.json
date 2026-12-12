@@ -76097,7 +76097,7 @@
       "description": "Array Sites",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76264,7 +76264,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76275,7 +76275,7 @@
       "description": "Local Protrusions",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76423,7 +76423,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76434,7 +76434,7 @@
       "description": "Array Offsets",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76527,7 +76527,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76538,7 +76538,7 @@
       "description": "Local Height Integral",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76650,7 +76650,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76661,7 +76661,7 @@
       "description": "Sampled Surface Flatness",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76753,7 +76753,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76764,7 +76764,7 @@
       "description": "Terminal Coplanarity",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76844,7 +76844,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76855,7 +76855,7 @@
       "description": "Measured Surface Sections",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.39",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -76977,7 +76977,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -76988,7 +76988,7 @@
       "description": "Measure Datum Deviation",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.34",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -77285,7 +77285,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -77296,7 +77296,7 @@
       "description": "Cloud to Height Map",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.31",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -77573,7 +77573,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -77584,7 +77584,7 @@
       "description": "Profiles to Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.30",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -78008,7 +78008,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -78019,7 +78019,7 @@
       "description": "Raster to Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.37",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -78544,7 +78544,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -78555,7 +78555,7 @@
       "description": "Register Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.28",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -79308,7 +79308,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -79319,7 +79319,7 @@
       "description": "Invert Pose",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.28",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -79385,7 +79385,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -79396,7 +79396,7 @@
       "description": "Compose Poses",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.28",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -79471,7 +79471,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -79482,7 +79482,7 @@
       "description": "Measure Extents",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.13",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -80020,7 +80020,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -80031,7 +80031,7 @@
       "description": "Measure Edge Pair",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.13",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -80508,7 +80508,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -80519,7 +80519,7 @@
       "description": "Measure Hole",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.13",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -80917,7 +80917,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -80928,7 +80928,7 @@
       "description": "Measure Arc",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.32",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -81251,7 +81251,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -81262,7 +81262,7 @@
       "description": "Measure Relation",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.33",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -82395,7 +82395,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -82406,7 +82406,7 @@
       "description": "Extract Boundary",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.38",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -89280,7 +89280,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -89291,7 +89291,7 @@
       "description": "Fit Line",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.13",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -89677,7 +89677,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -89688,7 +89688,7 @@
       "description": "Fit Circle",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.32",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -90186,7 +90186,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -90197,7 +90197,7 @@
       "description": "Height Query",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.28",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -90804,7 +90804,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -90815,7 +90815,7 @@
       "description": "Measure Step",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.37",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -97232,7 +97232,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -98668,7 +98668,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -98679,7 +98679,7 @@
       "description": "Fit Plane",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.35",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -99851,7 +99851,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -99862,7 +99862,7 @@
       "description": "Build Frame",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.28",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -100210,7 +100210,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -100221,7 +100221,7 @@
       "description": "Transform Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.28",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -100267,7 +100267,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -100278,7 +100278,7 @@
       "description": "Read Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.38",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -100674,7 +100674,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -100685,7 +100685,7 @@
       "description": "Normalize Units",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.23",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -100746,7 +100746,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -100757,7 +100757,7 @@
       "description": "Denoise Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.21",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -100884,7 +100884,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -100895,7 +100895,7 @@
       "description": "Filter Valid",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -101005,7 +101005,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -101016,7 +101016,7 @@
       "description": "Resample Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.23",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -101233,7 +101233,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -101244,7 +101244,7 @@
       "description": "Estimate Normals",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.24",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -101632,7 +101632,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -101643,7 +101643,7 @@
       "description": "Cloud Preview",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.38",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -101875,7 +101875,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -101886,7 +101886,7 @@
       "description": "Save Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.38",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -102077,7 +102077,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -102088,7 +102088,7 @@
       "description": "Export Cloud",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.23",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -102276,7 +102276,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "metrology3d.nodes",
-      "node_pack_version": "0.1.39",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     }
   ],

@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.rigid-locate",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "Rigid Locate",
   "category": "opencv.matching.template",
   "description": "根据参考图 ROI 定位平移和旋转，显式输出未找到/歧义，不用缩放吸收尺寸变化。",
@@ -32,5 +32,5 @@
     "vision.matching"
   ],
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

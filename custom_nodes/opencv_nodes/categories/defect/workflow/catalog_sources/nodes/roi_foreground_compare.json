@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.roi-foreground-compare",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "ROI Foreground Compare",
   "category": "opencv.inspection.difference",
   "description": "在共同坐标系内比较各 ROI 前景的缺失和溢出；不自动对齐，不测量高度。",
@@ -143,5 +143,5 @@
     ]
   },
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

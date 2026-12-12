@@ -49,7 +49,7 @@
       "description": "Load, warm up and validate one AppRuntime-owned LocateAnything model session.",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.0",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [],
       "output_ports": [
@@ -124,7 +124,7 @@
         ]
       },
       "node_pack_id": "locateanything.nodes",
-      "node_pack_version": "0.1.0",
+      "node_pack_version": "0.1.10",
       "metadata": {
         "model_runtime": "pytorch",
         "model_family": "locateanything",
@@ -140,7 +140,7 @@
       "description": "Locate bounding boxes from text prompts, restore [0, 1000] normalized coordinates to pixel space, and emit nullable score regions.",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.0",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -218,7 +218,7 @@
         ]
       },
       "node_pack_id": "locateanything.nodes",
-      "node_pack_version": "0.1.0",
+      "node_pack_version": "0.1.10",
       "metadata": {
         "model_runtime": "pytorch",
         "model_family": "locateanything",
@@ -233,7 +233,7 @@
       "description": "Split a text.v1 query payload into structured positive text-prompts.v1 items.",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.0",
+      "version": "0.1.10",
       "concurrency_policy": "thread-safe",
       "input_ports": [
         {
@@ -275,7 +275,7 @@
         "python_packages": []
       },
       "node_pack_id": "locateanything.nodes",
-      "node_pack_version": "0.1.0",
+      "node_pack_version": "0.1.10",
       "metadata": {
         "adapter_kind": "text-to-text-prompts"
       }
@@ -288,7 +288,7 @@
       "description": "Convert regions.v1 bounding boxes into prompt-regions.v1 box prompts for SAM3 interactive segmentation.",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.0",
+      "version": "0.1.10",
       "concurrency_policy": "thread-safe",
       "input_ports": [
         {
@@ -332,7 +332,7 @@
         "python_packages": []
       },
       "node_pack_id": "locateanything.nodes",
-      "node_pack_version": "0.1.0",
+      "node_pack_version": "0.1.10",
       "metadata": {
         "adapter_kind": "regions-to-prompt-regions"
       }

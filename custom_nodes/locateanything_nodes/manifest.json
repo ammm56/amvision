@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-pack-manifest.v1",
   "id": "locateanything.nodes",
-  "version": "0.1.0",
+  "version": "0.1.10",
   "displayName": "LocateAnything Grounding Nodes",
   "description": "提供独立的 LocateAnything Checkpoint 加载、文本开放词汇定位、[0, 1000] 坐标还原与 prompt-regions 桥接 custom node。",
   "category": "custom-node-pack",

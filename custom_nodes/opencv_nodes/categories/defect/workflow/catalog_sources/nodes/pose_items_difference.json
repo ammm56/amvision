@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.pose-items-difference",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "Pose Items Difference",
   "category": "opencv.inspection.measurement",
   "description": "按 ID 计算质心 dx/dy、距离和无向轴角差；不可测时保留 null。",
@@ -45,5 +45,5 @@
     ]
   },
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

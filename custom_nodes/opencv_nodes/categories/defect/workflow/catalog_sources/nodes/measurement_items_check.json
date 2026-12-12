@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-definition.v1",
   "node_type_id": "custom.opencv.measurement-items-check",
-  "version": "0.1.8",
+  "version": "0.1.10",
   "display_name": "Measurement Items Check",
   "category": "opencv.inspection.measurement",
   "description": "对明确字段执行闭区间检查，保留测量值、单位、上下限及不可测状态。",
@@ -65,5 +65,5 @@
     ]
   },
   "node_pack_id": "opencv.nodes",
-  "node_pack_version": "0.1.8"
+  "node_pack_version": "0.1.10"
 }

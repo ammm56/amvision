@@ -305,7 +305,7 @@
       "description": "按参考布局提取固定身份 PIN 和有限边缘，不判定最终 OK/NG。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -721,7 +721,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "connector.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     },
     {
@@ -732,7 +732,7 @@
       "description": "按固定身份测量指定特征；缺测和截面越界输出无效，公差交给 Check Limits。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
-      "version": "0.1.8",
+      "version": "0.1.10",
       "concurrency_policy": "serialized",
       "input_ports": [
         {
@@ -988,7 +988,7 @@
       ],
       "runtime_requirements": {},
       "node_pack_id": "connector.nodes",
-      "node_pack_version": "0.1.8",
+      "node_pack_version": "0.1.10",
       "metadata": {}
     }
   ],

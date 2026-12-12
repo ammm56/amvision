@@ -18,6 +18,7 @@ from backend.maintenance.release_assembly import (
     ReleaseAssemblyRequest,
     assemble_release,
 )
+from backend.version import BACKEND_VERSION
 
 
 @pytest.mark.parametrize("profile_id", ["full-windows-x64-cpu", "full-windows-x64-nvidia"])
@@ -173,7 +174,7 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     )
     assert "torch==2.12.1" in requirements_text
     assert "onnxruntime>=1.22,<2" in requirements_text
-    assert "openvino>=2026.1.0" in requirements_text
+    assert "openvino>=2026.5.1" in requirements_text
     assert "tensorrt-cu12==10.16.1.11" in requirements_text
     assert "uvicorn[standard]==0.48.0" in requirements_text
     assert "wsproto==1.3.2" in requirements_text
@@ -207,7 +208,7 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
         ).read_text(encoding="utf-8")
     )
     assert release_manifest["profile_id"] == "full-windows-x64-nvidia"
-    assert release_manifest["provenance"]["product_version"] == "0.1.8"
+    assert release_manifest["provenance"]["product_version"] == BACKEND_VERSION
     assert release_manifest["provenance"]["assembled_at_utc"].endswith("Z")
     assert "source_revision" in release_manifest["provenance"]
     assert "source_dirty" in release_manifest["provenance"]
@@ -348,7 +349,7 @@ def test_assemble_release_windows_x64_cpu_excludes_nvidia_runtime_assets(
     assert "wsproto==1.3.2" in requirements_text
     assert "cuda-python==" not in requirements_text
     assert "onnxruntime>=1.22,<2" in requirements_text
-    assert "openvino>=2026.1.0" in requirements_text
+    assert "openvino>=2026.5.1" in requirements_text
     assert "torch==2.12.1" in requirements_text
 
     assert result.worker_profile_ids == (
