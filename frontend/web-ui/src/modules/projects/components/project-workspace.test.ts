@@ -11,6 +11,7 @@ import ProjectSdkDialog from './ProjectSdkDialog.vue'
 import ProjectDeleteDialog from './ProjectDeleteDialog.vue'
 import ProjectDialogs from './ProjectDialogs.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
+import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { readPendingDeletions, savePendingDeletion, clearPendingDeletion, readPendingCreations } from '../project-recovery'
@@ -203,10 +204,10 @@ describe('项目操作', () => {
     const button = (name: string) => wrapper.findAll('button').find(item => item.text() === name)!
     await button('调整范围').trigger('click'); await flushPromises()
     expect(wrapper.findAll('.sdk-resource input')[0].attributes('disabled')).toBeDefined()
-    await wrapper.get('.sdk-search').setValue('触发'); expect(wrapper.findAll('.sdk-resource')).toHaveLength(1)
+    await wrapper.get('.sdk-search input').setValue('触发'); expect(wrapper.findAll('.sdk-resource')).toHaveLength(1)
     await button('应用选择').trigger('click'); await flushPromises()
     expect(vi.mocked(previewSdkConfigPackage).mock.calls.at(-1)?.[1]).toMatchObject({ runtime_ids: undefined, trigger_source_ids: undefined })
-    await button('调整范围').trigger('click'); await wrapper.get('.sdk-search').setValue(''); await button('取消当前结果').trigger('click')
+    await button('调整范围').trigger('click'); await wrapper.get('.sdk-search input').setValue(''); await button('取消当前结果').trigger('click')
     vi.mocked(previewSdkConfigPackage).mockResolvedValue({ ...preview, files: [] } as never)
     await button('应用选择').trigger('click'); await flushPromises()
     expect(vi.mocked(previewSdkConfigPackage).mock.calls.at(-1)?.[1]).toMatchObject({ runtime_ids: [], trigger_source_ids: [] })
@@ -252,6 +253,75 @@ it('创建请求未知在抽屉重新挂载后沿用身份，不重复产生新�
   expect(document.querySelector<HTMLInputElement>('#project-metadata input')!.value).toBe('持久创建')
   document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flushPromises()
   expect(vi.mocked(createProject).mock.calls.at(-1)![0].request_id).toBe(requestId)
+})
+
+it('SDK 文件翻页回到顶部，更新配置保留当前页，仅在文件减少时修正页码', async () => {
+  vi.mocked(listSdkResources).mockResolvedValue([{ id: 'runtime-1', name: '运行实例', kind: 'runtime', runtime_id: null }])
+  vi.mocked(previewSdkConfigPackage).mockResolvedValue({ ...preview, files: Array.from({ length: 61 }, (_, i) => ({ path: `Config/config-${i}.json`, count: 1 })) } as never)
+  const wrapper = mount(ProjectSdkDialog, { props: { project }, attachTo: document.body, global: { plugins: [i18n] } }); wrappers.push(wrapper); await flushPromises()
+  const pagination = wrapper.getComponent(PaginationControls)
+  const scroll = wrapper.get('.sdk-files-scroll').element as HTMLElement
+  expect(wrapper.findAll('.sdk-file')).toHaveLength(20)
+  expect(pagination.props()).toMatchObject({ offset: 0, limit: 20, itemCount: 20, totalCount: 61 })
+  expect(scroll.contains(pagination.element)).toBe(false)
+  scroll.scrollTop = 320
+  await pagination.findAll('button').find(button => button.text() === '下一页')!.trigger('click')
+  expect(wrapper.findAll('.sdk-file')[0].text()).toContain('config-20.json')
+  expect(scroll.scrollTop).toBe(0)
+  scroll.scrollTop = 200
+  pagination.vm.$emit('update:limit', 50); await flushPromises()
+  expect(wrapper.findAll('.sdk-file')).toHaveLength(50)
+  expect(pagination.props('offset')).toBe(0)
+  expect(scroll.scrollTop).toBe(0)
+  await pagination.findAll('button').find(button => button.text() === '下一页')!.trigger('click')
+  expect(wrapper.findAll('.sdk-file')).toHaveLength(11)
+  expect(pagination.props('itemCount')).toBe(11)
+  scroll.scrollTop = 120
+  await wrapper.findAll('.sdk-options input')[0].setValue(false); await flushPromises()
+  expect(pagination.props('offset')).toBe(50)
+  expect(scroll.scrollTop).toBe(120)
+  expect(wrapper.findAll('.sdk-file')[0].text()).toContain('config-50.json')
+  vi.mocked(previewSdkConfigPackage).mockResolvedValue(preview as never)
+  await wrapper.findAll('.sdk-options input')[0].setValue(true); await flushPromises()
+  expect(pagination.props('offset')).toBe(0)
+  expect(scroll.scrollTop).toBe(0)
+  expect(wrapper.findAll('.sdk-file')[0].text()).toContain('config.json')
+})
+
+it('SDK 连续切换选项保留当前内容和焦点，只采用最新预览，不显示普通省略说明', async () => {
+  vi.mocked(listSdkResources).mockResolvedValue([{ id: 'runtime-1', name: '运行实例', kind: 'runtime', runtime_id: null }])
+  vi.mocked(previewSdkConfigPackage).mockResolvedValue(preview as never)
+  const wrapper = mount(ProjectSdkDialog, { props: { project }, attachTo: document.body, global: { plugins: [i18n] } }); wrappers.push(wrapper); await flushPromises()
+  let resolveEarlier!: (value: never) => void
+  let resolveLatest!: (value: never) => void
+  vi.mocked(previewSdkConfigPackage)
+    .mockImplementationOnce(() => new Promise(resolve => { resolveEarlier = resolve }))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveLatest = resolve }))
+  const controls = wrapper.findAll('.sdk-options input')
+  const table = wrapper.get('.sdk-files-table').element
+  ;(controls[0].element as HTMLInputElement).focus()
+  await controls[0].setValue(false)
+  expect(document.activeElement).toBe(controls[0].element)
+  expect(wrapper.getComponent(ConfirmDialog).props('busy')).toBe(false)
+  expect(wrapper.getComponent(ConfirmDialog).props('confirmDisabled')).toBe(true)
+  expect([undefined, 'false']).toContain(wrapper.get('.confirm-dialog__content').attributes('inert'))
+  expect(wrapper.find('.confirm-dialog__content [role="status"]').exists()).toBe(false)
+  expect(wrapper.get('.confirm-dialog__actions [role="status"]').text()).toContain('正在读取配置')
+  expect(controls[1].attributes('disabled')).toBeUndefined()
+  expect(wrapper.get('.sdk-files-table').element).toBe(table)
+  await controls[1].setValue(false)
+  expect(vi.mocked(previewSdkConfigPackage).mock.calls.at(-2)![2]!.aborted).toBe(true)
+  expect(vi.mocked(previewSdkConfigPackage).mock.calls.at(-1)![1]).toMatchObject({ include_access_token: false, include_disabled_trigger_sources: false })
+  resolveLatest({ ...preview, files: [{ path: 'latest.json', count: 2 }], notes: ['目录监听触发源由后端自动执行，无需 SDK 调用配置，已省略。'], warnings: ['示例警告'] } as never)
+  await flushPromises()
+  expect(wrapper.get('.sdk-files-table').text()).toContain('latest.json')
+  expect(wrapper.text()).not.toContain('目录监听触发源由后端自动执行')
+  expect(wrapper.text()).toContain('示例警告')
+  expect(wrapper.getComponent(ConfirmDialog).props('confirmDisabled')).toBe(false)
+  resolveEarlier({ ...preview, files: [{ path: 'outdated.json', count: 1 }] } as never)
+  await flushPromises()
+  expect(wrapper.get('.sdk-files-table').text()).toContain('latest.json')
+  expect(wrapper.text()).not.toContain('outdated.json')
 })
 
 it('SDK 151 项仅渲染当前 50 项，分页取消不丢失其他页选择', async () => {
