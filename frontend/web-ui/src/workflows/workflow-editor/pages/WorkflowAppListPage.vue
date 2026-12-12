@@ -68,7 +68,7 @@
         <table class="app-list-table" :aria-busy="loading">
           <thead>
             <tr>
-              <th>应用名称</th>
+              <th class="col-name">应用名称</th>
               <th>最新发布</th>
               <th>运行实例</th>
               <th>触发入口</th>
@@ -694,6 +694,15 @@ async function refreshPage(): Promise<void> {
   background: var(--am-row-selected);
 }
 
+.col-name {
+  width: 32%;
+}
+
+.col-name .resource-table__row-action {
+  /* 长名称不参与表格最小宽度计算。 */
+  contain: inline-size;
+}
+
 .app-muted {
   color: var(--am-text-muted);
 }
@@ -701,8 +710,8 @@ async function refreshPage(): Promise<void> {
 .app-runtime-summary {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .app-rt-pill {
