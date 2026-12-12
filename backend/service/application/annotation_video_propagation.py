@@ -717,6 +717,7 @@ class AnnotationVideoPropagationService:
                             after_revision=applied_rev,
                             before_draft=before_draft,
                             before_status=before_status,
+                            before_annotation_source=fresh_sample["annotation_source"],
                             reverted_by_application_id=None,
                             actor=actor,
                             created_at=ts,

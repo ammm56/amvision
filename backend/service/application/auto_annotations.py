@@ -908,6 +908,7 @@ class AutoAnnotationService:
                 after_revision=after_revision,
                 before_draft=before_draft,
                 before_status=before_status,
+                before_annotation_source=sample["annotation_source"],
                 reverted_by_application_id=None,
                 actor=actor,
                 created_at=now(),
@@ -989,7 +990,10 @@ class AutoAnnotationService:
                     app.before_status
                     or resolve_sample_status(restored_draft, job["task_type"])
                 )
-                restored_source = "none" if restored_status != "annotated" else "manual"
+                restored_source = app.before_annotation_source
+                if restored_source is None:
+                    # 旧批次未保存来源时，沿用既有恢复行为。
+                    restored_source = "manual" if restored_status == "annotated" else "none"
                 before_revision = int(sample["revision"])
                 after_revision = before_revision + 1
                 domain.update_sample(
@@ -1015,6 +1019,7 @@ class AutoAnnotationService:
                         after_revision=after_revision,
                         before_draft=deepcopy(sample["draft"]),
                         before_status=str(sample["status"]),
+                        before_annotation_source=sample["annotation_source"],
                         reverted_by_application_id=None,
                         actor=actor,
                         created_at=now(),

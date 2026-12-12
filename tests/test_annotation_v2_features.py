@@ -601,8 +601,19 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
             ds_ver = unit.datasets.get_dataset_version(ds_version_id)
             assert len(ds_ver.samples) == 1
 
-        # 6. 整批撤销自动标注：未人工修改的样本恢复 before_draft/before_status，人工修改过的跳过
-        s3 = samples_after[3]
+        # 6. 整批撤销自动标注：恢复交互式来源与草稿，跳过后续人工编辑的样本。
+        initial = samples_after[3]
+        s3 = service.save(
+            job_id,
+            initial["id"],
+            SaveDraft(
+                expected_revision=initial["revision"],
+                expected_rules_revision=cur_job["rules_revision"],
+                annotation_source="interactive",
+                draft={"objects": [{"id": "interactive-before", "category_id": 0, "bbox": [1, 1, 6, 6]}]},
+            ),
+            "v2-owner",
+        )
         s4 = samples_after[4]
         run_id = "auto-run-undo-test"
         task_id = "task-undo-test"
@@ -636,7 +647,7 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
                     config_digest="cfg-undo-digest",
                     config={
                         "rules_revision": cur_job["rules_revision"],
-                        "write_strategy": "unannotated_only",
+                        "write_strategy": "overwrite",
                         "input_source": published_input_source(cur_job),
                         "source": {"kind": "deployment"},
                     },
@@ -657,7 +668,7 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
                         ordinal=smp["ordinal"],
                         image_digest=smp["image_digest"],
                         draft_revision=smp["revision"],
-                        applied_revision=smp["revision"],
+                        applied_revision=None,
                         state="succeeded",
                         attempts=1,
                         elapsed_ms=10,
@@ -675,8 +686,8 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
                     )
                 )
         auto_svc = AutoAnnotationService(factory, storage)
-        auto_svc.auto_apply_sample(job_id, run_id, s3["id"], "v2-owner")
-        auto_svc.auto_apply_sample(job_id, run_id, s4["id"], "v2-owner")
+        assert auto_svc.auto_apply_sample(job_id, run_id, s3["id"], "v2-owner")["status"] == "applied"
+        assert auto_svc.auto_apply_sample(job_id, run_id, s4["id"], "v2-owner")["status"] == "applied"
 
         # 人工再次编辑 s4，使 s4 修订递增；s3 保持自动标注后状态
         s4_now = client.get(
@@ -713,8 +724,9 @@ def test_workflow_presets_append_batch_action_publish_and_preview(tmp_path):
         s4_after = client.get(
             f"/api/v1/annotations/jobs/{job_id}/samples/{s4['id']}", headers=headers
         ).json()
-        assert s3_after["status"] == "unannotated"
-        assert s3_after["draft"]["objects"] == []
+        assert s3_after["status"] == "annotated"
+        assert s3_after["annotation_source"] == "interactive"
+        assert s3_after["draft"] == s3["draft"]
         assert s4_after["status"] == "annotated"
         assert s4_after["annotation_source"] == "manual"
         assert s4_after["draft"]["objects"][0]["id"] == "manual-override"
@@ -775,6 +787,9 @@ def test_migration_e9b4d1c2a701_wipes_legacy_data_and_replaces_review(tmp_path):
 
 def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
     """验证同步/异步/导入部署全量可见可用，且全部 5 个内置预设导入即自动发布 v1。"""
+    from backend.service.application.auto_annotation_workflows import (
+        WorkflowAutoAnnotationGatewayDispatcher,
+    )
     from backend.service.application.deployments.published_inference_gateway import (
         TaskTypeDeploymentPublishedInferenceGateway,
     )
@@ -801,6 +816,7 @@ def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
     app.state.session_factory = factory
     app.state.dataset_storage = storage
     app.state.detection_async_inference_service_id = "sync-async-test"
+    app.state.workflow_auto_annotation_service_id = "annotation-sync-gateway-test"
 
     repo_packs = Path(__file__).resolve().parents[1] / "custom_nodes"
     pack_loader = LocalNodePackLoader(repo_packs)
@@ -954,6 +970,13 @@ def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
     )
     registry.start()
     app.state.detection_async_inference_gateway_dispatcher_registry = registry
+    annotation_gateway = WorkflowAutoAnnotationGatewayDispatcher(
+        queue_backend=queue,
+        dataset_storage=storage,
+        runtime_service=None,
+        published_gateway=app.state.published_inference_gateway,
+        service_id=app.state.workflow_auto_annotation_service_id,
+    )
 
     worker = DatasetWorkspaceQueueWorker(
         session_factory=factory,
@@ -985,6 +1008,7 @@ def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
     )
 
     try:
+        annotation_gateway.start()
         with TestClient(app) as client:
             # 1. 全部 5 个内置预设导入后均自动发布默认 v1 版本
             presets = client.get(
@@ -1106,6 +1130,8 @@ def test_sync_async_imported_deployments_and_all_presets_publish_v1(tmp_path):
             ).json()
             assert run_detail["state"] == "succeeded", run_detail
             assert run_detail["applied_samples"] == 2
-            assert dep_sync_only.deployment_instance_id in sync_sup.calls
+            assert sync_sup.calls.count(dep_sync_only.deployment_instance_id) == 2
+            assert dep_sync_only.deployment_instance_id not in async_sup.calls
     finally:
+        annotation_gateway.stop()
         registry.stop()

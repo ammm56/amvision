@@ -189,6 +189,7 @@ class AutoAnnotationApplicationRecord(Base):
     after_revision: Mapped[int] = mapped_column(Integer)
     before_draft: Mapped[dict | None] = mapped_column(JSON, default=None)
     before_status: Mapped[str] = mapped_column(String(32), default="unannotated")
+    before_annotation_source: Mapped[str | None] = mapped_column(String(16))
     reverted_by_application_id: Mapped[str | None] = mapped_column(String(128))
     actor: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[str] = mapped_column(String(64))
