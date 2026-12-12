@@ -75,14 +75,23 @@
             "type": "string",
             "title": "Device",
             "description": "Execution device preference (auto, cpu, or cuda:N).",
-            "default": "auto"
+            "default": "auto",
+            "x-amvision-ui": {
+              "enum_source": "system.torch.devices"
+            }
           },
           "precision": {
             "type": "string",
             "title": "Precision",
-            "description": "Inference numeric precision (auto, fp32, fp16, bf16, or nf4).",
-            "enum": ["auto", "fp32", "fp16", "bf16", "nf4"],
+            "description": "Auto selects precision from free GPU memory. Auto NF4 uses 4-bit CUDA when available and can fall back to CPU with Device set to Auto. FP16 and NF4 select an explicit precision.",
+            "enum": ["auto", "auto-nf4", "fp32", "fp16", "bf16", "nf4"],
             "default": "auto"
+          },
+          "gpu_vram_reserve_gib": {
+            "type": "number",
+            "title": "GPU Memory Reserve (GiB)",
+            "description": "Free GPU memory left for other models. Leave blank for the usual sibling-loader reserve, or set 0 when another loader uses its own admission threshold.",
+            "minimum": 0
           },
           "quantize_vision": {
             "type": "string",

@@ -455,9 +455,16 @@ class WorkflowRuntimeService:
                 serialize_execution_policy_snapshot(execution_policy),
             )
         expected_snapshot_fingerprint = app_version.content_fingerprint
+        # 已发布应用可指定创建实例的默认调用超时。显式值和项目执行策略仍优先。
+        application_timeout = application.metadata.get("default_request_timeout_seconds")
+        default_request_timeout_seconds = (
+            application_timeout
+            if type(application_timeout) is int and application_timeout > 0
+            else 60
+        )
         request_timeout_seconds = resolve_effective_timeout_seconds(
             requested_timeout_seconds=normalized_request.request_timeout_seconds,
-            fallback_timeout_seconds=60,
+            fallback_timeout_seconds=default_request_timeout_seconds,
             execution_policy=execution_policy,
             field_name="request_timeout_seconds",
         )

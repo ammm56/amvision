@@ -53,6 +53,28 @@ SAM3_CHECKPOINT_PATH = (
 )
 
 
+def test_auto_workflow_device_respects_free_cuda_memory_and_user_selection(monkeypatch) -> None:
+    """串联时按空闲显存卸载到 CPU，显式设备保持原样。"""
+    gib = 1024**3
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda index: (4 * gib, 6 * gib))
+    select_device = workflow_session_module._select_auto_device
+    assert select_device("auto", 7.5) == (
+        "cpu",
+        {"available_vram_gib": 4.0, "minimum_vram_gib": 7.5},
+    )
+    assert select_device("cuda:0", 7.5) == ("cuda:0", None)
+    assert select_device("cpu", 7.5) == ("cpu", None)
+    assert select_device("auto", None) == ("auto", None)
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda index: (int(7.5 * gib), 8 * gib))
+    assert select_device("auto", 7.5)[0] == "cuda:0"
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda index: (int(10.5 * gib), 12 * gib))
+    assert select_device("auto", 7.5)[0] == "cuda:0"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert select_device("auto", 7.5)[0] == "cpu"
+
+
 def test_workflow_provider_reads_checkpoint_once_for_both_capabilities(
     monkeypatch,
     tmp_path: Path,

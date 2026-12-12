@@ -47,6 +47,11 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     refine_iterations = _read_refine_iterations(
         request.parameters.get("refine_iterations")
     )
+    max_prompt_batch_size = request.parameters.get("max_prompt_batch_size")
+    if max_prompt_batch_size is not None and (
+        type(max_prompt_batch_size) is not int or max_prompt_batch_size < 1
+    ):
+        raise InvalidRequestError("SAM3 单次解码提示数必须是正整数")
     lease = resolve_sam3_session_lease(request, capability="interactive")
     session_wait_started_at = perf_counter()
     with lease.locked_session(capability="interactive") as workflow_session:
@@ -66,6 +71,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 stability_offset=postprocess_options.stability_offset,
                 min_component_area=postprocess_options.min_component_area,
                 polygon_simplify_ratio=postprocess_options.polygon_simplify_ratio,
+                max_prompt_batch_size=max_prompt_batch_size,
             )
         )
     prediction.summary["runtime_coordination"] = {

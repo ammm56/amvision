@@ -117,10 +117,13 @@ def workflow_sources(
     storage: Storage,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
+    text_localization: bool = False,
 ):
     """发现本项目已发布的本地 Workflow 标注应用及实时就绪状态。"""
     job = checked_job(factory, principal, job_id)
-    return {"items": AutoAnnotationService(factory, storage).workflows.sources(job, offset, limit)}
+    return {"items": AutoAnnotationService(factory, storage).workflows.sources(
+        job, offset, limit, text_localization=text_localization,
+    )}
 
 
 @router.post("/auto-label/preview")

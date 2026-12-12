@@ -170,6 +170,24 @@ const workflowSourceOptions = computed(() => [
 const workflowHasCpuSession = computed(() =>
   Boolean(workflowSource.value?.ready && workflowSource.value.model_sessions?.some(isCpuWorkflowSession)),
 )
+const workflowModelSummary = computed(() => workflowSource.value?.ready
+  ? formatWorkflowSessionsSummary(workflowSource.value.model_sessions)
+  : '')
+const workflowDeviceNotes = computed(() => (workflowSource.value?.ready ? workflowSource.value.model_sessions ?? [] : [])
+  .flatMap(session => {
+    const selection = session.auto_device_selection
+    if (!selection) return []
+    const model = session.model_family === 'sam3' ? 'SAM3' : session.model_family
+    const available = selection.available_vram_gib
+    const minimum = selection.minimum_vram_gib
+    if (available === null) {
+      return [text(`${model} 自动分配至 CPU，未取得 CUDA 空闲显存。`, `${model} selected CPU because free CUDA memory was unavailable.`)]
+    }
+    return [text(
+      `${model} 启动时空闲显存 ${available} GiB，GPU 路径要求至少 ${minimum} GiB。`,
+      `${model} had ${available} GiB free at startup. GPU requires at least ${minimum} GiB.`,
+    )]
+  }))
 
 const workflowImageOptions = computed(() => [
   { value: '', label: text('选择图像输入', 'Image input') },
@@ -786,6 +804,10 @@ void refresh()
           <div v-else-if="sourceKind === 'workflow-app' && workflowSource" class="ann-auto-source__status">
             <StatusBadge :tone="workflowSource.ready ? 'success' : 'neutral'" :label="workflowSource.ready ? text('运行中', 'Running') : text('未启动', 'Stopped')" with-dot />
             <span v-if="workflowSource.display_version" class="annotation-muted">{{ workflowSource.display_version }}</span>
+          </div>
+          <div v-if="sourceKind === 'workflow-app' && workflowModelSummary" class="annotation-muted ann-auto-source__models" :aria-label="text('实际模型设备与精度', 'Actual model devices and precision')">
+            <div>{{ workflowModelSummary }}</div>
+            <div v-for="note in workflowDeviceNotes" :key="note">{{ note }}</div>
           </div>
         </div>
 

@@ -18,6 +18,10 @@ export interface WorkflowModelSessionSummary {
   device: string
   precision: string
   quantization_mode?: string | null
+  auto_device_selection?: {
+    available_vram_gib: number | null
+    minimum_vram_gib: number
+  }
   state: string
   capabilities?: string[]
 }
@@ -208,7 +212,12 @@ export const listSources = (job: string, offset = 0) =>
 
 export const listWorkflowSources = (job: string, offset = 0) =>
   apiRequest<{ items: WorkflowAutoAnnotationSource[] }>(`${jobPath(job)}/auto-label-workflow-sources`, {
-    query: { offset, limit: 20 },
+    query: { offset, limit: 100 },
+  })
+
+export const listTextLocalizationSources = (job: string) =>
+  apiRequest<{ items: WorkflowAutoAnnotationSource[] }>(`${jobPath(job)}/auto-label-workflow-sources`, {
+    query: { text_localization: true },
   })
 
 export const listRuns = (job: string, offset = 0) =>

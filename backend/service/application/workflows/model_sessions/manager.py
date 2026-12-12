@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import json
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
-import json
 from threading import Lock, RLock
 from time import monotonic
 from typing import Iterator
@@ -23,12 +23,12 @@ from backend.service.application.errors import (
 from backend.service.application.workflows.execution.registry import (
     WorkflowNodeRuntimeRegistry,
 )
+
 from .contracts import (
     WorkflowModelSessionLoadResult,
     WorkflowModelSessionProvider,
     WorkflowModelSessionReference,
 )
-
 
 WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY = "workflow_model_session_scope_id"
 WORKFLOW_MODEL_SESSION_SCOPE_WAIT_ENABLED_METADATA_KEY = (
@@ -623,7 +623,7 @@ class WorkflowModelSessionManager:
 
     @staticmethod
     def _serialize_session_health_entry(
-        lease: _ManagedModelSessionLease,
+        lease: WorkflowModelSessionLease,
     ) -> dict[str, object]:
         """序列化单个模型 session 的脱敏健康摘要。"""
 
@@ -644,6 +644,9 @@ class WorkflowModelSessionManager:
         quantization_mode = lease.load_result.metadata.get("quantization_mode")
         if isinstance(quantization_mode, str) and quantization_mode.strip():
             entry["quantization_mode"] = quantization_mode.strip()
+        device_selection = lease.load_result.metadata.get("auto_device_selection")
+        if isinstance(device_selection, dict):
+            entry["auto_device_selection"] = dict(device_selection)
         return entry
 
     def _require_lease(

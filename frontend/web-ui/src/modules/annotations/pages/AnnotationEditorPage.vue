@@ -246,6 +246,7 @@ const quickBusy = ref(false)
 const locateSources = ref<autoApi.WorkflowAutoAnnotationSource[]>([])
 const locateRuntime = ref('')
 const locateText = ref('')
+const locateSourcesError = ref('')
 const locateSource = computed(() => locateSources.value.find(item => item.workflow_runtime_id === locateRuntime.value))
 const locateReady = computed(() => !!locateSource.value?.ready && !!locateText.value.trim() && enabledCategories.value.some(c => c.id === category.value))
 const candidateKind = ref<'sam' | 'locate'>('sam')
@@ -458,14 +459,19 @@ async function refreshAssistSources(ticket = epoch) {
 
 async function refreshLocateSources(ticket = epoch) {
   if (!job.value || job.value.task_type !== 'detection' || !session.hasScopes(['workflows:read','annotations:run'])) return
+  locateSourcesError.value = ''
   try {
-    const response = await autoApi.listWorkflowSources(job.value.id)
+    const response = await autoApi.listTextLocalizationSources(job.value.id)
     if (ticket !== epoch) return
-    locateSources.value = response.items.filter(item => item.text_inputs.length && item.image_inputs.length && item.outputs.length)
+    locateSources.value = response.items
     if (!locateSources.value.some(item => item.workflow_runtime_id === locateRuntime.value)) {
-      locateRuntime.value = locateSources.value.find(item => item.ready)?.workflow_runtime_id ?? ''
+      locateRuntime.value = (response.items.find(item => item.ready) ?? response.items[0])?.workflow_runtime_id ?? ''
     }
-  } catch (cause) { if (ticket === epoch) assistError.value = (cause as Error).message }
+  } catch (cause) {
+    if (ticket !== epoch) return
+    locateSources.value = []
+    locateSourcesError.value = (cause as Error).message
+  }
 }
 
 async function locate() {
@@ -2042,11 +2048,11 @@ const currentCategoryObj = computed(() =>
                 <Select
                   v-model="locateRuntime" floating :aria-label="text('文本定位运行实例', 'Text localization runtime')"
                   :placeholder="text('选择运行实例', 'Choose a runtime')" :disabled="assistBusy"
-                  :options="locateSources.map(source => ({ value: source.workflow_runtime_id, label: source.ready ? source.name : `${source.name} (${text('未启动', 'Stopped')})` }))"
+                  :options="locateSources.map(source => ({ value: source.workflow_runtime_id, label: source.ready ? source.name : `${source.name} (${text('未就绪', 'Not ready')})` }))"
                 />
               </div>
-              <div v-if="!locateSources.some(source => source.ready)" class="ann-assist-locate-unavailable">
-                <small class="annotation-muted">{{ text('暂无就绪的文本定位应用。', 'No text localization app is ready.') }}</small>
+              <div v-if="!locateSource?.ready" class="ann-assist-locate-unavailable">
+                <small class="annotation-muted" role="status">{{ locateSourcesError || text('暂无选中的就绪文本定位应用。', 'Select a ready text localization app.') }}</small>
                 <Button size="sm" variant="ghost" @click="refreshLocateSources()">{{ text('刷新状态', 'Refresh status') }}</Button>
               </div>
               <label class="ann-locate-field"><span>{{ text('提示词', 'Prompt') }}</span><input v-model="locateText" type="text" placeholder="hex nut" /></label>

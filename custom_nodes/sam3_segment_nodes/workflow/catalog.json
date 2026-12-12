@@ -76,10 +76,17 @@
           "device": {
             "type": "string",
             "title": "Device",
+            "description": "Auto chooses CPU or CUDA. An explicit GPU or CPU selection overrides the free memory threshold.",
             "default": "auto",
             "x-amvision-ui": {
               "enum_source": "system.torch.devices"
             }
+          },
+          "auto_min_free_vram_gib": {
+            "type": "number",
+            "title": "Auto GPU Minimum Free Memory (GiB)",
+            "description": "With Device set to Auto, use CPU when free GPU memory is below this threshold. Leave blank or enter 0 for the standard automatic behavior.",
+            "minimum": 0
           },
           "precision": {
             "type": "string",
@@ -195,6 +202,12 @@
             "minimum": 0.0,
             "maximum": 0.1,
             "default": 0.002
+          },
+          "max_prompt_batch_size": {
+            "type": "integer",
+            "title": "Maximum Prompts per Decode",
+            "description": "Split point or box prompts into batches to limit GPU memory while still processing all prompts.",
+            "minimum": 1
           },
           "refine_iterations": {
             "type": "integer",

@@ -682,6 +682,7 @@ class Sam3InteractiveRuntimeSession:
         stability_offset: float = DEFAULT_STABILITY_OFFSET,
         min_component_area: int | None = None,
         polygon_simplify_ratio: float = DEFAULT_POLYGON_SIMPLIFY_RATIO,
+        max_prompt_batch_size: int | None = None,
     ) -> Sam3InteractivePrediction:
         """复用已提取的单帧特征执行 interactive prompt 推理。"""
 
@@ -699,8 +700,12 @@ class Sam3InteractiveRuntimeSession:
         can_batch_sparse_prompts = len(
             sparse_prompt_kinds
         ) == 1 and sparse_prompt_kinds.issubset({"point", "box"})
+        batch_size = max_prompt_batch_size or len(prompt_items)
         prompt_batches = (
-            (prompt_items,)
+            tuple(
+                prompt_items[start : start + batch_size]
+                for start in range(0, len(prompt_items), batch_size)
+            )
             if can_batch_sparse_prompts
             else tuple((prompt_item,) for prompt_item in prompt_items)
         )
@@ -843,6 +848,7 @@ class Sam3InteractiveRuntimeSession:
                 if can_batch_sparse_prompts and len(prompt_items) > 1
                 else "single"
             ),
+            "largest_prompt_batch": max(map(len, prompt_batches), default=0),
             "single_point_multimask_selection": used_multimask_output,
             "refine_iterations": normalized_refine_iterations,
             "cuda_memory": _read_cuda_memory_summary(self.device_name),
@@ -958,6 +964,7 @@ class Sam3InteractiveRuntimeSession:
         stability_offset: float = DEFAULT_STABILITY_OFFSET,
         min_component_area: int | None = None,
         polygon_simplify_ratio: float = DEFAULT_POLYGON_SIMPLIFY_RATIO,
+        max_prompt_batch_size: int | None = None,
     ) -> Sam3InteractivePrediction:
         """内部自动预处理并完成 interactive 推理。"""
 
@@ -972,6 +979,7 @@ class Sam3InteractiveRuntimeSession:
             stability_offset=stability_offset,
             min_component_area=min_component_area,
             polygon_simplify_ratio=polygon_simplify_ratio,
+            max_prompt_batch_size=max_prompt_batch_size,
         )
 
     def close(self) -> None:

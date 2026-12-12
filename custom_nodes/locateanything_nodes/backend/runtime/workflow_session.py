@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from io import BytesIO
+from math import isfinite
 from pathlib import Path
 from time import perf_counter
 
@@ -55,7 +56,9 @@ _MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO = int(8.5 * 1024**3)
 _MIN_CUDA_FREE_BYTES_FOR_NF4_LLM_ONLY = int(4.5 * 1024**3)
 _MIN_CUDA_FREE_BYTES_FOR_NF4_FULL = int(2.8 * 1024**3)
 _SIBLING_GPU_LOADER_RESERVE_BYTES = int(2.0 * 1024**3)
-SUPPORTED_PRECISIONS = frozenset({"auto", "fp32", "fp16", "bf16", "nf4"})
+_BYTES_PER_GIB = 1024**3
+_AUTO_PRECISIONS = frozenset({"auto", "auto-nf4"})
+SUPPORTED_PRECISIONS = _AUTO_PRECISIONS | {"fp32", "fp16", "bf16", "nf4"}
 SUPPORTED_QUANTIZE_VISION_MODES = frozenset({"auto", "never", "always"})
 SUPPORTED_DECODE_MODES = frozenset({"hybrid", "fast", "slow"})
 _CUDA_DEVICE_PATTERN = re.compile(r"^cuda:(0|[1-9][0-9]*)$")
@@ -118,7 +121,7 @@ def normalize_precision(value: object) -> str:
     normalized = str(value or DEFAULT_PRECISION).strip().lower() or DEFAULT_PRECISION
     if normalized not in SUPPORTED_PRECISIONS:
         raise InvalidRequestError(
-            "LocateAnything precision 仅支持 auto、fp32、fp16、bf16 或 nf4",
+            "LocateAnything precision 仅支持 auto、auto-nf4、fp32、fp16、bf16 或 nf4",
             details={"precision": value},
         )
     return normalized
@@ -183,11 +186,14 @@ def _resolve_device_and_precision(
     bf16_supported: bool,
     bnb_available: bool,
     sibling_loader_count: int = 1,
+    gpu_vram_reserve_bytes: int | None = None,
 ) -> _LocateAnythingRuntimeSelection:
     """按可用显存、可选量化依赖和同图并发 loader 数量决策运行设备与精度。"""
 
     gpu_compute_dtype = "bf16" if bf16_supported else "fp16"
-    reserved_bytes = max(0, int(sibling_loader_count) - 1) * _SIBLING_GPU_LOADER_RESERVE_BYTES
+    reserved_bytes = gpu_vram_reserve_bytes
+    if reserved_bytes is None:
+        reserved_bytes = max(0, int(sibling_loader_count) - 1) * _SIBLING_GPU_LOADER_RESERVE_BYTES
     effective_free = max(0, int(cuda_free_bytes) - reserved_bytes)
 
     if requested_device == "cpu":
@@ -199,7 +205,7 @@ def _resolve_device_and_precision(
                     "precision": requested_precision,
                 },
             )
-        precision = "bf16" if requested_precision == "auto" else requested_precision
+        precision = "bf16" if requested_precision in _AUTO_PRECISIONS else requested_precision
         return _LocateAnythingRuntimeSelection(
             device_name="cpu",
             precision=precision,
@@ -212,7 +218,7 @@ def _resolve_device_and_precision(
         if not cuda_available:
             raise InvalidRequestError("当前机器未检测到 CUDA 设备")
         device_name = requested_device
-        if requested_precision == "nf4":
+        if requested_precision in {"nf4", "auto-nf4"}:
             if not bnb_available:
                 raise ServiceConfigurationError(
                     "LocateAnything 4-bit (nf4) 量化需要安装 accelerate>=1.1.0 与 bitsandbytes>=0.46.1"
@@ -305,8 +311,12 @@ def _resolve_device_and_precision(
             quantization_mode="nf4-full" if quantize_vision_layers else "nf4-llm-only",
         )
 
-    if requested_precision == "auto":
-        if cuda_available and effective_free >= _MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO:
+    if requested_precision in _AUTO_PRECISIONS:
+        if (
+            requested_precision == "auto"
+            and cuda_available
+            and effective_free >= _MIN_CUDA_FREE_BYTES_FOR_BF16_AUTO
+        ):
             return _LocateAnythingRuntimeSelection(
                 device_name="cuda:0",
                 precision=gpu_compute_dtype,
@@ -755,6 +765,7 @@ def _load_local_transformers_components(
     requested_precision: str,
     quantize_vision: str = DEFAULT_QUANTIZE_VISION,
     sibling_loader_count: int = 1,
+    gpu_vram_reserve_bytes: int | None = None,
 ) -> tuple[object, object, object, str, str, object, str]:
     """严格以 local_files_only=True 从本地目录加载模型与处理器（含按显存分级 NF4 量化）。"""
 
@@ -811,6 +822,7 @@ def _load_local_transformers_components(
         bf16_supported=bf16_supported,
         bnb_available=bnb_available,
         sibling_loader_count=sibling_loader_count,
+        gpu_vram_reserve_bytes=gpu_vram_reserve_bytes,
     )
     dtype_map = {
         "bf16": torch.bfloat16,
@@ -997,6 +1009,12 @@ class LocateAnythingWorkflowModelSessionProvider:
             loader_node.parameters.get("quantize_vision")
         )
         decode_mode = normalize_decode_mode(loader_node.parameters.get("decode_mode"))
+        reserve_gib = loader_node.parameters.get("gpu_vram_reserve_gib")
+        reserve_bytes = None
+        if reserve_gib is not None:
+            if type(reserve_gib) not in (int, float) or not isfinite(reserve_gib) or reserve_gib < 0:
+                raise InvalidRequestError("LocateAnything GPU 显存预留必须为非负数（GiB）")
+            reserve_bytes = int(reserve_gib * _BYTES_PER_GIB)
         sibling_loader_count = 1
         require_manager = getattr(
             runtime_context, "require_workflow_model_session_manager", None
@@ -1021,7 +1039,7 @@ class LocateAnythingWorkflowModelSessionProvider:
             infer_fn = self._infer_factory(variant, loader_node)
             device_name = "cpu" if requested_device == "auto" else requested_device
             resolved_precision = (
-                "fp32" if requested_precision == "auto" else requested_precision
+                "fp32" if requested_precision in _AUTO_PRECISIONS else requested_precision
             )
             session = LocateAnythingWorkflowModelSession(
                 model_asset_id=model_asset_id,
@@ -1049,6 +1067,7 @@ class LocateAnythingWorkflowModelSessionProvider:
                 requested_precision=requested_precision,
                 quantize_vision=quantize_vision,
                 sibling_loader_count=sibling_loader_count,
+                gpu_vram_reserve_bytes=reserve_bytes,
             )
             session = LocateAnythingWorkflowModelSession(
                 model_asset_id=variant.model_asset_id,

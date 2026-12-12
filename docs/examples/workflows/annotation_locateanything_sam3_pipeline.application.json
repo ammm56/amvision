@@ -1,11 +1,11 @@
 {
   "format_id": "amvision.flow-application.v1",
-  "application_id": "annotation-locateanything-sam3-pipeline-app",
-  "display_name": "LocateAnything + SAM3 Pipeline App",
-  "description": "LocateAnything 文本定位后接 SAM3 交互分割的组合流程应用，输出候选框与精确掩膜轮廓 regions.v1。",
+  "application_id": "annotation-locateanything-sam3-pipeline-v3-app",
+  "display_name": "LocateAnything + SAM3 定位分割 · NF4 显存预算",
+  "description": "LocateAnything 优先使用 NF4，SAM3 按空闲显存选择设备并分批处理提示框。输出候选框和掩膜轮廓 regions.v1。",
   "template_ref": {
     "template_id": "annotation-locateanything-sam3-pipeline-template",
-    "template_version": "1.0.0",
+    "template_version": "1.2.0",
     "source_kind": "json-file",
     "source_uri": "docs/examples/workflows/annotation_locateanything_sam3_pipeline.template.json",
     "metadata": {}
@@ -56,6 +56,7 @@
     }
   ],
   "metadata": {
-    "annotation_template_kind": "locateanything-sam3-pipeline"
+    "annotation_template_kind": "locateanything-sam3-pipeline",
+    "default_request_timeout_seconds": 180
   }
 }

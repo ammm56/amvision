@@ -958,6 +958,34 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
     )
     assert (s_dual_6g.device_name, s_dual_6g.precision) == ("cpu", "bf16")
 
+    # 串联预设给低显存设备上的 LocateAnything 保留全部空闲显存，SAM3 走 CPU。
+    s_pipeline_6g = _resolve_device_and_precision(
+        requested_device="auto",
+        requested_precision="auto",
+        quantize_vision="auto",
+        cuda_available=True,
+        cuda_free_bytes=4 * gib,
+        bf16_supported=True,
+        bnb_available=True,
+        sibling_loader_count=2,
+        gpu_vram_reserve_bytes=0,
+    )
+    assert (s_pipeline_6g.device_name, s_pipeline_6g.quantization_mode) == (
+        "cuda:0",
+        "nf4-full",
+    )
+
+    # 量化串联配置在 12 GB GPU 的可用预算内仍使用 NF4，给 SAM3 留显存。
+    for free_gib, available, expected in ((10.5, True, ("cuda:0", "nf4-full")),
+                                           (0, False, ("cpu", "none"))):
+        shared = _resolve_device_and_precision(
+            requested_device="auto", requested_precision="auto-nf4",
+            quantize_vision="always", cuda_available=available,
+            cuda_free_bytes=int(free_gib * gib), bf16_supported=True, bnb_available=True,
+            gpu_vram_reserve_bytes=0,
+        )
+        assert (shared.device_name, shared.quantization_mode) == expected
+
     s_dual_8g = _resolve_device_and_precision(
         requested_device="auto",
         requested_precision="auto",

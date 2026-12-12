@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
-from io import BytesIO
 import json
 import logging
+import re
+from dataclasses import dataclass
+from io import BytesIO
 from math import isfinite
 from pathlib import Path
-import re
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 from typing import Protocol
@@ -43,11 +43,12 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
 
-
 WORKFLOW_AUTO_ANNOTATION_QUEUE_PREFIX = "workflow-auto-annotation-gateway"
 WORKFLOW_AUTO_ANNOTATION_RESPONSE_QUEUE_PREFIX = "workflow-auto-annotation-response"
 _LOGGER = logging.getLogger(__name__)
 _TEXT_PROMPT_SPLIT_PATTERN = re.compile(r"</c>|[,;\r\n]+")
+_TEXT_LOCALIZATION_NODE_TYPE = "custom.locateanything.text-locate"
+_TEXT_LOCALIZATION_INPUT_TYPES = {"text.v1", "text-prompts.v1"}
 
 
 def encode_workflow_text_input_binding(
@@ -492,6 +493,7 @@ def summarize_runtime_model_sessions(runtime) -> list[dict[str, object]]:
             else None
         )
         raw_caps = item.get("capabilities")
+        device_selection = item.get("auto_device_selection")
         capabilities = (
             [str(cap) for cap in raw_caps if isinstance(cap, str) and cap.strip()]
             if isinstance(raw_caps, list)
@@ -507,6 +509,7 @@ def summarize_runtime_model_sessions(runtime) -> list[dict[str, object]]:
                 "quantization_mode": qmode,
                 "state": str(item.get("state") or "unknown"),
                 "capabilities": capabilities,
+                **({"auto_device_selection": device_selection} if isinstance(device_selection, dict) else {}),
             }
         )
     return summarized
@@ -525,7 +528,9 @@ class AutoAnnotationWorkflows:
         except Exception as exc:
             raise InvalidRequestError("无法读取 Workflow 应用接口说明") from exc
 
-    def _summarize(self, unit: SqlAlchemyUnitOfWork, runtime) -> dict[str, object]:
+    def _summarize(
+        self, unit: SqlAlchemyUnitOfWork, runtime, *, text_localization: bool = False
+    ) -> dict[str, object] | None:
         revision = (
             unit.workflow_runtime.get_workflow_runtime_revision(runtime.active_revision_id)
             if runtime.active_revision_id
@@ -548,6 +553,8 @@ class AutoAnnotationWorkflows:
             if not isinstance(item, dict):
                 continue
             binding_id = str(item.get("binding_id") or "")
+            if not binding_id:
+                continue
             payload_type = str(item.get("payload_type_id") or "")
             binding_kind = str(item.get("binding_kind") or "")
             entry = {
@@ -571,12 +578,32 @@ class AutoAnnotationWorkflows:
             if isinstance(item, dict) and item.get("binding_id")
         ]
 
+        if text_localization:
+            if version is None:
+                return None
+            prompts = [
+                item for item in text_inputs
+                if item["payload_type_id"] in _TEXT_LOCALIZATION_INPUT_TYPES
+            ]
+            if len(image_inputs) != 1 or len(prompts) != 1 or any(
+                item["required"] and item not in prompts for item in text_inputs
+            ):
+                return None
+            output_id = self._text_localization_output(
+                version.template_snapshot_object_key, raw_outputs
+            )
+            if output_id is None:
+                return None
+            text_inputs = prompts
+            outputs = [item for item in outputs if item["binding_id"] == output_id]
+
         ready = (
             runtime.desired_state == "running"
             and runtime.observed_state == "running"
             and version is not None
             and bool(image_inputs)
             and bool(outputs)
+            and (not text_localization or bool(runtime.worker_instance_id))
         )
         return {
             "kind": "workflow-app",
@@ -605,21 +632,54 @@ class AutoAnnotationWorkflows:
             ),
         }
 
-    def sources(self, job, offset: int, limit: int) -> list[dict[str, object]]:
+    def _text_localization_output(self, template_key: str, public_outputs: list) -> str | None:
+        """识别独立文本定位图的公开输出，避免单图定位触发 SAM3 串联推理。"""
+        template = self._load_contract(template_key)
+        nodes = template.get("nodes", [])
+        if any(str(node.get("node_type_id", "")).startswith("custom.sam3.") for node in nodes):
+            return None
+        locate_nodes = {
+            node["node_id"] for node in nodes
+            if node.get("node_type_id") == _TEXT_LOCALIZATION_NODE_TYPE
+        }
+        locate_output_ports = {
+            output["output_id"] for output in template.get("template_outputs", [])
+            if output.get("source_node_id") in locate_nodes and output.get("source_port") == "regions"
+        }
+        for output in public_outputs:
+            if (
+                isinstance(output, dict)
+                and output.get("binding_id")
+                and output.get("payload_type_id") == "regions.v1"
+                and output.get("template_port_id") in locate_output_ports
+            ):
+                return str(output["binding_id"])
+        return None
+
+    def sources(
+        self, job, offset: int, limit: int, *, text_localization: bool = False
+    ) -> list[dict[str, object]]:
         """列出当前项目内的 Workflow 应用运行实例（包含未启动状态以便 UI 明确提示）。"""
+        if text_localization and job["task_type"] != "detection":
+            return []
         unit = SqlAlchemyUnitOfWork(self.factory.create_session())
         try:
             runtimes = unit.workflow_runtime.list_workflow_app_runtimes(job["project_id"])
             sorted_runtimes = sorted(
                 runtimes, key=lambda item: (item.display_name, item.workflow_runtime_id)
             )
-            page = sorted_runtimes[offset : offset + limit]
+            page = sorted_runtimes if text_localization else sorted_runtimes[offset : offset + limit]
             result: list[dict[str, object]] = []
             for runtime in page:
                 try:
-                    result.append(self._summarize(unit, runtime))
+                    summary = self._summarize(unit, runtime, text_localization=text_localization)
+                    if summary is not None:
+                        result.append(summary)
                 except ServiceError:
                     continue
+            if text_localization:
+                result.sort(key=lambda item: not item["ready"])
+                return result[offset : offset + limit]
             return result
         finally:
             unit.close()
@@ -635,6 +695,7 @@ class AutoAnnotationWorkflows:
             if runtime is None:
                 raise ResourceNotFoundError("找不到指定的本地 Workflow 应用运行实例")
             summary = self._summarize(unit, runtime)
+            assert summary is not None  # 通用入口保留所有已配置实例。
             return summary, runtime
         finally:
             unit.close()

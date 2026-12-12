@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.workflow-graph-template.v1",
   "template_id": "annotation-locateanything-sam3-pipeline-template",
-  "template_version": "1.0.0",
+  "template_version": "1.2.0",
   "display_name": "LocateAnything + SAM3 Ground-and-Segment Pipeline (Annotation)",
   "description": "面向标注自动分割的组合流程模板：先由 LocateAnything 按文本提示定位像素边界框，再桥接为 prompt-regions.v1 驱动 SAM3 Interactive Segment 生成精确掩膜与轮廓。",
   "nodes": [
@@ -28,7 +28,9 @@
       "parameters": {
         "model_asset_id": "locateanything/default",
         "device": "auto",
-        "precision": "auto",
+        "precision": "auto-nf4",
+        "gpu_vram_reserve_gib": 0,
+        "quantize_vision": "always",
         "decode_mode": "hybrid"
       }
     },
@@ -53,7 +55,8 @@
       "parameters": {
         "model_asset_id": "sam3/default",
         "device": "auto",
-        "precision": "auto"
+        "precision": "auto",
+        "auto_min_free_vram_gib": 7.5
       }
     },
     {
@@ -63,7 +66,8 @@
         "mask_threshold": 0.0,
         "stability_offset": 0.05,
         "polygon_simplify_ratio": 0.002,
-        "refine_iterations": 2
+        "refine_iterations": 2,
+        "max_prompt_batch_size": 8
       }
     }
   ],

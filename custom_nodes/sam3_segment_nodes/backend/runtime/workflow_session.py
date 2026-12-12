@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from time import perf_counter
 
 import cv2
@@ -10,14 +11,17 @@ import numpy as np
 import torch
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphNode
-from backend.service.application.errors import ServiceConfigurationError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ServiceConfigurationError,
+)
+from backend.service.application.workflows.execution.contracts import (
+    WorkflowNodeExecutionRequest,
+)
 from backend.service.application.workflows.model_sessions import (
     WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY,
     WorkflowModelSessionLoadResult,
     WorkflowModelSessionManager,
-)
-from backend.service.application.workflows.execution.contracts import (
-    WorkflowNodeExecutionRequest,
 )
 from custom_nodes.sam3_segment_nodes.backend.core import (
     Sam3InteractiveRuntimeSession,
@@ -26,12 +30,12 @@ from custom_nodes.sam3_segment_nodes.backend.core import (
 from custom_nodes.sam3_segment_nodes.backend.core.checkpoint.loader import (
     load_sam3_checkpoint_branches,
 )
+from custom_nodes.sam3_segment_nodes.backend.core.models.multiplex_video import (
+    Sam3MultiplexRuntimeSession,
+)
 from custom_nodes.sam3_segment_nodes.backend.core.models.shared_owner import (
     Sam3SharedModelOwner,
     build_sam3_shared_model_owner,
-)
-from custom_nodes.sam3_segment_nodes.backend.core.models.multiplex_video import (
-    Sam3MultiplexRuntimeSession,
 )
 from custom_nodes.sam3_segment_nodes.backend.core.state.multiplex import (
     build_sam3_multiplex_state,
@@ -47,9 +51,9 @@ from custom_nodes.sam3_segment_nodes.backend.payloads.types import (
     Sam3TextPromptGroup,
 )
 
-
 SAM3_MODEL_FAMILY = "sam3"
 SAM3_MODEL_SESSION_PAYLOAD_TYPE_ID = "sam3-model-session.v1"
+_BYTES_PER_GIB = 1024**3
 
 _CONSUMER_CAPABILITY_BY_NODE_TYPE_ID = {
     "custom.sam3.interactive-segment": "interactive",
@@ -57,6 +61,35 @@ _CONSUMER_CAPABILITY_BY_NODE_TYPE_ID = {
     "custom.sam3.video-interactive-segment": "video-interactive",
     "custom.sam3.video-semantic-segment": "video-semantic",
 }
+
+
+def _select_auto_device(device: str, minimum_free_vram_gib: object) -> tuple[str, dict | None]:
+    """配置显存门槛时按实时空闲显存选择设备，并保留本次决策供检查。"""
+    if minimum_free_vram_gib is None:
+        return device, None
+    if (
+        type(minimum_free_vram_gib) not in (int, float)
+        or not isfinite(minimum_free_vram_gib)
+        or minimum_free_vram_gib < 0
+    ):
+        raise InvalidRequestError("SAM3 自动设备的空闲显存门槛必须为非负数（GiB）")
+    if device != "auto" or minimum_free_vram_gib == 0:
+        return device, None
+
+    free_bytes = None
+    if torch.cuda.is_available():
+        try:
+            free_bytes, _ = torch.cuda.mem_get_info(0)
+        except (RuntimeError, OSError):
+            pass
+    selected = (
+        "cuda:0" if free_bytes is not None and free_bytes >= minimum_free_vram_gib * _BYTES_PER_GIB
+        else "cpu"
+    )
+    return selected, {
+        "available_vram_gib": None if free_bytes is None else round(free_bytes / _BYTES_PER_GIB, 2),
+        "minimum_vram_gib": minimum_free_vram_gib,
+    }
 
 
 @dataclass
@@ -126,7 +159,10 @@ class Sam3WorkflowModelSessionProvider:
         model_asset_id = normalize_model_asset_id(
             loader_node.parameters.get("model_asset_id")
         )
-        requested_device = normalize_device(loader_node.parameters.get("device"))
+        requested_device, device_selection = _select_auto_device(
+            normalize_device(loader_node.parameters.get("device")),
+            loader_node.parameters.get("auto_min_free_vram_gib"),
+        )
         requested_precision = normalize_precision(
             loader_node.parameters.get("precision")
         )
@@ -269,6 +305,7 @@ class Sam3WorkflowModelSessionProvider:
             capabilities=capabilities,
             metadata={
                 "architecture_id": variant.architecture_id,
+                "auto_device_selection": device_selection,
                 "model_version": variant.model_version,
                 "resource_owner": (
                     session.shared_owner.diagnostics()

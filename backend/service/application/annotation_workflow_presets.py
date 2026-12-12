@@ -78,7 +78,7 @@ ANNOTATION_WORKFLOW_PRESETS: tuple[AnnotationWorkflowPresetSpec, ...] = (
     AnnotationWorkflowPresetSpec(
         preset_id="locateanything-sam3-pipeline",
         name="LocateAnything + SAM3 定位分割串联",
-        description="高精度组合标注预设：先由 LocateAnything 定位目标框，再交 SAM3 精细分割。",
+        description="LocateAnything 优先用 NF4 定位，SAM3 按空闲显存选择设备并每批最多解码 8 个提示框。",
         mode="auto",
         task_types=("detection", "segmentation"),
         template_file="annotation_locateanything_sam3_pipeline.template.json",
