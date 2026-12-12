@@ -6,6 +6,7 @@ from pydantic import Field, model_validator
 from backend.contracts.workflows.arc3d_evidence import ArcEvidenceItem
 from backend.contracts.workflows.relation3d_evidence import RelationEvidenceItem
 from backend.contracts.workflows.deviation3d_evidence import DeviationEvidenceItem
+from backend.contracts.workflows.thickness3d_evidence import ThicknessEvidenceItem
 from backend.contracts.workflows.dimension3d_parameters import arc_output_unit
 
 from backend.contracts.workflows.measurement3d_directional import (
@@ -44,7 +45,8 @@ class MeasurementEvidence3d(Contract):
                 | HoleEvidenceItem
                 | ArcEvidenceItem
                 | RelationEvidenceItem
-                | DeviationEvidenceItem,
+                | DeviationEvidenceItem
+                | ThicknessEvidenceItem,
                 Field(discriminator="kind"),
             ],
             ...,
@@ -66,7 +68,10 @@ class MeasurementEvidence3d(Contract):
                 raise ValueError("测量证据空间或观测不一致")
         groups = {}
         for item in self.items:
-            if isinstance(item, (MeasurementEvidenceItem, RelationEvidenceItem)):
+            if isinstance(
+                item,
+                (MeasurementEvidenceItem, RelationEvidenceItem, ThicknessEvidenceItem),
+            ):
                 continue
             groups.setdefault(item.method.parameters_sha256, []).append(item)
         for siblings in groups.values():

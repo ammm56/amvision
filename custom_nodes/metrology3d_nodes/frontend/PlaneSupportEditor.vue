@@ -8,13 +8,13 @@
         <GeometrySettingsForm v-model="settings" plane :input-sources="inputSources" />
       </template>
       <template #view="{presentation}">
-        <CloudPreviewSelector v-model="previewId" :previews="previews" :changed="changed" />
+        <CloudPreviewSelector v-model="previewId" :previews="previews" :changed="changed" :local-region="localRegion" />
         <RoiCreationTools v-if="support.kind==='parameters'" ref="creation" :roi="form?.current" :payload="preview?.payload" :scope="scope" @change="form?.setCurrent($event)" @active="creating=$event" />
         <CloudViewer v-if="preview" :key="scope" :presentation="presentation" :payload="preview.payload" :project-id="preview.projectId" :edit-rois="support.kind==='parameters'&&matching?roiView.rois:[]" :selected-roi-id="roiView.selectedId" :hidden-roi-ids="hidden" :roi-scope="scope" allow-pick :pick-active="creating" @candidate="creation?.pick($event)" @roi-change="changeRoi" />
       </template>
       <template #issues><p v-if="issues.length" role="alert">{{ zh?'待完善':'Incomplete' }}: {{ issues.join(' · ') }}</p><p v-if="error" role="alert">{{ error }}</p></template>
     </MetrologyWorkspace>
-    <template #leading-actions><Button variant="secondary" :disabled="disabled||issues.length>0||!batch||!runNode||busy" @click="applyPreview"><Play :size="16" />{{ busy?(zh?'拟面预览中':'Previewing fit'):(zh?'应用并预览拟面':'Apply and preview fit') }}</Button></template>
+    <template #leading-actions><Button variant="secondary" :disabled="disabled||issues.length>0||!batch||!runNode||busy" @click="applyPreview"><Play :size="16" />{{ busy?(zh?'预览运行中':'Preview running'):(zh?'应用并预览拟面':'Apply and preview fit') }}</Button></template>
   </ConfirmDialog></Teleport>
 </template>
 <script setup lang="ts">
@@ -48,6 +48,8 @@ const scope=computed(()=>JSON.stringify([state().runId,previewId.value,support.v
 const matching=computed(()=>{const spatial=object(preview.value?.payload.spatial);return !!preview.value&&roiView.value.rois.every(roi=>roi.frame_id===spatial.frame_id&&roi.length_unit===spatial.length_unit)})
 const changed=computed(()=>JSON.stringify(support.value)!==JSON.stringify(expected.value.support??{kind:'cloud'})||JSON.stringify(settings.value)!==JSON.stringify(expected.value.settings))
 const issues=computed(()=>[...planeSupportIssues(support.value),...geometryIssues('fit-plane',settings.value)])
+const localRegion=computed<WorkflowJsonObject|null>(()=>support.value.kind==='parameters'&&!planeSupportIssues(support.value).length
+  ?{roi_id:object(support.value.roi).roi_id,rois:[support.value.roi,...support.value.bounds as Form[]]} as WorkflowJsonObject:null)
 function changeMode(kind:string){if(support.value.kind==='parameters')cachedRoi.value=copy(support.value);support.value=kind==='cloud'?{kind:'cloud'}:cachedRoi.value?copy(cachedRoi.value):{kind:'parameters',roi:newRoi(),bounds:[]};creating.value=false}
 function changeRoi(value:Form){if(open.value&&!props.disabled&&matching.value&&value.roi_id===roiView.value.selectedId)form.value?.setCurrent(value)}
 function show(){if(props.disabled)return;expected.value=copy(props.parameters??{});support.value=expected.value.support===undefined?{kind:'cloud'}:copy(object(expected.value.support));settings.value=expected.value.settings===undefined?newSettings(true):copy(object(expected.value.settings));cachedRoi.value=null;error.value='';previewId.value='';open.value=true}

@@ -2,6 +2,7 @@ import { computed, ref, toRaw } from 'vue'
 import { ApiError } from '@/shared/api/error'
 import {readResultTable,type ResultTable} from '@/shared/ui/image-viewer/result-geometry'
 import {resultColumnFormats,type ResultColumn,type ResultColumnFormat} from '@/shared/ui/image-viewer/result-format'
+import {siteDisplayColumns} from '../../../../../../custom_nodes/metrology3d_nodes/frontend/site-display'
 
 import { translate } from '@/platform/i18n'
 import { readProjectObjectContentBlob } from '../services/workflow-runtime.service'
@@ -597,7 +598,10 @@ async function buildPreviewNodeDisplay(
 ): Promise<PreviewNodeDisplay | null> {
   // 大表的控制事件只带摘要；用同次内存描述符补全，不能把摘要对象渲染为结果行。
   const descriptor = displayOutput.payload.value_descriptor
-  if (['table-preview', 'point-cloud-preview'].includes(String(displayOutput.payload.type)) && displayOutput.payload.paged && isPreviewJsonObject(descriptor)
+  const summary=displayOutput.payload.value
+  const measurementReport=displayOutput.payload.type==='value-preview' && isPreviewJsonObject(summary)
+    && ['sampled-flatness','terminal-coplanarity','measured-surface-sections'].includes(String(summary.kind))
+  if ((measurementReport || ['table-preview', 'point-cloud-preview'].includes(String(displayOutput.payload.type))) && displayOutput.payload.paged && isPreviewJsonObject(descriptor)
     && descriptor.transport_kind === 'preview-memory' && typeof descriptor.blob_id === 'string' && previewRun.readMemoryBlob) {
     const blob = await previewRun.readMemoryBlob(descriptor.blob_id, 'application/json')
     // 三维正文沿 Runtime 既有 64 MiB 传输上限；表格仍保持原 16 MiB 上限。
@@ -605,6 +609,7 @@ async function buildPreviewNodeDisplay(
     if (blob.size > (cloud ? 64 : 16) * 1024 * 1024) throw new Error(cloud ? 'cloud_preview_capacity' : 'preview_table_capacity')
     const complete: unknown = JSON.parse(await blob.text())
     if (!isPreviewJsonObject(complete) || complete.type !== displayOutput.payload.type
+      || measurementReport && (!isPreviewJsonObject(complete.value) || complete.value.kind!==summary.kind)
       || complete.type === 'table-preview' && !Array.isArray(complete.rows)) throw new Error('preview_display_invalid')
     displayOutput = { ...displayOutput, payload: complete }
   }
@@ -661,7 +666,7 @@ function buildTablePreviewNodeDisplay(displayOutput: PreviewNodeOutput): Preview
       return [{ key, label: readDisplayText(column.label) || key,format }]
     })
     : []
-  const rows = Array.isArray(payload.rows)
+  const rows: WorkflowJsonObject[] = Array.isArray(payload.rows)
     ? payload.rows.map((row) => (isPreviewJsonObject(row) ? row : { value: row }))
     : []
   const rowCount = readDisplayNumber(payload.row_count) ?? rows.length
@@ -679,7 +684,7 @@ function buildTablePreviewNodeDisplay(displayOutput: PreviewNodeOutput): Preview
     formattedValue: '',
     image: null,
     galleryItems: [],
-    columns,
+    columns: siteDisplayColumns(columns,rows),
     rows,
     rowCount,
     emptyText,

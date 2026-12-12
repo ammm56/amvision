@@ -148,7 +148,10 @@ def test_tiff_lossless_compressions(compression, dtype):
         "tiff",
         specification(width=30, height=20, dtype=dtype),
         policy(
-            max_header_bytes=16384, max_decoded_bytes=65536, max_live_array_bytes=131072
+            max_header_bytes=16384,
+            max_decoded_bytes=65536,
+            max_working_bytes=32768,
+            max_live_array_bytes=131072,
         ),
     )
     assert actual.tobytes() == a.tobytes()
@@ -194,6 +197,7 @@ def test_damaged_compressed_tiff_body_rejected():
             policy(
                 max_header_bytes=16384,
                 max_decoded_bytes=65536,
+                max_working_bytes=32768,
                 max_live_array_bytes=131072,
             ),
         )
@@ -215,14 +219,15 @@ def test_tiff_orientation_multiframe_and_png_crc_rejected():
         decode(data, "png", specification(dtype="uint16"))
 
 
-def test_file_consumer_exception_is_not_mislabeled_as_input_error():
+@pytest.mark.parametrize("kind", ["npy", "png", "tiff"])
+def test_file_consumer_exception_is_not_mislabeled_as_input_error(kind):
     p = policy()
     budget = CloudArrayBudget(p.max_live_array_bytes)
     with pytest.raises(ValueError, match="consumer"):
         with borrow_raster_file(
-            BytesIO(encode(np.ones((3, 4), dtype="f4"), "npy")),
-            "npy",
-            specification(),
+            BytesIO(encode(np.ones((3, 4), dtype="uint16"), kind)),
+            kind,
+            specification(dtype="uint16"),
             policy=p,
             budget=budget,
             cancel=lambda: None,

@@ -31,7 +31,10 @@ from backend.service.infrastructure.persistence.dataset_orm import (
     DatasetVersionRecord,
 )
 from tests.api_test_support import build_test_headers, create_api_test_context
-from tests.yolox_test_support import FakeDeploymentProcessSupervisor
+from tests.yolox_test_support import (
+    FakeDeploymentProcessSupervisor,
+    bind_fake_deployment_behavior,
+)
 
 
 def _make_png_bytes(width: int = 32, height: int = 32) -> bytes:
@@ -301,8 +304,12 @@ def test_batch_inference_lifecycle_enforces_async_mode_and_isolates_failures(
         runtime_mode="async",
         dataset_storage_root_dir=ctx.dataset_storage.root_dir,
     )
-    ctx.client.app.state.detection_sync_deployment_process_supervisor = sync_supervisor
-    ctx.client.app.state.detection_async_deployment_process_supervisor = async_supervisor
+    bind_fake_deployment_behavior(
+        ctx.client.app.state.detection_sync_deployment_process_supervisor, sync_supervisor
+    )
+    bind_fake_deployment_behavior(
+        ctx.client.app.state.detection_async_deployment_process_supervisor, async_supervisor
+    )
 
     model_version_id = _seed_detection_model_version(
         session_factory=ctx.session_factory,
@@ -446,16 +453,13 @@ def test_batch_inference_supports_sync_channel_without_retry_on_busy(
     """验证仅 sync 通道启动时支持批量推理，且遇 deployment_inference_busy 零自动重试直接记失败。"""
 
     ctx = create_api_test_context(tmp_path, database_name="records.db")
-    sync_supervisor = FakeDeploymentProcessSupervisor(
-        runtime_mode="sync",
-        dataset_storage_root_dir=ctx.dataset_storage.root_dir,
-    )
     async_supervisor = FakeDeploymentProcessSupervisor(
         runtime_mode="async",
         dataset_storage_root_dir=ctx.dataset_storage.root_dir,
     )
-    ctx.client.app.state.detection_sync_deployment_process_supervisor = sync_supervisor
-    ctx.client.app.state.detection_async_deployment_process_supervisor = async_supervisor
+    bind_fake_deployment_behavior(
+        ctx.client.app.state.detection_async_deployment_process_supervisor, async_supervisor
+    )
 
     model_version_id = _seed_detection_model_version(
         session_factory=ctx.session_factory,
@@ -483,7 +487,9 @@ def test_batch_inference_supports_sync_channel_without_retry_on_busy(
         runtime_mode="sync",
         dataset_storage_root_dir=ctx.dataset_storage.root_dir,
     )
-    ctx.client.app.state.detection_sync_deployment_process_supervisor = busy_sync
+    bind_fake_deployment_behavior(
+        ctx.client.app.state.detection_sync_deployment_process_supervisor, busy_sync
+    )
 
     with ctx.client as client:
         deployment_id = _create_detection_deployment(client, model_version_id)

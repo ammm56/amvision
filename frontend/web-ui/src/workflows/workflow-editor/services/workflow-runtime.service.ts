@@ -21,10 +21,12 @@ export interface WorkflowRuntimeListQuery {
   limit?: number
 }
 
+export interface WorkflowPreviewInputDisplay { region: WorkflowJsonObject }
+
 export type WorkflowPreviewExecutionScope =
   | { kind: 'application' }
   | { kind: 'node'; targetNodeId: string }
-  | { kind: 'node-input'; targetNodeId: string; inputPort: string }
+  | { kind: 'node-input'; targetNodeId: string; inputPort: string; inputDisplay?: WorkflowPreviewInputDisplay }
 
 interface WorkflowAppRuntimeCreateBaseInput {
   projectId: string

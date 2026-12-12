@@ -124,6 +124,13 @@ class NodePackEntrypointRegistrationContext:
             cast("WorkflowModelSessionProvider", provider),
         )
 
+    def register_input_inspector(
+        self, node_type_id: str, input_port: str, handler: WorkflowNodeHandler
+    ) -> None:
+        """只允许当前包为自身声明的节点输入提供编辑态检查。"""
+        self.get_node_definition(node_type_id)
+        self.runtime_registry.register_input_inspector(node_type_id, input_port, handler)
+
 
 class NodePackBackendEntrypoint(Protocol):
     """描述 node pack backend entrypoint 的注册函数签名。"""

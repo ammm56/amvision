@@ -30,6 +30,7 @@ class _PreviewSlot:
     gateway_channel: object = None
     gateway_dispatcher: object = None
     local_buffer_channel: object = None
+    core_type: str = "auto"
 
 
 class PreviewSessionPool:
@@ -49,15 +50,17 @@ class PreviewSessionPool:
         self._active = {}
         self._stopping = False
 
-    def submit(self, session, request):
+    def submit(self, session, request, *, core_type="auto"):
         """只登记容量和内存快照；拒绝时 manager 不发布 accepted。"""
         with self._lock:
-            slot = next((s for s in self._slots if not s.busy), None)
+            idle = [s for s in self._slots if not s.busy]
+            slot = min(idle, key=lambda s: (s.process is not None and s.core_type != core_type,
+                                            s.process is None), default=None)
             if self._stopping or slot is None:
                 raise PreviewSessionError("preview_execution_capacity", 429)
             run_id = session.run["run_id"]
             message = {"session_id": session.session_id, "project_id": session.project_id,
-                       "application_id": session.application_id, "run_id": run_id, "request": request}
+                       "application_id": session.application_id, "run_id": run_id, "request": request, "core_type": core_type}
             descriptors = {}
             try:
                 for binding, raw_ids in request.get("input_ids", {}).items():
@@ -102,10 +105,11 @@ class PreviewSessionPool:
             if item:
                 item[0].cancellation.set()
 
-    def _stop(self, slot):
+    def _stop(self, slot, *, signal_cancellation=True):
         """仅终止本池拥有的进程，必须确认死亡后才能释放借用。"""
         if slot.process is not None:
-            slot.cancellation.set()
+            if signal_cancellation:
+                slot.cancellation.set()
             try:
                 slot.process.stop_group(timeout=5)
             except Exception:
@@ -139,21 +143,25 @@ class PreviewSessionPool:
         slot.process = self._context.Process(target=run_preview_worker, kwargs={
             "settings_payload": self.settings.model_dump(mode="python"), "requests": slot.requests,
             "responses": slot.responses, "replies": slot.replies, "cancellation": slot.cancellation,
-            **channels}, name="workflow-preview-session")
+            "core_type": slot.core_type, **channels}, name="workflow-preview-session")
         slot.process.start()
         deadline = monotonic() + self.settings.workflow_runtime.model_startup_timeout_seconds
         while True:
             if slot.cancellation.is_set():
                 self._stop(slot)
                 raise PreviewSessionError("preview_cancelled_during_startup")
-            if not slot.process.is_alive() or monotonic() >= deadline:
+            if monotonic() >= deadline:
                 raise RuntimeError("preview_worker_start_failed")
             try:
-                kind, _ = slot.responses.get(timeout=.1)
+                kind, payload = slot.responses.get(timeout=.1)
+                if kind == "start-failed":
+                    raise RuntimeError(payload["message"])
                 if kind != "ready":
                     raise RuntimeError("preview_worker_protocol_invalid")
                 return
             except Empty:
+                if not slot.process.is_alive():
+                    raise RuntimeError("preview_worker_start_failed")
                 continue
 
     def _execute(self, slot, message):
@@ -177,6 +185,11 @@ class PreviewSessionPool:
             else:
                 self.manager.accept(sid, rid, "run.finished", payload)
         try:
+            core_type = message.get("core_type", "auto")
+            if slot.core_type != core_type:
+                # 此时旧进程空闲。只替换本槽的进程，不设置或清除新请求的取消位。
+                self._close_slot(slot, signal_cancellation=False)
+                slot.core_type = core_type
             self._start(slot)
             timeout = message["request"].get("timeout_seconds") or self.settings.workflow_runtime.preview_default_timeout_seconds
             deadline = monotonic() + timeout
@@ -319,7 +332,7 @@ class PreviewSessionPool:
             with self._lock:
                 slot.quarantined = slot.busy = False
 
-    def _close_slot(self, slot):
+    def _close_slot(self, slot, *, signal_cancellation=True):
         """先退出进程再关闭队列，避免 feeder 因失去消费者无限 join。"""
         if slot.process is not None:
             if slot.process.is_alive():
@@ -328,7 +341,7 @@ class PreviewSessionPool:
                     slot.process.join(15)
                 except Full:
                     pass
-                self._stop(slot)
+                self._stop(slot, signal_cancellation=signal_cancellation)
             slot.process.close()
             # 通道关闭失败仍可重试，但已成功关闭的进程不能再查询 is_alive。
             slot.process = None

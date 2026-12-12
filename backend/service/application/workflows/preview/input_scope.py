@@ -6,7 +6,15 @@ from backend.service.application.workflows.execution.topology import (
 )
 
 
-def input_preview_scope(template, application, target_id, input_port, get_definition):
+def input_preview_scope(
+    template,
+    application,
+    target_id,
+    input_port,
+    get_definition,
+    *,
+    payload_type="point-cloud-ref.v1",
+):
     """校验实际点云连线，返回必要上游、输入绑定及唯一来源端口。"""
     target = next(
         (node for node in template.nodes if node.node_id == target_id and node.enabled),
@@ -18,14 +26,19 @@ def input_preview_scope(template, application, target_id, input_port, get_defini
     port = next(
         (port for port in definition.input_ports if port.name == input_port), None
     )
-    if port is None or port.payload_type_id != "point-cloud-ref.v1":
-        raise InvalidRequestError("输入预览仅接受明确的点云端口")
+    if port is None or port.payload_type_id != payload_type:
+        raise InvalidRequestError("输入预览端口类型不匹配")
     edges = [
         edge
         for edge in template.edges
         if edge.target_node_id == target_id and edge.target_port == input_port
     ]
-    if len(edges) != 1:
+    direct = [
+        item
+        for item in template.template_inputs
+        if (item.target_node_id, item.target_port) == (target_id, input_port)
+    ]
+    if len(edges) != 1 or direct:
         raise InvalidRequestError("点云输入必须连接唯一上游节点")
     edge = edges[0]
     source = next(
@@ -46,7 +59,7 @@ def input_preview_scope(template, application, target_id, input_port, get_defini
         ),
         None,
     )
-    if source_port is None or source_port.payload_type_id != "point-cloud-ref.v1":
+    if source_port is None or source_port.payload_type_id != payload_type:
         raise InvalidRequestError("点云输入来源端口类型不匹配")
     scoped = build_node_execution_scope_template(
         template=template,

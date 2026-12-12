@@ -42,6 +42,15 @@ function buildNode(definition: NodeDefinition, parameters: Record<string, unknow
 }
 
 describe('workflow node semantic title', () => {
+  it('shows the instance caption without replacing the fallback for unnamed nodes', () => {
+    const helpers = useWorkflowNodeDisplayHelpers({ currentLocale: computed(() => 'en-US'), graphEdges: ref([]) })
+    const view = buildNode(buildDefinition({ title_parameter: 'key' }), { key: 'value' })
+    view.node.ui_state.title = '  J3 · 左边选位  '
+    expect(helpers.readGraphNodeTitle(view)).toBe('J3 · 左边选位')
+    view.node.ui_state.title = '  '
+    expect(helpers.readGraphNodeTitle(view)).toBe('Object Field · value')
+  })
+
   it('shows the explicit object key carried by a deterministic field node', () => {
     const helpers = useWorkflowNodeDisplayHelpers({ currentLocale: computed(() => 'en-US'), graphEdges: ref([]) })
     const definition = buildDefinition({ title_parameter: 'key' })

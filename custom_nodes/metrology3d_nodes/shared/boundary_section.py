@@ -34,6 +34,15 @@ def _empty(reason):
     )
 
 
+def _surface_is_degenerate(vertices, faces, tolerance):
+    """按输入坐标检查三角形高度；物理坐标与标量工作坐标分别检查。"""
+    triangle = vertices[faces]
+    ab, ac = triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]
+    cross = np.linalg.norm(np.cross(ab, ac), axis=1)
+    side = np.maximum(np.linalg.norm(ab, axis=1), np.linalg.norm(ac, axis=1))
+    return bool(np.any(cross <= tolerance * side))
+
+
 def _endpoint_sources(local, faces, signs, dots, lines, tolerance):
     """批量匹配原生端点与两条源边；调用方按 4096 面限制临时容量。"""
     count = len(faces)
@@ -126,11 +135,7 @@ def intersect_surface(
         signs = np.zeros(len(dots), dtype=np.int8)
         signs[dots > tol.merge] = 1
         signs[dots < -tol.merge] = -1
-        triangle = local[faces]
-        ab, ac = triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]
-        cross = np.linalg.norm(np.cross(ab, ac), axis=1)
-        side = np.maximum(np.linalg.norm(ab, axis=1), np.linalg.norm(ac, axis=1))
-        if np.any(cross <= tol.merge * side):
+        if _surface_is_degenerate(local, faces, tol.merge):
             return _empty("degenerate_surface")
         face_signs = signs[faces]
         if np.any(np.all(face_signs == 0, axis=1)):
@@ -139,7 +144,7 @@ def intersect_surface(
         candidate_faces = np.flatnonzero(
             (face_signs.min(axis=1) <= 0) & (face_signs.max(axis=1) >= 0)
         )
-        del triangle, ab, ac, cross, side, face_signs
+        del face_signs
     cancel()
     mesh = trimesh.Trimesh(vertices=local, faces=faces, process=False, validate=False)
     points, sources, weights, edges, owners = [], [], [], [], []

@@ -44,8 +44,8 @@ POLICY = replace(BASE_POLICY, chunk_bytes=256)
 
 
 @pytest.fixture
-def context(tmp_path, request):
-    """每个测试均有独立运行身份、对象仓库和显式小预算。"""
+def context(tmp_path, request, arena_input):
+    """Run 先释放输入 guard，外层 arena 再关闭；源寿命覆盖所有消费者。"""
     scope = ResourceScope(kind="raster-runtime")
     runtime = get_cloud_runtime(
         scope,
@@ -214,7 +214,7 @@ def test_real_mmap_to_asset_and_filter_retains_full_pixel_ids(context, arena_inp
         acquire_view=acquire,
         cancel=lambda: None,
     )
-    assert arena.request_reclaim(receipt) == "released"
+    assert arena.request_reclaim(receipt) == "revoking"
     assert sum(counts.values()) == 12
     assert counts["valid"] == 10
     ref = save(runtime, source, service, "original", "a")
@@ -234,6 +234,9 @@ def test_real_mmap_to_asset_and_filter_retains_full_pixel_ids(context, arena_inp
         selected,
         restored(runtime, save(runtime, selected, service, "derived", "b"), service),
     )
+    view = None
+    runtime.close()
+    assert arena.request_reclaim(receipt) == "released"
 
 
 def test_raster_source_tamper_and_cross_run_rejected(context):
@@ -330,7 +333,9 @@ def test_repeated_asset_derivation_retains_raster_origin(
             acquire_view=acquire,
             cancel=lambda: None,
         )
-    assert arena.request_reclaim(receipt) == "released"
+    assert arena.request_reclaim(receipt) == (
+        "released" if entry == "file" else "revoking"
+    )
     loaded = restored(runtime, save(runtime, source, service, mode, "a"), service)
     for identity in ("b", "c", "d"):
         selected, _ = filter_valid(
@@ -446,11 +451,16 @@ def test_node_summary_reuses_conversion_counts_without_cloud_rescan(
         patch.setattr(runtime, "borrow", no_rescan)
         result = raster_handler.raster_to_cloud(
             SimpleNamespace(
+                node_id="raster",
+                execution_metadata={},
                 parameters={
                     "settings": {
                         "kind": "file",
                         "file_format": "npy",
-                        "raster": spec.model_dump(mode="json"),
+                        "calibration": spec.model_dump(
+                            mode="json",
+                            exclude={"format_id", "width", "height", "dtype"},
+                        ),
                     }
                 },
                 input_values={"file": publish(service.storage, encode(raw, "npy"))},
@@ -463,6 +473,91 @@ def test_node_summary_reuses_conversion_counts_without_cloud_rescan(
     with runtime.borrow(cloud) as view:
         actual = np.bincount(view.chunk(0, 12)["sample_status"][:, 0], minlength=6)
     assert summary["status_counts"] == dict(zip(STATUS_NAMES, map(int, actual)))
+
+
+@pytest.mark.parametrize("kind", ["npy", "tiff"])
+def test_lazy_roi_plane_and_restored_support_match_independent_truth(context, kind):
+    """ROI 与拟面直接消费延迟源；恢复后沿真实像素身份重复核对解析平面。"""
+    from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
+    from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
+    from tests.test_metrology3d_crop import parameters, box
+    from tests.test_metrology3d_plane import plane_parameters
+
+    runtime, service = context
+    row, col = np.indices((3, 4))
+    raw = (3 + col * 0.25 + row * 0.5).astype("f4")
+    spec = specification(
+        projection=dict(
+            kind="orthographic-height",
+            origin=[0, 0, 0],
+            column_direction=[1, 0, 0],
+            row_direction=[0, 1, 0],
+            height_direction=[0, 0, 1],
+            column_step=1,
+            row_step=1,
+        )
+    )
+    cloud, _ = read_raster_reference(
+        runtime=runtime,
+        object_store=service.storage,
+        project_id="test",
+        file=publish(service.storage, encode(raw, kind)),
+        file_format=kind,
+        spec=spec,
+        cancel=lambda: None,
+    )
+    selected, _ = crop_roi(
+        runtime,
+        cloud,
+        parameters(box(center=[2, 1, 4], size=[2, 2, 4])),
+        cancel=lambda: None,
+    )
+    assert selected.point_count == 9
+    normal = np.array([-0.25, -0.5, 1])
+    norm = np.linalg.norm(normal)
+    for candidate in (
+        selected,
+        restored(runtime, save(runtime, selected, service, "derived", "a"), service),
+    ):
+        feature = fit_plane(
+            runtime, candidate, plane_parameters(), cancel=lambda: None
+        ).items[0]
+        assert feature.valid and feature.quality.usable
+        np.testing.assert_allclose(feature.geometry.normal, normal / norm, atol=1e-12)
+        assert feature.geometry.offset == pytest.approx(-3 / norm, abs=1e-12)
+        with runtime.borrow(candidate) as view:
+            np.testing.assert_array_equal(
+                view.source_indices(0, 9), [1, 2, 3, 5, 6, 7, 9, 10, 11]
+            )
+            block, ids = view.gather(np.array([8, 0, 4, 0]))
+            np.testing.assert_array_equal(ids, [11, 1, 6, 1])
+            np.testing.assert_array_equal(
+                block["raw_samples"][:, 0], raw.reshape(-1)[ids]
+            )
+            block = None
+
+
+def test_array_registration_failure_releases_input_not_only_budget(
+    context, arena_input, monkeypatch
+):
+    """全量核验成功但发布失败，原 guard 也必须释放，不能留下无名输入租约。"""
+    runtime, _ = context
+    arena, receipt, acquire = arena_input
+
+    def fail(**kwargs):
+        raise RuntimeError("register failed")
+
+    monkeypatch.setattr(runtime, "register_source", fail)
+    with pytest.raises(RuntimeError, match="register failed"):
+        read_raster_local(
+            runtime=runtime,
+            descriptor=descriptor(),
+            expected_descriptor_sha256=raster_descriptor_sha256(descriptor()),
+            acquire_view=acquire,
+            cancel=lambda: None,
+        )
+    assert arena.request_reclaim(receipt) == "released"
+    assert runtime.budget.used == 0
 
 
 @pytest.mark.parametrize("context", [{"max_working_bytes": 65536}], indirect=True)

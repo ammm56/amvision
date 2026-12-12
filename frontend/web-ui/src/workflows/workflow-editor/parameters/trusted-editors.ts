@@ -18,6 +18,7 @@ const NormalsSettingsEditor = defineAsyncComponent(() => import('../../../../../
 const PoseSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/PoseSettingsEditor.vue'))
 const RegistrationSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/RegistrationSettingsEditor.vue'))
 const RasterSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/RasterSettingsEditor.vue'))
+const SiteSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/SiteSettingsEditor.vue'))
 const ProfileSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/ProfileSettingsEditor.vue'))
 const HeightMapSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/HeightMapSettingsEditor.vue'))
 const CloudFileSettingsEditor = defineAsyncComponent(() => import('../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudFileSettingsEditor.vue'))
@@ -35,6 +36,7 @@ export function trustedParameterEditor(nodeType: string, parameter: string): Com
   if(nodeType==='custom.metrology3d.cloud-to-height-map'&&parameter==='settings')return HeightMapSettingsEditor
   if(nodeType==='custom.metrology3d.profiles-to-cloud'&&parameter==='settings')return ProfileSettingsEditor
   if(nodeType==='custom.metrology3d.raster-to-cloud'&&parameter==='settings')return RasterSettingsEditor
+  if(parameter==='settings'&&['array-sites','local-protrusions','array-offsets','local-height-integral','sampled-flatness','terminal-coplanarity','surface-sections'].some(k=>nodeType==='custom.metrology3d.'+k))return SiteSettingsEditor
   if(nodeType==='custom.metrology3d.register-cloud'&&parameter==='settings')return RegistrationSettingsEditor
   if(['custom.metrology3d.invert-pose','custom.metrology3d.compose-pose'].includes(nodeType)&&parameter==='settings')return PoseSettingsEditor
   if(nodeType==='custom.metrology3d.estimate-normals'&&parameter==='settings')return NormalsSettingsEditor

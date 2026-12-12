@@ -105,6 +105,7 @@
       :max-rows="4"
       compact
     />
+    <SurfaceResultView v-else-if="display.kind==='value' && !display.payload.paged && isSurfaceReport" :value="display.payload.value"/>
     <WorkflowValueDisplay v-else-if="display.payload.type === 'value-display'" :payload="display.payload" @wheel.stop />
     <pre
       v-else-if="display.kind === 'value'"
@@ -123,6 +124,7 @@ import WorkflowPreviewTable from './WorkflowPreviewTable.vue'
 import CloudPreviewPanel from '../point-cloud/CloudPreviewPanel.vue'
 import WorkflowValueDisplay from './WorkflowValueDisplay.vue'
 import WorkflowResultTable from './WorkflowResultTable.vue'
+import SurfaceResultView from '../../../../../../custom_nodes/metrology3d_nodes/frontend/SurfaceResultView.vue'
 import ImageResultGeometry from '@/shared/ui/image-viewer/ImageResultGeometry.vue'
 import {selectedResultShape} from '@/shared/ui/image-viewer/result-geometry'
 import type { PreviewImageOverlay, PreviewNodeDisplay, PreviewViewerImage } from '../preview/useWorkflowPreviewDisplays'
@@ -140,6 +142,7 @@ watch(() => props.display.variants, (items) => {
   if (!items?.some(item => item.outputName === selectedOutput.value)) selectedOutput.value = props.display.outputName
 })
 const display = computed(() => props.display.variants?.find(item => item.outputName === selectedOutput.value) ?? props.display)
+const isSurfaceReport=computed(()=>['sampled-flatness','terminal-coplanarity','measured-surface-sections'].includes(String((display.value.payload.value as {kind?:string}|null)?.kind)))
 const selectedShape=computed(()=>selectedResultShape(display.value.image?.results,display.value.image?.selectedResultId))
 
 const emit = defineEmits<{

@@ -1,6 +1,6 @@
 """真实 mmap 借用、原像素顺序、取消与释放，不用 bytes 夹具代替所有权验证。"""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from hashlib import sha256
 import weakref
 
@@ -78,7 +78,8 @@ def test_real_arena_to_coordinates_and_reclaim(arena_input):
     arena, receipt, acquire = arena_input
     budget = CloudArrayBudget(policy().max_live_array_bytes)
     scope = ResourceScope(kind="raster-test")
-    with borrow(acquire, budget) as raster:
+    with ExitStack() as inputs:
+        raster = inputs.enter_context(borrow(acquire, budget))
         assert raster.content_sha256 == sha256(payload()).hexdigest()
         with pytest.raises(ValueError):
             raster.arrays["samples"].setflags(write=True)
@@ -90,15 +91,17 @@ def test_real_arena_to_coordinates_and_reclaim(arena_input):
             budget=budget,
             scope=scope,
             cancel=lambda: None,
+            close_input=inputs.close,
         )
         assert result.counts["valid"] == 10
         assert arena.request_reclaim(receipt) == "revoking"
+        with result.arrays.borrow() as reader:
+            block = reader.read(np.array([10, 11]))
+            np.testing.assert_array_equal(block["raw_samples"][:, 0], [10, 11])
+            block = None
+        assert not scope.close()
     assert not raster.arrays
     assert arena.request_reclaim(receipt) == "released"
-    # 输出已拥有独立数组，输入租约关闭不影响结果；最终 Scope 回收输出。
-    with result.arrays.borrow() as arrays:
-        np.testing.assert_array_equal(arrays["raw_samples"][:, 0], np.arange(12))
-    assert not scope.close()
     assert budget.used == 0
     with pytest.raises(LocalBufferArenaError):
         with borrow(acquire, budget):

@@ -36,7 +36,8 @@
       "clear": "クリア",
       "noFile": "ファイル未選択",
       "fileCount": "{count} 個のファイルを選択済み",
-      "dropHint": "クリックして選択、またはここへドラッグ"
+      "dropHint": "クリックして選択、またはここへドラッグ",
+      "typeRejected": "対応していないファイル形式: {files}。許可される形式: {accept}。現在の選択は変更されていません。"
     },
     "pagination": {
       "label": "ページ送り",

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event
 
+from backend.service.application.errors import InvalidRequestError, OperationTimeoutError
 from backend.service.application.runtime.deployment import (
     deployment_runtime_state_service as runtime_state_service_module,
 )
@@ -599,6 +600,72 @@ def test_runtime_observation_retries_after_same_generation_lease_update(
         assert failed == service.get_runtime_state(deployment_instance_id=deployment_id, runtime_mode="sync")
     finally:
         factory.engine.dispose()
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+def test_stop_during_warmup_retains_fence_and_does_not_publish_late_result(mode):
+    """在途预热超过原停止门禁时保留线程，迟到成功不能开放就绪或 dispatcher。"""
+
+    state = DeploymentRuntimeState(
+        deployment_instance_id="warmup-stop", runtime_mode=mode,
+        desired_state="running", observed_state="starting", generation=1,
+    )
+    recorded = Event()
+    service = SimpleNamespace(
+        list_desired_running_states=lambda: (state,),
+        list_existing_deployment_ids=lambda: {state.deployment_instance_id},
+        try_claim=lambda **_kwargs: True,
+        get_runtime_state=lambda **_kwargs: state,
+        record_observed_state=lambda **_kwargs: state,
+        record_process_status=lambda **_kwargs: recorded.set(),
+    )
+    config = SimpleNamespace(deployment_instance_id=state.deployment_instance_id)
+    supervisor = _Supervisor(mode)
+    entered, release = Event(), Event()
+    start = supervisor.start_deployment
+
+    def warmup(process_config):
+        """控制真实协调链进入预热的时刻，不修改生产停止超时。"""
+        entered.set()
+        assert release.wait(15)
+        return start(process_config)
+
+    supervisor.start_deployment = warmup
+    registry = _Registry()
+    reconciler = DeploymentRuntimeReconciler(
+        state_service=service, lookup_service=_LookupService(),
+        bindings_by_task_type={"detection": DeploymentRuntimeBinding(
+            deployment_service=_DeploymentService(config),
+            sync_supervisor=supervisor, async_supervisor=supervisor,
+            async_gateway_registry=registry,
+        )},
+        settings=BackendServiceDeploymentRuntimeReconcilerConfig(),
+    )
+    try:
+        reconciler.start()
+        assert entered.wait(5)
+        thread = reconciler._thread
+        with pytest.raises(OperationTimeoutError):
+            reconciler.stop()
+        assert thread.is_alive() and reconciler._thread is thread
+        assert reconciler.readiness_snapshot()["ready"] is False
+        with pytest.raises(InvalidRequestError):
+            reconciler.start()
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert not recorded.is_set()
+        assert registry.started == []
+        assert state.desired_state == "running"
+        with pytest.raises(InvalidRequestError):
+            reconciler.start()
+        reconciler.stop()
+        reconciler.start()
+        assert recorded.wait(5)
+        assert reconciler._thread is not thread
+    finally:
+        release.set()
+        reconciler.stop()
 
 
 def _insert_deployment_record(session_factory, deployment_instance_id: str) -> None:

@@ -1,10 +1,12 @@
 import { selectWithOption, chooseSelect } from './select-control'
 import {afterEach,expect,it,vi} from 'vitest'
 import {mount,flushPromises} from '@vue/test-utils'
+import {reactive} from 'vue'
 import {createI18n} from 'vue-i18n'
 import PlaneSupportEditor from '../../../custom_nodes/metrology3d_nodes/frontend/PlaneSupportEditor.vue'
 import RoiForm from '../../../custom_nodes/metrology3d_nodes/frontend/RoiForm.vue'
-import {parameterBatchUpdateKey,parameterNodePreviewKey,parameterNodeContextKey} from '@/workflows/workflow-editor/parameters/editor-context'
+import CloudPreviewSelector from '../../../custom_nodes/metrology3d_nodes/frontend/CloudPreviewSelector.vue'
+import {parameterBatchUpdateKey,parameterNodePreviewKey,parameterNodeContextKey,parameterPreviewStateKey} from '@/workflows/workflow-editor/parameters/editor-context'
 import {normalizeLimitRule} from '@/workflows/workflow-editor/parameters/limit-rules'
 import { resolveTrustedParameterEditor } from './trusted-editor-test-support'
 import {planeSupportIssues} from '../../../custom_nodes/metrology3d_nodes/frontend/form'
@@ -18,6 +20,17 @@ const batch=vi.fn((_node:string,_expected:WorkflowJsonObject,_updates:WorkflowJs
 const preview=vi.fn(async(_node:string)=>{})
 function editor(value:unknown={kind:'cloud'}){batch.mockClear();preview.mockReset();const w=mount(PlaneSupportEditor,{props:{modelValue:value,parameters:{settings,support:value} as never},attachTo:document.body,global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterNodePreviewKey as symbol]:preview,[parameterBatchUpdateKey as symbol]:batch,[parameterNodeContextKey as symbol]:()=>({nodeId:'plane',cloudPorts:[],sources:{}})}}});wrappers.push(w);return w}
 const button=(name:string)=>[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===name)!
+it('does not describe an input-only preview as fitting or apply parameters during it',async()=>{
+  const state=reactive({runId:'input-run',succeeded:false,phase:'running' as 'running'|'idle'})
+  const update=vi.fn(),run=vi.fn()
+  const w=mount(PlaneSupportEditor,{props:{modelValue:roi,parameters:{settings,support:roi} as never},attachTo:document.body,global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{[parameterPreviewStateKey as symbol]:()=>state,[parameterBatchUpdateKey as symbol]:update,[parameterNodePreviewKey as symbol]:run,[parameterNodeContextKey as symbol]:()=>({nodeId:'plane',cloudPorts:[],sources:{}})}}})
+  wrappers.push(w);await w.get('button').trigger('click')
+  expect(button('Preview running')?.disabled).toBe(true)
+  expect(document.body.textContent).not.toContain('Previewing fit')
+  expect(update).not.toHaveBeenCalled();expect(run).not.toHaveBeenCalled()
+  state.phase='idle';await flushPromises()
+  expect(button('Apply and preview fit').disabled).toBe(false)
+})
 async function mode(w:ReturnType<typeof mount>,value:string){await chooseSelect(selectWithOption(w,value),value)}
 it('registers the existing ROI editor without enabling an unconnected ROI input',async()=>{
   expect(await resolveTrustedParameterEditor('custom.metrology3d.fit-plane','support')).toBe(PlaneSupportEditor)
@@ -28,6 +41,13 @@ it('registers the existing ROI editor without enabling an unconnected ROI input'
   expect(w.emitted('update:modelValue')).toBeUndefined()
   button('Apply').click();await flushPromises()
   expect(batch).toHaveBeenCalledWith('plane',{settings,support:{kind:'cloud'}},{settings,support:roi})
+})
+it('offers the current explicit ROI as display-only selection without applying fitting parameters',async()=>{
+  const w=editor(roi);await w.get('button').trigger('click')
+  expect(w.getComponent(CloudPreviewSelector).props('localRegion')).toEqual({roi_id:roi.roi.roi_id,rois:[roi.roi]})
+  expect(batch).not.toHaveBeenCalled();expect(preview).not.toHaveBeenCalled()
+  await mode(w,'cloud')
+  expect(w.getComponent(CloudPreviewSelector).props('localRegion')).toBeNull()
 })
 it('keeps explicit support on cancel and removes all ROI configuration when whole input is applied',async()=>{
   const w=editor(roi);await w.get('button').trigger('click');await mode(w,'cloud');button('Cancel').click();await flushPromises()

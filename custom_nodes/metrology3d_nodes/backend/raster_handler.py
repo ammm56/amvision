@@ -32,7 +32,7 @@ def raster_to_cloud(request):
             project_id=env.project_id,
             file=file,
             file_format=settings.file_format,
-            spec=settings.raster,
+            spec=settings,
             cancel=env.cancel,
         )
     else:
@@ -49,6 +49,19 @@ def raster_to_cloud(request):
             acquire_view=lambda: reader.acquire_buffer_ref_view(payload.buffer_ref),
             cancel=env.cancel,
         )
+    if request.execution_metadata.get("_preview_target_node_id") == request.node_id:
+        from backend.service.application.workflows.preview.display import PreviewDisplayCapture
+        from backend.service.application.workflows.point_cloud.preview import build_cloud_preview
+
+        capture = request.execution_metadata.get("_runtime_preview_capture")
+        if isinstance(capture, PreviewDisplayCapture):
+            # 仅显式节点取参构造有界显示；仍使用同次完整标定和原像素身份。
+            body = build_cloud_preview(
+                env.runtime, cloud,
+                {"point_limit": env.policy.preview.max_points, "color": {"mode": "solid"}},
+                policy=env.policy.preview, cancel=env.cancel, fit_budget=True,
+            )
+            capture.node_display(request, "cloud.editor-preview", body)
     return {
         "cloud": cloud.model_dump(mode="json"),
         "summary": build_value_payload(_summary(cloud, counts)),

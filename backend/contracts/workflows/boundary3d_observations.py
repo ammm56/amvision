@@ -162,6 +162,18 @@ class BoundaryEvidence(Contract):
                 raise ValueError("有效边界包含质量失败的组")
         if self.valid and self.failed_segment_id is not None:
             raise ValueError("有效边界不能携带失败段")
+        contour = self.method.resolution.thickness
+        if contour is not None and contour.parameters.scalar is not None:
+            if self.valid and (
+                contour.intersection is None or contour.intersection.reason is not None
+            ):
+                raise ValueError("有效双侧边界必须有完整求交证据")
+            if (
+                contour.intersection is not None
+                and contour.intersection.reason is not None
+                and (self.valid or self.reason != contour.intersection.reason)
+            ):
+                raise ValueError("双侧求交失败不能被边界结论覆盖")
         if self.method.resolution.reason is not None and (
             self.valid
             or self.reason != self.method.resolution.reason

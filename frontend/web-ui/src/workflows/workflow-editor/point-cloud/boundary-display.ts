@@ -1,4 +1,5 @@
 import { object } from './preview-data'
+import {validateThicknessContour} from './thickness-contour-display'
 import type { CloudRendererPolicy } from '../services/measurement-resource.service'
 
 export interface CurveDisplay {
@@ -19,6 +20,17 @@ export function xyz(value: unknown): number[] {
 }
 function finite(value: unknown): number { if (typeof value !== 'number' || !Number.isFinite(value)) throw invalid(); return value }
 
+function validateContourEvidence(feature:Record<string,unknown>):void {
+  const method=object(feature.method),resolution=object(method.resolution)
+  validateThicknessContour(resolution,object(method.parameters))
+  const e=resolution.thickness?object(resolution.thickness):null
+  if(e&&object(e.parameters).scalar){
+    const intersection=object(e.intersection??{})
+    if(feature.valid&&(!e.intersection||intersection.reason!==null))throw invalid()
+    if(e.intersection&&intersection.reason!==null&&(feature.valid||feature.reason!==intersection.reason))throw invalid()
+  }
+}
+
 /** 只读取同版显示证据；未知格式或不完整连接不回退成普通点集。 */
 export function curveItems(payload: Record<string, unknown>): CurveDisplay[] {
   if (!payload.geometry) return []
@@ -30,6 +42,8 @@ export function curveItems(payload: Record<string, unknown>): CurveDisplay[] {
     if (typeof f.feature_id !== 'string' || !f.feature_id || ids.has(f.feature_id) || !['boundary','line','circle'].includes(String(f.kind)) || typeof f.valid !== 'boolean') throw invalid()
     ids.add(f.feature_id)
     const method = object(f.method), evaluation = object(object(method.parameters).evaluation), spatial = object(payload.spatial)
+    if(f.kind==='boundary')validateContourEvidence(f)
+    else if(method.boundary)validateContourEvidence(object(method.boundary))
     const visible=f.kind==='boundary'&&object(object(method.parameters).method).kind==='visible-envelope'
     if (method.method_id !== ({ boundary: 'extract-boundary', line: 'fit-line', circle: 'fit-circle' }[String(f.kind)]) || method.method_version !== 1) throw invalid()
     if (evaluation.frame_id !== spatial.frame_id || evaluation.length_unit !== spatial.length_unit || object(object(f.quality).metrics).observation_id !== payload.observation_id) throw invalid()

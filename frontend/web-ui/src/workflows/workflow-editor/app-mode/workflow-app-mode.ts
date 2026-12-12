@@ -145,7 +145,7 @@ export function buildWorkflowAppModeDisplayCandidates(
 ): WorkflowAppModeDisplayCandidate[] {
   const candidates: WorkflowAppModeDisplayCandidate[] = []
   const nodesById = new Map(nodes.map(node => [node.node_id, node]))
-  const nodeTitle = (node: WorkflowGraphNode): string => readText(node.parameters?.title)
+  const nodeTitle = (node: WorkflowGraphNode): string => readText(node.ui_state?.title) || readText(node.parameters?.title)
     || definitionsById.get(node.node_type_id)?.display_name || node.node_id
   for (const node of nodes) {
     if (node.enabled === false) continue

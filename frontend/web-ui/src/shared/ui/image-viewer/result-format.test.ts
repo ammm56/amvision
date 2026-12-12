@@ -1,11 +1,20 @@
 import {describe,it,expect} from 'vitest'
 import {mount} from '@vue/test-utils'
 import {i18n} from '@/platform/i18n'
-import {formatResultCell} from './result-format'
+import {formatMeasurement,formatResultCell} from './result-format'
 import WorkflowPreviewTable from '@/workflows/workflow-editor/components/WorkflowPreviewTable.vue'
 import {connectorResultReasons} from '../../../../../../custom_nodes/connector_nodes/frontend/result-reasons'
 
 describe('explicit result formats',()=>{
+  it('formats physical measurements only; preserves missing results, counts and fractions',()=>{
+    expect(formatMeasurement(0.61,'mm')).toBe('0.610')
+    expect(formatMeasurement(-0.00033,'mm')).toBe('0.000')
+    expect(formatMeasurement(-0.051756,'mm')).toBe('-0.052')
+    expect(formatMeasurement(0.287318,'mm3')).toBe('0.287')
+    expect(formatMeasurement(null,'mm')).toBe('—')
+    expect(formatMeasurement(0.5611784,undefined)).toBe('0.5611784')
+    expect(formatMeasurement(792,undefined)).toBe('792')
+  })
   it('preserves ordinary booleans, raw precision and unknown units/reasons',()=>{
     expect(formatResultCell(true,undefined,true)).toBe('true')
     expect(formatResultCell(false,'result',true)).toBe('NG')

@@ -25,7 +25,7 @@ EXPECTED_CORE_CATEGORY_COUNTS = {
     "core.logic.collection": 17,
     "core.logic.branch": 7,
     "core.logic.iteration": 4,
-    "core.logic.parallel": 2,
+    "core.logic.parallel": 3,
     "core.logic.object": 9,
     "core.logic.transform": 30,
     "core.logic.value": 7,
@@ -92,7 +92,7 @@ def test_core_catalog_uses_confirmed_two_level_taxonomy() -> None:
     definitions = get_core_workflow_node_definitions()
     category_counts = Counter(item.category for item in definitions)
 
-    assert len(definitions) == 230
+    assert len(definitions) == 231
     assert category_counts == EXPECTED_CORE_CATEGORY_COUNTS
     assert all(
         _TWO_LEVEL_CATEGORY_PATTERN.fullmatch(item.category) for item in definitions

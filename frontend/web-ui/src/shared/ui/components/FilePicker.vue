@@ -21,6 +21,8 @@
         :accept="nativeAccept"
         :multiple="multiple"
         :disabled="disabled"
+        :aria-invalid="rejectedFiles.length > 0 || undefined"
+        :aria-describedby="rejectedFiles.length > 0 ? `${inputId}-error` : undefined"
         tabindex="-1"
         @change="handleInputChange"
       />
@@ -52,11 +54,14 @@
         </Button>
       </div>
     </div>
+    <p v-if="rejectedFiles.length" :id="`${inputId}-error`" class="file-picker__error" role="alert">
+      {{ t('common.filePicker.typeRejected', { files: rejectedFiles.join(', '), accept }) }}
+    </p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { FileArchive, ImageUp, UploadCloud, X } from '@lucide/vue'
 import { Label, VisuallyHidden } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
@@ -102,6 +107,8 @@ const { t } = useI18n()
 const generatedInputId = useId()
 const inputElement = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
+const rejectedFiles = ref<string[]>([])
+watch([() => props.accept, () => props.modelValue, () => props.disabled], () => { rejectedFiles.value = [] })
 
 const inputId = computed(() => props.id || generatedInputId)
 const acceptRules = computed(() => props.accept.split(',').map(item => item.trim().toLowerCase()).filter(Boolean))
@@ -136,17 +143,24 @@ function handleDrop(event: DragEvent): void {
 }
 
 function applyFiles(files: File[]): void {
+  if (props.disabled) return
   const acceptedFiles = files.filter((file) => matchesAccept(file))
   if (acceptedFiles.length === 0) {
-    if (files.length > 0) emit('rejected')
+    if (files.length > 0) {
+      rejectedFiles.value = files.map(file => file.name)
+      emit('rejected')
+    }
     return
   }
+  rejectedFiles.value = []
   const nextValue = props.multiple ? acceptedFiles : acceptedFiles[0]
   emit('update:modelValue', nextValue)
   emit('change', nextValue)
 }
 
 function clearFiles(): void {
+  if (props.disabled) return
+  rejectedFiles.value = []
   emit('update:modelValue', null)
   emit('change', null)
   if (inputElement.value) inputElement.value.value = ''
@@ -179,6 +193,12 @@ function formatFileSize(size: number): string {
 </script>
 
 <style scoped>
+.file-picker__error {
+  margin: 6px 0 0;
+  color: var(--am-danger-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .file-picker__label--visually-hidden {
   position: absolute;
   width: 1px;

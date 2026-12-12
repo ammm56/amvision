@@ -38,9 +38,44 @@ def resolve_boundary_source(
     measurement,
     measurement_planes,
     cancel,
+    thickness_evidence=None,
+    thickness_features=(),
 ):
     """准入所有 live 支持后解析；不重拟合、不重新测高、不改配方。"""
     e, method = parameters.evaluation, parameters.method
+    if method.kind == "local-half-height":
+        if (
+            thickness_evidence is None
+            or any(v is not None for v in (datum, pose, measurement))
+            or measurement_planes
+        ):
+            raise InvalidRequestError("局部半高只接受同次厚度和局部基准")
+        from custom_nodes.metrology3d_nodes.shared.thickness_seams import (
+            check_thickness_seams,
+        )
+
+        thickness = check_thickness_seams(
+            runtime,
+            reference,
+            thickness_evidence,
+            thickness_features,
+            method.source,
+            cancel=cancel,
+        )
+        result = BoundaryResolution(
+            observation_id=reference.observation_id,
+            evaluation=e,
+            height=None,
+            pose=None,
+            datum=None,
+            measurement=None,
+            reason=thickness.reason,
+            thickness=thickness,
+        )
+        result.check_parameters(parameters)
+        return result, parameters
+    if thickness_evidence is not None or thickness_features:
+        raise InvalidRequestError("其他边界方法不能连接局部厚度来源")
     dynamic = isinstance(method, PoseContourBoundary)
     if (method.kind in {"contour", "pose-contour", "visible-envelope"}) != (
         datum is not None

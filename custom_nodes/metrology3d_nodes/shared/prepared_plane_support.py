@@ -7,6 +7,10 @@ from uuid import uuid4
 import numpy as np
 from scipy.spatial import cKDTree
 
+from backend.contracts.workflows.measurement3d_parameters import (
+    DirectionalEvaluation,
+    ExtendedReference,
+)
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.exception_cleanup import (
     release_exception_frames,
@@ -137,8 +141,8 @@ class PreparedPlaneSupport:
             selected = positions = distances = local = None
             reservation.close()
 
-    def coverage(self, runtime, feature, settings, role, *, cancel, capture_nearest):
-        """与逐查询全扫描保持相同邻域、排序、三角形、残差和最近点平局规则。"""
+    def _validate_identity(self, runtime, feature, role):
+        """所有查询入口复用同一运行、特征、角色与 Scope 校验。"""
         if (
             self.closed
             or runtime is not self.runtime
@@ -147,6 +151,90 @@ class PreparedPlaneSupport:
             or not runtime.storage_scope.owns(self)
         ):
             raise InvalidRequestError("已准备平面支持失效或身份不一致")
+
+    @contextmanager
+    def normal_extension_partition(
+        self, runtime, feature, positions, settings, *, cancel
+    ):
+        """只分组远离判定边界的空邻域：0 精查、1 延伸内、2 延伸外。
+
+        每个点均查询完整支持的精确 KDTree；浮点保护带只增加精查，
+        不扩大实际半径或延伸上限。结果仅用于状态统计，不产生最近点证据。
+        """
+        self._validate_identity(runtime, feature, "reference")
+        size = max(1024, len(positions) * 256)
+        if (
+            size
+            > runtime.policy.max_working_bytes
+            - self.held_bytes
+            - self.held_working_bytes
+        ):
+            raise InvalidRequestError("平面支持批量查询超过工作预算")
+        reservation = runtime.budget.reserve(size)
+        groups = points = query = distances = guard = None
+        try:
+            with self._borrow(), runtime.borrow(feature.support):
+                cancel()
+                groups = np.zeros(len(positions), dtype=np.uint8)
+                if len(positions) and feature.valid:
+                    if not isinstance(settings.reference_policy, ExtendedReference):
+                        raise InvalidRequestError("批量延伸查询必须显式配置基准延伸")
+                    normal = np.asarray(feature.geometry.normal)
+                    line = DirectionalEvaluation(
+                        query_position=tuple(positions[0]),
+                        direction=feature.geometry.normal,
+                        support_radius=settings.support_radius,
+                        quality_policy=settings.quality_policy,
+                        reference_policy=settings.reference_policy,
+                    )
+                    first, cosine = coverage_query(feature, line, "reference")
+                    if first is not None:
+                        with np.errstate(over="raise", invalid="raise"):
+                            heights = np.einsum("ij,j->i", positions, normal)
+                            points = (
+                                positions
+                                - ((heights + feature.geometry.offset) / cosine)[
+                                    :, None
+                                ]
+                                * normal
+                            )
+                            query = (points - self.index.origin) @ self.index.basis
+                            # 包括测量线投影与树坐标减法的舍入；临界点交原规则精查。
+                            guard = (
+                                128
+                                * np.finfo(np.float64).eps
+                                * (
+                                    self.index.scale
+                                    + np.max(np.abs(positions), axis=1)
+                                    + np.max(np.abs(points), axis=1)
+                                    + abs(feature.geometry.offset)
+                                    + 1
+                                )
+                            )
+                        cancel()
+                        distances, _ = self.index.tree.query(query, workers=1)
+                        cancel()
+                        empty = distances - guard > settings.support_radius
+                        limit = settings.reference_policy.max_extension_distance
+                        groups[empty & (distances + guard < limit)] = 1
+                        groups[empty & (distances - guard > limit)] = 2
+                cancel()
+            self.held_working_bytes += size
+            try:
+                yield groups
+                cancel()
+            finally:
+                self.held_working_bytes -= size
+        except BaseException as error:
+            release_exception_frames(error)
+            raise
+        finally:
+            groups = points = query = distances = guard = None
+            reservation.close()
+
+    def coverage(self, runtime, feature, settings, role, *, cancel, capture_nearest):
+        """与逐查询全扫描保持相同邻域、排序、三角形、残差和最近点平局规则。"""
+        self._validate_identity(runtime, feature, role)
         with self._borrow():
             if feature.support.state == "ready":
                 with runtime.borrow(feature.support):

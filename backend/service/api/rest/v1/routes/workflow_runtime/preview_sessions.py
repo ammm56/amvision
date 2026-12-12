@@ -1,5 +1,6 @@
 """编辑器 Preview v1 会话控制，受理内存输入及有界临时文件，不等待图执行。"""
 
+from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -45,7 +46,8 @@ def submit_run(session_id: str, body: PreviewSessionRunCreate, request: Request,
         raise HTTPException(409, detail={"code": "preview_document_identity_invalid"})
     manager = _manager(request)
     try:
-        return manager.submit(session_id, principal.principal_id, body.model_dump(mode="json"), manager.pool.submit)
+        submit = partial(manager.pool.submit, core_type=body.template.cpu_core_policy().core_type)
+        return manager.submit(session_id, principal.principal_id, body.model_dump(mode="json"), submit)
     except PreviewSessionError as error:
         raise HTTPException(error.status, detail={"code": error.code}) from error
 

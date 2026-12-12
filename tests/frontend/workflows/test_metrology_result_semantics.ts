@@ -50,6 +50,22 @@ it('preserves explicit closed-hole and envelope method distinctions in both lang
   expect(measurementMethod({...item,method:{parameters:{target_kind:'closed-hole'}}},false)).toContain('closed-hole')
   expect(measurementMethod({...item,kind:'measure-extents',method:{parameters:{mode:{kind:'robust-profile-spans'}}}},true)).toContain('稳健剖面')
 })
+it('shows each available projection without fabricating a width or carrying it to the next item',async()=>{
+  const width:MeasurementDisplay={...item,item_id:'J3-width',kind:'measure-step',component:null,valid:false,value:null,
+    reason:'target_no_intersection',method:{parameters:{mode:{kind:'roi-statistic'}}},
+    support:[{role:'reference',point_count:257,statistic:{value:55.5027104}},{role:'target',point_count:null,statistic:null}]}
+  const w=mount(MeasurementSummary,{props:{items:[width,item],unit:'mm',selected:width.item_id},global:{plugins:[createI18n({legacy:false,locale:'zh-CN'})]}})
+  try{
+    expect(w.get('.measurement-value').text()).toBe('-')
+    expect(w.text()).toContain('目标侧: 未取得截线')
+    expect(w.text()).toContain('参考侧投影值55.5027 mm')
+    expect(w.text()).toContain('目标侧投影值无数据')
+    await chooseSelect(selectControl(w),'raw')
+    expect(w.text()).toContain('55.5027104 mm')
+    await w.setProps({selected:item.item_id})
+    expect(w.text()).not.toContain('参考侧投影值')
+  }finally{w.unmount()}
+})
 it('keeps selection explicit across source/run changes and explains stale, failed and running states',async()=>{
   const state=reactive({runId:'one',succeeded:false,phase:'running' as 'running'|'failed'|'stale'|'ready'})
   const wrapper=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[]},global:{plugins:[createI18n({legacy:false,locale:'zh-CN'})],provide:{[parameterPreviewStateKey as symbol]:()=>state}}})

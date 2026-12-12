@@ -40,7 +40,8 @@
       "clear": "清除",
       "noFile": "未选择文件",
       "fileCount": "已选择 {count} 个文件",
-      "dropHint": "点击选择或拖拽文件到这里"
+      "dropHint": "点击选择或拖拽文件到这里",
+      "typeRejected": "文件类型不符合要求：{files}。允许：{accept}。当前选择未更改。"
     },
     "pagination": {
       "label": "分页",

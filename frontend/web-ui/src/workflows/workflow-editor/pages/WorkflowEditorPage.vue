@@ -361,7 +361,19 @@
 import { arrayStepUpdates } from '@/shared/ui/image-viewer/arrayInteraction'
 import { useWorkflowBoxSelection } from '../canvas/useWorkflowBoxSelection'
 import { computed, defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
-import { parameterEditorSourcesKey, parameterPreviewStateKey, parameterCloudPreviewsKey, parameterNumericItemsKey, parameterDraftIssuesKey, parameterInputPreviewKey,parameterNodePreviewKey,parameterBatchUpdateKey,type ParameterEditorSources } from '../parameters/editor-context'
+import {
+  parameterBatchUpdateKey,
+  parameterCloudPreviewsKey,
+  parameterDraftIssuesKey,
+  parameterEditorSourcesKey,
+  parameterInputDisplaysKey,
+  parameterInputPreviewKey,
+  parameterNodePreviewKey,
+  parameterNumericItemsKey,
+  parameterPreviewResetKey,
+  parameterPreviewStateKey,
+  type ParameterEditorSources,
+} from '../parameters/editor-context'
 import { trustedNumericItemProviders, trustedRecipeValidators } from '../parameters/trusted-recipe-providers'
 import { recipeIssues } from '../parameters/recipe-validation'
 import { useRoute, useRouter } from 'vue-router'
@@ -534,7 +546,7 @@ provide(parameterDraftIssuesKey,(nodeId,parameter,value)=>{
   const nodes=graphNodes.value.map(({node})=>node.node_id===nodeId?{...node,parameters:{...node.parameters,[parameter]:value}}:node)
   return recipeIssues(nodes,graphEdges.value,trustedNumericItemProviders,trustedRecipeValidators,locale.value==='zh-CN').map(issue=>`${issue.nodeId} / ${issue.message}`)
 })
-provide(parameterPreviewStateKey, () => ({runId:lastPreviewRun.value?.preview_run_id ?? '', succeeded:!previewing.value && !previewResultsExpired.value && lastPreviewRun.value?.state === 'succeeded',error:errorMessage.value,phase:previewing.value?'running':!lastPreviewRun.value?'idle':previewResultsExpired.value?'stale':lastPreviewRun.value.state==='succeeded'?'ready':'failed'}))
+provide(parameterPreviewStateKey, () => ({runId:lastPreviewRun.value?.preview_run_id ?? '', inputRevision:inputRevision.value, succeeded:!previewing.value && !previewResultsExpired.value && lastPreviewRun.value?.state === 'succeeded',error:errorMessage.value,phase:previewing.value?'running':!lastPreviewRun.value?'idle':previewResultsExpired.value?'stale':lastPreviewRun.value.state==='succeeded'?'ready':'failed'}))
 provide(parameterEditorSourcesKey, (nodeId) => {
   const sources: ParameterEditorSources = {}
   for (const edge of graphEdges.value) {
@@ -773,14 +785,25 @@ provide(parameterCloudPreviewsKey, () => {
       !d.stale && d.previewRunId === lastPreviewRun.value?.preview_run_id && d.cloudProjectId && d.payload.type === 'point-cloud-preview' && d.payload.state === 'ready',
     ).map(d => {
       const input=d.outputName.endsWith('.input-preview')
+      const output=node.node_type_id==='custom.metrology3d.raster-to-cloud'&&d.outputName==='cloud.editor-preview'
       const edge=node.node_type_id==='custom.metrology3d.cloud-preview'||(node.node_type_id==='custom.metrology3d.fit-plane'&&d.outputName==='features.editor-preview')?graphEdges.value.find(edge=>edge.target_node_id===node.node_id&&edge.target_port==='cloud'):undefined
       return {id:`${d.nodeId}:${d.outputName}`,label:d.title,projectId:d.cloudProjectId!,payload:d.payload,
-        sourceNodeId:input?d.nodeId:edge?.source_node_id,sourcePort:input?d.outputName.slice(0,-14):edge?.source_port}
+        sourceNodeId:input||output?d.nodeId:edge?.source_node_id,sourcePort:input?d.outputName.slice(0,-14):output?'cloud':edge?.source_port}
     })
   })
 })
-provide(parameterInputPreviewKey,async(nodeId,inputPort)=>{await runPreview({targetNodeId:nodeId,inputPort})})
-provide(parameterNodePreviewKey,async(nodeId)=>{await runPreview({targetNodeId:nodeId})})
+provide(parameterInputDisplaysKey,(nodeId,inputPort)=>{
+  if(previewing.value||previewResultsExpired.value||lastPreviewRun.value?.state!=='succeeded')return []
+  const runId=lastPreviewRun.value.preview_run_id
+  const edges=graphEdges.value.filter(edge=>edge.target_node_id===nodeId&&edge.target_port===inputPort)
+  if(edges.length>1)return []
+  const source=edges[0],display=getPreviewNodeDisplay(source?.source_node_id??nodeId)
+  return (display?.variants??(display?[display]:[])).filter(d=>!d.stale&&d.previewRunId===lastPreviewRun.value?.preview_run_id&&d.outputName===`${source?.source_port??inputPort}.input-preview`)
+    .map(d=>({runId,payload:d.payload,image:d.image??undefined}))
+})
+provide(parameterInputPreviewKey,async(nodeId,inputPort,inspectionParameters,isCurrent,inputDisplay)=>{await runPreview({targetNodeId:nodeId,inputPort,inputInspectionParameters:inspectionParameters,isCurrent,inputDisplay})})
+provide(parameterNodePreviewKey,async(nodeId,parameters,isCurrent)=>{await runPreview({targetNodeId:nodeId,nodePreviewParameters:parameters,isCurrent})})
+provide(parameterPreviewResetKey,resetPreviewRun)
 provide(parameterBatchUpdateKey,(nodeId,expected,updates)=>{
   const target=graphNodes.value.find(node=>node.node.node_id===nodeId)
   if(!target||JSON.stringify(target.node.parameters)!==JSON.stringify(expected))return false
@@ -789,6 +812,7 @@ provide(parameterBatchUpdateKey,(nodeId,expected,updates)=>{
 })
 const {
   previewInputState,
+  inputRevision,
   hasPreviewBindingValue,
   initializePreviewInputs,
   setPreviewInputStateForBinding,

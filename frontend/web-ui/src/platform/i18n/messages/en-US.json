@@ -40,7 +40,8 @@
       "clear": "Clear",
       "noFile": "No file selected",
       "fileCount": "{count} files selected",
-      "dropHint": "Click to choose or drag a file here"
+      "dropHint": "Click to choose or drag a file here",
+      "typeRejected": "File type not accepted: {files}. Allowed: {accept}. The current selection is unchanged."
     },
     "pagination": {
       "label": "Pagination",

@@ -8,6 +8,30 @@ function setup() {
   return { result, options, actions: useWorkflowSaveRunOrchestration(options) }
 }
 describe('save and preview orchestration', () => {
+  it('executes an isolated node parameter snapshot and validates that snapshot without committing drafts',async()=>{
+    const {options}=setup()
+    const template={nodes:[{node_id:'raster',parameters:{settings:{kind:'file',file_format:'npy'}}}],edges:[],template_inputs:[{input_id:'file',target_node_id:'raster',target_port:'file'}]}
+    const original=structuredClone(template),binding={direction:'input',template_port_id:'file'}
+    const preflight=vi.fn((..._args:unknown[])=>null),parameters={settings:{kind:'file',file_format:'tiff'}}
+    const actions=useWorkflowSaveRunOrchestration({...options,buildCurrentTemplate:()=>template as never,buildCurrentApplication:()=>({bindings:[binding]}) as never,runWorkflowPreflight:preflight})
+    await actions.runPreview({targetNodeId:'raster',nodePreviewParameters:parameters})
+    const submitted=options.runWorkflowPreview.mock.calls[0]![0]
+    expect(submitted.executionScope).toEqual({kind:'node',targetNodeId:'raster'})
+    expect(submitted.template.nodes[0].parameters).toEqual(parameters)
+    expect(preflight.mock.calls[0]![0]).toBe(submitted.template)
+    parameters.settings.file_format='png'
+    expect(submitted.template.nodes[0].parameters.settings.file_format).toBe('tiff')
+    expect(template).toEqual(original);expect(options.commitParameterDrafts).not.toHaveBeenCalled();expect(options.saveWorkflowDocument).not.toHaveBeenCalled()
+  })
+  it('does not start a temporary preview after its editor closes during input preparation',async()=>{
+    const {options}=setup()
+    let current=true,finish!:(value:unknown)=>void
+    options.buildPreviewInputBindings.mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+    const actions=useWorkflowSaveRunOrchestration({...options,buildCurrentTemplate:()=>({nodes:[{node_id:'raster'}],edges:[],template_inputs:[]}) as never,buildCurrentApplication:()=>({bindings:[]}) as never})
+    const pending=actions.runPreview({targetNodeId:'raster',nodePreviewParameters:{settings:{}},isCurrent:()=>current})
+    current=false;finish({inputBindings:{},fileUploads:[]});await pending
+    expect(options.runWorkflowPreview).not.toHaveBeenCalled()
+  })
   it('keeps the save lock through feedback and rejects a second save', async () => {
     const { options, actions } = setup()
     let finish!: () => void
@@ -87,6 +111,39 @@ describe('save and preview orchestration', () => {
     const edge = { source_node_id: 'read', target_node_id: 'fit', target_port: 'cloud' }
     const actions = useWorkflowSaveRunOrchestration({ ...options, buildCurrentTemplate: () => ({ edges: [edge, edge] }) as never })
     await actions.runPreview({ targetNodeId: 'fit', inputPort: 'cloud' })
+    expect(options.setActionError).toHaveBeenCalled()
+    expect(options.buildPreviewInputBindings).not.toHaveBeenCalled()
+  })
+  it('transports a local display scope without replacing node parameters or saving',async()=>{
+    const {options}=setup()
+    const template={nodes:[{node_id:'read',parameters:{}},{node_id:'fit',parameters:{support:{kind:'cloud'}}}],edges:[{source_node_id:'read',source_port:'cloud',target_node_id:'fit',target_port:'cloud'}],template_inputs:[]}
+    const original=structuredClone(template),inputDisplay={region:{roi_id:'area',rois:[]}}
+    const actions=useWorkflowSaveRunOrchestration({...options,buildCurrentTemplate:()=>template as never,buildCurrentApplication:()=>({bindings:[]}) as never})
+    await actions.runPreview({targetNodeId:'fit',inputPort:'cloud',inputDisplay})
+    expect(options.runWorkflowPreview).toHaveBeenCalledWith(expect.objectContaining({template,executionScope:{kind:'node-input',targetNodeId:'fit',inputPort:'cloud',inputDisplay}}))
+    inputDisplay.region.roi_id='changed'
+    expect(options.runWorkflowPreview.mock.calls[0]![0].executionScope.inputDisplay.region.roi_id).toBe('area')
+    expect(template).toEqual(original);expect(options.commitParameterDrafts).not.toHaveBeenCalled();expect(options.saveWorkflowDocument).not.toHaveBeenCalled()
+  })
+  it('checks a direct file binding with isolated current-format parameters and no unrelated uploads',async()=>{
+    const {options}=setup()
+    const template={nodes:[{node_id:'raster',parameters:{settings:{kind:'file',file_format:'npy'}}}],edges:[],template_inputs:[{input_id:'file',target_node_id:'raster',target_port:'file'},{input_id:'other',target_node_id:'raster',target_port:'other'}]}
+    const binding={direction:'input',template_port_id:'file'},other={direction:'input',template_port_id:'other'}
+    const original=structuredClone(template),parameters={settings:{kind:'file',file_format:'tiff'}}
+    const actions=useWorkflowSaveRunOrchestration({...options,buildCurrentTemplate:()=>template as never,buildCurrentApplication:()=>({bindings:[binding,other]}) as never})
+    await actions.runPreview({targetNodeId:'raster',inputPort:'file',inputInspectionParameters:parameters})
+    expect(options.buildPreviewInputBindings).toHaveBeenCalledWith([binding])
+    expect(options.runWorkflowPreview.mock.calls[0]![0].template.nodes[0].parameters).toEqual(parameters)
+    parameters.settings.file_format='png'
+    expect(options.runWorkflowPreview.mock.calls[0]![0].template.nodes[0].parameters.settings.file_format).toBe('tiff')
+    expect(template).toEqual(original)
+    expect(options.commitParameterDrafts).not.toHaveBeenCalled()
+    expect(options.saveWorkflowDocument).not.toHaveBeenCalled()
+  })
+  it('rejects a direct input also connected by an edge',async()=>{
+    const {options}=setup()
+    const actions=useWorkflowSaveRunOrchestration({...options,buildCurrentTemplate:()=>({edges:[{source_node_id:'read',target_node_id:'raster',target_port:'file'}],template_inputs:[{input_id:'file',target_node_id:'raster',target_port:'file'}]}) as never})
+    await actions.runPreview({targetNodeId:'raster',inputPort:'file'})
     expect(options.setActionError).toHaveBeenCalled()
     expect(options.buildPreviewInputBindings).not.toHaveBeenCalled()
   })

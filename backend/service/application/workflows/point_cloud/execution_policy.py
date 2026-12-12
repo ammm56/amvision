@@ -52,6 +52,8 @@ class PointCloudExecutionPolicy(Contract):
     max_asset_bytes: PositiveCount
     max_archive_bytes: PositiveCount
     max_export_bytes: PositiveCount
+    # 栅格体积节点同时计算的窗口上限；实际并发还受 CPU 和单窗工作预算限制。
+    grid_integral_max_workers: Annotated[int, Field(strict=True, ge=1, le=8)] = 8
     preview_files: PreviewFilePolicy | None = None
     renderer: CloudRendererPolicy | None = None
 

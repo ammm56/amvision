@@ -1,0 +1,97 @@
+{
+  "input_sha256": "9eb5635e3b400e42b50f08e4eb236e5625038aed860e58d27511e805e625c8a9",
+  "calibration": "engineering-candidate-unconfirmed",
+  "candidate_promoted": false,
+  "comparison": [
+    {
+      "label": "CD-a",
+      "anchor": 52,
+      "width": 0.4,
+      "window_length": 0.5,
+      "context": 0.1,
+      "support_count": 323554,
+      "window_count": 327,
+      "valid_count": 326,
+      "maximum_platform_difference": 1.3322676295501878e-15,
+      "failed": [
+        {
+          "interval": [
+            157.0,
+            157.5
+          ],
+          "count": 1287,
+          "metrics": {
+            "inlier_count": 1287,
+            "tangent_ratio": 0.5296173789793087,
+            "normal_gap": 0.3961582287514132,
+            "rms": 0.02784560504207933,
+            "max_residual": 0.10411959395214966
+          },
+          "normal_z": 0.950122664981086,
+          "failed": [
+            "max_residual"
+          ],
+          "extreme_source_index": 141836183
+        }
+      ]
+    },
+    {
+      "label": "AB-b",
+      "anchor": 44,
+      "width": 0.4,
+      "window_length": 0.5,
+      "context": 0.1,
+      "support_count": 298782,
+      "window_count": 327,
+      "valid_count": 327,
+      "maximum_platform_difference": 1.2212453270876722e-15,
+      "failed": []
+    },
+    {
+      "label": "CD-b",
+      "anchor": 85,
+      "width": 0.4,
+      "window_length": 0.5,
+      "context": 0.1,
+      "support_count": 367098,
+      "window_count": 327,
+      "valid_count": 326,
+      "maximum_platform_difference": 1.5543122344752192e-15,
+      "failed": [
+        {
+          "interval": [
+            170.0,
+            170.5
+          ],
+          "count": 1372,
+          "metrics": {
+            "inlier_count": 1372,
+            "tangent_ratio": 0.4972852856262586,
+            "normal_gap": 0.3701934962719191,
+            "rms": 0.030170336910425023,
+            "max_residual": 0.10490935390544498
+          },
+          "normal_z": 0.8640193603533902,
+          "failed": [
+            "rms",
+            "max_residual",
+            "normal_direction_ambiguous"
+          ],
+          "extreme_source_index": 153539482
+        }
+      ]
+    },
+    {
+      "label": "AB-a",
+      "anchor": 13,
+      "width": 0.4,
+      "window_length": 0.5,
+      "context": 0.1,
+      "support_count": 335470,
+      "window_count": 327,
+      "valid_count": 327,
+      "maximum_platform_difference": 1.4432899320127035e-15,
+      "failed": []
+    }
+  ]
+}

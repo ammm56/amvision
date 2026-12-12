@@ -33,6 +33,9 @@ def main():
             "workpiece-delivery",
             "calibrated-raster",
             "calibrated-raster-resaved",
+            "tiff-plane",
+            "tiff-thickness",
+            "glue-bilateral",
             "calibrated-profiles",
             "height-map",
         ),
@@ -52,6 +55,12 @@ def main():
         policy = PointCloudExecutionPolicy.model_validate_json(
             args.point_cloud_policy.read_text("utf-8")
         )
+    elif args.recipe == "glue-bilateral":
+        from tests.integration.metrology3d.test_glue_bilateral_published import (
+            bilateral_acceptance_policy,
+        )
+
+        policy = bilateral_acceptance_policy()
     elif args.recipe in {"visible-envelope", "workpiece-delivery", "height-map"}:
         from tests.integration.metrology3d.representative_workflow import (
             representative_policy,
@@ -83,6 +92,38 @@ def main():
             else (args.recipe,)
         )
         for kind in () if args.recipe == "empty" else kinds:
+            if kind == "glue-bilateral":
+                from scripts.metrology_glue_candidate import build_documents
+
+                version = system.publish(documents=build_documents(bilateral=True))
+                system.start(version, request_timeout_seconds=600)
+                print(f"Published {version}; isolated request=600s, node=180s; calibration unconfirmed", flush=True)
+                continue
+            if kind == "tiff-thickness":
+                from tests.integration.metrology3d.test_thickness_published import (
+                    thickness_documents,
+                )
+
+                template, app, _ = thickness_documents(complete=True)
+                version = system.publish(documents=(template, app))
+                print(
+                    f"Published {version}; complete TIFF, explicit software-test calibration and ROI; quality failure is expected",
+                    flush=True,
+                )
+                continue
+            if kind == "tiff-plane":
+                import numpy as np
+                from tests.test_workflow_tiff_plane_preview import plane_documents
+                from tests.test_metrology3d_raster_io import encode
+
+                rows, cols = np.indices((7, 9))
+                raw = (100 + cols + 2 * rows).astype("uint16")
+                raw[3, 4] = 0
+                path = root / "analytic-plane.tiff"
+                path.write_bytes(encode(raw, "tiff"))
+                version = system.publish(documents=plane_documents()[:2])
+                print(f"Published {version}; analytic TIFF input={path}", flush=True)
+                continue
             if kind == "height-map":
                 from tests.test_metrology3d_height_map import parameters
                 from tests.integration.metrology3d.test_height_map_published import (

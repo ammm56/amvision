@@ -6,7 +6,13 @@ from typing import Self
 from pydantic import Field, model_validator
 from backend.contracts.workflows.edge_extraction import MeasuredEdgeParameters
 
-from backend.contracts.workflows.boundary3d import PoseContourBoundary
+from backend.contracts.workflows.boundary3d import (
+    LocalHalfHeightBoundary,
+    PoseContourBoundary,
+)
+from backend.contracts.workflows.thickness_contour_evidence import (
+    ThicknessContourEvidence,
+)
 from backend.contracts.workflows.geometry3d_methods import FrameBuildMethod
 from backend.contracts.workflows.evaluation3d import (
     EvaluationPlane3d,
@@ -55,9 +61,42 @@ class BoundaryResolution(Contract):
     height_map_sha256: Sha256 | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
+    thickness: ThicknessContourEvidence | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     def check_parameters(self, parameters):
         """重新计算小型来源关系，不重新拟面、测高或比较产品公差。"""
+        if isinstance(parameters.method, LocalHalfHeightBoundary):
+            if self.thickness is None or any(
+                v is not None
+                for v in (
+                    self.pose,
+                    self.measurement,
+                    self.height,
+                    self.datum,
+                    self.height_map_sha256,
+                )
+            ):
+                raise ValueError("局部半高必须且仅保留完整厚度及窗界证据")
+            if (
+                self.thickness.parameters != parameters.method.source
+                or self.thickness.thickness.quality.metrics.observation_id
+                != self.observation_id
+                or self.reason != self.thickness.reason
+            ):
+                raise ValueError("局部半高来源、观测或失败结论不一致")
+            require_same_evaluation(self.evaluation, parameters.evaluation)
+            if self.thickness.parameters.scalar is not None:
+                require_same_evaluation(
+                    self.evaluation,
+                    self.thickness.thickness.method.parameters.windows[
+                        0
+                    ].datum.evaluation,
+                )
+            return
+        if self.thickness is not None:
+            raise ValueError("其他边界方法不能混入局部厚度来源")
         if isinstance(parameters, MeasuredEdgeParameters):
             if any(
                 v is not None

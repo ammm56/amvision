@@ -24,6 +24,65 @@ from tests.test_metrology3d_raster_io import encode
 from tests.integration.metrology3d.published_client import wait_for
 
 
+def test_raster_published_complete_tiff(tmp_path):
+    """完整实采文件走正式发布及回收；数学测试标定不冒充实体精度。"""
+    from pathlib import Path
+
+    name = os.environ.get("AMVISION_TIFF_SAMPLE")
+    if not name:
+        pytest.skip("设置 AMVISION_TIFF_SAMPLE 指向完整胶条 TIFF")
+    spec = specification(
+        width=9000,
+        height=19950,
+        dtype="uint16",
+        value_scale=0.002,
+        projection=dict(
+            kind="orthographic-height",
+            origin=[0, 0, 0],
+            column_direction=[1, 0, 0],
+            row_direction=[0, 1, 0],
+            height_direction=[0, 0, 1],
+            column_step=0.01,
+            row_step=0.02,
+        ),
+        validity=dict(invalid_raw_values=[0], minimum=None, maximum=None),
+    )
+    with published_system(tmp_path) as system:
+        documents = raster_documents(spec=spec, file_format="tiff")
+        for node in documents[0].nodes:
+            if node.node_type_id == "custom.metrology3d.cloud-preview":
+                node.parameters["color"] = dict(
+                    mode="scalar",
+                    field="raw_samples",
+                    component=0,
+                    range=dict(mode="finite-range"),
+                )
+        version = system.publish(documents=documents)
+        system.start(version)
+        with Path(name).open("rb") as stream:
+            reply = system.call(
+                "POST",
+                f"/app-runtimes/{system.runtime_id}/invoke/upload",
+                files={"cloud": ("complete.tiff", stream, "application/octet-stream")},
+            )
+        assert reply["state"] == "succeeded", reply
+        body = reply["results"]["body"]
+        assert body["source_point_count"] == 179550000
+        assert body["point_count"] == 80753374
+        arrays = decode(body)
+        ids = arrays["source_indices"][:, 0]
+        values = arrays["scalar"][:, 0].astype("f8")
+        expected = np.column_stack(
+            ((ids % 9000) * 0.01, (ids // 9000) * 0.02, values * 0.002)
+        ).astype("f4")
+        np.testing.assert_allclose(arrays["positions"], expected, atol=0.0001, rtol=0)
+        assert np.all(values != 0) and len(ids) <= 1000
+        assert system.call("GET", "/projects/project-1/measurement-resources") == []
+        system.assert_reclaimed()
+        system.call("POST", f"/app-runtimes/{system.runtime_id}/stop")
+        system.assert_reclaimed()
+
+
 def saved_raster_documents(*, reference=None, spec=None, save=True):
     """正式保存后以固定资产重新发布，不在 worker 内伪造运行引用。"""
     from tests.point_cloud_support import options
@@ -166,7 +225,9 @@ def raster_documents(*, spec=None, file_format="npy"):
                 else {
                     "kind": "file",
                     "file_format": file_format,
-                    "raster": spec.model_dump(mode="json"),
+                    "calibration": spec.model_dump(
+                        mode="json", exclude={"format_id", "width", "height", "dtype"}
+                    ),
                 }
             },
         ),
@@ -187,8 +248,13 @@ def raster_documents(*, spec=None, file_format="npy"):
     )
     application = app.model_dump(mode="json")
     if spec is not None:
+        media_types = {
+            "npy": ["application/octet-stream"],
+            "png": ["image/png", "application/octet-stream"],
+            "tiff": ["image/tiff", "application/octet-stream"],
+        }[file_format]
         application["bindings"][0]["config"] = {
-            "allowed_media_types": ["application/octet-stream"],
+            "allowed_media_types": media_types,
             "max_file_bytes": 1_000_000_000,
         }
     return WorkflowGraphTemplate.model_validate(graph), FlowApplication.model_validate(

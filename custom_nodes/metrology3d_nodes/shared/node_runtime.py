@@ -16,7 +16,7 @@ from backend.service.application.runtime.resource_scope import (
     get_or_create_workflow_resource_scope,
 )
 from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
+    resource_execution_check,
 )
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.application.workflows.documents.measurement_resources import (
@@ -64,7 +64,7 @@ def require_node_runtime(request):
         policy,
         MeasurementResourceService(storage, cloud_policy=policy.assets()),
         project,
-        build_node_execution_control(request).raise_if_cancelled_or_expired,
+        resource_execution_check(request),
     )
 
 

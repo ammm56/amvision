@@ -1,0 +1,403 @@
+{
+  "format_id": "amvision.workflow-app-document.v1",
+  "template": {
+    "format_id": "amvision.workflow-graph-template.v1",
+    "template_id": "bga-raster-sites",
+    "template_version": "1.0.0",
+    "display_name": "固定装夹锡球 · 有无、高度与阵列偏移",
+    "description": "",
+    "nodes": [
+      {
+        "node_id": "raster",
+        "node_type_id": "custom.metrology3d.raster-to-cloud",
+        "parameters": {
+          "settings": {
+            "kind": "file",
+            "file_format": "tiff",
+            "calibration": {
+              "calibration_id": "bga-camera-export",
+              "calibration_revision": "sample-report-1",
+              "projection": {
+                "kind": "orthographic-height",
+                "origin": [
+                  0,
+                  0,
+                  0
+                ],
+                "column_direction": [
+                  1,
+                  0,
+                  0
+                ],
+                "row_direction": [
+                  0,
+                  1,
+                  0
+                ],
+                "height_direction": [
+                  0,
+                  0,
+                  1
+                ],
+                "row_step": 0.01,
+                "column_step": 0.01
+              },
+              "spatial": {
+                "frame_id": "bga-sensor",
+                "length_unit": "mm",
+                "unit_source": "configuration",
+                "axes": {
+                  "handedness": "right",
+                  "axis_labels": [
+                    "column",
+                    "row",
+                    "height"
+                  ],
+                  "definition_source": "configuration"
+                }
+              },
+              "value_scale": 0.002,
+              "value_offset": 0,
+              "position_dtype": "float64",
+              "validity": {
+                "invalid_raw_values": [
+                  0
+                ],
+                "minimum": null,
+                "maximum": null
+              }
+            }
+          }
+        },
+        "enabled": true,
+        "ui_state": {
+          "title": "深度 TIFF 与标定",
+          "x": 300,
+          "y": 100,
+          "width": 295
+        },
+        "metadata": {}
+      },
+      {
+        "node_id": "grid",
+        "node_type_id": "custom.metrology3d.array-sites",
+        "parameters": {
+          "settings": {
+            "rows": 31,
+            "columns": 31,
+            "origin": [
+              1452.0170638182929,
+              583.0042739178504
+            ],
+            "column_intervals": 30,
+            "row_intervals": 30,
+            "column_anchor": [
+              7446.400974189853,
+              498.3039875234971
+            ],
+            "row_anchor": [
+              1518.9738045757258,
+              6581.344798350706
+            ],
+            "exclusions": [
+              {
+                "first_row": 10,
+                "last_row": 22,
+                "first_column": 10,
+                "last_column": 22
+              }
+            ]
+          }
+        },
+        "enabled": true,
+        "ui_state": {
+          "title": "固定阵列与排除区",
+          "x": 710,
+          "y": 100,
+          "width": 295
+        },
+        "metadata": {}
+      },
+      {
+        "node_id": "height",
+        "node_type_id": "custom.metrology3d.local-protrusions",
+        "parameters": {
+          "settings": {
+            "core_radius": 20,
+            "disk_radius": 60,
+            "ring_inner": 75,
+            "ring_outer": 95,
+            "min_core": 200,
+            "min_disk": 1500,
+            "min_ring": 1000,
+            "presence_quantile": 0.99,
+            "height_quantile": 0.995,
+            "presence_height": 0.15,
+            "center_fraction": 0.2,
+            "noise_floor_raw": 1.0
+          }
+        },
+        "enabled": true,
+        "ui_state": {
+          "title": "局部板面、有无与高度",
+          "x": 1190,
+          "y": 100,
+          "width": 295
+        },
+        "metadata": {}
+      },
+      {
+        "node_id": "offset",
+        "node_type_id": "custom.metrology3d.array-offsets",
+        "parameters": {
+          "settings": {
+            "min_distance": 0.025,
+            "min_scale": 0.003,
+            "scale_multiplier": 4.0,
+            "iterations": 8
+          }
+        },
+        "enabled": true,
+        "ui_state": {
+          "title": "本板参考阵列与偏移",
+          "x": 1660,
+          "y": 100,
+          "width": 295
+        },
+        "metadata": {}
+      },
+      {
+        "node_id": "offset-result",
+        "node_type_id": "core.io.value-preview",
+        "parameters": {
+          "title": "有无、高度与偏移",
+          "display_mode": "table",
+          "columns": [
+            {
+              "key": "id",
+              "label": "位置",
+              "path": "id"
+            },
+            {
+              "key": "state",
+              "label": "观测",
+              "path": "state"
+            },
+            {
+              "key": "reason",
+              "label": "原因",
+              "path": "reason"
+            },
+            {
+              "key": "H",
+              "label": "H / mm",
+              "path": "H"
+            },
+            {
+              "key": "dx",
+              "label": "ΔX / mm",
+              "path": "dx"
+            },
+            {
+              "key": "dy",
+              "label": "ΔY / mm",
+              "path": "dy"
+            },
+            {
+              "key": "reference_center",
+              "label": "参与参考拟合",
+              "path": "reference_center"
+            }
+          ],
+          "path": "rows"
+        },
+        "enabled": true,
+        "ui_state": {
+          "title": "有无、高度与偏移",
+          "x": 2070,
+          "y": 100,
+          "width": 295
+        },
+        "metadata": {}
+      }
+    ],
+    "edges": [
+      {
+        "edge_id": "raster-cloud-grid-cloud",
+        "source_node_id": "raster",
+        "source_port": "cloud",
+        "target_node_id": "grid",
+        "target_port": "cloud",
+        "metadata": {}
+      },
+      {
+        "edge_id": "grid-sites-height-sites",
+        "source_node_id": "grid",
+        "source_port": "sites",
+        "target_node_id": "height",
+        "target_port": "sites",
+        "metadata": {}
+      },
+      {
+        "edge_id": "height-sites-offset-sites",
+        "source_node_id": "height",
+        "source_port": "sites",
+        "target_node_id": "offset",
+        "target_port": "sites",
+        "metadata": {}
+      },
+      {
+        "edge_id": "offset-summary-offset-result-value",
+        "source_node_id": "offset",
+        "source_port": "summary",
+        "target_node_id": "offset-result",
+        "target_port": "value",
+        "metadata": {}
+      }
+    ],
+    "template_inputs": [
+      {
+        "input_id": "input",
+        "display_name": "整板深度 TIFF",
+        "payload_type_id": "file-ref.v1",
+        "target_node_id": "raster",
+        "target_port": "file",
+        "required": true,
+        "metadata": {}
+      }
+    ],
+    "template_outputs": [
+      {
+        "output_id": "offset",
+        "display_name": "有无、高度与偏移",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "offset-result",
+        "source_port": "body",
+        "metadata": {}
+      }
+    ],
+    "groups": [
+      {
+        "group_id": "input",
+        "name": "输入与阵列示教",
+        "enabled": true,
+        "rect": {
+          "x": 276.0,
+          "y": 45.0,
+          "width": 760.0,
+          "height": 555.0
+        },
+        "member_node_ids": [
+          "raster",
+          "grid"
+        ],
+        "member_note_ids": [],
+        "membership_policy": "full-containment",
+        "color": "#286995",
+        "collapsed": false,
+        "locked": false,
+        "metadata": {}
+      },
+      {
+        "group_id": "local",
+        "name": "局部凸起测量",
+        "enabled": true,
+        "rect": {
+          "x": 1166.0,
+          "y": 45.0,
+          "width": 355.0,
+          "height": 555.0
+        },
+        "member_node_ids": [
+          "height"
+        ],
+        "member_note_ids": [],
+        "membership_policy": "full-containment",
+        "color": "#286995",
+        "collapsed": false,
+        "locked": false,
+        "metadata": {}
+      },
+      {
+        "group_id": "offset-group",
+        "name": "有无、高度与偏移",
+        "enabled": true,
+        "rect": {
+          "x": 1636.0,
+          "y": 45.0,
+          "width": 760.0,
+          "height": 555.0
+        },
+        "member_node_ids": [
+          "offset",
+          "offset-result"
+        ],
+        "member_note_ids": [],
+        "membership_policy": "full-containment",
+        "color": "#286995",
+        "collapsed": false,
+        "locked": false,
+        "metadata": {}
+      }
+    ],
+    "notes": [],
+    "metadata": {}
+  },
+  "application": {
+    "format_id": "amvision.flow-application.v1",
+    "application_id": "bga-raster-sites",
+    "display_name": "固定装夹锡球 · 有无、高度与阵列偏移",
+    "template_ref": {
+      "template_id": "bga-raster-sites",
+      "template_version": "1.0.0",
+      "source_kind": "json-file",
+      "source_uri": "bga-raster-sites.workflow.json",
+      "metadata": {}
+    },
+    "runtime_mode": "python-json-workflow",
+    "description": "",
+    "bindings": [
+      {
+        "binding_id": "cloud",
+        "direction": "input",
+        "template_port_id": "input",
+        "binding_kind": "api-request",
+        "required": true,
+        "config": {
+          "allowed_media_types": [
+            "image/tiff",
+            "application/octet-stream"
+          ],
+          "max_file_bytes": 1000000000
+        },
+        "metadata": {
+          "display_name": "整板深度 TIFF"
+        }
+      },
+      {
+        "binding_id": "offset",
+        "direction": "output",
+        "template_port_id": "offset",
+        "binding_kind": "http-response",
+        "required": true,
+        "config": {},
+        "metadata": {}
+      }
+    ],
+    "metadata": {
+      "project_id": "project-1",
+      "app_mode": {
+        "format_id": "amvision.workflow-app-mode.v1",
+        "title": "固定装夹锡球 · 有无、高度与阵列偏移",
+        "displays": [
+          {
+            "node_id": "offset-result",
+            "output_port": "body",
+            "title": "有无、高度与偏移",
+            "size": "large"
+          }
+        ]
+      }
+    }
+  }
+}

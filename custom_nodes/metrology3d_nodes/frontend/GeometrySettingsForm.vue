@@ -1,7 +1,7 @@
 <template>
   <section class="geometry-settings-form">
       <div class="geometry-toolbar">
-        <label v-if="plane">{{ zh?'算法':'Algorithm' }}<UiSelect :model-value="object(draft.algorithm).kind" @change="algorithm(String($event))" :options="[...[{ value: 'svd', label: 'SVD', disabled: false }], ...[{ value: 'ransac-svd', label: 'RANSAC + SVD', disabled: false }]]" floating /></label>
+        <label v-if="plane">{{ zh?'算法':'Algorithm' }}<UiSelect :model-value="object(draft.algorithm).kind" @change="algorithm(String($event))" :options="[{ value: 'svd', label: 'SVD', disabled: false }, ...(!svdOnly?[{ value: 'ransac-svd', label: 'RANSAC + SVD', disabled: false }]:[])]" floating /></label>
         <template v-else>
           <label>{{ zh?'原点':'Origin' }}<UiSelect :model-value="object(draft.origin).kind" @change="origin(String($event))" :options="[...[{ value: 'anchor-projection', label: String(zh?'锚点投影':'Anchor projection'), disabled: false }], ...[{ value: 'three-planes', label: String(zh?'三面交点':'Three-plane intersection'), disabled: false }]]" floating /></label>
           <label>{{ zh?'X 轴':'X axis' }}<UiSelect :model-value="object(draft.x_axis).kind" :disabled="object(draft.origin).kind==='three-planes'" @change="axis(String($event))" :options="[...[{ value: 'direction', label: String(zh?'显式方向':'Explicit direction'), disabled: false }], ...[{ value: 'plane-intersection', label: String(zh?'主次面交线':'Datum intersection'), disabled: false }]]" floating /></label>
@@ -23,7 +23,7 @@ import {normalizeLimitRule} from '@/workflows/workflow-editor/parameters/limit-r
 import GeometryFields from './GeometryFields.vue'
 import {geometryQualityItems} from './quality-items'
 import {object,put,type Form,type Field} from './form'
-const props=defineProps<{modelValue:Form;plane:boolean;inputSources?:ParameterEditorSources}>()
+const props=defineProps<{modelValue:Form;plane:boolean;inputSources?:ParameterEditorSources;svdOnly?:boolean}>()
 const emit=defineEmits<{'update:modelValue':[value:Form]}>()
 const {locale}=useI18n(),zh=computed(()=>locale.value==='zh-CN'),plane=computed(()=>props.plane)
 const currentDraft=ref(props.modelValue)

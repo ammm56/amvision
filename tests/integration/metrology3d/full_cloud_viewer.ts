@@ -15,6 +15,7 @@ import {parameterCloudPreviewsKey,parameterPreviewStateKey} from '../../../front
 
 await loadRuntimeConfig()
 const query=new URLSearchParams(location.search),candidate=query.get('candidate')??'',context=query.get('context')==='1'
+const sourceLabel=query.get('label')??'1-1_0.ply'
 const candidates=await (await fetch('/candidate-index.json')).json() as {name:string;point_count:number;rms_mm:number;max_residual_mm:number}[]
 const chosen=candidates.find(row=>row.name===candidate)
 const response=await fetch('/real-preview.json'+(candidate?'?candidate='+encodeURIComponent(candidate):''))
@@ -30,7 +31,7 @@ const app=createApp({setup(){
   const curves=payload.geometry?.curves??[],boundary=ref(curves.find((c:{kind:string})=>c.kind==='boundary')?.method.parameters),line=ref(curves.find((c:{kind:string})=>c.kind==='line')?.method.parameters)
   const dimensions=ref({...newDimension('measure-edge-pair'),evaluation:{kind:'feature',frame_id:payload.spatial.frame_id,length_unit:payload.spatial.length_unit},query_position:{kind:'plane-uv',uv:[null,null]},direction:{kind:'axis',axis:null}})
   return()=>h('main',{style:{margin:'16px',width:narrow.value?'390px':'calc(100% - 32px)',fontFamily:'Arial, sans-serif',color:'#16252d','--am-border':'#cbd4da','--am-text':'#16252d','--am-surface':'#fff','--am-surface-soft':'#eef2f4','--am-brand-primary':'#167d85','--am-success-surface':'#d6efea'}},[
-    h('header',[h('strong','1-1_0.ply'),h('button',{onClick:()=>narrow.value=!narrow.value},'切换窄屏'),h('button',{onClick:()=>visible.value=!visible.value},visible.value?'关闭显示':'重新打开'),h('button',{onClick:()=>usage.value=JSON.stringify(rendererUsage())},'检查释放'),h('output',usage.value)]),
+    h('header',[h('strong',sourceLabel),h('button',{onClick:()=>narrow.value=!narrow.value},'切换窄屏'),h('button',{onClick:()=>visible.value=!visible.value},visible.value?'关闭显示':'重新打开'),h('button',{onClick:()=>usage.value=JSON.stringify(rendererUsage())},'检查释放'),h('output',usage.value)]),
     ...(candidates.length?[
       h('label',['候选区域 ',h('select',{value:candidate,onChange:(event:Event)=>{location.search=new URLSearchParams({candidate:(event.target as HTMLSelectElement).value,context:context?'1':'0'}).toString()}},[h('option',{value:''},'完整点云'),...candidates.map(row=>h('option',{value:row.name},row.name))])]),
       ...(chosen?[h('button',{onClick:()=>{location.search=new URLSearchParams({candidate,context:context?'0':'1'}).toString()}},context?'局部实测点':'全件位置'),h('p',`候选，未审核；全高 XY 搜索范围，非正式拟面支持。点数 ${chosen.point_count}；SVD RMS ${chosen.rms_mm.toFixed(6)} mm；最大残差 ${chosen.max_residual_mm.toFixed(6)} mm。`)]:[]),
@@ -39,6 +40,6 @@ const app=createApp({setup(){
     visible.value?h(CloudViewer,{payload,projectId:'test',allowPick:true}):null,
   ])
 }})
-app.provide(parameterCloudPreviewsKey,()=>[{id:'complete',label:'1-1_0.ply',projectId:'test',payload}])
+app.provide(parameterCloudPreviewsKey,()=>[{id:'complete',label:sourceLabel,projectId:'test',payload}])
 app.provide(parameterPreviewStateKey,()=>({runId:payload.observation_id,succeeded:true}))
 app.use(createI18n({legacy:false,locale:'zh-CN',messages:{'zh-CN':{}}}));app.mount('#app')

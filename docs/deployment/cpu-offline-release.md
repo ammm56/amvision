@@ -46,6 +46,8 @@ Ubuntu 在构建环境执行同一命令，仅换为 `full-ubuntu-x64-cpu`。不
 
 `--force` 保留 `python/`，其余生成目录重建，仅用于隔离构建输出，不用于覆盖生产数据。源码修改后重新装配，不手改生成的 `app/`。`*.local.json` 不从开发仓库带入现场，配置必须在目标包显式设置；三维容量可使用已批准的 `workstation.example.json`，不能称为所有客户机默认。
 
+三维工作站配置中的 `workflow_runtime.point_cloud.grid_integral_max_workers` 限制单次栅格面积积分可同时计算的窗口数（整数 1–8）。本机及工作站示例为 2，未指定时仍以 8 为上限；实际并发还受 CPU 数量和已有工作预算限制。这是执行设置，不改变配方、格距、结果精度、三角积分或 Trigger 的准入。配置须由新启动的服务和执行器加载。
+
 进入 Ubuntu 发行根：
 
 ```bash

@@ -1,6 +1,9 @@
-import { computed, ref } from 'vue'
+import { computed, ref, reactive, defineComponent, h } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import CloudPreviewSelector from '../../../../../../custom_nodes/metrology3d_nodes/frontend/CloudPreviewSelector.vue'
+import { parameterInputPreviewKey, parameterNodeContextKey, parameterPreviewResetKey, parameterPreviewStateKey } from '../parameters/editor-context'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useWorkflowEditorActions } from './useWorkflowEditorActions'
 import { useWorkflowSaveRunOrchestration } from './useWorkflowSaveRunOrchestration'
@@ -25,7 +28,7 @@ function setupTransport() {
  io.seq=0; io.revision=''; sessionStorage.clear(); io.create.mockResolvedValue(identity); io.release.mockResolvedValue(undefined)
  io.submit.mockImplementation(async (_sid, body) => { io.revision=body.document_revision; send('run.accepted',{run_id:'run',document_revision:io.revision,state:'accepted'}); return {...identity,run_id:'run',state:'accepted'} })
 }
-vi.mock('@/platform/i18n', () => ({ translate: (key: string) => key }))
+vi.mock('@/platform/i18n', async importOriginal => ({ ...await importOriginal<typeof import('@/platform/i18n')>(), translate: (key: string) => key }))
 vi.mock('../services/workflow-template.service', () => ({ validateWorkflowTemplate: vi.fn() }))
 vi.mock('../services/workflow-application.service', () => ({ validateWorkflowApplication: vi.fn() }))
 vi.mock('../services/workflow-app.service', () => ({ saveWorkflowApp: vi.fn() }))
@@ -35,6 +38,32 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   setupTransport()
+})
+
+it.each(['file-change','close'])('releases an accepted input session on %s and permits the next preview',async(change)=>{
+  let actions!:ReturnType<typeof useWorkflowEditorActions>
+  const host=mount(defineComponent({setup(){actions=useWorkflowEditorActions();return()=>h('div')}})),inputRevision=ref(0)
+  const context=reactive({nodeId:'fit',cloudPorts:['cloud'],sources:{cloud:[{nodeId:'read',nodeTypeId:'read',parameters:{},outputPort:'cloud'}]}})
+  const input={projectId:'p',template:{template_inputs:[],nodes:[],edges:[]},application:{application_id:'app',bindings:[]},inputBindings:{},executionScope:{kind:'node-input',targetNodeId:'fit',inputPort:'cloud'}} as unknown as Parameters<typeof actions.runWorkflowPreview>[0]
+  const w=mount(CloudPreviewSelector,{props:{modelValue:'',previews:[]},global:{plugins:[createI18n({legacy:false,locale:'en-US'})],provide:{
+    [parameterNodeContextKey as symbol]:()=>context,
+    [parameterPreviewStateKey as symbol]:()=>({runId:actions.lastPreviewRun.value?.preview_run_id??'',succeeded:false,inputRevision:inputRevision.value,phase:actions.previewing.value?'running':'idle'}),
+    [parameterPreviewResetKey as symbol]:actions.resetPreviewRun,
+    [parameterInputPreviewKey as symbol]:async(_node:string,_port:string,_parameters:unknown,isCurrent:()=>boolean)=>{await actions.runWorkflowPreview({...input,displayOptions:{isCurrent}})},
+  }}})
+  try{
+    await w.get('button:not(.ui-select__button)').trigger('click');await flushPromises()
+    expect(actions.previewing.value).toBe(true);expect(io.submit).toHaveBeenCalledOnce()
+    if(change==='file-change')inputRevision.value++
+    else w.unmount()
+    await flushPromises()
+    expect(io.release).toHaveBeenCalledWith('session')
+    expect(actions.previewing.value).toBe(false);expect(actions.lastPreviewRun.value).toBeNull()
+    send('run.finished',{status:'succeeded'});await flushPromises()
+    expect(actions.lastPreviewRun.value).toBeNull()
+    await actions.runWorkflowPreview(input)
+    expect(io.submit).toHaveBeenCalledTimes(2);expect(actions.previewing.value).toBe(true)
+  }finally{w.unmount();host.unmount()}
 })
 
 it('renders image and false value after async completion through the editor feedback pipeline', async () => {

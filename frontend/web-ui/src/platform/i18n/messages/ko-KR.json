@@ -36,7 +36,8 @@
       "clear": "지우기",
       "noFile": "선택된 파일 없음",
       "fileCount": "파일 {count}개 선택됨",
-      "dropHint": "클릭해서 선택하거나 파일을 여기로 드래그하세요"
+      "dropHint": "클릭해서 선택하거나 파일을 여기로 드래그하세요",
+      "typeRejected": "허용되지 않는 파일 형식: {files}。허용 형식: {accept}。현재 선택은 변경되지 않았습니다."
     },
     "pagination": {
       "label": "페이지 탐색",
