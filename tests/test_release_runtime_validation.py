@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -14,7 +16,11 @@ from backend.maintenance import release_runtime_validation
     ("tool_output", "expected_version"),
     (
         (b"TensorRT version: 10.16.1\n", "10.16.1"),
-        (b"TensorRT.trtexec [TensorRT v101601] [b11]\n", "10.16.1"),
+        (b"TensorRT version: 10.16.1.11\n", "10.16.1.11"),
+        (
+            b"TensorRT.trtexec [TensorRT v101601] [b11]\nTensorRT version: 10.16.1\n",
+            "10.16.1.11",
+        ),
     ),
 )
 def test_read_trtexec_version_supports_real_output_formats(
@@ -60,3 +66,97 @@ def test_read_trtexec_version_reads_banner_before_long_help_output(
 
     assert version == "10.16.1"
     assert error is None
+
+
+@pytest.mark.parametrize(
+    ("installed", "allow_sdk", "expected_issues"),
+    (
+        ({"tensorrt": "10.16.1.11"}, True, []),
+        ({"tensorrt-cu12": "10.16.1.11"}, True, []),
+        ({"tensorrt": "10.16.1.11"}, False, ["缺少 Python 依赖: tensorrt-cu12"]),
+        ({}, True, ["缺少 Python 依赖: tensorrt-cu12 或 tensorrt"]),
+        (
+            {"tensorrt": "10.16.1.10", "tensorrt-cu12": "10.16.1.11"},
+            True,
+            ["Python 依赖版本不匹配: tensorrt=10.16.1.10, expected===10.16.1.11"],
+        ),
+    ),
+)
+def test_tensorrt_requirements_recognize_sdk_distribution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    installed: dict[str, str],
+    allow_sdk: bool,
+    expected_issues: list[str],
+) -> None:
+    """SDK 包名只在目标允许时生效，共存的分发包也必须满足版本锁。"""
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("tensorrt-cu12==10.16.1.11\n", encoding="utf-8")
+
+    def installed_version(name: str) -> str:
+        if name not in installed:
+            raise release_runtime_validation.metadata.PackageNotFoundError(name)
+        return installed[name]
+
+    monkeypatch.setattr(release_runtime_validation.metadata, "version", installed_version)
+    assert release_runtime_validation._validate_installed_requirements(
+        requirements, allow_tensorrt_sdk=allow_sdk
+    ) == expected_issues
+
+
+@pytest.mark.parametrize(
+    ("python_build", "dll_build", "tool_build", "component"),
+    ((11, 11, 11, None), (10, 11, 11, "Python"), (11, 10, 11, "核心 DLL"), (11, 11, 10, "trtexec")),
+)
+def test_tensorrt_runtime_checks_each_build_number(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    python_build: int,
+    dll_build: int,
+    tool_build: int,
+    component: str | None,
+) -> None:
+    """SDK wheel、核心 DLL、Python 模块和工具必须匹配到构建号。"""
+    sdk = tmp_path / "tools" / "tensorrt"
+    (sdk / "python").mkdir(parents=True)
+    (sdk / "bin").mkdir()
+    with ZipFile(sdk / "python" / "tensorrt-10.16.1.11-cp312-none-win_amd64.whl", "w") as wheel:
+        wheel.writestr(
+            "tensorrt-10.16.1.11.dist-info/METADATA",
+            "Metadata-Version: 2.1\nName: tensorrt\nVersion: 10.16.1.11\n",
+        )
+    (sdk / "bin" / "nvinfer_10.dll").touch()
+    (sdk / "bin" / "trtexec.exe").touch()
+    monkeypatch.setattr(release_runtime_validation, "prepare_tensorrt_python_runtime", lambda **kwargs: None)
+    monkeypatch.setitem(sys.modules, "tensorrt", SimpleNamespace(__version__=f"10.16.1.{python_build}"))
+    monkeypatch.setattr(
+        release_runtime_validation.ctypes,
+        "CDLL",
+        lambda _path: SimpleNamespace(
+            getInferLibMajorVersion=lambda: 10,
+            getInferLibMinorVersion=lambda: 16,
+            getInferLibPatchVersion=lambda: 1,
+            getInferLibBuildVersion=lambda: dll_build,
+        ),
+    )
+    monkeypatch.setattr(
+        release_runtime_validation.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=f"[TensorRT v101601] [b{tool_build}]".encode(),
+        ),
+    )
+
+    result = release_runtime_validation._validate_tensorrt_runtime(tmp_path)
+
+    assert result["tensorrt_sdk_wheel_version"] == "10.16.1.11"
+    assert result["tensorrt_python_version"] == f"10.16.1.{python_build}"
+    assert result["tensorrt_dll_version"] == f"10.16.1.{dll_build}"
+    assert result["trtexec_version"] == f"10.16.1.{tool_build}"
+    if component is None:
+        assert result["issues"] == []
+    else:
+        assert result["issues"] == [
+            f"TensorRT SDK wheel 与 {component} 版本不一致: wheel=10.16.1.11, actual=10.16.1.10",
+        ]

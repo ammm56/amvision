@@ -109,7 +109,7 @@ def test_runtime_validation_includes_tool_inventory(tmp_path, monkeypatch):
     """正式 validate-layout 的运行时校验不能绕过新工具清单。"""
     from backend.maintenance import release_runtime_validation as validation
 
-    monkeypatch.setattr(validation, "_validate_installed_requirements", lambda path: [])
+    monkeypatch.setattr(validation, "_validate_installed_requirements", lambda path, **kwargs: [])
     monkeypatch.setattr(validation, "_validate_accelerator", lambda **kwargs: {"issues": []})
     result = validation.validate_release_runtime(app_root=tmp_path, release_manifest={})
     assert any("点云调用工具发行清单缺失" in issue for issue in result["issues"])

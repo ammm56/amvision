@@ -72,7 +72,9 @@ NVIDIA profile 还必须核对：
 - bundled Python 中 TensorRT wheel 与 `tools/tensorrt/bin` DLL 同版本；
 - CUDA Toolkit 等不能随包提供的系统依赖。
 
-CPU profile 不应包含 TensorRT/cuDNN，也不应安装 `tensorrt-cu12`、`cuda-python`。
+使用 SDK 方式准备 Python 时，从 `tools/tensorrt/python/` 安装对应的 CPython 3.12 Windows x64 完整 `tensorrt` wheel。NVIDIA 发行校验接受 SDK 的 `tensorrt` 或同版本的 `tensorrt-cu12`。环境同时存在这两个分发包时，两者都须满足发行版本约束。
+
+CPU profile 不应包含 TensorRT/cuDNN，也不应安装 `tensorrt`、`tensorrt-cu12` 或 `cuda-python`。
 
 ## 4. 校验布局
 
@@ -85,7 +87,7 @@ Set-Location release/full-windows-x64-cpu
 
 NVIDIA 环境替换为对应目录。布局校验失败必须修正发行资产，不能通过删除 manifest 或绕过 launcher 启动。
 
-该命令不仅检查目录，还会用当前发行包自己的 Python 校验 Python 3.12/Windows x64、requirements 直接依赖和目标 accelerator。CPU 包必须是 CPU-only PyTorch；NVIDIA 包必须能访问 CUDA/cuDNN，且 TensorRT Python 与 `trtexec` 版本一致。失败时退出码为非零。
+该命令使用发行包自己的 Python 校验目录、Python 3.12/Windows x64、requirements 直接依赖和目标 accelerator。CPU 包必须使用 CPU-only PyTorch。NVIDIA 包必须能访问 CUDA/cuDNN，且 SDK wheel、Python 绑定、核心 `nvinfer` DLL 和 `trtexec` 的完整版本一致，包含构建号。失败时退出码为非零。
 
 ## 5. 启动完整服务
 

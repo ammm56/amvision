@@ -4,20 +4,32 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-import re
 from typing import Callable
 
-from backend.version import BACKEND_VERSION
-from backend.maintenance.launcher_release import copy_launcher_package, validate_launcher_package
-from backend.maintenance.point_cloud_delivery import copy_point_cloud_delivery
-from backend.maintenance.metrology_release import copy_metrology_dependencies, copy_native_libraries
+from packaging.requirements import Requirement
 
+from backend.maintenance.launcher_release import (
+    copy_launcher_package,
+    validate_launcher_package,
+)
+from backend.maintenance.metrology_release import (
+    copy_metrology_dependencies,
+    copy_native_libraries,
+)
+from backend.maintenance.point_cloud_delivery import copy_point_cloud_delivery
+from backend.maintenance.tensorrt_release import (
+    TENSORRT_CUDA_DISTRIBUTION,
+    TENSORRT_SDK_DISTRIBUTION,
+    read_tensorrt_sdk_wheel_version,
+)
+from backend.version import BACKEND_VERSION
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_BACKEND_DIR = REPOSITORY_ROOT / "backend"
@@ -501,12 +513,25 @@ def _validate_windows_nvidia_runtime_assets(release_dir: Path) -> None:
         raise FileNotFoundError(
             "Windows x64 NVIDIA 发布缺少运行时资产: " + ", ".join(missing_paths)
         )
-    if not any(tensorrt_bin_dir.glob("nvinfer*.dll")):
-        raise FileNotFoundError(f"TensorRT bin 缺少 nvinfer DLL: {tensorrt_bin_dir}")
-    if not any(tensorrt_python_dir.glob("*cp312*win_amd64.whl")):
-        raise FileNotFoundError(
-            f"TensorRT Python 目录缺少 CPython 3.12 Windows x64 wheel: {tensorrt_python_dir}"
+    wheel_version = read_tensorrt_sdk_wheel_version(tensorrt_python_dir)
+    requirements = (release_dir / "app" / "requirements.txt").read_text(encoding="utf-8")
+    tensorrt_requirements = [
+        Requirement(line.strip())
+        for line in requirements.splitlines()
+        if _normalize_requirement_name(line) == TENSORRT_CUDA_DISTRIBUTION
+    ]
+    if (
+        len(tensorrt_requirements) != 1
+        or not tensorrt_requirements[0].specifier
+        or wheel_version not in tensorrt_requirements[0].specifier
+    ):
+        raise ValueError(
+            f"TensorRT SDK wheel 与发行依赖版本不一致: wheel={wheel_version}, "
+            f"requirements={', '.join(map(str, tensorrt_requirements)) or '缺少版本约束'}"
         )
+    dll_path = tensorrt_bin_dir / f"nvinfer_{wheel_version.major}.dll"
+    if not dll_path.is_file():
+        raise FileNotFoundError(f"TensorRT bin 缺少与 SDK wheel 对应的 DLL: {dll_path}")
     if not any(cudnn_bin_dir.rglob("cudnn64_*.dll")):
         raise FileNotFoundError(f"cuDNN bin 缺少 Windows x64 DLL: {cudnn_bin_dir}")
 
@@ -519,7 +544,7 @@ def _validate_cpu_requirements(requirements_path: Path) -> None:
         for line in requirements_path.read_text(encoding="utf-8").splitlines()
         if (package_name := _normalize_requirement_name(line)) is not None
     }
-    forbidden_packages = {"tensorrt-cu12", "cuda-python"}
+    forbidden_packages = {TENSORRT_CUDA_DISTRIBUTION, TENSORRT_SDK_DISTRIBUTION, "cuda-python"}
     included_forbidden = sorted(package_names & forbidden_packages)
     if included_forbidden:
         raise ValueError(

@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
-from importlib import metadata
+import ctypes
 import os
-from pathlib import Path
 import platform
 import re
 import struct
 import subprocess
 import sys
+from importlib import metadata
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+
 from backend.maintenance.launcher_release import validate_launcher_package
-from backend.maintenance.point_cloud_delivery import validate_point_cloud_delivery
 from backend.maintenance.metrology_release import validate_metrology_runtime
+from backend.maintenance.point_cloud_delivery import validate_point_cloud_delivery
+from backend.maintenance.tensorrt_release import (
+    TENSORRT_CUDA_DISTRIBUTION,
+    TENSORRT_SDK_DISTRIBUTION,
+    read_tensorrt_sdk_wheel_version,
+)
+from backend.service.application.runtime.support.tensorrt_runtime import (
+    prepare_tensorrt_python_runtime,
+)
 
 
 def validate_release_runtime(
@@ -70,15 +81,18 @@ def validate_release_runtime(
     except metadata.PackageNotFoundError:
         issues.append("缺少 HTTP 服务依赖 uvicorn")
 
-    requirements_path = app_root / "app" / "requirements.txt"
-    requirement_issues = _validate_installed_requirements(requirements_path)
-    issues.extend(requirement_issues)
-
     accelerator_section = release_manifest.get("accelerator")
     accelerator_section = (
         accelerator_section if isinstance(accelerator_section, dict) else {}
     )
     accelerator_kind = str(accelerator_section.get("kind") or "").strip().lower()
+    requirements_path = app_root / "app" / "requirements.txt"
+    requirement_issues = _validate_installed_requirements(
+        requirements_path,
+        allow_tensorrt_sdk=target_os == "windows" and accelerator_kind == "nvidia",
+    )
+    issues.extend(requirement_issues)
+
     accelerator_result = _validate_accelerator(
         app_root=app_root,
         accelerator_kind=accelerator_kind,
@@ -105,9 +119,9 @@ def validate_release_runtime(
 def _validate_ipc_locks(app_root: Path) -> dict:
     """在发行数据盘实际探测唯一 owner 和非侵入查询，不仅检查 Python 常量。"""
     from backend.service.infrastructure.ipc.mmap_primitives import (
+        MmapOwnerLockBusyError,
         acquire_mmap_owner_lock,
         is_mmap_owner_lock_held,
-        MmapOwnerLockBusyError,
     )
 
     issues = []
@@ -136,7 +150,9 @@ def _validate_ipc_locks(app_root: Path) -> dict:
     return dict(valid=not issues, issues=issues)
 
 
-def _validate_installed_requirements(requirements_path: Path) -> list[str]:
+def _validate_installed_requirements(
+    requirements_path: Path, *, allow_tensorrt_sdk: bool = False
+) -> list[str]:
     """检查 requirements 中的直接依赖是否已安装且版本满足约束。"""
 
     if not requirements_path.is_file():
@@ -155,16 +171,26 @@ def _validate_installed_requirements(requirements_path: Path) -> list[str]:
             continue
         if requirement.marker is not None and not requirement.marker.evaluate():
             continue
-        try:
-            installed_version = metadata.version(requirement.name)
-        except metadata.PackageNotFoundError:
-            issues.append(f"缺少 Python 依赖: {requirement.name}")
-            continue
-        if requirement.specifier and installed_version not in requirement.specifier:
-            issues.append(
-                "Python 依赖版本不匹配: "
-                f"{requirement.name}={installed_version}, expected={requirement.specifier}"
-            )
+        names = [requirement.name]
+        if (
+            allow_tensorrt_sdk
+            and canonicalize_name(requirement.name) == TENSORRT_CUDA_DISTRIBUTION
+        ):
+            names.append(TENSORRT_SDK_DISTRIBUTION)
+        found = False
+        for name in names:
+            try:
+                installed_version = metadata.version(name)
+            except metadata.PackageNotFoundError:
+                continue
+            found = True
+            if requirement.specifier and installed_version not in requirement.specifier:
+                issues.append(
+                    f"Python 依赖版本不匹配: {name}={installed_version}, "
+                    f"expected={requirement.specifier}"
+                )
+        if not found:
+            issues.append(f"缺少 Python 依赖: {' 或 '.join(names)}")
     return issues
 
 
@@ -209,28 +235,77 @@ def _validate_accelerator(
     if torch.backends.cudnn.version() is None:
         issues.append("NVIDIA profile 无法加载 cuDNN")
 
-    try:
-        import tensorrt
-    except Exception as error:  # noqa: BLE001 - 发布校验必须返回完整诊断
-        issues.append(f"TensorRT Python 导入失败: {error}")
-        return result
-    tensorrt_version = str(tensorrt.__version__)
-    result["tensorrt_python_version"] = tensorrt_version
-    trtexec_path = app_root / "tools" / "tensorrt" / "bin" / "trtexec.exe"
-    trtexec_version, trtexec_error = _read_trtexec_version(trtexec_path)
-    result["trtexec_version"] = trtexec_version
-    if trtexec_error is not None:
-        issues.append(trtexec_error)
-    elif _version_prefix(tensorrt_version) != _version_prefix(trtexec_version or ""):
-        issues.append(
-            "TensorRT Python 与 trtexec 版本不一致: "
-            f"python={tensorrt_version}, trtexec={trtexec_version}"
-        )
+    tensorrt_result = _validate_tensorrt_runtime(app_root)
+    issues.extend(tensorrt_result.pop("issues"))
+    result.update(tensorrt_result)
     cudnn_bin_dir = os.getenv("AMVISION_CUDNN_BIN_DIR", "").strip()
     result["cudnn_bin_dir"] = cudnn_bin_dir or None
     if not cudnn_bin_dir or not any(Path(cudnn_bin_dir).glob("cudnn64_*.dll")):
         issues.append("launcher 未解析到包含 cuDNN DLL 的目录")
     return result
+
+
+def _validate_tensorrt_runtime(app_root: Path) -> dict[str, object]:
+    """核对发行 wheel、已加载 Python 绑定、核心 DLL 与 trtexec 的完整版本。"""
+    tensorrt_root = app_root / "tools" / "tensorrt"
+    issues: list[str] = []
+    result: dict[str, object] = {"issues": issues}
+    try:
+        sdk_version = read_tensorrt_sdk_wheel_version(tensorrt_root / "python")
+    except (OSError, ValueError) as error:
+        issues.append(str(error))
+        return result
+    result["tensorrt_sdk_wheel_version"] = str(sdk_version)
+
+    try:
+        prepare_tensorrt_python_runtime(app_root=app_root)
+        import tensorrt
+
+        python_version = str(tensorrt.__version__)
+    except Exception as error:  # noqa: BLE001 - 发布校验必须返回完整诊断
+        issues.append(f"TensorRT Python 导入失败: {error}")
+    else:
+        result["tensorrt_python_version"] = python_version
+
+    bin_dir = tensorrt_root / "bin"
+    dll_path = bin_dir / f"nvinfer_{sdk_version.major}.dll"
+    for field, reader, path in (
+        ("tensorrt_dll_version", _read_nvinfer_version, dll_path),
+        ("trtexec_version", _read_trtexec_version, bin_dir / "trtexec.exe"),
+    ):
+        version, error = reader(path)
+        result[field] = version
+        if error is not None:
+            issues.append(error)
+
+    for field, label in (
+        ("tensorrt_python_version", "Python"),
+        ("tensorrt_dll_version", "核心 DLL"),
+        ("trtexec_version", "trtexec"),
+    ):
+        if (version := result.get(field)) is not None and version != str(sdk_version):
+            issues.append(
+                f"TensorRT SDK wheel 与 {label} 版本不一致: "
+                f"wheel={sdk_version}, actual={version}"
+            )
+    return result
+
+
+def _read_nvinfer_version(dll_path: Path) -> tuple[str | None, str | None]:
+    """用 nvinfer 的版本接口读取主版本、次版本、补丁和构建号。"""
+    if not dll_path.is_file():
+        return None, f"TensorRT 核心 DLL 不存在: {dll_path}"
+    try:
+        library = ctypes.CDLL(str(dll_path.resolve()))
+        parts = []
+        for part in ("Major", "Minor", "Patch", "Build"):
+            version_component = getattr(library, f"getInferLib{part}Version")
+            version_component.argtypes = []
+            version_component.restype = ctypes.c_int32
+            parts.append(str(version_component()))
+    except (OSError, AttributeError) as error:
+        return None, f"TensorRT 核心 DLL 版本检查失败: {dll_path}: {error}"
+    return ".".join(parts), None
 
 
 def _read_trtexec_version(executable_path: Path) -> tuple[str | None, str | None]:
@@ -249,19 +324,25 @@ def _read_trtexec_version(executable_path: Path) -> tuple[str | None, str | None
     except (OSError, subprocess.TimeoutExpired) as error:
         return None, f"trtexec 版本检查失败: {error}"
     output = completed.stdout.decode("utf-8", errors="replace")
-    match = re.search(
-        r"(?:TensorRT\s+v?|version[:\s]+)(\d+(?:\.\d+){1,3})",
+    dotted_match = re.search(
+        r"TensorRT(?:\s+version:)?\s+v?(\d+(?:\.\d+){2,3})\b",
         output,
-        re.I,
+        re.IGNORECASE,
     )
-    compact_match = re.search(r"TensorRT\s+v(\d{6})", output, re.I)
-    version = match.group(1) if match is not None else None
-    if version is None and compact_match is not None:
+    compact_match = re.search(
+        r"TensorRT\s+v(\d{6})\b(?:\]\s+\[b(\d+)\])?",
+        output,
+        re.IGNORECASE,
+    )
+    version = dotted_match.group(1) if dotted_match is not None else None
+    if compact_match is not None and (compact_match.group(2) is not None or version is None):
         compact_version = compact_match.group(1)
         version = ".".join(
             str(int(compact_version[index : index + 2]))
             for index in range(0, 6, 2)
         )
+        if build := compact_match.group(2):
+            version += f".{int(build)}"
     if completed.returncode != 0 or version is None:
         diagnostic_output = output[-4096:].strip()
         return None, (
@@ -269,10 +350,3 @@ def _read_trtexec_version(executable_path: Path) -> tuple[str | None, str | None
             f"returncode={completed.returncode}, output={diagnostic_output}"
         )
     return version, None
-
-
-def _version_prefix(version: str) -> tuple[int, ...]:
-    """取版本号前三段用于 Python wheel 与原生工具对齐。"""
-
-    match = re.match(r"^(\d+)\.(\d+)\.(\d+)", version.strip())
-    return tuple(int(part) for part in match.groups()) if match is not None else ()

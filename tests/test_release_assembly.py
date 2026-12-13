@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from backend.runtime.processes.ownership import OwnershipScope
@@ -314,6 +315,25 @@ def test_assemble_release_rejects_reserved_ubuntu_target(
                 profile_id="full-ubuntu-x64-cpu",
                 output_root=tmp_path,
             )
+        )
+
+
+def test_assemble_release_rejects_nvidia_sdk_wheel_with_the_wrong_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """目标 wheel 即使架构正确，也必须匹配 NVIDIA 发行依赖的构建号。"""
+    _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
+    sdk_wheel_dir = release_assembly.SOURCE_TENSORRT_RUNTIME_DIR / "python"
+    (sdk_wheel_dir / "tensorrt-10.16.1.11-cp312-none-win_amd64.whl").unlink()
+    with ZipFile(sdk_wheel_dir / "tensorrt-10.16.1.10-cp312-none-win_amd64.whl", "w") as wheel:
+        wheel.writestr(
+            "tensorrt-10.16.1.10.dist-info/METADATA",
+            "Metadata-Version: 2.1\nName: tensorrt\nVersion: 10.16.1.10\n",
+        )
+
+    with pytest.raises(ValueError, match="TensorRT SDK wheel 与发行依赖版本不一致"):
+        assemble_release(
+            ReleaseAssemblyRequest(profile_id="full-windows-x64-nvidia", output_root=tmp_path)
         )
 
 
@@ -1301,17 +1321,19 @@ def _patch_release_runtime_asset_sources(
     (source_tensorrt_runtime_dir / "bin" / "trtexec.exe").write_text(
         "trtexec", encoding="utf-8"
     )
-    (source_tensorrt_runtime_dir / "bin" / "nvinfer_11.dll").write_text(
+    (source_tensorrt_runtime_dir / "bin" / "nvinfer_10.dll").write_text(
         "dll", encoding="utf-8"
     )
-    (
+    wheel_path = (
         source_tensorrt_runtime_dir
         / "python"
         / "tensorrt-10.16.1.11-cp312-none-win_amd64.whl"
-    ).write_text(
-        "wheel",
-        encoding="utf-8",
     )
+    with ZipFile(wheel_path, "w") as wheel:
+        wheel.writestr(
+            "tensorrt-10.16.1.11.dist-info/METADATA",
+            "Metadata-Version: 2.1\nName: tensorrt\nVersion: 10.16.1.11\n",
+        )
     (source_tensorrt_runtime_dir / "doc" / "README.txt").write_text(
         "readme", encoding="utf-8"
     )
