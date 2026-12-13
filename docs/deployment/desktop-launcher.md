@@ -51,6 +51,8 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 配置路径基于启动器程序目录，而非终端工作目录。缺少配置时使用默认值；示例见 [launcher.example.json](../../launcher/config/launcher.example.json)。使用强类型模型与 Newtonsoft.Json 读写，不通过字符串拼接 JSON。
 
+启动器默认等待完整服务就绪 300 秒。超过等待时间后可继续等待或查看日志。已有配置显式填写的 `startup_timeout_seconds` 优先于默认值。
+
 | 情况 | 启动 | 托盘退出 |
 | --- | --- | --- |
 | `manage_service=false` | 直接载入页面，不检查服务资产和启停状态 | 只退出启动器 |

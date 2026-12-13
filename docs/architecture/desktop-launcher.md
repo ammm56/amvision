@@ -73,7 +73,7 @@ Infrastructure DTO 与 Core 配置分离。主要类型为 `LauncherSettingsDocu
 | schema_version | 磁盘 schema，当前为 1 |
 | manage_service | ManageService，默认 true |
 | project_root | ProjectRoot，默认 . |
-| startup_timeout_seconds | StartupTimeout，5–86400 秒 |
+| startup_timeout_seconds | StartupTimeout，默认 300 秒，范围 5–86400 秒 |
 | theme | System / Light / Dark，磁盘为小写字符串 |
 | start_fullscreen | StartFullscreen，默认 false；下次启动时进入全屏 |
 | window | 宽、高、最大化状态，单位 DIP |

@@ -18,10 +18,22 @@ public sealed class SettingsTests : IDisposable
     private async Task Write(string json) { Directory.CreateDirectory(directory); await File.WriteAllTextAsync(FilePath, json); }
     [Fact] public async Task Defaults_roundtrip_preserves_false_unicode_and_geometry()
     {
-        Assert.Equal(SettingsLoadKind.Missing, (await Store.LoadAsync(default)).Kind);
+        var defaults = await Store.LoadAsync(default);
+        Assert.Equal(SettingsLoadKind.Missing, defaults.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(300), defaults.Settings.StartupTimeout);
         var value = new LauncherSettings { ManageService = false, ProjectRoot = "视觉 项目", Window = new(1360, 900, true) };
         await Store.SaveAsync(value, default);
         Assert.Equal(value, (await Store.LoadAsync(default)).Settings);
+    }
+    [Theory]
+    [InlineData("{\"schema_version\":1}", 300)]
+    [InlineData("{\"schema_version\":1,\"startup_timeout_seconds\":180}", 180)]
+    public async Task Startup_timeout_uses_default_or_explicit_setting(string json, int seconds)
+    {
+        await Write(json);
+        var result = await Store.LoadAsync(default);
+        Assert.Equal(SettingsLoadKind.Valid, result.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(seconds), result.Settings.StartupTimeout);
     }
     [Theory]
     [InlineData("{\"schema_version\":1,\"manage_service\":\"false\"}")]

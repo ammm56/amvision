@@ -13,7 +13,7 @@ public sealed class LauncherSettingsDocumentV1
     [JsonProperty("manage_service", Required = Required.DisallowNull)] public bool ManageService { get; set; } = true;
     [JsonProperty("start_fullscreen", Required = Required.DisallowNull)] public bool StartFullscreen { get; set; }
     [JsonProperty("project_root", Required = Required.DisallowNull)] public string ProjectRoot { get; set; } = ".";
-    [JsonProperty("startup_timeout_seconds", Required = Required.DisallowNull)] public int StartupTimeoutSeconds { get; set; } = 300;
+    [JsonProperty("startup_timeout_seconds", Required = Required.DisallowNull)] public int StartupTimeoutSeconds { get; set; } = LauncherSettings.DefaultStartupTimeoutSeconds;
     [JsonProperty("theme", Required = Required.DisallowNull)] public ThemePreference Theme { get; set; }
     [JsonProperty("window", Required = Required.DisallowNull)] public WindowPreferencesDocumentV1 Window { get; set; } = new();
     public LauncherSettings ToSettings() => new() { ManageService = ManageService, StartFullscreen = StartFullscreen, ProjectRoot = ProjectRoot,

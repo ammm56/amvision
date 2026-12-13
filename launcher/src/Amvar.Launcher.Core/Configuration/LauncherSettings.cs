@@ -3,10 +3,12 @@ namespace Amvar.Launcher.Core.Configuration;
 /// <summary>可持久化配置；运行中的会话使用初始化时的不可变副本。</summary>
 public sealed record class LauncherSettings
 {
+    public const int DefaultStartupTimeoutSeconds = 300;
+
     public bool ManageService { get; init; } = true;
     public bool StartFullscreen { get; init; }
     public string ProjectRoot { get; init; } = ".";
-    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(300);
+    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(DefaultStartupTimeoutSeconds);
     public ThemePreference Theme { get; init; } = ThemePreference.System;
     public WindowPreferences Window { get; init; } = new();
 
