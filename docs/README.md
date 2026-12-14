@@ -1,5 +1,7 @@
 # amvar 使用文档
 
+amvar 是本地优先的工业应用开发与运行平台。当前主要面向工业视觉场景，可从标注和训练开始，也可直接用已有模型与算法[编排工作流](examples/workflows/README.md)，再[发布并迁移应用](api/workflow-app-packages.md)。设备接入边界和长期方向见[平台总览](architecture/system-overview.md)。
+
 首次使用请先看[发行包启停与登录](deployment/quickstart/README.md)或[源码开发指南](deployment/development-environment.md)。免费使用范围见[许可总览](legal/README.md)。采购、投标与客户交付请查看[商业授权协议](../COMMERCIAL_LICENSE.md)。
 
 ## 按工作阶段查找

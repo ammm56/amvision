@@ -2,9 +2,23 @@
 
 ## 产品定位
 
-amvar 是本地优先的工业视觉服务平台，覆盖数据集、训练、评估、模型转换、部署推理、Workflow 编排、Trigger 与现场系统协议集成。平台不是相机、PLC、机械臂或 IO 控制器；硬件直连和行业特化能力通过外部系统或显式安装的 Node Pack 接入。
+amvar 是本地优先的工业应用开发与运行平台。工作流（Workflow）描述应用如何处理输入、调用算法和模型、执行规则并返回结果。应用发布后，运行实例加载指定版本，外部系统通过触发入口或 SDK 调用实例。
+
+当前主要场景是工业视觉。图像标注、数据集版本管理、训练、评估、转换和推理部署为应用提供模型。二维检测与三维测量也可以直接使用算法节点和规则完成，无需先训练模型。
+
+现场接入由协议适配器、设备网关或显式安装的受信任节点包（Node Pack）承担。平台核心负责编排与调度，设备驱动、实时运动控制和安全联锁由相应的设备系统负责。
 
 目标部署形态为 standalone、workstation 和 edge，本地运行不依赖云对象存储、外部 Redis/MQ、系统 Python、系统 Node.js 或在线 CDN。
+
+## 长期方向
+
+以下为规划目标，当前版本的可用能力以实际安装的节点、协议适配器和公开接口为准。
+
+| 方向 | 预期使用方式 |
+| --- | --- |
+| 工业软件与设备协作 | 通过节点和协议扩展接入传感器采集、设备控制与运动控制系统。例如，工作流可按工位信号获取测量值，结合检测结果提出分拣请求，再根据控制器回执记录处理结果。 |
+| 大语言模型生成应用 | 工程师描述输入、处理要求和预期输出。模型依据目标环境的节点目录和端口契约生成工作流草稿，工程师可检查参数、试跑并按现有版本流程发布。 |
+| AI Agent 参与平台开发 | 智能体根据需求、运行反馈或测试失败定位问题，修改 amvar 自身的代码、节点和文档，运行回归测试并提交变更供审查。代码变更与现场应用发布分别管理。 |
 
 ## 当前拓扑
 
@@ -39,14 +53,14 @@ Browser / SDK / HMI / MES / PLC gateway
 
 ### Web UI
 
-Vue 3 + TypeScript + Vite 前端，提供 Project、Task、Dataset、Model、Deployment、Inference、Workflow、Trigger、Custom Node 和 Settings 工作台。前端只通过版本化 API、WebSocket 和公开协议访问后端，不 import 后端内部实现。
+Vue 3 + TypeScript + Vite 前端，提供项目、任务、标注、数据集、模型、部署、推理、工作流编辑、应用、集成、节点和设置工作台。前端只通过版本化 API、WebSocket 和公开协议访问后端。
 
 ### backend-service
 
 FastAPI 控制面，负责：
 
 - 本地鉴权、Project scope 和公开 API；
-- 数据集、任务、模型、部署、Workflow 与 Trigger 资源；
+- 标注作业、数据集、任务、模型、部署、Workflow 与 Trigger 资源；
 - 同一事务写 Task/事件/Outbox，由 Dispatcher 可靠提交 QueueBackend，并提供状态查询；
 - inference daemon 与 Workflow Runtime 控制；
 - ObjectStore、LocalBuffer 和事件流装配；

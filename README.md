@@ -1,22 +1,33 @@
 # amvar
 
-**本地部署的工业视觉平台**
+**本地优先的工业应用开发与运行平台**
 
-在一套工作台中完成图像标注、模型训练、推理部署和视觉测量。支持二维图像与三维点云，可通过 REST、WebSocket、ZeroMQ 或 SDK 接入现场系统。
+amvar 将数据输入、算法、模型和业务规则组合成工作流（Workflow）。工程师在工作台中调试、发布应用，配置运行实例和触发入口。上位机、MES 等现场系统可以通过 API、SDK 或消息协议调用应用并获取结果。
+
+目前主要用于工业视觉。缺陷检测可以从标注样本、训练模型开始，再将模型部署到工控机。[连接器尺寸检查](docs/development/connector-inspection-2d.md)则可以直接组合定位、测量和公差判定节点，向产线系统返回尺寸和判定结果。
 
 [使用文档](docs/README.md) · [安装部署](docs/deployment/README.md) · [API 与 SDK](docs/api/README.md) · [工作流示例](docs/examples/workflows/README.md) · [官网](https://www.amvar.io)
 
 > **源码公开，非开源许可。** 个人学习、教育教学、非商业研究免费。免费许可范围以外的商业使用须事先付费并取得 [amvar 商业授权](COMMERCIAL_LICENSE.md)。
 
-## 能做什么
+## 当前能力
 
 | 功能 | 应用场景 |
 | --- | --- |
 | [标注与数据集](docs/design/frontend/annotation-pages-design.md) | 导入图片、视频抽帧，手动或自动标注，划分训练集、验证集和测试集 |
 | [模型训练与评估](docs/reference/models/support-matrix.md) | 图像分类、目标检测、旋转框、分割、关键点等任务 |
 | [模型转换与部署](docs/architecture/models/deployment-runtime.md) | 在目标设备上配置推理实例，通过 [SDK](docs/api/model-deployment-sdks.md) 调用 |
-| [视觉工作流](docs/examples/workflows/README.md) | 组合图像处理、定位、检测、测量和规则判定 |
+| [工作流编排](docs/examples/workflows/README.md) | 连接节点、配置参数、试跑流程，查看中间结果 |
 | [三维测量](docs/examples/workflows/lithium-workpiece.md) | 读取点云，建立工件坐标系，拟合特征并输出尺寸 |
+| [应用发布与迁移](docs/api/workflow-app-packages.md) | 发布版本、配置运行实例和触发入口，将应用配置从开发电脑迁移到现场工控机 |
+
+## 长期方向
+
+- **工业软件与设备集成**　扩展到传感器数据采集、设备控制和运动控制，让同一套工作流能协调多种设备与业务系统。
+- **用自然语言创建应用**　根据需求描述，由大语言模型选择节点、连接端口、配置参数，生成可编辑、可试跑的工作流应用。
+- **用智能体迭代 amvar**　让 AI Agent 参与平台自身的开发，根据需求和运行反馈修改代码、执行测试并提交可审查的变更。
+
+以上为规划方向。当前接入方式和能力边界见[平台总览](docs/architecture/system-overview.md)。
 
 ## 首次使用
 
