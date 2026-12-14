@@ -37,7 +37,12 @@ const emit = defineEmits<{ change: [draft: Draft]; select: [objectId: string | n
 const selectedVertex = defineModel<InstanceVertex | null>('vertex', { default: null })
 const { text } = useAnnotationText()
 const viewportRef = ref<HTMLElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null)
-const viewport = useImageViewerViewport({ viewportRef, imageWidth: computed(() => props.sample.width), imageHeight: computed(() => props.sample.height) })
+const viewport = useImageViewerViewport({
+  viewportRef,
+  imageWidth: computed(() => props.sample.width),
+  imageHeight: computed(() => props.sample.height),
+  keepFitOnResize: true,
+})
 const image = ref<HTMLImageElement | null>(null)
 const tool = ref<Tool>('select'), polygon = ref<Point[]>([]), opacity = ref(50)
 const confirmNormal = ref(false), imageError = ref(''), polygonError = ref('')

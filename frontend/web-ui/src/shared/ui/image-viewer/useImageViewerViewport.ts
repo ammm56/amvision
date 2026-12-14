@@ -5,6 +5,8 @@ interface ImageViewerViewportOptions {
   imageWidth: ComputedRef<number>
   imageHeight: ComputedRef<number>
   reservedRightPx?: ComputedRef<number>
+  /** 调整窗口或切换侧栏时维持适应模式，用户手动调整视口后停止。 */
+  keepFitOnResize?: boolean
 }
 
 interface ViewportPoint {
@@ -30,6 +32,7 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
   const panState = ref<{ startX: number; startY: number; offsetX: number; offsetY: number } | null>(null)
   let resizeObserver: ResizeObserver | null = null
   let resizeFrameId: number | null = null
+  let fitting = false
 
   const imageFrameStyle = computed(() => ({
     width: `${options.imageWidth.value}px`,
@@ -68,16 +71,21 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
     const bounds = viewport.getBoundingClientRect()
     const nextWidth = Math.max(0, bounds.width)
     const nextHeight = Math.max(0, bounds.height)
-    if (Math.abs(nextWidth - viewportWidth.value) >= 0.5) {
-      viewportWidth.value = nextWidth
-    }
-    if (Math.abs(nextHeight - viewportHeight.value) >= 0.5) {
-      viewportHeight.value = nextHeight
-    }
+    const widthChanged = Math.abs(nextWidth - viewportWidth.value) >= 0.5
+    const heightChanged = Math.abs(nextHeight - viewportHeight.value) >= 0.5
+    if (!widthChanged && !heightChanged) return
+    if (widthChanged) viewportWidth.value = nextWidth
+    if (heightChanged) viewportHeight.value = nextHeight
+    if (fitting) applyFit()
   }
 
   function fitImage(): void {
     updateViewportSize()
+    fitting = options.keepFitOnResize === true
+    applyFit()
+  }
+
+  function applyFit(): void {
     const sourceWidth = options.imageWidth.value
     const sourceHeight = options.imageHeight.value
     if (sourceWidth <= 0 || sourceHeight <= 0 || viewportWidth.value <= 0 || viewportHeight.value <= 0) return
@@ -89,12 +97,14 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
   }
 
   function showOriginalSize(): void {
+    fitting = false
     scale.value = 1
     offsetX.value = -readReservedRight() / 2
     offsetY.value = 0
   }
 
   function resetView(): void {
+    fitting = false
     scale.value = 1
     offsetX.value = 0
     offsetY.value = 0
@@ -134,6 +144,7 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
     const oldScale = scale.value
     const nextScale = clampScale(oldScale * factor)
     if (nextScale === oldScale) return
+    fitting = false
     const centerX = viewportWidth.value / 2
     const centerY = viewportHeight.value / 2
     const pointerX = viewportX - centerX
@@ -166,6 +177,7 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
   function movePan(event: MouseEvent): void {
     const pan = panState.value
     if (!pan) return
+    fitting = false
     offsetX.value = pan.offsetX + event.clientX - pan.startX
     offsetY.value = pan.offsetY + event.clientY - pan.startY
   }

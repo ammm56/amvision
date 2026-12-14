@@ -58,6 +58,7 @@ describe('useImageViewerViewport ResizeObserver throttling', () => {
           viewportRef,
           imageWidth: computed(() => 800),
           imageHeight: computed(() => 600),
+          keepFitOnResize: true,
         })
         return () => h('div', { ref: (node) => { viewportRef.value = node as HTMLElement | null } })
       },
@@ -90,6 +91,24 @@ describe('useImageViewerViewport ResizeObserver throttling', () => {
     observerCallback!([], {} as ResizeObserver)
     rafCallbacks.shift()!(32)
     expect(result.viewportWidth.value).toBe(480)
+
+    result.fitImage()
+    expect(result.scale.value).toBeCloseTo(0.5)
+    const resize = (width: number) => {
+      currentWidth = width
+      observerCallback!([], {} as ResizeObserver)
+      rafCallbacks.shift()!(48)
+    }
+    resize(320)
+    expect(result.scale.value).toBeCloseTo(0.4)
+    result.zoomIn()
+    resize(240)
+    expect(result.scale.value).toBeCloseTo(0.5)
+    result.fitImage()
+    expect(result.scale.value).toBeCloseTo(0.3)
+    result.showOriginalSize()
+    resize(200)
+    expect(result.scale.value).toBe(1)
 
     wrapper.unmount()
     expect(disconnectMock).toHaveBeenCalled()

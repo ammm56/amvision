@@ -47,7 +47,12 @@ const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T
 const emit=defineEmits<{change:[draft:Draft];select:[id:string|null];toggleSelect:[id:string];scale:[value:number];placed:[index:number];assistPoint:[point:InteractivePromptPoint];assistBox:[box:[number,number,number,number]]}>()
 const host=ref<HTMLElement|null>(null), canvas=ref<HTMLCanvasElement|null>(null), image=ref<HTMLImageElement|null>(null), error=ref('')
 const editing = ref(false)
-const viewport=useImageViewerViewport({viewportRef:host,imageWidth:computed(()=>props.sample.width),imageHeight:computed(()=>props.sample.height)})
+const viewport = useImageViewerViewport({
+  viewportRef: host,
+  imageWidth: computed(() => props.sample.width),
+  imageHeight: computed(() => props.sample.height),
+  keepFitOnResize: true,
+})
 let controller:AbortController|undefined, url='', drawing:AnnotationObject|null=null
 let hoverPoint:[number,number]|null=null
 let drag:{start:Point;original:Draft;object:string;handle:number;pointOffset?:Point;snapped?:boolean}|null=null

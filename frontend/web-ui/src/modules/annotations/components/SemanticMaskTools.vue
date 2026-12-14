@@ -38,6 +38,7 @@ const target = computed(() => layerOptions.value.find(layer => layer.index === t
 const cursor = ref<Pixel | null>(null)
 const viewport = useImageViewerViewport({
   viewportRef: host,
+  keepFitOnResize: true,
   imageWidth: computed(() => props.sample.width),
   imageHeight: computed(() => props.sample.height),
 })
