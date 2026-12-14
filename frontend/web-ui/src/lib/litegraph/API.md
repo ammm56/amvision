@@ -1,6 +1,6 @@
 # LiteGraph API 说明
 
-本文档记录当前导入快照中较重要的 LiteGraph API 变化，供 workflow editor adapter 接入时参考。本文不定义 amvision 的公开保存格式；前端保存与加载仍以后端 `WorkflowGraphTemplate` 和 `FlowApplication` 为准。
+本文档记录当前导入快照中较重要的 LiteGraph API 变化，供 workflow editor adapter 接入时参考。本文不定义 amvar 的公开保存格式；前端保存与加载仍以后端 `WorkflowGraphTemplate` 和 `FlowApplication` 为准。
 
 ## CanvasPointer API
 

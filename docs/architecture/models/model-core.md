@@ -1,6 +1,6 @@
 # 模型 Core 架构
 
-本文说明 YOLOX、YOLOv8、YOLO11、YOLO26 和 RF-DETR 在 AMVision 内的当前实现边界。
+本文说明 YOLOX、YOLOv8、YOLO11、YOLO26 和 RF-DETR 在 amvar 内的当前实现边界。
 
 ## 原则
 

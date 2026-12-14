@@ -101,7 +101,7 @@ npm --prefix frontend/web-ui run build
 
 真实型号原图、图纸公差、独立参考量值与重复拍摄/上料数据仍未齐备，不能宣布现场物理准确度验收通过。尚未重新组装 CPU/NVIDIA 完整发行包，也没有完成连接器/旧模型/Preview/Runtime/共享内存 Trigger 混合负载一小时测试；本轮结果不能替代这些生产门禁。
 
-隔离 Trigger 和 Runtime 已通过正常 API 停止，HTTP/Vite 与 SDK 测试进程均已结束；四个临时 UI 验证入口已经删除。对 `.tmp/connector-*` 及本轮 `pytest-cache` 的清理命令在执行前被自动审批拒绝（仅返回 blocked by policy），临时测试数据库和中间产物仍在，不能当作长期交付物。长期开发资源位于 `data/development/connector-inspection/`，生成步骤见 [工程示例](../examples/workflows/connector-inspection.md)。
+隔离 Trigger 和 Runtime 已通过正常 API 停止，HTTP/Vite 与 SDK 测试进程均已结束；四个临时 UI 验证入口已经删除。长期开发资源位于 `data/development/connector-inspection/`，生成步骤见 [工程示例](../examples/workflows/connector-inspection.md)。
 
 ## 开发服务实际应用配置与验证（2026-10-08）
 

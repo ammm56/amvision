@@ -1,12 +1,12 @@
-# 标注 UI 当前核对说明
+# 标注早期设计检查记录
 
-更新：2026-12-03。当前范围为 **38 个场景、76 张亮暗图**（01–22、A01–A15、V01），本轮全部重新生成并逐张查看。只维护同名当前图片、当前完整规格和一份核对说明，不增加生成历史。归档及统一部署本地模型方案不属于当前图集。
+本页保留 2026-12-03 的静态图检查范围。现行操作见[标注工作台](annotation-pages-design.md)和[实现范围](annotation-implementation-progress.md)。
 
-[离线总览](generated/标注/设计总览.html) · [当前清单](generated/标注/生成清单.json) · [文件核对](generated/标注/资产核对.json) · [当前提示词](prompts/标注/场景清单.json)
+离线总览（`generated/标注/设计总览.html`） · 当前清单（`generated/标注/生成清单.json`） · 文件核对（`generated/标注/资产核对.json`） · [当前提示词](prompts/标注/场景清单.json)
 
 ## 对照现有实现的样式检查
 
-已通过浏览器查看实际任务列表、任务详情和批量推理详情，亮暗参考保存在 references/annotation-current-ui。主要样式依据为 [批量推理亮色](references/annotation-current-ui/03-batch-inference-light.jpg)、[暗色](references/annotation-current-ui/04-batch-inference-dark.jpg)，并核对 TaskProgress.vue、BatchInferenceDetailView.vue 和共享主题令牌。
+已通过浏览器查看实际任务列表、任务详情和批量推理详情，亮暗参考保存在 references/annotation-current-ui。主要样式依据为 批量推理亮色（`references/annotation-current-ui/03-batch-inference-light.jpg`）、暗色（`references/annotation-current-ui/04-batch-inference-dark.jpg`），并核对 TaskProgress.vue、BatchInferenceDetailView.vue 和共享主题令牌。
 
 - 自动标注运行 A07 改为单色细进度条：21/28=75%；18成功+2失败+1跳过，另1处理中和6待处理。当前图片处于分割阶段，不宣称全部定位已完成。
 - 部分失败16使用28/28=100%完成条，25成功/3失败单列，避免把完成度和成功率混为一谈。
@@ -76,30 +76,3 @@
 本轮没有实现标注页面或模型节点包，没有完成 Vue 的1366×768真实滚动、键盘、tooltip、权限、断线重连和业务提交验收。V01覆盖版本列表；保存版本、详情、对比、恢复确认和写入阻止恢复仍按主规格实现，当前图集不宣称每个弹窗都有独立图。
 
 训练来源继续使用既有部署。本地扩展使用可选独立节点包→Workflow→Node App；用户在应用页手动启停。SAM3、LocateAnything节点包和编排在标注主体之后实施，projectsrc/Eagle仅作开发参考，不作为运行依赖。
-
-## 当前资产与清理核对
-
-当前入口只引用 generated/标注 的76个PNG、生成清单、资产核对及离线总览；提示词为 prompts/标注 的76份完整当前规格和场景清单。未保留本轮历次请求或旧PNG副本到当前目录。图片工具自身缓存不作为项目设计入口或交付资产。
-
-剩余旧文件的删除仍未完成。本轮在确认绝对路径、目录范围和文件数量后，针对以下旧目录执行原生PowerShell删除，自动审批以 **blocked by policy** 拒绝；工具未提供更具体理由。没有改用其他程序绕过该拒绝。
-
-| 待清理范围 | 当前用途 |
-| --- | --- |
-| prompts/标注完整设计请求 | 旧请求，不再引用 |
-| prompts/标注修订20261202 | 旧请求，不再引用 |
-| prompts/统一部署修订请求 | 已取消方案，不再引用 |
-| generated/统一部署修订 | 已取消方案，不再引用 |
-| generated/标注修订20261202 | 旧清单，不再引用 |
-| annotation-ui-audit-2026-12-02.md/.json、annotation-ui-audit-2026-12-02-assets.json、unified-deployment-revision-progress.md | 旧审查及进度文件 |
-| scripts/register_annotation_design.ps1、scripts/design_revision_assets.py | 旧维护脚本 |
-| generated/标注/逐图审查.html、核对资产.ps1、生成总览.ps1 | 旧入口/辅助脚本；当前使用annotation_design_assets.py |
-| .tmp/finalize_annotation_design.py、.tmp/update_annotation_docs.py、.tmp/annotation-design-revision | 已无本任务进程使用的临时产物，删除受阻 |
-
-其他功能的设计历史、参考仓库和临时文件不在本次删除范围。不能把当前入口已整理表述为磁盘旧文件已全部清除。
-
-## 文件验证与模型信息
-
-使用 conda amvision 执行 `python scripts/annotation_design_assets.py`，验证76个PNG解码、尺寸、字节数、SHA-256、38组亮暗配对、提示词链接和当前PNG集合。文件通过与视觉/交互验收分开记录。额外检查76份提示词、离线总览76个图片元素、全部本地链接和维护脚本语法均通过。最终浏览器重新打开file://总览被Browser Use URL policy阻止，因此不将本轮总览浏览器复查记为通过；前面的实际产品页面对照已完成。
-
-图片使用已获授权的内置 image_gen.imagegen。工具不能指定或核实 GPT Image 2.5；全部实际模型字段保持 `actual_model: null`。实际像素与目标设计视口分别登记，未通过插值放大冒充目标尺寸。
-

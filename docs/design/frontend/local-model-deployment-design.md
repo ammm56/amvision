@@ -1,6 +1,6 @@
 # 本地 Workflow 标注接入与标注版本管理
 
-> **当前设计（2026-12-03）：** [76张设计总览](generated/标注/设计总览.html)与[静态核对结论](annotation-design-review.md)。76张已重绘，组件细节及Vue交互待实现验证。Workflow应用由用户在应用页手动启停；标注使用版本管理。
+> **当前设计（2026-12-03）：** 76张设计总览（`generated/标注/设计总览.html`）与[静态核对结论](annotation-design-review.md)。76张已重绘，组件细节及Vue交互待实现验证。Workflow应用由用户在应用页手动启停；标注使用版本管理。
 
 更新：2026-12-03。以本次用户调整为准，撤销“将 SAM3、LocateAnything 纳入 DeploymentInstance”的方案。文件路径保留用于既有链接；本文是设计规格，不代表新增接口与页面已实现。
 

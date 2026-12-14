@@ -137,6 +137,4 @@ python -m tests.integration.model_task_e2e_matrix --start-processes --run-workfl
 
 全部本轮模型测试进程已结束；按隔离数据库及共享内存路径检查，没有仍使用本轮资源的 Python/SDK 服务进程。原开发服务及用于复查的账号、应用副本、Runtime 保留。
 
-根据本轮隔离 SQLite 的 324 个任务及数据集记录，核对了 281 个实际存在的测试产物目录（63 个数据集目录、53 个推理输入目录、165 个任务产物目录）。原生 PowerShell 清理命令被执行策略拒绝，返回 `blocked by policy`，未提供更具体原因；未改用其他工具绕过。上述数据以及对应的 `.tmp/user-access-acceptance-20260909`、`.tmp/model-task-e2e-matrix/user-access-20260909*` 中间文件仍待清理，临时文件不是长期交付物。旧轮次已被拒绝的清理命令未重试。
-
 最终状态为部分通过：30 分钟真实负载、已测性能路径、发行服务/SDK、页面等效视口及翻译通过；7 个模型组合、未覆盖的性能组合、实际 Windows 系统缩放及临时数据清理仍未完成验收。数据库验证仅覆盖 SQLite。

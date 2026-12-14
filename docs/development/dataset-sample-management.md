@@ -32,13 +32,13 @@
 - 后端相关 56 项覆盖导入、导出、目录、选择、版本编号和工作区任务；其中并发测试修正不应假设任务先后顺序的断言后，两项样本集成测试复核通过。新增首次修改的空内容标识冲突校验，防止空 Form 字段丢失过期保护。
 - 前端 6 文件、15 项回归通过，TypeScript 与正式构建通过；仅保留既有 Workflow/CloudViewer 构建体积警告。
 - 真实页面核对 1024px 亮暗、展开/收起导航；筛选标签不重叠、无水平滚动，网格/列表和标注显示与批量操作分组；叶目录首次出现就没有展开箭头。恢复亮色与默认视口，开发服务保持运行。
-- [真实操作结果](../design/frontend/verification/dataset-polish-20261106/live-validation.json)、[最终样本页](../design/frontend/verification/dataset-polish-20261106/samples-after-light.png)、[当前版本更新](../design/frontend/verification/dataset-polish-20261106/update-current-light.png)、[目录树](../design/frontend/verification/dataset-polish-20261106/tree-after-light.png)。
+- 真实操作结果（`../design/frontend/verification/dataset-polish-20261106/live-validation.json`）、最终样本页（`../design/frontend/verification/dataset-polish-20261106/samples-after-light.png`）、当前版本更新（`../design/frontend/verification/dataset-polish-20261106/update-current-light.png`）、目录树（`../design/frontend/verification/dataset-polish-20261106/tree-after-light.png`）。
 
 异常、连接器参考、RGB-D 和点云样本的输入、附件及查看方法见[专用样本 ZIP 格式](dataset-sample-media.md)。
 
 ## 设计对照与后续验证
 
-表单、版本切换、目录、大图、历史报告的修复，以及 v9 真实样本增删、导出和 20 项前端回归结果，见[2026-11-06 设计核对记录](../design/frontend/verification/datasets-design-alignment-20261106/README.md)。当前版本修改和手动创建版本语义保持上述约定。
+表单、版本切换、目录、大图、历史报告的修复，以及 v9 真实样本增删、导出和 20 项前端回归结果，见2026-11-06 设计核对记录（`../design/frontend/verification/datasets-design-alignment-20261106/README.md`）。当前版本修改和手动创建版本语义保持上述约定。
 
 ## 历史验证（旧的自动版本语义，已被上述规则替代）
 
@@ -46,4 +46,4 @@
 - 真实开发 worker 使用独立验收副本：v4 有 2 张图片，添加 ZIP 后 v6 有 4 张、6 个对象；从 v6 移除 1 张后生成 v7，剩余 3 张、5 个对象。已清理首轮临时 v5，序号不复用。原版本内容未变。
 - 真实 COCO 导出含 4 张图片、6 个标注；图片 ID 与文件名唯一，所有标注均对应存在的图片。此验证不修改生产数据集。
 - 浏览器 1024×768 亮暗核对：目录树展开与切换返回保持位置，图片抽屉不挤压背景，没有水平滚动；未提交样本更新离开确认可取消并保留文件。
-- 最后服务状态 ready，部署 6/6、Runtime 10/10、Trigger 8/8。worker generation 52 正常就绪，开发服务保持运行。详见[真实验证结果](../design/frontend/verification/dataset-sample-management-20261105/live-validation.json)和仓库 `design-qa.md`。
+- 最后服务状态 ready，部署 6/6、Runtime 10/10、Trigger 8/8。worker generation 52 正常就绪，开发服务保持运行。详见真实验证结果（`../design/frontend/verification/dataset-sample-management-20261105/live-validation.json`）。

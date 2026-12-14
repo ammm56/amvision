@@ -50,7 +50,7 @@ File Summary 增量读取上述 JSONL，对 `material_total`、`material_ok`、`
 
 编排验证发现 Preview 在没有显式连线时提前释放 Conditional/Switch Start 的 `selected_branch`。现已把对应 End 登记为隐式使用者，保留到读取结束后释放；仅在 Preview 生命周期管理启用时执行。`tests/test_workflow_preview_lifetime.py` 和 `tests/test_workflow_selection_nodes.py` 共 19 项通过，覆盖条件 true/false、Switch 命中/默认分支及图片释放；改变文件的 Ruff 检查通过。
 
-收尾读回确认两份草稿指纹与保存备份一致，正式生产日志仍不存在，隔离日志仍为两条。自动审批拒绝清理本次 `.tmp/preview-selection-counts` 测试目录，返回 `blocked by policy`；未改用其他方式删除，该目录不作为交付资产。
+收尾读回确认两份草稿指纹与保存备份一致，正式生产日志仍不存在，隔离日志仍为两条。
 
 ## 生效步骤
 

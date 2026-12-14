@@ -4,7 +4,7 @@
 
 **首批实现：** 公共主题、模态抽屉/确认框及项目分类已完成本轮修复与补齐。[完整性复核](../../development/project-workspace-ui-completeness-review.md)中的 7 项缺口已关闭；异常恢复、权限、概览分页和 SDK 大清单均有新增测试，真实数据及截图见[收尾验收记录](../../development/project-workspace-completion-validation.md)。后续可按实施计划进入下一分类，其他分类业务和长期运行验证仍单独验收。
 
-项目图更新：当前有效稿统一从[设计总览](generated/项目/设计总览.html)进入，清理范围与执行状态见[检查记录](project-complete-design-review.md)。下文确认结论只对应当时版本及设计方向，不代表新版图片自动获确认。
+项目图更新：当前有效稿统一从`generated/项目/设计总览.html`进入，清理范围与执行状态见[检查记录](project-complete-design-review.md)。下文确认结论只对应当时版本及设计方向，不代表新版图片自动获确认。
 部署收尾复核：主流程和关键状态已覆盖，可开始推理分类设计；版本类别数、导入资源和协议入口8张图已修订，亮暗配对保留。见[收尾复核与推理衔接](deployment-design-review.md#13-收尾复核与推理分类衔接)。
 
 更新：2026-10-23。此计划连接完整目标设计、页面出图与后续实现；当前交付设计文档与静态稿，不修改前端或执行链路。
@@ -13,29 +13,29 @@
 
 补充纠正：上述历史确认限于项目页面及公共导航/主题方向。后续数据集管理、部署导入、触发详情三组图已被否决，不能继续复用；当前项目图状态以统一总览为准。
 
-数据集最新修订（2026-10-25）：累计 **56组亮暗配对、112张静态稿**，见[设计总览](generated/数据集/设计总览.html)。管理、工作区、版本变更、外部标注交接、多类型查看与代表异常/短屏已出图；最新纠正模态抽屉的整屏底层遮罩、空态重复动作及版本分组说明，见[复核第11节](dataset-design-review.md)。规则见[工作区规格](dataset-workspace-completion-design.md)、[管理规格](dataset-management-states-design.md)和[页面方案](dataset-pages-design.md)。可以继续[模型分类设计](prompts/模型.md)：工作台/版本 → 训练 → 转换/导入 → 评估 → 异常与短屏。数据集同时进入用户审阅与交互原型验证；静态稿不等同功能、性能或真实交互验收。
+数据集最新修订（2026-10-25）：累计 **56组亮暗配对、112张静态稿**，见`generated/数据集/设计总览.html`。管理、工作区、版本变更、外部标注交接、多类型查看与代表异常/短屏已出图；最新纠正模态抽屉的整屏底层遮罩、空态重复动作及版本分组说明，见[复核第11节](dataset-design-review.md)。规则见[工作区规格](dataset-workspace-completion-design.md)、[管理规格](dataset-management-states-design.md)和[页面方案](dataset-pages-design.md)。可以继续[模型分类设计](prompts/模型.md)：工作台/版本 → 训练 → 转换/导入 → 评估 → 异常与短屏。数据集同时进入用户审阅与交互原型验证；静态稿不等同功能、性能或真实交互验收。
 
 ## 1. 设计依据与交付范围
 
-**节点分类（2026-10-31）：** 累计49组98张亮暗图与98份中文规格。本轮同名修订变更处理中、复杂参数2组，新增技术信息展开1组，三项复核问题已闭合。见[最终修订](node-final-refinements-design.md)、[页面规划](node-pages-design.md)、[完整性核对](node-completeness-audit.md)、[中文提示词](prompts/节点.md)、[核对记录](node-design-review.md)和[总览](generated/节点/设计总览.html)。当前静态范围可进入设置分类设计；真实交互与功能另行验证。
+**节点分类（2026-10-31）：** 累计49组98张亮暗图与98份中文规格。本轮同名修订变更处理中、复杂参数2组，新增技术信息展开1组，三项复核问题已闭合。见[最终修订](node-final-refinements-design.md)、[页面规划](node-pages-design.md)、[完整性核对](node-completeness-audit.md)、[中文提示词](prompts/节点.md)、[核对记录](node-design-review.md)和总览（`generated/节点/设计总览.html`）。当前静态范围可进入设置分类设计；真实交互与功能另行验证。
 
-**设置分类（2026-11-02）：** 当前28组56张，整个现有设计集已按细节优化重新输出。保留合理导航与页面分工，优化表单、权限选择、表格和运行明细；品牌绿配白色选择标记，28组亮暗几何与10项本轮交互检查通过。见[优化说明](settings-detail-refinement.md)、[QA](prototypes/settings/design-qa.md)、[中文提示词](prompts/设置.md)、[设计总览](generated/设置/设计总览.html)。
+**设置分类（2026-11-02）：** 当前28组56张，整个现有设计集已按细节优化重新输出。保留合理导航与页面分工，优化表单、权限选择、表格和运行明细；品牌绿配白色选择标记，28组亮暗几何与10项本轮交互检查通过。见[优化说明](settings-detail-refinement.md)、[QA](prototypes/settings/design-qa.md)、[中文提示词](prompts/设置.md)、`generated/设置/设计总览.html`。
 
 设置[完整性复核](settings-completeness-audit.md)已更新整改结果；整个分类剩余分支和未来扩展在[状态范围](settings-state-coverage.md)标注，设计样稿不等于产品实现或生产验收。
 
-**集成分类（2026-10-30）：** 累计46组92张亮暗图及92份中文规格。新增扫描进度恢复、技术信息展开2组，同名修订ZeroMQ/共享内存接入、待确认状态及抽屉背景等7组，本轮18张已逐张核对。见[完整规划](integration-pages-design.md)、[收尾规格](integration-final-refinements-design.md)、[中文提示词](prompts/集成.md)、[核对记录](integration-design-review.md)和[总览](generated/集成/设计总览.html)。[完整性复核](integration-completeness-audit.md)中的静态设计问题已关闭，可以进入节点分类设计；真实交互及未来能力实现另行验证。
+**集成分类（2026-10-30）：** 累计46组92张亮暗图及92份中文规格。新增扫描进度恢复、技术信息展开2组，同名修订ZeroMQ/共享内存接入、待确认状态及抽屉背景等7组，本轮18张已逐张核对。见[完整规划](integration-pages-design.md)、[收尾规格](integration-final-refinements-design.md)、[中文提示词](prompts/集成.md)、[核对记录](integration-design-review.md)和总览（`generated/集成/设计总览.html`）。[完整性复核](integration-completeness-audit.md)中的静态设计问题已关闭，可以进入节点分类设计；真实交互及未来能力实现另行验证。
 
-**应用分类（2026-10-30）：** 累计65组130张亮暗图、130份中文完整规格。已补齐[完整性复核](application-completeness-audit.md)发现的4项缺口：编辑现有实例配置、实例诊断、执行失败记录详情、准备新调用确认。见[收尾规格](application-final-states-design.md)、[完整规划](application-pages-design.md)、[中文提示词](prompts/应用.md)、[逐图复核](application-design-review.md)和[总览](generated/应用/设计总览.html)。本轮静态范围已完成，真实交互及共享专题另计，下一步进入集成分类。
+**应用分类（2026-10-30）：** 累计65组130张亮暗图、130份中文完整规格。已补齐[完整性复核](application-completeness-audit.md)发现的4项缺口：编辑现有实例配置、实例诊断、执行失败记录详情、准备新调用确认。见[收尾规格](application-final-states-design.md)、[完整规划](application-pages-design.md)、[中文提示词](prompts/应用.md)、[逐图复核](application-design-review.md)和总览（`generated/应用/设计总览.html`）。本轮静态范围已完成，真实交互及共享专题另计，下一步进入集成分类。
 
-**当前图编辑设计：** 2026-10-29，累计3组6张亮暗图、6份中文规格：节点库局部、应用模式配置、双图结果内容区。新增[应用模式使用规划](graph-editor-app-mode-design.md)及[中文提示词](prompts/应用模式.md)，明确栏目/连线、只读查看效果、手动调用和大图边界。导航、图编辑顶部和节点布局沿用[当前基准](graph-editor-current-baseline.md)。已完成静态核对，完整交互仍待验证；范围见[局部规划](graph-editor-local-design-plan.md)、[页面状态](graph-editor-pages-design.md)、[总览](generated/图编辑/设计总览.html)及[复核](graph-editor-design-review.md)。
+**当前图编辑设计：** 2026-10-29，累计3组6张亮暗图、6份中文规格：节点库局部、应用模式配置、双图结果内容区。新增[应用模式使用规划](graph-editor-app-mode-design.md)及[中文提示词](prompts/应用模式.md)，明确栏目/连线、只读查看效果、手动调用和大图边界。导航、图编辑顶部和节点布局沿用[当前基准](graph-editor-current-baseline.md)。已完成静态核对，完整交互仍待验证；范围见[局部规划](graph-editor-local-design-plan.md)、[页面状态](graph-editor-pages-design.md)、总览（`generated/图编辑/设计总览.html`）及[复核](graph-editor-design-review.md)。
 
 推理最新进展（2026-10-29）：67组134张、134份中文规格不变。短屏对象详情2图已按覆盖不重排修订，见[共享面板复核](inference-design-review.md#21-共享覆盖面板修订)。同步保存回看和关键点/实例分割部分字段、开关外观仍待修订；原型与接口验收单独进行。
 
 推理与图编辑衔接：可以开始图编辑母版和通用流程规划，推理有限收尾项同步处理，共享面板问题先于组件复用解决。顺序为母版/面板开关 → 基本编排与参数 → 逐节点预览 → 保存发布及应用模式配置 → 专业节点和复杂状态，再进入应用列表、版本、Runtime及运行展示。静态图不替代键盘、响应式、模型契约和实际性能验证。
 
-部署最新进展（2026-10-26）：累计74组亮暗配对、148张静态图与148份中文规格，第四批已补11组22张交互收尾图。保留完整布局和操作，仅压缩冗余说明。见[总览](generated/部署/设计总览.html)、[页面矩阵](deployment-pages-design.md)、[异常恢复与后端参数](deployment-closure-states-design.md)、[交互收尾](deployment-interaction-completion-design.md)和[复核](deployment-design-review.md)。启停异常、导入冲突/回滚、记录清理、其他后端和长内容已补齐，下一步审阅与交互原型核对。
+部署最新进展（2026-10-26）：累计74组亮暗配对、148张静态图与148份中文规格，第四批已补11组22张交互收尾图。保留完整布局和操作，仅压缩冗余说明。见总览（`generated/部署/设计总览.html`）、[页面矩阵](deployment-pages-design.md)、[异常恢复与后端参数](deployment-closure-states-design.md)、[交互收尾](deployment-interaction-completion-design.md)和[复核](deployment-design-review.md)。启停异常、导入冲突/回滚、记录清理、其他后端和长内容已补齐，下一步审阅与交互原型核对。
 
-模型最新进展：2026-10-26，模型分类共90组亮暗配对、180张静态图。本轮修订转换与导入列表，补7组操作去向和提交状态；中文规格与图稿已逐张核对，待用户审阅。见[总览](generated/模型/设计总览.html)、[操作去向规格](model-flow-closure-design.md)及[当前复核](model-design-review.md#12-操作闭环复核与当前结论)。下一阶段使用Vue 3原型验证实际操作与状态，不按模型系列无限复制图稿。
+模型最新进展：2026-10-26，模型分类共90组亮暗配对、180张静态图。本轮修订转换与导入列表，补7组操作去向和提交状态；中文规格与图稿已逐张核对，待用户审阅。见总览（`generated/模型/设计总览.html`）、[操作去向规格](model-flow-closure-design.md)及[当前复核](model-design-review.md#12-操作闭环复核与当前结论)。下一阶段使用Vue 3原型验证实际操作与状态，不按模型系列无限复制图稿。
 
 模型收尾核对：已定义的主流程和关键差异状态未发现阻止推进的静态页面缺口，可以开始部署分类设计。先检查bak1部署稿，再补页面矩阵和中文提示词，按列表/详情 → 创建/运行配置 → 导入导出 → 生命周期/异常/短屏成对出图；模型进入部署的来源传递和分类边界见[收尾复核](model-design-review.md#14-收尾复核与部署分类衔接)。模型原型验收与部署静态设计可以分别推进。
 

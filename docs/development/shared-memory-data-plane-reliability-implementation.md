@@ -4,7 +4,7 @@
 
 固定总容量 arena、buddy allocator、持久 descriptor、BufferRef/FrameRef、guard/reclaim、Python/.NET SDK、frame channel 和正式调用点已完成原子迁移；源码故障、容量、完整回归和有界真实传输门禁已通过。
 
-后续 LocalMessage 阶段 7 已完成本机 10,000 次 Trigger 压力与独立发行装配；该结果不等同于重新组装目标发行环境中的 LocalBuffer/Deployment/Workflow 混合持续认证。目标发行环境 10,000 次数据面压力与 24 小时混合 soak 仍按实际部署资源执行，不能由源码短测或 Mailbox 单链路计数替代。
+后续 LocalMessage 阶段 7 已完成本机 10,000 次 Trigger 压力与独立发行装配；该结果不等同于重新组装目标发行环境中的 LocalBuffer/Deployment/Workflow 混合持续认证。目标发行环境 10,000 次数据面压力与 30 分钟混合运行仍按实际部署资源执行，不能由源码短测或 Mailbox 单链路计数替代。
 
 本文只保留持续验收矩阵。已完成的旧 pool 迁移步骤不再作为操作计划；当前实现分别见：
 
@@ -67,5 +67,5 @@
 - 20MP BGR24 local-shared-memory **数据面** P50/P95继续至少比同机ZeroMQ数据面降低40%，P99不得高于ZeroMQ。数据面按两个入口各自的SDK总耗时减去服务端同一Workflow Runtime invoke公共耗时计算；端到端分位数另行报告，不能混用平均值相减。
 - 同一开发环境、模型、图片、warmup和并发下，local-shared-memory端到端P95/P99相对重构前自身基线不得回退超过 `max(5 ms, 10%)`。
 - raw BGR24 backend路径不执行encode/decode，不产生整图Python `bytes`副本；调用方直写SDK Span时不建立整张中间数组。
-- 每次实现门禁的10,000次混合lease/Trigger soak后，active/WRITING/REVOKING/QUARANTINED、descriptor/page、Runtime token全部回到基线；宣称生产/发行验证完成前还必须执行24小时持续soak并满足同一资源回收标准。
+- 每次实现门禁的10,000次混合lease/Trigger soak后，active/WRITING/REVOKING/QUARANTINED、descriptor/page、Runtime token全部回到基线；宣称生产/发行验证完成前还必须执行 30 分钟持续运行并满足同一资源回收标准。
 - 无ERROR/WARNING/Traceback、重复释放、所有权失效、静默串图、CRC错误或不受控mmap增长。

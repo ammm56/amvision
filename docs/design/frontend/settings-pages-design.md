@@ -22,7 +22,7 @@
 | 界面偏好 | category=preferences | 语言下拉、Sun/Moon亮暗选择、即时生效 | 长语言、键盘焦点、存储失败 |
 | 启动页面 | category=startup | 项目页面/应用模式、项目、Runtime选择与状态、恢复默认/保存 | 未修改/已修改、加载/校验、无实例、目标失效、无应用模式、保存失败 |
 | 运行状态 | category=services | 六项服务、Worker元数据/七列表、接口配置、平台能力 | 初次加载、健康、心跳异常、断线旧值、刷新、长ID |
-| 关于 | category=system&section=about | 小写普通字重动态品牌、Community Edition、版本/构建/许可/链接 | 未知版本、长文本、链接focus |
+| 关于 | category=system&section=about | 小写普通字重动态品牌、Source-available、版本/构建/许可/链接 | 未知版本、长文本、链接focus |
 | 系统信息 | category=system&section=host | OS/CPU/内存/路径、磁盘表 | 长路径、不可读、容量未知 |
 | Python运行时 | category=system&section=python | 环境网格、依赖表 | conda/随包Python、缺失/导入异常、长路径 |
 | 设备信息 | category=system&section=devices | CUDA/OpenVINO/TensorRT/ONNX Runtime/NPU状态、GPU表 | CPU-only、未探测、驱动异常、安装与可用差别 |
@@ -74,4 +74,4 @@
 5. 主图后补状态。同结构空态/失败用明确文案规则复用；创建用户、编辑权限、Token明文、撤销和删除确认分别设计。
 6. 核对窄容器、短屏、亮暗、键盘、长内容和权限变化。静态图不替代交互及生产验收。
 
-当前有效设置图28组56张。剩余分支见[状态覆盖](settings-state-coverage.md)。[总览](generated/设置/设计总览.html) · [中文提示词](prompts/设置.md) · [核对记录](settings-design-review.md)。
+当前有效设置图28组56张。剩余分支见[状态覆盖](settings-state-coverage.md)。总览（`generated/设置/设计总览.html`） · [中文提示词](prompts/设置.md) · [核对记录](settings-design-review.md)。

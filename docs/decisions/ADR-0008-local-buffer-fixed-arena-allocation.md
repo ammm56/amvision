@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受并完成阶段0–9实现。固定 arena、buddy allocator、持久 descriptor、guard/reclaim、BufferRef、Python/.NET SDK、frame channel、配置和正式调用点已原子迁移；阶段10源码开发环境的故障、容量、完整回归、真实图片传输与有界 soak 已通过，发行重组后的10,000次和24小时持续认证仍按[LocalBuffer 与 Trigger 数据面验收](../development/shared-memory-data-plane-reliability-implementation.md)执行。本文关于 LocalBuffer 连续图片 allocator 的决策继续有效；结构化 mailbox 与训练遥测已完成的目录和公共 engine 迁移由 [ADR-0009](ADR-0009-local-message-channel.md)更新。
+已接受并完成阶段0–9实现。固定 arena、buddy allocator、持久 descriptor、guard/reclaim、BufferRef、Python/.NET SDK、frame channel、配置和正式调用点已原子迁移；阶段10源码开发环境的故障、容量、完整回归、真实图片传输与有界 soak 已通过，发行重组后的10,000次和 30 分钟持续运行验证仍按[LocalBuffer 与 Trigger 数据面验收](../development/shared-memory-data-plane-reliability-implementation.md)执行。本文关于 LocalBuffer 连续图片 allocator 的决策继续有效；结构化 mailbox 与训练遥测已完成的目录和公共 engine 迁移由 [ADR-0009](ADR-0009-local-message-channel.md)更新。
 
 ## 背景
 

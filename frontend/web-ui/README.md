@@ -1,4 +1,4 @@
-# amvision Web UI
+# amvar Web UI
 
 浏览器前端 Web UI 使用 Vue 3、TypeScript、Vite、Pinia、Vue Router 和 Reka UI。
 

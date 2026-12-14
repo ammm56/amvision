@@ -1,6 +1,6 @@
 # UI 设计提示词
 
-**本轮标注设计**以项目当前页面为布局参考，专题内按场景对照亮暗图。当前出图请使用[标注 UI 出图依据](../annotation-ui-design-brief.md)、[自动标注场景与接口边界](../annotation-auto-ui-plan.md)与[自动标注设计总览](../generated/标注/自动标注设计总览.html)。
+**本轮标注设计**以项目当前页面为布局参考，专题内按场景对照亮暗图。当前出图请使用[标注 UI 出图依据](../annotation-ui-design-brief.md)、[自动标注场景与接口边界](../annotation-auto-ui-plan.md)与`../generated/标注/自动标注设计总览.html`。
 
 2026-12-02 的提示词和核对记录对应早期图稿，可供追溯。[基础与版本](标注.md) · [早期自动标注提示词](自动标注.md) · [当时的场景清单](标注/场景清单.json) · [核对记录](../annotation-design-review.md)
 
@@ -10,23 +10,23 @@
 
 ## 使用顺序
 
-节点分类（2026-10-31）：累计49组98张亮暗图与98份中文规格。本轮同名修订变更处理中、复杂参数2组，新增技术信息展开1组，三项复核问题已闭合。见[最终修订](../node-final-refinements-design.md)、[完整性核对](../node-completeness-audit.md)、[中文提示词](节点.md)和[总览](../generated/节点/设计总览.html)。
+节点分类（2026-10-31）：累计49组98张亮暗图与98份中文规格。本轮同名修订变更处理中、复杂参数2组，新增技术信息展开1组，三项复核问题已闭合。见[最终修订](../node-final-refinements-design.md)、[完整性核对](../node-completeness-audit.md)、[中文提示词](节点.md)和总览（`../generated/节点/设计总览.html`）。
 
-设置分类（2026-11-02）：28组56张，56份中文主题规格与9份基础规格。全部现有页面重新输出，统一品牌绿与白色选择标记、表单层级、运行明细和纯色亮暗主题。见[细节优化](../settings-detail-refinement.md)、[QA](../prototypes/settings/design-qa.md)、[中文规格](设置.md)、[总览](../generated/设置/设计总览.html)。
+设置分类（2026-11-02）：28组56张，56份中文主题规格与9份基础规格。全部现有页面重新输出，统一品牌绿与白色选择标记、表单层级、运行明细和纯色亮暗主题。见[细节优化](../settings-detail-refinement.md)、[QA](../prototypes/settings/design-qa.md)、[中文规格](设置.md)、总览（`../generated/设置/设计总览.html`）。
 
-集成（2026-10-30）：[完整规划](../integration-pages-design.md)、[中文提示词](集成.md)、[总览](../generated/集成/设计总览.html)与[检查记录](../integration-design-review.md)。累计46组92图；本轮新增2组、修订7组，静态收尾已完成。实际交互与未来能力另行验证。
+集成（2026-10-30）：[完整规划](../integration-pages-design.md)、[中文提示词](集成.md)、总览（`../generated/集成/设计总览.html`）与[检查记录](../integration-design-review.md)。累计46组92图；本轮新增2组、修订7组，静态收尾已完成。实际交互与未来能力另行验证。
 
-应用分类最新要求（2026-10-30）：使用[应用提示词](应用.md)、[完整规划](../application-pages-design.md)、[异常与管理](../application-exceptions-management-design.md)、[调用与记录](../application-invocation-records-design.md)、[复核](../application-design-review.md)与[总览](../generated/应用/设计总览.html)。累计65组130张亮暗图及130份中文规格；本轮已补[4项收尾](../application-final-states-design.md)，完成静态核对，操作链接品牌绿，正文中性，正常态减少解释，错误保留原因与动作。
+应用分类最新要求（2026-10-30）：使用[应用提示词](应用.md)、[完整规划](../application-pages-design.md)、[异常与管理](../application-exceptions-management-design.md)、[调用与记录](../application-invocation-records-design.md)、[复核](../application-design-review.md)与总览（`../generated/应用/设计总览.html`）。累计65组130张亮暗图及130份中文规格；本轮已补[4项收尾](../application-final-states-design.md)，完成静态核对，操作链接品牌绿，正文中性，正常态减少解释，错误保留原因与动作。
 
 图编辑最新要求（2026-10-29）：此前整页稿已撤回。以[当前基准](../graph-editor-current-baseline.md)和[中文提示词](图编辑.md)为准；保留导航、顶部及节点原有尺寸，只作局部优化。
 
 推理最新要求（2026-10-29）：[中文提示词](推理.md)、[页面规划](../inference-pages-design.md)和[共享面板修订](../inference-design-review.md#21-共享覆盖面板修订)。仍为67组134张及134份规格，短屏对象详情亮暗2图已修订，其他图未在本轮重生成。同步保存回看路径、部分只读字段及开关外观仍按前次复核待处理。
 
-部署最新要求：使用[部署提示词](部署.md)、[完整页面规划](../deployment-pages-design.md)、[异常恢复与后端参数](../deployment-closure-states-design.md)、[交互收尾](../deployment-interaction-completion-design.md)和[逐图复核](../deployment-design-review.md)。累计74组亮暗配对、148张静态图与148份中文规格，第四批已补11组22张交互收尾图。保留完整布局和操作，仅压缩冗余说明。见[设计总览](../generated/部署/设计总览.html)。先写规格再生成，逐张修订并合并到最终规格。
+部署最新要求：使用[部署提示词](部署.md)、[完整页面规划](../deployment-pages-design.md)、[异常恢复与后端参数](../deployment-closure-states-design.md)、[交互收尾](../deployment-interaction-completion-design.md)和[逐图复核](../deployment-design-review.md)。累计74组亮暗配对、148张静态图与148份中文规格，第四批已补11组22张交互收尾图。保留完整布局和操作，仅压缩冗余说明。见`../generated/部署/设计总览.html`。先写规格再生成，逐张修订并合并到最终规格。
 
-模型最新要求：使用[模型提示词](模型.md)、[页面规划](../model-pages-design.md)、[操作去向规格](../model-flow-closure-design.md)和[复核记录](../model-design-review.md)。当前90组亮暗、180张静态稿和180份中文规格，见[设计总览](../generated/模型/设计总览.html)；清单记录图片与提示词哈希。
+模型最新要求：使用[模型提示词](模型.md)、[页面规划](../model-pages-design.md)、[操作去向规格](../model-flow-closure-design.md)和[复核记录](../model-design-review.md)。当前90组亮暗、180张静态稿和180份中文规格，见`../generated/模型/设计总览.html`；清单记录图片与提示词哈希。
 
-数据集最新要求：使用[数据集提示词](数据集.md)、[工作区规格](../dataset-workspace-completion-design.md)、[向导规格](../dataset-wizard-states-design.md)及[管理规格](../dataset-management-states-design.md)。截至2026-10-25，56组亮暗、112张静态稿，对应112份中文规格，位于 `数据集完整设计请求/`。本轮48份规格先写后生成，逐图修订已合并；末次实际请求另存在清单。见[设计总览](../generated/数据集/设计总览.html)和[逐图检查](../dataset-design-review.md)。
+数据集最新要求：使用[数据集提示词](数据集.md)、[工作区规格](../dataset-workspace-completion-design.md)、[向导规格](../dataset-wizard-states-design.md)及[管理规格](../dataset-management-states-design.md)。截至2026-10-25，56组亮暗、112张静态稿，对应112份中文规格，位于 `数据集完整设计请求/`。本轮48份规格先写后生成，逐图修订已合并；末次实际请求另存在清单。见`../generated/数据集/设计总览.html`和[逐图检查](../dataset-design-review.md)。
 
 最新项目稿按[完整产品目标](../project-complete-design.md)生成，见[项目图检查](../project-complete-design-review.md)。[项目完整设计请求](项目完整设计请求/项目列表-亮色.txt) 目录现为 30 份当前有效中文规格，与 15 组亮暗、30 张图一一对应；已合并历次局部修订，不重复保留被替代的请求文件。这些规格用于复用最新设计，不声称是未经整理的逐次工具请求。本次新增删除确认/依赖阻止暗色规格及 SDK 长列表亮暗规格。
 

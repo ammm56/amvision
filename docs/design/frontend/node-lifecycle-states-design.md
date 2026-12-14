@@ -1,5 +1,5 @@
 # 节点分类：生命周期、使用说明与短屏
-更新：2026-10-31。第二批16组32张已生成并逐张静态核对；该批完成时累计26组52张；现累计49组98张，后续补充见[剩余状态与复用规则](node-remaining-states-design.md)和[最终修订](node-final-refinements-design.md)。最终文件以[清单](generated/节点/生成清单.json)为准，查看[核对记录](node-design-review.md)。
+更新：2026-10-31。第二批16组32张已生成并逐张静态核对；该批完成时累计26组52张；现累计49组98张，后续补充见[剩余状态与复用规则](node-remaining-states-design.md)和[最终修订](node-final-refinements-design.md)。最终文件以清单（`generated/节点/生成清单.json`）为准，查看[核对记录](node-design-review.md)。
 本批继承[页面规划](node-pages-design.md)，只增加设计资产，不修改运行代码。
 
 ## 当前契约与未来设计

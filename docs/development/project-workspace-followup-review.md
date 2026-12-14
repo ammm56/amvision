@@ -17,13 +17,13 @@
 
 | 优先级 | 问题与触发条件 | 影响与处理要求 | 证据 |
 | --- | --- | --- | --- |
-| P2 | 创建请求断线后，检查返回 404，名称/说明仍锁定；关闭重开依旧恢复锁定状态 | 稳定请求身份防重复是正确的，但缺少结束本次待确认处理或另行创建的明确路径；不能仅凭单次 404 宣称创建未受理，也不能清除旧身份后自动重发 | [创建恢复](../../frontend/web-ui/src/modules/projects/components/ProjectMetadataDrawer.vue:77)，受控组件复现 |
-| P2 | 编辑保存响应断线后，只显示错误并重新开放保存，没有先读回核对 | 无法区分已经保存但响应丢失和保存未完成；再次提交旧 revision 可能转为冲突。应核对服务器值与本次提交内容，分别进入已保存、未保存或并发修改状态 | [提交与错误处理](../../frontend/web-ui/src/modules/projects/components/ProjectMetadataDrawer.vue:95)，受控组件复现；设计 P05-5 |
-| P2 | 概览的 403/404 状态只有错误和刷新，返回按钮也随正常内容隐藏 | 从失效链接进入或权限被收回后，没有页内返回项目列表的动作；应保留中性错误与返回入口，不泄露旧数据 | [正常内容条件](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue:5)、[错误分支](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue:45)，403/404 分别复现 |
-| P2 | SDK 读取预览/生成期间，把共享对话框设为 busy，同时禁用关闭、Esc 和正文 | 等待请求完成前无法退出，未实现设计约定的“关闭界面但不宣称取消后台生成”；应为 SDK 区分提交禁用与关闭策略，保留卸载后不下载的保护，不全局放开危险操作对话框 | [SDK 容器](../../frontend/web-ui/src/modules/projects/components/ProjectSdkDialog.vue:2)、[共享关闭逻辑](../../frontend/web-ui/src/shared/ui/components/ConfirmDialog.vue:99)，预览等待复现 |
-| P2 | 当前项目被筛选或翻到其他页后，列表工具区没有当前名称和定位入口 | 仍可能通过顶部 SDK 操作当前项目，但列表中看不到它；补必要名称与定位，不能因筛选自动换项目 | [列表工具区](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue:3)，源码与设计 10.1 核对 |
-| P3 | 新建成功绑定到 `view`，直接进入概览 | 与设计的“留在列表，定位新项目，提供查看入口”不同；需要统一创建成功落点与反馈 | [创建事件](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue:12)，设计 10.3/P01-C4 |
-| P3 | 只有鼠标点击行空白可以仅选择；可聚焦的项目名称和“查看”都会进入概览 | 键盘不能执行与鼠标一致的仅选择操作；名称作为选择入口，“查看”独立导航 | [行与名称交互](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue:8)，设计 10.1 |
+| P2 | 创建请求断线后，检查返回 404，名称/说明仍锁定；关闭重开依旧恢复锁定状态 | 稳定请求身份防重复是正确的，但缺少结束本次待确认处理或另行创建的明确路径；不能仅凭单次 404 宣称创建未受理，也不能清除旧身份后自动重发 | [创建恢复](../../frontend/web-ui/src/modules/projects/components/ProjectMetadataDrawer.vue)，受控组件复现 |
+| P2 | 编辑保存响应断线后，只显示错误并重新开放保存，没有先读回核对 | 无法区分已经保存但响应丢失和保存未完成；再次提交旧 revision 可能转为冲突。应核对服务器值与本次提交内容，分别进入已保存、未保存或并发修改状态 | [提交与错误处理](../../frontend/web-ui/src/modules/projects/components/ProjectMetadataDrawer.vue)，受控组件复现；设计 P05-5 |
+| P2 | 概览的 403/404 状态只有错误和刷新，返回按钮也随正常内容隐藏 | 从失效链接进入或权限被收回后，没有页内返回项目列表的动作；应保留中性错误与返回入口，不泄露旧数据 | [正常内容条件](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue)、[错误分支](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue)，403/404 分别复现 |
+| P2 | SDK 读取预览/生成期间，把共享对话框设为 busy，同时禁用关闭、Esc 和正文 | 等待请求完成前无法退出，未实现设计约定的“关闭界面但不宣称取消后台生成”；应为 SDK 区分提交禁用与关闭策略，保留卸载后不下载的保护，不全局放开危险操作对话框 | [SDK 容器](../../frontend/web-ui/src/modules/projects/components/ProjectSdkDialog.vue)、[共享关闭逻辑](../../frontend/web-ui/src/shared/ui/components/ConfirmDialog.vue)，预览等待复现 |
+| P2 | 当前项目被筛选或翻到其他页后，列表工具区没有当前名称和定位入口 | 仍可能通过顶部 SDK 操作当前项目，但列表中看不到它；补必要名称与定位，不能因筛选自动换项目 | [列表工具区](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue)，源码与设计 10.1 核对 |
+| P3 | 新建成功绑定到 `view`，直接进入概览 | 与设计的“留在列表，定位新项目，提供查看入口”不同；需要统一创建成功落点与反馈 | [创建事件](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue)，设计 10.3/P01-C4 |
+| P3 | 只有鼠标点击行空白可以仅选择；可聚焦的项目名称和“查看”都会进入概览 | 键盘不能执行与鼠标一致的仅选择操作；名称作为选择入口，“查看”独立导航 | [行与名称交互](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue)，设计 10.1 |
 
 上述 P2 不表示已发现数据损坏、权限绕过或 Runtime/Trigger 数据面故障。尤其编辑仍受服务端 `expected_revision` 条件更新保护，不能把结果确认缺口描述成自动覆盖数据。
 

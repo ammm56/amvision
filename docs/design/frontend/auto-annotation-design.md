@@ -1,6 +1,6 @@
 # 自动标注与交互式标注设计（V2）
 
-更新：2026-12-09。本方案描述重构后的两类 AI 标注能力：**编辑器内交互式标注**与**作业内完全自动标注**，以及本项目已部署训练模型和本地 Workflow 应用（SAM3 / LocateAnything）的统一接入方式。
+标注编辑器通过已部署模型和本地工作流提供交互式辅助与批量标注。作业级接口路径相对于 `/api/v1/annotations/jobs/{job_id}`。
 
 ## 1. 两类模型引擎
 
@@ -18,18 +18,18 @@
      - `locateanything-sam3-pipeline`：LocateAnything 先定位，SAM3 再分割。目标检测作业优先选用 `located_regions`，实例分割作业选用最终轮廓 `regions`。
    - 运行时仍坚持显式生命周期边界：标注模块不自动启动、停止或重启任何部署或 Workflow App，未启动时提示用户前往部署页或应用页手动启动。
 
-## 2. 编辑器内交互式标注（`手动标注 | 交互式标注`）
+## 2. 交互式标注
 
 在 `/annotations/:jobId/editor/:sampleId` 顶栏切换至 `交互式标注` 后，右侧面板自动切换至 `交互引擎`，提供三项即用能力：
 
 1. **已部署模型单图一键预测**：调用 `POST /samples/{sample_id}/quick-predict` 同步返回预测对象，直接叠加到当前画布草稿（`annotation_source = "interactive"`），可立即拖拽修正、改类或 `Ctrl+Z` 撤销。
-2. **SAM3 点选与框选辅助**：在画布点击前景点、背景点或拖拽提示框，通过 `POST /samples/{sample_id}/assist-predict` 预览轮廓，再采纳到草稿或放弃。面板内置未导入预设的一键导入入口。
+2. **SAM3 点选与框选辅助**：在画布点击前景点、背景点或拖拽提示框，通过 `POST /samples/{sample_id}/assist/predict` 预览轮廓，再采纳到草稿或放弃。面板内置未导入预设的一键导入入口。
 3. **单图文本定位与分割**：目标检测使用 LocateAnything 预览检测框，实例分割使用 LocateAnything + SAM3 预览可编辑轮廓。两个入口都可导入对应预设并前往应用页启动。`GET /auto-label-workflow-sources?text_localization=true` 按作业类型和已发布图快照返回兼容的输入输出绑定。填写提示词并选择作业类别后，结果先在当前图预览，采纳后进入草稿。
 4. **视频抽帧样本**：抽帧结果按图片样本使用。标注作业已停用跨帧传播和对应预设。旧的来源接口返回空列表，传播请求返回 `409 annotation_video_propagation_disabled`。
 
-## 3. 完全自动标注（`?tab=auto`）
+## 3. 自动标注（编辑器 `?mode=auto`）
 
-去除旧版强制「先试跑 → 进候选审阅页逐条确认 → 才允许批量运行」的冗长链路，重构为简洁高效的批量流程：
+从作业工作台进入编辑器，选择「自动标注」。抽样预览可选。
 
 1. **配置来源与映射**。通过两个独立按钮选择「已部署模型」或「本地工作流应用」，核对实例与类别映射。根据作业类型可导入默认 SAM3 文本分割、LocateAnything 文本定位或定位后分割工作流应用。已就绪的应用可直接选用，需要启动时前往应用页操作。工作流可从作业类别填充本批提示词与映射。
    - 批量工作流使用单图 `image-ref.v1` 输入，支持 `text.v1`、`text-prompts.v1` 和 `value.v1` 文本参数。图像分类使用 `categories.v1`，目标检测使用 `detections.v1` 或带框的 `regions.v1`、`segments.v1`，实例分割使用带轮廓或掩膜的 `regions.v1`、`segments.v1`。SAM3 点框提示由编辑器交互式标注提供。

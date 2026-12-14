@@ -1,6 +1,6 @@
 # 前端设计图生成准备
 
-状态（2026-10-23）：原项目四图确认结论见[历史检查记录](master-review-2026-10-23.md)，当前参考见[设计总览](generated/项目/设计总览.html)，新版待审阅。数据集管理、部署导入、触发详情此前新稿已被否决，见[记录](resource-pages-review-2026-10-23.md)。保持简洁平级导航、无独立顶栏；图片清理状态见[最新检查](project-complete-design-review.md)。
+状态（2026-10-23）：原项目四图确认结论见[历史检查记录](master-review-2026-10-23.md)，当前参考见`generated/项目/设计总览.html`，新版待审阅。数据集管理、部署导入、触发详情此前新稿已被否决，见[记录](resource-pages-review-2026-10-23.md)。保持简洁平级导航、无独立顶栏；图片清理状态见[最新检查](project-complete-design-review.md)。
 
 ## 1. 目标和依据
 

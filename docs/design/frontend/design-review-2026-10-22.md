@@ -10,7 +10,7 @@
 
 ## 归档结果
 
-旧目录全部内容移至 `generated/bak1/`，8 个子目录保持原相对结构。59 张 PNG 共 65,529,745 字节，移动前后逐文件 SHA-256 一致；清单见本地 [archive-manifest.json](generated/bak1/archive-manifest.json)。没有覆盖或删除原图。
+旧目录全部内容移至 `generated/bak1/`，8 个子目录保持原相对结构。59 张 PNG 共 65,529,745 字节，移动前后逐文件 SHA-256 一致；清单见本地 `generated/bak1/archive-manifest.json`。没有覆盖或删除原图。
 
 `generated/` 被 Git 忽略，本机归档不等于异地或远程备份。图像审查索引位于本机 `data/development/frontend-design-review-20261022/`，含 11 张缩略联系表和原图尺寸清单，仅用于复核，不作为新设计稿。原图宽高为 1586×992 或 1366×768，不能将宽图笼统标为 1920×1080。
 
@@ -38,7 +38,7 @@
 | P1 | P02、M04/M05、D04、R02；当前 Router | 独立概览、评估、样本浏览、部署详情图不能视为已注册页面 | 页面地图以路由和组件为准；可复用内容归入现有页面区域，其余不进入首轮 |
 | P1 | 原页面规格的 Preview/LocalBuffer 描述；现有 Preview 执行专题 | 混淆异步预览与正式同步数据面，可能诱导错误界面与实现 | 明确独立 Preview Worker、WebSocket/JPEG、临时内存；Runtime 完成后观察，不增加队列/重试 |
 | P1 | D01/D04、W01、X01；当前业务组件 | 旧版本列表位置、应用 ID、触发诊断密度与既有简化要求冲突 | 版本进入管理对话框；ID/健康计数/最近错误进入详情；保留触发时间列 |
-| P2 | G01、P01 窄版、R01 使用 AMVision/AMV/额外图形标志，R01 标有“1.6.0/专业版” | 品牌与版本示例不可信，多套绿色深浅不一 | 复用 AnimatedBrand、AM 图标和主题 token；不另画商标或授权版本 |
+| P2 | G01、P01 窄版、R01 使用 旧品牌名称或额外图形标志，R01 标有“1.6.0/专业版” | 品牌与版本示例不可信，多套绿色深浅不一 | 复用 AnimatedBrand、AM 图标和主题 token；不另画商标或授权版本 |
 | P2 | G01/D01 紧密多栏，P01 窄版字号与密度显著不同 | 缩放阅读尚可不能替代目标屏幕可读性，表格/抽屉/按钮缺少统一密度 | 固定字号、间距、控件与行高母版；1366 宽度通过重排/局部滚动适配 |
 | P2 | W03 仅暗色，含全局撤销/重做及大底部运行区；缺少当前亮色与应用模式图 | 旧图不能代表当前编辑体验，也未覆盖高频生产结果页 | 双主题、真实工具栏与专属编辑器补齐；不虚构通用撤销栈 |
 | P2 | G03–G06 状态海报、原设计系统组件名 | 设计概念被写成已存在的公共组件；海报不是单页截图 | 概念状态与实际组件分开；状态板单列，业务页一图一状态 |
@@ -47,9 +47,9 @@
 
 代表原图：
 
-- [P01 窄屏项目页](generated/bak1/01-projects-tasks/P01_project-list_light_narrow-1366x768_v01.png)：额外全局顶栏、页面大标题、AMV 标志及项目播放按钮。
-- [R01 部署工作台](generated/bak1/04-deployments-inference/R01_deployment-workbench_light_service-control_v01.png)：另一套图形商标、导航次序、专业版标记及密集常驻诊断。
-- [W03 编辑器](generated/bak1/05-workflows-integrations/W03_workflow-editor_dark_preview-success_v01.png)：独立暗色外壳、未经当前工具栏支持的操作；节点图和 18.6ms 等示例值不能作为真实契约或性能证据。
+- P01 窄屏项目页（`generated/bak1/01-projects-tasks/P01_project-list_light_narrow-1366x768_v01.png`）：额外全局顶栏、页面大标题、AMV 标志及项目播放按钮。
+- R01 部署工作台（`generated/bak1/04-deployments-inference/R01_deployment-workbench_light_service-control_v01.png`）：另一套图形商标、导航次序、专业版标记及密集常驻诊断。
+- W03 编辑器（`generated/bak1/05-workflows-integrations/W03_workflow-editor_dark_preview-success_v01.png`）：独立暗色外壳、未经当前工具栏支持的操作；节点图和 18.6ms 等示例值不能作为真实契约或性能证据。
 
 ## 已核对的实现依据
 

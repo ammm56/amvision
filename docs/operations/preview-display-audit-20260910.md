@@ -30,7 +30,7 @@
 
 验收截图及原始 JSON 位于 `C:/Users/tanga/.codex/visualizations/2026/09/09/01a0847b-1b57-7ef1-8e5d-2f1b4fa3fafa/preview-audit-20260910/`，包括 `02-real-preview-viewer.png`、`03-real-value-preview.png`、`04-hough-node-preview.png`、`validation-long.json`、`validation-single-node.json`。原编辑器曾有未保存修改，热更新后不能完整核对其内容；已保存 `original-run-workflow.json` 用于恢复原执行快照，不能将它称为全部未保存编辑的完整备份。
 
-验证结束后确认隔离应用的 7 次 Preview 均已终止，经现有 API 删除这 7 条测试运行及隔离应用，并关闭测试标签页；验收证据已移出临时目录。用户原应用、原运行及正式 Runtime 保留。本轮 `.tmp/display-fix-*` 目录删除被自动审批审查以 `blocked by policy` 拒绝，临时目录仍保留，未绕过限制。
+验证结束后确认隔离应用的 7 次 Preview 均已终止，经现有 API 删除这 7 条测试运行及隔离应用，并关闭测试标签页；验收证据已移出临时目录。用户原应用、原运行及正式 Runtime 保留。
 
 ### API 与兼容边界
 

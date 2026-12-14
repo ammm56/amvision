@@ -34,4 +34,4 @@ ZeroMQ与本机共享内存均默认展开常用参数，四个次级区块收�
 
 待确认状态显示实际缓存值并标“上次”；只有受当前命令影响的行显示具体操作待确认。关联实例运行和触发入口停用/异常分开。扫描进度恢复与启用也是两个独立动作。
 
-参见[收尾规格](integration-final-refinements-design.md)和[技术信息展开](generated/集成/触发入口详情-技术信息展开-亮色.png)。
+参见[收尾规格](integration-final-refinements-design.md)和技术信息展开（`generated/集成/触发入口详情-技术信息展开-亮色.png`）。

@@ -1,6 +1,6 @@
 # 工业二维检查资料与能力边界
 
-资料核对日期：2026-10-07。本文补充 [ViSCO 功能核对](visco-connector-inspection.md)，供通用节点与行业扩展划分使用。AMVision 的节点归属、参数和实施顺序以[二维连接器实施基线](../../development/connector-inspection-2d.md)为准；下列厂商资料不是本项目已实现功能表。
+资料核对日期：2026-10-07。本文补充 [ViSCO 功能核对](visco-connector-inspection.md)，供通用节点与行业扩展划分使用。amvar 的节点归属、参数和实施顺序以[二维连接器实施基线](../../development/connector-inspection-2d.md)为准；下列厂商资料不是本项目已实现功能表。
 
 ## 资料与证据
 
@@ -12,12 +12,12 @@
 | [MVTec HALCON 2D Metrology](https://www.mvtec.com/doc/halcon/2405/en/toc_2dmetrology.html) | 原文可访问；线、圆、椭圆、矩形等几何对象通过局部量测区提取边缘并拟合，配置与运行时对齐分开。 | 可复用几何工具、不可变名义配置与逐次位姿；检查计划不是某个连接器型号。 | metrology model 是几何配置容器，不是深度学习模型，不需要因此新增 Deployment。 |
 | [Edmund Optics：远心成像](https://www.edmundoptics.com/knowledge-center/application-notes/imaging/advantages-of-telecentricity/) | 原文可访问；工作距离变化与透视/倍率误差有关。 | 光学与测量平面是误差预算的一部分；原始成像信息需随参考数据登记。 | 远心镜头不等于整机无误差，也不能由二维图片输出不可见的真实高度。 |
 | [TE Connectivity 应用规范 114-20016，Rev D14](https://www.te.com/content/dam/te-com/documents/appliances/global/amp-mono-shape-connector-application-specification.pdf) | 已读取 PDF 文本；第 3 页区分产品图纸，第 6–9 页区分端子外观、位置与装配特征。该资料只针对指定产品族。 | 检查对象、视图、基准和放行条件必须来自相应产品图纸/工艺，而不是一套通用固定公差。 | 不能把其中尺寸、公差或端子结构套用到其他连接器；示意图不是标定尺。 |
-| [NIST：测量过程特性](https://www.itl.nist.gov/div898/handbook/mpc/section1/mpc11.htm) | 原文可访问；测量过程需关注短期与长期变动。 | 验收区分同图计算、重复拍摄、重新上料及长期变化。 | 不是对 AMVision 的认证，不可用一次算法测试代替现场计量验收。 |
+| [NIST：测量过程特性](https://www.itl.nist.gov/div898/handbook/mpc/section1/mpc11.htm) | 原文可访问；测量过程需关注短期与长期变动。 | 验收区分同图计算、重复拍摄、重新上料及长期变化。 | 不是对 amvar 的认证，不可用一次算法测试代替现场计量验收。 |
 | [NIST：测量过程资料目录](https://www.itl.nist.gov/div898/handbook/mpc/mpc.htm) | 包括偏差、校准、Gauge R&R 与不确定度等不同主题。 | 后续按实际误差问题选择验证方法。 | 不要求把整套统计系统做成连接器包，也不自动推出某个统一合格阈值。 |
 
 ## 三种“通用”需要区分
 
-以下划分是 AMVision 的架构选择，不是对上述产品内部模块的推断。
+以下划分是 amvar 的架构选择，不是对上述产品内部模块的推断。
 
 | 层次 | 示例 | 设计判断 |
 | --- | --- | --- |

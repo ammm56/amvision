@@ -35,7 +35,7 @@
 
 ### 1. P1：连续请求失败会误清除删除待确认记录
 
-位置：[ProjectDeleteDialog.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDeleteDialog.vue:39)、[ProjectDialogs.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDialogs.vue:35)。
+位置：[ProjectDeleteDialog.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDeleteDialog.vue)、[ProjectDialogs.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDialogs.vue)。
 
 触发顺序：预检成功 → 删除响应丢失 → 查询最新结果失败 → 再次预检也失败。`load()` 捕获错误后没有清空旧 `preview`，外层仍因旧对象存在而发出 `unaccepted`，父组件因此删除本地待确认标识。此时服务端删除是否成功仍未知。问题是前端丢失恢复入口，不代表服务端回执被删除，也不能把它解释为删除未受理。
 
@@ -45,17 +45,17 @@
 
 ### 2. P2：删除恢复只保存一个操作，结果界面未完整对齐设计
 
-位置：[ProjectDialogs.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDialogs.vue:39)、[ProjectDeleteDialog.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDeleteDialog.vue:5)。
+位置：[ProjectDialogs.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDialogs.vue)、[ProjectDeleteDialog.vue](../../frontend/web-ui/src/modules/projects/components/ProjectDeleteDialog.vue)。
 
 待确认信息存放于一个账号级 localStorage 键。项目 A 尚待清理时删除项目 B，会覆盖 A；B 完成时也可能清除 A 的恢复入口。服务端记录仍在，页面没有按操作枚举恢复。
 
-视觉证据：[目标设计](../design/frontend/generated/项目/删除项目-清理待完成-亮色.png)、[实际截图](../design/frontend/verification/projects-20261104/delete-receipt-light.jpg)。结果正文没有项目名称/身份；`cleanup_pending` 只显示警告图标，没有单独表达“项目已移除”的成功状态；查询按钮是正文中的次按钮，未对齐设计的底部品牌色主动作。
+视觉证据：目标设计（`../design/frontend/generated/项目/删除项目-清理待完成-亮色.png`）、实际截图（`../design/frontend/verification/projects-20261104/delete-receipt-light.jpg`）。结果正文没有项目名称/身份；`cleanup_pending` 只显示警告图标，没有单独表达“项目已移除”的成功状态；查询按钮是正文中的次按钮，未对齐设计的底部品牌色主动作。
 
 修复要求：按项目与操作保存多个未完成结果；明确区分项目移除和文件清理两层状态，保留项目身份；检查结果只查询，不重发删除。
 
 ### 3. P2：草稿保护没有覆盖离开路由和刷新
 
-位置：[ProjectMetadataDrawer.vue](../../frontend/web-ui/src/modules/projects/components/ProjectMetadataDrawer.vue:49)。
+位置：[ProjectMetadataDrawer.vue](../../frontend/web-ui/src/modules/projects/components/ProjectMetadataDrawer.vue)。
 
 已有保护只在抽屉关闭、取消和 Esc 路径中执行；项目页面及公共路由守卫没有对应的离页保护，也没有该表单的 beforeunload 或恢复草稿。浏览器返回、刷新会直接卸载表单。创建请求身份也仅存在组件内，不能把同一次打开内的重试保护外推为刷新后仍可核对。
 
@@ -63,7 +63,7 @@
 
 ### 4. P2：概览与最近更新尚未按完整规格实现
 
-位置：[ProjectOverviewPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue:66)、[project_summary_repository.py](../../backend/service/infrastructure/persistence/project_summary_repository.py:95)。
+位置：[ProjectOverviewPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue)、[project_summary_repository.py](../../backend/service/infrastructure/persistence/project_summary_repository.py)。
 
 - “展开最近更新”只将查询条数从 6 增加至 20，仍是原来的半宽面板。缺少设计中的全宽列表、分页、搜索、类型筛选和返回概览恢复位置。
 - 最近更新来源为任务、Runtime 和部署，未覆盖数据集版本、模型版本、应用发布等实际资源更新。当前接口限制为最多 20 项，没有下一页契约。真实运行状态更新也会挤占资源更新位置。
@@ -74,7 +74,7 @@
 
 ### 5. P2：请求失败与空数据混用，返回状态恢复不完整
 
-位置：[ProjectListPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue:46)、[ProjectOverviewPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue:73)。
+位置：[ProjectListPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectListPage.vue)、[ProjectOverviewPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue)。
 
 列表读取失败会清空已有项目，同时出现无项目/无匹配提示。概览活动读取失败会清空旧活动，下面显示“暂无记录”；元数据刷新失败则清空整个概览。虽然显示错误提示，仍没有按设计保留最后成功数据及过期时间。首次加载活动时也可能短暂呈现空数据。
 
@@ -84,7 +84,7 @@
 
 ### 6. P2：资源级权限设计未完整落地
 
-位置：[项目 overview 路由](../../backend/service/api/rest/v1/routes/projects/router.py:296)、[ProjectOverviewPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue:63)。
+位置：[项目 overview 路由](../../backend/service/api/rest/v1/routes/projects/router.py)、[ProjectOverviewPage.vue](../../frontend/web-ui/src/modules/projects/pages/ProjectOverviewPage.vue)。
 
 概览接口要求同时具有 `workflows:read` 和 `models:read`，但聚合结果没有按数据集、任务等类别分别裁剪；前端四类指标固定展示，继续工作仅检查部分写 scope，没有统一检查现有 `allowed_pages`。这与设计中“无权模块不暴露名称/计数，也不导致整个项目消失”不一致。管理员真实联调不能证明受限账号的行为正确。
 
@@ -92,7 +92,7 @@
 
 ### 7. P2：SDK 长列表只有滚动容器，没有有界加载
 
-位置：[ProjectSdkDialog.vue](../../frontend/web-ui/src/modules/projects/components/ProjectSdkDialog.vue:76)、[配置包资源读取](../../backend/service/application/sdk_config_packages/sdk_config_package_service.py:229)。
+位置：[ProjectSdkDialog.vue](../../frontend/web-ui/src/modules/projects/components/ProjectSdkDialog.vue)、[配置包资源读取](../../backend/service/application/sdk_config_packages/sdk_config_package_service.py)。
 
 前端一次取得全部资源并渲染；后端 Runtime/Trigger 全量枚举，部署只读取前 10,000 项，没有继续分页或超限反馈。这与默认“全部资源”及大清单有界加载要求不一致。超过边界时可能遗漏部署；37 项资源的真实测试不能证明大清单完整性。
 

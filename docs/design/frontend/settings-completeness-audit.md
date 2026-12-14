@@ -4,7 +4,7 @@
 
 ## 实际界面依据
 
-开发环境只读查看后取消弹窗，没有提交账号或服务修改：[运行状态](references/设置/完整性核对/01-运行状态.jpg)、[创建用户](references/设置/完整性核对/02-创建用户.jpg)、[编辑权限](references/设置/完整性核对/03-编辑权限.jpg)、[Token表单](references/设置/完整性核对/04-Token创建表单.jpg)。九页截图和源码定位见[基线](settings-current-baseline.md)。
+开发环境只读查看后取消弹窗，没有提交账号或服务修改：运行状态（`references/设置/完整性核对/01-运行状态.jpg`）、创建用户（`references/设置/完整性核对/02-创建用户.jpg`）、编辑权限（`references/设置/完整性核对/03-编辑权限.jpg`）、Token表单（`references/设置/完整性核对/04-Token创建表单.jpg`）。九页截图和源码定位见[基线](settings-current-baseline.md)。
 
 ## 整改结果
 

@@ -1,6 +1,6 @@
 # 运行时与发行包
 
-AMVision 开发态使用 conda，生产态使用发行目录同级 bundled Python。发行包由源目录统一组装，不把 `release/<profile-id>/app/` 当作手工维护源码。
+amvar 开发态使用 conda，生产态使用发行目录同级 bundled Python。发行包由源目录统一组装，不把 `release/<profile-id>/app/` 当作手工维护源码。
 
 ## 两种运行时
 

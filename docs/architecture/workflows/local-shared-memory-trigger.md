@@ -4,7 +4,7 @@
 
 `local-shared-memory` 是同机 64-bit SDK 调用稳定 Workflow Runtime 的同步入口。图片 bytes 使用唯一 LocalBuffer 主 arena；请求、JSON/文本结果和图片引用使用独立的 Workflow Trigger LocalMessage Mailbox。两者不共享 allocator、owner、epoch 或容量。
 
-Trigger 主体、结果 attachments、SDK、输入所有权交接、deadline/ACK、故障回收和通用 Mailbox 迁移均已实现。源码故障与本机压力门禁不替代真实目标发行环境 24 小时混合 soak；当前验收状态见[本机结构化消息通道验收](../../development/local-message-channel-implementation.md)。
+Trigger 主体、结果 attachments、SDK、输入所有权交接、deadline/ACK、故障回收和通用 Mailbox 迁移均已实现。源码故障与本机压力门禁不替代真实目标发行环境 30 分钟混合运行；当前验收状态见[本机结构化消息通道验收](../../development/local-message-channel-implementation.md)。
 
 ## 配置与通道
 

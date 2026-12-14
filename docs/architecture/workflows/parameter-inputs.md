@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-节点参数输入框已支持可由其他节点输出或 App Entry 输入赋值的正式 Workflow 数据链路。实现参考 ComfyUI 的“输入框与输入端口共存”交互，但继续使用 AMVision 自己的 `NodeDefinition`、版本化 payload、DAG 校验和 Workflow Runtime，不依赖 `projectsrc/` 运行时代码。
+节点参数输入框已支持可由其他节点输出或 App Entry 输入赋值的正式 Workflow 数据链路。实现参考 ComfyUI 的“输入框与输入端口共存”交互，但继续使用 amvar 自己的 `NodeDefinition`、版本化 payload、DAG 校验和 Workflow Runtime，不依赖 `projectsrc/` 运行时代码。
 
 ## 不可变边界
 

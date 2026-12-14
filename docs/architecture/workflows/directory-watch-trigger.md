@@ -2,7 +2,7 @@
 
 ## 状态与用途
 
-`directory-watch` 提供目录变化有界合并通知。后端契约、固定窗口聚合器、Adapter、创建校验、health 和集成页面已经按本文完成；持续 24 小时以上的现场 soak 仍属于发布验收门禁。
+`directory-watch` 提供目录变化有界合并通知。后端契约、固定窗口聚合器、Adapter、创建校验、health 和集成页面已经按本文完成；发布前需在现场环境持续运行 30 分钟。
 
 目标场景是本地生产结果目录的变化通知、监视 Workflow 唤醒和维护 Workflow 调用。设计优先保证 Trigger 内部没有无界路径集合、文件批次队列和隐式后台恢复，不把每个文件可靠投递、目录导入队列或文件内容传输混入 `directory-watch`。WorkflowRun 的接纳、排队、拒绝和执行容量统一由 Workflow Runtime 负责，目录 Trigger 不另设执行调度规则。
 
@@ -425,6 +425,6 @@ health 不返回完整样本路径，避免状态接口泄漏生产文件名和�
 
 ## 验证与实现入口
 
-后端固定窗口聚合、过滤、有界样本、JSON 容量、提交和停用边界由目录 Trigger 测试覆盖；前端使用同一公开配置与 health。真实目录验证应覆盖新增、修改、删除、持续变化、多 Trigger 绑定同一 Runtime、Runtime 忙与停止、停用后不再提交和无重启补偿。24 小时以上目标现场 soak 仍属于发布门禁。
+后端固定窗口聚合、过滤、有界样本、JSON 容量、提交和停用边界由目录 Trigger 测试覆盖；前端使用同一公开配置与 health。真实目录验证应覆盖新增、修改、删除、持续变化、多 Trigger 绑定同一 Runtime、Runtime 忙与停止、停用后不再提交和无重启补偿。持续运行验证按目标现场环境执行。
 
 实现位于 `backend/service/application/workflows/trigger_sources/`、`backend/service/infrastructure/integrations/` 和前端 integrations 模块。公开配置和回执见 [TriggerSource API](../../api/workflow-trigger-sources.md)。

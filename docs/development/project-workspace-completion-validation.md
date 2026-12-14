@@ -53,7 +53,7 @@ node frontend/web-ui/node_modules/vitest/vitest.mjs run --no-file-parallelism --
 - 隔离项目 `project-4b9a0b6ecf6e42b99555882f29e46b27`：创建 201，同请求重试返回同一项目，修改 200，旧 revision 修改 409，删除 202，回执 cleanup_pending → deleted，之后查询项目 404。
 - 单次读取样本：项目元数据 542.2 ms、20 条概览 145.4 ms、SDK 资源页 145.1 ms。不是平均耗时、P95 或性能上限。
 
-结构化证据：[真实 API](../design/frontend/verification/projects-completion-20261104/live-api.json)、[隔离项目生命周期](../design/frontend/verification/projects-completion-20261104/live-project-lifecycle.json)。
+结构化证据：真实 API（`../design/frontend/verification/projects-completion-20261104/live-api.json`）、隔离项目生命周期（`../design/frontend/verification/projects-completion-20261104/live-project-lifecycle.json`）。
 
 ## 浏览器与设计核对
 
@@ -61,11 +61,11 @@ node frontend/web-ui/node_modules/vitest/vitest.mjs run --no-file-parallelism --
 
 | 核对 | 本次证据 |
 | --- | --- |
-| 同数据亮暗概览 | [亮色](../design/frontend/verification/projects-completion-20261104/overview-light.jpg)、[暗色](../design/frontend/verification/projects-completion-20261104/overview-dark.jpg)，1672×941 |
-| 信息与资源版本抽屉 | [项目信息](../design/frontend/verification/projects-completion-20261104/information-light.jpg)、[数据集版本](../design/frontend/verification/projects-completion-20261104/dataset-version-light.jpg)，样本 1174、类别 3 与响应一致 |
-| 草稿保护 | [放弃修改确认](../design/frontend/verification/projects-completion-20261104/draft-protection-light.jpg)；真实返回/Esc 后取消，输入未丢失 |
-| SDK 短屏和范围 | [1366×768](../design/frontend/verification/projects-completion-20261104/sdk-short-dark.jpg)、[范围](../design/frontend/verification/projects-completion-20261104/sdk-range-short-dark.jpg)、[911×512](../design/frontend/verification/projects-completion-20261104/sdk-compact-dark.jpg)，正文滚动、底部动作可达 |
-| 公共模态回归 | [现有数据集管理](../design/frontend/verification/projects-completion-20261104/shared-dataset-dialog.jpg)，Tab/Esc 和关闭后焦点归还，未删除数据 |
+| 同数据亮暗概览 | 亮色（`../design/frontend/verification/projects-completion-20261104/overview-light.jpg`）、暗色（`../design/frontend/verification/projects-completion-20261104/overview-dark.jpg`），1672×941 |
+| 信息与资源版本抽屉 | 项目信息（`../design/frontend/verification/projects-completion-20261104/information-light.jpg`）、数据集版本（`../design/frontend/verification/projects-completion-20261104/dataset-version-light.jpg`），样本 1174、类别 3 与响应一致 |
+| 草稿保护 | 放弃修改确认（`../design/frontend/verification/projects-completion-20261104/draft-protection-light.jpg`）；真实返回/Esc 后取消，输入未丢失 |
+| SDK 短屏和范围 | 1366×768（`../design/frontend/verification/projects-completion-20261104/sdk-short-dark.jpg`）、范围（`../design/frontend/verification/projects-completion-20261104/sdk-range-short-dark.jpg`）、911×512（`../design/frontend/verification/projects-completion-20261104/sdk-compact-dark.jpg`），正文滚动、底部动作可达 |
+| 公共模态回归 | 现有数据集管理（`../design/frontend/verification/projects-completion-20261104/shared-dataset-dialog.jpg`），Tab/Esc 和关闭后焦点归还，未删除数据 |
 
 真实 SDK 页面执行了下载；搜索无匹配再清除保留 37 项选择，取消范围草稿恢复原选择。下载工具回传曾长时间阻塞，不能将工具等待当成服务端下载耗时。已移除 viewport 切换过程截图和修复前重复错误截图。
 

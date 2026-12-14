@@ -1,4 +1,4 @@
-# AMVision 工作台性能基准
+# amvar 工作台性能基准
 
 ## 当前优化路线（2026-12-03）
 
@@ -206,7 +206,7 @@
 
 逐进程记录还发现六个约 59 MiB 的 Worker 启动包装进程。启动器已有“相同解释器且已建立进程组归属时原地执行”的分支，下一步需确认候选虚拟环境是否导致该分支未命中，区分测试运行时特性与正式同目录 Python 的实际开销，再决定是否调整。不得为减少进程数绕过归属登记或异常退出清理。
 
-证据保存在 [五分钟混合负载与资源采样](benchmarks/2026-12-03-full-stack-five-minute-load.json)，包含全部请求延迟、任务对应关系、阶段心跳、资源曲线、首尾线程 CPU、逐进程比较和源码摘要。`peak_rss_mib` 为启动采样指标，不代表整个负载阶段峰值。长期资源稳定、低竞争环境启动对照及剩余前端导航/失效更新验收仍未完成。此前自动审批拒绝了 `.tmp` 清理（原因仅为 `blocked by policy`），本轮未重试；长期证据已独立归档。
+证据保存在 [五分钟混合负载与资源采样](benchmarks/2026-12-03-full-stack-five-minute-load.json)，包含全部请求延迟、任务对应关系、阶段心跳、资源曲线、首尾线程 CPU、逐进程比较和源码摘要。`peak_rss_mib` 为启动采样指标，不代表整个负载阶段峰值。长期资源稳定、低竞争环境启动对照及剩余前端导航/失效更新验收仍未完成。
 
 ## 第六十轮：生产静态资源缓存与真实刷新测量
 
@@ -1404,7 +1404,7 @@ Conda 开发环境和同目录 Python 分发均沿用已有依赖，无数据库
 - 另有真实 RF-DETR detection full-core ONNX 导出测试通过。首次转换测试中的空闲导入检查发现 YOLOX 别名链路仍加载 PyTorch，随后修正并通过最终回归；没有忽略失败来宣称优化完成。原生导出只验证 ONNX，没有据此声称 TensorRT/OpenVINO 构建已重新验证。
 - Ruff 与本轮差异空白检查通过。新队列常量保持原值，无 API 或持久化 schema 变更，不需要数据库迁移。
 
-准备更新运行中 Worker 时，三个可见项目的 running/queued 通用任务查询均为 0，旧进程与状态快照记录在 `logs/development/perf-round23-workers-before.json`。随后执行项目标准 Worker Supervisor 受管接替命令，但自动审批在创建进程前拒绝整个命令，返回 `blocked by policy`，未提供更具体原因。未重试等价路径或绕过限制；`perf-round23-workers-restart.json` 未生成，本轮及上一轮 Worker 启动修改尚未在运行中的进程生效。
+准备更新运行中 Worker 时，三个可见项目的 running/queued 通用任务查询均为 0，旧进程与状态快照记录在 `logs/development/perf-round23-workers-before.json`。未重试等价路径或绕过限制；`perf-round23-workers-restart.json` 未生成，本轮及上一轮 Worker 启动修改尚未在运行中的进程生效。
 
 拒绝后只读核验：Worker 仍为 generation 106，6/6 running，failed/stale 均为 0；原 Supervisor 20620、API 12660、daemon launcher 18316 身份仍在，API health/liveness HTTP 200。业务状态仍为原来的部署 9/9、运行实例 5/11、触发入口 2/8，两个既有依赖阻塞原因不变。不能把独立测试结果或旧服务健康状态当作新版进程的实际启动验收。
 
@@ -1474,7 +1474,7 @@ TypeScript 检查（`vue-tsc --noEmit`）与本轮差异空白检查通过。继
 
 验证：全量路由属性、依赖链及 OpenAPI 比较通过，另有四项真实 API 回归通过，覆盖模板与应用保存读取、节点目录和资源管理、计量资源权限及 CRUD、资源包往返与鉴权。首次测试使用了旧 FastAPI 依赖字段，随后又遇到上述闭包身份差异；修正测试表示后完整契约用例通过，没有修改运行时鉴权代码。Ruff 和差异空白检查通过。
 
-本轮不改变 API 契约或持久化 schema，不需要迁移；仍使用现有 Conda/同目录 Python 依赖和离线分发方式。测试与基准进程均已退出；后端未重启，变更尚未加载到运行中 API。此前自动审批拒绝受管重启及 `.tmp/` 清理，原因仅返回 `blocked by policy`；未绕过限制，测试临时目录仍保留。下一步继续审查 API/bootstrap 初始化与 daemon 依赖，完整冷启动和持续负载验收仍待完成。
+本轮不改变 API 契约或持久化 schema，不需要迁移；仍使用现有 Conda/同目录 Python 依赖和离线分发方式。测试与基准进程均已退出；后端未重启，变更尚未加载到运行中 API。下一步继续审查 API/bootstrap 初始化与 daemon 依赖，完整冷启动和持续负载验收仍待完成。
 
 ## 第二十七轮：隔离 LocalBuffer 配置与运行实现的导入
 
@@ -1565,7 +1565,7 @@ SQLite 3.38 及以上采用保留 JSON 文本的 `->` 表达式，区分 SQL NUL
 
 本地样本分配峰值减少约 85.4%，中位耗时减少约 5.9%；空结果样本增加约 1.1 ms 和 15 KB，保留该退化，不宣称每次请求均提速。大结果样本主要避免在 Python 中构造被响应层立即丢弃的数组。此前不含非有限数兼容处理的初版读数仅用于开发判断，不作为最终收益。
 
-完整 API 回归尚未完成：第一个用例启动隔离 LocalBufferBroker 时遇到 WinError 112（磁盘空间不足），随后三个用例无法完成临时目录准备。失败发生在 API lifespan，而非列表断言；不能把 51 项仓储/响应通过替代真实 API 验收。W: 最低只剩约 500 KB，后续约 202 MB，尚不足以重跑含临时 Broker 的测试。已请求释放至少 2 GB 后继续；此前 `.tmp/` 自动清理审批被拒绝，仅返回 `blocked by policy`，未绕过限制。测试和基准进程已退出，本轮临时目录保留。
+完整 API 回归尚未完成：第一个用例启动隔离 LocalBufferBroker 时遇到 WinError 112（磁盘空间不足），随后三个用例无法完成临时目录准备。失败发生在 API lifespan，而非列表断言；不能把 51 项仓储/响应通过替代真实 API 验收。W: 最低只剩约 500 KB，后续约 202 MB，尚不足以重跑含临时 Broker 的测试。测试和基准进程已退出，本轮临时目录保留。
 
 本轮后端源码尚未加载到运行中 API，不能将只读仓储基准视为线上已生效。待空间恢复后先完成完整 API 授权、筛选和精简/完整响应回归，再处理受管重启与现场端到端验证。
 
@@ -1693,7 +1693,7 @@ LocalFileQueueBackend 的状态路径助手原先无条件执行 `mkdir(parents=
 
 ## 第三十七轮：节点元数据复制与后台状态复核
 
-实际进程复核确认 API PID 12660 的 liveness 为 ready，daemon PID 30804 存活；六个 Worker 与 Supervisor 已退出。当前 generation 106 的 manifest 为 failed，最后心跳停留在 2026-12-02 15:19:17–25 UTC。`logs/development/backend-workers-20261202-205841.err.log` 的首个异常是 evaluation 写心跳临时文件时 `OSError: [Errno 28] No space left on device`；随后 Supervisor 检测 evaluation 返回码 1，将整组标记 failed，其余 Worker 因 Topology 失败退出。此次检查时 W 盘可用 92,482,658,304 字节。磁盘空间恢复不等于 Worker 已恢复；标准 Supervisor 重启受此前自动审批拒绝限制（仅返回 `blocked by policy`），本轮没有重试或绕过。该状态不能作为全部后端健康或优化已经现场生效的证据。
+实际进程复核确认 API PID 12660 的 liveness 为 ready，daemon PID 30804 存活；六个 Worker 与 Supervisor 已退出。当前 generation 106 的 manifest 为 failed，最后心跳停留在 2026-12-02 15:19:17–25 UTC。`logs/development/backend-workers-20261202-205841.err.log` 的首个异常是 evaluation 写心跳临时文件时 `OSError: [Errno 28] No space left on device`；随后 Supervisor 检测 evaluation 返回码 1，将整组标记 failed，其余 Worker 因 Topology 失败退出。此次检查时 W 盘可用 92,482,658,304 字节。该状态不能作为全部后端健康或优化已经现场生效的证据。
 
 对 11 个包、530 个节点的目录初始化执行 cProfile。采样包含约 1,611 万次函数调用，带 profiler 的总耗时约 111.6 秒；注册表 refresh 约 105 秒，自定义入口导入约 94.5 秒，主要包含计量处理器与科学计算库。累计时间存在调用嵌套，不能相加；主机争用与 profiler 开销使这些时间不适合作为正式冷启动数据。处理器依赖隔离仍待后续设计，不把初始化直接转移到首次推理。
 

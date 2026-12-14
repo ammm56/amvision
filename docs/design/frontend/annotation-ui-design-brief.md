@@ -4,28 +4,28 @@
 
 ## 视觉基准与使用方式
 
-目录、工作台和向导以当前运行的 AMVision 同类导航页面为视觉基准。样本编辑器沿用现行编辑器的独立卡片、窄图标工具栏和三栏布局。每张图在相同侧栏状态、主题和视口下与同类实页对照，并按标注源码核实业务字段、权限、状态和写入时机。[实页截图](references/annotation-live/)
+目录、工作台和向导以当前运行的 amvar 同类导航页面为视觉基准。样本编辑器沿用现行编辑器的独立卡片、窄图标工具栏和三栏布局。每张图在相同侧栏状态、主题和视口下与同类实页对照，并按标注源码核实业务字段、权限、状态和写入时机。实页截图（`references/annotation-live/`）
 
 | 将要设计的界面 | 当前已实现的页面与控件 | 具体核对 |
 | --- | --- | --- |
 | 作业目录、筛选、分页 | 运行中的数据集目录及部署实例；[数据集目录](../../../frontend/web-ui/src/modules/datasets/pages/DatasetCatalogPage.vue)、[部署实例](../../../frontend/web-ui/src/modules/deployments/pages/DeploymentOperationsPage.vue)、[分页](../../../frontend/web-ui/src/shared/ui/components/PaginationControls.vue) | 对照右上主操作、左搜索及右筛选、表头与数据行、名称与行操作的层级和页脚位置。作业目录只有一个视图时，页签栏不增加额外入口。空结果对应当前实现的[空状态](../../../frontend/web-ui/src/shared/ui/feedback/EmptyState.vue)。 |
 | 新建、导入、追加 | 运行中的数据集导入页与部署创建向导；[数据集导入](../../../frontend/web-ui/src/modules/datasets/pages/DatasetTransferPage.vue)、[新建部署](../../../frontend/web-ui/src/modules/deployments/components/DeploymentCreateWizard.vue) | 逐步对照返回和标题、编号步骤、完成勾选、文件选择区、错误和页脚的主次动作。各标注来源的字段和步数见下表。 |
 | 作业工作台与样本选择 | 运行中的数据集版本页；[版本页](../../../frontend/web-ui/src/modules/datasets/pages/DatasetVersionPage.vue)、[样本缩略图](../../../frontend/web-ui/src/modules/datasets/components/DatasetSampleImage.vue) | 对齐视图切换、缩略图尺寸、文件名和选择状态，以及当前工具行的控件密度。批量操作跟随样本选择范围。 |
-| 手动编辑、交互式标注 | 当前 Vue 编辑器的[手动亮色](references/annotation-live/annotation-editor-manual-fixture-1440-light.jpg)、[手动暗色](references/annotation-live/annotation-editor-manual-fixture-1440-dark.jpg)、[交互亮色](references/annotation-live/annotation-editor-assist-fixture-1440-light.jpg)、[交互暗色](references/annotation-live/annotation-editor-assist-fixture-1440-dark.jpg) | 按实页复核队列与面板宽度、灰色底间距、44 px 窄工具栏、画布缩放、底栏和右侧页签。对照图通过实际 Vue 路由加载隔离的案例数据。 |
+| 手动编辑、交互式标注 | 当前 Vue 编辑器的手动亮色（`references/annotation-live/annotation-editor-manual-fixture-1440-light.jpg`）、手动暗色（`references/annotation-live/annotation-editor-manual-fixture-1440-dark.jpg`）、交互亮色（`references/annotation-live/annotation-editor-assist-fixture-1440-light.jpg`）、交互暗色（`references/annotation-live/annotation-editor-assist-fixture-1440-dark.jpg`） | 按实页复核队列与面板宽度、灰色底间距、44 px 窄工具栏、画布缩放、底栏和右侧页签。对照图通过实际 Vue 路由加载隔离的案例数据。 |
 | 自动标注与执行反馈 | 运行中的推理任务页、批量推理配置与工作流应用实例；[批量任务配置](../../../frontend/web-ui/src/modules/inference/components/BatchInferenceCreateView.vue)、[推理任务页](../../../frontend/web-ui/src/modules/inference/pages/InferenceWorkspacePage.vue)、[运行实例详情](../../../frontend/web-ui/src/workflows/workflow-editor/components/WorkflowRuntimeDetailsDrawer.vue) | 核实来源、参数、任务计数、执行进度、错误及重试的样式。应用实例的运行状态和标注任务进度分别呈现。 |
 
 **作业目录首屏。** 左上留空，右上放新建作业。下一行独立放搜索、全部类型、全部状态、刷新，搜索靠左，两个筛选与刷新靠右。每个作业占一行，名称直接进入工作台，名称左侧无展开箭头，点击行不展开。进度列只显示一条进度和已标注数 / 总数，行末按当前状态提供开始标注、工作台和更多操作。准备失败是普通行状态；需要查看更细的样本信息时进入工作台。表格与分页中间露出页面底色，实现时复用 `.paged-list` 的 `--am-pagination-gap`，当前为 10 CSS px。普通列表、筛选空态及弹窗后的底层目录均沿用同一套对齐线。[分页布局](../../../frontend/web-ui/src/shared/styles/workbench.css)
 
 | 本次实页截图 | 可直接对照的细节 |
 | --- | --- |
-| 部署列表 · 展开导航 [亮色](references/annotation-live/deployments-expanded-compact-light.jpg) / [暗色](references/annotation-live/deployments-expanded-dark.jpg)（1024×768），另有[宽屏亮色](references/annotation-live/deployments-expanded-light.jpg)（1377×1155） | 同视口核对页面底色、展开导航、独立筛选行、行末操作、表格与分页的间隔 |
-| 部署列表 · 折叠导航 [亮色](references/annotation-live/deployments-collapsed-light.jpg)（1377×1155） / [暗色](references/annotation-live/deployments-collapsed-dark.jpg)（1024×768），[模型列表 · 亮色](references/annotation-live/models-collapsed-light.jpg)（1377×1155） | 折叠后的导航宽度、可用列宽与紧凑视口内的表格滚动 |
-| 数据集导入 [亮色](references/annotation-live/dataset-import-light.jpg)（1377×1155） / [暗色](references/annotation-live/dataset-import-dark.jpg)（1024×768） | 返回、步骤条、上传区、页脚主次按钮 |
-| 数据集版本目录 [亮色](references/annotation-live/dataset-versions-light.jpg) / [暗色](references/annotation-live/dataset-versions-dark.jpg)（均为 1024×768） | 选择来源版本时显示数据集名称、版本号、任务类型及样本数。固定来源入口沿用同一套字段。 |
-| 任务列表 [亮色](references/annotation-live/task-list-progress-light.jpg) / [暗色](references/annotation-live/task-list-progress-dark.jpg)（均为 1024×768） | 视频抽帧沿用任务进度条的粗细、百分比位置和状态颜色。 |
-| 数据集样本网格 [亮色](references/annotation-live/dataset-samples-light.jpg) / [暗色](references/annotation-live/dataset-samples-dark.jpg)，样本与对象 [亮色](references/annotation-live/dataset-viewer-light.jpg) / [暗色](references/annotation-live/dataset-viewer-dark.jpg)（均为 1024×768） | 同一版本的六张缩略图，以及 demo_sample_01.png 的对象列表、选中态和原图像素坐标 |
-| 推理工作台 [亮色](references/annotation-live/inference-workbench-light.jpg) / [暗色](references/annotation-live/inference-workbench-dark.jpg)，推理任务 [亮色](references/annotation-live/inference-tasks-light.jpg) / [暗色](references/annotation-live/inference-tasks-dark.jpg)，批量配置 [亮色](references/annotation-live/inference-batch-light.jpg) / [暗色](references/annotation-live/inference-batch-dark.jpg)（均为 1024×768） | 同一工作台的亮暗表面、查看器工具、任务进度、样本范围、参数和输入清单 |
-| [应用目录 · 亮色](references/annotation-live/apps-catalog-light.jpg)、[串联应用运行实例 · 亮色](references/annotation-live/pipeline-runtime-light.jpg)（均为 1024×768） | 核对 SAM3、LocateAnything 和串联应用的名称、发布版本、实例选择与运行状态 |
+| 部署列表 · 展开导航 亮色（`references/annotation-live/deployments-expanded-compact-light.jpg`） / 暗色（`references/annotation-live/deployments-expanded-dark.jpg`）（1024×768），另有宽屏亮色（`references/annotation-live/deployments-expanded-light.jpg`）（1377×1155） | 同视口核对页面底色、展开导航、独立筛选行、行末操作、表格与分页的间隔 |
+| 部署列表 · 折叠导航 亮色（`references/annotation-live/deployments-collapsed-light.jpg`）（1377×1155） / 暗色（`references/annotation-live/deployments-collapsed-dark.jpg`）（1024×768），模型列表 · 亮色（`references/annotation-live/models-collapsed-light.jpg`）（1377×1155） | 折叠后的导航宽度、可用列宽与紧凑视口内的表格滚动 |
+| 数据集导入 亮色（`references/annotation-live/dataset-import-light.jpg`）（1377×1155） / 暗色（`references/annotation-live/dataset-import-dark.jpg`）（1024×768） | 返回、步骤条、上传区、页脚主次按钮 |
+| 数据集版本目录 亮色（`references/annotation-live/dataset-versions-light.jpg`） / 暗色（`references/annotation-live/dataset-versions-dark.jpg`）（均为 1024×768） | 选择来源版本时显示数据集名称、版本号、任务类型及样本数。固定来源入口沿用同一套字段。 |
+| 任务列表 亮色（`references/annotation-live/task-list-progress-light.jpg`） / 暗色（`references/annotation-live/task-list-progress-dark.jpg`）（均为 1024×768） | 视频抽帧沿用任务进度条的粗细、百分比位置和状态颜色。 |
+| 数据集样本网格 亮色（`references/annotation-live/dataset-samples-light.jpg`） / 暗色（`references/annotation-live/dataset-samples-dark.jpg`），样本与对象 亮色（`references/annotation-live/dataset-viewer-light.jpg`） / 暗色（`references/annotation-live/dataset-viewer-dark.jpg`）（均为 1024×768） | 同一版本的六张缩略图，以及 demo_sample_01.png 的对象列表、选中态和原图像素坐标 |
+| 推理工作台 亮色（`references/annotation-live/inference-workbench-light.jpg`） / 暗色（`references/annotation-live/inference-workbench-dark.jpg`），推理任务 亮色（`references/annotation-live/inference-tasks-light.jpg`） / 暗色（`references/annotation-live/inference-tasks-dark.jpg`），批量配置 亮色（`references/annotation-live/inference-batch-light.jpg`） / 暗色（`references/annotation-live/inference-batch-dark.jpg`）（均为 1024×768） | 同一工作台的亮暗表面、查看器工具、任务进度、样本范围、参数和输入清单 |
+| 应用目录 · 亮色（`references/annotation-live/apps-catalog-light.jpg`）、串联应用运行实例 · 亮色（`references/annotation-live/pipeline-runtime-light.jpg`）（均为 1024×768） | 核对 SAM3、LocateAnything 和串联应用的名称、发布版本、实例选择与运行状态 |
 
 **外壳、主题与密度。** 展开侧栏宽 220 CSS px，折叠宽 64 CSS px。普通页面的最终外边距由响应式样式决定，1440 像素视口下实测 28.8 CSS px。1440 × 900 的亮、暗样稿使用同一视口、100% 缩放和 DPR 1。导航字号 14 px、图标 18 px、行高 38 px，两行间距 4 px。品牌和导航图标取自工作站现有组件。亮色页面底色为 #F6F7F9，暗色页面底色为 #101010，品牌色为 #00D992。[导航组件](../../../frontend/web-ui/src/shells/workbench/components/AppSidebar.vue) · [外壳](../../../frontend/web-ui/src/shared/styles/index.css) · [响应式内容区](../../../frontend/web-ui/src/shared/styles/content.css) · [主题变量](../../../frontend/web-ui/src/shared/styles/tokens)
 
@@ -86,7 +86,7 @@
 
 追加表单采用现有 520 px 宽的紧凑抽屉，标题 18 px，正文、标题和页脚的左右内边距为 28 px。固定页脚承载当前步骤的动作，正文可独立滚动。工作台沿用数据集样本页的宽屏四列网格、16 px 列间距和等比完整预览。分页与样本区之间留出 10 px 页面底色。若检索本次追加的图片，工作台页签显示全作业数量，分页显示命中数量。[紧凑抽屉](../../../frontend/web-ui/src/shared/ui/components/SideDrawer.vue) · [数据集样本页](../../../frontend/web-ui/src/modules/datasets/pages/DatasetVersionPage.vue) · [分页控件](../../../frontend/web-ui/src/shared/ui/components/PaginationControls.vue)
 
-第 05 组对照图由当前 Vue 页面加载隔离测试项目后截取，均为 1440 × 900、DPR 1。数据集详情抽屉左边缘位于 x = 920。样本网格实测四列，每张预览高 164 px。导入页用于核对步骤和按钮，任务页用于核对进度状态。[样本亮色](references/annotation-live/dataset-samples-fixture-1440-light.jpg) / [暗色](references/annotation-live/dataset-samples-fixture-1440-dark.jpg) · [抽屉亮色](references/annotation-live/dataset-viewer-fixture-1440-light.jpg) / [暗色](references/annotation-live/dataset-viewer-fixture-1440-dark.jpg) · [导入亮色](references/annotation-live/dataset-import-fixture-1440-light.jpg) / [暗色](references/annotation-live/dataset-import-fixture-1440-dark.jpg) · [任务亮色](references/annotation-live/task-list-fixture-1440-light.jpg) / [暗色](references/annotation-live/task-list-fixture-1440-dark.jpg)
+第 05 组对照图由当前 Vue 页面加载隔离测试项目后截取，均为 1440 × 900、DPR 1。数据集详情抽屉左边缘位于 x = 920。样本网格实测四列，每张预览高 164 px。导入页用于核对步骤和按钮，任务页用于核对进度状态。样本亮色（`references/annotation-live/dataset-samples-fixture-1440-light.jpg`） / 暗色（`references/annotation-live/dataset-samples-fixture-1440-dark.jpg`） · 抽屉亮色（`references/annotation-live/dataset-viewer-fixture-1440-light.jpg`） / 暗色（`references/annotation-live/dataset-viewer-fixture-1440-dark.jpg`） · 导入亮色（`references/annotation-live/dataset-import-fixture-1440-light.jpg`） / 暗色（`references/annotation-live/dataset-import-fixture-1440-dark.jpg`） · 任务亮色（`references/annotation-live/task-list-fixture-1440-light.jpg`） / 暗色（`references/annotation-live/task-list-fixture-1440-dark.jpg`）
 
 | 场景 | 确认前 | 提交后、任务成功前 | 追加成功后 |
 | --- | --- | --- | --- |
@@ -213,7 +213,7 @@
 
 ### 自动标注工作台重设计
 
-第 18–22 组覆盖来源、配置、试跑和执行，第 23 组覆盖写入后的微调、重开与并发跳过，共 30 个亮暗成对场景。自动模式左栏满高，右上角两个独立图标切换已部署模型和本地工作流应用。中心的大图显示当前样本的结果，底部独立的横向缩略图栏用于切图；右栏显示当前样本的对象和属性。抽样上限为五张，从第 06 组带入两张时只出现两张预览结果。[自动标注设计总览](generated/标注/自动标注设计总览.html) · [场景索引与写入规则](annotation-auto-ui-plan.md)
+第 18–22 组覆盖来源、配置、试跑和执行，第 23 组覆盖写入后的微调、重开与并发跳过，共 30 个亮暗成对场景。自动模式左栏满高，右上角两个独立图标切换已部署模型和本地工作流应用。中心的大图显示当前样本的结果，底部独立的横向缩略图栏用于切图；右栏显示当前样本的对象和属性。抽样上限为五张，从第 06 组带入两张时只出现两张预览结果。`generated/标注/自动标注设计总览.html` · [场景索引与写入规则](annotation-auto-ui-plan.md)
 
 ## 完整出图队列
 
@@ -241,7 +241,7 @@
 
 ## 原稿处置及逐图验收
 
-历次生成图和提示词归档，用于追溯已发现的问题。本轮生成和验收统一以实页截图与当前源码为依据。[历史设计总览](generated/标注/历史设计总览.html)和[既有逐图审查](annotation-ui-audit-2026-12-02.md)记录了早期范围，部分内容已过时。本次另比对了「逐图核定」21 张、「工作站重设计」8 张、「场景修订」1 张；这些目录名不表示验收结果。
+验收以实页操作和当前源码为依据。工作台、编辑器和发布入口见[标注工作台](annotation-pages-design.md)。
 
 | 图稿中的具体问题 | 下次生成时的检查依据 |
 | --- | --- |
@@ -252,7 +252,7 @@
 
 **共用示例数据。** 用工业紧固件贯穿主要操作。螺栓用蓝色，螺母用橙色。同一张螺母照片用于文本定位和实例分割，分别用对应任务的作业演示。实例轮廓需保留可见的内孔。姿态选用有明确地标及连接顺序的工件，异常选用能看清缺陷的近景，传播使用连续素材。目录样例中，紧固件检测共 120 张，已标 54、未标 60、跳过 6，完成度 45%。4 张无目标已计入 54 张已标样本。螺母轮廓为 60/60，外观分类在准备中为 0/0。改变样本状态时联动更新数值。图中数值属于设计示例。
 
-关键点示例使用项目的[双排 16 针连接器原图](../../../data/development/connector-inspection/synthetic-v1/images/dual08_top__reference.png)与[投影坐标](../../../data/development/connector-inspection/synthetic-v1/truth/dual08_top__reference.json)。原图 1280 × 800，左上角为原点。上排两端针心约为 (340, 357)、(939, 357)，下排两端约为 (340, 442)、(939, 442)。检查器所选点、画布高亮点和左侧缩略图必须对应。两种界面主题都使用这张原图。
+关键点示例使用项目的双排 16 针连接器原图（`../../../data/development/connector-inspection/synthetic-v1/images/dual08_top__reference.png`）与投影坐标（`../../../data/development/connector-inspection/synthetic-v1/truth/dual08_top__reference.json`）。原图 1280 × 800，左上角为原点。上排两端针心约为 (340, 357)、(939, 357)，下排两端约为 (340, 442)、(939, 442)。检查器所选点、画布高亮点和左侧缩略图必须对应。两种界面主题都使用这张原图。
 
 **一张图的通过条件**
 

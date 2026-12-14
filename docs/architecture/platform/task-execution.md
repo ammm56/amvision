@@ -172,4 +172,4 @@ queue-resume-{uuid5(namespace, "task:{task_id}:attempt:{attempt_no}").hex}
 
 `tests/test_task_attempt_claiming_queue.py`、`tests/test_training_control_probe_and_checkpoint_snapshot.py`、`tests/test_conversion_deadline_policy.py`、`tests/test_conversion_publication_recovery.py`、`tests/test_conversion_publication_reconciler.py` 和 `tests/test_process_tree_supervisor.py` 覆盖领取、恢复、checkpoint、发布和进程边界。完整模型链使用 `tests/integration/model_task_e2e_matrix.py`。
 
-源码真实业务验收与发行基础设施验收分别执行。发行包不复制开发数据库；需要真实模型、Deployment、Workflow 和 Trigger 的目标现场持续验收，应先登记这些资源并完成 warmup。LocalMessage 24 小时混合 soak 的待验收状态继续以[本机结构化消息通道验收](../../development/local-message-channel-implementation.md)为准，不能由本专题已有验收替代。
+源码真实业务验收与发行基础设施验收分别执行。发行包不复制开发数据库；需要真实模型、Deployment、Workflow 和 Trigger 的目标现场持续验收，应先登记这些资源并完成 warmup。LocalMessage 30 分钟混合运行的待验收状态继续以[本机结构化消息通道验收](../../development/local-message-channel-implementation.md)为准，不能由本专题已有验收替代。

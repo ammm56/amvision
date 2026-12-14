@@ -39,4 +39,4 @@ ZeroMQ与共享内存配置默认展示常用接入参数；映射、返回结�
 
 参见[完整性复核](integration-completeness-audit.md)、[抽屉规则](integration-drawer-content-rules.md)、[中文提示词](prompts/集成.md)。
 
-当前总量46组92张PNG、92份中文完整规格。正式目录含设计总览和生成清单共94个文件、无子目录。见[设计总览](generated/集成/设计总览.html)及[逐图核对](integration-design-review.md)。
+当前总量46组92张PNG、92份中文完整规格。正式目录含设计总览和生成清单共94个文件、无子目录。见`generated/集成/设计总览.html`及[逐图核对](integration-design-review.md)。

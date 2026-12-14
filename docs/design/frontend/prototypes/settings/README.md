@@ -15,4 +15,4 @@ npm run dev
 
 截图视口1133×1142、1366×768；完整明细展开图1133×1400。输出时隐藏设计工具，浏览器JPEG截图仅无缩放转存PNG，不重绘或过滤。
 
-[QA](design-qa.md) · [正式总览](../../generated/设置/设计总览.html) · [状态范围](../../settings-state-coverage.md)
+[QA](design-qa.md) · 正式总览（`../../generated/设置/设计总览.html`） · [状态范围](../../settings-state-coverage.md)

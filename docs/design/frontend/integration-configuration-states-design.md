@@ -4,8 +4,8 @@
 
 ## 1. 现状核对
 
-1. 开发页创建与列表同屏；[高级参数和映射](references/集成/03-当前参数与映射.png)中大量内部术语、长ID占用空间。
-2. [目录监听表单](references/集成/04-当前目录监听参数.png)已实际检查，切换模板但未保存。目录、事件、窗口和样本数不同于同步触发。
+1. 开发页创建与列表同屏；高级参数和映射（`references/集成/03-当前参数与映射.png`）中大量内部术语、长ID占用空间。
+2. 目录监听表单（`references/集成/04-当前目录监听参数.png`）已实际检查，切换模板但未保存。目录、事件、窗口和样本数不同于同步触发。
 3. bootstrap实际注册directory-poll、directory-watch、plc-register、zeromq-topic，并在Mailbox可用时注册local-shared-memory；没有Webhook注册。前端固定模板与后端能力不一致，未来采用能力发现。
 4. ZeroMQ/本机共享内存只支持image-ref.v1、value.v1、text.v1。30秒、none记录和关闭诊断是示例默认，不是全局固定值。ZeroMQ multipart由接入层转换为引用，不把bytes直接当引用。
 5. 通用更新配置前端方法缺失，目标编辑需补服务端状态和配置修订校验。目录轮询后端已存在，但当前模板未提供，需补专属界面。

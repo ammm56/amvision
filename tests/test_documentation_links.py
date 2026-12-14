@@ -22,6 +22,7 @@ def _iter_project_markdown_files() -> list[Path]:
 
     return [
         REPOSITORY_ROOT / "README.md",
+        REPOSITORY_ROOT / "COMMERCIAL_LICENSE_REQUIRED.md",
         REPOSITORY_ROOT / "AGENTS.md",
         *sorted(DOCUMENTATION_ROOT.rglob("*.md")),
     ]

@@ -31,7 +31,7 @@
 
 ## 3. 完整页面与状态覆盖
 
-当前90组、180张亮暗图已完成分批逐张内部查看，待用户审阅；本轮修订1组并新增7组操作去向与状态。见[总览](generated/模型/设计总览.html)、[完整流程规格](model-workflows-completion-design.md)、[条件状态规格](model-conditional-states-design.md)、[操作去向规格](model-flow-closure-design.md)及[复核结论](model-design-review.md#12-操作闭环复核与当前结论)。图稿、复用规则和真实交互验证分开登记。
+当前90组、180张亮暗图已完成分批逐张内部查看，待用户审阅；本轮修订1组并新增7组操作去向与状态。见总览（`generated/模型/设计总览.html`）、[完整流程规格](model-workflows-completion-design.md)、[条件状态规格](model-conditional-states-design.md)、[操作去向规格](model-flow-closure-design.md)及[复核结论](model-design-review.md#12-操作闭环复核与当前结论)。图稿、复用规则和真实交互验证分开登记。
 
 | 页面族 | 已出图 | 复用规则或实现验证 |
 | --- | --- | --- |

@@ -47,16 +47,16 @@ npm --prefix frontend/web-ui run build
 - SDK 真正生成 ZIP，20 个文件可读取，JSON 可解析；覆盖 16 个 Runtime、15 个 Trigger、6 个部署；本次下载不包含访问凭据。旧预览 revision 请求返回 409。
 - 服务状态实测 ready，自动启动汇总为部署 6/6、Runtime 10/10、Trigger 8/8。此处是控制面健康核对，不代替本轮未执行的长期推理压测。
 - 隔离项目删除预检无业务资源，只有 1 个项目生命周期标记；DELETE 返回 202，操作回执最终 deleted，详情返回 404。失效链接页面可返回项目列表。
-- 最后以最新 HTTP 源码重新启动，核对项目搜索与真实资源数后停止，见[接口证据](../design/frontend/verification/projects-followup-20261104/live-api.json)。
+- 最后以最新 HTTP 源码重新启动，核对项目搜索与真实资源数后停止，见接口证据（`../design/frontend/verification/projects-followup-20261104/live-api.json`）。
 
 ## 视觉核对和验收边界
 
 在 1672×941 下将已确认列表和编辑亮暗设计图与实际截图并列检查；沿用规范规定的 520 CSS px 抽屉、220 px 导航与工作站文字密度，不照搬生成图中的放大字体和示例数据。
 
-- [最终列表](../design/frontend/verification/projects-followup-20261104/list-final-light.jpg)：品牌选中、中性背景、真实资源数，无独立顶栏。
-- [编辑亮色](../design/frontend/verification/projects-followup-20261104/edit-light.jpg) / [编辑暗色](../design/frontend/verification/projects-followup-20261104/edit-dark.jpg)：同一布局，纯色背景，导航与正文统一遮罩，抽屉覆盖而非挤压背景。
-- [冲突比较](../design/frontend/verification/projects-followup-20261104/edit-conflict-light.jpg)、[SDK 空态](../design/frontend/verification/projects-followup-20261104/sdk-empty-light.jpg)、[失效项目](../design/frontend/verification/projects-followup-20261104/missing-project-light.jpg)均为本轮实况。
-- 核对 1366×768、1093×614 和 911×512 CSS 视口；[短屏 SDK](../design/frontend/verification/projects-followup-20261104/sdk-short-dark.jpg)与[资源列表](../design/frontend/verification/projects-followup-20261104/sdk-resources-short-dark.jpg)标题/动作可达，正文独立滚动。最终宽屏无横向溢出。
+- 最终列表（`../design/frontend/verification/projects-followup-20261104/list-final-light.jpg`）：品牌选中、中性背景、真实资源数，无独立顶栏。
+- 编辑亮色（`../design/frontend/verification/projects-followup-20261104/edit-light.jpg`） / 编辑暗色（`../design/frontend/verification/projects-followup-20261104/edit-dark.jpg`）：同一布局，纯色背景，导航与正文统一遮罩，抽屉覆盖而非挤压背景。
+- 冲突比较（`../design/frontend/verification/projects-followup-20261104/edit-conflict-light.jpg`）、SDK 空态（`../design/frontend/verification/projects-followup-20261104/sdk-empty-light.jpg`）、失效项目（`../design/frontend/verification/projects-followup-20261104/missing-project-light.jpg`）均为本轮实况。
+- 核对 1366×768、1093×614 和 911×512 CSS 视口；短屏 SDK（`../design/frontend/verification/projects-followup-20261104/sdk-short-dark.jpg`）与资源列表（`../design/frontend/verification/projects-followup-20261104/sdk-resources-short-dark.jpg`）标题/动作可达，正文独立滚动。最终宽屏无横向溢出。
 - 内置浏览器不响应原生缩放快捷键，已恢复缩放并检查相应可用 CSS 空间；不将此声明为真实 125%/150% 浏览器缩放验收。
 - 最后页面错误日志查询为空；403、网络响应丢失等故障通过受控组件测试验证，没有对已有账号或正在运行资源做破坏性故障注入。
 
@@ -82,8 +82,8 @@ npm --prefix frontend/web-ui run build
 ### 内置浏览器实页补验（同日）
 
 - 自行启动 HTTP、Inference Daemon、Worker Supervisor；状态接口返回 ready，部署 6/6、Runtime 10/10、Trigger 8/8。
-- 内置浏览器重新加载后正常显示真实项目数据；使用单独创建的空项目进行实际 PATCH，亮暗外观均在保存成功后关闭抽屉、更新内容并显示“项目已更新”。见[亮色反馈](../design/frontend/verification/projects-feedback-iab-20261104/edit-feedback-light.png)、[暗色反馈](../design/frontend/verification/projects-feedback-iab-20261104/edit-feedback-dark.png)。
-- 默认项目 SDK 真实生成并触发下载，本次关闭“包含当前访问凭据”；页面显示“已开始下载”，未声明文件已保存。见[下载反馈](../design/frontend/verification/projects-feedback-iab-20261104/sdk-feedback-light.png)。
+- 内置浏览器重新加载后正常显示真实项目数据；使用单独创建的空项目进行实际 PATCH，亮暗外观均在保存成功后关闭抽屉、更新内容并显示“项目已更新”。见亮色反馈（`../design/frontend/verification/projects-feedback-iab-20261104/edit-feedback-light.png`）、暗色反馈（`../design/frontend/verification/projects-feedback-iab-20261104/edit-feedback-dark.png`）。
+- 默认项目 SDK 真实生成并触发下载，本次关闭“包含当前访问凭据”；页面显示“已开始下载”，未声明文件已保存。见下载反馈（`../design/frontend/verification/projects-feedback-iab-20261104/sdk-feedback-light.png`）。
 - 内置浏览器未设置视口覆盖。1236×1036 CSS px 下无页面横向溢出；实际 DPR 为 1.5，不能据此声称浏览器已缩放至 150%。`Control_L+plus` 与 `Control_L+equal` 均未改变视口、DPR 或 visualViewport.scale。当前自动化接口仅提供尺寸覆盖，不提供原生缩放控制；已请求由用户操作内置浏览器的页面缩放入口后继续核对。
 
 ### 最终范围调整与结论
@@ -116,7 +116,7 @@ npm --prefix frontend/web-ui run build
 - 页面错误日志查询为空；本轮核对范围内没有发现新的功能阻断问题，不将此结论扩大为全部未来状态或长期运行保证。
 - 本任务 HTTP、Inference Daemon、Worker Supervisor 已停止，5600 无监听；保留原有 5601 Vite。
 
-证据：[顶部亮色悬停](../design/frontend/verification/projects-ui-audit-20261104/overview-hover-light.png)、[顶部暗色悬停](../design/frontend/verification/projects-ui-audit-20261104/overview-hover-dark.png)、[继续工作亮色](../design/frontend/verification/projects-ui-audit-20261104/shortcuts-hover-light.png)、[继续工作暗色](../design/frontend/verification/projects-ui-audit-20261104/shortcuts-hover-dark.png)、[全部记录](../design/frontend/verification/projects-ui-audit-20261104/all-records-light.png)、[最终概览](../design/frontend/verification/projects-ui-audit-20261104/overview-final-light.png)、[实际样式](../design/frontend/verification/projects-ui-audit-20261104/computed-styles.json)。
+证据：顶部亮色悬停（`../design/frontend/verification/projects-ui-audit-20261104/overview-hover-light.png`）、顶部暗色悬停（`../design/frontend/verification/projects-ui-audit-20261104/overview-hover-dark.png`）、继续工作亮色（`../design/frontend/verification/projects-ui-audit-20261104/shortcuts-hover-light.png`）、继续工作暗色（`../design/frontend/verification/projects-ui-audit-20261104/shortcuts-hover-dark.png`）、全部记录（`../design/frontend/verification/projects-ui-audit-20261104/all-records-light.png`）、最终概览（`../design/frontend/verification/projects-ui-audit-20261104/overview-final-light.png`）、实际样式（`../design/frontend/verification/projects-ui-audit-20261104/computed-styles.json`）。
 
 ## 追加：整格分类入口（2026-11-05）
 
@@ -134,7 +134,7 @@ npm --prefix frontend/web-ui run build
 - 现有项目分类及 Store 回归 5 文件、39 项通过；`npm --prefix frontend/web-ui run typecheck` 通过；页面 error 日志为空。未创建、修改或删除业务数据。
 - 此处记录本次悬停范围与相关页面核对，不重复浏览器缩放验收，也不替代全平台业务验收。
 
-证据：[分类亮色](../design/frontend/verification/projects-category-hover-20261105/category-light.png)、[分类暗色](../design/frontend/verification/projects-category-hover-20261105/category-dark.png)、[继续工作亮色](../design/frontend/verification/projects-category-hover-20261105/shortcuts-light.png)、[继续工作暗色](../design/frontend/verification/projects-category-hover-20261105/shortcuts-dark.png)。
+证据：分类亮色（`../design/frontend/verification/projects-category-hover-20261105/category-light.png`）、分类暗色（`../design/frontend/verification/projects-category-hover-20261105/category-dark.png`）、继续工作亮色（`../design/frontend/verification/projects-category-hover-20261105/shortcuts-light.png`）、继续工作暗色（`../design/frontend/verification/projects-category-hover-20261105/shortcuts-dark.png`）。
 
 本次 HTTP、Inference Daemon、Worker Supervisor 已按进程组停止，5600 无监听；保留原有 5601 Vite。专用临时目录已清理。
 
@@ -154,7 +154,7 @@ npm --prefix frontend/web-ui run build
 - 亮暗页面核对 72 px 行高、长文本 nowrap、6 px 两端圆角；实测运行中标签无截断。暗色截图同时包含鼠标整行悬停和键盘焦点。主列表实测 88 px 行高，操作列使用 secondary 按钮，默认项目删除仍禁用。
 - 验证页控制台 error 为空；未修改业务数据及 API、Runtime、Trigger 执行逻辑，检查后恢复亮色。
 
-证据：[概览亮色](../design/frontend/verification/projects-row-actions-20261105/recent-row-light.png)、[暗色圆角反馈](../design/frontend/verification/projects-row-actions-20261105/recent-row-dark.png)、[主列表操作按钮](../design/frontend/verification/projects-row-actions-20261105/list-actions-light.png)、[实际行样式](../design/frontend/verification/projects-row-actions-20261105/computed-rows.json)。
+证据：概览亮色（`../design/frontend/verification/projects-row-actions-20261105/recent-row-light.png`）、暗色圆角反馈（`../design/frontend/verification/projects-row-actions-20261105/recent-row-dark.png`）、主列表操作按钮（`../design/frontend/verification/projects-row-actions-20261105/list-actions-light.png`）、实际行样式（`../design/frontend/verification/projects-row-actions-20261105/computed-rows.json`）。
 
 本任务启动的 HTTP、Inference Daemon 和 Worker Supervisor 已停止，5600 无监听；原有 5601 Vite 保留，专用 `.tmp/project-row-review` 已清理。
 
@@ -176,7 +176,7 @@ npm --prefix frontend/web-ui run build
 - 未改业务数据、API、Runtime、Trigger 或 SDK；本次无 `.tmp` 临时产物。
 - 按最新服务管理要求，HTTP、Inference Daemon、Worker Supervisor 和 Vite 持续运行，后续仅在明确要求时停止。
 
-证据：[概览亮色](../design/frontend/verification/projects-overview-density-20261105/overview-light.png)、[概览暗色](../design/frontend/verification/projects-overview-density-20261105/overview-dark.png)、[项目列表](../design/frontend/verification/projects-overview-density-20261105/list-light.png)、[尺寸核对](../design/frontend/verification/projects-overview-density-20261105/measurements.json)。
+证据：概览亮色（`../design/frontend/verification/projects-overview-density-20261105/overview-light.png`）、概览暗色（`../design/frontend/verification/projects-overview-density-20261105/overview-dark.png`）、项目列表（`../design/frontend/verification/projects-overview-density-20261105/list-light.png`）、尺寸核对（`../design/frontend/verification/projects-overview-density-20261105/measurements.json`）。
 
 ## 追加：项目行切换等待修复（2026-11-05）
 
@@ -185,7 +185,7 @@ npm --prefix frontend/web-ui run build
 - 命名：创建入口、创建抽屉及提交按钮统一显示“创建新项目”。
 - 验证：项目页面、Store、项目选择器共 26 项回归通过，覆盖详情无响应时立即选中、连续与重复点击、项目缓存替换／新增、无摘要清空、单次详情加载及失权提示。Vue TypeScript 检查通过。
 - 真实开发环境验证：使用既有“测试”“测试1”“默认项目”核对名称点击、说明单元格点击、查看与返回、创建抽屉打开／取消，未创建或修改业务数据；页面控制台无 error。截图为 1280 px 实际视口，未发生横向溢出。本次未进行精确帧耗时测量；性能改善来自消除切换路径的网络等待。
-- 证据：[项目切换与创建入口](../design/frontend/verification/projects-switch-20261105/list.png)。开发服务继续运行，本次未在 `.tmp` 创建临时产物。
+- 证据：项目切换与创建入口（`../design/frontend/verification/projects-switch-20261105/list.png`）。开发服务继续运行，本次未在 `.tmp` 创建临时产物。
 
 ## 追加：项目抽屉动效与删除确认（2026-11-05）
 
@@ -200,7 +200,7 @@ npm --prefix frontend/web-ui run build
 - 空资源项目的删除框由约 640×455 px 收紧为 520×329 px；关闭所有面板后没有残留 dialog、inert 或 body 滚动锁，控制台 warning/error 为空。动效生命周期由组件测试核对，未使用单张截图宣称完成精确帧时序测量。
 - 验证完成恢复亮色；开发服务继续运行。本次未在 `.tmp` 创建临时产物。
 
-证据：[原删除框](../design/frontend/verification/projects-dialogs-20261105/01-delete-before.png)、[亮色删除确认](../design/frontend/verification/projects-dialogs-20261105/04-delete-after-light.png)、[暗色删除确认](../design/frontend/verification/projects-dialogs-20261105/07-delete-after-dark.png)、[编辑抽屉](../design/frontend/verification/projects-dialogs-20261105/03-edit-after.png)、[创建抽屉](../design/frontend/verification/projects-dialogs-20261105/06-create-after-light.png)、[暗色详情](../design/frontend/verification/projects-dialogs-20261105/08-info-after-dark.png)。
+证据：原删除框（`../design/frontend/verification/projects-dialogs-20261105/01-delete-before.png`）、亮色删除确认（`../design/frontend/verification/projects-dialogs-20261105/04-delete-after-light.png`）、暗色删除确认（`../design/frontend/verification/projects-dialogs-20261105/07-delete-after-dark.png`）、编辑抽屉（`../design/frontend/verification/projects-dialogs-20261105/03-edit-after.png`）、创建抽屉（`../design/frontend/verification/projects-dialogs-20261105/06-create-after-light.png`）、暗色详情（`../design/frontend/verification/projects-dialogs-20261105/08-info-after-dark.png`）。
 
 ## 追加：项目分类进入下一分类前复核（2026-11-05）
 

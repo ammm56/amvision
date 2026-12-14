@@ -10,7 +10,7 @@
 
 ## 2. 现有证据与保留项
 
-- [应用列表实景](references/应用/01-当前应用列表.jpg)、[应用详情实景](references/应用/02-当前应用详情.jpg)、[实例抽屉实景](references/应用/03-当前运行实例详情.jpg)来自开发环境，只做读取和导航。
+- 应用列表实景（`references/应用/01-当前应用列表.jpg`）、应用详情实景（`references/应用/02-当前应用详情.jpg`）、实例抽屉实景（`references/应用/03-当前运行实例详情.jpg`）来自开发环境，只做读取和导航。
 - 当前列表有草稿应用、打开图编辑、删除、运行状态；详情有发布历史、归档/恢复、输入输出、多个 Runtime、启停、版本切换、调用和 Trigger 关联。
 - 保留 bak1 的应用—版本—实例—触发关系；取消旧图独立顶栏、复杂分组导航、固定右分栏和长 ID 列表。
 - 当前单个 primaryRuntime 状态不能代表全部实例；目标设计显示“运行 2 · 停止 1”等组合，存在异常时明确显示异常数。
@@ -128,7 +128,7 @@
 - [逐图复核](application-design-review.md)
 - [应用管理与实例状态](application-management-states-design.md)
 - [中文提示词](prompts/应用.md)
-- [设计总览](generated/应用/设计总览.html)
+- `generated/应用/设计总览.html`
 - [应用模式设计](graph-editor-app-mode-design.md)
 - [应用发布版本架构](../../architecture/workflows/app-versioning.md)
 - [Runtime 架构](../../architecture/workflows/runtime.md)

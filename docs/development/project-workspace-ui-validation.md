@@ -66,7 +66,7 @@ node node_modules/vite/bin/vite.js build
 
 ## 视觉与交互
 
-见根目录 [design-qa.md](../../design-qa.md)。证据位于 [projects-20261104](../design/frontend/verification/projects-20261104/live-checks.json)，设计图与当前截图的尺寸/SHA-256 保存在 [asset-checks.json](../design/frontend/verification/projects-20261104/asset-checks.json)。实际下载 ZIP 包含 20 个文件，其中 19 个 JSON 均可解析，CRC 检查通过。
+证据位于 projects-20261104（`../design/frontend/verification/projects-20261104/live-checks.json`），设计图与当前截图的尺寸/SHA-256 保存在 `../design/frontend/verification/projects-20261104/asset-checks.json`。实际下载 ZIP 包含 20 个文件，其中 19 个 JSON 均可解析，CRC 检查通过。
 
 - 1920×1080 亮暗同结构；概览另以 1672×941 与源图同尺寸核对。
 - SDK 长列表、1366×768 亮暗短屏通过；1093×614、911×512 对应 1366×768 在 125%/150% 的 CSS 可用空间压力检查，属于等效视口测试，并非操作系统缩放或浏览器原生 zoom 测试。

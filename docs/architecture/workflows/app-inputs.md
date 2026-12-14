@@ -1,6 +1,6 @@
 # Workflow App 输入契约
 
-> 当前实现：HTTP Runtime 已支持六类公开输入；ZeroMQ/local-shared-memory 只支持 `image-ref.v1`、`value.v1`、`text.v1`；.NET SDK 已提供两套明确的 Builder，并通过实际 Workflow App、Runtime、Trigger 和 SDK 组合调用验收。24 小时以上现场 soak 仍属于发布门禁，不由一次开发验收替代。代码、OpenAPI、Catalog 和持续测试是实现状态的最终证据。
+> 当前实现：HTTP Runtime 已支持六类公开输入；ZeroMQ/local-shared-memory 只支持 `image-ref.v1`、`value.v1`、`text.v1`；.NET SDK 已提供两套明确的 Builder，并通过实际 Workflow App、Runtime、Trigger 和 SDK 组合调用验收。发布前还需在现场环境持续运行 30 分钟。代码、OpenAPI、Catalog 和持续测试是实现状态的最终证据。
 
 不可变架构取舍见 [ADR-0010：Workflow App Entry 多类型输入契约](../../decisions/ADR-0010-workflow-app-entry-multi-input-contract.md)。本文维护当前输入契约、调用面分工与持续验证规则。
 

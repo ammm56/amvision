@@ -2,7 +2,7 @@
 
 ## 产品定位
 
-AMVision 是本地优先的工业视觉服务平台，覆盖数据集、训练、评估、模型转换、部署推理、Workflow 编排、Trigger 与现场系统协议集成。平台不是相机、PLC、机械臂或 IO 控制器；硬件直连和行业特化能力通过外部系统或显式安装的 Node Pack 接入。
+amvar 是本地优先的工业视觉服务平台，覆盖数据集、训练、评估、模型转换、部署推理、Workflow 编排、Trigger 与现场系统协议集成。平台不是相机、PLC、机械臂或 IO 控制器；硬件直连和行业特化能力通过外部系统或显式安装的 Node Pack 接入。
 
 目标部署形态为 standalone、workstation 和 edge，本地运行不依赖云对象存储、外部 Redis/MQ、系统 Python、系统 Node.js 或在线 CDN。
 
@@ -166,7 +166,7 @@ Workflow 节点可调用已发布 Deployment，也可执行 OpenCV、逻辑、�
 
 模型主链包含 18 个公开模型/任务组合；YOLOX 仅 detection，RF-DETR 为 detection/segmentation，YOLOv8/11/26 覆盖五类任务。各组合验证深度见支持矩阵，不用代码路径存在推断目标设备精度已经验收。CoreML、ARM NPU 与在线形态属于长期方向。
 
-Task 可靠性、App Entry、节点参数输入、说明节点、二维工业节点、Runtime 显示与 App Mode 已实现。LocalMessage 代码迁移、本机故障/压力与发行装配已经完成，真实目标发行环境 24 小时混合 soak 仍待验收。已完成设计进入正式专题，持续门禁进入 development；不保留相互矛盾的旧实施计划。
+Task 可靠性、App Entry、节点参数输入、说明节点、二维工业节点、Runtime 显示与 App Mode 已实现。LocalMessage 代码迁移、本机故障/压力与发行装配已经完成，真实目标发行环境 30 分钟混合运行仍待验收。已完成设计进入正式专题，持续门禁进入 development；不保留相互矛盾的旧实施计划。
 
 ## 文档入口
 

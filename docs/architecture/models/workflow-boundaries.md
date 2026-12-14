@@ -16,7 +16,7 @@
 - 所有模型分类的正式接入
 - 数据集、模型、部署和 workflow 的对象边界
 - backend-service、worker、deployment runtime、workflow runtime、node pack、TriggerSource 和 SDK 的调用边界
-- `projectsrc` 参考代码向 amvision 正式实现迁移时的分层规则
+- `projectsrc` 参考代码向 amvar 正式实现迁移时的分层规则
 
 ## 核心结论
 

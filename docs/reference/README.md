@@ -12,7 +12,7 @@
 
 ## 工业视觉资料
 
-[ViSCO 二维连接器检查资料与功能核对](vision/visco-connector-inspection.md)：官方资料、可确认的配置方式及证据限制。它是外部产品参考，不表示 AMVision 已实现同等功能；本项目设计见关联提案与实施基线。
+[ViSCO 二维连接器检查资料与功能核对](vision/visco-connector-inspection.md)：官方资料、可确认的配置方式及证据限制。它是外部产品参考，不表示 amvar 已实现同等功能；本项目设计见关联提案与实施基线。
 
 [工业二维检查资料与能力边界](vision/industrial-2d-measurement.md)：Cognex、MVTec、光学与产品规范资料，区分通用视觉、行业复用和具体产品配置。
 

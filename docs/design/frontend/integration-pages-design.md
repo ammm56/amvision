@@ -7,7 +7,7 @@
 ## 1. 依据与实现边界
 
 - 当前页面：`/integrations/trigger-sources`。只读查看现有17条入口、详情、模板和高级参数，未保存配置或执行启停。
-- 现场证据：[当前触发页面](references/集成/01-当前触发页面.png)、[当前详情](references/集成/02-当前触发详情.png)、[参数与映射](references/集成/03-当前参数与映射.png)、[目录监听](references/集成/04-当前目录监听参数.png)。
+- 现场证据：当前触发页面（`references/集成/01-当前触发页面.png`）、当前详情（`references/集成/02-当前触发详情.png`）、参数与映射（`references/集成/03-当前参数与映射.png`）、目录监听（`references/集成/04-当前目录监听参数.png`）。
 - 核对源码：`frontend/web-ui/src/modules/integrations/pages/TriggerSourcePage.vue`、`services/trigger-source.service.ts`、输入能力定义，以及`backend/service/api/bootstrap.py`与Integration Adapter。
 - 实际注册：directory-poll、directory-watch、plc-register、zeromq-topic；Mailbox可用时注册local-shared-memory。前端固定模板未覆盖目录轮询，且含当前没有对应Adapter的Webhook。不能把枚举或模板当成已实现能力，目标界面按服务能力显示。
 - ZeroMQ和本机共享内存维持同步高性能请求/回复；支持image-ref.v1、value.v1、text.v1。ZeroMQ multipart由接入层转换为图像引用，不能直接把bytes当引用；不增加队列、隐式重试、Base64兼容或32-bit分支。
@@ -18,7 +18,7 @@
 
 ## 2. bak1保留与修正
 
-旧[X01配置映射](generated/bak1/05-workflows-integrations/X01_trigger-source_light_zeromq-mapping_v01.png)保留Runtime→协议→输入映射→结果绑定的顺序；旧[无Runtime](generated/bak1/05-workflows-integrations/X01_trigger-source_light_empty-no-runtime_v01.png)保留明确前置条件。
+旧X01配置映射（`generated/bak1/05-workflows-integrations/X01_trigger-source_light_zeromq-mapping_v01.png`）保留Runtime→协议→输入映射→结果绑定的顺序；旧无Runtime（`generated/bak1/05-workflows-integrations/X01_trigger-source_light_empty-no-runtime_v01.png`）保留明确前置条件。
 
 采用已确认的项目、数据集、模型、推理、应用风格：平级简洁左导航，无独立全局顶栏，普通文字中性、品牌绿表示选中/主动作，悬停/焦点中性。旧图的SUB/topic、WebSocket和并发参数不直接套用。列表不带常驻大表单；复杂配置使用宽表单/步骤，详情使用可关闭的覆盖抽屉，背景不缩窄重排，遮罩包括导航Logo和头像。
 
@@ -82,4 +82,4 @@
 
 静态图不代替真实协议、SDK、权限、并发、性能和长期运行验收。设计资源本地存放，不依赖外网CDN；本轮没有修改运行代码或生产资源。
 
-入口：[中文提示词](prompts/集成.md) · [逐图核对](integration-design-review.md) · [设计总览](generated/集成/设计总览.html)。
+入口：[中文提示词](prompts/集成.md) · [逐图核对](integration-design-review.md) · `generated/集成/设计总览.html`。

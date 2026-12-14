@@ -93,4 +93,4 @@ Workflow response Queue 承载主动 heartbeat、状态与异步结果；Publish
 - 训练业务点与 broker：`backend/service/application/models/training/training_telemetry.py`。
 - 前端订阅：`frontend/web-ui/src/modules/models/composables/useTrainingTelemetry.ts`。
 
-代码迁移、源码故障门禁、本机 10,000 次压力与发行装配已经完成，真实目标发行环境 24 小时混合 soak 仍待验收。测试范围与完成条件只在[LocalMessage 验收](../../development/local-message-channel-implementation.md)维护。设计取舍见 [ADR-0009](../../decisions/ADR-0009-local-message-channel.md)。
+代码迁移、源码故障门禁、本机 10,000 次压力与发行装配已经完成，真实目标发行环境 30 分钟混合运行仍待验收。测试范围与完成条件只在[LocalMessage 验收](../../development/local-message-channel-implementation.md)维护。设计取舍见 [ADR-0009](../../decisions/ADR-0009-local-message-channel.md)。

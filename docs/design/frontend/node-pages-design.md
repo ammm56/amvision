@@ -2,14 +2,14 @@
 
 更新：2026-10-31。交付目标是节点能力发现、使用说明及节点包管理的完整产品设计。本轮不修改 Vue 页面、Catalog、节点执行或已激活包。图中状态均为设计样例，不是当前服务诊断结果。
 
-累计49组98张亮暗图与98份中文规格；本轮修订2组、新增技术信息展开1组，逐张核对完成，待用户审阅。已登记范围由代表图与明确复用规则覆盖，真实交互仍需验证。见[设计总览](generated/节点/设计总览.html)、[中文提示词](prompts/节点.md)、[逐图记录](node-design-review.md)和[完整性核对](node-completeness-audit.md)。
+累计49组98张亮暗图与98份中文规格；本轮修订2组、新增技术信息展开1组，逐张核对完成，待用户审阅。已登记范围由代表图与明确复用规则覆盖，真实交互仍需验证。见`generated/节点/设计总览.html`、[中文提示词](prompts/节点.md)、[逐图记录](node-design-review.md)和[完整性核对](node-completeness-audit.md)。
 
 ## 1. 依据与边界
 
 - 当前入口：`/custom-nodes`；[页面源码](../../../frontend/web-ui/src/modules/custom-nodes/pages/CustomNodeCatalogPage.vue)、[节点包服务](../../../frontend/web-ui/src/modules/custom-nodes/services/node-pack-status.service.ts)、[节点架构](../../architecture/workflows/node-system.md)。
-- 真实页面[截图](references/节点/01-当前节点目录.png)显示三个页签：节点目录、节点包、问题诊断；本次采样为500个节点、10个包、0个问题。计数是采样值，设计实现不能写死。
-- bak1 [目录](generated/bak1/05-workflows-integrations/N01_custom-node-catalog_light_opencv-pack_v01.png)保留来源筛选、用途、端口、参数、依赖和版本关系；[空态](generated/bak1/05-workflows-integrations/N01_custom-node-catalog_light_empty_v01.png)改为一个有下一步的空区。
-- 已确认的[集成列表](generated/集成/触发入口列表-亮色.png)和[抽屉](generated/集成/触发入口详情-长内容-暗色.png)提供导航、主题、密度和覆盖关系。
+- 真实页面截图（`references/节点/01-当前节点目录.png`）显示三个页签：节点目录、节点包、问题诊断；本次采样为500个节点、10个包、0个问题。计数是采样值，设计实现不能写死。
+- bak1 目录（`generated/bak1/05-workflows-integrations/N01_custom-node-catalog_light_opencv-pack_v01.png`）保留来源筛选、用途、端口、参数、依赖和版本关系；空态（`generated/bak1/05-workflows-integrations/N01_custom-node-catalog_light_empty_v01.png`）改为一个有下一步的空区。
+- 已确认的集成列表（`generated/集成/触发入口列表-亮色.png`）和抽屉（`generated/集成/触发入口详情-长内容-暗色.png`）提供导航、主题、密度和覆盖关系。
 - 节点目录是能力说明；节点实例参数、ROI、标定、连接器布局、3D查看器在图编辑及相应节点专属 UI 中编辑。目录中不放修改默认参数的“保存”按钮，不直接开始推理。
 - Core Node 随服务发布，不能当作扩展包上传、单独禁用或回滚。通用图像、几何、逻辑、文件节点与 Connector 等专用包来源明确。新异常检测、3D能力沿同一目录注册，未注册能力不标记可执行。
 - 不新增独立插件市场、云下载前提、自动依赖安装、任意代码沙箱承诺或核心硬件驱动。可信节点包可能执行代码，安装处仅保留必要的来源确认。
@@ -67,7 +67,7 @@ Caliper Edge输入为Image(image-ref.v1)必填、ROI(roi.v1)可选；输出Lines
 
 ## 5. 页面与状态覆盖矩阵
 
-以下按累计49组交付区分独立出图与结构复用。文件以[清单](generated/节点/生成清单.json)为准；场景契约见[生命周期、使用说明与短屏](node-lifecycle-states-design.md)和[剩余状态与复用规则](node-remaining-states-design.md)。
+以下按累计49组交付区分独立出图与结构复用。文件以清单（`generated/节点/生成清单.json`）为准；场景契约见[生命周期、使用说明与短屏](node-lifecycle-states-design.md)和[剩余状态与复用规则](node-remaining-states-design.md)。
 
 | 范围 | 已出亮暗配对图 | 复用与约束 |
 |---|---|---|

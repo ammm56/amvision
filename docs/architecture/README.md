@@ -19,7 +19,7 @@
 - [运行时与打包](platform/runtime-packaging.md)：源码运行、bundled Python 和发行目录。
 - [WebSocket](platform/websocket.md)：消息版本、订阅、游标和恢复。
 - [LocalBufferBroker](platform/local-buffer-broker.md)、[Inference mailbox v1](platform/inference-mailbox-v1.md) 与 [高性能图片数据面](platform/image-data-plane.md)：当前共享图片、结构化推理结果、ZeroMQ 和引用边界。
-- [本机结构化消息通道](platform/local-message-channel.md)：三条业务链路已迁移，Workflow Runtime 保留 Queue；目标发行 24 小时混合 soak 待验收。
+- [本机结构化消息通道](platform/local-message-channel.md)：三条业务链路已迁移，Workflow Runtime 保留 Queue；目标发行 30 分钟混合运行待验收。
 
 ## 模型平台
 

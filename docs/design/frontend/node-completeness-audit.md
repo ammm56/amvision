@@ -2,7 +2,7 @@
 
 更新：2026-10-31。累计49组98张亮暗配对图，98份中文规格。结论适用于当前登记的产品设计范围：代表页面和独立交互状态已出图，结构相同的分支以明确复用规则覆盖。该结论不表示Vue交互或后端能力已经实现。
 
-[设计总览](generated/节点/设计总览.html) · [页面规划](node-pages-design.md) · [中文提示词](prompts/节点.md) · [逐图核对](node-design-review.md) · [剩余状态与复用规则](node-remaining-states-design.md)
+`generated/节点/设计总览.html` · [页面规划](node-pages-design.md) · [中文提示词](prompts/节点.md) · [逐图核对](node-design-review.md) · [剩余状态与复用规则](node-remaining-states-design.md)
 
 ## 1. 用户路径闭合
 

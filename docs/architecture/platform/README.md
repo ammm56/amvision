@@ -12,6 +12,6 @@
 - [Inference mailbox v1](inference-mailbox-v1.md)：固定 descriptor、overflow page chain、所有权与回收。
 - [图片数据面](image-data-plane.md)：ObjectStore、BufferRef、FrameRef、Base64 与 ZeroMQ 的边界。
 - [LocalBuffer 与 Trigger 数据面验收](../../development/shared-memory-data-plane-reliability-implementation.md)：已完成的 Workflow Trigger mailbox 修复与 LocalBuffer arena 重构记录。
-- [本机结构化消息通道](local-message-channel.md)：三条业务链路已迁移，Workflow Runtime 保留 Queue；目标发行 24 小时混合 soak 待验收。
+- [本机结构化消息通道](local-message-channel.md)：三条业务链路已迁移，Workflow Runtime 保留 Queue；目标发行 30 分钟混合运行待验收。
 
 系统级入口见 [平台总览](../system-overview.md)。启动与排障分别见 [部署](../../deployment/README.md) 和 [运维](../../operations/README.md)。

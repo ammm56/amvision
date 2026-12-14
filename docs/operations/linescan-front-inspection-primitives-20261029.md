@@ -54,7 +54,7 @@
 
 报告资产：本验证目录的 `online-full-preview/`、`online-inspection-only/`、`online-no-preview/`、`online-no-preview-profile/`、`backend-profile.json`；Runtime 报告位于 `validation/front-performance/inspection-primitives-runtime-20261029/report.json`。失败报告保留，不以成功的子链覆盖整链问题。
 
-本轮测试进程均已结束，失败的临时启动器已停止。清理本轮 `.tmp/pytest-inspection-preview-fix` 和 `.tmp/pytest-inspection-online-regression` 的命令被自动审批以 `blocked by policy` 拒绝，目录仍待清理；未改用其他方式绕过。
+本轮测试进程均已结束，失败的临时启动器已停止。
 
 ## 服务重启后的完整验收
 

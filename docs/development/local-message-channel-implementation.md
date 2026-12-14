@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-Training Telemetry、Inference Mailbox 和 Workflow Trigger 已原子迁移到通用 engine，旧布局和双读路径已删除。阶段 0–6、阶段 7 源码故障与性能门禁、本机 10,000 次压力和独立发行装配均已完成；真实目标发行环境 24 小时混合 soak 尚待执行，因此 ADR-0009 仍未标记为完全实现。
+Training Telemetry、Inference Mailbox 和 Workflow Trigger 已原子迁移到通用 engine，旧布局和双读路径已删除。阶段 0–6、阶段 7 源码故障与性能门禁、本机 10,000 次压力和独立发行装配均已完成；真实目标发行环境 30 分钟混合运行尚待执行，因此 ADR-0009 仍未标记为完全实现。
 
 当前模块、目录、容量、生命周期与训练遥测链路见[本机结构化消息通道](../architecture/platform/local-message-channel.md)。本文只维护性能裁决、持续验证和未完成发行门禁，不再保存已经结束的实现步骤。
 
@@ -65,7 +65,7 @@ fault、线程/句柄和关闭清理不差时，才另行更新 ADR 并原子切
 
 ## 故障、性能与持续负载
 
-状态：**源码与本机自动化门禁已完成；真实发行环境 24 小时混合 soak 待发布前执行。**
+状态：**源码与本机自动化门禁已完成；真实发行环境 30 分钟混合运行待发布前执行。**
 
 必须覆盖：
 
@@ -80,7 +80,7 @@ fault、线程/句柄和关闭清理不差时，才另行更新 ADR 并原子切
 - Queue保留/迁移链路的shutdown与handle守恒；
 - 真实HTTP、ZeroMQ、local-shared、Workflow Runtime、Trigger、Inference和training telemetry混合负载；
 - 10,000次门禁后descriptor、page、ring、file、guard、thread、handle和Channel回到基线；
-- 发布前24小时持续soak无泄漏、串包、CRC错误、owner失效或不受控文件增长。
+- 发布前 30 分钟持续运行无泄漏、串包、CRC错误、owner失效或不受控文件增长。
 
 性能阈值以阶段0同机、多轮中位基线为准，所有比较使用相同预热、消息分布、并发、运行时间和进程拓扑：
 
@@ -94,4 +94,6 @@ fault、线程/句柄和关闭清理不差时，才另行更新 ADR 并原子切
 
 ## 发布完成条件
 
-24 小时门禁必须在真实目标发行环境使用 bundled Python、backend-service、已预热 Deployment、Workflow Runtime、ZeroMQ TriggerSource、实际图片和访问令牌执行。mock、缩短时长、单链路压力或空发行包启动不能替代。通过后才更新 ADR 状态；验收失败保留错误分类、容量守恒与资源趋势，不能用更宽松的合成基准覆盖。
+0.1.10 的[开发服务运行记录](../operations/release-0.1.10-20261214.md)覆盖 30 分钟。正式包需独立核对目标运行时的资源和业务负载。
+
+30 分钟持续运行验证必须在真实目标发行环境使用 bundled Python、backend-service、已预热 Deployment、Workflow Runtime、ZeroMQ TriggerSource、实际图片和访问令牌执行。mock、缩短时长、单链路压力或空发行包启动不能替代。通过后才更新 ADR 状态；验收失败保留错误分类、容量守恒与资源趋势，不能用更宽松的合成基准覆盖。

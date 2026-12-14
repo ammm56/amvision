@@ -14,7 +14,7 @@
 
 ImageGen试稿仍有纹理，未采纳。本轮改用隔离Vue 3设计样稿，浏览器截图生成正式图；不是ImageGen结果，也不是产品代码实现。原始JPEG仅无缩放转存PNG，不重绘或过滤。样例日期、依赖版本和设备信息不代表本机当前实测。
 
-[全部设计图](generated/设置/设计总览.html) · [中文提示词](prompts/设置.md) · [详细QA](prototypes/settings/design-qa.md) · [原型使用说明](prototypes/settings/README.md) · [实际基线](settings-current-baseline.md)
+全部设计图（`generated/设置/设计总览.html`） · [中文提示词](prompts/设置.md) · [详细QA](prototypes/settings/design-qa.md) · [原型使用说明](prototypes/settings/README.md) · [实际基线](settings-current-baseline.md)
 
 正式目录保留56张最新PNG、总览和清单；中文目录保留56份主题规格与9份基础规格。清单记录图片/规格SHA-256、尺寸及真实输出方式。旧图同名替换，不合格过程图不进入正式目录。
 

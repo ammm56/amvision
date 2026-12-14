@@ -4,7 +4,7 @@
 
 ## 1. 现场界面与代码核对
 
-参考：[输入输出与调用](references/应用/07-当前输入输出与调用.jpg)、[调用与回执](references/应用/08-当前HTTP调用与回执.jpg)、[请求示例](references/应用/09-当前请求示例抽屉.jpg)。
+参考：输入输出与调用（`references/应用/07-当前输入输出与调用.jpg`）、调用与回执（`references/应用/08-当前HTTP调用与回执.jpg`）、请求示例（`references/应用/09-当前请求示例抽屉.jpg`）。
 
 开发环境塑盒应用当前为 v3，具有 image-ref、image-base64、value 三个输入和一个 value 输出。设计沿用已确认的 v5 示例，不改现场版本。设计中的 inspection_result 是可读示例 binding_id，不是现场已改名的声明。
 

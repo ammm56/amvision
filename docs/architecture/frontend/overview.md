@@ -2,7 +2,7 @@
 
 ## 定位
 
-`frontend/web-ui` 是 AMVision 的 Vue 3 工作台，面向本地工作站、工控机和浏览器运维场景。它负责资源管理、流程编排、状态观察与结果展示，不在浏览器中执行训练、转换、推理或 Workflow 节点。
+`frontend/web-ui` 是 amvar 的 Vue 3 工作台，面向本地工作站、工控机和浏览器运维场景。它负责资源管理、流程编排、状态观察与结果展示，不在浏览器中执行训练、转换、推理或 Workflow 节点。
 
 前端只通过版本化 REST API 和 WebSocket 使用后端能力；ZeroMQ、LocalBuffer、Worker、Inference Daemon、数据库和 ObjectStore 均由后端边界封装。
 

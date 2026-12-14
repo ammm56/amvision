@@ -35,4 +35,4 @@ ImageGen修订试稿仍出现背景纹理，未作为合格资产进入正式目
 
 存储维护、诊断导出、整体服务就绪汇总仍属于单独扩展，不能凭本轮截图宣称产品已实现。项目默认管理员和日志策略不改。
 
-最终输出28组56张，配对几何检查28/28、本轮细节交互10/10通过；前轮19项检查记录单独保留。详情见[QA](prototypes/settings/design-qa.md)、[资产检查](references/设置/交互验证/资产检查.json)和[设计总览](generated/设置/设计总览.html)。其余低频分支在[状态范围](settings-state-coverage.md)登记，不将本轮完成扩大为整个分类或生产功能全部验收。
+最终输出28组56张，配对几何检查28/28、本轮细节交互10/10通过；前轮19项检查记录单独保留。详情见[QA](prototypes/settings/design-qa.md)、`references/设置/交互验证/资产检查.json`和`generated/设置/设计总览.html`。其余低频分支在[状态范围](settings-state-coverage.md)登记，不将本轮完成扩大为整个分类或生产功能全部验收。
