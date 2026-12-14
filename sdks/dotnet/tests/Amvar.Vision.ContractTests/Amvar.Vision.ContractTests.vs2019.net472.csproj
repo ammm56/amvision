@@ -45,6 +45,9 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="..\..\src\Amvar.Vision\Properties\VersionInfo.cs">
+      <Link>Properties\VersionInfo.cs</Link>
+    </Compile>
     <Compile Include="..\..\..\..\tests\integration\test_user_access_sdk.cs" />
     <Compile Include="WorkflowMultiInputIntegrationProbe.cs" />
     <Compile Include="WorkflowTriggerContractProbe.cs" />

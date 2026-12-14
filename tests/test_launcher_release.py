@@ -6,16 +6,22 @@ from pathlib import Path
 
 import pytest
 
-from backend.maintenance.launcher_release import copy_launcher_package, validate_launcher_package
+from backend.maintenance.launcher_release import (
+    copy_launcher_package,
+    validate_launcher_package,
+)
+from backend.version import BACKEND_VERSION
 
 
-def _package(root: Path) -> dict:
+def _package(root: Path, version: str = BACKEND_VERSION) -> dict:
     """生成最小具备必需文件的发行清单夹具。"""
     entries = []
     for name in ("amvar.launcher.exe", "launcher/amvar.launcher.dll", "launcher/coreclr.dll", "launcher/launcher-build-info.json", "launcher/tools/webview2/win-x64/msedgewebview2.exe"):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         data = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\x00\x00\x64\x86"
+        if name == "launcher/launcher-build-info.json":
+            data = json.dumps({"Version": version}).encode()
         path.write_bytes(data)
         entries.append({"path": name, "sha256": hashlib.sha256(data).hexdigest()})
     manifest = {"format_id": "amvar.launcher-release.v2", "rid": "win-x64", "self_contained": True, "files": entries}
@@ -32,6 +38,14 @@ def test_launcher_package_copies_only_declared_files(tmp_path: Path) -> None:
     copy_launcher_package(source, target, manifest)
     assert (target / "amvar.launcher.exe").is_file()
     assert not (target / "local-secret.txt").exists()
+
+
+def test_launcher_package_rejects_old_build_for_new_release(tmp_path: Path) -> None:
+    """旧包可独立校验，但不能和新版后端一起组装。"""
+    _package(tmp_path, version="0.1.8")
+    validate_launcher_package(tmp_path)
+    with pytest.raises(ValueError, match="启动器版本与后端不一致"):
+        validate_launcher_package(tmp_path, expected_version=BACKEND_VERSION)
 
 
 def test_launcher_package_rejects_tampered_asset(tmp_path: Path) -> None:

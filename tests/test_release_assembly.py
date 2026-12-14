@@ -4,22 +4,54 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from types import SimpleNamespace
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pytest
-from backend.runtime.processes.ownership import OwnershipScope
-from tests.test_launcher_release import _package
 
-import backend.maintenance.release_assembly as release_assembly
+from backend.maintenance import release_assembly
 from backend.maintenance.main import run_command
 from backend.maintenance.release_assembly import (
     ReleaseAssemblyRequest,
     assemble_release,
 )
+from backend.runtime.processes.ownership import OwnershipScope
 from backend.version import BACKEND_VERSION
+from tests.test_launcher_release import _package
+
+
+def test_product_versions_match_backend() -> None:
+    """核对 Web、桌面启动器、调用 SDK 与示例的发行版本，协议版本独立维护。"""
+    root = release_assembly.REPOSITORY_ROOT
+    web = root / "frontend/web-ui"
+    assert json.loads((web / "package.json").read_text(encoding="utf-8"))["version"] == BACKEND_VERSION
+    lock = json.loads((web / "package-lock.json").read_text(encoding="utf-8"))
+    assert lock["version"] == lock["packages"][""]["version"] == BACKEND_VERSION
+    props = ElementTree.parse(root / "launcher/Directory.Build.props")
+    assert props.findtext("./PropertyGroup/Version") == BACKEND_VERSION
+    sdk = root / "sdks/dotnet"
+    version_file = sdk / "src/Amvar.Vision/Properties/VersionInfo.cs"
+    attributes = version_file.read_text(encoding="utf-8")
+    for attribute in ("AssemblyVersion", "AssemblyFileVersion"):
+        assert f'[assembly: {attribute}("{BACKEND_VERSION}.0")]' in attributes
+    assert f'[assembly: AssemblyInformationalVersion("{BACKEND_VERSION}")]' in attributes
+    for project in sdk.glob("*/*/*.vs2019.net472.csproj"):
+        sources = ElementTree.parse(project).iterfind(".//{*}Compile")
+        assert any(
+            (project.parent / item.attrib["Include"].replace("\\", "/")).resolve() == version_file
+            for item in sources
+        ), project
+
+
+def test_build_frontend_rejects_mismatched_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """正式构建前检查前端版本，避免旧前端进入新版发行包。"""
+    monkeypatch.setattr(release_assembly, "SOURCE_FRONTEND_PROJECT_DIR", tmp_path)
+    (tmp_path / "package.json").write_text('{"version":"0.1.8"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="前端版本与后端不一致"):
+        release_assembly._build_frontend_assets()
 
 
 @pytest.mark.parametrize("profile_id", ["full-windows-x64-cpu", "full-windows-x64-nvidia"])

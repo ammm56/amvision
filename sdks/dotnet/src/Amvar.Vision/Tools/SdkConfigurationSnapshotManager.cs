@@ -169,8 +169,11 @@ namespace Amvar.Vision.Tools
 
         private static Uri BuildConfigurationUri(SdkBootstrapBackendConfig backend)
         {
-            var baseUri = new Uri(backend.BaseApiUrl.TrimEnd('/') + "/", UriKind.Absolute);
-            return new Uri(baseUri, backend.ConfigurationPath.TrimStart('/'));
+            var path = backend.ConfigurationPath.TrimStart('/');
+            var root = path.StartsWith("api/v1/", StringComparison.Ordinal)
+                ? WorkflowHttpPath.NormalizeBaseApiUrl(backend.BaseApiUrl)
+                : backend.BaseApiUrl.TrimEnd('/') + "/";
+            return new Uri(new Uri(root, UriKind.Absolute), path);
         }
 
         private static string ReadRequiredRevisionHeader(HttpResponseMessage response)

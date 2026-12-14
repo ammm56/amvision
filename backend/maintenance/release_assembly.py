@@ -693,6 +693,9 @@ def _build_frontend_assets() -> None:
     package_file = SOURCE_FRONTEND_PROJECT_DIR / "package.json"
     if not package_file.is_file():
         raise FileNotFoundError(f"前端 package.json 不存在: {package_file}")
+    frontend_version = json.loads(package_file.read_text(encoding="utf-8")).get("version")
+    if frontend_version != BACKEND_VERSION:
+        raise ValueError(f"前端版本与后端不一致：前端={frontend_version}，后端={BACKEND_VERSION}")
     npm_command = "npm.cmd" if os.name == "nt" else "npm"
     try:
         completed = subprocess.run(
@@ -978,7 +981,7 @@ def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
         source_release_profile
     )
     launcher_manifest = (
-        validate_launcher_package(request.launcher_publish_dir)
+        validate_launcher_package(request.launcher_publish_dir, expected_version=BACKEND_VERSION)
         if request.launcher_publish_dir is not None else None
     )
     if target_os != "windows" and launcher_manifest is not None:

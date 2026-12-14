@@ -230,8 +230,8 @@ namespace Amvar.Vision.Tools
         private static bool HttpBackendsEquivalent(BackendConfig left, BackendConfig right)
         {
             return string.Equals(
-                    left.BaseApiUrl.Trim().TrimEnd('/'),
-                    right.BaseApiUrl.Trim().TrimEnd('/'),
+                    WorkflowHttpPath.NormalizeBaseApiUrl(left.BaseApiUrl),
+                    WorkflowHttpPath.NormalizeBaseApiUrl(right.BaseApiUrl),
                     StringComparison.OrdinalIgnoreCase)
                 && string.Equals(left.AccessToken.Trim(), right.AccessToken.Trim(), StringComparison.Ordinal)
                 && left.HttpTimeoutSeconds == right.HttpTimeoutSeconds;

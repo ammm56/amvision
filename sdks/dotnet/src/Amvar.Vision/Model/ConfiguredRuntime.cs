@@ -37,6 +37,7 @@ internal sealed class ConfiguredRuntime
     /// </summary>
     public InvokeConfig Invoke { get; }
 
+    /// <summary>
     /// 当前配置来源文件，用于解析相对路径和定位配置错误。
     /// </summary>
     public string SourceFile { get; }

@@ -230,6 +230,7 @@ namespace Amvar.Vision
         /// <summary>
         /// 同步查询一次视觉服务状态，不等待业务执行或启动完成。
         /// </summary>
+        /// <param name="details">是否返回资源明细，启用时需要管理员权限。</param>
         /// <param name="cancellationToken">取消信号。</param>
         /// <returns>当前服务状态。</returns>
         public ServiceStatusResponse GetServiceStatus(bool details = false,

@@ -47,6 +47,8 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 组装检查清单格式、路径、文件摘要、必要资产，并检查启动器、CoreCLR 和 WebView2 的实际 PE 架构。`release_manifest.json` 记录桌面组件清单，布局校验也会重新校验这些文件。
 
+正式组装以 `backend/version.py` 为发布版本基准。前端构建前检查 `frontend/web-ui/package.json`，选用桌面组件时检查 `launcher/launcher-build-info.json` 的 `Version`。版本不一致会在覆盖原目录前停止。启动器版本更新后应重新构建，并将 `--launcher-publish-dir` 指向新产物。
+
 已有桌面发行目录的 `data/`、`logs/`、`launcher/data/` 或 `launcher/logs/` 非空时，拒绝使用整目录 `--force` 重建。更新应先组装到新目录并验收，再在服务和启动器退出后按程序文件清单更新；保留用户配置、业务数据、WebView 数据和日志。当前没有自动更新器。空数据目录重建仍保留已有 `launcher/config/launcher.json` 原始内容。
 
 ## 配置与生命周期

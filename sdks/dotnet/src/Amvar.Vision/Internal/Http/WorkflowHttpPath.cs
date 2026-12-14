@@ -9,8 +9,15 @@ namespace Amvar.Vision
     {
         internal static string NormalizeBaseApiUrl(string baseApiUrl)
         {
-            var trimmed = baseApiUrl.Trim();
-            return trimmed.EndsWith("/", StringComparison.Ordinal) ? trimmed : $"{trimmed}/";
+            // SDK 的相对路由已含 api/v1。兼容从前端复制的 API 地址，保留反向代理前缀。
+            const string apiSuffix = "/api/v1";
+            var trimmed = baseApiUrl.Trim().TrimEnd('/');
+            if (trimmed.EndsWith(apiSuffix, StringComparison.Ordinal)
+                && new Uri(trimmed, UriKind.Absolute).AbsolutePath.EndsWith(apiSuffix, StringComparison.Ordinal))
+            {
+                trimmed = trimmed.Substring(0, trimmed.Length - apiSuffix.Length);
+            }
+            return trimmed + "/";
         }
 
         internal static string WithQuery(string relativePath, params (string Name, object? Value)[] query)

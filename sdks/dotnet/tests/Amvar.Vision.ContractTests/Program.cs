@@ -175,7 +175,12 @@ namespace Amvar.Vision.ContractTests
                 Assert(handler.CallCount == 1, "sync must query exactly once");
                 Assert((await client.GetServiceStatusAsync().ConfigureAwait(false)).Ready, "async service status");
                 Assert(handler.CallCount == 2, "async must query exactly once");
-                Assert(handler.LastRequestPath!.EndsWith("/api/v1/system/status"), "service status path");
+                Assert(handler.LastRequestPath == "http://127.0.0.1:5600/api/v1/system/status", "service status path");
+            }
+            using (var client = CreateClient(handler, "http://127.0.0.1:5600/site/api/v1/"))
+            {
+                Assert(client.GetServiceStatus().Ready, "service status with API base URL");
+                Assert(handler.LastRequestPath == "http://127.0.0.1:5600/site/api/v1/system/status", "keep proxy prefix");
             }
             const string starting = "{\"ready\":false,\"state\":\"starting\",\"instance_id\":\"boot\",\"checked_at\":null,\"summary\":null,\"blockers\":[{\"kind\":\"service\",\"code\":\"initializing\"}]}";
             handler = new StubHandler(HttpStatusCode.ServiceUnavailable, starting);
@@ -1579,11 +1584,11 @@ namespace Amvar.Vision.ContractTests
             }
         }
 
-        private static AMVisionClient CreateClient(StubHandler handler)
+        private static AMVisionClient CreateClient(StubHandler handler, string baseUrl = "http://127.0.0.1:5600/")
         {
             var options = new AMVisionClientOptions
             {
-                BaseApiUrl = "http://127.0.0.1:5600/",
+                BaseApiUrl = baseUrl,
                 AccessToken = "contract-test-token"
             };
             return new AMVisionClient(options, new HttpClient(handler));

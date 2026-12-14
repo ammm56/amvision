@@ -10,7 +10,9 @@
 - Target framework：`.NET Framework 4.7.2`
 - Language version：`C# 8.0`
 - Assembly：`Amvar.Vision.dll`
-- 发布版本：`0.1.8`；SDK 与 Console 示例的程序集版本、文件版本为 `0.1.8.0`，产品版本为 `0.1.8`。
+- 发布版本为 `0.1.10`。SDK、Console 示例和契约测试共用 [VersionInfo.cs](src/Amvar.Vision/Properties/VersionInfo.cs)，程序集版本和文件版本均为 `0.1.10.0`。
+
+升级时重新引用新版 `Amvar.Vision.dll` 并编译调用程序。HTTP 路径、触发协议和 SDK 配置格式仍使用 v1。项目发布版本独立于 .NET Framework 和第三方库版本。
 
 `apps` 和 `tests` 目录不承载 SDK 核心逻辑。Console 示例只保留调用样例和调试入口；HTTP、ZeroMQ、配置加载、Workflow runtime、Model deployment 等封装全部放在 `src/Amvar.Vision`。
 
@@ -22,6 +24,9 @@ VS2019 项目不依赖 NuGet 还原，不要求第三方使用者联网安装包
 - `NetMQ.dll`
 - `AsyncIO.dll`
 - `NaCl.dll`
+- `Microsoft.Bcl.AsyncInterfaces.dll`
+- `System.Collections.Immutable.dll`
+- `System.Threading.Tasks.Extensions.dll`
 - `System.Runtime.CompilerServices.Unsafe.dll`（NuGet 6.1.2，AssemblyVersion 6.0.3.0）
 - `System.Memory.dll`（NuGet 4.6.3，AssemblyVersion 4.0.5.0）
 - `System.Buffers.dll`（NuGet 4.6.1，AssemblyVersion 4.0.5.0）
@@ -189,9 +194,11 @@ public static async Task Main()
 
 1. 打开 `sdks/dotnet/amvar-vision-vs2019-net472.sln`。
 2. 编译 `Amvar.Vision.vs2019.net472`。
-3. 第三方项目引用输出的 `Amvar.Vision.dll`。
+3. 第三方项目选择 x64，引用输出的 `Amvar.Vision.dll`。保留同目录的 `Amvar.Vision.xml`，Visual Studio 会显示接口和参数说明。
 4. 将 `Config/config*.json` 放到第三方程序输出目录的 `Config` 子目录。
 5. 将 `libs/net472` 中需要的 DLL 与第三方程序放在同一输出目录。
+
+`BaseApiUrl` 和配置中的 `backend.base_api_url` 建议填写服务根地址，例如 `http://127.0.0.1:5600`。也可填写以 `/api/v1` 结尾的地址。代理路径会保留，例如 `https://host/site/api/v1/` 的状态查询地址为 `https://host/site/api/v1/system/status`。
 
 版本契约门禁位于 `tests/Amvar.Vision.ContractTests`，不使用 NuGet 包。它会真实编译
 `net472` SDK，并验证 Runtime 创建来源互斥、停机选择版本请求、版本 archive/restore

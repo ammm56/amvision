@@ -17,6 +17,7 @@ namespace Amvar.Vision
         /// <param name="message">错误消息。</param>
         /// <param name="details">错误详情。</param>
         /// <param name="innerException">底层异常。</param>
+        /// <param name="rawReplyJson">服务返回的原始 JSON，未收到回执时为空。</param>
         public AMVisionTriggerException(
             string errorCode,
             string message,

@@ -609,7 +609,7 @@ S01 同时提交节点清单、端口契约、包依赖图、复用/新增理由
 
 尺寸配置的方向/截面使用 reference 像素坐标，先消除工件刚性姿态再取有限边缘截面。Width/Gap 不外推；Pitch/Total Pitch 使用指定身份端点；Offset 保留有符号方向；Angle 当前定义为两条无向边的锐夹角 0–90 degrees；Length 必须指定所属 PIN 的两个已观测点特征，缺少针尖/根部证据时无效。物理单位必须使用准备好的同规格、同单位平面标定资源；先映射实测端点再量测，不能将像素值冒充毫米。投影距离使用参考方向经局部 Jacobian 映射后的有符号投影；Euclidean 使用映射后端点欧氏距离。
 
-公共数组级函数仅从 `custom_nodes.opencv_nodes.shared.backend.metrology` 使用；行业包不导入 OpenCV 节点处理器。包依赖为 `connector.nodes 0.1.8 → opencv.nodes >=0.1.8,<0.2`。两节点当前沿用默认串行并发声明。关闭行业包不影响 Core/OpenCV 原有节点；不修改 Runtime/Trigger 的队列、重试、推理或通信路径。
+公共数组级函数仅从 `custom_nodes.opencv_nodes.shared.backend.metrology` 使用。行业包不导入 OpenCV 节点处理器。`connector.nodes 0.1.10` 依赖 `opencv.nodes >=0.1.8,<0.2`。两节点沿用默认串行并发声明。关闭行业包不影响 Core/OpenCV 原有节点，也不修改 Runtime/Trigger 的队列、重试、推理或通信路径。
 
 ### 11.2 预算及异常
 
@@ -633,7 +633,7 @@ S01 同时提交节点清单、端口契约、包依赖图、复用/新增理由
 
 - Core 新增 `Check Limits`、`Numeric Table To Value`、`Merge Numeric Tables`，不写 PIN、治具或产品类别。合并只接受同一观察且无重复 item_id 的表。
 - OpenCV 新增 `Rigid Locate`、`Planar Calibrate` 及数组级采样/有限几何计算。既有 Shape Locate、Feature Locate、Caliper Edge 不改变行为。
-- `connector.nodes` 包新增 `Pin Array Locate` 和 `Connector Measure`；节点版本 0.1.8，声明依赖 OpenCV 包；当前开发启用状态见本节开头。
+- `connector.nodes` 包提供 `Pin Array Locate` 和 `Connector Measure`。两个节点的版本均为 0.1.10，依赖 OpenCV 包。当前开发启用状态见本节开头。
 - 名义布局支持单/双排、错列、逐 PIN 类型与设计留空。每个 PIN 可配置两组具名端点扫描；长度只消费实际观测到的点。
 - 多余候选检查由显式 `candidate_bands` 决定。只搜索配置带内、符合极性/宽度条件的边缘对，不宣称检查全部前景或带外物体。归属比较使用同一截面的有限边缘，禁止不同截面中心直接比较、禁止外推。候选未确认或多归属时无效。
 - `Draw Measurements` 支持显式带单位 label；`allow_empty` 默认 false。显式启用后，无有效尺寸仍返回本次原图；若配置 save_location，仍执行指定保存。没有增加隐式磁盘预览交换。

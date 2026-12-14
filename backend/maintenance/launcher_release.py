@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 
-def validate_launcher_package(source: Path) -> dict[str, object]:
-    """校验 Windows x64 自带运行时和文件摘要，拒绝目录穿越及混入本地数据。"""
+def validate_launcher_package(source: Path, *, expected_version: str | None = None) -> dict[str, object]:
+    """校验目录中启动器的文件和架构。组装新发行包时通过 expected_version 核对版本。"""
     source = source.resolve()
     manifest = json.loads((source / "launcher" / "launcher-release.json").read_text(encoding="utf-8"))
     if (
@@ -45,6 +45,12 @@ def validate_launcher_package(source: Path) -> dict[str, object]:
     required = {"amvar.launcher.exe", "launcher/amvar.launcher.dll", "launcher/coreclr.dll", "launcher/launcher-build-info.json", "launcher/tools/webview2/win-x64/msedgewebview2.exe"}
     if not required.issubset(paths):
         raise ValueError("启动器发行包缺少可执行文件、自带 .NET 或 Fixed Version WebView2")
+    if expected_version is not None:
+        # 构建信息已通过上面的清单摘要校验，不能用输出目录名代替实际版本。
+        info = json.loads((source / "launcher/launcher-build-info.json").read_text(encoding="utf-8-sig"))
+        actual = info.get("Version") if isinstance(info, dict) else None
+        if actual != expected_version:
+            raise ValueError(f"启动器版本与后端不一致，请重新构建启动器：启动器={actual}，后端={expected_version}")
     for name in ("amvar.launcher.exe", "launcher/coreclr.dll", "launcher/tools/webview2/win-x64/msedgewebview2.exe"):
         _validate_x64_pe(source / name)
     return manifest
