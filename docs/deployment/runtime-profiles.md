@@ -51,7 +51,7 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 - `backend-service` 不托管队列消费者，队列执行统一交给独立 worker profile。
 - `runtimes/launchers/` 和 `runtimes/manifests/` 是仓库内模板来源；`assemble-release` 会复制到发行目录。
-- 发布根目录会复制仓库根 `README.md` 和授权文件，便于发布包独立交付和核对。
+- 发布根目录提供[发行包使用说明](quickstart/README.md)及授权文件，可离线查看。
 - 当前 Windows 包只生成 `.bat` wrapper，不复制 Linux `.sh` launcher 或 Linux FFmpeg。
 - Ubuntu CPU 包使用同一个 Python full Supervisor 和 `.sh` wrapper，不带 Windows 长路径工具或桌面 EXE；准备与启动见 [CPU 离线发行](cpu-offline-release.md)。
 - `python/` 默认只创建空目录，完整 bundled Python 由发布人员手工复制；`--force` 覆盖同一 profile 时会保留已有 `python/`。

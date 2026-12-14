@@ -31,6 +31,10 @@ def test_assemble_release_with_launcher_preserves_configuration_and_blocks_data_
     request = ReleaseAssemblyRequest(profile_id=profile_id, output_root=tmp_path / "output", launcher_publish_dir=package)
     result = assemble_release(request)
     root = result.release_dir
+    for component, source in release_assembly.SOURCE_LICENSE_NOTICES:
+        notice = root / "licenses" / component / source.name
+        assert notice.read_bytes() == source.read_bytes()
+        assert notice in result.copied_root_documents
     assert (root / "amvar.launcher.exe").is_file()
     assert (root / "launcher" / "coreclr.dll").is_file()
     assert not (root / "coreclr.dll").exists()
@@ -103,8 +107,10 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     assert (release_dir / "stop_amvision_full.py").is_file()
     assert (release_dir / "stop-amvision-full.bat").is_file()
     assert not (release_dir / "stop-amvision-full.sh").exists()
+    assert (release_dir / "README.md").read_bytes() == (
+        release_assembly.REPOSITORY_ROOT / "docs/deployment/quickstart/README.md"
+    ).read_bytes()
     for document_name in (
-        "README.md",
         "LICENSE",
         "LICENSE.zh-CN",
         "COMMERCIAL_LICENSE_REQUIRED.md",

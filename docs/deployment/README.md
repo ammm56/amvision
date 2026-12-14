@@ -1,6 +1,6 @@
 # 启动与部署
 
-本目录区分源码开发启动和发行包生产启动。两者共享业务拓扑，但使用不同运行时、入口和前端形态，不能混用。
+已有完整发行包时，直接按[发行包使用说明](quickstart/README.md)启动。构建发行包和从源码开发的步骤见下表。
 
 ## 入口
 
@@ -37,13 +37,7 @@ Alembic
 
 ## 生产发行
 
-生产使用 `assemble-release` 的输出和随包 Python；进入对应 `release/<profile-id>/` 后直接运行：
-
-```powershell
-.\start-amvision-full.bat
-```
-
-默认监听 `0.0.0.0:5600`。只有现场需要覆盖默认值时才显式传 `--host` 或 `--port`。完整步骤见 [生产环境](production-environment.md)。
+进入 `assemble-release` 输出的完整发行目录。Windows 运行 `start-amvision-full.bat`，Ubuntu 运行 `./start-amvision-full.sh`。默认监听 `0.0.0.0:5600`。只供本机使用时可给启动脚本传入 `--host 127.0.0.1`。完整步骤见[生产环境](production-environment.md)。
 
 ## 日志
 

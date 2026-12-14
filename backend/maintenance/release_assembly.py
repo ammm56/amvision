@@ -43,10 +43,21 @@ SOURCE_FRONTEND_RUNTIME_CONFIG_TEMPLATE_FILE = (
 SOURCE_REQUIREMENTS_FILE = REPOSITORY_ROOT / "requirements.txt"
 SOURCE_REQUIREMENTS_CPU_FILE = REPOSITORY_ROOT / "requirements_cpu.txt"
 SOURCE_ROOT_DOCUMENTS = (
-    REPOSITORY_ROOT / "README.md",
+    # 客户发行目录不含仓库 docs 树，使用可独立阅读的启停说明。
+    REPOSITORY_ROOT / "docs/deployment/quickstart/README.md",
     REPOSITORY_ROOT / "LICENSE",
     REPOSITORY_ROOT / "LICENSE.zh-CN",
     REPOSITORY_ROOT / "COMMERCIAL_LICENSE_REQUIRED.md",
+)
+# 将随项目分发的第三方声明与项目许可分开，保留原文和来源文件名。
+SOURCE_LICENSE_NOTICES = (
+    ("rfdetr", SOURCE_BACKEND_DIR / "service/application/models/rfdetr_core/LICENSE"),
+    ("rfdetr", REPOSITORY_ROOT / "docs/legal/rfdetr-core-notices.md"),
+    ("litegraph", SOURCE_FRONTEND_PROJECT_DIR / "src/lib/litegraph/LICENSE"),
+    ("fonts", SOURCE_FRONTEND_PROJECT_DIR / "public/licenses/Noto-Sans-SC-OFL.txt"),
+    ("pypcd4", REPOSITORY_ROOT / "runtimes/python_patches/pypcd4/LICENSE.txt"),
+    ("pypcd4", REPOSITORY_ROOT / "runtimes/python_patches/pypcd4/COPYRIGHT.txt"),
+    ("trimesh", REPOSITORY_ROOT / "runtimes/python_patches/trimesh/LICENSE.md"),
 )
 SOURCE_LAUNCHERS_DIR = REPOSITORY_ROOT / "runtimes" / "launchers"
 SOURCE_FULL_LAUNCHERS_DIR = SOURCE_LAUNCHERS_DIR / "full"
@@ -313,6 +324,10 @@ def _copy_root_documents(release_dir: Path) -> tuple[Path, ...]:
         if not source_path.is_file():
             raise FileNotFoundError(f"发布根文档不存在: {source_path}")
         target_path = release_dir / source_path.name
+        _copy_file(source_path, target_path)
+        copied_paths.append(target_path)
+    for component, source_path in SOURCE_LICENSE_NOTICES:
+        target_path = release_dir / "licenses" / component / source_path.name
         _copy_file(source_path, target_path)
         copied_paths.append(target_path)
     return tuple(copied_paths)
