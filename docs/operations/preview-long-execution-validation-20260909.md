@@ -19,12 +19,11 @@
 
 ## 最终真实数据验证
 
-开发服务使用 HTTP 5600、Vite 5601。以生产应用 `workflow-app-20260909142140` 的不可变快照创建独立验证副本，只增加可控延时并隔离输出路径，不改原应用。
+开发服务使用 HTTP 5600、Vite 5601。以生产应用的不可变快照创建独立验证副本，只增加可控延时并隔离输出路径，不改原应用。
 
-- 模型：YOLO11 分类，`yolo11-s-pcbpetslot3570-20260803193223`，OpenVINO CPU。
+- 模型：YOLO11 分类，OpenVINO CPU。
 - 部署实例：`deployment-instance-cf818d59957a4f5bb196d20a5a5731a0`。
-- 图片：`data/files/developer/图片/3570/吸塑盒/条码面满盘/Image_20260801175758031.bmp`。
-- 验证应用：`workflow-app-preview-validation-20260909234241`。
+- 图片为满盘实拍图。
 - 最终运行：`preview-run-b5725902c212423a9c70a6fe83f3a698`。
 
 | 项目 | 结果 |

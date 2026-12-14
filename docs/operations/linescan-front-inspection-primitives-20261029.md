@@ -1,6 +1,6 @@
-# 3913 正面独立检查验证（2026-10-29）
+# 线扫图像独立检查验证（2026-10-29）
 
-目标草稿：`workflow-app-20261028070103`。节点边界与数据契约见 [按区域测量、判定与证据绘图](../nodes/inspection-measurement-items.md)。
+目标草稿：线扫检测流程。节点边界与数据契约见 [按区域测量、判定与证据绘图](../nodes/inspection-measurement-items.md)。
 
 ## 当前完成范围
 
@@ -14,7 +14,7 @@
 
 ## 实图与受控用例
 
-输入为 `data/files/developer/线扫16K读码检测/3913/validation/front-registered/` 已有概览图。每张图先使用实际 Hough Circles、Circle Pattern Locate 定位并校正，再进入检查子链。
+输入为 `<样本目录>/validation/front-registered/` 已有概览图。每张图先使用实际 Hough Circles、Circle Pattern Locate 定位并校正，再进入检查子链。
 
 | 用例 | 结果 |
 |---|---|
@@ -44,7 +44,7 @@
 
 ## 在线整链及 Preview 通道复测
 
-使用 `3913正面大图.bmp`（20000×16384）和已部署 OpenVINO 模型：
+使用 `sample.bmp`（20000×16384）和已部署 OpenVINO 模型：
 
 - 完整 Preview 首次业务成功，18槽全部通过、18个条码均解析成功；图执行约98.26秒，显示交付约21.31秒，出现8个 `preview_memory_unavailable`。随后浏览器与禁用显示的 Preview 快照均出现 `preview_memory_channel_failed:allocate`。不能把业务成功等同于显示验收通过。
 - 检测支路单独 Preview 成功，图执行20.34秒、显示交付26.68秒，资源交付无错误。Preview 仍捕获普通节点值，不能作为禁用显示的生产 Runtime 性能基准。
@@ -83,6 +83,6 @@ python -m scripts.validate_linescan_front_inspection
 python -m scripts.configure_linescan_front_inspection --apply
 ```
 
-脚本在正式 API 校验通过后才保存，并检查验证期间草稿指纹未变化。输出资产位于 `data/files/developer/线扫16K读码检测/3913/validation/inspection-primitives-20261029/`：`inspection-workflow.json`、`validation.json`、逐项证据图片。该目录是本次开发验证资产，不是生产参考或训练数据。
+脚本在正式 API 校验通过后才保存，并检查验证期间草稿指纹未变化。输出资产位于 `<样本目录>/validation/inspection-primitives-20261029/`：`inspection-workflow.json`、`validation.json`、逐项证据图片。该目录是本次开发验证资产，不是生产参考或训练数据。
 
 仍需：CPU完整工作流10秒节拍达标、实际槽壁允许区域标定及独立现场异常样本验收。现有参考边界比例接近0.02阈值，需要真实重复采样判断裕量，不能只凭参考自检通过就放行；本次成功复测不代表多日稳定性认证。

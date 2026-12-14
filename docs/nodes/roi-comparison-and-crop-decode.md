@@ -56,7 +56,7 @@
 - `bounds_policy` 的默认值仍为 `reject`。矩形支持 `reject/clip/allow`；多边形支持 `reject/allow`，不支持只裁剪 bbox 而保留原多边形的隐式 clip。
 - ROI ID 仍为 `<prefix>-01-01`，可直接接 ROI List Item Get、比较、裁剪和绘制节点。下游按 `roi_id/item_id` 关联，画布坐标不参与执行。
 
-3913 正面草稿现使用“校正概览图 → ROI Grid Create → 放置检查/裁剪/绘制”。原托盘框保留用于整盘定位显示核对，首槽直接使用校正图坐标；修改托盘显示框不会移动网格。ROI List Item Get（index=0）直接提供条码编辑所需首槽。
+线扫图像定位可使用“校正概览图 → ROI Grid Create → 放置检查/裁剪/绘制”。原托盘框保留用于整盘定位显示核对，首槽直接使用校正图坐标；修改托盘显示框不会移动网格。ROI List Item Get（index=0）直接提供条码编辑所需首槽。
 
 Planar Transform Bridge 用于已有变换下的图片/ROI 坐标转换，不负责寻找位置。本例 Align 使用当前→参考方向校正概览图，托盘范围回绘使用参考→当前方向；不能对已校正坐标重复叠加位姿。固定参考圆心描述基准托盘，每次扫描检测到的圆心与变换是动态值。
 
@@ -132,6 +132,6 @@ Planar Transform Bridge 用于已有变换下的图片/ROI 坐标转换，不负
 
 最小自动化检查覆盖：图案乱序、漏点、伪点、歧义位姿、假设上限、取消、像素中心倍率映射、局部采样像素、空选择、正常参考、空前景、偏移、旋转、多边形邻件排除、重复标识、越界、空候选、未读出、裁剪坐标不一致，以及已知文本的真实 Data Matrix 编解码与显式倍率回映射。
 
-开发样本配置与正式 Preview 验证入口为 `scripts/configure_linescan_3913_workflow.py`、`scripts/validate_linescan_3913_workflow.py`。`scripts/validate_linescan_front_registration.py` 验证实际圆检测和已知位姿；`scripts/validate_linescan_front_cases.py` 验证整链运动、局部扰动、定位失败和异常槽跳过。当前草稿仅用于正面，反面须另建 Workflow。实际图片和报告位于开发数据目录，不作为通用节点运行时依赖。合成缺陷只验证流程响应，不替代真实缺陷、采集公差、读码真值及长期运行验收。
+`scripts/validate_linescan_front_registration.py` 验证实际圆检测和已知位姿；`scripts/validate_linescan_front_cases.py` 验证整链运动、局部扰动、定位失败和异常槽跳过。当前草稿仅用于正面，反面须另建 Workflow。实际图片和报告位于开发数据目录，不作为通用节点运行时依赖。合成缺陷只验证流程响应，不替代真实缺陷、采集公差、读码真值及长期运行验收。
 
 2026-10-29 正面草稿改用 `scripts/configure_linescan_front_array.py` 的可编辑托盘/首槽阵列配置；原配置命令也复用此步骤，避免重建18组静态 ROI。定位概览为原图1/8，托盘范围 `[30,60,2370,1760]`，3行6列，列位移 `[343,-3]`、行位移 `[4,500]`；数值属于当前开发样本配置，不属于通用节点默认值。比较启用形状、位姿、边界三项，条码框初始 `[1720,1000,2720,2000]`，作用于正常工件原分辨率裁图，可在节点中改尺寸和位置。阶段预览包含圆定位、校正、托盘范围、阵列编号、18槽裁图、逐槽差异、放置结果、条码搜索、检测框、条码裁图和解码结果。

@@ -5,11 +5,11 @@
 ## 环境与范围
 
 - 源码基点：`24c6dac5`。本轮未修改 SDK 生产代码、Runtime/Trigger 数据面、模型算法或现场部署配置。
-- 应用：`workflow-app-20260831130620`；正式 Runtime：`workflow-runtime-1691960999904278a9bad29cee6487aa`。
+- 应用：托盘检查；正式 Runtime：`workflow-runtime-1691960999904278a9bad29cee6487aa`。
 - 发布 revision：`workflow-runtime-revision-1282e33c39e344a59dd60c354df8e804`。Preview 使用当前编辑快照，未保存或发布应用；两条链分别重复固定自己的快照，不能冒充完全相同图的性能对照。
 - 模型：现有 YOLO11 分类部署，OpenVINO CPU FP32，2 个推理实例，每实例配置 8 个推理线程，`overflow_policy=reject`。
-- 真实输入：3570 空盘 BMP，5472×3648，59,885,622 字节。BGR24 数据来自同图直接解码，不缩小图片、不替换模型、不关闭流程保存节点。
-- 现有环境列出 4 个 ZeroMQ Trigger 和 2 个目录监听 Trigger。ZeroMQ 图片进入 LocalBuffer；没有启用纯 `local-shared-memory` TriggerSource。本轮实测主要针对上述 3570 Runtime，其余 Runtime 只读核对，目录监听未注入业务事件。
+- 真实输入：空盘 BMP，5472×3648，59,885,622 字节。BGR24 数据来自同图直接解码，不缩小图片、不替换模型、不关闭流程保存节点。
+- 现有环境列出 4 个 ZeroMQ Trigger 和 2 个目录监听 Trigger。ZeroMQ 图片进入 LocalBuffer；没有启用纯 `local-shared-memory` TriggerSource。本轮实测主要针对上述检测实例，其余 Runtime 只读核对，目录监听未注入业务事件。
 
 完整数据见 [验证记录](validation/2026-09-10-runtime-preview-coexistence.json)。
 
@@ -66,7 +66,7 @@ Preview 的上传/显示 SharedMemory 和图片生命周期独立；模型调用
 - SDK、契约测试程序和 Console 均通过 x64 Release 构建，警告视为错误；SDK 契约测试通过。
 - 真实调用使用本轮重新构建的 net472 SDK，验证 HTTP multipart、ZeroMQ BMP、BGR24 和附带 JSON；生产 SDK 无需为 Preview WebSocket 更新协议。
 - SDK 测试进程峰值工作集约 97–492 MiB。此处不是 Visual Studio 下 Console 的完整调试内存测量，不能据此宣布历史 3 GiB 现象已解决或认定泄漏。
-- Console 样例仍启用了纯共享内存调用，但当前导出的 3570 Config 只有 ZeroMQ source，没有样例常量所指的共享内存 source。直接运行整份样例会有配置不匹配风险，尤其 `CreateTriggerInputs` 在调用包装器外解析配置。应选择已配置的测试调用，或实际创建并导出对应 source；不要把未配置的入口算作 SDK 协议错误。
+- Console 样例仍启用了纯共享内存调用，但当前导出的调用配置只有 ZeroMQ source，没有样例常量所指的共享内存 source。直接运行整份样例会有配置不匹配风险，尤其 `CreateTriggerInputs` 在调用包装器外解析配置。应选择已配置的测试调用，或实际创建并导出对应 source；不要把未配置的入口算作 SDK 协议错误。
 - 本轮没有运行会执行 start、warmup、enable 等操作的整份 Console 样例，也没有改写本地 Config。纯共享内存真实调用未验收。
 
 ## 验证工具与结论修正

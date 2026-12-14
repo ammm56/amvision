@@ -1,4 +1,4 @@
-# 实际锂电工件 Workflow Node App
+# 三维工件测量与运行验证
 
 日期：2026-11-14。源码基点 `4f54fba8d7d22c6793825a35418729db57ec3418`。
 
@@ -11,16 +11,12 @@
 | 项目 | 已落地内容 |
 | --- | --- |
 | 项目 | `project-1`，默认项目 |
-| 应用 | `lithium-workpiece-file-full`，锂电工件测量 · 文件 |
-| 发布版本 | v1，`workflow-app-version-8934becb895446c89491c6bee444ee15` |
-| 运行实例 | `workflow-runtime-f4fcb66884c248f7840a3e063f978b0e`，锂电工件50项测量 |
+| 输入方式 | 上传点云文件 |
+| 发布版本 | v1 |
 | 编排 | 原 111 节点、317 边；十二钢片 H/Z/L/W 和两半圆直径 |
-| 本轮 Windows Run | `workflow-run-ff6f3336e61347eb80589d0df8e37241` |
 | 结果 | 50 项有效、50 项工程限值合格，汇总 OK |
 
-应用详情：`http://127.0.0.1:5601/workflows/apps/lithium-workpiece-file-full`。
-
-应用模式：`http://127.0.0.1:5601/workflows/runtime/workflow-runtime-f4fcb66884c248f7840a3e063f978b0e/app-mode`。
+从「应用」打开对应的工作流，在「运行实例」中选择已就绪的实例，进入「应用模式」。
 
 服务由用户管理，本轮接入已启动的 5600/5601。未启停用户后端、前端、daemon 或原有八个摆盘机运行实例；工件实例作为新业务应用保留。此前启动核对已在数据库备份后执行仓库既有 Alembic 迁移到 `c0f3e7a5b129`，没有新增迁移或绕过版本检查。备份保留于 `data/backups/workpiece-app-20261114/`。
 
@@ -35,7 +31,7 @@
 
 本次结果路径：
 
-`data/files/projects/project-1/results/workflow-applications/lithium-workpiece-file-full/runs/workflow-run-ff6f3336e61347eb80589d0df8e37241/inspection.json`
+`data/files/projects/<项目ID>/results/workflow-applications/<应用ID>/runs/<运行ID>/inspection.json`
 
 App 文档、身份、截图和本机验证输出保留在 `data/development/workpiece-app-20261114/`，不作为新的运行依赖。用户原始点云及手工报告未改动。
 
@@ -199,7 +195,7 @@ Create Object 当前保存工程配方说明和适用范围，且 Result Record 
 
 16 个节点组全部 `collapsed=false`；节点和实际连线仍完整可见，没有隐藏子图或并行调度。独立原始构图器用于核对 19 份 ROI/拟面设置和 24 份单项测量参数，其他测量节点参数不变。A_top_L.H/Z 的 10/60 mm 延伸上限仍各自生效。减少的是手工配置及连接，不是删掉原计算或采样点，也不是十秒性能承诺。
 
-仓库 `lithium_workpiece.template.json` 和导出工具使用新图。日常数据库中的 `lithium-workpiece-file-full` 及旧浏览器未保存草稿均未覆盖，仍需后续审核更新；业务图布局不是本轮已完成事项。
+仓库 `lithium_workpiece.template.json` 和导出工具使用新图。日常数据库中的工件测量应用及旧浏览器未保存草稿均未覆盖，仍需后续审核更新；业务图布局不是本轮已完成事项。
 
 ### 验证范围
 
@@ -237,10 +233,10 @@ Create Object 当前保存工程配方说明和适用范围，且 Result Record 
 ### 实际 App 与展开布局
 
 - 保存前逐项核对日常旧草稿与首次交付文档：节点类型、参数、启用状态、连线和端口一致；浏览器显示“已保存”。更新前后再核对草稿指纹，没有覆盖未保存修改。
-- 通过现有公开 API 保存、发布、停止、带 generation 选择版本、启动。App 身份、名称、绑定和显示配置保留，旧发布 `workflow-app-version-8934becb895446c89491c6bee444ee15` 保留。
-- 新发布为 `workflow-app-version-7ac1557674204ce0824559b4077da9a3`，显示名“80节点展开配方”。冻结指纹为 `sha256:ba000b3baa2246bb2019bd393db8e4a2cee03437cde45fd9795353bba3047f2a`。
+- 通过现有公开 API 保存、发布、停止、带 generation 选择版本、启动。App 身份、名称、绑定和显示配置保留，原发布版本保留。
+- 新发布版本的冻结指纹为 `sha256:ba000b3baa2246bb2019bd393db8e4a2cee03437cde45fd9795353bba3047f2a`。
 - 80 个节点、250 条边、16 个组全部展开；输入/基准在左，十二钢片按对象分组居中，两半圆在下，结果交付在右。仅修改既有组标题、位置和尺寸，不隐藏线、不折叠、不修改测量参数。全部图适应视口时文字会缩小，具体参数仍按现有缩放和属性面板编辑，不宣称所有文字可在单屏同时读清。
-- 当前入口仍为 `/workflows/graph/apps/lithium-workpiece-file-full`；运行入口仍为原 Runtime 的 `/app-mode`。没有创建另一份测试 App 代替日常交付。
+- 当前入口仍为 `/workflows/graph/apps/<应用ID>`；运行入口仍为原 Runtime 的 `/app-mode`。没有创建另一份测试 App 代替日常交付。
 
 ### 本轮验证范围
 

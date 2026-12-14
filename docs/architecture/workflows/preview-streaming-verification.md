@@ -28,7 +28,7 @@
 
 ## 真实输入与功能结果
 
-应用 `workflow-app-20260831130620`，图片 `data/files/developer/图片/3570/治具托盘/空盘/Image_20260721103308382.bmp`，59,885,622 字节，5472×3648。SHA256 为 `4218cf9210770b37e3e0079f7c6fccbb3d7acb4e937332cb51bfeb6d2d050fb5`。
+托盘检测输入为空盘 BMP，59,885,622 字节，5472×3648。SHA256 为 `4218cf9210770b37e3e0079f7c6fccbb3d7acb4e937332cb51bfeb6d2d050fb5`。
 
 既有部署 `deployment-instance-637c2ea77b124e00ae3256813a5d880d`，YOLO11 classification / OpenVINO CPU FP32。实际结果为 24 个空槽、passed=true，full/abnormal/unknown 均为 0。原应用文档和部署未被替换，显式 Save 输出使用验证目录。
 

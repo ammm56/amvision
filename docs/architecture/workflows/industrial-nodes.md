@@ -4,7 +4,7 @@
 
 工业能力通过可组合节点进入 Workflow，不把现场协议、相机驱动或行业规则膨胀到平台资源主链。平台提供稳定的图、payload、Runtime、版本与审计边界；具体设备和算法由 Core Node 或受控 Custom Node Pack 实现。
 
-通用二维工业视觉能力继续进入 Core 或现有 `opencv.nodes`。需要稳定行业语义的专用能力在对应自定义节点包中组织，并复用通用算法；具体客户、工位和型号的参数保留在 Workflow/模板中。连接器扩展尚处于[设计提案](../../decisions/ADR-0014-connector-inspection-2d.md)，不计入下文当前能力。当前不规划 Python Script 节点或 Python Script Node Pack；缺失能力必须形成明确、可测试的节点契约，不能以任意脚本执行代替。
+通用二维工业视觉能力继续进入 Core 或现有 `opencv.nodes`。需要稳定行业语义的专用能力在对应自定义节点包中组织，并复用通用算法；具体客户、工位和型号的参数保留在 Workflow/模板中。二维尺寸检查见[节点与标定示例](../../examples/workflows/connector-inspection.md)，其他检测任务见[典型应用与验收要点](../../examples/workflows/industrial-applications.md)。当前不规划 Python Script 节点或 Python Script Node Pack；缺失能力必须形成明确、可测试的节点契约，不能以任意脚本执行代替。
 
 ## 节点粒度
 

@@ -287,7 +287,7 @@ replaceWorkflowEditorDocument(appDocument, preserveExisting = false)
 - 统一载入器与 Builder 保留原始参数、公开 ID、metadata、groups、notes、App Mode；显示兜底位置不自动回写。参数、绑定和图状态均深复制。
 - 载入后显示未保存状态；清理 Preview、选择、节点组操作和属性面板临时状态；迟到 Preview 请求/图片回调和关闭后的版本请求不会应用到新文档。
 - `npm run build` 与前端全量 443 项测试通过；自动测试覆盖文件往返、无效引用/格式/非有限数字、空图、未知节点、保存目标、默认值和布局保真、保存回读、异步替换与菜单操作。
-- 真实页面使用独立测试应用 `workflow-app-20260907100303`：Edge 实际下载并核对 JSON；内置浏览器导入错误文件保留原图，导入含 Value Input → Value Preview、节点组、说明节点和 App Mode 的文件后预览成功；分别发布 v1/v2，验证历史载入和显式保存。
+- 真实页面使用独立测试应用：Edge 实际下载并核对 JSON；内置浏览器导入错误文件保留原图，导入含 Value Input → Value Preview、节点组、说明节点和 App Mode 的文件后预览成功；分别发布 v1/v2，验证历史载入和显式保存。
 - 验收期间应用 Runtime/Trigger 数保持 0/0。没有为导入添加数据库表、后台任务、节点执行或 Runtime/Trigger 控制请求。
 - 最终审计补充 10,000 节点、128 说明、50,000 图元素、64 层 JSON、200,000 JSON 值和 16 MiB 文件边界；显式栈校验避免深层输入造成递归栈溢出。直接保存前会统一提交实际编辑过的 JSON 草稿，必填空值和非法值保持未提交并阻止保存，文档整体替换会同时清除草稿文本与编辑标记。前端 117 个测试文件共 471 项、`vue-tsc` 和生产构建通过。
 

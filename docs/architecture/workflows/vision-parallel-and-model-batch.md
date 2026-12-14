@@ -40,12 +40,7 @@
 
 ## 实现与实际验收结果
 
-2026-08-29 使用现有模型、两实例 OpenVINO CPU deployment、现场图片和正式 Workflow Runtime 完成验收。原应用保持不变，建立了两个独立副本：
-
-| 用途 | 原应用 | 验证副本 | 发布版本 |
-| --- | --- | --- | --- |
-| 3570 治具空盘，24 项分类与 4 个圆定位 | `workflow-app-20260804015118` | `workflow-app-20260829184603` | Batch 并行验证 |
-| 3570 塑盒满盘，80 项分类 | `workflow-app-20260804015507` | `workflow-app-20260829184604` | Batch 并行验证 |
+2026-08-29 使用现有模型、两实例 OpenVINO CPU deployment、现场图片和正式 Workflow Runtime 完成验收。原应用保持不变，建立了两个独立副本，分别验证空盘定位与分类（4 个圆定位、24 项分类）和满盘分类（80 项分类）。
 
 实现结果：
 
@@ -81,7 +76,7 @@ Trigger、LocalBuffer 与内存结果：
 
 ### 2026-08-30 v4 复验与资源修复
 
-本轮使用 `workflow-app-20260830050503` 的独立验证版本
+本轮使用独立验证版本
 `workflow-app-version-adee8f6b693e414496265f1589a15038`，正式 Runtime 为
 `workflow-runtime-8c257afd0c144890a58592c8a15586e9`、generation 4。应用明确保存以下参数，不依赖隐藏默认行为：
 
@@ -430,8 +425,8 @@ Crop Export(image-refs.v1)
 
 2026-09-02 使用现有开发数据完成一次实现验收：
 
-- `workflow-app-20260831130620` 的 24 项两分支 Batch 分别约 232 ms、242 ms，`Parallel End` 约 280 ms；关联节点约 2.3 ms，`Draw Regions` 约 31 ms。24 个 `roi_id`、父图 SHA-256 和结果均一一对应。
-- `workflow-app-20260831130621` 的 80 项两分支 Batch 分别约 1052 ms、1016 ms，`Parallel End` 约 1131 ms；关联节点约 5.7 ms，`Draw Regions` 约 80 ms。80 个结果均按 ROI ID 对应，浮点 ROI 使用权威几何，crop 边界只用于记录实际 `floor/ceil` 裁剪范围。
+- 24 项两分支 Batch 分别约 232 ms、242 ms，`Parallel End` 约 280 ms；关联节点约 2.3 ms，`Draw Regions` 约 31 ms。24 个 `roi_id`、父图 SHA-256 和结果均一一对应。
+- 80 项两分支 Batch 分别约 1052 ms、1016 ms，`Parallel End` 约 1131 ms；关联节点约 5.7 ms，`Draw Regions` 约 80 ms。80 个结果均按 ROI ID 对应，浮点 ROI 使用权威几何，crop 边界只用于记录实际 `floor/ceil` 裁剪范围。
 - 24 项性能尚未达到上述 200 ms 目标，瓶颈仍在 Batch 模型链路，不在新增关联节点。当前实现不增加队列、自动重试或隐藏并发；后续只有在分段计时证明存在简单、稳定的优化点时再修改。
 - 新 Runtime 上通过 .NET SDK 完成 ZeroMQ 与本机共享内存重复调用，短时累计调用均成功且没有 error、timeout、busy 或 capacity reject。空盘 Runtime worker 的 Private Bytes 约增加 1.4 MB、句柄增加 1；该结果用于排除明显线性增长，不能替代发布前长时间 soak。
 

@@ -8,20 +8,20 @@
 
 ## 已确认的核心约束
 
-- 总数量由工作流配置常量提供，当前现场为每次 24 或 80；OK 和 NG 各自按可配置规则独立计数，禁止用总数减 OK 推导 NG。
+- 每次应检槽位数由工作流配置；OK 和 NG 各自按可配置规则独立计数，禁止用总数减 OK 推导 NG。
 - 每次正常完成且有结果的调用独立记录，不进行条码、同图、重试或复检业务去重。内部文件恢复只解决同一次物理追加中断。
 - 节点不绑定模型类别、治具、塑盒或生产字段；缺槽结果由上游明确提供，通用计数器不补造物料。
 - 记录、读取、计算和显示职责分开。显示工作流可保存派生检查点，但不追加生产记录。
 - 字段配置同时用于图片栏左上角和双击大图的左上角，保持图片与字段同源更新，不烧录到图片中。
 - 不改 Runtime/Trigger 高性能数据面，不增加推理队列或业务统计服务。所有新增接口保持 v1。
 
-## 现场口径与已有实现
+## 统计口径与原有实现
 
-- 治具每盘 24 个槽位对应 24 个物料数量，塑盒每盘 80 个槽位对应 80 个物料数量；产量按物料累计。盘数可另外记录，本场景不要求显示。
-- 整盘判定与物料数量分开。例如 23 个 OK、1 个 NG，整盘可为 NG，但物料 NG 数仍为 1，不能自动计成 24。
-- 治具与塑盒分别统计。同批物料经过不同工序，不把两处累计简单相加当作整机产量。
-- 检测应用 workflow-app-20260910030059 已有 data.state、data.passed、槽位分类计数并通过 Save JSON 保存。外层 code=200/message=ok 代表调用状态。
-- 显示应用 workflow-app-20260910030132 当前四组 Directory Latest File → Image Load Local → Image Preview，没有读取结果 JSON。不同目录独立取最新文件有跨次图片错配风险，本轮未做并发故障复现。
+- 应检槽位数、实际有料数和合格数分开统计。空盘检查合格表示槽位为空，满盘检查合格表示物料符合装盘要求。
+- 整盘判定与逐槽结果分开。一处异常可使整盘不合格，其余槽位仍保留各自的判定。
+- 按工序独立汇总。同一批物料经过多道检查时，跨工序累计的检查数不能直接作为产量。详见[托盘检测、计数与结果显示](tray-count-display.md)。
+- 检测应用已有 data.state、data.passed、槽位分类计数并通过 Save JSON 保存。外层 code=200/message=ok 代表调用状态。
+- 显示应用当时配置了四组 Directory Latest File → Image Load Local → Image Preview，没有读取结果 JSON。不同目录独立取最新文件有跨次图片错配风险，本轮未做并发故障复现。
 - 实施前 App Mode 只有 node_id/output_port/title/size 绑定；本次新增可选 overlay。2026-09-15 检查时草稿与发布 v1 模板一致，浏览器四栏图片正常显示。
 
 ## 业务字段与计算
@@ -30,21 +30,21 @@
 
 | 字段 | 含义 |
 | --- | --- |
-| material_total | 本次物料数量，治具完整周期 24、塑盒完整周期 80 |
-| material_ok / material_ng | 按当前工艺规则判定的物料 OK/NG 数 |
-| tray_total | 本次盘数量，通常为 1 |
+| material_total | 本次应检槽位数，由配方配置 |
+| material_ok / material_ng | 按当前工艺规则判定的合格与不合格槽位数 |
+| tray_total | 按记录条数汇总的检测盘次，复检另计 |
 | tray_ok / tray_ng | 整盘判定对应的盘数 |
 | state | 本次结果；当前业务中表示整盘判定，与累计数量独立 |
 
-每次生产检测正常执行完成并有结果，material_total 固定增加配置常量 N，治具 N=24，塑盒 N=80。material_ok 与 material_ng 分别由显式配置的结果分组计数得到；禁止将 material_ng 固定实现为 N-material_ok，也禁止把未匹配结果暗中归为 NG。一个或多个结果值可以配置到 OK，另一个或多个结果值可以配置到 NG，模型分类名称不固定。
+每次生产检测正常执行完成并有结果，material_total 按配方中的应检槽位数 N 累计。material_ok 与 material_ng 分别由显式配置的结果分组计数得到；禁止将 material_ng 固定实现为 N-material_ok，也禁止把未匹配结果暗中归为 NG。一个或多个结果值可以配置到 OK，另一个或多个结果值可以配置到 NG，模型分类名称不固定。
 
-count 是模型实际返回结果数，不能替换固定总量 N。缺槽、unknown、低置信度在当前现场需要计入 NG 时，应由工作流显式产生对应结果或条件并纳入 NG 规则。通用分组节点不凭未匹配项或固定总量补造 NG；缺少结果项不等于已经存在一个名为 missing 的类别。24/80、槽位关系、标签和低分策略都属于工作流配置。
+count 是模型实际返回结果数，不能替换固定总量 N。缺槽、unknown、低置信度在当前现场需要计入 NG 时，应由工作流显式产生对应结果或条件并纳入 NG 规则。通用分组节点不凭未匹配项或固定总量补造 NG；缺少结果项不等于已经存在一个名为 missing 的类别。应检数量、槽位关系、标签和低分策略都属于工作流配置。
 
-OK/NG 覆盖全部预期物料且互斥时，应校验 OK+NG=N。未覆盖时输出未匹配/缺失的诊断，不能通过差值补齐伪装成配置正确。一个槽位只提交一份归类结果，多模型候选、重复 ROI 应由上游归一化；不能把候选数量当物料数量。
+当 OK 和 NG 互斥且覆盖全部应检槽位时，校验 OK + NG = N。未覆盖时报告未匹配或缺失的槽位。上游应按槽位合并多模型候选和重复区域，每个槽位只提交一份归类结果。
 
-每次调用独立计数；同图片、同条码、跨调用重试或复检，只要本次正常完成并有结果，都再次增加 N 和本次 NG。上位机负责真实产量去重和复检管理，本项目不实现这类业务识别、跨调用去重索引或保留窗口。
+每次正常完成并有结果的调用都累计应检、合格和不合格槽位数。同一图片、同一条码的重复调用或复检也会再次计数。上位机负责实际产量去重和复检管理。
 
-良品率为累计 material_ok / 累计 material_total，不平均各盘百分比。零分母显示“—”。模型满载、执行异常且没有正常结果的调用不计数；正常产出含缺槽/未知的 NG 结果则按 N 正常计数，两者不能混淆。盘数可每次加 1，盘 OK/NG 与物料计数分开。
+槽位合格率按累计 material_ok 除以累计 material_total 计算，分母为零时显示“—”。模型满载或执行异常且没有正常结果的调用不计数。工作流按规则将缺失或未知项判为 NG 并正常完成时，仍累计本次应检槽位数。使用 File Summary 的 count 统计盘次，无需逐条保存固定值。整盘判定单独汇总。
 
 ## 通用节点边界
 
@@ -103,8 +103,8 @@ File Summary 是通用文件增量归约节点，内部复用 JSONL reader、纯
 
 推荐 UTF-8 JSONL，一行一条增量记录，保留逐次历史。路径由已有路径参数/模板指定，例如：
 
-- D:/摆盘机/记录/治具/production.jsonl
-- D:/摆盘机/记录/塑盒/production.jsonl
+- <记录目录>/empty/production.jsonl
+- <记录目录>/full/production.jsonl
 
 Append CSV 可用于已有固定扁平表格；优先 JSONL 便于记录命名图片引用和扩展字段。不同时维护两份权威累计。
 
@@ -119,7 +119,6 @@ Append CSV 可用于已有固定扁平表格；优先 JSONL 便于记录命名�
     "material_total": 24,
     "material_ok": 23,
     "material_ng": 1,
-    "tray_total": 1,
     "tray_ok": 0,
     "tray_ng": 1
   },
@@ -172,10 +171,10 @@ Value Display 的 fields 配置示例：
 | Path | Label | Format |
 | --- | --- | --- |
 | latest.state | 本次 | status |
-| totals.material_total | 总产量 | integer |
+| totals.material_total | 应检槽位数 | integer |
 | totals.material_ok | OK | integer |
 | totals.material_ng | NG | integer |
-| yield_rate | 良品率 | percent，2 位小数 |
+| yield_rate | 槽位合格率 | percent，2 位小数 |
 
 也可以选择温度、尺寸、重量、盘数或报警。字段缺失显示空值标记，不默认为 0/OK；状态映射采用受控值映射，不支持任意脚本/HTML。保留整数精度，百分比只格式化一次。首期累计超过前端安全整数范围时明确报错，不扩展任意精度编码，不静默舍入。
 
@@ -248,8 +247,8 @@ complete 表示已处理完本次固定 snapshot_end，不表示之后没有新�
 {
   "fields": [
     {"path": "latest.state", "label": "治具判定", "format": "status", "states": {"OK": "success", "NG": "danger"}},
-    {"path": "totals.material_total", "label": "总产量", "format": "integer"},
-    {"path": "yield_rate", "label": "良品率", "format": "percent", "precision": 2}
+    {"path": "totals.material_total", "label": "应检槽位数", "format": "integer"},
+    {"path": "yield_rate", "label": "槽位合格率", "format": "percent", "precision": 2}
   ]
 }
 ```
@@ -332,7 +331,7 @@ Value Display 的可选 context 传递通用来源身份，例如文件 generati
 
 key 必须唯一且非空；fallback_group 非空时只能指向已有 key。每条规则在进入循环前完成递归校验，不能因为 items 为空就绕过错误配置。重叠命中明确失败，不引入 first-match 隐式顺序。
 
-matched_count 为命中显式规则的项数，fallback_count 为进入配置兜底分组的项数，unmatched_count 为最终未分组项数：三者之和等于 input_count；counts 各分组之和等于 matched_count+fallback_count。无输入时所有计数为 0。总产量 N 仍由上游常量提供，Count by Rules 不校验分组数必须等于 N；现场可增加独立完整性校验，但不暗中把差值记入 NG。
+matched_count 为命中显式规则的项数，fallback_count 为进入配置兜底分组的项数，unmatched_count 为最终未分组项数：三者之和等于 input_count；counts 各分组之和等于 matched_count+fallback_count。无输入时所有计数为 0。应检槽位数 N 由上游配置提供，Count by Rules 不校验分组数必须等于 N；现场可增加独立完整性校验，但不暗中把差值记入 NG。
 
 ### 文件范围与状态
 
@@ -364,7 +363,7 @@ Value Display 的 body 使用 type=value-display，携带有序 fields 及可选
 | 文件追加与读取 | 并发完整记录、各中断点恢复、提交边界、重复新调用正常追加、失败不假报成功 |
 | 文件汇总 | 重复读取不多计、增量与全量参考计算一致、重启/检查点失败、文件损坏及固定边界追赶 |
 | 字段与大图 | 配置往返/发布保留、Preview/Runtime 均显示、图片栏与大图同源、缩放及切换无错配 |
-| 现场接入 | 24/80 来自配置、指定路径文件可核对、同图两次累加、实际图片显示、约 3 分钟性能对照 |
+| 现场接入 | 应检数量来自配置、指定路径文件可核对、同图两次累加、实际图片显示、约 3 分钟性能对照 |
 
 标准节点能力可先实现，不需要再询问产量或复检口径。现场不同模型的具体 OK/NG 值集合通过参数配置，接入时从实际输出核对，不预设类别名称。缺失槽位通过上游明确的槽位结果构造纳入规则；不在计数器中补造对象。
 

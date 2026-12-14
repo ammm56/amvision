@@ -1,4 +1,5 @@
 {
+  "documentation_note": "应用标识、名称或路径已匿名化，测量数据保持原值。",
   "format_id": "amvision.metrology3d-page-runtime-audit.v1",
   "source_format_id": "amvision.workflow-runtime-preview.v1",
   "workflow_runtime_id": "workflow-runtime-0e3965cc532e42e4b1cb5b245da37086",
@@ -8,7 +9,7 @@
   "worker_instance_id": "workflow-runtime-0e3965cc532e42e4b1cb5b245da37086-2719ce25d96f4bdb9777114cf1cb2824",
   "snapshot_fingerprint": "sha256:178e3e108511e5a20faa3d8dbf2c633c19f0d0a554d76dd630fafc0c81819056",
   "project_id": "project-1",
-  "application_id": "workflow-app-20261026151434",
+  "application_id": "workflow-app-example-1",
   "workflow_run_id": "workflow-run-ee9b556b80b8473a8419db189d0d1994",
   "sequence": 1,
   "state": "succeeded",

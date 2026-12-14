@@ -64,7 +64,7 @@ HTTP/ZeroMQ/共享内存平均延迟分别为 132.89→130.73、77.01→72.51、
 
 ## 30 分钟真实模型长稳
 
-2026-09-09 08:58:54～09:28:54（Asia/Shanghai），实际 1800.563 秒。受限账号仅有 App Mode/启动页面、workflows:read、workflows:invoke、projects:files:read，限定 project-1。使用 3570 治具分类模型、OpenVINO CPU、两路分类及 24 个 ROI 的独立验收 Workflow，逐次发送真实图片。
+2026-09-09 08:58:54～09:28:54（Asia/Shanghai），实际 1800.563 秒。受限账号仅有 App Mode/启动页面、workflows:read、workflows:invoke、projects:files:read，限定 project-1。使用托盘分类模型、OpenVINO CPU、两路分类及 24 个 ROI 的独立验收 Workflow，逐次发送真实图片。
 
 - 1394 次请求全部成功，0 次调用错误、0 次健康监测错误，61 次健康采样。单并发、两次请求间隔 500ms，实测业务吞吐约 0.774 次/秒，包含主动间隔。
 - 延迟 min/mean/p50/p95/p99/max：469/783.70/711/1094/1740.46/9891ms。期间存在转换、训练和发行测试，尾延迟不能作为独占机器的模型性能结论。
@@ -85,8 +85,8 @@ CPU、NVIDIA 均通过真实 full 服务启动、SQLite、基础 API、失效状
 - 每种发行版分别用默认管理员与受限账号执行正式 .NET SDK multipart 同步及异步调用，均得到 succeeded；受限账号停止 Runtime 返回 403。
 - 创建普通账号后禁止默认自动登录；默认 amvar Token 仍返回 scopes=["*"]。
 - 每种发行版正式 .NET SDK ZeroMQ 和共享内存各测量 20 次，全部成功，原传输 benchmark 门禁也通过。
-- 开发环境正式 .NET SDK 另以原默认 Token 完成真实 3570 模型 Workflow 的同步与异步检测。
-- CPU/NVIDIA 的真实 3570 模型包导入、OpenVINO 同步/异步推理、Workflow 执行、stop/reset 均通过，完整服务用例分别耗时 269.21、269.74 秒。该模型是 OpenVINO CPU 产物；不将 NVIDIA profile 上的此项结果写成 TensorRT 模型实测。
+- 开发环境正式 .NET SDK 另以原默认 Token 完成真实托盘分类模型 Workflow 的同步与异步检测。
+- CPU/NVIDIA 的真实托盘分类模型包导入、OpenVINO 同步/异步推理、Workflow 执行、stop/reset 均通过，完整服务用例分别耗时 269.21、269.74 秒。该模型是 OpenVINO CPU 产物；不将 NVIDIA profile 上的此项结果写成 TensorRT 模型实测。
 
 初次发行验证暴露了全新 SQLite 重复列问题，修正后重新组装。一次 CPU 冷启动在并行重负载下超过现有训练 worker 就绪时限；未改变生产时限，串行复测通过。临时 SDK 负载脚本还修正了输入绑定和重复创建测试账号的处理错误，这些失败不计入通过轮次。
 

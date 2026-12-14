@@ -1,8 +1,8 @@
-# 3913 正面逐工件结果与坐标验证
+# 线扫图像逐工件结果与坐标验证
 
 ## 范围与状态
 
-日期：2026-10-29。目标草稿：`workflow-app-20261028070103`。
+日期：2026-10-29。目标草稿：线扫检测流程。
 
 已在原正面工作流新增“08 逐工件 JSON / 总 OK-NG”节点组及“最终返回 JSON”预览。公开输出仍为 `report: value.v1`，其值改为下述逐工件结果。原始检测、定位、读码诊断保留在原节点中。没有新建行业专用运行节点，没有修改模型、阈值、参考图、Runtime 或 Trigger 协议。
 
@@ -34,7 +34,7 @@
 
 `barcode.detections` 返回选中的模型检测框，不是外扩后的解码裁剪框，也不是条码解析器自身的角点。当前流程每件最多选择一个检测框。未选中的模型候选框仍从原模型与选择节点查看。
 
-完整实测 JSON 位于本地数据目录 `data/files/developer/线扫16K读码检测/3913/validation/final-result-20261029/result-normal.json` 和 `result-missing.json`。
+完整实测 JSON 位于本地数据目录 `<样本目录>/validation/final-result-20261029/result-normal.json` 和 `result-missing.json`。
 
 ## 坐标约定
 
@@ -84,7 +84,7 @@
 - `validation/final-result-20261029/returned-coordinates-2500x2048.png`
 - `validation/final-result-20261029/browser-final-json.png`
 
-以上相对路径均基于 `data/files/developer/线扫16K读码检测/3913/`。
+以上相对路径均基于 `<样本目录>/`。
 
 ## 重复验证
 

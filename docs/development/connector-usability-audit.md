@@ -123,7 +123,7 @@ PIN A/B 和具名特征目前是自由文本；前端主要验证字符串形状
 
 ## 第二轮审计：当前提交与实际页面
 
-基线：`81bb8ae9`，包含 `784cc0e8` 的 Preview scope 与 Broker 回收修复。检查时工作区干净。浏览器分别检查原应用 `workflow-app-connector-single10` 和验证应用 `workflow-app-connector-single10-usability`，打开 PIN、尺寸、公差、标定资源编辑器及图片结果表；弹窗均取消，没有保存、发布、启动运行实例或重新执行预览。
+基线：`81bb8ae9`，包含 `784cc0e8` 的 Preview scope 与 Broker 回收修复。检查时工作区干净。浏览器分别检查原配方和单排检测验证副本，打开 PIN、尺寸、公差、标定资源编辑器及图片结果表；弹窗均取消，没有保存、发布、启动运行实例或重新执行预览。
 
 以下图片为本轮实际截图，位于本地开发证据目录 `data/development/connector-inspection/ux-review-followup-20261008/`，不随 Git 分发。首张窗口 1265×992，其余为 1280×720。结果数值来自页面保留的已执行结果，不能记为本轮新测量。历史算法、发行包和 SDK 结果见 [实现记录的后续修复部分](connector-usability-implementation.md#临界误差与后台回收的后续修复)。
 

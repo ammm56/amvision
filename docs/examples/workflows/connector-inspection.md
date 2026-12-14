@@ -52,20 +52,18 @@ python -m pytest tests/test_connector_example_workflows.py tests/test_connector_
 
 测试使用隔离 ObjectStore 和独立 Runtime 进程；不会修改治具或塑盒应用。Preview/Snapshot 的同图同结果测试位于 `tests/test_connector_nodes.py`。
 
-## 已创建的开发应用（2026-10-08）
+## 标定与检测示例
 
-当前开发服务的默认项目 `project-1` 已保存、校验并发布以下应用。通过应用列表按名称打开，不需要重新导入。原有客户应用、Runtime、Trigger 和生产计数未修改。
+示例使用合成数据，分为标定准备和尺寸检查两个阶段。导入后从应用列表打开对应流程。
 
-| 应用 | 应用 ID | 使用阶段 |
-| --- | --- | --- |
-| 连接器 · 相机标定准备 | `workflow-app-connector-camera-setup` | 读取 12 张棋盘，求相机内参与逐视图误差 |
-| 连接器 · 平面标定准备 | `workflow-app-connector-plane-setup` | 50 个拟合点、4 个独立验证点，检查毫米映射误差 |
-| 连接器 · 单排10针检测 | `workflow-app-connector-single10` | 每次输入单排原图，39 个尺寸项、51 个规则项 |
-| 连接器 · 双排16针检测 | `workflow-app-connector-dual16` | 每次输入双排原图，62 个尺寸项、81 个规则项 |
-| 连接器 · 单排10针检测 · 设计空位 | `workflow-app-connector-single10-empty` | R1P05 必须为空；误插为 NG |
-| 连接器 · 双排16针检测 · 设计空位 | `workflow-app-connector-dual16-empty` | R1P05 必须为空；误插为 NG |
+| 任务 | 核对项 |
+| --- | --- |
+| 相机标定 | 读取棋盘图，求相机内参与逐视图误差 |
+| 平面标定 | 用拟合点建立毫米映射，用独立验证点检查误差 |
+| 单排与双排检查 | 逐排定位针脚，检查各尺寸项和公差 |
+| 设计空位检查 | 按图纸区分预留空位与漏装，检查预留位置是否误插 |
 
-两个满针检测 Runtime 保持运行，便于应用模式直接测试。标定和设计空位 Runtime 测试后已停止，可随时从应用详情启动；编辑器预览不要求 Runtime 启动。
+编辑器预览无需启动运行实例。通过应用模式测试时，先检查发布版本及实例状态。
 
 ### 操作步骤
 
@@ -84,7 +82,7 @@ python -m pytest tests/test_connector_example_workflows.py tests/test_connector_
 - 透视图片超出当前刚性定位配方工况，本次均拒绝为 NG；不能据此宣称已支持透视测量。
 - 3 张临界宽度图片的像素测量值越过 0.69 mm 上限，与合成名义标注不一致。保留 NG 和测量值，不改变公差以迎合标签；详见验证记录。这些应用可用于工程开发测试，不能据此通过实物计量验收。
 
-后续已修复已知 sRGB 合成输入的光度边缘问题，新生成配方显式设置 `Image Encoding=srgb` 和按采样类型配置的相对梯度门限，上述 3 张样本在原公差下通过，0.70 mm 外侧样本仍为 NG。历史已安装应用不被自动覆盖；更新后的开发验证应用为 `workflow-app-connector-single10-usability` 与 `workflow-app-connector-dual16-usability`。具体数值、残余误差及发行验证见[后续修复](../../development/connector-usability-implementation.md#临界误差与后台回收的后续修复)。
+后续已修复已知 sRGB 合成输入的光度边缘问题，新生成配方显式设置 `Image Encoding=srgb` 和按采样类型配置的相对梯度门限，上述 3 张样本在原公差下通过，0.70 mm 外侧样本仍为 NG。历史已安装应用不被自动覆盖；单排和双排配方均使用独立副本验证。具体数值、残余误差及发行验证见[后续修复](../../development/connector-usability-implementation.md#临界误差与后台回收的后续修复)。
 
 ### 导出与复现
 

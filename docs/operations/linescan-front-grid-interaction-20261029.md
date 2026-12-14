@@ -1,6 +1,6 @@
-# 3913 正面网格简化与图片交互验证
+# 线扫图像网格简化与图片交互验证
 
-对象：`workflow-app-20261028070103` 草稿。未发布新版本、切换 Runtime 或修改 Trigger。节点边界见 [通用 ROI 节点](../nodes/roi-comparison-and-crop-decode.md)。
+对象：线扫检测草稿。未发布新版本、切换 Runtime 或修改 Trigger。节点边界见 [通用 ROI 节点](../nodes/roi-comparison-and-crop-decode.md)。
 
 ## 修改
 
@@ -39,7 +39,6 @@ ROI Array 继续服务上游动态 ROI 的阵列需求，图片面板可独立�
 conda activate amvision
 python -m scripts.simplify_linescan_front_grid --apply
 python -m scripts.validate_linescan_front_grid
-python -m scripts.validate_linescan_3913_workflow --image "data/files/developer/线扫16K读码检测/3913/3913正面大图.bmp" --local-file --report grid-interaction-20261029/full-current
 ```
 
-草稿保存脚本先核对逐点几何、正式契约和草稿指纹。它只更新草稿，已是 Grid 的配方直接保留。证据目录：`data/files/developer/线扫16K读码检测/3913/validation/grid-interaction-20261029/`，包含前后配置、参考图核对、受控扰动结果和实际 Preview 报告。
+草稿保存脚本先核对逐点几何、正式契约和草稿指纹。它只更新草稿，已是 Grid 的配方直接保留。证据目录：`<样本目录>/validation/grid-interaction-20261029/`，包含前后配置、参考图核对、受控扰动结果和实际 Preview 报告。

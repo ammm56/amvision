@@ -38,7 +38,7 @@ A02 不表示圆拟合或长宽公式已经被证明错误。已证明的是选�
 
 ## 3. 数据与环境证据
 
-- 完整源文件：`W:\doc\项目\锂电测量检测\资料\3d轮廓\1-1_0.ply`，479,677,235 字节，14,745,099 点。
+- 完整源文件：`<点云样本目录>\1-1_0.ply`，479,677,235 字节，14,745,099 点。
 - 文件 SHA256：`ff2b9e0ef2d6c45af02c4bf8d474cd82f77f86ad92bd371a4c0f71b1b90d116b`。
 - 完整 float32 XYZ SHA256：`956927f058ba4a0170b1c1b93b1411b613fbe21fcbfc278ad0a7fc3cf621a1c6`。
 - 手工对照：`C:\Users\tanga\Documents\Codex\2026-10-21\referenced-chatgpt-conversation-this-is-an\outputs`。核对 measurement_config、measurements、dimensions、标注测量端点，以及 pointcloud_measure、steel_dimensions、semicircle_dimensions 等脚本。原文件不修改。

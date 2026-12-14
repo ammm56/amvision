@@ -53,10 +53,10 @@
 | 隔离 CPU 发行，无模型 | 关闭实际 HTTP 监听，保留循环存活；Supervisor 根身份不变，17 个旧子进程退出，换代恢复 89.625 秒。 |
 | 隔离 CPU 发行，真实模型 | 真实 YOLO11/OpenVINO CPU 分类模型完成导入、sync 启动/预热/推理/停止、async 启动/预热/任务推理/停止和重新导出。运行模型时关闭监听，18 个旧子进程全部退出，93.141 秒恢复，模型 desired running 自动恢复。 |
 | 最终源码完整发行 | 使用 `release/http-recovery-validation/verified/full-windows-x64-cpu`，包含本次桌面构建；核对 accept、monitor、recovery、full launcher 与源码一致。再次真实模型恢复通过，18 个旧进程正常退出，耗时 87.625 秒，恢复后概率与基准一致。 |
-| 真实 .NET Framework x64 SDK | 使用实际 59,885,622 字节 BMP 和 3570 Runtime，HTTP、ZeroMQ、LocalSharedMemory 返回同一个分类摘要：24 个空槽、0 个异常、passed=true。临时创建的共享内存 TriggerSource 已删除，用户原有 TriggerSource 未改动。 |
-| 浏览器 | 独立标签页检查实际 Runtime。当前 3570 发布版本未配置 app-mode，页面明确显示此状态；不能视作完整结果展示通过。原有未保存 Workflow 编辑页保留。 |
+| 真实 .NET Framework x64 SDK | 使用实际 59,885,622 字节 BMP 和检测实例，HTTP、ZeroMQ、LocalSharedMemory 返回同一个分类摘要：24 个空槽、0 个异常、passed=true。临时创建的共享内存 TriggerSource 已删除，用户原有 TriggerSource 未改动。 |
+| 浏览器 | 独立标签页检查实际 Runtime。当前发布版本未配置 app-mode，页面明确显示此状态；不能视作完整结果展示通过。原有未保存 Workflow 编辑页保留。 |
 
-模型回归输入来自已有真实部署导出包，SHA-256：`b655cecdf49bf60df26b203ad5fef80bbf276ab14b48df7632129894cc2e95d0`。模型为 YOLO11 `pcbtrayslotsmall4570`，OpenVINO FP32 CPU，输入 224×224。样本图片 1080×722；恢复前后类别概率分别为 `0.509155 / 0.449694 / 0.041151`，与原始结果逐项比较，容差 `1e-5`。这是回归一致性证据，不是标注集准确率。
+模型回归输入来自已有真实部署导出包，SHA-256：`b655cecdf49bf60df26b203ad5fef80bbf276ab14b48df7632129894cc2e95d0`。模型为 YOLO11 托盘分类模型，OpenVINO FP32 CPU，输入 224×224。样本图片 1080×722；恢复前后类别概率分别为 `0.509155 / 0.449694 / 0.041151`，与原始结果逐项比较，容差 `1e-5`。这是回归一致性证据，不是标注集准确率。
 
 Windows 上无监听端口可能表现为连接超时，因此实际演练走了持续 30 秒失败确认窗口。恢复耗时包含故障确认、排空、daemon/Broker 关闭、六类 worker 启动和模型恢复；不能把这些数字解释为单请求推理时延。
 

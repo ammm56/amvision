@@ -7,7 +7,7 @@
   "input_bindings": {
     "request_image_ref": {
       "transport_kind": "storage",
-      "object_key": "projects/project-3570/inputs/production/2026-10-30/sample-080.jpg",
+      "object_key": "projects/project-demo/inputs/production/2026-10-30/sample-080.jpg",
       "media_type": "image/jpeg"
     },
     "request_json": {

@@ -14,7 +14,7 @@
 | U06 | 固定配方的临界宽度分解、采样/灰度/模糊/分辨率敏感性实验；保留未通过样本 | 离线验证脚本 |
 | U07 | CPU/NVIDIA 发行、SDK 同步调用和一小时混合负载 | 隔离验收环境，具体结果见后文 |
 
-不新增独立连接器页面、Runtime、推理队列或自动重试。生产计数、文件保存和现有治具/塑盒应用没有隐式改写。旧用户草稿不覆盖；本轮开发服务新建 `workflow-app-connector-single10-usability` 和 `workflow-app-connector-dual16-usability` 用于验证。
+不新增独立连接器页面、Runtime、推理队列或自动重试。生产计数、文件保存和现有治具/塑盒应用没有隐式改写。旧用户草稿不覆盖；本轮开发服务新建单排和双排检测副本用于验证。
 
 ## 节点与显示契约
 
@@ -137,7 +137,7 @@ CPU/NVIDIA 两套隔离发行包重新从源码组装，正式前端构建和 bu
 
 ### 使用范围
 
-更新后的开发配方为 `workflow-app-connector-single10-usability`、`workflow-app-connector-dual16-usability`；原用户应用和发布历史保留。`scripts/connector_assets/workflow.py` 与磁盘 `workflow-examples` 同步更新，重新创建示例也使用显式编码与采样类型。已有客户原图配方不自动套用合成图的光度参数。
+单排和双排配方已在独立副本中更新；原用户应用和发布历史保留。`scripts/connector_assets/workflow.py` 与磁盘 `workflow-examples` 同步更新，重新创建示例也使用显式编码与采样类型。已有客户原图配方不自动套用合成图的光度参数。
 
 物理计量放行仍需真实产品、成像配置、独立参考量值及重复装夹数据；不能用合成图片判定通过替代这些证据。当前工程修复可进入该阶段，性能需求如严格小于 1 秒需另行约定工位图像大小和完整流程预算。
 

@@ -1,5 +1,7 @@
 # Workflow 示例
 
+按现场需求选择方法，见[典型应用与验收要点](industrial-applications.md)。其中按任务列出了传统机器视觉、深度学习和组合流程的示例入口。
+
 本目录保存经过自动化测试的 Workflow Template 和 Application 源文档。示例用于说明节点组合与契约，不保存某次运行结果、固定数据库 id 或客户现场数据。
 
 ## 文件规则
@@ -30,7 +32,7 @@
 | PLC / Modbus | `plc_*` | 等待、状态字、TriggerSource 和结果回传 |
 | USB / UVC | `camera_usb_uvc_*`、`industrial_single_frame_usb_uvc_*` | 枚举、session、流预览和单帧处理 |
 | YOLOE / SAM3 | `*_yoloe_*`、`*_sam3_*` | 文本/视觉提示、分割 overlay 与视频复用 |
-| 自动标注与辅助 | `annotation_sam3_*`、`annotation_sam3_video_propagate`、`annotation_locateanything_*`、`annotation_deployment_sam3_pipeline` | 文本/交互分割、视频关键帧跨帧传播、开放词汇文本定位、LocateAnything / 检测部署串联 SAM3 自动标注 |
+| 自动标注与辅助 | `annotation_sam3_*`、`annotation_locateanything_*`、`annotation_deployment_sam3_pipeline` | 文本或点框提示分割、文本定位、定位后分割。标注页面已停用视频跨帧传播 |
 | 条码结果 | `barcode_result_display` | 自定义节点结果到公开输出 |
 
 目录中的文件名就是稳定示例 id；新增示例必须同时补文档契约测试，避免只增加无法保存或运行的 JSON。

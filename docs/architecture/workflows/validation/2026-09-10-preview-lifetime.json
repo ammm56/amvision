@@ -1,6 +1,7 @@
 {
+  "documentation_note": "应用标识、名称或路径已匿名化，测量数据保持原值。",
   "date": "2026-09-10",
-  "application": "workflow-app-20260831130620",
+  "application": "workflow-app-example-1",
   "records": [
     {
       "case": "report.json",

@@ -1,7 +1,8 @@
 {
+  "documentation_note": "应用标识、名称或路径已匿名化，测量数据保持原值。",
   "date": "2026-09-10",
   "code_commit": "24c6dac5",
-  "application_id": "workflow-app-20260831130620",
+  "application_id": "workflow-app-example-1",
   "runtime_id": "workflow-runtime-1691960999904278a9bad29cee6487aa",
   "runtime_revision": "workflow-runtime-revision-1282e33c39e344a59dd60c354df8e804",
   "deployment_instance_id": "deployment-instance-637c2ea77b124e00ae3256813a5d880d",
@@ -11,7 +12,7 @@
     "overflow_policy": "reject",
     "inference_num_threads": 8
   },
-  "image": "data/files/developer/图片/3570/治具托盘/空盘/Image_20260721103308382.bmp",
+  "image": "<sample>/empty-tray.bmp",
   "image_bytes": 59885622,
   "dimensions": [
     5472,
@@ -1497,7 +1498,7 @@
     "Later host saturation confounds preview-only latency attribution.",
     "Same real empty-tray image; not full accuracy acceptance.",
     "No enabled pure local-shared-memory TriggerSource in current environment.",
-    "Only main 3570 Runtime exercised; remaining runtimes read-only audited.",
+    "Only main Runtime exercised; remaining runtimes read-only audited.",
     "Preview and published Runtime use their existing respective snapshots."
   ]
 }

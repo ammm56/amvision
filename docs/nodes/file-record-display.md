@@ -29,7 +29,7 @@ Count by Rules 的 `rules` 示例，类别名仅为示例：
 ]
 ```
 
-`counts.ok` 与 `counts.ng` 独立计数。同一项命中多个分组明确失败；未匹配项默认只增加 `unmatched_count`。只有显式指定 `fallback_group` 才归入对应组。常量 24/80 通过 Object Build 配置，不能用总数减 OK 推导 NG。缺失槽位需要上游提供明确输入项；计数节点不补造项目。
+`counts.ok` 与 `counts.ng` 独立计数。同一项命中多个分组明确失败；未匹配项默认只增加 `unmatched_count`。只有显式指定 `fallback_group` 才归入对应组。应检数量通过 Object Build 配置，不能用总数减 OK 推导 NG。缺失槽位需要上游提供明确输入项；计数节点不补造项目。
 
 Object Field / Object Build 可组装任意 JSON，例如：
 

@@ -1,6 +1,6 @@
-# 3913 正面定位、槽位阵列与读码验证
+# 线扫图像定位、槽位阵列与读码验证
 
-日期：2026-10-29。对象：开发环境 `workflow-app-20261028070103` 草稿，仅正面；未发布版本、切换 Runtime 或修改 Trigger。通用契约见 [圆心定位、ROI 比较与读码](../nodes/roi-comparison-and-crop-decode.md)。
+日期：2026-10-29。对象：开发环境的线扫检测草稿，仅正面；未发布版本、切换 Runtime 或修改 Trigger。通用契约见 [圆心定位、ROI 比较与读码](../nodes/roi-comparison-and-crop-decode.md)。
 
 本页记录阵列和可编辑 ROI 实现阶段的配置与验收。后续草稿已改为直接裁剪搜索窗口、OpenVINO CPU 与 Detection Batch，最新配置、无预览性能及尚未达到的10秒目标见 [正面工作流性能验证](linescan-front-performance-20261029.md)。下文的72节点、6组和全预览耗时属于前一阶段，不代表最新草稿。
 
@@ -18,7 +18,7 @@
 
 ## 实际结果
 
-源图为 `data/files/developer/线扫16K读码检测/3913/3913正面大图.bmp`，20000×16384、24-bit，像素矩阵约937.5 MiB。
+源图为 `<样本目录>/sample.bmp`，20000×16384、24-bit，像素矩阵约937.5 MiB。
 
 | 检查 | 结果 |
 | --- | --- |
@@ -49,7 +49,7 @@
 3. ROI Array 设置行列数量和二维位移。预览“18槽阵列与编号”核对所有槽，不能只检查首槽。
 4. 检查逐槽差异及放置结果。条码框在正常工件图中编辑，修改后重新预览；循环中的此参数作用于所有正常槽位。
 
-配置：`python -m scripts.configure_linescan_front_array --apply`。原配置入口最终也复用此阵列构建步骤。实际全链验证：`python -m scripts.validate_linescan_3913_workflow --image <原图> --local-file --report front-array/<独立报告名>`。扰动验证：`python -m scripts.validate_linescan_front_cases --offline-placement`，或 `--full-motion` 执行正式 Preview 矩阵。
+配置：`python -m scripts.configure_linescan_front_array --apply`。使用原图执行完整预览，逐槽核对放置状态及码值。扰动验证：`python -m scripts.validate_linescan_front_cases --offline-placement`，或 `--full-motion` 执行正式 Preview 矩阵。
 
 详细证据在开发数据 `validation/front-array/`：`stage2-cases.json`、`stage3-cases.json`、`memory-timings.json`、各次 `report.json` 与下载资源；界面截图为 `ui-workflow-layout.jpg`、`ui-first-slot-editor.jpg`、`ui-array-preview.jpg`、`ui-barcode-roi.jpg`。
 

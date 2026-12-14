@@ -109,7 +109,7 @@ HTTP multipart 调用示例：
 var image = WorkflowUploadFile.FromFile(@".\images\tray.jpg", "image/jpeg");
 var singleFile = WorkflowUploadFile.FromFile(@".\recipes\limits.json", "application/json");
 var request = new WorkflowRequestBuilder(runtime.PublicContract)
-    .AddJson("request_json", new { recipe = "3570", station = 2 })
+    .AddJson("request_json", new { recipe = "sample", station = 2 })
     .AddText("request_text", "lot-20260830")
     .AddImage(
         "request_image_ref",

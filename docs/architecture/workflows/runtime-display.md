@@ -114,7 +114,7 @@ HTTP / SDK / ZeroMQ / 本机共享内存 / 目录 Trigger
 ```json
 {
   "format_id": "amvision.workflow-app-mode.v1",
-  "title": "3570 治具检测",
+  "title": "托盘检查",
   "displays": [
     {
       "node_id": "image_preview_1",

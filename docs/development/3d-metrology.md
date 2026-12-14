@@ -1536,7 +1536,7 @@ M1 点云 profile 仍只接受已声明可表示的点属性，不要求支持�
 ### 12.1 来源与已确认事实
 
 - 需求来源会话：`查看3D点云软件`，ID `6ad6c37b-4338-83e9-b4d6-5185431a9db6`；`检查锂电点云并设计测量`，ID `01a15c55-9096-7ab3-9899-bee6bb9eece0`。
-- 原数据开发位置：`W:\doc\项目\锂电测量检测\资料\3d轮廓`，文件 `1-1_0.ply` 和 `1-1_0.bin`。
+- 原数据开发位置：`<点云样本目录>`，文件 `1-1_0.ply` 和 `1-1_0.bin`。
 - 探索产物位置：`C:\Users\tanga\Documents\Codex\2026-10-21\referenced-chatgpt-conversation-this-is-an\outputs`。重要文件包括 `measurement_config.json`、`measurements.json`、`dimensions.json`、`标注测量端点.json`、`标注核对说明.txt`、最终含高度总图与侧视图。
 - CloudCompare 的本机开发位置为 `D:\software\CloudCompare`，仅用于既有对照，不成为安装/运行前提。
 - 用户已确认单位 mm，相机型号 MV-DP3120-01P，带孔底板为载物台面；不需要再次把单位列为该样本未知项。
