@@ -8,6 +8,7 @@
 | --- | --- |
 | 从源码完整启动开发环境 | [开发环境](development-environment.md) |
 | 组装并启动发行包 | [生产环境](production-environment.md) |
+| 0.1.10 发布前核对、3D 实样与 30 分钟运行 | [2026-12-14 验收记录](../operations/release-0.1.10-20261214.md) |
 | Windows / Ubuntu CPU 三维离线包 | [CPU 离线发行](cpu-offline-release.md) |
 | backend-service 参数与健康检查 | [backend-service](backend-service-startup.md) |
 | Worker Supervisor、Profile 和 Topology | [backend-worker](backend-worker-startup.md) |

@@ -1,31 +1,28 @@
 # 标注实现与验收进度
 
-更新：2026-12-09（完成标注模块 V2 干净重构：三态模型、4 核心路由、手动/交互/完全自动三模式分离、内置 SAM3/LocateAnything 预设导入、5 张非落库预览与整批撤回）。
+2026-12-14 按 0.1.10 的页面、路由及预设接口核对。
 
-## 当前已实现并验证的范围
+## 工作台与编辑器
 
-### 后端与持久化（Stage A）
-- **数据库结构精简**：新增 Alembic 迁移 `e9b4d1c2a701`（清空旧开发态标注表历史包袱，移除候选审阅、复核记录、版本对比与作业级外部交接表；样本表收敛为三态 `unannotated` / `annotated` / `skipped` + `annotation_source` 字段；保留自动标注批次应用表支持安全撤回）。
-- **新增与重构 API**：
-  - `GET /api/v1/annotations/workflow-presets` 与 `POST /api/v1/annotations/workflow-presets/{preset_id}/import`（内置 5 套 SAM3 / LocateAnything Workflow 预设）。
+- 作业目录、创建向导、作业详情和编辑器共用四条路由。创建向导支持图片包、视频抽帧和已有数据集版本。
+- 作业中心保留图片样本和数据集版本两个页签。支持追加、类别与规则、标注快照、训练集／验证集／测试集划分和发布。旧 `?tab=auto` 链接进入编辑器的自动模式。
+- 编辑器顶部切换手动标注、交互式标注、自动标注。手动和交互模式左侧为图片队列，支持未标注、已标注和已跳过三态筛选。实例分割页面不提供转为语义分割入口。
+- 交互模式右侧按任务和运行实例选择辅助方式。SAM3 点框仅用于交互。预览候选在采纳后计入草稿，保存后更新样本状态。
+- 自动模式左侧选择部署模型或本地工作流。按作业类型、输入输出契约筛选工作流。中央大图叠加结果，底部缩略图切换图片，右侧显示对象与属性。
+
+## 接口与持久化
+
+样本状态包括 `unannotated`、`annotated`、`skipped`。标注来源由 `annotation_source` 记录，批次撤回恢复原来源，并跳过批次结束后人工修改的样本。
+
+主要操作沿用下列接口。
+
+  - `GET /api/v1/annotations/workflow-presets` 和 `POST /api/v1/annotations/workflow-presets/{preset_id}/import` 提供 SAM3 点框交互、SAM3 文本分割、LocateAnything 文本定位、LocateAnything + SAM3 定位分割共 4 套预设。
   - `POST /jobs/{job_id}/append-samples`（向现有作业追加图片包或视频抽帧批次）与 `POST /jobs/{job_id}/samples/batch-action`（批量跳过 / 批量清空）。
   - `POST /jobs/{job_id}/publish`（一步锁定快照并生成 `DatasetVersion`）。
   - `POST /jobs/{job_id}/auto-label/preview`（最多 5 张同步非落库预览）、`POST /jobs/{job_id}/auto-label-runs`（无试跑门槛直接写入，`write_strategy` 控制覆盖策略）与 `POST /jobs/{job_id}/auto-label-runs/{run_id}/undo`（按批次安全撤回，跳过已人工修改样本）。
-  - 同步单图预测 `POST /samples/{sample_id}/quick-predict`、点/框交互辅助 `assist-predict` 及直接写入相邻帧的视频传播 `propagate`。
-- **已验证**：`ruff check` 全部通过；标注后端测试集（`tests/*annotat*.py`）全部通过；Alembic 升级至 `e9b4d1c2a701 (head)`。
+  - 支持同步单图预测 `POST /samples/{sample_id}/quick-predict` 和点框辅助 `assist-predict`。视频跨帧传播已停用，旧 `propagate` 请求返回 HTTP 409 和 `annotation_video_propagation_disabled`。
 
-### 前端重构（Stage B & Stage C）
-- **路由与清理**：删除 11 个旧复核/候选审阅/对比/外部交接文件，将 13 条冗余路由收敛为 4 条（`/annotations`、`/annotations/new`、`/annotations/:jobId`、`/annotations/:jobId/editor/:sampleId?`）。
-- **作业目录与创建**：`AnnotationCatalogPage.vue` 展示三态进度与直达编辑器按钮；`AnnotationCreatePage.vue` 重构为单页双栏（`上传图片包` \| `视频自动抽帧` \| `复用已有数据集`）。
-- **作业中心（`AnnotationJobPage.vue`）**：3 页签（`图片样本`、`完全自动标注`、`数据集版本`）+ `类别与规则` 抽屉 + `AppendSamplesDrawer.vue` 追加抽帧抽屉 + `AutoAnnotationPreviewModal.vue` 5 张只读预览抽屉 + `AnnotationVersionsPanel.vue` 一键发布卡片。
-- **沉浸式编辑器（`AnnotationEditorPage.vue`）**：
-  - 顶栏集成 `手动标注` \| `交互式标注` 切换，彻底移除复核操作；
-  - 左侧样本队列默认展开，支持三态筛选；
-  - 同作业切图零整页闪烁，标注与自动保存保持视口缩放与平移状态；
-  - 底部三段式控制栏保留唯一 `跳过样本 / 取消跳过` 按钮，去除与右侧面板的重复按钮；
-  - 交互模式下右侧自动切换 `交互引擎` 页签（已部署单图预测、SAM3/LocateAnything 交互辅助与预设导入、SAM3 视频跨帧直接传播）。
-
-### 端到端与浏览器验证（Stage D）
+## 2026-12-09 历史验收记录
 - **前端构建与单测**：`npm run build`（`vue-tsc --noEmit && vite build`）通过；`npx vitest run src/modules/annotations` 共 14 个测试文件、40 项用例全部通过。
 - **实时双主题浏览器验收**：在本地前后端联调环境（`http://127.0.0.1:5173` + `http://127.0.0.1:5600`）覆盖全部 4 个核心路由及 Light（`1024×768`）与 Dark（`1440×900`）双主题，实测创建作业上传图片 ZIP、打开类别抽屉与追加抽屉、一键导入内置 SAM3 预设、画框自动保存保持 100% 缩放、无缝切换下一张、唯一跳过按钮与交互式标注引擎切换，零控制台报错、零 `>=400` 接口错误、零原生 `<select>`，并对发现的 6 处窄屏与右侧面板裁切样式完成修复和复检通过。
 
