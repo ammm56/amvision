@@ -36,8 +36,8 @@ from backend.workers.health import read_backend_worker_health_summary
 
 system_diagnostics_router = APIRouter()
 
-AMVISION_LICENSE_NAME = "PolyForm Noncommercial License 1.0.0"
-AMVISION_LICENSE_SPDX = "PolyForm-Noncommercial-1.0.0"
+AMVISION_LICENSE_NAME = "amvar Source License 1.0"
+AMVISION_LICENSE_SPDX = "LicenseRef-amvar-Source-1.0"
 _DEPENDENCY_IMPORT_LOCK = Lock()
 _CHECKED_IMPORT_NAMES = frozenset({"torch", "tensorrt"})
 _DEVICE_DIAGNOSTICS_LOCK = Lock()

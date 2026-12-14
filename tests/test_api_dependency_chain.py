@@ -246,8 +246,8 @@ def test_diagnostics_route_requires_auth_read_and_returns_system_summary(
     assert payload["request_id"]
     assert payload["about"]["app_name"]
     assert payload["about"]["app_version"] == BACKEND_VERSION
-    assert payload["about"]["license"] == "PolyForm Noncommercial License 1.0.0"
-    assert payload["about"]["license_spdx"] == "PolyForm-Noncommercial-1.0.0"
+    assert payload["about"]["license"] == "amvar Source License 1.0"
+    assert payload["about"]["license_spdx"] == "LicenseRef-amvar-Source-1.0"
     assert payload["system"]["working_directory"]
     assert payload["devices"]["host"]["system"]
     assert payload["devices"]["host"]["os_platform"]

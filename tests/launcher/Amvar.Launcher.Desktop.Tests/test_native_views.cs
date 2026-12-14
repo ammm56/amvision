@@ -69,7 +69,10 @@ public sealed class NativeViewTests
             about.Show();
             Assert.Equal("0.1.8", about.FindControl<SelectableTextBlock>("VersionText")!.Text);
             using var license = new StreamReader(AssetLoader.Open(new Uri("avares://amvar.launcher/Assets/LICENSE.txt")));
-            Assert.Contains("PolyForm", license.ReadToEnd());
+            var licenseText = license.ReadToEnd();
+            Assert.Equal("amvar Source License 1.0", about.FindControl<SelectableTextBlock>("LicenseText")!.Text);
+            Assert.Contains("amvar 源码使用许可协议 1.0", licenseText);
+            Assert.Contains("LicenseRef-amvar-Source-1.0", licenseText);
             using var icon = AssetLoader.Open(new Uri("avares://amvar.launcher/Assets/app.ico"));
             Assert.True(icon.Length > 100);
             var main = new MainWindow { DataContext = new Amvar.Launcher.Desktop.ViewModels.LauncherViewModel() };

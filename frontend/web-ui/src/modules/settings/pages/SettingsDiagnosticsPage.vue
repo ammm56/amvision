@@ -286,7 +286,7 @@
               <dt>{{ t('settingsDiagnostics.fields.appName') }}</dt>
               <dd><AnimatedBrand plain /></dd>
             </div>
-            <InfoRow :label="t('settingsDiagnostics.fields.edition')" value="Community Edition" />
+            <InfoRow :label="t('settingsDiagnostics.fields.edition')" value="Source-available" />
             <InfoRow :label="t('settingsDiagnostics.fields.frontendVersion')" :value="frontendVersion" />
             <InfoRow :label="t('settingsDiagnostics.fields.backendVersion')" :value="stringValue(about.backend_version)" />
             <InfoRow :label="t('settingsDiagnostics.fields.gitCommit')" :value="stringValue(about.git_commit)" />

@@ -1,87 +1,102 @@
-# AMVision License
+amvar Source License 1.0
+SPDX-License-Identifier: LicenseRef-amvar-Source-1.0
+Copyright © 2026 amvar    https://www.amvar.io
 
-AMVision is licensed under the PolyForm Noncommercial License 1.0.0.
+amvar is source-available, not open source.
+Personal learning, education and teaching, and non-commercial research are free.
+Commercial use requires payment and a valid license from amvar in advance.
 
-Copyright (c) 2026 amvar
+1. Free use
 
-Website and commercial licensing: https://www.amvar.io
+For the free purposes above, you may download, install, run, copy, modify and
+compile the software. You may provide necessary copies or access within a
+course or research group. Include this license with each copy. The free grant
+is worldwide, non-exclusive, non-transferable and non-sublicensable.
 
-## License Type
+Free use is limited to the purposes above. Obtain a commercial license
+before switching to commercial use.
 
-AMVision is source-available software.
+2. Commercial use
 
-AMVision is not open source under the Open Source Definition.
+The free uses above are exempt. Common commercial uses are listed below.
 
-AMVision is free for permitted non-commercial purposes under the PolyForm Noncommercial License 1.0.0.
+- Business R&D, internal operations and product testing by organizations
+- Factories, production lines, inspection stations and equipment integration
+- Machine vision, measurement, defect inspection and motion control systems
+- Use with PLCs, robots, cameras, sensors, actuators or other equipment
+- Client prototypes, sales demos, bidding, integration and project delivery
+- OEM, ODM, white-label products, resale and redistribution
+- SaaS, cloud, API, hosting, remote and multi-tenant services
+- Commercial model training, deployment, inference and dataset processing
+- Paid inspection, deployment, consulting, maintenance and technical services
+- Using the software or protected parts to develop, sell or operate competing
+  commercial products or services
 
-Any commercial use requires a valid commercial license from amvar.
+Internal use, offline deployment, free prototypes and unsuccessful bids do not
+exempt commercial activities from licensing.
 
-## PolyForm Noncommercial License 1.0.0
+3. Proof of authorization
 
-The full text of the PolyForm Noncommercial License 1.0.0 is available at:
+Any one of the following records is sufficient if it shows the relevant
+commercial authorization and is issued by amvar or verifiable by amvar.
 
-https://polyformproject.org/licenses/noncommercial/1.0.0
+- An order record from the amvar website
+- An invoice
+- A license record
+- An online account record
+- A written agreement
+- Any other verifiable record of authorization
 
-SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+No separate written agreement is required. The applicable authorization
+record or agreed terms determine the scope, quantity and duration.
 
-## Commercial License Required
+4. Per-device licensing
 
-Commercial use is not permitted under the PolyForm Noncommercial License 1.0.0.
+Unless otherwise agreed with amvar, each device requires its own license.
+This includes every industrial PC, workstation, controller, server or other
+commercial device running the software. A license does not automatically
+extend to other devices, production lines or customer projects.
 
-A valid commercial license from amvar is required for any commercial use of AMVision, including but not limited to:
+The license must cover the intended use, including bidding, delivery, resale,
+white-label use, hosting or building competing products. Bid authorization
+does not automatically include delivery rights. Changes to code, branding
+or the interface do not expand the license.
 
-* company or organization use;
-* factory use;
-* production-line use;
-* industrial equipment integration;
-* machine vision inspection systems;
-* motion control systems;
-* PLC, robot, camera, sensor, actuator, or industrial control systems;
-* customer projects;
-* customer delivery;
-* system integration;
-* OEM or ODM products;
-* internal business operations;
-* SaaS, cloud, API, hosted, managed, or remote services;
-* multi-tenant services;
-* commercial model training, model deployment, model inference, or dataset processing;
-* paid inspection, deployment, integration, training, consulting, or maintenance services;
-* competing commercial products or services.
+5. Copyright and trademarks
 
-A valid commercial license may be evidenced by an order record, payment record, invoice, license record, online account record, device activation record, written agreement, or any other authorization record issued by or verifiable through amvar.
+This license covers code, programs, interfaces, documentation, examples and
+workflows that amvar has the right to license. All other rights are reserved.
+Unless expressly permitted by this agreement or a commercial license, you
+may not do either of the following.
 
-For details, see `COMMERCIAL_LICENSE_REQUIRED.md`.
+- Publish, sell, rent or supply the software, modified versions or protected
+  parts to others
+- Remove or obscure copyright, license, attribution, trademark or origin notices
 
-## Per-Device Authorization
+Do not misrepresent authorship, register others' work as your own, make false
+claims on that basis, forge records, misuse another device's license or bypass
+license checks.
 
-Unless otherwise stated by amvar, commercial authorization is granted on a per-device basis.
+Identify the modifier, date and main changes in modified versions. amvar is a
+registered trademark. No trademark license is granted. Accurate attribution
+is permitted. Do not falsely claim official status, agency or partnership.
 
-Each commercial device, industrial computer, workstation, controller, server, production-line station, inspection station, or deployed system running AMVision requires its own valid commercial license.
+6. Other terms
 
-A license for one device does not authorize use on another device, production line, customer project, cloud service, SaaS service, hosted service, or competing product unless expressly permitted by the applicable commercial license terms or order record.
+Third-party materials retain their own licenses. Rights lawfully obtained for
+earlier versions remain unaffected. Use alone does not change ownership of
+user data or results.
 
-## Third-Party Components
+Stop violations immediately. The free license ends if a curable breach remains
+uncorrected 15 days after notice. For serious violations such as forgery,
+false claims of ownership or unauthorized commercial distribution, amvar may
+terminate immediately on notice and seek lawful remedies. Upon termination,
+stop use and delete copies held solely under this license, except evidence
+and records retained by law.
 
-AMVision may include, depend on, call, wrap, integrate with, or reference third-party components.
+The software is provided as is for free use. Back up data and verify accuracy
+and reliability before use. To the extent permitted by law, amvar excludes
+liability for indirect losses from free use. The Chinese text in LICENSE.zh-CN
+controls in case of differences, subject to mandatory law.
 
-Third-party components remain licensed under their own licenses.
-
-Nothing in this license changes the license terms of third-party components.
-
-You are responsible for complying with all applicable third-party licenses, including but not limited to Apache License 2.0, MIT, BSD, GPL, AGPL, LGPL, model licenses, dataset licenses, font licenses, icon licenses, and other applicable licenses.
-
-For details, see `NOTICE` and `THIRD_PARTY_NOTICES.md` if provided.
-
-## No Trademark License
-
-This license does not grant permission to use the names, trademarks, service marks, logos, product names, project names, domain names, trade dress, or branding of AMVision or amvar.
-
-You may not remove, hide, alter, or obscure the AMVision name, AMVision logo, amvar name, copyright notice, license notice, author notice, attribution notice, or other branding information without prior authorization from amvar.
-
-## Commercial Licensing
-
-Commercial licenses are available from amvar through https://www.amvar.io or other official channels authorized by amvar.
-
-Commercial rights are valid only when supported by an order record, payment record, invoice, license record, online account record, device activation record, written agreement, or other authorization record issued by or verifiable through amvar.
-
-Payment alone does not grant commercial rights unless the payment corresponds to a valid AMVision commercial license, order, invoice, activation, subscription, or other authorization record recognized by amvar.
+See COMMERCIAL_LICENSE_REQUIRED.md for commercial licensing details.

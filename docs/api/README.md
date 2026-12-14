@@ -2,6 +2,10 @@
 
 本目录解释已公开 REST、WebSocket、ZeroMQ、Trigger Source 和 SDK 的调用语义。字段和 endpoint 的最终事实来源是 backend-service 当前生成的 `/openapi.json`；文档不手工复制一份容易失真的完整路由表。
 
+## 软件许可信息
+
+`GET /api/v1/system/diagnostics` 在 `about.license` 返回许可名称，在 `about.license_spdx` 返回许可标识。采用[当前许可](../../LICENSE.zh-CN)的构建分别返回 `amvar Source License 1.0` 和 `LicenseRef-amvar-Source-1.0`。这两个字段描述随版条款，不表示某个用户或设备已购买商业授权。
+
 ## 开始调用
 
 1. 按 [开发环境](../deployment/development-environment.md) 或 [生产环境](../deployment/production-environment.md) 启动完整服务。
