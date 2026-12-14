@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 
 from backend.service.application.workflows.worker.manager import (
-    _WorkflowRuntimePendingResponse,
     WorkflowRuntimeWorkerManager,
+    _WorkflowRuntimePendingResponse,
 )
 from backend.service.application.workflows.worker.process import (
     _run_supervisor_watchdog,
@@ -91,10 +91,26 @@ def test_runtime_invocation_cancel_waits_for_cooperative_worker_completion() -> 
     handle = SimpleNamespace(
         run_cancellation_event=cancellation_event,
         process=SimpleNamespace(is_alive=lambda: True),
+        cleanup_lock=Lock(),
+        state_lock=Lock(),
+        pending_resource_cleanups={"run-1": (), "run-2": ()},
+        workflow_runtime_revision_id="revision-1",
+        runtime_generation=1,
+        expected_snapshot_fingerprint="snapshot-1",
+        worker_instance_id="worker-1",
     )
+    manager._lock = Lock()
+    manager._retained_resource_handles = {"run-1": handle, "run-2": handle}
 
     def complete_after_cancel() -> None:
         assert cancellation_event.wait(timeout=1.0)
+        pending.response = {
+            "workflow_runtime_revision_id": "revision-1",
+            "runtime_generation": 1,
+            "snapshot_fingerprint": "snapshot-1",
+            "worker_instance_id": "worker-1",
+            "worker_reusable": True,
+        }
         pending.event.set()
 
     worker = Thread(target=complete_after_cancel)
@@ -104,11 +120,14 @@ def test_runtime_invocation_cancel_waits_for_cooperative_worker_completion() -> 
         handle=handle,
         pending=pending,
         cancellation_grace_seconds=1.0,
+        workflow_run_id="run-1",
     )
     worker.join(timeout=1.0)
 
     assert completed is True
     assert terminated == []
+    assert set(handle.pending_resource_cleanups) == {"run-2"}
+    assert set(manager._retained_resource_handles) == {"run-2"}
 
 
 def test_runtime_invocation_cancel_isolates_only_current_worker_after_grace() -> None:
@@ -129,6 +148,7 @@ def test_runtime_invocation_cancel_isolates_only_current_worker_after_grace() ->
         handle=handle,
         pending=_WorkflowRuntimePendingResponse(),
         cancellation_grace_seconds=0.0,
+        workflow_run_id="run-1",
     )
 
     assert completed is False
