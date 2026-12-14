@@ -67,7 +67,8 @@ public sealed class NativeViewTests
         {
             var about = new AboutWindow(BuildInformationReader.Read(typeof(MainWindow).Assembly));
             about.Show();
-            Assert.Equal("0.1.8", about.FindControl<SelectableTextBlock>("VersionText")!.Text);
+            Assert.Equal("0.1.10", about.FindControl<SelectableTextBlock>("VersionText")!.Text);
+            Assert.Equal("Community Edition", about.FindControl<SelectableTextBlock>("EditionText")!.Text);
             Assert.Equal("PolyForm Noncommercial License 1.0.0", about.FindControl<SelectableTextBlock>("LicenseText")!.Text);
             about.FindControl<Button>("LicenseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var dialog = Assert.Single(about.OwnedWindows);

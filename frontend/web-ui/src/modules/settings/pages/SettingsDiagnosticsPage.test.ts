@@ -32,6 +32,7 @@ it('在关于页离线查看随版许可、教学授权和商业授权', async (
   })
   const wrapper = mount(RouterView, { global: { plugins: [pinia, i18n, router] } })
   await flushPromises()
+  expect(wrapper.text()).toContain('Community Edition')
   expect(wrapper.text()).toContain('PolyForm Noncommercial License 1.0.0')
   await wrapper.get('.settings-details summary').trigger('click')
   for (const [id, expected] of Object.entries({

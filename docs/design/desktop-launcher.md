@@ -68,7 +68,7 @@ Python 阶段文件使用 starting/running/stopping/failed。完整栈 running �
 - 许可证显示 PolyForm Noncommercial License 1.0.0。「许可与商业授权」可离线切换声明与教学授权、商业授权协议、中文参考译文和英文原文。
 - GitHub 仓库 `https://github.com/ammm56/amvision` 和官网 `https://www.amvar.io`。
 
-启动器版本为 0.1.8，与前后端一致，版本源为 `launcher/Directory.Build.props`。构建时间由 MSBuild 写入程序集，不使用应用启动时间或文件修改时间。发行阶段从具名 BuildInformation 对象生成 JSON，配置不能修改该信息。后端版本仍由视觉页面负责显示。
+启动器版本为 0.1.10，与前端、后端及调用 SDK 一致，版本源为 `launcher/Directory.Build.props`。版本类型显示 `Community Edition`。构建时间由 MSBuild 写入程序集。发行阶段从 BuildInformation 对象生成 JSON，配置不能修改该信息。后端版本在 Web 设置的「关于」页显示。
 
 ## 配置与保存
 
