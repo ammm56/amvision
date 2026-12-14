@@ -203,6 +203,7 @@
         >
           复制应用
         </button>
+        <button type="button" role="menuitem" @click="exportId = openMenuRow.application.application_id; closeRowMenu()">导出应用</button>
         <button
           v-if="canWriteWorkflows"
           type="button"
@@ -215,6 +216,8 @@
       </div>
     </Teleport>
 
+    <WorkflowAppExportDrawer v-if="exportId && selectedProjectId" :key="selectedProjectId"
+      :project-id="selectedProjectId" :application-id="exportId" @close="exportId = ''" />
     <WorkflowAppInfoDrawer
       v-if="openedDrawers.info"
       :open="infoDrawerOpen"
@@ -238,6 +241,9 @@
 
     <WorkflowAppImportDialog
       v-if="openedDrawers.import"
+      :key="selectedProjectId"
+      :project-name="selectedProjectName"
+      @package-imported="handleAppImported"
       :open="importDrawerOpen"
       :project-id="selectedProjectId"
       @close="importDrawerOpen = false"
@@ -288,6 +294,8 @@ import { listWorkflowApps, type WorkflowAppSummary, type WorkflowAppListResult }
 import type { WorkflowAppRuntime } from '../types'
 
 const WorkflowAppCopyDialog = defineAsyncComponent(() => import('../components/WorkflowAppCopyDialog.vue'))
+const WorkflowAppExportDrawer = defineAsyncComponent(() => import('../components/WorkflowAppExportDrawer.vue'))
+const exportId = ref('')
 const WorkflowAppImportDialog = defineAsyncComponent(() => import('../components/WorkflowAppImportDialog.vue'))
 const WorkflowAppInfoDrawer = defineAsyncComponent(() => import('../components/WorkflowAppInfoDrawer.vue'))
 
@@ -434,7 +442,7 @@ function toggleRowMenu(event: MouseEvent, appId: string): void {
   }
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   const left = Math.min(rect.right - 136, window.innerWidth - 152)
-  const top = rect.bottom + 4
+  const top = Math.min(rect.bottom + 4, window.innerHeight - 226)
   menuStyle.value = { left: `${Math.max(12, left)}px`, top: `${top}px` }
   openMenuAppId.value = appId
 }

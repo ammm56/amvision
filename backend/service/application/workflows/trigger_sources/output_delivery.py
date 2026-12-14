@@ -303,9 +303,10 @@ class WorkflowOutputDeliveryPlan(BaseModel):
             raise ValueError("event-only 输出计划不能选择结果 binding")
         if (
             self.result_mode == "accepted-then-query"
-            and self.attachment_delivery_kind != "object-store"
+            # 仅结构化结果没有图片附件，沿用 TriggerResponsePlan 的 none。
+            and self.attachment_delivery_kind not in ("none", "object-store")
         ):
-            raise ValueError("accepted-then-query 输出计划必须使用 ObjectStore")
+            raise ValueError("accepted-then-query 图片附件必须使用 ObjectStore")
         owner_values = (
             self.response_owner_kind,
             self.response_owner_id,

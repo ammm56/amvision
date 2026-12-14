@@ -575,6 +575,7 @@
         >
           复制应用
         </button>
+        <button type="button" class="app-row-menu__item" role="menuitem" @click="exportOpen = true; closeMenu()">导出应用</button>
         <button
           v-if="canWriteWorkflows"
           type="button"
@@ -686,6 +687,8 @@
       @updated="handleAppUpdated"
     />
 
+    <WorkflowAppExportDrawer v-if="exportOpen && selectedProjectId" :key="selectedProjectId + applicationId"
+      :project-id="selectedProjectId" :application-id="applicationId" @close="exportOpen = false" />
     <WorkflowAppCopyDialog
       :open="copyDialogOpen"
       :project-id="selectedProjectId"
@@ -873,6 +876,7 @@ import {
   type WorkflowTriggerSource,
 } from '@/modules/integrations/services/trigger-source.service'
 import WorkflowAppCopyDialog from '../components/WorkflowAppCopyDialog.vue'
+import WorkflowAppExportDrawer from '../components/WorkflowAppExportDrawer.vue'
 import WorkflowAppInfoDrawer from '../components/WorkflowAppInfoDrawer.vue'
 import WorkflowAppInvokePanel from '../components/WorkflowAppInvokePanel.vue'
 import WorkflowAppRunsTab from '../components/WorkflowAppRunsTab.vue'
@@ -1049,6 +1053,7 @@ const expandedIoOutputs = ref<Record<string, boolean>>({})
 
 // Floating menu
 const openMenuKey = ref<string | null>(null)
+const exportOpen = ref(false)
 const menuStyle = ref<Record<string, string>>({})
 
 const application = computed(() => workflowApp.value?.applicationDocument.application ?? null)

@@ -1,5 +1,7 @@
 # Workflow 接口文档
 
+迁移已保存草稿、发布版本、运行实例及触发入口见[工作流应用包](workflow-app-packages.md)。
+
 ## 文档目的
 
 本文档用于说明当前已经公开的 workflow template、FlowApplication、node catalog 和 workflow runtime 正式接口边界。

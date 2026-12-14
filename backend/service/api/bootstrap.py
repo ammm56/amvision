@@ -438,6 +438,9 @@ class RecoverIncompleteWorkflowAppVersionsStep:
             session_factory=runtime.session_factory,
             dataset_storage=runtime.dataset_storage,
         ).recover_interrupted_operations()
+        from backend.service.application.workflows.app_package_operations import recover_pending_imports
+
+        recover_pending_imports(runtime)
 
 
 class CleanupInterruptedWorkflowRuntimeInputsStep:

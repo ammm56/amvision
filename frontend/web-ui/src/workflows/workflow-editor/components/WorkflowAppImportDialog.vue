@@ -1,7 +1,9 @@
 <template>
-  <SideDrawer
+  <WorkflowPackageImport v-if="archive && open" :file="archive" :project-id="projectId"
+    :key="projectId" :project-name="projectName" @clear="clearFile" @close="emit('close')" @done="emit('packageImported')" />
+  <SideDrawer v-else
     :open="open"
-    title="导入"
+    title="导入应用"
     close-label="关闭"
     plain
     size="compact"
@@ -31,13 +33,14 @@
           <span class="app-import-drop__icon">
             <Upload :size="20" />
           </span>
-          <strong>点击或拖入 JSON 文件</strong>
-          <small>.json</small>
-          <input type="file" accept=".json,application/json" hidden @change="handleFileSelect" />
+          <strong>点击或拖入应用文件</strong>
+          <small>应用包 ZIP / 工作流 JSON</small>
+          <input type="file" accept=".zip,.json,application/json,application/zip" hidden @change="handleFileSelect" />
         </label>
       </section>
 
       <section v-if="parsedApp" class="app-import-section">
+        <small>JSON 仅导入应用草稿，不包含运行实例和触发入口。</small>
         <label class="app-import-field">
           <span>应用名称 <em>*</em></span>
           <input
@@ -131,6 +134,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { getErrorMessage } from '@/shared/api/error'
+import WorkflowPackageImport from './WorkflowPackageImport.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
@@ -157,14 +161,17 @@ interface DependencyRow {
 const props = defineProps<{
   open: boolean
   projectId: string
+  projectName?: string
 }>()
 
 const emit = defineEmits<{
   close: []
+  packageImported: []
   imported: [doc: WorkflowApplicationDocument | WorkflowApplicationBundleSaveDocument]
 }>()
 
 const selectedFileName = ref('')
+const archive = ref<File>()
 const isDragging = ref(false)
 const parsedApp = ref<FlowApplication | null>(null)
 const parsedTemplate = ref<WorkflowGraphTemplate | null>(null)
@@ -198,6 +205,7 @@ watch(
 )
 
 function clearFile(): void {
+  archive.value = undefined
   selectedFileName.value = ''
   isDragging.value = false
   parsedApp.value = null
@@ -210,6 +218,7 @@ function clearFile(): void {
 }
 
 async function processFile(file: File): Promise<void> {
+  clearFile()
   selectedFileName.value = file.name
   isDragging.value = false
   parseError.value = null
@@ -217,6 +226,15 @@ async function processFile(file: File): Promise<void> {
   dependencyRows.value = []
 
   try {
+    if (/\.zip$/i.test(file.name) || file.type === 'application/zip' || (await file.slice(0, 2).text()) === 'PK') {
+      if (file.size > 64 * 1024 * 1024) {
+        parseError.value = '应用包超过 64 MiB，请减少导出范围。'
+        return
+      }
+      archive.value = file
+      return
+    }
+    if (file.size > 16 * 1024 * 1024) throw new Error('工作流 JSON 超过 16 MiB')
     const raw = JSON.parse(await file.text()) as Record<string, unknown>
     let appCandidate: FlowApplication | null = null
     let templateCandidate: WorkflowGraphTemplate | null = null
@@ -224,7 +242,8 @@ async function processFile(file: File): Promise<void> {
       const parsedDoc = parseWorkflowAppDocumentV1(raw)
       appCandidate = parsedDoc.application
       templateCandidate = parsedDoc.template
-    } catch {
+    } catch (error) {
+      if (raw.format_id && raw.format_id !== 'amvision.flow-application.v1') throw error
       appCandidate = (raw.application ?? (raw.format_id === 'amvision.flow-application.v1' ? raw : null)) as
         | FlowApplication
         | null

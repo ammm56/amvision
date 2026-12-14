@@ -22,6 +22,7 @@ from backend.service.api.rest.v1.routes.workflows.cloud_resource_transfers impor
 )
 from .cloud_resource_details import cloud_resource_details_router
 from .cloud_packages import cloud_packages_router
+from .app_packages import app_packages_router
 
 
 # 保留原路由顺序，由应用直接注册一次，避免大型响应契约重复构造。
@@ -34,4 +35,5 @@ WORKFLOW_ROUTERS = (
     cloud_resource_transfers_router,
     cloud_resource_details_router,
     cloud_packages_router,
+    app_packages_router,
 )

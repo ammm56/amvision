@@ -10,7 +10,7 @@
 | 准备数据 | [格式说明](reference/datasets/README.md) · [标注工作台](design/frontend/annotation-pages-design.md) · [标注 API](api/annotations.md) | 任务类型、类别、样本范围和版本划分 |
 | 训练与评估 | [模型参数](reference/models/README.md) · [支持矩阵](reference/models/support-matrix.md) · [评估报告](api/model-evaluation-reports.md) | 模型与任务组合、输入尺寸和指标口径 |
 | 转换与部署 | [运行时配置](architecture/models/deployment-runtime.md) · [实例迁移](api/model-deployment-transfers.md) | 模型版本、目标硬件、精度和推理通道 |
-| 设计工作流 | [编辑器](architecture/workflows/editor.md) · [可复用示例](examples/workflows/README.md) · [本地辅助模型](architecture/workflows/yoloe-sam3-assets.md) | 输入输出、节点依赖和已发布应用版本 |
+| 设计工作流 | [编辑器](architecture/workflows/editor.md) · [可复用示例](examples/workflows/README.md) · [应用导入与导出](api/workflow-app-packages.md) · [本地辅助模型](architecture/workflows/yoloe-sam3-assets.md) | 输入输出、节点依赖和已发布应用版本 |
 | 测量工件 | [二维连接器](development/connector-inspection-2d.md) · [锂电工件配方](examples/workflows/lithium-workpiece.md) · [三维测量覆盖范围](development/3d-metrology-remaining.md) | 标定、坐标系、单位、无效值和现场精度 |
 | 接入外部系统 | [API 与 SDK](api/README.md) · [通信契约](api/communication-contracts.md) · [服务状态](api/system-status.md) | 权限、超时、失败重试和结果关联 |
 | 上线与排障 | [首次部署](deployment/full-first-deploy-checklist.md) · [运维手册](operations/README.md) · [发布前验证](operations/release-0.1.10-20261214.md) | 服务启停、资源回收和现场复验 |
