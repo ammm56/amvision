@@ -4,14 +4,14 @@
 
 ## 阅读顺序
 
-1. [平台总览](system-overview.md)
+1. [系统总览](system-overview.md)
 2. [项目结构](project-structure.md)
 3. [关键执行顺序](execution-sequences.md)
 4. 按子系统进入下列专题
 
-## 平台基础
+## 基础服务
 
-专题索引见 [平台基础架构](platform/README.md)。
+专题索引见[基础服务架构](platform/README.md)。
 
 - [后端服务](platform/backend-service.md)：API 控制面、依赖注入、Repository 和 Unit of Work。
 - [任务系统](platform/task-system.md)：持久队列、Worker Profile 和状态回写。
@@ -21,9 +21,9 @@
 - [LocalBufferBroker](platform/local-buffer-broker.md)、[Inference mailbox v1](platform/inference-mailbox-v1.md) 与 [高性能图片数据面](platform/image-data-plane.md)：当前共享图片、结构化推理结果、ZeroMQ 和引用边界。
 - [本机结构化消息通道](platform/local-message-channel.md)：三条业务链路已迁移，Workflow Runtime 保留 Queue；目标发行 30 分钟混合运行待验收。
 
-## 模型平台
+## 模型训练与部署
 
-专题索引见 [模型平台架构](models/README.md)。
+专题索引见[模型训练与部署架构](models/README.md)。
 
 - [模型 Core](models/model-core.md)：模型家族、应用层与 Runtime adapter。
 - [模型工作流边界](models/workflow-boundaries.md)：数据集、训练、评估、转换、Deployment、Workflow 和 Trigger。

@@ -1,6 +1,6 @@
-# amvar 使用文档
+# amvar 工业应用开发与运行系统 · 使用文档
 
-amvar 是本地优先的工业应用开发与运行平台。当前主要面向工业视觉场景，可从标注和训练开始，也可直接用已有模型与算法[编排工作流](examples/workflows/README.md)，再[发布并迁移应用](api/workflow-app-packages.md)。设备接入边界和长期方向见[平台总览](architecture/system-overview.md)。
+amvar 优先支持本地部署，当前主要用于工业视觉。开发应用时，可以从标注和训练开始，也可以直接用已有模型与算法[编排工作流](examples/workflows/README.md)，再[发布并迁移应用](api/workflow-app-packages.md)。设备接入边界和长期方向见[系统总览](architecture/system-overview.md)。
 
 首次使用请先看[发行包启停与登录](deployment/quickstart/README.md)或[源码开发指南](deployment/development-environment.md)。免费使用范围见[许可总览](legal/README.md)。采购、投标与客户交付请查看[商业授权协议](../COMMERCIAL_LICENSE.md)。
 
@@ -8,7 +8,7 @@ amvar 是本地优先的工业应用开发与运行平台。当前主要面向�
 
 | 阶段 | 操作指南 | 需要核对的内容 |
 | --- | --- | --- |
-| 安装与启动 | [发行包](deployment/production-environment.md) · [桌面启动器](deployment/desktop-launcher.md) · [源码开发](deployment/development-environment.md) | 平台、运行时、设备驱动和服务状态 |
+| 安装与启动 | [发行包](deployment/production-environment.md) · [桌面启动器](deployment/desktop-launcher.md) · [源码开发](deployment/development-environment.md) | 操作系统、运行时、设备驱动和服务状态 |
 | 准备数据 | [格式说明](reference/datasets/README.md) · [标注工作台](design/frontend/annotation-pages-design.md) · [标注 API](api/annotations.md) | 任务类型、类别、样本范围和版本划分 |
 | 训练与评估 | [模型参数](reference/models/README.md) · [支持矩阵](reference/models/support-matrix.md) · [评估报告](api/model-evaluation-reports.md) | 模型与任务组合、输入尺寸和指标口径 |
 | 转换与部署 | [运行时配置](architecture/models/deployment-runtime.md) · [实例迁移](api/model-deployment-transfers.md) | 模型版本、目标硬件、精度和推理通道 |
@@ -19,7 +19,7 @@ amvar 是本地优先的工业应用开发与运行平台。当前主要面向�
 
 ## 开发与维护
 
-- [平台总览](architecture/system-overview.md)和[代码结构](architecture/project-structure.md)介绍服务、任务、运行时与存储的职责。[架构索引](architecture/README.md)和[决策记录](decisions/README.md)说明设计取舍。
+- [系统总览](architecture/system-overview.md)和[代码结构](architecture/project-structure.md)介绍服务、任务、运行时与存储的职责。[架构索引](architecture/README.md)和[决策记录](decisions/README.md)说明设计取舍。
 - [源码开发](development/README.md)包含检查与迁移命令。[节点开发](nodes/README.md)说明扩展方式。[前端设计](design/frontend/README.md)说明界面规则。
 - [许可与第三方声明](legal/README.md)汇总各组件来源。[版本与权属核对](legal/provenance.md)说明发布归档、授权核验与来源争议处理。
 

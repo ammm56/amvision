@@ -7,7 +7,7 @@
 本文档不替代：
 
 - [工业 Workflow 节点](../architecture/workflows/industrial-nodes.md)：工业节点分层与协议边界
-- [平台总览](../architecture/system-overview.md)：当前主干总览
+- [系统总览](../architecture/system-overview.md)介绍现场接入方式和设备控制边界。
 - [workflow-trigger-sources.md](../api/workflow-trigger-sources.md)：TriggerSource 接口与请求形状
 
 ## 当前范围
