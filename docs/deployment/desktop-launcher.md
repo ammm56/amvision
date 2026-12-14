@@ -55,6 +55,8 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 启动器默认等待完整服务就绪 300 秒。超过等待时间后可继续等待或查看日志。已有配置显式填写的 `startup_timeout_seconds` 优先于默认值。
 
+数据库和基础记录就绪后，主图像缓冲区初始化与工作流节点装配并行执行。两项均成功后才恢复工作流和触发入口。Windows 完整发行包在至少有 8 个逻辑处理器、可用内存至少 8 GiB 时同时初始化最多 3 个 Worker，其他环境最多 2 个。启动器仍逐个核对心跳，全部就绪后才加载页面。
+
 | 情况 | 启动 | 托盘退出 |
 | --- | --- | --- |
 | `manage_service=false` | 直接载入页面，不检查服务资产和启停状态 | 只退出启动器 |
@@ -74,6 +76,12 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 普通窗口保留 5 DIP 的边缘缩放区域，八个方向使用 Windows 标准命中测试、缩放光标和拖动行为；WebView 不覆盖该区域。最大化和全屏时取消边缘留白。支持 DWM 圆角的 Windows 使用小圆角及系统阴影，并隐藏默认浅色描边；圆角外观由系统能力决定。顶部按钮采用独立主题和不透明背景，悬停颜色与前端一致。
 
 `launcher/logs/launcher/` 保存启动器日志；`logs/full-stack/` 保存 full 服务日志、`runtime-state.json` 和 `launcher-status.json`。构建信息同时写入程序集和发行 JSON；“关于”的许可证来自内嵌资源，不需要联网。
+
+## 启动慢或窗口退出
+
+1. 查看 `launcher/logs/launcher/` 中的当日日志。`desktop.full-stack-ready` 记录启动器从发起启动到确认全部服务就绪的时间。它不含 WebView 首屏耗时。连接已有服务时不会重新启动后端。
+2. 在 `logs/full-stack/` 中对照数据库迁移、主缓冲区初始化、节点装配和各 Worker 的耗时。首次启动会创建数据库及图像缓冲文件。各阶段有重叠，不能直接相加。
+3. 如果服务已就绪但窗口消失，查看 Windows 事件查看器中的“应用程序”日志。若 .NET Runtime 事件 1026 包含 `Unable to create child window for native control host`，核对根目录 EXE 是否包含 Windows 兼容性声明。按上面的构建流程更新启动器，保留配置和数据。后端可能仍在运行，重开窗口会连接已有服务。
 
 ## 验收边界
 

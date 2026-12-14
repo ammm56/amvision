@@ -3,7 +3,6 @@
 from importlib.metadata import version
 
 import numpy as np
-from trimesh.bounds import oriented_bounds_2D
 
 from backend.contracts.workflows.dimension3d_evidence import RectangleCandidates
 from backend.service.application.errors import InvalidRequestError
@@ -13,6 +12,9 @@ def rectangle_axes(projected, mode, *, max_working_bytes, cancel):
     """返回确定的长轴代表；方向不唯一时不冒充唯一姿态。"""
     if version("trimesh") != "5.1.1+amvision.2":
         raise InvalidRequestError("最小矩形需要项目锁定的受控 trimesh")
+    # 仅实际计算最小包络时加载网格算法，避免所有工作站在注册节点时导入整套依赖。
+    from trimesh.bounds import oriented_bounds_2D
+
     if projected.nbytes * 8 > max_working_bytes:
         raise InvalidRequestError("最小矩形局部规范化超过工作预算")
     center = (projected.min(axis=0) + projected.max(axis=0)) / 2

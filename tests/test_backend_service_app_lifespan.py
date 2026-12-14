@@ -66,6 +66,8 @@ def test_lifespan_stops_partially_started_runtime_when_start_fails(
 
 def test_catalog_failure_closes_real_early_broker(tmp_path, monkeypatch):
     """节点目录失败时回收已开放的真实主数据面，不留下 Broker 进程和占用锁。"""
+    from threading import Event
+
     import psutil
 
     from backend.service.application.local_buffers.broker_instance_lock import (
@@ -78,13 +80,22 @@ def test_catalog_failure_closes_real_early_broker(tmp_path, monkeypatch):
     runtime = app.state.backend_service_runtime
     root = tmp_path / "local-buffer-broker"
     observed = []
+    ready = Event()
+    start = runtime.local_buffer_broker_supervisor.start
+
+    def start_broker():
+        """记录真实启动完成时刻，确保故障注入覆盖已持锁的 Broker。"""
+        start()
+        ready.set()
 
     def fail_catalog():
         """确认数据面已经存在，再模拟 handler 装配失败。"""
+        assert ready.wait(15)
         assert is_local_buffer_broker_instance_active(root)
         observed.append(psutil.Process(runtime.local_buffer_broker_supervisor._process.pid))
         raise RuntimeError("injected catalog failure")
 
+    monkeypatch.setattr(runtime.local_buffer_broker_supervisor, "start", start_broker)
     monkeypatch.setattr(runtime.node_pack_loader, "refresh", fail_catalog)
     try:
         with pytest.raises(RuntimeError, match="injected catalog failure"):

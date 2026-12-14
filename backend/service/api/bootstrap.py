@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import logging
 
@@ -1064,7 +1065,7 @@ class BackendServiceBootstrap(
                 self._start_runtime(runtime)
 
     def initialize_and_start_runtime(self, runtime: BackendServiceRuntime) -> None:
-        """基础数据就绪后先开放主数据面，节点装配与 daemon 启动可重叠。
+        """基础数据就绪后并行准备主数据面和节点目录。
 
         完整初始化成功后才启动 Workflow 和 Trigger；调用方必须在 finally 中停止资源。
         """
@@ -1072,8 +1073,13 @@ class BackendServiceBootstrap(
             if not should_start:
                 return
             BootstrapStepRunner(self._build_foundation_steps()).run(runtime)
-            self._start_primary_buffer(runtime)
-            BootstrapStepRunner(self._build_catalog_and_recovery_steps()).run(runtime)
+            # 首次创建大容量 mmap 时由独立 Broker 初始化文件，主线程同时装配节点。
+            # 离开线程池前必须等启动任务结束，避免异常清理与 Broker 创建并发。
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="broker-startup") as pool:
+                broker = pool.submit(self._start_primary_buffer, runtime)
+                BootstrapStepRunner(self._build_catalog_steps()).run(runtime)
+                broker.result()
+            BootstrapStepRunner(self._build_recovery_steps()).run(runtime)
             self._start_runtime(runtime, primary_buffer_started=True)
 
     def _start_primary_buffer(self, runtime: BackendServiceRuntime) -> None:
@@ -1183,7 +1189,7 @@ class BackendServiceBootstrap(
         - 当前启动顺序为：数据库 -> seeders -> 节点目录元数据。
         """
 
-        return self._build_foundation_steps() + self._build_catalog_and_recovery_steps()
+        return self._build_foundation_steps() + self._build_catalog_steps() + self._build_recovery_steps()
 
     def _build_foundation_steps(self) -> tuple[BootstrapStep[BackendServiceRuntime], ...]:
         """准备 daemon 与 API 共用的数据库和基础记录，不依赖节点处理器。"""
@@ -1192,10 +1198,13 @@ class BackendServiceBootstrap(
             RunBackendServiceSeedersStep(self._build_seeders()),
         )
 
-    def _build_catalog_and_recovery_steps(self) -> tuple[BootstrapStep[BackendServiceRuntime], ...]:
-        """在开放 HTTP 与恢复 Workflow 前完成节点、版本与工作目录准备。"""
+    def _build_catalog_steps(self) -> tuple[BootstrapStep[BackendServiceRuntime], ...]:
+        """只装配节点定义和处理器，不运行工作流或读写图像缓冲。"""
+        return (LoadBackendServiceNodeCatalogStep(),)
+
+    def _build_recovery_steps(self) -> tuple[BootstrapStep[BackendServiceRuntime], ...]:
+        """在主数据面和节点均已就绪后恢复版本及工作目录。"""
         return (
-            LoadBackendServiceNodeCatalogStep(),
             RecoverIncompleteWorkflowAppVersionsStep(),
             MigrateLegacyWorkflowAppRuntimeVersionsStep(),
             CleanupInterruptedWorkflowRuntimeInputsStep(),

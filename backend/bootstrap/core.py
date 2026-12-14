@@ -11,12 +11,19 @@ from typing import Generic, Protocol, TypeVar
 
 SettingsT = TypeVar("SettingsT")
 RuntimeT = TypeVar("RuntimeT")
+_phase_output_lock = RLock()
+
+
+def _write_phase(message: str) -> None:
+    """并行启动时保证阶段消息与换行一起写入，供日志逐行解析。"""
+    with _phase_output_lock:
+        print(message, flush=True)
 
 
 def report_startup_phase(phase: str, started: float) -> None:
     """按单调时钟记录完成的启动阶段，时间单位为毫秒。"""
 
-    print(f"startup_phase={phase} elapsed_ms={(monotonic() - started) * 1000:.1f}", flush=True)
+    _write_phase(f"startup_phase={phase} elapsed_ms={(monotonic() - started) * 1000:.1f}")
 
 
 @contextmanager
@@ -24,15 +31,14 @@ def startup_phase(phase: str):
     """记录阶段进入、完成或失败，便于定位尚未返回的启动操作。"""
 
     started = monotonic()
-    print(f"startup_phase_started={phase}", flush=True)
+    _write_phase(f"startup_phase_started={phase}")
     try:
         yield
     except BaseException as error:
         # 不输出异常内容，避免把配置值或凭据带入阶段日志；保留原始异常。
-        print(
+        _write_phase(
             f"startup_phase_failed={phase} elapsed_ms={(monotonic() - started) * 1000:.1f} "
-            f"error_type={type(error).__name__}",
-            flush=True,
+            f"error_type={type(error).__name__}"
         )
         raise
     else:

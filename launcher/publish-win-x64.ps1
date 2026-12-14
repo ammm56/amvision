@@ -18,6 +18,12 @@ try {
     $payload = Join-Path $staging 'launcher'
     dotnet publish (Join-Path $PSScriptRoot 'src/Amvar.Launcher.Desktop/Amvar.Launcher.Desktop.csproj') -c Release -r win-x64 --self-contained true -p:LauncherLayout=true -o $payload
     if ($LASTEXITCODE -ne 0) { throw '启动器发布失败。' }
+    # 根目录 apphost 由 CreateLauncherEntry 重新生成，需检查最终 EXE 中随程序集复制的兼容性清单。
+    $entry = Join-Path $staging 'amvar.launcher.exe'
+    $entryText = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($entry))
+    if ($entryText -notmatch '<supportedOS\s+Id="\{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a\}"') {
+        throw '启动器缺少 Windows 10/11 兼容性声明，WebView 分层子窗口无法正常创建。'
+    }
     $webviewTarget = Join-Path $payload 'tools/webview2/win-x64'
     New-Item -ItemType Directory -Force -Path $webviewTarget | Out-Null
     Get-ChildItem -LiteralPath $WebView2Directory -Force | Copy-Item -Destination $webviewTarget -Recurse
@@ -26,7 +32,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $repository $document) -Destination $payload
     }
     # 由 C# 强类型模型和 Newtonsoft.Json 生成构建信息及带摘要的文件清单。
-    $metadata = Start-Process -FilePath (Join-Path $staging 'amvar.launcher.exe') -ArgumentList '--write-release-manifest' -WindowStyle Hidden -PassThru -Wait
+    $metadata = Start-Process -FilePath $entry -ArgumentList '--write-release-manifest' -WindowStyle Hidden -PassThru -Wait
     if ($metadata.ExitCode -ne 0) { throw '发行清单生成失败。' }
     New-Item -ItemType Directory -Force -Path (Split-Path $OutputDirectory) | Out-Null
     Move-Item -LiteralPath $staging -Destination $OutputDirectory

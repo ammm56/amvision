@@ -1526,8 +1526,17 @@ def main(argv: list[str] | None = None) -> int:
                         cancelled=cancelled,
                     )
 
+                # 资源充足的 Windows 工作站可分两批启动六个 Worker。
+                # 只改变初始化并发，保留单实例心跳检查与全部就绪门槛。
+                parallelism = 2
+                if sys.platform == "win32" and (os.cpu_count() or 1) >= 8:
+                    import psutil
+
+                    if psutil.virtual_memory().available >= 8 * 1024**3:
+                        parallelism = 3
                 start_worker_profiles(
                     worker_entries, launch=launch_profile, wait_ready=wait_profile, check_shutdown=check_shutdown,
+                    parallelism=parallelism,
                 )
 
                 worker_topology = _update_worker_topology_state(

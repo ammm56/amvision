@@ -57,13 +57,14 @@ public sealed class LauncherCoordinator(BackendSessionController backend, ILaunc
         connectionCancellation = new();
         var id = ++operation;
         Publish(Snapshot with { Backend = BackendPhase.Probing, Problem = null, WaitExpired = false, Elapsed = TimeSpan.Zero });
-        return connection = ConnectAsync(id, connectionCancellation.Token);
+        // 端口枚举、启动脚本和受管进程身份核对均不占用窗口线程。
+        // 当前持有 gate，退出流程必须在 connection 登记后才能取消并等待它。
+        var token = connectionCancellation.Token;
+        return connection = Task.Run(() => ConnectAsync(id, token));
     }
 
     private async Task ConnectAsync(long id, CancellationToken token)
     {
-        // 首次 yield 保证 Task 在任何回调或退出到来前已经登记。
-        await Task.Yield();
         try
         {
             // 旧观察完成后才开始新连接，避免两代状态回调竞争。

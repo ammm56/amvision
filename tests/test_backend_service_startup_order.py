@@ -1,4 +1,4 @@
-"""验证主数据面早于节点装配就绪，但业务资源保持完整初始化门槛。"""
+"""验证主数据面与节点装配可并行，但业务资源保持完整初始化门槛。"""
 
 from threading import Event, Thread
 from types import SimpleNamespace
@@ -28,9 +28,15 @@ class _Step:
 def test_broker_ready_during_catalog_load_but_managed_resources_wait(monkeypatch):
     """慢目录不阻塞主数据面，Workflow 等资源仍等待目录完成且只启动一次。"""
     calls, errors = [], []
-    entered, release = Event(), Event()
+    entered, release, broker_ready = Event(), Event(), Event()
     runtime = SimpleNamespace(lifecycle=RuntimeLifecycle())
     bootstrap = BackendServiceBootstrap()
+
+    def start_broker(_):
+        """模拟冷启动，只有节点开始装配后才允许 Broker 就绪。"""
+        assert entered.wait(10)
+        calls.append("broker")
+        broker_ready.set()
 
     def load_catalog(_):
         """保持目录装配在途，以检查主数据面和业务资源的不同门槛。"""
@@ -47,8 +53,9 @@ def test_broker_ready_during_catalog_load_but_managed_resources_wait(monkeypatch
         _Step("database", lambda _: calls.append("database")),
         _Step("seeders", lambda _: calls.append("seeders")),
     ))
-    monkeypatch.setattr(bootstrap, "_build_catalog_and_recovery_steps", lambda: (_Step("catalog", load_catalog),))
-    monkeypatch.setattr(bootstrap, "_start_primary_buffer", lambda _: calls.append("broker"))
+    monkeypatch.setattr(bootstrap, "_build_catalog_steps", lambda: (_Step("catalog", load_catalog),))
+    monkeypatch.setattr(bootstrap, "_build_recovery_steps", lambda: (_Step("recover", lambda _: calls.append("recover")),))
+    monkeypatch.setattr(bootstrap, "_start_primary_buffer", start_broker)
     monkeypatch.setattr(bootstrap, "_start_runtime", start_managed)
 
     def start():
@@ -61,18 +68,18 @@ def test_broker_ready_during_catalog_load_but_managed_resources_wait(monkeypatch
     thread = Thread(target=start)
     thread.start()
     try:
-        assert entered.wait(10)
-        assert calls == ["database", "seeders", "broker", "catalog"]
+        assert broker_ready.wait(10)
+        assert calls == ["database", "seeders", "catalog", "broker"]
     finally:
         release.set()
         thread.join(10)
     assert not thread.is_alive() and not errors
-    assert calls == ["database", "seeders", "broker", "catalog", "managed"]
+    assert calls == ["database", "seeders", "catalog", "broker", "recover", "managed"]
     bootstrap.initialize_and_start_runtime(runtime)
     assert calls.count("broker") == calls.count("managed") == 1
 
 
-@pytest.mark.parametrize("failing_stage", ["foundation", "broker", "catalog", "managed"])
+@pytest.mark.parametrize("failing_stage", ["foundation", "broker", "catalog", "recover", "managed"])
 def test_partial_initialization_failure_blocks_restart(monkeypatch, failing_stage):
     """任一阶段失败都保留原异常并阻止复用部分初始化的容器。"""
     calls = []
@@ -87,14 +94,20 @@ def test_partial_initialization_failure_blocks_restart(monkeypatch, failing_stag
             raise error
 
     monkeypatch.setattr(bootstrap, "_build_foundation_steps", lambda: (_Step("foundation", lambda _: stage("foundation")),))
-    monkeypatch.setattr(bootstrap, "_build_catalog_and_recovery_steps", lambda: (_Step("catalog", lambda _: stage("catalog")),))
+    monkeypatch.setattr(bootstrap, "_build_catalog_steps", lambda: (_Step("catalog", lambda _: stage("catalog")),))
+    monkeypatch.setattr(bootstrap, "_build_recovery_steps", lambda: (_Step("recover", lambda _: stage("recover")),))
     monkeypatch.setattr(bootstrap, "_start_primary_buffer", lambda _: stage("broker"))
     monkeypatch.setattr(bootstrap, "_start_runtime", lambda _, **__: stage("managed"))
     with pytest.raises(RuntimeError) as caught:
         bootstrap.initialize_and_start_runtime(runtime)
     assert caught.value is error
-    expected = ["foundation", "broker", "catalog", "managed"]
-    assert calls == expected[:expected.index(failing_stage) + 1]
+    assert calls[0] == "foundation"
+    if failing_stage == "foundation":
+        assert calls == ["foundation"]
+    else:
+        assert sorted(calls[1:3]) == ["broker", "catalog"]
+        assert calls[3:] == {"recover": ["recover"], "managed": ["recover", "managed"]}.get(failing_stage, [])
+    before_retry = calls.copy()
     with pytest.raises(RuntimeError, match="停止"):
         bootstrap.initialize_and_start_runtime(runtime)
-    assert calls == expected[:expected.index(failing_stage) + 1]
+    assert calls == before_retry
