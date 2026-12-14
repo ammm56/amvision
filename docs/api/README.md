@@ -4,7 +4,16 @@
 
 ## 软件许可信息
 
-`GET /api/v1/system/diagnostics` 在 `about.license` 返回许可名称，在 `about.license_spdx` 返回许可标识。采用[当前许可](../../LICENSE.zh-CN)的构建分别返回 `amvar Source License 1.0` 和 `LicenseRef-amvar-Source-1.0`。这两个字段描述随版条款，不表示某个用户或设备已购买商业授权。
+`GET /api/v1/system/diagnostics` 的 `about.license` 和 `about.license_spdx` 分别返回 `PolyForm Noncommercial License 1.0.0` 和 `PolyForm-Noncommercial-1.0.0`。这两个字段仅标识公开许可，不能用于判断某台设备是否已获商业授权。
+
+新增的 `about.license_documents` 给出发行包根目录中的文件名。旧版本可能没有此字段。
+
+| 字段 | 文件 |
+| --- | --- |
+| `original` | [LICENSE](../../LICENSE) 英文原文 |
+| `translation_zh_cn` | [LICENSE.zh-CN](../../LICENSE.zh-CN) 中文参考译文 |
+| `notice` | [NOTICE](../../NOTICE) 版权、商标和教学授权 |
+| `commercial` | [COMMERCIAL_LICENSE.md](../../COMMERCIAL_LICENSE.md) 商业授权协议 |
 
 ## 开始调用
 

@@ -21,7 +21,10 @@ try {
     $webviewTarget = Join-Path $payload 'tools/webview2/win-x64'
     New-Item -ItemType Directory -Force -Path $webviewTarget | Out-Null
     Get-ChildItem -LiteralPath $WebView2Directory -Force | Copy-Item -Destination $webviewTarget -Recurse
-    Copy-Item -LiteralPath (Join-Path $repository 'LICENSE') -Destination (Join-Path $payload 'launcher-LICENSE.txt')
+    # 先放入完整授权文件，再由启动器将其摘要写入发布清单。
+    foreach ($document in @('LICENSE', 'LICENSE.zh-CN', 'NOTICE', 'COMMERCIAL_LICENSE.md')) {
+        Copy-Item -LiteralPath (Join-Path $repository $document) -Destination $payload
+    }
     # 由 C# 强类型模型和 Newtonsoft.Json 生成构建信息及带摘要的文件清单。
     $metadata = Start-Process -FilePath (Join-Path $staging 'amvar.launcher.exe') -ArgumentList '--write-release-manifest' -WindowStyle Hidden -PassThru -Wait
     if ($metadata.ExitCode -ne 0) { throw '发行清单生成失败。' }

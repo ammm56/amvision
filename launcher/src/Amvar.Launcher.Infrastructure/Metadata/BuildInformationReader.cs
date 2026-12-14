@@ -14,7 +14,7 @@ public static class BuildInformationReader
             ?? assembly.GetName().Version?.ToString(3) ?? "unknown";
         var parts = version.Split('+', 2);
         return new("amvar launcher", parts[0], DateTimeOffset.TryParse(timestamp, out var date) ? date : DateTimeOffset.MinValue,
-            parts.Length > 1 ? parts[1] : "unknown", "amvar Source License 1.0",
+            parts.Length > 1 ? parts[1] : "unknown", "PolyForm Noncommercial License 1.0.0",
             "https://github.com/ammm56/amvision", "https://www.amvar.io");
     }
 

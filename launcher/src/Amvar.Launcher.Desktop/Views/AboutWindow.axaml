@@ -11,7 +11,7 @@
         <TextBlock Text="许可证" Classes="muted" Grid.Row="8" /><SelectableTextBlock Name="LicenseText" Grid.Row="8" Grid.Column="1" TextWrapping="Wrap" />
       </Grid>
     </Border>
-    <StackPanel Orientation="Horizontal" Spacing="10"><Button Classes="link" Content="GitHub" Click="OpenRepository" /><Button Classes="link" Content="amvar 官网" Click="OpenWebsite" /><Button Classes="link" Content="许可证" Click="OpenLicense" /></StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="10"><Button Classes="link" Content="GitHub" Click="OpenRepository" /><Button Classes="link" Content="amvar 官网" Click="OpenWebsite" /><Button Name="LicenseButton" Classes="link" Content="许可与商业授权" Click="OpenLicense" /></StackPanel>
     <Button Classes="primary" Content="关闭" HorizontalAlignment="Right" Click="Dismiss" />
   </StackPanel>
 </Window>

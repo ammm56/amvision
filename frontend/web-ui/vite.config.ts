@@ -33,7 +33,15 @@ export default defineConfig({
     },
   },
   server: {
-    fs: { allow: [projectDirectory, path.resolve(projectDirectory, '../../custom_nodes/connector_nodes/frontend'), path.resolve(projectDirectory, '../../custom_nodes/metrology3d_nodes/frontend')] },
+    fs: {
+      allow: [
+        projectDirectory,
+        path.resolve(projectDirectory, '../../custom_nodes/connector_nodes/frontend'),
+        path.resolve(projectDirectory, '../../custom_nodes/metrology3d_nodes/frontend'),
+        ...['LICENSE', 'LICENSE.zh-CN', 'NOTICE', 'COMMERCIAL_LICENSE.md'].map(file =>
+          path.resolve(projectDirectory, '../..', file)),
+      ],
+    },
   },
   build: {
     outDir: 'dist',

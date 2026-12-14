@@ -46,7 +46,7 @@
 - profile id 必须使用完整目标名称；Ubuntu profile 仅预留，当前不允许组装
 - 自动复制 backend 源码、配置模板、Python launcher 和 Windows bat wrapper
 - 自动复制当前 profile 需要的全部 Worker Profile manifest；Worker 只由 full Supervisor 启动，不生成脱离 Topology 的固定 Profile wrapper
-- 发行目录的 `README.md` 使用[发行包使用说明](quickstart/README.md)，另附仓库根目录的 `LICENSE`、`LICENSE.zh-CN` 和 `COMMERCIAL_LICENSE_REQUIRED.md`
+- 发行目录的 `README.md` 使用[发行包使用说明](quickstart/README.md)。装配和布局检查均覆盖 `LICENSE`、`LICENSE.zh-CN`、`NOTICE` 和 `COMMERCIAL_LICENSE.md`。
 - 将 RF-DETR、LiteGraph、内置字体、pypcd4 和 trimesh 的许可及已有来源声明复制到发行根目录的 `licenses/`。此目录仅覆盖显式随项目归档的材料，随包 Python、厂商运行时、可选节点及模型权重仍须按实际交付清单核对。
 - 自动复制仓库根目录的 `requirements.txt` 到发行目录里的 `app/requirements.txt`，并按 profile 过滤不适用依赖
 - 当目标发行目录已经存在且传入 `--force`，当前会先把已有的 `python/` 目录临时移到旁路目录，完成目录重建后再移回

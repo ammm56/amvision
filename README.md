@@ -6,7 +6,7 @@
 
 [使用文档](docs/README.md) · [安装部署](docs/deployment/README.md) · [API 与 SDK](docs/api/README.md) · [工作流示例](docs/examples/workflows/README.md) · [官网](https://www.amvar.io)
 
-> **源码公开，非开源许可。** 个人学习、教育教学、非商业研究免费。商业使用须事先付费并取得 [amvar 商业授权](COMMERCIAL_LICENSE_REQUIRED.md)。
+> **源码公开，非开源许可。** 个人学习、教育教学、非商业研究免费。免费许可范围以外的商业使用须事先付费并取得 [amvar 商业授权](COMMERCIAL_LICENSE.md)。
 
 ## 能做什么
 
@@ -30,12 +30,13 @@
 
 服务就绪后打开[本机工作台](http://127.0.0.1:5600)或 [API 文档](http://127.0.0.1:5600/docs)。首次部署参阅 [Windows 检查清单](docs/deployment/full-first-deploy-checklist.md)或 [Ubuntu CPU 部署说明](docs/deployment/cpu-offline-release.md)。
 
-## 商业授权
+## 使用许可与商业授权
 
-- 企业运营、工厂产线、设备集成、客户打样、投标、项目交付、贴牌销售和在线服务等商业用途均须授权。
+- [PolyForm Noncommercial 1.0.0](LICENSE) 允许非商业用途和条款列明的机构使用。amvar 另行授权[教育教学免费](NOTICE)。
+- 超出上述范围的企业运营、工厂产线、设备集成、客户打样、投标、项目交付、贴牌销售和在线服务等商业用途须购买授权。
 - 除非 amvar 另有约定，**一台设备一份授权**。
 - 官网订单记录、发票、授权记录、在线账户记录、书面协议等，**任一能证明对应授权的凭证均可**，无需另签协议。
 
-[商业授权与投标说明](COMMERCIAL_LICENSE_REQUIRED.md) · [中文许可](LICENSE.zh-CN) · [English license](LICENSE) · [第三方声明](docs/legal/README.md)
+[商业授权协议](COMMERCIAL_LICENSE.md) · [中文参考译文](LICENSE.zh-CN) · [English original](LICENSE) · [第三方声明](docs/legal/README.md)
 
 © 2026 amvar

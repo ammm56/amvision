@@ -31,6 +31,8 @@ def test_assemble_release_with_launcher_preserves_configuration_and_blocks_data_
     request = ReleaseAssemblyRequest(profile_id=profile_id, output_root=tmp_path / "output", launcher_publish_dir=package)
     result = assemble_release(request)
     root = result.release_dir
+    for name in ("LICENSE", "LICENSE.zh-CN", "NOTICE", "COMMERCIAL_LICENSE.md"):
+        assert (root / name).read_bytes() == (release_assembly.REPOSITORY_ROOT / name).read_bytes()
     for component, source in release_assembly.SOURCE_LICENSE_NOTICES:
         notice = root / "licenses" / component / source.name
         assert notice.read_bytes() == source.read_bytes()
@@ -113,7 +115,8 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     for document_name in (
         "LICENSE",
         "LICENSE.zh-CN",
-        "COMMERCIAL_LICENSE_REQUIRED.md",
+        "NOTICE",
+        "COMMERCIAL_LICENSE.md",
     ):
         copied_document = release_dir / document_name
         assert copied_document.is_file()
@@ -434,6 +437,8 @@ def test_validate_layout_reports_target_specific_required_and_forbidden_paths(
     assert layout_result["target"]["platform_tag"] == "windows-x64"
     assert layout_result["accelerator"] == {"kind": "cpu"}
     assert layout_result["paths"]["root_readme"]["exists"] is True
+    assert layout_result["paths"]["root_notice"]["exists"] is True
+    assert layout_result["paths"]["root_commercial_license_notice"]["exists"] is True
     assert layout_result["paths"]["python_executable"]["exists"] is True
     assert layout_result["paths"]["ffmpeg_tools"]["exists"] is True
     assert all(

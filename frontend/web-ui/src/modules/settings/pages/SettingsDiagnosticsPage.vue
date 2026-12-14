@@ -302,6 +302,11 @@
               <dd><a href="https://github.com/ammm56/amvision" target="_blank" rel="noreferrer">github.com/ammm56/amvision</a></dd>
             </div>
           </dl>
+          <SettingsDetails v-if="about.license_spdx === 'PolyForm-Noncommercial-1.0.0'" :label="t('settingsDiagnostics.fields.licenseTerms')">
+            <TabList v-model="licenseTab" :tabs="licenseTabs" :label="t('settingsDiagnostics.fields.licenseTerms')" variant="underline" />
+            <article v-if="licenseHtml" :key="licenseTab" class="settings-license-text" tabindex="0" v-html="licenseHtml" />
+            <pre v-else :key="'plain-' + licenseTab" class="settings-license-text" tabindex="0">{{ licenseText }}</pre>
+          </SettingsDetails>
         </template>
 
         <template v-else-if="activeSystemSection === 'host'">
@@ -440,6 +445,8 @@
 
 <script setup lang='ts'>
 import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, ref, watch } from 'vue'
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
 import AnimatedBrand from '@/shared/ui/components/AnimatedBrand.vue'
 import { ChevronRight, Cpu, HardDrive, Info, MonitorPlay, Moon, RefreshCw, ServerCog, Settings2, ShieldCheck, Sun, UserRound, UsersRound, Wrench } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -462,6 +469,10 @@ import PageHeader from '@/shared/ui/layout/PageHeader.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import SettingsDetails from '../components/SettingsDetails.vue'
+import licenseNotice from '../../../../../../NOTICE?raw'
+import commercialLicense from '../../../../../../COMMERCIAL_LICENSE.md?raw'
+import licenseTranslation from '../../../../../../LICENSE.zh-CN?raw'
+import originalLicense from '../../../../../../LICENSE?raw'
 import { parseBackendWorkerDiagnostics } from '../backend-worker-diagnostics'
 import { getServiceReadiness, getSystemDiagnostics, readinessKinds, type ServiceReadiness, type SystemDiagnosticsResponse } from '../services/settings-diagnostics.service'
 
@@ -552,6 +563,22 @@ const startupPanel = ref<InstanceType<typeof SettingsStartupPagePanel> | null>(n
 const leaveDecision = ref<((allow: boolean) => void) | null>(null)
 const activeCategory = ref<SettingsCategoryId>((route.query.category as SettingsCategoryId) || 'system')
 const activeSystemSection = ref<SystemSectionId>('about')
+const licenseTab = ref('notice')
+const licenseTabs = computed(() => [
+  { id: 'notice', label: t('settingsDiagnostics.fields.licenseNotice'), text: licenseNotice },
+  { id: 'commercial', label: t('settingsDiagnostics.fields.commercialLicense'), text: commercialLicense },
+  { id: 'translation', label: t('settingsDiagnostics.fields.licenseTranslation'), text: licenseTranslation },
+  { id: 'original', label: t('settingsDiagnostics.fields.licenseOriginal'), text: originalLicense },
+])
+const licenseText = computed(() => licenseTabs.value.find(tab => tab.id === licenseTab.value)?.text ?? '')
+const licenseHtml = computed(() => {
+  if (licenseTab.value !== 'commercial' && licenseTab.value !== 'original') return ''
+  // 仅展示排版，避免仓库内的相对链接在离线工作台中跳转到错误路由。
+  return DOMPurify.sanitize(marked.parse(licenseText.value, { async: false }), {
+    ALLOWED_TAGS: ['h1', 'h2', 'p', 'ul', 'li', 'blockquote', 'strong', 'em', 'code'],
+    ALLOWED_ATTR: [],
+  })
+})
 const activeAccessSection = ref<AccessSectionId>('session')
 
 const localeOptions = supportedLocaleOptions.map((item) => ({ label: item.label, value: item.locale }))

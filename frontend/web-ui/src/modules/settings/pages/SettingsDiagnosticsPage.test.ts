@@ -14,6 +14,41 @@ vi.mock('../services/settings-diagnostics.service', async importOriginal => ({
   getSystemDiagnostics: vi.fn(),
 }))
 
+it('在关于页离线查看随版许可、教学授权和商业授权', async () => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  setI18nLocale('zh-CN')
+  useSessionStore().$patch({
+    currentUser: { principal_id: 'admin', scopes: ['*'], project_ids: [], allowed_pages: null } as never,
+  })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/settings', component: SettingsDiagnosticsPage }],
+  })
+  await router.push('/settings?category=system&section=about')
+  vi.mocked(getSystemDiagnostics).mockResolvedValueOnce({
+    generated_at: '', request_id: '', system: {}, python_runtime: {}, devices: {}, services: {},
+    about: { license: 'PolyForm Noncommercial License 1.0.0', license_spdx: 'PolyForm-Noncommercial-1.0.0' },
+  })
+  const wrapper = mount(RouterView, { global: { plugins: [pinia, i18n, router] } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('PolyForm Noncommercial License 1.0.0')
+  await wrapper.get('.settings-details summary').trigger('click')
+  for (const [id, expected] of Object.entries({
+    notice: '教育教学免费', commercial: '一台设备一份授权',
+    translation: '中文参考译文', original: 'Noncommercial Organizations',
+  })) {
+    await wrapper.get(`[data-tab-id="${id}"]`).trigger('click')
+    expect(wrapper.get('.settings-license-text').text()).toContain(expected)
+    if (id === 'commercial' || id === 'original') {
+      expect(wrapper.get('.settings-license-text h1').text()).not.toContain('#')
+      expect(wrapper.find('.settings-license-text a').exists()).toBe(false)
+    }
+  }
+  wrapper.unmount()
+  vi.mocked(getSystemDiagnostics).mockClear()
+})
+
 it('keeps last service data on a failed refresh and updates readiness independently', async () => {
   const pinia = createPinia()
   setActivePinia(pinia)

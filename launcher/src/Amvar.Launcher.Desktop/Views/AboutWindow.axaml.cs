@@ -22,12 +22,36 @@ public partial class AboutWindow : Window
     private void OpenWebsite(object? sender, RoutedEventArgs args) => Open(information.Website);
     private void OpenLicense(object? sender, RoutedEventArgs args)
     {
-        using var stream = Avalonia.Platform.AssetLoader.Open(new Uri("avares://amvar.launcher/Assets/LICENSE.txt"));
-        using var reader = new StreamReader(stream);
-        var dialog = new Window { Title = "许可证", Width = 720, Height = 540, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = new TextBox { Text = reader.ReadToEnd(), IsReadOnly = true, AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Avalonia.Thickness(20) } };
+        var tabs = new TabControl
+        {
+            Margin = new Avalonia.Thickness(16),
+            ItemsSource = new[]
+            {
+                LicenseTab("声明与教学授权", "NOTICE"),
+                LicenseTab("商业授权协议", "COMMERCIAL_LICENSE.md"),
+                LicenseTab("中文参考译文", "LICENSE.zh-CN"),
+                LicenseTab("英文原文", "LICENSE"),
+            },
+            SelectedIndex = 0,
+        };
+        var dialog = new Window { Title = "许可与商业授权", Width = 720, Height = 540,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = tabs };
         dialog.KeyDown += (_, key) => { if (key.Key == Avalonia.Input.Key.Escape) dialog.Close(); };
         dialog.Show(this);
+    }
+    private static TabItem LicenseTab(string title, string file)
+    {
+        using var stream = Avalonia.Platform.AssetLoader.Open(new Uri($"avares://amvar.launcher/Assets/{file}"));
+        using var reader = new StreamReader(stream);
+        return new TabItem
+        {
+            Header = title,
+            Content = new TextBox
+            {
+                Text = reader.ReadToEnd(), IsReadOnly = true, AcceptsReturn = true,
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            },
+        };
     }
     private void Dismiss(object? sender, RoutedEventArgs args) => Close();
     private void Open(string url)

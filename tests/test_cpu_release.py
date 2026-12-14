@@ -23,6 +23,8 @@ def test_ubuntu_layout_and_explicit_dependency_lock(tmp_path, monkeypatch):
         )
     )
     root = result.release_dir
+    for name in ("LICENSE", "LICENSE.zh-CN", "NOTICE", "COMMERCIAL_LICENSE.md"):
+        assert (root / name).read_bytes() == (assembly.REPOSITORY_ROOT / name).read_bytes()
     manifest = json.loads(result.release_manifest_path.read_text("utf-8"))
     assert manifest["target"]["os"] == "ubuntu"
     assert manifest["stack"]["posix_launcher"] == "start-amvision-full.sh"

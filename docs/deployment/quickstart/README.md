@@ -27,6 +27,11 @@
 
 ## 使用许可
 
-个人学习、教育教学、非商业研究免费。商业使用须事先付费并取得 amvar 授权。除非另有约定，一台设备一份授权。
+个人学习、教育教学、非商业研究免费。PolyForm 许可与教学授权未覆盖的商业使用须事先付费并取得 amvar 授权。除非另有约定，一台设备一份授权。
 
-在发行包根目录查看商业授权说明 `COMMERCIAL_LICENSE_REQUIRED.md`。中英文许可分别为 `LICENSE.zh-CN` 和 `LICENSE`，第三方声明位于 `licenses/`。
+在工作台「设置 → 系统环境 → 关于」或桌面启动器「关于」中打开「许可与商业授权」，可离线查看全文。发行包根目录也提供以下文件。
+
+- `LICENSE` 为 PolyForm Noncommercial License 1.0.0 英文原文，`LICENSE.zh-CN` 为中文参考译文。
+- `NOTICE` 说明版权、商标和教育教学免费授权。
+- `COMMERCIAL_LICENSE.md` 列明商业用途、设备授权和有效凭证。
+- `licenses/` 保存第三方声明。

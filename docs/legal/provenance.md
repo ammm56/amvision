@@ -10,7 +10,7 @@
 | 权利链 | 实际作者与提交账号的对应关系，职务开发、合作或委托合同，第三方来源，贡献授权及修改记录 |
 | 版本边界 | 完整提交哈希、标签、构建时间、依赖清单、源码归档、随版许可、发行包及各自 SHA-256 |
 | 品牌与签发权限 | amvar 商标注册证、类别与核定项目、权利主体及有效期限，签约主体与签发人的授权文件 |
-| 商业交付 | [授权凭证](../../COMMERCIAL_LICENSE_REQUIRED.md)、项目和标段、设备清单、交付版本、回执及变更记录 |
+| 商业交付 | [授权凭证](../../COMMERCIAL_LICENSE.md)、项目和标段、设备清单、交付版本、回执及变更记录 |
 
 使用同一软件版本号发布不同构建时，应同时记录提交哈希和对应许可。建议对正式标签与归档清单签名，保留可核验的外部发布时间和独立备份。哈希用于比对文件内容，单独的哈希或 Git 作者字段无法完整说明创作时间与权利归属。
 
@@ -23,6 +23,7 @@
 | `50091dc4` | [GPLv3](https://spdx.org/licenses/GPL-3.0-only.html) |
 | `1e2108c2` | [AGPLv3](https://spdx.org/licenses/AGPL-3.0-only.html) |
 | `ed49db28` | [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) 及当时的附加说明 |
+| `da499932` | amvar 源码使用许可协议 1.0，当前版本已改用 PolyForm 与独立商业授权 |
 
 用 `git log --follow -- LICENSE` 查阅变更，用 `git show <提交>:LICENSE` 核对原文。涉及早期代码时，还应核对实际获得的副本、相应版本的其他声明、许可证条件与履行情况。GPLv3 和 AGPLv3 第 2 条规定在遵守条件的前提下已授予权利不可撤销。公开仓库的站内查看和 Fork 另见 [GitHub 服务条款 D 节](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#d-user-generated-content)。
 

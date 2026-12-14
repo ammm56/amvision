@@ -1,102 +1,73 @@
-amvar Source License 1.0
-SPDX-License-Identifier: LicenseRef-amvar-Source-1.0
-Copyright © 2026 amvar    https://www.amvar.io
+# PolyForm Noncommercial License 1.0.0
 
-amvar is source-available, not open source.
-Personal learning, education and teaching, and non-commercial research are free.
-Commercial use requires payment and a valid license from amvar in advance.
+<https://polyformproject.org/licenses/noncommercial/1.0.0>
 
-1. Free use
+## Acceptance
 
-For the free purposes above, you may download, install, run, copy, modify and
-compile the software. You may provide necessary copies or access within a
-course or research group. Include this license with each copy. The free grant
-is worldwide, non-exclusive, non-transferable and non-sublicensable.
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
 
-Free use is limited to the purposes above. Obtain a commercial license
-before switching to commercial use.
+## Copyright License
 
-2. Commercial use
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose.  However, you may only distribute the software according to [Distribution License](#distribution-license) and make changes or new works based on the software according to [Changes and New Works License](#changes-and-new-works-license).
 
-The free uses above are exempt. Common commercial uses are listed below.
+## Distribution License
 
-- Business R&D, internal operations and product testing by organizations
-- Factories, production lines, inspection stations and equipment integration
-- Machine vision, measurement, defect inspection and motion control systems
-- Use with PLCs, robots, cameras, sensors, actuators or other equipment
-- Client prototypes, sales demos, bidding, integration and project delivery
-- OEM, ODM, white-label products, resale and redistribution
-- SaaS, cloud, API, hosting, remote and multi-tenant services
-- Commercial model training, deployment, inference and dataset processing
-- Paid inspection, deployment, consulting, maintenance and technical services
-- Using the software or protected parts to develop, sell or operate competing
-  commercial products or services
+The licensor grants you an additional copyright license to distribute copies of the software.  Your license to distribute covers distributing the software with changes and new works permitted by [Changes and New Works License](#changes-and-new-works-license).
 
-Internal use, offline deployment, free prototypes and unsuccessful bids do not
-exempt commercial activities from licensing.
+## Notices
 
-3. Proof of authorization
+You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software.  For example:
 
-Any one of the following records is sufficient if it shows the relevant
-commercial authorization and is issued by amvar or verifiable by amvar.
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
 
-- An order record from the amvar website
-- An invoice
-- A license record
-- An online account record
-- A written agreement
-- Any other verifiable record of authorization
+## Changes and New Works License
 
-No separate written agreement is required. The applicable authorization
-record or agreed terms determine the scope, quantity and duration.
+The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
 
-4. Per-device licensing
+## Patent License
 
-Unless otherwise agreed with amvar, each device requires its own license.
-This includes every industrial PC, workstation, controller, server or other
-commercial device running the software. A license does not automatically
-extend to other devices, production lines or customer projects.
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
 
-The license must cover the intended use, including bidding, delivery, resale,
-white-label use, hosting or building competing products. Bid authorization
-does not automatically include delivery rights. Changes to code, branding
-or the interface do not expand the license.
+## Noncommercial Purposes
 
-5. Copyright and trademarks
+Any noncommercial purpose is a permitted purpose.
 
-This license covers code, programs, interfaces, documentation, examples and
-workflows that amvar has the right to license. All other rights are reserved.
-Unless expressly permitted by this agreement or a commercial license, you
-may not do either of the following.
+## Personal Uses
 
-- Publish, sell, rent or supply the software, modified versions or protected
-  parts to others
-- Remove or obscure copyright, license, attribution, trademark or origin notices
+Personal use for research, experiment, and testing for the benefit of public knowledge, personal study, private entertainment, hobby projects, amateur pursuits, or religious observance, without any anticipated commercial application, is use for a permitted purpose.
 
-Do not misrepresent authorship, register others' work as your own, make false
-claims on that basis, forge records, misuse another device's license or bypass
-license checks.
+## Noncommercial Organizations
 
-Identify the modifier, date and main changes in modified versions. amvar is a
-registered trademark. No trademark license is granted. Accurate attribution
-is permitted. Do not falsely claim official status, agency or partnership.
+Use by any charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization, or government institution is use for a permitted purpose regardless of the source of funding or obligations resulting from the funding.
 
-6. Other terms
+## Fair Use
 
-Third-party materials retain their own licenses. Rights lawfully obtained for
-earlier versions remain unaffected. Use alone does not change ownership of
-user data or results.
+You may have "fair use" rights for the software under the law. These terms do not limit them.
 
-Stop violations immediately. The free license ends if a curable breach remains
-uncorrected 15 days after notice. For serious violations such as forgery,
-false claims of ownership or unauthorized commercial distribution, amvar may
-terminate immediately on notice and seek lawful remedies. Upon termination,
-stop use and delete copies held solely under this license, except evidence
-and records retained by law.
+## No Other Rights
 
-The software is provided as is for free use. Back up data and verify accuracy
-and reliability before use. To the extent permitted by law, amvar excludes
-liability for indirect losses from free use. The Chinese text in LICENSE.zh-CN
-controls in case of differences, subject to mandatory law.
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else.  These terms do not imply any other licenses.
 
-See COMMERCIAL_LICENSE_REQUIRED.md for commercial licensing details.
+## Patent Defense
+
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice.  Otherwise, all your licenses end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
+
+**You** refers to the individual or entity agreeing to these terms.
+
+**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all organizations that have control over, are under the control of, or are under common control with that organization.  **Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the software under these terms.
+
+**Use** means anything you do with the software requiring one of your licenses.

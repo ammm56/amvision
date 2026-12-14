@@ -410,6 +410,22 @@
 .settings-details > summary svg { flex: none; color: var(--am-text-muted); }
 .settings-details[open] > summary svg { transform: rotate(180deg); }
 .settings-details__body { padding: 0 var(--am-space-md) var(--am-space-xs); }
+
+.settings-license-text {
+  margin: var(--am-space-md) 0;
+  max-height: 48vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.7;
+  user-select: text;
+}
+
+pre.settings-license-text { white-space: pre-wrap; }
+.settings-license-text h1 { font-size: 16px; margin: 0 0 12px; }
+.settings-license-text h2 { font-size: 14px; margin: 16px 0 6px; }
+.settings-license-text :is(p, ul, blockquote) { margin: 6px 0; }
+.settings-license-text ul { list-style: disc; padding-inline-start: 1.5em; }
 .settings-disclosures { display: grid; gap: var(--am-space-sm); min-width: 0; }
 
 .settings-compact-details,

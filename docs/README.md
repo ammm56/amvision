@@ -1,6 +1,6 @@
 # amvar 使用文档
 
-首次使用请先看[发行包启停与登录](deployment/quickstart/README.md)或[源码开发指南](deployment/development-environment.md)。采购、投标与客户交付请查看[商业授权说明](../COMMERCIAL_LICENSE_REQUIRED.md)和[使用许可](../LICENSE.zh-CN)。
+首次使用请先看[发行包启停与登录](deployment/quickstart/README.md)或[源码开发指南](deployment/development-environment.md)。免费使用范围见[许可总览](legal/README.md)。采购、投标与客户交付请查看[商业授权协议](../COMMERCIAL_LICENSE.md)。
 
 ## 按工作阶段查找
 

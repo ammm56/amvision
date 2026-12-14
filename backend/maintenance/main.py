@@ -278,9 +278,8 @@ def run_command(
                     "root_readme": (app_root / "README.md",),
                     "root_license": (app_root / "LICENSE",),
                     "root_license_zh_cn": (app_root / "LICENSE.zh-CN",),
-                    "root_commercial_license_notice": (
-                        app_root / "COMMERCIAL_LICENSE_REQUIRED.md",
-                    ),
+                    "root_notice": (app_root / "NOTICE",),
+                    "root_commercial_license_notice": (app_root / "COMMERCIAL_LICENSE.md",),
                     "app_backend": (app_root / "app" / "backend",),
                     "app_requirements": (app_root / "app" / "requirements.txt",),
                     "custom_nodes": (app_root / "custom_nodes",),

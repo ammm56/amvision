@@ -1,13 +1,15 @@
 # 许可、来源与贡献
 
-[中文许可全文](../../LICENSE.zh-CN) · [English license](../../LICENSE) · [商业授权与投标](../../COMMERCIAL_LICENSE_REQUIRED.md) · [版本与权属核对](provenance.md)
+[英文原文](../../LICENSE) · [中文参考译文](../../LICENSE.zh-CN) · [声明与教学授权](../../NOTICE) · [商业授权协议](../../COMMERCIAL_LICENSE.md) · [版本与权属核对](provenance.md)
 
 ## 使用许可
 
-- 个人学习、教育教学、非商业研究免费。
-- 商业使用须事先付费并取得 [amvar](https://www.amvar.io) 授权。除非另有约定，一台设备一份授权。
+- **公开许可**采用 [PolyForm Noncommercial License 1.0.0](../../LICENSE)，SPDX 标识为 `PolyForm-Noncommercial-1.0.0`。个人学习、非商业研究等非商业用途免费。慈善组织、教育机构、公共研究机构等另适用原文列明的机构条款。
+- **教育教学免费**。amvar 通过 [NOTICE](../../NOTICE) 向所有个人和机构提供额外教学授权。
+- **商业授权**适用于以上许可未覆盖的商业使用。使用前须付费并取得 [amvar](https://www.amvar.io) 授权。除非另有约定，一台设备一份授权。
 - 官网订单记录、发票、授权记录、在线账户记录、书面协议等，任一能证明对应授权的凭证均可。
-- 以所用版本附带的许可为准。历史版本已合法取得的权利不受影响。
+- **修改与分发**按适用许可执行。按 PolyForm 分发时，须向接收人提供许可正文或原文网址，并传递 `NOTICE` 中以 `Required Notice:` 开头的声明。
+- 以所用版本附带的许可为准。历史版本已合法取得的权利不受影响。PolyForm [官方版本](https://github.com/polyformproject/polyform-licenses/blob/1.0.0/PolyForm-Noncommercial-1.0.0.md)和 [SPDX 收录信息](https://spdx.org/licenses/PolyForm-Noncommercial-1.0.0.html)可供核对。
 
 ## 随项目保留的第三方材料
 

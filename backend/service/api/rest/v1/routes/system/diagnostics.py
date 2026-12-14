@@ -36,8 +36,8 @@ from backend.workers.health import read_backend_worker_health_summary
 
 system_diagnostics_router = APIRouter()
 
-AMVISION_LICENSE_NAME = "amvar Source License 1.0"
-AMVISION_LICENSE_SPDX = "LicenseRef-amvar-Source-1.0"
+AMVISION_LICENSE_NAME = "PolyForm Noncommercial License 1.0.0"
+AMVISION_LICENSE_SPDX = "PolyForm-Noncommercial-1.0.0"
 _DEPENDENCY_IMPORT_LOCK = Lock()
 _CHECKED_IMPORT_NAMES = frozenset({"torch", "tensorrt"})
 _DEVICE_DIAGNOSTICS_LOCK = Lock()
@@ -101,6 +101,13 @@ def _build_about_diagnostics(settings: BackendServiceSettings) -> dict[str, obje
         "build_time": _read_first_env("AMVISION_BUILD_TIME", "BUILD_TIME"),
         "license": AMVISION_LICENSE_NAME,
         "license_spdx": AMVISION_LICENSE_SPDX,
+        # 公开许可标识不代表客户已取得商业授权。
+        "license_documents": {
+            "original": "LICENSE",
+            "translation_zh_cn": "LICENSE.zh-CN",
+            "notice": "NOTICE",
+            "commercial": "COMMERCIAL_LICENSE.md",
+        },
         "run_mode": _read_first_env("AMVISION_RUN_MODE", "AMVISION_PROFILE") or "local",
     }
 

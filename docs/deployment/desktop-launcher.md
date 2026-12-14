@@ -11,7 +11,9 @@ dotnet test launcher/Amvar.Launcher.slnx -c Release
 ./launcher/publish-win-x64.ps1 -OutputDirectory launcher/bin/publish/win-x64
 ```
 
-输出目录必须尚不存在。脚本输出 EXE、.NET/Avalonia 依赖、`launcher/tools/webview2/win-x64/`、许可证、`launcher-build-info.json` 和带 SHA-256 摘要的 `launcher-release.json`。不启用 trimming、AOT 或单文件打包。WebView2 与应用资源支持本地载入，目标机不需要额外安装 .NET、Node 或 Evergreen WebView2。
+输出目录必须尚不存在。脚本输出 EXE、.NET/Avalonia 依赖、`launcher/tools/webview2/win-x64/`、`launcher-build-info.json` 和带 SHA-256 摘要的 `launcher-release.json`。不启用 trimming、AOT 或单文件打包。WebView2 与应用资源支持本地载入，目标机不需要额外安装 .NET、Node 或 Evergreen WebView2。
+
+启动器嵌入 `LICENSE`、`LICENSE.zh-CN`、`NOTICE` 和 `COMMERCIAL_LICENSE.md`。独立打包时，脚本也将四份文件放入 `launcher/` 并纳入发布清单。更新许可后需重新构建启动器和前端，再装配发行包。
 
 开发构建和发布只写 `launcher/` 项目内部，不再提供写入仓库根的选项。输出根只有 `amvar.launcher.exe` 和 `launcher/`。正式发行布局为：
 
