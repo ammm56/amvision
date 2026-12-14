@@ -2,16 +2,49 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import BinaryIO, Callable
+from typing import BinaryIO
 
 import numpy as np
 
 from backend.contracts.workflows.point_cloud import CloudFileOptions, PcdSourceMetadata
 from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
-from backend.service.infrastructure.controlled_dependencies import require_controlled_distribution
+from backend.service.infrastructure.controlled_dependencies import (
+    require_controlled_distribution,
+)
 from custom_nodes.metrology3d_nodes.shared.io.input_errors import format_mismatch
 from custom_nodes.metrology3d_nodes.shared.io.xyz import inspect_xyz, read_xyz
+
+
+class _AsciiBodyStream:
+    """受控 PLY 解码器独占正文流时，用实际读取字节数跟踪位置。"""
+
+    def __init__(self, stream: BinaryIO) -> None:
+        # Windows 文件逐行 tell 会反复查询系统文件指针。只在进入正文时查询一次。
+        self._stream = stream
+        self._offset = stream.tell()
+
+    def tell(self) -> int:
+        """返回下一行起始字节位置，供块边界回退使用。"""
+        return self._offset
+
+    def readline(self, size: int = -1) -> bytes:
+        """保留原始行尾及读取上限，按实际返回长度推进。"""
+        line = self._stream.readline(size)
+        self._offset += len(line)
+        return line
+
+    def read(self, size: int = -1) -> bytes:
+        """保留正文结束后的尾随字节检查。"""
+        data = self._stream.read(size)
+        self._offset += len(data)
+        return data
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        """跨块回退时以底层流实际位置为准。"""
+        self._offset = self._stream.seek(offset, whence)
+        return self._offset
 
 
 @dataclass(frozen=True)
@@ -55,7 +88,7 @@ def inspect_cloud_file(
             dtype,
             None,
             lambda: read_ply_data(
-                stream,
+                _AsciiBodyStream(stream) if encoding == "ascii" else stream,
                 header,
                 max_decoded_bytes=policy.max_decoded_bytes,
                 chunk_rows=policy.chunk_rows,

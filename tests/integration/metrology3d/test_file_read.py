@@ -1,8 +1,8 @@
 """真实 ObjectStore 到规范点属性的读取、故障与资源验证。"""
 
-from io import BytesIO
 import struct
 import weakref
+from io import BytesIO
 
 import numpy as np
 import pytest
@@ -103,6 +103,16 @@ def test_ply_precision_order_and_close(context, profile, encoding, endian):
     assert context[2].used == 24
 
 
+def test_ascii_ply_rewinds_at_byte_boundary(context):
+    """第二行跨字节预算回退，混合行尾和无末尾换行仍需逐点一致。"""
+    storage, _, budget, scope = context
+    limits = policy(chunk_bytes=12, chunk_rows=3)
+    content = ply(b"1 2 3\r\n4 5 6\n7 8 9", count=3)
+    value = run((storage, limits, budget, scope), content, options("ply-ascii"))
+    with value.arrays.borrow() as arrays:
+        np.testing.assert_array_equal(arrays["positions"], np.arange(1, 10).reshape(3, 3))
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -182,7 +192,7 @@ def test_cancel_after_decode_and_before_registration_releases(context):
     for stop in range(1, 18):
         calls = 0
 
-        def cancel():
+        def cancel(stop=stop):
             nonlocal calls
             calls += 1
             if calls == stop:
@@ -208,10 +218,10 @@ def test_pcd_organization_and_uint64(context):
         },
     )
     raw = (
-        "VERSION .7\nFIELDS x y z label\nSIZE 4 4 4 8\nTYPE F F F U\nCOUNT 1 1 1 1\n"
-        "WIDTH 1\nHEIGHT 2\nVIEWPOINT 1 2 3 1 0 0 0\nPOINTS 2\nDATA ascii\n"
-        "1 2 3 18446744073709551615\n4 5 6 7\n"
-    ).encode()
+        b"VERSION .7\nFIELDS x y z label\nSIZE 4 4 4 8\nTYPE F F F U\nCOUNT 1 1 1 1\n"
+        b"WIDTH 1\nHEIGHT 2\nVIEWPOINT 1 2 3 1 0 0 0\nPOINTS 2\nDATA ascii\n"
+        b"1 2 3 18446744073709551615\n4 5 6 7\n"
+    )
     value = run(context, raw, options("pcd-ascii", extra=fields))
     assert value.source_metadata.organized
     assert value.source_metadata.source_spatial == value.spatial
