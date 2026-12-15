@@ -228,7 +228,7 @@ describe('BatchInferenceCreateView & BatchInferenceDetailView', () => {
     expect(wrapper.emitted('created')).toBeTruthy()
   })
 
-  it('auto-selects sync channel and allows submission when only sync channel is running', async () => {
+  it.each([false, true])('preserves the chosen sync channel through preflight (async available: %s)', async (both) => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -243,10 +243,10 @@ describe('BatchInferenceCreateView & BatchInferenceDetailView', () => {
       deployment_instance_id: 'deploy-async-1',
       display_name: '异步主线部署',
       runtime_mode: mode,
-      desired_state: mode === 'sync' ? 'running' : 'stopped',
-      observed_state: mode === 'sync' ? 'running' : 'stopped',
+      desired_state: both || mode === 'sync' ? 'running' : 'stopped',
+      observed_state: both || mode === 'sync' ? 'running' : 'stopped',
       generation: 1,
-      process_state: mode === 'sync' ? 'running' : 'stopped',
+      process_state: both || mode === 'sync' ? 'running' : 'stopped',
       auto_restart: false,
       restart_count: 0,
       restart_count_rollover_count: 0,
@@ -279,7 +279,11 @@ describe('BatchInferenceCreateView & BatchInferenceDetailView', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('同步通道就绪')
+    if (both) {
+      await wrapper.findAll('button').find(button => button.text() === '同步通道')!.trigger('click')
+    } else {
+      expect(wrapper.text()).toContain('同步通道就绪')
+    }
     expect((wrapper.find('.inf-bc-checkbox input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
     expect(listDatasetSamples).toHaveBeenCalledWith(
       'ds-1',

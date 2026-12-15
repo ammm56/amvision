@@ -285,7 +285,7 @@
         </label>
       </div>
 
-      <div v-if="invocationMode === 'async' && !asyncReady" class="inf-mode-notice is-warn">
+      <div v-if="invocationMode === 'async' && asyncStopped" class="inf-mode-notice is-warn">
         <AlertCircle :size="14" />
         <span>异步通道未启动，请先在部署页启动异步进程或切换为同步调用。</span>
       </div>
@@ -406,6 +406,7 @@ const props = withDefaults(
     invocationMode?: InferenceInvocationMode
     asyncTaskName?: string
     asyncReady?: boolean
+    asyncStopped?: boolean
     readOnly?: boolean
     canSubmitAsync?: boolean
     asyncError?: string | null

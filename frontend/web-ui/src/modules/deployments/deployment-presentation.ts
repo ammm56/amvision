@@ -1,8 +1,16 @@
 import type {
+  DeploymentRuntimeMode,
   TaskDeploymentInstance,
   TaskDeploymentProcessStatus,
   TaskDeploymentRuntimeHealth,
 } from './services/deployment.service'
+
+export function deploymentInferenceRoute(deployment: TaskDeploymentInstance, mode: DeploymentRuntimeMode) {
+  return {
+    path: '/inference',
+    query: { deployment_instance_id: deployment.deployment_instance_id, runtime_mode: mode },
+  }
+}
 
 export type DeploymentVisualStateKey =
   | 'running'

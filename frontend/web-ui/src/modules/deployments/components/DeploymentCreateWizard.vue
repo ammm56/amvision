@@ -69,13 +69,17 @@
               :model-value="wizardSelectedVersionId"
               :options="versionDropdownOptions"
               :disabled="wizardDetailLoading || versionDropdownOptions.length === 0"
-              @update:model-value="wizardSelectedVersionId = String($event ?? '')"
+              @update:model-value="selectVersion(String($event ?? ''))"
             />
           </div>
         </div>
 
         <section class="deployment-wizard__group">
           <h3>{{ t('deploymentWorkspace.wizard.fields.selectBuildTitle') }}</h3>
+          <div v-if="sourceLoadError" class="field-control-row">
+            <InlineError :message="sourceLoadError" />
+            <Button type="button" variant="secondary" :disabled="wizardModelsLoading" @click="emit('retry-source')">{{ t('deploymentWorkspace.actions.retry') }}</Button>
+          </div>
           <LoadingPanel v-if="wizardModelsLoading || wizardDetailLoading" compact :title="t('deploymentOps.sourcePicker.detailLoading')" />
           <div v-else-if="versionBuilds.length" class="wizard-build-table">
             <table>
@@ -119,7 +123,10 @@
                   <td :title="`${build.runtime_precision.toUpperCase()} · ${formatDeploymentBackend(build.runtime_backend)}`">
                     {{ build.runtime_precision.toUpperCase() }} · {{ formatDeploymentBackend(build.runtime_backend) }}
                   </td>
-                  <td :title="artifactFileLabel(build)"><code>{{ artifactFileLabel(build) }}</code></td>
+                  <td :title="[artifactFileLabel(build), buildReference(build), build.model_build_id].filter(Boolean).join('\n')">
+                    <code>{{ artifactFileLabel(build) }}</code>
+                    <small v-if="buildReference(build)" class="wizard-build-reference">{{ buildReference(build) }}</small>
+                  </td>
                   <td :title="buildReason(build) || t('deploymentWorkspace.wizard.fields.buildVerified')">
                     <span v-if="buildReason(build)" class="wizard-check-dot is-warning">● {{ buildReason(build) }}</span>
                     <span v-else class="wizard-check-dot is-success">● {{ t('deploymentWorkspace.wizard.fields.buildVerified') }}</span>
@@ -130,7 +137,7 @@
                       class="wizard-radio"
                       :class="{ 'is-checked': selectedDeploymentSource?.modelBuildId === build.model_build_id }"
                       :disabled="!isWizardBuildSelectable(build)"
-                      :aria-label="`${conversionFormatName(build.build_format, zh)} ${build.runtime_precision}`"
+                      :aria-label="[conversionFormatName(build.build_format, zh), build.runtime_precision, buildReference(build)].filter(Boolean).join(' ')"
                       :aria-checked="selectedDeploymentSource?.modelBuildId === build.model_build_id"
                       role="radio"
                       @click.stop="selectWizardBuild(build)"
@@ -140,7 +147,7 @@
               </tbody>
             </table>
           </div>
-          <div v-else class="source-empty-card">
+          <div v-else-if="!sourceLoadError" class="source-empty-card">
             <strong>{{ t('deploymentOps.source.emptyTitle') }}</strong>
             <span>{{ t('deploymentOps.source.emptyDescription') }}</span>
           </div>
@@ -151,7 +158,7 @@
           <div class="wizard-summary-strip wizard-summary-strip--review">
             <div>
               <span>{{ t('deploymentWorkspace.columns.taskType') }}</span>
-              <strong>{{ selectedDeploymentSource.taskType }}（{{ modelTaskLabel(selectedDeploymentSource.taskType, zh) }}）</strong>
+              <strong>{{ modelTaskLabel(selectedDeploymentSource.taskType, zh) }}</strong>
             </div>
             <div>
               <span>{{ t('deploymentOps.fields.runtimePrecision') }}</span>
@@ -173,6 +180,7 @@
         </section>
 
         <InlineMessage v-if="unavailableReason" tone="warning">{{ unavailableReason }}</InlineMessage>
+        <InlineError v-if="selectedDeploymentSource && !displayName.trim()" :message="t('deploymentWorkspace.wizard.nameRequired')" />
       </div>
 
       <WizardFooter class="deployment-wizard__footer">
@@ -180,7 +188,7 @@
           <Button type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
         </template>
         <Button type="button" variant="secondary" disabled>← {{ t('deploymentWorkspace.actions.previousStep') }}</Button>
-        <Button type="button" variant="primary" :disabled="!selectedDeploymentSource" @click="step = 2">
+        <Button type="button" variant="primary" :disabled="!selectedDeploymentSource || !displayName.trim() || !!unavailableReason" @click="step = 2">
           {{ t('deploymentWorkspace.actions.nextStep') }} →
         </Button>
       </WizardFooter>
@@ -208,7 +216,12 @@
             </div>
             <div class="field">
               <span>{{ t('deploymentWorkspace.filters.runtimeMode') }} <em class="req">*</em></span>
-              <input :value="t('deploymentOps.runtimeModes.sync')" readonly />
+              <SelectField
+                :aria-label="t('deploymentWorkspace.filters.runtimeMode')"
+                :model-value="runtimeMode"
+                :options="runtimeModeOptions"
+                @update:model-value="runtimeMode = $event === 'async' ? 'async' : 'sync'"
+              />
             </div>
             <label class="field" :class="{ 'field--invalid': !!instanceCountError }">
               <span>{{ t('deploymentOps.fields.instanceCount') }} <em class="req">*</em></span>
@@ -218,17 +231,18 @@
                 min="1"
                 max="64"
                 step="1"
+                :aria-invalid="!!instanceCountError"
+                :aria-describedby="instanceCountError ? 'deployment-instance-count-error' : undefined"
                 @input="emit('update:instanceCount', Number(($event.target as HTMLInputElement).value))"
               />
-              <span v-if="instanceCountError" class="deployment-field-error">{{ instanceCountError }}</span>
             </label>
-            <div class="field deployment-wizard__checkbox-cell">
-              <label class="wizard-check-row">
-                <input v-model="startAfterCreate" type="checkbox" :disabled="creating || !!createdDeployment" />
-                <span>{{ t('deploymentWorkspace.wizard.startAfterCreate') }}</span>
-              </label>
-            </div>
+            <label class="wizard-check-row" :title="t('deploymentWorkspace.wizard.startAfterCreateHint')">
+              <input v-model="startAfterCreate" type="checkbox" :disabled="creating || !!createdDeployment" />
+              <span>{{ t('deploymentWorkspace.wizard.startAfterCreate') }}</span>
+            </label>
+            <span v-if="instanceCountError" id="deployment-instance-count-error" class="deployment-field-error field--wide">{{ instanceCountError }}</span>
           </div>
+          <small class="deployment-field-hint">{{ t('deploymentWorkspace.wizard.modeHint') }}</small>
         </section>
 
         <hr class="wizard-divider" />
@@ -364,31 +378,33 @@
                 <span>{{ t('deploymentOps.runtimeConfig.tensorrtOptimizationProfile') }}</span>
                 <SelectField :model-value="tensorrtOptimizationProfileIndex" :options="tensorRtOptimizationProfileOptions" @update:model-value="emit('update:tensorrtOptimizationProfileIndex', $event)" />
               </div>
-              <div class="field">
-                <span>{{ t('deploymentOps.runtimeConfig.tensorrtPinnedOutput') }}</span>
-                <SelectField :model-value="tensorrtPinnedOutput" :options="serviceDefaultBooleanOptions" @update:model-value="emit('update:tensorrtPinnedOutput', $event)" />
-              </div>
+              <TensorRtOutputField
+                :model-value="tensorrtPinnedOutput"
+                @update:model-value="emit('update:tensorrtPinnedOutput', $event)"
+              />
             </div>
           </template>
 
-          <template v-else-if="selectedRuntimeBackend === 'onnxruntime' || selectedRuntimeBackend === 'onnx'">
-            <div class="form-grid deployment-create-grid">
-              <label class="field">
-                <span>{{ t('deploymentWorkspace.wizard.fields.executionProvider') }}</span>
-                <input :value="onnxProviderName" readonly />
-              </label>
+          <template v-else-if="isOnnx">
+            <div class="wizard-info-note">
+              <Info :size="15" aria-hidden="true" />
+              <span>{{ t('deploymentWorkspace.wizard.fields.onnxCpuHint') }}</span>
             </div>
           </template>
 
-          <template v-else>
+          <template v-else-if="selectedRuntimeBackend === 'pytorch'">
             <div class="wizard-info-note">
               <Lock :size="15" aria-hidden="true" />
               <span>{{ t('deploymentWorkspace.wizard.fields.pytorchEvalMode') }}</span>
             </div>
           </template>
 
-          <InlineMessage v-if="runtimeCapabilitiesLoading" :message="t('deploymentOps.messages.capabilitiesLoading')" />
-          <InlineMessage v-else-if="runtimeCapabilityWarnings.length" tone="warning">{{ runtimeCapabilityWarnings.join('；') }}</InlineMessage>
+          <InlineMessage v-if="runtimeCapabilitiesLoading">{{ t('deploymentOps.messages.capabilitiesLoading') }}</InlineMessage>
+          <div v-else-if="runtimeError || unavailableReason" class="field-control-row">
+            <InlineError :message="unavailableReason || runtimeError" />
+            <Button type="button" variant="secondary" @click="emit('retry-runtime')">{{ t('deploymentWorkspace.actions.retry') }}</Button>
+          </div>
+          <InlineMessage v-if="runtimeCapabilityWarnings.length" tone="warning">{{ runtimeCapabilityWarnings.join('；') }}</InlineMessage>
         </section>
       </div>
 
@@ -402,14 +418,14 @@
         </template>
         <Button v-if="validationErrorCount > 0" type="button" variant="secondary" @click="emit('cancel')">{{ t('common.cancel') }}</Button>
         <Button type="button" variant="secondary" @click="step = 1">← {{ t('deploymentWorkspace.actions.previousStep') }}</Button>
-        <Button type="button" variant="primary" :disabled="hasValidationError" @click="goToReview">
+        <Button type="button" variant="primary" :disabled="!canReview" @click="goToReview">
           {{ t('deploymentWorkspace.actions.checkAndContinue') }} →
         </Button>
       </WizardFooter>
     </div>
 
     <!-- Step 3: Check & Create -->
-    <form v-else class="deployment-card deployment-wizard__card deployment-create-panel" @submit.prevent="emit('submit', { startAfterCreate })">
+    <form v-else class="deployment-card deployment-wizard__card deployment-create-panel" @submit.prevent="emit('submit', { startAfterCreate, runtimeMode })">
       <div class="deployment-wizard__card-body">
         <div v-if="selectedDeploymentSource" class="wizard-top-summary">
           <div class="wizard-top-summary__grid">
@@ -441,14 +457,14 @@
 
         <section class="deployment-wizard__group">
           <h3>{{ t('deploymentWorkspace.wizard.summaryTitle') }}</h3>
-          <div class="wizard-summary-strip wizard-summary-strip--review">
+          <div class="wizard-summary-strip wizard-summary-strip--review" :class="{ 'wizard-summary-strip--tensorrt': isTensorRtBackend }">
             <div>
               <span>{{ t('deploymentOps.fields.deviceName') }}</span>
-              <strong>{{ formatDeploymentDeviceName(deviceName) || t('deploymentOps.options.automaticDefault') }}</strong>
+              <strong>{{ deviceLabel }}</strong>
             </div>
             <div>
               <span>{{ t('deploymentWorkspace.filters.runtimeMode') }}</span>
-              <strong>{{ t('deploymentOps.runtimeModes.sync') }}</strong>
+              <strong>{{ t(`deploymentOps.runtimeModes.${runtimeMode}`) }}</strong>
             </div>
             <div>
               <span>{{ t('deploymentOps.fields.instanceCount') }}</span>
@@ -461,6 +477,10 @@
             <div>
               <span>{{ t('deploymentWorkspace.wizard.startAfterCreate') }}</span>
               <strong>{{ startAfterCreate ? t('deploymentOps.options.enabled') : t('deploymentOps.options.disabled') }}</strong>
+            </div>
+            <div v-if="isTensorRtBackend">
+              <span>{{ t('deploymentOps.runtimeConfig.tensorrtPinnedOutput') }}</span>
+              <strong>{{ tensorrtPinnedOutput === null ? t('deploymentOps.options.serviceDefault') : t(tensorrtPinnedOutput ? 'deploymentOps.options.enabled' : 'deploymentOps.options.disabled') }}</strong>
             </div>
           </div>
         </section>
@@ -482,7 +502,7 @@
           v-if="!createdDeployment"
           variant="primary"
           type="submit"
-          :disabled="!canWriteModels || creating || !!unavailableReason || hasValidationError"
+          :disabled="!canWriteModels || creating || !canReview"
           :loading="creating"
         >
           <template v-if="creating">{{ t('deploymentOps.actions.creating') }}</template>
@@ -519,14 +539,16 @@ import LoadingPanel from '@/shared/ui/feedback/LoadingPanel.vue'
 import { hasCudaDevice } from '../deployment-device-support'
 import { formatDeploymentBackend, formatDeploymentDeviceName } from '../deployment-presentation'
 import DeploymentRuntimeBadge from './DeploymentRuntimeBadge.vue'
+import TensorRtOutputField from './TensorRtOutputField.vue'
 import type { DeploymentSourceSelection } from './deployment-source.types'
-import type { DeploymentRuntimeCapabilities, TaskDeploymentInstance } from '../services/deployment.service'
+import type { DeploymentRuntimeCapabilities, DeploymentRuntimeMode, TaskDeploymentInstance } from '../services/deployment.service'
 
 const props = defineProps<{
   projectName?: string
   devices?: Record<string, unknown> | null
   wizardModels: DeploymentSourceModelSummary[]
   wizardModelsLoading: boolean
+  sourceLoadError?: string
   wizardSelectedModelId: string
   wizardSelectedModelDetail: DeploymentSourceModelDetail | null
   wizardDetailLoading: boolean
@@ -539,6 +561,8 @@ const props = defineProps<{
   createdDeployment: TaskDeploymentInstance | null
   startFailureMessage: string | null
   deviceName: string
+  initialRuntimeMode: DeploymentRuntimeMode
+  runtimeModeOptions: Array<{ label: string; value: string }>
   deploymentDeviceOptions: Array<{ label: string; value: string }>
   instanceCount: number
   displayName: string
@@ -571,13 +595,13 @@ const props = defineProps<{
   showTensorRtProfileSelector: boolean
   tensorrtOptimizationProfileIndex: number
   tensorRtOptimizationProfileOptions: Array<{ label: string; value: number; description?: string }>
-  tensorrtPinnedOutput: string
-  serviceDefaultBooleanOptions: Array<{ label: string; value: string }>
+  tensorrtPinnedOutput: boolean | null
   keepWarmEnabled: string
   enabledDisabledOptions: Array<{ label: string; value: string }>
   keepWarmIntervalSeconds: number
   runtimeCapabilities: DeploymentRuntimeCapabilities | null
   runtimeCapabilitiesLoading: boolean
+  runtimeError: string
   runtimeCapabilityWarnings: string[]
   supportedRuntimeField: (fieldName: string) => boolean
   initialStep?: 1 | 2 | 3
@@ -587,6 +611,9 @@ const emit = defineEmits([
   'cancel',
   'done',
   'open-source-picker',
+  'clear-source',
+  'retry-runtime',
+  'retry-source',
   'select-wizard-model',
   'select-inline-source',
   'submit',
@@ -621,6 +648,8 @@ const { t, locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
 const step = ref<1 | 2 | 3>(props.initialStep ?? 1)
 const startAfterCreate = ref(false)
+// 选择只在提交成功后切换列表通道，取消向导不改变原来的查看状态。
+const runtimeMode = ref<DeploymentRuntimeMode>(props.initialRuntimeMode)
 const wizardSelectedVersionId = ref('')
 const checkedAt = ref(new Date().toISOString())
 
@@ -663,6 +692,11 @@ watch(() => props.selectedDeploymentSource, (source) => {
   }
 })
 
+function selectVersion(id: string): void {
+  if (id !== wizardSelectedVersionId.value) emit('clear-source')
+  wizardSelectedVersionId.value = id
+}
+
 const versionBuilds = computed(() => {
   const detail = props.wizardSelectedModelDetail
   if (!detail) return []
@@ -686,11 +720,35 @@ function isWizardBuildSelectable(build: DeploymentSourceModelBuild): boolean {
 function artifactFileLabel(build: DeploymentSourceModelBuild): string {
   const meta = build.metadata
   if (typeof meta?.artifact_file_name === 'string' && meta.artifact_file_name) return meta.artifact_file_name
-  const format = String(build.build_format ?? '').toLowerCase()
-  if (format.includes('openvino')) return 'model.xml + model.bin'
-  if (format.includes('tensorrt') || format.includes('engine')) return 'model.engine'
-  if (format.includes('onnx')) return 'model.onnx'
+  const names = build.files?.map(file => file.logical_name).filter(Boolean)
+  if (names?.length) return names.join(' + ')
   return build.model_build_id
+}
+
+// 同一版本可以多次转换，同名文件用转换任务或构建编号区分。
+const buildReferences = computed(() => {
+  const groups = new Map<string, DeploymentSourceModelBuild[]>()
+  for (const build of versionBuilds.value) {
+    const key = `${build.build_format}/${build.runtime_precision}`
+    const group = groups.get(key) ?? []
+    group.push(build)
+    groups.set(key, group)
+  }
+  const references = new Map<string, string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const tasks = new Set(group.map(build => build.conversion_task_id))
+    for (const build of group) {
+      references.set(build.model_build_id, build.conversion_task_id && tasks.size === group.length
+        ? `${t('conversionDetail.kicker')} ${build.conversion_task_id}`
+        : `${t('deploymentOps.fields.modelBuildId')} ${build.model_build_id}`)
+    }
+  }
+  return references
+})
+
+function buildReference(build: DeploymentSourceModelBuild): string {
+  return buildReferences.value.get(build.model_build_id) ?? ''
 }
 
 function selectWizardBuild(build: DeploymentSourceModelBuild): void {
@@ -729,11 +787,7 @@ const selectedClassCount = computed(() => {
 
 const selectedOutputSummary = computed(() => {
   const task = props.selectedDeploymentSource?.taskType
-  if (task === 'detection' || task === 'obb') return 'boxes'
-  if (task === 'classification') return 'classes / scores'
-  if (task === 'segmentation') return 'masks'
-  if (task === 'pose') return 'keypoints'
-  return '—'
+  return task ? t(`deploymentWorkspace.wizard.outputs.${task}`) : '—'
 })
 
 const selectedRuntimeBackend = computed(() => props.selectedDeploymentSource?.runtimeBackend.trim().toLowerCase() ?? '')
@@ -744,9 +798,12 @@ const backendSectionTitle = computed(() => {
   return backend
 })
 
-const onnxProviderName = computed(() => (
-  props.deviceName.toLowerCase().includes('cuda') ? 'CUDAExecutionProvider' : 'CPUExecutionProvider'
-))
+const isOnnx = computed(() => ['onnxruntime', 'onnx'].includes(selectedRuntimeBackend.value))
+const deviceLabel = computed(() => {
+  const automatic = t('deploymentOps.options.automaticDefault')
+  if (isOnnx.value) return props.deviceName ? 'CPU' : `${automatic} · CPU`
+  return formatDeploymentDeviceName(props.deviceName) || automatic
+})
 
 const instanceCountError = computed(() => {
   const value = props.instanceCount
@@ -769,6 +826,10 @@ const validationErrorCount = computed(() => (
   (instanceCountError.value ? 1 : 0) + (keepWarmIntervalError.value ? 1 : 0)
 ))
 const hasValidationError = computed(() => validationErrorCount.value > 0)
+const canReview = computed(() => Boolean(
+  props.selectedDeploymentSource && props.displayName.trim() && !props.unavailableReason &&
+  !props.runtimeCapabilitiesLoading && props.runtimeCapabilities?.available && !props.runtimeError && !hasValidationError.value,
+))
 
 const effectiveThreadsMessage = computed(() => {
   if (!props.isOpenVinoBackend || props.openvinoDeviceKind !== 'cpu') return ''
@@ -783,33 +844,30 @@ const effectiveThreadsMessage = computed(() => {
 const checkedAtLabel = computed(() => formatSystemDateTime(checkedAt.value))
 
 function goToReview(): void {
+  if (!canReview.value) return
   checkedAt.value = new Date().toISOString()
   step.value = 3
 }
 
 const staticChecks = computed(() => {
   const backend = formatDeploymentBackend(props.selectedDeploymentSource?.runtimeBackend)
-  const devText = formatDeploymentDeviceName(props.deviceName) || t('deploymentOps.options.automaticDefault')
+  const devText = deviceLabel.value
+  const reference = buildReferences.value.get(props.selectedDeploymentSource?.modelBuildId ?? '')
   return [
     {
       label: t('deploymentWorkspace.wizard.checks.artifact'),
       tone: (props.selectedDeploymentSource ? 'success' : 'danger') as 'success' | 'danger',
-      detail: props.selectedDeploymentSource ? t('deploymentWorkspace.wizard.checks.artifactDetail') : t('deploymentOps.source.emptyTitle'),
+      detail: reference || (props.selectedDeploymentSource ? t('deploymentWorkspace.wizard.checks.artifactDetail') : t('deploymentOps.source.emptyTitle')),
     },
     {
       label: t('deploymentWorkspace.wizard.checks.backendCompat', { backend }),
-      tone: (props.unavailableReason ? 'danger' : props.runtimeCapabilityWarnings.length ? 'warning' : 'success') as 'success' | 'warning' | 'danger',
-      detail: props.unavailableReason || props.runtimeCapabilityWarnings[0] || t('deploymentWorkspace.wizard.checks.backendCompatDetail', { backend }),
+      tone: props.unavailableReason || props.runtimeError ? 'danger' : props.runtimeCapabilityWarnings.length ? 'warning' : 'success',
+      detail: props.unavailableReason || props.runtimeError || props.runtimeCapabilityWarnings[0] || t('deploymentWorkspace.wizard.checks.backendCompatDetail', { backend }),
     },
     {
       label: t('deploymentWorkspace.wizard.checks.device'),
       tone: (props.unavailableReason ? 'danger' : 'success') as 'success' | 'danger',
       detail: props.unavailableReason || t('deploymentWorkspace.wizard.checks.deviceDetail', { device: devText }),
-    },
-    {
-      label: t('deploymentWorkspace.wizard.checks.contract'),
-      tone: 'success' as const,
-      detail: t('deploymentWorkspace.wizard.checks.contractDetail'),
     },
     {
       label: t('deploymentWorkspace.wizard.checks.configuration'),
@@ -991,6 +1049,15 @@ const staticChecks = computed(() => {
   text-overflow: ellipsis;
 }
 
+.wizard-build-reference {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--am-text-muted);
+  font-size: 12px;
+}
+
 .wizard-build-table tr:last-child td {
   border-bottom: 0;
 }
@@ -1093,6 +1160,10 @@ const staticChecks = computed(() => {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.wizard-summary-strip--tensorrt {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
 .wizard-summary-strip > div {
   display: grid;
   gap: 3px;
@@ -1159,20 +1230,19 @@ const staticChecks = computed(() => {
   margin: 0;
 }
 
-.deployment-wizard__checkbox-cell {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding-top: 22px;
-}
-
 .wizard-check-row {
   display: inline-flex;
+  align-self: end;
+  justify-self: start;
+  min-height: 40px;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
+  font-size: var(--am-type-caption);
+  font-weight: 500;
   cursor: pointer;
 }
+
+.wizard-check-row input { margin: 0; }
 
 .deployment-field-hint {
   font-size: 12px;

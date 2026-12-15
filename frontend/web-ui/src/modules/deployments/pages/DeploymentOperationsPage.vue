@@ -60,6 +60,9 @@
       v-if="canManageTransfers"
       ref="transferPanel"
       :project-id="selectedProjectId"
+      :runtime-mode="runtimeMode"
+      :runtime-mode-options="runtimeModeOptions"
+      @update:runtime-mode="setRuntimeMode"
       :devices="sessionStore.bootstrap?.devices ?? null"
       @settled="refreshPage"
       @choose-file="transferFileInput?.click()"
@@ -67,10 +70,14 @@
 
     <DeploymentCreateWizard
       v-if="createWizardOpen"
+      :initial-runtime-mode="runtimeMode"
+      :runtime-mode-options="runtimeModeOptions"
       :project-name="selectedProjectName"
       :devices="sessionStore.bootstrap?.devices ?? null"
       :wizard-models="wizardModels"
       :wizard-models-loading="wizardModelsLoading"
+      :source-load-error="wizardDetailError || wizardSourceError"
+      @retry-source="loadWizardModels"
       :wizard-selected-model-id="wizardSelectedModelId"
       :wizard-selected-model-detail="wizardSelectedModelDetail"
       :wizard-detail-loading="wizardDetailLoading"
@@ -116,12 +123,14 @@
       :tensorrt-optimization-profile-index="tensorrtOptimizationProfileIndex"
       :tensor-rt-optimization-profile-options="tensorRtOptimizationProfileOptions"
       :tensorrt-pinned-output="tensorrtPinnedOutput"
-      :service-default-boolean-options="serviceDefaultBooleanOptions"
       :keep-warm-enabled="keepWarmEnabled"
       :enabled-disabled-options="enabledDisabledOptions"
       :keep-warm-interval-seconds="keepWarmIntervalSeconds"
       :runtime-capabilities="runtimeCapabilities"
       :runtime-capabilities-loading="runtimeCapabilitiesLoading"
+      :runtime-error="runtimeError"
+      @retry-runtime="loadRuntimeCapabilities"
+      @clear-source="clearWizardSource"
       :runtime-capability-warnings="runtimeCapabilityWarnings"
       :supported-runtime-field="supportedRuntimeField"
       @cancel="closeCreateWizard"
@@ -151,7 +160,7 @@
       @normalize:openvino-npu-tiles="normalizeOpenvinoNpuTiles"
       @update:openvino-npu-compilation-mode-params="openvinoNpuCompilationModeParams = $event"
       @update:tensorrt-optimization-profile-index="setTensorrtOptimizationProfileIndex($event as SelectValue)"
-      @update:tensorrt-pinned-output="setTensorrtPinnedOutput($event as SelectValue)"
+      @update:tensorrt-pinned-output="tensorrtPinnedOutput = $event"
       @update:keep-warm-enabled="setKeepWarmEnabled($event as SelectValue)"
       @update:keep-warm-interval-seconds="keepWarmIntervalSeconds = $event"
       @normalize:keep-warm-interval-seconds="normalizeKeepWarmIntervalSeconds"
@@ -422,6 +431,7 @@
 
     <DeploymentStatusDrawer
       :open="statusDrawerOpen"
+      :runtime-mode="runtimeMode"
       :initial-tab="statusDrawerInitialTab"
       :deployment="selectedDeployment"
       :status="selectedRuntimeStatus"
@@ -640,6 +650,8 @@ const selectedSourceModelDetail = ref<DeploymentSourceModelDetail | null>(null)
 const selectedDeploymentSource = ref<DeploymentSourceSelection | null>(null)
 const wizardModels = ref<DeploymentSourceModelSummary[]>([])
 const wizardModelsLoading = ref(false)
+const wizardSourceError = ref('')
+const wizardDetailError = ref('')
 const wizardSelectedModelId = ref('')
 const wizardSelectedModelDetail = ref<DeploymentSourceModelDetail | null>(null)
 const wizardDetailLoading = ref(false)
@@ -672,11 +684,17 @@ const openvinoNpuTilesMode = ref<'auto' | 'manual'>('auto')
 const openvinoNpuTiles = ref(1)
 const openvinoNpuCompilationModeParams = ref('')
 const tensorrtOptimizationProfileIndex = ref(0)
-const tensorrtPinnedOutput = ref<'auto' | 'true' | 'false'>('auto')
+const tensorrtPinnedOutput = ref<boolean | null>(null)
 const keepWarmEnabled = ref<'true' | 'false'>('false')
 const keepWarmIntervalSeconds = ref(DEFAULT_KEEP_WARM_INTERVAL_SECONDS)
 const runtimeCapabilities = ref<DeploymentRuntimeCapabilities | null>(null)
 const runtimeCapabilitiesLoading = ref(false)
+const capabilityError = ref('')
+const runtimeError = computed(() => capabilityError.value || (
+  runtimeCapabilities.value?.available === false
+    ? t('deploymentOps.sourcePicker.environmentUnavailable')
+    : ''
+))
 const displayName = ref('')
 const runtimeMode = ref<DeploymentRuntimeMode>('sync')
 
@@ -828,11 +846,6 @@ const autoBooleanOptions = computed(() => [
   { label: t('deploymentOps.options.enabled'), value: 'true' },
   { label: t('deploymentOps.options.disabled'), value: 'false' },
 ])
-const serviceDefaultBooleanOptions = computed(() => [
-  { label: t('deploymentOps.options.serviceDefault'), value: 'auto' },
-  { label: t('deploymentOps.options.enabled'), value: 'true' },
-  { label: t('deploymentOps.options.disabled'), value: 'false' },
-])
 const enabledDisabledOptions = computed(() => [
   { label: t('deploymentOps.options.disabled'), value: 'false' },
   { label: t('deploymentOps.options.enabled'), value: 'true' },
@@ -869,6 +882,10 @@ let runtimeRefreshSequence = 0
 let sourceModelLoadSequence = 0
 let sourceModelDetailSequence = 0
 let runtimeCapabilityLoadSequence = 0
+let initializedRuntimeSource: typeof selectedDeploymentSource.value = null
+let wizardModelSequence = 0
+let wizardDetailSequence = 0
+let generatedName = ''
 const runtimeRefreshTokenByDeployment = new Map<string, number>()
 const attemptedRuntimeIds = new Set<string>()
 let visibleRuntimeTargets: TaskDeploymentInstance[] = []
@@ -915,6 +932,11 @@ watch(selectedTaskType, () => {
   }
 })
 
+watch(selectedProjectId, () => {
+  closeCreateWizard()
+  closeDeploymentSourcePicker()
+})
+
 watch([
   () => route?.query.sourceProject, () => route?.query.sourceModel,
   () => route?.query.sourceVersion, () => route?.query.sourceTask,
@@ -937,7 +959,8 @@ watch(deploymentDeviceOptions, (options) => {
   }
 })
 
-watch([selectedRuntimeBackend, deviceName], () => {
+watch([selectedDeploymentSource, deviceName], ([source], [previous]) => {
+  if (source !== previous) initializedRuntimeSource = null
   void loadRuntimeCapabilities()
 })
 
@@ -951,32 +974,48 @@ function openCreateWizard(): void {
 }
 
 function closeCreateWizard(): void {
+  wizardModelSequence++
+  wizardDetailSequence++
+  wizardModelsLoading.value = false
+  wizardDetailLoading.value = false
+  wizardModels.value = []
   createWizardOpen.value = false
   wizardCreatedDeployment.value = null
   wizardStartFailureMessage.value = null
-  selectedDeploymentSource.value = null
+  clearWizardSource()
   wizardSelectedModelId.value = ''
   wizardSelectedModelDetail.value = null
+  displayName.value = ''
+}
+
+function clearWizardSource(): void {
+  if (displayName.value === generatedName) displayName.value = ''
+  generatedName = ''
+  selectedDeploymentSource.value = null
   modelType.value = ''
   modelVersionId.value = ''
   modelBuildId.value = ''
   runtimeProfileId.value = ''
-  displayName.value = ''
 }
 
 async function loadWizardModels(): Promise<void> {
   if (!selectedProjectId.value) return
+  const sequence = ++wizardModelSequence
   wizardModelsLoading.value = true
+  wizardSourceError.value = ''
+  wizardDetailError.value = ''
   try {
-    const groups = await Promise.all(
-      TASK_TYPES.map(task => Promise.resolve(listDeploymentSourceModels(selectedProjectId.value, task)).then(
-        res => (Array.isArray(res) ? res : []),
-        () => [],
-      )),
+    const groups = await Promise.allSettled(
+      TASK_TYPES.map(task => listDeploymentSourceModels(selectedProjectId.value, task)),
     )
+    if (sequence !== wizardModelSequence) return
+    const failed = TASK_TYPES.filter((_, i) => groups[i]?.status === 'rejected')
+    if (failed.length) {
+      wizardSourceError.value = `${t('deploymentOps.messages.sourceModelsFailed')} (${failed.map(task => modelTaskLabel(task, zh.value)).join(', ')})`
+    }
     const seen = new Set<string>()
     const merged: DeploymentSourceModelSummary[] = []
-    for (const model of groups.flat()) {
+    for (const model of groups.flatMap(group => group.status === 'fulfilled' && Array.isArray(group.value) ? group.value : [])) {
       if (model.scope_kind !== 'project' || seen.has(model.model_id)) continue
       seen.add(model.model_id)
       merged.push(model)
@@ -993,25 +1032,33 @@ async function loadWizardModels(): Promise<void> {
       wizardSelectedModelDetail.value = null
     }
   } finally {
-    wizardModelsLoading.value = false
+    if (sequence === wizardModelSequence) wizardModelsLoading.value = false
   }
 }
 
 async function selectWizardModel(modelId: string): Promise<void> {
+  wizardDetailError.value = ''
+  const sequence = ++wizardDetailSequence
+  if (selectedDeploymentSource.value && selectedDeploymentSource.value.modelId !== modelId) clearWizardSource()
+  if (wizardSelectedModelId.value !== modelId) wizardSelectedModelDetail.value = null
   wizardSelectedModelId.value = modelId
   if (!modelId || !selectedProjectId.value) {
+    wizardDetailLoading.value = false
     wizardSelectedModelDetail.value = null
     return
   }
   wizardDetailLoading.value = true
   try {
     const detail = await getDeploymentSourceModelDetail(selectedProjectId.value, modelId)
-    if (wizardSelectedModelId.value !== modelId) return
+    if (sequence !== wizardDetailSequence) return
     wizardSelectedModelDetail.value = detail
   } catch {
-    if (wizardSelectedModelId.value === modelId) wizardSelectedModelDetail.value = null
+    if (sequence !== wizardDetailSequence) return
+    wizardSelectedModelDetail.value = null
+    clearWizardSource()
+    wizardDetailError.value = t('deploymentOps.messages.sourceModelDetailFailed')
   } finally {
-    if (wizardSelectedModelId.value === modelId) wizardDetailLoading.value = false
+    if (sequence === wizardDetailSequence) wizardDetailLoading.value = false
   }
 }
 
@@ -1090,10 +1137,6 @@ function setOpenvinoNpuTilesMode(value: SelectValue): void {
   openvinoNpuTilesMode.value = selectValueToString(value) === 'manual' ? 'manual' : 'auto'
 }
 
-function setTensorrtPinnedOutput(value: SelectValue): void {
-  setAutoBoolean(value, (normalized) => { tensorrtPinnedOutput.value = normalized })
-}
-
 function setTensorrtOptimizationProfileIndex(value: SelectValue): void {
   const parsed = Number(value)
   const validIndices = tensorRtEngineCapabilities.value?.optimizationProfiles.map((profile) => profile.index) ?? []
@@ -1112,19 +1155,20 @@ function supportedRuntimeField(fieldName: string): boolean {
 async function loadRuntimeCapabilities(): Promise<void> {
   const loadSequence = ++runtimeCapabilityLoadSequence
   const backend = selectedRuntimeBackend.value
-  const device = deviceName.value.trim()
+  const device = deviceName.value.trim() || (backend === 'tensorrt' ? 'cuda' : backend.startsWith('onnx') ? 'cpu' : 'auto')
   runtimeCapabilities.value = null
-  if (!backend || !device) return
-  runtimeCapabilitiesLoading.value = true
+  capabilityError.value = ''
+  runtimeCapabilitiesLoading.value = Boolean(backend)
+  if (!backend) return
   try {
     const capabilities = await getDeploymentRuntimeCapabilities(backend, device)
     if (loadSequence !== runtimeCapabilityLoadSequence) return
     runtimeCapabilities.value = capabilities
-    applyRuntimeCapabilityDefaults(capabilities)
+    if (capabilities.available) applyRuntimeCapabilityDefaults(capabilities)
   } catch (error) {
     if (loadSequence !== runtimeCapabilityLoadSequence) return
     runtimeCapabilities.value = null
-    errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.capabilitiesFailed')
+    capabilityError.value = error instanceof Error && error.message ? error.message : t('deploymentOps.messages.capabilitiesFailed')
   } finally {
     if (loadSequence === runtimeCapabilityLoadSequence) runtimeCapabilitiesLoading.value = false
   }
@@ -1132,10 +1176,15 @@ async function loadRuntimeCapabilities(): Promise<void> {
 
 function applyRuntimeCapabilityDefaults(capabilities: DeploymentRuntimeCapabilities): void {
   const configuration = capabilities.default_runtime_configuration
-  instanceCount.value = configuration.execution.instance_count
-  keepWarmEnabled.value = configuration.lifecycle.keep_warm_enabled === true ? 'true' : 'false'
-  keepWarmIntervalSeconds.value = configuration.lifecycle.keep_warm_interval_seconds ?? DEFAULT_KEEP_WARM_INTERVAL_SECONDS
-  normalizeKeepWarmIntervalSeconds()
+  if (initializedRuntimeSource !== selectedDeploymentSource.value) {
+    initializedRuntimeSource = selectedDeploymentSource.value
+    instanceCount.value = configuration.execution.instance_count
+    keepWarmEnabled.value = configuration.lifecycle.keep_warm_enabled === true ? 'true' : 'false'
+    keepWarmIntervalSeconds.value = configuration.lifecycle.keep_warm_interval_seconds ?? DEFAULT_KEEP_WARM_INTERVAL_SECONDS
+    normalizeKeepWarmIntervalSeconds()
+  } else if (configuration.backend_options.kind === 'tensorrt') {
+    return
+  }
   const options = configuration.backend_options
   if (options.kind === 'openvino-cpu') {
     openvinoPerformanceHint.value = options.performance_hint
@@ -1161,7 +1210,7 @@ function applyRuntimeCapabilityDefaults(capabilities: DeploymentRuntimeCapabilit
     applyOpenvinoNumRequestsDefault(options.num_requests)
   } else if (options.kind === 'tensorrt') {
     setTensorrtOptimizationProfileIndex(options.optimization_profile_index)
-    tensorrtPinnedOutput.value = options.pinned_output_buffer_enabled === null ? 'auto' : options.pinned_output_buffer_enabled ? 'true' : 'false'
+    tensorrtPinnedOutput.value = options.pinned_output_buffer_enabled ?? null
   }
 }
 
@@ -1215,7 +1264,7 @@ function buildBackendOptions(): DeploymentBackendOptions {
     return {
       kind: 'tensorrt',
       optimization_profile_index: resolveTensorRtOptimizationProfileIndex(),
-      pinned_output_buffer_enabled: tensorrtPinnedOutput.value === 'auto' ? null : tensorrtPinnedOutput.value === 'true',
+      pinned_output_buffer_enabled: tensorrtPinnedOutput.value,
       pinned_output_buffer_max_bytes: null,
     }
   }
@@ -1293,6 +1342,7 @@ function setRuntimeModeWithoutRefresh(mode: DeploymentRuntimeMode): void {
   if (runtimeMode.value === mode) return
   skipNextRuntimeModeRefresh = true
   clearRuntimeSnapshots()
+  deploymentEvents.value = []
   runtimeMode.value = mode
 }
 
@@ -1442,8 +1492,19 @@ function applyDeploymentSource(selection: DeploymentSourceSelection): void {
   if (versionSource.value && (selection.modelId !== versionSource.value.modelId
     || selection.modelVersionId !== versionSource.value.versionId
     || (versionSource.value.buildId && selection.modelBuildId !== versionSource.value.buildId))) return
+  if (wizardSelectedModelId.value !== selection.modelId || wizardSelectedModelDetail.value?.model_id !== selection.modelId) {
+    if (selectedSourceModelDetail.value?.model_id === selection.modelId) {
+      wizardDetailSequence++
+      wizardDetailLoading.value = false
+      wizardSelectedModelId.value = selection.modelId
+      wizardSelectedModelDetail.value = selectedSourceModelDetail.value
+    } else {
+      void selectWizardModel(selection.modelId)
+    }
+  }
   selectedDeploymentSource.value = selection
   tensorrtOptimizationProfileIndex.value = 0
+  tensorrtPinnedOutput.value = null
   selectedSourceModelId.value = selection.modelId
   modelType.value = selection.modelType
   modelVersionId.value = selection.modelVersionId
@@ -1452,10 +1513,9 @@ function applyDeploymentSource(selection: DeploymentSourceSelection): void {
   selectedTaskType.value = selection.taskType
   const deviceOptions = buildDeploymentDeviceOptions(sessionStore.bootstrap?.devices ?? null, selection.runtimeBackend, deploymentDeviceLabels.value)
   if (!deviceOptions.some((option) => option.value === deviceName.value)) deviceName.value = deviceOptions[0]?.value ?? ''
-  if (!displayName.value.trim()) {
-    const versionLabel = resolveSourceVersionLabel(selection)
-    displayName.value = `${selection.modelName} ${versionLabel}`.trim()
-  }
+  const useGeneratedName = !displayName.value.trim() || displayName.value === generatedName
+  generatedName = `${selection.modelName} ${resolveSourceVersionLabel(selection)}`.trim().slice(0, 128)
+  if (useGeneratedName) displayName.value = generatedName
   closeDeploymentSourcePicker()
 }
 
@@ -1905,7 +1965,9 @@ async function refreshDeploymentRuntimeSnapshot(deployment: TaskDeploymentInstan
   }
 }
 
-async function handleWizardSubmit(payload: { startAfterCreate: boolean }): Promise<void> {
+async function handleWizardSubmit(payload: { startAfterCreate: boolean; runtimeMode: DeploymentRuntimeMode }): Promise<void> {
+  if (creating.value || wizardCreatedDeployment.value || !canWriteModels.value || runtimeCapabilitiesLoading.value
+    || !runtimeCapabilities.value?.available || !displayName.value.trim()) return
   if (!selectedDeploymentSource.value || !modelType.value.trim()) {
     errorMessage.value = t('deploymentOps.messages.sourceRequired')
     return
@@ -1920,6 +1982,7 @@ async function handleWizardSubmit(payload: { startAfterCreate: boolean }): Promi
   if (isOpenVinoBackend.value && openvinoNumRequestsMode.value === 'manual') normalizeOpenvinoNumRequests()
   if (openvinoDeviceKind.value === 'npu' && openvinoNpuTilesMode.value === 'manual') normalizeOpenvinoNpuTiles()
 
+  const project = selectedProjectId.value
   creating.value = true
   errorMessage.value = null
   wizardStartFailureMessage.value = null
@@ -1937,12 +2000,15 @@ async function handleWizardSubmit(payload: { startAfterCreate: boolean }): Promi
       runtimeConfiguration: buildRuntimeConfiguration(),
       displayName: displayName.value,
     })
+    if (selectedProjectId.value !== project) return
     lastCreatedDeployment.value = created
     wizardCreatedDeployment.value = created
     selectedDeploymentId.value = created.deployment_instance_id
+    // 实例配置为两个通道共用，启动接口和列表状态才区分 sync / async。
+    setRuntimeModeWithoutRefresh(payload.runtimeMode)
     if (payload.startAfterCreate) {
       try {
-        await runStatusAction(created.deployment_instance_id, runtimeMode.value, 'start', { rethrow: true })
+        await runStatusAction(created.deployment_instance_id, payload.runtimeMode, 'start', { rethrow: true })
       } catch (startCause) {
         const message = startCause instanceof Error ? startCause.message : t('deploymentOps.messages.actionFailed')
         errorMessage.value = null
@@ -1968,6 +2034,7 @@ async function runStatusAction(
 ): Promise<void> {
   const mode = normalizeDeploymentRuntimeMode(modeValue)
   const deployment = deployments.value.find((item) => item.deployment_instance_id === deploymentId)
+    ?? (wizardCreatedDeployment.value?.deployment_instance_id === deploymentId ? wizardCreatedDeployment.value : null)
   const taskType = deployment ? taskTypeForDeployment(deployment) : selectedTaskType.value
   selectedDeploymentId.value = deploymentId
   setRuntimeModeWithoutRefresh(mode)

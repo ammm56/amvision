@@ -330,8 +330,8 @@
               </thead>
               <tbody>
                 <tr>
-                  <td :title="t('deploymentWorkspace.drawer.callModeHttp')"><strong>{{ t('deploymentWorkspace.drawer.callModeHttp') }}</strong></td>
-                  <td :title="t('deploymentWorkspace.drawer.callModeHttpDesc')">{{ t('deploymentWorkspace.drawer.callModeHttpDesc') }}</td>
+                  <td :title="httpLabel"><strong>{{ httpLabel }}</strong></td>
+                  <td :title="httpDescription">{{ httpDescription }}</td>
                 </tr>
                 <tr>
                   <td :title="t('deploymentWorkspace.drawer.callModeShm')"><strong>{{ t('deploymentWorkspace.drawer.callModeShm') }}</strong></td>
@@ -452,7 +452,7 @@
           <summary>{{ t('deploymentWorkspace.drawer.fullLogsSummary') }}</summary>
           <div class="drawer-accordion__body">
             <dl class="drawer-kv-list">
-              <div><dt>{{ t('deploymentOps.fields.runtimeMode') }}</dt><dd>{{ status?.runtime_mode || deployment.runtime_execution_mode }}</dd></div>
+              <div><dt>{{ t('deploymentOps.fields.runtimeMode') }}</dt><dd>{{ modeLabel }}</dd></div>
               <div><dt>{{ t('deploymentOps.fields.processState') }}</dt><dd>{{ status?.process_state || '—' }}</dd></div>
               <div><dt>{{ t('deploymentOps.fields.generation') }}</dt><dd>{{ status?.generation ?? '—' }}</dd></div>
               <div><dt>{{ t('deploymentOps.fields.processId') }}</dt><dd>{{ status?.process_id ?? '—' }}</dd></div>
@@ -574,7 +574,7 @@
             v-else
             variant="primary"
             size="sm"
-            :to="{ path: '/inference', query: { deployment: deployment.deployment_instance_id, task: deployment.task_type || 'detection' } }"
+            :to="deploymentInferenceRoute(deployment, runtimeMode)"
           >
             <ExternalLink :size="14" />{{ t('deploymentWorkspace.actions.openInference') }}
           </ButtonLink>
@@ -621,12 +621,14 @@ import TabList from '@/shared/ui/navigation/TabList.vue'
 import {
   buildDeploymentConfigComparisonRows,
   computeDeploymentCapacity,
+  deploymentInferenceRoute,
   formatDeploymentBackend,
   formatDeploymentDeviceName,
 } from '../deployment-presentation'
 import { listDeploymentReferences, type DeploymentReferenceItem } from '../services/deployment-transfer.service'
 import DeploymentRuntimeBadge from './DeploymentRuntimeBadge.vue'
 import type {
+  DeploymentRuntimeMode,
   TaskDeploymentInstance,
   TaskDeploymentProcessEvent,
   TaskDeploymentProcessStatus,
@@ -644,6 +646,7 @@ export type DeploymentStatusDrawerTab = 'overview' | 'runtimeConfig' | 'interfac
 
 const props = defineProps<{
   open: boolean
+  runtimeMode: DeploymentRuntimeMode
   initialTab?: DeploymentStatusDrawerTab
   deployment: TaskDeploymentInstance | null
   status: TaskDeploymentProcessStatus | null
@@ -773,10 +776,11 @@ const filteredReferences = computed(() => {
 
 const sortedEvents = computed(() => [...props.events].sort(compareEventsNewestFirst))
 
-const modeLabel = computed(() => {
-  const mode = props.status?.runtime_mode || props.deployment?.runtime_execution_mode || 'sync'
-  return t(`deploymentOps.runtimeModes.${mode === 'async' ? 'async' : 'sync'}`)
-})
+const modeLabel = computed(() => t(`deploymentOps.runtimeModes.${props.runtimeMode}`))
+const httpLabel = computed(() => props.runtimeMode === 'async' ? `HTTP ${modeLabel.value}` : t('deploymentWorkspace.drawer.callModeHttp'))
+const httpDescription = computed(() => props.runtimeMode === 'async'
+  ? t('deploymentWorkspace.drawer.callModeAsyncDesc')
+  : t('deploymentWorkspace.drawer.callModeHttpDesc'))
 
 const runtimeDeviceText = computed(() => {
   if (!props.deployment) return '—'
@@ -922,7 +926,9 @@ const comparisonRows = computed(() => {
   return buildDeploymentConfigComparisonRows(requested, effective).map(row => ({
     ...row,
     fieldLabel: localizeConfigField(row.field),
-    requestedLabel: localizeConfigValue(row.requested),
+    requestedLabel: row.field === 'pinned_output_buffer_enabled' && row.requested === '—'
+      ? t('deploymentOps.options.serviceDefault')
+      : localizeConfigValue(row.requested),
     effectiveLabel: localizeConfigValue(row.effective),
   }))
 })
@@ -937,14 +943,23 @@ const sanitizedConfigWarnings = computed(() => {
 const inferEndpoint = computed(() => {
   if (!props.deployment) return ''
   const task = props.deployment.task_type || 'detection'
-  return `/api/v1/models/${task}/deployment-instances/${props.deployment.deployment_instance_id}/infer`
+  if (props.runtimeMode === 'async') return `/api/v1/models/${task}/inference-tasks`
+  return `/api/v1/models/${task}/deployment-instances/${encodeURIComponent(props.deployment.deployment_instance_id)}/infer`
 })
 
-const curlExample = computed(() => [
-  `curl -X POST "${inferEndpoint.value}" \\`,
-  `  -H "Content-Type: application/json" \\`,
-  `  -d '{"input_uri": "/path/to/image.png"}'`,
-].join('\n'))
+const curlExample = computed(() => {
+  const deployment = props.deployment
+  if (!deployment) return ''
+  const args = [
+    `curl -X POST "$BASE_URL${inferEndpoint.value}"`,
+    '  -H "Authorization: Bearer $TOKEN"',
+  ]
+  if (props.runtimeMode === 'async') {
+    args.push(`  -F 'project_id=${deployment.project_id}'`, `  -F 'deployment_instance_id=${deployment.deployment_instance_id}'`)
+  }
+  args.push("  -F 'input_image=@/path/to/image.png'")
+  return args.join(' \\\n')
+})
 
 const lastErrorText = computed(() => props.health?.last_error || props.status?.last_error || '')
 

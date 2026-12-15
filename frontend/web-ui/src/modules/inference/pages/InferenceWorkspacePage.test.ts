@@ -216,6 +216,46 @@ describe('InferenceWorkspacePage', () => {
     wrapper.unmount()
   })
 
+  it('opens the requested deployment and channel without probing the first deployment', async () => {
+    vi.mocked(runTaskDeploymentStatusAction).mockClear()
+    const wrapper = await mountPage('/inference?deployment_instance_id=deploy-det-2&runtime_mode=async')
+    expect(wrapper.get('.inf-deploy-select__trigger').text()).toContain('yolox-m-barcodeqrcode')
+    expect(wrapper.get('.inf-status-dot-label').text()).toBe('异步通道就绪')
+    expect(runTaskDeploymentStatusAction).toHaveBeenCalledWith('detection', 'deploy-det-2', 'async', 'status', expect.anything())
+    expect(vi.mocked(runTaskDeploymentStatusAction).mock.calls.every(call => call[1] === 'deploy-det-2')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('does not silently substitute a different model for a missing deployment', async () => {
+    vi.mocked(runTaskDeploymentStatusAction).mockClear()
+    const wrapper = await mountPage('/inference?deployment=missing')
+    expect(wrapper.text()).toContain('当前项目中找不到指定的部署')
+    expect(runTaskDeploymentStatusAction).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('blocks inference when the channel status cannot be read', async () => {
+    vi.mocked(runTaskDeploymentStatusAction).mockRejectedValue(new Error('offline'))
+    const wrapper = await mountPage()
+    expect(wrapper.get('.inf-status-dot-label').text()).toBe('状态未知')
+    await selectSourceMode(wrapper, 'URI')
+    await wrapper.get('input[placeholder="projects/project-1/inputs/sample.jpg"]').setValue('projects/project-1/inputs/sample.jpg')
+    expect(wrapper.get('[data-run-inference]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('distinguishes an unavailable async status from a stopped process and supports retry', async () => {
+    vi.mocked(runTaskDeploymentStatusAction).mockRejectedValue(new Error('offline'))
+    const wrapper = await mountPage('/inference?deployment_instance_id=deploy-det-1&runtime_mode=async')
+    expect(wrapper.text()).toContain('异步状态未知')
+    expect(wrapper.text()).not.toContain('异步通道未启动')
+    vi.mocked(runTaskDeploymentStatusAction).mockResolvedValue(runningStatus)
+    await wrapper.get('button[aria-label="刷新部署状态"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.inf-status-dot-label').text()).toBe('异步通道就绪')
+    wrapper.unmount()
+  })
+
   it('opens the tasks tab without loading deployment options or probing runtime status', async () => {
     vi.mocked(listTaskDeployments).mockClear()
     vi.mocked(runTaskDeploymentStatusAction).mockClear()

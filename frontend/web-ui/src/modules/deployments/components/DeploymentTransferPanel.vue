@@ -144,7 +144,7 @@
         </div>
 
         <template v-if="opened.state !== 'completed'">
-          <section class="transfer-step-block">
+          <section class="transfer-step-block" :inert="configurationLocked">
             <h4 class="transfer-step-block__title">{{ trOpt('basicConfig', '基本配置', 'Basic configuration') }}</h4>
             <div class="form-grid">
               <label class="field">
@@ -155,10 +155,12 @@
                 <span>{{ tr('device') }}</span>
                 <SelectField floating :aria-label="tr('device')" :model-value="options.device_name || ''" :options="deviceOptions" @update:model-value="value => { options.device_name = String(value); dirty = true }" />
               </div>
-              <label class="field">
+              <div class="field">
                 <span>{{ trOpt('callMode', '调用模式', 'Call mode') }}</span>
-                <input :value="callModeSyncLabel" readonly>
-              </label>
+                <SelectField floating :aria-label="tr('callMode')" :model-value="importMode" :options="runtimeModeOptions"
+                  @update:model-value="importMode = $event === 'async' ? 'async' : 'sync'" />
+                <small>{{ tr('importModeHint') }}</small>
+              </div>
               <label class="field">
                 <span>{{ tr('count') }}</span>
                 <input v-model.number="options.instance_count" type="number" min="1" max="64" @input="dirty = true">
@@ -222,18 +224,30 @@
           <summary class="transfer-section__header">
             <span>{{ tr('configuration') }}</span>
           </summary>
-          <div class="configuration-content">
+          <div class="configuration-content" :inert="configurationLocked">
             <div class="transfer-section__toolbar">
               <Button variant="secondary" size="sm" :disabled="busy" @click="resetDeviceConfiguration">{{ tr('recommended') }}</Button>
             </div>
-            <fieldset v-for="(fields, group) in configuration" :key="group" class="configuration-group">
+            <fieldset v-for="(fields, group) in editableConfiguration" :key="group" class="configuration-group" :disabled="configurationLocked">
               <legend>{{ groupLabel(String(group)) }}</legend>
               <div class="form-grid">
-                <label v-for="(value, key) in fields" :key="key" :class="typeof value === 'boolean' ? 'configuration-toggle' : 'field'">
-                  <span>{{ fieldLabel(String(key)) }}</span>
-                  <input v-if="typeof value === 'boolean'" type="checkbox" :checked="value" @change="setConfiguration(String(group), String(key), ($event.target as HTMLInputElement).checked)">
-                  <input v-else :value="Array.isArray(value) ? value.join(',') : value ?? ''" :readonly="key === 'kind' || key === 'instance_count'" @change="setConfiguration(String(group), String(key), ($event.target as HTMLInputElement).value)">
-                </label>
+                <template v-for="(value, key) in fields" :key="key">
+                  <TensorRtOutputField
+                    v-if="group === 'backend_options' && key === 'pinned_output_buffer_enabled'"
+                    :model-value="typeof value === 'boolean' ? value : null"
+                    @update:model-value="setConfiguration(group, key, $event)"
+                  />
+                  <div v-else-if="configurationChoices[key]" class="field">
+                    <span>{{ fieldLabel(key) }}</span>
+                    <SelectField floating :aria-label="fieldLabel(key)" :options="configurationChoices[key]!"
+                      :model-value="value" @update:model-value="setConfiguration(group, key, $event)" />
+                  </div>
+                  <label v-else :class="typeof value === 'boolean' ? 'configuration-toggle' : 'field'">
+                    <span>{{ fieldLabel(String(key)) }}</span>
+                    <input v-if="typeof value === 'boolean'" type="checkbox" :checked="value" @change="setConfiguration(String(group), String(key), ($event.target as HTMLInputElement).checked)">
+                    <input v-else :value="Array.isArray(value) ? value.join(',') : value ?? ''" @change="setConfiguration(group, key, ($event.target as HTMLInputElement).value)">
+                  </label>
+                </template>
               </div>
             </fieldset>
           </div>
@@ -251,6 +265,7 @@ import { AlertCircle, CheckCircle2, FileArchive, FileSearch, PlusCircle } from '
 import Button from '@/shared/ui/components/Button.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import { buildDeploymentDeviceOptions } from '../deployment-device-support'
+import TensorRtOutputField from './TensorRtOutputField.vue'
 import { formatDeploymentBackend } from '../deployment-presentation'
 import { modelTaskLabel } from '@/modules/models/model-evaluation-types'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -263,16 +278,17 @@ const trOpt = (key: string, fallbackZh: string, fallbackEn: string) => {
   const full = `deploymentTransfer.${key}`
   return i18n.global.te(full) ? translate(full) : (zh.value ? fallbackZh : fallbackEn)
 }
-const callModeSyncLabel = computed(() => (
-  i18n.global.te('deploymentOps.runtimeModes.sync')
-    ? translate('deploymentOps.runtimeModes.sync')
-    : trOpt('callModeSync', '同步', 'Sync')
-))
-import { getDeploymentRuntimeCapabilities } from '../services/deployment.service'
+import { getDeploymentRuntimeCapabilities, type DeploymentRuntimeMode } from '../services/deployment.service'
 import { cancelTransfer, changeTransfer, dismissTransfer, listTransfers, transferIsActive, transferStateLabel, uploadDeployment, type DeploymentTransfer, type TransferOptions } from '../services/deployment-transfer.service'
 
-const props = defineProps<{ projectId: string | null; devices?: Record<string, unknown> | null }>()
-const emit = defineEmits<{ settled: []; chooseFile: [] }>()
+const props = defineProps<{
+  projectId: string | null
+  devices?: Record<string, unknown> | null
+  runtimeMode: DeploymentRuntimeMode
+  runtimeModeOptions: Array<{ label: string; value: string }>
+}>()
+const emit = defineEmits<{ settled: []; chooseFile: []; 'update:runtimeMode': [mode: DeploymentRuntimeMode] }>()
+const importMode = ref<DeploymentRuntimeMode>(props.runtimeMode)
 const items = ref<DeploymentTransfer[]>([])
 const visible = ref(false)
 const dismissingId = ref<string | null>(null)
@@ -283,8 +299,38 @@ const uploading = ref<{ name: string; size: number } | null>(null)
 let uploadController: AbortController | null = null
 const openedId = ref<string | null>(null)
 const opened = computed(() => items.value.find(item => item.operation_id === openedId.value))
+const configurationLocked = computed(() => busy.value || Boolean(opened.value && transferIsActive(opened.value.state)))
 const options = ref<TransferOptions>({})
 const configuration = ref<Record<string, Record<string, unknown>>>({})
+// 固定策略和后端类型随包保留。实例数只在基本配置中编辑。
+const editableConfiguration = computed(() => {
+  const result: Record<string, Record<string, unknown>> = {}
+  for (const [group, fields] of Object.entries(configuration.value)) {
+    const entries = Object.entries(fields).filter(([key]) =>
+      !['kind', 'instance_count', 'isolation_level', 'overflow_policy'].includes(key))
+    if (entries.length) result[group] = Object.fromEntries(entries)
+  }
+  return result
+})
+type ConfigurationChoice = { value: string | boolean | null; label: string }
+const configurationChoices = computed<Record<string, ConfigurationChoice[]>>(() => {
+  const option = (value: ConfigurationChoice['value'], name: string) => ({ value, label: translate(`deploymentOps.options.${name}`) })
+  const automatic = option('auto', 'automatic')
+  const toggles = [option(true, 'enabled'), option(false, 'disabled')]
+  const triState = [automatic, ...toggles]
+  const priorities = [automatic, ...['low', 'medium', 'high'].map(value => ({ value, label: tr(value) }))]
+  const performance = [option('latency', 'lowestLatency'), option('throughput', 'maximumThroughput')]
+  const kind = configuration.value.backend_options?.kind
+  return {
+    keep_warm_enabled: [option(null, 'serviceDefault'), ...toggles],
+    enable_hyper_threading: triState, enable_cpu_pinning: triState, turbo: triState,
+    performance_goal: [...performance, { value: 'balanced', label: translate('deploymentWorkspace.drawer.configValues.balanced') }],
+    performance_hint: [...performance, ...(kind === 'openvino-auto' ? [option('cumulative_throughput', 'cumulativeThroughput')] : []), option('none', 'openvinoRuntimeDefault')],
+    scheduling_core_type: [automatic, option('any_core', 'anyCore'), option('pcore_only', 'pCoreOnly'), option('ecore_only', 'eCoreOnly')],
+    inference_precision: [automatic, { value: 'f16', label: 'FP16' }, ...(kind === 'openvino-gpu' ? [{ value: 'f32', label: 'FP32' }] : [])],
+    queue_priority: priorities, queue_throttle: priorities,
+  }
+})
 const dirty = ref(false)
 const needsAnalysis = computed(() => dirty.value || opened.value?.state !== 'ready')
 const uniqueIssues = computed(() => {
@@ -333,10 +379,9 @@ const groupLabel = (key: string) => ({ execution: tr('execution'), lifecycle: tr
 const resourceLabel = (key: string) => ({ model: tr('model'), version: tr('modelVersion'), build: tr('modelBuild'), deployment: tr('deployment') }[key] || key)
 const isReusedResource = (key: string) => Boolean(opened.value?.plan?.reused?.includes(key))
 function setConfiguration(group: string, key: string, value: unknown) {
-  const previous = configuration.value[group]?.[key]
-  if (typeof value === 'string') {
+  if (typeof value === 'string' && key !== 'compilation_mode_params') {
     if (value === '') value = null
-    else if (Array.isArray(previous)) value = value.split(',').map(Number)
+    else if (key === 'warmup_dummy_image_size') value = value.split(/[,，×x]/).map(Number)
     else if (/^-?\d+(\.\d+)?$/.test(value)) value = Number(value)
   }
   configuration.value[group]![key] = value
@@ -355,10 +400,13 @@ function openImportDialog() {
 }
 async function resetDeviceConfiguration() {
   const backend = opened.value?.summary?.deployment.runtime_backend
-  if (!backend || !options.value.device_name) return
+  const device = options.value.device_name
+  const operation = openedId.value
+  if (!backend || !device || busy.value) return
   await perform(async (current) => {
-    const result = await getDeploymentRuntimeCapabilities(backend, options.value.device_name!)
-    if (!current()) return
+    const result = await getDeploymentRuntimeCapabilities(backend, device)
+    if (!current() || operation !== openedId.value || device !== options.value.device_name) return
+    if (!result.available) throw new Error(result.warnings?.[0] || translate('deploymentOps.sourcePicker.environmentUnavailable'))
     configuration.value.backend_options = structuredClone(result.default_runtime_configuration.backend_options) as unknown as Record<string, unknown>
     dirty.value = true
   })
@@ -372,6 +420,7 @@ async function perform(action: (current: () => boolean) => Promise<void>) {
   finally { if (current()) busy.value = false }
 }
 function open(item: DeploymentTransfer) {
+  importMode.value = props.runtimeMode
   visible.value = true
   openedId.value = item.operation_id
   const plan = item.plan!
@@ -426,7 +475,8 @@ async function upload(file: File) {
 function abortUpload() { uploadController?.abort() }
 async function confirm() {
   const item = opened.value
-  if (!item || !props.projectId) return
+  if (!item || !props.projectId || configurationLocked.value) return
+  const mode = importMode.value
   if (item.state === 'completed') { openedId.value = null; return }
   const project = props.projectId
   await perform(async (current) => {
@@ -435,10 +485,17 @@ async function confirm() {
       const analyzed = await changeTransfer(project, item.operation_id, 'analyze', { ...options.value, runtime_configuration: configuration.value })
       if (!current()) return
       store(analyzed)
-      dirty.value = false
+      if (openedId.value === item.operation_id) dirty.value = false
     } else {
       const committed = await changeTransfer(project, item.operation_id, 'commit', { analysis_revision: item.analysis_revision, idempotency_key: item.operation_id })
-      if (current()) store(committed)
+      if (current()) {
+        store(committed)
+        if (committed.state !== 'failed' && committed.state !== 'cancelled') emit('update:runtimeMode', mode)
+        if (committed.state === 'completed') {
+          if (openedId.value === item.operation_id) { visible.value = false; openedId.value = null }
+          emit('settled')
+        }
+      }
     }
   })
 }

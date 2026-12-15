@@ -390,6 +390,13 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     expect(wrapper.text()).toContain('目标检测')
     expect(wrapper.text()).toContain('执行')
 
+    const modeSelect = wrapper.findAll('.deployment-create-grid .ui-select')[1]!
+    expect(modeSelect.get('.ui-select__button').text()).toContain('同步')
+    await modeSelect.get('.ui-select__button').trigger('click')
+    await nextTick()
+    await modeSelect.findAll('.ui-select__option').find(opt => opt.text() === '异步')!.trigger('click')
+    await nextTick()
+
     const deviceSelect = wrapper.find('.deployment-create-grid .ui-select')
     await deviceSelect.find('.ui-select__button').trigger('click')
     await nextTick()
@@ -413,13 +420,16 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     await wrapper.findAll('button').find(b => b.text().includes('检查配置'))!.trigger('click')
     await nextTick()
     expect(wrapper.text()).toContain('检查结果')
-    expect(wrapper.text()).toContain('输入输出定义完整')
+    expect(wrapper.text()).not.toContain('输入输出定义完整')
+    expect(wrapper.text()).toContain('启动后确认')
     expect(wrapper.text()).toContain('部署配置摘要')
+    expect(wrapper.get('.wizard-summary-strip--review').text()).toContain('异步')
 
     await wrapper.get('form.deployment-create-panel').trigger('submit')
     await flushPromises()
 
     expect(createTaskDeployment).toHaveBeenCalledTimes(1)
+    expect(runTaskDeploymentStatusAction).toHaveBeenCalledWith('detection', 'deploy-new', 'async', 'start')
     expect(wrapper.text()).toContain('部署实例已创建（deploy-new），但启动失败：GPU memory insufficient')
   })
 
@@ -462,6 +472,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     const wrapper = mount(DeploymentStatusDrawer, {
       props: {
         open: true,
+        runtimeMode: 'sync',
         deployment: sampleDeployment,
         status: runningStatus,
         health: idleHealth,
@@ -512,6 +523,11 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     await flushPromises()
     expect(listDeploymentReferences).toHaveBeenCalledWith('project-1', 'deploy-1')
     expect(wrapper.text()).toContain('产线主流程')
+
+    await drawerTabs[2]!.trigger('click')
+    await wrapper.setProps({ runtimeMode: 'async' })
+    expect(wrapper.text()).toContain('/api/v1/models/detection/inference-tasks')
+    expect(wrapper.text()).not.toContain('/deploy-1/infer')
   })
 
   it('separates task status from missing zip_state in DeploymentTransferRecordsTab', async () => {
@@ -628,11 +644,19 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     await nextTick()
 
     const checksCard = wrapper.get('.wizard-checks-card')
-    expect(checksCard.text()).toContain('目标设备可访问')
+    expect(checksCard.text()).toContain('目标设备')
     expect(checksCard.text()).toContain('自动选择（默认）')
     const reviewStrip = wrapper.get('.wizard-summary-strip--review')
     expect(reviewStrip.text()).toContain('自动选择（默认）')
+    expect(reviewStrip.text()).toContain('CPU')
+    expect(reviewStrip.text()).toContain('同步')
     expect(reviewStrip.text()).not.toContain('—')
+
+    vi.mocked(createTaskDeployment).mockResolvedValue({ ...sampleDeployment, deployment_instance_id: 'deploy-onnx' })
+    await wrapper.get('form.deployment-create-panel').trigger('submit')
+    await flushPromises()
+    expect(createTaskDeployment).toHaveBeenCalledTimes(1)
+    expect(runTaskDeploymentStatusAction).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), 'start')
   })
 
   it('opens delete blocker ConfirmDialog on running deployment without cross-tab inline error', async () => {
@@ -737,7 +761,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     expect(propTable.text()).toContain('Intel Core Ultra 9')
     expect(propTable.text()).toContain('非正规数优化')
     expect(propTable.text()).toContain('不支持')
-    expect(propTable.text()).toContain('Streams 范围')
+    expect(propTable.text()).toContain('并行推理流数范围')
     expect(propTable.text()).toContain('1 ~ 8')
     expect(propTable.text()).toContain('支持精度与算子能力')
     expect(propTable.findAll('.capabilities-chips li').map(li => li.text())).toEqual(['FP32', 'FP16', 'INT8'])
@@ -780,6 +804,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     const wrapper = mount(DeploymentStatusDrawer, {
       props: {
         open: true,
+        runtimeMode: 'sync',
         deployment: sampleDeployment,
         status: runningStatus,
         health: allocatedHealth,
@@ -813,7 +838,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     const hintRow = configRows.find(r => r.text().includes('OpenVINO 性能策略'))!
     expect(hintRow.classes()).toContain('is-config-changed')
     expect(hintRow.findAll('td')[2]!.text()).toBe('最大吞吐量')
-    const streamsRow = configRows.find(r => r.text().includes('Streams 数量'))!
+    const streamsRow = configRows.find(r => r.text().includes('并行推理流数'))!
     expect(streamsRow.findAll('td')[2]!.text()).toBe('2')
 
     await drawerTabs[2]!.trigger('click')
@@ -840,6 +865,7 @@ describe('Deployment workspace P6 architecture & interactions', () => {
     const wrapper = mount(DeploymentStatusDrawer, {
       props: {
         open: true,
+        runtimeMode: 'sync',
         deployment: sampleDeployment,
         status: runningStatus,
         health: idleHealth,

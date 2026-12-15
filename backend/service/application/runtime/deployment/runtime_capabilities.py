@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from functools import lru_cache
 from importlib import import_module, util
-import os
 
+from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.deployments.deployment_runtime_configuration import (
     DeploymentRuntimeConfiguration,
     OpenVinoCpuRuntimeOptions,
     build_default_runtime_configuration,
     serialize_deployment_runtime_configuration,
 )
-
 
 _OPENVINO_FIELD_PROPERTIES = {
     "performance_hint": "PERFORMANCE_HINT",
@@ -74,10 +74,10 @@ def evaluate_runtime_configuration_warnings(
     if requested_thread_count <= physical_core_count:
         return ()
     return (
-        "OpenVINO CPU deployment 的实例并发线程配置总和 "
-        f"{requested_thread_count} 超过当前主机物理核心数 {physical_core_count}；"
-        "启动时会按本 deployment 的 instance_count 裁剪每实例有效线程数，"
-        "其他常驻 deployment 不会扣减该配置",
+        (
+            f"OpenVINO CPU 请求的线程总数（{requested_thread_count}）"
+            f"超过本机物理核心数（{physical_core_count}）。启动时将按本部署的实例数分配线程。"
+        ),
     )
 
 
@@ -109,31 +109,44 @@ def inspect_deployment_runtime_capabilities(
             hardware=hardware,
             default_configuration=default_configuration,
         )
-    if backend == "tensorrt":
-        available = util.find_spec("tensorrt") is not None
-        return {
-            "runtime_backend": backend,
-            "device_name": device,
-            "available": available,
-            "hardware": hardware,
-            "supported_backend_fields": [
-                "optimization_profile_index",
-                "pinned_output_buffer_enabled",
-                "pinned_output_buffer_max_bytes",
-            ],
-            "read_only_properties": {},
-            "default_runtime_configuration": default_configuration,
-            "warnings": [] if available else ["当前 Python runtime 未安装 TensorRT"],
-        }
+    # 只检查运行时依赖和设备类型，不加载权重或初始化 GPU。
+    module = {
+        "pytorch": "torch",
+        "onnx": "onnxruntime",
+        "onnxruntime": "onnxruntime",
+        "tensorrt": "tensorrt",
+        "rknn": "rknnlite",
+    }.get(backend)
+    warnings: list[str] = []
+    if not module:
+        warnings.append(f"暂不支持此运行框架：{backend}")
+    elif util.find_spec(module) is None:
+        warnings.append(f"当前运行环境未安装 {module}")
+    else:
+        from backend.service.application.runtime.targets.runtime_target import (
+            normalize_device_name,
+        )
+
+        try:
+            normalize_device_name(
+                None if device == "auto" else device,
+                runtime_backend="onnxruntime" if backend == "onnx" else backend,
+            )
+        except InvalidRequestError:
+            warnings.append(f"{backend} 不支持所选设备 {device}")
+    fields = (
+        ["optimization_profile_index", "pinned_output_buffer_enabled", "pinned_output_buffer_max_bytes"]
+        if backend == "tensorrt" else []
+    )
     return {
         "runtime_backend": backend,
         "device_name": device,
-        "available": True,
+        "available": not warnings,
         "hardware": hardware,
-        "supported_backend_fields": [],
+        "supported_backend_fields": fields,
         "read_only_properties": {},
         "default_runtime_configuration": default_configuration,
-        "warnings": [],
+        "warnings": warnings,
     }
 
 
@@ -198,7 +211,7 @@ def _inspect_openvino_capabilities(
             "default_runtime_configuration": default_configuration,
             "warnings": [],
         }
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 各厂商插件异常类型不统一，统一返回探测失败。
         return {
             "runtime_backend": "openvino",
             "device_name": device_name,
@@ -207,7 +220,7 @@ def _inspect_openvino_capabilities(
             "supported_backend_fields": [],
             "read_only_properties": {},
             "default_runtime_configuration": default_configuration,
-            "warnings": [f"OpenVINO capability 探测失败: {error}"],
+            "warnings": [f"无法检查 OpenVINO 设备。{error}"],
         }
 
 
@@ -221,7 +234,7 @@ def _read_cpu_hardware_summary() -> dict[str, object]:
         try:
             psutil_module = import_module("psutil")
             physical_count = int(psutil_module.cpu_count(logical=False) or logical_count)
-        except Exception:
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
             physical_count = logical_count
     return {
         "cpu_physical_core_count": physical_count,
@@ -242,10 +255,13 @@ def _is_openvino_device_available(
 ) -> bool:
     """判断显式 plugin 或 AUTO 是否可用。"""
 
-    if compiled_device_name.startswith("AUTO") or compiled_device_name.startswith("MULTI"):
+    if compiled_device_name.startswith(("AUTO", "MULTI")):
         return bool(available_devices)
-    base_device = compiled_device_name.split(".", 1)[0]
-    return any(item.split(".", 1)[0].upper() == base_device for item in available_devices)
+    return any(
+        item.upper() == compiled_device_name
+        or item.upper().split(".", 1)[0] == compiled_device_name
+        for item in available_devices
+    )
 
 
 def _read_positive_openvino_property(

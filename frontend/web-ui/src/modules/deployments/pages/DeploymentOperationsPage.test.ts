@@ -1062,7 +1062,7 @@ describe('DeploymentOperationsPage', () => {
 
     const initialDeviceField = findFieldByText(wrapper, '设备')
     expect(initialDeviceField.find('.ui-select__button').text()).toContain('OpenVINO AUTO（默认）')
-    expect(wrapper.text()).not.toContain('OpenVINO streams')
+    expect(wrapper.text()).not.toContain('并行推理流数')
 
     const requestsField = findFieldByText(wrapper, 'OpenVINO 并发推理请求数')
     expect(requestsField.find('.ui-select__button').text()).toContain('自动（推荐）')
@@ -1098,7 +1098,7 @@ describe('DeploymentOperationsPage', () => {
     await nextTick()
     expect(threadsField.findAll('.ui-select__option')).toHaveLength(8)
 
-    const streamsInput = findFieldByText(wrapper, 'OpenVINO streams').find('input')
+    const streamsInput = findFieldByText(wrapper, '并行推理流数').find('input')
     expect(streamsInput.attributes('type')).toBe('number')
     expect(streamsInput.attributes('min')).toBe('1')
     expect((streamsInput.element as HTMLInputElement).value).toBe('1')
@@ -1125,6 +1125,43 @@ describe('DeploymentOperationsPage', () => {
     expect(wrapper.text()).toContain('OpenVINO 성능 전략')
     expect(wrapper.text()).toContain('장치 활성 상태 유지')
     expect(wrapper.text()).not.toContain('장치 활성 유지 간격(초)')
+  })
+
+  it('distinguishes duplicate formats and submits the exact selected build', async () => {
+    const first = openvinoSourceModelDetail.builds[0]!
+    vi.mocked(listDeploymentSourceModels).mockResolvedValue([detectionSourceModel])
+    vi.mocked(getDeploymentSourceModelDetail).mockResolvedValue({
+      ...openvinoSourceModelDetail, build_count: 2,
+      builds: [first, { ...first, model_build_id: 'openvino-build-2', conversion_task_id: 'conversion-task-2' }],
+    })
+    const wrapper = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+    await wrapper.get('[data-deployment-action="create-wizard"]').trigger('click')
+    await flushPromises()
+    const second = wrapper.get('[role="radio"][aria-label*="conversion-task-2"]')
+    await second.trigger('click')
+    await flushPromises()
+    await clickButtonByText(wrapper, '下一步')
+    await flushPromises()
+    await submitWizardFromConfig(wrapper)
+    expect(vi.mocked(createTaskDeployment).mock.calls.at(-1)?.[0].modelBuildId).toBe('openvino-build-2')
+    wrapper.unmount()
+  })
+
+  it('requires a successful environment check before proceeding and allows retry', async () => {
+    vi.mocked(listDeploymentSourceModels).mockResolvedValue([detectionSourceModel])
+    vi.mocked(getDeploymentSourceModelDetail).mockResolvedValue(openvinoSourceModelDetail)
+    vi.mocked(getDeploymentRuntimeCapabilities).mockResolvedValueOnce({ ...autoRuntimeCapabilities, available: false })
+    const wrapper = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+    await openWizardWithFirstBuild(wrapper)
+    const review = () => wrapper.findAll('button').find(button => button.text().includes('检查配置'))!
+    expect(wrapper.text()).toContain('当前环境不可用')
+    expect(review().attributes('disabled')).toBeDefined()
+    await clickButtonByText(wrapper, '重试')
+    await flushPromises()
+    expect(review().attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('disables device keep-warm by default and submits an explicit per-deployment override', async () => {
@@ -1218,7 +1255,7 @@ describe('DeploymentOperationsPage', () => {
     await gpuOption!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('OpenVINO streams')
+    expect(wrapper.text()).toContain('并行推理流数')
     const precisionField = findFieldByText(wrapper, 'OpenVINO 执行精度')
     expect(precisionField.find('.ui-select__button').text()).toContain('自动（推荐）')
     await precisionField.find('.ui-select__button').trigger('click')
@@ -1270,12 +1307,12 @@ describe('DeploymentOperationsPage', () => {
     await npuOption!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('OpenVINO streams')
+    expect(wrapper.text()).not.toContain('并行推理流数')
     expect(wrapper.text()).not.toContain('OpenVINO 推理线程数')
     expect(wrapper.text()).toContain('OpenVINO 执行精度')
-    expect(wrapper.text()).toContain('NPU turbo')
-    expect(wrapper.text()).toContain('NPU tiles')
-    expect(wrapper.text()).toContain('NPU compilation mode params')
+    expect(wrapper.text()).toContain('NPU 加速模式')
+    expect(wrapper.text()).toContain('NPU 计算单元数')
+    expect(wrapper.text()).toContain('NPU 编译参数')
 
     const precisionField = findFieldByText(wrapper, 'OpenVINO 执行精度')
     await precisionField.find('.ui-select__button').trigger('click')
@@ -1283,11 +1320,11 @@ describe('DeploymentOperationsPage', () => {
     expect(precisionField.findAll('.ui-select__option')).toHaveLength(2)
     expect(precisionField.text()).not.toContain('FP32')
 
-    const tilesField = findFieldByText(wrapper, 'NPU tiles')
+    const tilesField = findFieldByText(wrapper, 'NPU 计算单元数')
     await tilesField.find('.ui-select__button').trigger('click')
     await nextTick()
     const manualTilesOption = tilesField.findAll('.ui-select__option').find((item) => item.text().includes('手动指定'))
-    expect(manualTilesOption, 'manual NPU tiles option exists').toBeTruthy()
+    expect(manualTilesOption, 'manual NPU 计算单元数 option exists').toBeTruthy()
     await manualTilesOption!.trigger('click')
     await nextTick()
     const tilesInput = tilesField.find('input')
@@ -1296,7 +1333,7 @@ describe('DeploymentOperationsPage', () => {
     await tilesInput.trigger('blur')
     expect((tilesInput.element as HTMLInputElement).value).toBe('2')
 
-    await findFieldByText(wrapper, 'NPU compilation mode params').find('input').setValue('optimization-level=1')
+    await findFieldByText(wrapper, 'NPU 编译参数').find('input').setValue('optimization-level=1')
     await submitWizardFromConfig(wrapper)
 
     expect(createTaskDeployment).toHaveBeenCalledTimes(1)
@@ -1313,7 +1350,11 @@ describe('DeploymentOperationsPage', () => {
     })
   })
 
-  it('hides TensorRT profile controls for a static engine and submits profile zero', async () => {
+  it.each([
+    { choice: '跟随服务设置（推荐）', enabled: null },
+    { choice: '启用', enabled: true },
+    { choice: '禁用', enabled: false },
+  ])('静态 TensorRT 引擎提交默认输入方案，GPU 结果回传加速选择 $choice', async ({ choice, enabled }) => {
     vi.mocked(listDeploymentSourceModels).mockResolvedValue([detectionSourceModel])
     vi.mocked(getDeploymentSourceModelDetail).mockResolvedValue(tensorrtSourceModelDetail({
       input_shape_mode: 'static',
@@ -1334,19 +1375,30 @@ describe('DeploymentOperationsPage', () => {
     }))
 
     const wrapper = mount(DeploymentOperationsPage, {
-      global: { plugins: [pinia, i18n, router] },
+      global: { plugins: [pinia, i18n, router], stubs: { Teleport: true } },
     })
     await flushPromises()
     await openWizardWithFirstBuild(wrapper)
 
-    expect(wrapper.text()).not.toContain('TensorRT optimization profile')
+    expect(wrapper.text()).not.toContain('输入尺寸方案')
     expect(wrapper.text()).not.toContain('TensorRT 输入范围')
+    const field = findFieldByText(wrapper, 'GPU 结果回传加速')
+    const selector = field.get('button[aria-label="GPU 结果回传加速"]')
+    expect(selector.text()).toContain('跟随服务设置（推荐）')
+    if (enabled !== null) {
+      await selector.trigger('click')
+      expect(field.text()).toContain('普通内存')
+      await field.findAll('[role="option"]').find(item => item.get('span').text() === choice)!.trigger('click')
+    }
+    await clickButtonByText(wrapper, '检查配置')
+    expect(wrapper.get('.wizard-summary-strip--review > div:last-child').text()).toContain(choice)
 
     await submitWizardFromConfig(wrapper)
     expect(vi.mocked(createTaskDeployment).mock.calls.at(-1)?.[0]
       .runtimeConfiguration.backend_options).toMatchObject({
         kind: 'tensorrt',
         optimization_profile_index: 0,
+        pinned_output_buffer_enabled: enabled,
       })
   })
 
@@ -1421,13 +1473,13 @@ describe('DeploymentOperationsPage', () => {
     await flushPromises()
     await openWizardWithFirstBuild(wrapper)
 
-    const profileField = findFieldByText(wrapper, 'TensorRT optimization profile')
+    const profileField = findFieldByText(wrapper, '输入尺寸方案')
     expect(profileField.find('input').exists()).toBe(false)
-    expect(profileField.find('.ui-select__button').text()).toContain('Profile 0')
+    expect(profileField.find('.ui-select__button').text()).toContain('方案 0')
     await profileField.find('.ui-select__button').trigger('click')
     await nextTick()
     const profileOne = profileField.findAll('.ui-select__option')
-      .find((item) => item.text().includes('Profile 1'))
+      .find((item) => item.text().includes('方案 1'))
     expect(profileOne, 'TensorRT profile 1 option exists').toBeTruthy()
     expect(profileOne!.text()).toContain('8 × 3 × 1280 × 1280')
     await profileOne!.trigger('click')

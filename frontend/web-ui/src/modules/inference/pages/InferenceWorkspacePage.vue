@@ -50,6 +50,10 @@
               />
               <span>{{ versionChangedNotice ? '版本已更新' : activeChannelStatusLabel }}</span>
             </span>
+            <Button v-if="!activeChannelReady && !versionChangedNotice" size="sm" variant="secondary"
+              :disabled="statusLoading" aria-label="刷新部署状态" title="刷新部署状态" @click="inspectSelectedDeploymentStatus">
+              <RefreshCw :size="14" />
+            </Button>
             <RouterLink :to="`/deployments`" class="inf-deploy-link-btn">
               查看部署
             </RouterLink>
@@ -87,6 +91,7 @@
           :invocation-mode="invocationMode"
           :async-task-name="asyncTaskName"
           :async-ready="asyncReady"
+          :async-stopped="asyncStatus?.process_state === 'stopped'"
           :read-only="isReadOnlyUser"
           :can-submit-async="canWriteTasks"
           :async-error="asyncError"
@@ -519,7 +524,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
-import { AlertTriangle, ArrowLeft, Bookmark, Info, Plus } from '@lucide/vue'
+import { AlertTriangle, ArrowLeft, Bookmark, Info, Plus, RefreshCw } from '@lucide/vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useProjectStore } from '@/app/stores/project.store'
@@ -702,10 +707,7 @@ const inspectorDeploymentMeta = computed<InspectorDeploymentMeta | null>(() => {
   }
 })
 
-const syncReady = computed(() => {
-  if (!syncStatus.value) return true
-  return syncStatus.value.process_state === 'running'
-})
+const syncReady = computed(() => syncStatus.value?.process_state === 'running')
 
 const syncStatusLabel = computed(() => {
   switch (syncStatus.value?.process_state) {
@@ -727,8 +729,14 @@ const activeChannelReady = computed(() =>
 const activeChannelStatusLabel = computed(() => {
   if (statusLoading.value) return '检查中'
   if (invocationMode.value === 'async') {
-    if (!asyncStatus.value) return '异步状态未知'
-    return asyncReady.value ? '异步通道就绪' : '异步未启动'
+    switch (asyncStatus.value?.process_state) {
+      case undefined: return '异步状态未知'
+      case 'running': return '异步通道就绪'
+      case 'starting': return '异步启动中'
+      case 'stopped': return '异步未启动'
+      case 'crashed': return '异步异常'
+      default: return '异步不可用'
+    }
   }
   return syncStatusLabel.value
 })
@@ -740,7 +748,10 @@ const hasActiveInput = computed(() => {
   return Boolean(imageBase64.value.trim())
 })
 
-const canRunInference = computed(() => !loading.value && !statusLoading.value && Boolean(selectedDeployment.value && hasActiveInput.value))
+const canRunInference = computed(() =>
+  !loading.value && !inferRunning.value && activeChannelReady.value &&
+  Boolean(selectedDeployment.value && hasActiveInput.value && !versionChangedNotice.value),
+)
 
 const activeImageSrc = computed(() => {
   if (externalImageUrl.value) return externalImageUrl.value
@@ -790,6 +801,22 @@ let statusRequest: AbortController | null = null
 let contextProjectId = ''
 const pinnedVersionsByProject = new Map<string, NonNullable<typeof pinnedDeploymentVersion.value>>()
 
+// 兼容旧链接。指定的部署不可用时，不能将请求转给列表中的其他模型。
+let requestedDeploymentId = ''
+watch(
+  [() => route.query.deployment_instance_id ?? route.query.deployment, () => route.query.runtime_mode],
+  ([id, mode]) => {
+    if (typeof id !== 'string' || !id) return
+    requestedDeploymentId = id
+    invocationMode.value = mode === 'async' ? 'async' : 'sync'
+    if (!initialLoad.value) {
+      clearDeploymentSelection()
+      void refreshContext()
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(async () => {
   try {
     if (projectStore.projects.length === 0) {
@@ -832,6 +859,7 @@ watch([selectedProjectId, activeTab, needsDeploymentOptions], ([projectId, tab, 
       pinnedVersionsByProject.delete(contextProjectId)
     }
     contextProjectId = projectId
+    requestedDeploymentId = ''
     readyProjectId.value = null
     deployments.value = []
     clearDeploymentSelection()
@@ -935,13 +963,18 @@ async function refreshContext(): Promise<void> {
   const apply = (items: TaskDeploymentInstance[], confirmed: boolean) => {
     readyProjectId.value = projectId
     deployments.value = items
-    const queryDeployId = typeof route.query.deployment_instance_id === 'string'
-      ? route.query.deployment_instance_id
-      : ''
-    if (queryDeployId && deployments.value.some((d) => d.deployment_instance_id === queryDeployId)) {
-      selectedDeploymentId.value = queryDeployId
-      if (confirmed) pinDeploymentVersion(selectedDeployment.value)
-    } else if (!deployments.value.some((d) => d.deployment_instance_id === selectedDeploymentId.value)) {
+    if (requestedDeploymentId) {
+      const target = items.find(item => item.deployment_instance_id === requestedDeploymentId)
+      if (!target) {
+        if (confirmed) {
+          clearDeploymentSelection()
+          errorMessage.value = '当前项目中找不到指定的部署，请重新选择。'
+        }
+        return
+      }
+      selectedDeploymentId.value = target.deployment_instance_id
+      if (confirmed && !pinnedDeploymentVersion.value) pinDeploymentVersion(target)
+    } else if (!items.some(d => d.deployment_instance_id === selectedDeploymentId.value)) {
       const pinned = deployments.value.find(item => item.deployment_instance_id === pinnedDeploymentVersion.value?.deploymentId)
       selectedDeploymentId.value = (pinned ?? deployments.value[0])?.deployment_instance_id ?? ''
     }
@@ -970,6 +1003,8 @@ async function refreshContext(): Promise<void> {
 
 async function selectDeployment(value: string | number | boolean | null): Promise<void> {
   if (typeof value !== 'string') return
+  requestedDeploymentId = value
+  errorMessage.value = null
   selectedDeploymentId.value = value
   pinDeploymentVersion(selectedDeployment.value)
   resetPredictionState()
@@ -977,6 +1012,7 @@ async function selectDeployment(value: string | number | boolean | null): Promis
 }
 
 function resetPredictionState(): void {
+  lastRequestId.value = null
   inferenceResult.value = null
   savedRecord.value = null
   selectedItemId.value = null
@@ -1033,6 +1069,7 @@ function handleInvocationModeChange(mode: InferenceInvocationMode): void {
 }
 
 function handleSourceModeChange(mode: InferenceSourceMode): void {
+  resetPredictionState()
   sourceMode.value = mode
   externalImageUrl.value = null
   sourceError.value = null
@@ -1082,11 +1119,13 @@ function handleExistingSelection(payload: ExistingFileSelectionResult | null): v
 }
 
 function handleUriChange(value: string): void {
+  resetPredictionState()
   inputUri.value = value
   sourceError.value = null
 }
 
 function handleBase64Change(value: string): void {
+  resetPredictionState()
   imageBase64.value = value
   externalImageUrl.value = null
   sourceError.value = null
@@ -1112,6 +1151,7 @@ function createClientRequestId(): string {
 }
 
 async function handleRunAction(): Promise<void> {
+  if (!canRunInference.value) return
   if (invocationMode.value === 'async') {
     await submitAsyncInference()
     return
@@ -1152,10 +1192,12 @@ async function submitAsyncInference(): Promise<void> {
       returnPreviewImageBase64: false,
       requestId,
     })
+    if (lastRequestId.value !== requestId) return
     asyncTaskName.value = ''
     tasksRefreshKey.value++
     setActiveTab('tasks')
   } catch (err) {
+    if (lastRequestId.value !== requestId) return
     if (
       (err instanceof DOMException && err.name === 'AbortError') ||
       (err instanceof ApiError && (err.status === 408 || err.status === 504))
@@ -1206,6 +1248,7 @@ async function runSyncInference(): Promise<void> {
       returnPreviewImageBase64: false,
       requestId,
     })
+    if (lastRequestId.value !== requestId) return
     const finishedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     requestDurationMs.value = Math.max(0.1, finishedAt - startedAt)
     completedAtText.value = formatSystemDateTime(new Date().toISOString())
@@ -1215,6 +1258,7 @@ async function runSyncInference(): Promise<void> {
       await persistCurrentResult()
     }
   } catch (err) {
+    if (lastRequestId.value !== requestId) return
     if (err instanceof ApiError && (err.status === 429 || err.status === 503)) {
       overloadMessage.value = '本次未执行，可稍后手动调用。'
       return
@@ -1247,7 +1291,7 @@ async function persistCurrentResult(): Promise<void> {
   savingRecord.value = true
   saveErrorMessage.value = null
   try {
-    savedRecord.value = await saveDirectInferenceRecord({
+    const record = await saveDirectInferenceRecord({
       projectId: selectedProjectId.value,
       requestId: payload.request_id || lastRequestId.value || createClientRequestId(),
       taskType: activeTaskType.value,
@@ -1263,8 +1307,9 @@ async function persistCurrentResult(): Promise<void> {
         keypoint_confidence_threshold: keypointConfidenceThreshold.value,
       },
     })
+    if (inferenceResult.value === payload) savedRecord.value = record
   } catch (err) {
-    saveErrorMessage.value = getErrorMessage(err)
+    if (inferenceResult.value === payload) saveErrorMessage.value = getErrorMessage(err)
   } finally {
     savingRecord.value = false
   }
@@ -1298,7 +1343,8 @@ async function lookupTimedOutSave(): Promise<void> {
 async function openSavedRecordInWorkbench(recordId: string): Promise<void> {
   try {
     const detail = await getDirectInferenceRecord(recordId)
-    selectedDeploymentId.value = detail.deployment_instance_id
+    invocationMode.value = 'sync'
+    await selectDeployment(detail.deployment_instance_id)
     inferenceResult.value = detail.result_payload as unknown as TaskInferencePayload
     savedRecord.value = detail
     lastRequestId.value = detail.request_id
@@ -1328,7 +1374,8 @@ async function openAsyncTaskInWorkbench(
 ): Promise<void> {
   try {
     const res = await getTaskInferenceTaskResult(asyncTask.task_type, asyncTask.task_id)
-    selectedDeploymentId.value = asyncTask.deployment_instance_id
+    invocationMode.value = 'async'
+    await selectDeployment(asyncTask.deployment_instance_id)
     inferenceResult.value = res.payload as unknown as TaskInferencePayload
     savedRecord.value = null
     lastRequestId.value = asyncTask.task_id

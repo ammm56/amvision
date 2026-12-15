@@ -205,6 +205,7 @@ import SelectField from '@/shared/ui/components/Select.vue'
 import DeploymentRuntimeBadge from './DeploymentRuntimeBadge.vue'
 import {
   computeDeploymentCapacity,
+  deploymentInferenceRoute,
   formatDeploymentCapacityLabel,
   resolveDeploymentVisualState,
 } from '../deployment-presentation'
@@ -457,7 +458,7 @@ async function runRowMenuAction(item: TaskDeploymentInstance, action: string): P
   } else if (action === 'stop') {
     emit('stop', item.deployment_instance_id)
   } else if (action === 'inference') {
-    void router.push({ path: '/inference', query: { deployment: item.deployment_instance_id, task: item.task_type || 'detection' } })
+    void router.push(deploymentInferenceRoute(item, props.runtimeMode))
   } else if (action === 'warmup') {
     emit('warmup', item.deployment_instance_id)
   } else if (action === 'reset') {

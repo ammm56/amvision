@@ -44,12 +44,13 @@
       </div>
 
       <div class="inf-bc-async-status">
-        <div v-if="asyncReady && syncReady" class="inf-bc-channel-switch" role="group" aria-label="执行通道">
+        <div v-if="(asyncReady && syncReady) || (channelSelectedManually && anyChannelReady)" class="inf-bc-channel-switch" role="group" aria-label="执行通道">
           <button
             type="button"
             class="inf-bc-channel-btn"
             :class="{ 'is-active': selectedRuntimeMode === 'async' }"
-            @click="selectedRuntimeMode = 'async'"
+            :disabled="!asyncReady"
+            @click="selectChannel('async')"
           >
             异步通道
           </button>
@@ -57,7 +58,8 @@
             type="button"
             class="inf-bc-channel-btn"
             :class="{ 'is-active': selectedRuntimeMode === 'sync' }"
-            @click="selectedRuntimeMode = 'sync'"
+            :disabled="!syncReady"
+            @click="selectChannel('sync')"
           >
             同步通道
           </button>
@@ -743,6 +745,13 @@ const asyncStatus = ref<TaskDeploymentProcessStatus | null>(null)
 const syncStatus = ref<TaskDeploymentProcessStatus | null>(null)
 const channelStatusChecked = ref(false)
 const selectedRuntimeMode = ref<'async' | 'sync'>('async')
+let channelCheckSequence = 0
+const channelSelectedManually = ref(false)
+
+function selectChannel(mode: 'sync' | 'async'): void {
+  channelSelectedManually.value = true
+  selectedRuntimeMode.value = mode
+}
 
 const sourceKind = ref<'upload' | 'dataset_version' | 'project_files'>(
   props.initialSourceKind || (props.initialFileIds?.length ? 'project_files' : 'dataset_version'),
@@ -866,15 +875,18 @@ const asyncReady = computed(() => asyncStatus.value?.process_state === 'running'
 const syncReady = computed(() => syncStatus.value?.process_state === 'running')
 const anyChannelReady = computed(() => asyncReady.value || syncReady.value)
 const effectiveChannelReady = computed(() =>
-  selectedRuntimeMode.value === 'async' ? asyncReady.value : syncReady.value,
+  channelStatusChecked.value && (selectedRuntimeMode.value === 'async' ? asyncReady.value : syncReady.value),
 )
 const channelStatusText = computed(() => {
   if (!selectedDeployment.value) return '未选择部署'
   if (!channelStatusChecked.value) return '检查通道中...'
+  if (channelSelectedManually.value && !effectiveChannelReady.value) {
+    return selectedRuntimeMode.value === 'sync' ? '同步通道未就绪' : '异步通道未就绪'
+  }
   if (asyncReady.value && syncReady.value) return '运行正常'
   if (asyncReady.value) return '异步通道就绪'
   if (syncReady.value) return '同步通道就绪'
-  return '部署未启动'
+  return asyncStatus.value && syncStatus.value ? '部署未就绪' : '通道状态未知'
 })
 
 const datasetOptions = computed(() =>
@@ -945,7 +957,9 @@ const preflightChecks = computed(() => {
         ? isSync
           ? '同步通道运行正常'
           : '异步通道运行正常'
-        : '请先启动同步或异步通道',
+        : channelSelectedManually.value && anyChannelReady.value
+          ? '所选通道未就绪，请返回上一步选择可用通道或启动所选通道。'
+          : channelStatusText.value,
     },
     {
       id: 'inputs',
@@ -1038,6 +1052,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  channelCheckSequence++
   for (const item of uploadedItems.value) {
     URL.revokeObjectURL(item.objectUrl)
   }
@@ -1055,18 +1070,18 @@ function revokeThumbMap(map: Record<string, string>): void {
 }
 
 async function selectDeployment(id: string): Promise<void> {
+  channelSelectedManually.value = false
   selectedDeploymentId.value = id
   await inspectDeploymentChannels()
 }
 
 async function inspectDeploymentChannels(): Promise<void> {
+  const sequence = ++channelCheckSequence
   const dep = selectedDeployment.value
   channelStatusChecked.value = false
-  if (!dep) {
-    asyncStatus.value = null
-    syncStatus.value = null
-    return
-  }
+  asyncStatus.value = null
+  syncStatus.value = null
+  if (!dep) return
   try {
     const [nextAsync, nextSync] = await Promise.all([
       runTaskDeploymentStatusAction(
@@ -1082,8 +1097,10 @@ async function inspectDeploymentChannels(): Promise<void> {
         'status',
       ).catch(() => null),
     ])
+    if (sequence !== channelCheckSequence || dep.deployment_instance_id !== selectedDeploymentId.value) return
     asyncStatus.value = nextAsync
     syncStatus.value = nextSync
+    if (channelSelectedManually.value) return
     const asyncIsRunning = nextAsync?.process_state === 'running'
     const syncIsRunning = nextSync?.process_state === 'running'
     if (asyncIsRunning && !syncIsRunning) {
@@ -1094,7 +1111,7 @@ async function inspectDeploymentChannels(): Promise<void> {
       selectedRuntimeMode.value = 'async'
     }
   } finally {
-    channelStatusChecked.value = true
+    if (sequence === channelCheckSequence) channelStatusChecked.value = true
   }
 }
 
@@ -1438,7 +1455,7 @@ function goToCheckStep(): void {
 }
 
 async function submitBatchTask(): Promise<void> {
-  if (hasFailedCheck.value || !selectedDeployment.value) return
+  if (submitting.value || hasFailedCheck.value || !selectedDeployment.value) return
   submitting.value = true
   submitError.value = null
   try {

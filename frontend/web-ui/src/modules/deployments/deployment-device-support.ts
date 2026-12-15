@@ -25,7 +25,7 @@ export function buildDeploymentDeviceOptions(
   if (normalizedBackend === 'rknn') {
     return [defaultDeploymentDeviceOption, { label: 'NPU', value: 'npu' }]
   }
-  if (normalizedBackend === 'onnxruntime') {
+  if (normalizedBackend === 'onnxruntime' || normalizedBackend === 'onnx') {
     return [defaultDeploymentDeviceOption, { label: 'cpu', value: 'cpu' }]
   }
   return buildPyTorchDeviceOptions(devices, defaultDeploymentDeviceOption)

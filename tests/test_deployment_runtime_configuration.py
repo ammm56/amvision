@@ -11,8 +11,10 @@ from backend.service.api.rest.v1.routes.detection_deployments.schemas import (
     DetectionDeploymentInstanceCreateRequestBody,
 )
 from backend.service.application.errors import ServiceConfigurationError
-from backend.service.application.runtime.deployment import runtime_capabilities
-from backend.service.application.runtime.deployment import cpu_device_resource_manager
+from backend.service.application.runtime.deployment import (
+    cpu_device_resource_manager,
+    runtime_capabilities,
+)
 from backend.service.application.runtime.deployment.cpu_device_resource_manager import (
     CpuDeviceResourceManager,
 )
@@ -132,6 +134,14 @@ def test_host_default_uses_physical_core_count_and_reports_scheduler_constraint(
     assert len(warnings) == 1
     assert "8" in warnings[0]
     assert "6" in warnings[0]
+
+
+def test_openvino_device_index_requires_a_matching_device() -> None:
+    """指定设备序号时，不能把同类的其他设备视为可用。"""
+    devices = ("CPU", "GPU.0")
+    assert runtime_capabilities._is_openvino_device_available("GPU", devices)
+    assert runtime_capabilities._is_openvino_device_available("GPU.0", devices)
+    assert not runtime_capabilities._is_openvino_device_available("GPU.1", devices)
 
 
 def test_cpu_device_resource_manager_configures_deployments_independently(
@@ -366,6 +376,31 @@ def test_openvino_gpu_num_streams_uses_openvino_typed_value() -> None:
     assert diagnostics.effective["compile_properties"]["NUM_STREAMS"] == 1
 
 
+@pytest.mark.parametrize(
+    ("backend", "device", "installed", "expected"),
+    [
+        ("onnxruntime", "cpu", False, False),
+        ("onnxruntime", "cuda:0", True, False),
+        ("onnxruntime", "cpu", True, True),
+        ("pytorch", "auto", False, False),
+        ("tensorrt", "cpu", True, False),
+        ("tensorrt", "cuda:0", True, True),
+        ("rknn", "npu", False, False),
+        ("unknown", "cpu", True, False),
+    ],
+)
+def test_deployment_runtime_availability(
+    monkeypatch: pytest.MonkeyPatch, backend: str, device: str, installed: bool, expected: bool
+) -> None:
+    """缺少依赖或设备类型不匹配时禁止报告运行环境可用。"""
+    monkeypatch.setattr(runtime_capabilities.util, "find_spec", lambda _: object() if installed else None)
+    result = runtime_capabilities.inspect_deployment_runtime_capabilities(
+        runtime_backend=backend, device_name=device
+    )
+    assert result["available"] is expected
+    assert bool(result["warnings"]) is not expected
+
+
 def test_openvino_npu_capabilities_and_compile_properties_are_complete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -503,18 +538,18 @@ def test_openvino_auto_required_startup_policy_cannot_be_ignored(
         set_property=lambda device, properties: None,
         compile_model=compile_model,
     )
-    options = dict(
-        openvino_module=SimpleNamespace(Core=lambda: core, __version__="test"),
-        model_path="model.xml",
-        device_name="AUTO",
-        base_properties={},
-        runtime_configuration=DeploymentRuntimeConfiguration(
+    options = {
+        "openvino_module": SimpleNamespace(Core=lambda: core, __version__="test"),
+        "model_path": "model.xml",
+        "device_name": "AUTO",
+        "base_properties": {},
+        "runtime_configuration": DeploymentRuntimeConfiguration(
             backend_options=OpenVinoAutoRuntimeOptions()
         ),
-        compilation_policy=OpenVinoCompilationPolicy(
+        "compilation_policy": OpenVinoCompilationPolicy(
             False, "rfdetr-segmentation-auto-output-handover"
         ),
-    )
+    }
     if not accepted:
         with pytest.raises(ServiceConfigurationError):
             compile_openvino_model(**options)
@@ -593,7 +628,7 @@ class _FakeOpenVinoGpuCore(_FakeOpenVinoCore):
 class _FakeOpenVinoNpuCore:
     """提供 NPU capability、只读属性和编译行为。"""
 
-    available_devices = ["CPU", "NPU"]
+    available_devices = ("CPU", "NPU")
 
     def __init__(self, compiled_model: _FakeCompiledModel) -> None:
         self.compiled_model = compiled_model
