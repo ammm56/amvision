@@ -50,6 +50,12 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            // 点云视图按需加载 Three.js，核心模块与 WebGL 渲染器、交互控件分开缓存。
+            {
+              name: 'vendor-three-core',
+              test: /node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/,
+              includeDependenciesRecursively: false,
+            },
             {
               name: 'vendor-echarts',
               test: /node_modules[\\/](?:echarts|zrender)[\\/]/,
