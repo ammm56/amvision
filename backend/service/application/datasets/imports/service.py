@@ -953,10 +953,12 @@ class SqlAlchemyDatasetImportService(
             import_layout.extracted_path
         )
         dataset_root = self._unwrap_single_directory(extracted_root)
+        export_manifest = self._read_export_manifest(dataset_root)
         format_type = self._detect_format(
             dataset_root=dataset_root,
             requested_format_type=request.format_type,
             task_type=request.task_type,
+            export_manifest=export_manifest,
         )
 
         parsed_content: ParsedDatasetContent
@@ -994,6 +996,7 @@ class SqlAlchemyDatasetImportService(
             )
         elif format_type == "imagenet":
             parsed_content = self._parse_imagenet_classification(
+                declared_names=export_manifest.get("category_names"),
                 task_type=request.task_type,
                 dataset_root=dataset_root,
                 split_strategy=request.split_strategy,
@@ -1001,6 +1004,7 @@ class SqlAlchemyDatasetImportService(
             )
         elif format_type == "dota":
             parsed_content = self._parse_dota_obb(
+                declared_names=export_manifest.get("category_names"),
                 task_type=request.task_type,
                 dataset_root=dataset_root,
                 split_strategy=request.split_strategy,

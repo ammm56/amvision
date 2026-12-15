@@ -2,21 +2,62 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import TypedDict
 
+from backend.contracts.datasets.dataset_formats import get_dataset_format_specification
 from backend.service.application.errors import (
     InvalidRequestError,
     UnsupportedDatasetFormatError,
 )
 from backend.service.domain.datasets.dataset_import import (
+    IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE,
     DatasetFormatType,
     DatasetImportTaskType,
-    IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE,
 )
+
+
+class DatasetExportMetadata(TypedDict, total=False):
+    """导入所需的格式、任务与有序类别，不沿用导出端路径。"""
+
+    format_id: str
+    task_type: str
+    category_names: list[str]
 
 
 class DatasetImportFormatDetectorMixin:
     """按格式拆分的数据集导入解析逻辑。"""
+
+    def _read_export_manifest(self, dataset_root: Path) -> DatasetExportMetadata:
+        """识别本项目的版本化导出清单，不使用源环境中的绝对路径或对象键。"""
+        path = dataset_root / "manifest.json"
+        if not path.is_file():
+            return {}
+        try:
+            manifest = json.loads(self._read_import_text(path, file_kind="metadata", encoding="utf-8-sig"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise InvalidRequestError("数据集 manifest.json 解析失败") from error
+        if not isinstance(manifest, dict):
+            return {}
+        format_id = str(manifest.get("format_id") or "")
+        spec = get_dataset_format_specification(format_id)
+        if spec is None:
+            if format_id.startswith(("amvision.", "imagenet-", "dota-", "coco-", "yolo-", "voc-")):
+                raise UnsupportedDatasetFormatError("不支持此数据集清单格式", details={"format_id": format_id})
+            return {}
+        names = manifest.get("category_names", [])
+        if (
+            not isinstance(names, list)
+            or any(not isinstance(name, str) or not name.strip() for name in names)
+            or len(set(names)) != len(names)
+        ):
+            raise InvalidRequestError("数据集清单中的类别名称无效或重复")
+        return DatasetExportMetadata(
+            format_id=format_id,
+            task_type=manifest.get("task_type", spec.task_type),
+            category_names=names,
+        )
 
     def _detect_format(
         self,
@@ -24,6 +65,7 @@ class DatasetImportFormatDetectorMixin:
         dataset_root: Path,
         requested_format_type: DatasetFormatType | None,
         task_type: DatasetImportTaskType,
+        export_manifest: DatasetExportMetadata | None = None,
     ) -> DatasetFormatType:
         """根据目录签名识别导入内容格式。
 
@@ -31,11 +73,29 @@ class DatasetImportFormatDetectorMixin:
         - dataset_root：解压后的数据集根目录。
         - requested_format_type：显式指定的格式类型。
         - task_type：当前导入请求的任务类型。
+        - export_manifest：已读取的导出清单，未传入时从目录读取。
 
         返回：
         - 识别出的格式类型。
         """
 
+        if export_manifest is None:
+            export_manifest = self._read_export_manifest(dataset_root)
+        spec = get_dataset_format_specification(str(export_manifest.get("format_id") or ""))
+        if spec is not None:
+            # ImageNet、DOTA、YOLO OBB 都可能含 annotations/*.json，不能据此推断为 COCO。
+            if (
+                not spec.import_enabled
+                or task_type != spec.task_type
+                or export_manifest.get("task_type", spec.task_type) != spec.task_type
+                or requested_format_type not in (None, spec.family)
+            ):
+                raise InvalidRequestError(
+                    f"导入任务或格式与清单不一致，{spec.format_id} 需要 {spec.task_type} / {spec.family}",
+                    details={"task_type": task_type, "format_type": requested_format_type, "format_id": spec.format_id},
+                )
+            # 后续仍由对应的解析器校验目录、图片和标注。
+            return spec.family
         if "amvision-media" in IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE[task_type]:
             if requested_format_type not in (None, "amvision-media") or not (dataset_root / "samples.json").is_file():
                 raise InvalidRequestError("此任务需要含 samples.json 的专用样本 ZIP")

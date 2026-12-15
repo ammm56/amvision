@@ -1,5 +1,11 @@
 # DatasetImport 接口文档
 
+## 导入已有导出包
+
+保留原 ZIP 的目录和清单。导入页按根目录 `manifest.json` 的 `format_id` 识别任务与格式，只列出同类型的目标数据集。例如 `imagenet-classification-v1` 对应 `classification` 和 `imagenet`。各划分的 JSON 中即使有 `images` 和 `categories`，也不能据此选择目标检测。
+
+调用接口时，`task_type` 必须与清单一致。`format_type` 可省略，显式指定时也要匹配。冲突会在导入任务校验时失败，不生成新版本。分类和 DOTA 包按 `category_names` 的顺序还原类别，允许某一划分没有某类样本。专用样本包继续按 `samples.json` 处理，普通外部 ZIP 沿用目录和标注文件识别。
+
 ## 文档目的
 
 本文档用于说明当前已经公开的 DatasetImport REST 接口，包括 zip 上传导入、导入详情查询、导入列表查询和持久化 DatasetVersion 列表查询。

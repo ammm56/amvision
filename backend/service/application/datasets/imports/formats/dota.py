@@ -35,6 +35,7 @@ class DotaDatasetImportParserMixin:
         dataset_root: Path,
         split_strategy: str | None,
         requested_class_map: dict[str, str],
+        declared_names: list[str] | None = None,
     ) -> ParsedDatasetContent:
         """解析 DOTA 风格 OBB 数据集。"""
 
@@ -47,11 +48,13 @@ class DotaDatasetImportParserMixin:
         forced_split = self._resolve_requested_split(split_strategy)
         image_root = dataset_root / "images"
         labels_root = dataset_root / "labels"
-        split_names = self._collect_dota_split_names(dataset_root)
+        split_names = self._collect_dota_split_names(dataset_root, declared=declared_names is not None)
         if not split_names:
             raise InvalidRequestError("DOTA 数据集缺少可用的 split 目录")
 
-        source_class_names: list[str] = []
+        source_class_names = [requested_class_map.get(name, name) for name in declared_names or ()]
+        if len(set(source_class_names)) != len(source_class_names):
+            raise InvalidRequestError("DOTA 类别映射后名称必须唯一")
         raw_rows: list[dict[str, object]] = []
         image_refs: list[str] = []
         annotation_refs: list[str] = []
@@ -141,6 +144,8 @@ class DotaDatasetImportParserMixin:
                                     "DOTA difficult 必须是 0 或 1",
                                     details={"line_index": line_index},
                                 )
+                        if declared_names and source_class_name not in declared_names:
+                            raise InvalidRequestError("DOTA 类别与导出清单不一致", details={"class": source_class_name})
                         mapped_class_name = requested_class_map.get(
                             source_class_name,
                             source_class_name,
@@ -291,6 +296,8 @@ class DotaDatasetImportParserMixin:
     def _collect_dota_split_names(
         self,
         dataset_root: Path,
+        *,
+        declared: bool = False,
     ) -> tuple[DatasetSplitName, ...]:
         """收集 DOTA 数据集中同时具备图片目录的 split 名称。"""
 
@@ -309,7 +316,7 @@ class DotaDatasetImportParserMixin:
                 split_name=candidate_name,
             )
             if (
-                candidate_name != "test"
+                not declared and candidate_name != "test"
                 and not self._looks_like_dota_label_dir(current_label_dir)
             ):
                 continue

@@ -1,5 +1,7 @@
 # DatasetExport 接口文档
 
+跨环境迁移时应保留完整 ZIP。普通数据集以 `manifest.json` 中的 `format_id` 标明任务及格式，以 `category_names` 记录类别顺序。分类包的 `annotations/{split}.json` 是划分索引。专用样本包使用 `samples.json`。详见[导入已有导出包](datasets-imports.md#导入已有导出包)。
+
 ## 文档目的
 
 本文档用于说明当前已经公开的 DatasetExport REST 接口，包括导出创建、导出详情查询和按 DatasetVersion 列表查询三组能力。

@@ -2176,12 +2176,13 @@ def test_import_dataset_zip_is_processed_by_independent_background_task_manager(
 def _create_test_client(
     tmp_path: Path,
     *,
-    enable_queue_outbox_dispatcher: bool = True,
+    enable_queue_outbox_dispatcher: bool = False,
 ) -> tuple[TestClient, SessionFactory, LocalDatasetStorage, LocalFileQueueBackend]:
-    """创建绑定内存 SQLite 和临时本地文件存储的测试客户端。
+    """默认由测试手动投递，避免后台线程已领取消息但尚未完成入队。
 
     参数：
     - tmp_path：当前测试使用的临时目录。
+    - enable_queue_outbox_dispatcher：验证自动投递时显式启动后台线程。
 
     返回：
     - TestClient、SessionFactory、LocalDatasetStorage 和 LocalFileQueueBackend。

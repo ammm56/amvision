@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from backend.service.application.datasets.imports.formats.coco import (
     CocoDatasetImportParserMixin,
+)
+from backend.service.application.datasets.imports.formats.detection import (
+    DatasetImportFormatDetectorMixin,
+)
+from backend.service.application.datasets.imports.formats.imagenet import (
+    ImageNetDatasetImportParserMixin,
 )
 from backend.service.application.datasets.imports.formats.yolo.manifest import (
     YoloManifestMixin,
@@ -15,7 +23,9 @@ from backend.service.application.datasets.imports.formats.yolo.manifest import (
 from backend.service.application.datasets.imports.formats.yolo.scanner import (
     YoloScannerMixin,
 )
-from backend.service.application.datasets.imports.support import DatasetImportSupportMixin
+from backend.service.application.datasets.imports.support import (
+    DatasetImportSupportMixin,
+)
 from backend.service.application.errors import InvalidRequestError
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
@@ -24,6 +34,8 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 
 
 class _ImportParserHarness(
+    DatasetImportFormatDetectorMixin,
+    ImageNetDatasetImportParserMixin,
     YoloScannerMixin,
     YoloManifestMixin,
     CocoDatasetImportParserMixin,
@@ -65,6 +77,34 @@ def test_yolo_default_scanner_accepts_roboflow_valid_directory(tmp_path: Path) -
 
     assert tuple(splits) == ("val",)
     assert splits["val"][0][1].name == "sample.jpg"
+
+
+def test_classification_export_manifest_controls_import(tmp_path: Path) -> None:
+    """分类索引不能按检测导入，稀疏划分仍使用导出类别顺序。"""
+    parser = _build_harness(tmp_path)
+    root = tmp_path / "dataset"
+    (root / "annotations").mkdir(parents=True)
+    (root / "annotations/train.json").write_text('{"images":[],"categories":[]}', encoding="utf-8")
+    names = ["z", "a", "images", "unused"]
+    (root / "manifest.json").write_text(
+        json.dumps({"format_id": "imagenet-classification-v1", "category_names": names}),
+        encoding="utf-8",
+    )
+    for split, label in (("train", "a"), ("val", "z"), ("test", "images")):
+        folder = root / split / label
+        folder.mkdir(parents=True)
+        Image.new("RGB", (4, 4)).save(folder / "same.png")
+    with pytest.raises(InvalidRequestError, match="清单不一致"):
+        parser._detect_format(dataset_root=root, requested_format_type="coco", task_type="detection")
+    assert parser._detect_format(dataset_root=root, requested_format_type=None, task_type="classification") == "imagenet"
+    parsed = parser._parse_imagenet_classification(
+        task_type="classification", dataset_root=root, split_strategy=None, requested_class_map={},
+        declared_names=parser._read_export_manifest(root)["category_names"],
+    )
+    assert [category.name for category in parsed.categories] == names
+    assert {row.sample.split: row.sample.annotations[0].category_id for row in parsed.samples} == {
+        "train": 1, "val": 0, "test": 2,
+    }
 
 
 @pytest.mark.parametrize(

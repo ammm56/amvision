@@ -4,6 +4,24 @@ import type { ArchivePreview } from './archive-preview.worker'
 
 const imageExtension = /\.(?:jpe?g|png|bmp)$/i
 const splitNames = ['train', 'val', 'test'] as const
+// 与 backend/contracts/datasets/dataset_formats.py 中的导出格式对应。
+const exportFormats = new Map<string, [string, string]>([
+  ['imagenet-classification-v1', ['imagenet', 'classification']],
+  ['coco-detection-v1', ['coco', 'detection']],
+  ['coco-instance-seg-v1', ['coco', 'segmentation']],
+  ['coco-keypoints-v1', ['coco', 'pose']],
+  ['voc-detection-v1', ['voc', 'detection']],
+  ['voc-instance-seg-v1', ['voc', 'segmentation']],
+  ['yolo-detection-v1', ['yolo', 'detection']],
+  ['yolo-instance-seg-v1', ['yolo', 'segmentation']],
+  ['yolo-pose-v1', ['yolo', 'pose']],
+  ['yolo-obb-v1', ['yolo', 'obb']],
+  ['dota-obb-v1', ['dota', 'obb']],
+])
+
+export function datasetExportFormat(id: string) {
+  return exportFormats.get(id)
+}
 type Split = typeof splitNames[number]
 type ReadText = (path: string) => Promise<string>
 
@@ -91,10 +109,11 @@ function joinPath(base: string, relative: string) {
   return parts.join('/')
 }
 
-async function inspectLabels(result: ArchivePreview, paths: Set<string>, images: string[], read: ReadText, yaml?: string) {
+async function inspectLabels(result: ArchivePreview, paths: Set<string>, images: string[], read: ReadText, yaml?: string, categories: string[] = []) {
   const labels = classes()
   const membership = new Map<string, Split>()
-  let names: Record<string,string> = {}
+  let names: Record<string,string> = Object.fromEntries(categories.entries())
+  if (!yaml) categories.forEach((name, i) => labels.add(name, result.format === 'dota' ? '—' : String(i), 0))
   if (yaml) {
     const config = parseYaml(await read(yaml)) || {}
     names = config.names || {}
@@ -151,31 +170,35 @@ async function inspectLabels(result: ArchivePreview, paths: Set<string>, images:
 }
 
 /** 只读标注和目录。图片与掩膜像素由正式导入 worker 校验。 */
-export async function inspectArchiveLayout(result: ArchivePreview, paths: Set<string>, read: ReadText, task: string) {
+export async function inspectArchiveLayout(result: ArchivePreview, paths: Set<string>, read: ReadText, task: string, categories: string[] = []) {
   const files = Array.from(paths)
   const images = files.filter(path => imageExtension.test(path))
   if (!images.length) return
-  if (files.some(path => /(?:^|\/)Annotations\/[^/]+\.xml$/.test(path))) {
+  if (result.format === 'voc' || (!result.format && files.some(path => /(?:^|\/)Annotations\/[^/]+\.xml$/.test(path)))) {
     result.format = 'voc'
     await inspectVoc(result,paths,read,task)
     return
   }
   const yaml = files.find(path => /(?:^|\/)(?:data|dataset)\.ya?ml$/i.test(path))
   const isDota = files.some(path => /(?:^|\/)labels\/(train|val|test)_original\//.test(path))
-  if (yaml || isDota || files.some(p => /(?:^|\/)labels\/(train|val|test)\//.test(p))) {
-    result.format = isDota && !yaml ? 'dota' : 'yolo'
+  if (result.format === 'yolo' || result.format === 'dota' ||
+      (!result.format && (yaml || isDota || files.some(p => /(?:^|\/)labels\/(train|val|test)\//.test(p))))) {
+    result.format ||= isDota && !yaml ? 'dota' : 'yolo'
     if (result.format === 'dota') result.task = 'obb'
-    await inspectLabels(result,paths,images,read,yaml)
+    await inspectLabels(result,paths,images,read,yaml,categories)
     return
   }
   const labels = classes()
+  categories.forEach(name => labels.add(name, '—', 0))
   const parents = new Set<string>()
   const explicit = images.some(p => splitName(p.split('/').at(-3) || ''))
   for (const path of images) {
     const parts = path.split('/')
     const split = splitName(parts.at(-3) || '')
     const name = parts.at(-2)
-    if (!name || /^(images|labels|masks|JPEGImages|SegmentationClass|SegmentationObject)$/i.test(name) || (explicit && !split)) return
+    if (!name || (explicit && !split)) return
+    if (categories.length && !categories.includes(name)) throw new Error('图片类别与导出清单不一致')
+    if (!categories.length && /^(images|labels|masks|JPEGImages|SegmentationClass|SegmentationObject)$/i.test(name)) return
     parents.add(parts.slice(0,explicit ? -3 : -2).join('/'))
   }
   if (parents.size !== 1) return

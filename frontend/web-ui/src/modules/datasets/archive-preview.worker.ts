@@ -1,4 +1,4 @@
-import { inspectArchiveLayout } from './archive-layout-preview'
+import { datasetExportFormat, inspectArchiveLayout } from './archive-layout-preview'
 import { BlobReader, ZipReader, type FileEntry } from '@zip.js/zip.js'
 
 /** 只读取 ZIP 目录与有界清单。原始图片和点云由正式导入 worker 校验。 */
@@ -59,7 +59,7 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
       result.fileCount++
       if (result.fileCount > 100000) {
         result.limited = true
-        return result
+        break
       }
       if (
         /(^|\/)(samples|instances[^/]*|train|val|test|_annotations\.coco)\.json$/i.test(
@@ -89,12 +89,44 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
       return new Blob(chunks).text()
     }
     try {
+      // 先读导出包根清单。分类、DOTA 和 YOLO OBB 也附带 images/categories 索引。
+      const folders = (paths.values().next().value ?? '').split('/').slice(0, -1)
+      for (const path of paths) {
+        if (!folders.length) break
+        const parts = path.split('/')
+        const mismatch = folders.findIndex((part, index) => part !== parts[index])
+        if (mismatch >= 0) folders.length = mismatch
+      }
+      const manifestPath = [...folders, 'manifest.json'].join('/')
+      const rootManifest = paths.has(manifestPath) ? manifestPath : ''
+      const manifest = rootManifest ? JSON.parse(await readText(rootManifest)) : null
+      const declared = datasetExportFormat(manifest?.format_id)
+      if (!declared && /^(amvision\.|imagenet-|coco-|voc-|dota-|yolo-)/.test(manifest?.format_id))
+        throw new Error('此 ZIP 不是支持的数据集导出包')
+      if (declared) {
+        const [format, declaredTask] = declared
+        result.format = format
+        result.task = declaredTask
+        if ('task_type' in manifest && manifest.task_type !== declaredTask)
+          throw new Error('数据集清单中的任务类型与导出格式不一致')
+        const names = manifest.category_names ?? []
+        if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim()) ||
+            new Set(names).size !== names.length)
+          throw new Error('数据集清单中的类别名称无效或重复')
+      }
+      if (result.limited) return result
+      if (declared && result.format !== 'coco') {
+        result.annotationFiles = manifests.map(entry => entry.filename)
+        await inspectArchiveLayout(result, paths, readText, result.task, manifest.category_names ?? [])
+        return result
+      }
       for (const entry of manifests) {
         const data = JSON.parse(await readText(entry.filename.replaceAll('\\', '/')))
         if (
           data?.format_id === 'amvision.sample-media.v1' &&
           Array.isArray(data.samples)
         ) {
+          if (declared) throw new Error('样本清单与数据集导出格式不一致')
           result.format = 'amvision-media'
           result.task = data.task_type
           result.samples = data.samples.length
@@ -116,6 +148,17 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
           Array.isArray(data?.images) &&
           Array.isArray(data.categories)
         ) {
+          const sourceTask = data.info?.task_type
+          if (sourceTask && result.task && result.task !== sourceTask)
+            throw new Error('标注文件与数据集清单的任务类型不一致')
+          if (sourceTask === 'classification') {
+            result.annotationFiles = manifests.map(item => item.filename)
+            result.format = 'imagenet'
+            result.task = sourceTask
+            await inspectArchiveLayout(result, paths, readText, sourceTask)
+            return result
+          }
+          if (['detection', 'segmentation', 'pose'].includes(sourceTask)) result.task = sourceTask
           result.annotationFiles.push(entry.filename)
           result.format = 'coco'
           result.samples = (result.samples ?? 0) + data.images.length
@@ -165,7 +208,7 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
     await reader.close()
   }
 }
-self.onmessage = async ({ data }: MessageEvent<{file: File; task: string}>) => {
+if (typeof self !== 'undefined' && typeof document === 'undefined') self.onmessage = async ({ data }: MessageEvent<{file: File; task: string}>) => {
   try {
     self.postMessage({ result: await inspect(data.file, data.task) })
   } catch (error) {

@@ -28,6 +28,7 @@ class ImageNetDatasetImportParserMixin:
         dataset_root: Path,
         split_strategy: str | None,
         requested_class_map: dict[str, str],
+        declared_names: list[str] | None = None,
     ) -> ParsedDatasetContent:
         """解析 ImageNet 风格 classification 数据集。"""
 
@@ -38,11 +39,15 @@ class ImageNetDatasetImportParserMixin:
             )
 
         forced_split = self._resolve_requested_split(split_strategy)
-        split_dirs = self._collect_imagenet_split_dirs(dataset_root)
+        split_dirs = self._collect_imagenet_split_dirs(dataset_root, declared=bool(declared_names))
+        has_splits = bool(split_dirs)
         if not split_dirs:
             split_dirs = {forced_split or "train": dataset_root}
 
-        source_class_names: list[str] = []
+        # ZIP 不保留空目录。某个划分缺少某类图片时，仍按清单顺序还原类别。
+        source_class_names = [requested_class_map.get(name, name) for name in declared_names or ()]
+        if len(set(source_class_names)) != len(source_class_names):
+            raise InvalidRequestError("ImageNet 类别映射后名称必须唯一")
         source_classes_by_split: dict[str, set[str]] = {}
         raw_rows: list[dict[str, object]] = []
         image_refs: list[str] = []
@@ -54,6 +59,8 @@ class ImageNetDatasetImportParserMixin:
                 key=lambda item: item.name.lower(),
             ):
                 source_class_name = class_dir.name
+                if declared_names and source_class_name not in declared_names:
+                    raise InvalidRequestError("ImageNet 类别目录与导出清单不一致", details={"class": source_class_name})
                 self._validate_class_directory_name(source_class_name)
                 current_source_classes.add(source_class_name)
                 mapped_class_name = requested_class_map.get(
@@ -100,7 +107,7 @@ class ImageNetDatasetImportParserMixin:
                     )
             source_classes_by_split[str(forced_split or split_name)] = current_source_classes
 
-        if source_classes_by_split:
+        if source_classes_by_split and not declared_names:
             expected_classes = next(iter(source_classes_by_split.values()))
             for split_name, current_classes in source_classes_by_split.items():
                 if current_classes != expected_classes:
@@ -154,7 +161,7 @@ class ImageNetDatasetImportParserMixin:
         split_counts = self._collect_split_counts(parsed_samples)
         effective_split_strategy = self._resolve_effective_split_strategy(
             forced_split,
-            auto_strategy="directory-name" if self._collect_imagenet_split_dirs(dataset_root) else "default-train",
+            auto_strategy="directory-name" if has_splits else "default-train",
         )
         return ParsedDatasetContent(
             format_type="imagenet",
@@ -190,6 +197,8 @@ class ImageNetDatasetImportParserMixin:
     def _collect_imagenet_split_dirs(
         self,
         dataset_root: Path,
+        *,
+        declared: bool = False,
     ) -> dict[DatasetSplitName, Path]:
         """收集 ImageNet 风格数据集的 split 目录。"""
 
@@ -202,7 +211,7 @@ class ImageNetDatasetImportParserMixin:
                 candidate_name,
                 default="train",
             )
-            if self._looks_like_class_directory_root(candidate_dir):
+            if declared or self._looks_like_class_directory_root(candidate_dir):
                 split_dirs[normalized_split] = candidate_dir
         return split_dirs
 

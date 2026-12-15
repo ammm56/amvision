@@ -126,11 +126,11 @@
             <label v-else class="field definition-field"><span>{{ text('name') }} <i>*</i></span><input v-model="name" maxlength="255" required /></label>
             <label class="field definition-field"><span>{{ workflowResource ? label('数据类型', 'Data type') : text('task') }} <i v-if="!workflowResource">*</i></span>
               <input v-if="workflowResource" disabled :value="text(taskType)" />
-              <input v-else-if="existing" disabled :value="taskType + '（' + text(taskType) + '）'" />
+              <input v-else-if="existing || preview?.task" disabled :value="text(taskType)" />
               <SelectField v-else v-model="taskType" :options="modelTaskOptions" />
             </label>
             <div class="field definition-field"><span>{{ label('来源格式', 'Source format') }} <i>*</i></span>
-              <div><SelectField v-model="formatType" :aria-label="label('来源格式', 'Source format')" :options="formatOptions" />
+              <div><SelectField v-model="formatType" :aria-label="label('来源格式', 'Source format')" :options="formatOptions" :disabled="!!preview?.task && !!preview?.format" />
                 <small v-if="preview?.format && formatType === preview.format">{{ label('已从 ZIP 识别。','Detected from ZIP.') }}</small>
               </div>
             </div>
@@ -703,14 +703,14 @@ async function chooseDestination(mode: boolean) {
   if (!mode) {
     name.value = newDefinition.name
     description.value = newDefinition.description
-    taskType.value = newDefinition.task
-    formatType.value = newDefinition.format
+    taskType.value = preview.value?.task || newDefinition.task
+    formatType.value = preview.value?.format || newDefinition.format
     return
   }
   try {
     if (!destinations.value.length) await loadDestinations()
     if (existingMode.value) {
-      const compatible = importDestinations.value.find(item => item.task_type === newDefinition.task)
+      const compatible = importDestinations.value.find(item => item.task_type === (preview.value?.task || newDefinition.task))
       setExisting(compatible?.dataset_id || '')
     }
   } catch (e) {
@@ -792,6 +792,7 @@ function inspectZip(input: File | null) {
     }
     const r = data.result as ArchivePreview
     preview.value = r
+    if (r.task && existing.value && existing.value.task_type !== r.task) setExisting('')
     if (!existingMode.value && !name.value.trim())
       name.value = input.name.replace(/\.zip$/i, '')
     if (
@@ -1065,7 +1066,7 @@ const taskOptions = computed(() =>
 const isWorkflowResource = (type?: string) => isMediaTask(type) && type !== 'anomaly'
 const workflowResource = computed(() => isWorkflowResource(taskType.value))
 const modelTaskOptions = computed(() => taskOptions.value.filter(item => !isWorkflowResource(item.value)))
-const importDestinations = computed(() => destinations.value.filter(item => isWorkflowResource(preview.value?.task)
+const importDestinations = computed(() => destinations.value.filter(item => preview.value?.task
   ? item.task_type === preview.value?.task : !isWorkflowResource(item.task_type)))
 const formatOptions = computed(() => [
   { value: '', label: label('自动识别', 'Auto detect') },
@@ -1359,6 +1360,10 @@ async function next() {
         '请选择有效的 ZIP 文件',
         'Choose a non-empty ZIP file',
       )
+      return
+    }
+    if (step.value === 1 && importMismatch.value) {
+      error.value = label('所选数据集或格式与 ZIP 的任务类型不一致', 'The dataset or format does not match the ZIP task.')
       return
     }
     if (

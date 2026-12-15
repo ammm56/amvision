@@ -450,9 +450,9 @@ def test_delete_completed_dataset_export_removes_export_files_package_and_task(
 def _create_test_client(
     tmp_path: Path,
     *,
-    enable_queue_outbox_dispatcher: bool = True,
+    enable_queue_outbox_dispatcher: bool = False,
 ) -> tuple[TestClient, SessionFactory, LocalDatasetStorage, LocalFileQueueBackend]:
-    """创建绑定临时 SQLite、本地文件存储和队列的测试客户端。"""
+    """默认由测试手动投递，避免后台线程已领取消息但尚未完成入队。"""
 
     context = create_api_test_context(
         tmp_path,
