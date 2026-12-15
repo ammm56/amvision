@@ -56,11 +56,18 @@ export default defineConfig({
               test: /node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/,
               includeDependenciesRecursively: false,
             },
+            // 按库边界保留 ECharts → zrender 的单向依赖。按大小拆分会让颜色缓存先于 LRU 初始化。
+            {
+              name: 'vendor-zrender',
+              test: /node_modules[\\/]zrender[\\/]/,
+              priority: 2,
+              includeDependenciesRecursively: false,
+            },
             {
               name: 'vendor-echarts',
-              test: /node_modules[\\/](?:echarts|zrender)[\\/]/,
+              test: /node_modules[\\/]echarts[\\/]/,
               priority: 2,
-              maxSize: 300 * 1024,
+              includeDependenciesRecursively: false,
             },
             {
               name: 'vendor-vue',
