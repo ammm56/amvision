@@ -55,9 +55,9 @@
         :loading="loading"
         :base-catalog="baseModels"
         :project-models="projectSourceModels"
-        :training-dataset-exports-count="trainingDatasetExports.length"
         :training-selected-model-summary="trainingSelectedModelSummary"
         :selected-training-dataset-export="selectedTrainingDatasetExport"
+        :training-dataset-exports-count="trainingDatasetExports.length"
         :training-device-options="trainingDeviceOptions"
         :output-model-name="outputModelName"
         :output-model-name-taken="outputModelNameTaken"
@@ -270,6 +270,9 @@
     <TrainingDatasetExportPickerDialog
       v-if="trainingDatasetExportPickerOpen"
       :open="trainingDatasetExportPickerOpen"
+      :project-id="selectedProjectId"
+      :task-type="selectedTaskType"
+      :can-export="sessionStore.hasScopes(['datasets:write'])"
       :loading="loading"
       :names-loading="trainingDatasetNamesLoading"
       :names-error="trainingDatasetNamesError"
@@ -285,7 +288,7 @@
       @retry-names="trainingDatasetNamesRetry++"
       @update:search-value="trainingDatasetExportSearch = $event"
       @select-export="selectTrainingDatasetExportBrowse"
-      @apply-export="applyTrainingDatasetExport"
+      @apply-export="useTrainingInput"
     />
   </section>
 </template>
@@ -335,6 +338,7 @@ import { useModelTaskLists } from '../composables/useModelTaskLists'
 import { resolveSupportedTrainingExportFormats, useModelTrainingState } from '../composables/useModelTrainingState'
 import { usePlatformBaseModelSelection } from '../composables/usePlatformBaseModelSelection'
 import { useTrainingDatasetExportSelection } from '../composables/useTrainingDatasetExportSelection'
+import { usableTrainingExport } from '@/modules/datasets/training-export'
 import { savedTrainingText, useTrainingParameters } from '../composables/useTrainingParameters'
 import { hasCudaDevice } from '@/modules/deployments/deployment-device-support'
 import { buildTrainingDeviceOptions } from '../training-parameter-support'
@@ -440,8 +444,14 @@ function startTraining(keepCatalog = false): void {
   trainingWizardOpen.value = true
 }
 function closeTrainingWizard(): void {
+  closeTrainingDatasetExportPicker()
   if (lastTrainingSubmission.value || trainingSubmissionUncertain.value) activeTab.value = 'training'
   trainingWizardOpen.value = false
+  if (transferRoute?.query.datasetExport && router && transferRoute.path === '/models') {
+    trainingCopyMessage.value = ''
+    resetTrainingDatasetExportSelection()
+    void router.replace({ query: { ...transferRoute.query, tab: 'training', datasetExport: undefined } })
+  }
   if (transferRoute?.query.trainingFrom || restoreTrainingParameters) {
     resetTrainingCopy()
     if (router && transferRoute?.path === '/models' && transferRoute.query.trainingFrom) {
@@ -612,7 +622,6 @@ const relevantTrainingVersions = computed(() => {
   if (conversionWizardOpen.value) {
     ids.push(...trainingDatasetExports.value.filter(item => item.format_id === 'coco-detection-v1').map(item => item.dataset_version_id))
   }
-  if (trainingWizardOpen.value) ids.push(...trainingDatasetExports.value.map(item => item.dataset_version_id))
   return [...new Set(ids)].sort().join(',')
 })
 const trainingDatasetNames = computed(() => {
@@ -667,6 +676,13 @@ const {
   resetTrainingDatasetExportSelection,
   ensureTrainingDatasetExportSelectionVisible,
 } = useTrainingDatasetExportSelection(namedTrainingDatasetExports)
+
+function useTrainingInput(item: DatasetExportSummary): void {
+  if (item.project_id !== selectedProjectId.value || item.task_type !== selectedTaskType.value) return
+  if (transferRoute?.query.datasetExport) trainingCopyMessage.value = ''
+  trainingDatasetExports.value = [item, ...trainingDatasetExports.value.filter(row => row.dataset_export_id !== item.dataset_export_id)]
+  applyTrainingDatasetExport(item)
+}
 
 function setErrorMessage(message: string | null): void {
   errorMessage.value = message
@@ -1045,8 +1061,14 @@ onMounted(async () => {
     return
   }
   await pageReady
-  const resource = trainingDatasetExports.value.find(item => item.dataset_export_id === datasetExport && !item.metadata.files_cleaned_at)
+  if (typeof datasetExport !== 'string' || !datasetExport || transferRoute?.query.datasetExport !== datasetExport
+    || !trainingWizardOpen.value) return
+  const resource = trainingDatasetExports.value.find(item => item.dataset_export_id === datasetExport
+    && item.project_id === selectedProjectId.value && item.task_type === selectedTaskType.value && usableTrainingExport(item))
   if (resource) applyTrainingDatasetExport(resource)
+  else if (!errorMessage.value) trainingCopyMessage.value = zh.value
+    ? '指定导出不可用于当前训练，请重新选择数据集。'
+    : 'This export is unavailable for training. Choose another dataset.'
 })
 
 watch([activeTab, trainingWizardOpen, conversionWizardOpen, baseModelPickerOpen], (state, previous) => {
@@ -1176,8 +1198,8 @@ async function loadTrainingCopy(taskId: string, pageReady: Promise<boolean>, dev
     } else {
       messages.push(zh.value ? '原模型规格已不可选，请重新选择模型和初始化方式。' : 'The original model is unavailable. Choose a model and initialization method.')
     }
-    if (dataset && dataset.project_id === projectId && dataset.task_type === taskType && dataset.status === 'completed'
-      && !dataset.metadata.files_cleaned_at && dataset.manifest_object_key && (!manifestKey || dataset.manifest_object_key === manifestKey)) {
+    if (dataset && dataset.project_id === projectId && dataset.task_type === taskType && usableTrainingExport(dataset)
+      && (!manifestKey || dataset.manifest_object_key === manifestKey)) {
       if (!trainingDatasetExports.value.some(item => item.dataset_export_id === exportId)) {
         copiedDatasetExport.value = dataset
         trainingDatasetExports.value = [dataset, ...trainingDatasetExports.value]
@@ -1236,6 +1258,7 @@ watch(() => transferRoute?.query.task, (value) => {
 })
 
 async function applyTaskType(nextValue: ModelTaskType, selection?: { model: PlatformBaseModelDetail; modelVersionId?: string }): Promise<void> {
+  if (!restoreTrainingParameters) trainingCopyMessage.value = ''
   selectedTaskType.value = nextValue
   baseModels.value = []
   projectSourceModels.value = []
@@ -1257,8 +1280,10 @@ function setConversionTarget(value: SelectValue): void {
   conversionTarget.value = (normalizeSelectValue(value) || 'onnx') as ConversionTargetKey
 }
 
-watch([selectedProjectId, submissionPrincipal], async () => {
-  if (trainingCopyLoading.value || restoreTrainingParameters) closeTrainingWizard()
+watch([selectedProjectId, submissionPrincipal], async ([project, principal], [previousProject, previousPrincipal]) => {
+  const leftSource = transferRoute?.query.datasetExport && ((previousProject && previousProject !== project)
+    || (previousPrincipal && previousPrincipal !== principal))
+  if (trainingCopyLoading.value || restoreTrainingParameters || leftSource) closeTrainingWizard()
   if (transferRoute?.query.conversionFrom) closeConversionWizard()
   resetPlatformBaseModelSelection()
   resetConversionSourceSelection()
@@ -1332,7 +1357,7 @@ async function refreshPage(options: { training?: boolean; conversion?: boolean }
     if (training || browse) baseModels.value = models
     projectSourceModels.value = sourceModels
     const copied = copiedDatasetExport.value
-    if (training) trainingDatasetExports.value = copied?.project_id === projectId && copied.task_type === taskType
+    if (training || conversion) trainingDatasetExports.value = copied?.project_id === projectId && copied.task_type === taskType
       && !datasetExports.some(item => item.dataset_export_id === copied.dataset_export_id) ? [copied, ...datasetExports] : datasetExports
     if (parameterCatalog) trainingParameterSchemas.value = parameterCatalog.items
     ensureSelectedModelStillVisible()

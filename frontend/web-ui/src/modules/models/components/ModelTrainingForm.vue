@@ -59,13 +59,12 @@
             <span>{{ datasetFormatLabel(selectedTrainingDatasetExport.format_id) }}</span>
             <span>{{ selectedTrainingDatasetExport.category_names.length }} {{ zh ? '类' : 'classes' }}</span>
           </template>
-          <Button size="sm" variant="secondary" :disabled="loading || trainingDatasetExportsCount === 0" @click="$emit('open-training-dataset-export-picker')">
+          <Button size="sm" variant="secondary" :disabled="loading" @click="$emit('open-training-dataset-export-picker')">
             {{ selectedTrainingDatasetExport ? t('modelOps.actions.changeTrainingDatasetExport') : t('modelOps.actions.chooseTrainingDatasetExport') }}
           </Button>
         </div>
         <p v-if="!selectedTrainingDatasetExport" class="training-wizard__hint">
-          {{ t('modelOps.trainingDatasetExportEmptyDescription') }}
-          <RouterLink v-if="!loading && trainingDatasetExportsCount === 0" to="/datasets?tab=exports" target="_blank">{{ zh ? '打开数据集导出' : 'Open dataset exports' }}</RouterLink>
+          {{ trainingDatasetExportsCount ? t('modelOps.trainingDatasetExportEmptyDescription') : (zh ? '选择已导入或由标注生成的版本，可直接准备训练数据。' : 'Choose an imported or annotated version to prepare training data.') }}
         </p>
         <div v-else class="training-stage-panel">
           <section class="training-stage-section training-splits">
@@ -474,9 +473,9 @@ const props = defineProps<{
   loading: boolean
   baseCatalog?: PlatformBaseModelSummary[]
   projectModels?: PlatformBaseModelSummary[]
-  trainingDatasetExportsCount: number
   trainingSelectedModelSummary: PlatformBaseModelSummary | null
   selectedTrainingDatasetExport: DatasetExportSummary | null
+  trainingDatasetExportsCount: number
   trainingDeviceOptions: TrainingParameterFieldOption[]
   outputModelName: string
   outputModelNameTaken?: boolean
@@ -739,7 +738,7 @@ function submitStep(): void {
     return
   }
   if (step.value === 2 && !props.selectedTrainingDatasetExport) {
-    stepError.value = locale.value.startsWith('zh') ? '请选择用于训练的数据集导出。' : 'Choose a dataset export for training.'
+    stepError.value = locale.value.startsWith('zh') ? '请选择训练数据集。' : 'Choose a training dataset.'
     return
   }
   if (step.value === 2 && props.selectionError) {

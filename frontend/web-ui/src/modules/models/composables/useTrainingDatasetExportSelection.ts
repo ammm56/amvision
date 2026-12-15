@@ -13,13 +13,9 @@ export function useTrainingDatasetExportSelection(trainingDatasetExports: Ref<Da
   )
 
   function openTrainingDatasetExportPicker(): void {
-    if (trainingDatasetExports.value.length === 0) {
-      return
-    }
     trainingDatasetExportPickerOpen.value = true
     trainingDatasetExportSearch.value = ''
-    trainingDatasetExportBrowseId.value =
-      trainingDatasetExportId.value || trainingDatasetExports.value[0]?.dataset_export_id || ''
+    trainingDatasetExportBrowseId.value = trainingDatasetExportId.value
   }
 
   function closeTrainingDatasetExportPicker(): void {

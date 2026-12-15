@@ -484,6 +484,7 @@ import {
   type DatasetFile,
 } from '../services/dataset-workspace.service'
 import { datasetDate, datasetError, useDatasetText, datasetFormatLabel } from '../dataset-workspace'
+import { usableTrainingExport } from '../training-export'
 import DatasetExportFiles from '../components/DatasetExportFiles.vue'
 import DatasetCounts from '../components/DatasetCounts.vue'
 import { useDatasetCounts } from '../dataset-counts'
@@ -600,14 +601,14 @@ const trainingSupported = computed(() => {
   const formats = catalog?.[detail.value?.task_type || '']
   return (
     !!exportDetail.value &&
-    canWrite.value &&
-    session.hasScopes(['models:read', 'tasks:read', 'tasks:write']) &&
+    usableTrainingExport(exportDetail.value) &&
+    session.hasScopes(['datasets:read', 'models:read', 'tasks:read', 'tasks:write']) &&
     !!formats &&
     Object.values(formats).some((ids) => ids.includes(format.value))
   )
 })
 function startTraining() {
-  if (exportDetail.value && !cleaned.value)
+  if (trainingSupported.value && exportDetail.value && !cleaned.value)
     void router.push({
       path: '/models',
       query: {

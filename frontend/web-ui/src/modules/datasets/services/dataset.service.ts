@@ -241,7 +241,7 @@ export async function listProjectDatasetExports(
   taskType?: string,
   status?: string,
 ): Promise<DatasetExportSummary[]> {
-  return apiRequest<DatasetExportSummary[]>('/datasets/exports', {
+  const recent = await apiRequest<DatasetExportSummary[]>('/datasets/exports', {
     query: {
       project_id: projectId,
       task_type: taskType || undefined,
@@ -249,6 +249,22 @@ export async function listProjectDatasetExports(
       limit: 200,
     },
   })
+  if (recent.length < 200) return recent
+  // 旧接口按任务过滤但最多返回一页。达到上限时从分页目录补齐早期导出。
+  const exports = new Map(recent.map(row => [row.dataset_export_id, row]))
+  let offset = 0
+  while (true) {
+    const page = await apiRequest<{ items: DatasetExportSummary[]; total: number }>('/datasets/catalog/records/exports', {
+      query: { project_id: projectId, status: status || undefined, limit: 100, offset },
+    })
+    for (const item of page.items) {
+      if (item.project_id === projectId && (!taskType || item.task_type === taskType) && (!status || item.status === status))
+        exports.set(item.dataset_export_id, item)
+    }
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) break
+  }
+  return [...exports.values()]
 }
 
 export async function getDatasetExportDetail(datasetExportId: string, signal?: AbortSignal): Promise<DatasetExportDetail> {

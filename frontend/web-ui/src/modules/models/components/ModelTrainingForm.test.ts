@@ -19,7 +19,7 @@ function mountWizard() {
   return shallowMount(ModelTrainingForm, {
     global: { stubs: { TrainingPreflightResults: false, WizardFooter: false } },
     props: {
-      selectedTaskType: 'detection', loading: false, trainingDatasetExportsCount: 1,
+      selectedTaskType: 'detection', loading: false, trainingDatasetExportsCount: 0,
       trainingSelectedModelSummary: null, selectedTrainingDatasetExport: null,
       trainingDeviceOptions: [], outputModelName: '', maxEpochs: 100, batchMode: 'auto',
       batchSize: 4, batchTargetMemoryFraction: 0.6, batchRecoverOnOom: true,
@@ -125,8 +125,12 @@ describe('training wizard', () => {
     await wrapper.setProps({ outputModelName: 'test', trainingSelectedModelSummary: { model_name: 'yolo', model_id: 'm', model_type: 'yolo', model_scale: 's' } as never })
     await wrapper.find('form').trigger('submit')
     expect(wrapper.text()).toContain('modelOps.trainingDatasetExportEmptyTitle')
+    const open = wrapper.get('.training-selection-strip button-stub')
+    expect(open.attributes('disabled')).not.toBe('true')
+    await open.trigger('click')
+    expect(wrapper.emitted('open-training-dataset-export-picker')).toHaveLength(1)
     await wrapper.find('form').trigger('submit')
-    expect(wrapper.text()).toContain('请选择用于训练的数据集导出')
+    expect(wrapper.text()).toContain('请选择训练数据集')
     await wrapper.setProps({ selectedTrainingDatasetExport: { dataset_export_id: 'e1', category_names: [], task_type: 'detection', format_id: 'yolo' } as never })
     await wrapper.find('form').trigger('submit')
     expect(wrapper.text()).toContain('初始化方式')

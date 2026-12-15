@@ -162,7 +162,7 @@ describe('ModelOperationsPage copied training draft', () => {
   }
   const dataset = {
     project_id: 'project-1', task_type: 'classification', status: 'completed', metadata: {}, dataset_export_id: 'old-export',
-    manifest_object_key: 'datasets/old-export/manifest.json', format_id: 'imagenet',
+    manifest_object_key: 'datasets/old-export/manifest.json', format_id: 'imagenet', sample_count: 15, split_names: ['train'],
   } as DatasetExportSummary
 
   async function openCopy() {
@@ -320,6 +320,23 @@ describe('ModelOperationsPage conversion flow', () => {
     expect(panel.find('h2').exists()).toBe(false)
     expect(panel.findAll('button').some(button => button.text() === '创建评估')).toBe(false)
     expect(wrapper.find('.model-ops-navigation__actions').text()).toContain('创建评估')
+  })
+
+  it.each(['train', 'test'])('checks the export shortcut and clears it after cancellation (%s)', async split => {
+    const app = setupPage()
+    const row = { project_id: 'project-1', dataset_export_id: 'from-record', status: 'completed',
+      task_type: 'classification', format_id: 'imagenet-classification-v1', manifest_object_key: 'input/manifest.json',
+      category_names: ['ok', 'ng'], metadata: {}, sample_count: 2, split_names: [split] } as DatasetExportSummary
+    vi.mocked(listProjectDatasetExports).mockResolvedValue([row])
+    await app.router.push('/models?task=classification&datasetExport=from-record')
+    const { wrapper, router } = app.mountPage()
+    await settlePage()
+    const form = wrapper.getComponent(ModelTrainingForm)
+    expect(form.props('selectedTrainingDatasetExport')).toEqual(split === 'train' ? row : null)
+    form.vm.$emit('cancel')
+    await settlePage()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'training', task: 'classification' })
+    expect(wrapper.findComponent(ModelTrainingForm).exists()).toBe(false)
   })
 
   it('keeps training inputs available when task history fails to load', async () => {
