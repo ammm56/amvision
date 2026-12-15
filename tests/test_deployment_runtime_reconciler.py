@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
@@ -10,7 +10,10 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event
 
-from backend.service.application.errors import InvalidRequestError, OperationTimeoutError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationTimeoutError,
+)
 from backend.service.application.runtime.deployment import (
     deployment_runtime_state_service as runtime_state_service_module,
 )
@@ -25,12 +28,12 @@ from backend.service.application.runtime.deployment.deployment_runtime_reconcile
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
-from backend.service.domain.deployments.deployment_runtime_state import (
-    DeploymentRuntimeState,
-)
 from backend.service.domain.deployments.deployment_runtime_configuration import (
     DeploymentRuntimeConfiguration,
     serialize_deployment_runtime_configuration,
+)
+from backend.service.domain.deployments.deployment_runtime_state import (
+    DeploymentRuntimeState,
 )
 from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentInstanceRecord,
@@ -440,7 +443,7 @@ def test_restart_backoff_is_bounded_for_extremely_large_failure_count() -> None:
         runtime_mode="sync",
     )
 
-    delay = reconciler._build_restart_delay(  # noqa: SLF001 - 定向验证内部数值边界
+    delay = reconciler._build_restart_delay(
         state,
         10**100,
     )
@@ -603,6 +606,48 @@ def test_runtime_observation_retries_after_same_generation_lease_update(
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
+def test_stop_before_warmup_does_not_start_obsolete_generation(tmp_path, monkeypatch, mode):
+    """模拟状态探测完成后收到停止命令，旧代回写必须阻止预热。"""
+    factory, _, _ = create_test_runtime(tmp_path, database_name="before-warmup.db")
+    deployment_id = "before-warmup"
+    try:
+        _insert_deployment_record(factory, deployment_id)
+        service = DeploymentRuntimeStateService(session_factory=factory)
+        service.set_desired_state(
+            deployment_instance_id=deployment_id, runtime_mode=mode, desired_state="running",
+        )
+        supervisor = _Supervisor(mode)
+        record = service.record_observed_state
+
+        def stop_before_record(**kwargs):
+            """在协调器准备写入 starting 时切换到停止状态。"""
+            service.set_desired_state(
+                deployment_instance_id=deployment_id, runtime_mode=mode, desired_state="stopped",
+            )
+            return record(**kwargs)
+
+        monkeypatch.setattr(service, "record_observed_state", stop_before_record)
+        config = SimpleNamespace(deployment_instance_id=deployment_id)
+        reconciler = DeploymentRuntimeReconciler(
+            state_service=service, lookup_service=_LookupService(),
+            bindings_by_task_type={"detection": DeploymentRuntimeBinding(
+                deployment_service=_DeploymentService(config),
+                sync_supervisor=supervisor, async_supervisor=supervisor,
+                async_gateway_registry=_Registry(),
+            )},
+            settings=BackendServiceDeploymentRuntimeReconcilerConfig(),
+        )
+        reconciler.reconcile_once()
+        assert supervisor.start_count == 0
+        assert reconciler.readiness_snapshot()["reconcile_failure_count"] == 0
+        assert service.get_runtime_state(
+            deployment_instance_id=deployment_id, runtime_mode=mode,
+        ).desired_state == "stopped"
+    finally:
+        factory.engine.dispose()
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
 def test_stop_during_warmup_retains_fence_and_does_not_publish_late_result(mode):
     """在途预热超过原停止门禁时保留线程，迟到成功不能开放就绪或 dispatcher。"""
 
@@ -671,7 +716,7 @@ def test_stop_during_warmup_retains_fence_and_does_not_publish_late_result(mode)
 def _insert_deployment_record(session_factory, deployment_instance_id: str) -> None:
     """写入 runtime state 外键所需的最小 DeploymentInstance。"""
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     session = session_factory.create_session()
     try:
         session.add(

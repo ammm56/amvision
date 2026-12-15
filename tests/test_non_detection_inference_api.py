@@ -7,10 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from backend.service.application.models.registry.yolo11_model_service import (
-    SqlAlchemyYolo11ModelService,
-    Yolo11TrainingOutputRegistration,
-)
 from backend.service.application.models.inference.classification_inference_task_service import (
     SqlAlchemyClassificationInferenceTaskService,
 )
@@ -23,6 +19,10 @@ from backend.service.application.models.inference.pose_inference_task_service im
 from backend.service.application.models.inference.segmentation_inference_task_service import (
     SqlAlchemySegmentationInferenceTaskService,
 )
+from backend.service.application.models.registry.yolo11_model_service import (
+    SqlAlchemyYolo11ModelService,
+    Yolo11TrainingOutputRegistration,
+)
 from backend.service.application.models.registry.yolo26_model_service import (
     SqlAlchemyYolo26ModelService,
     Yolo26TrainingOutputRegistration,
@@ -33,10 +33,14 @@ from backend.service.application.models.registry.yolov8_model_service import (
 )
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 from tests.api_test_support import build_test_headers, create_api_test_context
-from tests.yolox_test_support import FakeDeploymentProcessSupervisor
-
+from tests.yolox_test_support import (
+    FakeDeploymentProcessSupervisor,
+    bind_fake_deployment_behavior,
+)
 
 _PROJECT_INPUT_URI = "projects/project-1/inputs/inference/non-detection-input.jpg"
 
@@ -412,18 +416,16 @@ def _attach_fake_deployment_supervisors(
     """把指定 task type 的 sync/async supervisor 替换为 fake 实现。"""
 
     service_event_bus = getattr(client.app.state, "service_event_bus", None)
-    setattr(
-        client.app.state,
-        f"{task_type}_sync_deployment_process_supervisor",
+    bind_fake_deployment_behavior(
+        getattr(client.app.state, f"{task_type}_sync_deployment_process_supervisor"),
         FakeDeploymentProcessSupervisor(
             runtime_mode="sync",
             dataset_storage_root_dir=str(dataset_storage.root_dir),
             service_event_bus=service_event_bus,
         ),
     )
-    setattr(
-        client.app.state,
-        f"{task_type}_async_deployment_process_supervisor",
+    bind_fake_deployment_behavior(
+        getattr(client.app.state, f"{task_type}_async_deployment_process_supervisor"),
         FakeDeploymentProcessSupervisor(
             runtime_mode="async",
             dataset_storage_root_dir=str(dataset_storage.root_dir),

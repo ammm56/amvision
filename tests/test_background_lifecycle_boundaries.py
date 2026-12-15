@@ -1,10 +1,15 @@
 """后台线程停止确认与恢复准入的跨平台回归。"""
 
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
-from backend.service.application.errors import InvalidRequestError, OperationTimeoutError
+from backend.bootstrap.core import RuntimeLifecycle
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationTimeoutError,
+)
 from backend.service.application.runtime.deployment.deployment_runtime_reconciler import (
     DeploymentRuntimeReconciler,
 )
@@ -13,7 +18,6 @@ from backend.service.application.tasks.queue_outbox import (
     QueueOutboxDispatcherSettings,
 )
 from backend.service.settings import BackendServiceDeploymentRuntimeReconcilerConfig
-from backend.bootstrap.core import RuntimeLifecycle
 
 
 @pytest.fixture(params=["outbox", "reconciler"])
@@ -21,7 +25,7 @@ def component(request):
     """使用真实线程和事件隔离数据库、设备及文件队列。"""
     if request.param == "outbox":
         instance = QueueOutboxDispatcher(
-            session_factory=None, queue_backend=None,
+            session_factory=SimpleNamespace(outbox_wakeup=Event()), queue_backend=None,
             settings=QueueOutboxDispatcherSettings(shutdown_timeout_seconds=0.1),
         )
         method = "dispatch_once"
@@ -108,12 +112,10 @@ def test_runtime_lifecycle_failed_stop_retains_restart_fence():
         assert begin
     with lifecycle.starting() as begin:
         assert not begin
-    with pytest.raises(OperationTimeoutError):
-        with lifecycle.stopping():
-            raise OperationTimeoutError()
-    with pytest.raises(RuntimeError, match="停止"):
-        with lifecycle.starting():
-            pytest.fail("不能再次启动")
+    with pytest.raises(OperationTimeoutError), lifecycle.stopping():
+        raise OperationTimeoutError()
+    with pytest.raises(RuntimeError, match="停止"), lifecycle.starting():
+        pytest.fail("不能再次启动")
     with lifecycle.stopping(final=False) as drain:
         assert drain
     with lifecycle.stopping() as stop:
@@ -143,7 +145,9 @@ def test_reconciler_does_not_recover_after_stopped_dependency_probe():
 
 def test_deployment_monitor_timeout_preserves_dependencies_and_restart_fence(tmp_path, monkeypatch):
     """监控线程可能仍在恢复模型，停止超时不能释放设备或重新启动。"""
-    from backend.service.application.runtime.deployment.deployment_process_supervisor import DeploymentProcessSupervisor
+    from backend.service.application.runtime.deployment.deployment_process_supervisor import (
+        DeploymentProcessSupervisor,
+    )
     from backend.service.settings import BackendServiceDeploymentProcessSupervisorConfig
 
     instance = DeploymentProcessSupervisor(
@@ -186,14 +190,18 @@ def test_deployment_monitor_timeout_preserves_dependencies_and_restart_fence(tmp
 @pytest.mark.parametrize("kind", ["mailbox", "status"])
 def test_daemon_adapter_stop_timeout_retains_owner(tmp_path, monkeypatch, kind):
     """真实 dispatcher 未退出时，adapter 不得释放 mmap owner 或允许再次启动。"""
-    from backend.service.infrastructure.ipc.inference_mailbox import InferenceLocalMmapServer
-    from backend.service.infrastructure.ipc.service_status_channel import InferenceStatusPublisher
+    from backend.service.infrastructure.ipc.inference_mailbox import (
+        InferenceLocalMmapServer,
+    )
+    from backend.service.infrastructure.ipc.service_status_channel import (
+        InferenceStatusPublisher,
+    )
 
     if kind == "mailbox":
         instance = InferenceLocalMmapServer(buffers_root=tmp_path, service_id="test", request_handler=lambda _: {})
         method, resource = "_run_loop", "_server"
     else:
-        instance = InferenceStatusPublisher(str(tmp_path), lambda: {})
+        instance = InferenceStatusPublisher(str(tmp_path), dict)
         method, resource = "_run", "_publisher"
     entered, release = Event(), Event()
 

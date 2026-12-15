@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Event, Lock, Thread, current_thread
-from typing import Callable, Protocol
+from typing import Protocol
 from uuid import uuid4
-import logging
-
-from backend.service.application.errors import InvalidRequestError, OperationTimeoutError
 
 from backend.service.application.deployments.deployment_instance_service import (
     SqlAlchemyDeploymentInstanceService,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationTimeoutError,
 )
 from backend.service.application.runtime.deployment.deployment_process_supervisor import (
     DeploymentProcessSupervisor,
@@ -31,7 +34,6 @@ from backend.service.domain.deployments.deployment_runtime_state import (
     DeploymentRuntimeState,
 )
 from backend.service.settings import BackendServiceDeploymentRuntimeReconcilerConfig
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -330,7 +332,7 @@ class DeploymentRuntimeReconciler:
         while not self._stop_event.is_set():
             try:
                 self.reconcile_once()
-            except Exception:  # noqa: BLE001 - 后续轮次应继续尝试恢复
+            except Exception:
                 LOGGER.exception("deployment runtime 协调循环发生异常，将继续重试")
             self._stop_event.wait(self.settings.reconcile_interval_seconds)
 
@@ -389,7 +391,7 @@ class DeploymentRuntimeReconciler:
                 JSON_SAFE_INTEGER_MAX,
                 observed_restart_count + 1,
             )
-            self.state_service.record_observed_state(
+            observed = self.state_service.record_observed_state(
                 deployment_instance_id=state.deployment_instance_id,
                 runtime_mode=state.runtime_mode,
                 generation=state.generation,
@@ -397,6 +399,11 @@ class DeploymentRuntimeReconciler:
                 process_id=None,
                 restart_count=recovery_restart_count,
             )
+            # 回写遇到并发停止或重启时会返回新一代状态，不能再启动旧配置。
+            if self._stop_event.is_set():
+                return False
+            if observed.generation != state.generation or observed.desired_state != "running":
+                return observed.desired_state == "stopped"
             status = supervisor.start_deployment(process_config)
             self._replace_supervisor_restart_counter(
                 key=counter_key,
@@ -512,7 +519,7 @@ class DeploymentRuntimeReconciler:
             restart_count=current.restart_count,
             last_error_code="deployment_reconcile_failed",
             last_error_message=str(error),
-            next_restart_at=(datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat(),
+            next_restart_at=(datetime.now(UTC) + timedelta(seconds=delay)).isoformat(),
             consecutive_failure_count=failure_count,
         )
 
@@ -531,7 +538,7 @@ class DeploymentRuntimeReconciler:
             base = min(maximum, base * 2.0)
             remaining_doublings -= 1
         digest = sha256(
-            f"{state.deployment_instance_id}:{state.runtime_mode}".encode("utf-8")
+            f"{state.deployment_instance_id}:{state.runtime_mode}".encode()
         ).digest()
         unit = int.from_bytes(digest[:8], "big") / float(2**64 - 1)
         jitter = (unit * 2.0 - 1.0) * self.settings.restart_backoff_jitter_ratio
@@ -549,8 +556,8 @@ def _is_future_timestamp(value: str | None) -> bool:
     except ValueError:
         return False
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed > datetime.now(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed > datetime.now(UTC)
 
 
 def _read_supervisor_restart_counter(process_status: object) -> tuple[int, int]:
