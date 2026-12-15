@@ -52,7 +52,7 @@ const statusLabel = computed(() => {
 .task-state-icon .task-state-icon__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; color: inherit; }
 .task-state-icon--success .task-state-icon__symbol { fill: var(--am-brand-primary); color: #fff; }
 .task-state-icon--danger .task-state-icon__symbol { fill: #dc2626; color: #fff; }
-.task-state-icon__symbol--loading { animation: task-state-spin 1s linear infinite; }
+.task-state-icon__symbol--loading { color: var(--am-info-icon); animation: task-state-spin 1s linear infinite; }
 @keyframes task-state-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .task-state-icon__symbol--loading { animation: none; } }
 </style>

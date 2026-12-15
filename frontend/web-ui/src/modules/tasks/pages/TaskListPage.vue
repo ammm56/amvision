@@ -43,6 +43,7 @@
                 <TaskProgress
                   compact
                   :percent="getTaskProgressPercent(task)"
+                  :failed="isFailedTaskState(task.state || task.status)"
                   :aria-label="t('tasks.columns.progress')"
                 />
               </td>
@@ -92,6 +93,7 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import PageHeader from '@/shared/ui/layout/PageHeader.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { formatTaskKind } from '../task-kind'
+import { isFailedTaskState } from '../task-state'
 
 const taskStore = useTaskStore()
 const projectStore = useProjectStore()

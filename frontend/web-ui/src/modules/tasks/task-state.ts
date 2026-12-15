@@ -1,5 +1,10 @@
 export type CanonicalTaskState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled' | 'unknown'
 
+export function isFailedTaskState(value: string | null | undefined): boolean {
+  const state = normalizeTaskState(value)
+  return state === 'failed' || state === 'timed_out'
+}
+
 export function normalizeTaskState(value: string | null | undefined): CanonicalTaskState {
   const state = String(value ?? '').trim().toLowerCase()
   if (!state) return 'unknown'

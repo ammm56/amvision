@@ -84,10 +84,10 @@ colors:
         surface: "#fff0f1"
         border: "#efb2b7"
       info:
-        text: "#245f9e"
-        icon: "#2f73bd"
-        surface: "#e8f2fd"
-        border: "#abc9ea"
+        text: "#087a56"
+        icon: "#10845f"
+        surface: "#e8f7f0"
+        border: "#a4d8c2"
       neutral:
         text: "#475467"
         icon: "#667085"
@@ -110,10 +110,10 @@ colors:
         surface: "#3a2023"
         border: "#804148"
       info:
-        text: "#8dbbed"
-        icon: "#76a9e5"
-        surface: "#203248"
-        border: "#3d6087"
+        text: "#83e3bf"
+        icon: "#55dab1"
+        surface: "#1e352e"
+        border: "#335d50"
       neutral:
         text: "#bdc6c1"
         icon: "#a7b0ab"
@@ -122,12 +122,12 @@ colors:
 
   progress:
     light:
-      fill: "#087a56"
+      fill: "#00d992"
       text: "#087a56"
       track: "#e7eeeb"
     dark:
       fill: "#00d992"
-      text: "#62d5a9"
+      text: "#00d992"
       track: "#27312d"
 
   graph:
@@ -504,7 +504,7 @@ Semantic color 不是一个独立外观，也不是 Workflow 专用颜色，而�
 
 ### Progress color 是什么
 
-Progress color 表示可量化任务的完成比例，不等同于 Semantic info。Light 使用较深的 action green，Dark 使用品牌绿色；轨道使用低对比度中性绿色。训练、转换、导入、导出和部署进度统一引用 `colors.progress`，不得复用蓝色 info token。任务的 running Badge 仍使用 Semantic info，以保持“当前阶段”和“完成比例”两种信息边界清楚。
+训练、评估、转换、导入、导出和部署进度统一引用 `colors.progress`。进度条使用品牌绿色填充，轨道使用低对比度中性绿色。浅色主题的百分比用深绿色，深色主题用品牌绿色。运行中的状态标签和图标使用 `semantic.info` 的薄荷绿色，已完成使用 `semantic.success`，失败和超时使用 `semantic.danger`。
 
 ### Graph color 是什么
 
@@ -777,7 +777,7 @@ Mobile 是受支持的查看和轻量操作形态，不要求在窄屏完整复�
 - **Toast**：用于短时确认，不承载需要持续阅读或必须处理的信息。
 - **Inline message**：用于表单错误、任务失败原因和与当前内容强相关的提示。
 - **Badge**：用于任务状态、部署状态、运行时状态和版本标签。
-- **Progress**：训练、转换、部署和文件导入应显示可追踪进度；统一使用 Progress token，不使用 Semantic info 蓝色。无法提供百分比时使用明确的阶段文本。
+- **Progress** 使用统一进度色。摘要卡片的边框和内边距只作用于卡片本身。无法提供百分比时使用明确的阶段文本。
 - **Connection state**：只在连接状态影响当前操作时显示，不设置无实际操作价值的固定底栏。
 
 任务状态 Badge 默认只显示状态文字，不显示装饰圆点。圆点只保留给后端在线、设备连接、健康检查等需要表达持续信号的状态，且必须同时提供文字说明。

@@ -1304,7 +1304,7 @@ textarea:focus-visible {
 .resource-table td,
 .resource-table td strong,
 .resource-table td span,
-.summary-grid strong,
+.summary-grid > div > strong,
 .detail-side dd {
   overflow-wrap: anywhere;
 }
@@ -1416,7 +1416,7 @@ textarea:focus-visible {
   gap: 12px;
 }
 
-.summary-grid div {
+.summary-grid > div {
   padding: 12px;
   border: 1px solid var(--am-border);
   border-radius: 8px;

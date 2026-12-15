@@ -46,6 +46,7 @@
             <TaskProgress
               compact
               :percent="getTaskProgressPercent(taskStore.selectedTask)"
+              :failed="isFailedTaskState(taskStore.selectedTask.state || taskStore.selectedTask.status)"
               :aria-label="t('tasks.columns.progress')"
             />
           </div>
@@ -103,6 +104,7 @@ import LoadingPanel from '@/shared/ui/feedback/LoadingPanel.vue'
 import PageHeader from '@/shared/ui/layout/PageHeader.vue'
 import type { TaskEvent } from '@/shared/contracts'
 import { formatTaskKind } from '../task-kind'
+import { isFailedTaskState } from '../task-state'
 
 type JsonRecord = Record<string, unknown>
 
@@ -270,6 +272,11 @@ onBeforeUnmount(() => {
 
 .task-detail-layout--with-error {
   grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+}
+
+.summary-grid .task-progress {
+  width: 100%;
+  min-height: 22px;
 }
 
 .task-detail-loading {

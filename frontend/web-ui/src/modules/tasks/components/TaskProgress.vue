@@ -75,6 +75,7 @@ const percentText = computed(() => props.valueText || (normalizedPercent.value =
 }
 
 .task-progress__track {
+  min-width: 0;
   height: 7px;
   overflow: hidden;
   border-radius: var(--am-radius-pill);
@@ -88,8 +89,9 @@ const percentText = computed(() => props.valueText || (normalizedPercent.value =
   background: var(--am-progress-fill);
   transition: width 160ms ease;
 }
-.task-progress--failed .task-progress__track span {
-  background: var(--am-danger-icon);
+.task-progress--failed {
+  --am-progress-fill: var(--am-danger-icon);
+  --am-progress-text: var(--am-danger-text);
 }
 .task-progress__track.is-indeterminate span {
   width: 28% !important;
@@ -101,13 +103,14 @@ const percentText = computed(() => props.valueText || (normalizedPercent.value =
 }
 
 .task-progress--compact {
-  grid-template-columns: minmax(72px, 1fr) 38px;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
   gap: var(--am-space-sm);
   width: min(160px, 100%);
 }
 
 .task-progress__compact-value {
+  min-width: 38px;
   font-size: 12px;
   text-align: right;
 }

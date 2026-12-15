@@ -1,14 +1,14 @@
 <template>
   <section class="page-stack conversion-detail model-workspace">
+    <ButtonLink class="conversion-terminal-back" variant="ghost" size="sm" :to="modelTaskListLocation('conversion', taskType || undefined, route.query)">
+      <ArrowLeft :size="16" />{{ label('返回转换与导入', 'Back to conversion and import') }}
+    </ButtonLink>
     <PageHeader :title="detailTitle">
       <template #heading>
-        <ButtonLink class="conversion-terminal-back" variant="ghost" size="sm" :to="modelTaskListLocation('conversion', taskType || undefined, route.query)">
-          <ArrowLeft :size="16" />{{ label('返回转换与导入', 'Back to conversion and import') }}
-        </ButtonLink>
         <div class="conversion-terminal-title">
-          <h1>{{ detailTitle }}</h1>
+          <h1 :title="detailTitle">{{ detailTitle }}</h1>
           <StatusBadge v-if="failureDetails" tone="danger">{{ label('校验失败', 'Validation failed') }}</StatusBadge>
-          <StatusBadge v-else-if="task?.state === 'running'" tone="success" class="conversion-running-badge"><LoaderCircle :size="14" />{{ label('运行中', 'Running') }}</StatusBadge>
+          <StatusBadge v-else-if="task?.state === 'running'" tone="info" class="conversion-running-badge"><LoaderCircle :size="14" aria-hidden="true" />{{ label('运行中', 'Running') }}</StatusBadge>
           <TaskStateBadge v-else-if="task" :state="task.state" />
         </div>
       </template>
@@ -735,10 +735,11 @@ async function deleteCurrentTask(): Promise<void> {
 .conversion-detail :deep(.page-actions > .ui-button--icon-only) { order:15; width:40px; }
 .conversion-cancel { color:var(--am-danger-text); border-color:var(--am-danger-border,var(--am-danger-text)); }
 .conversion-cancel:hover { color:var(--am-danger-text); background:var(--am-danger-surface); }
-.conversion-running-badge { gap:5px; }
+.conversion-running-badge :deep(.status-badge__label) { display:inline-flex; align-items:center; gap:5px; }
 .conversion-running-badge svg { animation:conversion-spinner 1.1s linear infinite; }
-.conversion-terminal-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; min-width:0; }
-.conversion-terminal-title h1 { overflow-wrap:anywhere; }
+.conversion-terminal-title { display:flex; align-items:center; gap:12px; min-width:0; }
+.conversion-terminal-title h1 { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.conversion-terminal-title > .status-badge { flex:none; }
 .conversion-terminal-summary {
   display:grid;
   grid-template-columns:minmax(0,1.7fr);
