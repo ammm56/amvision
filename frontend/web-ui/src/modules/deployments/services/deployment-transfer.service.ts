@@ -1,5 +1,6 @@
 import { translate } from '@/platform/i18n'
 import { apiRequest } from '@/shared/api/http-client'
+import { verifyPackageDownload } from '@/shared/api/verify-package-download'
 
 export interface TransferOptions {
   display_name?: string
@@ -28,6 +29,7 @@ export interface DeploymentTransfer {
   mapping?: Record<string, string>
   progress_bytes?: number
   total_bytes?: number
+  archive_sha256?: string
   summary?: {
     model: { model_name: string; task_type: string; model_type: string }
     deployment: { display_name: string; runtime_backend: string; device_name: string }
@@ -77,6 +79,7 @@ export const cancelTransfer = (project: string, id: string) => apiRequest<Deploy
 export const dismissTransfer = (project: string, id: string) => apiRequest<void>(`${base(project)}/${encodeURIComponent(id)}/dismiss`, { method: 'POST' })
 export async function downloadTransfer(project: string, item: DeploymentTransfer) {
   const blob = await apiRequest<Blob>(`${base(project)}/exports/${encodeURIComponent(item.operation_id)}/download`, { responseType: 'blob' })
+  await verifyPackageDownload(blob, item)
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

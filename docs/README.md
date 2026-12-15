@@ -26,4 +26,6 @@ amvar 优先支持本地部署，当前主要用于工业视觉。开发应用�
 
 ## 版本与验证范围
 
+导入[工作流示例](examples/workflows/README.md)前，请核对目标环境的节点和输入资源。示例索引位于仓库的 `docs/examples/workflows/README.md`。本机大图传递使用 [LocalBufferBroker](architecture/platform/local-buffer-broker.md)，运行时的缓冲区引用不能随应用包迁移。
+
 接口字段以运行版本的 `/openapi.json` 为准，节点和端口以该环境的 Node Catalog 为准。示例只描述对应的输入、模型与设备。带日期的实测数据仅代表该次环境，设计稿和历史测试记录不能证明当前发行包已通过现场验收。

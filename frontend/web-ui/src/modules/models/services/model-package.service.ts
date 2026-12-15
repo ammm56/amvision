@@ -1,4 +1,5 @@
 import { apiRequest } from '@/shared/api/http-client'
+import { verifyPackageDownload } from '@/shared/api/verify-package-download'
 
 export interface ModelPackageExportOptions {
   model_version_id: string
@@ -91,12 +92,13 @@ export async function downloadModelPackage(project: string, item: ModelPackageRe
   const blob = await apiRequest<Blob>(resource(project, `/exports/${encodeURIComponent(item.operation_id)}/download`), {
     responseType: 'blob', retryTransientRead: false,
   })
+  await verifyPackageDownload(blob, item)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
   link.download = item.file_name || 'model.zip'
   link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 export function packagePending(state: string): boolean {

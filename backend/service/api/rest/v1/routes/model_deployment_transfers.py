@@ -52,6 +52,7 @@ def public(op: dict, svc: ModelDeploymentTransferService | None = None) -> dict:
         "updated_at",
         "progress_bytes",
         "total_bytes",
+        "archive_sha256",
         "display_name",
         "error",
         "analysis_revision",
