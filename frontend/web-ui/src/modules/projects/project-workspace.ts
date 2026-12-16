@@ -81,6 +81,7 @@ const labels = {
   refresh: ['刷新', 'Refresh', '更新', '새로 고침'],
   project: ['项目', 'Project', 'プロジェクト', '프로젝트'],
   name: ['项目名称', 'Project name', 'プロジェクト名', '프로젝트 이름'],
+  defaultName: ['默认项目', 'Default Project', 'Default Project', 'Default Project'],
   description: ['说明', 'Description', '説明', '설명'],
   datasets: ['数据集', 'Datasets', 'データセット', '데이터셋'],
   models: ['模型', 'Models', 'モデル', '모델'],

@@ -51,18 +51,24 @@ watch(() => props.mode, mode => {
 const principal = props.principalId || ''
 const recovered = props.mode === 'create' ? props.creation : null
 const pendingEdit = ref<PendingEdit | null>(props.project ? readPendingEdit(principal, props.project.project_id) : null)
-const name = ref(recovered?.display_name || pendingEdit.value?.display_name || props.project?.display_name || '')
+const initialName = props.mode === 'create' ? text('defaultName') : props.project?.display_name ?? ''
+const name = ref(recovered?.display_name ?? pendingEdit.value?.display_name ?? initialName)
 // null 表示明确清空说明，恢复待确认请求时不能退回旧项目说明。
 const description = ref((recovered ? recovered.description : pendingEdit.value ? pendingEdit.value.description : props.project?.description) ?? '')
 let requestId = recovered?.request_id || crypto.randomUUID()
 const unknownCreation = ref(Boolean(recovered))
 const expectedRevision = ref(pendingEdit.value?.expected_revision || props.project?.revision || ''), conflict = ref(false), latest = ref<ProjectCatalogItem | null>(null)
-const baseline = ref({ display_name: props.project?.display_name || '', description: props.project?.description || '' })
+const baseline = ref({ display_name: initialName, description: props.project?.description || '' })
 let active = true
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => { active = false; clearTimeout(copyTimer); leaveAnswer?.(false); window.removeEventListener('beforeunload', beforeUnload) })
 const busy = ref(false), error = ref(''), copied = ref(''), confirmDiscard = ref(false), confirmLatest = ref(false)
 const dirty = computed(() => name.value !== baseline.value.display_name || description.value !== baseline.value.description)
+watch(() => text('defaultName'), next => {
+  if (props.mode !== 'create' || unknownCreation.value || busy.value || name.value !== baseline.value.display_name) return
+  name.value = next
+  baseline.value.display_name = next
+})
 let leaveAnswer: ((answer: boolean) => void) | undefined
 function needsProtection() { return props.mode !== 'info' && dirty.value && !unknownCreation.value && !pendingEdit.value }
 function close() { if (busy.value || !drawerOpen.value) return; if (needsProtection()) confirmDiscard.value = true; else drawerOpen.value = false }
@@ -95,7 +101,10 @@ async function checkCreation() {
 function newDraft() {
   // 原请求仍留在列表的待确认入口，不把查询 404 当作服务端已取消。
   if (busy.value) return
-  requestId = crypto.randomUUID(); name.value = ''; description.value = ''; unknownCreation.value = false; error.value = ''
+  requestId = crypto.randomUUID()
+  name.value = text('defaultName')
+  baseline.value.display_name = name.value
+  description.value = ''; unknownCreation.value = false; error.value = ''
 }
 async function copy(value: string) {
   if (!value) return

@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { i18n } from '@/platform/i18n'
+import { defaultLocale, i18n, setI18nLocale } from '@/platform/i18n'
 import { ApiError } from '@/shared/api/error'
 import ProjectMetadataDrawer from './ProjectMetadataDrawer.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
@@ -18,6 +18,44 @@ async function open(mode: 'create' | 'edit' = 'edit') {
 async function submit() { await wrapper!.get('input').setValue('本地修改'); await wrapper!.get('form').trigger('submit'); await flushPromises() }
 const button = (label: string) => wrapper!.findAll('button').find(item => item.text() === label)!
 
+it.each(['zh-CN', 'en-US', 'ja-JP', 'ko-KR'] as const)('%s 新建项目可直接提交预填名称', async locale => {
+  const expected = locale === 'zh-CN' ? '默认项目' : 'Default Project'
+  vi.mocked(createProject).mockResolvedValue({ ...project, display_name: expected })
+  try {
+    setI18nLocale(locale)
+    await open('create')
+    expect(wrapper!.get('input').element.value).toBe(expected)
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(vi.mocked(createProject).mock.calls[0][0].display_name).toBe(expected)
+  } finally {
+    setI18nLocale(defaultLocale)
+  }
+})
+
+it('切换语言时更新预填名称，保留手动输入', async () => {
+  try {
+    setI18nLocale('zh-CN')
+    await open('create')
+    expect(wrapper!.get('input').element.value).toBe('默认项目')
+    setI18nLocale('en-US')
+    await flushPromises()
+    expect(wrapper!.get('input').element.value).toBe('Default Project')
+    await wrapper!.get('input').setValue('自定义名称')
+    setI18nLocale('zh-CN')
+    await flushPromises()
+    expect(wrapper!.get('input').element.value).toBe('自定义名称')
+  } finally {
+    setI18nLocale(defaultLocale)
+  }
+})
+
+it('新建项目未修改预填名称时可直接取消', async () => {
+  await open('create')
+  await button('取消').trigger('click')
+  expect(wrapper!.getComponent(SideDrawer).props('open')).toBe(false)
+})
+
 it('创建未找到可另建，原请求仍可核对，新请求成功不清掉旧记录', async () => {
   vi.mocked(createProject).mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValue({ ...project, project_id: 'project-new' })
   vi.mocked(getProject).mockRejectedValue(new ApiError(404, { message: '未找到' }))
@@ -27,7 +65,7 @@ it('创建未找到可另建，原请求仍可核对，新请求成功不清掉�
   expect(wrapper!.get('input').attributes('disabled')).toBeDefined()
   await button('保留记录，另建项目').trigger('click'); await flushPromises()
   expect(wrapper!.get('input').attributes('disabled')).toBeUndefined()
-  expect(wrapper!.get('input').element.value).toBe('')
+  expect(wrapper!.get('input').element.value).toBe('默认项目')
   await submit()
   expect(vi.mocked(createProject).mock.calls[1][0].request_id).not.toBe(first.request_id)
   expect(readPendingCreations('user')).toEqual([first])
