@@ -15,7 +15,7 @@ TENSORRT_ROOT_DIR_ENV_VAR = "AMVISION_TENSORRT_ROOT_DIR"
 CUDNN_BIN_DIR_ENV_VAR = "AMVISION_CUDNN_BIN_DIR"
 CUDNN_ROOT_DIR_ENV_VAR = "AMVISION_CUDNN_ROOT_DIR"
 CUDNN_CUDA_VERSION_ENV_VAR = "AMVISION_CUDNN_CUDA_VERSION"
-DEFAULT_CUDNN_CUDA_VERSION = "12.9"
+DEFAULT_CUDNN_CUDA_VERSION = "13.2"
 
 _DLL_DIRECTORY_HANDLES: list[object] = []
 _DLL_DIRECTORY_PATHS: set[str] = set()
@@ -88,7 +88,7 @@ def build_tensorrt_process_environment(
     cudnn_bin_dir = resolve_cudnn_bin_dir(app_root=app_root)
     if cudnn_bin_dir is not None:
         _prepend_path_value(runtime_env, "PATH", str(cudnn_bin_dir))
-        runtime_env.setdefault(CUDNN_BIN_DIR_ENV_VAR, str(cudnn_bin_dir))
+        runtime_env[CUDNN_BIN_DIR_ENV_VAR] = str(cudnn_bin_dir)
         runtime_env.setdefault(CUDNN_ROOT_DIR_ENV_VAR, str(_resolve_cudnn_root_dir(cudnn_bin_dir)))
 
     tensorrt_bin_dir = resolve_tensorrt_bin_dir(app_root=app_root)
@@ -151,8 +151,8 @@ def resolve_cudnn_bin_dir(
                 "env_bin": os.getenv(CUDNN_BIN_DIR_ENV_VAR, ""),
                 "env_root": os.getenv(CUDNN_ROOT_DIR_ENV_VAR, ""),
                 "env_cuda_version": os.getenv(CUDNN_CUDA_VERSION_ENV_VAR, ""),
-                "expected_release_dir": "tools/cudnn/bin/12.9/x64",
-                "expected_development_dir": "runtimes/cudnn_dll/bin/12.9/x64",
+                "expected_release_dir": f"tools/cudnn/bin/{DEFAULT_CUDNN_CUDA_VERSION}/x64",
+                "expected_development_dir": f"runtimes/cudnn_dll/bin/{DEFAULT_CUDNN_CUDA_VERSION}/x64",
             },
         )
     return None
@@ -198,7 +198,7 @@ def _iter_cudnn_bin_dir_candidates(*, app_root: Path | None) -> list[Path]:
 
     candidates: list[Path] = []
     env_bin_dir = os.getenv(CUDNN_BIN_DIR_ENV_VAR)
-    if env_bin_dir:
+    if env_bin_dir and not Path(env_bin_dir).parent.name.startswith("12."):
         candidates.append(Path(env_bin_dir))
 
     env_root_dir = os.getenv(CUDNN_ROOT_DIR_ENV_VAR)
@@ -238,18 +238,9 @@ def _build_cudnn_root_candidates(root_dir: Path) -> list[Path]:
 
     version = os.getenv(CUDNN_CUDA_VERSION_ENV_VAR, DEFAULT_CUDNN_CUDA_VERSION)
     bin_dir = root_dir / "bin"
-    candidates = [
-        bin_dir / version / "x64",
-        bin_dir / DEFAULT_CUDNN_CUDA_VERSION / "x64",
-        bin_dir,
-    ]
-    if bin_dir.is_dir():
-        version_dirs = sorted(
-            (child for child in bin_dir.iterdir() if child.is_dir()),
-            key=lambda path: path.name,
-        )
-        candidates.extend(version_dir / "x64" for version_dir in version_dirs)
-    return candidates
+    if not version.startswith("13.") or not version[3:].isdigit():
+        version = DEFAULT_CUDNN_CUDA_VERSION
+    return [bin_dir / version / "x64", bin_dir / DEFAULT_CUDNN_CUDA_VERSION / "x64"]
 
 
 def _resolve_cudnn_root_dir(cudnn_bin_dir: Path) -> Path:
@@ -314,7 +305,6 @@ def _prepend_path_value(env: MutableMapping[str, str], key: str, path_value: str
 
     current_value = env.get(key, "")
     path_parts = [part for part in current_value.split(os.pathsep) if part]
-    normalized_parts = {str(Path(part)) for part in path_parts}
-    if str(Path(path_value)) in normalized_parts:
-        return
-    env[key] = path_value if not current_value else os.pathsep.join((path_value, current_value))
+    # SDK wheel 选择 PATH 中第一个同名 DLL，已有条目也要移至首位。
+    remaining = [part for part in path_parts if Path(part.strip('"')) != Path(path_value)]
+    env[key] = os.pathsep.join([path_value, *remaining])

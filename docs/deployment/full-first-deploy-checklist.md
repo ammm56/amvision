@@ -43,7 +43,7 @@
 - `tools/tensorrt`
 - `tools/cudnn`
 
-如果当前是 `full-windows-x64-cpu`，则不应存在 `tools/tensorrt` 和 `tools/cudnn`，`app/requirements.txt` 中也不应包含 `tensorrt-cu12`、`cuda-python`。
+如果当前是 `full-windows-x64-cpu`，则不应存在 `tools/tensorrt` 和 `tools/cudnn`，`app/requirements.txt` 中也不应包含 TensorRT、`cuda-python` 或 `cuda-bindings`。
 
 两个 Windows 包都应存在根目录 `README.md`、`python/python.exe`、`tools/ffmpeg/windows-x64/`，并且不应混入 Linux `.sh` launcher、`tools/ffmpeg/linux-x64/` 或 `python/bin/python3`。
 

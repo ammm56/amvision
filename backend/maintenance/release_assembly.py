@@ -26,9 +26,14 @@ from backend.maintenance.metrology_release import (
 )
 from backend.maintenance.point_cloud_delivery import copy_point_cloud_delivery
 from backend.maintenance.tensorrt_release import (
+    LEGACY_CUDA_PACKAGES,
     TENSORRT_CUDA_DISTRIBUTION,
     TENSORRT_SDK_DISTRIBUTION,
     read_tensorrt_sdk_wheel_version,
+    validate_tensorrt_cuda_build,
+)
+from backend.service.application.runtime.support.tensorrt_runtime import (
+    DEFAULT_CUDNN_CUDA_VERSION,
 )
 from backend.version import BACKEND_VERSION
 
@@ -549,7 +554,9 @@ def _validate_windows_nvidia_runtime_assets(release_dir: Path) -> None:
     dll_path = tensorrt_bin_dir / f"nvinfer_{wheel_version.major}.dll"
     if not dll_path.is_file():
         raise FileNotFoundError(f"TensorRT bin 缺少与 SDK wheel 对应的 DLL: {dll_path}")
-    if not any(cudnn_bin_dir.rglob("cudnn64_*.dll")):
+    validate_tensorrt_cuda_build(dll_path)
+    cudnn_bin_dir = cudnn_bin_dir / DEFAULT_CUDNN_CUDA_VERSION / "x64"
+    if not (cudnn_bin_dir / "cudnn64_9.dll").is_file():
         raise FileNotFoundError(f"cuDNN bin 缺少 Windows x64 DLL: {cudnn_bin_dir}")
 
 
@@ -561,7 +568,10 @@ def _validate_cpu_requirements(requirements_path: Path) -> None:
         for line in requirements_path.read_text(encoding="utf-8").splitlines()
         if (package_name := _normalize_requirement_name(line)) is not None
     }
-    forbidden_packages = {TENSORRT_CUDA_DISTRIBUTION, TENSORRT_SDK_DISTRIBUTION, "cuda-python"}
+    forbidden_packages = {
+        *LEGACY_CUDA_PACKAGES, TENSORRT_CUDA_DISTRIBUTION, TENSORRT_SDK_DISTRIBUTION,
+        "cuda-python", "cuda-bindings", "tensorrt-cu13-bindings", "tensorrt-cu13-libs",
+    }
     included_forbidden = sorted(package_names & forbidden_packages)
     if included_forbidden:
         raise ValueError(
@@ -597,15 +607,13 @@ def _copy_cudnn_runtime_assets(release_dir: Path) -> None:
     if not SOURCE_CUDNN_RUNTIME_DIR.is_dir():
         return
 
-    for subdir_name in ("bin",):
-        source_subdir = SOURCE_CUDNN_RUNTIME_DIR / subdir_name
-        if not source_subdir.is_dir():
-            continue
-        _copy_directory_tree(
-            source_subdir,
-            target_root_dir / subdir_name,
-            ignore=_ignore_python_cache_copy,
-        )
+    # 开发机可并存多个 CUDA 版本，发行包只携带选定的 x64 子目录。
+    relative = Path("bin") / DEFAULT_CUDNN_CUDA_VERSION / "x64"
+    _copy_directory_tree(
+        SOURCE_CUDNN_RUNTIME_DIR / relative,
+        target_root_dir / relative,
+        ignore=_ignore_python_cache_copy,
+    )
 
     source_license_file = SOURCE_CUDNN_RUNTIME_DIR / "LICENSE"
     if source_license_file.is_file():

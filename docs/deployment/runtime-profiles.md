@@ -101,7 +101,7 @@ NVIDIA profile 额外包含：
 - `tools/tensorrt/`
 - `tools/cudnn/`
 
-CPU profile 不应包含 `tools/tensorrt/` 和 `tools/cudnn/`，`app/requirements.txt` 也不应包含 `tensorrt-cu12` 或 `cuda-python`。
+CPU profile 不应包含 `tools/tensorrt/` 和 `tools/cudnn/`，`app/requirements.txt` 也不应包含 TensorRT、`cuda-python` 或 `cuda-bindings`。
 
 ## 日志与状态文件
 

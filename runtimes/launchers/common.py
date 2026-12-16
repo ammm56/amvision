@@ -10,6 +10,7 @@ import sys
 import time
 from collections import deque
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from threading import Lock, Thread
 from typing import BinaryIO, Callable, Mapping, Sequence
@@ -582,6 +583,12 @@ def _prepare_local_runtime_paths(app_root: Path, runtime_env: dict[str, str]) ->
     if sys.platform == "linux" and native_lib_dir.is_dir():
         _prepend_env_path(runtime_env, "LD_LIBRARY_PATH", str(native_lib_dir.resolve()))
 
+    if os.name == "nt":
+        # 清除旧版 cuDNN 和 Toolkit 搜索项，仅影响当前应用的子进程。
+        runtime_env["PATH"] = os.pathsep.join(
+            part for part in runtime_env.get("PATH", "").split(os.pathsep)
+            if part and not _legacy_cuda_path(Path(part.strip('"')))
+        )
     cudnn_bin_dir = _resolve_cudnn_bin_dir(app_root)
     if cudnn_bin_dir is not None:
         # Windows 的 PyTorch 自带整套 cuDNN。外部新版的可选子库即便排在
@@ -593,18 +600,26 @@ def _prepare_local_runtime_paths(app_root: Path, runtime_env: dict[str, str]) ->
             )
         else:
             _prepend_env_path(runtime_env, "PATH", str(cudnn_bin_dir))
-        runtime_env.setdefault("AMVISION_CUDNN_BIN_DIR", str(cudnn_bin_dir))
-        runtime_env.setdefault(
-            "AMVISION_CUDNN_ROOT_DIR", str(_resolve_cudnn_root_dir(cudnn_bin_dir))
-        )
+        runtime_env["AMVISION_CUDNN_BIN_DIR"] = str(cudnn_bin_dir)
+        runtime_env["AMVISION_CUDNN_ROOT_DIR"] = str(_resolve_cudnn_root_dir(cudnn_bin_dir))
+        if cudnn_bin_dir.name.lower() == "x64":
+            runtime_env["AMVISION_CUDNN_CUDA_VERSION"] = cudnn_bin_dir.parent.name
 
     tensorrt_bin_dir = _resolve_tensorrt_bin_dir(app_root)
     if tensorrt_bin_dir is not None:
         _prepend_env_path(runtime_env, "PATH", str(tensorrt_bin_dir))
-        runtime_env.setdefault("AMVISION_TENSORRT_BIN_DIR", str(tensorrt_bin_dir))
-        runtime_env.setdefault(
-            "AMVISION_TENSORRT_ROOT_DIR", str(tensorrt_bin_dir.parent)
-        )
+        runtime_env["AMVISION_TENSORRT_BIN_DIR"] = str(tensorrt_bin_dir)
+        runtime_env["AMVISION_TENSORRT_ROOT_DIR"] = str(tensorrt_bin_dir.parent)
+
+
+def _legacy_cuda_path(path: Path) -> bool:
+    """识别历史 Toolkit 和 cuDNN 的版本目录，避免探测系统 PATH 上的网络盘。"""
+    parts = [part.lower() for part in path.parts]
+    return any(
+        (parent == "cuda" and child.startswith("v12."))
+        or (parent == "bin" and child.startswith("12.") and "cudnn" in str(path).lower())
+        for parent, child in pairwise(parts)
+    )
 
 
 def _resolve_tensorrt_bin_dir(app_root: Path) -> Path | None:
@@ -631,10 +646,10 @@ def _resolve_tensorrt_bin_dir(app_root: Path) -> Path | None:
 def _resolve_cudnn_bin_dir(app_root: Path) -> Path | None:
     """解析当前应用根目录下的 cuDNN DLL 目录。"""
 
-    version = os.getenv("AMVISION_CUDNN_CUDA_VERSION", "12.9")
+    version = os.getenv("AMVISION_CUDNN_CUDA_VERSION", "13.2")
     candidates: list[Path] = []
     env_bin_dir = os.getenv("AMVISION_CUDNN_BIN_DIR")
-    if env_bin_dir:
+    if env_bin_dir and not Path(env_bin_dir).parent.name.startswith("12."):
         candidates.append(Path(env_bin_dir))
 
     env_root_dir = os.getenv("AMVISION_CUDNN_ROOT_DIR")
@@ -661,15 +676,9 @@ def _build_cudnn_root_candidates(root_dir: Path, *, version: str) -> list[Path]:
     """按 CUDA 版本偏好生成 cuDNN DLL 目录候选。"""
 
     bin_dir = root_dir / "bin"
-    candidates = [
-        bin_dir / version / "x64",
-        bin_dir / "12.9" / "x64",
-        bin_dir,
-    ]
-    if bin_dir.is_dir():
-        version_dirs = sorted(child for child in bin_dir.iterdir() if child.is_dir())
-        candidates.extend(version_dir / "x64" for version_dir in version_dirs)
-    return candidates
+    if not version.startswith("13.") or not version[3:].isdigit():
+        version = "13.2"
+    return [bin_dir / version / "x64", bin_dir / "13.2" / "x64"]
 
 
 def _resolve_cudnn_root_dir(cudnn_bin_dir: Path) -> Path:
@@ -704,10 +713,5 @@ def _prepend_env_path(runtime_env: dict[str, str], key: str, path_value: str) ->
 
     current_value = runtime_env.get(key, "")
     path_parts = [part for part in current_value.split(os.pathsep) if part]
-    if path_value in path_parts:
-        return
-    runtime_env[key] = (
-        path_value
-        if not current_value
-        else os.pathsep.join((path_value, current_value))
-    )
+    remaining = [part for part in path_parts if Path(part.strip('"')) != Path(path_value)]
+    runtime_env[key] = os.pathsep.join([path_value, *remaining])

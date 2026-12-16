@@ -50,7 +50,7 @@ def validate_runtime_target_available(runtime_target: Any) -> None:
     if runtime_backend == "tensorrt":
         _require_importable_module(
             package_name="tensorrt",
-            message="当前环境未安装 TensorRT Python 运行时，不能启动 TensorRT deployment",
+            message="TensorRT 运行时不可用，请检查 Python 绑定和 SDK 动态库",
             details={
                 "runtime_backend": runtime_backend,
                 "device_name": device_name,
@@ -95,7 +95,16 @@ def _probe_importable_module(package_name: str) -> tuple[bool, str | None]:
     if util.find_spec(package_name) is None:
         return False, None
     try:
-        import_module(package_name)
+        if package_name == "tensorrt":
+            # SDK wheel 在导入时通过 PATH 查找 DLL，直接启动的 API 服务也需要初始化。
+            from backend.service.application.runtime.support.tensorrt_runtime import (
+                prepare_tensorrt_python_runtime,
+            )
+
+            prepare_tensorrt_python_runtime()
+        module = import_module(package_name)
+        if package_name == "tensorrt" and not hasattr(module, "Runtime"):
+            return False, "TensorRT Python 绑定不完整，请重新安装 SDK wheel"
     except Exception as error:  # noqa: BLE001 - 第三方模块初始化异常不能中断服务启动
         return False, str(error)
     return True, None

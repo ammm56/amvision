@@ -20,15 +20,19 @@ from backend.maintenance.launcher_release import validate_launcher_package
 from backend.maintenance.metrology_release import validate_metrology_runtime
 from backend.maintenance.point_cloud_delivery import validate_point_cloud_delivery
 from backend.maintenance.tensorrt_release import (
+    LEGACY_CUDA_PACKAGES,
     TENSORRT_CUDA_DISTRIBUTION,
     TENSORRT_SDK_DISTRIBUTION,
     read_tensorrt_sdk_wheel_version,
+    validate_tensorrt_cuda_build,
 )
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.device_capabilities import (
     check_torch_cuda_kernel,
 )
 from backend.service.application.runtime.support.tensorrt_runtime import (
+    DEFAULT_CUDNN_CUDA_VERSION,
+    build_tensorrt_process_environment,
     prepare_tensorrt_python_runtime,
 )
 
@@ -162,6 +166,13 @@ def _validate_installed_requirements(
     if not requirements_path.is_file():
         return [f"requirements 文件不存在: {requirements_path}"]
     issues: list[str] = []
+    if allow_tensorrt_sdk:
+        for package in LEGACY_CUDA_PACKAGES:
+            try:
+                old_version = metadata.version(package)
+            except metadata.PackageNotFoundError:
+                continue
+            issues.append(f"NVIDIA 发行包残留 CUDA 12 依赖：{package}={old_version}")
     for line_number, raw_line in enumerate(
         requirements_path.read_text(encoding="utf-8").splitlines(), start=1
     ):
@@ -247,14 +258,31 @@ def _validate_accelerator(
     if torch.backends.cudnn.version() is None:
         issues.append("NVIDIA profile 无法加载 cuDNN")
 
+    if torch_cuda_version != "13.0":
+        issues.append(f"Windows NVIDIA 需要 PyTorch cu130，当前 CUDA 构建为 {torch_cuda_version}")
+    try:
+        result["cuda_runtime_version"] = _check_cuda_runtime()
+    except Exception as error:  # noqa: BLE001 - 发行校验汇总各项独立错误
+        issues.append(f"CUDA Runtime 检查失败：{error}")
     tensorrt_result = _validate_tensorrt_runtime(app_root)
     issues.extend(tensorrt_result.pop("issues"))
     result.update(tensorrt_result)
     cudnn_bin_dir = os.getenv("AMVISION_CUDNN_BIN_DIR", "").strip()
     result["cudnn_bin_dir"] = cudnn_bin_dir or None
-    if not cudnn_bin_dir or not any(Path(cudnn_bin_dir).glob("cudnn64_*.dll")):
-        issues.append("launcher 未解析到包含 cuDNN DLL 的目录")
+    expected = app_root / "tools" / "cudnn" / "bin" / DEFAULT_CUDNN_CUDA_VERSION / "x64"
+    if Path(cudnn_bin_dir).resolve() != expected.resolve() or not (expected / "cudnn64_9.dll").is_file():
+        issues.append(f"launcher 应使用随包 CUDA 13 版 cuDNN：{expected}")
     return result
+
+
+def _check_cuda_runtime() -> int:
+    """通过推理端使用的 CUDA Python 绑定查询运行库，并核对 CUDA 主版本。"""
+    from cuda.bindings import runtime
+
+    status, version = runtime.cudaRuntimeGetVersion()
+    if status != runtime.cudaError_t.cudaSuccess or version // 1000 != 13:
+        raise ValueError(f"需要 CUDA 13.x，当前版本码 {version}，状态 {status}")
+    return version
 
 
 def _check_training_operators(index: int) -> None:
@@ -283,6 +311,7 @@ def _validate_tensorrt_runtime(app_root: Path) -> dict[str, object]:
     result: dict[str, object] = {"issues": issues}
     try:
         sdk_version = read_tensorrt_sdk_wheel_version(tensorrt_root / "python")
+        validate_tensorrt_cuda_build(tensorrt_root / "bin" / f"nvinfer_{sdk_version.major}.dll")
     except (OSError, ValueError) as error:
         issues.append(str(error))
         return result
@@ -347,6 +376,7 @@ def _read_trtexec_version(executable_path: Path) -> tuple[str | None, str | None
     try:
         completed = subprocess.run(
             [str(executable_path), "--help"],
+            env=build_tensorrt_process_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             check=False,

@@ -77,6 +77,19 @@ def test_tensorrt_checks_device_once_and_still_checks_import(
     gpu_probe.assert_called_once()
 
 
+def test_tensorrt_probe_prepares_sdk_before_import(monkeypatch) -> None:
+    """直接启动 API 时也必须先准备 SDK，且不能把残缺的命名空间视作可用。"""
+    from backend.service.application.runtime.support import tensorrt_runtime
+
+    calls = []
+    monkeypatch.setattr(capabilities.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(tensorrt_runtime, "prepare_tensorrt_python_runtime", lambda: calls.append("sdk"))
+    monkeypatch.setattr(capabilities, "import_module", lambda name: calls.append(name) or SimpleNamespace())
+    available, reason = capabilities._probe_importable_module("tensorrt")
+    assert not available and "绑定不完整" in reason
+    assert calls == ["sdk", "tensorrt"]
+
+
 def test_cpu_target_never_probes_cuda(monkeypatch) -> None:
     """CPU deployment 不探测 GPU 或导入 TensorRT。"""
     probe = Mock(side_effect=AssertionError("unexpected hardware probe"))

@@ -60,9 +60,10 @@ openvino>=2026.5.1
 nncf>=3.4,<4
 
 # TensorRT 转换与推理
-# 统一固定为 CUDA 12 发行包；版本必须与 runtimes/tensorrt_bin/ 中的 trtexec/DLL 对齐。
-tensorrt-cu12==10.16.1.11
-cuda-python==12.8.0
+# Windows 可用 CUDA 13 SDK 同版本的 tensorrt wheel 代替 tensorrt-cu13，二选一。
+tensorrt-cu13==10.16.1.11
+cuda-python==13.0.3
+cuda-bindings==13.0.3
 
 # 自定义节点依赖
 zxing-cpp>=3.2.2,<4

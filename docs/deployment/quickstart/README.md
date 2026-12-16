@@ -12,7 +12,7 @@
 | Windows 命令行 | `.\start-amvision-full.bat` | `.\stop-amvision-full.bat` |
 | Ubuntu 24.04 x64 CPU | `./start-amvision-full.sh` | `./stop-amvision-full.sh` |
 
-- Windows NVIDIA 版使用支持 CUDA 13.0 的驱动。训练使用随包 PyTorch 和 cuDNN，TensorRT 转换和推理按交付清单准备系统依赖。不要将其他版本的 cuDNN 复制到 Python 目录或加入系统 PATH。
+- Windows NVIDIA 版使用支持 CUDA 13.0 的驱动。训练使用随包 PyTorch 和 cuDNN，TensorRT 转换和推理使用 CUDA 13 版 SDK，按交付清单配置系统运行库。更换显卡架构后在目标机重新构建引擎。不要将其他版本的 cuDNN 复制到 Python 目录或加入系统 PATH。
 - Ubuntu 版应解压到本机 Linux 文件系统，避免在 Windows 挂载目录中运行。
 
 桌面启动器默认等待服务就绪 300 秒。关闭窗口会隐藏到托盘。「退出」只会停止本次由启动器启动的服务。

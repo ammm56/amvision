@@ -93,6 +93,15 @@ def test_assemble_release_with_launcher_preserves_configuration_and_blocks_data_
     assert settings.read_bytes() == custom
 
 
+def test_reject_same_version_cuda12_sdk(tmp_path, monkeypatch):
+    """CUDA 12 和 13 可能有完全相同的 SDK 版本，不能只核对 wheel。"""
+    _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
+    dll = release_assembly.SOURCE_TENSORRT_RUNTIME_DIR / "bin/nvinfer_10.dll"
+    dll.write_bytes(b"nvrtc64_120_0.dll")
+    with pytest.raises(ValueError, match="CUDA 13"):
+        assemble_release(ReleaseAssemblyRequest(profile_id="full-windows-x64-nvidia", output_root=tmp_path))
+
+
 def test_refresh_runtime_preserves_data_and_rolls_back(tmp_path, monkeypatch):
     """同版本更新失败时还原程序文件，成功后可重复执行。"""
     _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
@@ -267,9 +276,10 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     assert not (release_dir / "tools" / "tensorrt" / "include").exists()
     assert not (release_dir / "tools" / "tensorrt" / "lib").exists()
     assert (
-        release_dir / "tools" / "cudnn" / "bin" / "12.9" / "x64" / "cudnn64_9.dll"
+        release_dir / "tools" / "cudnn" / "bin" / "13.2" / "x64" / "cudnn64_9.dll"
     ).is_file()
     assert (release_dir / "tools" / "cudnn" / "LICENSE").is_file()
+    assert not (release_dir / "tools/cudnn/bin/12.9").exists()
     assert (release_dir / "frontend" / "index.html").is_file()
     assert (release_dir / "frontend" / "runtime-config.template.json").is_file()
     assert not (release_dir / "frontend" / "runtime-config.json").exists()
@@ -282,7 +292,9 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     assert "torch==2.12.1" in requirements_text
     assert "onnxruntime>=1.22,<2" in requirements_text
     assert "openvino>=2026.5.1" in requirements_text
-    assert "tensorrt-cu12==10.16.1.11" in requirements_text
+    assert "tensorrt-cu13==10.16.1.11" in requirements_text
+    assert "cuda-python==13.0.3" in requirements_text
+    assert "cuda-bindings==13.0.3" in requirements_text
     assert "uvicorn[standard]==0.48.0" in requirements_text
     assert "wsproto==1.3.2" in requirements_text
 
@@ -470,7 +482,7 @@ def test_assemble_release_windows_x64_cpu_excludes_nvidia_runtime_assets(
     requirements_text = (release_dir / "app" / "requirements.txt").read_text(
         encoding="utf-8"
     )
-    assert "tensorrt-cu12==" not in requirements_text
+    assert "tensorrt-cu13==" not in requirements_text
     assert "uvicorn[standard]==0.48.0" in requirements_text
     assert "wsproto==1.3.2" in requirements_text
     assert "cuda-python==" not in requirements_text
@@ -1429,9 +1441,7 @@ def _patch_release_runtime_asset_sources(
     (source_tensorrt_runtime_dir / "bin" / "trtexec.exe").write_text(
         "trtexec", encoding="utf-8"
     )
-    (source_tensorrt_runtime_dir / "bin" / "nvinfer_10.dll").write_text(
-        "dll", encoding="utf-8"
-    )
+    (source_tensorrt_runtime_dir / "bin" / "nvinfer_10.dll").write_bytes(b"nvrtc64_130_0.dll")
     wheel_path = (
         source_tensorrt_runtime_dir
         / "python"
@@ -1464,7 +1474,7 @@ def _patch_release_runtime_asset_sources(
     (source_cudnn_runtime_dir / "bin" / "13.2" / "x64").mkdir(
         parents=True, exist_ok=True
     )
-    (source_cudnn_runtime_dir / "bin" / "12.9" / "x64" / "cudnn64_9.dll").write_text(
+    (source_cudnn_runtime_dir / "bin" / "13.2" / "x64" / "cudnn64_9.dll").write_text(
         "cudnn",
         encoding="utf-8",
     )

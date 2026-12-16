@@ -32,7 +32,7 @@ CPU 和 NVIDIA requirements 均锁定 `uvicorn[standard]==0.48.0`，与 Windows 
 
 ### 已有同版本 Windows NVIDIA 目录
 
-仅更新 Python 后端、启动脚本、依赖清单和随包说明时，先退出桌面启动器，停止服务，备份配置和数据。确认包内已安装第 3 节指定的 cu130 依赖。然后在源码仓库根目录运行以下命令。
+仅更新 Python 后端、启动脚本、依赖清单和随包说明时，先退出桌面启动器，停止服务，备份配置和数据。确认包内已具备第 3 节的 CUDA 13 SDK、cuDNN 和 Python 依赖。旧 CUDA 12 目录需要完整装配，增量更新不替换 GPU 工具。然后在源码仓库根目录运行以下命令。
 
 ```powershell
 conda activate amvision
@@ -87,9 +87,27 @@ NVIDIA profile 还必须核对：
 - bundled Python 中 TensorRT wheel 与 `tools/tensorrt/bin` DLL 同版本；
 - CUDA Toolkit 等不能随包提供的系统依赖。
 
-使用 SDK 方式准备 Python 时，从 `tools/tensorrt/python/` 安装对应的 CPython 3.12 Windows x64 完整 `tensorrt` wheel。NVIDIA 发行校验接受 SDK 的 `tensorrt` 或同版本的 `tensorrt-cu12`。环境同时存在这两个分发包时，两者都须满足发行版本约束。
+### Windows NVIDIA 运行库
 
-CPU profile 不应包含 TensorRT/cuDNN，也不应安装 `tensorrt`、`tensorrt-cu12` 或 `cuda-python`。
+| 组件 | 版本及来源 |
+|---|---|
+| PyTorch / torchvision | 2.12.1+cu130 / 0.27.1+cu130，使用 PyTorch 自带 cuDNN |
+| CUDA Toolkit | 开发和验收使用 13.0 Update 2，系统单独安装。发行包不复制 Toolkit |
+| TensorRT | [10.16.1.11 Windows CUDA 13.0～13.2 ZIP](https://developer.nvidia.com/tensorrt/download/10x)，整体使用同一 SDK 的 bin、doc、python |
+| 独立工具的 cuDNN | [9.21.1.3 CUDA 13.x](https://docs.nvidia.com/deeplearning/cudnn/backend/v9.21.1/reference/support-matrix.html)，仅装配 `bin/13.2/x64` |
+| CUDA Python | `cuda-python==13.0.3` 和 `cuda-bindings==13.0.3` |
+
+开发环境激活 `amvision` 后使用 `python` 和 `runtimes/tensorrt_bin/python/`。发行环境从发行根目录使用以下命令。SDK wheel 对应依赖清单中的 `tensorrt-cu13`，选择 SDK 时跳过清单中的这个包，避免两个分发包同时管理同名模块。
+
+```powershell
+.\python\python.exe -m pip install cuda-python==13.0.3 cuda-bindings==13.0.3
+.\python\python.exe -m pip install --force-reinstall --no-deps .\tools\tensorrt\python\tensorrt-10.16.1.11-cp312-none-win_amd64.whl
+.\python\python.exe -m pip check
+```
+
+已有专用环境迁移时，先确认其他包不再依赖 CUDA 12，再卸载 `tensorrt-cu12`、`tensorrt-cu12-bindings`、`tensorrt-cu12-libs` 和 `nvidia-cuda-runtime-cu12`，最后安装 SDK wheel。两种 SDK 的构建号相同，发行校验还会检查核心 DLL 的 NVRTC 引用。现场按实际功能验证 GPU 驱动、CUDA 13 运行库、TensorRT 构建与推理。不能仅凭 PyTorch 可用判断独立工具已具备系统依赖。
+
+CPU profile 不包含 TensorRT、外部 cuDNN、CUDA Python 和 CUDA bindings。
 
 ### Windows NVIDIA 训练依赖
 
@@ -107,7 +125,7 @@ Windows NVIDIA 环境先安装上面的两个包，再安装其余依赖。开�
 
 Windows Python 进程使用 PyTorch 自带的 cuDNN。外部 cuDNN 目录只供独立工具使用，避免将其加入系统 PATH。混用不同版本的子库会导致卷积报 `CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH`，即使简单张量运算正常。升级旧包需同步更新启动脚本和后端。TensorRT SDK 和 CUDA Python 保持各自版本约束。默认 ONNX Runtime 使用 CPU，GPU 推理可选 TensorRT。
 
-交付前在目标机执行下方布局校验、短训练、转换和部署推理。TensorRT 引擎应在目标环境构建。
+交付前在目标机执行下方布局校验、短训练、转换和部署推理。保留原模型和 ONNX，在目标环境新建 TensorRT 转换任务，核对输出后再切换部署。跨显卡架构迁移时不要直接复用旧引擎。
 
 ## 4. 校验布局
 

@@ -23,16 +23,24 @@ from runtimes.launchers.common import build_python_module_environment
 def test_launcher_isolates_external_cudnn_from_python(tmp_path, monkeypatch) -> None:
     """Python 只使用 PyTorch 自带 cuDNN，独立工具仍能定位外部子库。"""
     (tmp_path / "app" / "backend").mkdir(parents=True)
-    external = tmp_path / "tools" / "cudnn" / "bin" / "12.9" / "x64"
+    external = tmp_path / "tools" / "cudnn" / "bin" / "13.2" / "x64"
     external.mkdir(parents=True)
     trt = tmp_path / "tools" / "tensorrt" / "bin"
     trt.mkdir(parents=True)
     for key in (TENSORRT_BIN_DIR_ENV_VAR, TENSORRT_ROOT_DIR_ENV_VAR,
                 CUDNN_BIN_DIR_ENV_VAR, CUDNN_ROOT_DIR_ENV_VAR):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("PATH", os.pathsep.join(("original", str(external))))
+    old = tmp_path / "tools/cudnn/bin/12.9/x64"
+    old.mkdir(parents=True)
+    monkeypatch.setenv("AMVISION_CUDNN_CUDA_VERSION", "12.9")
+    monkeypatch.setenv(CUDNN_BIN_DIR_ENV_VAR, str(old))
+    monkeypatch.setenv(TENSORRT_BIN_DIR_ENV_VAR, "obsolete")
+    parts = ("original", str(external), str(trt), str(old), str(tmp_path / "CUDA/v12.8/bin"))
+    monkeypatch.setenv("PATH", os.pathsep.join(parts))
     env = build_python_module_environment(tmp_path)
     assert env[CUDNN_BIN_DIR_ENV_VAR] == str(external)
+    assert env[TENSORRT_BIN_DIR_ENV_VAR] == str(trt)
+    assert env["AMVISION_CUDNN_CUDA_VERSION"] == "13.2"
     assert env["PATH"].split(os.pathsep) == [str(trt), "original"]
     monkeypatch.setenv("PATH", env["PATH"])
     registered = []
@@ -66,7 +74,7 @@ def test_build_tensorrt_process_environment_prepends_bin_dir(tmp_path, monkeypat
     monkeypatch.delenv(CUDNN_ROOT_DIR_ENV_VAR, raising=False)
     tensorrt_bin_dir = tmp_path / "tools" / "tensorrt" / "bin"
     tensorrt_bin_dir.mkdir(parents=True)
-    cudnn_bin_dir = tmp_path / "tools" / "cudnn" / "bin" / "12.9" / "x64"
+    cudnn_bin_dir = tmp_path / "tools" / "cudnn" / "bin" / "13.2" / "x64"
     cudnn_bin_dir.mkdir(parents=True)
 
     runtime_env = build_tensorrt_process_environment(
@@ -80,14 +88,14 @@ def test_build_tensorrt_process_environment_prepends_bin_dir(tmp_path, monkeypat
     assert runtime_env[CUDNN_BIN_DIR_ENV_VAR] == str(cudnn_bin_dir.resolve())
 
 
-def test_resolve_cudnn_bin_dir_prefers_cuda_129_layout(tmp_path, monkeypatch) -> None:
-    """默认优先解析项目约定的 cuDNN CUDA 12.9 DLL 目录。"""
+def test_resolve_cudnn_bin_dir_prefers_cuda_132_layout(tmp_path, monkeypatch) -> None:
+    """默认优先解析项目约定的 cuDNN CUDA 13.2 DLL 目录。"""
 
     monkeypatch.delenv(CUDNN_BIN_DIR_ENV_VAR, raising=False)
     monkeypatch.delenv(CUDNN_ROOT_DIR_ENV_VAR, raising=False)
-    cudnn_bin_dir = tmp_path / "tools" / "cudnn" / "bin" / "12.9" / "x64"
+    cudnn_bin_dir = tmp_path / "tools" / "cudnn" / "bin" / "13.2" / "x64"
     cudnn_bin_dir.mkdir(parents=True)
-    (tmp_path / "tools" / "cudnn" / "bin" / "13.2" / "x64").mkdir(parents=True)
+    (tmp_path / "tools" / "cudnn" / "bin" / "12.9" / "x64").mkdir(parents=True)
 
     resolved_bin_dir = resolve_cudnn_bin_dir(app_root=tmp_path, required=True)
 

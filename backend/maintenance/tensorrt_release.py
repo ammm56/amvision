@@ -1,5 +1,6 @@
 """Windows NVIDIA 发行包的 TensorRT SDK wheel 校验。"""
 
+import mmap
 from email.parser import BytesParser
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -8,7 +9,19 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
 TENSORRT_SDK_DISTRIBUTION = "tensorrt"
-TENSORRT_CUDA_DISTRIBUTION = "tensorrt-cu12"
+TENSORRT_CUDA_DISTRIBUTION = "tensorrt-cu13"
+LEGACY_CUDA_PACKAGES = (
+    "tensorrt-cu12", "tensorrt-cu12-bindings", "tensorrt-cu12-libs", "nvidia-cuda-runtime-cu12",
+)
+
+
+def validate_tensorrt_cuda_build(dll_path: Path) -> None:
+    """核对 Windows SDK 核心 DLL 的 NVRTC 引用，同版 CUDA 12 和 13 的版本号相同。"""
+    if dll_path.stat().st_size:
+        with dll_path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as dll:
+            if dll.find(b"nvrtc64_130_0.dll") >= 0 and dll.find(b"nvrtc64_120_0.dll") < 0:
+                return
+    raise ValueError(f"TensorRT SDK 需要 CUDA 13 构建，请整体替换 bin、python 和 doc：{dll_path}")
 
 
 def read_tensorrt_sdk_wheel_version(wheel_dir: Path) -> Version:

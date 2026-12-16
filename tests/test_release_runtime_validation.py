@@ -25,8 +25,8 @@ def test_nvidia_validation_checks_each_visible_device(
         return SimpleNamespace(sum=lambda: SimpleNamespace(item=lambda: size))
 
     torch = SimpleNamespace(
-        __version__="2.12.1+cu126",
-        version=SimpleNamespace(cuda="12.6"),
+        __version__="2.12.1+cu130",
+        version=SimpleNamespace(cuda="13.0"),
         backends=SimpleNamespace(cudnn=SimpleNamespace(version=lambda: 92100)),
         cuda=SimpleNamespace(
             is_available=lambda: True,
@@ -43,8 +43,11 @@ def test_nvidia_validation_checks_each_visible_device(
     monkeypatch.setattr(
         release_runtime_validation, "_validate_tensorrt_runtime", lambda root: {"issues": []}
     )
-    monkeypatch.setenv("AMVISION_CUDNN_BIN_DIR", str(tmp_path))
-    (tmp_path / "cudnn64_9.dll").touch()
+    monkeypatch.setattr(release_runtime_validation, "_check_cuda_runtime", lambda: 13000)
+    cudnn = tmp_path / "tools/cudnn/bin/13.2/x64"
+    cudnn.mkdir(parents=True)
+    monkeypatch.setenv("AMVISION_CUDNN_BIN_DIR", str(cudnn))
+    (cudnn / "cudnn64_9.dll").touch()
     result = release_runtime_validation._validate_accelerator(
         app_root=tmp_path, accelerator_kind="nvidia"
     )
@@ -115,11 +118,16 @@ def test_read_trtexec_version_reads_banner_before_long_help_output(
     ("installed", "allow_sdk", "expected_issues"),
     (
         ({"tensorrt": "10.16.1.11"}, True, []),
-        ({"tensorrt-cu12": "10.16.1.11"}, True, []),
-        ({"tensorrt": "10.16.1.11"}, False, ["缺少 Python 依赖: tensorrt-cu12"]),
-        ({}, True, ["缺少 Python 依赖: tensorrt-cu12 或 tensorrt"]),
         (
-            {"tensorrt": "10.16.1.10", "tensorrt-cu12": "10.16.1.11"},
+            {"tensorrt": "10.16.1.11", "tensorrt-cu12": "10.16.1.11"},
+            True,
+            ["NVIDIA 发行包残留 CUDA 12 依赖：tensorrt-cu12=10.16.1.11"],
+        ),
+        ({"tensorrt-cu13": "10.16.1.11"}, True, []),
+        ({"tensorrt": "10.16.1.11"}, False, ["缺少 Python 依赖: tensorrt-cu13"]),
+        ({}, True, ["缺少 Python 依赖: tensorrt-cu13 或 tensorrt"]),
+        (
+            {"tensorrt": "10.16.1.10", "tensorrt-cu13": "10.16.1.11"},
             True,
             ["Python 依赖版本不匹配: tensorrt=10.16.1.10, expected===10.16.1.11"],
         ),
@@ -134,7 +142,7 @@ def test_tensorrt_requirements_recognize_sdk_distribution(
 ) -> None:
     """SDK 包名只在目标允许时生效，共存的分发包也必须满足版本锁。"""
     requirements = tmp_path / "requirements.txt"
-    requirements.write_text("tensorrt-cu12==10.16.1.11\n", encoding="utf-8")
+    requirements.write_text("tensorrt-cu13==10.16.1.11\n", encoding="utf-8")
 
     def installed_version(name: str) -> str:
         if name not in installed:
@@ -168,7 +176,7 @@ def test_tensorrt_runtime_checks_each_build_number(
             "tensorrt-10.16.1.11.dist-info/METADATA",
             "Metadata-Version: 2.1\nName: tensorrt\nVersion: 10.16.1.11\n",
         )
-    (sdk / "bin" / "nvinfer_10.dll").touch()
+    (sdk / "bin" / "nvinfer_10.dll").write_bytes(b"nvrtc64_130_0.dll")
     (sdk / "bin" / "trtexec.exe").touch()
     monkeypatch.setattr(release_runtime_validation, "prepare_tensorrt_python_runtime", lambda **kwargs: None)
     monkeypatch.setitem(sys.modules, "tensorrt", SimpleNamespace(__version__=f"10.16.1.{python_build}"))
