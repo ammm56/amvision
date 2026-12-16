@@ -8,6 +8,12 @@ from pathlib import Path
 from backend.service.application.workflows.trigger_sources.trigger_source_service import (
     WorkflowTriggerSourceService,
 )
+from backend.service.application.workflows.worker.manager import (
+    WorkflowRuntimeWorkerManager,
+)
+from backend.service.application.workflows.worker.startup import (
+    missing_cuda_for_snapshot,
+)
 from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
 )
@@ -150,6 +156,68 @@ class _RecordingTriggerSourceSupervisor:
                 "running": trigger_source_id in self._managed_trigger_source_ids,
             },
         }
+
+
+def test_no_cuda_stops_workflow_before_worker_and_trigger_start(tmp_path, monkeypatch):
+    """模拟迁机后的已激活版本，验证恢复不拉起模型进程或触发适配器。"""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    client, factory, storage = _create_runtime_api_client(
+        tmp_path, database_name="no-cuda.db", enable_local_buffer_broker=False,
+    )
+    headers = build_test_headers(scopes="workflows:read,workflows:write")
+    try:
+        with client:
+            _, application = _save_example_documents(
+                client=client, dataset_storage=storage, example_name="barcode_result_display",
+            )
+            version = _publish_current_draft(
+                client=client, headers=headers, application_id=application.application_id, release_notes="test",
+            )
+            identity = _create_versioned_runtime(client=client, headers=headers, version_id=version)
+            settings = client.app.state.workflow_runtime_worker_manager.settings
+        _seed_transitional_runtime_and_legacy_triggers(session_factory=factory, runtime_id=identity)
+        with factory.create_session() as session:
+            repo = SqlAlchemyUnitOfWork(session).workflow_runtime
+            runtime = repo.get_workflow_app_runtime(identity)
+            revision = runtime.desired_revision_id
+            repo.update_workflow_runtime_revision_state(
+                revision, state="active", activated_at=runtime.created_at, failed_at=None, error=None,
+            )
+            runtime = replace(runtime, active_revision_id=revision, worker_instance_id="old", worker_process_id=123)
+            repo.replace_workflow_app_runtime_for_migration(runtime)
+            session.commit()
+        node = {"node_type_id": "custom.sam3.load-checkpoint", "parameters": {"device": "auto"}}
+        storage.write_json(runtime.template_snapshot_object_key, {"nodes": [node]})
+        assert not missing_cuda_for_snapshot(runtime, storage, factory)
+        node["parameters"]["device"] = "cuda:0"
+        storage.write_json(runtime.template_snapshot_object_key, {"nodes": [dict(node, enabled=False)]})
+        assert not missing_cuda_for_snapshot(runtime, storage, factory)
+        storage.write_json(runtime.template_snapshot_object_key, {"nodes": [node]})
+        manager = WorkflowRuntimeWorkerManager(settings=settings, session_factory=factory, dataset_storage=storage)
+
+        def forbidden(*args, **kwargs):
+            raise AssertionError("GPU worker 不应启动")
+
+        monkeypatch.setattr(manager, "_start_runtime", forbidden)
+        manager._recover_desired_runtimes_before_monitor()
+        assert not manager._load_recoverable_desired_runtimes()
+        with factory.create_session() as session:
+            stopped = SqlAlchemyUnitOfWork(session).workflow_runtime.get_workflow_app_runtime(identity)
+            assert stopped.desired_state == stopped.observed_state == "stopped"
+            assert stopped.worker_instance_id is stopped.worker_process_id is None
+            assert stopped.active_revision_id == revision
+            assert stopped.health_summary["device_unavailable"] == "cuda"
+        supervisor = _RecordingTriggerSourceSupervisor()
+        service = WorkflowTriggerSourceService(
+            session_factory=factory, trigger_source_supervisor=supervisor, dataset_storage=storage,
+        )
+        result = service.start_enabled_trigger_sources()
+        assert result["failed_count"] == 0
+        assert result["skipped_count"] == 3
+        assert not supervisor.started_trigger_source_ids
+        assert service.start_enabled_trigger_sources()["total_enabled"] == 0
+    finally:
+        factory.engine.dispose()
 
 
 def test_versioned_trigger_recovery_uses_explicit_result_bindings(

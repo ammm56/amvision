@@ -1203,6 +1203,8 @@ class WorkflowTriggerSourceService:
                 started_count += 1
             elif updated_source.observed_state == "failed":
                 failed_count += 1
+            else:
+                skipped_count += 1
         return {
             "supervisor_configured": self.trigger_source_supervisor is not None,
             "total_enabled": len(trigger_sources),
@@ -1237,6 +1239,20 @@ class WorkflowTriggerSourceService:
                                 "workflow_runtime_id": current.workflow_runtime_id
                             },
                         )
+                    if (
+                        workflow_runtime.desired_state == "stopped"
+                        and workflow_runtime.health_summary.get("device_unavailable") == "cuda"
+                    ):
+                        # 启动恢复尚未打开适配器，保留配置，避免目录扫描或连接现场设备。
+                        stopped = replace(
+                            current, enabled=False, desired_state="stopped", observed_state="stopped",
+                            last_error=workflow_runtime.last_error,
+                            health_summary=_build_adapter_pending_health_summary(),
+                            updated_at=_now_isoformat(),
+                        )
+                        unit_of_work.workflow_trigger_sources.save_trigger_source(stopped)
+                        unit_of_work.commit()
+                        return stopped
                     if workflow_runtime.desired_state != "running":
                         raise ResourceConflictError(
                             "恢复 TriggerSource 前绑定的 WorkflowAppRuntime 必须处于期望运行状态",

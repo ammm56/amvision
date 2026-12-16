@@ -28,6 +28,7 @@ from backend.service.api.rest.v1.routes.system.services import (
     build_local_buffer_broker_health,
     require_backend_service_settings,
 )
+from backend.service.application.runtime.device_capabilities import cuda_disabled_or_driver_missing
 from backend.service.application.unit_of_work import UnitOfWork
 from backend.service.settings import BackendServiceSettings
 from backend.workers.contracts import DEFAULT_WORKER_RUNTIME_ROOT
@@ -976,7 +977,9 @@ def _probe_nvidia_smi_devices() -> tuple[list[dict[str, object]], str]:
     - GPU 摘要和探测状态。
     """
 
-    if shutil.which("nvidia-smi") is None:
+    if cuda_disabled_or_driver_missing():
+        return [], "not_detected"
+    if "CUDA_VISIBLE_DEVICES" in os.environ or shutil.which("nvidia-smi") is None:
         return [], "not_probed"
     try:
         result = subprocess.run(
@@ -1023,6 +1026,8 @@ def _probe_torch_cuda_devices() -> tuple[list[dict[str, object]], str]:
     - CUDA GPU 摘要和探测状态。
     """
 
+    if cuda_disabled_or_driver_missing():
+        return [], "not_detected"
     if util.find_spec("torch") is None:
         return [], "not_probed"
     try:

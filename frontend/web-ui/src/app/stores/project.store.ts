@@ -32,7 +32,8 @@ export const useProjectStore = defineStore('project', {
   actions: {
     initializeFromBootstrap(): boolean {
       const { bootstrap, currentUser } = useSessionStore()
-      if (!bootstrap?.current_user || !currentUser || readProjectAccessKey(bootstrap.current_user) !== readProjectAccessKey(currentUser)) return false
+      if (!bootstrap?.current_user || !Array.isArray(bootstrap.visible_projects) || !currentUser
+        || readProjectAccessKey(bootstrap.current_user) !== readProjectAccessKey(currentUser)) return false
       // 使用与项目列表相同的默认排序，优先保留有效的当前项目。
       this.projects = [...bootstrap.visible_projects].sort((left, right) =>
         (right.updated_at ?? '').localeCompare(left.updated_at ?? '') || right.project_id.localeCompare(left.project_id))

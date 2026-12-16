@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildDeploymentDeviceOptions } from './deployment-device-support'
+import { buildHostCapabilityRows } from './deployment-presentation'
 
 const labels = {
   automaticDefault: 'Automatic (Default)',
@@ -9,6 +10,13 @@ const labels = {
 }
 
 describe('deployment device support', () => {
+  it('does not report a CUDA device solely because TensorRT is installed', () => {
+    const rows = buildHostCapabilityRows({
+      tensorrt: { installed: true }, cuda: { available: false }, gpu: { devices: [] }, pytorch: { installed: true },
+    }, { noDeviceDetected: 'Unavailable', notMacOs: 'No macOS', notTargetPlatform: 'No NPU' })
+    expect(rows.find(row => row.backendKey === 'tensorrt')).toMatchObject({ available: false, device: '—' })
+    expect(rows.find(row => row.backendKey === 'pytorch')).toMatchObject({ available: true, device: 'CPU' })
+  })
   it('builds PyTorch deployment device options from backend device diagnostics', () => {
     expect(buildDeploymentDeviceOptions(null, 'pytorch', labels)).toEqual([
       { label: 'Automatic (Default)', value: '' },

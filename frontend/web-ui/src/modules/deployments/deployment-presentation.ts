@@ -362,9 +362,9 @@ export function buildHostCapabilityRows(
   const gpu = asRecord(devices.gpu)
   const gpuList = Array.isArray(gpu.devices) ? gpu.devices.map(item => asRecord(item)) : []
   const trtInstalled = Boolean(trt.installed ?? trt.available)
-  const cudaAvailable = trtInstalled || gpuList.length > 0 || Boolean(asRecord(devices.cuda).available)
-  const gpuLabel = gpuList[0]?.name ? `CUDA:0 (${String(gpuList[0].name)})` : cudaAvailable ? 'CUDA:0' : 'CUDA:0'
-  const trtAvailable = trtInstalled && gpuList.length > 0
+  const cudaAvailable = gpuList.length > 0 || asRecord(devices.cuda).available === true
+  const gpuLabel = gpuList[0]?.name ? `CUDA:0 (${String(gpuList[0].name)})` : cudaAvailable ? 'CUDA:0' : '—'
+  const trtAvailable = trtInstalled && cudaAvailable
   rows.push({
     backend: 'TensorRT',
     backendKey: 'tensorrt',

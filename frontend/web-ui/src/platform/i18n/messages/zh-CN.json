@@ -129,7 +129,14 @@
     "sessionValidationFailed": "会话校验失败"
   },
   "startup": {
-    "checkingSession": "正在连接本地后端并检查会话状态。"
+    "checkingSession": "正在连接本地后端并检查会话状态。",
+    "loadingProjects": "正在加载项目…",
+    "resolvingPage": "正在确认启动页面…",
+    "openingPage": "正在打开工作台…",
+    "failed": "启动失败",
+    "timedOut": "等待超时",
+    "reload": "重新载入",
+    "recovery": "请检查本地服务状态和发行包中的前端文件，然后重新载入。"
   },
   "connection": {
     "online": "后端在线",

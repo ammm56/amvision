@@ -13,6 +13,7 @@ from backend.service.application.errors import (
     ResourceNotFoundError,
 )
 from backend.service.application.project_mutation import ProjectMutationAdmissionService
+from backend.service.application.runtime.device_capabilities import validate_runtime_device
 from backend.service.domain.deployments.deployment_runtime_state import (
     DEPLOYMENT_RUNTIME_MODES,
     DeploymentRuntimeDesiredState,
@@ -126,6 +127,9 @@ class DeploymentRuntimeStateService:
             unit.close()
         if deployment is None:
             raise ResourceNotFoundError("找不到指定的 DeploymentInstance")
+        if desired_state == "running":
+            # 手动启动、预热共用此入口。设备不满足时不能留下等待恢复的 running。
+            validate_runtime_device(deployment)
         with ProjectMutationAdmissionService(self.session_factory).operation(
             project_id=deployment.project_id, mutation_kind="deployment-control",
             resource_id=deployment_instance_id,
@@ -170,6 +174,34 @@ class DeploymentRuntimeStateService:
                 "deployment_instance_id": deployment_instance_id,
                 "runtime_mode": runtime_mode,
             },
+        )
+
+    def validate_recovery_device(self, deployment_instance_id: str) -> None:
+        """只读设备绑定，避免在无驱动机器上解析原模型文件或初始化运行时。"""
+        with self.session_factory.create_session() as session:
+            deployment = SqlAlchemyUnitOfWork(session).deployments.get_deployment_instance(
+                deployment_instance_id
+            )
+        if deployment is not None:
+            validate_runtime_device(deployment)
+
+    def stop_for_missing_device(
+        self, current: DeploymentRuntimeState, *, owner_id: str, message: str
+    ) -> bool:
+        """仅停止本控制器已领取且未被用户改动的通道，原模型和设备配置不变。"""
+        if current.controller_owner_id != owner_id or current.desired_state != "running":
+            return False
+        stopped = self._build_observed_state(
+            current, observed_state="stopped", process_id=None,
+            restart_count=current.restart_count, consecutive_failure_count=0,
+            last_error_code="deployment_device_unavailable", last_error_message=message,
+        )
+        return self._try_save(
+            replace(
+                stopped, desired_state="stopped", generation=current.generation + 1,
+                controller_owner_id=None, controller_lease_expires_at=None, heartbeat_at=None,
+            ),
+            current=current,
         )
 
     def record_observed_state(
@@ -408,6 +440,7 @@ class DeploymentRuntimeStateService:
                 state,
                 expected_generation=current.generation,
                 expected_updated_at=current.updated_at,
+                expected_lease=(current.controller_owner_id, current.controller_lease_expires_at),
             )
             unit_of_work.commit()
             return saved

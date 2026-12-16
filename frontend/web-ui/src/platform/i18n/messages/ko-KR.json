@@ -125,7 +125,14 @@
     "sessionValidationFailed": "세션 검증 실패"
   },
   "startup": {
-    "checkingSession": "로컬 백엔드에 연결하고 세션 상태를 확인하는 중입니다."
+    "checkingSession": "로컬 백엔드에 연결하고 세션 상태를 확인하는 중입니다.",
+    "loadingProjects": "프로젝트를 불러오는 중입니다…",
+    "resolvingPage": "시작 페이지를 확인하는 중입니다…",
+    "openingPage": "작업대를 여는 중입니다…",
+    "failed": "시작 실패",
+    "timedOut": "시간 초과",
+    "reload": "다시 로드",
+    "recovery": "로컬 서비스와 배포 패키지의 프런트엔드 파일을 확인한 후 다시 로드하세요."
   },
   "connection": {
     "online": "백엔드 온라인",

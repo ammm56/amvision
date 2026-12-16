@@ -2,13 +2,36 @@
 
 from __future__ import annotations
 
-from importlib import import_module, util
+import os
+import re
 import shutil
 import subprocess
 import sys
+from importlib import import_module, util
+from pathlib import Path
 from typing import Any
 
 from backend.service.application.errors import InvalidRequestError
+
+
+class NvidiaDeviceUnavailableError(InvalidRequestError):
+    """目标必须使用 CUDA，但当前机器没有可用的 NVIDIA 设备。"""
+
+
+def requires_nvidia(runtime_target: Any) -> bool:
+    """只检查明确绑定 CUDA 的配置，OpenVINO GPU 与自动选择不依赖 NVIDIA。"""
+    return _normalize(getattr(runtime_target, "runtime_backend", "")) == "tensorrt" or (
+        _is_cuda_device_name(_normalize(getattr(runtime_target, "device_name", "")))
+    )
+
+
+def validate_runtime_device(runtime_target: Any) -> None:
+    """在变更运行意图或加载模型前检查设备，不导入 TensorRT。"""
+    if requires_nvidia(runtime_target):
+        _require_nvidia_cuda_device(
+            runtime_backend=_normalize(runtime_target.runtime_backend),
+            device_name=_normalize(runtime_target.device_name),
+        )
 
 
 def validate_runtime_target_available(runtime_target: Any) -> None:
@@ -23,8 +46,8 @@ def validate_runtime_target_available(runtime_target: Any) -> None:
 
     runtime_backend = _normalize(getattr(runtime_target, "runtime_backend", ""))
     device_name = _normalize(getattr(runtime_target, "device_name", ""))
+    validate_runtime_device(runtime_target)
     if runtime_backend == "tensorrt":
-        _require_nvidia_cuda_device(runtime_backend=runtime_backend, device_name=device_name)
         _require_importable_module(
             package_name="tensorrt",
             message="当前环境未安装 TensorRT Python 运行时，不能启动 TensorRT deployment",
@@ -33,16 +56,14 @@ def validate_runtime_target_available(runtime_target: Any) -> None:
                 "device_name": device_name,
             },
         )
-    elif _is_cuda_device_name(device_name):
-        _require_nvidia_cuda_device(runtime_backend=runtime_backend, device_name=device_name)
 
 
 def _require_nvidia_cuda_device(*, runtime_backend: str, device_name: str) -> None:
     """要求当前机器具备真实 NVIDIA CUDA 设备。"""
 
-    if _has_nvidia_cuda_device():
+    if has_nvidia_cuda_device():
         return
-    raise InvalidRequestError(
+    raise NvidiaDeviceUnavailableError(
         "当前环境未检测到 NVIDIA CUDA 设备，不能启动 CUDA / TensorRT deployment",
         details={
             "runtime_backend": runtime_backend,
@@ -75,18 +96,32 @@ def _probe_importable_module(package_name: str) -> tuple[bool, str | None]:
         return False, None
     try:
         import_module(package_name)
-    except Exception as error:  # pragma: no cover - 依赖环境异常时才进入
+    except Exception as error:  # noqa: BLE001 - 第三方模块初始化异常不能中断服务启动
         return False, str(error)
     return True, None
 
 
-def _has_nvidia_cuda_device() -> bool:
+def has_nvidia_cuda_device() -> bool:
     """返回当前环境是否能看到实际 NVIDIA CUDA 设备。"""
 
+    if cuda_disabled_or_driver_missing():
+        return False
+    # 显式设备隔离时不能用物理 GPU 清单绕过 CUDA 的可见范围。
+    if "CUDA_VISIBLE_DEVICES" in os.environ:
+        return _probe_torch_cuda_device_count() > 0
     # 训练进程复用已加载的 torch；协调进程先用系统工具，避免仅为计数加载模型框架。
     if "torch" in sys.modules:
         return _probe_torch_cuda_device_count() > 0 or _probe_nvidia_smi_device_count() > 0
     return _probe_nvidia_smi_device_count() > 0 or _probe_torch_cuda_device_count() > 0
+
+
+def cuda_disabled_or_driver_missing() -> bool:
+    """无驱动的 Windows 主机不应仅为恢复历史部署而导入 GPU 框架。"""
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if visible is not None and visible.strip() in {"", "-1"}:
+        return True
+    root = os.environ.get("SystemRoot")
+    return bool(os.name == "nt" and root and not (Path(root) / "System32" / "nvcuda.dll").is_file())
 
 
 def _probe_torch_cuda_device_count() -> int:
@@ -100,7 +135,7 @@ def _probe_torch_cuda_device_count() -> int:
         if cuda_module is None or not bool(cuda_module.is_available()):
             return 0
         return max(0, int(cuda_module.device_count()))
-    except Exception:
+    except Exception:  # noqa: BLE001 - 可选框架可能在加载原生库时抛出厂商异常
         return 0
 
 
@@ -118,11 +153,11 @@ def _probe_nvidia_smi_device_count() -> int:
             text=True,
             timeout=2,
         )
-    except Exception:
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return 0
     if result.returncode != 0:
         return 0
-    return len([line for line in result.stdout.splitlines() if line.strip()])
+    return sum(bool(re.match(r"^GPU \d+:", line.strip())) for line in result.stdout.splitlines())
 
 
 def _is_cuda_device_name(device_name: str) -> bool:

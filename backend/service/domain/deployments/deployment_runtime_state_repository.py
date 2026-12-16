@@ -24,8 +24,9 @@ class DeploymentRuntimeStateRepository(Protocol):
         *,
         expected_generation: int,
         expected_updated_at: str,
+        expected_lease: tuple[str | None, str | None],
     ) -> bool:
-        """仅在代际和更新时间匹配时原子更新 runtime state。"""
+        """仅在代际、更新时间和控制器租约匹配时原子更新 runtime state。"""
 
         ...
 

@@ -66,7 +66,7 @@ from backend.service.application.workflows.worker.messages import (
 )
 from backend.service.application.workflows.worker import process as worker_process
 from backend.service.application.workflows.worker.startup import (
-    build_recovery_failure, read_startup_failure, recovery_blocked,
+    build_recovery_failure, missing_cuda_for_snapshot, read_startup_failure, recovery_blocked,
 )
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime
 from backend.service.infrastructure.db.session import SessionFactory
@@ -2453,6 +2453,24 @@ class WorkflowRuntimeWorkerManager:
                     return
                 expected_generation = latest.revision_generation
                 stored_worker_instance_id = latest.worker_instance_id
+                if missing_cuda_for_snapshot(latest, self.dataset_storage, self.session_factory):
+                    reason = "未检测到可用的 NVIDIA CUDA 设备，已停止依赖 GPU 的工作流。"
+                    self._persist_runtime_state_event(
+                        workflow_runtime_id=runtime_id,
+                        runtime_state=WorkflowRuntimeWorkerState(
+                            observed_state="stopped", last_error=reason,
+                            health_summary={"device_unavailable": "cuda"},
+                        ),
+                        event_type="runtime.device_unavailable",
+                        message=reason,
+                        expected_revision_id=expected_revision_id,
+                        expected_generation=expected_generation,
+                        expected_snapshot_fingerprint=expected_fingerprint,
+                        expected_worker_instance_id=stored_worker_instance_id,
+                        source_worker_instance_id=None,
+                        stop_for_device=True,
+                    )
+                    return
                 runtime_state = self._start_runtime(
                     latest,
                     workflow_runtime_revision_id=expected_revision_id,
@@ -2598,6 +2616,7 @@ class WorkflowRuntimeWorkerManager:
         expected_worker_instance_id: str | None,
         source_worker_instance_id: str | None,
         source_handle: _WorkflowRuntimeProcessHandle | None = None,
+        stop_for_device: bool = False,
     ) -> bool:
         """仅在 revision 与 worker epoch 未变化时回写后台状态和事件。"""
 
@@ -2667,6 +2686,13 @@ class WorkflowRuntimeWorkerManager:
                 last_error=runtime_state.last_error,
                 health_summary=dict(runtime_state.health_summary),
             )
+            if stop_for_device:
+                updated_runtime = replace(
+                    updated_runtime,
+                    desired_state="stopped",
+                    last_stopped_at=updated_runtime.updated_at,
+                    loaded_snapshot_fingerprint=None,
+                )
             updated = unit_of_work.workflow_runtime.update_workflow_app_runtime_state_if_current(
                 updated_runtime,
                 expected_generation=expected_generation,

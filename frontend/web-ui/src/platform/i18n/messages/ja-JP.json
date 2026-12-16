@@ -125,7 +125,14 @@
     "sessionValidationFailed": "セッション検証に失敗しました"
   },
   "startup": {
-    "checkingSession": "ローカルバックエンドへ接続し、セッション状態を確認しています。"
+    "checkingSession": "ローカルバックエンドへ接続し、セッション状態を確認しています。",
+    "loadingProjects": "プロジェクトを読み込んでいます…",
+    "resolvingPage": "起動ページを確認しています…",
+    "openingPage": "ワークベンチを開いています…",
+    "failed": "起動に失敗しました",
+    "timedOut": "タイムアウトしました",
+    "reload": "再読み込み",
+    "recovery": "ローカルサービスと配布パッケージのフロントエンドファイルを確認し、再読み込みしてください。"
   },
   "connection": {
     "online": "バックエンドオンライン",

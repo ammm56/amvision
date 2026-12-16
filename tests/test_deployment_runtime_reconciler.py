@@ -28,6 +28,9 @@ from backend.service.application.runtime.deployment.deployment_runtime_reconcile
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
+from backend.service.application.workflows.worker.startup import (
+    missing_cuda_for_snapshot,
+)
 from backend.service.domain.deployments.deployment_runtime_configuration import (
     DeploymentRuntimeConfiguration,
     serialize_deployment_runtime_configuration,
@@ -493,6 +496,7 @@ def test_reconciler_withdraws_readiness_while_rewarming_missing_process() -> Non
         list_desired_running_states=lambda: (state,),
         list_existing_deployment_ids=lambda: {deployment_instance_id},
         try_claim=lambda **_kwargs: True,
+        validate_recovery_device=lambda _identity: None,
         get_runtime_state=lambda **_kwargs: state,
         record_observed_state=lambda **_kwargs: state,
         record_process_status=lambda **_kwargs: state,
@@ -579,6 +583,9 @@ def test_runtime_observation_retries_after_same_generation_lease_update(
     state = service.set_desired_state(
         deployment_instance_id=deployment_id, runtime_mode="sync", desired_state="running",
     )
+    # 固定为同一时刻，让时间戳相同的续租也必须触发重新读取。
+    fixed_time = datetime.fromisoformat(state.updated_at)
+    monkeypatch.setattr(runtime_state_service_module, "datetime", SimpleNamespace(now=lambda _tz: fixed_time))
     original = SqlAlchemyDeploymentRuntimeStateRepository.try_save_deployment_runtime_observation
     attempts = 0
 
@@ -660,6 +667,7 @@ def test_stop_during_warmup_retains_fence_and_does_not_publish_late_result(mode)
         list_desired_running_states=lambda: (state,),
         list_existing_deployment_ids=lambda: {state.deployment_instance_id},
         try_claim=lambda **_kwargs: True,
+        validate_recovery_device=lambda _identity: None,
         get_runtime_state=lambda **_kwargs: state,
         record_observed_state=lambda **_kwargs: state,
         record_process_status=lambda **_kwargs: recorded.set(),
@@ -711,6 +719,82 @@ def test_stop_during_warmup_retains_fence_and_does_not_publish_late_result(mode)
     finally:
         release.set()
         reconciler.stop()
+
+
+@pytest.mark.parametrize("backend", ["pytorch", "tensorrt"])
+def test_recovery_without_gpu_stops_only_cuda_channels(tmp_path, monkeypatch, backend):
+    """混合 CPU/GPU 持久库迁机后，GPU 两通道停止，CPU 照常恢复且就绪。"""
+    factory, storage, _ = create_test_runtime(tmp_path, database_name="cpu-recovery.db")
+    service = DeploymentRuntimeStateService(session_factory=factory)
+    configs = {}
+    for identity, device, engine in (("gpu", "cuda:0", backend), ("cpu", "cpu", "pytorch")):
+        _insert_deployment_record(factory, identity)
+        with factory.create_session() as session:
+            row = session.get(DeploymentInstanceRecord, identity)
+            row.device_name = device
+            row.runtime_backend = engine
+            session.commit()
+        target = build_test_runtime_target(
+            dataset_storage=storage, runtime_backend=engine, device_name=device, runtime_precision="fp32",
+            runtime_artifact_file_name=identity + ".pt", runtime_artifact_file_type="pytorch-state-dict",
+        )
+        configs[identity] = DeploymentProcessConfig(
+            deployment_instance_id=identity, runtime_target=target, project_id="project-1",
+            runtime_configuration=DeploymentRuntimeConfiguration(),
+        )
+        for mode in ("sync", "async"):
+            # 直接写入上次机器留下的状态，模拟旧版本退避中及残留进程号。
+            state = service._set_desired_state(deployment_instance_id=identity, runtime_mode=mode, desired_state="running")
+            service.record_observed_state(
+                deployment_instance_id=identity, runtime_mode=mode, generation=state.generation,
+                observed_state="running", process_id=123, restart_count=2,
+                next_restart_at="2099-01-01T00:00:00+00:00" if identity == "gpu" and mode == "async" else None,
+            )
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    runtime = SimpleNamespace(project_id="project-1", template_snapshot_object_key="projects/project-1/template.json")
+    for kind, identity, blocked in (
+        ("core.model.detection", "gpu", True),
+        ("core.model.detection", "cpu", False),
+        ("core.service.model-deployment.health", "gpu", False),
+    ):
+        storage.write_json(runtime.template_snapshot_object_key, {"nodes": [
+            {"node_type_id": kind, "parameters": {"deployment_instance_id": identity}}
+        ]})
+        assert missing_cuda_for_snapshot(runtime, storage, factory) is blocked
+    sync, asynchronous, registry = _Supervisor("sync"), _Supervisor("async"), _Registry()
+
+    def resolve(identity):
+        """恢复时不得读取 GPU 模型文件。"""
+        assert identity == "cpu"
+        return configs[identity]
+
+    reconciler = DeploymentRuntimeReconciler(
+        state_service=service, lookup_service=_LookupService(),
+        bindings_by_task_type={"detection": DeploymentRuntimeBinding(
+            deployment_service=SimpleNamespace(resolve_process_config=resolve),
+            sync_supervisor=sync, async_supervisor=asynchronous, async_gateway_registry=registry,
+        )},
+        settings=BackendServiceDeploymentRuntimeReconcilerConfig(startup_parallelism=1),
+    )
+    reconciler.reconcile_once()
+    assert reconciler.readiness_snapshot()["ready"] is True
+    assert sync.start_count == asynchronous.start_count == 1
+    assert registry.started == ["cpu"]
+    assert reconciler.readiness_snapshot()["desired_running_count"] == 2
+    reconciler.reconcile_once()
+    assert reconciler.readiness_snapshot()["desired_running_count"] == 2
+    assert sync.start_count == asynchronous.start_count == 1
+    assert {state.deployment_instance_id for state in service.list_desired_running_states()} == {"cpu"}
+    for mode in ("sync", "async"):
+        stopped = service.get_runtime_state(deployment_instance_id="gpu", runtime_mode=mode)
+        assert stopped.observed_state == stopped.desired_state == "stopped"
+        assert stopped.process_id is stopped.next_restart_at is stopped.controller_owner_id is None
+        assert stopped.last_error_code == "deployment_device_unavailable"
+        assert stopped.restart_count == 2
+        with pytest.raises(InvalidRequestError, match="NVIDIA CUDA"):
+            service.set_desired_state(deployment_instance_id="gpu", runtime_mode=mode, desired_state="running")
+        assert service.get_runtime_state(deployment_instance_id="gpu", runtime_mode=mode) == stopped
+    factory.engine.dispose()
 
 
 def _insert_deployment_record(session_factory, deployment_instance_id: str) -> None:

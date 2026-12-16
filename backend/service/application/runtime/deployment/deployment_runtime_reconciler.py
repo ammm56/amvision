@@ -25,6 +25,7 @@ from backend.service.application.runtime.deployment.deployment_process_superviso
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
+from backend.service.application.runtime.device_capabilities import NvidiaDeviceUnavailableError
 from backend.service.application.runtime.support.safe_counter import (
     JSON_SAFE_INTEGER_MAX,
     normalize_safe_counter_value,
@@ -221,7 +222,6 @@ class DeploymentRuntimeReconciler:
         with self._readiness_lock:
             self._dependency_snapshot = dependency_snapshot
             self._initial_reconcile_completed = True
-            self._desired_running_count = len(desired_states)
             self._last_round_failure_count = failure_count
             self._last_round_not_ready_count = not_ready_count
             self._recovery_in_progress = False
@@ -339,7 +339,11 @@ class DeploymentRuntimeReconciler:
     def _reconcile_running_state(self, state: DeploymentRuntimeState) -> bool:
         """恢复或续租一条 desired=running 状态，并返回本轮是否已就绪。"""
 
-        if _is_future_timestamp(state.next_restart_at):
+        counter_key = (state.deployment_instance_id, state.runtime_mode, state.generation)
+        with self._supervisor_counter_lock:
+            first_claim = counter_key not in self._supervisor_restart_counters
+        in_backoff = _is_future_timestamp(state.next_restart_at)
+        if in_backoff and not first_claim:
             return False
         if not self.state_service.try_claim(
             state=state,
@@ -355,6 +359,26 @@ class DeploymentRuntimeReconciler:
         if current.generation != state.generation or current.desired_state != "running":
             return True
 
+        # 先核对持久化的设备绑定，避免解析不可用的引擎或等待旧机器的退避周期。
+        if first_claim:
+            try:
+                self.state_service.validate_recovery_device(state.deployment_instance_id)
+            except NvidiaDeviceUnavailableError as error:
+                if self._stop_event.is_set():
+                    return False
+                if not self.state_service.stop_for_missing_device(
+                    current, owner_id=self.controller_id, message=error.message
+                ):
+                    return False
+                with self._readiness_lock:
+                    self._desired_running_count -= 1
+                LOGGER.warning(
+                    "已停止缺少 NVIDIA 设备的部署 id=%s mode=%s",
+                    state.deployment_instance_id, state.runtime_mode,
+                )
+                return True
+        if in_backoff:
+            return False
         view = self.lookup_service.get_deployment_instance(state.deployment_instance_id)
         binding = self.bindings_by_task_type.get(view.task_type)
         if binding is None:
@@ -364,11 +388,6 @@ class DeploymentRuntimeReconciler:
         )
         supervisor = binding.get_supervisor(state.runtime_mode)
         status = supervisor.get_status(process_config)
-        counter_key = (
-            state.deployment_instance_id,
-            state.runtime_mode,
-            state.generation,
-        )
         restart_delta = self._consume_supervisor_restart_delta(
             key=counter_key,
             process_status=status,

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import backend.service.application.runtime.device_leases as device_leases_module
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.device_leases import (
     CudaDeviceResolver,
@@ -17,8 +18,6 @@ from backend.service.application.runtime.device_leases import (
     DeviceLeaseProvider,
     DeviceLeaseUnavailableError,
 )
-import backend.service.application.runtime.device_leases as device_leases_module
-
 
 _TEST_RESOURCE = CudaDeviceResource(
     cuda_index=0,
@@ -67,6 +66,17 @@ def test_acquire_probes_visible_devices_at_most_once(
                 None if device == "cpu" else _TEST_RESOURCE.resource_key
             )
     assert count.call_count == (0 if device in {"cpu", "invalid"} else 1)
+
+
+def test_hidden_gpu_auto_uses_cpu_and_explicit_cuda_fails(monkeypatch, tmp_path):
+    """自动策略使用 CPU，明确绑定 CUDA 的调用不得静默替换设备。"""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    provider = DeviceLeaseProvider(root_dir=tmp_path)
+    options = {"mode": DeviceLeaseMode.SHARED, "purpose": "deployment", "owner_id": "no-gpu", "timeout_seconds": 0}
+    with provider.acquire_cuda("auto", **options) as lease:
+        assert lease.resolved_device == "cpu"
+    with pytest.raises(InvalidRequestError):
+        provider.acquire_cuda("cuda:0", **options)
 
 
 class _CudaWithoutUuid:
@@ -118,17 +128,16 @@ def test_shared_deployment_reservations_can_coexist(tmp_path: Path) -> None:
         purpose="deployment",
         owner_id="deployment-1",
         timeout_seconds=0.0,
-    ) as first:
-        with second_provider.acquire_resource(
-            _TEST_RESOURCE,
-            requested_device="cuda:0",
-            mode=DeviceLeaseMode.SHARED,
-            purpose="deployment",
-            owner_id="deployment-2",
-            timeout_seconds=0.0,
-        ) as second:
-            assert first.info.resource_key == _TEST_RESOURCE.resource_key
-            assert second.info.mode == "shared"
+    ) as first, second_provider.acquire_resource(
+        _TEST_RESOURCE,
+        requested_device="cuda:0",
+        mode=DeviceLeaseMode.SHARED,
+        purpose="deployment",
+        owner_id="deployment-2",
+        timeout_seconds=0.0,
+    ) as second:
+        assert first.info.resource_key == _TEST_RESOURCE.resource_key
+        assert second.info.mode == "shared"
 
 
 def test_exclusive_and_shared_reservations_reject_each_other(tmp_path: Path) -> None:
@@ -162,16 +171,15 @@ def test_exclusive_and_shared_reservations_reject_each_other(tmp_path: Path) -> 
         purpose="conversion",
         owner_id="conversion",
         timeout_seconds=0.0,
-    ):
-        with pytest.raises(DeviceLeaseUnavailableError):
-            other.acquire_resource(
-                _TEST_RESOURCE,
-                requested_device="cuda:0",
-                mode=DeviceLeaseMode.SHARED,
-                purpose="deployment",
-                owner_id="deployment",
-                timeout_seconds=0.0,
-            )
+    ), pytest.raises(DeviceLeaseUnavailableError):
+        other.acquire_resource(
+            _TEST_RESOURCE,
+            requested_device="cuda:0",
+            mode=DeviceLeaseMode.SHARED,
+            purpose="deployment",
+            owner_id="deployment",
+            timeout_seconds=0.0,
+        )
 
 
 def test_device_lease_timeout_is_bounded(tmp_path: Path) -> None:
@@ -307,16 +315,15 @@ def test_shared_reservations_coexist_across_processes(tmp_path: Path) -> None:
             purpose="deployment",
             owner_id="parent-deployment",
             timeout_seconds=0.0,
-        ):
-            with pytest.raises(DeviceLeaseUnavailableError):
-                provider.acquire_resource(
-                    _TEST_RESOURCE,
-                    requested_device="cuda:0",
-                    mode=DeviceLeaseMode.EXCLUSIVE,
-                    purpose="conversion",
-                    owner_id="parent-conversion",
-                    timeout_seconds=0.0,
-                )
+        ), pytest.raises(DeviceLeaseUnavailableError):
+            provider.acquire_resource(
+                _TEST_RESOURCE,
+                requested_device="cuda:0",
+                mode=DeviceLeaseMode.EXCLUSIVE,
+                purpose="conversion",
+                owner_id="parent-conversion",
+                timeout_seconds=0.0,
+            )
     finally:
         if process.is_alive():
             process.terminate()

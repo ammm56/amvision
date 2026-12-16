@@ -85,6 +85,7 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
         *,
         expected_generation: int,
         expected_updated_at: str,
+        expected_lease: tuple[str | None, str | None],
     ) -> bool:
         """使用 compare-and-swap 防止控制命令与状态回写相互覆盖。"""
 
@@ -112,6 +113,7 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
         return self._try_update_runtime_state(
             state, values, expected_generation=expected_generation,
             expected_updated_at=expected_updated_at,
+            expected_lease=expected_lease,
         )
 
     def try_save_deployment_runtime_observation(
@@ -130,6 +132,7 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
         return self._try_update_runtime_state(
             state, values, expected_generation=state.generation,
             expected_updated_at=expected_updated_at,
+            expected_lease=(state.controller_owner_id, state.controller_lease_expires_at),
         )
 
     def _try_update_runtime_state(
@@ -139,8 +142,9 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
         *,
         expected_generation: int,
         expected_updated_at: str,
+        expected_lease: tuple[str | None, str | None],
     ) -> bool:
-        """同时检查代际和行更新时间，避免覆盖同一代的并发修改。"""
+        """同一时钟刻度可能有多次写入，额外核对租约以识别续租和接管。"""
 
         statement = (
             update(DeploymentRuntimeStateRecord)
@@ -149,6 +153,8 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
                 DeploymentRuntimeStateRecord.runtime_mode == state.runtime_mode,
                 DeploymentRuntimeStateRecord.generation == expected_generation,
                 DeploymentRuntimeStateRecord.updated_at == expected_updated_at,
+                DeploymentRuntimeStateRecord.controller_owner_id == expected_lease[0],
+                DeploymentRuntimeStateRecord.controller_lease_expires_at == expected_lease[1],
             )
             .values(**values)
         )

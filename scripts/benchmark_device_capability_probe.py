@@ -30,7 +30,7 @@ def measure_child(variant: str) -> dict[str, object]:
             or capabilities._probe_nvidia_smi_device_count() > 0
         )
     else:
-        available = capabilities._has_nvidia_cuda_device()
+        available = capabilities.has_nvidia_cuda_device()
     elapsed = perf_counter() - started
     rss_after = process.memory_info().rss
     return {

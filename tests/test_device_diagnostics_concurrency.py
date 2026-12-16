@@ -8,6 +8,19 @@ import pytest
 from backend.service.api.rest.v1.routes.system import diagnostics
 
 
+def test_nvidia_release_without_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """NVIDIA 发行版在没有驱动和设备时仍应返回主机信息。"""
+    monkeypatch.setattr(diagnostics, "_read_release_accelerator", lambda: "nvidia")
+    monkeypatch.setattr(diagnostics, "_probe_nvidia_smi_devices", lambda: ([], "not_probed"))
+    monkeypatch.setattr(diagnostics, "_probe_torch_cuda_devices", lambda: ([], "not_detected"))
+    result = diagnostics.build_device_diagnostics()
+    assert result["cpu"]
+    assert result["gpu"]["available"] is False
+    assert result["cuda"]["required"] is True
+    assert result["cuda"]["available"] is False
+    assert result["cuda"]["device_count"] == 0
+
+
 @pytest.mark.parametrize("failure", [None, RuntimeError, SystemExit])
 def test_overlapping_probes_share_work_and_release_after_failure(
     monkeypatch: pytest.MonkeyPatch,

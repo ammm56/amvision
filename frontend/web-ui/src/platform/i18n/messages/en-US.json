@@ -129,7 +129,14 @@
     "sessionValidationFailed": "Session validation failed"
   },
   "startup": {
-    "checkingSession": "Connecting to the local backend and checking the session."
+    "checkingSession": "Connecting to the local backend and checking the session.",
+    "loadingProjects": "Loading projects…",
+    "resolvingPage": "Checking the startup page…",
+    "openingPage": "Opening the workbench…",
+    "failed": "Startup failed",
+    "timedOut": "Request timed out",
+    "reload": "Reload",
+    "recovery": "Check the local services and the frontend files in the release, then reload."
   },
   "connection": {
     "online": "backend online",

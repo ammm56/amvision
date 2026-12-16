@@ -7,9 +7,52 @@ from typing import Any
 from pydantic import ValidationError
 
 from backend.service.application.errors import ServiceError
+from backend.service.application.runtime.device_capabilities import (
+    has_nvidia_cuda_device,
+    requires_nvidia,
+)
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
 MAX_RECOVERY_ATTEMPTS = 3
 """同一 revision 连续启动失败的最大自动尝试次数。"""
+
+
+def missing_cuda_for_snapshot(runtime: Any, storage: Any, session_factory: Any) -> bool:
+    """只核对当前版本中启用的固定模型依赖，动态绑定仍在执行时解析。"""
+    snapshot = storage.read_json(runtime.template_snapshot_object_key)
+    nodes = snapshot.get("nodes") if isinstance(snapshot, dict) else None
+    if not isinstance(nodes, list):
+        return False
+    deployment_ids: set[str] = set()
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("enabled") is False:
+            continue
+        params = node.get("parameters")
+        if not isinstance(params, dict):
+            continue
+        node_type = str(node.get("node_type_id", ""))
+        if node_type.endswith(".load-checkpoint"):
+            device = str(params.get("device", "auto")).strip().lower()
+            precision = str(params.get("precision", "auto")).strip().lower()
+            if device == "cuda" or device.startswith("cuda:") or precision == "nf4":
+                return not has_nvidia_cuda_device()
+        # 仅查询状态、健康检查、停止等管理操作本身不需要运行模型。
+        if node_type.startswith("core.service.model-deployment.") and not node_type.endswith((".warmup", ".start")):
+            continue
+        identity = params.get("deployment_instance_id")
+        if isinstance(identity, str) and identity.strip():
+            deployment_ids.add(identity.strip())
+    if not deployment_ids:
+        return False
+    # 不持有数据库连接执行硬件探测，避免拖住其他工作流。
+    with session_factory.create_session() as session:
+        deployments = SqlAlchemyUnitOfWork(session).deployments
+        needs_cuda = any(
+            (target := deployments.get_deployment_instance(identity)) is not None
+            and target.project_id == runtime.project_id and requires_nvidia(target)
+            for identity in deployment_ids
+        )
+    return needs_cuda and not has_nvidia_cuda_device()
 
 
 def startup_error_payload(error: Exception) -> dict[str, Any]:

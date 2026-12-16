@@ -34,7 +34,8 @@ export async function resolvePostAuthenticationRoute(
 
   const targetPath = `/workflows/runtime/${encodeURIComponent(input.preference.workflowRuntimeId)}/app-mode`
   if (!permitted(targetPath) || input.user?.project_ids.length && !input.user.project_ids.includes(input.preference.projectId)) return { path: fallback, resetPreference: true }
-  const readSnapshot = input.getSnapshot ?? getWorkflowRuntimePreviewSnapshot
+  // 运行实例暂时无响应时，交给应用模式页面继续重连。
+  const readSnapshot = input.getSnapshot ?? ((id: string) => getWorkflowRuntimePreviewSnapshot(id, AbortSignal.timeout(5000)))
   try {
     const snapshot = await readSnapshot(input.preference.workflowRuntimeId)
     const matchesTarget = snapshot.workflow_runtime_id === input.preference.workflowRuntimeId

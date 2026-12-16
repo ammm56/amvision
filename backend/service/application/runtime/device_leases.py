@@ -24,6 +24,7 @@ from backend.service.application.errors import (
     ServiceConfigurationError,
     ServiceError,
 )
+from backend.service.application.runtime.device_capabilities import cuda_disabled_or_driver_missing
 
 
 _AUTO_DEVICE_NAMES = frozenset({"", "auto", "default"})
@@ -160,6 +161,8 @@ class CudaDeviceResolver:
 
         torch = torch_module
         if torch is None:
+            if cuda_disabled_or_driver_missing():
+                return ()
             try:
                 import torch as torch  # type: ignore[no-redef]
             except Exception:
