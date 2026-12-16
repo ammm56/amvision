@@ -101,6 +101,30 @@ def _probe_importable_module(package_name: str) -> tuple[bool, str | None]:
     return True, None
 
 
+def check_torch_cuda_kernel(torch_module: Any, cuda_index: int) -> None:
+    """在指定 GPU 上执行并回读小张量。仅训练和发行校验调用，不在服务启动时初始化 CUDA。"""
+    device = f"cuda:{cuda_index}"
+    try:
+        # 同代 GPU 可能兼容其他小版本内核，不能仅靠架构列表精确匹配。
+        value = torch_module.ones(2, device=device).sum().item()
+    except RuntimeError as error:
+        if "no kernel image" not in str(error).lower() and "cudaErrorNoKernelImageForDevice" not in str(error):
+            raise
+        cuda = torch_module.cuda
+        major, minor = cuda.get_device_capability(cuda_index)
+        arch = f"sm_{major}{minor}"
+        supported = ", ".join(cuda.get_arch_list()) or "未知"
+        raise InvalidRequestError(
+            f"PyTorch {torch_module.__version__} 无法在 {device} "
+            f"{cuda.get_device_name(cuda_index)}（{arch}）上执行 CUDA 内核。"
+            f"当前构建包含 {supported}。请使用支持 {arch} 的 PyTorch 和 torchvision "
+            "发行包，或选择 CPU 训练。",
+            details={"device": device, "architecture": arch, "torch_version": torch_module.__version__},
+        ) from error
+    if value != 2:
+        raise InvalidRequestError(f"{device} 的 PyTorch CUDA 基础运算校验失败")
+
+
 def has_nvidia_cuda_device() -> bool:
     """返回当前环境是否能看到实际 NVIDIA CUDA 设备。"""
 

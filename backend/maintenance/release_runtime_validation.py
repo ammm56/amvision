@@ -24,6 +24,10 @@ from backend.maintenance.tensorrt_release import (
     TENSORRT_SDK_DISTRIBUTION,
     read_tensorrt_sdk_wheel_version,
 )
+from backend.service.application.errors import InvalidRequestError
+from backend.service.application.runtime.device_capabilities import (
+    check_torch_cuda_kernel,
+)
 from backend.service.application.runtime.support.tensorrt_runtime import (
     prepare_tensorrt_python_runtime,
 )
@@ -232,6 +236,14 @@ def _validate_accelerator(
         issues.append("NVIDIA profile 使用了 CPU-only PyTorch")
     if not torch.cuda.is_available():
         issues.append("NVIDIA profile 无法访问 CUDA 设备")
+    else:
+        result["torch_cuda_arch_list"] = torch.cuda.get_arch_list()
+        for index in range(torch.cuda.device_count()):
+            try:
+                check_torch_cuda_kernel(torch, index)
+                _check_training_operators(index)
+            except (InvalidRequestError, RuntimeError, ImportError, OSError, AttributeError) as error:
+                issues.append(f"cuda:{index} 运行校验失败：{error}")
     if torch.backends.cudnn.version() is None:
         issues.append("NVIDIA profile 无法加载 cuDNN")
 
@@ -243,6 +255,25 @@ def _validate_accelerator(
     if not cudnn_bin_dir or not any(Path(cudnn_bin_dir).glob("cudnn64_*.dll")):
         issues.append("launcher 未解析到包含 cuDNN DLL 的目录")
     return result
+
+
+def _check_training_operators(index: int) -> None:
+    """在指定显卡上触发 cuDNN 延迟加载和 torchvision 原生算子注册。"""
+    import torch
+    import torchvision
+
+    device = f"cuda:{index}"
+    # 单纯枚举显卡或做张量加法无法发现 cuDNN 主库和子库混用。
+    if not torch.backends.cudnn.enabled:
+        raise RuntimeError("PyTorch 未启用 cuDNN")
+    inputs = torch.ones((2, 3, 32, 32), device=device)
+    weights = torch.ones((8, 3, 3, 3), device=device, requires_grad=True)
+    torch.nn.functional.conv2d(inputs, weights).mean().backward()
+    if weights.grad is None or not torch.isfinite(weights.grad).all().item():
+        raise RuntimeError("cuDNN 卷积反向传播校验失败")
+    boxes = torch.tensor([[0.0, 0.0, 2.0, 2.0]], device=device)
+    if torchvision.ops.nms(boxes, torch.ones(1, device=device), 0.5).tolist() != [0]:
+        raise RuntimeError("torchvision GPU NMS 校验失败")
 
 
 def _validate_tensorrt_runtime(app_root: Path) -> dict[str, object]:

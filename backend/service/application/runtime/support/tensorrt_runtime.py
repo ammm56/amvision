@@ -110,10 +110,12 @@ def prepare_tensorrt_python_runtime(*, app_root: Path | None = None) -> Path | N
     - Path | None：实际加入搜索路径的 TensorRT bin 目录。
     """
 
-    cudnn_bin_dir = resolve_cudnn_bin_dir(app_root=app_root)
-    if cudnn_bin_dir is not None:
-        _prepend_process_path(str(cudnn_bin_dir))
-        _add_windows_dll_directory(cudnn_bin_dir)
+    # 推理守护进程可同时运行 PyTorch 和 TensorRT，避免外部 cuDNN 污染
+    # PyTorch 的延迟加载。独立工具仍由 build_tensorrt_process_environment 配置。
+    if os.name != "nt":
+        cudnn_bin_dir = resolve_cudnn_bin_dir(app_root=app_root)
+        if cudnn_bin_dir is not None:
+            _prepend_process_path(str(cudnn_bin_dir))
 
     tensorrt_bin_dir = resolve_tensorrt_bin_dir(app_root=app_root)
     if tensorrt_bin_dir is None:

@@ -12,6 +12,49 @@ import pytest
 from backend.maintenance import release_runtime_validation
 
 
+def test_nvidia_validation_checks_each_visible_device(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同机多卡逐一执行校验，并保留失败设备和构建信息。"""
+    devices = []
+
+    def ones(size: int, *, device: str) -> SimpleNamespace:
+        devices.append(device)
+        if device == "cuda:1":
+            raise RuntimeError("cudaErrorNoKernelImageForDevice")
+        return SimpleNamespace(sum=lambda: SimpleNamespace(item=lambda: size))
+
+    torch = SimpleNamespace(
+        __version__="2.12.1+cu126",
+        version=SimpleNamespace(cuda="12.6"),
+        backends=SimpleNamespace(cudnn=SimpleNamespace(version=lambda: 92100)),
+        cuda=SimpleNamespace(
+            is_available=lambda: True,
+            device_count=lambda: 2,
+            get_arch_list=lambda: ["sm_86", "sm_90"],
+            get_device_capability=lambda index: (12, 0),
+            get_device_name=lambda index: "RTX 5060",
+        ),
+        ones=ones,
+    )
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    checked = []
+    monkeypatch.setattr(release_runtime_validation, "_check_training_operators", checked.append)
+    monkeypatch.setattr(
+        release_runtime_validation, "_validate_tensorrt_runtime", lambda root: {"issues": []}
+    )
+    monkeypatch.setenv("AMVISION_CUDNN_BIN_DIR", str(tmp_path))
+    (tmp_path / "cudnn64_9.dll").touch()
+    result = release_runtime_validation._validate_accelerator(
+        app_root=tmp_path, accelerator_kind="nvidia"
+    )
+    assert devices == ["cuda:0", "cuda:1"]
+    assert checked == [0]
+    assert result["torch_cuda_arch_list"] == ["sm_86", "sm_90"]
+    issue, = result["issues"]
+    assert "cuda:1" in issue and "sm_120" in issue
+
+
 @pytest.mark.parametrize(
     ("tool_output", "expected_version"),
     (

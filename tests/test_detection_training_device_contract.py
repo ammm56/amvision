@@ -37,6 +37,8 @@ def test_detection_create_does_not_invent_gpu_requirement(monkeypatch, model_typ
                 format_id="coco-detection",
             )
 
+    # 设备契约测试不连接模型登记库，独立隔离提交前的同名模型查询。
+    monkeypatch.setattr(create, "check_output_model_identity", lambda **kwargs: None)
     monkeypatch.setattr(create, "_resolve_detection_training_service_and_request",
                         lambda _: (Service, request_cls))
     body = DetectionTrainingTaskCreateRequestBody.model_validate({

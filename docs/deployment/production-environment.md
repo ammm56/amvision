@@ -76,6 +76,24 @@ NVIDIA profile 还必须核对：
 
 CPU profile 不应包含 TensorRT/cuDNN，也不应安装 `tensorrt`、`tensorrt-cu12` 或 `cuda-python`。
 
+### Windows NVIDIA 训练依赖
+
+构建机通过验证只能证明本机显卡可用。现场使用 [RTX 50 系列](https://developer.nvidia.com/cuda/gpus)（计算能力 12.0）时，PyTorch 2.12.1 的 cu126 构建缺少 `sm_120`。即使能列出显卡，也可能在第一轮训练前报 `no kernel image is available`。在新准备的 NVIDIA 发行目录中，使用 [PyTorch 官方 cu130 构建](https://pytorch.org/get-started/previous-versions/) 安装同版本配套包。
+
+```powershell
+.\python\python.exe -m pip install --index-url https://download.pytorch.org/whl/cu130 torch==2.12.1+cu130 torchvision==0.27.1+cu130
+.\python\python.exe -m pip check
+.\python\python.exe -c "import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.get_arch_list()); print(torch.cuda.get_device_name(0), torch.ones(2, device='cuda:0').sum().item())"
+```
+
+在 RTX 5060 上确认版本均带 `+cu130`、架构列表含 `sm_120`、设备名称正确且计算结果为 `2.0`。多卡机器按实际训练卡修改设备编号。重新组装时会保留已有的 `python/`，仅更新应用代码不会替换旧版 CUDA 构建。
+
+Windows NVIDIA 环境先安装上面的两个包，再安装其余依赖。开发环境激活 amvision 后改用 `python -m pip`。CPU 包仍使用 `requirements_cpu.txt`。显卡支持范围见 [PyTorch 架构表](https://github.com/pytorch/pytorch/blob/v2.12.1/RELEASE.md)。
+
+Windows Python 进程使用 PyTorch 自带的 cuDNN。外部 cuDNN 目录只供独立工具使用，避免将其加入系统 PATH。混用不同版本的子库会导致卷积报 `CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH`，即使简单张量运算正常。升级旧包需同步更新启动脚本和后端。TensorRT SDK 和 CUDA Python 保持各自版本约束。默认 ONNX Runtime 使用 CPU，GPU 推理可选 TensorRT。
+
+交付前在目标机执行下方布局校验、短训练、转换和部署推理。TensorRT 引擎应在目标环境构建。
+
 ## 4. 校验布局
 
 进入发行目录：

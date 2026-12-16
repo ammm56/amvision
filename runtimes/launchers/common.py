@@ -584,7 +584,15 @@ def _prepare_local_runtime_paths(app_root: Path, runtime_env: dict[str, str]) ->
 
     cudnn_bin_dir = _resolve_cudnn_bin_dir(app_root)
     if cudnn_bin_dir is not None:
-        _prepend_env_path(runtime_env, "PATH", str(cudnn_bin_dir))
+        # Windows 的 PyTorch 自带整套 cuDNN。外部新版的可选子库即便排在
+        # PATH 末尾也可能被旧版主库加载。仅向独立 TensorRT 工具传递该路径。
+        if os.name == "nt":
+            runtime_env["PATH"] = os.pathsep.join(
+                part for part in runtime_env.get("PATH", "").split(os.pathsep)
+                if part and Path(part.strip('"')) != cudnn_bin_dir
+            )
+        else:
+            _prepend_env_path(runtime_env, "PATH", str(cudnn_bin_dir))
         runtime_env.setdefault("AMVISION_CUDNN_BIN_DIR", str(cudnn_bin_dir))
         runtime_env.setdefault(
             "AMVISION_CUDNN_ROOT_DIR", str(_resolve_cudnn_root_dir(cudnn_bin_dir))

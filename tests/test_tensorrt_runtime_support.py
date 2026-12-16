@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
+from backend.service.application.runtime.support import tensorrt_runtime
 from backend.service.application.runtime.support.tensorrt_runtime import (
     CUDNN_BIN_DIR_ENV_VAR,
     CUDNN_ROOT_DIR_ENV_VAR,
@@ -13,6 +16,32 @@ from backend.service.application.runtime.support.tensorrt_runtime import (
     resolve_cudnn_bin_dir,
     resolve_tensorrt_bin_dir,
 )
+from runtimes.launchers.common import build_python_module_environment
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DLL 搜索路径")
+def test_launcher_isolates_external_cudnn_from_python(tmp_path, monkeypatch) -> None:
+    """Python 只使用 PyTorch 自带 cuDNN，独立工具仍能定位外部子库。"""
+    (tmp_path / "app" / "backend").mkdir(parents=True)
+    external = tmp_path / "tools" / "cudnn" / "bin" / "12.9" / "x64"
+    external.mkdir(parents=True)
+    trt = tmp_path / "tools" / "tensorrt" / "bin"
+    trt.mkdir(parents=True)
+    for key in (TENSORRT_BIN_DIR_ENV_VAR, TENSORRT_ROOT_DIR_ENV_VAR,
+                CUDNN_BIN_DIR_ENV_VAR, CUDNN_ROOT_DIR_ENV_VAR):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PATH", os.pathsep.join(("original", str(external))))
+    env = build_python_module_environment(tmp_path)
+    assert env[CUDNN_BIN_DIR_ENV_VAR] == str(external)
+    assert env["PATH"].split(os.pathsep) == [str(trt), "original"]
+    monkeypatch.setenv("PATH", env["PATH"])
+    registered = []
+    monkeypatch.setattr(tensorrt_runtime, "_add_windows_dll_directory", registered.append)
+    tensorrt_runtime.prepare_tensorrt_python_runtime(app_root=tmp_path)
+    assert registered == [trt]
+    child = build_tensorrt_process_environment(base_env=env, app_root=tmp_path)
+    assert str(external) in child["PATH"].split(os.pathsep)
+    assert str(external) not in os.environ["PATH"].split(os.pathsep)
 
 
 def test_resolve_tensorrt_bin_dir_uses_release_tools_dir(tmp_path, monkeypatch) -> None:

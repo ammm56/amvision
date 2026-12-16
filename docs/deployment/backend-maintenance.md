@@ -36,7 +36,7 @@
 - 发布目录中会按 manifest 校验目标平台、`README.md`、Windows bundled Python、Windows FFmpeg 和根 launcher
 - CPU 发布会把 TensorRT/cuDNN 目录视为非法混入；Windows 发布会把 Linux launcher、Linux FFmpeg 和 Linux Python 布局视为非法混入
 - 发布目录必须由自身的 `python/python.exe` 执行校验；命令会检查 Python 3.12、Windows x64、`app/requirements.txt` 直接依赖及版本约束
-- CPU profile 必须使用 CPU-only PyTorch；NVIDIA profile 必须可访问 CUDA/cuDNN，并要求 TensorRT Python 与发行包 `trtexec` 主版本一致
+- CPU profile 必须使用 CPU-only PyTorch。NVIDIA profile 逐卡校验 CUDA、cuDNN 卷积反向传播和 torchvision NMS，核对 TensorRT SDK wheel、Python 绑定、DLL 和 `trtexec` 完整版本
 - 任一校验不通过时输出 `valid=false` 并返回非零退出码，不能把诊断 JSON 输出成功误判为发行包有效
 
 ### assemble-release

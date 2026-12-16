@@ -3,9 +3,11 @@ from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+import backend.workers.training.device_assignment as device_assignment_module
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.device_leases import (
     CudaDeviceResolver,
@@ -21,7 +23,6 @@ from backend.workers.training.device_assignment import (
     assigned_training_device,
     read_requested_training_device,
 )
-import backend.workers.training.device_assignment as device_assignment_module
 
 
 class _FakeCuda:
@@ -71,6 +72,8 @@ class _FakeCurrentTorch:
 
     def __init__(self) -> None:
         self.cuda = _FakeCurrentCuda()
+        self.ones = Mock()
+        self.ones.return_value.sum.return_value.item.return_value = 2
 
 
 class _StaticCudaResolver:
@@ -218,9 +221,45 @@ def test_training_device_assignment_activates_cuda_current_device(
     ) as lease:
         with activate_training_cuda_device(lease, torch_module=torch_module):
             assert torch_module.cuda.current_index == 1
+            torch_module.ones.assert_called_once_with(2, device="cuda:1")
 
     assert torch_module.cuda.current_index == 0
     assert torch_module.cuda.set_history == [1, 0]
+
+
+def test_training_cuda_kernel_error_reports_arch_and_restores_device() -> None:
+    """显卡可枚举但内核不兼容时，训练前报告实际架构并恢复设备。"""
+    torch_module = _FakeCurrentTorch()
+    torch_module.__version__ = "2.12.1+cu126"
+    torch_module.cuda.get_device_capability = Mock(return_value=(12, 0))
+    torch_module.cuda.get_device_name = Mock(return_value="RTX 5060")
+    torch_module.cuda.get_arch_list = Mock(return_value=["sm_86", "sm_90"])
+    torch_module.ones.side_effect = RuntimeError(
+        "CUDA error: no kernel image is available for execution on the device"
+    )
+    lease = SimpleNamespace(info=SimpleNamespace(cuda_index=1))
+    with (
+        pytest.raises(InvalidRequestError, match="RTX 5060.*sm_120.*sm_90") as exc,
+        activate_training_cuda_device(lease, torch_module=torch_module),
+    ):
+        pytest.fail("不兼容的设备不能进入训练")
+    assert exc.value.details["torch_version"] == "2.12.1+cu126"
+    assert torch_module.cuda.current_index == 0
+
+
+def test_training_cuda_probe_skips_cpu_and_preserves_other_errors() -> None:
+    """CPU 训练不触发 CUDA 校验，显存不足保留原错误。"""
+    torch_module = _FakeCurrentTorch()
+    torch_module.ones.side_effect = RuntimeError("CUDA out of memory")
+    lease = SimpleNamespace(info=SimpleNamespace(cuda_index=None))
+    with activate_training_cuda_device(lease, torch_module=torch_module):
+        torch_module.ones.assert_not_called()
+    lease.info.cuda_index = 1
+    with (
+        pytest.raises(RuntimeError, match="CUDA out of memory"),
+        activate_training_cuda_device(lease, torch_module=torch_module),
+    ):
+        pytest.fail("显存不足不能进入训练")
 
 
 @pytest.mark.parametrize('use_fence', [False, True])

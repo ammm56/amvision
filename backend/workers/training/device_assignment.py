@@ -6,6 +6,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from backend.service.application.runtime.device_capabilities import (
+    check_torch_cuda_kernel,
+)
+from backend.service.application.runtime.device_leases import (
+    DeviceLease,
+    DeviceLeaseMode,
+    DeviceLeaseProvider,
+    DeviceLeaseProviderConfig,
+)
 from backend.service.application.tasks.task_service import (
     AppendTaskEventRequest,
     SqlAlchemyTaskService,
@@ -13,12 +22,6 @@ from backend.service.application.tasks.task_service import (
 )
 from backend.service.domain.tasks.task_records import TaskRecord
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.application.runtime.device_leases import (
-    DeviceLease,
-    DeviceLeaseMode,
-    DeviceLeaseProvider,
-    DeviceLeaseProviderConfig,
-)
 
 
 @contextmanager
@@ -171,6 +174,7 @@ def activate_training_cuda_device(
     if callable(set_device):
         set_device(cuda_index)
     try:
+        check_torch_cuda_kernel(torch, cuda_index)
         yield
     finally:
         if previous_index is not None and callable(set_device):
