@@ -127,19 +127,19 @@ def copy_metrology_dependencies(source: Path, target: Path, *, target_os: str) -
     wheels.append(
         dict(path=destination.relative_to(target).as_posix(), sha256=expected)
     )
-    # 唯一版本来源仍为节点 manifest，避免 requirements 和节点启用条件各维护一份。
-    with (target / "app/requirements.txt").open("a", encoding="utf-8") as stream:
-        stream.write(
-            "\n# 3D Metrology: generated from node manifest\n"
-            + "\n".join(requirements)
-            + "\n"
-        )
+    append_metrology_requirements(target / "app/requirements.txt", requirements)
     return dict(
         node_pack_id=manifest["id"],
         version=manifest["version"],
         requirements=requirements,
         wheels=wheels,
     )
+
+
+def append_metrology_requirements(path: Path, requirements: list[str]) -> None:
+    """将随包三维节点清单中的依赖追加到新生成的 requirements 文件。"""
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("\n# 3D Metrology: generated from node manifest\n" + "\n".join(requirements) + "\n")
 
 
 def validate_metrology_runtime(root: Path, release: dict) -> dict:

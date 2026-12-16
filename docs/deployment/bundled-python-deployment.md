@@ -55,6 +55,7 @@
 
 当前 `assemble-release` 的 bundled Python 处理规则如下：
 
+- 已有 Windows NVIDIA 包更新到 cu130 时，先用包内解释器安装匹配的 PyTorch 和 torchvision，再按[同版本运行文件更新](production-environment.md#2-组装发行目录)同步脚本和后端。`--refresh-runtime` 不会移动、复制或安装 Python 环境。仅更新 Conda 不会改变发行包。
 - 不维护 `runtime-cache/`，也不自动准备大体量 Python 环境；Windows x64 CPU/NVIDIA 和 Ubuntu x64 CPU 环境由构建人员准备到各自发布目录的 `python/`。必须包含标准库与全部依赖，不接受依赖系统 Python 的 venv。
 - 首次组装只创建空 `python/`，复制完成后 Windows 应存在 `python/python.exe`，Ubuntu 应存在 `python/bin/python3`。目标平台步骤见 [CPU 离线发行](cpu-offline-release.md)。
 - 如果覆盖已有发布目录，组装阶段会先把旧的 `python/` 目录临时移动到旁路目录，完成发布目录重建后再移动回来。

@@ -61,13 +61,13 @@
 - 不出现缺目录、缺 manifest 或 Python 入口找不到的报错
 - `valid=true`，命令退出码为 0
 - `runtime.requirements_valid=true`
-- CPU 包的 PyTorch 不带 CUDA；NVIDIA 包能访问 CUDA/cuDNN，且 TensorRT Python 与 `trtexec` 版本一致
+- CPU 包的 PyTorch 不带 CUDA。Windows NVIDIA 包的 PyTorch 和 torchvision 均为 cu130 构建，目标显卡通过卷积反向传播和 NMS 检查，TensorRT SDK wheel、Python 绑定、DLL 和 `trtexec` 完整版本一致。
 
 如果这一步失败，优先检查：
 
 - 当前终端工作目录是否就是实际发行目录
 - `python/` 是否已经放到正确位置
-- `launchers/`、`manifests/` 是否来自同一次 `assemble-release`
+- 启动脚本和后端是否配套。完整装配来源见发行清单 `provenance`，同版本更新记录见 `runtime_refresh`。
 - 当前命令是否确实由这份发行目录的 `python/python.exe` 执行
 
 ## 2. 启动 backend-service

@@ -4,6 +4,8 @@
 
 生产发行包的组装、Bundled Python 和一键启动见 [生产环境](production-environment.md)。
 
+Windows NVIDIA 开发环境在 `conda activate amvision` 后先按[训练依赖](production-environment.md#windows-nvidia-训练依赖)安装 cu130 版 PyTorch 和 torchvision，命令中的解释器改用 `python`。PyTorch 使用自带的 cuDNN。独立 TensorRT 工具使用项目运行时目录，不需要将外部 cuDNN 加入系统 PATH。CPU 环境使用 `requirements_cpu.txt`。
+
 **开发笔记本复用预编译 Open3D：** Git 同步源码和文档，不同步 `runtimes/third_party/`。当前三维节点要求受控版本 `0.20.0+amvision.1`；上游 `0.20.0` 不满足该节点包依赖。Windows 笔记本已有与构建机相同的开发环境时，手动复制对应 wheel 和构建记录，再按[笔记本离线安装说明](../../runtimes/python_patches/open3d/README.md#开发笔记本离线安装)校验、安装和验证。不需要安装 C++ 编译工具，也不需要复制整个构建缓存。该依赖用于三维节点，不应作为不使用三维节点的业务链路的启动前提。
 
 ## 完整进程关系

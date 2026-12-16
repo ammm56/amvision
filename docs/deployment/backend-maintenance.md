@@ -41,9 +41,10 @@
 
 ### assemble-release
 
-- canonical profile 为 `full-windows-x64-nvidia` 和 `full-windows-x64-cpu`
+- 完整装配支持 `full-windows-x64-nvidia`、`full-windows-x64-cpu` 和 `full-ubuntu-x64-cpu`。
+- 同版本 NVIDIA 目录的运行文件更新使用 `--refresh-runtime`。命令只替换有差异的后端 Python 文件、启动脚本、依赖清单和根目录说明，记录 `runtime_refresh` 来源并执行包内校验。无需前端构建或移动 Python。详见[更新与完整装配](production-environment.md#2-组装发行目录)。
 - NVIDIA 包复制并校验 Windows x64 TensorRT / cuDNN；CPU 包不复制这些资产，并拒绝 NVIDIA-only requirements
-- profile id 必须使用完整目标名称；Ubuntu profile 仅预留，当前不允许组装
+- profile id 必须使用完整目标名称。
 - 自动复制 backend 源码、配置模板、Python launcher 和 Windows bat wrapper
 - 自动复制当前 profile 需要的全部 Worker Profile manifest；Worker 只由 full Supervisor 启动，不生成脱离 Topology 的固定 Profile wrapper
 - 发行目录的 `README.md` 使用[发行包使用说明](quickstart/README.md)。装配和布局检查均覆盖 `LICENSE`、`LICENSE.zh-CN`、`NOTICE` 和 `COMMERCIAL_LICENSE.md`。
@@ -133,8 +134,8 @@ python -m backend.maintenance.main version --output text
 python -m backend.maintenance.main show-config --output json
 python -m backend.maintenance.main validate-layout --output json
 python -m backend.maintenance.main migrate-database --output text
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root ./release --force --output text
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root ./release --force --output text
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root ./release --output text
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root ./release --output text
 python -m backend.maintenance.main rebuild-pycache --output text
 python -m backend.maintenance.main rebuild-pycache --python-package sqlalchemy --output text
 python -m backend.maintenance.main rebuild-pycache --clean-only --output text

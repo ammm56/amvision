@@ -10,7 +10,7 @@ Ubuntu CPU 已接入同一装配器与 full Supervisor；原生库、同目录 P
 
 Windows 文件存储当前验证为支持 FileRenameInfoEx / POSIX 替换语义的本地 NTFS；网络共享、其他文件系统或旧系统需单独验证。Bundled Python 通过标准库 ctypes 调用 kernel32，无新增 DLL 或 pip 依赖。文件并发与故障处理见[文件替换验证](../operations/windows-file-replace-audit-20260918.md)。
 
-以下 CPU/NVIDIA 命令包含桌面启动器；构建、托盘生命周期和配置见 [amvar launcher 部署](desktop-launcher.md)。CLI 省略 `--launcher-publish-dir` 时仅组装视觉服务，不会生成桌面 EXE。已有用户数据的发行目录不能整目录重建，更新应先输出到新目录。
+以下 CPU/NVIDIA 完整装配命令包含桌面启动器，构建、托盘生命周期和配置见 [amvar launcher 部署](desktop-launcher.md)。完整装配省略 `--launcher-publish-dir` 时不会生成桌面 EXE。已有用户数据的目录不能整目录重建。
 
 ## 1. 准备构建环境
 
@@ -30,6 +30,21 @@ CPU 和 NVIDIA requirements 均锁定 `uvicorn[standard]==0.48.0`，与 Windows 
 
 ## 2. 组装发行目录
 
+### 已有同版本 Windows NVIDIA 目录
+
+仅更新 Python 后端、启动脚本、依赖清单和随包说明时，先退出桌面启动器，停止服务，备份配置和数据。确认包内已安装第 3 节指定的 cu130 依赖。然后在源码仓库根目录运行以下命令。
+
+```powershell
+conda activate amvision
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root .\release --refresh-runtime --output text
+```
+
+更新过程会检查进程占用、产品版本和后端文件清单，仅替换有差异的运行文件，随后用包内 Python 执行 `validate-layout`。检查 `valid: True` 和 `updated_files`。更新或校验报错时会尝试还原被替换的文件。命令不安装依赖，不复制 Python，不重建前端，不改动桌面程序、配置、节点包和业务数据。
+
+此操作仅用于同版本构建目录的运行文件修复，不能与 `--force` 或 `--launcher-publish-dir` 同用。跨版本、后端文件增删、数据库迁移或更换前端、节点、SDK 和桌面程序时，在新目录完整装配。
+
+### 完整装配
+
 先在仓库根目录发布启动器。构建机需要 .NET 10 SDK，并将 Fixed Version WebView2 x64 解压到 `runtimes/third_party/webview2/win-x64/`，目录直接包含 `msedgewebview2.exe`。
 
 ```powershell
@@ -42,18 +57,18 @@ $launcherPublishDirectory = Join-Path (Get-Location) ('launcher/bin/publish/win-
 CPU：
 
 ```powershell
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root .\release --launcher-publish-dir $launcherPublishDirectory --force --output text
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root .\release --launcher-publish-dir $launcherPublishDirectory --output text
 ```
 
 NVIDIA：
 
 ```powershell
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root .\release --launcher-publish-dir $launcherPublishDirectory --force --output text
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root .\release --launcher-publish-dir $launcherPublishDirectory --output text
 ```
 
 组装会先构建前端，再复制当前 backend、config 模板、Node Pack、前端 `dist`、launcher、manifest 和对应 runtime 工具。`release/<profile-id>/app/` 是生成结果，不能直接修改。前端构建失败时不会进入本轮发行目录覆盖步骤。
 
-输出根包含 `amvar.launcher.exe`，启动器依赖位于 `launcher/`。以上 `--force` 仅用于重建构建输出，保留既有 `python/` 和 `launcher/config/launcher.json`，其余内容重新组装，不用于原地更新已有业务数据的生产目录。首次生成只创建 Python 占位目录，不复制当前 conda 环境；仅组装成功不代表已经具备可运行的 Python 和模型依赖，必须继续完成以下准备和校验。
+输出根包含 `amvar.launcher.exe`，启动器依赖位于 `launcher/`。目标已存在时，请另选空的输出根目录。可选的 `--force` 仅用于重建可丢弃的构建输出，仅保留既有 `python/` 和 `launcher/config/launcher.json`。首次生成只创建 Python 占位目录，需继续完成依赖准备和校验。
 
 ## 3. 准备 bundled Python
 

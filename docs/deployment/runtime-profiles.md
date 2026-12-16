@@ -25,11 +25,13 @@
 
 ## 组装命令
 
+以下命令用于新建目录。已有同版本 NVIDIA 目录仅需同步后端、脚本和随包说明时，使用[运行文件更新](production-environment.md#2-组装发行目录)。`--force` 会重建目录，不能用于保留业务数据的升级。
+
 ### NVIDIA GPU 工作站
 
 ```powershell
 conda activate amvision
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root .\release --force --output text
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root .\release --output text
 ```
 
 生成目录：
@@ -40,7 +42,7 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 ```powershell
 conda activate amvision
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root .\release --force --output text
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root .\release --output text
 ```
 
 生成目录：
@@ -55,7 +57,7 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 - 当前 Windows 包只生成 `.bat` wrapper，不复制 Linux `.sh` launcher 或 Linux FFmpeg。
 - Ubuntu CPU 包使用同一个 Python full Supervisor 和 `.sh` wrapper，不带 Windows 长路径工具或桌面 EXE；准备与启动见 [CPU 离线发行](cpu-offline-release.md)。
 - `python/` 默认只创建空目录，完整 bundled Python 由发布人员手工复制；`--force` 覆盖同一 profile 时会保留已有 `python/`。
-- CLI 组装会先执行正式前端构建，禁止静默复用未知新旧状态的 `dist/`；前端构建失败时发行目录不进入本轮覆盖步骤。
+- CLI 完整装配会先执行正式前端构建，前端构建失败时保留原发行目录。
 - 发布目录保留 maintenance launcher，用于版本输出、配置查看、布局校验和 release 组装。
 - 发布目录复制完整后端源码；不同硬件环境通过 release profile 区分，不通过手工修改发行目录区分。
 - release manifest 的 `provenance` 记录产品版本、组装时间、Git revision 和源码 dirty 状态；正式交付应使用 `source_dirty=false` 的构建。

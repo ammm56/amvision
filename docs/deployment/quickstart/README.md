@@ -12,7 +12,7 @@
 | Windows 命令行 | `.\start-amvision-full.bat` | `.\stop-amvision-full.bat` |
 | Ubuntu 24.04 x64 CPU | `./start-amvision-full.sh` | `./stop-amvision-full.sh` |
 
-- Windows NVIDIA 版需安装兼容的显卡驱动，并按交付要求准备 CUDA Toolkit 等系统依赖。
+- Windows NVIDIA 版使用支持 CUDA 13.0 的驱动。训练使用随包 PyTorch 和 cuDNN，TensorRT 转换和推理按交付清单准备系统依赖。不要将其他版本的 cuDNN 复制到 Python 目录或加入系统 PATH。
 - Ubuntu 版应解压到本机 Linux 文件系统，避免在 Windows 挂载目录中运行。
 
 桌面启动器默认等待服务就绪 300 秒。关闭窗口会隐藏到托盘。「退出」只会停止本次由启动器启动的服务。
@@ -24,6 +24,20 @@
 3. 对接外部系统时，在本机查看 [API 文档](http://127.0.0.1:5600/docs)。
 
 无法打开页面时，先查看[服务健康状态](http://127.0.0.1:5600/api/v1/system/health)，检查端口是否被占用，再查看 `logs/`。更新前请停止服务，备份数据和配置，避免直接覆盖运行目录。
+
+## NVIDIA 版首次使用或升级
+
+在发行目录打开 PowerShell，执行以下检查。看到 `valid: True` 后，再用一小组图片完成训练、转换和推理。
+
+```powershell
+.\launchers\maintenance\invoke-backend-maintenance.bat -- validate-layout --output text
+```
+
+| 现象 | 处理方法 |
+| --- | --- |
+| 提示部署租约时间异常 | 核对 Windows 日期、时间和时区，校时后重启。保留原数据库。 |
+| 识别到显卡，训练时报 `no kernel image` | 检查发行包是否支持该显卡。RTX 5060 需要架构列表包含 `sm_120`。 |
+| 卷积报 `CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH` | 检查系统 PATH 是否包含其他 cuDNN。请维护人员核对启动脚本、后端和 Python 依赖是否配套更新。 |
 
 ## 使用许可
 

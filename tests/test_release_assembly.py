@@ -85,8 +85,73 @@ def test_assemble_release_with_launcher_preserves_configuration_and_blocks_data_
     marker.write_text("keep", encoding="utf-8")
     with pytest.raises(ValueError, match="不能整包重建"):
         assemble_release(request)
+    with pytest.raises(ValueError, match="不能整包重建"):
+        assemble_release(ReleaseAssemblyRequest(
+            profile_id=profile_id, output_root=tmp_path / "output", overwrite=True,
+        ))
     assert marker.read_text(encoding="utf-8") == "keep"
     assert settings.read_bytes() == custom
+
+
+def test_refresh_runtime_preserves_data_and_rolls_back(tmp_path, monkeypatch):
+    """同版本更新失败时还原程序文件，成功后可重复执行。"""
+    _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
+    source = tmp_path / "source-backend"
+    source.mkdir()
+    (source / "version.py").write_text("current", encoding="utf-8")
+    monkeypatch.setattr(release_assembly, "SOURCE_BACKEND_DIR", source)
+    profile = "full-windows-x64-nvidia"
+    result = assemble_release(ReleaseAssemblyRequest(profile_id=profile, output_root=tmp_path))
+    root = result.release_dir
+    for name in ("python/python.exe", "data/user.db", "config/local.json", "frontend/custom.txt"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(b"keep")
+    changed = ["app/backend/version.py", "launchers/common.py", "README.md"]
+    for name in changed:
+        (root / name).write_bytes(b"old")
+    before = result.release_manifest_path.read_bytes()
+
+    def refresh():
+        return run_command(
+            "assemble-release", SimpleNamespace(), profile_id=profile,
+            release_root=str(tmp_path), refresh_runtime=True,
+        )
+
+    def reject_update(directory):
+        assert (directory / changed[0]).read_bytes() == b"current"
+        raise RuntimeError("模拟校验失败")
+
+    monkeypatch.setattr(release_assembly, "_validate_refreshed_runtime", reject_update)
+    with pytest.raises(RuntimeError, match="模拟校验失败"):
+        refresh()
+    assert result.release_manifest_path.read_bytes() == before
+    assert all((root / name).read_bytes() == b"old" for name in changed)
+    monkeypatch.setattr(release_assembly, "_validate_refreshed_runtime", lambda _: None)
+    assert set(changed) <= set(refresh()["updated_files"])
+    assert refresh()["updated_files"] == []
+    assert (root / "app/requirements.txt").read_text("utf-8").count("# 3D Metrology:") == 1
+    for name in ("python/python.exe", "data/user.db", "config/local.json", "frontend/custom.txt"):
+        assert (root / name).read_bytes() == b"keep"
+    manifest = json.loads(result.release_manifest_path.read_bytes())
+    assert manifest["runtime_refresh"]["product_version"] == BACKEND_VERSION
+    manifest["provenance"]["product_version"] = "0.0.1"
+    result.release_manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="版本或目标"):
+        refresh()
+
+
+def test_refresh_runtime_rejects_rebuild_options(tmp_path):
+    """更新运行文件不能回退到整包覆盖。"""
+    with pytest.raises(ValueError, match="--force"):
+        run_command("assemble-release", SimpleNamespace(), refresh_runtime=True, force=True)
+    with pytest.raises(ValueError, match="仅支持"):
+        run_command("assemble-release", SimpleNamespace(), refresh_runtime=True, profile_id="full-windows-x64-cpu")
+    with pytest.raises(ValueError, match="发行目录和清单"):
+        run_command(
+            "assemble-release", SimpleNamespace(), refresh_runtime=True,
+            profile_id="full-windows-x64-nvidia", release_root=str(tmp_path),
+        )
+    assert not list(tmp_path.iterdir())
 
 
 def test_assemble_release_materializes_windows_x64_nvidia_layout(
