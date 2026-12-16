@@ -1763,6 +1763,9 @@ class WorkflowRuntimeService:
             normalized_request.input_bindings or {},
         )
         invoked_worker_instance_id = workflow_app_runtime.worker_instance_id
+        # 同步调用在返回结果后才写入终态，必须在派发前记录开始时间。
+        if workflow_run.started_at is None:
+            workflow_run = replace(workflow_run, started_at=_now_isoformat())
         try:
             worker_invoke_started_at = perf_counter()
             worker_result = self.worker_manager.invoke_runtime(

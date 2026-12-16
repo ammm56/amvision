@@ -378,6 +378,13 @@ def test_invoke_workflow_run_none_record_mode_skips_database_record(
 ) -> None:
     """验证 none 记录模式的同步调用不写 WorkflowRun 数据库记录。"""
 
+    from backend.service.application.workflows.runtime.metadata import now_isoformat
+
+    class TimedWorkerManager(_FakeWorkerManager):
+        def invoke_runtime(self, **kwargs: object) -> WorkflowRuntimeWorkerRunResult:
+            self.invoked_at = now_isoformat()
+            return super().invoke_runtime(**kwargs)
+
     worker_result = WorkflowRuntimeWorkerRunResult(
         state="succeeded",
         outputs={"http_response": {"status_code": 200}},
@@ -387,9 +394,10 @@ def test_invoke_workflow_run_none_record_mode_skips_database_record(
             health_summary={"worker_state": "running"},
         ),
     )
+    manager = TimedWorkerManager(worker_result=worker_result)
     service, workflow_service, _ = _build_runtime_service(
         tmp_path,
-        worker_manager=_FakeWorkerManager(worker_result=worker_result),
+        worker_manager=manager,
     )
     workflow_service.save_template(
         project_id="project-1",
@@ -425,6 +433,7 @@ def test_invoke_workflow_run_none_record_mode_skips_database_record(
     )
 
     assert workflow_run.state == "succeeded"
+    assert workflow_run.started_at <= manager.invoked_at <= workflow_run.finished_at
     with pytest.raises(ResourceNotFoundError):
         service.get_workflow_run(workflow_run.workflow_run_id)
 
