@@ -404,6 +404,17 @@ class DeploymentRuntimeStateService:
             build_state=build_state,
         )
 
+    def release_controller_leases(self, owner_id: str) -> None:
+        """释放本控制器的租约，保留用户配置的启动意图和其他控制器的状态。"""
+        if not owner_id:
+            raise InvalidRequestError("控制器标识不能为空")
+        unit = SqlAlchemyUnitOfWork(self.session_factory.create_session())
+        try:
+            unit.deployment_runtime_states.release_controller_leases(owner_id)
+            unit.commit()
+        finally:
+            unit.close()
+
     def try_claim(
         self,
         *,

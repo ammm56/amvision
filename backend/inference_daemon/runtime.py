@@ -152,6 +152,8 @@ class InferenceDaemonRuntime:
                 )
             )
         self._stop_components(supervisors, only=only)
+        if only is None or id(self.deployment_runtime_reconciler) in only:
+            self.deployment_runtime_reconciler.release_controller_leases()
         self.session_factory.engine.dispose()
 
     @staticmethod

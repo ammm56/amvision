@@ -60,6 +60,11 @@ class DeploymentRuntimeStateRepository(Protocol):
 
         ...
 
+    def release_controller_leases(self, owner_id: str) -> None:
+        """仅清除仍属于指定控制器的租约。"""
+
+        ...
+
     def try_claim_deployment_runtime_state(
         self,
         *,

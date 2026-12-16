@@ -59,8 +59,9 @@ def probe_inference_mailbox(
     *,
     buffers_root: str | Path,
     timeout_seconds: float = 5.0,
+    fail_on_clock_skew: bool = False,
 ) -> str | None:
-    """通过 mmap 控制队列检查 daemon；返回错误原因，成功时返回 None。"""
+    """探测完整就绪状态，启动器可在租约时间异常时提前结束等待。"""
 
     if not settings.inference_daemon.mmap_mailbox.enabled:
         return "mmap v1 热路径未启用"
@@ -76,9 +77,27 @@ def probe_inference_mailbox(
     finally:
         client.close()
     result = response.get("result")
-    if response.get("ok") is True and isinstance(result, dict) and result.get("ready") is True:
+    if response.get("ok") is not True or not isinstance(result, dict):
+        return "mmap 控制队列返回错误或响应格式无效"
+    if result.get("ready") is True:
         return None
-    return "mmap 控制队列未返回就绪状态"
+    if result.get("control_ready") is not True:
+        return "推理服务控制线程未就绪"
+    buffer = result.get("local_buffer")
+    if isinstance(buffer, dict) and buffer.get("ready") is not True:
+        return f"主 LocalBuffer 未就绪：{buffer.get('error') or '等待依赖检查'}"
+    clock_error = result.get("lease_clock_error")
+    if isinstance(clock_error, str) and clock_error:
+        if fail_on_clock_skew:
+            raise RuntimeError(f"inference-daemon 启动受阻：{clock_error}")
+        return clock_error
+    return (
+        f"部署恢复未就绪，目标 {result.get('desired_running_count', 0)}，"
+        f"失败 {result.get('reconcile_failure_count', 0)}，"
+        f"待就绪 {result.get('reconcile_not_ready_count', 0)}，"
+        f"首轮完成={result.get('initial_reconcile_completed')}，"
+        f"预热中={result.get('recovery_in_progress')}"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -123,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
+    if hasattr(signal, "SIGBREAK"):
+        # Windows full 启动器使用 CTRL_BREAK_EVENT 请求受管进程优雅退出。
+        signal.signal(signal.SIGBREAK, request_stop)
     try:
         with startup_phase("inference-daemon.runtime"):
             runtime.start()

@@ -970,6 +970,7 @@ def _wait_for_inference_daemon_ready(
             error = probe_inference_mailbox(
                 settings,
                 buffers_root=buffers_root,
+                fail_on_clock_skew=True,
                 timeout_seconds=min(5.0, max(0.1, deadline - time.monotonic())),
             )
             if error is None and process.poll() is None:

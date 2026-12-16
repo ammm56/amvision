@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from backend.inference_daemon import main as daemon_main
 from backend.inference_daemon.runtime import (
     InferenceDaemonRuntime,
     build_inference_daemon_runtime,
@@ -135,6 +136,28 @@ def test_inference_daemon_dependency_probe_requires_live_broker_and_valid_layout
     assert probe.snapshot()["ready"] is False
 
 
+def test_mailbox_probe_reports_clock_and_dependency_errors(tmp_path, monkeypatch):
+    """可通信的 daemon 要区分依赖、模型恢复和租约时钟异常。"""
+    snapshot = {"ready": False, "control_ready": True, "reconcile_not_ready_count": 6}
+    client = SimpleNamespace(
+        request=lambda _: {"ok": True, "result": snapshot}, close=lambda: None
+    )
+    monkeypatch.setattr(daemon_main, "InferenceLocalMmapClient", lambda **_: client)
+
+    def probe(fail_fast=False):
+        return daemon_main.probe_inference_mailbox(
+            BackendServiceSettings(), buffers_root=tmp_path, fail_on_clock_skew=fail_fast
+        )
+
+    assert "待就绪 6" in probe(True)
+    snapshot["lease_clock_error"] = "核对系统日期"
+    assert probe() == "核对系统日期"
+    with pytest.raises(RuntimeError, match="核对系统日期"):
+        probe(True)
+    snapshot["local_buffer"] = {"ready": False, "error": "测试依赖失败"}
+    assert "测试依赖失败" in probe(True)
+
+
 @pytest.mark.parametrize("failure", ["control", "reconciler"])
 def test_inference_daemon_stop_preserves_dependencies_after_producer_failure(failure) -> None:
     """生产者未确认退出时，不关闭其可继续访问的 runtime 和数据库。"""
@@ -150,6 +173,9 @@ def test_inference_daemon_stop_preserves_dependencies_after_producer_failure(fai
             calls.append(self.name)
             if self.fail:
                 raise RuntimeError(self.name)
+
+        def release_controller_leases(self):
+            calls.append("release")
 
     class _Engine:
         def dispose(self) -> None:
@@ -185,7 +211,7 @@ def test_inference_daemon_stop_preserves_dependencies_after_producer_failure(fai
     runtime.control_dispatcher.fail = False
     runtime.deployment_runtime_reconciler.fail = False
     runtime.stop()
-    assert calls[-4:] == ["gateway", "async-supervisor", "sync-supervisor", "engine"]
+    assert calls[-5:] == ["gateway", "async-supervisor", "sync-supervisor", "release", "engine"]
 
 
 @pytest.mark.parametrize("failure", ["owner", "control", "status", None])
@@ -211,6 +237,9 @@ def test_owner_is_acquired_before_starting_any_runtime(failure) -> None:
         def stop(self):
             calls.append("stop-" + self.name)
 
+        def release_controller_leases(self):
+            calls.append("release")
+
     runtime = InferenceDaemonRuntime(
         settings=SimpleNamespace(), session_factory=SimpleNamespace(engine=SimpleNamespace(dispose=lambda: calls.append("dispose"))),
         dataset_storage=None, queue_backend=None,
@@ -224,13 +253,14 @@ def test_owner_is_acquired_before_starting_any_runtime(failure) -> None:
     elif failure == "control":
         with pytest.raises(RuntimeError, match="startup failed"):
             runtime.start()
-        assert calls == ["owner", "sync", "async", "gateway", "reconciler", "control", "stop-mmap", "stop-control", "stop-reconciler", "stop-gateway", "stop-async", "stop-sync", "dispose"]
+        assert calls == ["owner", "sync", "async", "gateway", "reconciler", "control", "stop-mmap", "stop-control", "stop-reconciler", "stop-gateway", "stop-async", "stop-sync", "release", "dispose"]
     elif failure == "status":
         with pytest.raises(RuntimeError, match="startup failed"):
             runtime.start()
         assert calls == ["owner", "sync", "async", "gateway", "reconciler", "control", "mmap", "status",
-                         "stop-status", "stop-mmap", "stop-control", "stop-reconciler", "stop-gateway", "stop-async", "stop-sync", "dispose"]
+                         "stop-status", "stop-mmap", "stop-control", "stop-reconciler", "stop-gateway", "stop-async", "stop-sync", "release", "dispose"]
     else:
         runtime.start()
         assert calls == ["owner", "sync", "async", "gateway", "reconciler", "control", "mmap", "status"]
         runtime.stop()
+        assert calls[-3:] == ["stop-sync", "release", "dispose"]

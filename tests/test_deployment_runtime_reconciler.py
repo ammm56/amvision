@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
@@ -273,6 +273,50 @@ def test_workflow_auto_start_registers_only_requested_channel(tmp_path, mode):
             **channel, desired_state="running", expected_generation=initial.generation
         )
     assert service.get_runtime_state(**channel) == stopped
+
+
+def test_clock_rollback_does_not_steal_leases_or_block_clean_handoff(tmp_path, monkeypatch):
+    """跨机时间差不允许抢占租约，原控制器退出后仅释放自己持有的通道。"""
+    factory, _, _ = create_test_runtime(tmp_path, database_name="clock.db")
+    _insert_deployment_record(factory, "clock-test")
+    states = DeploymentRuntimeStateService(session_factory=factory)
+    old = DeploymentRuntimeReconciler(
+        state_service=states, lookup_service=_LookupService(), bindings_by_task_type={},
+        settings=BackendServiceDeploymentRuntimeReconcilerConfig(),
+    )
+    new = DeploymentRuntimeReconciler(
+        state_service=states, lookup_service=_LookupService(), bindings_by_task_type={},
+        settings=BackendServiceDeploymentRuntimeReconcilerConfig(),
+    )
+
+    class SourceClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days=3)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime_state_service_module, "datetime", SourceClock)
+        for mode, owner in (("sync", old.controller_id), ("async", "another")):
+            state = states.set_desired_state(
+                deployment_instance_id="clock-test", runtime_mode=mode, desired_state="running"
+            )
+            assert states.try_claim(state=state, owner_id=owner, lease_seconds=15)
+    new.reconcile_once()
+    snapshot = new.readiness_snapshot()
+    assert snapshot["ready"] is False
+    assert snapshot["reconcile_not_ready_count"] == 2
+    assert "核对系统日期" in snapshot["lease_clock_error"]
+    with pytest.raises(InvalidRequestError):
+        old.release_controller_leases()
+    old.stop()
+    old.release_controller_leases()
+    channels = {row.runtime_mode: row for row in states.list_desired_running_states()}
+    assert channels["sync"].controller_owner_id is None
+    assert channels["sync"].controller_lease_expires_at is None
+    assert channels["async"].controller_owner_id == "another"
+    assert states.try_claim(state=channels["sync"], owner_id=new.controller_id, lease_seconds=15)
+    assert not states.try_claim(state=channels["async"], owner_id=new.controller_id, lease_seconds=15)
+    factory.engine.dispose()
 
 
 def test_runtime_state_generation_rejects_stale_controller_write(

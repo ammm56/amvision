@@ -210,6 +210,17 @@ class SqlAlchemyDeploymentRuntimeStateRepository:
             ) from error
         return int(result.rowcount or 0)
 
+    def release_controller_leases(self, owner_id: str) -> None:
+        """按当前持有者原子释放，避免覆盖已被新控制器接管的通道。"""
+        try:
+            self.session.execute(
+                update(DeploymentRuntimeStateRecord)
+                .where(DeploymentRuntimeStateRecord.controller_owner_id == owner_id)
+                .values(controller_owner_id=None, controller_lease_expires_at=None)
+            )
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError("释放部署控制器租约失败") from error
+
     def try_claim_deployment_runtime_state(
         self,
         *,

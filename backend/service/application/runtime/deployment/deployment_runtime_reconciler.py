@@ -105,6 +105,7 @@ class DeploymentRuntimeReconciler:
         self._desired_running_count = 0
         self._last_round_failure_count = 0
         self._last_round_not_ready_count = 0
+        self._lease_clock_error: str | None = None
         self._recovery_in_progress = False
         self._supervisor_counter_lock = Lock()
         self._supervisor_restart_counters: dict[
@@ -183,6 +184,12 @@ class DeploymentRuntimeReconciler:
         with self._round_lock:
             self._reconcile_once()
 
+    def release_controller_leases(self) -> None:
+        """仅供 daemon 在协调线程和模型进程全部退出后调用。"""
+        if self.is_running or not self._stop_event.is_set():
+            raise InvalidRequestError("部署协调器尚未停止，不能释放租约")
+        self.state_service.release_controller_leases(self.controller_id)
+
     def _reconcile_once(self) -> None:
         """持有轮次锁读取期望状态；首轮恢复结束前不发布就绪。"""
 
@@ -191,6 +198,8 @@ class DeploymentRuntimeReconciler:
         dependency_snapshot = self._read_dependency_snapshot()
         if self._stop_event.is_set():
             return
+        with self._readiness_lock:
+            self._lease_clock_error = None
         if dependency_snapshot.get("ready") is not True:
             with self._readiness_lock:
                 self._dependency_snapshot = dependency_snapshot
@@ -291,6 +300,7 @@ class DeploymentRuntimeReconciler:
             failure_count = self._last_round_failure_count
             not_ready_count = self._last_round_not_ready_count
             recovery_in_progress = self._recovery_in_progress
+            lease_clock_error = self._lease_clock_error
         dependency_ready = dependency_snapshot.get("ready") is True
         return {
             "ready": (
@@ -307,6 +317,7 @@ class DeploymentRuntimeReconciler:
             "reconcile_failure_count": failure_count,
             "reconcile_not_ready_count": not_ready_count,
             "recovery_in_progress": recovery_in_progress,
+            **({"lease_clock_error": lease_clock_error} if lease_clock_error else {}),
         }
 
     def _read_dependency_snapshot(self) -> dict[str, object]:
@@ -350,6 +361,20 @@ class DeploymentRuntimeReconciler:
             owner_id=self.controller_id,
             lease_seconds=self.settings.controller_lease_seconds,
         ):
+            # 跨机复制数据库或时钟回拨后，旧租约的写入时间可能晚于本机时间。
+            # 只报告异常，不抢占其他控制器仍持有的租约。
+            if (
+                state.controller_owner_id
+                and state.controller_owner_id != self.controller_id
+                and _is_future_timestamp(state.updated_at, margin_seconds=120)
+                and _is_future_timestamp(state.controller_lease_expires_at, margin_seconds=120)
+            ):
+                with self._readiness_lock:
+                    self._lease_clock_error = (
+                        f"部署租约写入时间 {state.updated_at} 晚于本机时间 "
+                        f"{datetime.now(UTC).isoformat()}（UTC），租约到期时间 "
+                        f"{state.controller_lease_expires_at}。请核对系统日期、时间和时区后重试。"
+                    )
             return False
 
         current = self.state_service.get_runtime_state(
@@ -565,8 +590,8 @@ class DeploymentRuntimeReconciler:
         return min(maximum, max(minimum, base * (1.0 + jitter)))
 
 
-def _is_future_timestamp(value: str | None) -> bool:
-    """判断 ISO 8601 时间是否仍在未来。"""
+def _is_future_timestamp(value: str | None, *, margin_seconds: float = 0) -> bool:
+    """判断 ISO 8601 时间是否超出当前时间和允许偏差。"""
 
     if value is None:
         return False
@@ -576,7 +601,7 @@ def _is_future_timestamp(value: str | None) -> bool:
         return False
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    return parsed > datetime.now(UTC)
+    return parsed > datetime.now(UTC) + timedelta(seconds=margin_seconds)
 
 
 def _read_supervisor_restart_counter(process_status: object) -> tuple[int, int]:

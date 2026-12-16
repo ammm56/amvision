@@ -18,6 +18,12 @@
 
 `--probe` 通过实际 mmap ping 检查 mailbox、LocalBuffer owner/layout、首轮恢复以及恢复失败数。只有这些条件全部通过才返回成功。`GET /api/v1/system/diagnostics` 的 `services.inference_daemon` 使用 1 秒短探测返回 `ok` 或 `unavailable`，不会仅根据客户端对象存在就误报健康。
 
+### 现场迁移与时钟检查
+
+正常退出时，daemon 在协调线程和模型进程停止后释放本控制器持有的部署租约，保留部署的启动配置。异常退出时仍按原租约到期时间接管。日志中的 `inference-daemon ready` 表示服务已开始接收请求，部署恢复情况以 `--probe` 为准。
+
+迁移运行过的发行目录前，应先停止源端整套服务，并核对两台电脑的日期、时间和时区。旧数据库可能带有源端尚未到期的控制器租约。如果目标机时钟落后，启动器可能一直等待部署恢复。遇到租约时间异常提示时，退出启动器、校准系统时钟后重启。无需删除数据库、锁文件或共享内存文件。排查时使用现场本次启动生成的日志，核对日志时间和项目根目录，避免误读随包复制的旧日志。
+
 内部 inference mmap v1 的 ping 响应显式区分 `ready` 与 `control_ready`：前者保持完整依赖和 Deployment 恢复就绪语义；后者只表示控制 dispatcher 在线且没有停止。start/stop/warmup/reset 的短探测检查 `control_ready`，不能因为待修复 Deployment 尚未就绪而拒绝其控制操作。启动门、全实例预热、归属清空和 generation 检查仍由各自 supervisor 执行；没有自动重试或旧响应字段降级。探测失败的错误详情保留原 readiness 状态。
 
 ## 恢复语义
