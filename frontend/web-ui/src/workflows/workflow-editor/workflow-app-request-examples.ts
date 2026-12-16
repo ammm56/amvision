@@ -26,7 +26,7 @@ export function buildWorkflowAppRequestExamples(
     if (!bindingId || !payloadTypeId) continue
     const sample = buildJsonSample(payloadTypeId)
     if (sample !== undefined) jsonBindings[bindingId] = sample
-    if (payloadTypeId === 'value.v1' || payloadTypeId === 'text.v1' || payloadTypeId === 'image-base64.v1') {
+    if (payloadTypeId === 'value.v1' || payloadTypeId === 'text.v1' || (payloadTypeId === 'image-base64.v1' && input.required !== false)) {
       if (sample !== undefined) multipartInlineBindings[bindingId] = sample
     }
     if (payloadTypeId === 'image-ref.v1') {
@@ -55,7 +55,7 @@ export function buildWorkflowAppRequestExamples(
   const runtimeId = workflowRuntimeId || '{workflow_runtime_id}'
   const json = JSON.stringify(jsonBindings, null, 2)
   const multipartParts = [
-    `curl -X POST '/api/v1/workflows/app-runtimes/${runtimeId}/invoke?response_mode=run'`,
+    `curl -X POST '/api/v1/workflows/app-runtimes/${runtimeId}/invoke/upload?response_mode=run'`,
     `  -F 'input_bindings_json=${escapeShellSingleQuotedJson(JSON.stringify(multipartInlineBindings))}'`,
     ...multipartFields,
   ]

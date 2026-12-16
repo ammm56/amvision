@@ -21,6 +21,7 @@ describe('Workflow App request examples', () => {
       request_text: { text: 'sample text' },
       request_file: { storage_ref: 'object-store' },
     })
+    expect(result!.multipartCurl).toContain('/invoke/upload?response_mode=run')
     expect(result!.multipartCurl).toContain("-F 'request_image_ref=@sample.png;type=image/png'")
     expect(result!.multipartCurl.match(/request_files=@/gu)).toHaveLength(2)
     expect(result!.dotnet).toContain('.AddJson("request_json"')

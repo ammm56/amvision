@@ -7,7 +7,6 @@
           <span class="invoke-label">实例</span>
           <div class="invoke-runtime-select">
             <SelectField
-              fit-options
               floating
               :model-value="selectedRuntimeId"
               :options="runtimeOptions"
@@ -26,6 +25,32 @@
           </span>
         </div>
 
+        <div v-if="selectedRuntime" class="invoke-mode-group">
+          <div class="invoke-mode-toggle" role="group" aria-label="调用方式">
+            <button
+              type="button"
+              class="invoke-mode-btn"
+              :class="{ 'is-active': submitMode === 'sync' }"
+              :disabled="isCurrentSubmitting"
+              @click="submitMode = 'sync'"
+            >
+              同步
+            </button>
+            <button
+              type="button"
+              class="invoke-mode-btn"
+              :class="{ 'is-active': submitMode === 'async' }"
+              :disabled="isCurrentSubmitting || recordMode === 'none'"
+              :title="recordMode === 'none' ? '异步调用需要保存执行记录' : '提交异步执行'"
+              data-invoke-mode-async
+              @click="selectAsyncMode"
+            >
+              异步
+            </button>
+          </div>
+          <span class="invoke-record-pill">执行记录 · {{ formatRecordModeLabel(recordMode) }}</span>
+        </div>
+
         <div class="invoke-context-right">
           <button
             v-if="selectedRuntime"
@@ -42,31 +67,8 @@
         </div>
       </div>
 
-      <div v-if="selectedRuntime" class="invoke-context-row invoke-context-row--sub">
-        <div class="invoke-mode-toggle" role="group" aria-label="调用方式">
-          <button
-            type="button"
-            class="invoke-mode-btn"
-            :class="{ 'is-active': submitMode === 'sync' }"
-            :disabled="isCurrentSubmitting"
-            @click="submitMode = 'sync'"
-          >
-            同步
-          </button>
-          <button
-            type="button"
-            class="invoke-mode-btn"
-            :class="{ 'is-active': submitMode === 'async' }"
-            :disabled="isCurrentSubmitting || recordMode === 'none'"
-            :title="recordMode === 'none' ? '异步调用需要保存执行记录' : '提交异步执行'"
-            data-invoke-mode-async
-            @click="selectAsyncMode"
-          >
-            异步
-          </button>
-        </div>
-
-        <div v-if="recordMode === 'none'" class="invoke-async-warn" data-invoke-async-none-banner>
+      <div v-if="selectedRuntime && recordMode === 'none'" class="invoke-context-row invoke-context-row--sub">
+        <div class="invoke-async-warn" data-invoke-async-none-banner>
           <AlertTriangle :size="15" />
           <div class="invoke-async-warn__text">
             <strong>异步调用需要保存执行记录</strong>
@@ -80,7 +82,6 @@
           </div>
         </div>
 
-        <span class="invoke-record-pill">执行记录：{{ formatRecordModeLabel(recordMode) }}</span>
       </div>
     </section>
 
@@ -88,21 +89,15 @@
       <EmptyState title="未选择运行实例" />
     </div>
 
-    <!-- Main two-column workspace -->
+    <div v-else-if="contractMessage" class="invoke-empty-runtime">
+      <EmptyState :title="contractMessage" />
+    </div>
     <div v-else class="invoke-grid">
-      <!-- Left: 输入 -->
-      <section class="invoke-card">
-        <div class="invoke-card__head">
-          <h3>输入</h3>
-          <TabList
-            :model-value="inputTab"
-            :tabs="inputTabs"
-            label="输入格式"
-            variant="underline"
-            @update:model-value="switchInputTab"
-          />
+      <section class="invoke-card invoke-input-card">
+        <div class="invoke-card__head invoke-card__head--split">
+          <h3>调用输入 <small v-if="parsedContractInputs.some(item => !item.required)">选填项留空不发送</small></h3>
+          <TabList :model-value="inputTab" :tabs="inputTabs" label="输入格式" variant="underline" @update:model-value="switchInputTab" />
         </div>
-
         <!-- 表单模式 -->
         <div v-if="inputTab === 'form'" class="invoke-form-body">
           <div v-if="parsedContractInputs.length === 0" class="invoke-empty-sub">
@@ -111,72 +106,62 @@
 
           <div v-for="input in parsedContractInputs" :key="input.bindingId" class="invoke-input-group">
             <div class="invoke-input-label">
-              <strong>{{ input.displayName }}</strong>
-              <code class="invoke-binding-id">{{ input.bindingId }}</code>
-              <span v-if="input.required" class="invoke-req">必填</span>
+              <strong :title="input.displayName">{{ input.displayName }}</strong>
+              <code v-if="input.displayName !== input.bindingId" class="invoke-binding-id">{{ input.bindingId }}</code>
+              <span class="invoke-field-kind">{{ inputKind(input) }}</span>
+              <span :class="input.required ? 'invoke-req' : 'invoke-optional'">{{ input.required ? '必填' : '选填' }}</span>
             </div>
 
-            <!-- Image input -->
             <template v-if="input.payloadTypeId === 'image-ref.v1' || input.payloadTypeId === 'image-base64.v1'">
-              <div class="invoke-radio-row">
-                <label class="invoke-radio">
-                  <input
-                    v-model="getFormState(input.bindingId).imageMode"
-                    type="radio"
-                    value="upload"
-                    :disabled="isInputLocked"
-                  />
-                  <span>{{ input.payloadTypeId === 'image-base64.v1' ? '上传并转 Base64' : '上传图像' }}</span>
-                </label>
-                <label class="invoke-radio">
-                  <input
-                    v-model="getFormState(input.bindingId).imageMode"
-                    type="radio"
-                    value="json"
-                    :disabled="isInputLocked"
-                  />
-                  <span>使用 JSON 引用</span>
-                </label>
+              <div v-if="input.payloadTypeId === 'image-ref.v1'" class="invoke-sources" role="group" :aria-label="input.displayName + ' 图片来源'">
+                <button
+                  v-for="source in imageSources" :key="source.value" type="button"
+                  :aria-pressed="getFormState(input.bindingId).imageMode === source.value"
+                  :disabled="isInputLocked || (source.value === 'upload' && submitMode === 'async')"
+                  @click="selectSource(input.bindingId, source.value)"
+                >
+                  <component :is="source.icon" :size="14" />{{ source.label }}
+                </button>
               </div>
-
-              <template v-if="getFormState(input.bindingId).imageMode === 'upload'">
-                <input
-                  :id="`invoke-file-${input.bindingId}`"
-                  type="file"
-                  accept="image/*"
-                  class="invoke-hidden-file"
-                  :disabled="isInputLocked"
-                  @change="onImageFileChange(input.bindingId, $event)"
-                />
-                <div class="invoke-image-box">
-                  <template v-if="getFormState(input.bindingId).file">
-                    <img
-                      v-if="getFormState(input.bindingId).previewUrl"
-                      :src="getFormState(input.bindingId).previewUrl"
-                      :alt="getFormState(input.bindingId).file?.name"
-                      class="invoke-image-thumb"
-                    />
+              <template v-if="getFormState(input.bindingId).imageMode === 'local-path'">
+                <input v-model="getFormState(input.bindingId).localPath" class="invoke-path" type="text"
+                  :aria-label="input.displayName + ' 磁盘绝对路径'" placeholder="D:\Images\sample.jpg"
+                  spellcheck="false" :disabled="isInputLocked" />
+                <small class="invoke-field-hint">填写运行实例所在电脑可读取的绝对路径，无需上传。</small>
+              </template>
+              <template v-else-if="getFormState(input.bindingId).imageMode === 'storage'">
+                <input v-model="getFormState(input.bindingId).objectKey" class="invoke-path" type="text"
+                  :aria-label="input.displayName + ' 项目资源路径'" placeholder="inputs/sample.jpg"
+                  spellcheck="false" :disabled="isInputLocked" />
+                <small class="invoke-field-hint">相对于 projects/{{ projectId }}/，也支持完整资源键。</small>
+              </template>
+              <FilePicker
+                v-else-if="getFormState(input.bindingId).imageMode === 'upload'"
+                :id="`invoke-file-${input.bindingId}`"
+                class="invoke-image-picker"
+                :label="input.displayName"
+                :model-value="getFormState(input.bindingId).file"
+                :show-label="false"
+                :disabled="isInputLocked"
+                icon="image"
+                accept="image/*"
+                @update:model-value="onImageFileChange(input.bindingId, $event)"
+              >
+                <template #content>
+                  <div v-if="getFormState(input.bindingId).file" class="invoke-image-preview">
+                    <img :src="getFormState(input.bindingId).previewUrl" alt="" class="invoke-image-thumb" />
                     <div class="invoke-image-meta">
-                      <strong>{{ getFormState(input.bindingId).file?.name }}</strong>
+                      <strong :title="getFormState(input.bindingId).file?.name">{{ getFormState(input.bindingId).file?.name }}</strong>
                       <span>
-                        {{ getFormState(input.bindingId).dimensions || '已选择图像' }}
+                        {{ getFormState(input.bindingId).dimensions || '已选择图片' }}
                         · {{ formatFileSize(getFormState(input.bindingId).file?.size || 0) }}
                       </span>
                     </div>
-                  </template>
-                  <div v-else class="invoke-image-placeholder">
-                    <span>尚未选择图像文件</span>
                   </div>
-                  <label :for="`invoke-file-${input.bindingId}`" class="invoke-pick-btn">
-                    <ImageIcon :size="14" />
-                    {{ getFormState(input.bindingId).file ? '更换' : '选择图像' }}
-                  </label>
-                </div>
-                <small v-if="submitMode === 'async' && input.payloadTypeId === 'image-ref.v1'" class="invoke-field-hint">
-                  异步模式请改用 JSON 引用
-                </small>
-              </template>
-
+                  <span v-else>点击或拖入图片</span>
+                </template>
+                <template #choose-label>{{ getFormState(input.bindingId).file ? '更换图片' : '选择图片' }}</template>
+              </FilePicker>
               <template v-else>
                 <textarea
                   v-model="getFormState(input.bindingId).jsonText"
@@ -184,83 +169,37 @@
                   spellcheck="false"
                   class="invoke-code-area"
                   :disabled="isInputLocked"
-                  @input="syncFormFieldToPayload(input.bindingId)"
+                  :aria-label="input.displayName + ' JSON'"
                 />
               </template>
             </template>
 
             <!-- File inputs -->
             <template v-else-if="input.payloadTypeId === 'file-ref.v1' || input.payloadTypeId === 'file-refs.v1'">
-              <input
+              <textarea v-if="submitMode === 'async' || getFormState(input.bindingId).jsonText"
+                v-model="getFormState(input.bindingId).jsonText" :aria-label="input.displayName + ' 文件引用'"
+                placeholder="输入已上传文件的 JSON 引用" class="invoke-code-area" rows="3" :disabled="isInputLocked" />
+              <FilePicker
+                v-else
                 :id="`invoke-generic-file-${input.bindingId}`"
-                type="file"
-                class="invoke-hidden-file"
+                :label="input.displayName"
+                :show-label="false"
+                :model-value="getFormState(input.bindingId).files"
                 :multiple="input.payloadTypeId === 'file-refs.v1'"
                 :disabled="isInputLocked"
-                @change="onGenericFilesChange(input.bindingId, $event)"
+                @update:model-value="onGenericFilesChange(input.bindingId, $event)"
               />
-              <div
-                class="invoke-file-box"
-                :class="{ 'is-dragover': fileDragOverBindingId === input.bindingId, 'is-disabled': isInputLocked }"
-                @dragover.prevent="onGenericFilesDragOver(input.bindingId)"
-                @dragleave.prevent="onGenericFilesDragLeave(input.bindingId)"
-                @drop.prevent="onGenericFilesDrop(input.bindingId, input.payloadTypeId === 'file-refs.v1', $event)"
-              >
-                <div class="invoke-file-box__main">
-                  <FileText :size="16" class="invoke-file-icon" />
-                  <div v-if="getFormState(input.bindingId).files.length > 0" class="invoke-image-meta">
-                    <strong :title="getFormState(input.bindingId).files.map((f) => f.name).join(', ')">
-                      {{
-                        getFormState(input.bindingId).files.length === 1
-                          ? getFormState(input.bindingId).files[0]?.name
-                          : `已选择 ${getFormState(input.bindingId).files.length} 个文件`
-                      }}
-                    </strong>
-                    <span>
-                      {{
-                        formatFileSize(
-                          getFormState(input.bindingId).files.reduce((sum, item) => sum + item.size, 0),
-                        )
-                      }}
-                    </span>
-                  </div>
-                  <div v-else class="invoke-image-placeholder">
-                    <span>点击或拖入文件</span>
-                  </div>
-                </div>
-                <div class="invoke-file-box__actions">
-                  <label
-                    :for="`invoke-generic-file-${input.bindingId}`"
-                    class="invoke-pick-btn"
-                    :class="{ 'is-disabled': isInputLocked }"
-                  >
-                    <Upload :size="14" />
-                    {{ getFormState(input.bindingId).files.length > 0 ? '更换' : '选择文件' }}
-                  </label>
-                  <button
-                    v-if="getFormState(input.bindingId).files.length > 0"
-                    type="button"
-                    class="invoke-file-clear"
-                    title="清除文件"
-                    aria-label="清除文件"
-                    :disabled="isInputLocked"
-                    @click="clearGenericFiles(input.bindingId)"
-                  >
-                    <X :size="13" />
-                  </button>
-                </div>
-              </div>
             </template>
 
             <!-- Text input -->
-            <template v-else-if="input.payloadTypeId === 'text.v1'">
+            <template v-else-if="input.payloadTypeId === 'text.v1' && getFormState(input.bindingId).imageMode !== 'json'">
               <textarea
                 v-model="getFormState(input.bindingId).textValue"
                 rows="3"
                 placeholder="输入文本内容"
                 class="invoke-text-area"
                 :disabled="isInputLocked"
-                @input="syncTextFieldToPayload(input.bindingId)"
+                :aria-label="input.displayName"
               />
             </template>
 
@@ -268,11 +207,12 @@
             <template v-else>
               <textarea
                 v-model="getFormState(input.bindingId).jsonText"
-                rows="4"
+                rows="3"
                 spellcheck="false"
                 class="invoke-code-area"
                 :disabled="isInputLocked"
-                @input="syncFormFieldToPayload(input.bindingId)"
+                :aria-label="input.displayName"
+                :placeholder="input.payloadTypeId === 'value.v1' ? '输入 JSON 值，如 0、false 或对象' : '输入 JSON 数据'"
               />
             </template>
           </div>
@@ -291,13 +231,14 @@
               aria-label="image-ref 示例传输方式"
               @update:model-value="onTransportChange"
             />
-            <Button variant="secondary" size="sm" :disabled="isInputLocked" @click="resetAllInputs">
+            <Button variant="secondary" size="sm" :disabled="isInputLocked" @click="generateExample">
               生成示例输入
             </Button>
           </div>
 
           <textarea
             v-model="runtimePayloadText"
+            aria-label="输入绑定 JSON"
             rows="11"
             spellcheck="false"
             class="invoke-code-area invoke-code-area--tall"
@@ -305,33 +246,34 @@
           />
         </div>
 
-        <InlineError :message="formValidationError" />
-
-        <div class="invoke-form-footer">
-          <Button
-            v-if="canWrite"
-            variant="primary"
-            :disabled="!canSubmitInvoke"
-            :loading="isCurrentSubmitting"
-            data-invoke-submit-btn
-            @click="handleInvoke"
-          >
-            {{
-              isCurrentSubmitting
-                ? '调用中...'
-                : submitMode === 'async'
-                  ? '提交异步执行'
-                  : '调用一次'
-            }}
-          </Button>
-          <Button
-            variant="secondary"
-            :disabled="isCurrentSubmitting"
-            data-invoke-reset-btn
-            @click="resetAllInputs"
-          >
-            重置
-          </Button>
+        <div class="invoke-actions">
+          <InlineError :message="formValidationError" />
+          <div class="invoke-form-footer">
+            <Button
+              v-if="canWrite"
+              variant="primary"
+              :disabled="!canSubmitInvoke"
+              :loading="isCurrentSubmitting"
+              data-invoke-submit-btn
+              @click="handleInvoke"
+            >
+              {{
+                isCurrentSubmitting
+                  ? '调用中...'
+                  : submitMode === 'async'
+                    ? '提交异步执行'
+                    : '调用一次'
+              }}
+            </Button>
+            <Button
+              variant="secondary"
+              :disabled="isInputLocked"
+              data-invoke-reset-btn
+              @click="resetAllInputs"
+            >
+              重置
+            </Button>
+          </div>
         </div>
       </section>
 
@@ -353,6 +295,7 @@
         <div v-if="!currentOutcome" class="invoke-empty-result">
           <FileText :size="36" class="invoke-empty-icon" />
           <strong>尚未调用</strong>
+          <p>提交后将在这里显示执行状态和返回结果。</p>
         </div>
 
         <!-- 2. Disconnect / Unknown sync receipt -->
@@ -455,25 +398,6 @@
 
         <!-- 6. Terminal Run Result -->
         <div v-else-if="currentOutcome.run" class="invoke-done-state">
-          <!-- Separated Business Outcome Banner -->
-          <div
-            v-if="terminalBusinessOutcome"
-            class="invoke-biz-banner"
-            :class="terminalBusinessOutcome === 'NG' ? 'is-ng' : 'is-ok'"
-            data-invoke-biz-outcome
-          >
-            <span>业务结果</span>
-            <strong>{{ terminalBusinessOutcome }}</strong>
-          </div>
-
-          <!-- Generic summary counters -->
-          <div v-if="terminalMetrics.length > 0" class="invoke-metrics-grid">
-            <div v-for="m in terminalMetrics" :key="m.label" class="invoke-metric-cell">
-              <span>{{ m.label }}</span>
-              <strong :class="`is-${m.tone}`">{{ m.value }}</strong>
-            </div>
-          </div>
-
           <TabList
             :model-value="resultTab"
             :tabs="resultTabs"
@@ -490,6 +414,7 @@
                   :project-id="projectId"
                   :status-code="terminalStatusCode"
                   :body="terminalBody"
+                  :hide-summary="terminalStatusCode === null"
                 />
                 <div v-else-if="currentOutcome.run.error" class="invoke-err-detail">
                   <strong>{{ currentOutcome.run.error.code }}</strong>
@@ -532,7 +457,12 @@
           </div>
 
           <div class="invoke-result-footer">
-            <Button variant="secondary" size="sm" @click="emit('view-run-record', currentOutcome.run)">
+            <Button
+              v-if="readRunRecordMode(currentOutcome.run, selectedRuntime) !== 'none'"
+              variant="secondary"
+              size="sm"
+              @click="emit('view-run-record', currentOutcome.run)"
+            >
               查看记录
             </Button>
             <Button variant="secondary" size="sm" @click="copyResultJson">
@@ -579,12 +509,13 @@
 </template>
 
 <script setup lang="ts">
-import { AlertTriangle, Copy, FileText, Image as ImageIcon, RefreshCw, Upload, X, XCircle } from '@lucide/vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { AlertTriangle, Copy, FileText, FolderOpen, HardDrive, RefreshCw, Upload, XCircle } from '@lucide/vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { getErrorMessage } from '@/shared/api/error'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import FilePicker from '@/shared/ui/components/FilePicker.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
@@ -607,8 +538,6 @@ import type {
   WorkflowRun,
 } from '../types'
 import {
-  extractBusinessOutcome,
-  extractRunMetrics,
   extractRunResponseBody,
   extractRunResponseStatusCode,
   formatBoundedJson,
@@ -626,15 +555,14 @@ import {
 import type { WorkflowAppRequestExamples } from '../workflow-app-request-examples'
 import WorkflowRuntimeBodyViewer from './WorkflowRuntimeBodyViewer.vue'
 
-interface ParsedInputDef {
-  bindingId: string
-  displayName: string
-  payloadTypeId: string
-  required: boolean
-}
+import { imagePathPayload, isObject, readInvokeJson, validateInvokeInputs, type ImagePathKind, type InvokeInput } from '../invoke-inputs'
 
+type ImageMode = 'upload' | ImagePathKind | 'json'
 interface FormFieldState {
-  imageMode: 'upload' | 'json'
+  imageMode: ImageMode
+  localPath: string
+  objectKey: string
+  textPayload?: WorkflowJsonObject
   file: File | null
   files: File[]
   previewUrl: string
@@ -661,6 +589,7 @@ const props = defineProps<{
   selectedRuntimeId: string
   selectedRuntimeVersionLabel: string
   contract: WorkflowJsonObject | null
+  contractMessage?: string
   canWrite: boolean
   requestExamples: WorkflowAppRequestExamples | null
 }>()
@@ -679,7 +608,7 @@ const inputTab = ref<'form' | 'json'>('form')
 const resultTab = ref<'result' | 'json'>('result')
 const imageRefSampleTransportKind = ref<ImageRefSampleTransportKind>('storage')
 const runtimePayloadText = ref('{}')
-const formStates = reactive<Record<string, FormFieldState>>({})
+const formStates = reactive<Record<string, FormFieldState>>(Object.create(null))
 const formValidationError = ref<string | null>(null)
 const submittingRuntimeId = ref<string | null>(null)
 const fetchingRun = ref(false)
@@ -687,7 +616,6 @@ const cancellingRun = ref(false)
 const prepareConfirmOpen = ref(false)
 const cancelConfirmRun = ref<WorkflowRun | null>(null)
 const resultCopyFeedback = ref('')
-const fileDragOverBindingId = ref<string | null>(null)
 
 // 按实例隔离调用结果，防止切实例时污染其它实例的结果面板
 const outcomesByRuntimeId = ref<Record<string, RuntimeOutcomeState>>({})
@@ -704,10 +632,24 @@ const resultTabs: TabListItem[] = [
   { id: 'json', label: 'JSON' },
 ]
 
+const imageSources = [
+  { value: 'upload', label: '上传图片', icon: Upload },
+  { value: 'local-path', label: '磁盘路径', icon: HardDrive },
+  { value: 'storage', label: '项目资源', icon: FolderOpen },
+] as const
+
 const imageRefTransportOptions = [
-  { value: 'storage', label: '对象存储引用 (storage)' },
-  { value: 'local-path', label: '服务端本地路径 (local-path)' },
+  { value: 'storage', label: '项目资源路径' },
+  { value: 'local-path', label: '磁盘绝对路径' },
 ]
+
+function inputKind(input: InvokeInput) {
+  const kinds: Record<string, string> = {
+    'image-ref.v1': '图片引用', 'image-base64.v1': '图片 Base64', 'file-ref.v1': '文件',
+    'file-refs.v1': '多文件', 'text.v1': '文本', 'value.v1': 'JSON 值',
+  }
+  return kinds[input.payloadTypeId] ?? input.payloadTypeId
+}
 
 const selectedRuntime = computed(
   () => props.runtimes.find((rt) => rt.workflow_runtime_id === props.selectedRuntimeId) ?? null,
@@ -740,7 +682,7 @@ const runtimeStateText = computed(() => {
   return s || '未知'
 })
 
-const parsedContractInputs = computed<ParsedInputDef[]>(() => {
+const parsedContractInputs = computed<InvokeInput[]>(() => {
   const contractInputs = props.contract?.inputs
   if (Array.isArray(contractInputs)) {
     return contractInputs
@@ -756,7 +698,7 @@ const parsedContractInputs = computed<ParsedInputDef[]>(() => {
           bindingId,
           displayName,
           payloadTypeId,
-          required: item.required !== false,
+          required: item.required === true,
         }
       })
       .filter((item) => Boolean(item.bindingId))
@@ -806,13 +748,11 @@ const isInputLocked = computed(() => {
 })
 
 const canSubmitInvoke = computed(() => {
-  if (!props.canWrite || !selectedRuntime.value || isInputLocked.value) return false
+  if (!props.canWrite || props.contractMessage || !selectedRuntime.value || isInputLocked.value) return false
   if (submitMode.value === 'async' && recordMode.value === 'none') return false
   return true
 })
 
-const terminalBusinessOutcome = computed(() => extractBusinessOutcome(currentOutcome.value?.run))
-const terminalMetrics = computed(() => extractRunMetrics(currentOutcome.value?.run))
 const terminalBody = computed(() => extractRunResponseBody(currentOutcome.value?.run))
 const terminalStatusCode = computed(() => extractRunResponseStatusCode(currentOutcome.value?.run))
 const terminalJsonPreview = computed(() =>
@@ -832,65 +772,70 @@ const terminalJsonPreview = computed(() =>
 
 function getFormState(bindingId: string): FormFieldState {
   if (!formStates[bindingId]) {
+    const isRef = parsedContractInputs.value.some(input => input.bindingId === bindingId && input.payloadTypeId === 'image-ref.v1')
     formStates[bindingId] = {
-      imageMode: 'upload',
-      file: null,
-      files: [],
-      previewUrl: '',
-      dimensions: '',
-      textValue: '',
-      jsonText: '{}',
+      imageMode: isRef && submitMode.value === 'async' ? 'local-path' : 'upload',
+      localPath: '', objectKey: '', file: null, files: [], previewUrl: '', dimensions: '', textValue: '', jsonText: '',
     }
   }
   return formStates[bindingId]
 }
 
-function buildSamplePayloadObject(): WorkflowJsonObject {
-  const sample: WorkflowJsonObject = {}
-  for (const input of parsedContractInputs.value) {
-    sample[input.bindingId] = buildWorkflowRuntimeInputSample(
-      input.payloadTypeId,
-      input.bindingId,
-      imageRefSampleTransportKind.value,
-    )
-  }
-  return sample
+function clearImage(bindingId: string) {
+  const state = getFormState(bindingId)
+  if (state.previewUrl) URL.revokeObjectURL(state.previewUrl)
+  state.previewUrl = ''
+  state.file = null
+  state.dimensions = ''
 }
 
-function populateFormFromPayload(payload: WorkflowJsonObject): void {
-  for (const input of parsedContractInputs.value) {
-    const state = getFormState(input.bindingId)
-    const val = payload[input.bindingId]
-    if (input.payloadTypeId === 'text.v1' && val && typeof val === 'object' && !Array.isArray(val)) {
-      const t = (val as WorkflowJsonObject).text
-      state.textValue = typeof t === 'string' ? t : ''
-    }
-    state.jsonText = JSON.stringify(val ?? {}, null, 2)
-  }
-}
-
-function resetAllInputs(): void {
+function selectSource(bindingId: string, mode: ImageMode) {
+  const state = getFormState(bindingId)
+  if (mode === state.imageMode) return
+  clearImage(bindingId)
+  state.imageMode = mode
+  state.jsonText = ''
   formValidationError.value = null
-  const sample = buildSamplePayloadObject()
-  runtimePayloadText.value = JSON.stringify(sample, null, 2)
-  for (const key of Object.keys(formStates)) {
-    const st = formStates[key]
-    if (st.previewUrl) URL.revokeObjectURL(st.previewUrl)
-    st.file = null
-    st.files = []
-    st.previewUrl = ''
-    st.dimensions = ''
-  }
-  populateFormFromPayload(sample)
 }
 
-watch(
-  () => [props.applicationId, props.contract, parsedContractInputs.value.length] as const,
-  () => {
-    resetAllInputs()
-  },
-  { immediate: true },
-)
+function clearForm() {
+  for (const key of Object.keys(formStates)) {
+    clearImage(key)
+    delete formStates[key]
+  }
+}
+
+function resetAllInputs() {
+  clearForm()
+  runtimePayloadText.value = '{}'
+  formValidationError.value = null
+}
+
+onBeforeUnmount(clearForm)
+// 实例状态轮询可能重新构造同一份契约，只有切换实例、版本或输入定义时才清空。
+watch(() => JSON.stringify([
+  props.projectId, props.applicationId, props.selectedRuntimeId, selectedRuntime.value?.active_revision_id,
+  props.selectedRuntimeVersionLabel, parsedContractInputs.value,
+]), resetAllInputs)
+
+function generateExample() {
+  const sample: WorkflowJsonObject = Object.create(null)
+  for (const input of parsedContractInputs.value) {
+    const kind = input.payloadTypeId
+    if (kind === 'image-base64.v1' && !input.required && hasImageRefInput.value) continue
+    if (kind === 'image-ref.v1' && imageRefSampleTransportKind.value === 'storage') {
+      sample[input.bindingId] = imagePathPayload('storage', 'inputs/sample.png', props.projectId)
+    } else if (kind === 'text.v1') {
+      sample[input.bindingId] = { text: 'sample text', media_type: 'text/plain', charset: 'utf-8' }
+    } else if (kind === 'value.v1') {
+      sample[input.bindingId] = { value: {} }
+    } else {
+      sample[input.bindingId] = buildWorkflowRuntimeInputSample(kind, input.bindingId, imageRefSampleTransportKind.value)
+    }
+  }
+  runtimePayloadText.value = JSON.stringify(sample, null, 2)
+  formValidationError.value = null
+}
 
 watch(recordMode, (nextMode) => {
   if (nextMode === 'none' && submitMode.value === 'async') {
@@ -899,111 +844,98 @@ watch(recordMode, (nextMode) => {
 })
 
 function selectAsyncMode(): void {
-  if (recordMode.value === 'none') return
+  if (recordMode.value === 'none' || isInputLocked.value) return
+  if (Object.values(formStates).some(state => state.files.length)
+    || parsedContractInputs.value.some(input => input.payloadTypeId === 'image-ref.v1' && formStates[input.bindingId]?.file)) {
+    formValidationError.value = '异步调用不支持直接上传，请先清除文件，改用路径或 JSON 引用。'
+    return
+  }
   submitMode.value = 'async'
+  for (const input of parsedContractInputs.value) {
+    if (input.payloadTypeId === 'image-ref.v1' && getFormState(input.bindingId).imageMode === 'upload') {
+      selectSource(input.bindingId, 'local-path')
+    }
+  }
 }
 
 function onTransportChange(val: string | number | boolean | null): void {
   imageRefSampleTransportKind.value = val === 'local-path' ? 'local-path' : 'storage'
-  resetAllInputs()
 }
 
-function switchInputTab(nextTab: string): void {
+function populateFormFromPayload(payload: WorkflowJsonObject) {
+  clearForm()
+  for (const input of parsedContractInputs.value) {
+    const id = input.bindingId
+    if (!Object.hasOwn(payload, id)) continue
+    const state = getFormState(id)
+    const value = payload[id]
+    if (input.payloadTypeId === 'text.v1' && isObject(value) && typeof value.text === 'string') {
+      state.textValue = value.text
+      state.textPayload = value
+      continue
+    }
+    if (input.payloadTypeId === 'image-ref.v1' && isObject(value)) {
+      const kind = value.transport_kind
+      const path = kind === 'storage' ? value.object_key : value.local_path
+      if ((kind === 'storage' || kind === 'local-path') && typeof path === 'string'
+        && Object.keys(value).length === 3 && typeof value.media_type === 'string') {
+        try {
+          if (imagePathPayload(kind, path, props.projectId).media_type === value.media_type) {
+            state.imageMode = kind
+            if (kind === 'storage') state.objectKey = path
+            else state.localPath = path
+            continue
+          }
+        } catch { /* 保留自定义引用的原始 JSON，供用户修正。 */ }
+      }
+    }
+    state.imageMode = 'json'
+    state.jsonText = JSON.stringify(value, null, 2)
+  }
+}
+
+function switchInputTab(nextTab: string) {
+  if (isInputLocked.value || nextTab === inputTab.value) return
   formValidationError.value = null
-  if (nextTab === 'json') {
-    inputTab.value = 'json'
-    return
-  }
   try {
-    const parsed = JSON.parse(runtimePayloadText.value || '{}') as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      populateFormFromPayload(parsed as WorkflowJsonObject)
+    if (nextTab === 'json') {
+      if (Object.values(formStates).some(state => state.file)) throw new Error('JSON 无法包含本次选择的文件，请先清除文件或使用表单调用。')
+      runtimePayloadText.value = JSON.stringify(readFormBindings(), null, 2)
+      inputTab.value = 'json'
+    } else {
+      populateFormFromPayload(readInvokeJson(runtimePayloadText.value, parsedContractInputs.value))
+      inputTab.value = 'form'
     }
-  } catch {
-    formValidationError.value = 'JSON 语法格式有误，请修正后再切换。'
-    return
-  }
-  inputTab.value = 'form'
-}
-
-function syncFormFieldToPayload(bindingId: string): void {
-  try {
-    const current = JSON.parse(runtimePayloadText.value || '{}') as Record<string, unknown>
-    const fieldJson = JSON.parse(getFormState(bindingId).jsonText || '{}') as unknown
-    current[bindingId] = fieldJson
-    runtimePayloadText.value = JSON.stringify(current, null, 2)
-    formValidationError.value = null
-  } catch {
-    // Wait until user finishes typing valid JSON
+  } catch (error) {
+    formValidationError.value = getErrorMessage(error)
   }
 }
 
-function syncTextFieldToPayload(bindingId: string): void {
-  try {
-    const current = JSON.parse(runtimePayloadText.value || '{}') as Record<string, unknown>
-    current[bindingId] = {
-      text: getFormState(bindingId).textValue,
-      media_type: 'text/plain',
-      charset: 'utf-8',
-    }
-    runtimePayloadText.value = JSON.stringify(current, null, 2)
-  } catch {
-    // ignore
-  }
-}
-
-function onImageFileChange(bindingId: string, event: Event): void {
-  const inputEl = event.target as HTMLInputElement | null
-  const file = inputEl?.files?.[0] ?? null
-  const st = getFormState(bindingId)
-  if (st.previewUrl) URL.revokeObjectURL(st.previewUrl)
-  st.file = file
-  st.dimensions = ''
+function onImageFileChange(bindingId: string, value: File | File[] | null): void {
+  if (isInputLocked.value) return
+  const file = Array.isArray(value) ? value[0] : value
+  clearImage(bindingId)
+  formValidationError.value = null
   if (file) {
+    const st = getFormState(bindingId)
+    st.file = file
     const url = URL.createObjectURL(file)
     st.previewUrl = url
     const img = new Image()
     img.onload = () => {
+      if (st.previewUrl !== url) return
       st.dimensions = `${img.naturalWidth} × ${img.naturalHeight}`
     }
     img.src = url
-  } else {
-    st.previewUrl = ''
   }
 }
 
-function onGenericFilesChange(bindingId: string, event: Event): void {
-  const inputEl = event.target as HTMLInputElement | null
-  const files = Array.from(inputEl?.files ?? [])
-  if (inputEl) inputEl.value = ''
-  const st = getFormState(bindingId)
-  st.files = files
-  st.file = files[0] ?? null
-}
-
-function onGenericFilesDragOver(bindingId: string): void {
-  if (!isInputLocked.value) fileDragOverBindingId.value = bindingId
-}
-
-function onGenericFilesDragLeave(bindingId: string): void {
-  if (fileDragOverBindingId.value === bindingId) fileDragOverBindingId.value = null
-}
-
-function onGenericFilesDrop(bindingId: string, multiple: boolean, event: DragEvent): void {
-  fileDragOverBindingId.value = null
+function onGenericFilesChange(bindingId: string, value: File | File[] | null): void {
   if (isInputLocked.value) return
-  const dropped = Array.from(event.dataTransfer?.files ?? [])
-  if (dropped.length === 0) return
-  const files = multiple ? dropped : dropped.slice(0, 1)
-  const st = getFormState(bindingId)
-  st.files = files
-  st.file = files[0] ?? null
-}
-
-function clearGenericFiles(bindingId: string): void {
-  const st = getFormState(bindingId)
-  st.files = []
-  st.file = null
+  const state = getFormState(bindingId)
+  state.files = Array.isArray(value) ? value : value ? [value] : []
+  state.file = state.files[0] ?? null
+  formValidationError.value = null
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -1019,79 +951,50 @@ function fileToBase64(file: File): Promise<string> {
   })
 }
 
-async function buildInvokePayload(): Promise<{
-  inputBindings: WorkflowJsonObject
-  fileUploads: Array<{ bindingId: string; file: File }>
-}> {
-  let rawObj: Record<string, unknown>
-  try {
-    const parsed = JSON.parse(runtimePayloadText.value || '{}') as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('输入绑定必须为 JSON 对象')
-    }
-    const parsedObj = parsed as Record<string, unknown>
-    rawObj = isPlainObject(parsedObj.input_bindings) ? { ...parsedObj.input_bindings } : { ...parsedObj }
-  } catch (err) {
-    throw new Error(err instanceof Error ? err.message : '输入 JSON 格式无效，请检查后重试。')
-  }
-
-  const fileUploads: Array<{ bindingId: string; file: File }> = []
-  if (inputTab.value === 'form') {
-    for (const input of parsedContractInputs.value) {
-      const st = getFormState(input.bindingId)
-      if (input.payloadTypeId === 'image-ref.v1' || input.payloadTypeId === 'image-base64.v1') {
-        if (st.imageMode === 'upload' && st.file) {
-          if (input.payloadTypeId === 'image-base64.v1') {
-            rawObj[input.bindingId] = {
-              image_base64: await fileToBase64(st.file),
-              media_type: st.file.type || 'image/png',
-            }
-          } else {
-            if (submitMode.value === 'async') {
-              throw new Error(`异步提交不支持文件直传，请将“${input.displayName}”切换为 JSON 引用。`)
-            }
-            delete rawObj[input.bindingId]
-            fileUploads.push({ bindingId: input.bindingId, file: st.file })
-          }
-          continue
-        }
-        try {
-          rawObj[input.bindingId] = JSON.parse(st.jsonText || '{}') as unknown
-        } catch {
-          throw new Error(`参数“${input.displayName}”的 JSON 格式有误。`)
-        }
-      } else if (input.payloadTypeId === 'file-ref.v1' || input.payloadTypeId === 'file-refs.v1') {
-        if (st.files.length > 0) {
-          if (submitMode.value === 'async') {
-            throw new Error(`异步提交不支持多文件表单直传，请切至 JSON 输入。`)
-          }
-          delete rawObj[input.bindingId]
-          for (const f of st.files) fileUploads.push({ bindingId: input.bindingId, file: f })
-        }
-      } else if (input.payloadTypeId === 'text.v1') {
-        rawObj[input.bindingId] = {
-          text: st.textValue,
-          media_type: 'text/plain',
-          charset: 'utf-8',
-        }
-      } else {
-        try {
-          rawObj[input.bindingId] = JSON.parse(st.jsonText || '{}') as unknown
-        } catch {
-          throw new Error(`参数“${input.displayName}”的 JSON 格式有误。`)
-        }
+function readFormBindings(): WorkflowJsonObject {
+  const bindings: WorkflowJsonObject = Object.create(null)
+  for (const { bindingId, payloadTypeId, displayName } of parsedContractInputs.value) {
+    const state = getFormState(bindingId)
+    if (payloadTypeId === 'image-ref.v1' && (state.imageMode === 'local-path' || state.imageMode === 'storage')) {
+      const path = state.imageMode === 'local-path' ? state.localPath : state.objectKey
+      if (path.trim()) bindings[bindingId] = imagePathPayload(state.imageMode, path, props.projectId)
+    } else if (payloadTypeId === 'text.v1' && state.imageMode !== 'json') {
+      if (state.textValue.trim()) bindings[bindingId] = {
+        media_type: 'text/plain', charset: 'utf-8', ...state.textPayload, text: state.textValue,
+      }
+    } else if (state.jsonText.trim()) {
+      try {
+        const parsed: unknown = JSON.parse(state.jsonText)
+        bindings[bindingId] = payloadTypeId === 'value.v1' && !(isObject(parsed) && Object.hasOwn(parsed, 'value'))
+          ? { value: parsed } : parsed
+      } catch {
+        throw new Error('参数“' + displayName + '”的 JSON 格式有误。')
       }
     }
   }
-
-  return {
-    inputBindings: rawObj as WorkflowJsonObject,
-    fileUploads,
-  }
+  return bindings
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+async function buildInvokePayload() {
+  const inputs = parsedContractInputs.value
+  const inputBindings = inputTab.value === 'json'
+    ? readInvokeJson(runtimePayloadText.value, inputs) : readFormBindings()
+  const fileUploads: Array<{ bindingId: string; file: File }> = []
+  if (inputTab.value === 'form') {
+    for (const { bindingId, payloadTypeId } of inputs) {
+      const state = getFormState(bindingId)
+      if (!state.file) continue
+      if (payloadTypeId === 'image-base64.v1') {
+        const file = state.file
+        inputBindings[bindingId] = { image_base64: await fileToBase64(file), media_type: file.type || 'image/png' }
+      } else {
+        if (submitMode.value === 'async') throw new Error('异步调用请使用路径或 JSON 引用。')
+        for (const file of state.files.length ? state.files : [state.file]) fileUploads.push({ bindingId, file })
+      }
+    }
+  }
+  validateInvokeInputs(inputs, inputBindings, fileUploads, props.projectId)
+  return { inputBindings, fileUploads }
 }
 
 function setOutcome(runtimeId: string, state: RuntimeOutcomeState): void {
@@ -1133,17 +1036,19 @@ const workflowRunStream = useWorkflowResourceStream<WorkflowRun>({
 async function handleInvoke(): Promise<void> {
   const runtime = selectedRuntime.value
   if (!runtime || !canSubmitInvoke.value) return
+  const runtimeId = runtime.workflow_runtime_id
+  submittingRuntimeId.value = runtimeId
   formValidationError.value = null
 
   let built: { inputBindings: WorkflowJsonObject; fileUploads: Array<{ bindingId: string; file: File }> }
   try {
     built = await buildInvokePayload()
   } catch (err) {
+    submittingRuntimeId.value = null
     formValidationError.value = err instanceof Error ? err.message : '输入参数校验失败'
     return
   }
 
-  const runtimeId = runtime.workflow_runtime_id
   const modeAtSubmit = submitMode.value
   const modeRecordAtSubmit = recordMode.value
   const token = nextInvokeToken++
@@ -1151,8 +1056,6 @@ async function handleInvoke(): Promise<void> {
     ...latestInvokeTokenByRuntimeId.value,
     [runtimeId]: token,
   }
-  submittingRuntimeId.value = runtimeId
-
   try {
     const run =
       modeAtSubmit === 'async'
@@ -1363,6 +1266,7 @@ async function copyResultJson(): Promise<void> {
 }
 
 .invoke-context-left,
+.invoke-mode-group,
 .invoke-context-right {
   display: flex;
   align-items: center;
@@ -1381,7 +1285,8 @@ async function copyResultJson(): Promise<void> {
 .invoke-runtime-select {
   display: inline-flex;
   align-items: center;
-  min-width: 220px;
+  width: clamp(150px, 18cqi, 260px);
+  min-width: 0;
 }
 
 .invoke-runtime-select :deep(.ui-select__button) {
@@ -1533,7 +1438,6 @@ async function copyResultJson(): Promise<void> {
 }
 
 .invoke-record-pill {
-  margin-left: auto;
   font-size: 12px;
   color: var(--am-text-muted);
 }
@@ -1547,38 +1451,39 @@ async function copyResultJson(): Promise<void> {
 
 .invoke-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   gap: 14px;
   align-items: stretch;
-}
-
-@media (max-width: 1024px) {
-  .invoke-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .invoke-card {
   background: var(--am-surface);
   border: 1px solid var(--am-border);
   border-radius: var(--am-radius-md);
-  padding: 16px 18px;
+  padding: 0 16px 16px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
-  min-height: 280px;
   align-content: start;
 }
 
-.invoke-card__head {
-  display: grid;
-  gap: 10px;
+.invoke-card:has(.invoke-empty-result) {
+  grid-template-rows: auto 1fr;
 }
 
-.invoke-card__head--split {
+.invoke-empty-result {
+  align-content: center;
+}
+
+.invoke-card__head {
   display: flex;
+  min-height: 48px;
+  gap: 10px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  border-bottom: 1px solid var(--am-border);
 }
 
 .invoke-card__head h3 {
@@ -1588,9 +1493,20 @@ async function copyResultJson(): Promise<void> {
   color: var(--am-text-strong);
 }
 
-.invoke-form-body {
+.invoke-form-body,
+.invoke-input-group {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.invoke-form-body {
+  gap: 16px;
+}
+
+.invoke-input-group + .invoke-input-group {
+  border-top: 1px solid var(--am-border);
+  padding-top: 14px;
 }
 
 .invoke-empty-sub {
@@ -1600,17 +1516,23 @@ async function copyResultJson(): Promise<void> {
   color: var(--am-text-muted);
 }
 
-.invoke-input-group {
-  display: grid;
-  gap: 8px;
-}
-
 .invoke-input-label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.invoke-field-kind,
+.invoke-optional {
+  font-size: 12px;
+  color: var(--am-text-muted);
+}
+
+.invoke-field-kind {
+  margin-left: auto;
 }
 
 .invoke-binding-id {
@@ -1628,112 +1550,71 @@ async function copyResultJson(): Promise<void> {
   color: #d97706;
 }
 
-.invoke-radio-row {
+.invoke-sources {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.invoke-radio {
+.invoke-sources button {
   display: inline-flex;
+  gap: 5px;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  font-size: 12px;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: var(--am-radius-sm);
+  border: 1px solid var(--am-border);
+  background: var(--am-surface);
+  color: var(--am-text);
   cursor: pointer;
 }
 
-.invoke-hidden-file {
-  display: none;
-}
-
-.invoke-image-box {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface-soft);
-}
-
-.invoke-file-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px dashed var(--am-border-strong);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface-soft);
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.invoke-file-box.is-dragover {
+.invoke-sources button[aria-pressed="true"],
+.invoke-sources button:hover:not(:disabled) {
+  color: var(--am-text-strong);
   border-color: var(--am-action-primary);
   background: var(--am-action-soft);
 }
 
-.invoke-file-box.is-disabled {
-  opacity: 0.65;
+.invoke-sources button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
 }
 
-.invoke-file-box__main {
-  display: flex;
-  align-items: center;
+.invoke-image-picker :deep(.file-picker__dropzone) {
+  min-height: 68px;
   gap: 10px;
+  padding: 10px 12px;
+}
+
+.invoke-image-picker.file-picker--has-file :deep(.file-picker__dropzone) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.invoke-image-picker.file-picker--has-file :deep(.file-picker__icon) {
+  display: none;
+}
+
+.invoke-image-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
   min-width: 0;
-  flex: 1 1 auto;
-}
-
-.invoke-file-icon {
-  flex: none;
-  color: var(--am-text-muted);
-}
-
-.invoke-file-box__actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.invoke-pick-btn.is-disabled {
-  pointer-events: none;
-  opacity: 0.6;
-}
-
-.invoke-file-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface);
-  color: var(--am-text-muted);
-  cursor: pointer;
-}
-
-.invoke-file-clear:hover:not(:disabled) {
-  background: var(--am-hover-surface);
-  color: var(--am-text-strong);
 }
 
 .invoke-image-thumb {
-  width: 72px;
-  height: 48px;
-  object-fit: cover;
+  width: 60px;
+  height: 44px;
+  object-fit: contain;
   border-radius: 4px;
-  border: 1px solid var(--am-border);
 }
 
-.invoke-image-meta,
-.invoke-image-placeholder {
-  flex: 1 1 auto;
-  min-width: 0;
+.invoke-image-meta {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   font-size: 12px;
   color: var(--am-text-muted);
 }
@@ -1745,31 +1626,24 @@ async function copyResultJson(): Promise<void> {
   white-space: nowrap;
 }
 
-.invoke-pick-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 10px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  background: var(--am-surface);
-  color: var(--am-text-strong);
-  font-size: 12px;
-  cursor: pointer;
-  flex: none;
-}
-
-.invoke-pick-btn:hover {
-  background: var(--am-hover-surface);
+@container (max-width: 910px) {
+  .invoke-image-picker.file-picker--has-file :deep(.file-picker__dropzone) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .invoke-field-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
   font-size: 12px;
   color: var(--am-text-muted);
 }
 
+.invoke-path,
 .invoke-text-area,
 .invoke-code-area {
+  min-width: 0;
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--am-border);
@@ -1797,11 +1671,86 @@ async function copyResultJson(): Promise<void> {
   gap: 8px;
 }
 
+.invoke-actions {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
 .invoke-form-footer {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-top: 4px;
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: 1px solid var(--am-border);
+}
+
+.invoke-form-footer [data-invoke-reset-btn] {
+  order: -1;
+}
+
+.invoke-panel,
+.invoke-context-card,
+.invoke-done-state {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.invoke-context-left, .invoke-context-right, .invoke-runtime-select,
+.invoke-meta-side dd, .invoke-mono-copy, .invoke-result-json {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.invoke-runtime-select :deep(.ui-select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.invoke-card__head small {
+  margin-left: 6px;
+  color: var(--am-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.invoke-input-card {
+  max-height: max(440px, calc(100dvh - 240px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.invoke-input-card .invoke-form-body {
+  align-content: start;
+  overflow-y: auto;
+  padding: 2px 5px 2px 2px;
+  margin: -2px -5px -2px -2px;
+}
+
+@container (max-width: 945px) {
+  .invoke-mode-group { order: 1; width: 100%; }
+  .invoke-input-card { max-height: max(390px, calc(100dvh - 284px)); }
+  .invoke-form-body { gap: 10px; }
+  .invoke-input-group { gap: 7px; }
+  .invoke-input-group + .invoke-input-group { padding-top: 10px; }
+}
+
+.invoke-panel {
+  container-type: inline-size;
+}
+
+@container (max-width: 720px) {
+  .invoke-grid { grid-template-columns: minmax(0, 1fr); }
+  .invoke-input-card { max-height: none; }
+  .invoke-unknown-actions { flex-wrap: wrap; }
+  .invoke-record-pill { margin-left: 0; }
+}
+
+@container (max-width: 420px) {
+  .invoke-sep { display: none; }
+  .invoke-sources button { flex: 1; padding: 4px; white-space: nowrap; }
+  .invoke-sources button :deep(svg) { display: none; }
+  .invoke-card__head { padding-top: 10px; }
 }
 
 .invoke-result-badge {
@@ -1978,57 +1927,6 @@ async function copyResultJson(): Promise<void> {
 .invoke-done-state {
   display: grid;
   gap: 12px;
-}
-
-.invoke-biz-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 14px;
-  border-radius: var(--am-radius-sm);
-  font-size: 13px;
-}
-
-.invoke-biz-banner.is-ok {
-  background: var(--am-row-selected);
-  color: var(--am-action-primary);
-}
-
-.invoke-biz-banner.is-ng {
-  background: rgba(220, 38, 38, 0.1);
-  color: #dc2626;
-}
-
-.invoke-metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--am-border);
-  border-radius: var(--am-radius-sm);
-  text-align: center;
-}
-
-.invoke-metric-cell {
-  display: grid;
-  gap: 2px;
-}
-
-.invoke-metric-cell span {
-  font-size: 12px;
-  color: var(--am-text-muted);
-}
-
-.invoke-metric-cell strong {
-  font-size: 18px;
-}
-
-.invoke-metric-cell strong.is-ok {
-  color: var(--am-action-primary);
-}
-
-.invoke-metric-cell strong.is-bad {
-  color: #dc2626;
 }
 
 .invoke-result-split {

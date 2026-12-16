@@ -1,6 +1,6 @@
 <template>
   <section class="runtime-body-viewer">
-    <div v-if="!mediaOnly" class="runtime-body-viewer__summary">
+    <div v-if="!mediaOnly && !hideSummary" class="runtime-body-viewer__summary">
       <div v-for="item in summaryItems" :key="item.label" class="runtime-body-viewer__summary-card">
         <span>{{ item.label }}</span>
         <strong>{{ item.value }}</strong>
@@ -173,6 +173,7 @@ const props = defineProps<{
   statusCode: number | null
   body: WorkflowJsonObject | null
   mediaOnly?: boolean
+  hideSummary?: boolean
 }>()
 
 const displayImages = ref<RuntimeViewerImage[]>([])

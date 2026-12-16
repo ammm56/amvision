@@ -524,6 +524,7 @@
         :selected-runtime-id="selectedRuntimeId"
         :selected-runtime-version-label="selectedRuntime ? runtimeVersionLabel(selectedRuntime) : '—'"
         :contract="selectedRuntimeContract"
+        :contract-message="invokeContractMessage"
         :can-write="canWriteWorkflows"
         :request-examples="requestExamples"
         @select-runtime="selectRuntime"
@@ -1089,20 +1090,27 @@ const templateOutputById = computed(
 const selectedRuntimeVersionId = computed(() => {
   const rt = selectedRuntime.value
   if (!rt) return ''
-  const activeRev = runtimeRevision(rt, rt.active_revision_id)
-  if (activeRev?.workflow_app_version_id) return activeRev.workflow_app_version_id
-  const desiredRev = runtimeRevision(rt, rt.desired_revision_id)
-  if (desiredRev?.workflow_app_version_id) return desiredRev.workflow_app_version_id
+  const revisionId = rt.active_revision_id || rt.desired_revision_id
+  if (revisionId) return runtimeRevision(rt, revisionId)?.workflow_app_version_id ?? ''
   const metaVer = rt.metadata?.workflow_app_version_id
   return typeof metaVer === 'string' ? metaVer : ''
 })
 
 const selectedRuntimeContract = computed<WorkflowJsonObject | null>(() => {
   const verId = selectedRuntimeVersionId.value
-  if (verId && versionDetailsById.value[verId]) {
-    return versionDetailsById.value[verId].contract ?? null
-  }
+  if (verId) return versionDetailsById.value[verId]?.contract ?? null
+  if (selectedRuntime.value?.active_revision_id || selectedRuntime.value?.desired_revision_id) return null
   return latestVersionDetail.value?.contract ?? null
+})
+
+const invokeContractError = ref('')
+const invokeContractMessage = computed(() => {
+  const runtime = selectedRuntime.value
+  if (!runtime || selectedRuntimeContract.value) return ''
+  if (!runtime.active_revision_id && !runtime.desired_revision_id && !selectedRuntimeVersionId.value) return ''
+  if (invokeContractError.value || revisionLoadErrorsByRuntimeId.value[runtime.workflow_runtime_id]
+    || versionDetailsById.value[selectedRuntimeVersionId.value]) return '无法读取实例版本的输入配置，请刷新后重试'
+  return '正在读取实例版本的输入配置'
 })
 
 const relatedTriggerSources = computed(() => {
@@ -1292,7 +1300,7 @@ function buildIoRowsFromContract(items: unknown, direction: 'inputs' | 'outputs'
         bindingId,
         displayName,
         payloadTypeId,
-        required: item.required !== false,
+        required: item.required === true,
         description,
         schemaNodes: direction === 'outputs' ? flattenSchemaNodes(schemaCandidate) : [],
       }
@@ -1335,7 +1343,7 @@ const ioOutputs = computed<IoContractRow[]>(() => {
 // Tab 4 request examples & last run receipt
 const requestExamples = computed(() =>
   buildWorkflowAppRequestExamples(
-    latestVersionDetail.value?.contract ?? null,
+    selectedRuntimeContract.value,
     selectedRuntime.value?.workflow_runtime_id ?? '',
   ),
 )
@@ -1344,6 +1352,7 @@ const requestExampleEndpoints = computed<string[]>(() => {
   const rid = selectedRuntime.value?.workflow_runtime_id || '{workflow_runtime_id}'
   return [
     `POST /api/v1/workflows/app-runtimes/${rid}/invoke`,
+    `POST /api/v1/workflows/app-runtimes/${rid}/invoke/upload`,
     `POST /api/v1/workflows/app-runtimes/${rid}/runs`,
   ]
 })
@@ -1712,16 +1721,17 @@ watch([activeTab, workflowApp], async ([tab, app], _, onCleanup) => {
 })
 
 watch(
-  selectedRuntimeVersionId,
-  (verId) => {
-    if (verId && !versionDetailsById.value[verId] && selectedProjectId.value && applicationId.value) {
-      void getWorkflowAppVersion(selectedProjectId.value, applicationId.value, verId)
-        .then((detail) => {
-          versionDetailsById.value = { ...versionDetailsById.value, [verId]: detail }
-        })
-        .catch(() => {
-          // 保留回退契约即可
-        })
+  () => [selectedRuntimeVersionId.value, !!versionDetailsById.value[selectedRuntimeVersionId.value], loading.value] as const,
+  async ([verId, cached, loadingPage], _, onCleanup) => {
+    invokeContractError.value = ''
+    if (!verId || cached || loadingPage || !selectedProjectId.value || !applicationId.value) return
+    let active = true
+    onCleanup(() => { active = false })
+    try {
+      const detail = await getWorkflowAppVersion(selectedProjectId.value, applicationId.value, verId)
+      if (active) versionDetailsById.value = { ...versionDetailsById.value, [verId]: detail }
+    } catch {
+      if (active) invokeContractError.value = verId
     }
   },
   { immediate: true },
@@ -2398,8 +2408,20 @@ async function handleCancelInspectedRun(run: WorkflowRun): Promise<void> {
 <style scoped>
 .app-detail-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .app-detail-page > :deep(.local-tabs) {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .app-detail-page > :deep(.local-tabs .local-tabs__tab) {
+    min-width: 0;
+    padding-inline: 6px;
+  }
 }
 
 .app-detail-header {
