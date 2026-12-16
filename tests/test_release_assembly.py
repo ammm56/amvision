@@ -524,14 +524,80 @@ def test_validate_layout_reports_target_specific_required_and_forbidden_paths(
     )
 
 
+@pytest.mark.parametrize("profile_id", ["full-windows-x64-nvidia", "full-windows-x64-cpu"])
+def test_first_assembly_uses_prepared_python_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile_id: str,
+) -> None:
+    """通过维护命令带启动器装配，预放环境不搬移且写入发行清单。"""
+    _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
+    package = tmp_path / "desktop-package"
+    _package(package)
+    root = tmp_path / "release" / profile_id
+    python = root / "python"
+    python.mkdir(parents=True)
+    (python / "python.exe").write_bytes(b"test-python")
+    marker = python / "Lib" / "site-packages" / "keep.txt"
+    marker.parent.mkdir(parents=True)
+    marker.write_bytes(b"keep")
+    monkeypatch.setattr(release_assembly, "_build_frontend_assets", lambda: None)
+    monkeypatch.setattr(
+        release_assembly, "_stash_existing_python_dir",
+        lambda _: pytest.fail("首次装配不应搬移预放的 Python"),
+    )
+    frontend = SimpleNamespace(
+        dist_dir=release_assembly.SOURCE_FRONTEND_DIST_DIR,
+        runtime_config_source_file=None,
+        runtime_config_template_file=release_assembly.SOURCE_FRONTEND_RUNTIME_CONFIG_TEMPLATE_FILE,
+    )
+    runtime = SimpleNamespace(settings=SimpleNamespace(release=SimpleNamespace(frontend=frontend)))
+    result = run_command(
+        "assemble-release", runtime, profile_id=profile_id,
+        release_root=str(root.parent), launcher_publish_dir=str(package),
+    )
+    assert result["bundled_python_mode"] == "preserved-existing"
+    manifest = json.loads(Path(result["release_manifest"]).read_text(encoding="utf-8"))
+    assert manifest["bundled_python"]["included"] is True
+    assert marker.read_bytes() == b"keep"
+    assert (python / "python.exe").read_bytes() == b"test-python"
+    assert (root / "amvar.launcher.exe").is_file()
+
+
+def test_first_assembly_allows_empty_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """没有预放环境时仍保留空占位目录。"""
+    _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
+    request = ReleaseAssemblyRequest(profile_id="full-windows-x64-cpu", output_root=tmp_path)
+    request.resolve_release_dir().mkdir()
+    result = assemble_release(request)
+    assert result.bundled_python_mode == "placeholder-empty"
+    assert result.bundled_python_dir.is_dir()
+
+
+def test_first_assembly_rechecks_after_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """构建过程中出现的新文件不能被首次装配覆盖。"""
+    request = ReleaseAssemblyRequest(
+        profile_id="full-windows-x64-cpu", output_root=tmp_path, build_frontend=True,
+    )
+    root = request.resolve_release_dir()
+    root.mkdir()
+    marker = root / "README.md"
+    monkeypatch.setattr(release_assembly, "_build_frontend_assets", lambda: marker.write_bytes(b"keep"))
+    with pytest.raises(FileExistsError, match="README.md"):
+        assemble_release(request)
+    assert marker.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("existing_file", ["app/old.txt", "python", ".hidden"])
 def test_assemble_release_requires_force_to_overwrite_existing_directory(
+    existing_file: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """已有目录未允许覆盖时应立即失败，且不执行无意义的前端构建。"""
+    """发现其他内容或名为 python 的文件时必须在构建前拒绝覆盖。"""
 
     release_dir = tmp_path / "full-windows-x64-nvidia"
-    release_dir.mkdir(parents=True, exist_ok=True)
+    marker = release_dir / existing_file
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_bytes(b"keep")
     build_calls: list[bool] = []
     monkeypatch.setattr(
         release_assembly,
@@ -548,6 +614,7 @@ def test_assemble_release_requires_force_to_overwrite_existing_directory(
             )
         )
     assert build_calls == []
+    assert marker.read_bytes() == b"keep"
 
 
 def test_assemble_release_preserves_existing_python_dir_when_overwriting(

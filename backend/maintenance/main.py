@@ -117,7 +117,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="assemble-release 时允许覆盖现有目录",
+        help="重建已有发行目录并保留 python/。空目录或仅含 python/ 时无需此选项",
     )
     parser.add_argument("--launcher-publish-dir", default=None, help="assemble-release 可选启动器正式发行包目录")
     parser.add_argument(
@@ -212,7 +212,7 @@ def run_command(
     - runtime：当前 maintenance 运行时资源。
     - profile_id：assemble-release 使用的 profile id。
     - release_root：assemble-release 输出根目录。
-    - force：assemble-release 时是否允许覆盖已存在目录。
+    - force：是否允许重建已有发行文件。
     - pycache_roots：rebuild-pycache 要处理的源码目录。
     - python_packages：rebuild-pycache 要处理的当前解释器依赖包名。
     - clean_only：rebuild-pycache 是否只删除缓存。

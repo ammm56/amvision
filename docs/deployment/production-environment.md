@@ -30,7 +30,14 @@ CPU 和 NVIDIA requirements 均锁定 `uvicorn[standard]==0.48.0`，与 Windows 
 
 ## 2. 组装发行目录
 
-后端、前端、启动脚本、节点或运行库有变化时，在新的输出目录完整装配。仅更换相同依赖清单下的 Python 环境时，按第 3 节操作。
+首次装配前，先按[第 3 节](#3-准备-bundled-python)将验证过的 Python 环境放入对应目录。已放好且依赖未变时直接执行装配命令。
+
+| 发行目录 | 预放环境 | 解释器位置 |
+|---|---|---|
+| Windows NVIDIA | `amvision` | `release/full-windows-x64-nvidia/python/python.exe` |
+| Windows CPU | `amvision_cpu` | `release/full-windows-x64-cpu/python/python.exe` |
+
+目标目录不存在、为空或仅含 `python/` 时，使用下方命令，无需 `--force`。预放环境保留在原位。没有预放环境时，装配器只建空的 `python/` 占位目录，交付前仍需补齐并校验。
 
 先在仓库根目录发布启动器。构建机需要 .NET 10 SDK，并将 Fixed Version WebView2 x64 解压到 `runtimes/third_party/webview2/win-x64/`，目录直接包含 `msedgewebview2.exe`。
 
@@ -55,15 +62,17 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 组装会先构建前端，再复制当前 backend、config 模板、Node Pack、前端 `dist`、launcher、manifest 和对应 runtime 工具。`release/<profile-id>/app/` 是生成结果，不能直接修改。前端构建失败时不会进入本轮发行目录覆盖步骤。
 
-输出根包含 `amvar.launcher.exe`，启动器依赖位于 `launcher/`。目标已存在时，请另选空的输出根目录。可选的 `--force` 仅用于重建可丢弃的构建输出，仅保留既有 `python/` 和 `launcher/config/launcher.json`。首次生成只创建 Python 占位目录，需继续完成依赖准备和校验。
+输出根包含 `amvar.launcher.exe`，启动器依赖位于 `launcher/`。
+
+**重建已有构建输出**时，先停止相关进程。确认旧输出可清除后，在上方对应命令末尾追加 `--force`。该选项保留 `python/` 和 `launcher/config/launcher.json`，其余内容重新装配。含用户数据或现场日志的目录应另选输出位置。
 
 ## 3. 准备 bundled Python
 
 Windows 构建机按[开发依赖](development-environment.md#windows-依赖)准备并验证 Python 3.12 x64 环境，包含三维节点依赖。NVIDIA 使用 `amvision`，CPU 使用 `amvision_cpu`。
 
-1. 退出启动器并停止发行目录的所有服务。已有环境先将整个 `python/` 移到发行目录外备份。
+1. 首次装配前准备环境。若已预放且依赖未变，直接执行第 3 步。仅在更换环境时退出启动器、停止服务，将旧 `python/` 整体移到发行目录外备份。
 2. 激活对应环境，用 `python -c "import sys; print(sys.prefix)"` 确认来源。手动将该目录的全部内容复制到空的 `release/<profile-id>/python/`。不要在旧文件上合并，也不要多套一层环境目录。
-3. 从发行根目录执行下列命令，再按第 4 节校验。检查失败时保留备份，修正构建环境后重新替换。
+3. 从对应发行根目录执行下列检查。检查通过后，从仓库根目录执行第 2 节的装配命令，最后按第 4 节校验。已完成装配且仅替换同版本 Python 环境时可直接校验。
 
 ```powershell
 .\python\python.exe -I -m pip check

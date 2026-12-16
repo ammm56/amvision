@@ -88,7 +88,7 @@ NVIDIA 机器把 profile 替换为 `full-windows-x64-nvidia`。
 
 ## bundled Python
 
-首次组装只创建空 `python/` 占位目录。发布人员把经过验收的 Python 环境整体复制或移动到：
+首次组装前可预放经过验收的 Python 环境。空目录或仅含 `python/` 的目录无需 `--force`，组装时原地保留该环境。未预放时创建空目录。Windows 解释器位置如下。
 
 ```text
 release/<profile-id>/python/python.exe

@@ -49,7 +49,8 @@
 - 自动复制当前 profile 需要的全部 Worker Profile manifest；Worker 只由 full Supervisor 启动，不生成脱离 Topology 的固定 Profile wrapper
 - 发行目录的 `README.md` 使用[发行包使用说明](quickstart/README.md)。装配和布局检查均覆盖 `LICENSE`、`LICENSE.zh-CN`、`NOTICE` 和 `COMMERCIAL_LICENSE.md`。
 - 将 RF-DETR、LiteGraph、内置字体、pypcd4 和 trimesh 的许可及已有来源声明复制到发行根目录的 `licenses/`。此目录仅覆盖显式随项目归档的材料，随包 Python、厂商运行时、可选节点及模型权重仍须按实际交付清单核对。
-- 自动复制仓库根目录的 `requirements.txt` 到发行目录里的 `app/requirements.txt`，并按 profile 过滤不适用依赖
+- 根据发行目标将 `requirements_cpu.txt` 或 `requirements.txt` 复制为 `app/requirements.txt`，并追加三维节点的受控依赖。
+- 首次装配可提前放入 `python/`。目录为空或仅含 `python/` 时直接装配，不需要 `--force`，不移动环境。
 - 当目标发行目录已经存在且传入 `--force`，当前会先把已有的 `python/` 目录临时移到旁路目录，完成目录重建后再移回
 - 如果 release 组装中途失败，当前也会恢复原来的 `python/` 目录，避免 bundled Python 在失败时丢失
 - 不自动复制或重建 Python 环境；bundled Python 由发布人员放入目标发行目录

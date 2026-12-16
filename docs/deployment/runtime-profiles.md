@@ -56,7 +56,7 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 - 发布根目录提供[发行包使用说明](quickstart/README.md)及授权文件，可离线查看。
 - 当前 Windows 包只生成 `.bat` wrapper，不复制 Linux `.sh` launcher 或 Linux FFmpeg。
 - Ubuntu CPU 包使用同一个 Python full Supervisor 和 `.sh` wrapper，不带 Windows 长路径工具或桌面 EXE；准备与启动见 [CPU 离线发行](cpu-offline-release.md)。
-- `python/` 默认只创建空目录，完整 bundled Python 由发布人员手工复制；`--force` 覆盖同一 profile 时会保留已有 `python/`。
+- 预先放好 `python/` 后直接装配，空目录或仅含 `python/` 的目录无需 `--force`。未预放环境时创建空目录。重建旧包时 `--force` 会保留已有 `python/`。
 - CLI 完整装配会先执行正式前端构建，前端构建失败时保留原发行目录。
 - 发布目录保留 maintenance launcher，用于版本输出、配置查看、布局校验和 release 组装。
 - 发布目录复制完整后端源码；不同硬件环境通过 release profile 区分，不通过手工修改发行目录区分。

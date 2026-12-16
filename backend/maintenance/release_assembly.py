@@ -96,7 +96,7 @@ class ReleaseAssemblyRequest:
     字段：
     - profile_id：要组装的 release profile id。
     - output_root：release 输出根目录。
-    - overwrite：目标目录已存在时是否允许覆盖。
+    - overwrite：是否允许重建已有发行文件。预放 python/ 无需覆盖。
     - frontend_dist_dir：可选的前端构建产物目录。
     - frontend_runtime_config_source_file：优先复制为 runtime-config.json 的配置文件。
     - frontend_runtime_config_template_file：找不到 source_file 时使用的模板文件。
@@ -909,15 +909,10 @@ def _materialize_bundled_python_dir(
     - tuple[Path, str]：发行目录中的 python 路径和来源模式。
     """
 
-    if preserved_python_temp_dir is not None:
-        restored_python_dir = _restore_preserved_python_dir(
-            release_dir, preserved_python_temp_dir
-        )
-        if _has_bundled_python_executable(restored_python_dir):
-            return restored_python_dir, "preserved-existing"
-        return restored_python_dir, "placeholder-empty"
-    release_python_dir = _prepare_bundled_python_dir(release_dir)
-    return release_python_dir, "placeholder-empty"
+    python_dir = _restore_preserved_python_dir(release_dir, preserved_python_temp_dir)
+    if _has_bundled_python_executable(python_dir):
+        return python_dir, "preserved-existing"
+    return python_dir, "placeholder-empty"
 
 
 def _materialize_placeholder_dirs(
@@ -984,6 +979,28 @@ def _resolve_release_target(
     return target_os, target_arch, platform_tag, accelerator_kind
 
 
+def _check_initial_release_dir(release_dir: Path) -> None:
+    """首次装配只接受新目录、空目录或仅预放了独立 python/ 的目录。"""
+    if release_dir.is_symlink() or release_dir.is_junction():
+        raise FileExistsError(f"发行目录不能是链接：{release_dir}")
+    if not release_dir.exists():
+        return
+    if not release_dir.is_dir():
+        raise FileExistsError(f"发行路径不是目录：{release_dir}")
+    for entry in release_dir.iterdir():
+        if (
+            entry == release_dir / "python"
+            and entry.is_dir()
+            and not entry.is_symlink()
+            and not entry.is_junction()
+        ):
+            continue
+        raise FileExistsError(
+            f"发行目录已有其他内容：{entry}。首次装配只能预放 python/ 目录。"
+            "请换用新目录，或确认旧构建可清除后加 --force 重建。"
+        )
+
+
 def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
     """按指定 release profile 组装发行目录。"""
     requested_profile_id = request.profile_id.strip()
@@ -1002,8 +1019,8 @@ def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
     artifacts_section = source_release_profile["artifacts"]
     assert isinstance(artifacts_section, dict)
     release_dir = request.resolve_release_dir()
-    if release_dir.exists() and not request.overwrite:
-        raise FileExistsError(f"release 目录已存在: {release_dir}")
+    if not request.overwrite:
+        _check_initial_release_dir(release_dir)
     if release_dir.exists():
         from backend.maintenance.release_process_guard import require_release_stopped
         require_release_stopped(release_dir)
@@ -1015,10 +1032,14 @@ def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
         artifacts_section.get("include_frontend", False)
     ):
         _build_frontend_assets()
+        if not request.overwrite:
+            # 前端构建期间可能有其他进程写入目标目录。
+            _check_initial_release_dir(release_dir)
     preserved_python_temp_dir: Path | None = None
     launcher_settings_file = release_dir / "launcher" / "config" / "launcher.json"
     preserved_launcher_settings = launcher_settings_file.read_bytes() if launcher_settings_file.is_file() else None
-    if release_dir.exists():
+    # 首次装配不清空目录，预放的 Python 保持原位。
+    if request.overwrite and release_dir.exists():
         preserved_python_temp_dir = _stash_existing_python_dir(release_dir)
         try:
             # 保留发行根本身，避免 Windows 资源管理器或终端占用目录句柄导致组装失败。

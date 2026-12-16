@@ -37,6 +37,8 @@ Windows 按[准备随包 Python](production-environment.md#3-准备-bundled-pyth
 
 ## 装配与启动
 
+Windows 可在装配前放好 `release/full-windows-x64-cpu/python/`。目录中只有预放的 `python/` 时直接运行以下命令。
+
 ```powershell
 conda activate amvision
 python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root release --output text

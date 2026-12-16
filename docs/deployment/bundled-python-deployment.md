@@ -57,7 +57,7 @@
 
 - 后端、启动脚本、节点、SDK 或 cuDNN 变化时，按[生产环境说明](production-environment.md#2-组装发行目录)完整装配。
 - 不维护 `runtime-cache/`，也不自动准备大体量 Python 环境；Windows x64 CPU/NVIDIA 和 Ubuntu x64 CPU 环境由构建人员准备到各自发布目录的 `python/`。必须包含标准库与全部依赖，不接受依赖系统 Python 的 venv。
-- 首次组装只创建空 `python/`，复制完成后 Windows 应存在 `python/python.exe`，Ubuntu 应存在 `python/bin/python3`。目标平台步骤见 [CPU 离线发行](cpu-offline-release.md)。
+- 首次装配前手动放好 `python/`，Windows 入口为 `python/python.exe`，Ubuntu 为 `python/bin/python3`。目标目录为空或仅含 `python/` 时无需 `--force`，装配器原地保留该目录。未预放时创建空目录。目标平台步骤见 [CPU 离线发行](cpu-offline-release.md)。
 - 如果覆盖已有发布目录，组装阶段会先把旧的 `python/` 目录临时移动到旁路目录，完成发布目录重建后再移动回来。
 - 如果 release 组装失败，暂存的 `python/` 目录会恢复回发布目录，避免失败时丢失原有运行时。
 - `assemble-release` 不接受 Python 来源目录，也不会复制或重建 Python 环境。
