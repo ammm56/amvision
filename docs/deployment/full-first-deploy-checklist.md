@@ -67,7 +67,7 @@
 
 - 当前终端工作目录是否就是实际发行目录
 - `python/` 是否已经放到正确位置
-- 启动脚本和后端是否配套。完整装配来源见发行清单 `provenance`，同版本更新记录见 `runtime_refresh`。
+- 根据发行清单 `provenance` 核对源码和脚本来源。手动替换 `python/` 后，使用包内解释器执行 `pip check` 并重新运行 `validate-layout`。
 - 当前命令是否确实由这份发行目录的 `python/python.exe` 执行
 
 ## 2. 启动 backend-service

@@ -8,7 +8,7 @@
 | --- | --- |
 | 从源码完整启动开发环境 | [开发环境](development-environment.md) |
 | 组装并启动发行包 | [生产环境](production-environment.md) |
-| 更新同版本 NVIDIA 包的启动脚本、后端和 cu130 依赖清单 | [运行文件更新](production-environment.md#2-组装发行目录) |
+| 准备或更换 Windows CPU、NVIDIA 随包 Python | [开发依赖](development-environment.md#windows-依赖) · [手动替换环境](production-environment.md#3-准备-bundled-python) |
 | 0.1.10 发布前核对、3D 实样与 30 分钟运行 | [2026-12-14 验收记录](../operations/release-0.1.10-20261214.md) |
 | Windows / Ubuntu CPU 三维离线包 | [CPU 离线发行](cpu-offline-release.md) |
 | backend-service 参数与健康检查 | [backend-service](backend-service-startup.md) |

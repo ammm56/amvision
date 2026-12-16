@@ -30,20 +30,7 @@ CPU 和 NVIDIA requirements 均锁定 `uvicorn[standard]==0.48.0`，与 Windows 
 
 ## 2. 组装发行目录
 
-### 已有同版本 Windows NVIDIA 目录
-
-仅更新 Python 后端、启动脚本、依赖清单和随包说明时，先退出桌面启动器，停止服务，备份配置和数据。确认包内已具备第 3 节的 CUDA 13 SDK、cuDNN 和 Python 依赖。旧 CUDA 12 目录需要完整装配，增量更新不替换 GPU 工具。然后在源码仓库根目录运行以下命令。
-
-```powershell
-conda activate amvision
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-nvidia --release-root .\release --refresh-runtime --output text
-```
-
-更新过程会检查进程占用、产品版本和后端文件清单，仅替换有差异的运行文件，随后用包内 Python 执行 `validate-layout`。检查 `valid: True` 和 `updated_files`。更新或校验报错时会尝试还原被替换的文件。命令不安装依赖，不复制 Python，不重建前端，不改动桌面程序、配置、节点包和业务数据。
-
-此操作仅用于同版本构建目录的运行文件修复，不能与 `--force` 或 `--launcher-publish-dir` 同用。跨版本、后端文件增删、数据库迁移或更换前端、节点、SDK 和桌面程序时，在新目录完整装配。
-
-### 完整装配
+后端、前端、启动脚本、节点或运行库有变化时，在新的输出目录完整装配。仅更换相同依赖清单下的 Python 环境时，按第 3 节操作。
 
 先在仓库根目录发布启动器。构建机需要 .NET 10 SDK，并将 Fixed Version WebView2 x64 解压到 `runtimes/third_party/webview2/win-x64/`，目录直接包含 `msedgewebview2.exe`。
 
@@ -72,56 +59,40 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 ## 3. 准备 bundled Python
 
-把与 profile、依赖锁一致的 Windows x64 Python 3.12.x 环境放到：
+Windows 构建机按[开发依赖](development-environment.md#windows-依赖)准备并验证 Python 3.12 x64 环境，包含三维节点依赖。NVIDIA 使用 `amvision`，CPU 使用 `amvision_cpu`。
 
-```text
-release/<profile-id>/python/python.exe
+1. 退出启动器并停止发行目录的所有服务。已有环境先将整个 `python/` 移到发行目录外备份。
+2. 激活对应环境，用 `python -c "import sys; print(sys.prefix)"` 确认来源。手动将该目录的全部内容复制到空的 `release/<profile-id>/python/`。不要在旧文件上合并，也不要多套一层环境目录。
+3. 从发行根目录执行下列命令，再按第 4 节校验。检查失败时保留备份，修正构建环境后重新替换。
+
+```powershell
+.\python\python.exe -I -m pip check
+.\python\python.exe -I -c "import sys, torch, torchvision; print(sys.executable, torch.__version__, torchvision.__version__, torch.version.cuda)"
 ```
 
-目标机不依赖系统 Python 或 conda。详细步骤见 [Bundled Python](bundled-python-deployment.md)。
-
-NVIDIA profile 还必须核对：
-
-- 目标机 NVIDIA driver；
-- `tools/tensorrt/`、`tools/cudnn/`；
-- bundled Python 中 TensorRT wheel 与 `tools/tensorrt/bin` DLL 同版本；
-- CUDA Toolkit 等不能随包提供的系统依赖。
+CPU 预期为 `2.12.1+cpu`、`0.27.1+cpu` 和 `None`。NVIDIA 预期为 `2.12.1+cu130`、`0.27.1+cu130` 和 `13.0`。目标机不依赖系统 Python 或 Conda。`--force` 保留原有 `python/`，不会同步开发环境。
 
 ### Windows NVIDIA 运行库
 
 | 组件 | 版本及来源 |
 |---|---|
 | PyTorch / torchvision | 2.12.1+cu130 / 0.27.1+cu130，使用 PyTorch 自带 cuDNN |
-| CUDA Toolkit | 开发和验收使用 13.0 Update 2，系统单独安装。发行包不复制 Toolkit |
+| CUDA Toolkit | 基线为 13.0 Update 2，系统单独安装。发行包不复制 Toolkit |
 | TensorRT | [10.16.1.11 Windows CUDA 13.0～13.2 ZIP](https://developer.nvidia.com/tensorrt/download/10x)，整体使用同一 SDK 的 bin、doc、python |
 | 独立工具的 cuDNN | [9.21.1.3 CUDA 13.x](https://docs.nvidia.com/deeplearning/cudnn/backend/v9.21.1/reference/support-matrix.html)，仅装配 `bin/13.2/x64` |
 | CUDA Python | `cuda-python==13.0.3` 和 `cuda-bindings==13.0.3` |
 
-开发环境激活 `amvision` 后使用 `python` 和 `runtimes/tensorrt_bin/python/`。发行环境从发行根目录使用以下命令。SDK wheel 对应依赖清单中的 `tensorrt-cu13`，选择 SDK 时跳过清单中的这个包，避免两个分发包同时管理同名模块。
+构建机从 `runtimes/tensorrt_bin/` 和 `runtimes/cudnn_dll/` 装配到 `tools/tensorrt/` 和 `tools/cudnn/`。现场使用 GPU 时需准备兼容驱动和独立工具需要的系统运行库。CPU 版无需这些资产。
+
+### Windows NVIDIA 训练验证
+
+在目标显卡上从发行根目录运行以下检查。
 
 ```powershell
-.\python\python.exe -m pip install cuda-python==13.0.3 cuda-bindings==13.0.3
-.\python\python.exe -m pip install --force-reinstall --no-deps .\tools\tensorrt\python\tensorrt-10.16.1.11-cp312-none-win_amd64.whl
-.\python\python.exe -m pip check
+.\python\python.exe -I -c "import torch; print(torch.cuda.get_arch_list(), torch.cuda.get_device_name(0), torch.ones(2, device='cuda:0').sum().item())"
 ```
 
-已有专用环境迁移时，先确认其他包不再依赖 CUDA 12，再卸载 `tensorrt-cu12`、`tensorrt-cu12-bindings`、`tensorrt-cu12-libs` 和 `nvidia-cuda-runtime-cu12`，最后安装 SDK wheel。两种 SDK 的构建号相同，发行校验还会检查核心 DLL 的 NVRTC 引用。现场按实际功能验证 GPU 驱动、CUDA 13 运行库、TensorRT 构建与推理。不能仅凭 PyTorch 可用判断独立工具已具备系统依赖。
-
-CPU profile 不包含 TensorRT、外部 cuDNN、CUDA Python 和 CUDA bindings。
-
-### Windows NVIDIA 训练依赖
-
-构建机通过验证只能证明本机显卡可用。现场使用 [RTX 50 系列](https://developer.nvidia.com/cuda/gpus)（计算能力 12.0）时，PyTorch 2.12.1 的 cu126 构建缺少 `sm_120`。即使能列出显卡，也可能在第一轮训练前报 `no kernel image is available`。在新准备的 NVIDIA 发行目录中，使用 [PyTorch 官方 cu130 构建](https://pytorch.org/get-started/previous-versions/) 安装同版本配套包。
-
-```powershell
-.\python\python.exe -m pip install --index-url https://download.pytorch.org/whl/cu130 torch==2.12.1+cu130 torchvision==0.27.1+cu130
-.\python\python.exe -m pip check
-.\python\python.exe -c "import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.get_arch_list()); print(torch.cuda.get_device_name(0), torch.ones(2, device='cuda:0').sum().item())"
-```
-
-在 RTX 5060 上确认版本均带 `+cu130`、架构列表含 `sm_120`、设备名称正确且计算结果为 `2.0`。多卡机器按实际训练卡修改设备编号。重新组装时会保留已有的 `python/`，仅更新应用代码不会替换旧版 CUDA 构建。
-
-Windows NVIDIA 环境先安装上面的两个包，再安装其余依赖。开发环境激活 amvision 后改用 `python -m pip`。CPU 包仍使用 `requirements_cpu.txt`。显卡支持范围见 [PyTorch 架构表](https://github.com/pytorch/pytorch/blob/v2.12.1/RELEASE.md)。
+RTX 5060 的架构列表应含 `sm_120`，核对设备名称与计算结果 `2.0`。多卡机器按实际训练卡修改设备编号。
 
 Windows Python 进程使用 PyTorch 自带的 cuDNN。外部 cuDNN 目录只供独立工具使用，避免将其加入系统 PATH。混用不同版本的子库会导致卷积报 `CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH`，即使简单张量运算正常。升级旧包需同步更新启动脚本和后端。TensorRT SDK 和 CUDA Python 保持各自版本约束。默认 ONNX Runtime 使用 CPU，GPU 推理可选 TensorRT。
 
@@ -129,7 +100,7 @@ Windows Python 进程使用 PyTorch 自带的 cuDNN。外部 cuDNN 目录只供�
 
 ## 4. 校验布局
 
-进入发行目录：
+从仓库根目录进入发行目录。已在发行根目录时跳过 `Set-Location`。
 
 ```powershell
 Set-Location release/full-windows-x64-cpu

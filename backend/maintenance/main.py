@@ -119,10 +119,6 @@ def build_argument_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="assemble-release 时允许覆盖现有目录",
     )
-    parser.add_argument(
-        "--refresh-runtime", action="store_true",
-        help="仅更新同版本 Windows NVIDIA 发行目录中的后端、启动脚本、依赖清单和使用说明",
-    )
     parser.add_argument("--launcher-publish-dir", default=None, help="assemble-release 可选启动器正式发行包目录")
     parser.add_argument(
         "--now-iso",
@@ -195,7 +191,6 @@ def run_command(
     profile_id: str | None = None,
     release_root: str = "release",
     force: bool = False,
-    refresh_runtime: bool = False,
     launcher_publish_dir: str | None = None,
     now_iso: str | None = None,
     retention_hours: int = WORKFLOW_RUNTIME_STORAGE_DEFAULT_RETENTION_HOURS,
@@ -218,7 +213,6 @@ def run_command(
     - profile_id：assemble-release 使用的 profile id。
     - release_root：assemble-release 输出根目录。
     - force：assemble-release 时是否允许覆盖已存在目录。
-    - refresh_runtime：只更新已有 NVIDIA 目录的运行文件，并用包内 Python 校验。
     - pycache_roots：rebuild-pycache 要处理的源码目录。
     - python_packages：rebuild-pycache 要处理的当前解释器依赖包名。
     - clean_only：rebuild-pycache 是否只删除缓存。
@@ -228,12 +222,6 @@ def run_command(
     - dict[str, object]：命令执行结果。
     """
 
-    if refresh_runtime:
-        if command != "assemble-release" or force or launcher_publish_dir:
-            raise ValueError("--refresh-runtime 仅用于 assemble-release，不能与 --force 或 --launcher-publish-dir 同用")
-        from backend.maintenance.release_assembly import refresh_nvidia_runtime
-
-        return refresh_nvidia_runtime(Path(release_root), profile_id=profile_id)
     if command == "version":
         return {
             "command": command,
@@ -689,7 +677,6 @@ def main(argv: list[str] | None = None) -> int:
         profile_id=args.profile_id,
         release_root=args.release_root,
         force=args.force,
-        refresh_runtime=args.refresh_runtime,
         launcher_publish_dir=args.launcher_publish_dir,
         now_iso=args.now_iso,
         retention_hours=args.retention_hours,

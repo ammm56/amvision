@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pytest
+from packaging.requirements import Requirement
 
 from backend.maintenance import release_assembly
 from backend.maintenance.main import run_command
@@ -21,6 +22,26 @@ from backend.maintenance.release_assembly import (
 from backend.runtime.processes.ownership import OwnershipScope
 from backend.version import BACKEND_VERSION
 from tests.test_launcher_release import _package
+
+
+def test_windows_shared_requirements_match() -> None:
+    """两个 Windows 环境仅允许加速器依赖和 PyTorch 构建不同。"""
+    def shared(filename: str) -> set[Requirement]:
+        """按 Windows 标记提取通用依赖，保留版本和 extras 约束。"""
+        lines = (release_assembly.REPOSITORY_ROOT / filename).read_text(encoding="utf-8").splitlines()
+        requirements = (Requirement(line) for line in lines if line.strip() and not line.startswith("#"))
+        return {
+            req for req in requirements
+            if req.name not in {"torch", "torchvision"}
+            and (not req.marker or req.marker.evaluate({"sys_platform": "win32"}))
+        }
+
+    nvidia = shared("requirements.txt")
+    cpu = shared("requirements_cpu.txt")
+    assert cpu <= nvidia
+    assert {req.name for req in nvidia - cpu} == {
+        "tensorrt", "cuda-python", "cuda-bindings", "nvidia-ml-py",
+    }
 
 
 def test_product_versions_match_backend() -> None:
@@ -100,67 +121,6 @@ def test_reject_same_version_cuda12_sdk(tmp_path, monkeypatch):
     dll.write_bytes(b"nvrtc64_120_0.dll")
     with pytest.raises(ValueError, match="CUDA 13"):
         assemble_release(ReleaseAssemblyRequest(profile_id="full-windows-x64-nvidia", output_root=tmp_path))
-
-
-def test_refresh_runtime_preserves_data_and_rolls_back(tmp_path, monkeypatch):
-    """同版本更新失败时还原程序文件，成功后可重复执行。"""
-    _patch_release_runtime_asset_sources(monkeypatch, tmp_path)
-    source = tmp_path / "source-backend"
-    source.mkdir()
-    (source / "version.py").write_text("current", encoding="utf-8")
-    monkeypatch.setattr(release_assembly, "SOURCE_BACKEND_DIR", source)
-    profile = "full-windows-x64-nvidia"
-    result = assemble_release(ReleaseAssemblyRequest(profile_id=profile, output_root=tmp_path))
-    root = result.release_dir
-    for name in ("python/python.exe", "data/user.db", "config/local.json", "frontend/custom.txt"):
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_bytes(b"keep")
-    changed = ["app/backend/version.py", "launchers/common.py", "README.md"]
-    for name in changed:
-        (root / name).write_bytes(b"old")
-    before = result.release_manifest_path.read_bytes()
-
-    def refresh():
-        return run_command(
-            "assemble-release", SimpleNamespace(), profile_id=profile,
-            release_root=str(tmp_path), refresh_runtime=True,
-        )
-
-    def reject_update(directory):
-        assert (directory / changed[0]).read_bytes() == b"current"
-        raise RuntimeError("模拟校验失败")
-
-    monkeypatch.setattr(release_assembly, "_validate_refreshed_runtime", reject_update)
-    with pytest.raises(RuntimeError, match="模拟校验失败"):
-        refresh()
-    assert result.release_manifest_path.read_bytes() == before
-    assert all((root / name).read_bytes() == b"old" for name in changed)
-    monkeypatch.setattr(release_assembly, "_validate_refreshed_runtime", lambda _: None)
-    assert set(changed) <= set(refresh()["updated_files"])
-    assert refresh()["updated_files"] == []
-    assert (root / "app/requirements.txt").read_text("utf-8").count("# 3D Metrology:") == 1
-    for name in ("python/python.exe", "data/user.db", "config/local.json", "frontend/custom.txt"):
-        assert (root / name).read_bytes() == b"keep"
-    manifest = json.loads(result.release_manifest_path.read_bytes())
-    assert manifest["runtime_refresh"]["product_version"] == BACKEND_VERSION
-    manifest["provenance"]["product_version"] = "0.0.1"
-    result.release_manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    with pytest.raises(ValueError, match="版本或目标"):
-        refresh()
-
-
-def test_refresh_runtime_rejects_rebuild_options(tmp_path):
-    """更新运行文件不能回退到整包覆盖。"""
-    with pytest.raises(ValueError, match="--force"):
-        run_command("assemble-release", SimpleNamespace(), refresh_runtime=True, force=True)
-    with pytest.raises(ValueError, match="仅支持"):
-        run_command("assemble-release", SimpleNamespace(), refresh_runtime=True, profile_id="full-windows-x64-cpu")
-    with pytest.raises(ValueError, match="发行目录和清单"):
-        run_command(
-            "assemble-release", SimpleNamespace(), refresh_runtime=True,
-            profile_id="full-windows-x64-nvidia", release_root=str(tmp_path),
-        )
-    assert not list(tmp_path.iterdir())
 
 
 def test_assemble_release_materializes_windows_x64_nvidia_layout(
@@ -289,10 +249,12 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     requirements_text = (release_dir / "app" / "requirements.txt").read_text(
         encoding="utf-8"
     )
-    assert "torch==2.12.1" in requirements_text
+    assert "torch==2.12.1+cu130" in requirements_text
+    assert "torchvision==0.27.1+cu130" in requirements_text
     assert "onnxruntime>=1.22,<2" in requirements_text
     assert "openvino>=2026.5.1" in requirements_text
-    assert "tensorrt-cu13==10.16.1.11" in requirements_text
+    assert 'tensorrt==10.16.1.11 ; sys_platform == "win32"' in requirements_text
+    assert 'tensorrt-cu13==10.16.1.11 ; sys_platform != "win32"' in requirements_text
     assert "cuda-python==13.0.3" in requirements_text
     assert "cuda-bindings==13.0.3" in requirements_text
     assert "uvicorn[standard]==0.48.0" in requirements_text
@@ -488,7 +450,8 @@ def test_assemble_release_windows_x64_cpu_excludes_nvidia_runtime_assets(
     assert "cuda-python==" not in requirements_text
     assert "onnxruntime>=1.22,<2" in requirements_text
     assert "openvino>=2026.5.1" in requirements_text
-    assert "torch==2.12.1" in requirements_text
+    assert "torch==2.12.1+cpu" in requirements_text
+    assert "torchvision==0.27.1+cpu" in requirements_text
 
     assert result.worker_profile_ids == (
         "dataset-import",

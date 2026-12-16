@@ -10,7 +10,7 @@
 
 1. 构建机激活 `amvision`，按 lockfile 构建 Vue 静态前端。
 2. 准备目标平台 FFmpeg：`runtimes/third_party/ffmpeg/windows-x64` 或 `linux-x64`。
-3. 准备受控 `trimesh`、`pypcd4` wheel 及 `.build.json`，目录为 `runtimes/third_party/python-io`。版本唯一来源为三维包 manifest。装配器核对 SHA256，复制至 `tools/wheels`，并将精确依赖追加至生成的 `app/requirements.txt`。
+3. 在 `runtimes/third_party/python-io/` 准备受控 `trimesh`、`pypcd4`，在 `runtimes/third_party/python-geometry/open3d-candidates/0.20.0+amvision.1/` 准备对应平台的 Open3D。每个 wheel 都要附带 `.build.json`。版本唯一来源为三维包 manifest。装配器核对 SHA256，复制至 `tools/wheels`，并将精确依赖追加至生成的 `app/requirements.txt`。
 4. Ubuntu 的 Open3D 需要 libusb。资产及许可文本位于 `runtimes/third_party/native/ubuntu-x64`，来源和文件 SHA256 见 `runtimes/manifests/native-libraries/ubuntu-x64.json`。构建机从清单指定的 Ubuntu 官方 deb 解包，复制库为 `libusb-1.0.so.0`，并保留 copyright 和 LGPL-2.1 文本；不在客户机运行 apt。装配器复制并核验，统一 launcher 将 `tools/native/lib` 加入 Linux 子进程的库路径。
 5. Ubuntu 仍需操作系统自带 glibc >= 2.38、libudev、libcap 等基础库；`validate-layout` 实际加载 Open3D 并执行几何计算，不能以包元数据替代原生库验收。
 
@@ -20,7 +20,7 @@
 
 | 目标 | 入口 | 本轮运行时 |
 | --- | --- | --- |
-| Windows CPU | `python/python.exe` | Python 3.12.15，CPU-only torch 2.12.1 |
+| Windows CPU | `python/python.exe` | `amvision_cpu`，Python 3.12.x，torch 2.12.1+cpu |
 | Ubuntu CPU | `python/bin/python3` | python-build-standalone CPython 3.12.16，CPU-only torch 2.12.1 |
 
 Ubuntu 本轮使用 [python-build-standalone](https://github.com/astral-sh/python-build-standalone) 的 `20261026` 发行：`cpython-3.12.16+20261026-x86_64-unknown-linux-gnu-install_only.tar.gz`，SHA256 `6a79e922e50006b601f29e688407659da1c2b86ebcd4e9c7254cf234be8b89de`。保留分发包与各依赖自带的许可证和 dist-info，不能只复制一个可执行文件。
@@ -28,18 +28,18 @@ Ubuntu 本轮使用 [python-build-standalone](https://github.com/astral-sh/pytho
 先安装匹配的 CPU-only torch/torchvision，再用该目标解释器安装生成的 requirements 和受控 wheel。例如 Ubuntu 构建阶段：
 
 ```bash
-./python/bin/python3 -I -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cpu
+./python/bin/python3 -I -m pip install torch==2.12.1+cpu torchvision==0.27.1+cpu --index-url https://download.pytorch.org/whl/cpu
 ./python/bin/python3 -I -m pip install -r app/requirements.txt --find-links tools/wheels
 ./python/bin/python3 -I -m pip check
 ```
 
-Windows 使用 `python/python.exe`。网络和 pip 只用于构建阶段；完整 Python、原生库和静态文件装好、验证后才交付。升级构建须再次记录依赖版本并验收，不能将本轮记录当任意新版本的证明。
+Windows 按[准备随包 Python](production-environment.md#3-准备-bundled-python)手动复制 `amvision_cpu` 环境并校验。网络和 pip 只用于构建阶段；完整 Python、原生库和静态文件装好、验证后才交付。升级构建须再次记录依赖版本并验收，不能将本轮记录当任意新版本的证明。
 
 ## 装配与启动
 
 ```powershell
 conda activate amvision
-python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root release --force
+python -m backend.maintenance.main assemble-release --profile-id full-windows-x64-cpu --release-root release --output text
 ```
 
 Ubuntu 在构建环境执行同一命令，仅换为 `full-ubuntu-x64-cpu`。不能用待重建目录自身的 Python 运行装配器；运行中的目录会被保护并拒绝覆盖。构建机需要 Node；客户机不需要。已构建前端可通过已有 `ReleaseAssemblyRequest.frontend_dist_dir` 交付给同一装配器，不另建打包流程。

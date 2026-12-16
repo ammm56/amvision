@@ -60,8 +60,9 @@ openvino>=2026.5.1
 nncf>=3.4,<4
 
 # TensorRT 转换与推理
-# Windows 可用 CUDA 13 SDK 同版本的 tensorrt wheel 代替 tensorrt-cu13，二选一。
-tensorrt-cu13==10.16.1.11
+# Windows 先安装 runtimes/tensorrt_bin/python/ 中的 CUDA 13 SDK wheel。
+tensorrt==10.16.1.11 ; sys_platform == "win32"
+tensorrt-cu13==10.16.1.11 ; sys_platform != "win32"
 cuda-python==13.0.3
 cuda-bindings==13.0.3
 
@@ -79,5 +80,4 @@ psutil>=7.2.2,<8
 nvidia-ml-py>=13.620.70,<14
 
 # NVIDIA 训练环境按目标 GPU 选择匹配的官方构建，两个包必须使用同一 CUDA 版本。
-# RTX 50 系列（sm_120）使用 cu130，现有 cu126 构建不包含此架构。
-# pip install torch==2.12.1+cu130 torchvision==0.27.1+cu130 --index-url https://download.pytorch.org/whl/cu130
+# python -m pip install torch==2.12.1+cu130 torchvision==0.27.1+cu130 --index-url https://download.pytorch.org/whl/cu130

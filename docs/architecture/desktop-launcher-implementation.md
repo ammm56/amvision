@@ -76,6 +76,8 @@ python -m pytest tests/test_full_launcher_stop_contract.py tests/test_runtime_la
 
 两次正式 `assemble-release` 已将同一最终启动器组装进 CPU/NVIDIA profile，保留各自既有 bundled Python。真实组装暴露 Windows 发行根目录被其他程序打开时的删除失败；现保留发行根，仅清理其内容。Python 发行相关 41 项通过，另复核了根目录句柄占用和子目录删除失败后的 Python 恢复测试。两次组装均执行正式前端构建。
 
+以下为当时的验收记录。当前构建版本见[生产环境](../deployment/production-environment.md#3-准备-bundled-python)。
+
 | 发行包 | bundled Python / PyTorch | 实际 validate-layout |
 | --- | --- | --- |
 | `release/full-windows-x64-cpu/` | Python 3.12.13 x64；PyTorch 2.12.1+cpu | 通过；依赖完整，CPU-only，启动器摘要和 PE 检查通过 |

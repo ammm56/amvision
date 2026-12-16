@@ -187,11 +187,10 @@ def _validate_installed_requirements(
         if requirement.marker is not None and not requirement.marker.evaluate():
             continue
         names = [requirement.name]
-        if (
-            allow_tensorrt_sdk
-            and canonicalize_name(requirement.name) == TENSORRT_CUDA_DISTRIBUTION
-        ):
-            names.append(TENSORRT_SDK_DISTRIBUTION)
+        if allow_tensorrt_sdk and canonicalize_name(requirement.name) in {
+            TENSORRT_CUDA_DISTRIBUTION, TENSORRT_SDK_DISTRIBUTION,
+        }:
+            names = [TENSORRT_CUDA_DISTRIBUTION, TENSORRT_SDK_DISTRIBUTION]
         found = False
         for name in names:
             try:

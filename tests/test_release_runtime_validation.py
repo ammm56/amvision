@@ -153,6 +153,12 @@ def test_tensorrt_requirements_recognize_sdk_distribution(
     assert release_runtime_validation._validate_installed_requirements(
         requirements, allow_tensorrt_sdk=allow_sdk
     ) == expected_issues
+    if allow_sdk:
+        # Windows 清单直接声明 SDK 包名，也要检查旧分发包及版本冲突。
+        requirements.write_text("tensorrt==10.16.1.11\n", encoding="utf-8")
+        assert release_runtime_validation._validate_installed_requirements(
+            requirements, allow_tensorrt_sdk=True
+        ) == expected_issues
 
 
 @pytest.mark.parametrize(

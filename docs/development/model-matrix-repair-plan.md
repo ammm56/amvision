@@ -17,7 +17,7 @@
 
 调查基于源码提交 `58645f96`、原失败轮次的模型及转换产物、相应隔离 SQLite。没有重新训练替代模型来掩盖原失败。诊断使用进程内观测钩子、内存中的 ONNX/OpenVINO 中间输出及相同输入，不修改原产物和正式服务；Pose 诊断关闭报告写入。
 
-开发 conda 环境中核实的版本：PyTorch `2.12.1+cu126`、ONNX `1.21.0`、ONNX Runtime `1.26.0`、OpenVINO `2026.2.0`、NumPy `2.4.4`、pycocotools `2.0.11`。发行包解释器必须单独核对，不能由开发环境版本推断。
+以下为当时的开发环境记录，当前安装命令见[开发环境](../deployment/development-environment.md#windows-依赖)。当时核实的版本为 PyTorch `2.12.1+cu126`、ONNX `1.21.0`、ONNX Runtime `1.26.0`、OpenVINO `2026.2.0`、NumPy `2.4.4`、pycocotools `2.0.11`。发行包解释器必须单独核对，不能由开发环境版本推断。
 
 参考目录声明的版本为 Ultralytics `8.4.115`、RF-DETR `1.8.3`。两个目录均无独立 `.git`；不能把父仓库的 HEAD 当作参考项目的上游提交。关键参考文件的 SHA-256 如下，参考代码只用于审查，不作为项目运行依赖。
 

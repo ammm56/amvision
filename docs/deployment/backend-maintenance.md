@@ -42,7 +42,7 @@
 ### assemble-release
 
 - 完整装配支持 `full-windows-x64-nvidia`、`full-windows-x64-cpu` 和 `full-ubuntu-x64-cpu`。
-- 同版本 NVIDIA 目录的运行文件更新使用 `--refresh-runtime`。命令只替换有差异的后端 Python 文件、启动脚本、依赖清单和根目录说明，记录 `runtime_refresh` 来源并执行包内校验。无需前端构建或移动 Python。详见[更新与完整装配](production-environment.md#2-组装发行目录)。
+- 后端、启动脚本、节点或工具变化时，重新[组装发行目录](production-environment.md#2-组装发行目录)。Python 依赖变化时，由发布人员手动替换整个 `python/` 并运行 `validate-layout`。
 - NVIDIA 包复制并校验 Windows x64 TensorRT / cuDNN；CPU 包不复制这些资产，并拒绝 NVIDIA-only requirements
 - profile id 必须使用完整目标名称。
 - 自动复制 backend 源码、配置模板、Python launcher 和 Windows bat wrapper

@@ -20,7 +20,6 @@ from backend.maintenance.launcher_release import (
     validate_launcher_package,
 )
 from backend.maintenance.metrology_release import (
-    append_metrology_requirements,
     copy_metrology_dependencies,
     copy_native_libraries,
 )
@@ -537,11 +536,16 @@ def _validate_windows_nvidia_runtime_assets(release_dir: Path) -> None:
         )
     wheel_version = read_tensorrt_sdk_wheel_version(tensorrt_python_dir)
     requirements = (release_dir / "app" / "requirements.txt").read_text(encoding="utf-8")
-    tensorrt_requirements = [
-        Requirement(line.strip())
-        for line in requirements.splitlines()
-        if _normalize_requirement_name(line) == TENSORRT_CUDA_DISTRIBUTION
-    ]
+    # 按发行目标选择约束，避免非 Windows 条目掩盖缺失或冲突的 SDK 声明。
+    tensorrt_requirements = []
+    for line in requirements.splitlines():
+        if _normalize_requirement_name(line) not in {
+            TENSORRT_CUDA_DISTRIBUTION, TENSORRT_SDK_DISTRIBUTION,
+        }:
+            continue
+        requirement = Requirement(line.strip())
+        if not requirement.marker or requirement.marker.evaluate({"sys_platform": "win32"}):
+            tensorrt_requirements.append(requirement)
     if (
         len(tensorrt_requirements) != 1
         or not tensorrt_requirements[0].specifier
@@ -978,114 +982,6 @@ def _resolve_release_target(
             f"os={target_os}, arch={target_arch}, accelerator={accelerator_kind}"
         )
     return target_os, target_arch, platform_tag, accelerator_kind
-
-
-def _validate_refreshed_runtime(root: Path) -> None:
-    """通过目标目录的启动脚本和解释器执行实际运行校验。"""
-    result = subprocess.run(
-        [
-            str(root / "python/python.exe"), "-E", "-s", "-B", "-X", "utf8",
-            str(root / "launchers/maintenance/invoke_backend_maintenance.py"),
-            "--", "validate-layout", "--output", "text",
-        ],
-        cwd=root, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        timeout=300,
-        env={**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"},
-    )
-    if result.returncode:
-        detail = result.stdout.decode("utf-8", errors="replace")
-        raise ValueError(f"发行校验失败，检查包内依赖和运行环境。{detail[-2500:]}")
-
-
-def _install_runtime_changes(root: Path, staged: Path, changes: list[Path]) -> None:
-    """逐文件替换已有程序文件。校验或写入失败时按相反顺序还原。"""
-    previous = Path(tempfile.mkdtemp(dir=root.parent, prefix=".runtime-backup-"))
-    installed: list[Path] = []
-    try:
-        for relative in changes:
-            target = root / relative
-            _copy_file(target, previous / relative)
-            os.replace(staged / relative, target)
-            installed.append(relative)
-        _validate_refreshed_runtime(root)
-    except BaseException as error:
-        failed = []
-        for relative in reversed(installed):
-            try:
-                os.replace(previous / relative, root / relative)
-            except OSError:
-                failed.append(relative.as_posix())
-        if failed:
-            raise RuntimeError(f"部分文件未能还原：{failed}，原文件保留在 {previous}") from error
-        shutil.rmtree(previous)
-        error.add_note("已还原本次替换的运行文件。")
-        raise
-    shutil.rmtree(previous)
-
-
-def refresh_nvidia_runtime(output_root: Path, *, profile_id: str | None) -> dict[str, object]:
-    """只为同版本、文件布局相同的 Windows NVIDIA 构建更新运行文件。"""
-    from backend.maintenance.release_process_guard import require_release_stopped
-
-    if profile_id != "full-windows-x64-nvidia":
-        raise ValueError("--refresh-runtime 仅支持 full-windows-x64-nvidia")
-    root = output_root.resolve() / profile_id
-    manifest_path = Path("manifests/release-profiles") / f"{profile_id}.json"
-    if (root / manifest_path).resolve() != root / manifest_path or not (root / manifest_path).is_file():
-        raise ValueError("需要已有的本地 NVIDIA 发行目录和清单")
-    require_release_stopped(root)
-    manifest = _load_json_file(root / manifest_path)
-    if (
-        manifest.get("profile_id") != profile_id
-        or manifest.get("provenance", {}).get("product_version") != BACKEND_VERSION
-        or manifest.get("accelerator", {}).get("kind") != "nvidia"
-        or manifest.get("target", {}).get("platform_tag") != "windows-x64"
-    ):
-        raise ValueError("发行版本或目标不一致，请在新目录完整装配")
-    python = root / "python/python.exe"
-    if not python.is_file() or python.resolve() != python:
-        raise ValueError("需要发行目录自带的 python/python.exe")
-    _validate_windows_nvidia_runtime_assets(root)
-    artifacts = _load_release_profile(profile_id)["artifacts"]
-    metrology = manifest["metrology_dependencies"]["requirements"]
-    with tempfile.TemporaryDirectory(dir=root.parent, prefix=".refresh-") as temp:
-        staged = Path(temp) / "next"
-        _copy_launcher_tree(staged, target_os="windows")
-        _copy_full_root_launchers(staged, target_os="windows")
-        _copy_file(SOURCE_ROOT_DOCUMENTS[0], staged / "README.md")
-        requirements = staged / "app/requirements.txt"
-        _copy_requirements_file(
-            requirements,
-            source_path=_resolve_requirements_source_file(artifacts),
-            excluded_packages=_extract_excluded_requirement_packages(artifacts),
-        )
-        append_metrology_requirements(requirements, metrology)
-        backend = root / "app/backend"
-        sources = {path.relative_to(SOURCE_BACKEND_DIR) for path in SOURCE_BACKEND_DIR.rglob("*.py")}
-        if sources != {path.relative_to(backend) for path in backend.rglob("*.py")}:
-            raise ValueError("后端文件布局已变化，请在新目录完整装配")
-        candidates = {p.relative_to(staged): p for p in staged.rglob("*") if p.is_file()}
-        candidates.update({Path("app/backend") / p: SOURCE_BACKEND_DIR / p for p in sources})
-        changes = []
-        for relative, source in sorted(candidates.items()):
-            target = root / relative
-            if target.resolve() != target or not target.is_file():
-                raise ValueError(f"运行文件缺失或指向其他位置：{relative}")
-            if target.read_bytes() != source.read_bytes():
-                if source != staged / relative:
-                    _copy_file(source, staged / relative)
-                changes.append(relative)
-        if changes:
-            # 原装配版本仍适用于桌面、前端和工具，单独记录运行文件来源。
-            manifest["runtime_refresh"] = _read_source_provenance()
-            _write_json_file(staged / manifest_path, manifest)
-            changes.append(manifest_path)
-        require_release_stopped(root)
-        _install_runtime_changes(root, staged, changes)
-    return {
-        "command": "assemble-release", "profile_id": profile_id, "release_dir": str(root),
-        "updated_files": [path.as_posix() for path in changes], "valid": True,
-    }
 
 
 def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:

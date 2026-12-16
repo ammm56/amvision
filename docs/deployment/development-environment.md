@@ -4,7 +4,41 @@
 
 生产发行包的组装、Bundled Python 和一键启动见 [生产环境](production-environment.md)。
 
-Windows NVIDIA 开发环境在 `conda activate amvision` 后先按[训练依赖](production-environment.md#windows-nvidia-训练依赖)安装 cu130 版 PyTorch 和 torchvision，命令中的解释器改用 `python`。PyTorch 使用自带的 cuDNN。独立 TensorRT 工具使用项目运行时目录，不需要将外部 cuDNN 加入系统 PATH。CPU 环境使用 `requirements_cpu.txt`。
+## Windows 依赖
+
+从仓库根目录执行。使用独立的 Python 3.12 x64 Conda 环境。新建时用 `conda create -n amvision python=3.12 pip` 或 `conda create -n amvision_cpu python=3.12 pip`。已有环境直接激活。
+
+### NVIDIA
+
+先准备[CUDA 13 运行库](production-environment.md#windows-nvidia-运行库)。使用同一 SDK 的 Python wheel、DLL 和 `trtexec`，不要混装其他 TensorRT 分发包。已有 CUDA 12 环境建议新建干净环境。
+
+```powershell
+conda activate amvision
+python -m pip install --index-url https://download.pytorch.org/whl/cu130 torch==2.12.1+cu130 torchvision==0.27.1+cu130
+python -m pip install --no-deps --force-reinstall .\runtimes\tensorrt_bin\python\tensorrt-10.16.1.11-cp312-none-win_amd64.whl
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+PyTorch 使用自带 cuDNN。独立工具使用 `runtimes/cudnn_dll/bin/13.2/x64/`，不要将此目录加入系统 PATH。
+
+### CPU
+
+```powershell
+conda activate amvision_cpu
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.12.1+cpu torchvision==0.27.1+cpu
+python -m pip install -r requirements_cpu.txt
+python -m pip check
+```
+
+### 三维节点
+
+完整发行环境还需在对应环境中安装受控 wheel。CPU 和 NVIDIA 共用以下命令。
+
+```powershell
+python -m pip install --find-links runtimes/third_party/python-io --find-links runtimes/third_party/python-geometry/open3d-candidates/0.20.0+amvision.1 -r custom_nodes/metrology3d_nodes/requirements.txt
+python -m pip check
+```
 
 **开发笔记本复用预编译 Open3D：** Git 同步源码和文档，不同步 `runtimes/third_party/`。当前三维节点要求受控版本 `0.20.0+amvision.1`；上游 `0.20.0` 不满足该节点包依赖。Windows 笔记本已有与构建机相同的开发环境时，手动复制对应 wheel 和构建记录，再按[笔记本离线安装说明](../../runtimes/python_patches/open3d/README.md#开发笔记本离线安装)校验、安装和验证。不需要安装 C++ 编译工具，也不需要复制整个构建缓存。该依赖用于三维节点，不应作为不使用三维节点的业务链路的启动前提。
 
@@ -22,7 +56,7 @@ backend-service launcher 启动的 `uvicorn` 只负责第 1 项，不会启动 i
 ## 前置条件
 
 - 从仓库根目录执行后端命令。
-- 已创建 `amvision` conda 环境，并按 `requirements.txt` 安装依赖。
+- 已按[Windows 依赖](#windows-依赖)准备相应环境。下文以 `amvision` 为例。仅使用 CPU 时，各后端终端统一激活 `amvision_cpu`。
 - 已在 `frontend/web-ui/` 执行 `npm ci`。
 - Windows 当前使用 Python 3.12.x：HTTP accept 适配只验证并允许该主次版本；项目通用 Python 3.12+ 基线不表示 Windows HTTP 入口已支持更高版本。Node.js 版本满足 `frontend/web-ui/package.json` 的 `engines`。
 - `config/backend-service.json` 和 `config/backend-worker.json` 中的数据库、ObjectStore、Queue 与 runtime 路径可写。
