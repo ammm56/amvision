@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Amvar.Launcher.Desktop.Services.Interop;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Amvar.Launcher.Core.Abstractions;
@@ -41,6 +43,11 @@ public sealed class WebViewSession : IDisposable
         {
             if (OperatingSystem.IsWindows() && View.TryGetPlatformHandle() is IWindowsWebView2PlatformHandle handle)
             {
+                try { WebView2Settings.Apply(handle.CoreWebView2); }
+                catch (Exception ex) when (ex is COMException or InvalidCastException)
+                {
+                    log.Write("设置 WebView2 状态栏和默认右键菜单失败", ex);
+                }
                 fullscreenShortcut?.Dispose();
                 fullscreenShortcut = new WindowsFullscreenShortcut(handle, () => { if (!disposed) FullscreenRequested?.Invoke(); });
             }
