@@ -118,8 +118,9 @@ class DeploymentRuntimeStateService:
     def set_desired_state(
         self, *, deployment_instance_id: str, runtime_mode: DeploymentRuntimeMode,
         desired_state: DeploymentRuntimeDesiredState,
+        expected_generation: int | None = None,
     ) -> DeploymentRuntimeState:
-        """更改期望状态与资源删除互斥，防止预检后又启动进程。"""
+        """与资源删除互斥。自动控制传入观察到的 generation，避免覆盖后续人工操作。"""
         unit = SqlAlchemyUnitOfWork(self.session_factory.create_session())
         try:
             deployment = unit.deployments.get_deployment_instance(deployment_instance_id)
@@ -134,7 +135,12 @@ class DeploymentRuntimeStateService:
             project_id=deployment.project_id, mutation_kind="deployment-control",
             resource_id=deployment_instance_id,
         ):
-            return self._set_desired_state(deployment_instance_id=deployment_instance_id, runtime_mode=runtime_mode, desired_state=desired_state)
+            return self._set_desired_state(
+                deployment_instance_id=deployment_instance_id,
+                runtime_mode=runtime_mode,
+                desired_state=desired_state,
+                expected_generation=expected_generation,
+            )
 
     def _set_desired_state(
         self,
@@ -142,6 +148,7 @@ class DeploymentRuntimeStateService:
         deployment_instance_id: str,
         runtime_mode: DeploymentRuntimeMode,
         desired_state: DeploymentRuntimeDesiredState,
+        expected_generation: int | None = None,
     ) -> DeploymentRuntimeState:
         """更新期望状态并递增 generation，使旧 controller 回写失效。"""
 
@@ -150,6 +157,12 @@ class DeploymentRuntimeStateService:
                 deployment_instance_id=deployment_instance_id,
                 runtime_mode=runtime_mode,
             )
+            if expected_generation is not None:
+                # 并行节点共享已提交的启动请求，保留当前控制器的租约。
+                if current.desired_state == desired_state:
+                    return current
+                if current.generation != expected_generation:
+                    raise InvalidRequestError("部署状态已变更，请刷新后重试")
             now = _now_isoformat()
             updated = replace(
                 current,

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event
 
+from backend.service.application.deployments import TaskTypeDeploymentPublishedInferenceGateway
 from backend.service.application.errors import (
     InvalidRequestError,
     OperationTimeoutError,
@@ -224,6 +225,54 @@ def test_reconciler_restores_persisted_desired_running_after_runtime_restart(
     assert restored.controller_owner_id == "new-daemon-controller"
     assert restored.last_started_at is not None
     session_factory.engine.dispose()
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+def test_workflow_auto_start_registers_only_requested_channel(tmp_path, mode):
+    """工作流须先登记目标通道，且不得用重复启动覆盖后来的停止指令。"""
+    factory, _, _ = create_test_runtime(tmp_path, database_name="workflow-start.db")
+    deployment_id = "workflow-start"
+    _insert_deployment_record(factory, deployment_id)
+    service = DeploymentRuntimeStateService(session_factory=factory)
+    gateway = TaskTypeDeploymentPublishedInferenceGateway(
+        deployment_services_by_task_type={},
+        deployment_process_supervisors_by_task_type={},
+        runtime_state_service=service,
+    )
+    channel = dict(deployment_instance_id=deployment_id, runtime_mode=mode)
+    initial = service.set_desired_state(**channel, desired_state="stopped")
+
+    class CheckedSupervisor(_Supervisor):
+        def start_deployment(self, config):
+            assert service.get_runtime_state(**channel).desired_state == "running"
+            return super().start_deployment(config)
+
+    supervisor = CheckedSupervisor(mode)
+    args = dict(
+        deployment_process_supervisor=supervisor,
+        process_config=SimpleNamespace(deployment_instance_id=deployment_id),
+        runtime_mode=mode,
+    )
+    with pytest.raises(InvalidRequestError):
+        gateway._ensure_running_process(**args, auto_start_process=False)
+    assert supervisor.start_count == 0
+    assert service.get_runtime_state(**channel) == initial
+    gateway._ensure_running_process(**args, auto_start_process=True)
+    assert supervisor.start_count == 1
+    duplicate = service.set_desired_state(
+        **channel, desired_state="running", expected_generation=initial.generation
+    )
+    assert duplicate.generation == initial.generation + 1
+    assert service.get_runtime_state(
+        deployment_instance_id=deployment_id,
+        runtime_mode="async" if mode == "sync" else "sync",
+    ).desired_state == "stopped"
+    stopped = service.set_desired_state(**channel, desired_state="stopped")
+    with pytest.raises(InvalidRequestError, match="部署状态已变更"):
+        service.set_desired_state(
+            **channel, desired_state="running", expected_generation=initial.generation
+        )
+    assert service.get_runtime_state(**channel) == stopped
 
 
 def test_runtime_state_generation_rejects_stale_controller_write(

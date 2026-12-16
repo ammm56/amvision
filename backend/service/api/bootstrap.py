@@ -714,7 +714,9 @@ class BackendServiceBootstrap(
                 obb_async_deployment_supervisor,
                 obb_async_inference_gateway_registry,
             ) = build_task_type_deployment_runtimes(task_type="obb", **build_kwargs)
+        runtime_state_service = DeploymentRuntimeStateService(session_factory=session_factory)
         published_inference_gateway = TaskTypeDeploymentPublishedInferenceGateway(
+            runtime_state_service=runtime_state_service,
             deployment_services_by_task_type=deployment_services_by_task_type,
             deployment_process_supervisors_by_task_type={
                 "detection": detection_sync_deployment_process_supervisor,
@@ -732,9 +734,7 @@ class BackendServiceBootstrap(
             },
         )
         deployment_runtime_reconciler = DeploymentRuntimeReconciler(
-            state_service=DeploymentRuntimeStateService(
-                session_factory=session_factory
-            ),
+            state_service=runtime_state_service,
             lookup_service=SqlAlchemyDeploymentInstanceService(
                 session_factory=session_factory,
                 dataset_storage=dataset_storage,

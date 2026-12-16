@@ -69,6 +69,9 @@ from backend.service.application.runtime.deployment.deployment_runtime_pool impo
 )
 
 if TYPE_CHECKING:
+    from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
+        DeploymentRuntimeStateService,
+    )
     from backend.service.application.runtime.deployment.deployment_process_supervisor import (
         DeploymentProcessSupervisor,
     )
@@ -196,6 +199,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
     async_deployment_process_supervisors_by_task_type: dict[
         str, DeploymentProcessSupervisor
     ] = field(default_factory=dict)
+    runtime_state_service: DeploymentRuntimeStateService | None = None
     _prepared_process_configs: OrderedDict[tuple[str, str, str, str], object] = field(
         default_factory=OrderedDict,
         init=False,
@@ -585,6 +589,19 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         effective_mode = runtime_mode or self.runtime_mode
         status = deployment_process_supervisor.get_status(process_config)
         if status.process_state != "running" and auto_start_process:
+            if self.runtime_state_service is not None:
+                # daemon 会拒绝与持久化期望状态不一致的启动命令。
+                deployment_id = request_fallback_id(process_config)
+                state = self.runtime_state_service.get_runtime_state(
+                    deployment_instance_id=deployment_id, runtime_mode=effective_mode
+                )
+                if state.desired_state != "running":
+                    self.runtime_state_service.set_desired_state(
+                        deployment_instance_id=deployment_id,
+                        runtime_mode=effective_mode,
+                        desired_state="running",
+                        expected_generation=state.generation,
+                    )
             deployment_process_supervisor.start_deployment(process_config)
             status = deployment_process_supervisor.get_status(process_config)
         if status.process_state == "running":

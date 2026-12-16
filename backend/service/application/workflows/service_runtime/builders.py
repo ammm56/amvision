@@ -39,6 +39,9 @@ from backend.service.application.deployments.segmentation_deployment_service imp
     SqlAlchemySegmentationDeploymentService,
 )
 from backend.service.application.errors import ServiceConfigurationError
+from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
+    DeploymentRuntimeStateService,
+)
 from backend.service.application.models.evaluation.detection_evaluation_task_service import (
     SqlAlchemyDetectionEvaluationTaskService,
 )
@@ -391,6 +394,7 @@ def build_published_inference_gateway(context: Any) -> TaskTypeDeploymentPublish
             continue
         deployment_services_by_task_type[task_type] = build_deployment_service(context, task_type=task_type)
     return TaskTypeDeploymentPublishedInferenceGateway(
+        runtime_state_service=DeploymentRuntimeStateService(session_factory=context.session_factory),
         deployment_services_by_task_type=deployment_services_by_task_type,
         deployment_process_supervisors_by_task_type=deployment_process_supervisors_by_task_type,
     )
