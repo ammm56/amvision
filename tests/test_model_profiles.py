@@ -6,6 +6,7 @@ import pytest
 
 from backend.contracts.datasets.exports.coco_detection_export import COCO_DETECTION_DATASET_FORMAT
 from backend.contracts.datasets.dataset_formats import (
+    AMVISION_ANOMALY_DATASET_FORMAT,
     IMAGENET_CLASSIFICATION_DATASET_FORMAT,
     YOLO_DETECTION_DATASET_FORMAT,
     YOLO_INSTANCE_SEGMENTATION_DATASET_FORMAT,
@@ -19,7 +20,19 @@ from backend.service.application.model_type_support import (
     require_optional_supported_platform_model_type,
     require_supported_platform_model_type,
 )
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALY_MODEL_SPECS,
+    ANOMALY_MODEL_TYPES,
+    resolve_anomaly_default_normalization,
+    resolve_anomaly_default_spatial_size,
+)
+from backend.service.domain.models.model_input_spec import (
+    SpatialSize,
+    build_anomaly_model_input_spec,
+    build_platform_model_input_spec,
+)
 from backend.service.domain.models.model_task_types import (
+    ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
     DETECTION_TASK_TYPE,
     OBB_TASK_TYPE,
@@ -92,7 +105,18 @@ def test_yolo_model_specs_follow_registered_profiles() -> None:
 def test_platform_model_support_matrix_matches_registered_specs() -> None:
     """验证平台模型支持矩阵已经按真实规格汇总。"""
 
-    assert SUPPORTED_PLATFORM_MODEL_TYPES == ("yolox", "yolov8", "yolo11", "yolo26", "rfdetr")
+    assert SUPPORTED_PLATFORM_MODEL_TYPES == (
+        "yolox",
+        "yolov8",
+        "yolo11",
+        "yolo26",
+        "rfdetr",
+        "patchcore",
+        "mh-patchcore",
+        "efficient-ad",
+        "supersimplenet",
+        "dinomaly",
+    )
     assert SUPPORTED_PLATFORM_MODEL_TYPES_BY_TASK_TYPE[DETECTION_TASK_TYPE] == (
         "yolox",
         "yolov8",
@@ -121,7 +145,56 @@ def test_platform_model_support_matrix_matches_registered_specs() -> None:
         "yolo11",
         "yolo26",
     )
+    assert SUPPORTED_PLATFORM_MODEL_TYPES_BY_TASK_TYPE[ANOMALY_TASK_TYPE] == ANOMALY_MODEL_TYPES
     assert get_supported_platform_model_types("unknown") == ()
+
+
+def test_anomaly_model_specs_and_input_contracts() -> None:
+    """验证第一批 5 个异常检测模型规格与默认整图 Resize 输入契约。"""
+
+    assert ANOMALY_MODEL_TYPES == (
+        "patchcore",
+        "mh-patchcore",
+        "efficient-ad",
+        "supersimplenet",
+        "dinomaly",
+    )
+    for model_type, spec in ANOMALY_MODEL_SPECS.items():
+        assert spec.supports_task_type(ANOMALY_TASK_TYPE) is True
+        assert spec.supports_task_type(DETECTION_TASK_TYPE) is False
+        assert spec.supports_build_format("onnx") is True
+        assert spec.supports_build_format("openvino-ir") is True
+        assert spec.supports_build_format("tensorrt-engine") is True
+        assert spec.supports_build_format("rknn") is False
+        assert spec.resolve_default_dataset_format(ANOMALY_TASK_TYPE) == AMVISION_ANOMALY_DATASET_FORMAT
+        assert is_supported_platform_model_type(ANOMALY_TASK_TYPE, model_type) is True
+
+        default_size = resolve_anomaly_default_spatial_size(model_type=model_type)
+        input_spec = build_platform_model_input_spec(
+            model_type=model_type,
+            spatial_size=default_size,
+            task_type=ANOMALY_TASK_TYPE,
+        )
+        assert input_spec.preprocess == "resize"
+        assert input_spec.center is False
+        assert input_spec.padding_value is None
+        assert input_spec.stride is None
+        assert input_spec.postprocess_contract == "anomalib-anomaly-v1"
+        assert input_spec.normalization == resolve_anomaly_default_normalization(model_type)
+
+    assert resolve_anomaly_default_spatial_size(model_type="dinomaly", model_scale="large") == SpatialSize(
+        width=392, height=392
+    )
+    assert resolve_anomaly_default_normalization("efficient-ad") == "zero-to-one"
+    assert resolve_anomaly_default_normalization("patchcore") == "imagenet"
+
+    cropped = build_anomaly_model_input_spec(
+        model_type="patchcore",
+        spatial_size=SpatialSize(width=224, height=224),
+        center_crop=True,
+    )
+    assert cropped.preprocess == "resize-center-crop"
+    assert cropped.center is True
 
 
 def test_platform_model_support_helpers_expose_normalized_checks_and_descriptions() -> None:

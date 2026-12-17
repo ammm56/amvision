@@ -360,7 +360,51 @@ def build_platform_model_input_spec(
             stride=None,
             postprocess_contract=f"rfdetr-{task_type.strip().lower()}-v1",
         )
+    if normalized_model_type in {
+        "patchcore",
+        "mh-patchcore",
+        "efficient-ad",
+        "supersimplenet",
+        "dinomaly",
+    }:
+        return build_anomaly_model_input_spec(
+            model_type=normalized_model_type,
+            spatial_size=spatial_size,
+        )
     raise ValueError(f"不支持构造输入契约的 model_type: {model_type}")
+
+
+def build_anomaly_model_input_spec(
+    *,
+    model_type: str,
+    spatial_size: SpatialSize,
+    center_crop: bool = False,
+) -> ModelInputSpec:
+    """按异常检测模型族构造运行时输入、预处理与后处理契约。"""
+
+    normalized_model_type = model_type.strip().lower()
+    if normalized_model_type not in {
+        "patchcore",
+        "mh-patchcore",
+        "efficient-ad",
+        "supersimplenet",
+        "dinomaly",
+    }:
+        raise ValueError(f"不支持构造异常检测输入契约的 model_type: {model_type}")
+    normalization: InputNormalizationKind = (
+        "zero-to-one" if normalized_model_type == "efficient-ad" else "imagenet"
+    )
+    return ModelInputSpec(
+        spatial_size=spatial_size,
+        preprocess="resize-center-crop" if center_crop else "resize",
+        normalization=normalization,
+        padding_value=None,
+        center=bool(center_crop),
+        scaleup=True,
+        auto=False,
+        stride=None,
+        postprocess_contract="anomalib-anomaly-v1",
+    )
 
 
 def resolve_yolo_default_spatial_size(*, task_type: str) -> SpatialSize:

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.storage import get_dataset_storage
+from backend.service.api.rest.v1.routes.anomaly_training_tasks.schemas import AnomalyTrainingTaskCreateRequestBody
 from backend.service.api.rest.v1.routes.classification_training_tasks.schemas import ClassificationTrainingTaskCreateRequestBody
 from backend.service.api.rest.v1.routes.detection_training_tasks.schemas import DetectionTrainingTaskCreateRequestBody
 from backend.service.api.rest.v1.routes.detection_training_tasks.responses import build_detection_training_task_detail_response
@@ -40,6 +41,7 @@ _REQUESTS = {
     "segmentation": SegmentationTrainingTaskCreateRequestBody,
     "pose": PoseTrainingTaskCreateRequestBody,
     "obb": ObbTrainingTaskCreateRequestBody,
+    "anomaly": AnomalyTrainingTaskCreateRequestBody,
 }
 
 
@@ -71,7 +73,7 @@ def get_training_worker_status(
 
 @training_preflight_router.post("/{task_type}/training-tasks/preview")
 def preview_training_submission(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     payload: dict[str, Any],
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("datasets:read", "tasks:write"))],
     session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
@@ -96,7 +98,7 @@ def preview_training_submission(
 
 @training_preflight_router.get("/{task_type}/training-tasks/{task_id}/resume/preview")
 def preview_training_resume(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     task_id: str,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("tasks:write"))],
     session_factory: Annotated[SessionFactory, Depends(get_session_factory)],

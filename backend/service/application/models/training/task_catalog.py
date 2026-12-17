@@ -40,6 +40,7 @@ YOLO26_POSE_TRAINING_TASK_KIND = "yolo26-pose-training"
 YOLOV8_OBB_TRAINING_TASK_KIND = "yolov8-obb-training"
 YOLO11_OBB_TRAINING_TASK_KIND = "yolo11-obb-training"
 YOLO26_OBB_TRAINING_TASK_KIND = "yolo26-obb-training"
+ANOMALY_TRAINING_TASK_KIND = "anomaly-training"
 
 YOLOV8_CLASSIFICATION_TRAINING_QUEUE_NAME = "yolov8-classification-trainings"
 YOLO11_CLASSIFICATION_TRAINING_QUEUE_NAME = "yolo11-classification-trainings"
@@ -53,6 +54,7 @@ YOLO26_POSE_TRAINING_QUEUE_NAME = "yolo26-pose-trainings"
 YOLOV8_OBB_TRAINING_QUEUE_NAME = "yolov8-obb-trainings"
 YOLO11_OBB_TRAINING_QUEUE_NAME = "yolo11-obb-trainings"
 YOLO26_OBB_TRAINING_QUEUE_NAME = "yolo26-obb-trainings"
+ANOMALY_TRAINING_QUEUE_NAME = "anomaly-trainings"
 
 YOLOV8_CLASSIFICATION_TRAINING_CONTROL_METADATA_KEY = (
     "classification_training_control"
@@ -72,6 +74,7 @@ YOLO26_POSE_TRAINING_CONTROL_METADATA_KEY = "pose_training_control"
 YOLOV8_OBB_TRAINING_CONTROL_METADATA_KEY = "obb_training_control"
 YOLO11_OBB_TRAINING_CONTROL_METADATA_KEY = "obb_training_control"
 YOLO26_OBB_TRAINING_CONTROL_METADATA_KEY = "obb_training_control"
+ANOMALY_TRAINING_CONTROL_METADATA_KEY = "anomaly_training_control"
 
 
 NON_DETECTION_TRAINING_TASK_CATALOG: dict[str, TrainingTaskCatalogEntry] = {
@@ -188,5 +191,14 @@ NON_DETECTION_TRAINING_TASK_CATALOG: dict[str, TrainingTaskCatalogEntry] = {
             "backend.service.application.models.training.yolo26_obb_training_service"
         ),
         service_class="SqlAlchemyYolo26ObbTrainingTaskService",
+    ),
+    ANOMALY_TRAINING_TASK_KIND: TrainingTaskCatalogEntry(
+        task_type="anomaly",
+        queue_name=ANOMALY_TRAINING_QUEUE_NAME,
+        control_metadata_key=ANOMALY_TRAINING_CONTROL_METADATA_KEY,
+        service_module=(
+            "backend.service.application.models.anomaly.training_task_service"
+        ),
+        service_class="SqlAlchemyAnomalyTrainingService",
     ),
 }

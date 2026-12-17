@@ -14,6 +14,9 @@ from backend.maintenance.commands import DEVELOPMENT_MODEL_RESET_COMMAND
 from backend.service.application.models.catalog.pretrained_catalog import (
     YoloXPretrainedModelCatalogSeeder,
 )
+from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
+    AnomalyPretrainedModelCatalogSeeder,
+)
 from backend.service.application.models.catalog.yolo_model_pretrained_catalog import (
     YoloModelPretrainedCatalogSeeder,
 )
@@ -140,6 +143,7 @@ def reset_development_model_state(
     )
     YoloXPretrainedModelCatalogSeeder().seed(seed_runtime)
     YoloModelPretrainedCatalogSeeder().seed(seed_runtime)
+    AnomalyPretrainedModelCatalogSeeder().seed(seed_runtime)
     seeded_counts = _read_model_counts(session_factory=session_factory)
     session_factory.engine.dispose()
     return {

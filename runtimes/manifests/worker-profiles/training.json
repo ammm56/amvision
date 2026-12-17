@@ -12,7 +12,8 @@
     "classification-training",
     "segmentation-training",
     "pose-training",
-    "obb-training"
+    "obb-training",
+    "anomaly-training"
   ],
   "max_concurrent_tasks": 1,
   "poll_interval_seconds": 1.0

@@ -9,7 +9,8 @@
     "segmentation-evaluation",
     "pose-evaluation",
     "obb-evaluation",
-    "dense-model-evaluation"
+    "dense-model-evaluation",
+    "anomaly-evaluation"
   ],
   "max_concurrent_tasks": 1,
   "poll_interval_seconds": 1.0

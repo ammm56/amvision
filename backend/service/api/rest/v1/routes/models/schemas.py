@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DeploymentRuntimeCapabilitiesResponse(BaseModel):
@@ -311,7 +311,13 @@ class TrainingNumericParameterSpecResponse(BaseModel):
 class TrainingParameterCapabilitiesResponse(BaseModel):
     """描述模型/任务训练参数的实际能力边界。"""
 
-    postprocess_mode: Literal["nms", "end_to_end", "set_prediction", "classification"]
+    postprocess_mode: Literal[
+        "nms",
+        "end_to_end",
+        "set_prediction",
+        "classification",
+        "anomaly_threshold",
+    ]
     supports_nms_threshold: bool
     distribution_loss_name: Literal["dfl_loss", "l1_loss"] | None
     augmentation_families: list[str]
@@ -338,3 +344,29 @@ class TrainingParameterSchemaCatalogResponse(BaseModel):
 
     protocol_version: int = Field(default=1, ge=1)
     items: list[TrainingParameterSchemaItemResponse]
+
+
+class AnomalyThresholdUpdateRequest(BaseModel):
+    """异常检测模型版本操作阈值更新请求（仅更新 active_thresholds）。"""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    image_threshold: float = Field(ge=0.0, le=1.0, description="归一化整图异常判定阈值")
+    pixel_threshold: float | None = Field(
+        default=None, ge=0.0, le=1.0, description="可选归一化像素掩膜阈值"
+    )
+    updated_from: str = Field(
+        default="evaluation_operating_point",
+        min_length=1,
+        max_length=128,
+        description="阈值更新来源标识（如 FPR@Recall=99%）",
+    )
+
+
+class AnomalyThresholdUpdateResponse(BaseModel):
+    """异常检测模型版本操作阈值更新响应，同时回传不可变 raw_calibration 供核对。"""
+
+    model_id: str
+    model_version_id: str
+    raw_calibration: dict[str, object]
+    active_thresholds: dict[str, object]

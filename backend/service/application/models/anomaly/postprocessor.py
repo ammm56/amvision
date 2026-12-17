@@ -1,0 +1,605 @@
+"""异常检测四后端统一预处理、离线标定与确定性后处理。
+
+本模块是 PyTorch / ONNX Runtime / OpenVINO / TensorRT 四个执行后端唯一共享的数值核心：
+1. 预处理 ``preprocess_image_rgb``：严格按 ``ModelInputSpec`` 执行缩放、可选中心裁剪与归一化。
+2. 标定 ``calibrate_anomaly_outputs``：计算固定锚点极值与原始阈值（含纯正常验证集 ``q=0.99`` 回退）。
+3. 后处理 ``AnomalyPostProcessor``：执行固定锚点 min-max 归一化、阈值判定、原图坐标还原、
+   连通域缺陷提取与灰度热图 / 二值掩膜 PNG 编码。
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import cv2
+import numpy as np
+from sklearn.metrics import precision_recall_curve
+
+from backend.service.application.models.anomaly.artifact_metadata import (
+    AnomalyArtifactMetadata,
+    AnomalyRawCalibration,
+    AnomalyValidationSplitLiteral,
+    CenterCropConfig,
+)
+from backend.service.domain.models.model_input_spec import ModelInputSpec
+
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+_EPSILON = 1e-12
+_MAX_PIXEL_CALIBRATION_SAMPLES = 2_000_000
+
+
+@dataclass(frozen=True)
+class AnomalyDefectRegion:
+    """描述原图坐标系下的单个异常缺陷连通域。
+
+    字段：
+    - region_id：单图内从 1 开始的稳定编号（按 ``max_score`` 降序）。
+    - bbox_xyxy：原图像素坐标系下的外接框 ``(x1, y1, x2, y2)``。
+    - area_pixels：缺陷连通域包含的原图像素数量。
+    - max_score：该连通域内归一化像素异常分数的最大值。
+    - mean_score：该连通域内归一化像素异常分数的均值。
+    - polygon：简化后的闭合多边形顶点列表 ``[[x, y], ...]``。
+    """
+
+    region_id: int
+    bbox_xyxy: tuple[float, float, float, float]
+    area_pixels: int
+    max_score: float
+    mean_score: float
+    polygon: list[list[float]]
+
+    def to_payload(self) -> dict[str, Any]:
+        """转换为公开 JSON 字典。"""
+
+        return {
+            "region_id": int(self.region_id),
+            "bbox_xyxy": [float(v) for v in self.bbox_xyxy],
+            "area_pixels": int(self.area_pixels),
+            "max_score": float(self.max_score),
+            "mean_score": float(self.mean_score),
+            "polygon": [[float(pt[0]), float(pt[1])] for pt in self.polygon],
+        }
+
+
+@dataclass(frozen=True)
+class AnomalyPostprocessResult:
+    """单张图像经 ``AnomalyPostProcessor`` 处理后的完整结构化输出。"""
+
+    verdict: str
+    is_anomalous: bool
+    anomaly_score: float
+    raw_score: float
+    decision_threshold: float
+    pixel_threshold: float
+    gray_zone: bool
+    pixel_norm_orig: np.ndarray
+    binary_mask_orig: np.ndarray
+    defect_regions: tuple[AnomalyDefectRegion, ...]
+
+    def to_summary_payload(self) -> dict[str, Any]:
+        """返回不含大型像素数组的公开 JSON 判定载荷。"""
+
+        return {
+            "verdict": self.verdict,
+            "is_anomalous": bool(self.is_anomalous),
+            "anomaly_score": float(self.anomaly_score),
+            "raw_score": float(self.raw_score),
+            "decision_threshold": float(self.decision_threshold),
+            "pixel_threshold": float(self.pixel_threshold),
+            "gray_zone": bool(self.gray_zone),
+            "defect_regions": [region.to_payload() for region in self.defect_regions],
+        }
+
+
+def preprocess_image_rgb(
+    image_rgb: np.ndarray,
+    input_spec: ModelInputSpec,
+    center_crop: CenterCropConfig | None = None,
+) -> np.ndarray:
+    """将 RGB ``uint8`` 图像按 ``ModelInputSpec`` 转换为 ``float32[3, H, W]`` 张量。
+
+    参数：
+    - image_rgb：形状为 ``[H, W, 3]``、RGB 通道顺序的图像数组。
+    - input_spec：模型输入契约。
+    - center_crop：当 ``input_spec.preprocess == "resize-center-crop"`` 时必传的裁剪参数。
+    """
+
+    if image_rgb.ndim != 3 or image_rgb.shape[2] != 3:
+        raise ValueError(f"期望 RGB 3 通道图像 [H, W, 3]，实际形状为 {image_rgb.shape}")
+
+    target_w = input_spec.spatial_size.width
+    target_h = input_spec.spatial_size.height
+
+    if input_spec.preprocess == "resize":
+        resized = cv2.resize(
+            image_rgb,
+            (target_w, target_h),
+            interpolation=cv2.INTER_LINEAR,
+        )
+    elif input_spec.preprocess == "resize-center-crop":
+        if center_crop is None:
+            raise ValueError("preprocess=resize-center-crop 需要提供 center_crop 参数")
+        resize_w = center_crop.resize_size.width
+        resize_h = center_crop.resize_size.height
+        crop_w = center_crop.crop_size.width
+        crop_h = center_crop.crop_size.height
+        canvas = cv2.resize(
+            image_rgb,
+            (resize_w, resize_h),
+            interpolation=cv2.INTER_LINEAR,
+        )
+        y0 = (resize_h - crop_h) // 2
+        x0 = (resize_w - crop_w) // 2
+        resized = canvas[y0 : y0 + crop_h, x0 : x0 + crop_w]
+    else:
+        raise ValueError(f"异常检测预处理不支持 preprocess={input_spec.preprocess!r}")
+
+    tensor = resized.astype(np.float32)
+    if input_spec.normalization == "zero-to-one":
+        tensor = tensor / 255.0
+    elif input_spec.normalization == "imagenet":
+        tensor = (tensor / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
+    elif input_spec.normalization == "none":
+        pass
+    else:
+        raise ValueError(f"不支持的归一化方式: {input_spec.normalization!r}")
+
+    return np.ascontiguousarray(np.transpose(tensor, (2, 0, 1)), dtype=np.float32)
+
+
+def _compute_f1_adaptive_threshold(y_true: np.ndarray, scores: np.ndarray) -> float:
+    """基于 Precision-Recall 曲线计算最大化 F1 分数的原始标定阈值。"""
+
+    precisions, recalls, thresholds = precision_recall_curve(y_true, scores)
+    if thresholds.size == 0:
+        return float(np.median(scores))
+    # precision_recall_curve 返回的 precisions/recalls 比 thresholds 多最后一个哨兵点
+    p = precisions[:-1]
+    r = recalls[:-1]
+    denom = p + r
+    f1 = np.where(denom > 0.0, 2.0 * p * r / np.maximum(denom, _EPSILON), 0.0)
+    best_idx = int(np.argmax(f1))
+    return float(thresholds[best_idx])
+
+
+def _compute_normal_quantile_stats(
+    values: np.ndarray,
+    *,
+    quantile: float = 0.99,
+) -> tuple[float, float, float]:
+    """针对纯正常样本分值计算 ``(min_val, max_val, threshold)`` 及 ``3*std`` 上界保护。"""
+
+    flat = np.asarray(values, dtype=np.float64).reshape(-1)
+    if flat.size == 0:
+        raise ValueError("标定样本分值不能为空")
+    min_val = float(np.min(flat))
+    raw_max = float(np.max(flat))
+    threshold = float(np.quantile(flat, quantile))
+    std_val = float(np.std(flat))
+    protected_max = max(raw_max, threshold + max(3.0 * std_val, 1e-6))
+    return min_val, protected_max, threshold
+
+
+def calibrate_anomaly_outputs(
+    *,
+    raw_scores: Sequence[float] | np.ndarray,
+    raw_maps: Sequence[np.ndarray],
+    labels: Sequence[int] | np.ndarray,
+    pixel_masks: Sequence[np.ndarray | None] | None = None,
+    validation_split_used: AnomalyValidationSplitLiteral = "val",
+    normal_quantile: float = 0.99,
+) -> AnomalyRawCalibration:
+    """基于验证集原始输出计算永久标定参数 ``AnomalyRawCalibration``。
+
+    规则：
+    - 当验证集同时包含正常（0）与异常（1）样本时，使用 ``F1AdaptiveThreshold`` 标定整图阈值，
+      记录 ``threshold_source="f1_adaptive"``。
+    - 当验证集只含正常样本时，启用纯正常分位数回退（默认 ``q=0.99`` + ``3*std`` 上界保护），
+      记录 ``threshold_source="normal_quantile_fallback"`` 与 ``normal_quantile=0.99``。
+    - 像素级阈值：若存在有效的正负像素真值掩膜则执行像素 F1 自适应标定，否则按正常图响应
+      （或全图响应）使用相同分位数回退。
+    """
+
+    scores_arr = np.asarray(raw_scores, dtype=np.float64).reshape(-1)
+    labels_arr = np.asarray(labels, dtype=np.int32).reshape(-1)
+    if scores_arr.size == 0 or scores_arr.size != labels_arr.size:
+        raise ValueError("raw_scores 与 labels 长度必须非空且一致")
+    if len(raw_maps) != scores_arr.size:
+        raise ValueError("raw_maps 数量必须与 raw_scores 一致")
+
+    has_normal = bool(np.any(labels_arr == 0))
+    has_anomaly = bool(np.any(labels_arr == 1))
+
+    if has_normal and has_anomaly:
+        threshold_source = "f1_adaptive"
+        used_quantile: float | None = None
+        image_min = float(np.min(scores_arr))
+        image_max = float(np.max(scores_arr))
+        raw_image_threshold = _compute_f1_adaptive_threshold(labels_arr, scores_arr)
+    else:
+        threshold_source = "normal_quantile_fallback"
+        used_quantile = float(normal_quantile)
+        normal_scores = scores_arr[labels_arr == 0] if has_normal else scores_arr
+        image_min, image_max, raw_image_threshold = _compute_normal_quantile_stats(
+            normal_scores,
+            quantile=normal_quantile,
+        )
+
+    # 收集像素级统计量
+    pixel_min = math.inf
+    pixel_max = -math.inf
+    normal_map_chunks: list[np.ndarray] = []
+    gt_chunks: list[np.ndarray] = []
+    pred_chunks: list[np.ndarray] = []
+
+    masks_seq: Sequence[np.ndarray | None] = (
+        pixel_masks if pixel_masks is not None else [None] * len(raw_maps)
+    )
+    for idx, raw_map in enumerate(raw_maps):
+        arr = np.asarray(raw_map, dtype=np.float32)
+        if arr.ndim == 3 and arr.shape[0] == 1:
+            arr = arr[0]
+        elif arr.ndim == 4 and arr.shape[0] == 1 and arr.shape[1] == 1:
+            arr = arr[0, 0]
+        if arr.ndim != 2:
+            raise ValueError(f"第 {idx} 个 raw_map 维度非法，期望 2D 或 [1, H, W]，实际为 {raw_map.shape}")
+        pixel_min = min(pixel_min, float(np.min(arr)))
+        pixel_max = max(pixel_max, float(np.max(arr)))
+
+        if labels_arr[idx] == 0:
+            normal_map_chunks.append(arr.reshape(-1))
+
+        mask = masks_seq[idx]
+        if mask is not None:
+            mask_arr = np.asarray(mask)
+            if mask_arr.shape != arr.shape:
+                mask_arr = cv2.resize(
+                    mask_arr.astype(np.uint8),
+                    (arr.shape[1], arr.shape[0]),
+                    interpolation=cv2.INTER_NEAREST,
+                )
+            gt_chunks.append((mask_arr > 0).astype(np.uint8).reshape(-1))
+            pred_chunks.append(arr.reshape(-1))
+        elif labels_arr[idx] == 0:
+            gt_chunks.append(np.zeros(arr.size, dtype=np.uint8))
+            pred_chunks.append(arr.reshape(-1))
+
+    pixel_threshold_from_f1 = False
+    raw_pixel_threshold: float
+    if gt_chunks and pred_chunks and threshold_source == "f1_adaptive":
+        all_gt = np.concatenate(gt_chunks)
+        all_pred = np.concatenate(pred_chunks)
+        if np.any(all_gt == 1) and np.any(all_gt == 0):
+            if all_gt.size > _MAX_PIXEL_CALIBRATION_SAMPLES:
+                step = max(1, all_gt.size // _MAX_PIXEL_CALIBRATION_SAMPLES)
+                all_gt = all_gt[::step]
+                all_pred = all_pred[::step]
+            raw_pixel_threshold = _compute_f1_adaptive_threshold(all_gt, all_pred)
+            pixel_threshold_from_f1 = True
+
+    if not pixel_threshold_from_f1:
+        source_pixels = (
+            np.concatenate(normal_map_chunks)
+            if normal_map_chunks
+            else np.concatenate([np.asarray(m, dtype=np.float32).reshape(-1) for m in raw_maps])
+        )
+        if source_pixels.size > _MAX_PIXEL_CALIBRATION_SAMPLES:
+            step = max(1, source_pixels.size // _MAX_PIXEL_CALIBRATION_SAMPLES)
+            source_pixels = source_pixels[::step]
+        p_min, p_max, raw_pixel_threshold = _compute_normal_quantile_stats(
+            source_pixels,
+            quantile=normal_quantile,
+        )
+        pixel_min = min(pixel_min, p_min)
+        pixel_max = max(pixel_max, p_max)
+
+    return AnomalyRawCalibration(
+        image_min=float(image_min),
+        image_max=float(max(image_max, image_min)),
+        pixel_min=float(pixel_min),
+        pixel_max=float(max(pixel_max, pixel_min)),
+        raw_image_threshold=float(raw_image_threshold),
+        raw_pixel_threshold=float(raw_pixel_threshold),
+        threshold_source=threshold_source,
+        normal_quantile=used_quantile,
+        validation_split_used=validation_split_used,
+    )
+
+
+class AnomalyPostProcessor:
+    """PyTorch / ONNX / OpenVINO / TensorRT 四后端唯一共享的异常检测后处理器。"""
+
+    def __init__(
+        self,
+        metadata: AnomalyArtifactMetadata,
+        *,
+        image_threshold_override: float | None = None,
+        pixel_threshold_override: float | None = None,
+        min_region_area_pixels: int | None = None,
+        max_regions: int | None = None,
+    ) -> None:
+        """初始化后处理器。
+
+        参数：
+        - metadata：``amvar.anomaly-artifact.v1`` 制品元数据。
+        - image_threshold_override：可选部署级整图判定阈值覆写（[0.0, 1.0]）。
+        - pixel_threshold_override：可选部署级像素掩膜阈值覆写（[0.0, 1.0]）。
+        - min_region_area_pixels：可选最小连通域像素面积覆盖。
+        - max_regions：可选最大输出缺陷区域数覆盖。
+        """
+
+        self.metadata = metadata
+        self.input_spec = metadata.to_model_input_spec()
+        self.raw_calibration = metadata.raw_calibration
+
+        self.effective_image_threshold = float(
+            image_threshold_override
+            if image_threshold_override is not None
+            else metadata.active_thresholds.image_threshold
+        )
+        self.effective_pixel_threshold = float(
+            pixel_threshold_override
+            if pixel_threshold_override is not None
+            else metadata.active_thresholds.pixel_threshold
+        )
+        if not (0.0 <= self.effective_image_threshold <= 1.0):
+            raise ValueError("effective_image_threshold 必须位于 [0.0, 1.0]")
+        if not (0.0 <= self.effective_pixel_threshold <= 1.0):
+            raise ValueError("effective_pixel_threshold 必须位于 [0.0, 1.0]")
+
+        self.min_region_area_pixels = int(
+            min_region_area_pixels
+            if min_region_area_pixels is not None
+            else metadata.postprocess_defaults.min_region_area_pixels
+        )
+        self.max_regions = int(
+            max_regions
+            if max_regions is not None
+            else metadata.postprocess_defaults.max_regions
+        )
+
+        self._image_span = max(
+            float(self.raw_calibration.image_max) - float(self.raw_calibration.image_min),
+            _EPSILON,
+        )
+        self._pixel_span = max(
+            float(self.raw_calibration.pixel_max) - float(self.raw_calibration.pixel_min),
+            _EPSILON,
+        )
+
+    def normalize_score(self, raw_score: float) -> float:
+        """使用不可变 ``raw_calibration`` 固定锚点将原始整图分数归一化到 ``[0.0, 1.0]``。"""
+
+        centered = (float(raw_score) - float(self.raw_calibration.raw_image_threshold)) / self._image_span + 0.5
+        return float(np.clip(centered, 0.0, 1.0))
+
+    def normalize_map(self, raw_map: np.ndarray) -> np.ndarray:
+        """使用不可变 ``raw_calibration`` 固定锚点将原始像素热图归一化到 ``[0.0, 1.0]``。"""
+
+        arr = np.asarray(raw_map, dtype=np.float32)
+        if arr.ndim == 4 and arr.shape[0] == 1 and arr.shape[1] == 1:
+            arr = arr[0, 0]
+        elif arr.ndim == 3 and arr.shape[0] == 1:
+            arr = arr[0]
+        if arr.ndim != 2:
+            raise ValueError(f"raw_map 期望 2D 或 [1, H, W]，实际为 {raw_map.shape}")
+        centered = (arr - np.float32(self.raw_calibration.raw_pixel_threshold)) / np.float32(
+            self._pixel_span
+        ) + np.float32(0.5)
+        return np.clip(centered, 0.0, 1.0).astype(np.float32, copy=False)
+
+    def unmap_pixel_map(
+        self,
+        pixel_norm: np.ndarray,
+        *,
+        original_height: int,
+        original_width: int,
+    ) -> np.ndarray:
+        """将模型输入空间的归一化像素图还原回原图 ``(original_height, original_width)``。"""
+
+        if original_height <= 0 or original_width <= 0:
+            raise ValueError("original_height 和 original_width 必须大于 0")
+
+        source = np.asarray(pixel_norm, dtype=np.float32)
+        if self.input_spec.preprocess == "resize-center-crop" and self.metadata.center_crop is not None:
+            resize_w = self.metadata.center_crop.resize_size.width
+            resize_h = self.metadata.center_crop.resize_size.height
+            crop_w = self.metadata.center_crop.crop_size.width
+            crop_h = self.metadata.center_crop.crop_size.height
+            if source.shape != (crop_h, crop_w):
+                source = cv2.resize(source, (crop_w, crop_h), interpolation=cv2.INTER_LINEAR)
+            canvas = np.zeros((resize_h, resize_w), dtype=np.float32)
+            y0 = (resize_h - crop_h) // 2
+            x0 = (resize_w - crop_w) // 2
+            canvas[y0 : y0 + crop_h, x0 : x0 + crop_w] = source
+            source = canvas
+
+        if source.shape == (original_height, original_width):
+            return np.clip(source, 0.0, 1.0).astype(np.float32, copy=False)
+
+        restored = cv2.resize(
+            source,
+            (int(original_width), int(original_height)),
+            interpolation=cv2.INTER_LINEAR,
+        )
+        return np.clip(restored, 0.0, 1.0).astype(np.float32, copy=False)
+
+    def extract_defect_regions(
+        self,
+        pixel_norm_orig: np.ndarray,
+        binary_mask_orig: np.ndarray,
+        *,
+        min_region_area_pixels: int | None = None,
+        max_regions: int | None = None,
+    ) -> tuple[AnomalyDefectRegion, ...]:
+        """从原图尺寸二值掩膜提取连通域缺陷框、分数统计与简化多边形轮廓。"""
+
+        min_area = self.min_region_area_pixels if min_region_area_pixels is None else int(min_region_area_pixels)
+        region_limit = self.max_regions if max_regions is None else int(max_regions)
+
+        mask_u8 = (binary_mask_orig > 0).astype(np.uint8)
+        if not np.any(mask_u8):
+            return ()
+
+        num_labels, labels_map, stats, _ = cv2.connectedComponentsWithStats(mask_u8, connectivity=8)
+        candidates: list[tuple[float, int, tuple[float, float, float, float], float, list[list[float]]]] = []
+
+        for label_idx in range(1, num_labels):
+            area = int(stats[label_idx, cv2.CC_STAT_AREA])
+            if area < min_area:
+                continue
+            x = int(stats[label_idx, cv2.CC_STAT_LEFT])
+            y = int(stats[label_idx, cv2.CC_STAT_TOP])
+            w = int(stats[label_idx, cv2.CC_STAT_WIDTH])
+            h = int(stats[label_idx, cv2.CC_STAT_HEIGHT])
+
+            comp_mask = (labels_map[y : y + h, x : x + w] == label_idx)
+            comp_scores = pixel_norm_orig[y : y + h, x : x + w][comp_mask]
+            max_score = float(np.max(comp_scores))
+            mean_score = float(np.mean(comp_scores))
+
+            contours, _ = cv2.findContours(
+                comp_mask.astype(np.uint8),
+                cv2.RETR_EXTERNAL,
+                cv2.CHAIN_APPROX_SIMPLE,
+            )
+            polygon: list[list[float]] = []
+            if contours:
+                largest = max(contours, key=cv2.contourArea)
+                perimeter = cv2.arcLength(largest, True)
+                epsilon = max(1.0, 0.01 * perimeter)
+                approx = cv2.approxPolyDP(largest, epsilon, True)
+                points = approx.reshape(-1, 2)
+                if points.shape[0] < 3:
+                    polygon = [
+                        [float(x), float(y)],
+                        [float(x + w), float(y)],
+                        [float(x + w), float(y + h)],
+                        [float(x), float(y + h)],
+                    ]
+                else:
+                    polygon = [[float(px + x), float(py + y)] for px, py in points]
+            else:
+                polygon = [
+                    [float(x), float(y)],
+                    [float(x + w), float(y)],
+                    [float(x + w), float(y + h)],
+                    [float(x), float(y + h)],
+                ]
+
+            candidates.append(
+                (
+                    max_score,
+                    area,
+                    (float(x), float(y), float(x + w), float(y + h)),
+                    mean_score,
+                    polygon,
+                )
+            )
+
+        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        selected = candidates[:region_limit]
+        return tuple(
+            AnomalyDefectRegion(
+                region_id=idx + 1,
+                bbox_xyxy=bbox,
+                area_pixels=area,
+                max_score=max_score,
+                mean_score=mean_score,
+                polygon=polygon,
+            )
+            for idx, (max_score, area, bbox, mean_score, polygon) in enumerate(selected)
+        )
+
+    def postprocess(
+        self,
+        *,
+        raw_score: float,
+        raw_map: np.ndarray,
+        original_height: int,
+        original_width: int,
+        gray_zone_margin: float = 0.0,
+    ) -> AnomalyPostprocessResult:
+        """对单图原始模型输出执行完整确定性后处理。"""
+
+        score_norm = self.normalize_score(raw_score)
+        pixel_norm = self.normalize_map(raw_map)
+        pixel_norm_orig = self.unmap_pixel_map(
+            pixel_norm,
+            original_height=original_height,
+            original_width=original_width,
+        )
+        is_anomalous = score_norm >= self.effective_image_threshold
+        binary_mask_orig = (pixel_norm_orig >= self.effective_pixel_threshold).astype(np.uint8) * 255
+        regions = self.extract_defect_regions(pixel_norm_orig, binary_mask_orig)
+
+        margin = max(0.0, float(gray_zone_margin))
+        gray_zone = bool(
+            margin > 0.0 and abs(score_norm - self.effective_image_threshold) <= margin
+        )
+
+        return AnomalyPostprocessResult(
+            verdict="anomaly" if is_anomalous else "normal",
+            is_anomalous=is_anomalous,
+            anomaly_score=score_norm,
+            raw_score=float(raw_score),
+            decision_threshold=self.effective_image_threshold,
+            pixel_threshold=self.effective_pixel_threshold,
+            gray_zone=gray_zone,
+            pixel_norm_orig=pixel_norm_orig,
+            binary_mask_orig=binary_mask_orig,
+            defect_regions=regions,
+        )
+
+
+def encode_grayscale_heatmap_png(pixel_norm_orig: np.ndarray) -> bytes:
+    """将归一化像素异常图编码为单通道 8-bit 灰度 PNG 字节流。"""
+
+    gray = np.clip(np.rint(np.asarray(pixel_norm_orig, dtype=np.float32) * 255.0), 0, 255).astype(
+        np.uint8
+    )
+    ok, encoded = cv2.imencode(".png", gray)
+    if not ok:
+        raise RuntimeError("灰度异常热图 PNG 编码失败")
+    return encoded.tobytes()
+
+
+def encode_binary_mask_png(binary_mask_orig: np.ndarray) -> bytes:
+    """将二值缺陷掩膜编码为单通道 8-bit PNG（0/255）字节流。"""
+
+    mask_u8 = (np.asarray(binary_mask_orig) > 0).astype(np.uint8) * 255
+    ok, encoded = cv2.imencode(".png", mask_u8)
+    if not ok:
+        raise RuntimeError("二值异常掩膜 PNG 编码失败")
+    return encoded.tobytes()
+
+
+def encode_heatmap_preview_png(
+    original_rgb: np.ndarray,
+    pixel_norm_orig: np.ndarray,
+    *,
+    alpha: float = 0.45,
+) -> bytes:
+    """生成低响应区轻透、高响应区清晰高亮的 RGB 叠加预览 PNG（用于评估快照）。"""
+
+    orig = np.asarray(original_rgb, dtype=np.uint8)
+    heat = np.clip(np.asarray(pixel_norm_orig, dtype=np.float32), 0.0, 1.0)
+    if heat.shape != orig.shape[:2]:
+        heat = cv2.resize(heat, (orig.shape[1], orig.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+    heat_u8 = np.clip(np.rint(heat * 255.0), 0, 255).astype(np.uint8)
+    colored_bgr = cv2.applyColorMap(heat_u8, cv2.COLORMAP_TURBO)
+    colored_rgb = colored_bgr[:, :, ::-1].astype(np.float32)
+
+    # 低响应区随分值衰减透明度，避免整图被冷色糊盖失去工业纹理细节
+    weight = np.clip((heat - 0.15) / 0.85, 0.0, 1.0)[..., None] * float(np.clip(alpha, 0.0, 1.0))
+    blended_rgb = orig.astype(np.float32) * (1.0 - weight) + colored_rgb * weight
+    blended_bgr = np.clip(np.rint(blended_rgb), 0, 255).astype(np.uint8)[:, :, ::-1]
+    ok, encoded = cv2.imencode(".png", blended_bgr)
+    if not ok:
+        raise RuntimeError("异常热图叠加预览 PNG 编码失败")
+    return encoded.tobytes()

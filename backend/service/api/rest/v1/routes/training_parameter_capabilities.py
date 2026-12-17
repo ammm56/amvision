@@ -11,6 +11,7 @@ TrainingPostprocessMode = Literal[
     "end_to_end",
     "set_prediction",
     "classification",
+    "anomaly_threshold",
 ]
 
 
@@ -80,6 +81,21 @@ def _build_capability_registry() -> dict[tuple[str, str], TrainingParameterCapab
             distribution_loss_name=None,
             augmentation_families=("classification_policy",),
             best_metric_name="top1_accuracy",
+            best_metric_direction="maximize",
+        )
+    for anomaly_model in (
+        "patchcore",
+        "mh-patchcore",
+        "efficient-ad",
+        "supersimplenet",
+        "dinomaly",
+    ):
+        registry[("anomaly", anomaly_model)] = TrainingParameterCapabilities(
+            postprocess_mode="anomaly_threshold",
+            supports_nms_threshold=False,
+            distribution_loss_name=None,
+            augmentation_families=(),
+            best_metric_name="image_auroc",
             best_metric_direction="maximize",
         )
     return registry

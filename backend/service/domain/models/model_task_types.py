@@ -11,6 +11,7 @@ ModelTaskType = Literal[
     "pose",
     "obb",
     "classification",
+    "anomaly",
     "multimodal-vl",
 ]
 
@@ -20,6 +21,7 @@ SEGMENTATION_TASK_TYPE: Final[ModelTaskType] = "segmentation"
 POSE_TASK_TYPE: Final[ModelTaskType] = "pose"
 OBB_TASK_TYPE: Final[ModelTaskType] = "obb"
 CLASSIFICATION_TASK_TYPE: Final[ModelTaskType] = "classification"
+ANOMALY_TASK_TYPE: Final[ModelTaskType] = "anomaly"
 MULTIMODAL_VL_TASK_TYPE: Final[ModelTaskType] = "multimodal-vl"
 
 SUPPORTED_MODEL_TASK_TYPES: Final[tuple[ModelTaskType, ...]] = (
@@ -28,6 +30,7 @@ SUPPORTED_MODEL_TASK_TYPES: Final[tuple[ModelTaskType, ...]] = (
     POSE_TASK_TYPE,
     OBB_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
+    ANOMALY_TASK_TYPE,
     MULTIMODAL_VL_TASK_TYPE,
 )
 

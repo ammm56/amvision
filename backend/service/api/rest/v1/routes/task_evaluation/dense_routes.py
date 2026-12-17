@@ -6,14 +6,20 @@ from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
-from backend.service.api.rest.v1.routes.task_evaluation.reports import Factory, Principal, Storage
+from backend.service.api.rest.v1.routes.task_evaluation.reports import (
+    Factory,
+    Principal,
+    Storage,
+)
 from backend.service.api.rest.v1.routes.task_evaluation.services import (
     get_evaluation_task_record,
     list_evaluation_task_records,
     require_evaluation_project_access,
 )
 from backend.service.application.models.evaluation.dense_evaluation import DenseKind
-from backend.service.application.models.evaluation.dense_evaluation_tasks import submit_dense_evaluation
+from backend.service.application.models.evaluation.dense_evaluation_tasks import (
+    submit_dense_evaluation,
+)
 
 dense_evaluation_router = APIRouter(prefix="/models/{kind}/evaluation-tasks", tags=["models"])
 Requester = Annotated[AuthenticatedPrincipal, Depends(require_scopes("tasks:write", "models:read", "datasets:read"))]
@@ -27,6 +33,9 @@ def _record(task) -> dict:
         "progress": task.progress,
         "error_message": task.error_message, "sample_count": task.result.get("sample_count"),
         "miou": task.result.get("miou"), "image_auroc": task.result.get("image_auroc"),
+        "model_id": task.result.get("model_id") or task.metadata.get("model_id"),
+        "model_version_id": task.result.get("model_version_id") or task.metadata.get("model_version_id"),
+        "metadata": dict(task.metadata),
         "result": {"report_object_key": task.result.get("report_object_key")},
     }
 

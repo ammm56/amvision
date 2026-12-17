@@ -120,6 +120,43 @@ _CLASSIFICATION_AUGMENTATION_NUMERIC_PATHS: dict[str, str] = {
 }
 
 
+_ANOMALY_RUNTIME_NUMERIC_PATHS: dict[str, str] = {
+    "seed": "runtime.seed",
+    "num_workers": "runtime.num_workers",
+    "val_split_ratio": "runtime.val_split_ratio",
+    "normal_quantile": "runtime.normal_quantile",
+}
+
+_ANOMALY_MODEL_NUMERIC_PATHS: dict[str, dict[str, str]] = {
+    "patchcore": {
+        "coreset_sampling_ratio": "model.coreset_sampling_ratio",
+        "num_neighbors": "model.num_neighbors",
+    },
+    "mh-patchcore": {
+        "pca_variance_ratio": "model.pca_variance_ratio",
+        "covariance_shrinkage": "model.covariance_shrinkage",
+        "memory_bank_size": "model.memory_bank_size",
+        "local_coreset_size": "model.local_coreset_size",
+        "num_neighbors": "model.num_neighbors",
+    },
+    "efficient-ad": {
+        "learning_rate": "model.learning_rate",
+        "weight_decay": "model.weight_decay",
+    },
+    "supersimplenet": {
+        "perlin_threshold": "model.perlin_threshold",
+        "learning_rate": "model.learning_rate",
+        "weight_decay": "model.weight_decay",
+    },
+    "dinomaly": {
+        "bottleneck_dropout": "model.bottleneck_dropout",
+        "decoder_depth": "model.decoder_depth",
+        "learning_rate": "model.learning_rate",
+        "weight_decay": "model.weight_decay",
+    },
+}
+
+
 def _merge_paths(*mappings: Mapping[str, str]) -> dict[str, str]:
     """合并字段路径并拒绝名称冲突。"""
 
@@ -139,6 +176,11 @@ def get_training_numeric_parameter_paths(
 
     task = str(task_type).strip().lower()
     model = str(model_type).strip().lower()
+    if task == "anomaly":
+        model_paths = _ANOMALY_MODEL_NUMERIC_PATHS.get(model)
+        if model_paths is None:
+            raise ValueError("指定 task_type/model_type 没有训练数值参数目录")
+        return _merge_paths(_ANOMALY_RUNTIME_NUMERIC_PATHS, model_paths)
     if task == "detection" and model == "yolox":
         return dict(_YOLOX_NUMERIC_PATHS)
     if model == "rfdetr":

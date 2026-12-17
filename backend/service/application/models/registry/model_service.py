@@ -33,6 +33,10 @@ from backend.service.domain.models.model_records import (
 from backend.service.domain.models.model_artifact_provenance import (
     attach_model_artifact_provenance,
 )
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALY_MODEL_TYPES,
+    resolve_anomaly_default_spatial_size,
+)
 from backend.service.domain.models.model_input_spec import (
     ModelInputSpec,
     SpatialSize,
@@ -65,7 +69,7 @@ _MODEL_BUILD_RUNTIME_PRECISIONS_BY_FORMAT = {
     "rknn": frozenset({"fp32"}),
 }
 _MODEL_INPUT_CONTRACT_TYPES = frozenset(
-    {"yolov8", "yolo11", "yolo26", "yolox", "rfdetr"}
+    {"yolov8", "yolo11", "yolo26", "yolox", "rfdetr", *ANOMALY_MODEL_TYPES}
 )
 
 
@@ -128,6 +132,8 @@ class TrainingOutputRegistration:
     labels_file_uri: str | None = None
     metrics_file_id: str | None = None
     metrics_file_uri: str | None = None
+    metadata_file_id: str | None = None
+    metadata_file_uri: str | None = None
     metadata: dict[str, object] = field(default_factory=dict)
 
 
@@ -606,6 +612,8 @@ class SqlAlchemyModelService:
                 labels_file_uri=request.labels_file_uri,
                 metrics_file_id=request.metrics_file_id,
                 metrics_file_uri=request.metrics_file_uri,
+                metadata_file_id=request.metadata_file_id,
+                metadata_file_uri=request.metadata_file_uri,
                 provenance_trace={
                     "model_version_id": model_version_id,
                     "training_task_id": request.training_task_id,
@@ -1525,6 +1533,11 @@ class SqlAlchemyModelService:
                 task_type=task_type,
                 model_scale=model_scale,
             )
+        if model_type in ANOMALY_MODEL_TYPES:
+            return resolve_anomaly_default_spatial_size(
+                model_type=model_type,
+                model_scale=model_scale,
+            )
         raise InvalidRequestError(
             "模型类型缺少默认输入尺寸规则",
             details={"model_type": model_type, "task_type": task_type},
@@ -1869,6 +1882,8 @@ class SqlAlchemyModelService:
         metrics_file_id: str | None,
         metrics_file_uri: str | None,
         provenance_trace: dict[str, object],
+        metadata_file_id: str | None = None,
+        metadata_file_uri: str | None = None,
     ) -> tuple[str, ...]:
         """为训练输出创建最小 ModelFile 记录。
 
@@ -1925,6 +1940,16 @@ class SqlAlchemyModelService:
                     else None
                 ),
                 "metrics.json",
+            ),
+            (
+                metadata_file_id,
+                getattr(self.file_types, "metadata_file_type", "anomaly-metadata"),
+                (
+                    metadata_file_uri or f"registered://{metadata_file_id}"
+                    if metadata_file_id is not None
+                    else None
+                ),
+                "metadata.json",
             ),
         )
         file_ids: list[str] = []

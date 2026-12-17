@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Final
 
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALY_MODEL_SPECS,
+    ANOMALY_MODEL_TYPES,
+)
 from backend.service.domain.models.model_task_types import (
+    ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
     DETECTION_TASK_TYPE,
     OBB_TASK_TYPE,
@@ -24,12 +29,14 @@ SUPPORTED_PLATFORM_TASK_TYPES: Final[tuple[str, ...]] = (
     SEGMENTATION_TASK_TYPE,
     POSE_TASK_TYPE,
     OBB_TASK_TYPE,
+    ANOMALY_TASK_TYPE,
 )
 
 SUPPORTED_PLATFORM_MODEL_TYPES: Final[tuple[str, ...]] = (
     DEFAULT_YOLOX_MODEL_SPEC.model_name,
     *tuple(YOLO_MODEL_PROFILES.keys()),
     RFDETR_MODEL_TYPE,
+    *ANOMALY_MODEL_TYPES,
 )
 
 
@@ -42,6 +49,8 @@ def _build_supported_task_types_by_model_type() -> dict[str, tuple[str, ...]]:
     }
     for model_type, profile in YOLO_MODEL_PROFILES.items():
         mapping[model_type] = tuple(profile.supported_tasks)
+    for model_type, anomaly_spec in ANOMALY_MODEL_SPECS.items():
+        mapping[model_type] = tuple(anomaly_spec.supported_tasks)
     return mapping
 
 

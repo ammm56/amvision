@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, Query
 from backend.service.api.deps.auth import AuthenticatedPrincipal, _scope_granted, require_scopes
 from backend.service.api.deps.db import get_session_factory, get_unit_of_work
 from backend.service.api.rest.v1.routes.models.schemas import (
+    AnomalyThresholdUpdateRequest,
+    AnomalyThresholdUpdateResponse,
     DeploymentSourceModelDetailResponse,
     DeploymentSourceModelSummaryResponse,
     DeploymentRuntimeCapabilitiesResponse,
@@ -39,6 +41,9 @@ from backend.service.api.rest.v1.routes.models.services import (
 )
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.application.project_access import require_explicit_project_access
+from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
+    update_anomaly_model_version_thresholds,
+)
 from backend.service.application.models.registry.model_service import SqlAlchemyModelService
 from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
 from backend.service.application.unit_of_work import UnitOfWork
@@ -261,6 +266,43 @@ def update_project_model_presentation(
         description=body.description.strip(), expected_revision=body.expected_revision,
     )
     return ProjectModelPresentationResponse(revision=revision)
+
+
+@models_router.patch(
+    "/catalog/{model_id}/versions/{model_version_id}/anomaly-thresholds",
+    response_model=AnomalyThresholdUpdateResponse,
+)
+def update_project_anomaly_model_version_thresholds(
+    model_id: str,
+    model_version_id: str,
+    body: AnomalyThresholdUpdateRequest,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("models:write"))],
+    session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
+    storage: Annotated[LocalDatasetStorage, Depends(get_dataset_storage)],
+    project_id: Annotated[str, Query(description="当前项目 id")],
+) -> AnomalyThresholdUpdateResponse:
+    """更新异常检测模型版本的 active_thresholds，严格保持 raw_calibration 不可变。"""
+
+    require_explicit_project_access(
+        visible_project_ids=principal.project_ids,
+        project_id=project_id,
+    )
+    updated = update_anomaly_model_version_thresholds(
+        session_factory=session_factory,
+        storage=storage,
+        project_id=project_id,
+        model_id=model_id,
+        model_version_id=model_version_id,
+        image_threshold=body.image_threshold,
+        pixel_threshold=body.pixel_threshold,
+        updated_from=body.updated_from,
+    )
+    return AnomalyThresholdUpdateResponse(
+        model_id=model_id,
+        model_version_id=model_version_id,
+        raw_calibration=updated.raw_calibration.model_dump(mode="json"),
+        active_thresholds=updated.active_thresholds.model_dump(mode="json"),
+    )
 
 
 @models_router.get(

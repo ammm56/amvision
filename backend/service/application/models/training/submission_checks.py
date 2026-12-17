@@ -117,7 +117,12 @@ def _inspect_training_export(
     if not key or (manifest_key and key != manifest_key) or not storage.resolve(key).is_file():
         raise InvalidRequestError("所选导出的清单文件不存在或已变化，请重新选择数据集导出")
     counts = export.metadata.get("split_counts")
-    if (export.split_names and not {"train", "val"}.issubset(export.split_names)) or (
+    if task_type == "anomaly":
+        if (export.split_names and "train" not in export.split_names) or (
+            isinstance(counts, dict) and counts.get("train", 0) == 0
+        ):
+            raise InvalidRequestError("异常检测训练集（train）必须至少包含 1 张样本")
+    elif (export.split_names and not {"train", "val"}.issubset(export.split_names)) or (
         isinstance(counts, dict) and any(counts.get(split) == 0 for split in ("train", "val"))
     ):
         raise InvalidRequestError("训练集和验证集都需要包含样本")
@@ -137,7 +142,51 @@ def _inspect_export_manifest(storage: LocalDatasetStorage, export: DatasetExport
         manifest = storage.read_json(key)
     except (ValueError, OSError) as error:
         raise InvalidRequestError("无法读取训练数据导出清单，请重新导出") from error
-    if not isinstance(manifest, dict) or any(
+    if not isinstance(manifest, dict):
+        raise InvalidRequestError("导出清单与选定的数据版本或格式不一致")
+    if export.task_type == "anomaly":
+        accepted_manifest_formats = {export.format_id, "amvision.sample-media.v1"}
+        manifest_format = manifest.get("format_id")
+        if manifest_format is not None and manifest_format not in accepted_manifest_formats:
+            raise InvalidRequestError("导出清单与选定的数据版本或格式不一致")
+        if (
+            "dataset_version_id" in manifest
+            and manifest["dataset_version_id"] != export.dataset_version_id
+        ):
+            raise InvalidRequestError("导出清单与选定的数据版本或格式不一致")
+        samples = manifest.get("samples")
+        if not isinstance(samples, list) or not samples:
+            raise InvalidRequestError("异常检测导出清单缺少 samples 列表")
+        train_samples = [
+            row for row in samples if isinstance(row, dict) and str(row.get("split", "")).lower() == "train"
+        ]
+        if not train_samples:
+            raise InvalidRequestError("异常检测导出清单缺少 train 划分样本")
+        export_root = (
+            storage.resolve(export.export_path).resolve()
+            if export.export_path
+            else storage.resolve(key).parent.resolve()
+        )
+        missing_anomaly: set[str] = set()
+        for row in samples:
+            if not isinstance(row, dict):
+                continue
+            for rel_key in ("image", "mask"):
+                rel_val = row.get(rel_key)
+                if not isinstance(rel_val, str) or not rel_val.strip():
+                    continue
+                candidate = (export_root / rel_val).resolve()
+                if not candidate.is_relative_to(export_root):
+                    raise InvalidRequestError("导出清单中的文件路径超出了所选导出的范围")
+                if not candidate.is_file():
+                    missing_anomaly.add(rel_val)
+        if missing_anomaly:
+            raise InvalidRequestError(
+                "训练数据导出缺少必需的文件或目录，请重新导出",
+                details={"missing_files": sorted(missing_anomaly)[:20]},
+            )
+        return
+    if any(
         field in manifest and manifest[field] != expected
         for field, expected in (("dataset_version_id", export.dataset_version_id), ("format_id", export.format_id))
     ):

@@ -837,6 +837,187 @@ class Yolo26ObbTrainingParameters(YoloObbTrainingParameters):
     )
 
 
+class AnomalyRuntimeParameters(TrainingParameterGroup):
+    """异常检测通用运行与标定回退参数。"""
+
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    num_workers: int = Field(default=0, ge=0, le=16)
+    device: TrainingDevice = "auto"
+    val_fallback_strategy: Literal["auto", "test", "train_split"] = "auto"
+    val_split_ratio: float = Field(default=0.15, ge=0.05, le=0.5, multiple_of=0.01)
+    normal_quantile: float = Field(default=0.99, ge=0.55, le=0.999, multiple_of=0.001)
+
+
+class AnomalyCenterCropParameters(TrainingParameterGroup):
+    """可选中心裁剪参数（仅启用 resize-center-crop 时填写）。"""
+
+    width: int | None = Field(default=None, ge=32, le=4096)
+    height: int | None = Field(default=None, ge=32, le=4096)
+
+    def to_execution_options(self) -> dict[str, object]:
+        """映射为中心裁剪宽高选项。"""
+
+        options: dict[str, object] = {}
+        if self.width is not None:
+            options["center_crop_width"] = self.width
+        if self.height is not None:
+            options["center_crop_height"] = self.height
+        return options
+
+
+class AnomalyTilingParameters(TrainingParameterGroup):
+    """可选外部滑窗切片集成（Tiled Ensemble）参数，默认关闭。"""
+
+    enabled: bool = False
+    tile_width: int | None = Field(default=None, ge=64, le=4096)
+    tile_height: int | None = Field(default=None, ge=64, le=4096)
+    stride_width: int | None = Field(default=None, ge=32, le=4096)
+    stride_height: int | None = Field(default=None, ge=32, le=4096)
+    image_score_aggregation: Literal["max", "mean"] = "max"
+
+    @model_validator(mode="after")
+    def _validate_tiling_bounds(self) -> AnomalyTilingParameters:
+        """校验切片宽高与步长约束。"""
+
+        if not self.enabled:
+            return self
+        if (self.tile_width is None) != (self.tile_height is None):
+            raise ValueError("tiling.tile_width 与 tiling.tile_height 须同时填写或同时留空")
+        if (self.stride_width is None) != (self.stride_height is None):
+            raise ValueError("tiling.stride_width 与 tiling.stride_height 须同时填写或同时留空")
+        if (
+            self.tile_width is not None
+            and self.stride_width is not None
+            and self.stride_width > self.tile_width
+        ):
+            raise ValueError("tiling.stride_width 不能大于 tiling.tile_width")
+        if (
+            self.tile_height is not None
+            and self.stride_height is not None
+            and self.stride_height > self.tile_height
+        ):
+            raise ValueError("tiling.stride_height 不能大于 tiling.tile_height")
+        return self
+
+    def to_execution_options(self) -> dict[str, object]:
+        """仅在启用滑窗切片时展开执行选项。"""
+
+        if not self.enabled:
+            return {}
+        options: dict[str, object] = {
+            "tiling_enabled": True,
+            "tiling_image_score_aggregation": self.image_score_aggregation,
+        }
+        if self.tile_width is not None:
+            options["tiling_tile_width"] = self.tile_width
+        if self.tile_height is not None:
+            options["tiling_tile_height"] = self.tile_height
+        if self.stride_width is not None:
+            options["tiling_stride_width"] = self.stride_width
+        if self.stride_height is not None:
+            options["tiling_stride_height"] = self.stride_height
+        return options
+
+
+class PatchcoreModelParameters(TrainingParameterGroup):
+    """PatchCore 记忆库与近邻检索参数。"""
+
+    coreset_sampling_ratio: float = Field(default=0.1, ge=0.01, le=1.0, multiple_of=0.01)
+    num_neighbors: int = Field(default=9, ge=1, le=64)
+
+
+class MHPatchcoreModelParameters(TrainingParameterGroup):
+    """MH-PatchCore 三阶段流式建库与协方差白化参数。"""
+
+    pca_variance_ratio: float = Field(default=0.99, ge=0.5, le=1.0, multiple_of=0.01)
+    covariance_shrinkage: float = Field(default=0.07, ge=0.0, le=1.0, multiple_of=0.01)
+    memory_bank_size: int = Field(default=1000, ge=16, le=100_000)
+    local_coreset_size: int = Field(default=256, ge=16, le=16_384)
+    num_neighbors: int = Field(default=9, ge=1, le=64)
+
+
+class EfficientAdModelParameters(TrainingParameterGroup):
+    """EfficientAD 师生蒸馏与本地 penalty 数据集参数。"""
+
+    use_penalty_dataset: bool = True
+    learning_rate: float = Field(default=1e-4, ge=1e-6, le=1e-1, multiple_of=1e-6)
+    weight_decay: float = Field(default=1e-5, ge=0.0, le=1e-1, multiple_of=1e-6)
+
+
+class SupersimplenetModelParameters(TrainingParameterGroup):
+    """SuperSimpleNet 无监督/监督双模式与优化参数。"""
+
+    training_mode: Literal["unsupervised", "supervised"] = "unsupervised"
+    perlin_threshold: float = Field(default=0.2, ge=0.0, le=1.0, multiple_of=0.01)
+    learning_rate: float = Field(default=2e-4, ge=1e-6, le=1e-1, multiple_of=1e-6)
+    weight_decay: float = Field(default=1e-5, ge=0.0, le=1e-1, multiple_of=1e-6)
+
+
+class DinomalyModelParameters(TrainingParameterGroup):
+    """Dinomaly 冻结 DINOv2-reg4 重建参数。"""
+
+    use_context_recentering: bool = False
+    bottleneck_dropout: float = Field(default=0.2, ge=0.0, le=0.9, multiple_of=0.05)
+    decoder_depth: int = Field(default=8, ge=2, le=24)
+    learning_rate: float = Field(default=2e-3, ge=1e-6, le=1e-1, multiple_of=1e-6)
+    weight_decay: float = Field(default=1e-4, ge=0.0, le=1e-1, multiple_of=1e-6)
+
+
+class _AnomalyTrainingParametersBase(StrictTrainingParameters):
+    """异常检测训练参数基类，统一校验 center_crop 与 tiling 互斥。"""
+
+    runtime: AnomalyRuntimeParameters = Field(default_factory=AnomalyRuntimeParameters)
+    center_crop: AnomalyCenterCropParameters = Field(default_factory=AnomalyCenterCropParameters)
+    tiling: AnomalyTilingParameters = Field(default_factory=AnomalyTilingParameters)
+
+    @model_validator(mode="after")
+    def _validate_tiling_crop_exclusion(self) -> _AnomalyTrainingParametersBase:
+        """禁止同时启用外部滑窗切片与中心裁剪，避免双重几何坐标歧义。"""
+
+        has_crop = self.center_crop.width is not None or self.center_crop.height is not None
+        if self.tiling.enabled and has_crop:
+            raise ValueError("滑窗切片 tiling 与 center_crop 不能同时启用")
+        return self
+
+
+class PatchcoreTrainingParameters(_AnomalyTrainingParametersBase):
+    """PatchCore 异常检测完整公开参数。"""
+
+    model: PatchcoreModelParameters = Field(default_factory=PatchcoreModelParameters)
+
+
+class MHPatchcoreTrainingParameters(_AnomalyTrainingParametersBase):
+    """MH-PatchCore 异常检测完整公开参数。"""
+
+    model: MHPatchcoreModelParameters = Field(default_factory=MHPatchcoreModelParameters)
+
+
+class EfficientAdTrainingParameters(_AnomalyTrainingParametersBase):
+    """EfficientAD 异常检测完整公开参数。"""
+
+    model: EfficientAdModelParameters = Field(default_factory=EfficientAdModelParameters)
+
+
+class SupersimplenetTrainingParameters(_AnomalyTrainingParametersBase):
+    """SuperSimpleNet 异常检测完整公开参数。"""
+
+    model: SupersimplenetModelParameters = Field(default_factory=SupersimplenetModelParameters)
+
+
+class DinomalyTrainingParameters(_AnomalyTrainingParametersBase):
+    """Dinomaly 异常检测完整公开参数。"""
+
+    model: DinomalyModelParameters = Field(default_factory=DinomalyModelParameters)
+
+
+AnomalyTrainingParameters: TypeAlias = (
+    PatchcoreTrainingParameters
+    | MHPatchcoreTrainingParameters
+    | EfficientAdTrainingParameters
+    | SupersimplenetTrainingParameters
+    | DinomalyTrainingParameters
+)
+
 DetectionTrainingParameters: TypeAlias = (
     YoloXDetectionTrainingParameters
     | YoloDetectionTrainingParameters
@@ -870,6 +1051,11 @@ TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL: Final[
     ("obb", "yolov8"): YoloObbTrainingParameters,
     ("obb", "yolo11"): YoloObbTrainingParameters,
     ("obb", "yolo26"): Yolo26ObbTrainingParameters,
+    ("anomaly", "patchcore"): PatchcoreTrainingParameters,
+    ("anomaly", "mh-patchcore"): MHPatchcoreTrainingParameters,
+    ("anomaly", "efficient-ad"): EfficientAdTrainingParameters,
+    ("anomaly", "supersimplenet"): SupersimplenetTrainingParameters,
+    ("anomaly", "dinomaly"): DinomalyTrainingParameters,
 }
 
 
@@ -923,14 +1109,29 @@ def build_obb_training_parameters(
     return schema.model_validate({} if value is None else value)
 
 
+def build_anomaly_training_parameters(
+    *, model_type: str, value: object | None
+) -> AnomalyTrainingParameters:
+    """按 anomaly model_type 构造唯一参数 schema。"""
+
+    schema = get_training_parameter_schema(task_type="anomaly", model_type=model_type)
+    return schema.model_validate({} if value is None else value)
+
+
 __all__ = [
+    "AnomalyTrainingParameters",
     "DetectionTrainingParameters",
+    "DinomalyTrainingParameters",
+    "EfficientAdTrainingParameters",
+    "MHPatchcoreTrainingParameters",
     "ObbTrainingParameters",
+    "PatchcoreTrainingParameters",
     "PoseTrainingParameters",
     "TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL",
     "RfdetrDetectionTrainingParameters",
     "RfdetrSegmentationTrainingParameters",
     "SegmentationTrainingParameters",
+    "SupersimplenetTrainingParameters",
     "YoloClassificationTrainingParameters",
     "Yolo26DetectionTrainingParameters",
     "Yolo26ObbTrainingParameters",
@@ -941,6 +1142,7 @@ __all__ = [
     "YoloPoseTrainingParameters",
     "YoloSegmentationTrainingParameters",
     "YoloXDetectionTrainingParameters",
+    "build_anomaly_training_parameters",
     "build_detection_training_parameters",
     "build_obb_training_parameters",
     "build_pose_training_parameters",

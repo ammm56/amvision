@@ -69,7 +69,7 @@ METRICS = dict(
 
 
 def test_idle_evaluation_profile_does_not_import_execution_modules() -> None:
-    """真实注册表组装并轮询六类队列时，不能加载模型库或评估执行服务。"""
+    """真实注册表组装并轮询七类评估队列时，不能加载模型库或评估执行服务。"""
     code = """
 import sys
 from backend.workers.consumer_registry import BackgroundTaskConsumerResources, build_background_task_consumers
@@ -78,7 +78,7 @@ class Queue:
     def claim_next(self, **kwargs): return None
 kinds = tuple(getattr(settings, n) for n in vars(settings) if n.startswith('BACKEND_WORKER_CONSUMER_') and n.endswith('_EVALUATION'))
 workers = build_background_task_consumers(resources=BackgroundTaskConsumerResources(session_factory=None, dataset_storage=None, queue_backend=Queue(), worker_id_prefix='test'), enabled_consumer_kinds=kinds)
-assert len(workers) == 6
+assert len(workers) == 7
 assert all(w.run_once() is False for w in workers)
 assert 'torch' not in sys.modules
 assert not any(n.startswith('backend.service.application.models.evaluation.') and (n.endswith('_service') or n.endswith('dense_evaluation_tasks')) for n in sys.modules)

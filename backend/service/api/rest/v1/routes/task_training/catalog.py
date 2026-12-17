@@ -10,6 +10,9 @@ from backend.service.application.model_type_support import (
     normalize_optional_platform_model_type,
 )
 from backend.service.application.models.training.task_catalog import (  # noqa: F401
+    ANOMALY_TRAINING_CONTROL_METADATA_KEY,
+    ANOMALY_TRAINING_QUEUE_NAME,
+    ANOMALY_TRAINING_TASK_KIND,
     NON_DETECTION_TRAINING_TASK_CATALOG,
     SEGMENTATION_TRAINING_CONTROL_METADATA_KEY,
     SEGMENTATION_TRAINING_QUEUE_NAME,
@@ -74,7 +77,7 @@ TASK_TYPE_TO_TASK_KINDS: dict[str, tuple[str, ...]] = {
         for kind, value in TASK_KIND_TO_TASK_TYPE.items()
         if value == task_type
     )
-    for task_type in ("classification", "segmentation", "pose", "obb")
+    for task_type in ("classification", "segmentation", "pose", "obb", "anomaly")
 }
 TASK_TYPE_TO_TASK_KIND: dict[str, str] = {
     task_type: task_kinds[0]
