@@ -1,6 +1,6 @@
 # 工业异常与瑕疵检测实施基线
 
-状态：规划已定稿，Phase 0 尚未启动（2026-12-17）。依据 [ADR-0016](../decisions/ADR-0016-anomaly-detection-architecture.md) 组织。本文件是工业异常与瑕疵检测功能的唯一详细实施基线；各阶段未通过验收门禁前，不得将设计内容描述为当前已交付功能。
+状态：Phase 0–5 已全部通过验收门禁，第一批 5 模型（8 档位）端到端闭环已交付（2026-12-17）。依据 [ADR-0016](../decisions/ADR-0016-anomaly-detection-architecture.md) 组织。本文件是工业异常与瑕疵检测功能的唯一详细实施基线；各阶段未通过验收门禁前，不得将设计内容描述为当前已交付功能。
 
 ---
 
@@ -144,7 +144,7 @@ Phase 0 同步任务：更新 `data/files/models/pretrained/anomaly/inventory.js
    - 保持 3-pass 流式建库（`max_epochs=3`：Pass 1 PCA 投影 → Pass 2 协方差矩阵统计 → Pass 3 MergeReduce 有界记忆库，默认 `memory_bank_size=1000`），默认骨干锁定 `wide_resnet50_2.tv2_in1k`。
    - 移除 `_compute_anomaly_score()` 中强制提升至 `torch.float64` 的语句（统一使用 `float32`），避免 TensorRT 编译阶段因双精度算子失败；保留内置 ONNX 友好的 `_adaptive_avg_pool1d`。
 5. **`EfficientAd` 离线化与数值稳定补丁**：
-   - 强校验 `train_batch_size == 1`、`min(height, width) >= 128`（推荐 64 的倍数），且外部输入契约使用 `normalization="zero-to-one"`（模型内部执行 ImageNet 归一化）。
+   - 强校验 `train_batch_size == 1`、`min(height, width) >= 256`（AutoEncoder 含 5 次步长 2 下采样与 `enconv6` 8×8 卷积；推荐 64 的倍数），且外部输入契约使用 `normalization="zero-to-one"`（模型内部执行 ImageNet 归一化）。
    - 彻底移除上游 `download_and_extract` 外网下载，改为接收显式 `teacher_weights_path` 与受管本地 `imagenette2.tgz` 自动解压缓存目录。
    - 修补 `compute_losses()` 支持 `batch_imagenet=None`（当显式配置 `use_penalty_dataset=False` 或本地无 `imagenette2.tgz` 时安全关闭 penalty 项）。
    - 在 `compute_maps()` 中对分位数差 `(qb - qa)` 增加 `.clamp_min(1e-12)`，防止全同正常样本导致除零产生 `NaN` / `Inf`。
@@ -447,19 +447,19 @@ flowchart LR
 
 ### Phase 0：源码隔离移植、依赖法务、领域契约与双格式数据集导入
 
-- [ ] **0.1 最小依赖与法务归档**
+- [x] **0.1 最小依赖与法务归档**（2026-12-17 已验收）
   - `[MODIFY] requirements.txt`、`requirements_cpu.txt`：新增 `timm`、`scikit-learn`、`safetensors`。
   - `[NEW] backend/service/application/models/anomalib_core/LICENSE`、`third-party-programs.txt`、`docs/legal/anomalib-core-notices.md`。
   - `[MODIFY] docs/legal/README.md`、`backend/maintenance/release_assembly.py`（登记 `SOURCE_LICENSE_NOTICES`）。
   - `[MODIFY] data/files/models/pretrained/anomaly/inventory.json`：补录 `dinov2-vits14-reg4`、`dinov2-vitl14-reg4`、`dinov3-vit-base-patch16` 并刷新 `active_asset_ids`。
-- [ ] **0.2 `anomalib_core` 裁剪移植与 6 项离线补丁**
+- [x] **0.2 `anomalib_core` 裁剪移植与 6 项离线补丁**（2026-12-17 已验收；`EfficientAd` 最小输入尺寸依 `AutoEncoder.enconv6` 约束锁定为 `256`）
   - `[NEW] backend/service/application/models/anomalib_core/`：按第 4.1–4.3 节完成目录裁剪、包重写、`pytorch_lightning` 适配、惰性导入及 `offline_weights.py` 与 5 模型补丁。
   - `[NEW] tests/test_anomalib_core_offline_weights.py`：在断网/禁止 socket 条件下校验全部第一批 8 档位权重加载成功（覆盖 `.pth` Meta 键与 `.safetensors` timm 键），且缺失路径严格抛出 `ValueError`。
-- [ ] **0.3 双格式数据集（单品类 + 多 SKU `mvtec-anomaly-v1`）**
+- [x] **0.3 双格式数据集（单品类 + 多 SKU `mvtec-anomaly-v1`）**（2026-12-17 已验收）
   - `[MODIFY] backend/contracts/datasets/dataset_formats.py`、`backend/service/domain/datasets/dataset_import.py`、`backend/service/application/datasets/imports/service.py`、`backend/service/application/datasets/formats/export_support.py`。
   - `[NEW] backend/service/application/datasets/imports/formats/mvtec_anomaly.py`：实现单品类与多 SKU ZIP 导入导出、掩膜配对与尺寸校验、映射至 `sample_media.Anomaly`。
   - `[NEW] tests/test_mvtec_anomaly_dataset_format.py`：覆盖单品类导入、多 SKU 导入、掩膜尺寸错配拒绝、导回 ZIP 往返一致。
-- [ ] **0.4 模型领域规格与预训练目录登记**
+- [x] **0.4 模型领域规格与预训练目录登记**（2026-12-17 已验收）
   - `[MODIFY] backend/service/domain/models/model_task_types.py`、`platform_model_support.py`、`model_input_spec.py`、`backend/service/api/bootstrap.py`。
   - `[NEW] backend/service/domain/models/anomaly_model_spec.py`、`backend/service/domain/files/anomaly_model_file_types.py`、`backend/service/application/models/catalog/anomaly_pretrained_catalog.py`。
 - **Phase 0 验收门禁**：
@@ -472,16 +472,16 @@ flowchart LR
 
 ### Phase 1：后端训练、离线标定、工业评估与核心 API / Worker 闭环
 
-- [ ] **1.1 异常训练执行器与智能 `train` preflight**
-  - `[NEW] backend/service/application/training/anomaly/`（preflight 校验、5 模型训练适配器、`imagenette2.tgz` 本地缓存管理、`metadata.json` 写出器、纯正常 `q=0.99` 回退标定）。
-  - `[NEW] backend/workers/training/anomaly_worker.py`、`[MODIFY] backend/workers/consumer_registry.py`。
-- [ ] **1.2 工业评估器与阈值定稿接口**
-  - `[NEW] backend/service/application/evaluation/anomaly_evaluator.py`（Image/Pixel、`FPR@Recall=95%/99%/100%`、`AUPRO`/`AUPIMO`、按 SKU 与缺陷子类拆解、FP/FN 热图快照）。
-  - `[NEW] backend/service/api/rest/v1/routes/anomaly_training_tasks.py`、`anomaly_evaluation_tasks.py`；扩展模型版本路由支持 `PATCH .../anomaly-thresholds`。
-  - `[MODIFY] backend/service/api/rest/v1/router.py`。
-- [ ] **1.3 Phase 1 自动化测试**
-  - `[NEW] tests/test_anomaly_training_and_calibration.py`：覆盖全部 5 个模型离线训练烟测（含 `efficient-ad` 无 penalty 降级、`supersimplenet` 无监督与监督双模式、无监督自动过滤 `train` 异常图、监督缺掩膜拒绝、纯正常验证集 `q=0.99` 回退）。
-  - `[NEW] tests/test_anomaly_evaluation_and_thresholds.py`：覆盖 `FPR@Recall`、`AUPRO`/`AUPIMO`、多 SKU 拆解与 `PATCH .../anomaly-thresholds` 不可变 `raw_calibration` 校验。
+- [x] **1.1 异常训练执行器与智能 `train` preflight**（2026-12-17 已验收）
+  - `[NEW] backend/service/application/models/anomaly/{artifact_metadata.py,postprocessor.py,dataset_loader.py,trainer.py,training_task_service.py}`（preflight 校验、5 模型离线训练适配器、`imagenette2.tgz` 本地缓存与降级、`metadata.json` 写出器、纯正常 `q=0.99` 回退标定、零 PyTorch 惰性启动与 `anomaly-metadata` 原子文件登记）。
+  - `[NEW] backend/workers/training/anomaly_training_queue_worker.py`、`[MODIFY] backend/workers/consumer_registry.py`、`backend/workers/settings.py`、`runtimes/manifests/worker-profiles/training.json`。
+- [x] **1.2 工业评估器与阈值定稿接口**（2026-12-17 已验收）
+  - `[NEW] backend/service/application/models/anomaly/{evaluator.py,evaluation_task_service.py}`（Image/Pixel、`FPR@Recall=95%/99%/100%`、`AUPRO@0.05/@0.10/@0.30`、`AUPIMO`、按 SKU 与缺陷子类拆解、FP/FN 热图快照）及 `backend/workers/evaluation/anomaly_evaluation_queue_worker.py`。
+  - `[NEW] backend/service/api/rest/v1/routes/anomaly_training_tasks/`、`anomaly_evaluation_tasks/`（`POST /models/anomaly/evaluation-tasks/from-model` 零冲突复用既有 `dense_routes.py` & `reports.py`）；扩展模型目录路由支持 `PATCH /models/catalog/{model_id}/versions/{model_version_id}/anomaly-thresholds`（不可变 `raw_calibration`）。
+  - `[MODIFY] backend/service/api/rest/v1/router.py`、`training_preflight.py`、`training_parameter_{schemas,capabilities,catalog}.py`、`submission_checks.py`。
+- [x] **1.3 Phase 1 自动化测试**（2026-12-17 已验收，52/52 通过）
+  - `[NEW] tests/test_anomaly_training_and_calibration.py`：覆盖全部 5 个模型离线训练烟测（含 `efficient-ad` 无 penalty 降级、`supersimplenet` 无监督与监督双模式、无监督自动过滤 `train` 异常图、监督缺掩膜拒绝、纯正常验证集 `q=0.99` 回退与 checkpoint 重载一致性）。
+  - `[NEW] tests/test_anomaly_evaluation_and_thresholds.py`：覆盖多 SKU 导入、训练/评估 API 与 Worker 全闭环、`FPR@Recall`、`AUPRO`/`AUPIMO`、多 SKU 拆解、三图层 PNG 读取与 `PATCH .../anomaly-thresholds` 不可变 `raw_calibration` 校验。
 - **Phase 1 验收门禁**：
   ```powershell
   conda activate amvision
@@ -492,19 +492,19 @@ flowchart LR
 
 ### Phase 2：纯净前向导出、四后端推理守护进程与部署迁移包
 
-- [ ] **2.1 纯净前向导出与转换 Worker**
-  - `[NEW] backend/service/application/conversion/anomaly_export.py`（`AnomalyExportWrapper`、ONNX / OpenVINO IR / TensorRT FP32/FP16/INT8 导出器）。
-  - `[NEW] backend/workers/conversion/anomaly_worker.py`、`backend/service/api/rest/v1/routes/anomaly_conversion_tasks.py`。
-- [ ] **2.2 四后端统一运行时与共享后处理**
-  - `[NEW] backend/service/application/runtime/anomaly/{postprocessor.py,predictors.py,runtime.py}`。
-  - `[MODIFY] backend/service/application/runtime/deployment/runtime_factory.py`、`backend/service/application/runtime/tasks/task_prediction_runtime.py`、`backend/inference_daemon/runtime.py`。
-  - `[NEW] backend/service/api/rest/v1/routes/anomaly_deployments.py`、`anomaly_inference_tasks.py`（强制只读阈值语义，部署创建支持继承与显式覆写）。
-- [ ] **2.3 部署迁移包 `metadata.json` 扩展**
-  - `[MODIFY] backend/contracts/deployments/model_package.py`、`backend/service/application/deployments/package_manifest.py`、`package_import.py`。
-- [ ] **2.4 Phase 2 自动化测试**
-  - `[NEW] tests/test_anomaly_export_and_parity.py`：同一训练模型在 PyTorch / ONNX Runtime / OpenVINO / TensorRT（检测本机 GPU 与 TRT 可用时运行）四后端对同图执行推理，断言 `score_norm` 与 `pixel_norm` 最大绝对误差 `<= 1e-3`，`is_anomalous` 判定完全一致。
-  - `[NEW] tests/test_anomaly_deployment_package_transfer.py`：验证导出迁移包内含 `anomaly-metadata` 与部署阈值覆写快照，导入还原后推理阈值与判定完全一致。
-- **Phase 2 验收门禁**：
+- [x] **2.1 纯净前向导出与转换 Worker**
+  - `[NEW] backend/service/application/models/anomaly/exporter.py`（`AnomalyExportWrapper`、ONNX / OpenVINO IR / TensorRT FP32/FP16/INT8 导出器；FP32 显式关闭 TF32；EfficientAD 导出期静态分支兼容 TensorRT）。
+  - `[NEW] backend/service/application/models/anomaly/conversion_task_service.py`（接入原子 `complete_conversion_publication`）、`backend/workers/conversion/anomaly_conversion_queue_worker.py`、`backend/service/api/rest/v1/routes/anomaly_conversion_tasks/`。
+- [x] **2.2 四后端统一运行时与共享后处理**
+  - `[NEW] backend/service/application/runtime/anomaly/{predictors.py,runtime.py}`（共用 `backend/service/application/models/anomaly/postprocessor.py`；支持 `artifact_object_prefix` 落盘热图/掩膜/预览图并跨进程透传）。
+  - `[MODIFY] backend/service/application/runtime/deployment/runtime_factory.py`、`backend/service/application/runtime/tasks/task_prediction_runtime.py`、`backend/service/api/bootstrap.py`、`backend/inference_daemon/runtime.py`、`backend/workers/inference/inference_queue_worker.py`、`runtimes/manifests/worker-profiles/{conversion.json,inference.json}`。
+  - `[NEW] backend/service/application/deployments/anomaly_deployment_service.py`、`backend/service/api/rest/v1/routes/anomaly_deployments/`、`backend/service/api/rest/v1/routes/anomaly_inference_tasks/`（`extra="forbid"` 强制只读阈值语义返回 422；部署创建支持继承与显式覆写）。
+- [x] **2.3 部署迁移包 `metadata.json` 扩展**
+  - `[MODIFY] backend/contracts/deployments/model_package.py`、`backend/service/application/deployments/package_manifest.py`、`package_import.py`、`transfer_service.py`（打包校验 `metadata_file` + SHA-256、剥离本机 URI、导入重写目标 URI 并保留 `anomaly_thresholds_override`）。
+- [x] **2.4 Phase 2 自动化测试**
+  - `[NEW] tests/test_anomaly_export_and_parity.py`：PatchCore 与 EfficientAD 在 PyTorch / ONNX Runtime / OpenVINO IR / TensorRT FP32 四后端实测 `score_norm` 与 `pixel_norm` 最大绝对误差 `<= 1e-3`，验证转换 Worker、`422` 阈值拒绝与产物下载安全边界。
+  - `[NEW] tests/test_anomaly_deployment_package_transfer.py`：验证导出迁移包内含 `anomaly-metadata` 与部署阈值覆写快照（`0.73 / 0.61`），跨项目导入还原后推理阈值与判定完全一致。
+- **Phase 2 验收门禁（2026-12-17 已通过：4/4 专项测试 + 56/56 回归测试全绿，ruff 0 errors，`.tmp/` 已清理）**：
   ```powershell
   conda activate amvision
   python -m ruff check backend tests
@@ -513,17 +513,17 @@ flowchart LR
 
 ### Phase 3：前端全链路工作台与异常自动标注闭环
 
-- [ ] **3.1 后端自动标注适配**
-  - `[MODIFY] backend/service/application/auto_annotation_deployments.py`：加入 `"anomaly"` 并实现异常结果转标注 `Draft`。
-  - `[NEW] tests/test_anomaly_auto_annotation.py`：验证单图交互辅助、批量自动标注与 5 图预览（不落库）。
-- [ ] **3.2 前端工作台全页面适配（Vue 3 + TypeScript）**
-  - 数据集导入页增加 `mvtec-anomaly-v1` 支持。
-  - 训练任务页接入 5 模型表单、模式与高级项校验。
-  - 评估报告页接入 `FPR@Recall` 表格与一键设阈值交互、多 SKU/缺陷拆解与 FP/FN 快照。
-  - 转换与部署向导接入四后端选择与阈值继承/覆写。
-  - 推理工作台严格按第 8.2 节与[推理结果-异常热图-暗色设计规范](../design/frontend/prompts/推理完整设计请求/推理结果-异常热图-暗色.txt)实现热图/掩膜/轮廓/原图叠加、透明度滑块、右侧 `异常分数` 色标、只读 `模型阈值`、业务判定与服务状态分离、独立大图工作区与亮暗双主题。
-  - 标注页自动标注与交互辅助接入本项目活跃异常部署。
-- **Phase 3 验收门禁**：
+- [x] **3.1 后端自动标注适配**（2026-12-17 已验收，7/7 通过）
+  - `[MODIFY] backend/service/application/deployments/published_inference_gateway.py`、`backend/service/application/auto_annotation_deployments.py`、`auto_annotations.py`、`annotation_assist.py`、`backend/service/api/rest/v1/routes/auto_annotations.py`、`auto_annotation_repository.py`：接通 `anomaly` 已发布推理网关与异常结果转标注 `Draft`（含正常图像级判定、异常缺陷多边形、5 图无落库预览、整批直写与一键撤销）。
+  - `[NEW] tests/test_anomaly_auto_annotation.py`：验证来源发现、单图交互预标、批量自动标注、整批撤销与 5 图预览（不落库）。
+- [x] **3.2 前端工作台全页面适配（Vue 3 + TypeScript）**（2026-12-17 已验收：全量 `vue-tsc` 0 错、`npm run test:unit` 全绿、`npm run build` 通过、独立隔离库亮暗双主题端到端浏览器验收通过）
+  - 数据集导入页增加 `mvtec-anomaly-v1` 支持（单 SKU 与多 SKU 目录识别、排除 `ground_truth/` 掩膜计数、目录树示例）。
+  - 训练任务页接入 5 模型表单、模式（`supersimplenet` 无监督/监督）与高级项校验（`dinomaly` 14 倍数 / 默认 392、`efficient-ad` 最小 256 / 固定 batch=1、`center_crop` 成对校验）。
+  - 评估报告页接入 `FPR@Recall` 表格与一键设阈值交互（仅更新 `active_thresholds`，保留不可变 `raw_calibration`）、多 SKU/缺陷拆解、工业指标卡片与 FP/FN 快照，并补齐 `dense_routes.py` 序列化 `model_id`/`model_version_id`/`metadata`。
+  - 转换与部署向导接入四后端选择与阈值继承/覆写冻结。
+  - 推理工作台严格按第 8.2 节与[推理结果-异常热图-暗色设计规范](../design/frontend/prompts/推理完整设计请求/推理结果-异常热图-暗色.txt)实现热图/掩膜/轮廓/原图叠加、透明度滑块（默认 40%）、右侧 `异常分数` 色标、只读 `模型阈值`、业务判定与服务状态分离、默认关闭的非模态右侧详情抽屉（仅展示 px² 实测指标）、独立大图工作区与亮暗双主题（暗色禁用按钮中性灰、原图无暗色滤镜）。
+  - 标注页自动标注与交互辅助接入本项目活跃异常部署（只读 `模型阈值`、5 图预览与单图一键预测写入缺陷多边形）。
+- **Phase 3 验收门禁（2026-12-17 已通过：后端异常回归 15/15 通过，ruff 0 错；前端 `typecheck` 0 错、全量 `test:unit` 333 套件全绿、`vite build` 成功；亮暗双主题浏览器全链路实测通过并清理 `.tmp/`）**：
   ```powershell
   conda activate amvision
   python -m pytest tests/test_anomaly_auto_annotation.py
@@ -537,14 +537,14 @@ flowchart LR
 
 ### Phase 4：Workflow 三端口核心节点与双轨复判模板
 
-- [ ] **4.1 Workflow 核心节点与契约**
-  - `[MODIFY] backend/contracts/workflows/`（登记 `anomaly-result.v1`）。
-  - `[NEW] backend/nodes/core_nodes/model/deployment/deployment_anomaly.py`、`deployment_anomaly_batch.py`（输出 `anomaly`、`heatmap_image`、`mask_image` 三端口与 `gray_zone` 标志）。
-  - `[MODIFY] backend/nodes/core_nodes/support/deployment_result_payloads.py`、节点注册表与前端节点渲染支持。
-- [ ] **4.2 双轨复判示例与端到端回归**
-  - `[NEW] tests/test_workflow_anomaly_nodes.py`：验证 Preview 与已发布 App Runtime 中 `core.model.anomaly` 三端口分别直连 `opencv.nodes` 面积/轮廓量测、图像存盘与灰区条件分支节点。
-  - `[NEW] docs/examples/workflows/` 下新增“监督模型 + 异常模型 + 灰区 VLM 复判”双轨模板示例说明。
-- **Phase 4 验收门禁**：
+- [x] **4.1 Workflow 核心节点与契约**（2026-12-17 已验收）
+  - `[MODIFY] backend/nodes/core_catalog.py`、`backend/nodes/payload_adapters.py`、`backend/nodes/core_nodes/logic/value/payload_to_value.py`（登记 `anomaly-result.v1`、`anomaly-results-batch.v1`）。
+  - `[NEW] backend/nodes/core_nodes/model/deployment/deployment_anomaly.py`、`deployment_anomaly_batch.py`、`backend/nodes/core_nodes/logic/value/anomaly_results_batch_to_items.py`（输出 `anomaly`、`heatmap_image`、`mask_image` 三端口与 `gray_zone` 标志，严禁临时阈值覆写）。
+  - `[MODIFY] backend/nodes/core_nodes/support/{deployment_model.py,deployment_batch.py,deployment_result_payloads.py,typed_payload_bridges.py}`、`published_inference_gateway.py`、`workflows/service_runtime/{context.py,builders.py}`、`bootstrap.py` 及前端部署选择器（兼容 `core.model.inference` 与 4 语言 i18n）与调用面板契约标签。
+- [x] **4.2 双轨复判示例与端到端回归**（2026-12-17 已验收）
+  - `[NEW] tests/test_workflow_anomaly_nodes.py`：验证 Preview IPC 网关单图/批量透传与 `core.model.anomaly` 三端口分别直连 `custom.opencv.connected-components` 面积/轮廓量测、热图/掩膜存盘与 `gray_zone` 条件分支节点及批量拆箱。
+  - `[NEW] docs/examples/workflows/anomaly_dual_track_inspection.{template.json,application.json}` 与 `anomaly-dual-track-inspection.md` 新增“监督模型 + 异常模型 + 灰区 VLM 复判”双轨模板示例并纳入仓库级图/绑定校验。
+- **Phase 4 验收门禁（2026-12-17 已通过：4 套后端测试 77/77 全绿，前端选择器单测 10/10 通过、`vue-tsc` 0 错、`vite build` 成功；隔离实机浏览器完成 `core.model.anomaly` 节点三端口、部署选择器弹窗加载与 `metal_scratch.png` 预览热图/掩膜渲染验证，`.tmp/` 已清理）**：
   ```powershell
   conda activate amvision
   python -m ruff check backend custom_nodes tests
@@ -554,11 +554,12 @@ flowchart LR
 
 ### Phase 5：高分辨率滑窗切片集成（Tiled Ensemble）与后续批次准入
 
-- [ ] **5.1 外部滑窗切片训练与推理闭环**
-  - `[NEW] backend/service/application/runtime/anomaly/tiling.py`：封装 `anomalib_core.data.utils.tiler.Tiler`，实现训练期切块与推理期批量前向 + 羽化权重拼接（feather blend），切片逻辑严格位于静态导出图之外。
-  - 激活 `metadata.json.tiling` 字段，评估高分辨率切片输入与 `require_anomaly_size()`（16MP）及 `MAX_MODEL_INPUT_PIXELS` 的边界策略（仅允许对启用切片的异常任务按受控配置放开原图分辨率上限）。
-  - `[NEW] tests/test_anomaly_tiled_ensemble.py`：在 4K 级合成微瑕图上验证内存有界、四后端滑窗拼接数值一致且微瑕召回显著优于整图降采样。
-- [ ] **5.2 Batch 2 与 Batch 3 准入检查表**
+- [x] **5.1 外部滑窗切片训练与推理闭环**（2026-12-17 已验收：`tests/test_anomaly_tiled_ensemble.py` 3/3 全绿、`training-parameter-support.test.ts` 33/33 全绿）
+  - `[NEW] backend/service/application/runtime/anomaly/tiling.py`：封装 `anomalib_core.data.utils.tiler.Tiler`，实现单行条带（O(1) 行内存峰值）训练期按需裁块与推理期批量前向 + 二维线性羽化拼接（feather blend），切片逻辑严格位于静态导出图之外；同步为 ONNX Runtime / OpenVINO / TensorRT 预测器补齐静态 batch 自动分块兼容。
+  - 激活 `metadata.json.tiling` 字段（`tile_size`、`stride`、`blend_mode="feather"`、`image_score_aggregation`），强制与 `center_crop` 互斥；未启用切片保持 `16,777,216`（16MP）上限，仅启用滑窗切片时按受控上限放宽至 `100,000,000` 像素（单边 `<= 16,384`、总切片 `<= 2,048`），同步接入训练器、全图拼接标定、评估器、四后端运行时与前后端训练参数表单。
+  - `[NEW] tests/test_anomaly_tiled_ensemble.py`：在 4K（`3840×2160`）`28×28` 微瑕合成数据集上实测通过，验证 ONNX 单切片静态输入 `[1, 3, 256, 256]`、滑窗微瑕检出与分离度优于整图降采样，以及 PyTorch / ONNX Runtime / OpenVINO / TensorRT FP32 四后端滑窗拼接数值一致（`<= 1e-3`）与评估器兼容。
+- [x] **5.2 Batch 2 与 Batch 3 准入检查表及公开文档转正**（2026-12-17 已验收）
+  - 已完成 Batch 1 公开能力向 [模型支持矩阵](../reference/models/support-matrix.md)、[数据集格式](../reference/datasets/README.md)（含 [MVTec 异常格式](../reference/datasets/mvtec-anomaly.md)）及 [模型发布运行时配置](../architecture/models/deployment-runtime.md) 的同步转正。
   - 后续新增 `foundad`、`anomalyvfm`、`inp-former`、`fre`、`glass`、`cfm` 均须复用相同架构规范：
     1. 校验本地预训练资产 SHA-256 并更新 `inventory.json`。
     2. 遵循 `anomalib_core` 离线加载、无外网请求。

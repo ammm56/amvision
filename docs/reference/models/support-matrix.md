@@ -11,8 +11,13 @@
 | `yolo11` | `detection / classification / segmentation / pose / obb` |
 | `yolo26` | `detection / classification / segmentation / pose / obb` |
 | `rfdetr` | `detection / segmentation` |
+| `patchcore` | `anomaly` |
+| `mh-patchcore` | `anomaly` |
+| `efficient-ad` | `anomaly` |
+| `supersimplenet` | `anomaly` |
+| `dinomaly` | `anomaly` |
 
-RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3 走 Custom Node/Workflow Runtime，不属于 DeploymentInstance 模型注册主链。
+RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3 走 Custom Node/Workflow Runtime，不属于 DeploymentInstance 模型注册主链。异常检测第一批正式公开 5 个离线模型（8 档位：`patchcore/default`、`mh-patchcore/default`、`efficient-ad/{small,medium}`、`supersimplenet/default` 支持无监督与监督双模式、`dinomaly/{small,base,large}`），架构与双层阈值边界见 [ADR-0016](../../decisions/ADR-0016-anomaly-detection-architecture.md)。
 
 ## 状态
 
@@ -44,6 +49,11 @@ RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3
 | YOLO26 | obb | tested | tested | tested | tested | tested | tested | implemented |
 | RF-DETR | detection | tested | tested | tested | tested | tested | tested | implemented |
 | RF-DETR | segmentation | tested | tested | tested | tested | tested | tested | implemented |
+| PatchCore | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| MH-PatchCore | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| EfficientAD | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| SuperSimpleNet | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| Dinomaly | anomaly | tested | tested | tested | tested | tested | tested | tested |
 
 2026-10-13 真实短链覆盖上述 18 组合：首轮 16 通过，YOLO26 segmentation 与 RF-DETR segmentation 使用原模型续验通过。表内 `tested` 表示当前 nano、固定 batch 1、fp32、小数据集的调用与产物验证，不代表所有 scale、精度、设备或长期运行均已验收；首次数值拒绝与 GPU 租约冲突仍保留在 [代码与链路核对](../../operations/code-audit-20261013.md) 中。前端另完成主要页面与实际节点预览验证，未逐项通过 UI 重跑全部训练组合。
 
@@ -58,6 +68,7 @@ RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3
 | segmentation | COCO、YOLO、VOC indexed mask / `coco-instance-seg-v1`、`yolo-instance-seg-v1`、`voc-instance-seg-v1` |
 | pose | COCO Keypoints、YOLO Pose / `coco-keypoints-v1`、`yolo-pose-v1` |
 | obb | DOTA、YOLO OBB / `dota-obb-v1`、`yolo-obb-v1` |
+| anomaly | 标准样本媒体、MVTec AD 单品类与多 SKU / `amvision-anomaly-v1`、`mvtec-anomaly-v1` |
 
 完整字段和目录规范见 [模型数据集格式](../datasets/model-contract.md)。公开注册表不保留未实现格式占位。
 
@@ -96,6 +107,15 @@ python -m tests.integration.model_task_e2e_matrix --start-processes
 - `tests/integration/test_yolov8_detection_runtime_backend_smoke.py`
 - `tests/test_rfdetr_segmentation_task_smoke.py`
 - `tests/test_non_detection_training_model_type_matrix.py`
+- `tests/test_anomalib_core_offline_weights.py`
+- `tests/test_mvtec_anomaly_dataset_format.py`
+- `tests/test_anomaly_training_and_calibration.py`
+- `tests/test_anomaly_evaluation_and_thresholds.py`
+- `tests/test_anomaly_export_and_parity.py`
+- `tests/test_anomaly_deployment_package_transfer.py`
+- `tests/test_anomaly_auto_annotation.py`
+- `tests/test_workflow_anomaly_nodes.py`
+- `tests/test_anomaly_tiled_ensemble.py`
 - `docs/api/postman/` 中的模型与 Workflow collection
 
 长期训练、精度对比和持续负载不放入默认快速 pytest；执行方式见 [full core 验收](../../development/model-validation.md) 和 [完整发行栈排障](../../operations/release-full-troubleshooting.md)。

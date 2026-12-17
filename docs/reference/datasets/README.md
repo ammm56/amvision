@@ -25,4 +25,8 @@
 - [YOLO Pose](yolo-pose.md)
 - [DOTA OBB](dota-obb.md)
 
+## 异常检测
+
+- [异常检测格式（`amvision-anomaly-v1` / `mvtec-anomaly-v1`）](mvtec-anomaly.md)
+
 格式是否可用以服务端格式注册表为准。未登记格式不会因为本文出现而自动成为公开能力。
