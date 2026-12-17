@@ -10,6 +10,9 @@ from backend.bootstrap.core import RuntimeLifecycle
 from backend.inference_daemon.local_buffer_dependency import (
     LocalBufferDependencyProbe,
 )
+from backend.service.application.deployments.anomaly_deployment_service import (
+    SqlAlchemyAnomalyDeploymentService,
+)
 from backend.service.application.deployments.classification_deployment_service import (
     SqlAlchemyClassificationDeploymentService,
 )
@@ -202,6 +205,7 @@ def build_inference_daemon_runtime(
         "segmentation": SqlAlchemySegmentationDeploymentService,
         "pose": SqlAlchemyPoseDeploymentService,
         "obb": SqlAlchemyObbDeploymentService,
+        "anomaly": SqlAlchemyAnomalyDeploymentService,
     }
     task_runtimes: list[InferenceDaemonTaskRuntime] = []
     for task_type, service_class in service_classes.items():

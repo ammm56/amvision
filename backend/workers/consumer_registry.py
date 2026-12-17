@@ -20,6 +20,10 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 from backend.workers.settings import (
+    BACKEND_WORKER_CONSUMER_ANOMALY_CONVERSION,
+    BACKEND_WORKER_CONSUMER_ANOMALY_EVALUATION,
+    BACKEND_WORKER_CONSUMER_ANOMALY_INFERENCE,
+    BACKEND_WORKER_CONSUMER_ANOMALY_TRAINING,
     BACKEND_WORKER_CONSUMER_CLASSIFICATION_EVALUATION,
     BACKEND_WORKER_CONSUMER_CLASSIFICATION_INFERENCE,
     BACKEND_WORKER_CONSUMER_CLASSIFICATION_TRAINING,
@@ -291,6 +295,11 @@ _CONSUMER_FACTORIES: dict[str, _ConsumerFactory] = {
         "RfdetrConversionQueueWorker",
         "rfdetr-conversion",
     ),
+    BACKEND_WORKER_CONSUMER_ANOMALY_CONVERSION: _std_factory(
+        "backend.workers.conversion.anomaly_conversion_queue_worker",
+        "AnomalyConversionQueueWorker",
+        "anomaly-conversion",
+    ),
     # 非 Detection 训练
     BACKEND_WORKER_CONSUMER_CLASSIFICATION_TRAINING: _std_factory(
         "backend.workers.training.yolo_training_queue_worker",
@@ -311,6 +320,11 @@ _CONSUMER_FACTORIES: dict[str, _ConsumerFactory] = {
         "backend.workers.training.yolo_training_queue_worker",
         "ObbTrainingQueueWorker",
         "obb-training",
+    ),
+    BACKEND_WORKER_CONSUMER_ANOMALY_TRAINING: _std_factory(
+        "backend.workers.training.anomaly_training_queue_worker",
+        "AnomalyTrainingQueueWorker",
+        "anomaly-training",
     ),
     # 非 Detection 评估
     BACKEND_WORKER_CONSUMER_CLASSIFICATION_EVALUATION: _std_factory(
@@ -343,6 +357,11 @@ _CONSUMER_FACTORIES: dict[str, _ConsumerFactory] = {
         "DenseEvaluationQueueWorker",
         "dense-model-evaluation",
     ),
+    BACKEND_WORKER_CONSUMER_ANOMALY_EVALUATION: _std_factory(
+        "backend.workers.evaluation.anomaly_evaluation_queue_worker",
+        "AnomalyEvaluationQueueWorker",
+        "anomaly-evaluation",
+    ),
 }
 
 # 动态推理 worker（多个 consumer_kind 共享同一 worker 类，但 worker_id 不同）
@@ -352,6 +371,7 @@ _DYNAMIC_INFERENCE_KINDS: frozenset[str] = frozenset(
         BACKEND_WORKER_CONSUMER_SEGMENTATION_INFERENCE,
         BACKEND_WORKER_CONSUMER_POSE_INFERENCE,
         BACKEND_WORKER_CONSUMER_OBB_INFERENCE,
+        BACKEND_WORKER_CONSUMER_ANOMALY_INFERENCE,
     }
 )
 _CONVERSION_CONSUMER_KINDS = frozenset(

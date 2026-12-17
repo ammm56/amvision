@@ -517,6 +517,10 @@ class ModelDeploymentTransferService:
         self.update(op_id, "analyzing")
         self._remove(f"{root}/unpacked")
         package = read_package(self.storage.resolve(f"{root}/package.zip"), self.storage.resolve(f"{root}/unpacked"), self.limits, self._progress(op_id))
+        if package.inference.metadata_file:
+            from backend.service.application.models.anomaly.artifact_metadata import read_anomaly_artifact_metadata
+            meta_entry = next(item for item in package.files if item.key == package.inference.metadata_file)
+            read_anomaly_artifact_metadata(self.storage.resolve(f"{root}/unpacked/{meta_entry.owner}/{meta_entry.path}"))
         options = ImportOptions.model_validate(op.get("options", {}))
         with self.unit() as unit:
             plan = plan_import(unit, package, op["project_id"], options, op.get("plan", {}).get("mapping"))

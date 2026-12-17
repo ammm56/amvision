@@ -12,6 +12,11 @@ from backend.service.application.errors import (
 from backend.service.application.task_type_support import (
     require_supported_platform_task_type,
 )
+from backend.service.application.runtime.anomaly.runtime import (
+    AnomalyPredictionExecutionResult,
+    AnomalyPredictionRequest,
+    AnomalyRuntimeSessionInfo,
+)
 from backend.service.application.runtime.contracts.classification.prediction import (
     ClassificationPredictionExecutionResult,
     ClassificationPredictionRequest,
@@ -80,6 +85,7 @@ PredictionRequest: TypeAlias = (
     | SegmentationPredictionRequest
     | PosePredictionRequest
     | ObbPredictionRequest
+    | AnomalyPredictionRequest
 )
 
 PredictionExecutionResult: TypeAlias = (
@@ -88,6 +94,7 @@ PredictionExecutionResult: TypeAlias = (
     | SegmentationPredictionExecutionResult
     | PosePredictionExecutionResult
     | ObbPredictionExecutionResult
+    | AnomalyPredictionExecutionResult
 )
 
 
@@ -150,6 +157,16 @@ def load_runtime_session(
         )
 
         return DefaultObbModelRuntime().load_session(
+            dataset_storage=dataset_storage,
+            runtime_target=runtime_target,
+            runtime_configuration=runtime_configuration,
+        )
+    if task_type == "anomaly":
+        from backend.service.application.runtime.anomaly.runtime import (
+            DefaultAnomalyModelRuntime,
+        )
+
+        return DefaultAnomalyModelRuntime().load_session(
             dataset_storage=dataset_storage,
             runtime_target=runtime_target,
             runtime_configuration=runtime_configuration,
@@ -221,6 +238,14 @@ def build_prediction_request_from_payload(
             input_image_payload=_read_optional_dict(payload, "input_image_payload"),
             extra_options=_read_dict(payload, "extra_options"),
         )
+    if normalized_task_type == "anomaly":
+        return AnomalyPredictionRequest(
+            save_result_image=bool(payload.get("save_result_image") is True),
+            gray_zone_margin=float(_read_optional_float(payload, "gray_zone_margin") or 0.0),
+            input_uri=_read_optional_str(payload, "input_uri"),
+            input_image_payload=_read_optional_dict(payload, "input_image_payload"),
+            extra_options=_read_dict(payload, "extra_options"),
+        )
     raise InvalidRequestError(
         "prediction request 缺少支持的 task_type",
         details={"task_type": task_type},
@@ -284,6 +309,11 @@ def serialize_prediction_request(
         return {
             **common_payload,
             "score_threshold": float(getattr(request, "score_threshold")),
+        }
+    if normalized_task_type == "anomaly":
+        return {
+            **common_payload,
+            "gray_zone_margin": float(getattr(request, "gray_zone_margin", 0.0)),
         }
     raise InvalidRequestError(
         "prediction request 缺少支持的 task_type",
@@ -356,6 +386,13 @@ def build_dummy_prediction_request(
             input_image_bytes=input_image_bytes,
             score_threshold=0.3,
             save_result_image=False,
+            extra_options=extra_options,
+        )
+    if normalized_task_type == "anomaly":
+        return AnomalyPredictionRequest(
+            input_image_bytes=input_image_bytes,
+            save_result_image=False,
+            gray_zone_margin=0.0,
             extra_options=extra_options,
         )
     raise InvalidRequestError(
@@ -436,6 +473,26 @@ def serialize_prediction_execution_result(
             ],
             "runtime_session_info": serialize_obb_runtime_session_info(
                 execution_result.runtime_session_info
+            ),
+        }
+    if normalized_task_type == "anomaly":
+        return {
+            **common_payload,
+            "verdict": execution_result.verdict,
+            "is_anomalous": bool(execution_result.is_anomalous),
+            "anomaly_score": float(execution_result.anomaly_score),
+            "raw_score": float(execution_result.raw_score),
+            "decision_threshold": float(execution_result.decision_threshold),
+            "pixel_threshold": float(execution_result.pixel_threshold),
+            "gray_zone": bool(execution_result.gray_zone),
+            "defect_regions": [dict(item) for item in execution_result.defect_regions],
+            "heatmap_object_key": execution_result.heatmap_object_key,
+            "mask_object_key": execution_result.mask_object_key,
+            "preview_object_key": execution_result.preview_object_key,
+            "runtime_session_info": (
+                execution_result.runtime_session_info.to_payload()
+                if execution_result.runtime_session_info is not None
+                else None
             ),
         }
     raise InvalidRequestError(
@@ -540,6 +597,33 @@ def deserialize_prediction_execution_result(
             image_height=image_height,
             preview_image_bytes=preview_image_bytes,
             runtime_session_info=deserialize_obb_runtime_session_info(
+                payload.get("runtime_session_info")
+            ),
+        )
+    if normalized_task_type == "anomaly":
+        raw_regions = payload.get("defect_regions")
+        regions = (
+            tuple(dict(item) for item in raw_regions if isinstance(item, dict))
+            if isinstance(raw_regions, list)
+            else ()
+        )
+        return AnomalyPredictionExecutionResult(
+            verdict=str(payload.get("verdict", "normal")),
+            is_anomalous=bool(payload.get("is_anomalous", False)),
+            anomaly_score=float(payload.get("anomaly_score", 0.0)),
+            raw_score=float(payload.get("raw_score", 0.0)),
+            decision_threshold=float(payload.get("decision_threshold", 0.5)),
+            pixel_threshold=float(payload.get("pixel_threshold", 0.5)),
+            gray_zone=bool(payload.get("gray_zone", False)),
+            defect_regions=regions,
+            latency_ms=latency_ms,
+            image_width=image_width,
+            image_height=image_height,
+            preview_image_bytes=preview_image_bytes,
+            heatmap_object_key=_read_optional_str(payload, "heatmap_object_key"),
+            mask_object_key=_read_optional_str(payload, "mask_object_key"),
+            preview_object_key=_read_optional_str(payload, "preview_object_key"),
+            runtime_session_info=AnomalyRuntimeSessionInfo.from_payload(
                 payload.get("runtime_session_info")
             ),
         )

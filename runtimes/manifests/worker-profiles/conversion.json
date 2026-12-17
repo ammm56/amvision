@@ -8,7 +8,8 @@
     "yolov8-conversion",
     "yolo11-conversion",
     "yolo26-conversion",
-    "rfdetr-conversion"
+    "rfdetr-conversion",
+    "anomaly-conversion"
   ],
   "max_concurrent_tasks": 1,
   "poll_interval_seconds": 1.0

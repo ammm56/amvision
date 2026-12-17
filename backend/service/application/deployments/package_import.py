@@ -130,8 +130,21 @@ def register_import(unit, package: ModelDeploymentPackage, project_id: str, plan
                     if existing is None:
                         raise InvalidRequestError("复用模型的文件登记不完整")
                     file_ids[item.key] = existing.file_id
+    inf = package.inference
+    files = {f.key: f for f in package.files}
+    def uri(key):
+        """把包内文件引用映射为目标存储 URI。"""
+        return f"{prefixes[files[key].owner]}/files/{files[key].path}" if key else None
+    imported_model_config = dict(inf.model_options)
+    if inf.metadata_file:
+        imported_model_config["anomaly_metadata_file_id"] = file_ids[inf.metadata_file]
+        imported_model_config["anomaly_metadata_storage_uri"] = uri(inf.metadata_file)
     if "version" not in reused:
-        unit.models.save_model_version(ModelVersion(model_version_id=ids["version"], model_id=ids["model"], source_kind="deployment-import", file_ids=tuple(file_ids[f.key] for f in package.files if f.owner == "version"), metadata={**package.model_version.metadata, "import_provenance": package.model_version.provenance}))
+        version_metadata = {**package.model_version.metadata, "import_provenance": package.model_version.provenance}
+        if inf.metadata_file:
+            version_metadata["anomaly_metadata_file_id"] = file_ids[inf.metadata_file]
+            version_metadata["anomaly_metadata_storage_uri"] = uri(inf.metadata_file)
+        unit.models.save_model_version(ModelVersion(model_version_id=ids["version"], model_id=ids["model"], source_kind="deployment-import", file_ids=tuple(file_ids[f.key] for f in package.files if f.owner == "version"), metadata=version_metadata))
         unit.flush()
     if package.model_build and "build" not in reused:
         build = package.model_build
@@ -146,13 +159,8 @@ def register_import(unit, package: ModelDeploymentPackage, project_id: str, plan
                 if item.owner == owner:
                     unit.model_files.save_model_file(ModelFile(file_id=file_ids[item.key], project_id=project_id, model_id=ids["model"], model_version_id=ids[owner] if owner == "version" else None, model_build_id=ids[owner] if owner == "build" else None, file_type=item.file_type, logical_name=item.logical_name, storage_uri=f"{prefixes[owner]}/files/{item.path}"))
     unit.flush()
-    files = {f.key: f for f in package.files}
-    def uri(key):
-        """把包内文件引用映射为目标存储 URI。"""
-        return f"{prefixes[files[key].owner]}/files/{files[key].path}" if key else None
-    inf = package.inference
     runtime_file = files[inf.runtime_file]
-    snapshot = {"project_id": project_id, "model_id": ids["model"], "model_type": package.model.model_type, "model_version_id": ids["version"], "model_build_id": ids.get("build"), "model_name": package.model.model_name, "model_scale": package.model.model_scale, "task_type": package.model.task_type, "source_kind": "deployment-import", "runtime_profile_id": package.deployment.runtime_profile_id, "runtime_backend": package.deployment.runtime_backend, "device_name": plan["device_name"], "runtime_precision": inf.runtime_precision, "input_size": inf.input_size, "model_input_spec": inf.model_input_spec, "labels": inf.labels, "runtime_artifact_file_id": file_ids[inf.runtime_file], "runtime_artifact_storage_uri": uri(inf.runtime_file), "runtime_artifact_file_type": runtime_file.file_type, "checkpoint_file_id": file_ids.get(inf.checkpoint_file), "checkpoint_storage_uri": uri(inf.checkpoint_file), "labels_storage_uri": uri(inf.labels_file), "model_config": inf.model_options, "model_build_metadata": inf.model_build_metadata}
+    snapshot = {"project_id": project_id, "model_id": ids["model"], "model_type": package.model.model_type, "model_version_id": ids["version"], "model_build_id": ids.get("build"), "model_name": package.model.model_name, "model_scale": package.model.model_scale, "task_type": package.model.task_type, "source_kind": "deployment-import", "runtime_profile_id": package.deployment.runtime_profile_id, "runtime_backend": package.deployment.runtime_backend, "device_name": plan["device_name"], "runtime_precision": inf.runtime_precision, "input_size": inf.input_size, "model_input_spec": inf.model_input_spec, "labels": inf.labels, "runtime_artifact_file_id": file_ids[inf.runtime_file], "runtime_artifact_storage_uri": uri(inf.runtime_file), "runtime_artifact_file_type": runtime_file.file_type, "checkpoint_file_id": file_ids.get(inf.checkpoint_file), "checkpoint_storage_uri": uri(inf.checkpoint_file), "labels_storage_uri": uri(inf.labels_file), "model_config": imported_model_config, "model_build_metadata": inf.model_build_metadata}
     fingerprint = content_hash({"version": owner_fingerprint(package, "version"), "build": owner_fingerprint(package, "build") if package.model_build else None, "inference": inf.model_dump(), "device": plan["device_name"], "configuration": plan["runtime_configuration"]})
     now = transfer_now()
     unit.deployments.save_deployment_instance(DeploymentInstance(deployment_instance_id=ids["deployment"], project_id=project_id, model_id=ids["model"], model_version_id=ids["version"], model_build_id=ids.get("build"), runtime_profile_id=package.deployment.runtime_profile_id, runtime_backend=package.deployment.runtime_backend, device_name=plan["device_name"], runtime_configuration=deserialize_deployment_runtime_configuration(plan["runtime_configuration"]), display_name=plan["display_name"], created_at=now, updated_at=now, created_by=actor, metadata={"runtime_target_snapshot": snapshot, "deployment_import_fingerprint": fingerprint, "creation_source": "deployment-import"}))

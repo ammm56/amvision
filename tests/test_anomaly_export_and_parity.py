@@ -1,0 +1,537 @@
+"""Phase 2 异常检测纯前向导出、四后端数值一致性、转换 Worker 与只读阈值推理契约测试。"""
+
+from __future__ import annotations
+
+from importlib.util import find_spec
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+from backend.service.application.datasets.imports.service import (
+    DatasetImportRequest,
+    SqlAlchemyDatasetImportService,
+)
+from backend.service.application.models.anomaly.artifact_metadata import (
+    read_anomaly_artifact_metadata,
+)
+from backend.service.application.models.anomaly.dataset_loader import (
+    AnomalyDatasetBundle,
+    AnomalySampleItem,
+)
+from backend.service.application.models.anomaly.exporter import (
+    export_anomaly_to_onnx,
+    export_anomaly_to_openvino_ir,
+    export_anomaly_to_tensorrt_engine,
+)
+from backend.service.application.models.anomaly.postprocessor import (
+    AnomalyPostProcessor,
+    preprocess_image_rgb,
+)
+from backend.service.application.models.anomaly.trainer import (
+    AnomalyTrainingConfig,
+    run_anomaly_training,
+)
+from backend.service.application.runtime.anomaly.predictors import (
+    create_anomaly_predictor,
+)
+from backend.service.application.runtime.anomaly.runtime import (
+    AnomalyPredictionRequest,
+    DefaultAnomalyModelRuntime,
+)
+from backend.service.application.runtime.targets.runtime_target import (
+    RuntimeTargetSnapshot,
+)
+from backend.service.domain.models.model_input_spec import (
+    SpatialSize,
+    build_anomaly_model_input_spec,
+)
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    DatasetStorageSettings,
+    LocalDatasetStorage,
+)
+from backend.workers.conversion.anomaly_conversion_queue_worker import (
+    AnomalyConversionQueueWorker,
+)
+from backend.workers.task_execution_claim import TaskAttemptClaimingQueueBackend
+from backend.workers.training.anomaly_training_queue_worker import (
+    AnomalyTrainingQueueWorker,
+)
+from tests.api_test_support import (
+    build_test_headers,
+    create_api_test_context,
+    dispatch_queue_outbox,
+)
+
+PRETRAINED_ROOT = Path("data/files/models/pretrained/anomaly").resolve()
+
+
+def _make_rgb_array(seed: int, *, with_defect: bool = False, size: int = 128) -> np.ndarray:
+    """生成带轻微纹理噪声与高对比缺陷块的合成工业图。"""
+
+    rng = np.random.default_rng(seed)
+    base = np.full((size, size, 3), 118, dtype=np.int16)
+    noise = rng.integers(-6, 7, size=(size, size, 3), dtype=np.int16)
+    arr = np.clip(base + noise, 0, 255).astype(np.uint8)
+    if with_defect:
+        y0, y1 = size // 3, size // 3 + max(16, size // 5)
+        x0, x1 = size // 3, size // 3 + max(16, size // 5)
+        arr[y0:y1, x0:x1] = np.array([250, 20, 20], dtype=np.uint8)
+    return arr
+
+
+def _write_png(path: Path, arr: np.ndarray) -> Path:
+    """将 RGB 或灰度数组保存为 PNG。"""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = "RGB" if arr.ndim == 3 else "L"
+    Image.fromarray(arr, mode=mode).save(path, format="PNG")
+    return path
+
+
+def _png_bytes(arr: np.ndarray) -> bytes:
+    """编码数组为 PNG 字节流。"""
+
+    buf = BytesIO()
+    mode = "RGB" if arr.ndim == 3 else "L"
+    Image.fromarray(arr, mode=mode).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _build_bundle(root: Path, *, size: int = 128) -> tuple[AnomalyDatasetBundle, Path, Path]:
+    """构造含正常训练集、验证集（正常+缺陷）及两张独立测试图的数据包。"""
+
+    train_items: list[AnomalySampleItem] = []
+    for idx in range(4):
+        p = _write_png(root / f"train/ok_{idx}.png", _make_rgb_array(idx, size=size))
+        train_items.append(
+            AnomalySampleItem(sample_id=f"tr-{idx}", split="train", image_path=p, label="normal")
+        )
+
+    val_items: list[AnomalySampleItem] = []
+    for idx in range(2):
+        p = _write_png(root / f"val/ok_{idx}.png", _make_rgb_array(100 + idx, size=size))
+        val_items.append(
+            AnomalySampleItem(sample_id=f"vok-{idx}", split="val", image_path=p, label="normal")
+        )
+    for idx in range(2):
+        p = _write_png(root / f"val/ng_{idx}.png", _make_rgb_array(200 + idx, with_defect=True, size=size))
+        mask_arr = np.zeros((size, size), dtype=np.uint8)
+        y0, y1 = size // 3, size // 3 + max(16, size // 5)
+        x0, x1 = size // 3, size // 3 + max(16, size // 5)
+        mask_arr[y0:y1, x0:x1] = 255
+        mp = _write_png(root / f"val/ng_{idx}_mask.png", mask_arr)
+        val_items.append(
+            AnomalySampleItem(
+                sample_id=f"vng-{idx}",
+                split="val",
+                image_path=p,
+                label="anomaly",
+                defect="scratch",
+                mask_path=mp,
+            )
+        )
+
+    probe_ok = _write_png(root / "probe/ok.png", _make_rgb_array(901, with_defect=False, size=size))
+    probe_ng = _write_png(root / "probe/ng.png", _make_rgb_array(902, with_defect=True, size=size))
+    return (
+        AnomalyDatasetBundle(train=tuple(train_items), val=tuple(val_items), test=()),
+        probe_ok,
+        probe_ng,
+    )
+
+
+def _tensorrt_cuda_ready() -> bool:
+    """检查当前环境是否具备 CUDA 与可用 TensorRT Python 运行时。"""
+
+    if not torch.cuda.is_available() or find_spec("tensorrt") is None:
+        return False
+    try:
+        from backend.service.application.runtime.support.tensorrt_runtime import (
+            prepare_tensorrt_python_runtime,
+        )
+
+        prepare_tensorrt_python_runtime()
+        import tensorrt  # noqa: F401
+
+        return True
+    except (ImportError, OSError, RuntimeError):
+        return False
+
+
+@pytest.mark.parametrize(
+    ("model_type", "model_scale", "spatial_size", "extra_params"),
+    [
+        ("patchcore", "default", 128, {"coreset_sampling_ratio": 0.5, "num_neighbors": 3}),
+        ("efficient-ad", "small", 256, {"use_penalty_dataset": False}),
+    ],
+)
+def test_anomaly_four_backend_export_and_numerical_parity(
+    tmp_path: Path,
+    model_type: str,
+    model_scale: str,
+    spatial_size: int,
+    extra_params: dict[str, object],
+) -> None:
+    """验证 PatchCore 与 EfficientAD 导出 ONNX / OpenVINO / TensorRT 后与 PyTorch 数值一致性 ≤ 1e-3。"""
+
+    bundle, probe_ok, probe_ng = _build_bundle(tmp_path / "data", size=spatial_size)
+    input_spec = build_anomaly_model_input_spec(
+        model_type=model_type,
+        spatial_size=SpatialSize(width=spatial_size, height=spatial_size),
+    )
+    train_dir = tmp_path / "train_out"
+    train_cfg = AnomalyTrainingConfig(
+        model_type=model_type,
+        model_scale=model_scale,
+        input_width=spatial_size,
+        input_height=spatial_size,
+        device="cpu",
+        max_epochs=1,
+        batch_size=2,
+        learning_rate=1e-4,
+        seed=42,
+        **extra_params,
+    )
+    train_res = run_anomaly_training(
+        dataset_bundle=bundle,
+        config=train_cfg,
+        output_dir=train_dir,
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    ckpt_path = train_res.checkpoint_path
+    meta_path = train_res.metadata_path
+    metadata = read_anomaly_artifact_metadata(meta_path)
+    postprocessor = AnomalyPostProcessor(metadata)
+
+    # 1. 导出 ONNX（优化后产物）
+    onnx_path = tmp_path / "export_onnx" / "model.optimized.onnx"
+    onnx_res = export_anomaly_to_onnx(
+        checkpoint_path=ckpt_path,
+        metadata_path=meta_path,
+        output_onnx_path=onnx_path,
+        optimize=True,
+    )
+    assert Path(onnx_res["output_path"]).is_file()
+    assert onnx_res["build_format"] == "onnx-optimized"
+
+    # 2. 导出 OpenVINO IR (fp32)
+    ov_xml = tmp_path / "export_ov" / "model.xml"
+    ov_res = export_anomaly_to_openvino_ir(
+        checkpoint_path=ckpt_path,
+        metadata_path=meta_path,
+        output_xml_path=ov_xml,
+        precision="fp32",
+    )
+    assert ov_xml.is_file()
+    assert ov_xml.with_suffix(".bin").is_file()
+    assert ov_res["build_format"] == "openvino-ir"
+
+    backend_specs: list[tuple[str, Path, str, str, float]] = [
+        ("pytorch", ckpt_path, "cpu", "fp32", 0.0),
+        ("onnxruntime", onnx_path, "cpu", "fp32", 1e-3),
+        ("openvino", ov_xml, "cpu", "fp32", 1e-3),
+    ]
+
+    # 3. 当本机具备 CUDA + TensorRT 时，额外实测 TensorRT FP32 引擎一致性
+    if _tensorrt_cuda_ready():
+        trt_engine = tmp_path / "export_trt" / "model.engine"
+        trt_res = export_anomaly_to_tensorrt_engine(
+            checkpoint_path=ckpt_path,
+            metadata_path=meta_path,
+            output_engine_path=trt_engine,
+            precision="fp32",
+        )
+        assert trt_engine.is_file()
+        assert trt_res["build_format"] == "tensorrt-engine"
+        backend_specs.append(("tensorrt", trt_engine, "cuda:0", "fp32", 1e-3))
+
+    # 4. 使用共享 AnomalyPostProcessor 在正常图与缺陷图上校验四后端归一化输出一致性
+    probe_images = {
+        "normal": np.asarray(Image.open(probe_ok).convert("RGB"), dtype=np.uint8),
+        "defect": np.asarray(Image.open(probe_ng).convert("RGB"), dtype=np.uint8),
+    }
+
+    baseline_outputs: dict[str, tuple[float, np.ndarray, bool]] = {}
+    for backend_name, artifact_path, device_name, precision, atol in backend_specs:
+        predictor = create_anomaly_predictor(
+            runtime_backend=backend_name,
+            artifact_path=artifact_path,
+            device_name=device_name,
+            runtime_precision=precision,
+        )
+        for label, rgb in probe_images.items():
+            tensor = preprocess_image_rgb(rgb, input_spec, metadata.center_crop)
+            raw_scores, raw_maps = predictor.predict_batch(tensor[None, ...])
+            assert raw_scores.shape == (1,)
+            assert raw_maps.ndim == 4 and raw_maps.shape[0] == 1 and raw_maps.shape[1] == 1
+            post = postprocessor.postprocess(
+                raw_score=float(raw_scores[0]),
+                raw_map=raw_maps[0, 0],
+                original_height=rgb.shape[0],
+                original_width=rgb.shape[1],
+            )
+            if backend_name == "pytorch":
+                baseline_outputs[label] = (post.anomaly_score, post.pixel_norm_orig, post.is_anomalous)
+            else:
+                ref_score, ref_map, ref_flag = baseline_outputs[label]
+                assert abs(post.anomaly_score - ref_score) <= atol, (
+                    f"{model_type} {backend_name} ({label}) score diff="
+                    f"{abs(post.anomaly_score - ref_score):.6f} > {atol}"
+                )
+                max_pixel_diff = float(np.max(np.abs(post.pixel_norm_orig - ref_map)))
+                assert max_pixel_diff <= atol, (
+                    f"{model_type} {backend_name} ({label}) pixel diff={max_pixel_diff:.6f} > {atol}"
+                )
+                # 当样本得分不处于精确浮点边界（距离阈值 > atol）时，强断言跨后端判定 100% 一致
+                if abs(ref_score - postprocessor.effective_image_threshold) > atol:
+                    assert post.is_anomalous == ref_flag, (
+                        f"{model_type} {backend_name} ({label}) verdict mismatch: "
+                        f"{post.is_anomalous} vs {ref_flag}"
+                    )
+
+    # 5. 验证 DefaultAnomalyModelRuntime 通过 artifact_object_prefix 自动落盘 heatmap/mask/preview PNG
+    storage = LocalDatasetStorage(DatasetStorageSettings(root_dir=tmp_path / "storage"))
+    stored_meta_key = "models/meta/metadata.json"
+    storage.write_bytes(stored_meta_key, meta_path.read_bytes())
+    target = RuntimeTargetSnapshot(
+        project_id="proj-parity",
+        model_id="m-1",
+        model_type=model_type,
+        model_version_id="mv-1",
+        model_build_id="mb-onnx",
+        model_name=f"{model_type}-{model_scale}",
+        model_scale=model_scale,
+        task_type="anomaly",
+        source_kind="training",
+        runtime_profile_id=None,
+        runtime_backend="onnxruntime",
+        device_name="cpu",
+        runtime_precision="fp32",
+        input_size=(spatial_size, spatial_size),
+        labels=("normal", "anomaly"),
+        runtime_artifact_file_id="f-onnx",
+        runtime_artifact_storage_uri="models/onnx/model.onnx",
+        runtime_artifact_file_type="onnx",
+        runtime_artifact_path=onnx_path,
+        checkpoint_file_id="f-pt",
+        checkpoint_storage_uri="models/pt/best.pt",
+        checkpoint_path=ckpt_path,
+        labels_storage_uri=None,
+        model_config={"anomaly_metadata_storage_uri": stored_meta_key},
+    )
+    session = DefaultAnomalyModelRuntime().load_session(
+        dataset_storage=storage,
+        runtime_target=target,
+    )
+    exec_res = session.predict(
+        AnomalyPredictionRequest(
+            input_image_bytes=probe_ng.read_bytes(),
+            save_result_image=True,
+            gray_zone_margin=0.05,
+            extra_options={"artifact_object_prefix": "projects/proj-parity/anomaly-inference/req-1"},
+        )
+    )
+    assert exec_res.heatmap_object_key == "projects/proj-parity/anomaly-inference/req-1/heatmap.png"
+    assert exec_res.mask_object_key == "projects/proj-parity/anomaly-inference/req-1/mask.png"
+    assert exec_res.preview_object_key == "projects/proj-parity/anomaly-inference/req-1/preview.png"
+    assert storage.resolve(exec_res.heatmap_object_key).is_file()
+    assert storage.resolve(exec_res.mask_object_key).is_file()
+    assert storage.resolve(exec_res.preview_object_key).is_file()
+    assert exec_res.runtime_session_info is not None
+    assert exec_res.runtime_session_info.runtime_backend == "onnxruntime"
+
+
+def test_anomaly_conversion_api_worker_and_strict_readonly_threshold_inference(
+    tmp_path: Path,
+) -> None:
+    """验证异常转换 API/Worker 注册 ModelBuild、部署阈值覆写与推理接口严格拒绝 422 临时阈值。"""
+
+    ctx = create_api_test_context(
+        tmp_path,
+        database_name="phase2_conv.db",
+        enable_local_buffer_broker=False,
+        enable_queue_outbox_dispatcher=False,
+    )
+    factory, storage = ctx.session_factory, ctx.dataset_storage
+    headers = build_test_headers(
+        scopes="models:read,models:write,datasets:read,datasets:write,tasks:read,tasks:write"
+    )
+    project_id = "project-1"
+
+    try:
+        # 1. 导入 MVTec ZIP 并通过训练 API + Worker 生成模型版本
+        zip_path = tmp_path / "mvtec_small.zip"
+        with ZipFile(zip_path, "w") as zf:
+            for i in range(4):
+                zf.writestr(f"train/good/ok_{i}.png", _png_bytes(_make_rgb_array(i, size=128)))
+            for i in range(2):
+                zf.writestr(f"test/good/ok_{i}.png", _png_bytes(_make_rgb_array(50 + i, size=128)))
+            for i in range(2):
+                zf.writestr(f"test/scratch/ng_{i}.png", _png_bytes(_make_rgb_array(90 + i, with_defect=True, size=128)))
+                mask = np.zeros((128, 128), dtype=np.uint8)
+                mask[40:72, 40:72] = 255
+                zf.writestr(f"ground_truth/scratch/ng_{i}_mask.png", _png_bytes(mask))
+
+        import_res = SqlAlchemyDatasetImportService(
+            session_factory=factory,
+            dataset_storage=storage,
+        ).import_dataset(
+            DatasetImportRequest(
+                project_id=project_id,
+                dataset_id="ds-phase2-conv",
+                package_file_name=zip_path.name,
+                task_type="anomaly",
+                format_type=None,
+            ),
+            package_file=BytesIO(zip_path.read_bytes()),
+        )
+        dataset_version_id = import_res.dataset_version.dataset_version_id
+        claiming_queue = TaskAttemptClaimingQueueBackend(
+            queue_backend=ctx.queue_backend,
+            session_factory=factory,
+        )
+
+        with ctx.client as client:
+            train_resp = client.post(
+                "/api/v1/models/anomaly/training-tasks",
+                headers=headers,
+                json={
+                    "project_id": project_id,
+                    "dataset_version_id": dataset_version_id,
+                    "model_type": "patchcore",
+                    "model_scale": "default",
+                    "output_model_name": "phase2-patchcore",
+                    "execution": {
+                        "max_epochs": 1,
+                        "input_size": {"width": 128, "height": 128},
+                        "batch": {"mode": "fixed", "size": 2},
+                    },
+                    "parameters": {
+                        "runtime": {"device": "cpu", "seed": 42},
+                        "model": {"coreset_sampling_ratio": 0.5, "num_neighbors": 3},
+                    },
+                },
+            )
+            assert train_resp.status_code == 202, train_resp.text
+            train_task_id = train_resp.json()["task_id"]
+            dispatch_queue_outbox(session_factory=factory, queue_backend=ctx.queue_backend)
+            train_worker = AnomalyTrainingQueueWorker(
+                session_factory=factory,
+                dataset_storage=storage,
+                queue_backend=claiming_queue,
+            )
+            assert train_worker.run_once() is True
+
+            uow = SqlAlchemyUnitOfWork(factory.create_session())
+            try:
+                train_task = uow.tasks.get_task(train_task_id)
+                assert train_task is not None and train_task.state == "succeeded"
+                model_version_id = str(train_task.result["model_version_id"])
+            finally:
+                uow.close()
+
+            # 2. 提交 ONNX 与 OpenVINO 转换任务，通过 AnomalyConversionQueueWorker 执行
+            onnx_build_id: str | None = None
+            for fmt, precision in (("onnx-optimized", "fp32"), ("openvino-ir", "fp32")):
+                conv_resp = client.post(
+                    "/api/v1/models/anomaly/conversion-tasks",
+                    headers=headers,
+                    json={
+                        "project_id": project_id,
+                        "source_model_version_id": model_version_id,
+                        "target_format": fmt,
+                        "precision": precision,
+                    },
+                )
+                assert conv_resp.status_code == 202, conv_resp.text
+                conv_task_id = conv_resp.json()["task_id"]
+                dispatch_queue_outbox(session_factory=factory, queue_backend=ctx.queue_backend)
+                conv_worker = AnomalyConversionQueueWorker(
+                    session_factory=factory,
+                    dataset_storage=storage,
+                    queue_backend=claiming_queue,
+                )
+                assert conv_worker.run_once() is True
+                detail = client.get(
+                    f"/api/v1/models/anomaly/conversion-tasks/{conv_task_id}",
+                    headers=headers,
+                )
+                assert detail.status_code == 200
+                body = detail.json()
+                assert body["state"] == "succeeded", body
+                assert body["result"]["build_format"] == fmt
+                assert body["result"]["model_build_id"]
+                if fmt == "onnx-optimized":
+                    onnx_build_id = str(body["result"]["model_build_id"])
+
+            # 3. 使用 ONNX ModelBuild 创建 DeploymentInstance（显式部署阈值覆写）
+            assert onnx_build_id is not None
+
+            dep_resp = client.post(
+                "/api/v1/models/anomaly/deployment-instances",
+                headers=headers,
+                json={
+                    "project_id": project_id,
+                    "model_type": "patchcore",
+                    "model_build_id": onnx_build_id,
+                    "device_name": "cpu",
+                    "display_name": "patchcore-onnx-deploy",
+                    "anomaly_thresholds_override": {
+                        "image_threshold": 0.68,
+                        "pixel_threshold": 0.55,
+                    },
+                },
+            )
+            assert dep_resp.status_code == 201, dep_resp.text
+            dep_body = dep_resp.json()
+            dep_id = dep_body["deployment_instance_id"]
+            assert dep_body["decision_threshold"] == pytest.approx(0.68)
+            assert dep_body["pixel_threshold"] == pytest.approx(0.55)
+            assert dep_body["threshold_override_active"] is True
+
+            # 4. 严格验证同步与异步推理请求禁止临时阈值覆盖（422）
+            for bad_payload in (
+                {"input_uri": "dummy.png", "image_threshold": 0.2},
+                {"input_uri": "dummy.png", "threshold": 0.2},
+                {"input_uri": "dummy.png", "pixel_threshold": 0.2},
+                {"input_uri": "dummy.png", "extra_options": {"decision_threshold": 0.2}},
+            ):
+                resp = client.post(
+                    f"/api/v1/models/anomaly/deployment-instances/{dep_id}/infer",
+                    headers=headers,
+                    json=bad_payload,
+                )
+                assert resp.status_code == 422, (
+                    f"Expected 422 for {bad_payload}, got {resp.status_code}: {resp.text}"
+                )
+
+            # 5. 验证推理产物下载端点正常服务 PNG 并拦截跨项目/路径穿越
+            valid_key = f"projects/{project_id}/anomaly-inference/req-demo/heatmap.png"
+            png_data = _png_bytes(np.zeros((16, 16), dtype=np.uint8))
+            storage.write_bytes(valid_key, png_data)
+            art_ok = client.get(
+                "/api/v1/models/anomaly/inference-artifacts",
+                headers=headers,
+                params={"project_id": project_id, "object_key": valid_key},
+            )
+            assert art_ok.status_code == 200
+            assert art_ok.headers["content-type"] == "image/png"
+            assert art_ok.content == png_data
+
+            art_bad = client.get(
+                "/api/v1/models/anomaly/inference-artifacts",
+                headers=headers,
+                params={
+                    "project_id": project_id,
+                    "object_key": "projects/other/anomaly-inference/a/heatmap.png",
+                },
+            )
+            assert art_bad.status_code == 400
+    finally:
+        factory.engine.dispose()

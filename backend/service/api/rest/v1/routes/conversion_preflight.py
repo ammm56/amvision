@@ -10,13 +10,18 @@ from pydantic import BaseModel, StrictInt
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.storage import get_dataset_storage
-from backend.service.api.rest.v1.routes.conversion_report_downloads import _SERVICE_ENTRIES
-from backend.service.api.rest.v1.routes.detection_conversion_tasks.services import DETECTION_CONVERSION_SERVICE_BY_MODEL_TYPE
+from backend.service.api.rest.v1.routes.conversion_report_downloads import (
+    _SERVICE_ENTRIES,
+)
+from backend.service.api.rest.v1.routes.detection_conversion_tasks.services import (
+    DETECTION_CONVERSION_SERVICE_BY_MODEL_TYPE,
+)
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.project_access import require_explicit_project_access
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
-
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 conversion_preflight_router = APIRouter(prefix="/models", tags=["models"])
 ConversionChoice = Literal["onnx", "onnx-optimized", "openvino-ir-fp32", "openvino-ir-fp16", "openvino-ir-int8", "tensorrt-engine-fp32", "tensorrt-engine-fp16", "tensorrt-engine-int8"]
@@ -40,7 +45,7 @@ class ConversionPreflightRequest(BaseModel):
 
 @conversion_preflight_router.post("/{task_type}/conversion-tasks/preview")
 def preview_conversion(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     body: ConversionPreflightRequest,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("models:read"))],
     session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
@@ -48,6 +53,42 @@ def preview_conversion(
 ) -> dict[str, object]:
     """复用提交前的来源与方案校验，不创建任务、不检查执行环境。"""
     require_explicit_project_access(visible_project_ids=principal.project_ids, project_id=body.project_id)
+    if task_type == "anomaly":
+        from backend.service.application.models.anomaly.conversion_task_service import (
+            AnomalyConversionTaskRequest,
+            SqlAlchemyAnomalyConversionTaskService,
+        )
+
+        target = body.target
+        if target.startswith("openvino-ir-"):
+            target_format = "openvino-ir"
+            precision = target.removeprefix("openvino-ir-")
+        elif target.startswith("tensorrt-engine-"):
+            target_format = "tensorrt-engine"
+            precision = target.removeprefix("tensorrt-engine-")
+        else:
+            target_format = target
+            precision = "fp32"
+        input_shape_mode = "dynamic-batch" if body.input_shape_mode == "dynamic-batch" else "static"
+        preview = SqlAlchemyAnomalyConversionTaskService(
+            session_factory=session_factory,
+            dataset_storage=storage,
+        ).preview_conversion_task(
+            AnomalyConversionTaskRequest(
+                project_id=body.project_id,
+                source_model_version_id=body.source_model_version_id,
+                target_format=target_format,  # type: ignore[arg-type]
+                precision=precision,  # type: ignore[arg-type]
+                opset_version=int(body.onnx_opset_version or 17),
+                input_shape_mode=input_shape_mode,
+                workspace_gib=int(body.workspace_gib or 2),
+                runtime_profile_id=body.runtime_profile_id,
+            )
+        )
+        if body.onnx_opset_version is not None:
+            preview["onnx_opset_version"] = body.onnx_opset_version
+        preview["input_shape_mode"] = body.input_shape_mode
+        return preview
     entries = DETECTION_CONVERSION_SERVICE_BY_MODEL_TYPE if task_type == "detection" else _SERVICE_ENTRIES[task_type]
     entry = entries.get(body.model_type.strip().lower())
     if entry is None:

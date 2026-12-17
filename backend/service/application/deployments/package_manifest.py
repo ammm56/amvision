@@ -8,6 +8,7 @@ from backend.version import BACKEND_VERSION
 
 from backend.contracts.deployments.model_package import ModelDeploymentPackage, PackageFile, safe_package_path
 from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+from backend.service.application.models.anomaly.artifact_metadata import read_anomaly_artifact_metadata
 from backend.service.domain.deployments.deployment_runtime_configuration import serialize_deployment_runtime_configuration
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.model_package_archive import file_digest
@@ -68,6 +69,30 @@ def compile_deployment_package(factory, storage, deployment_id: str, project_id:
             labels = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
             if labels != snap.get("labels"):
                 raise InvalidRequestError("标签文件与固定部署类别不一致")
+        file_references["metadata_file"] = None
+        snap_model_config = dict(snap.get("model_config") or {})
+        metadata_uri = snap_model_config.get("anomaly_metadata_storage_uri")
+        if not metadata_uri and model.task_type == "anomaly":
+            meta_record = next(
+                (item for item in unit.model_files.list_model_files(model_version_id=version.model_version_id) if item.file_type == "anomaly-metadata"),
+                None,
+            )
+            if meta_record is not None:
+                metadata_uri = meta_record.storage_uri
+        if model.task_type == "anomaly" and not metadata_uri:
+            raise InvalidRequestError("异常检测部署缺少 anomaly-metadata 产物，无法打包迁移")
+        if isinstance(metadata_uri, str) and metadata_uri.strip():
+            meta_path = storage.resolve(metadata_uri)
+            if not meta_path.is_file():
+                raise InvalidRequestError("异常检测 metadata.json 文件不存在", details={"metadata_uri": metadata_uri})
+            # 导出前强校验 metadata.json schema，确保携带完整校准参数与版本协议
+            read_anomaly_artifact_metadata(meta_path)
+            file_references["metadata_file"] = add_file("anomaly-metadata", "version", meta_path, "anomaly-metadata")
+        portable_model_config = {
+            key: value
+            for key, value in snap_model_config.items()
+            if key not in {"anomaly_metadata_storage_uri", "anomaly_metadata_file_id"}
+        }
         runtime_path = sources[file_references["runtime_file"]]
         if build and build.build_format == "openvino-ir":
             add_file("openvino-weights", "build", runtime_path.with_suffix(".bin"), "openvino-weights")
@@ -81,12 +106,13 @@ def compile_deployment_package(factory, storage, deployment_id: str, project_id:
                         relative = safe_package_path(entry.value)
                         add_file(f"external-{len(files)}", "build", runtime_path.parent / relative, "onnx-external-data", relative)
         configuration = serialize_deployment_runtime_configuration(deployment.runtime_configuration)
-        inference = {key: snap.get(key) for key in ("runtime_precision", "input_size", "model_input_spec", "labels", "model_config", "model_build_metadata")}
+        inference = {key: snap.get(key) for key in ("runtime_precision", "input_size", "model_input_spec", "labels", "model_build_metadata")}
+        inference["model_config"] = portable_model_config
         inference.update(file_references)
         metadata = {"category_names": list(snap["labels"]), "input_size": snap["input_size"]}
         if snap.get("model_input_spec"):
             metadata["model_input_spec"] = snap["model_input_spec"]
-        metadata.update(snap.get("model_config") or {})
+        metadata.update(portable_model_config)
         metadata.update({"category_names": list(snap["labels"]), "input_size": snap["input_size"]})
         if snap.get("model_input_spec"):
             metadata["model_input_spec"] = snap["model_input_spec"]

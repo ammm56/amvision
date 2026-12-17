@@ -52,3 +52,10 @@ class ObbInferenceTaskSpec(BaseInferenceTaskSpec):
     """描述 obb 推理任务规格。"""
 
     score_threshold: float | None = None
+
+
+@dataclass(frozen=True)
+class AnomalyInferenceTaskSpec(BaseInferenceTaskSpec):
+    """描述 anomaly 推理任务规格（严格只读模型阈值，不含临时阈值字段）。"""
+
+    gray_zone_margin: float = 0.0

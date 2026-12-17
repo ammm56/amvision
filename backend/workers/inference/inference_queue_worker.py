@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from backend.service.application.errors import InvalidRequestError, ServiceError
+from backend.service.application.models.inference.anomaly_inference_task_service import (
+    ANOMALY_INFERENCE_QUEUE_NAME,
+    SqlAlchemyAnomalyInferenceTaskService,
+)
 from backend.service.application.models.inference.classification_inference_task_service import (
     CLASSIFICATION_INFERENCE_QUEUE_NAME,
     SqlAlchemyClassificationInferenceTaskService,
@@ -36,6 +40,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 from backend.workers.queue_failure_metadata import build_queue_failure_metadata
 from backend.workers.settings import (
+    BACKEND_WORKER_CONSUMER_ANOMALY_INFERENCE,
     BACKEND_WORKER_CONSUMER_CLASSIFICATION_INFERENCE,
     BACKEND_WORKER_CONSUMER_DETECTION_INFERENCE,
     BACKEND_WORKER_CONSUMER_OBB_INFERENCE,
@@ -80,6 +85,10 @@ _INFERENCE_CONSUMER_CONFIGS: dict[str, tuple[str, _InferenceServiceFactory]] = {
     BACKEND_WORKER_CONSUMER_OBB_INFERENCE: (
         OBB_INFERENCE_QUEUE_NAME,
         SqlAlchemyObbInferenceTaskService,
+    ),
+    BACKEND_WORKER_CONSUMER_ANOMALY_INFERENCE: (
+        ANOMALY_INFERENCE_QUEUE_NAME,
+        SqlAlchemyAnomalyInferenceTaskService,
     ),
 }
 

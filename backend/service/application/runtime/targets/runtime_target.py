@@ -35,7 +35,7 @@ _DEFAULT_INPUT_SIZE = (640, 640)
 _SUPPORTED_RUNTIME_BACKENDS = frozenset(
     {"pytorch", "onnxruntime", "openvino", "tensorrt", "rknn"}
 )
-_SUPPORTED_RUNTIME_PRECISIONS = frozenset({"fp16", "fp32"})
+_SUPPORTED_RUNTIME_PRECISIONS = frozenset({"fp16", "fp32", "int8"})
 _DEFAULT_DEVICE_NAME_BY_BACKEND = {
     "pytorch": "cpu",
     "onnxruntime": "cpu",
@@ -51,7 +51,18 @@ _MODEL_BUILD_RUNTIME_BACKEND_MAP = {
     "rknn": "rknn",
 }
 _MODEL_INPUT_CONTRACT_TYPES = frozenset(
-    {"yolov8", "yolo11", "yolo26", "yolox", "rfdetr"}
+    {
+        "yolov8",
+        "yolo11",
+        "yolo26",
+        "yolox",
+        "rfdetr",
+        "patchcore",
+        "mh-patchcore",
+        "efficient-ad",
+        "supersimplenet",
+        "dinomaly",
+    }
 )
 
 
@@ -547,6 +558,7 @@ class SqlAlchemyRuntimeTargetResolver:
                 model_version_metadata=model_version.metadata,
                 model_version_id=model_version.model_version_id,
                 labels_file=labels_file,
+                task_type=model.task_type,
             ),
             runtime_artifact_file_id=runtime_artifact_file.file_id,
             runtime_artifact_storage_uri=runtime_artifact_file.storage_uri,
@@ -625,6 +637,7 @@ def resolve_labels(
     model_version_metadata: dict[str, object],
     model_version_id: str,
     labels_file: ModelFile | None,
+    task_type: str | None = None,
 ) -> tuple[str, ...]:
     """解析版本类别信息，并校验文件与 metadata 的有序映射一致。
 
@@ -680,6 +693,8 @@ def resolve_labels(
         return file_labels
     if metadata_labels is not None:
         return metadata_labels
+    if task_type == "anomaly":
+        return ("normal", "anomaly")
 
     raise InvalidRequestError(
         "所选 ModelVersion 未登记类别映射，不能转换、部署或推理；只有 checkpoint 的预训练引用只能用于训练初始化，请选择已完成的训练输出版本",

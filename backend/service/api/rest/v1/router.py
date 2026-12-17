@@ -16,6 +16,21 @@ from backend.service.api.rest.v1.routes.conversion_preflight import conversion_p
 from backend.service.api.rest.v1.routes.task_evaluation.reports import evaluation_reports_router
 from backend.service.api.rest.v1.routes.task_evaluation.dense_routes import dense_evaluation_router
 
+from backend.service.api.rest.v1.routes.anomaly_conversion_tasks.router import (
+    anomaly_conversion_tasks_router,
+)
+from backend.service.api.rest.v1.routes.anomaly_deployments.router import (
+    anomaly_deployments_router,
+)
+from backend.service.api.rest.v1.routes.anomaly_evaluation_tasks.router import (
+    anomaly_evaluation_tasks_router,
+)
+from backend.service.api.rest.v1.routes.anomaly_inference_tasks.router import (
+    anomaly_inference_tasks_router,
+)
+from backend.service.api.rest.v1.routes.anomaly_training_tasks.router import (
+    anomaly_training_tasks_router,
+)
 from backend.service.api.rest.v1.routes.classification_conversion_tasks.router import (
     classification_conversion_tasks_router,
 )
@@ -153,6 +168,11 @@ _ROUTERS = (
     obb_conversion_tasks_router,
     obb_validation_sessions_router,
     obb_evaluation_tasks_router,
+    anomaly_deployments_router,
+    anomaly_inference_tasks_router,
+    anomaly_training_tasks_router,
+    anomaly_conversion_tasks_router,
+    anomaly_evaluation_tasks_router,
     dense_evaluation_router,
     tasks_router,
     inference_records_router,

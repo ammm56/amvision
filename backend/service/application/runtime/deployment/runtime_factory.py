@@ -7,6 +7,9 @@ from pathlib import Path
 from backend.service.application.events import InMemoryServiceEventBus
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.local_buffers import LocalBufferBrokerProcessSupervisor
+from backend.service.application.models.inference.anomaly_async_inference_gateway import (
+    AnomalyAsyncInferenceGatewayDispatcherRegistry,
+)
 from backend.service.application.models.inference.classification_async_inference_gateway import (
     ClassificationAsyncInferenceGatewayDispatcherRegistry,
 )
@@ -43,6 +46,7 @@ _GATEWAY_REGISTRY_CLASSES: dict[str, type] = {
     "segmentation": SegmentationAsyncInferenceGatewayDispatcherRegistry,
     "pose": PoseAsyncInferenceGatewayDispatcherRegistry,
     "obb": ObbAsyncInferenceGatewayDispatcherRegistry,
+    "anomaly": AnomalyAsyncInferenceGatewayDispatcherRegistry,
 }
 
 

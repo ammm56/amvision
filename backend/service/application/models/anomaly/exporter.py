@@ -1,0 +1,376 @@
+"""工业异常检测纯净前向计算图导出器（ONNX / OpenVINO IR / TensorRT）。
+
+严格遵循 ADR-0016 与实施基线第 6.1 节边界：
+- 静态导出图通过 ``AnomalyExportWrapper`` 仅承载纯净前向推理：
+  输入 ``input: float32[B, 3, H, W]``（RGB，已按 ``ModelInputSpec`` 预处理），
+  输出原始未归一化 ``(pred_score: float32[B], anomaly_map: float32[B, 1, H, W])``。
+- 所有归一化、阈值判定、原图坐标还原与连通域提取由四后端共享的 ``AnomalyPostProcessor`` 执行，
+  不写入静态计算图，因此更新阈值时无需重新导出模型。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from torch import nn
+
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ServiceConfigurationError,
+)
+from backend.service.application.models.anomaly.artifact_metadata import (
+    read_anomaly_artifact_metadata,
+)
+from backend.service.application.models.anomaly.trainer import (
+    load_anomaly_torch_checkpoint,
+)
+from backend.service.application.models.export.onnx_export import (
+    export_torch_model_to_onnx,
+)
+from backend.service.application.runtime.support.tensorrt_runtime import (
+    prepare_tensorrt_python_runtime,
+)
+
+ANOMALY_EXPORT_INPUT_NAME = "input"
+ANOMALY_EXPORT_OUTPUT_NAMES = ("pred_score", "anomaly_map")
+
+
+class AnomalyExportWrapper(nn.Module):
+    """统一包装 5 个异常检测模型，输出严格对齐形状的原始 ``(pred_score, anomaly_map)``。"""
+
+    def __init__(self, model: nn.Module) -> None:
+        super().__init__()
+        self.model = model
+        self.model.eval()
+
+    def forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """执行纯前向推理并规整输出形状为 ``([B], [B, 1, H, W])``。"""
+
+        output = self.model(image)
+        pred_score = output.pred_score.to(dtype=torch.float32).reshape(-1)
+        anomaly_map = output.anomaly_map.to(dtype=torch.float32)
+        if anomaly_map.ndim == 2:
+            anomaly_map = anomaly_map.unsqueeze(0).unsqueeze(0)
+        elif anomaly_map.ndim == 3:
+            anomaly_map = anomaly_map.unsqueeze(1)
+        return pred_score, anomaly_map
+
+
+def export_anomaly_to_onnx(
+    *,
+    checkpoint_path: Path,
+    metadata_path: Path,
+    output_onnx_path: Path,
+    opset_version: int = 17,
+    dynamic_batch: bool = False,
+    optimize: bool = False,
+) -> dict[str, Any]:
+    """将已训练异常模型导出为纯净前向 ONNX 文件（可选执行 ORT 扩展图优化）。"""
+
+    import onnx
+
+    metadata = read_anomaly_artifact_metadata(metadata_path)
+    input_spec = metadata.to_model_input_spec()
+    height, width = input_spec.spatial_size.hw
+
+    model, _ = load_anomaly_torch_checkpoint(checkpoint_path, device="cpu")
+    wrapper = AnomalyExportWrapper(model).eval()
+    dummy_input = torch.zeros((1, 3, height, width), dtype=torch.float32)
+
+    output_onnx_path.parent.mkdir(parents=True, exist_ok=True)
+    raw_onnx_path = (
+        output_onnx_path.with_name(f"{output_onnx_path.stem}.raw.onnx")
+        if optimize
+        else output_onnx_path
+    )
+
+    dynamic_axes = (
+        {
+            ANOMALY_EXPORT_INPUT_NAME: {0: "batch"},
+            "pred_score": {0: "batch"},
+            "anomaly_map": {0: "batch"},
+        }
+        if dynamic_batch
+        else None
+    )
+
+    try:
+        with torch.no_grad():
+            torch.onnx.export(
+                wrapper,
+                (dummy_input,),
+                str(raw_onnx_path),
+                export_params=True,
+                opset_version=int(opset_version),
+                do_constant_folding=True,
+                input_names=[ANOMALY_EXPORT_INPUT_NAME],
+                output_names=list(ANOMALY_EXPORT_OUTPUT_NAMES),
+                dynamic_axes=dynamic_axes,
+                dynamo=False,
+            )
+    except Exception:  # noqa: BLE001 - 旧版 TorchScript 导出失败时回退至平台 dynamo 导出器
+        export_torch_model_to_onnx(
+            torch_module=torch,
+            model=wrapper,
+            model_args=(dummy_input,),
+            output_path=raw_onnx_path,
+            opset_version=max(18, int(opset_version)),
+            input_names=[ANOMALY_EXPORT_INPUT_NAME],
+            output_names=list(ANOMALY_EXPORT_OUTPUT_NAMES),
+            dynamic_batch=dynamic_batch,
+        )
+
+    onnx_model = onnx.load(str(raw_onnx_path))
+    onnx.checker.check_model(onnx_model)
+
+    if optimize:
+        import onnxruntime as ort
+
+        sess_options = ort.SessionOptions()
+        sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+        sess_options.optimized_model_filepath = str(output_onnx_path)
+        _ = ort.InferenceSession(
+            str(raw_onnx_path),
+            sess_options=sess_options,
+            providers=["CPUExecutionProvider"],
+        )
+        raw_onnx_path.unlink(missing_ok=True)
+        if not output_onnx_path.is_file():
+            raise RuntimeError("ONNX 图优化未能写出目标文件")
+
+    return {
+        "build_format": "onnx-optimized" if optimize else "onnx",
+        "runtime_backend": "onnxruntime",
+        "runtime_precision": "fp32",
+        "output_path": str(output_onnx_path),
+        "opset_version": int(opset_version),
+        "input_shape_mode": "dynamic-batch" if dynamic_batch else "static",
+        "input_tensor": {
+            "name": ANOMALY_EXPORT_INPUT_NAME,
+            "shape": [1, 3, height, width],
+            "dtype": "float32",
+        },
+        "output_tensors": list(ANOMALY_EXPORT_OUTPUT_NAMES),
+        "model_input_spec": metadata.input_spec,
+    }
+
+
+def export_anomaly_to_openvino_ir(
+    *,
+    checkpoint_path: Path,
+    metadata_path: Path,
+    output_xml_path: Path,
+    precision: str = "fp32",
+    opset_version: int = 17,
+    dynamic_batch: bool = False,
+) -> dict[str, Any]:
+    """导出纯净前向 OpenVINO IR（``.xml`` + ``.bin``），支持 FP32 与 FP16 权重压缩。"""
+
+    normalized_precision = precision.strip().lower()
+    if normalized_precision not in {"fp32", "fp16"}:
+        raise InvalidRequestError(
+            "OpenVINO IR 仅支持 fp32 或 fp16 精度",
+            details={"precision": precision},
+        )
+    try:
+        import openvino as ov
+    except ImportError as error:
+        raise ServiceConfigurationError("当前环境未安装 openvino，无法导出 OpenVINO IR") from error
+
+    output_xml_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_onnx = output_xml_path.with_suffix(".tmp.onnx")
+    try:
+        onnx_info = export_anomaly_to_onnx(
+            checkpoint_path=checkpoint_path,
+            metadata_path=metadata_path,
+            output_onnx_path=temp_onnx,
+            opset_version=opset_version,
+            dynamic_batch=dynamic_batch,
+            optimize=False,
+        )
+        ov_model = ov.convert_model(str(temp_onnx))
+        ov.save_model(
+            ov_model,
+            str(output_xml_path),
+            compress_to_fp16=(normalized_precision == "fp16"),
+        )
+    finally:
+        temp_onnx.unlink(missing_ok=True)
+
+    weights_bin = output_xml_path.with_suffix(".bin")
+    if not output_xml_path.is_file() or not weights_bin.is_file():
+        raise RuntimeError("OpenVINO IR 导出后缺少 .xml 或 .bin 文件")
+
+    return {
+        "build_format": "openvino-ir",
+        "runtime_backend": "openvino",
+        "runtime_precision": normalized_precision,
+        "output_path": str(output_xml_path),
+        "weights_path": str(weights_bin),
+        "opset_version": int(opset_version),
+        "input_shape_mode": onnx_info["input_shape_mode"],
+        "input_tensor": onnx_info["input_tensor"],
+        "output_tensors": list(ANOMALY_EXPORT_OUTPUT_NAMES),
+        "model_input_spec": onnx_info["model_input_spec"],
+    }
+
+
+def export_anomaly_to_tensorrt_engine(
+    *,
+    checkpoint_path: Path,
+    metadata_path: Path,
+    output_engine_path: Path,
+    precision: str = "fp32",
+    opset_version: int = 17,
+    dynamic_batch: bool = False,
+    workspace_gib: int = 2,
+    calibration_batches: Sequence[np.ndarray] | None = None,
+) -> dict[str, Any]:
+    """导出纯净前向 TensorRT Engine（支持 FP32 / FP16 / INT8 正常样本熵校准）。"""
+
+    normalized_precision = precision.strip().lower()
+    if normalized_precision not in {"fp32", "fp16", "int8"}:
+        raise InvalidRequestError(
+            "TensorRT Engine 仅支持 fp32、fp16 或 int8 精度",
+            details={"precision": precision},
+        )
+    if not torch.cuda.is_available():
+        raise ServiceConfigurationError("当前环境未检测到可用 CUDA GPU，无法构建 TensorRT Engine")
+
+    prepare_tensorrt_python_runtime()
+    try:
+        import tensorrt as trt
+    except ImportError as error:
+        raise ServiceConfigurationError("当前环境未安装 tensorrt Python 包") from error
+
+    metadata = read_anomaly_artifact_metadata(metadata_path)
+    input_spec = metadata.to_model_input_spec()
+    height, width = input_spec.spatial_size.hw
+
+    output_engine_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_onnx = output_engine_path.with_suffix(".tmp.onnx")
+    try:
+        onnx_info = export_anomaly_to_onnx(
+            checkpoint_path=checkpoint_path,
+            metadata_path=metadata_path,
+            output_onnx_path=temp_onnx,
+            opset_version=opset_version,
+            dynamic_batch=dynamic_batch,
+            optimize=False,
+        )
+
+        trt_logger = trt.Logger(trt.Logger.WARNING)
+        builder = trt.Builder(trt_logger)
+        network = builder.create_network(
+            1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
+        )
+        parser = trt.OnnxParser(network, trt_logger)
+        if not parser.parse(temp_onnx.read_bytes()):
+            errors = [str(parser.get_error(i)) for i in range(parser.num_errors)]
+            raise RuntimeError(f"TensorRT ONNX 解析失败: {'; '.join(errors)}")
+
+        config = builder.create_builder_config()
+        config.set_memory_pool_limit(
+            trt.MemoryPoolType.WORKSPACE,
+            max(1, int(workspace_gib)) * (1 << 30),
+        )
+
+        profile = builder.create_optimization_profile()
+        min_shape = (1, 3, height, width)
+        opt_shape = (1, 3, height, width)
+        max_shape = (4, 3, height, width) if dynamic_batch else (1, 3, height, width)
+        profile.set_shape(ANOMALY_EXPORT_INPUT_NAME, min_shape, opt_shape, max_shape)
+        config.add_optimization_profile(profile)
+
+        if normalized_precision == "fp32":
+            # Ampere/Ada/Blackwell GPU 上 TensorRT 默认开启 TF32（10-bit 尾数），FP32 模式下需显式关闭以保证严格 IEEE 精度一致
+            if hasattr(trt.BuilderFlag, "TF32"):
+                config.clear_flag(trt.BuilderFlag.TF32)
+        elif normalized_precision == "fp16":
+            config.set_flag(trt.BuilderFlag.FP16)
+        elif normalized_precision == "int8":
+            config.set_flag(trt.BuilderFlag.INT8)
+            config.set_flag(trt.BuilderFlag.FP16)
+            batches = (
+                list(calibration_batches)
+                if calibration_batches
+                else [np.zeros((1, 3, height, width), dtype=np.float32)]
+            )
+            calibrator = _TorchCudaInt8Calibrator(
+                trt_module=trt,
+                batches=batches,
+                cache_path=output_engine_path.with_suffix(".calib"),
+            )
+            config.int8_calibrator = calibrator
+            config.set_calibration_profile(profile)
+
+        serialized_engine = builder.build_serialized_network(network, config)
+        if serialized_engine is None:
+            raise RuntimeError("TensorRT 构建 Engine 失败（build_serialized_network 返回空）")
+        output_engine_path.write_bytes(bytes(serialized_engine))
+    finally:
+        temp_onnx.unlink(missing_ok=True)
+        output_engine_path.with_suffix(".calib").unlink(missing_ok=True)
+
+    return {
+        "build_format": "tensorrt-engine",
+        "runtime_backend": "tensorrt",
+        "runtime_precision": normalized_precision,
+        "output_path": str(output_engine_path),
+        "opset_version": int(opset_version),
+        "tensorrt_version": str(getattr(trt, "__version__", "")),
+        "input_shape_mode": onnx_info["input_shape_mode"],
+        "optimization_profile_count": 1,
+        "input_tensor": onnx_info["input_tensor"],
+        "output_tensors": list(ANOMALY_EXPORT_OUTPUT_NAMES),
+        "model_input_spec": onnx_info["model_input_spec"],
+    }
+
+
+def _make_int8_calibrator_class(trt_module: Any) -> type:
+    """动态构造继承自 ``trt.IInt8EntropyCalibrator2`` 的校准器基类。"""
+
+    class _Calibrator(trt_module.IInt8EntropyCalibrator2):  # type: ignore[misc]
+        """基于 PyTorch CUDA 张量显存指针的轻量 INT8 熵校准器（零 pycuda 依赖）。"""
+
+        def __init__(self, *, batches: Sequence[np.ndarray], cache_path: Path) -> None:
+            super().__init__()
+            self._batches = [np.ascontiguousarray(b, dtype=np.float32) for b in batches]
+            self._index = 0
+            self._cache_path = cache_path
+            self._device_buffer: torch.Tensor | None = None
+
+        def get_batch_size(self) -> int:
+            return int(self._batches[0].shape[0]) if self._batches else 1
+
+        def get_batch(self, names: list[str]) -> list[int] | None:
+            _ = names
+            if self._index >= len(self._batches):
+                return None
+            batch = self._batches[self._index]
+            self._index += 1
+            tensor = torch.from_numpy(batch).to(device="cuda:0", dtype=torch.float32).contiguous()
+            self._device_buffer = tensor
+            torch.cuda.synchronize()
+            return [int(tensor.data_ptr())]
+
+        def read_calibration_cache(self) -> bytes | None:
+            if self._cache_path.is_file():
+                return self._cache_path.read_bytes()
+            return None
+
+        def write_calibration_cache(self, cache: bytes) -> None:
+            self._cache_path.write_bytes(bytes(cache))
+
+    return _Calibrator
+
+
+def _TorchCudaInt8Calibrator(*, trt_module: Any, batches: Sequence[np.ndarray], cache_path: Path) -> Any:
+    """实例化基于 PyTorch CUDA buffer 的 INT8 熵校准器。"""
+
+    cls = _make_int8_calibrator_class(trt_module)
+    return cls(batches=batches, cache_path=cache_path)

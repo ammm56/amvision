@@ -46,7 +46,7 @@ class PortableModel(PackageObject):
     model_id: str
     model_name: str
     model_type: str
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"]
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"]
     model_scale: str
 
 
@@ -93,6 +93,7 @@ class PortableInference(PackageObject):
     runtime_file: str
     checkpoint_file: str | None = None
     labels_file: str | None = None
+    metadata_file: str | None = None
 
     @field_validator("input_size")
     @classmethod
@@ -126,9 +127,19 @@ class ModelDeploymentPackage(PackageObject):
             raise ValueError("文件 key 或规范化路径重复")
         if self.model_build is None and any(f.owner == "build" for f in self.files):
             raise ValueError("没有 Build 却包含 Build 文件")
-        for key in (self.inference.runtime_file, self.inference.checkpoint_file, self.inference.labels_file):
+        for key in (
+            self.inference.runtime_file,
+            self.inference.checkpoint_file,
+            self.inference.labels_file,
+            self.inference.metadata_file,
+        ):
             if key is not None and key not in keys:
                 raise ValueError(f"推理引用了不存在的文件 {key}")
+        if self.model.task_type == "anomaly":
+            if self.inference.metadata_file is None:
+                raise ValueError("异常检测模型部署包必须包含 metadata_file")
+            if keys[self.inference.metadata_file].owner != "version":
+                raise ValueError("异常检测 metadata_file 必须归属于模型版本")
         expected_owner = "build" if self.model_build else "version"
         if keys[self.inference.runtime_file].owner != expected_owner:
             raise ValueError("运行文件归属不正确")
