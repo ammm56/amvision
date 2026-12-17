@@ -162,4 +162,27 @@ describe('useWorkflowDeploymentInstancePicker', () => {
     expect(picker.selectedDeploymentId.value).toBe(running.deployment_instance_id)
     expect(node.node.parameters.deployment_instance_id).toBe('deployment-deleted')
   })
+
+  it('recognizes anomaly model inference nodes (including core.model.inference) and queries anomaly deployments', async () => {
+    const running = {
+      ...createDeployment('deployment-anomaly-1', 'running', '2026-12-17T12:00:00Z'),
+      task_type: 'anomaly' as const,
+      model_name: 'patchcore',
+    }
+    listTaskDeployments.mockResolvedValue([running])
+    const node = createNode(['model.inference', 'anomaly'], '')
+    node.definition!.category = 'core.model.inference'
+    const picker = useWorkflowDeploymentInstancePicker({
+      selectedProjectId: ref('project-1'),
+      readNodeTitle: () => 'Anomaly Detection',
+      setStatusMessage: () => undefined,
+      setErrorMessage: () => undefined,
+      translate: (key) => key,
+    })
+
+    await picker.openForNode(node)
+
+    expect(listTaskDeployments).toHaveBeenCalledWith('anomaly', 'project-1')
+    expect(picker.selectedDeploymentId.value).toBe('deployment-anomaly-1')
+  })
 })

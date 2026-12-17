@@ -57,6 +57,28 @@ function resolveRfdetrInputDivisor(
   return 1
 }
 
+function resolveAnomalyDefaults(modelTypeValue: string): {
+  width: number
+  height: number
+  epochs: number
+  batchSize: number
+} | null {
+  switch (normalizeText(modelTypeValue)) {
+    case 'patchcore':
+      return { width: 256, height: 256, epochs: 1, batchSize: 8 }
+    case 'mh-patchcore':
+      return { width: 256, height: 256, epochs: 3, batchSize: 8 }
+    case 'efficient-ad':
+      return { width: 256, height: 256, epochs: 50, batchSize: 1 }
+    case 'supersimplenet':
+      return { width: 256, height: 256, epochs: 40, batchSize: 8 }
+    case 'dinomaly':
+      return { width: 392, height: 392, epochs: 20, batchSize: 4 }
+    default:
+      return null
+  }
+}
+
 export function useTrainingParameters(options: {
   selectedTaskType: Ref<ModelTaskType>
   resolvedTrainingModelType: ComputedRef<string>
@@ -289,6 +311,16 @@ export function useTrainingParameters(options: {
       }
       if (!sameModel) {
         trainingAugmentationEnabled.value = true
+        if (taskType === 'anomaly') {
+          const defaults = resolveAnomalyDefaults(modelType)
+          if (defaults) {
+            inputWidth.value = defaults.width
+            inputHeight.value = defaults.height
+            maxEpochs.value = defaults.epochs
+            batchMode.value = 'fixed'
+            batchSize.value = defaults.batchSize
+          }
+        }
       }
     },
     { immediate: true },

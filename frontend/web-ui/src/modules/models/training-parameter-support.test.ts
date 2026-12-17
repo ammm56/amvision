@@ -509,4 +509,82 @@ describe('training parameter augmentation support', () => {
     expect(normalizeTrainingParameterNumber(field('gamma_max'), '8')).toBe('5')
     expect(normalizeTrainingParameterNumber(field('rotation_degrees'), '360')).toBe('180')
   })
+
+  it('supports all 5 Batch-1 anomaly models with runtime/model/center_crop builders and validation', () => {
+    const anomalyModels = [
+      'patchcore',
+      'mh-patchcore',
+      'efficient-ad',
+      'supersimplenet',
+      'dinomaly',
+    ] as const
+
+    for (const modelType of anomalyModels) {
+      const fields = getModelLayerTrainingFields('anomaly', modelType)
+      expect(fields.length, modelType).toBeGreaterThan(0)
+      for (const field of fields) {
+        if (field.inputKind !== 'number' || !field.defaultValue) continue
+        const input = document.createElement('input')
+        input.type = 'number'
+        if (field.min !== undefined) input.min = String(field.min)
+        if (field.max !== undefined) input.max = String(field.max)
+        if (field.step !== undefined) input.step = String(field.step)
+        input.value = field.defaultValue
+        expect(input.checkValidity(), `anomaly/${modelType}/${field.key}`).toBe(true)
+      }
+
+      const values = defaultValues('anomaly', modelType)
+      expect(validateTrainingModelLayerValues('anomaly', modelType, values)).toBeNull()
+
+      const built = buildTrainingParameters('anomaly', modelType, values, { device: 'cuda:0' })
+      expect(built.runtime).toMatchObject({
+        device: 'cuda:0',
+        seed: 42,
+        num_workers: 0,
+      })
+      expect(built.model).toBeTruthy()
+      expect(built).not.toHaveProperty('center_crop')
+
+      values.center_crop_width = '224'
+      expect(validateTrainingModelLayerValues('anomaly', modelType, values)).toContain('中心裁剪')
+      values.center_crop_height = '224'
+      expect(validateTrainingModelLayerValues('anomaly', modelType, values)).toBeNull()
+      const withCrop = buildTrainingParameters('anomaly', modelType, values)
+      expect(withCrop.center_crop).toEqual({ width: 224, height: 224 })
+    }
+
+    const ssnValues = { ...defaultValues('anomaly', 'supersimplenet'), training_mode: 'supervised' }
+    expect(buildTrainingParameters('anomaly', 'supersimplenet', ssnValues).model).toMatchObject({
+      training_mode: 'supervised',
+    })
+
+    const dinomalyValues = defaultValues('anomaly', 'dinomaly')
+    expect(buildTrainingParameters('anomaly', 'dinomaly', dinomalyValues).model).toMatchObject({
+      use_context_recentering: false,
+      decoder_depth: 8,
+    })
+
+    // Phase 5: 可选外部滑窗切片参数（默认关闭不落库，开启后校验步长与中心裁剪互斥）
+    const tiledValues = defaultValues('anomaly', 'patchcore')
+    expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues)).not.toHaveProperty('tiling')
+    tiledValues.tiling_enabled = 'true'
+    tiledValues.tiling_tile_width = '512'
+    tiledValues.tiling_tile_height = '512'
+    tiledValues.tiling_stride_width = '640'
+    tiledValues.tiling_stride_height = '384'
+    expect(validateTrainingModelLayerValues('anomaly', 'patchcore', tiledValues)).toContain('不能大于切片宽度')
+    tiledValues.tiling_stride_width = '384'
+    expect(validateTrainingModelLayerValues('anomaly', 'patchcore', tiledValues)).toBeNull()
+    expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).tiling).toEqual({
+      enabled: true,
+      tile_width: 512,
+      tile_height: 512,
+      stride_width: 384,
+      stride_height: 384,
+      image_score_aggregation: 'max',
+    })
+    tiledValues.center_crop_width = '224'
+    tiledValues.center_crop_height = '224'
+    expect(validateTrainingModelLayerValues('anomaly', 'patchcore', tiledValues)).toContain('不能同时启用')
+  })
 })

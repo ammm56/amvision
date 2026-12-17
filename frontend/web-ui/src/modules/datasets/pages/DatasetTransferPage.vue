@@ -648,7 +648,7 @@ const mediaExample = computed(() => {
     },
     'point-cloud': { cloud: 'part.ply', unit: 'mm', frame: 'scanner' },
   }
-  return (
+  const sampleJson =
     'samples.json\n' +
     JSON.stringify(
       {
@@ -661,6 +661,30 @@ const mediaExample = computed(() => {
       null,
       2,
     )
+  if (taskType.value !== 'anomaly') return sampleJson
+  return (
+    label(
+      '# 形态 1：MVTec AD 标准目录（单品类）\n' +
+        'train/good/000.png\n' +
+        'test/good/001.png\n' +
+        'test/scratch/002.png\n' +
+        'ground_truth/scratch/002_mask.png  # 可选\n\n' +
+        '# 形态 2：MVTec AD 多 SKU 目录\n' +
+        '<sku_a>/train/good/000.png\n' +
+        '<sku_a>/test/scratch/002.png\n' +
+        '<sku_a>/ground_truth/scratch/002_mask.png\n\n' +
+        '# 形态 3：AMVision Media 清单\n',
+      '# Layout 1: MVTec AD (single-SKU)\n' +
+        'train/good/000.png\n' +
+        'test/good/001.png\n' +
+        'test/scratch/002.png\n' +
+        'ground_truth/scratch/002_mask.png  # optional\n\n' +
+        '# Layout 2: MVTec AD (multi-SKU)\n' +
+        '<sku_a>/train/good/000.png\n' +
+        '<sku_a>/test/scratch/002.png\n' +
+        '<sku_a>/ground_truth/scratch/002_mask.png\n\n' +
+        '# Layout 3: AMVision Media manifest\n',
+    ) + sampleJson
   )
 })
 const packageFile = computed<File | File[] | null>({
@@ -832,6 +856,12 @@ function formatSize(bytes?: number) {
       : (bytes / 1024).toFixed(1) + ' KB'
 }
 function formatHint(id: string) {
+  if (id.includes('mvtec')) {
+    return label(
+      '标准异常目录（单品类 train/good、test/<缺陷>、ground_truth/ 或多 SKU <sku>/train/good）。',
+      'MVTec AD directory layout (single-SKU train/good, test/<defect>, ground_truth/ or multi-SKU <sku>/train/good).',
+    )
+  }
   if (id.includes('imagenet')) return label('按划分和类别组织图像，每个划分附带 JSON 清单。', 'Images grouped by split and class, with a JSON manifest for each split.')
   return /coco/i.test(id)
     ? label('图像和共享 JSON 标注', 'Images with shared JSON annotations')
@@ -961,6 +991,7 @@ watch(
 )
 const plannedFiles = computed(() => {
   const id = exportFormat.value
+  if (id === 'mvtec-anomaly-v1') return ['train/good/', 'test/', 'ground_truth/']
   if (id.startsWith('amvision-')) return ['samples.json', 'assets/']
   const paths = ['manifest.json']
   for (const split of includedSplits.value) {
@@ -1075,7 +1106,7 @@ const formatOptions = computed(() => [
       (session.bootstrap?.capabilities?.dataset_import
         ?.format_types_by_task_type || {}) as Record<string, string[]>
     )[taskType.value] || []
-  ).map((value) => ({ value, label: ({ coco: 'COCO JSON', imagenet: 'ImageNet', 'amvision-media': 'AMVision Media' } as Record<string,string>)[value] || value.toUpperCase() })),
+  ).map((value) => ({ value, label: ({ coco: 'COCO JSON', imagenet: 'ImageNet', 'amvision-media': 'AMVision Media', mvtec: 'MVTec AD' } as Record<string,string>)[value] || value.toUpperCase() })),
 ])
 const splitOptions = computed(() => [
   {

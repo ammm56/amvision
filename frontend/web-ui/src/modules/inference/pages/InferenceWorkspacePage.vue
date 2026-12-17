@@ -110,6 +110,8 @@
           :top-k="topK"
           :mask-threshold="maskThreshold"
           :keypoint-confidence-threshold="keypointConfidenceThreshold"
+          :anomaly-decision-threshold="resolvedAnomalyDecisionThreshold"
+          :anomaly-pixel-threshold="resolvedAnomalyPixelThreshold"
           :save-result="saveResult"
           :result-name="resultName"
           :can-run="canRunInference"
@@ -157,12 +159,18 @@
             :layers="layers"
             :mask-opacity="maskOpacity"
             :show-contours="showContours"
+            :anomaly-layer="anomalyLayer"
+            :anomaly-opacity="anomalyOpacity"
+            :anomaly-heatmap-url="anomalyHeatmapUrl"
+            :anomaly-mask-url="anomalyMaskUrl"
             :min-display-score="minDisplayScore"
             :selected-classes="selectedClasses"
             :fullscreen="false"
             @update:view-mode="viewMode = $event"
             @update:layers="layers = $event"
             @update:mask-opacity="maskOpacity = $event"
+            @update:anomaly-layer="anomalyLayer = $event"
+            @update:anomaly-opacity="anomalyOpacity = $event"
             @update:min-display-score="minDisplayScore = $event"
             @update:selected-classes="selectedClasses = $event"
             @select-item="handleSelectItem"
@@ -301,22 +309,41 @@
 
                 <div v-if="inferenceResult && !versionChangedNotice" class="inf-canvas-footer__row inf-canvas-footer__row--result">
                   <div class="inf-canvas-footer__stats">
-                    <span class="inf-status-dot-label is-brand">
-                      <span class="inf-status-dot is-ok" />
-                      <span>推理成功</span>
-                    </span>
-                    <template v-if="activeTaskType === 'classification'">
-                      <span>Top-{{ allItems.length }}</span>
-                    </template>
-                    <template v-else-if="allItems.length === 0">
-                      <span>{{ activeTaskType === 'segmentation' ? '实例 0' : '目标 0' }}</span>
-                      <span class="inf-muted">未检出目标</span>
+                    <template v-if="activeTaskType === 'anomaly' && anomalyResult">
+                      <span
+                        class="inf-anomaly-verdict"
+                        :class="anomalyResult.is_anomalous ? 'is-anomaly' : 'is-normal'"
+                        data-anomaly-verdict
+                      >
+                        {{ anomalyResult.is_anomalous ? '判定 异常' : '判定 正常' }}
+                      </span>
+                      <span>异常分数 {{ anomalyScoreText }}</span>
+                      <span>阈值 {{ anomalyThresholdText }}</span>
+                      <span v-if="anomalyResult.gray_zone" class="inf-anomaly-gray-pill">灰区</span>
+                      <span class="inf-bar-sep" aria-hidden="true">|</span>
+                      <span class="inf-status-dot-label is-brand" data-service-status>
+                        <span class="inf-status-dot is-ok" />
+                        <span>推理成功</span>
+                      </span>
                     </template>
                     <template v-else>
-                      <span>{{ activeTaskType === 'segmentation' ? `实例 ${visibleItems.length}` : `目标 ${visibleItems.length}` }}</span>
-                      <span v-for="cls in classCountPills" :key="cls.className">
-                        {{ cls.className }} {{ cls.count }}
+                      <span class="inf-status-dot-label is-brand">
+                        <span class="inf-status-dot is-ok" />
+                        <span>推理成功</span>
                       </span>
+                      <template v-if="activeTaskType === 'classification'">
+                        <span>Top-{{ allItems.length }}</span>
+                      </template>
+                      <template v-else-if="allItems.length === 0">
+                        <span>{{ activeTaskType === 'segmentation' ? '实例 0' : '目标 0' }}</span>
+                        <span class="inf-muted">未检出目标</span>
+                      </template>
+                      <template v-else>
+                        <span>{{ activeTaskType === 'segmentation' ? `实例 ${visibleItems.length}` : `目标 ${visibleItems.length}` }}</span>
+                        <span v-for="cls in classCountPills" :key="cls.className">
+                          {{ cls.className }} {{ cls.count }}
+                        </span>
+                      </template>
                     </template>
                   </div>
 
@@ -426,12 +453,18 @@
           :layers="layers"
           :mask-opacity="maskOpacity"
           :show-contours="showContours"
+          :anomaly-layer="anomalyLayer"
+          :anomaly-opacity="anomalyOpacity"
+          :anomaly-heatmap-url="anomalyHeatmapUrl"
+          :anomaly-mask-url="anomalyMaskUrl"
           :min-display-score="minDisplayScore"
           :selected-classes="selectedClasses"
           :fullscreen="true"
           @update:view-mode="viewMode = $event"
           @update:layers="layers = $event"
           @update:mask-opacity="maskOpacity = $event"
+          @update:anomaly-layer="anomalyLayer = $event"
+          @update:anomaly-opacity="anomalyOpacity = $event"
           @update:min-display-score="minDisplayScore = $event"
           @update:selected-classes="selectedClasses = $event"
           @select-item="handleSelectItem"
@@ -457,7 +490,7 @@
                 <span v-if="currentImageWidth && currentImageHeight" class="inf-fs-header__meta">
                   {{ currentImageWidth }} × {{ currentImageHeight }}
                 </span>
-                <span v-if="inferenceResult && activeTaskType !== 'classification'" class="inf-fs-header__meta">
+                <span v-if="inferenceResult && activeTaskType !== 'classification' && activeTaskType !== 'anomaly'" class="inf-fs-header__meta">
                   目标 {{ visibleItems.length }}
                 </span>
               </div>
@@ -468,10 +501,22 @@
             <div class="inf-canvas-footer">
               <div class="inf-canvas-footer__row">
                 <div class="inf-canvas-footer__stats">
-                  <span v-for="cls in classCountPills" :key="cls.className" class="inf-dot-value">
-                    <span class="inf-dot" :style="{ backgroundColor: cls.color }" />
-                    <span>{{ cls.className }} {{ cls.count }}</span>
-                  </span>
+                  <template v-if="activeTaskType === 'anomaly' && anomalyResult">
+                    <span
+                      class="inf-anomaly-verdict"
+                      :class="anomalyResult.is_anomalous ? 'is-anomaly' : 'is-normal'"
+                    >
+                      {{ anomalyResult.is_anomalous ? '判定 异常' : '判定 正常' }}
+                    </span>
+                    <span>异常分数 {{ anomalyScoreText }}</span>
+                    <span>阈值 {{ anomalyThresholdText }}</span>
+                  </template>
+                  <template v-else>
+                    <span v-for="cls in classCountPills" :key="cls.className" class="inf-dot-value">
+                      <span class="inf-dot" :style="{ backgroundColor: cls.color }" />
+                      <span>{{ cls.className }} {{ cls.count }}</span>
+                    </span>
+                  </template>
                 </div>
                 <div class="inf-canvas-footer__right">
                   <span>请求 {{ formatMs(requestDurationMs) }}</span>
@@ -556,12 +601,14 @@ import {
   formatObbAngleDeg,
   normalizeInferenceOverlayItems,
   summarizeOverlayClasses,
+  type AnomalyOverlayLayer,
   type CanvasViewMode,
   type InferenceLayerVisibility,
   type OverlayRenderItem,
 } from '../components/inference-overlay.utils'
 import {
   createTaskInferenceTask,
+  fetchAnomalyInferenceArtifactBlob,
   fetchAuthorizedProjectFileBlob,
   fetchDirectInferenceRecordImageBlob,
   getDirectInferenceRecord,
@@ -570,6 +617,7 @@ import {
   listDirectInferenceRecords,
   saveDirectInferenceRecord,
   SUPPORTED_INFERENCE_TASK_TYPES,
+  type AnomalyInferencePayload,
   type BatchInferenceTask,
   type DirectInferenceRecordSummary,
   type PoseInferenceKeypoint,
@@ -672,6 +720,11 @@ const minDisplayScore = ref(0)
 const selectedClasses = ref<string[]>([])
 const maskOpacity = ref(0.35)
 const showContours = ref(true)
+const anomalyLayer = ref<AnomalyOverlayLayer>('heatmap')
+const anomalyOpacity = ref(0.4)
+const anomalyHeatmapUrl = ref<string | null>(null)
+const anomalyMaskUrl = ref<string | null>(null)
+let anomalyArtifactAbort: AbortController | null = null
 const layers = ref<InferenceLayerVisibility>({
   boxes: true,
   masks: true,
@@ -694,6 +747,77 @@ const activeTaskType = computed<ModelTaskType>(() => {
   const raw = selectedDeployment.value?.task_type
   return SUPPORTED_INFERENCE_TASK_TYPES.includes(raw as ModelTaskType) ? (raw as ModelTaskType) : 'detection'
 })
+
+const anomalyResult = computed<AnomalyInferencePayload | null>(() => {
+  if (activeTaskType.value !== 'anomaly' || !inferenceResult.value) return null
+  return inferenceResult.value as AnomalyInferencePayload
+})
+
+const resolvedAnomalyDecisionThreshold = computed<number | null>(() => {
+  if (activeTaskType.value !== 'anomaly') return null
+  if (typeof anomalyResult.value?.decision_threshold === 'number') {
+    return anomalyResult.value.decision_threshold
+  }
+  return typeof selectedDeployment.value?.decision_threshold === 'number'
+    ? selectedDeployment.value.decision_threshold
+    : null
+})
+
+const resolvedAnomalyPixelThreshold = computed<number | null>(() => {
+  if (activeTaskType.value !== 'anomaly') return null
+  if (typeof anomalyResult.value?.pixel_threshold === 'number') {
+    return anomalyResult.value.pixel_threshold
+  }
+  return typeof selectedDeployment.value?.pixel_threshold === 'number'
+    ? selectedDeployment.value.pixel_threshold
+    : null
+})
+
+const anomalyScoreText = computed(() =>
+  typeof anomalyResult.value?.anomaly_score === 'number' && Number.isFinite(anomalyResult.value.anomaly_score)
+    ? anomalyResult.value.anomaly_score.toFixed(2)
+    : '—',
+)
+
+const anomalyThresholdText = computed(() =>
+  typeof resolvedAnomalyDecisionThreshold.value === 'number' && Number.isFinite(resolvedAnomalyDecisionThreshold.value)
+    ? resolvedAnomalyDecisionThreshold.value.toFixed(2)
+    : '—',
+)
+
+function clearAnomalyArtifactUrls(): void {
+  anomalyArtifactAbort?.abort()
+  anomalyArtifactAbort = null
+  if (anomalyHeatmapUrl.value) {
+    URL.revokeObjectURL(anomalyHeatmapUrl.value)
+    anomalyHeatmapUrl.value = null
+  }
+  if (anomalyMaskUrl.value) {
+    URL.revokeObjectURL(anomalyMaskUrl.value)
+    anomalyMaskUrl.value = null
+  }
+}
+
+watch(
+  [() => anomalyResult.value?.heatmap_object_key, () => anomalyResult.value?.mask_object_key, selectedProjectId],
+  async ([heatmapKey, maskKey, projectId]) => {
+    clearAnomalyArtifactUrls()
+    if (!projectId || (!heatmapKey && !maskKey)) return
+    const controller = new AbortController()
+    anomalyArtifactAbort = controller
+    const [hm, mk] = await Promise.all([
+      heatmapKey
+        ? fetchAnomalyInferenceArtifactBlob(projectId, heatmapKey, controller.signal).catch(() => null)
+        : Promise.resolve(null),
+      maskKey
+        ? fetchAnomalyInferenceArtifactBlob(projectId, maskKey, controller.signal).catch(() => null)
+        : Promise.resolve(null),
+    ])
+    if (controller.signal.aborted) return
+    if (hm) anomalyHeatmapUrl.value = URL.createObjectURL(hm)
+    if (mk) anomalyMaskUrl.value = URL.createObjectURL(mk)
+  },
+)
 
 const inspectorDeploymentMeta = computed<InspectorDeploymentMeta | null>(() => {
   const dep = selectedDeployment.value
@@ -832,6 +956,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   contextRequest?.abort()
   statusRequest?.abort()
+  clearAnomalyArtifactUrls()
   if (uploadObjectUrl.value) URL.revokeObjectURL(uploadObjectUrl.value)
   if (existingPreviewUrl.value) URL.revokeObjectURL(existingPreviewUrl.value)
   if (externalImageUrl.value) URL.revokeObjectURL(externalImageUrl.value)
@@ -1012,6 +1137,7 @@ async function selectDeployment(value: string | number | boolean | null): Promis
 }
 
 function resetPredictionState(): void {
+  clearAnomalyArtifactUrls()
   lastRequestId.value = null
   inferenceResult.value = null
   savedRecord.value = null
@@ -1300,12 +1426,17 @@ async function persistCurrentResult(): Promise<void> {
       inputLabel: currentInputLabel.value,
       inputImageBase64: sourceMode.value === 'base64' ? imageBase64.value.trim() : undefined,
       inputImageFile: sourceMode.value === 'upload' ? uploadedFile.value : undefined,
-      parameters: {
-        score_threshold: scoreThreshold.value,
-        top_k: topK.value,
-        mask_threshold: maskThreshold.value,
-        keypoint_confidence_threshold: keypointConfidenceThreshold.value,
-      },
+      parameters: activeTaskType.value === 'anomaly'
+        ? {
+          decision_threshold: resolvedAnomalyDecisionThreshold.value,
+          pixel_threshold: resolvedAnomalyPixelThreshold.value,
+        }
+        : {
+          score_threshold: scoreThreshold.value,
+          top_k: topK.value,
+          mask_threshold: maskThreshold.value,
+          keypoint_confidence_threshold: keypointConfidenceThreshold.value,
+        },
     })
     if (inferenceResult.value === payload) savedRecord.value = record
   } catch (err) {
@@ -1877,5 +2008,30 @@ function formatMs(value: number | null | undefined): string {
 .inf-fs-header__meta {
   font-size: 13px;
   color: var(--am-text-muted);
+}
+
+.inf-anomaly-verdict {
+  font-weight: 700;
+}
+
+.inf-anomaly-verdict.is-anomaly {
+  color: #f97316;
+}
+
+.inf-anomaly-verdict.is-normal {
+  color: var(--am-text-strong);
+}
+
+.inf-anomaly-gray-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #f59e0b;
+  color: #f59e0b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.inf-bar-sep {
+  color: var(--am-border-strong);
 }
 </style>

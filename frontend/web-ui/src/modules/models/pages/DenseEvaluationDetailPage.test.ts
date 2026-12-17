@@ -1,0 +1,171 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { i18n } from '@/platform/i18n'
+import { updateAnomalyModelVersionThresholds } from '../services/model.service'
+import {
+  getDenseReport,
+  getModelEvaluation,
+  listDenseSamples,
+  type DenseEvaluationReport,
+  type ModelEvaluationRecord,
+} from '../services/model-evaluation.service'
+import DenseEvaluationDetailPage from './DenseEvaluationDetailPage.vue'
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { taskType: 'anomaly', taskId: 'eval-anom-1' } }),
+}))
+vi.mock('@/app/stores/session.store', () => ({
+  useSessionStore: () => ({ currentUser: null, hasScopes: () => true }),
+}))
+vi.mock('../services/model.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/model.service')>()),
+  updateAnomalyModelVersionThresholds: vi.fn(),
+}))
+vi.mock('../services/model-evaluation.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/model-evaluation.service')>()),
+  getModelEvaluation: vi.fn(),
+  getDenseReport: vi.fn(),
+  listDenseSamples: vi.fn(),
+}))
+
+enableAutoUnmount(afterEach)
+
+const task: ModelEvaluationRecord = {
+  task_id: 'eval-anom-1',
+  display_name: 'PatchCore 金属缺陷评估',
+  project_id: 'proj-1',
+  state: 'succeeded',
+  created_at: '2026-12-17T02:00:00Z',
+  finished_at: '2026-12-17T02:00:15Z',
+  sample_count: 20,
+  metadata: {
+    model_id: 'model-anom-1',
+    model_version_id: 'mv-anom-1',
+  },
+}
+
+const report: DenseEvaluationReport = {
+  source_model: 'patchcore · v1',
+  source_dataset: 'metal-mvtec · v1',
+  split_name: 'test',
+  duration_seconds: 12.4,
+  sample_count: 20,
+  normal_count: 10,
+  anomaly_count: 10,
+  image_auroc: 0.985,
+  image_f1: 0.952,
+  image_precision: 0.909,
+  image_recall: 1.0,
+  image_fpr: 0.1,
+  pixel_auroc: 0.971,
+  pixel_f1: 0.812,
+  aupro_030: 0.934,
+  aupimo: 0.912,
+  pixel_sample_count: 10,
+  threshold: 0.55,
+  pixel_threshold: 0.45,
+  normal_quantile_warning: true,
+  confusion_matrix: { tp: 10, fp: 1, tn: 9, fn: 0 },
+  operating_points: [
+    { target_recall: 0.95, threshold: 0.6125, fpr: 0.0, actual_recall: 1.0, tp: 10, fp: 0, tn: 10, fn: 0 },
+    { target_recall: 0.99, threshold: 0.584, fpr: 0.1, actual_recall: 1.0, tp: 10, fp: 1, tn: 9, fn: 0 },
+    { target_recall: 1.0, threshold: 0.584, fpr: 0.1, actual_recall: 1.0, tp: 10, fp: 1, tn: 9, fn: 0 },
+  ],
+  per_category_metrics: [
+    {
+      category: 'metal_plate',
+      sample_count: 20,
+      normal_count: 10,
+      anomaly_count: 10,
+      image_auroc: 0.985,
+      f1: 0.952,
+      precision: 0.909,
+      recall: 1.0,
+      fpr: 0.1,
+      fp: 1,
+      fn: 0,
+    },
+  ],
+  per_defect_metrics: [
+    {
+      category: 'metal_plate',
+      defect: 'scratch',
+      sample_count: 10,
+      detected_count: 10,
+      fn: 0,
+      recall: 1.0,
+      mean_score: 0.88,
+      image_auroc: 0.99,
+    },
+  ],
+  raw_calibration: {
+    image_min: 0.12,
+    image_max: 4.5,
+    raw_image_threshold: 2.31,
+    threshold_source: 'normal_quantile_99',
+  },
+  active_thresholds: {
+    image_threshold: 0.55,
+    pixel_threshold: 0.45,
+  },
+}
+
+describe('DenseEvaluationDetailPage (anomaly)', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(getModelEvaluation).mockResolvedValue(task)
+    vi.mocked(getDenseReport).mockResolvedValue({ file_status: 'ready', payload: report })
+    vi.mocked(listDenseSamples).mockResolvedValue({
+      total: 0,
+      items: [],
+    })
+    vi.mocked(updateAnomalyModelVersionThresholds).mockResolvedValue({
+      model_id: 'model-anom-1',
+      model_version_id: 'mv-anom-1',
+      active_thresholds: {
+        image_threshold: 0.6125,
+        pixel_threshold: 0.45,
+        updated_from: 'evaluation_fpr_at_recall_95',
+        updated_at: '2026-12-17T03:00:00Z',
+      },
+      raw_calibration: report.raw_calibration ?? {},
+    })
+  })
+
+  it('renders industrial metrics, FPR@Recall operating points, breakdown tab, and updates active_thresholds on click', async () => {
+    const wrapper = mount(DenseEvaluationDetailPage, {
+      global: { plugins: [i18n], stubs: ['RouterLink'] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('q=0.99 回退标定')
+    expect(wrapper.text()).toContain('0.985')
+    expect(wrapper.text()).toContain('AUPRO@0.30 0.934')
+    expect(wrapper.text()).toContain('AUPIMO 0.912')
+    expect(wrapper.text()).toContain('Recall ≥ 95%')
+    expect(wrapper.text()).toContain('0.6125')
+
+    const applyButtons = wrapper.findAll('[data-apply-operating-point]')
+    expect(applyButtons).toHaveLength(3)
+    await applyButtons[0].trigger('click')
+    await flushPromises()
+
+    expect(updateAnomalyModelVersionThresholds).toHaveBeenCalledWith({
+      projectId: 'proj-1',
+      modelId: 'model-anom-1',
+      versionId: 'mv-anom-1',
+      imageThreshold: 0.6125,
+      updatedFrom: 'evaluation_fpr_at_recall_95',
+    })
+    expect(wrapper.text()).toContain('已将版本默认阈值更新为 0.6125')
+
+    // Switch to 多维度拆解 tab
+    const breakdownTab = wrapper.findAll('[role="tab"], button').find((b) => b.text().includes('多维度拆解'))
+    expect(breakdownTab).toBeDefined()
+    await breakdownTab?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('metal_plate')
+    expect(wrapper.text()).toContain('scratch')
+  })
+})

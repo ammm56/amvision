@@ -186,6 +186,17 @@
           />
         </label>
 
+        <div v-else-if="taskType === 'anomaly'" class="inf-field" data-anomaly-readonly-threshold>
+          <span class="inf-field__label">模型阈值</span>
+          <input
+            type="text"
+            class="inf-text-input inf-text-input--readonly"
+            :value="formattedAnomalyDecisionThreshold"
+            aria-label="模型阈值"
+            readonly
+          />
+        </div>
+
         <label v-else class="inf-field">
           <span class="inf-field__label">{{ taskType === 'pose' ? '对象置信度阈值' : '置信度阈值' }}</span>
           <input
@@ -252,8 +263,19 @@
             />
           </label>
 
+          <div v-if="taskType === 'anomaly' && formattedAnomalyPixelThreshold !== '—'" class="inf-field">
+            <span class="inf-field__label">像素阈值</span>
+            <input
+              type="text"
+              class="inf-text-input inf-text-input--readonly"
+              :value="formattedAnomalyPixelThreshold"
+              aria-label="像素阈值"
+              readonly
+            />
+          </div>
+
           <p
-            v-if="!deploymentInputSize && taskType !== 'segmentation' && taskType !== 'pose'"
+            v-if="!deploymentInputSize && taskType !== 'segmentation' && taskType !== 'pose' && taskType !== 'anomaly'"
             class="inf-field__hint"
           >
             当前任务无额外可调请求参数
@@ -425,6 +447,8 @@ const props = withDefaults(
     topK: number
     maskThreshold: number
     keypointConfidenceThreshold: number
+    anomalyDecisionThreshold?: number | null
+    anomalyPixelThreshold?: number | null
     saveResult: boolean
     resultName: string
     canRun: boolean
@@ -476,6 +500,17 @@ const invocationOptions = [
   { label: '同步调用', value: 'sync' },
   { label: '异步任务', value: 'async' },
 ]
+
+const formattedAnomalyDecisionThreshold = computed(() =>
+  typeof props.anomalyDecisionThreshold === 'number' && Number.isFinite(props.anomalyDecisionThreshold)
+    ? props.anomalyDecisionThreshold.toFixed(2)
+    : '—',
+)
+const formattedAnomalyPixelThreshold = computed(() =>
+  typeof props.anomalyPixelThreshold === 'number' && Number.isFinite(props.anomalyPixelThreshold)
+    ? props.anomalyPixelThreshold.toFixed(2)
+    : '—',
+)
 
 const runButtonDisabled = computed(() => {
   if (!props.canRun || props.disabled || props.versionBlocked) return true
@@ -771,6 +806,12 @@ function formatFileMeta(sizeBytes?: number | null, w?: number | null, h?: number
   height: 36px;
 }
 
+.inf-text-input--readonly {
+  background: var(--am-surface-soft);
+  color: var(--am-text);
+  cursor: default;
+}
+
 .inf-text-input--sm {
   height: 32px;
 }
@@ -901,6 +942,20 @@ function formatFileMeta(sizeBytes?: number | null, w?: number | null, h?: number
   height: 40px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.inf-run-btn:disabled {
+  border-color: var(--am-border);
+  background: var(--am-surface-soft);
+  color: var(--am-text-disabled);
+  opacity: 1;
+}
+
+:root[data-theme='dark'] .inf-run-btn:disabled {
+  border-color: #3d3a39;
+  background: #242825;
+  color: #747d78;
+  opacity: 1;
 }
 
 .inf-timeout-box {

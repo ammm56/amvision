@@ -129,8 +129,14 @@
       :runtime-capabilities="runtimeCapabilities"
       :runtime-capabilities-loading="runtimeCapabilitiesLoading"
       :runtime-error="runtimeError"
+      :anomaly-threshold-override-enabled="anomalyThresholdOverrideEnabled"
+      :anomaly-image-threshold-override="anomalyImageThresholdOverride"
+      :anomaly-pixel-threshold-override="anomalyPixelThresholdOverride"
       @retry-runtime="loadRuntimeCapabilities"
       @clear-source="clearWizardSource"
+      @update:anomaly-threshold-override-enabled="anomalyThresholdOverrideEnabled = $event"
+      @update:anomaly-image-threshold-override="anomalyImageThresholdOverride = $event"
+      @update:anomaly-pixel-threshold-override="anomalyPixelThresholdOverride = $event"
       :runtime-capability-warnings="runtimeCapabilityWarnings"
       :supported-runtime-field="supportedRuntimeField"
       @cancel="closeCreateWizard"
@@ -551,7 +557,7 @@ const zh = computed(() => locale.value.startsWith('zh'))
 
 type PageTab = 'instances' | 'imports' | 'exports'
 type SelectValue = string | number | boolean | null
-const TASK_TYPES: readonly ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb']
+const TASK_TYPES: readonly ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly']
 
 interface DeploymentListCandidate {
   item: TaskDeploymentInstance
@@ -697,6 +703,23 @@ const runtimeError = computed(() => capabilityError.value || (
 ))
 const displayName = ref('')
 const runtimeMode = ref<DeploymentRuntimeMode>('sync')
+const anomalyThresholdOverrideEnabled = ref(false)
+const anomalyImageThresholdOverride = ref<number | null>(null)
+const anomalyPixelThresholdOverride = ref<number | null>(null)
+
+watch(selectedDeploymentSource, (source) => {
+  anomalyThresholdOverrideEnabled.value = false
+  if (source?.taskType !== 'anomaly') {
+    anomalyImageThresholdOverride.value = null
+    anomalyPixelThresholdOverride.value = null
+    return
+  }
+  const version = wizardSelectedModelDetail.value?.versions.find(v => v.model_version_id === source.modelVersionId)
+    ?? selectedSourceModelDetail.value?.versions.find(v => v.model_version_id === source.modelVersionId)
+  const active = version?.metadata?.active_thresholds as { image_threshold?: number; pixel_threshold?: number } | undefined
+  anomalyImageThresholdOverride.value = typeof active?.image_threshold === 'number' ? active.image_threshold : 0.5
+  anomalyPixelThresholdOverride.value = typeof active?.pixel_threshold === 'number' ? active.pixel_threshold : 0.5
+})
 
 const canWriteModels = computed(() => sessionStore.hasScopes(['models:write']))
 const canManageTransfers = computed(() => sessionStore.hasScopes(['models:read', 'models:write']))
@@ -1995,9 +2018,19 @@ async function handleWizardSubmit(payload: { startAfterCreate: boolean; runtimeM
       modelBuildId: modelBuildId.value.trim(),
       runtimeProfileId: runtimeProfileId.value.trim(),
       runtimeBackend: selectedDeploymentSource.value.runtimeBackend.trim(),
-      runtimePrecision: selectedDeploymentSource.value.runtimePrecision === 'fp16' ? 'fp16' : 'fp32',
+      runtimePrecision: selectedDeploymentSource.value.runtimePrecision === 'int8'
+        ? 'int8'
+        : selectedDeploymentSource.value.runtimePrecision === 'fp16'
+          ? 'fp16'
+          : 'fp32',
       deviceName: deviceName.value.trim(),
       runtimeConfiguration: buildRuntimeConfiguration(),
+      anomalyThresholdsOverride: selectedDeploymentSource.value.taskType === 'anomaly' && anomalyThresholdOverrideEnabled.value
+        ? {
+          image_threshold: anomalyImageThresholdOverride.value,
+          pixel_threshold: anomalyPixelThresholdOverride.value,
+        }
+        : undefined,
       displayName: displayName.value,
     })
     if (selectedProjectId.value !== project) return

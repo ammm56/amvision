@@ -724,7 +724,8 @@
       "classification": "이미지 분류",
       "segmentation": "이미지 분할",
       "pose": "자세 추정",
-      "obb": "회전 경계 상자 감지"
+      "obb": "회전 경계 상자 감지",
+      "anomaly": "이상 탐지"
     },
     "fields": {
       "taskType": "작업 유형",
@@ -1350,7 +1351,8 @@
         "classification": "이미지 분류 classification",
         "segmentation": "인스턴스 분할 segmentation",
         "pose": "자세 추정 pose",
-        "obb": "회전 상자 탐지 obb"
+        "obb": "회전 상자 탐지 obb",
+        "anomaly": "이상 탐지 anomaly"
       },
       "fields": {
         "taskType": "작업 유형",

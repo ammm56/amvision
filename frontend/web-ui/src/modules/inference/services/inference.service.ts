@@ -8,6 +8,7 @@ export const SUPPORTED_INFERENCE_TASK_TYPES: readonly ModelTaskType[] = [
   'segmentation',
   'pose',
   'obb',
+  'anomaly',
 ] as const
 
 export interface TaskInferenceBoxItem {
@@ -105,12 +106,36 @@ export interface ObbInferencePayload extends TaskInferenceCommonPayload {
   instances: ObbInferenceItem[]
 }
 
+export interface AnomalyDefectRegion {
+  bbox_xyxy: [number, number, number, number]
+  polygon?: [number, number][] | null
+  area_pixels: number
+  max_score: number
+  mean_score: number
+}
+
+export interface AnomalyInferencePayload extends TaskInferenceCommonPayload {
+  verdict: 'normal' | 'anomaly'
+  is_anomalous: boolean
+  anomaly_score: number
+  raw_score?: number | null
+  decision_threshold: number
+  pixel_threshold: number
+  gray_zone?: boolean
+  gray_zone_margin?: number
+  defect_regions: AnomalyDefectRegion[]
+  heatmap_object_key?: string | null
+  mask_object_key?: string | null
+  preview_object_key?: string | null
+}
+
 export type TaskInferencePayload =
   | DetectionInferencePayload
   | ClassificationInferencePayload
   | SegmentationInferencePayload
   | PoseInferencePayload
   | ObbInferencePayload
+  | AnomalyInferencePayload
 
 export interface TaskInferenceTaskSubmission {
   task_id: string
@@ -331,6 +356,8 @@ function buildInferenceFormData(input: TaskInferenceDebugInput, includeTaskField
   formData.set('input_transport_mode', input.inputTransportMode)
   if (input.taskType === 'classification') {
     if (typeof input.topK === 'number') formData.set('top_k', String(input.topK))
+  } else if (input.taskType === 'anomaly') {
+    // 异常检测推理严格禁止临时阈值覆写，后端 extra='forbid' 会在传入任意阈值键时返回 422。
   } else {
     if (typeof input.scoreThreshold === 'number') formData.set('score_threshold', String(input.scoreThreshold))
     if (input.taskType === 'segmentation' && typeof input.maskThreshold === 'number') {
@@ -404,6 +431,18 @@ export async function getDatasetSampleFileRef(
   return apiRequest<DatasetSampleFileRef>(
     `/datasets/${encodeURIComponent(datasetId)}/versions/${encodeURIComponent(versionId)}/samples/${encodeURIComponent(sampleId)}/file-ref`,
   )
+}
+
+export async function fetchAnomalyInferenceArtifactBlob(
+  projectId: string,
+  objectKey: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  return apiRequest<Blob>('/models/anomaly/inference-artifacts', {
+    query: { project_id: projectId, object_key: objectKey },
+    responseType: 'blob',
+    signal,
+  })
 }
 
 export async function fetchAuthorizedProjectFileBlob(projectId: string, objectKey: string): Promise<Blob> {

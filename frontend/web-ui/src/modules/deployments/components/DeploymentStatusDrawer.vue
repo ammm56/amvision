@@ -97,6 +97,23 @@
                 </template>
               </dd>
             </div>
+            <div v-if="deployment.task_type === 'anomaly'">
+              <dt>{{ zh ? '模型阈值' : 'Model thresholds' }}</dt>
+              <dd>
+                <span>
+                  {{ zh ? '整图' : 'Image' }}
+                  {{ typeof deployment.decision_threshold === 'number' ? deployment.decision_threshold.toFixed(2) : '—' }}
+                </span>
+                <span class="drawer-kv-sep">·</span>
+                <span>
+                  {{ zh ? '像素' : 'Pixel' }}
+                  {{ typeof deployment.pixel_threshold === 'number' ? deployment.pixel_threshold.toFixed(2) : '—' }}
+                </span>
+                <span v-if="deployment.threshold_override_active" class="drawer-mode-chip">
+                  {{ zh ? '部署覆写' : 'Override' }}
+                </span>
+              </dd>
+            </div>
           </dl>
         </section>
 

@@ -724,7 +724,8 @@
       "classification": "画像分類",
       "segmentation": "画像セグメンテーション",
       "pose": "姿勢推定",
-      "obb": "回転矩形検出"
+      "obb": "回転矩形検出",
+      "anomaly": "異常検知"
     },
     "fields": {
       "taskType": "タスク種別",
@@ -1350,7 +1351,8 @@
         "classification": "画像分類 classification",
         "segmentation": "インスタンスセグメンテーション",
         "pose": "姿勢推定 pose",
-        "obb": "回転矩形検出 obb"
+        "obb": "回転矩形検出 obb",
+        "anomaly": "異常検知 anomaly"
       },
       "fields": {
         "taskType": "タスク種別",

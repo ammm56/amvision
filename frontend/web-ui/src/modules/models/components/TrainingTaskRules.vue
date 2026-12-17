@@ -48,6 +48,13 @@
       </dl>
       <slot />
     </template>
+    <template v-else-if="taskType === 'anomaly'">
+      <dl class="training-task-rules__details">
+        <div><dt>{{ label('无监督训练划分', 'Unsupervised split') }}</dt><dd>{{ label('仅消费 train 中的正常图（异常图自动过滤）', 'Uses only normal train images (anomalies auto-filtered)') }}</dd></div>
+        <div><dt>{{ label('标定与阈值', 'Calibration') }}</dt><dd>{{ label('训练后产出原始标定并锁定初始阈值，支持评估页工作点定稿', 'Saves raw calibration and locks initial threshold; finalize from evaluation') }}</dd></div>
+      </dl>
+      <slot />
+    </template>
   </section>
 </template>
 
@@ -73,6 +80,7 @@ const taskLabel = computed(() => ({
   pose: label('关键点', 'Pose'),
   obb: label('旋转框', 'Oriented boxes'),
   detection: label('目标检测', 'Detection'),
+  anomaly: label('异常检测', 'Anomaly detection'),
 })[props.taskType])
 const poseShape = ref<[number, 2 | 3] | null>(null)
 interface PoseCategory {

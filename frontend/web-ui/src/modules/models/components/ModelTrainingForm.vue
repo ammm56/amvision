@@ -175,6 +175,7 @@
       <div v-if="step === 4" class="training-standard-parameters field--wide">
         <section class="training-parameter-group">
           <h3>{{ locale.startsWith('zh') ? '基础参数' : 'Basic parameters' }}</h3>
+          <p v-if="anomalyModelNotice" class="training-wizard__hint" role="note">{{ anomalyModelNotice }}</p>
           <div class="training-parameter-grid form-grid">
             <label class="field">
               <span>{{ t('modelOps.fields.outputModelName') }}</span>
@@ -187,9 +188,9 @@
             <div class="field training-size">
               <span>{{ locale.startsWith('zh') ? '输入尺寸' : 'Input size' }}</span>
               <div>
-                <input :aria-label="t('modelOps.fields.inputWidth')" :value="inputWidth" type="number" min="32" max="8192" step="32" @input="emitNumber('update:inputWidth', $event)" />
+                <input :aria-label="t('modelOps.fields.inputWidth')" :value="inputWidth" type="number" :min="inputSizeMin" max="8192" :step="inputSizeStep" @input="emitNumber('update:inputWidth', $event)" />
                 <span aria-hidden="true">×</span>
-                <input :aria-label="t('modelOps.fields.inputHeight')" :value="inputHeight" type="number" min="32" max="8192" step="32" @input="emitNumber('update:inputHeight', $event)" />
+                <input :aria-label="t('modelOps.fields.inputHeight')" :value="inputHeight" type="number" :min="inputSizeMin" max="8192" :step="inputSizeStep" @input="emitNumber('update:inputHeight', $event)" />
               </div>
             </div>
             <label class="field">
@@ -548,6 +549,52 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
 const wizard = ref<HTMLFormElement | null>(null)
+const selectedAnomalyModelType = computed(() =>
+  props.selectedTaskType === 'anomaly'
+    ? String(props.trainingSelectedModelSummary?.model_type ?? '').trim().toLowerCase()
+    : '',
+)
+const inputSizeStep = computed(() => {
+  if (selectedAnomalyModelType.value === 'dinomaly') return 14
+  if (props.selectedTaskType === 'anomaly') return 1
+  return 32
+})
+const inputSizeMin = computed(() => {
+  if (selectedAnomalyModelType.value === 'efficient-ad') return 256
+  if (selectedAnomalyModelType.value === 'dinomaly') return 28
+  return 32
+})
+const anomalyModelNotice = computed(() => {
+  if (props.selectedTaskType !== 'anomaly') return ''
+  const modelType = selectedAnomalyModelType.value
+  if (modelType === 'supersimplenet') {
+    const mode = String(props.trainingModelParameterValues.training_mode ?? 'unsupervised')
+    if (mode === 'supervised') {
+      return zh.value
+        ? 'SuperSimpleNet 监督模式要求 train 划分同时包含正常图和带像素掩膜的异常图。'
+        : 'SuperSimpleNet supervised mode requires both normal images and pixel-masked anomaly images in train.'
+    }
+    return zh.value
+      ? 'SuperSimpleNet 无监督模式使用正常图与特征空间 Perlin 噪声合成异常；可在高级参数中切换为监督模式。'
+      : 'SuperSimpleNet unsupervised mode trains on normal images with Perlin feature synthesis; switch to supervised in advanced parameters.'
+  }
+  if (modelType === 'efficient-ad') {
+    return zh.value
+      ? 'EfficientAD 要求固定批大小 batch_size = 1 且输入最小边 ≥ 256（推荐 256×256）。'
+      : 'EfficientAD requires fixed batch_size = 1 and minimum image side >= 256 (recommended 256x256).'
+  }
+  if (modelType === 'dinomaly') {
+    return zh.value
+      ? 'Dinomaly 要求输入宽高均为 14 的倍数（推荐 392×392），支持多 SKU 统一训练与上下文中心化选项。'
+      : 'Dinomaly requires width and height divisible by 14 (recommended 392x392) and supports multi-SKU unified training.'
+  }
+  if (modelType === 'patchcore' || modelType === 'mh-patchcore') {
+    return zh.value
+      ? '记忆库类异常模型仅需少量 epoch 即可建库（PatchCore 1 轮，MH-PatchCore 3 阶段流式建库），train 中异常样本会自动过滤。'
+      : 'Memory-bank anomaly models build in a few epochs (PatchCore 1 pass, MH-PatchCore 3 streaming passes); train anomaly images are auto-filtered.'
+  }
+  return ''
+})
 const taskRuleField = computed(() => {
   if (props.selectedTaskType === 'segmentation') return props.trainingModelParameterFields.find(field => field.key === 'mask_loss_weight')
   if (props.selectedTaskType === 'obb') return props.trainingAugmentationParameterFields.find(field => field.key === 'degrees')

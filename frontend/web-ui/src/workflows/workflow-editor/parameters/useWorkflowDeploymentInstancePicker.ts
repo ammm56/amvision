@@ -20,13 +20,14 @@ export interface WorkflowDeploymentInstancePickerOptions<NodeView extends Workfl
   translate: (key: string, params?: Record<string, string | number>) => string
 }
 
-const modelTaskTypes: ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb']
+const modelTaskTypes: ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly']
 
 export function readModelInferenceTaskType(
   node: WorkflowDeploymentPickerNodeView,
 ): ModelTaskType | null {
-  if (node.definition?.category !== 'model.inference') return null
-  const tags = node.definition.capability_tags.map((tag) => tag.trim().toLowerCase())
+  const category = node.definition?.category?.trim()
+  if (category !== 'model.inference' && category !== 'core.model.inference') return null
+  const tags = node.definition!.capability_tags.map((tag) => tag.trim().toLowerCase())
   for (const taskType of modelTaskTypes) {
     if (tags.includes(taskType) || tags.some((tag) => tag.startsWith(`${taskType}.`))) {
       return taskType

@@ -54,7 +54,24 @@
       />
     </div>
     <form v-else class="resource-section evaluation-form" @submit.prevent="submit">
-      <template v-if="dense">
+      <div v-if="kind === 'anomaly'" class="evaluation-mode-switch" role="radiogroup" :aria-label="zh ? '评估创建方式' : 'Evaluation mode'">
+        <label class="evaluation-mode-option">
+          <input v-model="anomalyCreateMode" type="radio" value="model" />
+          <span>{{ zh ? '从已训练模型评估（推荐）' : 'Evaluate trained model (Recommended)' }}</span>
+        </label>
+        <label class="evaluation-mode-option">
+          <input v-model="anomalyCreateMode" type="radio" value="bundle" />
+          <span>{{ zh ? '上传离线评估数据包 ZIP' : 'Upload offline evaluation ZIP' }}</span>
+        </label>
+      </div>
+      <template v-if="kind === 'anomaly' && anomalyCreateMode === 'model'">
+        <p v-if="inputLoading" role="status">{{ zh ? '正在读取异常模型版本和数据集版本…' : 'Loading anomaly model versions and datasets…' }}</p>
+        <label class="field"><span>{{ zh ? '模型版本' : 'Model version' }}</span><Select v-model="modelId" :options="sourceOptions" :aria-label="zh ? '模型版本' : 'Model version'" /></label>
+        <label class="field"><span>{{ zh ? '异常数据集版本' : 'Anomaly dataset version' }}</span><Select v-model="anomalyDatasetVersionId" :options="anomalyDatasetOptions" :aria-label="zh ? '异常数据集版本' : 'Anomaly dataset version'" /></label>
+        <label class="field"><span>{{ zh ? '评估划分' : 'Evaluation split' }}</span><Select v-model="anomalySplit" :options="anomalySplitOptions" :aria-label="zh ? '评估划分' : 'Evaluation split'" /></label>
+        <p v-if="!inputLoading && (!sources.length || !anomalyDatasets.length)" role="status">{{ zh ? '需要已训练的异常检测模型版本和可用异常数据集版本。' : 'Requires a trained anomaly model version and an available anomaly dataset version.' }}</p>
+      </template>
+      <template v-else-if="dense">
         <FilePicker :model-value="file" :label="zh ? '评估数据包' : 'Evaluation bundle'" accept=".zip,application/zip" icon="archive" :disabled="submitting" @update:model-value="file = Array.isArray($event) ? $event[0] ?? null : $event" />
         <p>{{ zh ? 'ZIP 包需包含独立验证或测试集的原图、真值及模型预测，清单为 manifest.json。' : 'Include original images, labels and model predictions from an independent validation or test split, with manifest.json.' }}</p>
         <label v-if="kind === 'anomaly'" class="field"><span>{{ zh ? '判定阈值' : 'Decision threshold' }}</span><input v-model.number="threshold" type="number" min="0" max="1" step="0.001" required /></label>
@@ -95,7 +112,7 @@ import ModelListPagination from './ModelListPagination.vue'
 import { evaluationDatasetExportOptions, isEligibleEvaluationExport, type EvaluationDatasetVersion } from '../evaluation-dataset-exports'
 import { classificationEvaluationTitle, evaluationHeadline, evaluationModelVersionId, usesDefaultClassificationEvaluationName } from '../model-evaluation-types'
 import { listDeploymentSourceModels, type DeploymentSourceModelSummary } from '../services/model.service'
-import { createDenseEvaluation, createModelEvaluation, isDenseEvaluation, listModelEvaluations, type AdditionalEvaluationKind, type ModelEvaluationRecord } from '../services/model-evaluation.service'
+import { createAnomalyEvaluationFromModel, createDenseEvaluation, createModelEvaluation, isDenseEvaluation, listModelEvaluations, type AdditionalEvaluationKind, type ModelEvaluationRecord } from '../services/model-evaluation.service'
 
 const props = withDefaults(defineProps<{ projectId: string; zh: boolean; canWrite: boolean; kind: AdditionalEvaluationKind; showRefresh?: boolean }>(), { showRefresh: true })
 const emit = defineEmits<{ focusMode: [active: boolean] }>()
@@ -134,7 +151,19 @@ let pendingPrefill: { projectId: string; versionId: string; exportId: string } |
 const name = ref('')
 const file = ref<File | null>(null)
 const threshold = ref(0.5)
+const anomalyCreateMode = ref<'model' | 'bundle'>('model')
+const anomalyDatasetVersionId = ref('')
+const anomalySplit = ref<'test' | 'val'>('test')
+const anomalyDatasets = ref<Array<{ dataset_id: string; dataset_version_id: string; display_name: string; version_number: number }>>([])
 const dense = computed(() => isDenseEvaluation(props.kind))
+const anomalySplitOptions = computed(() => [
+  { value: 'test', label: 'test' },
+  { value: 'val', label: 'val' },
+])
+const anomalyDatasetOptions = computed(() => anomalyDatasets.value.map(item => ({
+  value: item.dataset_version_id,
+  label: `${item.display_name || item.dataset_id} · v${item.version_number}`,
+})))
 const headline = computed(() => evaluationHeadline[props.kind])
 const formats = {
   classification: ['imagenet-classification-v1'],
@@ -153,7 +182,12 @@ const mismatch = computed(() => {
   return Array.isArray(labels) && labels.length > 0 && !!selectedExport.value?.category_names.length
     && JSON.stringify(labels) !== JSON.stringify(selectedExport.value.category_names)
 })
-const readyToSubmit = computed(() => dense.value ? Boolean(file.value) : Boolean(modelId.value && selectedExport.value && !mismatch.value))
+const readyToSubmit = computed(() => {
+  if (props.kind === 'anomaly' && anomalyCreateMode.value === 'model') {
+    return Boolean(modelId.value && anomalyDatasetVersionId.value)
+  }
+  return dense.value ? Boolean(file.value) : Boolean(modelId.value && selectedExport.value && !mismatch.value)
+})
 watch(creating, active => emit('focusMode', active))
 onBeforeUnmount(() => emit('focusMode', false))
 
@@ -165,7 +199,7 @@ function taskName(task: ModelEvaluationRecord): string {
 watch([() => route.query.evaluation, () => route.query.evaluationFrom, () => route.query.datasetFrom,
   () => props.projectId, () => props.canWrite],
 ([kind, versionId, datasetId, projectId, canWrite]) => {
-  if (kind !== props.kind || dense.value || !projectId || !canWrite || typeof versionId !== 'string' || !versionId) return
+  if (kind !== props.kind || kind === 'semantic' || !projectId || !canWrite || typeof versionId !== 'string' || !versionId) return
   pendingPrefill = { projectId, versionId, exportId: typeof datasetId === 'string' ? datasetId : '' }
   if (creating.value) revision.value++
   else creating.value = true
@@ -186,9 +220,28 @@ watch([() => props.projectId, () => props.kind, revision, creating], async ([pro
     const prefill = pendingPrefill?.projectId === project ? pendingPrefill : null
     pendingPrefill = null
     modelId.value = ''; exportId.value = ''; name.value = ''
+    anomalyDatasetVersionId.value = ''; anomalySplit.value = 'test'; anomalyDatasets.value = []
     file.value = null; threshold.value = 0.5
     models.value = []; exports.value = []; datasetVersions.value = new Map()
     prefillUnavailable.value = false
+    if (kind === 'semantic') return
+    if (kind === 'anomaly') {
+      inputLoading.value = true
+      try {
+        const [availableModels, datasetPage] = await Promise.all([
+          listDeploymentSourceModels(project, 'anomaly', request.signal),
+          listDatasetVersionPage({ project_id: project, task_type: 'anomaly', offset: 0, limit: 100 }, request.signal),
+        ])
+        if (request.signal.aborted) return
+        models.value = availableModels
+        anomalyDatasets.value = datasetPage.items
+        if (prefill && sources.value.some(({ version }) => version.model_version_id === prefill.versionId)) {
+          modelId.value = prefill.versionId
+        }
+      } catch (cause) { if (!request.signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause) }
+      finally { if (!request.signal.aborted) inputLoading.value = false }
+      return
+    }
     if (isDenseEvaluation(kind)) return
     inputLoading.value = true
     try {
@@ -246,11 +299,19 @@ async function submit(): Promise<void> {
   submitting.value = true
   error.value = ''
   try {
-    const result = isDenseEvaluation(kind) && file.value
-      ? await createDenseEvaluation(kind, props.projectId, name.value, threshold.value, file.value)
-      : await createModelEvaluation(kind, {
-        project_id: props.projectId, model_version_id: modelId.value, dataset_export_id: exportId.value, display_name: name.value,
+    const result = kind === 'anomaly' && anomalyCreateMode.value === 'model'
+      ? await createAnomalyEvaluationFromModel({
+        project_id: props.projectId,
+        model_version_id: modelId.value,
+        dataset_version_id: anomalyDatasetVersionId.value,
+        split_name: anomalySplit.value,
+        display_name: name.value,
       })
+      : isDenseEvaluation(kind) && file.value
+        ? await createDenseEvaluation(kind, props.projectId, name.value, threshold.value, file.value)
+        : await createModelEvaluation(kind, {
+          project_id: props.projectId, model_version_id: modelId.value, dataset_export_id: exportId.value, display_name: name.value,
+        })
     await router.push(`/models/${kind}/evaluation-tasks/${encodeURIComponent(result.task_id)}`)
   } catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
   finally { submitting.value = false }
@@ -271,6 +332,9 @@ defineExpose({ openCreate: () => { if (props.canWrite) creating.value = true }, 
 .additional-evaluations header > div, .evaluation-form footer { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .additional-evaluations h2, .evaluation-form p { margin:0; }
 .evaluation-form { max-width:860px; }
+.evaluation-mode-switch { display:flex; flex-wrap:wrap; gap:16px; padding:10px 12px; border:1px solid var(--am-border); border-radius:var(--am-radius-md); background:var(--am-surface-soft); }
+.evaluation-mode-option { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; }
+.evaluation-mode-option input { accent-color:var(--am-brand-primary); }
 .evaluation-form footer { justify-content:flex-end; }
 .task-table { overflow:auto; }
 .task-table table { width:100%; table-layout:fixed; }

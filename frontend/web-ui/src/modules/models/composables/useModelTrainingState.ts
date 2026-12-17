@@ -130,6 +130,30 @@ export function useModelTrainingState(options: {
   function validateTrainingConfiguration(): string | null {
     const validationError = validateTrainingSelection()
     if (validationError) return validationError
+    if (options.selectedTaskType.value === 'anomaly') {
+      const modelType = normalizeText(options.resolvedTrainingModelType.value)
+      const width = Number(options.inputWidth.value)
+      const height = Number(options.inputHeight.value)
+      if (modelType === 'dinomaly' && (width % 14 !== 0 || height % 14 !== 0)) {
+        return `Dinomaly 要求输入宽高均为 14 的倍数（推荐 392×392），当前为 ${width}×${height}`
+      }
+      if (modelType === 'efficient-ad') {
+        if (Math.min(width, height) < 256) {
+          return `EfficientAD 要求输入最小边不小于 256，当前为 ${width}×${height}`
+        }
+        if (options.batchMode.value !== 'fixed' || Number(options.batchSize.value) !== 1) {
+          return 'EfficientAD 要求固定批大小（batch_size = 1）'
+        }
+      }
+      const cropW = Number(String(options.trainingModelParameterValues.center_crop_width ?? '').trim())
+      const cropH = Number(String(options.trainingModelParameterValues.center_crop_height ?? '').trim())
+      if (Number.isFinite(cropW) && cropW > 0 && cropW > width) {
+        return '中心裁剪宽度不能大于输入宽度'
+      }
+      if (Number.isFinite(cropH) && cropH > 0 && cropH > height) {
+        return '中心裁剪高度不能大于输入高度'
+      }
+    }
     return validateTrainingModelLayerValues(
       options.selectedTaskType.value,
       options.resolvedTrainingModelType.value,

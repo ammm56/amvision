@@ -728,7 +728,8 @@
       "classification": "图像分类",
       "segmentation": "图像分割",
       "pose": "姿态估计",
-      "obb": "旋转框检测"
+      "obb": "旋转框检测",
+      "anomaly": "异常检测"
     },
     "fields": {
       "taskType": "任务类型",
@@ -1369,7 +1370,8 @@
         "classification": "图像分类 classification",
         "segmentation": "实例分割 segmentation",
         "pose": "姿态估计 pose",
-        "obb": "旋转框检测 obb"
+        "obb": "旋转框检测 obb",
+        "anomaly": "异常检测 anomaly"
       },
       "fields": {
         "taskType": "任务类型",

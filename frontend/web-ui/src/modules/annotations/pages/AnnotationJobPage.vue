@@ -727,7 +727,7 @@ async function cancel() {
             {{ text('批量清空标注', 'Clear selected') }}
           </Button>
           <Button
-            v-if="canRun && ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.task_type)"
+            v-if="canRun && ['classification', 'detection', 'segmentation', 'obb', 'pose', 'anomaly'].includes(job.task_type)"
             size="sm"
             variant="primary"
             @click="enterAutoSelection"

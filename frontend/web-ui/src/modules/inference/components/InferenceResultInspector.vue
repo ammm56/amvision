@@ -52,7 +52,34 @@
         </div>
 
         <dl class="inf-kv-list">
-          <div v-if="overviewSummaryText">
+          <template v-if="taskType === 'anomaly' && anomalyPayload">
+            <div>
+              <dt>业务判定</dt>
+              <dd>
+                <strong :class="anomalyPayload.is_anomalous ? 'inf-verdict-anomaly' : 'inf-verdict-normal'">
+                  {{ anomalyPayload.is_anomalous ? '判定 异常' : '判定 正常' }}
+                </strong>
+                <span v-if="anomalyPayload.gray_zone" class="inf-gray-zone-tag">灰区</span>
+              </dd>
+            </div>
+            <div>
+              <dt>异常分数</dt>
+              <dd><strong>{{ formatAnomalyNumber(anomalyPayload.anomaly_score) }}</strong></dd>
+            </div>
+            <div>
+              <dt>模型阈值</dt>
+              <dd>{{ formatAnomalyNumber(anomalyPayload.decision_threshold) }}</dd>
+            </div>
+            <div>
+              <dt>像素阈值</dt>
+              <dd>{{ formatAnomalyNumber(anomalyPayload.pixel_threshold) }}</dd>
+            </div>
+            <div>
+              <dt>异常区域数</dt>
+              <dd>{{ anomalyPayload.defect_regions?.length ?? 0 }}</dd>
+            </div>
+          </template>
+          <div v-else-if="overviewSummaryText">
             <dt>目标统计</dt>
             <dd>{{ overviewSummaryText }}</dd>
           </div>
@@ -125,7 +152,7 @@
       </template>
 
       <template v-else-if="activeTab === 'items'">
-        <div v-if="taskType !== 'classification' && allItems.length > 0" class="inf-filter-card">
+        <div v-if="taskType !== 'classification' && taskType !== 'anomaly' && allItems.length > 0" class="inf-filter-card">
           <h4>显示筛选</h4>
           <div class="inf-filter-row">
             <span>类别</span>
@@ -159,7 +186,45 @@
           </div>
         </div>
 
-        <template v-if="taskType === 'classification'">
+        <template v-if="taskType === 'anomaly'">
+          <div class="inf-section-head">
+            <h4>异常区域 ({{ items.length }})</h4>
+            <span>像素坐标</span>
+          </div>
+          <div v-if="items.length === 0" class="inf-inspector__empty">未检出超过像素阈值的异常区域</div>
+          <table v-else class="inf-subtable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>面积 (px²)</th>
+                <th>最高分</th>
+                <th>平均分</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in items"
+                :key="item.id"
+                :class="{ 'is-selected': selectedItem?.id === item.id }"
+                @click="emit('select-item', item.id)"
+              >
+                <td>{{ item.index }}</td>
+                <td>{{ item.maskArea !== null ? Math.round(item.maskArea) : '—' }}</td>
+                <td>{{ item.score.toFixed(2) }}</td>
+                <td>{{ formatAnomalyRegionMean(item) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="selectedItem?.bboxXyxy" class="inf-detail-card">
+            <h4>选中区域 #{{ selectedItem.index }}</h4>
+            <div class="inf-xyxy-line">
+              <span>外接框 (xyxy, px)</span>
+              <code>{{ selectedItem.bboxXyxy.map((n) => Math.round(n)).join(', ') }}</code>
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="taskType === 'classification'">
           <div class="inf-kv-list inf-kv-list--compact">
             <div>
               <dt>任务类型</dt>
@@ -615,6 +680,8 @@ import { CheckCircle2, ChevronUp, Copy, Download, FileCode, Image as ImageIcon, 
 import type { ModelTaskType } from '@/modules/deployments/services/deployment.service'
 import Button from '@/shared/ui/components/Button.vue'
 import type {
+  AnomalyDefectRegion,
+  AnomalyInferencePayload,
   DirectInferenceRecordSummary,
   PoseInferenceKeypoint,
   TaskInferencePayload,
@@ -677,11 +744,28 @@ const copiedToast = ref(false)
 const selectedKeypointIdx = ref(0)
 
 const secondTabLabel = computed(() => {
+  if (props.taskType === 'anomaly') return '异常区域'
   if (props.taskType === 'classification') return '类别'
   if (props.taskType === 'segmentation') return '实例'
   if (props.taskType === 'pose') return '关键点'
   return '对象'
 })
+
+const anomalyPayload = computed<AnomalyInferencePayload | null>(() => {
+  if (props.taskType !== 'anomaly' || !props.payload) return null
+  return props.payload as AnomalyInferencePayload
+})
+
+function formatAnomalyNumber(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : '—'
+}
+
+function formatAnomalyRegionMean(item: OverlayRenderItem): string {
+  const raw = item.raw as AnomalyDefectRegion | undefined
+  return typeof raw?.mean_score === 'number' && Number.isFinite(raw.mean_score)
+    ? raw.mean_score.toFixed(2)
+    : '—'
+}
 
 const tabs = computed(() => [
   { id: 'overview' as const, label: '概览' },
@@ -1504,5 +1588,27 @@ async function triggerDownload(kind: 'json' | 'original' | 'annotated'): Promise
 .inf-download-menu button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.inf-verdict-anomaly {
+  color: #f97316;
+  font-weight: 600;
+}
+
+.inf-verdict-normal {
+  color: var(--am-text-strong);
+  font-weight: 600;
+}
+
+.inf-gray-zone-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #f59e0b;
+  color: #f59e0b;
+  font-size: 11px;
+  font-weight: 600;
 }
 </style>

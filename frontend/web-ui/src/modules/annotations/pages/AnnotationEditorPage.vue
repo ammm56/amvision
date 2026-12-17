@@ -272,7 +272,7 @@ const readOnly = computed(() => !session.hasScopes(['annotations:write']) || loc
 const showAssistTab = computed(
   () =>
     !!job.value &&
-    ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(job.value.task_type),
+    ['classification', 'detection', 'segmentation', 'obb', 'pose', 'anomaly'].includes(job.value.task_type),
 )
 const interactiveSupported = computed(
   () =>
@@ -707,14 +707,20 @@ async function handleQuickPredict(deploymentInstanceId: string) {
   if (!job.value || !sample.value || !draft.value || readOnly.value || quickBusy.value) return
   const src = quickSources.value.find(item => item.deployment_instance_id === deploymentInstanceId)
   if (!src || !src.ready) return
+  const isAnomaly = job.value.task_type === 'anomaly'
   const labels = src.labels ?? []
   const enabledCats = job.value.rules.categories.filter(c => c.enabled)
   const fallbackCat = enabledCats[0]?.id ?? null
   const categoryMapping: Record<string, number | null> = {}
-  labels.forEach((label, idx) => {
-    const exact = enabledCats.find(c => c.name.trim().toLowerCase() === label.trim().toLowerCase())
-    categoryMapping[String(idx)] = exact ? exact.id : fallbackCat
-  })
+  if (isAnomaly) {
+    categoryMapping['0'] = null
+    categoryMapping['1'] = fallbackCat
+  } else {
+    labels.forEach((label, idx) => {
+      const exact = enabledCats.find(c => c.name.trim().toLowerCase() === label.trim().toLowerCase())
+      categoryMapping[String(idx)] = exact ? exact.id : fallbackCat
+    })
+  }
   const ticket = epoch
   const revision = sample.value.revision
   const rulesRevision = job.value.rules_revision
@@ -729,13 +735,35 @@ async function handleQuickPredict(deploymentInstanceId: string) {
       expected_draft_revision: sample.value.revision,
       expected_rules_revision: job.value.rules_revision,
       category_mapping: categoryMapping,
-      score_threshold: 0.3,
+      score_threshold: isAnomaly ? (src.decision_threshold ?? 0.5) : 0.3,
     })
     if (generation !== locateGeneration || res.sample_id !== sample.value?.id || ticket !== epoch || revision !== sample.value?.revision || rulesRevision !== job.value?.rules_revision || autoMode.value || editorMode.value !== 'interactive') return
     const added = (res.objects ?? []).map(obj => ({
       ...clone(obj),
       id: crypto.randomUUID(),
     }))
+    if (isAnomaly && typeof res.is_anomalous === 'boolean') {
+      const next = clone(draft.value)
+      next.disposition = 'normal'
+      next.reason = ''
+      next.is_anomalous = res.is_anomalous
+      if (added.length) next.objects.push(...added)
+      edit(next, 'interactive')
+      if (added.length) selected.value = added[added.length - 1]?.id ?? selected.value
+      const scoreText = typeof res.anomaly_score === 'number' ? res.anomaly_score.toFixed(2) : '—'
+      feedback.success(
+        res.is_anomalous
+          ? text(
+              `单图预测：判定 异常（分数 ${scoreText}），写入 ${added.length} 个缺陷区域`,
+              `Predicted anomaly (score ${scoreText}), added ${added.length} defect region(s)`,
+            )
+          : text(
+              `单图预测：判定 正常（分数 ${scoreText}）`,
+              `Predicted normal (score ${scoreText})`,
+            ),
+      )
+      return
+    }
     if (added.length) {
       const next = clone(draft.value)
       next.disposition = 'normal'

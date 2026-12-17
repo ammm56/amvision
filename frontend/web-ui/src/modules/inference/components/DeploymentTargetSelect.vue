@@ -104,6 +104,7 @@ const TASK_LABELS: Record<string, string> = {
   segmentation: '实例分割',
   pose: '姿态估计',
   obb: '旋转框检测',
+  anomaly: '异常检测',
 }
 
 const props = withDefaults(

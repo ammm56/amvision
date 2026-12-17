@@ -271,6 +271,54 @@
 
         <hr class="wizard-divider" />
 
+        <template v-if="selectedDeploymentSource?.taskType === 'anomaly'">
+          <section class="deployment-wizard__group" data-anomaly-threshold-section>
+            <h3>{{ zh ? '异常判定阈值（创建后冻结）' : 'Anomaly decision thresholds (frozen on create)' }}</h3>
+            <div class="wizard-info-note">
+              <Lock :size="15" aria-hidden="true" />
+              <span>
+                {{ zh
+                  ? `模型版本默认阈值：整图 ${inheritedAnomalyThresholds.image} / 像素 ${inheritedAnomalyThresholds.pixel}（推理期不可临时修改）`
+                  : `Inherited model version defaults: image ${inheritedAnomalyThresholds.image} / pixel ${inheritedAnomalyThresholds.pixel} (read-only at inference)` }}
+              </span>
+            </div>
+            <label class="wizard-check-row">
+              <input
+                type="checkbox"
+                :checked="Boolean(anomalyThresholdOverrideEnabled)"
+                @change="emit('update:anomalyThresholdOverrideEnabled', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>{{ zh ? '按当前部署覆写阈值（写入部署快照）' : 'Override thresholds for this deployment snapshot' }}</span>
+            </label>
+            <div v-if="anomalyThresholdOverrideEnabled" class="form-grid deployment-create-grid">
+              <label class="field">
+                <span>{{ zh ? '整图判定阈值 (0–1)' : 'Image decision threshold (0–1)' }}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  :value="anomalyImageThresholdOverride ?? 0.5"
+                  @input="emit('update:anomalyImageThresholdOverride', Number(($event.target as HTMLInputElement).value))"
+                />
+              </label>
+              <label class="field">
+                <span>{{ zh ? '像素定位阈值 (0–1)' : 'Pixel threshold (0–1)' }}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  :value="anomalyPixelThresholdOverride ?? 0.5"
+                  @input="emit('update:anomalyPixelThresholdOverride', Number(($event.target as HTMLInputElement).value))"
+                />
+              </label>
+            </div>
+          </section>
+
+          <hr class="wizard-divider" />
+        </template>
+
         <section class="deployment-wizard__group">
           <h3>{{ backendSectionTitle }}</h3>
 
@@ -478,6 +526,12 @@
               <span>{{ t('deploymentWorkspace.wizard.startAfterCreate') }}</span>
               <strong>{{ startAfterCreate ? t('deploymentOps.options.enabled') : t('deploymentOps.options.disabled') }}</strong>
             </div>
+            <div v-if="selectedDeploymentSource?.taskType === 'anomaly'">
+              <span>{{ zh ? '模型阈值' : 'Model thresholds' }}</span>
+              <strong>
+                {{ effectiveAnomalyThresholdsText }}
+              </strong>
+            </div>
             <div v-if="isTensorRtBackend">
               <span>{{ t('deploymentOps.runtimeConfig.tensorrtPinnedOutput') }}</span>
               <strong>{{ tensorrtPinnedOutput === null ? t('deploymentOps.options.serviceDefault') : t(tensorrtPinnedOutput ? 'deploymentOps.options.enabled' : 'deploymentOps.options.disabled') }}</strong>
@@ -558,6 +612,9 @@ const props = defineProps<{
   unavailableReason: string
   canWriteModels: boolean
   creating: boolean
+  anomalyThresholdOverrideEnabled?: boolean
+  anomalyImageThresholdOverride?: number | null
+  anomalyPixelThresholdOverride?: number | null
   createdDeployment: TaskDeploymentInstance | null
   startFailureMessage: string | null
   deviceName: string
@@ -621,6 +678,9 @@ const emit = defineEmits([
   'update:instanceCount',
   'normalize:instanceCount',
   'update:displayName',
+  'update:anomalyThresholdOverrideEnabled',
+  'update:anomalyImageThresholdOverride',
+  'update:anomalyPixelThresholdOverride',
   'update:openvinoPerformanceHint',
   'update:openvinoInferenceNumThreads',
   'update:openvinoNumStreams',
@@ -658,6 +718,30 @@ const stepLabels = computed(() => [
   t('deploymentWorkspace.wizard.steps.config'),
   t('deploymentWorkspace.wizard.steps.review'),
 ])
+
+const inheritedAnomalyThresholds = computed(() => {
+  const versionId = props.selectedDeploymentSource?.modelVersionId || wizardSelectedVersionId.value
+  const version = props.wizardSelectedModelDetail?.versions.find(v => v.model_version_id === versionId)
+  const active = version?.metadata?.active_thresholds as { image_threshold?: number; pixel_threshold?: number } | undefined
+  const img = typeof active?.image_threshold === 'number' ? active.image_threshold.toFixed(2) : '0.50'
+  const pix = typeof active?.pixel_threshold === 'number' ? active.pixel_threshold.toFixed(2) : '0.50'
+  return { image: img, pixel: pix }
+})
+
+const effectiveAnomalyThresholdsText = computed(() => {
+  if (props.anomalyThresholdOverrideEnabled) {
+    const img = typeof props.anomalyImageThresholdOverride === 'number'
+      ? props.anomalyImageThresholdOverride.toFixed(2)
+      : inheritedAnomalyThresholds.value.image
+    const pix = typeof props.anomalyPixelThresholdOverride === 'number'
+      ? props.anomalyPixelThresholdOverride.toFixed(2)
+      : inheritedAnomalyThresholds.value.pixel
+    return zh.value ? `整图 ${img} / 像素 ${pix}（部署覆写）` : `Image ${img} / Pixel ${pix} (Override)`
+  }
+  return zh.value
+    ? `整图 ${inheritedAnomalyThresholds.value.image} / 像素 ${inheritedAnomalyThresholds.value.pixel}（继承版本默认）`
+    : `Image ${inheritedAnomalyThresholds.value.image} / Pixel ${inheritedAnomalyThresholds.value.pixel} (Inherited)`
+})
 
 const modelDropdownOptions = computed(() => props.wizardModels
   .filter(item => item.scope_kind === 'project')

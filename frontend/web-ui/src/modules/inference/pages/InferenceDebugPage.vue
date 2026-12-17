@@ -332,6 +332,7 @@ const taskTypeOptions = computed(() => [
   { label: t('inferenceOps.taskTypes.segmentation'), value: 'segmentation' },
   { label: t('inferenceOps.taskTypes.pose'), value: 'pose' },
   { label: t('inferenceOps.taskTypes.obb'), value: 'obb' },
+  { label: '异常检测', value: 'anomaly' },
 ])
 
 const deployments = ref<TaskDeploymentInstance[]>([])

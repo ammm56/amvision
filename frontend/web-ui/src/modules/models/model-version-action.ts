@@ -8,7 +8,7 @@ export interface ModelVersionAction {
   buildId?: string
 }
 
-export const modelVersionTaskTypes: readonly ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb']
+export const modelVersionTaskTypes: readonly ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly']
 
 export function isModelVersionTaskType(value: unknown): value is ModelTaskType {
   return modelVersionTaskTypes.some(taskType => taskType === value)

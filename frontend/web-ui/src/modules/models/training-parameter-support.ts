@@ -501,6 +501,103 @@ const obbFields: TrainingParameterField[] = [
   ...ordinaryYoloAugmentationFields,
 ]
 
+const anomalyValFallbackOptions: TrainingParameterFieldOption[] = [
+  { label: '自动（优先 test，否则从 train 切分）', value: 'auto' },
+  { label: '使用 test 划分作为验证集', value: 'test' },
+  { label: '从 train 正常样本切分验证集', value: 'train_split' },
+]
+
+const supersimplenetModeOptions: TrainingParameterFieldOption[] = [
+  { label: '无监督（仅正常图 + 特征合成）', value: 'unsupervised' },
+  { label: '监督（正常图 + 带掩膜异常图）', value: 'supervised' },
+]
+
+function textField(
+  key: string,
+  label: string,
+  {
+    valueKind = 'string',
+    placeholder,
+    wide = false,
+    defaultValue = '',
+  }: {
+    valueKind?: TrainingParameterValueKind
+    placeholder?: string
+    wide?: boolean
+    defaultValue?: string
+  } = {},
+): TrainingParameterField {
+  return {
+    key,
+    label,
+    inputKind: 'text',
+    valueKind,
+    defaultValue,
+    placeholder,
+    wide,
+  }
+}
+
+const anomalyTilingAggregationOptions: TrainingParameterFieldOption[] = [
+  { value: 'max', label: '最大值（推荐，微小缺陷敏感）' },
+  { value: 'mean', label: '均值（平滑整图评分）' },
+]
+
+const anomalyCommonFields: TrainingParameterField[] = [
+  numberField('seed', '随机种子', { integer: true, min: 0, max: 2147483647, step: 1, defaultValue: '42' }),
+  numberField('num_workers', '数据加载 worker 数', { integer: true, min: 0, max: 16, step: 1, defaultValue: '0' }),
+  selectField('val_fallback_strategy', '缺失验证集回退策略', anomalyValFallbackOptions, { defaultValue: 'auto' }),
+  numberField('val_split_ratio', '验证切分比例', { min: 0.05, max: 0.5, step: 0.01, defaultValue: '0.15' }),
+  numberField('normal_quantile', '纯正常回退分位数', { min: 0.55, max: 0.999, step: 0.001, defaultValue: '0.99' }),
+  textField('center_crop_width', '中心裁剪宽度（可选）', { valueKind: 'int', placeholder: '留空不裁剪，32–4096' }),
+  textField('center_crop_height', '中心裁剪高度（可选）', { valueKind: 'int', placeholder: '留空不裁剪，32–4096' }),
+  selectField('tiling_enabled', '高分辨率滑窗切片（Tiled Ensemble）', boolOptions, { valueKind: 'bool', defaultValue: 'false' }),
+  textField('tiling_tile_width', '切片宽度（可选）', { valueKind: 'int', placeholder: '默认等于输入宽度，64–4096' }),
+  textField('tiling_tile_height', '切片高度（可选）', { valueKind: 'int', placeholder: '默认等于输入高度，64–4096' }),
+  textField('tiling_stride_width', '滑窗水平步长（可选）', { valueKind: 'int', placeholder: '默认切片宽度一半，32–4096' }),
+  textField('tiling_stride_height', '滑窗垂直步长（可选）', { valueKind: 'int', placeholder: '默认切片高度一半，32–4096' }),
+  selectField('tiling_image_score_aggregation', '切片整图分聚合策略', anomalyTilingAggregationOptions, { defaultValue: 'max' }),
+]
+
+const anomalyPatchcoreFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  numberField('coreset_sampling_ratio', 'Coreset 采样比例', { min: 0.01, max: 1, step: 0.01, defaultValue: '0.1' }),
+  numberField('num_neighbors', '最近邻数量 (k)', { integer: true, min: 1, max: 64, step: 1, defaultValue: '9' }),
+]
+
+const anomalyMHPatchcoreFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  numberField('pca_variance_ratio', 'PCA 保留方差比例', { min: 0.5, max: 1, step: 0.01, defaultValue: '0.99' }),
+  numberField('covariance_shrinkage', '协方差收缩系数', { min: 0, max: 1, step: 0.01, defaultValue: '0.07' }),
+  numberField('memory_bank_size', '流式记忆库上限', { integer: true, min: 16, max: 100000, step: 1, defaultValue: '1000' }),
+  numberField('local_coreset_size', '局部核心集大小', { integer: true, min: 16, max: 16384, step: 1, defaultValue: '256' }),
+  numberField('num_neighbors', '最近邻数量 (k)', { integer: true, min: 1, max: 64, step: 1, defaultValue: '9' }),
+]
+
+const anomalyEfficientAdFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  selectField('use_penalty_dataset', '启用本地 ImageNette 惩罚集', boolOptions, { valueKind: 'bool', defaultValue: 'true' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
+  numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.00001' }),
+]
+
+const anomalySupersimplenetFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  selectField('training_mode', '训练模式', supersimplenetModeOptions, { defaultValue: 'unsupervised' }),
+  numberField('perlin_threshold', 'Perlin 异常合成阈值', { min: 0, max: 1, step: 0.01, defaultValue: '0.2' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.0002' }),
+  numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.00001' }),
+]
+
+const anomalyDinomalyFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  selectField('use_context_recentering', '上下文中心化 (Dinomaly2)', boolOptions, { valueKind: 'bool', defaultValue: 'false' }),
+  numberField('bottleneck_dropout', '瓶颈层 Dropout', { min: 0, max: 0.9, step: 0.05, defaultValue: '0.2' }),
+  numberField('decoder_depth', '解码器层数', { integer: true, min: 2, max: 24, step: 1, defaultValue: '8' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.002' }),
+  numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
+]
+
 function normalizeModelType(modelType: string | null | undefined): string {
   return String(modelType ?? '').trim().toLowerCase()
 }
@@ -577,6 +674,12 @@ export function getModelLayerTrainingFields(
     fields = poseFields
   } else if (taskType === 'obb') {
     fields = obbFields
+  } else if (taskType === 'anomaly') {
+    if (normalizedModelType === 'patchcore') fields = anomalyPatchcoreFields
+    else if (normalizedModelType === 'mh-patchcore') fields = anomalyMHPatchcoreFields
+    else if (normalizedModelType === 'efficient-ad') fields = anomalyEfficientAdFields
+    else if (normalizedModelType === 'supersimplenet') fields = anomalySupersimplenetFields
+    else if (normalizedModelType === 'dinomaly') fields = anomalyDinomalyFields
   }
   if (normalizedModelType === 'yolo26') {
     fields = fields
@@ -987,6 +1090,41 @@ function buildFlatTrainingParameterValues(
     }
   }
 
+  if (taskType === 'anomaly') {
+    for (const key of [
+      'seed',
+      'num_workers',
+      'val_fallback_strategy',
+      'val_split_ratio',
+      'normal_quantile',
+      'center_crop_width',
+      'center_crop_height',
+      'tiling_enabled',
+      'tiling_tile_width',
+      'tiling_tile_height',
+      'tiling_stride_width',
+      'tiling_stride_height',
+      'tiling_image_score_aggregation',
+      'coreset_sampling_ratio',
+      'num_neighbors',
+      'pca_variance_ratio',
+      'covariance_shrinkage',
+      'memory_bank_size',
+      'local_coreset_size',
+      'use_penalty_dataset',
+      'training_mode',
+      'perlin_threshold',
+      'use_context_recentering',
+      'bottleneck_dropout',
+      'decoder_depth',
+      'learning_rate',
+      'weight_decay',
+    ]) {
+      assignValue(key)
+    }
+    return result
+  }
+
   return result
 }
 
@@ -1055,6 +1193,75 @@ export function buildTrainingParameters(
     pin_memory: flat.pin_memory,
     persistent_workers: flat.persistent_workers,
   })
+
+  if (taskType === 'anomaly') {
+    const anomalyRuntime = compactTrainingGroup({
+      seed: flat.seed,
+      num_workers: flat.num_workers,
+      device: flat.device,
+      val_fallback_strategy: flat.val_fallback_strategy,
+      val_split_ratio: flat.val_split_ratio,
+      normal_quantile: flat.normal_quantile,
+    })
+    const centerCrop = compactTrainingGroup({
+      width: flat.center_crop_width,
+      height: flat.center_crop_height,
+    })
+    let model: Record<string, unknown> = {}
+    if (normalizedModelType === 'patchcore') {
+      model = compactTrainingGroup({
+        coreset_sampling_ratio: flat.coreset_sampling_ratio,
+        num_neighbors: flat.num_neighbors,
+      })
+    } else if (normalizedModelType === 'mh-patchcore') {
+      model = compactTrainingGroup({
+        pca_variance_ratio: flat.pca_variance_ratio,
+        covariance_shrinkage: flat.covariance_shrinkage,
+        memory_bank_size: flat.memory_bank_size,
+        local_coreset_size: flat.local_coreset_size,
+        num_neighbors: flat.num_neighbors,
+      })
+    } else if (normalizedModelType === 'efficient-ad') {
+      model = compactTrainingGroup({
+        use_penalty_dataset: flat.use_penalty_dataset,
+        learning_rate: flat.learning_rate,
+        weight_decay: flat.weight_decay,
+      })
+    } else if (normalizedModelType === 'supersimplenet') {
+      model = compactTrainingGroup({
+        training_mode: flat.training_mode,
+        perlin_threshold: flat.perlin_threshold,
+        learning_rate: flat.learning_rate,
+        weight_decay: flat.weight_decay,
+      })
+    } else if (normalizedModelType === 'dinomaly') {
+      model = compactTrainingGroup({
+        use_context_recentering: flat.use_context_recentering,
+        bottleneck_dropout: flat.bottleneck_dropout,
+        decoder_depth: flat.decoder_depth,
+        learning_rate: flat.learning_rate,
+        weight_decay: flat.weight_decay,
+      })
+    }
+    const result: Record<string, unknown> = {
+      runtime: anomalyRuntime,
+      model,
+    }
+    if (Object.keys(centerCrop).length > 0) {
+      result.center_crop = centerCrop
+    }
+    if (flat.tiling_enabled === true) {
+      result.tiling = compactTrainingGroup({
+        enabled: true,
+        tile_width: flat.tiling_tile_width,
+        tile_height: flat.tiling_tile_height,
+        stride_width: flat.tiling_stride_width,
+        stride_height: flat.tiling_stride_height,
+        image_score_aggregation: flat.tiling_image_score_aggregation,
+      })
+    }
+    return result
+  }
 
   if (taskType === 'detection' && normalizedModelType === 'yolox') {
     return {
@@ -1330,6 +1537,55 @@ export function validateTrainingModelLayerValues(
     }
   }
 
+  if (taskType === 'anomaly') {
+    const cropWidthRaw = String(values.center_crop_width ?? '').trim()
+    const cropHeightRaw = String(values.center_crop_height ?? '').trim()
+    if (Boolean(cropWidthRaw) !== Boolean(cropHeightRaw)) {
+      return '中心裁剪宽度和高度需要同时填写或同时留空'
+    }
+    for (const [label, raw] of [['中心裁剪宽度', cropWidthRaw], ['中心裁剪高度', cropHeightRaw]] as const) {
+      if (!raw) continue
+      const parsed = Number(raw)
+      if (!Number.isInteger(parsed) || parsed < 32 || parsed > 4096) {
+        return `${label}必须为 32 到 4096 之间的整数`
+      }
+    }
+    const tilingEnabled = String(values.tiling_enabled ?? 'false').trim().toLowerCase() === 'true'
+    if (tilingEnabled) {
+      if (cropWidthRaw || cropHeightRaw) {
+        return '滑窗切片与中心裁剪不能同时启用'
+      }
+      const tileW = String(values.tiling_tile_width ?? '').trim()
+      const tileH = String(values.tiling_tile_height ?? '').trim()
+      const strideW = String(values.tiling_stride_width ?? '').trim()
+      const strideH = String(values.tiling_stride_height ?? '').trim()
+      if (Boolean(tileW) !== Boolean(tileH)) {
+        return '切片宽度和高度需要同时填写或同时留空'
+      }
+      if (Boolean(strideW) !== Boolean(strideH)) {
+        return '滑窗水平步长和垂直步长需要同时填写或同时留空'
+      }
+      for (const [label, raw, minVal] of [
+        ['切片宽度', tileW, 64],
+        ['切片高度', tileH, 64],
+        ['滑窗水平步长', strideW, 32],
+        ['滑窗垂直步长', strideH, 32],
+      ] as const) {
+        if (!raw) continue
+        const parsed = Number(raw)
+        if (!Number.isInteger(parsed) || parsed < minVal || parsed > 4096) {
+          return `${label}必须为 ${minVal} 到 4096 之间的整数`
+        }
+      }
+      if (tileW && strideW && Number(strideW) > Number(tileW)) {
+        return '滑窗水平步长不能大于切片宽度'
+      }
+      if (tileH && strideH && Number(strideH) > Number(tileH)) {
+        return '滑窗垂直步长不能大于切片高度'
+      }
+    }
+  }
+
   return null
 }
 
@@ -1353,6 +1609,7 @@ function checkNumericRangeOrder(
   if (minimum > maximum) {
     return translate('modelOps.trainingParameters.rangeOrderInvalid', { label })
   }
+
   return null
 }
 
@@ -1381,6 +1638,16 @@ export function isTrainingModelParameterDisabled(
   }
   if (field.key === 'min_lr_ratio' && 'lr_scheduler' in values) {
     return String(values.lr_scheduler ?? 'step').trim().toLowerCase() !== 'cosine'
+  }
+  if (
+    (field.key === 'tiling_tile_width'
+      || field.key === 'tiling_tile_height'
+      || field.key === 'tiling_stride_width'
+      || field.key === 'tiling_stride_height'
+      || field.key === 'tiling_image_score_aggregation')
+    && 'tiling_enabled' in values
+  ) {
+    return String(values.tiling_enabled ?? 'false').trim().toLowerCase() !== 'true'
   }
   return false
 }

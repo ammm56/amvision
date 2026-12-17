@@ -168,6 +168,8 @@ export function datasetError(error: unknown) {
 }
 export function datasetFormatLabel(id?: string | null) {
   if (!id) return '—'
+  if (id === 'mvtec-anomaly-v1' || id === 'mvtec' || id.startsWith('mvtec-')) return 'MVTec AD'
+  if (id === 'amvision-anomaly-v1') return 'AMVision Anomaly'
   if (id.startsWith('coco-')) return 'COCO JSON'
   if (id.startsWith('voc-')) return 'Pascal VOC'
   if (id.startsWith('imagenet-')) return 'ImageNet'

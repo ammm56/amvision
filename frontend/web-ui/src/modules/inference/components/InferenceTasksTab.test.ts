@@ -149,7 +149,7 @@ describe('InferenceTasksTab', () => {
       ...vi.mocked(listDirectInferenceRecords).mock.calls.map(([input]) => input.signal!),
       ...vi.mocked(listTaskInferenceTasks).mock.calls.map(([input]) => input.signal!),
     ]
-    expect(signals).toHaveLength(7)
+    expect(signals).toHaveLength(8)
     expect(signals.every(signal => signal && !signal.aborted)).toBe(true)
     wrapper.unmount()
     expect(signals.every(signal => signal.aborted)).toBe(true)

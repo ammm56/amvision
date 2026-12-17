@@ -108,6 +108,18 @@ describe('inference service task-native parameters', () => {
     expect(body.has('keypoint_confidence_threshold')).toBe(false)
   })
 
+  it('never sends any threshold override fields for anomaly inference', async () => {
+    const body = await submittedFormData({ taskType: 'anomaly' })
+
+    expect(body.has('score_threshold')).toBe(false)
+    expect(body.has('mask_threshold')).toBe(false)
+    expect(body.has('decision_threshold')).toBe(false)
+    expect(body.has('pixel_threshold')).toBe(false)
+    expect(body.has('threshold')).toBe(false)
+    expect(body.has('top_k')).toBe(false)
+    expect(body.has('keypoint_confidence_threshold')).toBe(false)
+  })
+
   it('forwards X-Request-Id header and resolves dataset sample file-ref and explicit save', async () => {
     vi.mocked(apiRequest).mockResolvedValue({} as never)
     await inferTaskDeployment(input({ requestId: 'req-custom-1' }))

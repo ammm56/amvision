@@ -39,11 +39,74 @@
           <dt>{{ zh ? '有效评估像素' : 'Evaluated pixels' }}</dt><dd>{{ report.valid_pixels?.toLocaleString() ?? '—' }}</dd>
         </dl>
       </article>
-      <div v-else class="dense-grid">
-        <article class="resource-section"><h2>{{ zh ? '图像级 AUROC' : 'Image AUROC' }}</h2><strong>{{ metric(report.image_auroc) }}</strong><p>{{ zh ? '评估图像' : 'Evaluated images' }} {{ report.sample_count }}</p><p>{{ outcome('normal') }} {{ report.normal_count ?? '—' }} · {{ outcome('anomaly') }} {{ report.anomaly_count ?? '—' }}</p></article>
-        <article class="resource-section"><h2>{{ zh ? '像素级 AUROC' : 'Pixel AUROC' }}</h2><strong>{{ metric(report.pixel_auroc) }}</strong><p>{{ zh ? '含有效标注和热图' : 'With annotation and heatmap' }} {{ report.pixel_sample_count ?? '—' }}</p><p v-if="pixelCounts">{{ outcome('normal') }} {{ pixelCounts.normal }} · {{ outcome('anomaly') }} {{ pixelCounts.anomaly }}</p></article>
-        <article class="resource-section"><h2>{{ zh ? '判定阈值' : 'Decision threshold' }}</h2><strong>{{ metric(report.threshold) }}</strong></article>
+      <InlineMessage v-if="!semantic && report.normal_quantile_warning" tone="warning">
+        {{ zh ? '该模型训练验证集无异常样本，当前使用正常图 q=0.99 回退标定。建议核对下方产线工作点表并设为版本默认阈值。' : 'Trained without anomalous validation samples (q=0.99 normal-quantile fallback). Review operating points below to set a production threshold.' }}
+      </InlineMessage>
+      <div v-if="!semantic" class="dense-grid dense-grid--anomaly">
+        <article class="resource-section">
+          <h2>{{ zh ? '图像级 AUROC' : 'Image AUROC' }}</h2>
+          <strong>{{ metric(report.image_auroc) }}</strong>
+          <p>{{ zh ? 'F1' : 'F1' }} {{ metric(report.image_f1) }} · {{ zh ? '精确率' : 'Precision' }} {{ metric(report.image_precision) }} · {{ zh ? '召回率' : 'Recall' }} {{ metric(report.image_recall) }}</p>
+          <p>{{ outcome('normal') }} {{ report.normal_count ?? '—' }} · {{ outcome('anomaly') }} {{ report.anomaly_count ?? '—' }}</p>
+        </article>
+        <article class="resource-section">
+          <h2>{{ zh ? '像素级定位' : 'Pixel localization' }}</h2>
+          <strong>{{ metric(report.pixel_auroc) }}</strong>
+          <p>Pixel F1 {{ metric(report.pixel_f1) }} · AUPRO@0.30 {{ metric(report.aupro_030 ?? report.aupro?.['0.30']) }} · AUPIMO {{ metric(report.aupimo) }}</p>
+          <p>{{ zh ? '含掩膜样本' : 'Masked samples' }} {{ report.pixel_sample_count ?? '—' }}</p>
+        </article>
+        <article class="resource-section">
+          <h2>{{ zh ? '当前阈值与混淆矩阵' : 'Active thresholds & confusion' }}</h2>
+          <strong>{{ metric(activeImageThreshold) }}</strong>
+          <p>{{ zh ? '像素阈值' : 'Pixel threshold' }} {{ metric(activePixelThreshold) }}<template v-if="report.image_fpr != null"> · FPR {{ formatPercent(report.image_fpr) }}</template></p>
+          <p v-if="report.confusion_matrix">TP {{ report.confusion_matrix.tp }} · FP {{ report.confusion_matrix.fp }} · TN {{ report.confusion_matrix.tn }} · FN {{ report.confusion_matrix.fn }}</p>
+        </article>
       </div>
+      <article v-if="!semantic && report.operating_points?.length" class="resource-section operating-points-card">
+        <header class="operating-points-head">
+          <div>
+            <h2>{{ zh ? '产线零漏检工作点（FPR@Recall）' : 'Production Operating Points (FPR@Recall)' }}</h2>
+            <p class="operating-points-sub">{{ zh ? '点击“设为版本默认阈值”仅更新 active_thresholds，原始标定 raw_calibration 保持不可变供审计对照。' : 'Setting a version threshold updates active_thresholds while preserving immutable raw_calibration.' }}</p>
+          </div>
+          <span v-if="thresholdFeedback" class="operating-points-feedback" role="status">{{ thresholdFeedback }}</span>
+        </header>
+        <InlineError :message="thresholdUpdateError" />
+        <div class="resource-table">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ zh ? '目标召回率' : 'Target Recall' }}</th>
+                <th>{{ zh ? '归一化阈值' : 'Threshold' }}</th>
+                <th>{{ zh ? '过杀率 (FPR)' : 'FPR' }}</th>
+                <th>{{ zh ? '实际召回率' : 'Actual Recall' }}</th>
+                <th>FP / FN</th>
+                <th v-if="canApplyVersionThreshold">{{ zh ? '操作' : 'Action' }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="point in report.operating_points" :key="point.target_recall">
+                <td><strong>Recall ≥ {{ Math.round(point.target_recall * 100) }}%</strong></td>
+                <td><code>{{ point.threshold.toFixed(4) }}</code></td>
+                <td>{{ formatPercent(point.fpr) }}</td>
+                <td>{{ formatPercent(point.actual_recall) }}</td>
+                <td>{{ point.fp }} / {{ point.fn }}</td>
+                <td v-if="canApplyVersionThreshold">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    :loading="applyingThresholdTarget === point.target_recall"
+                    :disabled="applyingThresholdTarget !== null"
+                    data-apply-operating-point
+                    @click="applyOperatingPointThreshold(point)"
+                  >
+                    {{ zh ? '设为版本默认阈值' : 'Set as version threshold' }}
+                  </Button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
       <TabList v-if="!semantic" v-model="activeTab" class="dense-tabs" :tabs="anomalyTabs" :label="zh ? '报告内容' : 'Report sections'" />
       <div v-if="showSamples" :class="['dense-sample-grid', { 'dense-sample-grid--anomaly': !semantic }]">
       <article ref="samplePanel" class="resource-section samples" tabindex="-1">
@@ -122,10 +185,74 @@
       <article v-else-if="activeTab === 'pixel'" class="resource-section">
         <h2>{{ zh ? '像素级效果' : 'Pixel-level performance' }}</h2>
         <dl class="pixel-metrics">
-          <dt>AUROC</dt><dd>{{ metric(report.pixel_auroc) }}</dd>
+          <dt>Pixel AUROC</dt><dd>{{ metric(report.pixel_auroc) }}</dd>
+          <dt>Pixel F1</dt><dd>{{ metric(report.pixel_f1) }}</dd>
+          <dt>AUPRO @0.05</dt><dd>{{ metric(report.aupro?.['0.05']) }}</dd>
+          <dt>AUPRO @0.10</dt><dd>{{ metric(report.aupro?.['0.10']) }}</dd>
+          <dt>AUPRO @0.30</dt><dd>{{ metric(report.aupro_030 ?? report.aupro?.['0.30']) }}</dd>
+          <dt>AUPIMO</dt><dd>{{ metric(report.aupimo) }}</dd>
           <dt>{{ zh ? '有效像素标注图像' : 'Pixel-labeled images' }}</dt><dd>{{ report.pixel_sample_count ?? 0 }} / {{ report.sample_count }}</dd>
         </dl>
-        <p>{{ zh ? '像素级 AUROC 只统计同时包含像素标注和异常分数图的样本。' : 'Pixel AUROC uses samples with both a pixel annotation and an anomaly score map.' }}</p>
+        <p>{{ zh ? '像素级指标仅统计包含像素级缺陷掩膜与异常响应图的样本。' : 'Pixel metrics use samples with both a pixel defect mask and an anomaly score map.' }}</p>
+      </article>
+      <article v-else-if="activeTab === 'breakdown'" class="resource-section breakdown-section">
+        <h2>{{ zh ? '按品类 (SKU) 拆解' : 'Per-SKU breakdown' }}</h2>
+        <div v-if="report.per_category_metrics?.length" class="resource-table">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ zh ? '品类 (SKU)' : 'SKU / Category' }}</th>
+                <th>{{ zh ? '样本（正常 / 异常）' : 'Samples (OK / NG)' }}</th>
+                <th>Image AUROC</th>
+                <th>F1</th>
+                <th>{{ zh ? '召回率' : 'Recall' }}</th>
+                <th>{{ zh ? '过杀率 (FPR)' : 'FPR' }}</th>
+                <th>FP / FN</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in report.per_category_metrics" :key="row.category">
+                <td><strong>{{ row.category }}</strong></td>
+                <td>{{ row.sample_count }} ({{ row.normal_count }} / {{ row.anomaly_count }})</td>
+                <td>{{ metric(row.image_auroc) }}</td>
+                <td>{{ metric(row.f1) }}</td>
+                <td>{{ formatPercent(row.recall) }}</td>
+                <td>{{ formatPercent(row.fpr) }}</td>
+                <td>{{ row.fp }} / {{ row.fn }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else role="status">{{ zh ? '当前评估报告未包含按品类拆解数据。' : 'No per-SKU breakdown in this report.' }}</p>
+
+        <h2>{{ zh ? '按缺陷子类拆解' : 'Per-defect breakdown' }}</h2>
+        <div v-if="report.per_defect_metrics?.length" class="resource-table">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ zh ? '品类 (SKU)' : 'SKU' }}</th>
+                <th>{{ zh ? '缺陷子类' : 'Defect' }}</th>
+                <th>{{ zh ? '异常样本数' : 'Anomaly samples' }}</th>
+                <th>{{ zh ? '检出 / 漏检 (FN)' : 'Detected / FN' }}</th>
+                <th>{{ zh ? '召回率' : 'Recall' }}</th>
+                <th>{{ zh ? '平均异常分' : 'Mean score' }}</th>
+                <th>AUROC</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in report.per_defect_metrics" :key="`${row.category}-${row.defect}`">
+                <td>{{ row.category }}</td>
+                <td><strong>{{ row.defect }}</strong></td>
+                <td>{{ row.sample_count }}</td>
+                <td>{{ row.detected_count }} / {{ row.fn }}</td>
+                <td>{{ formatPercent(row.recall) }}</td>
+                <td>{{ metric(row.mean_score) }}</td>
+                <td>{{ metric(row.image_auroc) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else role="status">{{ zh ? '当前评估报告未包含按缺陷子类拆解数据。' : 'No per-defect breakdown in this report.' }}</p>
       </article>
       <article v-else-if="activeTab === 'logs'" class="resource-section">
         <h2>{{ zh ? '运行日志' : 'Run log' }}</h2>
@@ -141,7 +268,17 @@
         <h2>{{ zh ? '评估来源' : 'Evaluation provenance' }}</h2>
         <p v-if="semantic">{{ zh ? 'mIoU 对计入均值的前景类别等权平均。真值为 ignore_index 的像素不参与统计。' : 'mIoU averages foreground classes with equal weight. Ground-truth pixels labeled ignore_index are excluded.' }}</p>
         <p>{{ zh ? '输入为独立预测包。包内记录模型与数据来源。' : 'The independent prediction bundle records the model and dataset provenance.' }}</p>
-        <p class="asset-hash">SHA-256 · {{ report.input_sha256 }}</p>
+        <p v-if="report.input_sha256" class="asset-hash">SHA-256 · {{ report.input_sha256 }}</p>
+        <dl v-if="!semantic && (report.raw_calibration || report.active_thresholds)" class="pixel-metrics">
+          <template v-if="report.model_type"><dt>{{ zh ? '模型架构' : 'Model architecture' }}</dt><dd>{{ report.model_type }} ({{ report.model_scale || 'default' }})</dd></template>
+          <template v-if="report.training_mode"><dt>{{ zh ? '训练模式' : 'Training mode' }}</dt><dd>{{ report.training_mode }}</dd></template>
+          <dt>{{ zh ? '生效操作阈值 (active_thresholds)' : 'Active thresholds' }}</dt>
+          <dd>{{ zh ? '整图' : 'Image' }} {{ metric(activeImageThreshold) }} · {{ zh ? '像素' : 'Pixel' }} {{ metric(activePixelThreshold) }}</dd>
+          <template v-if="report.raw_calibration">
+            <dt>{{ zh ? '原始标定参考 (raw_calibration，不可变)' : 'Raw calibration (immutable)' }}</dt>
+            <dd>min {{ formatRawNumber(report.raw_calibration.image_min) }} / max {{ formatRawNumber(report.raw_calibration.image_max) }} · raw_thr {{ formatRawNumber(report.raw_calibration.raw_image_threshold) }} ({{ String(report.raw_calibration.threshold_source ?? '—') }})</dd>
+          </template>
+        </dl>
         <dl v-if="semantic" class="pixel-metrics">
           <dt>{{ zh ? '评估数据' : 'Evaluation data' }}</dt><dd>{{ report.source_dataset }} · {{ report.split_name }}</dd>
           <dt>{{ zh ? '评估指标' : 'Metric' }}</dt><dd>{{ zh ? 'mIoU（不含背景）' : 'mIoU (excluding background)' }}</dd>
@@ -172,10 +309,12 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import { evaluationTypes } from '../model-evaluation-types'
+import { updateAnomalyModelVersionThresholds } from '../services/model.service'
 import {
   downloadEvaluationJson, fetchDenseLayer, getDenseReport, getModelEvaluation, listDenseSamples,
-  type DenseEvaluationKind, type DenseEvaluationReport, type DenseEvaluationSample,
+  type AnomalyEvaluationOperatingPoint, type DenseEvaluationKind, type DenseEvaluationReport, type DenseEvaluationSample,
   type DenseSampleFilter, type DenseSampleLayer, type ModelEvaluationRecord,
 } from '../services/model-evaluation.service'
 
@@ -202,10 +341,63 @@ const semanticTabs = computed(() => [
 const anomalyTabs = computed(() => [
   { id: 'samples', label: zh.value ? '样本分析' : 'Samples' },
   { id: 'errors', label: zh.value ? '错误样本' : 'Errors' },
+  { id: 'breakdown', label: zh.value ? '多维度拆解' : 'Breakdown' },
   { id: 'distribution', label: zh.value ? '分数分布' : 'Score distribution' },
   { id: 'pixel', label: zh.value ? '像素级效果' : 'Pixel-level performance' },
   { id: 'source', label: zh.value ? '评估配置' : 'Configuration' },
 ])
+const applyingThresholdTarget = ref<number | null>(null)
+const thresholdFeedback = ref('')
+const thresholdUpdateError = ref('')
+const activeImageThreshold = computed(() => report.value?.active_thresholds?.image_threshold ?? report.value?.threshold ?? null)
+const activePixelThreshold = computed(() => report.value?.active_thresholds?.pixel_threshold ?? report.value?.pixel_threshold ?? null)
+const boundModelId = computed(() => task.value?.model_id ?? task.value?.metadata?.model_id ?? '')
+const boundModelVersionId = computed(() => task.value?.model_version_id ?? task.value?.metadata?.model_version_id ?? '')
+const canApplyVersionThreshold = computed(() => Boolean(
+  !semantic.value
+  && boundModelId.value
+  && boundModelVersionId.value
+  && task.value?.project_id
+  && (!session.currentUser || session.hasScopes(['models:write'])),
+))
+
+function formatPercent(value?: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${(value * 100).toFixed(2)}%`
+}
+
+function formatRawNumber(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(4) : '—'
+}
+
+async function applyOperatingPointThreshold(point: AnomalyEvaluationOperatingPoint): Promise<void> {
+  if (!canApplyVersionThreshold.value || !task.value?.project_id) return
+  applyingThresholdTarget.value = point.target_recall
+  thresholdUpdateError.value = ''
+  thresholdFeedback.value = ''
+  try {
+    const updated = await updateAnomalyModelVersionThresholds({
+      projectId: task.value.project_id,
+      modelId: boundModelId.value,
+      versionId: boundModelVersionId.value,
+      imageThreshold: Number(point.threshold.toFixed(6)),
+      updatedFrom: `evaluation_fpr_at_recall_${Math.round(point.target_recall * 100)}`,
+    })
+    if (report.value) {
+      report.value = {
+        ...report.value,
+        active_thresholds: updated.active_thresholds,
+      }
+    }
+    thresholdFeedback.value = zh.value
+      ? `已将版本默认阈值更新为 ${updated.active_thresholds.image_threshold.toFixed(4)}（Recall ≥ ${Math.round(point.target_recall * 100)}%）`
+      : `Updated version default threshold to ${updated.active_thresholds.image_threshold.toFixed(4)}`
+  } catch (cause) {
+    thresholdUpdateError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    applyingThresholdTarget.value = null
+  }
+}
 const showSamples = computed(() => semantic.value || activeTab.value === 'samples' || activeTab.value === 'errors')
 const hasReport = computed(() => Boolean(report.value))
 const samplePanel = ref<HTMLElement>()
@@ -248,18 +440,6 @@ const layers = computed<{ id: DenseSampleLayer; label: string; available: boolea
   ...(semantic.value ? [{ id: 'truth' as const, label: zh.value ? '标注掩码' : 'Ground truth mask', available: !!sample.value?.has_truth }] : []),
   { id: 'prediction', label: semantic.value ? (zh.value ? '预测掩码' : 'Predicted mask') : (zh.value ? '异常热图' : 'Anomaly heatmap'), available: !!sample.value?.has_prediction },
 ])
-const pixelCounts = computed(() => {
-  const current = report.value
-  if (!current) return null
-  if (current.pixel_normal_count != null && current.pixel_anomaly_count != null) {
-    return { normal: current.pixel_normal_count, anomaly: current.pixel_anomaly_count }
-  }
-  if (current.pixel_sample_count === current.sample_count && current.normal_count != null && current.anomaly_count != null) {
-    return { normal: current.normal_count, anomaly: current.anomaly_count }
-  }
-  return null
-})
-
 function metric(value?: number | null): string { return value == null ? '—' : value.toFixed(3) }
 const maxScoreBucket = computed(() => Math.max(1, ...(report.value?.score_distribution?.flat() ?? [])))
 function scoreBar(count: number): string { return `${count / maxScoreBucket.value * 100}%` }
@@ -502,6 +682,11 @@ watch([taskId, activeTab, logRevision], async ([id, tab], _, onCleanup) => {
 .score-cell--anomaly span { background:var(--am-danger-icon); }
 .pixel-metrics { display:grid; grid-template-columns:max-content 1fr; gap:8px 20px; }
 .pixel-metrics dd { margin:0; font-weight:600; }
+.operating-points-card, .breakdown-section { display:grid; gap:12px; min-width:0; padding:14px 16px; }
+.operating-points-card > .resource-table, .breakdown-section > .resource-table { margin-inline:-16px; overflow-x:auto; }
+.operating-points-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.operating-points-sub { margin:4px 0 0; font-size:13px; color:var(--am-text-muted); }
+.operating-points-feedback { color:var(--am-brand-primary); font-size:13px; font-weight:600; }
 .class-legend { overflow-wrap:anywhere; font-size:13px; align-self:start; }
 .class-legend h3 { font-size:13px; margin:0 0 8px; }
 .class-legend > div { margin-block:4px; }

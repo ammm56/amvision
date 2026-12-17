@@ -1,5 +1,6 @@
 import type { ModelTaskType } from '@/modules/deployments/services/deployment.service'
 import type {
+  AnomalyInferencePayload,
   ClassificationInferenceCategory,
   ClassificationInferencePayload,
   DetectionInferencePayload,
@@ -11,6 +12,7 @@ import type {
 } from '../services/inference.service'
 
 export type CanvasViewMode = 'overlay' | 'original' | 'compare'
+export type AnomalyOverlayLayer = 'heatmap' | 'mask' | 'contour' | 'original'
 
 export interface InferenceLayerVisibility {
   boxes: boolean
@@ -273,6 +275,30 @@ export function normalizeInferenceOverlayItems(
       keypointThreshold: 0,
       logit: null,
       raw: inst,
+    }))
+  }
+
+  if (taskType === 'anomaly') {
+    const anomalyPayload = payload as AnomalyInferencePayload
+    const regions = Array.isArray(anomalyPayload.defect_regions) ? anomalyPayload.defect_regions : []
+    return regions.map((region, idx) => ({
+      id: `anomaly-region-${idx}`,
+      index: idx + 1,
+      taskType,
+      classId: idx,
+      className: `异常区域 #${idx + 1}`,
+      score: typeof region.max_score === 'number' ? region.max_score : 0,
+      color: '#f97316',
+      bboxXyxy: Array.isArray(region.bbox_xyxy) && region.bbox_xyxy.length === 4 ? region.bbox_xyxy : null,
+      obbPolygon: null,
+      obbXywhr: null,
+      angle: null,
+      segments: Array.isArray(region.polygon) && region.polygon.length >= 3 ? [region.polygon] : null,
+      maskArea: typeof region.area_pixels === 'number' ? region.area_pixels : null,
+      keypoints: null,
+      keypointThreshold: 0,
+      logit: null,
+      raw: region,
     }))
   }
 

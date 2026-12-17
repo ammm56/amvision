@@ -53,7 +53,41 @@
       <div class="inf-viewer__bar-spacer" />
 
       <div class="inf-viewer__bar-group">
-        <template v-if="taskType === 'segmentation'">
+        <template v-if="taskType === 'anomaly'">
+          <select
+            :value="anomalyLayer"
+            class="inf-opacity-select"
+            :disabled="!hasResult"
+            aria-label="叠加图层"
+            data-anomaly-layer-select
+            @change="emit('update:anomalyLayer', ($event.target as HTMLSelectElement).value as AnomalyOverlayLayer)"
+          >
+            <option value="heatmap">热图</option>
+            <option value="mask">掩膜</option>
+            <option value="contour">轮廓</option>
+            <option value="original">原图</option>
+          </select>
+          <label
+            v-if="anomalyLayer === 'heatmap' || anomalyLayer === 'mask'"
+            class="inf-anomaly-opacity"
+            :class="{ 'is-disabled': !hasResult }"
+          >
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              :value="anomalyOpacity"
+              :disabled="!hasResult"
+              aria-label="叠加透明度"
+              data-anomaly-opacity-slider
+              @input="emit('update:anomalyOpacity', Number(($event.target as HTMLInputElement).value))"
+            />
+            <span class="inf-anomaly-opacity__val">{{ Math.round(anomalyOpacity * 100) }}%</span>
+          </label>
+        </template>
+
+        <template v-else-if="taskType === 'segmentation'">
           <label class="inf-switch-control" :class="{ 'is-disabled': !hasResult }">
             <button
               type="button"
@@ -235,6 +269,14 @@
           draggable="false"
           @load="handleImageLoad"
         />
+        <canvas
+          v-if="showAnomalyCanvas"
+          ref="anomalyCanvasRef"
+          class="inf-viewer__anomaly-canvas"
+          :width="resolvedWidth"
+          :height="resolvedHeight"
+          aria-hidden="true"
+        />
         <svg
           v-if="showSvgOverlay"
           class="inf-viewer__svg"
@@ -248,6 +290,27 @@
             :class="{ 'is-selected': selectedItemId === item.id }"
             @click.stop="emit('select-item', item.id)"
           >
+            <template v-if="taskType === 'anomaly'">
+              <polygon
+                v-for="(poly, polyIndex) in item.segments || []"
+                :key="`${item.id}-anom-${polyIndex}`"
+                :points="pointsToSvgString(poly)"
+                fill="transparent"
+                stroke="#f97316"
+                :stroke-width="selectedItemId === item.id ? strokeWidth * 1.6 : strokeWidth"
+              />
+              <rect
+                v-if="!(item.segments && item.segments.length) && item.bboxXyxy"
+                :x="item.bboxXyxy[0]"
+                :y="item.bboxXyxy[1]"
+                :width="Math.max(1, item.bboxXyxy[2] - item.bboxXyxy[0])"
+                :height="Math.max(1, item.bboxXyxy[3] - item.bboxXyxy[1])"
+                fill="transparent"
+                stroke="#f97316"
+                :stroke-width="selectedItemId === item.id ? strokeWidth * 1.6 : strokeWidth"
+              />
+            </template>
+
             <template v-if="taskType === 'segmentation' && layers.masks && item.segments">
               <polygon
                 v-for="(poly, polyIndex) in item.segments"
@@ -270,7 +333,7 @@
             />
 
             <rect
-              v-else-if="taskType !== 'pose' && taskType !== 'segmentation' && layers.boxes && item.bboxXyxy"
+              v-else-if="taskType !== 'pose' && taskType !== 'segmentation' && taskType !== 'anomaly' && layers.boxes && item.bboxXyxy"
               :x="item.bboxXyxy[0]"
               :y="item.bboxXyxy[1]"
               :width="Math.max(1, item.bboxXyxy[2] - item.bboxXyxy[0])"
@@ -335,7 +398,7 @@
             </template>
 
             <g
-              v-if="taskType !== 'pose' && layers.labels && anchorPosition(item)"
+              v-if="taskType !== 'pose' && taskType !== 'anomaly' && layers.labels && anchorPosition(item)"
               :transform="`translate(${anchorPosition(item)![0]}, ${anchorPosition(item)![1]})`"
             >
               <path
@@ -361,6 +424,22 @@
             </g>
           </g>
         </svg>
+      </div>
+      <div
+        v-if="showAnomalyColorbar"
+        class="inf-anomaly-colorbar"
+        data-anomaly-colorbar
+        aria-label="异常分数色标 0.0 至 1.0"
+      >
+        <span class="inf-anomaly-colorbar__title">异常分数</span>
+        <div class="inf-anomaly-colorbar__body">
+          <span class="inf-anomaly-colorbar__bar" aria-hidden="true" />
+          <div class="inf-anomaly-colorbar__ticks">
+            <span>1.0</span>
+            <span>0.5</span>
+            <span>0.0</span>
+          </div>
+        </div>
       </div>
       </div>
 
@@ -393,6 +472,7 @@ import Button from '@/shared/ui/components/Button.vue'
 import {
   COCO_POSE_SKELETON_EDGES,
   pointsToSvgString,
+  type AnomalyOverlayLayer,
   type CanvasViewMode,
   type InferenceLayerVisibility,
   type OverlayRenderItem,
@@ -418,6 +498,10 @@ const props = withDefaults(
     layers: InferenceLayerVisibility
     maskOpacity?: number
     showContours?: boolean
+    anomalyLayer?: AnomalyOverlayLayer
+    anomalyOpacity?: number
+    anomalyHeatmapUrl?: string | null
+    anomalyMaskUrl?: string | null
     minDisplayScore: number
     selectedClasses: string[]
     fullscreen?: boolean
@@ -436,6 +520,10 @@ const props = withDefaults(
     selectedItemId: null,
     maskOpacity: 0.35,
     showContours: true,
+    anomalyLayer: 'heatmap',
+    anomalyOpacity: 0.4,
+    anomalyHeatmapUrl: null,
+    anomalyMaskUrl: null,
     fullscreen: false,
     allowFullscreen: true,
   },
@@ -445,6 +533,8 @@ const emit = defineEmits<{
   'update:viewMode': [mode: CanvasViewMode]
   'update:layers': [layers: InferenceLayerVisibility]
   'update:maskOpacity': [value: number]
+  'update:anomalyLayer': [layer: AnomalyOverlayLayer]
+  'update:anomalyOpacity': [value: number]
   'update:minDisplayScore': [score: number]
   'update:selectedClasses': [classes: string[]]
   'select-item': [id: string]
@@ -457,6 +547,7 @@ const emit = defineEmits<{
 }>()
 
 const viewportRef = ref<HTMLElement | null>(null)
+const anomalyCanvasRef = ref<HTMLCanvasElement | null>(null)
 const naturalWidth = ref(0)
 const naturalHeight = ref(0)
 const zoom = ref(1)
@@ -469,12 +560,123 @@ let dragStartY = 0
 let dragOriginX = 0
 let dragOriginY = 0
 let resizeObserver: ResizeObserver | null = null
+let anomalyRenderSerial = 0
 
 const resolvedWidth = computed(() => Math.max(1, props.imageWidth || naturalWidth.value || 640))
 const resolvedHeight = computed(() => Math.max(1, props.imageHeight || naturalHeight.value || 480))
 const showPredictions = computed(() => props.viewMode !== 'original')
-const showSvgOverlay = computed(
-  () => showPredictions.value && props.taskType !== 'classification' && props.visibleItems.length > 0,
+const showAnomalyCanvas = computed(
+  () =>
+    props.taskType === 'anomaly' &&
+    props.hasResult &&
+    Boolean(props.imageSrc) &&
+    (props.anomalyLayer === 'heatmap' || props.anomalyLayer === 'mask'),
+)
+const showAnomalyColorbar = computed(
+  () =>
+    props.taskType === 'anomaly' &&
+    props.hasResult &&
+    Boolean(props.imageSrc) &&
+    props.anomalyLayer !== 'original',
+)
+const showSvgOverlay = computed(() => {
+  if (!showPredictions.value || props.visibleItems.length === 0) return false
+  if (props.taskType === 'classification') return false
+  if (props.taskType === 'anomaly') return props.hasResult && props.anomalyLayer === 'contour'
+  return true
+})
+
+function mapAnomalyIntensityToRgba(intensity: number, opacity: number): [number, number, number, number] {
+  const v = Math.min(1, Math.max(0, intensity))
+  if (v < 0.15) return [0, 0, 0, 0]
+  if (v < 0.45) {
+    const t = (v - 0.15) / 0.3
+    return [56, 152, 236, Math.round(t * 0.35 * opacity * 255)]
+  }
+  if (v < 0.72) {
+    const t = (v - 0.45) / 0.27
+    const r = Math.round(56 + (245 - 56) * t)
+    const g = Math.round(152 + (165 - 152) * t)
+    const b = Math.round(236 + (36 - 236) * t)
+    const alpha = (0.35 + 0.5 * t) * opacity
+    return [r, g, b, Math.round(alpha * 255)]
+  }
+  const t = (v - 0.72) / 0.28
+  const r = Math.round(245 + (220 - 245) * t)
+  const g = Math.round(165 + (38 - 165) * t)
+  const b = Math.round(36 + (30 - 36) * t)
+  const alpha = (0.85 + 0.15 * t) * opacity
+  return [r, g, b, Math.round(Math.min(1, alpha) * 255)]
+}
+
+function renderAnomalyOverlay(): void {
+  if (!showAnomalyCanvas.value) return
+  const canvas = anomalyCanvasRef.value
+  if (!canvas) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const width = resolvedWidth.value
+  const height = resolvedHeight.value
+  ctx.clearRect(0, 0, width, height)
+  const sourceUrl = props.anomalyLayer === 'mask' ? props.anomalyMaskUrl : props.anomalyHeatmapUrl
+  if (!sourceUrl) return
+  const serial = ++anomalyRenderSerial
+  const img = new Image()
+  img.onload = () => {
+    if (serial !== anomalyRenderSerial) return
+    const targetCanvas = anomalyCanvasRef.value
+    const targetCtx = targetCanvas?.getContext('2d')
+    if (!targetCanvas || !targetCtx) return
+    const offscreen = document.createElement('canvas')
+    offscreen.width = width
+    offscreen.height = height
+    const offCtx = offscreen.getContext('2d')
+    if (!offCtx) return
+    offCtx.drawImage(img, 0, 0, width, height)
+    const src = offCtx.getImageData(0, 0, width, height)
+    const out = targetCtx.createImageData(width, height)
+    const srcData = src.data
+    const outData = out.data
+    const opacity = Math.min(1, Math.max(0, props.anomalyOpacity))
+    if (props.anomalyLayer === 'mask') {
+      const fillAlpha = Math.round(opacity * 255)
+      for (let i = 0; i < srcData.length; i += 4) {
+        if (srcData[i]! > 127) {
+          outData[i] = 249
+          outData[i + 1] = 115
+          outData[i + 2] = 22
+          outData[i + 3] = fillAlpha
+        }
+      }
+    } else {
+      for (let i = 0; i < srcData.length; i += 4) {
+        const [r, g, b, a] = mapAnomalyIntensityToRgba(srcData[i]! / 255, opacity)
+        outData[i] = r
+        outData[i + 1] = g
+        outData[i + 2] = b
+        outData[i + 3] = a
+      }
+    }
+    targetCtx.putImageData(out, 0, 0)
+  }
+  img.src = sourceUrl
+}
+
+watch(
+  () => [
+    showAnomalyCanvas.value,
+    props.anomalyLayer,
+    props.anomalyOpacity,
+    props.anomalyHeatmapUrl,
+    props.anomalyMaskUrl,
+    resolvedWidth.value,
+    resolvedHeight.value,
+  ],
+  async () => {
+    await nextTick()
+    renderAnomalyOverlay()
+  },
+  { immediate: true },
 )
 
 const scaleReference = computed(() => Math.max(resolvedWidth.value, resolvedHeight.value))
@@ -1037,6 +1239,86 @@ defineExpose({ fitToContainer, resetToFit, zoomToOne })
   width: 100%;
   height: 100%;
   object-fit: contain;
+  filter: none;
+}
+
+.inf-viewer__anomaly-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.inf-anomaly-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--am-text);
+  white-space: nowrap;
+}
+
+.inf-anomaly-opacity.is-disabled {
+  opacity: 0.45;
+}
+
+.inf-anomaly-opacity input[type='range'] {
+  width: 78px;
+  accent-color: var(--am-brand-primary);
+  cursor: pointer;
+}
+
+.inf-anomaly-opacity__val {
+  min-width: 32px;
+  font-variant-numeric: tabular-nums;
+  color: var(--am-text-strong);
+}
+
+.inf-anomaly-colorbar {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 7px;
+  border-radius: 6px;
+  background: rgb(16 16 16 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  color: #f2f2f2;
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.inf-anomaly-colorbar__title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.inf-anomaly-colorbar__body {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  height: 124px;
+}
+
+.inf-anomaly-colorbar__bar {
+  width: 10px;
+  border-radius: 3px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background: linear-gradient(180deg, #dc2626 0%, #f97316 28%, #f5a524 55%, rgb(56 152 236 / 0.55) 82%, rgb(56 152 236 / 0.08) 100%);
+}
+
+.inf-anomaly-colorbar__ticks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
 }
 
 .inf-viewer__svg {

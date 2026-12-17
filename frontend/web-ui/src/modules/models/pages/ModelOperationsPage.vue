@@ -499,7 +499,7 @@ const ampDtypeOptions = computed(() => [
   { label: 'bf16', value: 'bf16' },
 ])
 
-const defaultTaskTypes: ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb']
+const defaultTaskTypes: ModelTaskType[] = ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly']
 
 const baseConversionTargetOptions: Array<{ label: string; value: ConversionTargetKey }> = [
   { label: 'ONNX', value: 'onnx' },
@@ -780,7 +780,7 @@ function confirmConversionPickerVersion(versionId: string, modelId: string): voi
   }
   const model = conversionPickerModels.value.find(item => item.model_id === modelId)
   const version = model?.available_versions.find(item => item.model_version_id === versionId)
-  if (!model || !version || conversionSourceIssue(version)) return
+  if (!model || !version || conversionSourceIssue(version, model.task_type)) return
   const taskType = conversionPickerTask.value
   conversionSourcePickerOpen.value = false
   void applyTaskType(taskType)
@@ -800,15 +800,21 @@ watch(conversionModelType, () => {
 })
 const conversionTargetOptions = computed(() => {
   const cuda = hasCudaDevice(sessionStore.bootstrap?.devices ?? null)
-  const int8 = selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11'
-  return baseConversionTargetOptions.filter(({ value }) =>
-    (!value.startsWith('tensorrt-engine') || cuda) && (!value.endsWith('-int8') || int8),
-  )
+  const trtInt8 = (selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11')
+    || selectedTaskType.value === 'anomaly'
+  const ovInt8 = selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11'
+  return baseConversionTargetOptions.filter(({ value }) => {
+    if (value.startsWith('tensorrt-engine') && !cuda) return false
+    if (value === 'tensorrt-engine-int8') return trtInt8
+    if (value === 'openvino-ir-int8') return ovInt8
+    return true
+  })
 })
 watch(conversionTargetOptions, (options) => {
   if (!options.some(option => option.value === conversionTarget.value)) conversionTarget.value = 'onnx'
 }, { immediate: true })
 watch([conversionTarget, selectedTaskType], () => {
+  if (selectedTaskType.value === 'anomaly') return
   if (conversionTarget.value !== 'onnx' || selectedTaskType.value !== 'detection') conversionInputShapeMode.value = undefined
 })
 
@@ -998,7 +1004,7 @@ async function startVersionConversion(source: ModelVersionAction): Promise<void>
     if (sequence !== versionActionSequence) return
     const version = model.available_versions.find(item => item.model_version_id === source.versionId)
     if (model.project_id !== source.projectId || model.scope_kind !== 'project' || model.task_type !== source.taskType
-      || !version?.checkpoint_file_id || conversionSourceIssue(version)) {
+      || !version?.checkpoint_file_id || conversionSourceIssue(version, model.task_type)) {
       versionActionError.value = unavailable
       return
     }

@@ -122,6 +122,21 @@ function labelFor(item: AutoAnnotationPreviewItem, obj: api.AnnotationObject, id
             <strong class="ann-ellipsis" :title="item.file_name">{{ item.file_name }}</strong>
             <div class="ann-row-actions">
               <StatusBadge
+                v-if="!item.error && (item.verdict === 'anomaly' || item.verdict === 'normal')"
+                :tone="item.verdict === 'anomaly' ? 'warning' : 'neutral'"
+                :label="
+                  item.verdict === 'anomaly'
+                    ? text(
+                        `判定 异常${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
+                        `Anomaly${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
+                      )
+                    : text(
+                        `判定 正常${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
+                        `Normal${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
+                      )
+                "
+              />
+              <StatusBadge
                 :tone="item.error ? 'danger' : item.objects.length ? 'success' : 'neutral'"
                 :label="
                   item.error

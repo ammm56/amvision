@@ -2,9 +2,18 @@ import type { PlatformBaseModelVersionSummary } from './services/model.service'
 
 export type ConversionSourceIssue = 'checkpointMissing' | 'checkpointUnavailable' | 'labelsMissing' | 'labelsInvalid' | null
 
-export function conversionSourceIssue(version: PlatformBaseModelVersionSummary): ConversionSourceIssue {
+export function conversionSourceIssue(
+  version: PlatformBaseModelVersionSummary,
+  taskType?: string,
+): ConversionSourceIssue {
   if (!version.checkpoint_file_id?.trim() || !version.checkpoint_storage_uri?.trim() || version.checkpoint_state === 'missing') return 'checkpointMissing'
   if (version.checkpoint_state === 'unavailable') return 'checkpointUnavailable'
+  const isAnomaly = taskType === 'anomaly'
+    || version.metadata?.task_type === 'anomaly'
+    || version.metadata?.schema_version === 'amvar.anomaly-artifact.v1'
+    || Boolean(version.metadata?.anomaly_metadata_file_id)
+    || Boolean(version.metadata?.active_thresholds)
+  if (isAnomaly) return null
   const names = version.metadata.category_names
   if (names !== undefined) {
     if (

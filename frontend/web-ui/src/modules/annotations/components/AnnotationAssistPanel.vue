@@ -296,6 +296,17 @@ function goApplications(applicationId?: string) {
               }))
             "
           />
+          <p
+            v-if="job.task_type === 'anomaly' && typeof selectedQuickSource?.decision_threshold === 'number'"
+            class="annotation-muted"
+          >
+            {{
+              text(
+                `模型阈值：${selectedQuickSource.decision_threshold.toFixed(2)}（只读）`,
+                `Model threshold: ${selectedQuickSource.decision_threshold.toFixed(2)} (read-only)`,
+              )
+            }}
+          </p>
           <Button
             size="sm"
             variant="secondary"

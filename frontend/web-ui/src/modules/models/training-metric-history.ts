@@ -102,6 +102,10 @@ const METRIC_CAPABILITIES: Record<ModelTaskType, TrainingMetricCapability> = {
     trainMetrics: [...COMMON_SPATIAL_TRAIN_METRICS, 'angle_loss'],
     validationMetrics: ['map50_95', 'map50', 'rotated_map50_95', 'rotated_map50', 'loss'],
   },
+  anomaly: {
+    trainMetrics: ['loss', 'student_loss', 'ae_loss', 'stae_loss'],
+    validationMetrics: ['image_auroc', 'image_f1', 'pixel_auroc', 'pixel_aupro', 'loss'],
+  },
 }
 
 export function getTrainingMetricCapability(taskType: ModelTaskType): TrainingMetricCapability {
@@ -118,6 +122,10 @@ const VALIDATION_METRIC_LABELS: Readonly<Record<string, string>> = {
   mask_map50: 'Mask mAP50',
   segm_map_50_95: 'Mask mAP50–95',
   segm_map_50: 'Mask mAP50',
+  image_auroc: 'Image AUROC',
+  image_f1: 'Image F1',
+  pixel_auroc: 'Pixel AUROC',
+  pixel_aupro: 'Pixel AUPRO',
   oks_ap50_95: 'OKS AP50–95',
   oks_ap50: 'OKS AP50',
   rotated_map50_95: 'Rotated mAP50–95',

@@ -647,6 +647,7 @@ function inputKind(input: InvokeInput) {
   const kinds: Record<string, string> = {
     'image-ref.v1': '图片引用', 'image-base64.v1': '图片 Base64', 'file-ref.v1': '文件',
     'file-refs.v1': '多文件', 'text.v1': '文本', 'value.v1': 'JSON 值',
+    'anomaly-result.v1': '异常检测结果', 'anomaly-results-batch.v1': '批量异常检测结果',
   }
   return kinds[input.payloadTypeId] ?? input.payloadTypeId
 }

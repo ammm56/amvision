@@ -206,10 +206,11 @@ export interface ModelEvaluationRecord {
   error_message?: string
   progress?: { percent?: number }
   sample_count?: number | null
+  model_id?: string | null
   model_version_id?: string | null
   dataset_export_id?: string | null
   uses_default_name?: boolean | null
-  metadata?: { model_version_id?: string; dataset_version_id?: string; dataset_export_id?: string }
+  metadata?: { model_id?: string; model_version_id?: string; dataset_version_id?: string; dataset_export_id?: string }
   result?: { report_summary?: { split_name?: string }; report_object_key?: string; model_version_id?: string; dataset_export_id?: string; dataset_version_id?: string }
   top1_accuracy?: number | null
   map50_95?: number | null
@@ -276,6 +277,27 @@ export type GeometryIssue = 'all' | 'errors' | 'keypoints' | 'angle' | 'localiza
 const additionalPath = (kind: AdditionalEvaluationKind) => `/models/${kind}/evaluation-tasks`
 const additionalTaskPath = (kind: AdditionalEvaluationKind, id: string) => `${additionalPath(kind)}/${encodeURIComponent(id)}`
 
+export interface AnomalyModelEvaluationCreateInput {
+  project_id: string
+  model_version_id: string
+  dataset_version_id?: string | null
+  dataset_export_id?: string | null
+  split_name: 'test' | 'val'
+  image_threshold_override?: number | null
+  pixel_threshold_override?: number | null
+  device?: string
+  display_name?: string
+}
+
+export function createAnomalyEvaluationFromModel(
+  body: AnomalyModelEvaluationCreateInput,
+): Promise<{ task_id: string }> {
+  return apiRequest('/models/anomaly/evaluation-tasks/from-model', {
+    method: 'POST',
+    body,
+  })
+}
+
 export function createDenseEvaluation(kind: DenseEvaluationKind, projectId: string, name: string, threshold: number, file: File): Promise<{ task_id: string }> {
   const body = new FormData()
   body.append('project_id', projectId)
@@ -285,26 +307,90 @@ export function createDenseEvaluation(kind: DenseEvaluationKind, projectId: stri
   return apiRequest(additionalPath(kind), { method: 'POST', body })
 }
 
+export interface AnomalyEvaluationOperatingPoint {
+  target_recall: number
+  actual_recall: number
+  threshold: number
+  fpr: number
+  tp: number
+  fp: number
+  tn: number
+  fn: number
+}
+
+export interface AnomalyPerCategoryMetric {
+  category: string
+  sample_count: number
+  normal_count: number
+  anomaly_count: number
+  image_auroc?: number | null
+  f1?: number | null
+  precision?: number | null
+  recall?: number | null
+  fpr?: number | null
+  fp: number
+  fn: number
+}
+
+export interface AnomalyPerDefectMetric {
+  category: string
+  defect: string
+  sample_count: number
+  detected_count: number
+  fn: number
+  recall: number
+  mean_score: number
+  image_auroc?: number | null
+}
+
 export interface DenseEvaluationReport {
   source_model: string
   source_dataset: string
   split_name: string
   sample_count: number
   duration_seconds: number
-  input_sha256: string
+  input_sha256?: string
+  task_type?: string
+  model_type?: string
+  model_scale?: string
+  training_mode?: string
   miou?: number | null
   background_index?: number
   ignore_index?: number
   valid_pixels?: number
   classes?: { name: string; iou: number | null; included: boolean; color: [number, number, number] }[]
   image_auroc?: number | null
+  image_f1?: number | null
+  image_precision?: number | null
+  image_recall?: number | null
+  image_aupr?: number | null
+  image_fpr?: number | null
+  confusion_matrix?: { tp: number; fp: number; tn: number; fn: number }
+  operating_points?: AnomalyEvaluationOperatingPoint[]
   pixel_auroc?: number | null
+  pixel_f1?: number | null
+  aupro?: Record<string, number | null>
+  aupro_030?: number | null
+  aupimo?: number | null
+  per_category_metrics?: AnomalyPerCategoryMetric[]
+  per_defect_metrics?: AnomalyPerDefectMetric[]
+  false_positive_indices?: number[]
+  false_negative_indices?: number[]
+  raw_calibration?: Record<string, unknown>
+  active_thresholds?: {
+    image_threshold?: number
+    pixel_threshold?: number
+    updated_from?: string
+    updated_at?: string
+  }
+  normal_quantile_warning?: boolean
   normal_count?: number
   anomaly_count?: number
   pixel_sample_count?: number
   pixel_normal_count?: number
   pixel_anomaly_count?: number
   threshold?: number
+  pixel_threshold?: number
   score_distribution?: number[][]
 }
 

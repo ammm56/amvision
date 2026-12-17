@@ -2,7 +2,7 @@ import { SaxesParser } from 'saxes'
 import { parse as parseYaml } from 'yaml'
 import type { ArchivePreview } from './archive-preview.worker'
 
-const imageExtension = /\.(?:jpe?g|png|bmp)$/i
+const imageExtension = /\.(?:jpe?g|png|bmp|tiff?)$/i
 const splitNames = ['train', 'val', 'test'] as const
 // 与 backend/contracts/datasets/dataset_formats.py 中的导出格式对应。
 const exportFormats = new Map<string, [string, string]>([
@@ -17,6 +17,8 @@ const exportFormats = new Map<string, [string, string]>([
   ['yolo-pose-v1', ['yolo', 'pose']],
   ['yolo-obb-v1', ['yolo', 'obb']],
   ['dota-obb-v1', ['dota', 'obb']],
+  ['mvtec-anomaly-v1', ['mvtec', 'anomaly']],
+  ['amvision-anomaly-v1', ['amvision-media', 'anomaly']],
 ])
 
 export function datasetExportFormat(id: string) {
@@ -169,6 +171,61 @@ async function inspectLabels(result: ArchivePreview, paths: Set<string>, images:
   result.classes = labels.rows()
 }
 
+function inspectMvtecAnomaly(result: ArchivePreview, images: string[], task: string): boolean {
+  const splitParts = images.map(path => path.split('/').filter(Boolean))
+  const commonPrefix: string[] = []
+  if (splitParts.length) {
+    const first = splitParts[0]!
+    for (let i = 0; i < first.length - 1; i++) {
+      if (splitParts.every(parts => parts.length > i + 1 && parts[i] === first[i])) {
+        commonPrefix.push(first[i]!)
+      } else break
+    }
+  }
+  const relParts = splitParts.map(parts => parts.slice(commonPrefix.length))
+  const isSingleSku = relParts.every(parts => {
+    const head = parts[0]?.toLowerCase()
+    return parts.length >= 3 && (head === 'train' || head === 'val' || head === 'valid' || head === 'test' || head === 'ground_truth')
+  })
+  const isMultiSku = !isSingleSku && relParts.every(parts => {
+    const second = parts[1]?.toLowerCase()
+    return parts.length >= 4 && (second === 'train' || second === 'val' || second === 'valid' || second === 'test' || second === 'ground_truth')
+  })
+  if (!isSingleSku && !isMultiSku) return false
+
+  const splitIndex = isSingleSku ? 0 : 1
+  const labelIndex = splitIndex + 1
+  const hasTrainGood = relParts.some(
+    parts => parts[splitIndex]?.toLowerCase() === 'train' && parts[labelIndex]?.toLowerCase() === 'good',
+  )
+  const hasGroundTruth = relParts.some(parts => parts[splitIndex]?.toLowerCase() === 'ground_truth')
+  const hasTestSplit = relParts.some(parts => parts[splitIndex]?.toLowerCase() === 'test')
+  if (!hasTrainGood) return false
+  if (result.format !== 'mvtec' && task !== 'anomaly' && !hasGroundTruth && !isMultiSku && !hasTestSplit) {
+    return false
+  }
+
+  const labels = classes()
+  for (const parts of relParts) {
+    const section = parts[splitIndex]?.toLowerCase() || ''
+    if (section === 'ground_truth') continue
+    const split = splitName(section)
+    const labelDir = parts[labelIndex]
+    if (!split || !labelDir) continue
+    const sku = isMultiSku ? parts[0]! : (commonPrefix.at(-1) || 'default')
+    const className = labelDir.toLowerCase() === 'good'
+      ? (isMultiSku ? `${sku} / normal` : 'normal')
+      : (isMultiSku ? `${sku} / ${labelDir}` : labelDir)
+    labels.add(className)
+    countSample(result, split, 1)
+  }
+  if (!result.samples) return false
+  result.format = 'mvtec'
+  result.task = 'anomaly'
+  result.classes = labels.rows()
+  return true
+}
+
 /** 只读标注和目录。图片与掩膜像素由正式导入 worker 校验。 */
 export async function inspectArchiveLayout(result: ArchivePreview, paths: Set<string>, read: ReadText, task: string, categories: string[] = []) {
   const files = Array.from(paths)
@@ -186,6 +243,9 @@ export async function inspectArchiveLayout(result: ArchivePreview, paths: Set<st
     result.format ||= isDota && !yaml ? 'dota' : 'yolo'
     if (result.format === 'dota') result.task = 'obb'
     await inspectLabels(result,paths,images,read,yaml,categories)
+    return
+  }
+  if ((result.format === 'mvtec' || !result.format) && inspectMvtecAnomaly(result, images, task)) {
     return
   }
   const labels = classes()

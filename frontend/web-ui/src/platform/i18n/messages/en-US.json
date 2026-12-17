@@ -728,7 +728,8 @@
       "classification": "Classification",
       "segmentation": "Segmentation",
       "pose": "Pose estimation",
-      "obb": "Oriented bounding box"
+      "obb": "Oriented bounding box",
+      "anomaly": "Anomaly detection"
     },
     "fields": {
       "taskType": "Task type",
@@ -1369,7 +1370,8 @@
         "classification": "Image Classification",
         "segmentation": "Instance Segmentation",
         "pose": "Pose Estimation",
-        "obb": "Oriented Bounding Box"
+        "obb": "Oriented Bounding Box",
+        "anomaly": "Anomaly Detection"
       },
       "fields": {
         "taskType": "Task type",

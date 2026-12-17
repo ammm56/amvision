@@ -70,6 +70,9 @@ export interface AutoAnnotationSource {
   device?: string
   backend?: string
   runtime_state: string
+  task_type?: string
+  decision_threshold?: number | null
+  pixel_threshold?: number | null
   model_sessions?: WorkflowModelSessionSummary[]
 }
 
@@ -173,6 +176,10 @@ export interface AutoAnnotationPreviewItem {
   scores: (number | null)[]
   elapsed_ms: number
   error: string | null
+  is_anomalous?: boolean | null
+  verdict?: 'normal' | 'anomaly' | null
+  anomaly_score?: number | null
+  decision_threshold?: number | null
 }
 
 export interface AutoAnnotationPreviewResponse {
@@ -355,6 +362,10 @@ export interface SampleQuickPredictResponse {
   scores: (number | null)[]
   elapsed_ms: number
   warnings: string[]
+  is_anomalous?: boolean | null
+  verdict?: 'normal' | 'anomaly' | null
+  anomaly_score?: number | null
+  decision_threshold?: number | null
 }
 
 export interface PropagationWorkflowSource {

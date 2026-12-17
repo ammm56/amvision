@@ -115,8 +115,9 @@ let historyGeneration = 0
 let latestRuns: api.AutoAnnotationRun[] = []
 
 const supportedTask = computed(() =>
-  ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(props.job.task_type),
+  ['classification', 'detection', 'segmentation', 'obb', 'pose', 'anomaly'].includes(props.job.task_type),
 )
+const isAnomalyJob = computed(() => props.job.task_type === 'anomaly')
 const workflowSupportedTask = computed(() =>
   ['classification', 'detection', 'segmentation'].includes(props.job.task_type),
 )
@@ -260,18 +261,23 @@ const workflowMappingValid = computed(() => {
   return hasTarget
 })
 
-const deploymentValid = computed(
-  () =>
-    supportedTask.value &&
-    Boolean(source.value?.ready) &&
-    Boolean(source.value?.labels?.length) &&
-    Boolean(source.value?.labels?.every((_, id) => mapping.value[id])) &&
-    Boolean(source.value?.labels?.some((_, id) => mapping.value[id] !== 'ignore')) &&
+const deploymentValid = computed(() => {
+  if (!supportedTask.value || !source.value?.ready || !source.value?.labels?.length) return false
+  if (limitToSelection.value && props.selectedSamples.length === 0) return false
+  if (isAnomalyJob.value) {
+    return Boolean(
+      source.value.labels.every((_, id) => mapping.value[id]) &&
+      source.value.labels.some((_, id) => mapping.value[id] !== 'ignore'),
+    )
+  }
+  return Boolean(
+    source.value.labels.every((_, id) => mapping.value[id]) &&
+    source.value.labels.some((_, id) => mapping.value[id] !== 'ignore') &&
     Number.isFinite(threshold.value) &&
     threshold.value >= 0 &&
-    threshold.value <= 1 &&
-    (!limitToSelection.value || props.selectedSamples.length > 0),
-)
+    threshold.value <= 1,
+  )
+})
 
 const workflowValid = computed(
   () =>
@@ -333,7 +339,23 @@ function runProgressPercent(run: api.AutoAnnotationRun) {
 
 function resetAutoMapping() {
   mapping.value = {}
-  for (const [id, name] of source.value?.labels?.entries() ?? []) {
+  const labels = source.value?.labels ?? []
+  if (isAnomalyJob.value) {
+    const firstCategory = categories.value[0]
+    for (const [id, name] of labels.entries()) {
+      const normalized = name.trim().toLowerCase()
+      if (id === 0 || normalized === 'normal' || normalized === 'good') {
+        mapping.value[id] = 'ignore'
+      } else {
+        const exact = categories.value.find(
+          category => category.name.trim().toLowerCase() === normalized,
+        )
+        mapping.value[id] = exact ? String(exact.id) : firstCategory ? String(firstCategory.id) : ''
+      }
+    }
+    return
+  }
+  for (const [id, name] of labels.entries()) {
     const exact = categories.value.find(
       category => category.name.trim().toLowerCase() === name.trim().toLowerCase(),
     )
@@ -595,7 +617,9 @@ function buildDeploymentPayload(ids: string[]): Omit<api.StartDeploymentAutoAnno
         target === 'ignore' ? null : Number(target),
       ]),
     ),
-    score_threshold: threshold.value,
+    score_threshold: isAnomalyJob.value
+      ? (typeof deployment.decision_threshold === 'number' ? deployment.decision_threshold : 0.5)
+      : threshold.value,
     expected_rules_revision: props.job.rules_revision,
   }
 }
@@ -913,7 +937,7 @@ void refresh()
         <InlineMessage
           v-else-if="sourceKind === 'deployment' && !supportedTask"
           tone="warning"
-          :message="text('当前任务类型暂不支持模型部署自动标注：支持分类、检测、实例分割、旋转框与关键点任务。', 'Model deployments support classification, detection, segmentation, OBB, and pose jobs.')"
+          :message="text('当前任务类型暂不支持模型部署自动标注：支持分类、检测、实例分割、旋转框、关键点与异常检测任务。', 'Model deployments support classification, detection, segmentation, OBB, pose, and anomaly jobs.')"
         />
         <InlineMessage
           v-else-if="sourceKind === 'deployment' && !sources.length && !loading"
@@ -934,7 +958,20 @@ void refresh()
 
         <!-- 来源参数、映射以及样本范围 -->
         <template v-if="showConfigBody">
-          <label v-if="sourceKind === 'deployment'" class="ann-param-item ann-param-item--score">
+          <div v-if="sourceKind === 'deployment' && isAnomalyJob" class="ann-param-item ann-param-item--score" data-anomaly-readonly-threshold>
+            <span>{{ text('模型阈值', 'Model threshold') }}</span>
+            <input
+              type="text"
+              readonly
+              :aria-label="text('模型阈值', 'Model threshold')"
+              :value="
+                typeof source?.decision_threshold === 'number'
+                  ? `${source.decision_threshold.toFixed(2)}${typeof source?.pixel_threshold === 'number' ? ` · 像素 ${source.pixel_threshold.toFixed(2)}` : ''}`
+                  : '—'
+              "
+            />
+          </div>
+          <label v-else-if="sourceKind === 'deployment'" class="ann-param-item ann-param-item--score">
             <span>{{ text('置信度阈值', 'Score threshold') }}</span>
             <input
               v-model.number="threshold"

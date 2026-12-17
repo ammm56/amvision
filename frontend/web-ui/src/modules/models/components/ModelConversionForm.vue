@@ -143,8 +143,8 @@
           <div v-if="selectedTargetGroup === 'onnx'" class="field conversion-opset-field">
             <span>ONNX Opset</span>
             <div class="conversion-opset-field__value">
-              <SelectField v-if="opsetEditable" :model-value="onnxOpsetVersion ?? 18" :options="opsetOptions" aria-label="ONNX Opset" @update:model-value="$emit('update:onnxOpsetVersion', Number($event))" />
-              <input v-else value="18" aria-label="ONNX Opset" readonly />
+              <SelectField v-if="opsetEditable" :model-value="onnxOpsetVersion ?? defaultOpsetVersion" :options="opsetOptions" aria-label="ONNX Opset" @update:model-value="$emit('update:onnxOpsetVersion', Number($event))" />
+              <input v-else :value="String(defaultOpsetVersion)" aria-label="ONNX Opset" readonly />
               <details class="conversion-opset-support">
                 <summary>{{ zh ? '查看支持范围' : 'View supported versions' }}</summary>
                 <p>{{ supportedOpsetText }}</p>
@@ -189,12 +189,16 @@
           </label>
         </div>
         <TensorRtInt8Fields
-          v-if="int8Enabled && tensorRtInt8"
+          v-if="int8Enabled && tensorRtInt8 && selectedTaskType !== 'anomaly'"
           :model-value="tensorRtInt8"
           :zh="zh"
           :dataset-exports="datasetExports ?? []"
           @update:model-value="$emit('update:tensorRtInt8', $event)"
         />
+        <p v-else-if="int8Enabled && selectedTaskType === 'anomaly'" class="conversion-parameters__hint">
+          <Info :size="16" aria-hidden="true" />
+          {{ zh ? '异常检测 TensorRT INT8 使用模型训练集的正常样本校准，并保持纯净前向图输出原始分数与热图。' : 'Anomaly TensorRT INT8 calibrates on normal samples from the training dataset with a pure forward graph.' }}
+        </p>
         <Int8SampleFields
           v-else-if="openVinoInt8Enabled && openVinoInt8"
           :model-value="openVinoInt8" :dataset-exports="datasetExports ?? []" :zh="zh"
@@ -216,8 +220,8 @@
           <div class="conversion-parameters__grid">
             <label v-if="selectedTargetGroup !== 'onnx'" class="field">
               <span>ONNX Opset</span>
-              <SelectField v-if="opsetEditable" :model-value="onnxOpsetVersion ?? 18" :options="opsetOptions" @update:model-value="$emit('update:onnxOpsetVersion', Number($event))" />
-              <input v-else value="18" readonly />
+              <SelectField v-if="opsetEditable" :model-value="onnxOpsetVersion ?? defaultOpsetVersion" :options="opsetOptions" @update:model-value="$emit('update:onnxOpsetVersion', Number($event))" />
+              <input v-else :value="String(defaultOpsetVersion)" readonly />
             </label>
             <label class="field">
               <span>{{ t('modelOps.fields.conversionRuntimeProfileId') }}</span>
@@ -243,9 +247,9 @@
           <dt>{{ zh ? '来源模型' : 'Source model' }}</dt><dd>{{ conversionSelectedModelSummary ? modelDisplayName(conversionSelectedModelSummary) : '—' }}</dd>
           <dt>{{ zh ? '来源版本' : 'Source version' }}</dt><dd>{{ conversionSourceVersion ? modelVersionDisplayName(conversionSourceVersion) : '—' }}</dd>
           <dt>{{ t('modelOps.fields.targetFormat') }}</dt><dd>{{ selectedTargetLabel }}</dd>
-          <dt>ONNX Opset</dt><dd>{{ onnxOpsetVersion ?? 18 }}</dd>
+          <dt>ONNX Opset</dt><dd>{{ onnxOpsetVersion ?? defaultOpsetVersion }}</dd>
           <dt>{{ zh ? '输入模式' : 'Input mode' }}</dt><dd>{{ inputModeLabel }}</dd>
-          <template v-if="int8Enabled && tensorRtInt8">
+          <template v-if="int8Enabled && tensorRtInt8 && selectedTaskType !== 'anomaly'">
             <dt>NCHW profile</dt>
             <dd class="review-profile"><span v-for="(shape, label) in tensorRtInt8.input_profile" :key="label">{{ label }} {{ shape.join(' × ') }}</span></dd>
             <dt>Workspace</dt><dd>{{ tensorRtInt8.workspace_gib }} GB</dd>
@@ -368,24 +372,29 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
 const step = ref(1)
-const opsetEditable = computed(() => ['yolox', 'yolov8', 'yolo11', 'yolo26'].includes(props.conversionModelType.toLowerCase()))
-const opsetOptions = [{ label: '18', value: 18 }, { label: '19', value: 19 }]
+const defaultOpsetVersion = computed(() => props.selectedTaskType === 'anomaly' ? 17 : 18)
+const opsetEditable = computed(() => ['yolox', 'yolov8', 'yolo11', 'yolo26'].includes(props.conversionModelType.toLowerCase()) || props.selectedTaskType === 'anomaly')
+const opsetOptions = computed(() => props.selectedTaskType === 'anomaly'
+  ? [{ label: '17', value: 17 }, { label: '18', value: 18 }]
+  : [{ label: '18', value: 18 }, { label: '19', value: 19 }])
 const supportedOpsetText = computed(() => {
-  const versions = opsetEditable.value ? opsetOptions.map(item => item.label).join('、') : '18'
+  const versions = opsetEditable.value ? opsetOptions.value.map(item => item.label).join('、') : String(defaultOpsetVersion.value)
   return zh.value ? `此模型的转换服务支持 Opset ${versions}。目标运行环境也需支持所选版本。` : `The converter supports Opset ${versions} for this model. The target runtime must also support the selected version.`
 })
 const onnxInputName = computed(() => {
-  if (opsetEditable.value) return 'images'
+  if (props.selectedTaskType === 'anomaly') return 'input'
+  if (['yolox', 'yolov8', 'yolo11', 'yolo26'].includes(props.conversionModelType.toLowerCase())) return 'images'
   return props.conversionModelType === 'rfdetr' ? 'image' : '—'
 })
 const onnxDynamicAxes = computed(() => props.inputShapeMode === 'dynamic-batch'
   ? (zh.value ? 'Batch 可变，宽高固定' : 'Dynamic batch, fixed width and height')
   : (zh.value ? '全部固定' : 'All axes fixed'))
-const dynamicBatchAvailable = computed(() => props.conversionModelType === 'yolo11' && props.selectedTaskType === 'detection' && props.conversionTarget === 'onnx')
+const dynamicBatchAvailable = computed(() => (props.conversionModelType === 'yolo11' && props.selectedTaskType === 'detection' && props.conversionTarget === 'onnx')
+  || props.selectedTaskType === 'anomaly')
 const int8Enabled = computed(() => props.conversionTarget === 'tensorrt-engine-int8')
 const openVinoInt8Enabled = computed(() => props.conversionTarget === 'openvino-ir-int8')
 const inputModeLabel = computed(() => {
-  if (int8Enabled.value) return zh.value ? '动态输入' : 'Dynamic'
+  if (int8Enabled.value && props.selectedTaskType !== 'anomaly') return zh.value ? '动态输入' : 'Dynamic'
   if (openVinoInt8Enabled.value) return zh.value ? '固定输入（Batch 1）' : 'Static (batch 1)'
   if (props.inputShapeMode) return zh.value ? '动态批次' : 'Dynamic batch'
   return zh.value ? '固定' : 'Static'
@@ -554,7 +563,7 @@ watch(() => [step.value, props.projectId, props.selectedTaskType, props.conversi
       if (onnxOpsetVersion !== undefined && result.onnx_opset_version !== onnxOpsetVersion) {
         throw new Error(zh.value ? '服务未确认所选 ONNX Opset，请刷新服务后重试。' : 'The service did not confirm the selected ONNX Opset. Reload the service and retry.')
       }
-      const requestedMode = target === 'tensorrt-engine-int8' ? 'dynamic' : inputShapeMode
+      const requestedMode = target === 'tensorrt-engine-int8' && taskType !== 'anomaly' ? 'dynamic' : inputShapeMode
       if (requestedMode && result.input_shape_mode !== requestedMode) {
         throw new Error(zh.value ? '服务未确认动态输入配置。' : 'The service did not confirm the dynamic input settings.')
       }

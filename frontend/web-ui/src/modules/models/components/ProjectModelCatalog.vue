@@ -293,7 +293,7 @@ const props = withDefaults(defineProps<{ projectId: string; principalKey?: strin
 const emit = defineEmits<{ 'open-base-models': []; 'create-training': []; 'import-model-package': []; 'empty-state': [empty: boolean]; 'create-conversion': [source: ModelVersionAction]; 'create-deployment': [source: ModelVersionAction]; 'version-change': [versionId: string]; 'version-deleted': [versionId: string]; 'change-task-type': [task: string] }>()
 const { locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
-const taskTypes = ['detection', 'classification', 'segmentation', 'pose', 'obb']
+const taskTypes = ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly']
 const taskOptions = computed(() => [{ label: zh.value ? '全部' : 'All', value: '' }, ...taskTypes.map(value => ({ label: modelTaskLabel(value, zh.value), value }))])
 const search = ref('')
 const requestedTaskType = computed(() => taskTypes.find(type => type === props.requestedTaskType) ?? '')

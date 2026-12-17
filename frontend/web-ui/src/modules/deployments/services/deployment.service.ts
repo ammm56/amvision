@@ -1,6 +1,6 @@
 import { apiRequest } from '@/shared/api/http-client'
 
-export type ModelTaskType = 'detection' | 'classification' | 'segmentation' | 'pose' | 'obb'
+export type ModelTaskType = 'detection' | 'classification' | 'segmentation' | 'pose' | 'obb' | 'anomaly'
 export type AutoNumber = number | 'auto'
 export type AutoBoolean = boolean | 'auto'
 
@@ -92,10 +92,18 @@ export interface TaskDeploymentInstance {
   runtime_configuration: DeploymentRuntimeConfiguration
   input_size: SpatialSize
   labels: string[]
+  decision_threshold?: number | null
+  pixel_threshold?: number | null
+  threshold_override_active?: boolean
   created_at: string
   updated_at: string
   created_by?: string | null
   metadata: Record<string, unknown>
+}
+
+export interface AnomalyThresholdsOverrideInput {
+  image_threshold?: number | null
+  pixel_threshold?: number | null
 }
 
 export interface TaskDeploymentCreateInput {
@@ -109,6 +117,7 @@ export interface TaskDeploymentCreateInput {
   runtimePrecision?: string
   deviceName?: string
   runtimeConfiguration: DeploymentRuntimeConfiguration
+  anomalyThresholdsOverride?: AnomalyThresholdsOverrideInput | null
   displayName?: string
 }
 
@@ -203,21 +212,25 @@ export function getTaskDeployment(taskType: ModelTaskType, deploymentId: string,
 }
 
 export async function createTaskDeployment(input: TaskDeploymentCreateInput): Promise<TaskDeploymentInstance> {
+  const body: Record<string, unknown> = {
+    project_id: input.projectId,
+    model_type: input.modelType,
+    model_version_id: input.modelVersionId || null,
+    model_build_id: input.modelBuildId || null,
+    runtime_profile_id: input.runtimeProfileId || null,
+    runtime_backend: input.runtimeBackend || null,
+    runtime_precision: input.runtimePrecision || null,
+    device_name: input.deviceName || null,
+    runtime_configuration: input.runtimeConfiguration,
+    display_name: input.displayName ?? '',
+    metadata: {},
+  }
+  if (input.taskType === 'anomaly' && input.anomalyThresholdsOverride) {
+    body.anomaly_thresholds_override = input.anomalyThresholdsOverride
+  }
   return apiRequest<TaskDeploymentInstance>(buildDeploymentPath(input.taskType), {
     method: 'POST',
-    body: {
-      project_id: input.projectId,
-      model_type: input.modelType,
-      model_version_id: input.modelVersionId || null,
-      model_build_id: input.modelBuildId || null,
-      runtime_profile_id: input.runtimeProfileId || null,
-      runtime_backend: input.runtimeBackend || null,
-      runtime_precision: input.runtimePrecision || null,
-      device_name: input.deviceName || null,
-      runtime_configuration: input.runtimeConfiguration,
-      display_name: input.displayName ?? '',
-      metadata: {},
-    },
+    body,
   })
 }
 

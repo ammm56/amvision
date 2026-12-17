@@ -1,6 +1,6 @@
 import { apiRequest } from '@/shared/api/http-client'
 
-export type ModelTaskType = 'detection' | 'classification' | 'segmentation' | 'pose' | 'obb'
+export type ModelTaskType = 'detection' | 'classification' | 'segmentation' | 'pose' | 'obb' | 'anomaly'
 
 export interface TrainingNumericParameterSpec {
   key: string
@@ -24,7 +24,7 @@ export interface TrainingParameterSchemaItem {
 }
 
 export interface TrainingParameterCapabilities {
-  postprocess_mode: 'nms' | 'end_to_end' | 'set_prediction' | 'classification'
+  postprocess_mode: 'nms' | 'end_to_end' | 'set_prediction' | 'classification' | 'anomaly_threshold'
   supports_nms_threshold: boolean
   distribution_loss_name: 'dfl_loss' | 'l1_loss' | null
   augmentation_families: string[]
@@ -147,6 +147,44 @@ export function getProjectModelCatalogDetail(projectId: string, modelId: string,
     query: { project_id: projectId },
     signal,
   })
+}
+
+export interface AnomalyThresholdUpdateInput {
+  projectId: string
+  modelId: string
+  versionId: string
+  imageThreshold?: number | null
+  pixelThreshold?: number | null
+  updatedFrom?: string
+}
+
+export interface AnomalyThresholdUpdateResponse {
+  model_id: string
+  model_version_id: string
+  raw_calibration: Record<string, unknown>
+  active_thresholds: {
+    image_threshold: number
+    pixel_threshold: number
+    updated_from: string
+    updated_at: string
+  }
+}
+
+export function updateAnomalyModelVersionThresholds(
+  input: AnomalyThresholdUpdateInput,
+): Promise<AnomalyThresholdUpdateResponse> {
+  return apiRequest<AnomalyThresholdUpdateResponse>(
+    `/models/catalog/${encodeURIComponent(input.modelId)}/versions/${encodeURIComponent(input.versionId)}/anomaly-thresholds`,
+    {
+      method: 'PATCH',
+      query: { project_id: input.projectId },
+      body: {
+        image_threshold: input.imageThreshold ?? null,
+        pixel_threshold: input.pixelThreshold ?? null,
+        updated_from: input.updatedFrom ?? 'evaluation_operating_point',
+      },
+    },
+  )
 }
 
 export function updateProjectModelPresentation(input: { projectId: string; modelId: string; displayName: string; description: string; revision: number }): Promise<{ revision: number }> {
@@ -680,7 +718,7 @@ function isTrainingParameterSchemaItem(value: unknown): value is TrainingParamet
 
 function isTrainingParameterCapabilities(value: unknown): value is TrainingParameterCapabilities {
   return isRecord(value)
-    && ['nms', 'end_to_end', 'set_prediction', 'classification'].includes(String(value.postprocess_mode))
+    && ['nms', 'end_to_end', 'set_prediction', 'classification', 'anomaly_threshold'].includes(String(value.postprocess_mode))
     && typeof value.supports_nms_threshold === 'boolean'
     && (value.distribution_loss_name === null || ['dfl_loss', 'l1_loss'].includes(String(value.distribution_loss_name)))
     && Array.isArray(value.augmentation_families)
@@ -724,7 +762,7 @@ function isStepAligned(value: number, step: number): boolean {
 }
 
 function isModelTaskType(value: unknown): value is ModelTaskType {
-  return ['detection', 'classification', 'segmentation', 'pose', 'obb'].includes(String(value))
+  return ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly'].includes(String(value))
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -798,7 +836,38 @@ export async function getModelTrainingOutputFileDetail(
   )
 }
 
+function buildAnomalyConversionTarget(target: ConversionTargetKey): {
+  target_format: 'onnx' | 'onnx-optimized' | 'openvino-ir' | 'tensorrt-engine'
+  precision: 'fp32' | 'fp16' | 'int8'
+} {
+  if (target === 'openvino-ir-fp32') return { target_format: 'openvino-ir', precision: 'fp32' }
+  if (target === 'openvino-ir-fp16') return { target_format: 'openvino-ir', precision: 'fp16' }
+  if (target === 'tensorrt-engine-fp32') return { target_format: 'tensorrt-engine', precision: 'fp32' }
+  if (target === 'tensorrt-engine-fp16') return { target_format: 'tensorrt-engine', precision: 'fp16' }
+  if (target === 'tensorrt-engine-int8') return { target_format: 'tensorrt-engine', precision: 'int8' }
+  if (target === 'onnx-optimized') return { target_format: 'onnx-optimized', precision: 'fp32' }
+  return { target_format: 'onnx', precision: 'fp32' }
+}
+
 export async function createModelConversionTask(input: ModelConversionTaskCreateInput, submissionId?: string): Promise<ModelConversionTaskSubmissionResponse> {
+  if (input.taskType === 'anomaly') {
+    const anomalyTarget = buildAnomalyConversionTarget(input.target)
+    return apiRequest<ModelConversionTaskSubmissionResponse>(buildConversionTaskPath('anomaly'), {
+      method: 'POST',
+      headers: submissionId ? { 'X-Model-Submission-Id': submissionId } : undefined,
+      body: {
+        project_id: input.projectId,
+        source_model_version_id: input.sourceModelVersionId,
+        target_format: anomalyTarget.target_format,
+        precision: anomalyTarget.precision,
+        opset_version: input.onnxOpsetVersion ?? 17,
+        input_shape_mode: input.inputShapeMode === 'dynamic-batch' ? 'dynamic-batch' : 'static',
+        workspace_gib: input.tensorRtInt8?.workspace_gib ?? 2,
+        runtime_profile_id: input.runtimeProfileId || null,
+        display_name: input.displayName ?? '',
+      },
+    })
+  }
   const targetRequest = buildConversionRequestTarget(input.target)
   const path = input.taskType === 'detection'
     ? detectionConversionTargetPath[input.target]

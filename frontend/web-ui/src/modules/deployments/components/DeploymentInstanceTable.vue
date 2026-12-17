@@ -262,7 +262,7 @@ const currentPage = ref(1)
 
 const taskFilterOptions = computed(() => [
   { label: t('deploymentWorkspace.filters.allTasks'), value: '' },
-  ...(['detection', 'classification', 'segmentation', 'pose', 'obb'] as const).map(task => ({
+  ...(['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly'] as const).map(task => ({
     label: modelTaskLabel(task, zh.value),
     value: task,
   })),

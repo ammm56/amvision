@@ -82,3 +82,38 @@ it('拒绝与格式冲突的任务声明', async () => {
   })
   await expect(inspect(zip)).rejects.toThrow('任务类型')
 })
+
+it('自动识别单品类 MVTec AD 异常目录结构并排除 ground_truth 掩膜计数', async () => {
+  const zip = await archive({
+    'metal/train/good/000.png': '',
+    'metal/train/good/001.png': '',
+    'metal/test/good/002.png': '',
+    'metal/test/scratch/003.png': '',
+    'metal/ground_truth/scratch/003_mask.png': '',
+  })
+  const result = await inspect(zip, 'anomaly')
+  expect(result).toMatchObject({
+    format: 'mvtec',
+    task: 'anomaly',
+    samples: 4,
+    splits: { train: 2, test: 2 },
+  })
+  expect(result.classes.map(c => c.name)).toEqual(['normal', 'scratch'])
+})
+
+it('自动识别多 SKU MVTec AD 异常目录结构', async () => {
+  const zip = await archive({
+    'dataset/sku_a/train/good/000.png': '',
+    'dataset/sku_a/test/dent/001.png': '',
+    'dataset/sku_a/ground_truth/dent/001_mask.png': '',
+    'dataset/sku_b/train/good/000.png': '',
+    'dataset/sku_b/test/good/001.png': '',
+  })
+  const result = await inspect(zip, 'anomaly')
+  expect(result).toMatchObject({
+    format: 'mvtec',
+    task: 'anomaly',
+    samples: 4,
+    splits: { train: 2, test: 2 },
+  })
+})
