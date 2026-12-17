@@ -40,7 +40,14 @@ from backend.service.infrastructure.persistence.model_orm import (
     ModelRecord,
 )
 
-DEPLOYMENT_TASK_TYPES = {"classification", "detection", "segmentation", "obb", "pose"}
+DEPLOYMENT_TASK_TYPES = {
+    "classification",
+    "detection",
+    "segmentation",
+    "obb",
+    "pose",
+    "anomaly",
+}
 
 
 class AutoAnnotationDeployments:
@@ -123,7 +130,7 @@ class AutoAnnotationDeployments:
             runtime_state = async_state.observed_state
         else:
             runtime_state = "stopped"
-        return {
+        summary = {
             "kind": "deployment",
             "deployment_instance_id": deployment_id,
             "name": deployment.display_name,
@@ -146,7 +153,15 @@ class AutoAnnotationDeployments:
                     ),
                 }
             ),
-        }, process
+        }
+        if target.task_type == "anomaly":
+            thresholds = (target.model_config or {}).get("anomaly_thresholds")
+            if isinstance(thresholds, dict):
+                if thresholds.get("image_threshold") is not None:
+                    summary["decision_threshold"] = float(thresholds["image_threshold"])
+                if thresholds.get("pixel_threshold") is not None:
+                    summary["pixel_threshold"] = float(thresholds["pixel_threshold"])
+        return summary, process
 
     def verified_runtime(self, job, source):
         """同时取得已校验的部署配置和当前通道状态，供每张图片派发时选择。"""
@@ -171,6 +186,8 @@ class AutoAnnotationDeployments:
         }
         if task_type == "classification":
             payload["top_k"] = 1
+        elif task_type == "anomaly":
+            payload["gray_zone_margin"] = 0.0
         else:
             payload["score_threshold"] = config["score_threshold"]
             if task_type == "segmentation":
@@ -297,10 +314,11 @@ def predict_published_sample(gateway, *, task_type, deployment_id, image_key, sc
         task_type=task_type,
         deployment_instance_id=deployment_id,
         image_payload={"transport_kind": "storage", "object_key": image_key},
-        score_threshold=score_threshold,
+        score_threshold=None if task_type == "anomaly" else score_threshold,
         top_k=1 if task_type == "classification" else None,
         mask_threshold=0.5 if task_type == "segmentation" else None,
         keypoint_confidence_threshold=0.0 if task_type == "pose" else None,
+        gray_zone_margin=0.0 if task_type == "anomaly" else None,
         runtime_mode=runtime_mode,
         auto_start_process=False,
         save_result_image=False,
@@ -318,7 +336,163 @@ def published_result_to_raw(result) -> dict[str, object]:
         "detections": list(getattr(result, "detections", ()) or ()),
         "top_category": getattr(result, "top_category", None),
         "instances": list(getattr(result, "instances", ()) or ()),
+        "anomaly": getattr(result, "anomaly", None),
     }
+
+
+def _normalize_anomaly_candidates(
+    result: dict[str, object],
+    *,
+    run_id: str,
+    sample: dict[str, object],
+    config: dict[str, object],
+    rules: Rules,
+    width: int,
+    height: int,
+) -> list[dict[str, object]]:
+    """将异常检测推理结果转换为符合 anomaly 草稿规则的候选列表。"""
+    anomaly_data = result.get("anomaly") if isinstance(result.get("anomaly"), dict) else result
+    raw_score = anomaly_data.get("anomaly_score")
+    if (
+        type(raw_score) not in (int, float)
+        or not isfinite(raw_score)
+        or not (0.0 <= float(raw_score) <= 1.0)
+    ):
+        raise InvalidRequestError("异常检测模型输出的 anomaly_score 无效")
+    anomaly_score = float(raw_score)
+    is_anomalous = bool(anomaly_data.get("is_anomalous"))
+    verdict = str(anomaly_data.get("verdict") or ("anomaly" if is_anomalous else "normal"))
+    decision_threshold = float(anomaly_data.get("decision_threshold", 0.5))
+    pixel_threshold = float(anomaly_data.get("pixel_threshold", 0.5))
+
+    mapping = config["mapping"]
+    defect_category_id = mapping.get("1")
+    if defect_category_id is None:
+        defect_category_id = next(
+            (val for val in mapping.values() if val is not None),
+            None,
+        )
+
+    if not is_anomalous:
+        identifier = "pred-" + uuid5(NAMESPACE_URL, f"{run_id}:{sample['id']}:verdict").hex
+        return [
+            {
+                "id": identifier,
+                "kind": "anomaly_verdict",
+                "is_anomalous": False,
+                "verdict": "normal",
+                "anomaly_score": anomaly_score,
+                "decision_threshold": decision_threshold,
+                "pixel_threshold": pixel_threshold,
+                "object": None,
+                "model_category_id": 0,
+                "model_label": "normal",
+                "score": anomaly_score,
+                "score_kind": "anomaly_score",
+                "state": "pending",
+            }
+        ]
+
+    raw_regions = anomaly_data.get("defect_regions")
+    if raw_regions is None:
+        raw_regions = []
+    if not isinstance(raw_regions, list) or len(raw_regions) > 500:
+        raise InvalidRequestError("异常检测模型 defect_regions 格式无效或超过 500 个")
+
+    candidates: list[dict[str, object]] = []
+    if defect_category_id is not None:
+        for index, region in enumerate(raw_regions):
+            if not isinstance(region, dict):
+                continue
+            polygons: list[list[float]] = []
+            raw_poly = region.get("polygon")
+            if isinstance(raw_poly, (list, tuple)) and len(raw_poly) >= 3:
+                polygons = _extract_segments([raw_poly], width, height)
+            if not polygons and region.get("bbox_xyxy") is not None:
+                try:
+                    left, top, bw, bh = _clamp_bbox_xyxy(
+                        region.get("bbox_xyxy"), width, height
+                    )
+                    right = left + bw
+                    bottom = top + bh
+                    polygons = [[left, top, right, top, right, bottom, left, bottom]]
+                except InvalidRequestError:
+                    polygons = []
+            if not polygons:
+                continue
+            region_score = region.get("max_score", anomaly_score)
+            score_val = (
+                float(region_score)
+                if type(region_score) in (int, float)
+                and isfinite(region_score)
+                and 0.0 <= float(region_score) <= 1.0
+                else anomaly_score
+            )
+            identifier = (
+                "pred-" + uuid5(NAMESPACE_URL, f"{run_id}:{sample['id']}:{index}").hex
+            )
+            obj = AnnotationObject(
+                id=identifier,
+                category_id=int(defect_category_id),
+                bbox=None,
+                polygons=polygons,
+                rle=None,
+                keypoints=[],
+                rotation=0.0,
+            )
+            candidates.append(
+                {
+                    "id": identifier,
+                    "kind": "anomaly_region",
+                    "is_anomalous": True,
+                    "verdict": verdict,
+                    "anomaly_score": anomaly_score,
+                    "decision_threshold": decision_threshold,
+                    "pixel_threshold": pixel_threshold,
+                    "object": obj.model_dump(mode="json"),
+                    "model_category_id": 1,
+                    "model_label": "anomaly",
+                    "score": score_val,
+                    "score_kind": "anomaly_score",
+                    "state": "pending",
+                }
+            )
+
+    if not candidates:
+        identifier = "pred-" + uuid5(NAMESPACE_URL, f"{run_id}:{sample['id']}:verdict").hex
+        candidates.append(
+            {
+                "id": identifier,
+                "kind": "anomaly_verdict",
+                "is_anomalous": True,
+                "verdict": verdict,
+                "anomaly_score": anomaly_score,
+                "decision_threshold": decision_threshold,
+                "pixel_threshold": pixel_threshold,
+                "object": None,
+                "model_category_id": 1,
+                "model_label": "anomaly",
+                "score": anomaly_score,
+                "score_kind": "anomaly_score",
+                "state": "pending",
+            }
+        )
+
+    validate_draft(
+        Draft(
+            objects=[
+                AnnotationObject.model_validate(item["object"])
+                for item in candidates
+                if item.get("object") is not None
+            ],
+            is_anomalous=True,
+        ),
+        "anomaly",
+        rules,
+        width,
+        height,
+    )
+    return candidates
 
 
 def normalize_candidates(result, *, run_id, sample, config, job):
@@ -329,6 +503,18 @@ def normalize_candidates(result, *, run_id, sample, config, job):
     ) != (sample["width"], sample["height"]):
         raise InvalidRequestError("模型结果尺寸与固定样本不一致")
     task_type = job["task_type"]
+    width, height = int(sample["width"]), int(sample["height"])
+    rules = Rules.model_validate(job["rules"])
+    if task_type == "anomaly":
+        return _normalize_anomaly_candidates(
+            result,
+            run_id=run_id,
+            sample=sample,
+            config=config,
+            rules=rules,
+            width=width,
+            height=height,
+        )
     classification = task_type == "classification"
     if classification:
         output = result.get("top_category")
@@ -343,9 +529,6 @@ def normalize_candidates(result, *, run_id, sample, config, job):
         predictions = result.get("instances")
         if not isinstance(predictions, list) or len(predictions) > 500:
             raise InvalidRequestError("模型实例输出格式无效或候选超过 500 个")
-
-    width, height = int(sample["width"]), int(sample["height"])
-    rules = Rules.model_validate(job["rules"])
     candidates = []
     mapping, labels = config["mapping"], config["source"]["labels"]
     for index, row in enumerate(predictions):

@@ -69,6 +69,7 @@ _TASK_ASYNC_GATEWAY_REGISTRY_ATTRS: dict[str, str] = {
     "segmentation": "segmentation_async_inference_gateway_dispatcher_registry",
     "pose": "pose_async_inference_gateway_dispatcher_registry",
     "obb": "obb_async_inference_gateway_dispatcher_registry",
+    "anomaly": "anomaly_async_inference_gateway_dispatcher_registry",
 }
 
 

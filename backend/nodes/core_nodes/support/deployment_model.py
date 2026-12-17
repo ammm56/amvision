@@ -5,7 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from time import perf_counter
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
+from backend.nodes.core_nodes.support.deployment_result_payloads import (
+    build_deployment_result_payload,
+)
 from backend.nodes.core_nodes.support.service import (
     get_optional_bool_parameter,
     get_optional_dict_parameter,
@@ -15,20 +19,18 @@ from backend.nodes.core_nodes.support.service import (
     require_str_parameter,
     require_workflow_service_node_runtime,
 )
+from backend.nodes.core_nodes.support.typed_payload_bridges import (
+    require_image_refs_payload,
+)
 from backend.nodes.runtime_support import (
     IMAGE_TRANSPORT_BUFFER,
     IMAGE_TRANSPORT_LOCAL_PATH,
     IMAGE_TRANSPORT_MEMORY,
+    build_storage_image_payload,
     load_image_content,
     load_image_content_from_payload,
     require_image_payload,
     resolve_image_reference,
-)
-from backend.nodes.core_nodes.support.typed_payload_bridges import (
-    require_image_refs_payload,
-)
-from backend.nodes.core_nodes.support.deployment_result_payloads import (
-    build_deployment_result_payload,
 )
 from backend.service.application.errors import ServiceError
 from backend.service.application.workflows.graph_executor import (
@@ -37,6 +39,7 @@ from backend.service.application.workflows.graph_executor import (
 from backend.service.application.workflows.runtime.policies import (
     should_return_workflow_timing_metadata,
 )
+from backend.service.domain.models.model_task_types import ANOMALY_TASK_TYPE
 
 if TYPE_CHECKING:
     from backend.service.application.deployments import (
@@ -80,6 +83,10 @@ def run_direct_model_inference(
         resolved_image=resolved_image,
     )
     try:
+        is_anomaly = task_type == ANOMALY_TASK_TYPE
+        extra_options = dict(get_optional_dict_parameter(request, "extra_options") or {})
+        if is_anomaly and not str(extra_options.get("artifact_object_prefix") or "").strip():
+            extra_options["artifact_object_prefix"] = _build_anomaly_artifact_prefix(request)
         inference_result = runtime_context.build_published_inference_gateway().infer(
             PublishedInferenceRequest(
                 task_type=task_type,
@@ -88,14 +95,33 @@ def run_direct_model_inference(
                 ),
                 image_payload=image_payload,
                 input_image_bytes=input_image_bytes,
-                score_threshold=get_optional_float_parameter(
-                    request, "score_threshold"
+                score_threshold=(
+                    None
+                    if is_anomaly
+                    else get_optional_float_parameter(request, "score_threshold")
                 ),
-                top_k=get_optional_int_parameter(request, "top_k"),
-                mask_threshold=get_optional_float_parameter(request, "mask_threshold"),
-                keypoint_confidence_threshold=get_optional_float_parameter(
-                    request,
-                    "keypoint_confidence_threshold",
+                top_k=(
+                    None
+                    if is_anomaly
+                    else get_optional_int_parameter(request, "top_k")
+                ),
+                mask_threshold=(
+                    None
+                    if is_anomaly
+                    else get_optional_float_parameter(request, "mask_threshold")
+                ),
+                keypoint_confidence_threshold=(
+                    None
+                    if is_anomaly
+                    else get_optional_float_parameter(
+                        request,
+                        "keypoint_confidence_threshold",
+                    )
+                ),
+                gray_zone_margin=(
+                    get_optional_float_parameter(request, "gray_zone_margin")
+                    if is_anomaly
+                    else None
                 ),
                 auto_start_process=bool(
                     get_optional_bool_parameter(request, "auto_start_process")
@@ -109,7 +135,7 @@ def run_direct_model_inference(
                     get_optional_bool_parameter(request, "return_preview_image_base64")
                     is True
                 ),
-                extra_options=get_optional_dict_parameter(request, "extra_options"),
+                extra_options=extra_options,
                 trace_id=_read_optional_trace_id(request),
                 execution_scope_id=_read_optional_execution_scope_id(request),
             ),
@@ -179,11 +205,19 @@ def run_direct_model_batch_inference(
             source_images=source_images,
         )
         input_stage_ms = (perf_counter() - input_stage_started_at) * 1000.0
-        for source_image, (
-            image_payload,
-            input_image_bytes,
-            temporary_input,
-        ) in zip(source_images, gateway_inputs, strict=True):
+        batch_artifact_prefix = (
+            _build_anomaly_artifact_prefix(request)
+            if task_type == ANOMALY_TASK_TYPE
+            else None
+        )
+        for item_index, (
+            source_image,
+            (
+                image_payload,
+                input_image_bytes,
+                temporary_input,
+            ),
+        ) in enumerate(zip(source_images, gateway_inputs, strict=True)):
             if temporary_input is not None:
                 temporary_inputs.append(temporary_input)
             published_requests.append(
@@ -193,6 +227,11 @@ def run_direct_model_batch_inference(
                     image_payload=image_payload,
                     input_image_bytes=input_image_bytes,
                     allow_preview=False,
+                    artifact_object_prefix=(
+                        f"{batch_artifact_prefix}/item-{item_index:04d}"
+                        if batch_artifact_prefix is not None
+                        else None
+                    ),
                 )
             )
         try:
@@ -275,6 +314,117 @@ def run_direct_model_batch_inference(
     }
 
 
+def build_anomaly_image_ref_outputs(
+    *,
+    inference_result: PublishedInferenceResult,
+    source_image: dict[str, object] | None,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """根据异常推理结果中的热图/掩膜对象键构造两个标准 image-ref.v1 输出。"""
+
+    from backend.service.application.errors import ServiceConfigurationError
+
+    raw = inference_result.anomaly if isinstance(inference_result.anomaly, dict) else {}
+    heatmap_key = raw.get("heatmap_object_key")
+    mask_key = raw.get("mask_object_key")
+    if not isinstance(heatmap_key, str) or not heatmap_key.strip():
+        raise ServiceConfigurationError(
+            "异常检测推理结果缺少 heatmap_object_key，无法构造 heatmap_image 端口输出"
+        )
+    if not isinstance(mask_key, str) or not mask_key.strip():
+        raise ServiceConfigurationError(
+            "异常检测推理结果缺少 mask_object_key，无法构造 mask_image 端口输出"
+        )
+    width = inference_result.image_width or None
+    height = inference_result.image_height or None
+    heatmap_ref = build_storage_image_payload(
+        object_key=heatmap_key.strip(),
+        source_payload=source_image,
+        width=width,
+        height=height,
+        media_type="image/png",
+    )
+    mask_ref = build_storage_image_payload(
+        object_key=mask_key.strip(),
+        source_payload=source_image,
+        width=width,
+        height=height,
+        media_type="image/png",
+    )
+    return heatmap_ref, mask_ref
+
+
+def run_direct_anomaly_batch_inference(
+    request: WorkflowNodeExecutionRequest,
+) -> dict[str, object]:
+    """执行异常检测批处理推理，同步返回 anomaly_batch、heatmap_images、mask_images 三端口。"""
+
+    batch_envelope = run_direct_model_batch_inference(
+        request,
+        task_type=ANOMALY_TASK_TYPE,
+        format_id="amvision.anomaly-results-batch.v1",
+        result_payload_type_id="anomaly-result.v1",
+    )
+    heatmap_items: list[dict[str, object]] = []
+    mask_items: list[dict[str, object]] = []
+    raw_items = batch_envelope.get("items")
+    if isinstance(raw_items, list):
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                continue
+            res = entry.get("result")
+            if not isinstance(res, dict):
+                continue
+            width = int(res.get("image_width") or 0) or None
+            height = int(res.get("image_height") or 0) or None
+            heatmap_key = res.get("heatmap_object_key")
+            mask_key = res.get("mask_object_key")
+            if not isinstance(heatmap_key, str) or not heatmap_key.strip():
+                from backend.service.application.errors import ServiceConfigurationError
+
+                raise ServiceConfigurationError(
+                    "异常检测批处理结果缺少 heatmap_object_key",
+                    details={"item_index": entry.get("item_index")},
+                )
+            if not isinstance(mask_key, str) or not mask_key.strip():
+                from backend.service.application.errors import ServiceConfigurationError
+
+                raise ServiceConfigurationError(
+                    "异常检测批处理结果缺少 mask_object_key",
+                    details={"item_index": entry.get("item_index")},
+                )
+            heatmap_items.append(
+                build_storage_image_payload(
+                    object_key=heatmap_key.strip(),
+                    width=width,
+                    height=height,
+                    media_type="image/png",
+                )
+            )
+            mask_items.append(
+                build_storage_image_payload(
+                    object_key=mask_key.strip(),
+                    width=width,
+                    height=height,
+                    media_type="image/png",
+                )
+            )
+    return {
+        "anomaly_batch": batch_envelope,
+        "heatmap_images": {"count": len(heatmap_items), "items": heatmap_items},
+        "mask_images": {"count": len(mask_items), "items": mask_items},
+    }
+
+
+def _build_anomaly_artifact_prefix(request: WorkflowNodeExecutionRequest) -> str:
+    """为异常检测 workflow 节点生成独立的热图/掩膜落盘前缀。"""
+
+    workflow_run_id = str(
+        request.execution_metadata.get("workflow_run_id") or "default-run"
+    ).strip() or "default-run"
+    safe_node = str(request.node_id or "anomaly").strip().replace("/", "-") or "anomaly"
+    return f"workflows/runtime/{workflow_run_id}/{safe_node}/anomaly-{uuid4().hex}"
+
+
 def _build_published_inference_request(
     *,
     request: WorkflowNodeExecutionRequest,
@@ -282,10 +432,16 @@ def _build_published_inference_request(
     image_payload: dict[str, object],
     input_image_bytes: bytes | None,
     allow_preview: bool,
+    artifact_object_prefix: str | None = None,
 ):
     """使用节点公共参数构造单项 PublishedInferenceRequest。"""
 
     from backend.service.application.deployments import PublishedInferenceRequest
+
+    is_anomaly = task_type == ANOMALY_TASK_TYPE
+    extra_options = dict(get_optional_dict_parameter(request, "extra_options") or {})
+    if artifact_object_prefix and not str(extra_options.get("artifact_object_prefix") or "").strip():
+        extra_options["artifact_object_prefix"] = artifact_object_prefix
 
     return PublishedInferenceRequest(
         task_type=task_type,
@@ -295,12 +451,33 @@ def _build_published_inference_request(
         ),
         image_payload=image_payload,
         input_image_bytes=input_image_bytes,
-        score_threshold=get_optional_float_parameter(request, "score_threshold"),
-        top_k=get_optional_int_parameter(request, "top_k"),
-        mask_threshold=get_optional_float_parameter(request, "mask_threshold"),
-        keypoint_confidence_threshold=get_optional_float_parameter(
-            request,
-            "keypoint_confidence_threshold",
+        score_threshold=(
+            None
+            if is_anomaly
+            else get_optional_float_parameter(request, "score_threshold")
+        ),
+        top_k=(
+            None
+            if is_anomaly
+            else get_optional_int_parameter(request, "top_k")
+        ),
+        mask_threshold=(
+            None
+            if is_anomaly
+            else get_optional_float_parameter(request, "mask_threshold")
+        ),
+        keypoint_confidence_threshold=(
+            None
+            if is_anomaly
+            else get_optional_float_parameter(
+                request,
+                "keypoint_confidence_threshold",
+            )
+        ),
+        gray_zone_margin=(
+            get_optional_float_parameter(request, "gray_zone_margin")
+            if is_anomaly
+            else None
         ),
         auto_start_process=bool(
             get_optional_bool_parameter(request, "auto_start_process") is not False
@@ -315,7 +492,7 @@ def _build_published_inference_request(
             and get_optional_bool_parameter(request, "return_preview_image_base64")
             is True
         ),
-        extra_options=get_optional_dict_parameter(request, "extra_options"),
+        extra_options=extra_options,
         trace_id=_read_optional_trace_id(request),
         execution_scope_id=_read_optional_execution_scope_id(request),
     )

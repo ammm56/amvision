@@ -72,12 +72,15 @@ class WorkflowServiceNodeRuntimeContext:
     pose_async_deployment_process_supervisor: DeploymentProcessSupervisor | None = None
     obb_sync_deployment_process_supervisor: DeploymentProcessSupervisor | None = None
     obb_async_deployment_process_supervisor: DeploymentProcessSupervisor | None = None
+    anomaly_sync_deployment_process_supervisor: DeploymentProcessSupervisor | None = None
+    anomaly_async_deployment_process_supervisor: DeploymentProcessSupervisor | None = None
     async_inference_service_id: str | None = None
     async_inference_gateway_dispatcher_registry: DetectionAsyncInferenceGatewayDispatcherRegistry | None = None
     classification_async_inference_gateway_dispatcher_registry: Any | None = None
     segmentation_async_inference_gateway_dispatcher_registry: Any | None = None
     pose_async_inference_gateway_dispatcher_registry: Any | None = None
     obb_async_inference_gateway_dispatcher_registry: Any | None = None
+    anomaly_async_inference_gateway_dispatcher_registry: Any | None = None
     local_buffer_reader: LocalBufferReader | None = None
     published_inference_gateway: PublishedInferenceGateway | None = None
     workflow_model_session_manager: WorkflowModelSessionManager | None = None

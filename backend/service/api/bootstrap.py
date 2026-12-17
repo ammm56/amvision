@@ -24,6 +24,9 @@ from backend.service.application.deployments import (
     PublishedInferenceGateway,
     TaskTypeDeploymentPublishedInferenceGateway,
 )
+from backend.service.application.deployments.anomaly_deployment_service import (
+    SqlAlchemyAnomalyDeploymentService,
+)
 from backend.service.application.deployments.classification_deployment_service import (
     SqlAlchemyClassificationDeploymentService,
 )
@@ -44,11 +47,17 @@ from backend.service.application.deployments.segmentation_deployment_service imp
 )
 from backend.service.application.events import InMemoryServiceEventBus
 from backend.service.application.local_buffers import LocalBufferBrokerProcessSupervisor
+from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
+    AnomalyPretrainedModelCatalogSeeder,
+)
 from backend.service.application.models.catalog.pretrained_catalog import (
     YoloXPretrainedModelCatalogSeeder,
 )
 from backend.service.application.models.catalog.yolo_model_pretrained_catalog import (
     YoloModelPretrainedCatalogSeeder,
+)
+from backend.service.application.models.inference.anomaly_async_inference_gateway import (
+    AnomalyAsyncInferenceGatewayDispatcherRegistry,
 )
 from backend.service.application.models.inference.classification_async_inference_gateway import (
     ClassificationAsyncInferenceGatewayDispatcherRegistry,
@@ -252,6 +261,11 @@ class BackendServiceRuntime:
     obb_async_inference_gateway_registry: (
         ObbAsyncInferenceGatewayDispatcherRegistry | None
     ) = None
+    anomaly_sync_deployment_supervisor: DeploymentProcessSupervisor | None = None
+    anomaly_async_deployment_supervisor: DeploymentProcessSupervisor | None = None
+    anomaly_async_inference_gateway_registry: (
+        AnomalyAsyncInferenceGatewayDispatcherRegistry | None
+    ) = None
     inference_message_client: InferenceLocalMmapClient | None = None
     workflow_auto_annotation_gateway_dispatcher: (
         WorkflowAutoAnnotationGatewayDispatcher | None
@@ -276,6 +290,9 @@ class BackendServiceRuntime:
             self.obb_sync_deployment_supervisor,
             self.obb_async_deployment_supervisor,
             self.obb_async_inference_gateway_registry,
+            self.anomaly_sync_deployment_supervisor,
+            self.anomaly_async_deployment_supervisor,
+            self.anomaly_async_inference_gateway_registry,
         ):
             if component is not None:
                 yield component
@@ -608,6 +625,10 @@ class BackendServiceBootstrap(
                 session_factory=session_factory,
                 dataset_storage=dataset_storage,
             ),
+            "anomaly": SqlAlchemyAnomalyDeploymentService(
+                session_factory=session_factory,
+                dataset_storage=dataset_storage,
+            ),
         }
         inference_message_client: InferenceLocalMmapClient | None = None
         if settings.inference_daemon.runtime_owner == "daemon":
@@ -661,6 +682,8 @@ class BackendServiceBootstrap(
             pose_async_deployment_supervisor = build_control_client("async")
             obb_sync_deployment_supervisor = build_control_client("sync")
             obb_async_deployment_supervisor = build_control_client("async")
+            anomaly_sync_deployment_supervisor = build_control_client("sync")
+            anomaly_async_deployment_supervisor = build_control_client("async")
             detection_async_inference_gateway_dispatcher_registry = (
                 NoOpAsyncInferenceGatewayRegistry()
             )
@@ -672,6 +695,9 @@ class BackendServiceBootstrap(
             )
             pose_async_inference_gateway_registry = NoOpAsyncInferenceGatewayRegistry()
             obb_async_inference_gateway_registry = NoOpAsyncInferenceGatewayRegistry()
+            anomaly_async_inference_gateway_registry = (
+                NoOpAsyncInferenceGatewayRegistry()
+            )
         else:
             # embedded 仅用于开发兼容；正式发布由独立 inference daemon 持有模型进程。
             build_kwargs = dict(
@@ -714,6 +740,11 @@ class BackendServiceBootstrap(
                 obb_async_deployment_supervisor,
                 obb_async_inference_gateway_registry,
             ) = build_task_type_deployment_runtimes(task_type="obb", **build_kwargs)
+            (
+                anomaly_sync_deployment_supervisor,
+                anomaly_async_deployment_supervisor,
+                anomaly_async_inference_gateway_registry,
+            ) = build_task_type_deployment_runtimes(task_type="anomaly", **build_kwargs)
         runtime_state_service = DeploymentRuntimeStateService(session_factory=session_factory)
         published_inference_gateway = TaskTypeDeploymentPublishedInferenceGateway(
             runtime_state_service=runtime_state_service,
@@ -724,6 +755,7 @@ class BackendServiceBootstrap(
                 "segmentation": segmentation_sync_deployment_supervisor,
                 "pose": pose_sync_deployment_supervisor,
                 "obb": obb_sync_deployment_supervisor,
+                "anomaly": anomaly_sync_deployment_supervisor,
             },
             async_deployment_process_supervisors_by_task_type={
                 "detection": detection_async_deployment_process_supervisor,
@@ -731,6 +763,7 @@ class BackendServiceBootstrap(
                 "segmentation": segmentation_async_deployment_supervisor,
                 "pose": pose_async_deployment_supervisor,
                 "obb": obb_async_deployment_supervisor,
+                "anomaly": anomaly_async_deployment_supervisor,
             },
         )
         deployment_runtime_reconciler = DeploymentRuntimeReconciler(
@@ -772,6 +805,12 @@ class BackendServiceBootstrap(
                     async_supervisor=obb_async_deployment_supervisor,
                     async_gateway_registry=obb_async_inference_gateway_registry,
                 ),
+                "anomaly": DeploymentRuntimeBinding(
+                    deployment_service=deployment_services_by_task_type["anomaly"],
+                    sync_supervisor=anomaly_sync_deployment_supervisor,
+                    async_supervisor=anomaly_async_deployment_supervisor,
+                    async_gateway_registry=anomaly_async_inference_gateway_registry,
+                ),
             },
             settings=(
                 settings.deployment_runtime_reconciler
@@ -794,12 +833,15 @@ class BackendServiceBootstrap(
             pose_async_deployment_process_supervisor=pose_async_deployment_supervisor,
             obb_sync_deployment_process_supervisor=obb_sync_deployment_supervisor,
             obb_async_deployment_process_supervisor=obb_async_deployment_supervisor,
+            anomaly_sync_deployment_process_supervisor=anomaly_sync_deployment_supervisor,
+            anomaly_async_deployment_process_supervisor=anomaly_async_deployment_supervisor,
             async_inference_service_id=async_inference_service_id,
             async_inference_gateway_dispatcher_registry=detection_async_inference_gateway_dispatcher_registry,
             classification_async_inference_gateway_dispatcher_registry=classification_async_inference_gateway_registry,
             segmentation_async_inference_gateway_dispatcher_registry=segmentation_async_inference_gateway_registry,
             pose_async_inference_gateway_dispatcher_registry=pose_async_inference_gateway_registry,
             obb_async_inference_gateway_dispatcher_registry=obb_async_inference_gateway_registry,
+            anomaly_async_inference_gateway_dispatcher_registry=anomaly_async_inference_gateway_registry,
             local_buffer_reader=local_buffer_broker_supervisor,
             published_inference_gateway=published_inference_gateway,
             workflow_model_session_manager=workflow_model_session_manager,
@@ -937,6 +979,9 @@ class BackendServiceBootstrap(
             obb_sync_deployment_supervisor=obb_sync_deployment_supervisor,
             obb_async_deployment_supervisor=obb_async_deployment_supervisor,
             obb_async_inference_gateway_registry=obb_async_inference_gateway_registry,
+            anomaly_sync_deployment_supervisor=anomaly_sync_deployment_supervisor,
+            anomaly_async_deployment_supervisor=anomaly_async_deployment_supervisor,
+            anomaly_async_inference_gateway_registry=anomaly_async_inference_gateway_registry,
             inference_message_client=inference_message_client,
             workflow_auto_annotation_gateway_dispatcher=workflow_auto_annotation_gateway_dispatcher,
         )
@@ -974,6 +1019,9 @@ class BackendServiceBootstrap(
             runtime.async_inference_service_id
         )
         application.state.obb_async_inference_service_id = (
+            runtime.async_inference_service_id
+        )
+        application.state.anomaly_async_inference_service_id = (
             runtime.async_inference_service_id
         )
         application.state.session_factory = runtime.session_factory
@@ -1042,6 +1090,15 @@ class BackendServiceBootstrap(
         )
         application.state.obb_async_inference_gateway_dispatcher_registry = (
             runtime.obb_async_inference_gateway_registry
+        )
+        application.state.anomaly_sync_deployment_process_supervisor = (
+            runtime.anomaly_sync_deployment_supervisor
+        )
+        application.state.anomaly_async_deployment_process_supervisor = (
+            runtime.anomaly_async_deployment_supervisor
+        )
+        application.state.anomaly_async_inference_gateway_dispatcher_registry = (
+            runtime.anomaly_async_inference_gateway_registry
         )
         application.state.workflow_runtime_worker_manager = (
             runtime.workflow_runtime_worker_manager
@@ -1222,6 +1279,7 @@ class BackendServiceBootstrap(
             DefaultLocalAuthSeeder(),
             YoloXPretrainedModelCatalogSeeder(),
             YoloModelPretrainedCatalogSeeder(),
+            AnomalyPretrainedModelCatalogSeeder(),
         )
         if self._provided_seeders is None:
             return default_seeders

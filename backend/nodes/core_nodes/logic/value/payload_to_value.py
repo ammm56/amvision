@@ -12,7 +12,9 @@ from backend.nodes.core_nodes.support.base import CoreNodeSpec
 from backend.nodes.core_nodes.support.logic import build_value_payload
 from backend.nodes.payload_adapters import PAYLOAD_ADAPTER_REGISTRY
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 
 
 def _payload_to_value_handler(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
@@ -42,6 +44,7 @@ def _payload_to_value_handler(request: WorkflowNodeExecutionRequest) -> dict[str
         "categories": "categories.v1",
         "poses": "poses.v1",
         "obbs": "obbs.v1",
+        "anomaly": "anomaly-result.v1",
         "circles": "circles.v1",
         "video": "video-ref.v1",
         "frames": "frame-window.v1",
@@ -179,6 +182,12 @@ CORE_NODE_SPEC = CoreNodeSpec(
                 name="obbs",
                 display_name="OBBs",
                 payload_type_id="obbs.v1",
+                required=False,
+            ),
+            NodePortDefinition(
+                name="anomaly",
+                display_name="Anomaly",
+                payload_type_id="anomaly-result.v1",
                 required=False,
             ),
             NodePortDefinition(

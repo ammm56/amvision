@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.models.model_task_types import (
+    ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
     DETECTION_TASK_TYPE,
     OBB_TASK_TYPE,
@@ -51,6 +52,11 @@ def build_deployment_result_payload(
         )
     if task_type == OBB_TASK_TYPE:
         return _build_obbs_payload(
+            inference_result=inference_result,
+            source_image=source_image,
+        )
+    if task_type == ANOMALY_TASK_TYPE:
+        return _build_anomaly_result_payload(
             inference_result=inference_result,
             source_image=source_image,
         )
@@ -249,6 +255,46 @@ def _build_obbs_payload(
     payload: dict[str, object] = {
         "count": len(obb_items),
         "items": obb_items,
+        "image_width": inference_result.image_width,
+        "image_height": inference_result.image_height,
+        "latency_ms": inference_result.latency_ms,
+        "runtime_session_info": dict(inference_result.runtime_session_info),
+        "metadata": dict(inference_result.metadata),
+    }
+    if source_image is not None:
+        payload["source_image"] = dict(source_image)
+    return payload
+
+
+def _build_anomaly_result_payload(
+    *,
+    inference_result: PublishedInferenceResult,
+    source_image: dict[str, object] | None,
+) -> dict[str, object]:
+    """构造 anomaly-result.v1。"""
+
+    raw = dict(inference_result.anomaly) if isinstance(inference_result.anomaly, dict) else {}
+    raw_regions = raw.get("defect_regions")
+    defect_regions = (
+        [dict(item) for item in raw_regions if isinstance(item, dict)]
+        if isinstance(raw_regions, list | tuple)
+        else []
+    )
+    is_anomalous = bool(raw.get("is_anomalous", False))
+    verdict = str(raw.get("verdict") or ("anomaly" if is_anomalous else "normal"))
+    payload: dict[str, object] = {
+        "verdict": verdict,
+        "is_anomalous": is_anomalous,
+        "anomaly_score": float(raw.get("anomaly_score") or 0.0),
+        "raw_score": float(raw.get("raw_score") or 0.0),
+        "decision_threshold": float(raw.get("decision_threshold") or 0.5),
+        "pixel_threshold": float(raw.get("pixel_threshold") or 0.5),
+        "gray_zone": bool(raw.get("gray_zone", False)),
+        "defect_region_count": len(defect_regions),
+        "defect_regions": defect_regions,
+        "heatmap_object_key": raw.get("heatmap_object_key"),
+        "mask_object_key": raw.get("mask_object_key"),
+        "preview_object_key": raw.get("preview_object_key"),
         "image_width": inference_result.image_width,
         "image_height": inference_result.image_height,
         "latency_ms": inference_result.latency_ms,

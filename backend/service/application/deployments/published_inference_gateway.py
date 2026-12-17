@@ -22,58 +22,62 @@ from backend.service.application.errors import (
     ServiceConfigurationError,
     ServiceError,
 )
+from backend.service.application.runtime.anomaly.runtime import (
+    AnomalyPredictionRequest,
+)
 from backend.service.application.runtime.contracts.classification.prediction import (
     ClassificationPredictionRequest,
+)
+from backend.service.application.runtime.contracts.detection.prediction import (
+    DetectionPredictionRequest,
+)
+from backend.service.application.runtime.contracts.obb.prediction import (
+    ObbPredictionRequest,
+)
+from backend.service.application.runtime.contracts.pose.prediction import (
+    PosePredictionRequest,
+)
+from backend.service.application.runtime.contracts.segmentation.prediction import (
+    SegmentationPredictionRequest,
+)
+from backend.service.application.runtime.deployment.deployment_runtime_pool import (
+    MAX_DEPLOYMENT_RUNTIME_BATCH_ITEMS,
 )
 from backend.service.application.runtime.serialization.classification.prediction import (
     serialize_classification_category,
     serialize_classification_runtime_session_info,
 )
-from backend.service.application.runtime.contracts.detection.prediction import (
-    DetectionPredictionRequest,
-)
 from backend.service.application.runtime.serialization.detection.prediction import (
     serialize_detection,
     serialize_runtime_session_info,
-)
-from backend.service.application.runtime.contracts.obb.prediction import (
-    ObbPredictionRequest,
 )
 from backend.service.application.runtime.serialization.obb.prediction import (
     serialize_obb_instance,
     serialize_obb_runtime_session_info,
 )
-from backend.service.application.runtime.contracts.pose.prediction import (
-    PosePredictionRequest,
-)
 from backend.service.application.runtime.serialization.pose.prediction import (
     serialize_pose_instance,
     serialize_pose_runtime_session_info,
-)
-from backend.service.application.runtime.contracts.segmentation.prediction import (
-    SegmentationPredictionRequest,
 )
 from backend.service.application.runtime.serialization.segmentation.prediction import (
     serialize_segmentation_instance,
     serialize_segmentation_runtime_session_info,
 )
 from backend.service.domain.models.model_task_types import (
+    ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
     DETECTION_TASK_TYPE,
     OBB_TASK_TYPE,
     POSE_TASK_TYPE,
     SEGMENTATION_TASK_TYPE,
 )
-from backend.service.application.runtime.deployment.deployment_runtime_pool import (
-    MAX_DEPLOYMENT_RUNTIME_BATCH_ITEMS,
-)
 
 if TYPE_CHECKING:
-    from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
-        DeploymentRuntimeStateService,
-    )
     from backend.service.application.runtime.deployment.deployment_process_supervisor import (
         DeploymentProcessSupervisor,
+    )
+    from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
+        DeploymentRuntimeStateService,
     )
 
 
@@ -83,6 +87,7 @@ _SUPPORTED_TASK_TYPES: tuple[str, ...] = (
     SEGMENTATION_TASK_TYPE,
     POSE_TASK_TYPE,
     OBB_TASK_TYPE,
+    ANOMALY_TASK_TYPE,
 )
 _DEFAULT_SCORE_THRESHOLD = 0.3
 _DEFAULT_MASK_THRESHOLD = 0.5
@@ -103,6 +108,7 @@ class PublishedInferenceRequest:
     top_k: int | None = None
     mask_threshold: float | None = None
     keypoint_confidence_threshold: float | None = None
+    gray_zone_margin: float | None = None
     auto_start_process: bool = False
     runtime_mode: str = "sync"
     save_result_image: bool = False
@@ -125,6 +131,7 @@ class PublishedInferenceResult:
     categories: tuple[dict[str, object], ...] = ()
     top_category: dict[str, object] | None = None
     instances: tuple[dict[str, object], ...] = ()
+    anomaly: dict[str, object] | None = None
     preview_image_payload: dict[str, object] | None = None
     runtime_session_info: dict[str, object] = field(default_factory=dict)
     metadata: dict[str, object] = field(default_factory=dict)
@@ -971,6 +978,18 @@ def _build_prediction_request(
             **common_kwargs,
             score_threshold=_resolve_score_threshold(request.score_threshold),
         )
+    if task_type == ANOMALY_TASK_TYPE:
+        # 异常检测推理严格只读模型版本或部署快照锁定的阈值，忽略 score_threshold
+        margin = (
+            float(request.gray_zone_margin)
+            if isinstance(request.gray_zone_margin, int | float)
+            and not isinstance(request.gray_zone_margin, bool)
+            else 0.0
+        )
+        return AnomalyPredictionRequest(
+            **common_kwargs,
+            gray_zone_margin=max(0.0, margin),
+        )
     raise InvalidRequestError(
         "PublishedInferenceGateway 当前不支持指定 task_type",
         details={"task_type": task_type, "supported": list(_SUPPORTED_TASK_TYPES)},
@@ -1084,6 +1103,44 @@ def _build_published_inference_result(
             runtime_session_info=serialize_obb_runtime_session_info(
                 getattr(execution_result, "runtime_session_info")
             ),
+        )
+    if task_type == ANOMALY_TASK_TYPE:
+        session_info_obj = getattr(execution_result, "runtime_session_info", None)
+        session_info_payload = (
+            session_info_obj.to_payload()
+            if hasattr(session_info_obj, "to_payload")
+            else (dict(session_info_obj) if isinstance(session_info_obj, dict) else {})
+        )
+        preview_key = getattr(execution_result, "preview_object_key", None)
+        preview_payload = (
+            {"transport_kind": IMAGE_TRANSPORT_STORAGE, "object_key": str(preview_key)}
+            if isinstance(preview_key, str) and preview_key.strip()
+            else None
+        )
+        anomaly_payload: dict[str, object] = {
+            "verdict": str(getattr(execution_result, "verdict", "normal")),
+            "is_anomalous": bool(getattr(execution_result, "is_anomalous", False)),
+            "anomaly_score": float(getattr(execution_result, "anomaly_score", 0.0)),
+            "raw_score": float(getattr(execution_result, "raw_score", 0.0)),
+            "decision_threshold": float(
+                getattr(execution_result, "decision_threshold", 0.5)
+            ),
+            "pixel_threshold": float(getattr(execution_result, "pixel_threshold", 0.5)),
+            "gray_zone": bool(getattr(execution_result, "gray_zone", False)),
+            "defect_regions": [
+                dict(item)
+                for item in getattr(execution_result, "defect_regions", ())
+                if isinstance(item, dict)
+            ],
+            "heatmap_object_key": getattr(execution_result, "heatmap_object_key", None),
+            "mask_object_key": getattr(execution_result, "mask_object_key", None),
+            "preview_object_key": preview_key,
+        }
+        return PublishedInferenceResult(
+            **common_kwargs,
+            anomaly=anomaly_payload,
+            preview_image_payload=preview_payload,
+            runtime_session_info=session_info_payload,
         )
     raise InvalidRequestError(
         "PublishedInferenceGateway 当前不支持指定 task_type",
@@ -1205,6 +1262,11 @@ def _deserialize_request(payload: dict[str, object]) -> PublishedInferenceReques
             if payload.get("keypoint_confidence_threshold") is not None
             else None
         ),
+        gray_zone_margin=(
+            float(payload["gray_zone_margin"])
+            if payload.get("gray_zone_margin") is not None
+            else None
+        ),
         auto_start_process=bool(payload.get("auto_start_process") is True),
         runtime_mode=str(payload.get("runtime_mode") or "sync"),
         save_result_image=bool(payload.get("save_result_image") is True),
@@ -1264,6 +1326,12 @@ def _build_batch_request_signature(
 ) -> tuple[object, ...]:
     """构造不包含图片输入的 Batch 公共参数签名。"""
 
+    # 异常检测批处理每张图使用独立 artifact_object_prefix，不参与公共参数一致性比对。
+    normalized_extra_options = {
+        key: value
+        for key, value in request.extra_options.items()
+        if key != "artifact_object_prefix"
+    }
     return (
         _normalize_task_type(request.task_type),
         request.deployment_instance_id.strip(),
@@ -1271,11 +1339,12 @@ def _build_batch_request_signature(
         request.top_k,
         request.mask_threshold,
         request.keypoint_confidence_threshold,
+        request.gray_zone_margin,
         request.auto_start_process,
         request.runtime_mode.strip().lower(),
         request.save_result_image,
         request.return_preview_image_base64,
-        request.extra_options,
+        normalized_extra_options,
         request.trace_id,
         request.execution_scope_id,
     )
@@ -1348,6 +1417,9 @@ def _deserialize_result(payload: dict[str, object]) -> PublishedInferenceResult:
             for item in payload.get("instances", ())
             if isinstance(item, dict)
         ),
+        anomaly=dict(payload["anomaly"])
+        if isinstance(payload.get("anomaly"), dict)
+        else None,
         preview_image_payload=dict(payload["preview_image_payload"])
         if isinstance(payload.get("preview_image_payload"), dict)
         else None,

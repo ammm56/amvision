@@ -122,7 +122,11 @@ class AutoAnnotationRepository:
                 zero_candidates += 1
             if row.applied_revision is not None:
                 applied_samples += 1
-                applied_objects += len(items)
+                applied_objects += sum(
+                    1
+                    for candidate in items
+                    if isinstance(candidate, dict) and candidate.get("object") is not None
+                )
         return zero_candidates, {
             "applied_samples": applied_samples,
             "applied_objects": applied_objects,

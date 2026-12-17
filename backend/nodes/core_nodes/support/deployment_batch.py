@@ -21,6 +21,7 @@ from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
 )
 from backend.service.domain.models.model_task_types import (
+    ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
     DETECTION_TASK_TYPE,
     OBB_TASK_TYPE,
@@ -120,6 +121,14 @@ def _build_parameter_properties(task_type: str) -> dict[str, object]:
         "auto_start_process": {"type": "boolean", "default": True},
         "extra_options": {"type": "object", "default": {}},
     }
+    if task_type == ANOMALY_TASK_TYPE:
+        properties["gray_zone_margin"] = {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5,
+            "default": 0.0,
+        }
+        return properties
     if task_type == CLASSIFICATION_TASK_TYPE:
         properties["top_k"] = {
             "type": "integer",
@@ -161,6 +170,7 @@ def _result_payload_type_id(task_type: str) -> str:
         SEGMENTATION_TASK_TYPE: "segments.v1",
         POSE_TASK_TYPE: "poses.v1",
         OBB_TASK_TYPE: "obbs.v1",
+        ANOMALY_TASK_TYPE: "anomaly-result.v1",
     }
     try:
         return mapping[task_type]

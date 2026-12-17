@@ -30,7 +30,6 @@ from backend.service.application.workflows.execution.contracts import (
     WorkflowNodeExecutionRequest,
 )
 
-
 PayloadAdapter = Callable[[object, WorkflowNodeExecutionRequest], object]
 
 
@@ -192,6 +191,8 @@ def _build_default_registry() -> PayloadAdapterRegistry:
         "categories.v1",
         "poses.v1",
         "obbs.v1",
+        "anomaly-result.v1",
+        "anomaly-results-batch.v1",
         "video-ref.v1",
         "frame-window.v1",
         "tracks.v1",

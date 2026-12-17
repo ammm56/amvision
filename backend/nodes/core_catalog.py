@@ -144,6 +144,13 @@ def _build_model_batch_payload_contracts() -> tuple[WorkflowPayloadContract, ...
             "obb",
             "obbs.v1",
         ),
+        (
+            "anomaly-results-batch.v1",
+            "Anomaly Batch Result",
+            "amvision.anomaly-results-batch.v1",
+            "anomaly",
+            "anomaly-result.v1",
+        ),
     )
     return tuple(
         WorkflowPayloadContract(
@@ -1036,6 +1043,56 @@ def get_core_workflow_payload_contracts() -> tuple[WorkflowPayloadContract, ...]
                     "metadata": {"type": "object"},
                 },
                 "required": ["count", "items"],
+            },
+        ),
+        WorkflowPayloadContract(
+            payload_type_id="anomaly-result.v1",
+            display_name="Anomaly Result",
+            transport_kind="inline-json",
+            json_schema={
+                "type": "object",
+                "properties": {
+                    "source_image": {"type": "object"},
+                    "verdict": {"type": "string", "enum": ["normal", "anomaly"]},
+                    "is_anomalous": {"type": "boolean"},
+                    "anomaly_score": {"type": "number", "minimum": 0, "maximum": 1},
+                    "raw_score": {"type": "number"},
+                    "decision_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+                    "pixel_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+                    "gray_zone": {"type": "boolean"},
+                    "defect_region_count": {"type": "integer", "minimum": 0},
+                    "defect_regions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "region_id": {"type": "integer"},
+                                "bbox_xyxy": {"type": "array", "items": {"type": "number"}},
+                                "area_pixels": {"type": "integer", "minimum": 0},
+                                "max_score": {"type": "number"},
+                                "mean_score": {"type": "number"},
+                                "polygon": {"type": "array"},
+                            },
+                        },
+                    },
+                    "heatmap_object_key": {"type": ["string", "null"]},
+                    "mask_object_key": {"type": ["string", "null"]},
+                    "preview_object_key": {"type": ["string", "null"]},
+                    "image_width": {"type": "integer", "minimum": 0},
+                    "image_height": {"type": "integer", "minimum": 0},
+                    "latency_ms": {"type": ["number", "null"], "minimum": 0},
+                    "runtime_session_info": {"type": "object"},
+                    "metadata": {"type": "object"},
+                },
+                "required": [
+                    "verdict",
+                    "is_anomalous",
+                    "anomaly_score",
+                    "decision_threshold",
+                    "pixel_threshold",
+                    "gray_zone",
+                    "defect_regions",
+                ],
             },
         ),
         WorkflowPayloadContract(

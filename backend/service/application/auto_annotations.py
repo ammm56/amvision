@@ -287,21 +287,24 @@ class AutoAnnotationService:
             raise ResourceConflictError("所选模型部署尚未启动，请先在部署页启动同步或异步通道")
         if source["revision"] != source_revision:
             raise ResourceConflictError("模型部署已更新，请重新选择")
-        int_keys = {int(key) for key in category_mapping}
+        normalized_mapping = {str(key): target for key, target in category_mapping.items()}
+        if job["task_type"] == "anomaly" and "0" not in normalized_mapping and "1" in normalized_mapping:
+            normalized_mapping["0"] = None
+        int_keys = {int(key) for key in normalized_mapping}
         if (
             int_keys != set(range(len(source["labels"])))
             or any(
                 category is not None and category not in categories
-                for category in category_mapping.values()
+                for category in normalized_mapping.values()
             )
-            or all(category is None for category in category_mapping.values())
+            or all(category is None for category in normalized_mapping.values())
         ):
             raise InvalidRequestError("请为所有模型类别指定启用类别或明确忽略")
         config = {
             "source": source,
             "input_source": published_input_source(job),
             "rules_revision": rules_revision,
-            "mapping": {str(key): target for key, target in category_mapping.items()},
+            "mapping": normalized_mapping,
             "score_threshold": 0.3 if score_threshold is None else float(score_threshold),
             "write_strategy": write_strategy,
             "owner_id": owner_id,
@@ -558,19 +561,28 @@ class AutoAnnotationService:
                     published_gateway=published_gateway,
                     workflow_runtime_service=workflow_runtime_service,
                 )
-                items.append(
-                    {
-                        "sample_id": sample["id"],
-                        "file_name": sample["file_name"],
-                        "draft_revision": sample["revision"],
-                        "width": sample["width"],
-                        "height": sample["height"],
-                        "objects": [c["object"] for c in candidates],
-                        "scores": [c.get("score") for c in candidates],
-                        "elapsed_ms": elapsed_ms,
-                        "error": None,
-                    }
-                )
+                object_candidates = [c for c in candidates if c.get("object") is not None]
+                preview_entry: dict = {
+                    "sample_id": sample["id"],
+                    "file_name": sample["file_name"],
+                    "draft_revision": sample["revision"],
+                    "width": sample["width"],
+                    "height": sample["height"],
+                    "objects": [c["object"] for c in object_candidates],
+                    "scores": [c.get("score") for c in object_candidates],
+                    "elapsed_ms": elapsed_ms,
+                    "error": None,
+                }
+                if current_job["task_type"] == "anomaly" and candidates:
+                    first = candidates[0]
+                    preview_entry["is_anomalous"] = bool(first.get("is_anomalous"))
+                    preview_entry["verdict"] = str(
+                        first.get("verdict")
+                        or ("anomaly" if first.get("is_anomalous") else "normal")
+                    )
+                    preview_entry["anomaly_score"] = first.get("anomaly_score")
+                    preview_entry["decision_threshold"] = first.get("decision_threshold")
+                items.append(preview_entry)
             except ServiceError as exc:
                 items.append(
                     {
@@ -841,17 +853,37 @@ class AutoAnnotationService:
                 raise ResourceConflictError("样本已有人工标注（仅未标注策略不覆盖）")
             if not self.current_sample(sample, item):
                 raise ResourceConflictError("样本修订在推理期间发生变化")
-            new_objects = [
-                AnnotationObject.model_validate(c["object"]) for c in candidates
-            ]
-            if job["task_type"] == "classification":
-                new_objects = new_objects[:1]
-            next_draft = Draft(
-                objects=new_objects,
-                disposition="normal",
-                reason="",
-                is_anomalous=None,
-            )
+            if job["task_type"] == "anomaly":
+                inferred_is_anomalous = any(bool(c.get("is_anomalous")) for c in candidates)
+                new_objects = (
+                    [
+                        AnnotationObject.model_validate(c["object"])
+                        for c in candidates
+                        if c.get("object") is not None
+                    ]
+                    if inferred_is_anomalous
+                    else []
+                )
+                next_draft = Draft(
+                    objects=new_objects,
+                    disposition="normal",
+                    reason="",
+                    is_anomalous=inferred_is_anomalous,
+                )
+            else:
+                new_objects = [
+                    AnnotationObject.model_validate(c["object"])
+                    for c in candidates
+                    if c.get("object") is not None
+                ]
+                if job["task_type"] == "classification":
+                    new_objects = new_objects[:1]
+                next_draft = Draft(
+                    objects=new_objects,
+                    disposition="normal",
+                    reason="",
+                    is_anomalous=None,
+                )
             validate_draft(
                 next_draft,
                 job["task_type"],

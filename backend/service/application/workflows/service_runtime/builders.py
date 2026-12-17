@@ -27,6 +27,9 @@ from backend.service.application.datasets.exports.delivery import (
 from backend.service.application.datasets.imports import SqlAlchemyDatasetImportService
 from backend.service.application.datasets.tasks import SqlAlchemyDatasetExportTaskService
 from backend.service.application.deployments import TaskTypeDeploymentPublishedInferenceGateway
+from backend.service.application.deployments.anomaly_deployment_service import (
+    SqlAlchemyAnomalyDeploymentService,
+)
 from backend.service.application.deployments.classification_deployment_service import (
     SqlAlchemyClassificationDeploymentService,
 )
@@ -127,6 +130,7 @@ from backend.service.application.models.validation.segmentation_session_service 
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService
 from backend.service.application.workflows.service_runtime.payloads import WorkflowEvaluationTaskPackage
 from backend.service.domain.models.model_task_types import (
+    ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
     DETECTION_TASK_TYPE,
     OBB_TASK_TYPE,
@@ -190,6 +194,7 @@ _DEPLOYMENT_SERVICE_BY_TASK_TYPE: dict[str, type] = {
     SEGMENTATION_TASK_TYPE: SqlAlchemySegmentationDeploymentService,
     POSE_TASK_TYPE: SqlAlchemyPoseDeploymentService,
     OBB_TASK_TYPE: SqlAlchemyObbDeploymentService,
+    ANOMALY_TASK_TYPE: SqlAlchemyAnomalyDeploymentService,
 }
 _INFERENCE_TASK_SERVICE_BY_TASK_TYPE: dict[str, type] = {
     DETECTION_TASK_TYPE: SqlAlchemyDetectionInferenceTaskService,

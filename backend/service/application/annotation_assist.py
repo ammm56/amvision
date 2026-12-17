@@ -470,15 +470,26 @@ class AnnotationAssistService:
             published_gateway=published_gateway,
             workflow_runtime_service=workflow_runtime_service,
         )
-        return {
+        object_candidates = [c for c in candidates if c.get("object") is not None]
+        payload: dict[str, object] = {
             "sample_id": sample_id,
             "draft_revision": sample["revision"],
             "rules_revision": current_job["rules_revision"],
-            "objects": [c["object"] for c in candidates],
-            "scores": [c.get("score") for c in candidates],
+            "objects": [c["object"] for c in object_candidates],
+            "scores": [c.get("score") for c in object_candidates],
             "elapsed_ms": elapsed_ms,
             "warnings": [],
         }
+        if current_job["task_type"] == "anomaly" and candidates:
+            first = candidates[0]
+            payload["is_anomalous"] = bool(first.get("is_anomalous"))
+            payload["verdict"] = str(
+                first.get("verdict")
+                or ("anomaly" if first.get("is_anomalous") else "normal")
+            )
+            payload["anomaly_score"] = first.get("anomaly_score")
+            payload["decision_threshold"] = first.get("decision_threshold")
+        return payload
 
     def _validate_prompt_geometry(
         self,

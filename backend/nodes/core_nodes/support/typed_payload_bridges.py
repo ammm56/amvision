@@ -26,7 +26,6 @@ from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
 )
 
-
 PayloadValidator = Callable[[object, str], dict[str, object]]
 ItemValidator = Callable[[object, str, int], dict[str, object]]
 
@@ -414,8 +413,52 @@ def _require_path(raw_path: object, *, node_type_id: str) -> str:
     return raw_path.strip()
 
 
+def require_anomaly_result_payload(
+    payload: object,
+    node_id: str,
+) -> dict[str, object]:
+    """校验 anomaly-result.v1 并返回标准化浅拷贝字典。"""
+
+    if not isinstance(payload, dict):
+        raise InvalidRequestError(
+            "anomaly-result.v1 必须是 JSON 对象",
+            details={"node_id": node_id},
+        )
+    verdict = payload.get("verdict")
+    if verdict not in {"normal", "anomaly"}:
+        raise InvalidRequestError(
+            "anomaly-result.v1 的 verdict 必须是 normal 或 anomaly",
+            details={"node_id": node_id, "verdict": verdict},
+        )
+    if not isinstance(payload.get("is_anomalous"), bool):
+        raise InvalidRequestError(
+            "anomaly-result.v1 缺少布尔字段 is_anomalous",
+            details={"node_id": node_id},
+        )
+    if not isinstance(payload.get("gray_zone"), bool):
+        raise InvalidRequestError(
+            "anomaly-result.v1 缺少布尔字段 gray_zone",
+            details={"node_id": node_id},
+        )
+    for num_key in ("anomaly_score", "decision_threshold", "pixel_threshold"):
+        val = payload.get(num_key)
+        if isinstance(val, bool) or not isinstance(val, Real):
+            raise InvalidRequestError(
+                f"anomaly-result.v1 缺少数值字段 {num_key}",
+                details={"node_id": node_id},
+            )
+    regions = payload.get("defect_regions")
+    if not isinstance(regions, list):
+        raise InvalidRequestError(
+            "anomaly-result.v1 缺少列表字段 defect_regions",
+            details={"node_id": node_id},
+        )
+    return dict(payload)
+
+
 __all__ = [
     "build_value_to_payload_node_spec",
+    "require_anomaly_result_payload",
     "require_categories_payload",
     "require_circles_payload",
     "require_detections_payload",

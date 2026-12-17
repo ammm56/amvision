@@ -1,0 +1,103 @@
+{
+  "format_id": "amvision.flow-application.v1",
+  "application_id": "anomaly-dual-track-inspection-app",
+  "display_name": "Anomaly Dual-Track Inspection App",
+  "template_ref": {
+    "template_id": "anomaly-dual-track-inspection-template",
+    "template_version": "1.0.0",
+    "source_kind": "json-file",
+    "source_uri": "docs/examples/workflows/anomaly_dual_track_inspection.template.json",
+    "metadata": {}
+  },
+  "runtime_mode": "python-json-workflow",
+  "description": "监督目标检测与异常检测三端口节点并行的工业质检双轨应用，输出已知缺陷框、未知异常判定、灰度异常热图、二值掩膜、OpenCV 连通域面积及灰区 VLM 复判路由标志。",
+  "bindings": [
+    {
+      "binding_id": "request_image_base64",
+      "direction": "input",
+      "template_port_id": "request_image_base64",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "image-base64.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "detection_deployment_request",
+      "direction": "input",
+      "template_port_id": "detection_deployment_request",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "value.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "anomaly_deployment_request",
+      "direction": "input",
+      "template_port_id": "anomaly_deployment_request",
+      "binding_kind": "workflow-execute-input",
+      "config": {
+        "payload_type_id": "value.v1",
+        "content_type": "application/json"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "known_detections",
+      "direction": "output",
+      "template_port_id": "known_detections",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "detections.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "anomaly_result",
+      "direction": "output",
+      "template_port_id": "anomaly_result",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "anomaly-result.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "heatmap_image",
+      "direction": "output",
+      "template_port_id": "heatmap_image",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "image-ref.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "mask_image",
+      "direction": "output",
+      "template_port_id": "mask_image",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "image-ref.v1"
+      },
+      "metadata": {}
+    },
+    {
+      "binding_id": "dual_track_summary",
+      "direction": "output",
+      "template_port_id": "dual_track_summary",
+      "binding_kind": "workflow-execute-output",
+      "config": {
+        "payload_type_id": "value.v1"
+      },
+      "metadata": {}
+    }
+  ],
+  "metadata": {
+    "example_kind": "anomaly-dual-track-inspection",
+    "uses_existing_deployment_instance": true
+  }
+}

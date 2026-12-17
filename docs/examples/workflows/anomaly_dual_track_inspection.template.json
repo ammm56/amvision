@@ -1,0 +1,330 @@
+{
+  "format_id": "amvision.workflow-graph-template.v1",
+  "template_id": "anomaly-dual-track-inspection-template",
+  "template_version": "1.0.0",
+  "display_name": "Anomaly Dual-Track Inspection & Gray-Zone Routing",
+  "description": "监督目标检测（拦截已知高频缺陷）+ 工业异常检测三端口核心节点（兜底未知缺陷、OpenCV 掩膜面积量测与灰区 VLM 二次复判路由）双轨示例模板。",
+  "nodes": [
+    {
+      "node_id": "decode_request_image",
+      "node_type_id": "core.io.image-base64-decode",
+      "parameters": {}
+    },
+    {
+      "node_id": "detection_request_input",
+      "node_type_id": "core.io.template-input.object",
+      "parameters": {}
+    },
+    {
+      "node_id": "anomaly_request_input",
+      "node_type_id": "core.io.template-input.object",
+      "parameters": {}
+    },
+    {
+      "node_id": "detect_known_defects",
+      "node_type_id": "core.model.detection",
+      "parameters": {
+        "auto_start_process": false,
+        "score_threshold": 0.3,
+        "save_result_image": false,
+        "return_preview_image_base64": false
+      }
+    },
+    {
+      "node_id": "detect_unknown_anomaly",
+      "node_type_id": "core.model.anomaly",
+      "parameters": {
+        "auto_start_process": false,
+        "gray_zone_margin": 0.08,
+        "save_result_image": false,
+        "return_preview_image_base64": false
+      }
+    },
+    {
+      "node_id": "mask_components",
+      "node_type_id": "custom.opencv.connected-components",
+      "parameters": {
+        "foreground_threshold": 127,
+        "connectivity": 8,
+        "min_area": 1
+      }
+    },
+    {
+      "node_id": "mask_area_sum",
+      "node_type_id": "core.vision.regions-area-sum",
+      "parameters": {}
+    },
+    {
+      "node_id": "anomaly_to_value",
+      "node_type_id": "core.logic.payload-to-value",
+      "parameters": {}
+    },
+    {
+      "node_id": "extract_gray_zone",
+      "node_type_id": "core.logic.value-field-extract",
+      "parameters": {
+        "path": "gray_zone"
+      }
+    },
+    {
+      "node_id": "extract_is_anomalous",
+      "node_type_id": "core.logic.value-field-extract",
+      "parameters": {
+        "path": "is_anomalous"
+      }
+    },
+    {
+      "node_id": "extract_anomaly_score",
+      "node_type_id": "core.logic.value-field-extract",
+      "parameters": {
+        "path": "anomaly_score"
+      }
+    },
+    {
+      "node_id": "is_gray_zone",
+      "node_type_id": "core.logic.compare",
+      "parameters": {
+        "operator": "eq",
+        "right_value": true
+      }
+    },
+    {
+      "node_id": "route_vlm_label",
+      "node_type_id": "core.logic.string-value",
+      "parameters": {
+        "value": "route_vlm_secondary_review"
+      }
+    },
+    {
+      "node_id": "route_direct_label",
+      "node_type_id": "core.logic.string-value",
+      "parameters": {
+        "value": "direct_decision"
+      }
+    },
+    {
+      "node_id": "review_route",
+      "node_type_id": "core.logic.if-else",
+      "parameters": {}
+    },
+    {
+      "node_id": "summary_object",
+      "node_type_id": "core.logic.object-create",
+      "parameters": {
+        "keys": [
+          "anomaly",
+          "is_anomalous",
+          "anomaly_score",
+          "mask_area_pixels",
+          "review_route"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge-image-to-detection",
+      "source_node_id": "decode_request_image",
+      "source_port": "image",
+      "target_node_id": "detect_known_defects",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-detection-request",
+      "source_node_id": "detection_request_input",
+      "source_port": "value",
+      "target_node_id": "detect_known_defects",
+      "target_port": "request"
+    },
+    {
+      "edge_id": "edge-image-to-anomaly",
+      "source_node_id": "decode_request_image",
+      "source_port": "image",
+      "target_node_id": "detect_unknown_anomaly",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-anomaly-request",
+      "source_node_id": "anomaly_request_input",
+      "source_port": "value",
+      "target_node_id": "detect_unknown_anomaly",
+      "target_port": "request"
+    },
+    {
+      "edge_id": "edge-mask-to-connected-components",
+      "source_node_id": "detect_unknown_anomaly",
+      "source_port": "mask_image",
+      "target_node_id": "mask_components",
+      "target_port": "image"
+    },
+    {
+      "edge_id": "edge-source-image-to-connected-components",
+      "source_node_id": "decode_request_image",
+      "source_port": "image",
+      "target_node_id": "mask_components",
+      "target_port": "source_image"
+    },
+    {
+      "edge_id": "edge-regions-to-area-sum",
+      "source_node_id": "mask_components",
+      "source_port": "regions",
+      "target_node_id": "mask_area_sum",
+      "target_port": "regions"
+    },
+    {
+      "edge_id": "edge-anomaly-to-value",
+      "source_node_id": "detect_unknown_anomaly",
+      "source_port": "anomaly",
+      "target_node_id": "anomaly_to_value",
+      "target_port": "anomaly"
+    },
+    {
+      "edge_id": "edge-value-to-gray-zone",
+      "source_node_id": "anomaly_to_value",
+      "source_port": "value",
+      "target_node_id": "extract_gray_zone",
+      "target_port": "value"
+    },
+    {
+      "edge_id": "edge-value-to-is-anomalous",
+      "source_node_id": "anomaly_to_value",
+      "source_port": "value",
+      "target_node_id": "extract_is_anomalous",
+      "target_port": "value"
+    },
+    {
+      "edge_id": "edge-value-to-anomaly-score",
+      "source_node_id": "anomaly_to_value",
+      "source_port": "value",
+      "target_node_id": "extract_anomaly_score",
+      "target_port": "value"
+    },
+    {
+      "edge_id": "edge-gray-zone-compare",
+      "source_node_id": "extract_gray_zone",
+      "source_port": "value",
+      "target_node_id": "is_gray_zone",
+      "target_port": "left"
+    },
+    {
+      "edge_id": "edge-gray-zone-condition",
+      "source_node_id": "is_gray_zone",
+      "source_port": "result",
+      "target_node_id": "review_route",
+      "target_port": "condition"
+    },
+    {
+      "edge_id": "edge-route-if-true",
+      "source_node_id": "route_vlm_label",
+      "source_port": "value",
+      "target_node_id": "review_route",
+      "target_port": "if_true"
+    },
+    {
+      "edge_id": "edge-route-if-false",
+      "source_node_id": "route_direct_label",
+      "source_port": "value",
+      "target_node_id": "review_route",
+      "target_port": "if_false"
+    },
+    {
+      "edge_id": "edge-summary-anomaly",
+      "source_node_id": "anomaly_to_value",
+      "source_port": "value",
+      "target_node_id": "summary_object",
+      "target_port": "values"
+    },
+    {
+      "edge_id": "edge-summary-is-anomalous",
+      "source_node_id": "extract_is_anomalous",
+      "source_port": "value",
+      "target_node_id": "summary_object",
+      "target_port": "values"
+    },
+    {
+      "edge_id": "edge-summary-anomaly-score",
+      "source_node_id": "extract_anomaly_score",
+      "source_port": "value",
+      "target_node_id": "summary_object",
+      "target_port": "values"
+    },
+    {
+      "edge_id": "edge-summary-mask-area",
+      "source_node_id": "mask_area_sum",
+      "source_port": "value",
+      "target_node_id": "summary_object",
+      "target_port": "values"
+    },
+    {
+      "edge_id": "edge-summary-review-route",
+      "source_node_id": "review_route",
+      "source_port": "value",
+      "target_node_id": "summary_object",
+      "target_port": "values"
+    }
+  ],
+  "template_inputs": [
+    {
+      "input_id": "request_image_base64",
+      "display_name": "Request Image",
+      "payload_type_id": "image-base64.v1",
+      "target_node_id": "decode_request_image",
+      "target_port": "payload"
+    },
+    {
+      "input_id": "detection_deployment_request",
+      "display_name": "Detection Deployment Request",
+      "payload_type_id": "value.v1",
+      "target_node_id": "detection_request_input",
+      "target_port": "payload"
+    },
+    {
+      "input_id": "anomaly_deployment_request",
+      "display_name": "Anomaly Deployment Request",
+      "payload_type_id": "value.v1",
+      "target_node_id": "anomaly_request_input",
+      "target_port": "payload"
+    }
+  ],
+  "template_outputs": [
+    {
+      "output_id": "known_detections",
+      "display_name": "Known Defect Detections",
+      "payload_type_id": "detections.v1",
+      "source_node_id": "detect_known_defects",
+      "source_port": "detections"
+    },
+    {
+      "output_id": "anomaly_result",
+      "display_name": "Anomaly Result",
+      "payload_type_id": "anomaly-result.v1",
+      "source_node_id": "detect_unknown_anomaly",
+      "source_port": "anomaly"
+    },
+    {
+      "output_id": "heatmap_image",
+      "display_name": "Anomaly Heatmap Image",
+      "payload_type_id": "image-ref.v1",
+      "source_node_id": "detect_unknown_anomaly",
+      "source_port": "heatmap_image"
+    },
+    {
+      "output_id": "mask_image",
+      "display_name": "Anomaly Mask Image",
+      "payload_type_id": "image-ref.v1",
+      "source_node_id": "detect_unknown_anomaly",
+      "source_port": "mask_image"
+    },
+    {
+      "output_id": "dual_track_summary",
+      "display_name": "Dual-Track Inspection Summary",
+      "payload_type_id": "value.v1",
+      "source_node_id": "summary_object",
+      "source_port": "value"
+    }
+  ],
+  "metadata": {
+    "example_kind": "anomaly-dual-track-inspection",
+    "uses_existing_deployment_instance": true
+  }
+}
