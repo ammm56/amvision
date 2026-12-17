@@ -14,7 +14,7 @@ from typing import Final, Literal, Mapping
 from .sample_media import MEDIA_TASKS
 
 
-DatasetFormatFamily = Literal["coco", "voc", "yolo", "imagenet", "dota", "amvision-media"]
+DatasetFormatFamily = Literal["coco", "voc", "yolo", "imagenet", "dota", "amvision-media", "mvtec"]
 DatasetFormatTaskType = Literal[
     "detection",
     "segmentation",
@@ -35,6 +35,7 @@ DatasetExportFormatId = Literal[
     "imagenet-classification-v1",
     "dota-obb-v1",
     "yolo-obb-v1",
+    "mvtec-anomaly-v1",
     "amvision-anomaly-v1", "amvision-connector-reference-v1", "amvision-rgbd-v1", "amvision-point-cloud-v1",
 ]
 
@@ -58,6 +59,8 @@ IMAGENET_CLASSIFICATION_DATASET_FORMAT: Final[DatasetExportFormatId] = (
 )
 DOTA_OBB_DATASET_FORMAT: Final[DatasetExportFormatId] = "dota-obb-v1"
 YOLO_OBB_DATASET_FORMAT: Final[DatasetExportFormatId] = "yolo-obb-v1"
+AMVISION_ANOMALY_DATASET_FORMAT: Final[DatasetExportFormatId] = "amvision-anomaly-v1"
+MVTEC_ANOMALY_DATASET_FORMAT: Final[DatasetExportFormatId] = "mvtec-anomaly-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +189,15 @@ DATASET_FORMAT_SPECIFICATIONS: Final[tuple[DatasetFormatSpecification, ...]] = (
         coordinate_convention="zero-based-normalized-four-point",
         class_index_base=0,
         split_convention="manifest-or-images-labels-directories",
+    ),
+    DatasetFormatSpecification(
+        format_id=MVTEC_ANOMALY_DATASET_FORMAT,
+        family="mvtec",
+        task_type="anomaly",
+        annotation_kind="anomaly-directory-and-mask",
+        coordinate_convention="zero-based-pixel-mask",
+        class_index_base=None,
+        split_convention="single-or-multi-sku-mvtec-tree",
     ),
     *(DatasetFormatSpecification(
         format_id=f"amvision-{kind}-v1", family="amvision-media", task_type=kind,

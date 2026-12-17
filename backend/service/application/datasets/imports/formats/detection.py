@@ -43,7 +43,7 @@ class DatasetImportFormatDetectorMixin:
         format_id = str(manifest.get("format_id") or "")
         spec = get_dataset_format_specification(format_id)
         if spec is None:
-            if format_id.startswith(("amvision.", "imagenet-", "dota-", "coco-", "yolo-", "voc-")):
+            if format_id.startswith(("amvision.", "imagenet-", "dota-", "coco-", "yolo-", "voc-", "mvtec-")):
                 raise UnsupportedDatasetFormatError("不支持此数据集清单格式", details={"format_id": format_id})
             return {}
         names = manifest.get("category_names", [])
@@ -96,11 +96,19 @@ class DatasetImportFormatDetectorMixin:
                 )
             # 后续仍由对应的解析器校验目录、图片和标注。
             return spec.family
-        if "amvision-media" in IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE[task_type]:
+        supported_format_types = IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE[task_type]
+        if supported_format_types == ("amvision-media",):
             if requested_format_type not in (None, "amvision-media") or not (dataset_root / "samples.json").is_file():
                 raise InvalidRequestError("此任务需要含 samples.json 的专用样本 ZIP")
             return "amvision-media"
         candidates: list[DatasetFormatType] = []
+        if (dataset_root / "samples.json").is_file():
+            candidates.append("amvision-media")
+        if "mvtec" in supported_format_types or requested_format_type == "mvtec":
+            from .mvtec_anomaly import looks_like_mvtec_anomaly_dataset
+
+            if looks_like_mvtec_anomaly_dataset(dataset_root):
+                candidates.append("mvtec")
         if self._collect_coco_manifest_paths(dataset_root):
             candidates.append("coco")
 
@@ -113,12 +121,11 @@ class DatasetImportFormatDetectorMixin:
         if self._looks_like_dota_dataset(dataset_root):
             candidates.append("dota")
 
-        supported_format_types = IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE[task_type]
         supported_candidates = [
             candidate for candidate in candidates if candidate in supported_format_types
         ]
         task_exclusive_mismatches: list[DatasetFormatType] = []
-        if "imagenet" in candidates and task_type != "classification":
+        if "imagenet" in candidates and task_type != "classification" and "mvtec" not in supported_candidates:
             task_exclusive_mismatches.append("imagenet")
         if "dota" in candidates and task_type != "obb":
             task_exclusive_mismatches.append("dota")

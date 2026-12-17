@@ -17,6 +17,7 @@ from backend.contracts.datasets.exports.coco_keypoints_export import (
 from backend.contracts.datasets.dataset_formats import (
     DOTA_OBB_DATASET_FORMAT,
     IMAGENET_CLASSIFICATION_DATASET_FORMAT,
+    MVTEC_ANOMALY_DATASET_FORMAT,
     VOC_INSTANCE_SEGMENTATION_DATASET_FORMAT,
     YOLO_DETECTION_DATASET_FORMAT,
     YOLO_INSTANCE_SEGMENTATION_DATASET_FORMAT,
@@ -77,6 +78,10 @@ class DatasetExportFileWriterMixin(
         if export_result.format_id.startswith("amvision-"):
             from .sample_media import write_media_files
             write_media_files(self.dataset_storage, dataset_version, split_samples, export_result)
+            return
+        if export_result.format_id == MVTEC_ANOMALY_DATASET_FORMAT:
+            from .mvtec_anomaly import write_mvtec_anomaly_files
+            write_mvtec_anomaly_files(self.dataset_storage, dataset_version, split_samples, export_result)
             return
         if export_result.format_id in {
             COCO_DETECTION_DATASET_FORMAT,

@@ -967,6 +967,11 @@ class SqlAlchemyDatasetImportService(
             parsed_content = parse_sample_media(dataset_root, request)
             if not parsed_content.categories:
                 return self._attach_registered_format_profile(parsed_content)
+        elif format_type == "mvtec":
+            from .formats.mvtec_anomaly import parse_mvtec_anomaly
+            parsed_content = parse_mvtec_anomaly(dataset_root, request)
+            if not parsed_content.categories:
+                return self._attach_registered_format_profile(parsed_content)
         elif format_type == "coco":
             parsed_content = self._parse_coco_detection(
                 task_type=request.task_type,

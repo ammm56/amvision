@@ -13,8 +13,12 @@ from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.datasets.dataset_version import ClassificationAnnotation
 
 
-def require_anomaly_size(width: int, height: int):
-    """遵守现有 amvision-media 图片和掩膜可重新导入的像素上限。"""
+def require_anomaly_size(width: int, height: int, *, allow_tiled_high_res: bool = False):
+    """校验异常图像像素上限；默认遵守 16MP 上限，仅滑窗高分辨率路径允许放宽至受控 100MP。"""
+    if allow_tiled_high_res:
+        if width > 16_384 or height > 16_384 or width * height > 100_000_000:
+            raise InvalidRequestError("滑窗高分辨率异常图片单边不能超过 16,384 且总像素不能超过 100,000,000")
+        return
     if width * height > 16_777_216:
         raise InvalidRequestError("异常数据集图片不能超过 16,777,216 像素")
 
