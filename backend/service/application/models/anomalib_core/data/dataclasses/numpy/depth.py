@@ -30,9 +30,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from anomalib.data.dataclasses.generic import BatchIterateMixin, _DepthInputFields
-from anomalib.data.dataclasses.numpy.base import NumpyBatch, NumpyItem
-from anomalib.data.validators.numpy.depth import NumpyDepthBatchValidator, NumpyDepthValidator
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import BatchIterateMixin, _DepthInputFields
+from backend.service.application.models.anomalib_core.data.dataclasses.numpy.base import NumpyBatch, NumpyItem
+from backend.service.application.models.anomalib_core.data.validators.numpy.depth import NumpyDepthBatchValidator, NumpyDepthValidator
 
 
 @dataclass

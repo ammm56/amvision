@@ -4,19 +4,19 @@
 """MH-PatchCore Lightning model."""
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import torch
-from lightning.pytorch.utilities.types import STEP_OUTPUT
+from pytorch_lightning.utilities.types import STEP_OUTPUT
 from torchvision.transforms.v2 import CenterCrop, Compose, InterpolationMode, Normalize, Resize
 
-from anomalib import LearningType
-from anomalib.data import Batch
-from anomalib.metrics import Evaluator
-from anomalib.models.components import AnomalibModule, MemoryBankMixin
-from anomalib.post_processing import PostProcessor
-from anomalib.pre_processing import PreProcessor
-from anomalib.visualization import Visualizer
+from backend.service.application.models.anomalib_core import LearningType
+from backend.service.application.models.anomalib_core.data import Batch
+from backend.service.application.models.anomalib_core.metrics import Evaluator
+from backend.service.application.models.anomalib_core.models.components import AnomalibModule, MemoryBankMixin
+from backend.service.application.models.anomalib_core.post_processing import PostProcessor
+from backend.service.application.models.anomalib_core.pre_processing import PreProcessor
 
 from .torch_model import MHPatchcoreModel
 
@@ -73,7 +73,8 @@ class MHPatchcore(MemoryBankMixin, AnomalibModule):
         pre_processor: PreProcessor | bool = True,
         post_processor: PostProcessor | bool = True,
         evaluator: Evaluator | bool = True,
-        visualizer: Visualizer | bool = True,
+        visualizer: Any = False,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__(
             pre_processor=pre_processor,
@@ -90,6 +91,7 @@ class MHPatchcore(MemoryBankMixin, AnomalibModule):
             memory_bank_size=memory_bank_size,
             local_coreset_size=local_coreset_size,
             num_neighbors=num_neighbors,
+            pretrained_weights_path=pretrained_weights_path,
         )
         self.register_buffer("_fitting_stage", torch.tensor(_PCA_STAGE, dtype=torch.int64))
         self.register_buffer("_stage_batch_count", torch.tensor(0, dtype=torch.int64))
@@ -97,32 +99,21 @@ class MHPatchcore(MemoryBankMixin, AnomalibModule):
         self._stage_batch_count: torch.Tensor
 
     @staticmethod
-    def configure_pre_processor(image_size: tuple[int, int] | None = None) -> PreProcessor:
-        """Configure the canonical MH-PatchCore preprocessor.
+    def configure_pre_processor(
+        image_size: tuple[int, int] | None = None,
+        center_crop_size: tuple[int, int] | None = None,
+    ) -> PreProcessor:
+        """配置 MH-PatchCore 默认整图 Resize 预处理，支持可选 CenterCrop。"""
 
-        Args:
-            image_size (tuple[int, int] | None): Resize dimensions before the
-                fixed ``224 x 224`` center crop. Defaults to ``(256, 256)``.
-
-        Returns:
-            PreProcessor: Resize, center-crop, and ImageNet normalization
-                transforms used by MH-PatchCore.
-
-        Raises:
-            ValueError: If either resize dimension is smaller than the fixed
-                center-crop size.
-        """
         image_size = image_size or (256, 256)
-        if image_size[0] < 224 or image_size[1] < 224:
-            msg = f"Image size {image_size} cannot be smaller than center crop size (224, 224)."
-            raise ValueError(msg)
-        return PreProcessor(
-            transform=Compose([
-                Resize(image_size, interpolation=InterpolationMode.BILINEAR, antialias=True),
-                CenterCrop((224, 224)),
-                Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-            ]),
-        )
+        ops: list[Any] = [Resize(image_size, interpolation=InterpolationMode.BILINEAR, antialias=True)]
+        if center_crop_size is not None:
+            if center_crop_size[0] > image_size[0] or center_crop_size[1] > image_size[1]:
+                msg = f"Center crop size {center_crop_size} cannot be larger than image size {image_size}."
+                raise ValueError(msg)
+            ops.append(CenterCrop(center_crop_size))
+        ops.append(Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]))
+        return PreProcessor(transform=Compose(ops))
 
     @staticmethod
     def configure_optimizers() -> None:

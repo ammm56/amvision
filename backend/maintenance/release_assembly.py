@@ -59,6 +59,9 @@ SOURCE_ROOT_DOCUMENTS = (
 SOURCE_LICENSE_NOTICES = (
     ("rfdetr", SOURCE_BACKEND_DIR / "service/application/models/rfdetr_core/LICENSE"),
     ("rfdetr", REPOSITORY_ROOT / "docs/legal/rfdetr-core-notices.md"),
+    ("anomalib", SOURCE_BACKEND_DIR / "service/application/models/anomalib_core/LICENSE"),
+    ("anomalib", SOURCE_BACKEND_DIR / "service/application/models/anomalib_core/third-party-programs.txt"),
+    ("anomalib", REPOSITORY_ROOT / "docs/legal/anomalib-core-notices.md"),
     ("litegraph", SOURCE_FRONTEND_PROJECT_DIR / "src/lib/litegraph/LICENSE"),
     ("fonts", SOURCE_FRONTEND_PROJECT_DIR / "public/licenses/Noto-Sans-SC-OFL.txt"),
     ("pypcd4", REPOSITORY_ROOT / "runtimes/python_patches/pypcd4/LICENSE.txt"),

@@ -1,36 +1,16 @@
 # Copyright (C) 2024 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Type aliases for anomaly detection.
+"""异常检测公共类型别名（已移除 omegaconf 依赖）。"""
 
-This module provides type aliases used throughout the anomalib library. The aliases
-include:
-    - ``NORMALIZATION``: Type for normalization methods and configurations
-    - ``THRESHOLD``: Type for threshold values and configurations
+from typing import Any, TypeAlias
 
-Example:
-    >>> from anomalib.utils.types import NORMALIZATION, THRESHOLD
-    >>> from anomalib.utils.normalization import NormalizationMethod
-    >>> # Use min-max normalization
-    >>> norm: NORMALIZATION = NormalizationMethod.MIN_MAX
-    >>> print(norm)
-    min_max
-    >>> # Use threshold configuration
-    >>> thresh: THRESHOLD = {"method": "adaptive", "delta": 0.1}
+from pytorch_lightning import Callback
 
-The module ensures consistent typing across the codebase and provides helpful type
-hints for configuration objects.
-"""
+from backend.service.application.models.anomalib_core.metrics.threshold import Threshold
+from backend.service.application.models.anomalib_core.utils.normalization import NormalizationMethod
 
-from typing import TypeAlias
-
-from lightning.pytorch import Callback
-from omegaconf import DictConfig, ListConfig
-
-from anomalib.metrics.threshold import Threshold
-from anomalib.utils.normalization import NormalizationMethod
-
-NORMALIZATION: TypeAlias = NormalizationMethod | DictConfig | Callback | str
+NORMALIZATION: TypeAlias = NormalizationMethod | dict[str, Any] | Callback | str
 THRESHOLD: TypeAlias = (
-    Threshold | tuple[Threshold, Threshold] | DictConfig | ListConfig | list[dict[str, str | float]] | str
+    Threshold | tuple[Threshold, Threshold] | dict[str, Any] | list[dict[str, str | float]] | str
 )

@@ -14,10 +14,10 @@ from typing import ClassVar
 import torch
 from torchvision.tv_tensors import Image
 
-from anomalib.data.dataclasses.generic import BatchIterateMixin, _DepthInputFields
-from anomalib.data.dataclasses.numpy.image import NumpyImageItem
-from anomalib.data.dataclasses.torch.base import Batch, DatasetItem, ToNumpyMixin
-from anomalib.data.validators.torch.depth import DepthBatchValidator, DepthValidator
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import BatchIterateMixin, _DepthInputFields
+from backend.service.application.models.anomalib_core.data.dataclasses.numpy.image import NumpyImageItem
+from backend.service.application.models.anomalib_core.data.dataclasses.torch.base import Batch, DatasetItem, ToNumpyMixin
+from backend.service.application.models.anomalib_core.data.validators.torch.depth import DepthBatchValidator, DepthValidator
 
 
 @dataclass

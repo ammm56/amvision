@@ -40,8 +40,8 @@ from contextlib import contextmanager
 import torch
 from torchmetrics.utilities.data import dim_zero_cat
 
-from anomalib.metrics import AnomalibMetric
-from anomalib.metrics.precision_recall_curve import BinaryPrecisionRecallCurve
+from backend.service.application.models.anomalib_core.metrics import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics.precision_recall_curve import BinaryPrecisionRecallCurve
 
 from .base import Threshold
 

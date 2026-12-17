@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from torchvision.transforms.v2 import CenterCrop, Compose, Grayscale, Normalize, Resize, Transform
 
-from anomalib.data.transforms import ExportableCenterCrop, SquarePad
+from backend.service.application.models.anomalib_core.data.transforms import ExportableCenterCrop, SquarePad
 
 
 class TransformRegistry:

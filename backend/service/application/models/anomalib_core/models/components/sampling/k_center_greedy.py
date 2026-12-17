@@ -12,7 +12,7 @@ Reference:
 import torch
 from tqdm import tqdm
 
-from anomalib.models.components.dimensionality_reduction import SparseRandomProjection
+from backend.service.application.models.anomalib_core.models.components.dimensionality_reduction import SparseRandomProjection
 
 
 class KCenterGreedy:

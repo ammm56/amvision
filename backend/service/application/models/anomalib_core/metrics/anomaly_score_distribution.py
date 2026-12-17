@@ -31,9 +31,12 @@ Note:
     Image-level scores, pixel-level maps, and labels are optional inputs.
 """
 
+from typing import Any
+
 import torch
-from matplotlib.figure import Figure
 from torchmetrics import Metric
+
+Figure = Any
 
 from .utils import plot_score_histogram
 

@@ -28,9 +28,9 @@ Example:
 from dataclasses import dataclass
 from typing import ClassVar
 
-from anomalib.data.dataclasses.generic import BatchIterateMixin, _ImageInputFields
-from anomalib.data.dataclasses.numpy.base import NumpyBatch, NumpyItem
-from anomalib.data.validators.numpy.image import NumpyImageBatchValidator, NumpyImageValidator
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import BatchIterateMixin, _ImageInputFields
+from backend.service.application.models.anomalib_core.data.dataclasses.numpy.base import NumpyBatch, NumpyItem
+from backend.service.application.models.anomalib_core.data.validators.numpy.image import NumpyImageBatchValidator, NumpyImageValidator
 
 
 @dataclass

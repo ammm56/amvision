@@ -11,7 +11,7 @@ import copy
 
 from torchvision.transforms.v2 import CenterCrop, Compose, Resize, Transform
 
-from anomalib.data.transforms import ExportableCenterCrop
+from backend.service.application.models.anomalib_core.data.transforms import ExportableCenterCrop
 
 
 def get_exportable_transform(transform: Transform | None) -> Transform | None:

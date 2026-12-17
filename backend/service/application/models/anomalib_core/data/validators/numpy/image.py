@@ -34,7 +34,7 @@ Note:
 from collections.abc import Sequence
 
 import numpy as np
-from anomalib.data.validators.path import validate_path
+from backend.service.application.models.anomalib_core.data.validators.path import validate_path
 
 
 class NumpyImageValidator:

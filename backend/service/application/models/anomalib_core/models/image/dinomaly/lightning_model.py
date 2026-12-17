@@ -40,27 +40,27 @@ See Also:
 """
 
 import logging
+from pathlib import Path
 from typing import Any
 
 import torch
-from lightning.pytorch.utilities.types import STEP_OUTPUT, OptimizerLRScheduler
+from pytorch_lightning.utilities.types import STEP_OUTPUT, OptimizerLRScheduler
 from torch.nn.init import trunc_normal_
 from torchvision.transforms.v2 import CenterCrop, Compose, Normalize, Resize
 
-from anomalib import LearningType, PrecisionType
-from anomalib.data import Batch
-from anomalib.metrics import Evaluator
-from anomalib.models.components import AnomalibModule
-from anomalib.models.image.dinomaly.components import StableAdamW, WarmCosineScheduler
-from anomalib.models.image.dinomaly.torch_model import DinomalyModel
-from anomalib.post_processing import PostProcessor
-from anomalib.pre_processing import PreProcessor
-from anomalib.visualization import Visualizer
+from backend.service.application.models.anomalib_core import LearningType, PrecisionType
+from backend.service.application.models.anomalib_core.data import Batch
+from backend.service.application.models.anomalib_core.metrics import Evaluator
+from backend.service.application.models.anomalib_core.models.components import AnomalibModule
+from backend.service.application.models.anomalib_core.models.image.dinomaly.components import StableAdamW, WarmCosineScheduler
+from backend.service.application.models.anomalib_core.models.image.dinomaly.torch_model import DinomalyModel
+from backend.service.application.models.anomalib_core.post_processing import PostProcessor
+from backend.service.application.models.anomalib_core.pre_processing import PreProcessor
 
 logger = logging.getLogger(__name__)
 
 # Training constants
-DEFAULT_IMAGE_SIZE = 448
+DEFAULT_IMAGE_SIZE = 392
 DEFAULT_CROP_SIZE = 392
 MAX_STEPS_DEFAULT = 5000
 
@@ -168,7 +168,9 @@ class Dinomaly(AnomalibModule):
         pre_processor: PreProcessor | bool = True,
         post_processor: PostProcessor | bool = True,
         evaluator: Evaluator | bool = True,
-        visualizer: Visualizer | bool = True,
+        visualizer: Any = False,
+        pre_trained: bool = True,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__(
             pre_processor=pre_processor,
@@ -186,6 +188,8 @@ class Dinomaly(AnomalibModule):
             fuse_layer_decoder=fuse_layer_decoder,
             remove_class_token=remove_class_token,
             use_context_recentering=use_context_recentering,
+            pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path,
         )
 
         if isinstance(precision, str):
@@ -220,44 +224,22 @@ class Dinomaly(AnomalibModule):
         image_size: tuple[int, int] | None = None,
         crop_size: int | None = None,
     ) -> PreProcessor:
-        """Configure the default pre-processor for Dinomaly.
+        """配置 Dinomaly 默认整图 Resize(392×392) 预处理，支持可选 CenterCrop 且要求最终尺寸可被 14 整除。"""
 
-        Sets up image preprocessing pipeline including resizing, center cropping,
-        and normalization with ImageNet statistics. The preprocessing is optimized
-        for DINOv2 Vision Transformer models.
-
-        Args:
-            image_size (tuple[int, int] | None): Target size for image resizing
-                as (height, width). Defaults to (448, 448).
-            crop_size (int | None): Target size for center cropping (assumes square crop).
-                Should be smaller than image_size. Defaults to 392.
-
-        Returns:
-            PreProcessor: Configured pre-processor with transforms for Dinomaly.
-
-        Raises:
-            ValueError: If crop_size is larger than the minimum dimension of image_size.
-
-        Note:
-            The default ImageNet normalization statistics are used:
-            - Mean: [0.485, 0.456, 0.406]
-            - Std: [0.229, 0.224, 0.225]
-        """
-        crop_size = crop_size or DEFAULT_CROP_SIZE
         image_size = image_size or (DEFAULT_IMAGE_SIZE, DEFAULT_IMAGE_SIZE)
+        effective_size = (crop_size, crop_size) if crop_size is not None else image_size
+        if effective_size[0] % 14 != 0 or effective_size[1] % 14 != 0:
+            raise ValueError(f"Dinomaly 最终输入尺寸必须为 14 的倍数，当前为 {effective_size}")
 
-        # Validate inputs
-        if crop_size > min(image_size):
-            msg = f"Crop size {crop_size} cannot be larger than image size {image_size}"
-            raise ValueError(msg)
+        ops: list[Any] = [Resize(image_size)]
+        if crop_size is not None:
+            if crop_size > min(image_size):
+                msg = f"Crop size {crop_size} cannot be larger than image size {image_size}"
+                raise ValueError(msg)
+            ops.append(CenterCrop(crop_size))
+        ops.append(Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]))
 
-        data_transforms = Compose([
-            Resize(image_size),
-            CenterCrop(crop_size),
-            Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ])
-
-        return PreProcessor(transform=data_transforms)
+        return PreProcessor(transform=Compose(ops))
 
     def training_step(self, batch: Batch, *args, **kwargs) -> STEP_OUTPUT:
         """Training step for the Dinomaly model.

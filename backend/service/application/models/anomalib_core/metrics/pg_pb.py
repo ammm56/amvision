@@ -57,7 +57,7 @@ import torch
 from torchmetrics import Metric
 from torchmetrics.utilities import dim_zero_cat
 
-from anomalib.metrics.base import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics.base import AnomalibMetric
 
 
 class _PGn(Metric):

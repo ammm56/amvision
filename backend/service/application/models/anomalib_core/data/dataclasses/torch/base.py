@@ -18,7 +18,7 @@ from typing import Any, ClassVar, Generic, NamedTuple, TypeVar
 import torch
 from torchvision.tv_tensors import Mask
 
-from anomalib.data.dataclasses.generic import ImageT, _GenericBatch, _GenericItem
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import ImageT, _GenericBatch, _GenericItem
 
 NumpyT = TypeVar("NumpyT")
 

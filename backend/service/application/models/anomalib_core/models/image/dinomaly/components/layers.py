@@ -19,7 +19,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F  # noqa: N812
 
-from anomalib.models.components.dinov2.layers import Attention, DropPath, LayerScale, MemEffAttention
+from backend.service.application.models.anomalib_core.models.components.dinov2.layers import Attention, DropPath, LayerScale, MemEffAttention
 
 logger = logging.getLogger("dinov2")
 

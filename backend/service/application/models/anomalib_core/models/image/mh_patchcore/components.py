@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from sklearn.decomposition import IncrementalPCA
 
-from anomalib.models.components import DynamicBufferMixin
+from backend.service.application.models.anomalib_core.models.components import DynamicBufferMixin
 
 _EIGENVALUE_FLOOR_RATIO = 1e-8
 _MIN_EIGENVALUE_SCALE = 1e-12

@@ -21,7 +21,7 @@ import math
 
 import torch
 
-from anomalib.models.components.base import DynamicBufferMixin
+from backend.service.application.models.anomalib_core.models.components.base import DynamicBufferMixin
 
 
 class GaussianKDE(DynamicBufferMixin):

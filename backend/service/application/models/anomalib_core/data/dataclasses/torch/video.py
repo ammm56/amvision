@@ -31,11 +31,11 @@ from typing import ClassVar
 import torch
 from torchvision.tv_tensors import Mask, Video
 
-from anomalib.data.dataclasses.generic import BatchIterateMixin, _VideoInputFields
-from anomalib.data.dataclasses.numpy.video import NumpyVideoBatch, NumpyVideoItem
-from anomalib.data.dataclasses.torch.base import Batch, DatasetItem, ToNumpyMixin
-from anomalib.data.dataclasses.torch.image import ImageItem
-from anomalib.data.validators.torch.video import VideoBatchValidator, VideoValidator
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import BatchIterateMixin, _VideoInputFields
+from backend.service.application.models.anomalib_core.data.dataclasses.numpy.video import NumpyVideoBatch, NumpyVideoItem
+from backend.service.application.models.anomalib_core.data.dataclasses.torch.base import Batch, DatasetItem, ToNumpyMixin
+from backend.service.application.models.anomalib_core.data.dataclasses.torch.image import ImageItem
+from backend.service.application.models.anomalib_core.data.validators.torch.video import VideoBatchValidator, VideoValidator
 
 
 @dataclass

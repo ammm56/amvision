@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F  # noqa: N812
 
-from anomalib.models.components import GaussianBlur2d
+from backend.service.application.models.anomalib_core.models.components import GaussianBlur2d
 
 _BLUR_SIGMA = 4.0
 _BLUR_PADDING = int(4.0 * _BLUR_SIGMA + 0.5)

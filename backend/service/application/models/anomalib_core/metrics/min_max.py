@@ -39,7 +39,7 @@ Example:
 import torch
 from torchmetrics import Metric
 
-from anomalib.metrics import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics import AnomalibMetric
 
 
 class _MinMax(Metric):

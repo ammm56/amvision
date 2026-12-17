@@ -52,12 +52,13 @@ from collections.abc import Callable
 from typing import Any
 
 import torch
-from matplotlib.figure import Figure
 from torchmetrics import Metric
+
+Figure = Any
 from torchmetrics.utilities.compute import auc
 from torchmetrics.utilities.data import dim_zero_cat
 
-from anomalib.metrics.pro import connected_components_cpu, connected_components_gpu
+from backend.service.application.models.anomalib_core.metrics.pro import connected_components_cpu, connected_components_gpu
 
 from .base import AnomalibMetric
 from .utils import plot_metric_curve

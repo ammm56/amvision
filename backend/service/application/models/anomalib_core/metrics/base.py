@@ -70,7 +70,7 @@ from collections.abc import Sequence
 import torch
 from torchmetrics import Metric, MetricCollection
 
-from anomalib.data import Batch
+from backend.service.application.models.anomalib_core.data import Batch
 
 
 class AnomalibMetric:

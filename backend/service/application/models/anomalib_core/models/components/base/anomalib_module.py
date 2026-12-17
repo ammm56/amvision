@@ -46,30 +46,27 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-import lightning.pytorch as pl
+import pytorch_lightning as pl
 import torch
-from lightning.fabric.utilities.types import _MAP_LOCATION_TYPE
-from lightning.pytorch import Callback
-from lightning.pytorch.utilities.types import STEP_OUTPUT
+from lightning_fabric.utilities.types import _MAP_LOCATION_TYPE
+from pytorch_lightning import Callback
+from pytorch_lightning.utilities.types import STEP_OUTPUT
 from torch import nn
 from torchvision.transforms.v2 import Compose, Normalize, Resize
 
-from anomalib import LearningType
-from anomalib.data import Batch, InferenceBatch
-from anomalib.metrics import AUROC, F1Score
-from anomalib.metrics.evaluator import Evaluator
-from anomalib.post_processing import PostProcessor
-from anomalib.pre_processing import PreProcessor
-from anomalib.utils.path import paths_to_strings
-from anomalib.utils.serialization import anomalib_safe_globals
-from anomalib.visualization import ImageVisualizer, Visualizer
-
-from .export_mixin import ExportMixin
+from backend.service.application.models.anomalib_core import LearningType
+from backend.service.application.models.anomalib_core.data import Batch, InferenceBatch
+from backend.service.application.models.anomalib_core.metrics import AUROC, F1Score
+from backend.service.application.models.anomalib_core.metrics.evaluator import Evaluator
+from backend.service.application.models.anomalib_core.post_processing import PostProcessor
+from backend.service.application.models.anomalib_core.pre_processing import PreProcessor
+from backend.service.application.models.anomalib_core.utils.path import paths_to_strings
+from backend.service.application.models.anomalib_core.utils.serialization import anomalib_safe_globals
 
 logger = logging.getLogger(__name__)
 
 
-class AnomalibModule(ExportMixin, pl.LightningModule, ABC):
+class AnomalibModule(pl.LightningModule, ABC):
     """Base class for all anomaly detection modules in anomalib.
 
     This class provides the core functionality for training, validation, testing
@@ -127,7 +124,7 @@ class AnomalibModule(ExportMixin, pl.LightningModule, ABC):
         pre_processor: nn.Module | bool = True,
         post_processor: nn.Module | bool = True,
         evaluator: Evaluator | bool = True,
-        visualizer: Visualizer | bool = True,
+        visualizer: Any = False,
     ) -> None:
         super().__init__()
         logger.info("Initializing %s model.", self.__class__.__name__)
@@ -145,7 +142,7 @@ class AnomalibModule(ExportMixin, pl.LightningModule, ABC):
         self.pre_processor = self._resolve_component(pre_processor, nn.Module, self.configure_pre_processor)
         self.post_processor = self._resolve_component(post_processor, nn.Module, self.configure_post_processor)
         self.evaluator = self._resolve_component(evaluator, Evaluator, self.configure_evaluator)
-        self.visualizer = self._resolve_component(visualizer, Visualizer, self.configure_visualizer)
+        self.visualizer = None if isinstance(visualizer, bool) else visualizer
 
         self._input_size: tuple[int, int] | None = None
 
@@ -455,20 +452,9 @@ class AnomalibModule(ExportMixin, pl.LightningModule, ABC):
         return Evaluator(test_metrics=test_metrics)
 
     @classmethod
-    def configure_visualizer(cls) -> ImageVisualizer:
-        """Configure the default visualizer.
-
-        Override this method to provide a custom visualizer for the model.
-
-        Returns:
-            ImageVisualizer: Default image visualizer instance
-
-        Example:
-            >>> visualizer = AnomalibModule.configure_visualizer()
-            >>> isinstance(visualizer, ImageVisualizer)
-            True
-        """
-        return ImageVisualizer()
+    def configure_visualizer(cls) -> Any:
+        """精简离线内核不启用内置 matplotlib/ImageVisualizer。"""
+        return None
 
     @classmethod
     def checkpoint_safe_globals(cls) -> Sequence[Any]:
@@ -552,54 +538,6 @@ class AnomalibModule(ExportMixin, pl.LightningModule, ABC):
         config_path: str | Path,
         **kwargs,
     ) -> "AnomalibModule":
-        """Create a model instance from a configuration file.
-
-        Args:
-            config_path (str | Path): Path to the model configuration file
-            **kwargs: Additional arguments to override config values
-
-        Returns:
-            AnomalibModule: Instantiated model
-
-        Raises:
-            FileNotFoundError: If config file does not exist
-            ValueError: If instantiated model is not AnomalibModule
-
-        Example:
-            >>> model = AnomalibModule.from_config("examples/configs/model/patchcore.yaml")
-            >>> isinstance(model, AnomalibModule)
-            True
-
-            Override config values:
-            >>> model = AnomalibModule.from_config(
-            ...     "examples/configs/model/patchcore.yaml",
-            ...     model__backbone="resnet18"
-            ... )
-        """
-        from jsonargparse import ActionConfigFile, ArgumentParser
-        from lightning.pytorch import Trainer
-
-        if not Path(config_path).exists():
-            msg = f"Configuration file not found: {config_path}"
-            raise FileNotFoundError(msg)
-
-        model_parser = ArgumentParser()
-        model_parser.add_argument(
-            "-c",
-            "--config",
-            action=ActionConfigFile,
-            help="Path to a configuration file in json or yaml format.",
-        )
-        model_parser.add_subclass_arguments(AnomalibModule, "model", required=False, fail_untyped=False)
-        model_parser.add_class_arguments(Trainer, "trainer", fail_untyped=False, instantiate=False, sub_configs=True)
-        args = ["--config", str(config_path)]
-        for key, value in kwargs.items():
-            args.extend([f"--{key}", str(value)])
-        config = model_parser.parse_args(args=args)
-        instantiated_classes = model_parser.instantiate_classes(config)
-        model = instantiated_classes.get("model")
-        if isinstance(model, AnomalibModule):
-            return model
-
-        msg = f"Model is not an instance of AnomalibModule: {model}"
-        raise ValueError(msg)
+        """精简离线内核不支持基于 jsonargparse CLI 配置加载。"""
+        del config_path, kwargs
+        raise NotImplementedError("anomalib_core 已移除 jsonargparse CLI 配置入口，请直接通过 Python 参数构造模型")

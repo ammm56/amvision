@@ -23,12 +23,12 @@ Example:
 from typing import Any
 
 import torch
-from lightning import LightningModule, Trainer
-from lightning.pytorch import Callback
+from pytorch_lightning import LightningModule, Trainer
+from pytorch_lightning import Callback
 from torch import nn
 
-from anomalib.data import Batch, InferenceBatch
-from anomalib.metrics import F1AdaptiveThreshold, MinMax
+from backend.service.application.models.anomalib_core.data import Batch, InferenceBatch
+from backend.service.application.models.anomalib_core.metrics import F1AdaptiveThreshold, MinMax
 
 
 class PostProcessor(nn.Module, Callback):

@@ -4,13 +4,14 @@
 """PyTorch implementation of MH-PatchCore."""
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import torch
 from torch import nn
 from torch.nn import functional as F  # noqa: N812
 
-from anomalib.data import InferenceBatch
-from anomalib.models.components import TimmFeatureExtractor
+from backend.service.application.models.anomalib_core.data import InferenceBatch
+from backend.service.application.models.anomalib_core.models.components import TimmFeatureExtractor
 
 from .anomaly_map import AnomalyMapGenerator
 from .components import CovarianceWhitening, MergeReduceMemoryBank, StreamingPCA
@@ -108,15 +109,16 @@ def _compute_anomaly_score(
     effective_neighbors = min(num_neighbors, len(memory_bank))
     _, support_indices = _nearest_neighbors(anchor_bank_features, memory_bank, effective_neighbors)
 
-    support_features = memory_bank[support_indices].to(dtype=torch.float64)
-    anchor_queries = anchor_queries.unsqueeze(1).to(dtype=torch.float64)
+    # 移除 float64 强转以兼容 TensorRT FP32/FP16 导出，同时保留减去最大值的数值稳定技巧。
+    support_features = memory_bank[support_indices].to(dtype=torch.float32)
+    anchor_queries = anchor_queries.unsqueeze(1).to(dtype=torch.float32)
     support_distances = (support_features - anchor_queries).square().sum(dim=2)
     maximum_distances = support_distances.amax(dim=1)
     denominator = torch.exp(support_distances - maximum_distances.unsqueeze(1)).sum(dim=1)
-    numerator = torch.exp(anchor_scores.to(dtype=torch.float64) - maximum_distances)
+    numerator = torch.exp(anchor_scores.to(dtype=torch.float32) - maximum_distances)
     valid_denominator = (denominator > 0) & torch.isfinite(denominator)
     weights = torch.where(valid_denominator, 1 - numerator / denominator, torch.ones_like(denominator))
-    return (weights.clamp(0, 1) * anchor_scores).to(dtype=patch_scores.dtype)
+    return (weights.clamp(0, 1) * anchor_scores.to(dtype=torch.float32)).to(dtype=patch_scores.dtype)
 
 
 class MHPatchcoreModel(nn.Module):
@@ -156,6 +158,7 @@ class MHPatchcoreModel(nn.Module):
         memory_bank_size: int = 1000,
         local_coreset_size: int = 256,
         num_neighbors: int = 9,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__()
         if not layers:
@@ -179,6 +182,7 @@ class MHPatchcoreModel(nn.Module):
             backbone=backbone,
             layers=self.layers,
             pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path,
         ).eval()
         self._unfold = nn.Unfold(
             kernel_size=_PATCH_SIZE,

@@ -32,7 +32,7 @@ from torchvision import io
 from torchvision.datasets.folder import IMG_EXTENSIONS
 from torchvision.transforms import v2
 
-from anomalib.data.transforms import MultiRandomChoice
+from backend.service.application.models.anomalib_core.data.transforms import MultiRandomChoice
 
 
 def generate_perlin_noise(

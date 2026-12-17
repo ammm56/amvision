@@ -13,16 +13,17 @@ See Also:
 """
 
 from functools import partial
+from pathlib import Path
 
 import torch
 import torch.nn.functional as F  # noqa: N812
 from timm.layers.drop import DropPath
 from torch import nn
 
-from anomalib.data import InferenceBatch
-from anomalib.models.components import GaussianBlur2d
-from anomalib.models.components.feature_extractors import TimmFeatureExtractor
-from anomalib.models.image.dinomaly.components import CosineHardMiningLoss, DinomalyMLP, LinearAttention
+from backend.service.application.models.anomalib_core.data import InferenceBatch
+from backend.service.application.models.anomalib_core.models.components import GaussianBlur2d
+from backend.service.application.models.anomalib_core.models.components.feature_extractors import TimmFeatureExtractor
+from backend.service.application.models.anomalib_core.models.image.dinomaly.components import CosineHardMiningLoss, DinomalyMLP, LinearAttention
 
 # Encoder architecture configurations for DINOv2 models.
 # The target layers are the
@@ -110,6 +111,8 @@ class DinomalyModel(nn.Module):
         fuse_layer_decoder: list[list[int]] | None = None,
         remove_class_token: bool = False,
         use_context_recentering: bool = False,
+        pre_trained: bool = True,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__()
 
@@ -132,18 +135,23 @@ class DinomalyModel(nn.Module):
 
         if fuse_layer_encoder is None:
             self.fuse_layer_encoder = DEFAULT_FUSE_LAYERS
+        else:
+            self.fuse_layer_encoder = fuse_layer_encoder
         if fuse_layer_decoder is None:
             self.fuse_layer_decoder = DEFAULT_FUSE_LAYERS
+        else:
+            self.fuse_layer_decoder = fuse_layer_decoder
 
         self.encoder = TimmFeatureExtractor(
             backbone=encoder_name,
             layers=[f"blocks.{i}" for i in self.target_layers],
-            pre_trained=True,
+            pre_trained=pre_trained,
             requires_grad=False,
             output_fmt="NLC",
             return_class_token=True,
             norm=False,
             dynamic_img_size=True,
+            pretrained_weights_path=pretrained_weights_path,
         )
 
         # Add validation
@@ -303,15 +311,13 @@ class DinomalyModel(nn.Module):
         # Apply Gaussian smoothing
         anomaly_map = self.gaussian_blur(anomaly_map)
 
-        # Calculate anomaly score
+        # Calculate anomaly score（使用 topk 替代全量 sort，提升 ONNX / OpenVINO / TensorRT 导出兼容性）
         if DEFAULT_MAX_RATIO == 0:
             sp_score = torch.max(anomaly_map.flatten(1), dim=1)[0]
         else:
             anomaly_map_flat = anomaly_map.flatten(1)
-            sp_score = torch.sort(anomaly_map_flat, dim=1, descending=True)[0][
-                :,
-                : int(anomaly_map_flat.shape[1] * DEFAULT_MAX_RATIO),
-            ]
+            k = max(1, int(anomaly_map_flat.shape[1] * DEFAULT_MAX_RATIO))
+            sp_score = torch.topk(anomaly_map_flat, k=k, dim=1, largest=True, sorted=False).values
             sp_score = sp_score.mean(dim=1)
         pred_score = sp_score
 

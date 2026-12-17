@@ -24,7 +24,7 @@ from typing import Any
 import torch
 from torch import nn
 
-from anomalib.models.components.base import DynamicBufferMixin
+from backend.service.application.models.anomalib_core.models.components.base import DynamicBufferMixin
 
 
 class MultiVariateGaussian(DynamicBufferMixin, nn.Module):

@@ -29,6 +29,7 @@ Example:
 import functools
 import logging
 from collections.abc import Sequence
+from pathlib import Path
 from types import FunctionType
 from typing import cast
 
@@ -37,6 +38,8 @@ import timm.models.vision_transformer as vit
 import torch
 from torch import nn
 from torchvision.models.feature_extraction import create_feature_extractor
+
+from backend.service.application.models.anomalib_core.offline_weights import load_local_backbone_weights
 
 from .utils import dryrun_find_featuremap_dims
 
@@ -178,6 +181,7 @@ class TimmFeatureExtractor(nn.Module):
         return_class_token: bool = False,
         norm: bool = True,
         dynamic_img_size: bool = True,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__()
 
@@ -191,6 +195,7 @@ class TimmFeatureExtractor(nn.Module):
         self.output_fmt = output_fmt
         self.return_class_token = return_class_token
         self.norm = norm
+        self.pretrained_weights_path = Path(pretrained_weights_path) if pretrained_weights_path else None
         self.out_dims: Sequence[int]
 
         # ViT backbones are extracted via ``forward_intermediates`` (the ``features_only`` API cannot
@@ -212,10 +217,14 @@ class TimmFeatureExtractor(nn.Module):
             self.idx = [self._block_name_to_idx(layer) for layer in self.layers]
             self.feature_extractor = timm.create_model(
                 backbone,
-                pretrained=pre_trained,
+                pretrained=False,
                 pretrained_cfg=None,
                 dynamic_img_size=dynamic_img_size,
             )
+            if pre_trained:
+                if self.pretrained_weights_path is None:
+                    raise ValueError("离线模式下 pre_trained=True 必须提供有效的本地 pretrained_weights_path")
+                load_local_backbone_weights(self.feature_extractor, self.pretrained_weights_path)
             _disable_pos_embed_antialiasing(self.feature_extractor)
             self.patch_size = self.feature_extractor.patch_embed.patch_size[0]
             self.num_prefix_tokens = getattr(self.feature_extractor, "num_prefix_tokens", 1)
@@ -230,12 +239,16 @@ class TimmFeatureExtractor(nn.Module):
                 self.idx = self._map_layer_to_idx()
             self.feature_extractor = timm.create_model(
                 backbone,
-                pretrained=pre_trained,
+                pretrained=False,
                 pretrained_cfg=None,
                 features_only=True,
                 exportable=True,
                 out_indices=self.idx,
             )
+            if pre_trained:
+                if self.pretrained_weights_path is None:
+                    raise ValueError("离线模式下 pre_trained=True 必须提供有效的本地 pretrained_weights_path")
+                load_local_backbone_weights(self.feature_extractor, self.pretrained_weights_path)
             self.out_dims = self.feature_extractor.feature_info.channels()
             self.reductions = self.feature_extractor.feature_info.reduction()
 

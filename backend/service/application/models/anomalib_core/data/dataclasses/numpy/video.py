@@ -31,9 +31,9 @@ from typing import ClassVar
 
 import numpy as np
 
-from anomalib.data.dataclasses.generic import BatchIterateMixin, _VideoInputFields
-from anomalib.data.dataclasses.numpy.base import NumpyBatch, NumpyItem
-from anomalib.data.validators.numpy.video import NumpyVideoBatchValidator, NumpyVideoValidator
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import BatchIterateMixin, _VideoInputFields
+from backend.service.application.models.anomalib_core.data.dataclasses.numpy.base import NumpyBatch, NumpyItem
+from backend.service.application.models.anomalib_core.data.validators.numpy.video import NumpyVideoBatchValidator, NumpyVideoValidator
 
 
 @dataclass

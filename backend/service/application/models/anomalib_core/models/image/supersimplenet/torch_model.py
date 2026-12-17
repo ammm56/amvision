@@ -15,14 +15,15 @@ See Also:
 """
 
 import math
+from pathlib import Path
 
 import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
-from anomalib.data import InferenceBatch
-from anomalib.models.components import GaussianBlur2d, TimmFeatureExtractor
-from anomalib.models.image.supersimplenet.anomaly_generator import AnomalyGenerator
+from backend.service.application.models.anomalib_core.data import InferenceBatch
+from backend.service.application.models.anomalib_core.models.components import GaussianBlur2d, TimmFeatureExtractor
+from backend.service.application.models.anomalib_core.models.image.supersimplenet.anomaly_generator import AnomalyGenerator
 
 
 class SupersimplenetModel(nn.Module):
@@ -45,9 +46,16 @@ class SupersimplenetModel(nn.Module):
         layers: list[str] = ["layer2", "layer3"],  # noqa: B006
         stop_grad: bool = True,
         adapt_cls_features: bool = False,
+        pre_trained: bool = True,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__()
-        self.feature_extractor = UpscalingFeatureExtractor(backbone=backbone, layers=layers)
+        self.feature_extractor = UpscalingFeatureExtractor(
+            backbone=backbone,
+            layers=layers,
+            pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path,
+        )
 
         channels = self.feature_extractor.get_channels_dim()
         self.adapt_cls_features = adapt_cls_features
@@ -178,12 +186,21 @@ class UpscalingFeatureExtractor(nn.Module):
         layers (list[str]): list of layers used for extraction.
     """
 
-    def __init__(self, backbone: str, layers: list[str], patch_size: int = 3) -> None:
+    def __init__(
+        self,
+        backbone: str,
+        layers: list[str],
+        patch_size: int = 3,
+        pre_trained: bool = True,
+        pretrained_weights_path: str | Path | None = None,
+    ) -> None:
         super().__init__()
 
         self.feature_extractor = TimmFeatureExtractor(
             backbone=backbone,
             layers=layers,
+            pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path,
         )
 
         self.pooler = nn.AvgPool2d(

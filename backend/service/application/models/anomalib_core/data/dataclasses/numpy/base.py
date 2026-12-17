@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from anomalib.data.dataclasses.generic import _GenericBatch, _GenericItem
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import _GenericBatch, _GenericItem
 
 
 @dataclass

@@ -37,43 +37,43 @@ See Also:
 """
 
 import logging
+import tarfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import torch
 import tqdm
-from lightning.pytorch.utilities.types import STEP_OUTPUT
+from pytorch_lightning.utilities.types import STEP_OUTPUT
 from torch.utils.data import DataLoader
 from torchvision.datasets import ImageFolder
 from torchvision.transforms.v2 import CenterCrop, Compose, Normalize, RandomGrayscale, Resize, ToTensor
 
-from anomalib import LearningType
-from anomalib.data import Batch
-from anomalib.data.transforms.utils import extract_transforms_by_type
-from anomalib.data.utils import DownloadInfo, download_and_extract
-from anomalib.metrics import Evaluator
-from anomalib.models.components import AnomalibModule
-from anomalib.post_processing import PostProcessor
-from anomalib.pre_processing import PreProcessor
-from anomalib.utils.path import get_pretrained_weights_dir
-from anomalib.visualization import Visualizer
+from backend.service.application.models.anomalib_core import LearningType
+from backend.service.application.models.anomalib_core.data import Batch
+from backend.service.application.models.anomalib_core.data.transforms.utils import extract_transforms_by_type
+from backend.service.application.models.anomalib_core.metrics import Evaluator
+from backend.service.application.models.anomalib_core.models.components import AnomalibModule
+from backend.service.application.models.anomalib_core.offline_weights import load_local_backbone_weights
+from backend.service.application.models.anomalib_core.post_processing import PostProcessor
+from backend.service.application.models.anomalib_core.pre_processing import PreProcessor
 
 from .torch_model import EfficientAdModel, EfficientAdModelSize, reduce_tensor_elems
 
 logger = logging.getLogger(__name__)
 
-IMAGENETTE_DOWNLOAD_INFO = DownloadInfo(
-    name="imagenette2.tgz",
-    url="https://s3.amazonaws.com/fast-ai-imageclas/imagenette2.tgz",
-    hashsum="6cbfac238434d89fe99e651496f0812ebc7a10fa62bd42d6874042bf01de4efd",
-)
 
-WEIGHTS_DOWNLOAD_INFO = DownloadInfo(
-    name="efficientad_pretrained_weights.zip",
-    url="https://github.com/open-edge-platform/anomalib/releases/download/efficientad_pretrained_weights/efficientad_pretrained_weights.zip",
-    hashsum="c09aeaa2b33f244b3261a5efdaeae8f8284a949470a4c5a526c61275fe62684a",
-)
+def _extract_tar_safely(archive_path: Path, target_dir: Path) -> None:
+    """安全解压本地 tar.gz 归档到目标目录，防止路径穿越。"""
+
+    target_root = target_dir.resolve()
+    target_root.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive_path, mode="r:*") as archive:
+        for member in archive.getmembers():
+            member_path = (target_root / member.name).resolve()
+            if not member_path.is_relative_to(target_root):
+                raise ValueError(f"归档成员路径越界: {member.name}")
+        archive.extractall(path=target_root)
 
 
 class EfficientAd(AnomalibModule):
@@ -127,7 +127,7 @@ class EfficientAd(AnomalibModule):
 
     def __init__(
         self,
-        imagenet_dir: Path | str = "./datasets/imagenette",
+        imagenet_dir: Path | str | None = None,
         teacher_out_channels: int = 384,
         model_size: EfficientAdModelSize | str = EfficientAdModelSize.S,
         lr: float = 0.0001,
@@ -137,7 +137,10 @@ class EfficientAd(AnomalibModule):
         pre_processor: PreProcessor | bool = True,
         post_processor: PostProcessor | bool = True,
         evaluator: Evaluator | bool = True,
-        visualizer: Visualizer | bool = True,
+        visualizer: Any = False,
+        teacher_weights_path: Path | str | None = None,
+        imagenette_archive_path: Path | str | None = None,
+        use_penalty_dataset: bool = True,
     ) -> None:
         super().__init__(
             pre_processor=pre_processor,
@@ -146,7 +149,10 @@ class EfficientAd(AnomalibModule):
             visualizer=visualizer,
         )
 
-        self.imagenet_dir = Path(imagenet_dir)
+        self.imagenet_dir = Path(imagenet_dir) if imagenet_dir is not None else None
+        self.teacher_weights_path = Path(teacher_weights_path) if teacher_weights_path is not None else None
+        self.imagenette_archive_path = Path(imagenette_archive_path) if imagenette_archive_path is not None else None
+        self.use_penalty_dataset = bool(use_penalty_dataset)
         if not isinstance(model_size, EfficientAdModelSize):
             model_size = EfficientAdModelSize(model_size)
         self.model_size: EfficientAdModelSize = model_size
@@ -159,34 +165,28 @@ class EfficientAd(AnomalibModule):
         self.batch_size: int = 1  # imagenet dataloader batch_size is 1 according to the paper
         self.lr: float = lr
         self.weight_decay: float = weight_decay
+        self.imagenet_loader: DataLoader | None = None
+        self.imagenet_iterator: Any = None
 
     def prepare_pretrained_model(self) -> None:
-        """Prepare the pretrained teacher model.
+        """从显式本地路径离线加载 EfficientAD teacher 权重。"""
 
-        Downloads and loads pretrained weights for the teacher model if not already
-        present.
-        """
-        pretrained_models_dir = get_pretrained_weights_dir()
-        if not (pretrained_models_dir / "efficientad_pretrained_weights").is_dir():
-            download_and_extract(pretrained_models_dir, WEIGHTS_DOWNLOAD_INFO)
-        model_size_str = self.model_size.value if isinstance(self.model_size, EfficientAdModelSize) else self.model_size
-        teacher_path = (
-            pretrained_models_dir / "efficientad_pretrained_weights" / f"pretrained_teacher_{model_size_str}.pth"
-        )
-        logger.info(f"Load pretrained teacher model from {teacher_path}")
-        self.model.teacher.load_state_dict(
-            torch.load(teacher_path, map_location=torch.device(self.device), weights_only=True),
-        )
+        if self.teacher_weights_path is None or not self.teacher_weights_path.is_file():
+            raise ValueError(
+                f"离线模式下 EfficientAd 必须提供有效的本地 teacher_weights_path: {self.teacher_weights_path}"
+            )
+        logger.info("Load pretrained teacher model from %s", self.teacher_weights_path)
+        load_local_backbone_weights(self.model.teacher, self.teacher_weights_path, strict_backbone=True)
+        self.model.teacher.to(self.device)
 
     def prepare_imagenette_data(self, image_size: tuple[int, int] | torch.Size) -> None:
-        """Prepare ImageNette dataset transformations.
+        """离线准备 ImageNette penalty 数据集；支持关闭 penalty 数据集降级运行。"""
 
-        Sets up data transforms and downloads ImageNette dataset if not present.
+        if not self.use_penalty_dataset:
+            self.imagenet_loader = None
+            self.imagenet_iterator = None
+            return
 
-        Args:
-            image_size (tuple[int, int] | torch.Size): Target image size for
-                transforms.
-        """
         self.data_transforms_imagenet = Compose(
             [
                 Resize((image_size[0] * 2, image_size[1] * 2)),
@@ -196,10 +196,26 @@ class EfficientAd(AnomalibModule):
             ],
         )
 
-        if not self.imagenet_dir.is_dir():
-            download_and_extract(self.imagenet_dir, IMAGENETTE_DOWNLOAD_INFO)
-        imagenet_dataset = ImageFolder(self.imagenet_dir, transform=self.data_transforms_imagenet)
-        self.imagenet_loader = DataLoader(imagenet_dataset, batch_size=self.batch_size, shuffle=True, pin_memory=True)
+        resolved_dir = self.imagenet_dir
+        if resolved_dir is None or not resolved_dir.is_dir() or not any(resolved_dir.iterdir()):
+            if self.imagenette_archive_path is None or not self.imagenette_archive_path.is_file():
+                raise ValueError(
+                    "启用 EfficientAd penalty 数据集时，必须提供已解压的 imagenet_dir 或本地 imagenette_archive_path"
+                )
+            extract_target = resolved_dir or (self.imagenette_archive_path.parent / "_extracted_imagenette2")
+            _extract_tar_safely(self.imagenette_archive_path, extract_target)
+            resolved_dir = extract_target
+
+        # 兼容 imagenette2.tgz 解压后存在顶层 imagenette2/train 目录的情况。
+        if (resolved_dir / "imagenette2" / "train").is_dir():
+            image_folder_root = resolved_dir / "imagenette2" / "train"
+        elif (resolved_dir / "train").is_dir():
+            image_folder_root = resolved_dir / "train"
+        else:
+            image_folder_root = resolved_dir
+
+        imagenet_dataset = ImageFolder(image_folder_root, transform=self.data_transforms_imagenet)
+        self.imagenet_loader = DataLoader(imagenet_dataset, batch_size=self.batch_size, shuffle=True, pin_memory=False)
         self.imagenet_iterator = iter(self.imagenet_loader)
 
     @torch.no_grad()
@@ -251,31 +267,32 @@ class EfficientAd(AnomalibModule):
         return {"mean": channel_mean, "std": channel_std}
 
     @torch.no_grad()
-    def map_norm_quantiles(self, dataloader: DataLoader) -> dict[str, torch.Tensor]:
-        """Calculate quantiles of student and autoencoder feature maps.
+    def map_norm_quantiles(
+        self,
+        dataloader: DataLoader,
+        *,
+        fallback_dataloader: DataLoader | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """计算正常样本上的特征图分位数；若验证集不含正常样本则自动回退到训练集正常样本。"""
 
-        Computes the 90% and 99.5% quantiles of the feature maps from both the
-        student network and autoencoder on normal (good) validation samples.
+        maps_st: list[torch.Tensor] = []
+        maps_ae: list[torch.Tensor] = []
 
-        Args:
-            dataloader (DataLoader): Validation dataloader.
+        def _collect(loader: DataLoader) -> None:
+            for batch in loader:
+                labels = batch.gt_label if batch.gt_label is not None else torch.zeros(len(batch.image), dtype=torch.int64)
+                for img, label in zip(batch.image, labels, strict=True):
+                    if int(label) == 0:
+                        map_st, map_ae = self.model.get_maps(img.unsqueeze(0).to(self.device), normalize=False)
+                        maps_st.append(map_st)
+                        maps_ae.append(map_ae)
 
-        Returns:
-            dict[str, torch.Tensor]: Dictionary containing:
-                - ``qa_st``: 90% quantile of student maps
-                - ``qa_ae``: 90% quantile of autoencoder maps
-                - ``qb_st``: 99.5% quantile of student maps
-                - ``qb_ae``: 99.5% quantile of autoencoder maps
-        """
-        maps_st = []
-        maps_ae = []
-        logger.info("Calculate Validation Dataset Quantiles")
-        for batch in tqdm.tqdm(dataloader, desc="Calculate Validation Dataset Quantiles", position=0, leave=True):
-            for img, label in zip(batch.image, batch.gt_label, strict=True):
-                if label == 0:  # only use good images of validation set!
-                    map_st, map_ae = self.model.get_maps(img.to(self.device), normalize=False)
-                    maps_st.append(map_st)
-                    maps_ae.append(map_ae)
+        _collect(dataloader)
+        if not maps_st and fallback_dataloader is not None:
+            logger.warning("验证集缺少正常样本，EfficientAd 分位数统计回退至训练集正常样本")
+            _collect(fallback_dataloader)
+        if not maps_st:
+            raise ValueError("无法计算 EfficientAd 归一化分位数：验证集与回退数据集中均无正常样本")
 
         qa_st, qb_st = self._get_quantiles_of_maps(maps_st)
         qa_ae, qb_ae = self._get_quantiles_of_maps(maps_ae)
@@ -381,6 +398,8 @@ class EfficientAd(AnomalibModule):
 
         sample = next(iter(self.trainer.train_dataloader))
         image_size = sample.image.shape[-2:]
+        if min(int(image_size[0]), int(image_size[1])) < 256:
+            raise ValueError(f"EfficientAd 编码器要求输入最小边不能小于 256，当前为 {tuple(image_size)}")
         self.prepare_pretrained_model()
         self.prepare_imagenette_data(image_size)
         if not self.model.is_set(self.model.mean_std):
@@ -413,12 +432,14 @@ class EfficientAd(AnomalibModule):
         """
         del args, kwargs  # These variables are not used.
 
-        try:
-            # infinite dataloader; [0] getting the image not the label
-            batch_imagenet = next(self.imagenet_iterator)[0].to(self.device)
-        except StopIteration:
-            self.imagenet_iterator = iter(self.imagenet_loader)
-            batch_imagenet = next(self.imagenet_iterator)[0].to(self.device)
+        batch_imagenet: torch.Tensor | None = None
+        if self.imagenet_loader is not None:
+            try:
+                # infinite dataloader; [0] getting the image not the label
+                batch_imagenet = next(self.imagenet_iterator)[0].to(self.device)
+            except StopIteration:
+                self.imagenet_iterator = iter(self.imagenet_loader)
+                batch_imagenet = next(self.imagenet_iterator)[0].to(self.device)
 
         loss_st, loss_ae, loss_stae = self.model(batch=batch.image, batch_imagenet=batch_imagenet)
 
@@ -434,7 +455,10 @@ class EfficientAd(AnomalibModule):
 
         Computes quantiles of feature maps on validation set and updates model.
         """
-        map_norm_quantiles = self.map_norm_quantiles(self.trainer.datamodule.val_dataloader())
+        map_norm_quantiles = self.map_norm_quantiles(
+            self.trainer.datamodule.val_dataloader(),
+            fallback_dataloader=self.trainer.datamodule.train_dataloader(),
+        )
         self.model.quantiles.update(map_norm_quantiles)
 
     def validation_step(self, batch: Batch, *args, **kwargs) -> STEP_OUTPUT:

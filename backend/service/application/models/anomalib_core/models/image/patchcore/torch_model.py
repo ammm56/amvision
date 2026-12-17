@@ -34,20 +34,21 @@ See Also:
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
 from torch import nn
 from torch.nn import functional as F  # noqa: N812
 
-from anomalib.data import InferenceBatch
-from anomalib.models.components import DynamicBufferMixin, KCenterGreedy, TimmFeatureExtractor
-from anomalib.utils import deprecate
+from backend.service.application.models.anomalib_core.data import InferenceBatch
+from backend.service.application.models.anomalib_core.models.components import DynamicBufferMixin, KCenterGreedy, TimmFeatureExtractor
+from backend.service.application.models.anomalib_core.utils import deprecate
 
 from .anomaly_map import AnomalyMapGenerator
 
 if TYPE_CHECKING:
-    from anomalib.data.utils.tiler import Tiler
+    from backend.service.application.models.anomalib_core.data.utils.tiler import Tiler
 
 DEFAULT_CHUNK_SIZE = 1024
 
@@ -111,6 +112,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         backbone: str = "wide_resnet50_2",
         pre_trained: bool = True,
         num_neighbors: int = 9,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__()
         self.tiler: Tiler | None = None
@@ -123,6 +125,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             backbone=self.backbone,
             pre_trained=pre_trained,
             layers=self.layers,
+            pretrained_weights_path=pretrained_weights_path,
         ).eval()
         self.feature_pooler = torch.nn.AvgPool2d(3, 1, 1)
         self.anomaly_map_generator = AnomalyMapGenerator()
@@ -423,13 +426,14 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         if self.num_neighbors == 1:
             return patch_scores.amax(1)
         batch_size, num_patches = patch_scores.shape
+        batch_indices = torch.arange(batch_size, device=patch_scores.device)
         # 1. Find the patch with the largest distance to it's nearest neighbor in each image
         max_patches = torch.argmax(patch_scores, dim=1)  # indices of m^test,* in the paper
         # m^test,* in the paper
-        max_patches_features = embedding.reshape(batch_size, num_patches, -1)[torch.arange(batch_size), max_patches]
+        max_patches_features = embedding.reshape(batch_size, num_patches, -1)[batch_indices, max_patches]
         # 2. Find the distance of the patch to it's nearest neighbor, and the location of the nn in the membank
-        score = patch_scores[torch.arange(batch_size), max_patches]  # s^* in the paper
-        nn_index = locations[torch.arange(batch_size), max_patches]  # indices of m^* in the paper
+        score = patch_scores[batch_indices, max_patches]  # s^* in the paper
+        nn_index = locations[batch_indices, max_patches]  # indices of m^* in the paper
         # 3. Find the support samples of the nearest neighbor in the membank
         nn_sample = self.memory_bank[nn_index, :]  # m^* in the paper
         # indices of N_b(m^*) in the paper

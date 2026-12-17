@@ -34,7 +34,7 @@ from torchmetrics import Metric
 from torchmetrics.functional import recall
 from torchmetrics.utilities.data import dim_zero_cat
 
-from anomalib.utils.cv import connected_components_cpu, connected_components_gpu
+from backend.service.application.models.anomalib_core.utils.cv import connected_components_cpu, connected_components_gpu
 
 from .base import AnomalibMetric
 

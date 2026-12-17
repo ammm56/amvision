@@ -37,9 +37,12 @@ Note:
     information scores the fraction of anomalous samples.
 """
 
+from typing import Any
+
 import torch
-from matplotlib.figure import Figure
 from torchmetrics.classification import BinaryPrecisionRecallCurve
+
+Figure = Any
 from torchmetrics.utilities.data import dim_zero_cat
 
 from .base import AnomalibMetric

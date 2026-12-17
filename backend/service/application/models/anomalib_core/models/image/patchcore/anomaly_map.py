@@ -31,7 +31,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F  # noqa: N812
 
-from anomalib.models.components import GaussianBlur2d
+from backend.service.application.models.anomalib_core.models.components import GaussianBlur2d
 
 
 class AnomalyMapGenerator(nn.Module):

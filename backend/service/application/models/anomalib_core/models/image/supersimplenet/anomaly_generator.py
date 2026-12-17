@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
-from anomalib.data.utils.generators import generate_perlin_noise
+from backend.service.application.models.anomalib_core.data.utils.generators import generate_perlin_noise
 
 
 class AnomalyGenerator(nn.Module):

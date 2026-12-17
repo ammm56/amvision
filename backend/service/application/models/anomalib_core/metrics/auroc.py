@@ -40,12 +40,15 @@ Note:
     anomalies above normal samples.
 """
 
+from typing import Any
+
 import torch
-from matplotlib.figure import Figure
 from torchmetrics.classification.roc import BinaryROC
+
+Figure = Any
 from torchmetrics.utilities.compute import auc
 
-from anomalib.metrics.base import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics.base import AnomalibMetric
 
 from .utils import plot_metric_curve
 

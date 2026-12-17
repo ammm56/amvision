@@ -37,10 +37,10 @@ from enum import Enum
 
 import torch
 from torch import nn
-from torch.nn import functional as F  # noqa: N812
+from torch.nn import functional as F
 from torchvision import transforms
 
-from anomalib.data import InferenceBatch
+from backend.service.application.models.anomalib_core.data import InferenceBatch
 
 logger = logging.getLogger(__name__)
 
@@ -525,11 +525,15 @@ class EfficientAdModel(nn.Module):
 
     @staticmethod
     def _is_set_tensor(p_dic: nn.ParameterDict) -> torch.Tensor:
-        """Tensor version of :meth:`is_set` that dynamo can export without a data-dependent branch."""
-        return torch.stack([value.sum() != 0 for value in p_dic.values()]).any()
+        """Tensor version of :meth:`is_set` that dynamo and TensorRT ONNX can export cleanly."""
+        return torch.stack([value.reshape(-1).sum() != 0 for value in p_dic.values()]).any()
 
     def _normalize_teacher(self, teacher_output: torch.Tensor) -> torch.Tensor:
         """Standardize teacher features once ``mean_std`` has been computed; otherwise return them unchanged."""
+        if torch.onnx.is_in_onnx_export():
+            if self.is_set(self.mean_std):
+                return (teacher_output - self.mean_std["mean"]) / self.mean_std["std"]
+            return teacher_output
         is_set = self._is_set_tensor(self.mean_std)
         std = torch.where(is_set, self.mean_std["std"], torch.ones_like(self.mean_std["std"]))
         return torch.where(is_set, (teacher_output - self.mean_std["mean"]) / std, teacher_output)
@@ -611,33 +615,25 @@ class EfficientAdModel(nn.Module):
     def compute_losses(
         self,
         batch: torch.Tensor,
-        batch_imagenet: torch.Tensor,
+        batch_imagenet: torch.Tensor | None,
         distance_st: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compute training losses.
 
         Computes three loss components:
-        - Student-teacher loss (hard examples + ImageNet penalty)
+        - Student-teacher loss (hard examples + optional ImageNet penalty)
         - Autoencoder reconstruction loss
         - Student-autoencoder consistency loss
-
-        Args:
-            batch (torch.Tensor): Input batch of images.
-            batch_imagenet (torch.Tensor): Batch of ImageNet images.
-            distance_st (torch.Tensor): Student-teacher distances.
-
-        Returns:
-            tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-                - Student-teacher loss
-                - Autoencoder loss
-                - Student-autoencoder loss
         """
         # Student loss
         distance_st = reduce_tensor_elems(distance_st)
         d_hard = torch.quantile(distance_st, 0.999)
         loss_hard = torch.mean(distance_st[distance_st >= d_hard])
-        student_output_penalty = self.student(batch_imagenet)[:, : self.teacher_out_channels, :, :]
-        loss_penalty = torch.mean(student_output_penalty**2)
+        if batch_imagenet is not None:
+            student_output_penalty = self.student(batch_imagenet)[:, : self.teacher_out_channels, :, :]
+            loss_penalty = torch.mean(student_output_penalty**2)
+        else:
+            loss_penalty = distance_st.new_tensor(0.0)
         loss_st = loss_hard + loss_penalty
 
         # Autoencoder and Student AE Loss
@@ -698,11 +694,18 @@ class EfficientAdModel(nn.Module):
         map_stae = F.interpolate(map_stae, size=image_size, mode="bilinear")
 
         if normalize:
-            # Select with a tensor mask instead of branching on parameter values, so dynamo can export it.
-            is_set = self._is_set_tensor(self.quantiles)
             q = self.quantiles
-            range_st = torch.where(is_set, q["qb_st"] - q["qa_st"], torch.ones_like(q["qa_st"]))
-            range_ae = torch.where(is_set, q["qb_ae"] - q["qa_ae"], torch.ones_like(q["qa_ae"]))
+            if torch.onnx.is_in_onnx_export():
+                if self.is_set(q):
+                    range_st = (q["qb_st"] - q["qa_st"]).clamp_min(1e-12)
+                    range_ae = (q["qb_ae"] - q["qa_ae"]).clamp_min(1e-12)
+                    map_st = 0.1 * (map_st - q["qa_st"]) / range_st
+                    map_stae = 0.1 * (map_stae - q["qa_ae"]) / range_ae
+                return map_st, map_stae
+            # Select with a tensor mask instead of branching on parameter values, so dynamo can export it.
+            is_set = self._is_set_tensor(q)
+            range_st = torch.where(is_set, (q["qb_st"] - q["qa_st"]).clamp_min(1e-12), torch.ones_like(q["qa_st"]))
+            range_ae = torch.where(is_set, (q["qb_ae"] - q["qa_ae"]).clamp_min(1e-12), torch.ones_like(q["qa_ae"]))
             map_st = torch.where(is_set, 0.1 * (map_st - q["qa_st"]) / range_st, map_st)
             map_stae = torch.where(is_set, 0.1 * (map_stae - q["qa_ae"]) / range_ae, map_stae)
         return map_st, map_stae

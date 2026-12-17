@@ -59,7 +59,7 @@ import logging
 import torch
 from torchmetrics import Metric
 
-from anomalib.metrics.base import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics.base import AnomalibMetric
 
 from . import _validate, functional
 from .dataclasses import AUPIMOResult, PIMOResult

@@ -46,20 +46,20 @@ See Also:
         PyTorch implementation of the SuperSimpleNet model.
 """
 
+from pathlib import Path
 from typing import Any
 
-from lightning.pytorch.utilities.types import STEP_OUTPUT, OptimizerLRScheduler
+from pytorch_lightning.utilities.types import STEP_OUTPUT, OptimizerLRScheduler
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import MultiStepLR
 from torchvision.transforms.v2 import Compose, Normalize, Resize
 
-from anomalib import LearningType
-from anomalib.data import Batch
-from anomalib.metrics import Evaluator
-from anomalib.models import AnomalibModule
-from anomalib.post_processing import PostProcessor
-from anomalib.pre_processing import PreProcessor
-from anomalib.visualization import Visualizer
+from backend.service.application.models.anomalib_core import LearningType
+from backend.service.application.models.anomalib_core.data import Batch
+from backend.service.application.models.anomalib_core.metrics import Evaluator
+from backend.service.application.models.anomalib_core.models import AnomalibModule
+from backend.service.application.models.anomalib_core.post_processing import PostProcessor
+from backend.service.application.models.anomalib_core.pre_processing import PreProcessor
 
 from .loss import SSNLoss
 from .torch_model import SupersimplenetModel
@@ -94,7 +94,9 @@ class Supersimplenet(AnomalibModule):
         pre_processor: PreProcessor | bool = True,
         post_processor: PostProcessor | bool = True,
         evaluator: Evaluator | bool = True,
-        visualizer: Visualizer | bool = True,
+        visualizer: Any = False,
+        pre_trained: bool = True,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__(
             pre_processor=pre_processor,
@@ -117,6 +119,8 @@ class Supersimplenet(AnomalibModule):
             layers=layers,
             stop_grad=stop_grad,
             adapt_cls_features=adapt_cls_features,
+            pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path,
         )
         self.loss = SSNLoss()
 

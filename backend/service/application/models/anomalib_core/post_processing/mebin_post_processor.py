@@ -26,7 +26,7 @@ Example:
 
 import torch
 
-from anomalib.data import Batch, InferenceBatch
+from backend.service.application.models.anomalib_core.data import Batch, InferenceBatch
 
 from .mebin import mebin_binarize
 from .post_processor import PostProcessor

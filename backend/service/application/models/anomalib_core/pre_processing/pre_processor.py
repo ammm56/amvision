@@ -26,11 +26,11 @@ import logging
 from typing import Any
 
 import torch
-from lightning import Callback, LightningModule, Trainer
+from pytorch_lightning import Callback, LightningModule, Trainer
 from torch import nn
 from torchvision.transforms.v2 import Transform
 
-from anomalib.data import Batch
+from backend.service.application.models.anomalib_core.data import Batch
 
 from .utils.spec import spec_to_transform, transform_to_spec
 from .utils.transform import (

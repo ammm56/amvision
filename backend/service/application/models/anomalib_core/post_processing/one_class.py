@@ -21,10 +21,10 @@ Example:
 """
 
 import torch
-from lightning import LightningModule, Trainer
+from pytorch_lightning import LightningModule, Trainer
 
-from anomalib.data import Batch, InferenceBatch
-from anomalib.metrics import F1AdaptiveThreshold, MinMax
+from backend.service.application.models.anomalib_core.data import Batch, InferenceBatch
+from backend.service.application.models.anomalib_core.metrics import F1AdaptiveThreshold, MinMax
 
 from .post_processor import PostProcessor
 

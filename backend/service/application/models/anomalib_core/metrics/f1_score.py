@@ -39,7 +39,7 @@ import torch
 from torchmetrics import Metric
 from torchmetrics.classification import BinaryF1Score
 
-from anomalib.metrics.base import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics.base import AnomalibMetric
 
 from .precision_recall_curve import BinaryPrecisionRecallCurve
 

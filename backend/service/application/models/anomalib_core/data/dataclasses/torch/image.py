@@ -30,10 +30,10 @@ from typing import ClassVar
 
 from torchvision.tv_tensors import Image
 
-from anomalib.data.dataclasses.generic import BatchIterateMixin, _ImageInputFields
-from anomalib.data.dataclasses.numpy.image import NumpyImageBatch, NumpyImageItem
-from anomalib.data.dataclasses.torch.base import Batch, DatasetItem, ToNumpyMixin
-from anomalib.data.validators.torch.image import ImageBatchValidator, ImageValidator
+from backend.service.application.models.anomalib_core.data.dataclasses.generic import BatchIterateMixin, _ImageInputFields
+from backend.service.application.models.anomalib_core.data.dataclasses.numpy.image import NumpyImageBatch, NumpyImageItem
+from backend.service.application.models.anomalib_core.data.dataclasses.torch.base import Batch, DatasetItem, ToNumpyMixin
+from backend.service.application.models.anomalib_core.data.validators.torch.image import ImageBatchValidator, ImageValidator
 
 
 @dataclass

@@ -10,7 +10,7 @@ from typing import Any, Protocol
 import numpy as np
 import torch
 
-from anomalib import PrecisionType
+from backend.service.application.models.anomalib_core import PrecisionType
 
 
 class _PickleReducible(Protocol):

@@ -53,13 +53,13 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
-from lightning.pytorch import Callback, LightningModule, Trainer
-from lightning.pytorch.utilities.types import STEP_OUTPUT
+from pytorch_lightning import Callback, LightningModule, Trainer
+from pytorch_lightning.utilities.types import STEP_OUTPUT
 from torch import nn
 from torch.nn import ModuleList
 from torchmetrics import Metric
 
-from anomalib.metrics import AnomalibMetric
+from backend.service.application.models.anomalib_core.metrics import AnomalibMetric
 
 logger = logging.getLogger(__name__)
 

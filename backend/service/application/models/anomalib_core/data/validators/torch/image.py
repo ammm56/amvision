@@ -40,7 +40,7 @@ from torchvision.transforms.v2.functional import to_dtype_image
 from torchvision.tv_tensors import Image, Mask
 
 import torch
-from anomalib.data.validators.path import validate_path
+from backend.service.application.models.anomalib_core.data.validators.path import validate_path
 
 
 class ImageValidator:

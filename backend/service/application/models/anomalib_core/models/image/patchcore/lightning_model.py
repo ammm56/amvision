@@ -49,20 +49,20 @@ See Also:
 
 import logging
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import torch
-from lightning.pytorch.utilities.types import STEP_OUTPUT
+from pytorch_lightning.utilities.types import STEP_OUTPUT
 from torch import nn
 from torchvision.transforms.v2 import CenterCrop, Compose, Normalize, Resize
 
-from anomalib import LearningType, PrecisionType
-from anomalib.data import Batch
-from anomalib.metrics import Evaluator
-from anomalib.models.components import AnomalibModule, MemoryBankMixin
-from anomalib.post_processing import PostProcessor
-from anomalib.pre_processing import PreProcessor
-from anomalib.visualization import Visualizer
+from backend.service.application.models.anomalib_core import LearningType, PrecisionType
+from backend.service.application.models.anomalib_core.data import Batch
+from backend.service.application.models.anomalib_core.metrics import Evaluator
+from backend.service.application.models.anomalib_core.models.components import AnomalibModule, MemoryBankMixin
+from backend.service.application.models.anomalib_core.post_processing import PostProcessor
+from backend.service.application.models.anomalib_core.pre_processing import PreProcessor
 
 from .torch_model import PatchcoreModel
 
@@ -149,7 +149,8 @@ class Patchcore(MemoryBankMixin, AnomalibModule):
         pre_processor: nn.Module | bool = True,
         post_processor: nn.Module | bool = True,
         evaluator: Evaluator | bool = True,
-        visualizer: Visualizer | bool = True,
+        visualizer: Any = False,
+        pretrained_weights_path: str | Path | None = None,
     ) -> None:
         super().__init__(
             pre_processor=pre_processor,
@@ -163,6 +164,7 @@ class Patchcore(MemoryBankMixin, AnomalibModule):
             pre_trained=pre_trained,
             layers=layers,
             num_neighbors=num_neighbors,
+            pretrained_weights_path=pretrained_weights_path,
         )
         self.coreset_sampling_ratio = coreset_sampling_ratio
 
