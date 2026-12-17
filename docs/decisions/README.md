@@ -19,6 +19,7 @@ ADR 记录已经接受的关键取舍及未采用方案。ADR 可以处于待实
 
 - [ADR-0013：Workflow 多节点选择与复制](ADR-0013-workflow-multi-node-copy.md)：已实现，验证范围见关联验收文档。
 - [ADR-0015：3D Metrology 节点包与三维测量边界](ADR-0015-3d-metrology.md)：M0 已收口，M1 受控 I/O 已验证、六节点尚未接入；通用三维计量、测量证据与既有 Workflow 的边界。
+- [ADR-0016：工业异常与瑕疵检测架构与算法栈](ADR-0016-anomaly-detection-architecture.md)：已接受，待实现；定义 `anomalib_core` 内嵌隔离、三层算法栈、双格式数据集、纯净前向四后端导出与双层阈值冻结边界，详细步骤见关联实施基线。
 
 ## 设计提案
 

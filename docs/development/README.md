@@ -45,7 +45,7 @@ Set-Location ../..
 | --- | --- |
 | 工作台 | [页面规范](../design/frontend/README.md) · [用户权限](user-access.md) · [权限验收](user-access-acceptance.md) |
 | 标注与数据集 | [标注工作台](../design/frontend/annotation-pages-design.md) · [样本管理](dataset-sample-management.md) · [格式](../reference/datasets/README.md) |
-| 模型 | [支持矩阵](../reference/models/support-matrix.md) · [模型验证](model-validation.md) · [部署迁移](model-deployment-import-export.md) |
+| 模型 | [支持矩阵](../reference/models/support-matrix.md) · [模型验证](model-validation.md) · [部署迁移](model-deployment-import-export.md) · [异常检测实施规划](anomaly-detection-implementation-plan.md) |
 | 工作流 | [编辑器](../architecture/workflows/editor.md) · [应用输入](../architecture/workflows/app-inputs.md) · [运行结果显示](../architecture/workflows/runtime-display.md) |
 | 工业测量 | [二维连接器](connector-inspection-2d.md) · [三维测量当前范围与专题索引](3d-metrology-remaining.md) · [工件主流程](3d-metrology-mainflow.md) |
 | 运行时 | [任务执行](../architecture/platform/task-execution.md) · [结构化消息](local-message-channel-implementation.md) · [共享缓冲区](shared-memory-data-plane-reliability-implementation.md) |
