@@ -42,10 +42,13 @@ from backend.service.application.tasks.task_service import (
 )
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_CATALOG_ROOT,
-    DINOMALY_MODEL_TYPE,
+    ANOMALYVFM_MODEL_TYPE,
     EFFICIENT_AD_MODEL_TYPE,
+    FOUNDAD_MODEL_TYPE,
     SUPERSIMPLENET_MODEL_TYPE,
     resolve_anomaly_pretrained_asset,
+    validate_anomaly_spatial_size,
+    validate_foundad_projector_embed_dim,
 )
 from backend.service.domain.models.model_input_spec import (
     SpatialSize,
@@ -173,20 +176,26 @@ class SqlAlchemyAnomalyTrainingService:
             final_size = SpatialSize(width=crop_w, height=crop_h)
         else:
             final_size = SpatialSize(width=width, height=height)
-        if asset.model_type == EFFICIENT_AD_MODEL_TYPE and min(final_size.width, final_size.height) < 256:
-            raise InvalidRequestError(
-                f"efficient-ad 要求输入最小边不小于 256，当前为 {final_size.width}x{final_size.height}"
+        try:
+            validate_anomaly_spatial_size(
+                model_type=asset.model_type,
+                model_scale=asset.model_scale,
+                spatial_size=final_size,
             )
-        if asset.model_type == DINOMALY_MODEL_TYPE and (
-            final_size.width % 14 != 0 or final_size.height % 14 != 0
-        ):
-            raise InvalidRequestError(
-                f"dinomaly 要求输入宽高均为 14 的倍数，当前为 {final_size.width}x{final_size.height}"
-            )
+            if asset.model_type == FOUNDAD_MODEL_TYPE and options.get("pred_emb_dim") is not None:
+                validate_foundad_projector_embed_dim(
+                    model_scale=asset.model_scale,
+                    pred_emb_dim=int(options["pred_emb_dim"]),
+                )
+        except ValueError as error:
+            raise InvalidRequestError(str(error)) from error
         input_spec = build_anomaly_model_input_spec(
             model_type=asset.model_type,
             spatial_size=final_size,
             center_crop=center_crop is not None,
+        )
+        effective_max_epochs = (
+            1 if asset.model_type == ANOMALYVFM_MODEL_TYPE else max(1, int(request.max_epochs))
         )
         tiling_cfg = self._resolve_tiling_config(
             options=options,
@@ -220,7 +229,7 @@ class SqlAlchemyAnomalyTrainingService:
             "dataset_export_manifest_key": resolved_source["dataset_export_manifest_key"],
             "warm_start_model_version_id": request.warm_start_model_version_id,
             "training_mode": training_mode,
-            "max_epochs": int(request.max_epochs),
+            "max_epochs": effective_max_epochs,
             "batch_mode": effective_batch_mode,
             "batch_size": effective_batch_size,
             "input_size": input_spec.spatial_size.to_payload(),
@@ -394,6 +403,8 @@ class SqlAlchemyAnomalyTrainingService:
                     task_type=ANOMALY_TASK_TYPE,
                     parent_version_id=spec.get("warm_start_model_version_id"),
                     metadata={
+                        "task_type": ANOMALY_TASK_TYPE,
+                        "category_names": ["normal", "anomaly"],
                         "input_size": outcome.metadata.to_model_input_spec().spatial_size.to_payload(),
                         "model_input_spec": outcome.metadata.input_spec,
                         "input_spec": outcome.metadata.input_spec,
@@ -745,5 +756,22 @@ class SqlAlchemyAnomalyTrainingService:
             use_context_recentering=bool(extra_options.get("use_context_recentering", False)),
             bottleneck_dropout=float(extra_options.get("bottleneck_dropout", 0.2)),
             decoder_depth=int(extra_options.get("decoder_depth", 8)),
+            inp_num=int(extra_options.get("inp_num", 6)),
+            remove_class_token=bool(extra_options.get("remove_class_token", True)),
+            pooling_kernel_size=int(extra_options.get("pooling_kernel_size", 2)),
+            latent_dim=int(extra_options.get("latent_dim", 220)),
+            pred_depth=int(extra_options.get("pred_depth", 6)),
+            pred_emb_dim=int(extra_options.get("pred_emb_dim", 384)),
+            n_layer=int(extra_options.get("n_layer", 3)),
+            top_k=int(extra_options.get("top_k", 10)),
+            foundad_dropout=float(extra_options.get("dropout", 0.2)),
+            use_few_shot_augmentation=bool(extra_options.get("use_few_shot_augmentation", True)),
+            calibration_mode=str(extra_options.get("calibration_mode") or "dataset"),  # type: ignore[arg-type]
+            vfm_precision=str(extra_options.get("precision") or "float32"),  # type: ignore[arg-type]
+            use_dtd_dataset=bool(extra_options.get("use_dtd_dataset", True)),
+            glass_step=int(extra_options.get("step", 20)),
+            gaussian_noise_std=float(extra_options.get("gaussian_noise_std", 0.015)),
+            radius_quantile=float(extra_options.get("radius_quantile", 0.75)),
+            focal_loss_quantile_threshold=float(extra_options.get("focal_loss_quantile_threshold", 0.5)),
             tiling=tiling_cfg,
         )

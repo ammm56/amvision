@@ -94,6 +94,7 @@ class PortableInference(PackageObject):
     checkpoint_file: str | None = None
     labels_file: str | None = None
     metadata_file: str | None = None
+    external_weights_file: str | None = None
 
     @field_validator("input_size")
     @classmethod
@@ -132,9 +133,13 @@ class ModelDeploymentPackage(PackageObject):
             self.inference.checkpoint_file,
             self.inference.labels_file,
             self.inference.metadata_file,
+            self.inference.external_weights_file,
         ):
             if key is not None and key not in keys:
                 raise ValueError(f"推理引用了不存在的文件 {key}")
+        if self.inference.external_weights_file is not None:
+            if keys[self.inference.external_weights_file].owner != "version":
+                raise ValueError("外部权重文件 external_weights_file 必须归属于模型版本")
         if self.model.task_type == "anomaly":
             if self.inference.metadata_file is None:
                 raise ValueError("异常检测模型部署包必须包含 metadata_file")

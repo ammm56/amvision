@@ -34,13 +34,34 @@ from backend.service.application.models.export.onnx_export import (
 from backend.service.application.runtime.support.tensorrt_runtime import (
     prepare_tensorrt_python_runtime,
 )
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALYVFM_MODEL_TYPE,
+    get_anomaly_model_spec,
+)
 
 ANOMALY_EXPORT_INPUT_NAME = "input"
 ANOMALY_EXPORT_OUTPUT_NAMES = ("pred_score", "anomaly_map")
 
 
+def _ensure_anomaly_export_supported(model_type: str, target_format: str) -> None:
+    """校验异常模型规格是否允许导出指定静态计算图格式。"""
+
+    spec = get_anomaly_model_spec(model_type)
+    if spec is not None and spec.supports_build_format(target_format):
+        return
+    if model_type.strip().lower() == ANOMALYVFM_MODEL_TYPE:
+        raise InvalidRequestError(
+            "anomalyvfm 为零样本大模型，当前仅支持 PyTorch 直接部署，不支持导出 ONNX / OpenVINO / TensorRT。",
+            details={"model_type": model_type, "target_format": target_format},
+        )
+    raise InvalidRequestError(
+        f"异常检测模型 {model_type} 不支持导出 {target_format} 静态计算图",
+        details={"model_type": model_type, "target_format": target_format},
+    )
+
+
 class AnomalyExportWrapper(nn.Module):
-    """统一包装 5 个异常检测模型，输出严格对齐形状的原始 ``(pred_score, anomaly_map)``。"""
+    """统一包装所有支持导出的异常检测模型，输出严格对齐形状的原始 ``(pred_score, anomaly_map)``。"""
 
     def __init__(self, model: nn.Module) -> None:
         super().__init__()
@@ -74,6 +95,10 @@ def export_anomaly_to_onnx(
     import onnx
 
     metadata = read_anomaly_artifact_metadata(metadata_path)
+    _ensure_anomaly_export_supported(
+        metadata.model_type,
+        "onnx-optimized" if optimize else "onnx",
+    )
     input_spec = metadata.to_model_input_spec()
     height, width = input_spec.spatial_size.hw
 
@@ -176,6 +201,8 @@ def export_anomaly_to_openvino_ir(
             "OpenVINO IR 仅支持 fp32 或 fp16 精度",
             details={"precision": precision},
         )
+    metadata = read_anomaly_artifact_metadata(metadata_path)
+    _ensure_anomaly_export_supported(metadata.model_type, "openvino-ir")
     try:
         import openvino as ov
     except ImportError as error:
@@ -238,6 +265,8 @@ def export_anomaly_to_tensorrt_engine(
             "TensorRT Engine 仅支持 fp32、fp16 或 int8 精度",
             details={"precision": precision},
         )
+    metadata = read_anomaly_artifact_metadata(metadata_path)
+    _ensure_anomaly_export_supported(metadata.model_type, "tensorrt-engine")
     if not torch.cuda.is_available():
         raise ServiceConfigurationError("当前环境未检测到可用 CUDA GPU，无法构建 TensorRT Engine")
 
@@ -247,7 +276,6 @@ def export_anomaly_to_tensorrt_engine(
     except ImportError as error:
         raise ServiceConfigurationError("当前环境未安装 tensorrt Python 包") from error
 
-    metadata = read_anomaly_artifact_metadata(metadata_path)
     input_spec = metadata.to_model_input_spec()
     height, width = input_spec.spatial_size.hw
 

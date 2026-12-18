@@ -366,6 +366,11 @@ def build_platform_model_input_spec(
         "efficient-ad",
         "supersimplenet",
         "dinomaly",
+        "inp-former",
+        "fre",
+        "foundad",
+        "anomalyvfm",
+        "glass",
     }:
         return build_anomaly_model_input_spec(
             model_type=normalized_model_type,
@@ -389,10 +394,17 @@ def build_anomaly_model_input_spec(
         "efficient-ad",
         "supersimplenet",
         "dinomaly",
+        "inp-former",
+        "fre",
+        "foundad",
+        "anomalyvfm",
+        "glass",
     }:
         raise ValueError(f"不支持构造异常检测输入契约的 model_type: {model_type}")
     normalization: InputNormalizationKind = (
-        "zero-to-one" if normalized_model_type == "efficient-ad" else "imagenet"
+        "zero-to-one"
+        if normalized_model_type in {"efficient-ad", "anomalyvfm"}
+        else "imagenet"
     )
     return ModelInputSpec(
         spatial_size=spatial_size,

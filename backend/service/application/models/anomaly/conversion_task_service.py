@@ -35,6 +35,10 @@ from backend.service.application.tasks.task_service import (
 from backend.service.domain.files.anomaly_model_file_types import (
     ANOMALY_MODEL_FILE_TYPES,
 )
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALYVFM_MODEL_TYPE,
+    get_anomaly_model_spec,
+)
 from backend.service.domain.models.model_task_types import ANOMALY_TASK_TYPE
 from backend.service.domain.tasks.task_records import TaskRecord
 from backend.service.infrastructure.db.session import SessionFactory
@@ -84,6 +88,27 @@ class SqlAlchemyAnomalyConversionTaskService:
         self.dataset_storage = dataset_storage
         self.task_service = SqlAlchemyTaskService(session_factory=self.session_factory)
 
+    def _validate_model_supports_target_format(
+        self,
+        *,
+        model_type: str,
+        target_format: str,
+    ) -> None:
+        """校验目标异常模型规格是否支持当前导出格式（例如拦截 AnomalyVFM）。"""
+
+        spec = get_anomaly_model_spec(model_type)
+        if spec is not None and spec.supports_build_format(target_format):
+            return
+        if model_type.strip().lower() == ANOMALYVFM_MODEL_TYPE:
+            raise InvalidRequestError(
+                "anomalyvfm 为零样本大模型，当前仅支持 PyTorch 直接部署，不支持导出 ONNX / OpenVINO / TensorRT。",
+                details={"model_type": model_type, "target_format": target_format},
+            )
+        raise InvalidRequestError(
+            f"异常检测模型 {model_type} 不支持导出目标格式 {target_format}",
+            details={"model_type": model_type, "target_format": target_format},
+        )
+
     def preview_conversion_task(
         self,
         request: AnomalyConversionTaskRequest,
@@ -106,6 +131,10 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
             if model.task_type != ANOMALY_TASK_TYPE:
                 raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
+            self._validate_model_supports_target_format(
+                model_type=model.model_type,
+                target_format=request.target_format,
+            )
 
             files = uow.model_files.list_model_files(model_version_id=version.model_version_id)
             checkpoint_file = next(
@@ -164,6 +193,10 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
             if model.task_type != ANOMALY_TASK_TYPE:
                 raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
+            self._validate_model_supports_target_format(
+                model_type=model.model_type,
+                target_format=request.target_format,
+            )
 
             files = uow.model_files.list_model_files(model_version_id=version.model_version_id)
             checkpoint_file = next(

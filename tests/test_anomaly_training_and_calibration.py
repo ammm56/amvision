@@ -584,3 +584,366 @@ def test_anomaly_pretrained_seeder_and_platform_base_fallback_for_isolated_stora
         )
     finally:
         session_factory.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("model_type", "model_scale", "input_hw", "force_cpu", "extra_cfg"),
+    [
+        (
+            "inp-former",
+            "small",
+            (224, 224),
+            False,
+            {"max_epochs": 1, "batch_size": 2, "inp_num": 4},
+        ),
+        (
+            "fre",
+            "default",
+            (128, 128),
+            True,
+            {"max_epochs": 1, "batch_size": 2, "pooling_kernel_size": 2},
+        ),
+        (
+            "foundad",
+            "dinov2-small",
+            (224, 224),
+            False,
+            {"max_epochs": 1, "batch_size": 2, "pred_emb_dim": 192},
+        ),
+        (
+            "foundad",
+            "dinov3-base",
+            (224, 224),
+            False,
+            {"max_epochs": 1, "batch_size": 2, "pred_emb_dim": 384},
+        ),
+        (
+            "glass",
+            "default",
+            (288, 288),
+            False,
+            {"max_epochs": 1, "batch_size": 2, "use_dtd_dataset": True},
+        ),
+        (
+            "glass",
+            "default",
+            (288, 288),
+            False,
+            {"max_epochs": 1, "batch_size": 2, "use_dtd_dataset": False},
+        ),
+    ],
+)
+def test_batch2_models_offline_training_and_checkpoint_reload_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model_type: str,
+    model_scale: str,
+    input_hw: tuple[int, int],
+    force_cpu: bool,
+    extra_cfg: dict[str, object],
+) -> None:
+    """断网条件下验证第二批可训练模型（INP-Former/FRE/FoundAD/GLASS）训练、标定与重载一致性。"""
+
+    monkeypatch.setattr(
+        socket,
+        "create_connection",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("禁止在离线训练中访问外网")),
+    )
+
+    device = "cpu" if force_cpu else ("cuda:0" if torch.cuda.is_available() else "cpu")
+    tag = f"{model_type}_{model_scale}_{extra_cfg.get('use_dtd_dataset', 'std')}"
+    bundle = _build_synthetic_mvtec_bundle(
+        tmp_path / f"ds_{tag}",
+        train_normal=3,
+        train_anomaly=0,
+        val_normal=2,
+        val_anomaly=2,
+        include_masks=True,
+        width=input_hw[1],
+        height=input_hw[0],
+    )
+    config = AnomalyTrainingConfig(
+        model_type=model_type,  # type: ignore[arg-type]
+        model_scale=model_scale,
+        training_mode="unsupervised",
+        input_width=input_hw[1],
+        input_height=input_hw[0],
+        device=device,
+        **extra_cfg,  # type: ignore[arg-type]
+    )
+    outcome = run_anomaly_training(
+        dataset_bundle=bundle,
+        config=config,
+        output_dir=tmp_path / f"out_{tag}",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+
+    assert outcome.checkpoint_path.is_file()
+    assert outcome.metadata_path.is_file()
+    assert outcome.metrics_path.is_file()
+
+    loaded_meta = read_anomaly_artifact_metadata(outcome.metadata_path)
+    assert loaded_meta.schema_version == "amvar.anomaly-artifact.v1"
+    assert loaded_meta.model_type == model_type
+    assert loaded_meta.model_scale == model_scale
+    assert loaded_meta.raw_calibration.threshold_source == "f1_adaptive"
+    assert loaded_meta.active_thresholds.image_threshold == pytest.approx(0.5)
+
+    reloaded_a, _ = load_anomaly_torch_checkpoint(outcome.checkpoint_path, device=device)
+    reloaded_b, _ = load_anomaly_torch_checkpoint(outcome.checkpoint_path, device=device)
+    sample_rgb = np.asarray(Image.open(bundle.val[0].image_path).convert("RGB"), dtype=np.uint8)
+    tensor = preprocess_image_rgb(sample_rgb, loaded_meta.to_model_input_spec(), loaded_meta.center_crop)
+    batch = torch.from_numpy(tensor).unsqueeze(0).to(device=device, dtype=torch.float32)
+
+    with torch.no_grad():
+        out_a = reloaded_a(batch)
+        out_b = reloaded_b(batch)
+
+    score_a = float(out_a.pred_score.detach().float().cpu().reshape(-1)[0].item())
+    score_b = float(out_b.pred_score.detach().float().cpu().reshape(-1)[0].item())
+    map_a = out_a.anomaly_map.detach().float().cpu().numpy()
+    map_b = out_b.anomaly_map.detach().float().cpu().numpy()
+    assert np.isfinite(score_a)
+    assert np.all(np.isfinite(map_a))
+    assert abs(score_a - score_b) <= 1e-5
+    assert float(np.max(np.abs(map_a - map_b))) <= 1e-5
+
+
+def test_foundad_few_shot_train_self_protection_and_param_validations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 FoundAD 2-shot 无 val/test 时触发 train_self 保护以及尺寸/投影维度强校验。"""
+
+    from backend.service.domain.models.anomaly_model_spec import (
+        validate_anomaly_spatial_size,
+        validate_foundad_projector_embed_dim,
+    )
+
+    monkeypatch.setattr(
+        socket,
+        "create_connection",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("offline")),
+    )
+
+    # 1. 仅 2 张正常样本且无 val/test 时，不应抽干训练集，而是复用 train_self 标定
+    few_shot_bundle = _build_synthetic_mvtec_bundle(
+        tmp_path / "foundad_2shot",
+        train_normal=2,
+        train_anomaly=0,
+        val_normal=0,
+        val_anomaly=0,
+        include_masks=False,
+        width=224,
+        height=224,
+    )
+    preflight = inspect_anomaly_training_dataset(
+        few_shot_bundle,
+        model_type="foundad",
+        training_mode="unsupervised",
+    )
+    assert preflight.validation_split_used == "train_self"
+    assert len(preflight.train_samples) == 2
+    assert len(preflight.val_samples) == 2
+
+    outcome = run_anomaly_training(
+        dataset_bundle=few_shot_bundle,
+        config=AnomalyTrainingConfig(
+            model_type="foundad",
+            model_scale="dinov2-small",
+            input_width=224,
+            input_height=224,
+            max_epochs=1,
+            batch_size=2,
+            pred_emb_dim=192,
+            device="cuda:0" if torch.cuda.is_available() else "cpu",
+        ),
+        output_dir=tmp_path / "out_foundad_2shot",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    assert outcome.metadata.raw_calibration.validation_split_used == "train_self"
+    assert outcome.metadata.raw_calibration.threshold_source == "normal_quantile_fallback"
+
+    # 2. 第二批尺寸整除/最小边约束校验
+    with pytest.raises(ValueError, match="14"):
+        validate_anomaly_spatial_size(
+            model_type="inp-former",
+            model_scale="small",
+            spatial_size=SpatialSize(width=256, height=256),
+        )
+    with pytest.raises(ValueError, match="16"):
+        validate_anomaly_spatial_size(
+            model_type="foundad",
+            model_scale="dinov3-base",
+            spatial_size=SpatialSize(width=222, height=222),
+        )
+    with pytest.raises(ValueError, match="16"):
+        validate_anomaly_spatial_size(
+            model_type="glass",
+            model_scale="default",
+            spatial_size=SpatialSize(width=250, height=250),
+        )
+    with pytest.raises(ValueError, match="16"):
+        validate_anomaly_spatial_size(
+            model_type="anomalyvfm",
+            model_scale="default",
+            spatial_size=SpatialSize(width=250, height=250),
+        )
+    with pytest.raises(ValueError, match="64"):
+        validate_anomaly_spatial_size(
+            model_type="fre",
+            model_scale="default",
+            spatial_size=SpatialSize(width=32, height=32),
+        )
+    with pytest.raises(ValueError, match="16"):
+        validate_foundad_projector_embed_dim(
+            model_scale="dinov2-large",
+            pred_emb_dim=380,
+        )
+
+
+def test_anomalyvfm_zero_shot_dataset_and_sigmoid_default_calibration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """验证 AnomalyVFM 零样本双标定模式、轻量引用 checkpoint (<64KB) 与 CPU 加载告警。"""
+
+    monkeypatch.setattr(
+        socket,
+        "create_connection",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("offline")),
+    )
+
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    bundle = _build_synthetic_mvtec_bundle(
+        tmp_path / "vfm_ds",
+        train_normal=1,
+        train_anomaly=0,
+        val_normal=2,
+        val_anomaly=2,
+        include_masks=True,
+        width=128,
+        height=128,
+    )
+
+    # 1. dataset 标定模式（val 含正常+异常 → f1_adaptive）
+    ds_outcome = run_anomaly_training(
+        dataset_bundle=bundle,
+        config=AnomalyTrainingConfig(
+            model_type="anomalyvfm",
+            model_scale="default",
+            input_width=128,
+            input_height=128,
+            max_epochs=1,
+            batch_size=2,
+            calibration_mode="dataset",
+            device=device,
+        ),
+        output_dir=tmp_path / "out_vfm_dataset",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    assert ds_outcome.checkpoint_path.stat().st_size < 64 * 1024
+    assert ds_outcome.metadata.raw_calibration.threshold_source == "f1_adaptive"
+    assert ds_outcome.metadata.input_spec["normalization"] == "zero-to-one"
+
+    # 2. sigmoid_default 零样本默认标定（无需验证前向即可直接落盘）
+    sig_outcome = run_anomaly_training(
+        dataset_bundle=AnomalyDatasetBundle(train=bundle.train, val=(), test=()),
+        config=AnomalyTrainingConfig(
+            model_type="anomalyvfm",
+            model_scale="default",
+            input_width=128,
+            input_height=128,
+            max_epochs=1,
+            batch_size=1,
+            calibration_mode="sigmoid_default",
+            device=device,
+        ),
+        output_dir=tmp_path / "out_vfm_sigmoid",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    assert sig_outcome.checkpoint_path.stat().st_size < 64 * 1024
+    assert sig_outcome.metadata.raw_calibration.threshold_source == "zero_shot_sigmoid_default"
+    assert sig_outcome.metadata.raw_calibration.validation_split_used == "zero_shot_default"
+
+    # 3. 重载轻量引用 checkpoint（CPU 触发慢速告警，前向输出有限）
+    with caplog.at_level("WARNING"):
+        reloaded, payload = load_anomaly_torch_checkpoint(
+            sig_outcome.checkpoint_path,
+            device="cpu",
+            storage_root=PRETRAINED_ROOT.parents[2],
+        )
+    assert payload.get("zero_shot_reference") is True
+    assert payload.get("state_dict") == {}
+    assert any("AnomalyVFM" in rec.message and "CPU" in rec.message for rec in caplog.records)
+
+    sample_rgb = np.asarray(Image.open(bundle.val[0].image_path).convert("RGB"), dtype=np.uint8)
+    tensor = preprocess_image_rgb(sample_rgb, sig_outcome.metadata.to_model_input_spec(), None)
+    with torch.no_grad():
+        out = reloaded(torch.from_numpy(tensor).unsqueeze(0))
+    assert np.isfinite(float(out.pred_score.reshape(-1)[0].item()))
+    assert out.anomaly_map.shape == (1, 1, 128, 128)
+
+
+def test_batch2_auto_batch_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    """验证第二批 5 个模型均已接入显存占比 AutoBatch 探测与 CPU 回退。"""
+
+    from backend.service.application.models.anomaly.batch_probe import (
+        resolve_anomaly_training_batch_size,
+    )
+    from backend.service.application.models.anomaly.trainer import (
+        build_anomaly_torch_model,
+    )
+    from backend.service.domain.models.anomaly_model_spec import (
+        resolve_anomaly_pretrained_asset,
+    )
+
+    monkeypatch.setattr(
+        socket,
+        "create_connection",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("offline")),
+    )
+
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    specs: list[tuple[str, str, int, dict[str, object]]] = [
+        ("inp-former", "small", 224, {"inp_num": 4}),
+        ("fre", "default", 128, {"pooling_kernel_size": 2}),
+        ("foundad", "dinov2-small", 224, {"pred_emb_dim": 192}),
+        ("anomalyvfm", "default", 128, {}),
+        ("glass", "default", 288, {}),
+    ]
+    for model_type, model_scale, side, extra in specs:
+        asset = resolve_anomaly_pretrained_asset(
+            model_type=model_type,
+            model_scale=model_scale,
+        )
+        asset_path = PRETRAINED_ROOT / asset.weight_relative_path
+        model_kwargs: dict[str, object] = {"input_size": (side, side), **extra}
+        model, _ = build_anomaly_torch_model(
+            model_type=model_type,
+            model_scale=model_scale,
+            pretrained_weights_path=asset_path,
+            pre_trained=True,
+            model_kwargs=model_kwargs,
+        )
+        model = model.to(device)
+        res = resolve_anomaly_training_batch_size(
+            model_type=model_type,
+            training_mode="unsupervised",
+            model=model,
+            device=device,
+            input_size_hw=(side, side),
+            dataset_size=6,
+            batch_mode="auto",
+            requested_batch_size=None,
+            target_memory_fraction=0.35,
+        )
+        assert 1 <= res.batch_size <= 6
+        if device.type == "cuda":
+            assert res.mode in {"auto-cuda-profile", "auto-memory-fallback"}
+        else:
+            assert res.mode == "auto-cpu-fallback"
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()

@@ -25,10 +25,25 @@ AnomalyModelTypeLiteral = Literal[
     "efficient-ad",
     "supersimplenet",
     "dinomaly",
+    "inp-former",
+    "fre",
+    "foundad",
+    "anomalyvfm",
+    "glass",
 ]
 AnomalyTrainingModeLiteral = Literal["unsupervised", "supervised"]
-AnomalyThresholdSourceLiteral = Literal["f1_adaptive", "normal_quantile_fallback"]
-AnomalyValidationSplitLiteral = Literal["val", "test", "train_split"]
+AnomalyThresholdSourceLiteral = Literal[
+    "f1_adaptive",
+    "normal_quantile_fallback",
+    "zero_shot_sigmoid_default",
+]
+AnomalyValidationSplitLiteral = Literal[
+    "val",
+    "test",
+    "train_split",
+    "train_self",
+    "zero_shot_default",
+]
 
 
 def utc_now_iso() -> str:

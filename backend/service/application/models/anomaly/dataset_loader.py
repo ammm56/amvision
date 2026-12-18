@@ -36,6 +36,7 @@ from backend.service.application.models.anomaly.postprocessor import (
 from backend.service.application.ports.object_store import ObjectStore
 from backend.service.domain.datasets.dataset_version import DatasetVersion
 from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALYVFM_MODEL_TYPE,
     SUPERSIMPLENET_MODEL_TYPE,
 )
 from backend.service.domain.models.model_input_spec import ModelInputSpec
@@ -320,16 +321,18 @@ def inspect_anomaly_training_dataset(
     val_fallback_strategy: ValFallbackStrategy = "auto",
     val_split_ratio: float = 0.15,
     seed: int = 42,
+    calibration_mode: Literal["dataset", "sigmoid_default"] = "dataset",
 ) -> AnomalyPreflightResult:
     """执行异常训练前 ``train`` / ``val`` 划分智能预检与适配。
 
     规则：
     1. 无监督单类训练：若 ``train`` 中混入异常样本，自动过滤仅保留正常样本并记录明确告警；
-       若过滤后正常样本数为 0 则直接拒绝启动。
+       若过滤后正常样本数为 0 则直接拒绝启动（``anomalyvfm`` 零样本标定允许仅凭 ``val``/``test`` 或 ``sigmoid_default`` 运行）。
     2. ``supersimplenet`` 监督训练：强校验 ``train`` 同时含正常与异常样本，且全部训练异常图均
        具备有效非空像素掩膜，否则拒绝启动并返回可操作提示。
-    3. ``val`` 缺失处理：当 ``bundle.val`` 为空时，按 ``val_fallback_strategy`` 回退使用 ``test``
-       或按固定种子从 ``train`` 正常样本切分纯正常验证集。
+    3. ``val`` 缺失处理：当 ``bundle.val`` 为空时，按 ``val_fallback_strategy`` 回退使用 ``test``；
+       若仍无 ``test`` 且正常样本数 ``<= 2``，启用 ``train_self`` 保护不切空训练集；
+       正常样本数 ``>= 3`` 时按固定种子切分纯正常验证集。
     """
 
     normalized_model = model_type.strip().lower()
@@ -352,11 +355,17 @@ def inspect_anomaly_training_dataset(
                 "仅保留正常样本参与拟合。"
             )
         if not train_normals:
-            raise InvalidRequestError(
-                "训练集缺少正常样本（label=normal），无法启动无监督异常检测训练",
-                details={"filtered_train_anomaly_count": filtered_train_anomaly_count},
-            )
-        effective_train = list(train_normals)
+            if normalized_model == ANOMALYVFM_MODEL_TYPE and (
+                bundle.val or bundle.test or calibration_mode == "sigmoid_default"
+            ):
+                effective_train = []
+            else:
+                raise InvalidRequestError(
+                    "训练集缺少正常样本（label=normal），无法启动无监督异常检测训练",
+                    details={"filtered_train_anomaly_count": filtered_train_anomaly_count},
+                )
+        else:
+            effective_train = list(train_normals)
     else:
         if not train_normals or not train_anomalies:
             raise InvalidRequestError(
@@ -389,7 +398,10 @@ def inspect_anomaly_training_dataset(
     # 解析验证集来源
     val_samples: list[AnomalySampleItem]
     validation_split_used: AnomalyValidationSplitLiteral
-    if bundle.val:
+    if normalized_model == ANOMALYVFM_MODEL_TYPE and calibration_mode == "sigmoid_default":
+        val_samples = list(bundle.val or bundle.test or effective_train)
+        validation_split_used = "zero_shot_default"
+    elif bundle.val:
         val_samples = list(bundle.val)
         validation_split_used = "val"
     elif val_fallback_strategy in ("auto", "test") and bundle.test:
@@ -397,10 +409,10 @@ def inspect_anomaly_training_dataset(
         validation_split_used = "test"
         warnings.append("数据集未提供 val 划分，已按配置回退使用 test 划分执行验证与标定。")
     else:
-        validation_split_used = "train_split"
         ratio = float(np.clip(val_split_ratio, 0.05, 0.5))
         normal_pool = [item for item in effective_train if item.label == "normal"]
-        if len(normal_pool) >= 2:
+        if len(normal_pool) >= 3:
+            validation_split_used = "train_split"
             rng = random.Random(int(seed))
             shuffled_normals = list(normal_pool)
             rng.shuffle(shuffled_normals)
@@ -412,12 +424,16 @@ def inspect_anomaly_training_dataset(
                 f"数据集缺少 val/test 划分，已按固定种子从 train 正常样本切分 {len(val_samples)} 张作为纯正常验证集。"
             )
         else:
+            validation_split_used = "train_self"
             val_samples = list(normal_pool)
-            warnings.append("数据集仅含 1 张正常样本，已复用该样本完成标定回退。")
+            warnings.append(
+                "数据集缺少 val/test 划分且 train 正常样本数 <= 2，已保留全部正常样本用于训练并在训练集自身执行纯正常标定（train_self）；"
+                "建议后续补充异常验证样本复核阈值。"
+            )
 
     val_normal_count = sum(1 for item in val_samples if item.label == "normal")
     val_anomaly_count = sum(1 for item in val_samples if item.label == "anomaly")
-    if val_anomaly_count == 0:
+    if validation_split_used != "zero_shot_default" and val_anomaly_count == 0:
         warnings.append("当前验证集不含异常样本，训练标定将启用纯正常分位数回退（q=0.99）。")
 
     summary: dict[str, Any] = {

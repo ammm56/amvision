@@ -19,6 +19,7 @@ from backend.service.application.models.registry.model_service import (
     SqlAlchemyModelService,
 )
 from backend.service.domain.files.model_file import ModelFile
+from backend.service.domain.models.anomaly_model_spec import ANOMALY_MODEL_TYPES
 from backend.service.domain.models.model_input_spec import ModelInputSpec, SpatialSize
 from backend.service.domain.datasets.category_names import parse_category_names
 from backend.service.domain.models.model_task_types import DETECTION_TASK_TYPE
@@ -57,11 +58,7 @@ _MODEL_INPUT_CONTRACT_TYPES = frozenset(
         "yolo26",
         "yolox",
         "rfdetr",
-        "patchcore",
-        "mh-patchcore",
-        "efficient-ad",
-        "supersimplenet",
-        "dinomaly",
+        *ANOMALY_MODEL_TYPES,
     }
 )
 

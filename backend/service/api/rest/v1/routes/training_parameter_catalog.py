@@ -154,6 +154,33 @@ _ANOMALY_MODEL_NUMERIC_PATHS: dict[str, dict[str, str]] = {
         "learning_rate": "model.learning_rate",
         "weight_decay": "model.weight_decay",
     },
+    "inp-former": {
+        "inp_num": "model.inp_num",
+        "learning_rate": "model.learning_rate",
+        "weight_decay": "model.weight_decay",
+    },
+    "fre": {
+        "pooling_kernel_size": "model.pooling_kernel_size",
+        "latent_dim": "model.latent_dim",
+        "learning_rate": "model.learning_rate",
+    },
+    "foundad": {
+        "pred_depth": "model.pred_depth",
+        "pred_emb_dim": "model.pred_emb_dim",
+        "n_layer": "model.n_layer",
+        "top_k": "model.top_k",
+        "dropout": "model.dropout",
+        "learning_rate": "model.learning_rate",
+        "weight_decay": "model.weight_decay",
+    },
+    "anomalyvfm": {},
+    "glass": {
+        "step": "model.step",
+        "gaussian_noise_std": "model.gaussian_noise_std",
+        "radius_quantile": "model.radius_quantile",
+        "focal_loss_quantile_threshold": "model.focal_loss_quantile_threshold",
+        "learning_rate": "model.learning_rate",
+    },
 }
 
 

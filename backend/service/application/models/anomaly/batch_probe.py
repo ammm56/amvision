@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 from backend.service.application.errors import InvalidRequestError
@@ -22,8 +23,13 @@ from backend.service.application.models.training.batch_policy import (
     select_largest_safe_batch_size,
 )
 from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALYVFM_MODEL_TYPE,
     DINOMALY_MODEL_TYPE,
     EFFICIENT_AD_MODEL_TYPE,
+    FOUNDAD_MODEL_TYPE,
+    FRE_MODEL_TYPE,
+    GLASS_MODEL_TYPE,
+    INP_FORMER_MODEL_TYPE,
     MH_PATCHCORE_MODEL_TYPE,
     PATCHCORE_MODEL_TYPE,
     SUPERSIMPLENET_MODEL_TYPE,
@@ -35,6 +41,11 @@ _DEFAULT_FALLBACK_BATCH_BY_MODEL: dict[str, int] = {
     EFFICIENT_AD_MODEL_TYPE: 1,
     SUPERSIMPLENET_MODEL_TYPE: 4,
     DINOMALY_MODEL_TYPE: 4,
+    INP_FORMER_MODEL_TYPE: 4,
+    FRE_MODEL_TYPE: 16,
+    FOUNDAD_MODEL_TYPE: 4,
+    ANOMALYVFM_MODEL_TYPE: 2,
+    GLASS_MODEL_TYPE: 4,
 }
 
 _DEFAULT_AUTO_MAX_BATCH_BY_MODEL: dict[str, int] = {
@@ -43,6 +54,11 @@ _DEFAULT_AUTO_MAX_BATCH_BY_MODEL: dict[str, int] = {
     EFFICIENT_AD_MODEL_TYPE: 1,
     SUPERSIMPLENET_MODEL_TYPE: 32,
     DINOMALY_MODEL_TYPE: 32,
+    INP_FORMER_MODEL_TYPE: 32,
+    FRE_MODEL_TYPE: 64,
+    FOUNDAD_MODEL_TYPE: 32,
+    ANOMALYVFM_MODEL_TYPE: 16,
+    GLASS_MODEL_TYPE: 32,
 }
 
 
@@ -79,16 +95,20 @@ def _profile_no_grad_cuda_batch(
     device: torch.device,
     input_size_hw: tuple[int, int],
     batch_size: int,
+    eval_mode: bool = False,
 ) -> int | None:
-    """测量记忆库类模型（PatchCore / MH-PatchCore）无梯度前向特征提取的真实 CUDA 显存峰值。"""
+    """测量记忆库类模型（PatchCore / MH-PatchCore）与零样本模型（AnomalyVFM）无梯度前向 CUDA 显存峰值。"""
 
     module_states = [(module, bool(module.training)) for module in model.modules()]
     images: torch.Tensor | None = None
     try:
-        model.train()
-        feature_extractor = getattr(model, "feature_extractor", None)
-        if isinstance(feature_extractor, nn.Module):
-            feature_extractor.eval()
+        if eval_mode:
+            model.eval()
+        else:
+            model.train()
+            feature_extractor = getattr(model, "feature_extractor", None)
+            if isinstance(feature_extractor, nn.Module):
+                feature_extractor.eval()
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats(device)
         height, width = int(input_size_hw[0]), int(input_size_hw[1])
@@ -157,6 +177,52 @@ def _build_anomaly_loss_probe(
             return model(images, global_step=0)
 
         return _dinomaly_probe
+
+    if model_type == INP_FORMER_MODEL_TYPE:
+        def _inp_former_probe(images: torch.Tensor) -> torch.Tensor:
+            encoder = getattr(model, "encoder", None)
+            if isinstance(encoder, nn.Module):
+                encoder.eval()
+            return model(images)
+
+        return _inp_former_probe
+
+    if model_type == FRE_MODEL_TYPE:
+        def _fre_probe(images: torch.Tensor) -> torch.Tensor:
+            feature_extractor = getattr(model, "feature_extractor", None)
+            if isinstance(feature_extractor, nn.Module):
+                feature_extractor.eval()
+            features_in, features_out, _ = model.get_features(images)
+            return F.mse_loss(features_in, features_out)
+
+        return _fre_probe
+
+    if model_type == FOUNDAD_MODEL_TYPE:
+        def _foundad_probe(images: torch.Tensor) -> torch.Tensor:
+            encoder = getattr(model, "encoder", None)
+            if isinstance(encoder, nn.Module):
+                encoder.eval()
+            return model(images, augmented_images=images)
+
+        return _foundad_probe
+
+    if model_type == GLASS_MODEL_TYPE:
+        def _glass_probe(images: torch.Tensor) -> torch.Tensor:
+            previous_center = getattr(model, "center", None)
+            try:
+                model.forward_modules.eval()
+                with torch.no_grad():
+                    emb = model.generate_embeddings(images[:1], evaluation=True)[0]
+                    if getattr(model, "pre_projection", 0) > 0:
+                        emb = model.projection(emb)
+                        emb = emb[0] if isinstance(emb, (tuple, list)) else emb
+                    model.center = emb.reshape(1, -1, emb.shape[-1])[0].detach()
+                _t, _g, _b, _f, total_loss = model(images)
+                return total_loss
+            finally:
+                model.center = previous_center
+
+        return _glass_probe
 
     return None
 
@@ -231,8 +297,15 @@ def resolve_anomaly_training_batch_size(
         "batch_maximum_size": effective_max_opt,
     }
 
-    # 1. 可训练模型（SuperSimpleNet / Dinomaly）直接复用共享 batch_policy + 专属 loss 探针
-    if normalized_model in {SUPERSIMPLENET_MODEL_TYPE, DINOMALY_MODEL_TYPE}:
+    # 1. 可训练模型（SuperSimpleNet / Dinomaly / INP-Former / FRE / FoundAD / GLASS）复用共享 batch_policy + 专属 loss 探针
+    if normalized_model in {
+        SUPERSIMPLENET_MODEL_TYPE,
+        DINOMALY_MODEL_TYPE,
+        INP_FORMER_MODEL_TYPE,
+        FRE_MODEL_TYPE,
+        FOUNDAD_MODEL_TYPE,
+        GLASS_MODEL_TYPE,
+    }:
         loss_probe = _build_anomaly_loss_probe(
             model_type=normalized_model,
             training_mode=training_mode,
@@ -295,6 +368,7 @@ def resolve_anomaly_training_batch_size(
             device=device,
             input_size_hw=input_size_hw,
             batch_size=candidate_batch,
+            eval_mode=(normalized_model == ANOMALYVFM_MODEL_TYPE),
         )
 
     selected = select_largest_safe_batch_size(

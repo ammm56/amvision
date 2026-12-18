@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import gc
+import hashlib
 import json
 import logging
 import random
@@ -40,6 +41,7 @@ from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyArtifactMetadata,
     AnomalyModelTypeLiteral,
     AnomalyPostprocessDefaults,
+    AnomalyRawCalibration,
     AnomalyTilingConfig,
     AnomalyTrainingModeLiteral,
     CenterCropConfig,
@@ -61,13 +63,21 @@ from backend.service.application.models.anomaly.postprocessor import (
 )
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_CATALOG_ROOT,
+    ANOMALYVFM_MODEL_TYPE,
     DINOMALY_MODEL_TYPE,
     EFFICIENT_AD_IMAGENETTE_ARCHIVE_REL,
     EFFICIENT_AD_MODEL_TYPE,
+    FOUNDAD_MODEL_TYPE,
+    FRE_MODEL_TYPE,
+    GLASS_DTD_ARCHIVE_REL,
+    GLASS_MODEL_TYPE,
+    INP_FORMER_MODEL_TYPE,
     MH_PATCHCORE_MODEL_TYPE,
     PATCHCORE_MODEL_TYPE,
     SUPERSIMPLENET_MODEL_TYPE,
     resolve_anomaly_pretrained_asset,
+    validate_anomaly_spatial_size,
+    validate_foundad_projector_embed_dim,
 )
 from backend.service.domain.models.model_input_spec import (
     ModelInputSpec,
@@ -122,10 +132,30 @@ class AnomalyTrainingConfig:
     use_context_recentering: bool = False
     bottleneck_dropout: float = 0.2
     decoder_depth: int = 8
+    # Batch 2 模型专属参数
+    inp_num: int = 6
+    remove_class_token: bool = True
+    pooling_kernel_size: int = 2
+    latent_dim: int = 220
+    pred_depth: int = 6
+    pred_emb_dim: int = 384
+    n_layer: int = 3
+    top_k: int = 10
+    foundad_dropout: float = 0.2
+    use_few_shot_augmentation: bool = True
+    calibration_mode: Literal["dataset", "sigmoid_default"] = "dataset"
+    vfm_precision: Literal["float32", "float16"] = "float32"
+    use_dtd_dataset: bool = True
+    glass_step: int = 20
+    gaussian_noise_std: float = 0.015
+    radius_quantile: float = 0.75
+    focal_loss_quantile_threshold: float = 0.5
     # 本地离线权重与辅助数据路径（为空时按预训练目录自动解析）
     pretrained_weights_path: Path | None = None
     imagenette_archive_path: Path | None = None
     imagenette_cache_dir: Path | None = None
+    dtd_archive_path: Path | None = None
+    dtd_cache_dir: Path | None = None
     # Phase 5 外部滑窗切片配置（为 None 时走整图单次前向）
     tiling: AnomalyTilingConfig | None = None
     max_tiles_per_train_image: int | None = None
@@ -218,16 +248,19 @@ def resolve_anomaly_input_contract(
     else:
         final_size = SpatialSize(width=width, height=height)
 
-    if config.model_type == EFFICIENT_AD_MODEL_TYPE and min(final_size.width, final_size.height) < 256:
-        raise InvalidRequestError(
-            f"efficient-ad 要求输入最小边不小于 256，当前为 {final_size.width}x{final_size.height}"
+    try:
+        validate_anomaly_spatial_size(
+            model_type=config.model_type,
+            model_scale=config.model_scale,
+            spatial_size=final_size,
         )
-    if config.model_type == DINOMALY_MODEL_TYPE and (
-        final_size.width % 14 != 0 or final_size.height % 14 != 0
-    ):
-        raise InvalidRequestError(
-            f"dinomaly 要求输入宽高均为 14 的倍数，当前为 {final_size.width}x{final_size.height}"
-        )
+        if config.model_type == FOUNDAD_MODEL_TYPE:
+            validate_foundad_projector_embed_dim(
+                model_scale=config.model_scale,
+                pred_emb_dim=config.pred_emb_dim,
+            )
+    except ValueError as error:
+        raise InvalidRequestError(str(error)) from error
 
     input_spec = build_anomaly_model_input_spec(
         model_type=config.model_type,
@@ -434,7 +467,244 @@ def build_anomaly_torch_model(
                         nn.init.constant_(sub.weight, 1.0)
         return model, init_cfg
 
+    if normalized_type == INP_FORMER_MODEL_TYPE:
+        from backend.service.application.models.anomalib_core.models.image.inp_former.torch_model import (
+            InpFormerModel,
+        )
+
+        init_cfg = {
+            "encoder_name": asset.backbone,
+            "inp_num": int(kwargs.get("inp_num", 6)),
+            "remove_class_token": bool(kwargs.get("remove_class_token", True)),
+        }
+        model = InpFormerModel(
+            encoder_name=init_cfg["encoder_name"],
+            inp_num=init_cfg["inp_num"],
+            remove_class_token=init_cfg["remove_class_token"],
+            pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path if pre_trained else None,
+        )
+        for param in model.parameters():
+            param.requires_grad = False
+        trainable_groups = (
+            model.bottleneck,
+            model.decoder,
+            model.aggregation,
+            model.prototype_token,
+        )
+        for group in trainable_groups:
+            for param in group.parameters():
+                param.requires_grad = True
+        if pre_trained:
+            for mod in trainable_groups:
+                for sub in mod.modules():
+                    if isinstance(sub, nn.Linear):
+                        nn.init.trunc_normal_(sub.weight, std=0.01, a=-0.03, b=0.03)
+                        if sub.bias is not None:
+                            nn.init.constant_(sub.bias, 0.0)
+                    elif isinstance(sub, nn.LayerNorm):
+                        if sub.bias is not None:
+                            nn.init.constant_(sub.bias, 0.0)
+                        if sub.weight is not None:
+                            nn.init.constant_(sub.weight, 1.0)
+        return model, init_cfg
+
+    if normalized_type == FRE_MODEL_TYPE:
+        from backend.service.application.models.anomalib_core.models.image.fre.torch_model import (
+            FREModel,
+        )
+
+        raw_size = kwargs.get("input_size")
+        if isinstance(raw_size, (list, tuple)) and len(raw_size) == 2:
+            resolved_hw = (int(raw_size[0]), int(raw_size[1]))
+        else:
+            resolved_hw = asset.default_spatial_size.hw
+        layer_name = str(kwargs.get("layer", "layer3"))
+        pooling_kernel_size = int(kwargs.get("pooling_kernel_size", 2))
+        latent_dim = int(kwargs.get("latent_dim", 220))
+        explicit_input_dim = (
+            int(kwargs["input_dim"]) if kwargs.get("input_dim") is not None else None
+        )
+        model = FREModel(
+            backbone=asset.backbone,
+            layer=layer_name,
+            input_dim=explicit_input_dim,
+            latent_dim=latent_dim,
+            pre_trained=pre_trained,
+            pooling_kernel_size=pooling_kernel_size,
+            input_size=resolved_hw,
+            pretrained_weights_path=pretrained_weights_path if pre_trained else None,
+        )
+        for param in model.feature_extractor.parameters():
+            param.requires_grad = False
+        for param in model.fre_model.parameters():
+            param.requires_grad = True
+        init_cfg = {
+            "backbone": asset.backbone,
+            "layer": layer_name,
+            "input_dim": int(model.input_dim),
+            "latent_dim": int(model.latent_dim),
+            "pooling_kernel_size": pooling_kernel_size,
+            "input_size": [resolved_hw[0], resolved_hw[1]],
+        }
+        return model, init_cfg
+
+    if normalized_type == FOUNDAD_MODEL_TYPE:
+        from backend.service.application.models.anomalib_core.models.image.foundad.torch_model import (
+            FoundADModel,
+        )
+
+        pred_emb_dim = int(kwargs.get("pred_emb_dim", 384))
+        try:
+            validate_foundad_projector_embed_dim(
+                model_scale=asset.model_scale,
+                pred_emb_dim=pred_emb_dim,
+            )
+        except ValueError as error:
+            raise InvalidRequestError(str(error)) from error
+        raw_size = kwargs.get("input_size")
+        if isinstance(raw_size, (list, tuple)) and len(raw_size) == 2:
+            resolved_hw = (int(raw_size[0]), int(raw_size[1]))
+        else:
+            resolved_hw = asset.default_spatial_size.hw
+        init_cfg = {
+            "encoder_name": asset.backbone,
+            "pred_depth": int(kwargs.get("pred_depth", 6)),
+            "pred_emb_dim": pred_emb_dim,
+            "n_layer": int(kwargs.get("n_layer", 3)),
+            "top_k": int(kwargs.get("top_k", 10)),
+            "dropout": float(kwargs.get("dropout", kwargs.get("foundad_dropout", 0.2))),
+            "input_size": [resolved_hw[0], resolved_hw[1]],
+        }
+        model = FoundADModel(
+            encoder_name=init_cfg["encoder_name"],
+            pred_depth=init_cfg["pred_depth"],
+            pred_emb_dim=init_cfg["pred_emb_dim"],
+            n_layer=init_cfg["n_layer"],
+            top_k=init_cfg["top_k"],
+            dropout=init_cfg["dropout"],
+            image_size=resolved_hw,
+            pre_trained=pre_trained,
+            pretrained_weights_path=pretrained_weights_path if pre_trained else None,
+        )
+        return model, init_cfg
+
+    if normalized_type == ANOMALYVFM_MODEL_TYPE:
+        from backend.service.application.models.anomalib_core.models.image.anomalyvfm.torch_model import (
+            AnomalyVFMModel,
+        )
+
+        precision = str(kwargs.get("precision", kwargs.get("vfm_precision", "float32"))).strip().lower()
+        if precision not in {"float32", "float16"}:
+            precision = "float32"
+        init_cfg = {"precision": precision}
+        model = AnomalyVFMModel(
+            weights_path=pretrained_weights_path if pre_trained else None,
+            load_weights=pre_trained,
+            precision=precision,
+        )
+        for param in model.parameters():
+            param.requires_grad = False
+        model.eval()
+        return model, init_cfg
+
+    if normalized_type == GLASS_MODEL_TYPE:
+        from backend.service.application.models.anomalib_core.models.image.glass.torch_model import (
+            GlassModel,
+        )
+
+        raw_size = kwargs.get("input_size")
+        if isinstance(raw_size, (list, tuple)) and len(raw_size) == 2:
+            resolved_hw = (int(raw_size[0]), int(raw_size[1]))
+        else:
+            resolved_hw = asset.default_spatial_size.hw
+        anomaly_source = kwargs.get("anomaly_source_path") if pre_trained else None
+        init_cfg = {
+            "input_size": [resolved_hw[0], resolved_hw[1]],
+            "backbone": asset.backbone,
+            "layers": list(kwargs.get("layers", ("layer2", "layer3"))),
+            "step": int(kwargs.get("step", kwargs.get("glass_step", 20))),
+            "gaussian_noise_std": float(kwargs.get("gaussian_noise_std", 0.015)),
+            "radius_quantile": float(kwargs.get("radius_quantile", 0.75)),
+            "focal_loss_quantile_threshold": float(kwargs.get("focal_loss_quantile_threshold", 0.5)),
+        }
+        model = GlassModel(
+            input_shape=resolved_hw,
+            anomaly_source_path=anomaly_source,
+            backbone=init_cfg["backbone"],
+            layers=init_cfg["layers"],
+            pre_trained=pre_trained,
+            step=init_cfg["step"],
+            gaussian_noise_std=init_cfg["gaussian_noise_std"],
+            radius_quantile=init_cfg["radius_quantile"],
+            focal_loss_quantile_threshold=init_cfg["focal_loss_quantile_threshold"],
+            pretrained_weights_path=pretrained_weights_path if pre_trained else None,
+        )
+        return model, init_cfg
+
     raise InvalidRequestError(f"不支持的异常检测模型类型: {model_type}")
+
+
+def compute_file_sha256(path: Path) -> str:
+    """流式计算本地文件 SHA-256 十六进制摘要。"""
+
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(4 * 1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_file_sha256(path: Path, expected_sha256: str | None) -> str:
+    """校验本地文件 SHA-256 是否与预期摘要一致，不匹配时立即报错。"""
+
+    actual = compute_file_sha256(path)
+    if expected_sha256 and actual.lower() != expected_sha256.strip().lower():
+        raise InvalidRequestError(
+            "外部预训练权重文件 SHA-256 校验失败，文件可能已损坏或被篡改",
+            details={
+                "path": str(path),
+                "expected_sha256": expected_sha256,
+                "actual_sha256": actual,
+            },
+        )
+    return actual
+
+
+def resolve_zero_shot_external_weights_path(
+    *,
+    checkpoint_path: Path,
+    payload: dict[str, Any],
+    explicit_weights_path: Path | None = None,
+    storage_root: Path | None = None,
+) -> Path:
+    """按优先级解析零样本轻量引用 checkpoint 对应的外部 ``.safetensors`` 权重路径。"""
+
+    candidates: list[Path] = []
+    if explicit_weights_path is not None:
+        candidates.append(explicit_weights_path)
+    candidates.append(checkpoint_path.parent / "anomalyvfm_weights.safetensors")
+
+    rel_raw = payload.get("external_weights_relative_path")
+    if isinstance(rel_raw, str) and rel_raw.strip():
+        clean_rel = rel_raw.strip().replace("\\", "/")
+        candidates.append(checkpoint_path.parent / clean_rel)
+        if storage_root is not None:
+            candidates.append(storage_root / clean_rel)
+        candidates.append(Path("data/files") / clean_rel)
+
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if resolved.is_file():
+            return resolved
+
+    raise InvalidRequestError(
+        "找不到 AnomalyVFM 外部权重文件（model.safetensors / anomalyvfm_weights.safetensors）",
+        details={
+            "checkpoint_path": str(checkpoint_path),
+            "external_weights_relative_path": rel_raw,
+        },
+    )
 
 
 def save_anomaly_torch_checkpoint(
@@ -447,12 +717,18 @@ def save_anomaly_torch_checkpoint(
     model_init_kwargs: dict[str, Any],
     input_spec: ModelInputSpec,
     center_crop: CenterCropConfig | None = None,
+    zero_shot_reference: bool = False,
+    external_weights_relative_path: str | None = None,
+    external_weights_sha256: str | None = None,
 ) -> Path:
-    """将已训练的 PyTorch 异常模型权重与重建配置保存为自包含 checkpoint 文件。"""
+    """将已训练的 PyTorch 异常模型权重与重建配置保存为 checkpoint（支持零样本轻量引用）。"""
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    cpu_state_dict = {key: val.detach().cpu() for key, val in model.state_dict().items()}
-    payload = {
+    if zero_shot_reference:
+        cpu_state_dict: dict[str, torch.Tensor] = {}
+    else:
+        cpu_state_dict = {key: val.detach().cpu() for key, val in model.state_dict().items()}
+    payload: dict[str, Any] = {
         "format": ANOMALY_CHECKPOINT_FORMAT,
         "model_type": model_type,
         "model_scale": model_scale,
@@ -462,6 +738,10 @@ def save_anomaly_torch_checkpoint(
         "center_crop": center_crop.model_dump(mode="json") if center_crop is not None else None,
         "state_dict": cpu_state_dict,
     }
+    if zero_shot_reference:
+        payload["zero_shot_reference"] = True
+        payload["external_weights_relative_path"] = external_weights_relative_path
+        payload["external_weights_sha256"] = external_weights_sha256
     torch.save(payload, path)
     return path
 
@@ -470,8 +750,10 @@ def load_anomaly_torch_checkpoint(
     path: Path,
     *,
     device: str | torch.device = "cpu",
+    external_weights_path: Path | None = None,
+    storage_root: Path | None = None,
 ) -> tuple[nn.Module, dict[str, Any]]:
-    """离线加载自包含异常检测 checkpoint（自动兼容 ``DynamicBufferMixin`` 动态 buffer 恢复）。"""
+    """离线加载异常检测 checkpoint（兼容动态 buffer 恢复与 AnomalyVFM 零样本外部权重校验）。"""
 
     if not path.is_file():
         raise InvalidRequestError("找不到异常检测模型 checkpoint 文件", details={"path": str(path)})
@@ -482,16 +764,37 @@ def load_anomaly_torch_checkpoint(
             details={"path": str(path), "format": payload.get("format") if isinstance(payload, dict) else None},
         )
 
-    model, _ = build_anomaly_torch_model(
-        model_type=str(payload["model_type"]),
-        model_scale=str(payload["model_scale"]),
-        pretrained_weights_path=None,
-        pre_trained=False,
-        training_mode=payload.get("training_mode", "unsupervised"),
-        model_kwargs=payload.get("model_init_kwargs") or {},
-    )
-    model.load_state_dict(payload["state_dict"], strict=True)
     target_device = torch.device(device) if isinstance(device, str) else device
+    model_type = str(payload["model_type"])
+    model_scale = str(payload["model_scale"])
+    if payload.get("zero_shot_reference") is True:
+        resolved_weights = resolve_zero_shot_external_weights_path(
+            checkpoint_path=path,
+            payload=payload,
+            explicit_weights_path=external_weights_path,
+            storage_root=storage_root,
+        )
+        verify_file_sha256(resolved_weights, payload.get("external_weights_sha256"))
+        model, _ = build_anomaly_torch_model(
+            model_type=model_type,
+            model_scale=model_scale,
+            pretrained_weights_path=resolved_weights,
+            pre_trained=True,
+            training_mode=payload.get("training_mode", "unsupervised"),
+            model_kwargs=payload.get("model_init_kwargs") or {},
+        )
+        if model_type == ANOMALYVFM_MODEL_TYPE and target_device.type == "cpu":
+            logger.warning("AnomalyVFM 正在 CPU 上加载运行，单图推理较慢，建议优先使用 CUDA GPU。")
+    else:
+        model, _ = build_anomaly_torch_model(
+            model_type=model_type,
+            model_scale=model_scale,
+            pretrained_weights_path=None,
+            pre_trained=False,
+            training_mode=payload.get("training_mode", "unsupervised"),
+            model_kwargs=payload.get("model_init_kwargs") or {},
+        )
+        model.load_state_dict(payload["state_dict"], strict=True)
     model = model.to(target_device)
     model.eval()
     return model, payload
@@ -1151,6 +1454,418 @@ def _fit_dinomaly(
     }
 
 
+def _fit_inp_former(
+    model: nn.Module,
+    train_loader: DataLoader[dict[str, Any]],
+    *,
+    config: AnomalyTrainingConfig,
+    device: torch.device,
+    progress_cb: ProgressCallback | None,
+    cancel_check: CancelCheckCallback | None,
+) -> dict[str, Any]:
+    """执行 INP-Former 离线训练（冻结 DINOv2-reg4，仅训练 INP 原型提取器、Bottleneck 与 Decoder）。"""
+
+    from backend.service.application.models.anomalib_core.models.image.dinomaly.components import (
+        StableAdamW,
+        WarmCosineScheduler,
+    )
+
+    epochs = max(1, int(config.max_epochs))
+    total_steps = max(1, epochs * len(train_loader))
+    base_lr = float(config.learning_rate) if config.learning_rate is not None else 1e-3
+    wd = float(config.weight_decay) if config.weight_decay is not None else 1e-4
+
+    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = StableAdamW(
+        [{"params": trainable_params}],
+        lr=base_lr,
+        betas=(0.9, 0.999),
+        weight_decay=wd,
+        amsgrad=True,
+        eps=1e-10,
+    )
+    scheduler = WarmCosineScheduler(
+        optimizer,
+        base_value=base_lr,
+        final_value=base_lr * 0.1,
+        total_iters=total_steps,
+        warmup_iters=min(100, max(1, total_steps // 4)),
+    )
+
+    model.train()
+    model.encoder.eval()
+    use_amp, amp_dtype, _ = _resolve_cuda_amp_config(
+        device,
+        prefer_fp16=False,
+        allow_fp16=False,
+    )
+    epoch_losses: list[float] = []
+    global_step = 0
+
+    for epoch in range(epochs):
+        running_loss = 0.0
+        for batch in train_loader:
+            if cancel_check and cancel_check():
+                raise InterruptedError("训练任务已被用户终止")
+            images = batch["image"].to(device=device, dtype=torch.float32)
+            optimizer.zero_grad(set_to_none=True)
+            amp_ctx = (
+                torch.amp.autocast(device_type="cuda", dtype=amp_dtype)
+                if use_amp
+                else nullcontext()
+            )
+            with amp_ctx:
+                loss = model(images)
+            loss_fp32 = loss.float()
+            loss_fp32.backward()
+            nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
+            optimizer.step()
+            scheduler.step()
+            running_loss += float(loss_fp32.item())
+            global_step += 1
+
+        avg_loss = running_loss / max(1, len(train_loader))
+        epoch_losses.append(avg_loss)
+        if progress_cb:
+            progress_cb(
+                "training",
+                10.0 + 65.0 * (epoch + 1) / epochs,
+                {"epoch": epoch + 1, "max_epochs": epochs, "train_loss": avg_loss},
+            )
+
+    return {
+        "epochs_completed": epochs,
+        "total_steps": global_step,
+        "final_train_loss": epoch_losses[-1] if epoch_losses else None,
+        "epoch_losses": epoch_losses,
+        "inp_num": int(config.inp_num),
+    }
+
+
+def _fit_fre(
+    model: nn.Module,
+    train_loader: DataLoader[dict[str, Any]],
+    *,
+    config: AnomalyTrainingConfig,
+    device: torch.device,
+    progress_cb: ProgressCallback | None,
+    cancel_check: CancelCheckCallback | None,
+) -> dict[str, Any]:
+    """执行 FRE 浅层绑定线性自编码器训练（冻结骨干单次提取特征缓存，CPU / CUDA 均极速运行）。"""
+
+    epochs = max(1, int(config.max_epochs))
+    base_lr = float(config.learning_rate) if config.learning_rate is not None else 1e-3
+    optimizer = torch.optim.Adam(model.fre_model.parameters(), lr=base_lr)
+    loss_fn = nn.MSELoss()
+
+    model.train()
+    model.feature_extractor.eval()
+    epoch_losses: list[float] = []
+    step_counter = 0
+
+    # 当冻结骨干特征矩阵可安全放入内存（<= 512 MiB）时，仅单次无梯度提取并复用，避免纯 CPU 多轮重复前向 ResNet-50
+    dataset_len = len(train_loader.dataset) if hasattr(train_loader.dataset, "__len__") else 0
+    estimated_cache_bytes = dataset_len * int(model.input_dim) * 4
+    use_feature_cache = 0 < estimated_cache_bytes <= 512 * 1024 * 1024
+
+    if use_feature_cache:
+        cached_chunks: list[torch.Tensor] = []
+        with torch.no_grad():
+            for batch in train_loader:
+                if cancel_check and cancel_check():
+                    raise InterruptedError("训练任务已被用户终止")
+                images = batch["image"].to(device=device, dtype=torch.float32)
+                features_in = model.feature_extractor(images)[model.layer]
+                if model.pooling_kernel_size > 1:
+                    features_in = torch.nn.functional.avg_pool2d(
+                        input=features_in,
+                        kernel_size=model.pooling_kernel_size,
+                    )
+                cached_chunks.append(features_in.flatten(1).detach().cpu())
+        cached_features = torch.cat(cached_chunks, dim=0)
+        num_samples = int(cached_features.shape[0])
+        batch_size = max(1, int(train_loader.batch_size or 16))
+
+        for epoch in range(epochs):
+            if cancel_check and cancel_check():
+                raise InterruptedError("训练任务已被用户终止")
+            perm = torch.randperm(num_samples)
+            running_loss = 0.0
+            batch_count = 0
+            for start in range(0, num_samples, batch_size):
+                idx = perm[start : start + batch_size]
+                feat_batch = cached_features[idx].to(device=device, dtype=torch.float32)
+                optimizer.zero_grad(set_to_none=True)
+                feat_out = model.fre_model(feat_batch)
+                loss = loss_fn(feat_batch, feat_out)
+                loss.backward()
+                optimizer.step()
+                running_loss += float(loss.item())
+                step_counter += 1
+                batch_count += 1
+            avg_loss = running_loss / max(1, batch_count)
+            epoch_losses.append(avg_loss)
+            if progress_cb:
+                progress_cb(
+                    "training",
+                    10.0 + 65.0 * (epoch + 1) / epochs,
+                    {"epoch": epoch + 1, "max_epochs": epochs, "train_loss": avg_loss},
+                )
+    else:
+        for epoch in range(epochs):
+            running_loss = 0.0
+            for batch in train_loader:
+                if cancel_check and cancel_check():
+                    raise InterruptedError("训练任务已被用户终止")
+                images = batch["image"].to(device=device, dtype=torch.float32)
+                optimizer.zero_grad(set_to_none=True)
+                features_in, features_out, _ = model.get_features(images)
+                loss = loss_fn(features_in, features_out)
+                loss.backward()
+                optimizer.step()
+                running_loss += float(loss.item())
+                step_counter += 1
+
+            avg_loss = running_loss / max(1, len(train_loader))
+            epoch_losses.append(avg_loss)
+            if progress_cb:
+                progress_cb(
+                    "training",
+                    10.0 + 65.0 * (epoch + 1) / epochs,
+                    {"epoch": epoch + 1, "max_epochs": epochs, "train_loss": avg_loss},
+                )
+
+    return {
+        "epochs_completed": epochs,
+        "total_steps": step_counter,
+        "final_train_loss": epoch_losses[-1] if epoch_losses else None,
+        "epoch_losses": epoch_losses,
+        "input_dim": int(model.input_dim),
+        "latent_dim": int(model.latent_dim),
+        "feature_cache_used": use_feature_cache,
+    }
+
+
+def _fit_foundad(
+    model: nn.Module,
+    train_loader: DataLoader[dict[str, Any]],
+    *,
+    config: AnomalyTrainingConfig,
+    input_spec: ModelInputSpec,
+    device: torch.device,
+    progress_cb: ProgressCallback | None,
+    cancel_check: CancelCheckCallback | None,
+) -> dict[str, Any]:
+    """执行 FoundAD 少样本流形投影器训练（训练期使用 FewShotAugmentation + CutPaste）。"""
+
+    from backend.service.application.models.anomalib_core.models.image.foundad.components.augmentation import (
+        FewShotAugmentation,
+    )
+    from backend.service.application.models.anomalib_core.models.image.foundad.components.cutpaste import (
+        CutPasteUnion,
+    )
+
+    epochs = max(1, int(config.max_epochs))
+    base_lr = float(config.learning_rate) if config.learning_rate is not None else 1e-3
+    wd = float(config.weight_decay) if config.weight_decay is not None else 1e-4
+
+    optimizer = torch.optim.AdamW(
+        model.projector.parameters(),
+        lr=base_lr,
+        weight_decay=wd,
+    )
+    blur_kernel = 23 if min(input_spec.spatial_size.hw) >= 384 else 11
+    few_shot_aug = (
+        FewShotAugmentation(blur_kernel_size=blur_kernel)
+        if config.use_few_shot_augmentation
+        else None
+    )
+    cutpaste = CutPasteUnion(color_jitter=0.5)
+
+    model.train()
+    model.encoder.eval()
+    use_amp, amp_dtype, _ = _resolve_cuda_amp_config(
+        device,
+        prefer_fp16=False,
+        allow_fp16=False,
+    )
+    epoch_losses: list[float] = []
+    step_counter = 0
+
+    for epoch in range(epochs):
+        running_loss = 0.0
+        for batch in train_loader:
+            if cancel_check and cancel_check():
+                raise InterruptedError("训练任务已被用户终止")
+            images = batch["image"].to(device=device, dtype=torch.float32)
+            base_images = few_shot_aug(images) if few_shot_aug is not None else images
+            augmented = cutpaste(base_images)
+
+            optimizer.zero_grad(set_to_none=True)
+            amp_ctx = (
+                torch.amp.autocast(device_type="cuda", dtype=amp_dtype)
+                if use_amp
+                else nullcontext()
+            )
+            with amp_ctx:
+                loss = model(base_images, augmented_images=augmented)
+            loss_fp32 = loss.float()
+            loss_fp32.backward()
+            optimizer.step()
+            running_loss += float(loss_fp32.item())
+            step_counter += 1
+
+        avg_loss = running_loss / max(1, len(train_loader))
+        epoch_losses.append(avg_loss)
+        if progress_cb:
+            progress_cb(
+                "training",
+                10.0 + 65.0 * (epoch + 1) / epochs,
+                {"epoch": epoch + 1, "max_epochs": epochs, "train_loss": avg_loss},
+            )
+
+    return {
+        "epochs_completed": epochs,
+        "total_steps": step_counter,
+        "final_train_loss": epoch_losses[-1] if epoch_losses else None,
+        "epoch_losses": epoch_losses,
+        "use_few_shot_augmentation": bool(config.use_few_shot_augmentation),
+    }
+
+
+def _fit_anomalyvfm(
+    *,
+    config: AnomalyTrainingConfig,
+    device: torch.device,
+    progress_cb: ProgressCallback | None,
+) -> tuple[dict[str, Any], list[str]]:
+    """执行 AnomalyVFM 零样本单遍标定准备（不更新权重，CPU 模式下记录显式慢速告警）。"""
+
+    warnings: list[str] = []
+    if device.type == "cpu":
+        msg = "AnomalyVFM 当前在 CPU 上运行，单图推理较慢，建议优先使用 CUDA GPU。"
+        logger.warning(msg)
+        warnings.append(msg)
+    if progress_cb:
+        progress_cb(
+            "zero_shot_ready",
+            65.0,
+            {"calibration_mode": config.calibration_mode, "device": str(device)},
+        )
+    return (
+        {
+            "epochs_completed": 1,
+            "zero_shot": True,
+            "calibration_mode": config.calibration_mode,
+            "precision": config.vfm_precision,
+        },
+        warnings,
+    )
+
+
+def _resolve_glass_dtd_dir(
+    *,
+    config: AnomalyTrainingConfig,
+    pretrained_root: Path | None,
+) -> tuple[Path | None, str | None]:
+    """解析并缓存解压 GLASS 本地 ``dtd-r1.0.1.tar.gz`` 纹理目录；缺失时返回降级告警。"""
+
+    if not config.use_dtd_dataset:
+        return None, None
+
+    from backend.service.application.models.anomalib_core.models.image.glass.dtd_cache import (
+        ensure_local_dtd_extracted,
+    )
+
+    resolved_archive = config.dtd_archive_path
+    if resolved_archive is None:
+        base_dir = pretrained_root or (Path("data/files") / ANOMALY_PRETRAINED_CATALOG_ROOT)
+        candidate = (base_dir / GLASS_DTD_ARCHIVE_REL).resolve()
+        if candidate.is_file():
+            resolved_archive = candidate
+
+    if resolved_archive is None or not resolved_archive.is_file():
+        return (
+            None,
+            "未检测到本地 dtd-r1.0.1.tar.gz，GLASS 已自动降级为纯 Perlin 噪声局部合成。",
+        )
+
+    cache_root = config.dtd_cache_dir or (resolved_archive.parent / "_extracted_dtd")
+    images_dir = ensure_local_dtd_extracted(resolved_archive, cache_root)
+    return images_dir, None
+
+
+def _fit_glass(
+    model: nn.Module,
+    train_loader: DataLoader[dict[str, Any]],
+    *,
+    config: AnomalyTrainingConfig,
+    device: torch.device,
+    dtd_active: bool,
+    progress_cb: ProgressCallback | None,
+    cancel_check: CancelCheckCallback | None,
+) -> dict[str, Any]:
+    """执行 GLASS 离线训练（固定 FP32，规避 BCELoss 与 GAS autograd.grad 的 FP16 数值异常）。"""
+
+    epochs = max(1, int(config.max_epochs))
+    base_lr = float(config.learning_rate) if config.learning_rate is not None else 1e-4
+
+    disc_opt = torch.optim.AdamW(model.discriminator.parameters(), lr=base_lr * 2.0)
+    proj_opt = (
+        torch.optim.Adam(model.projection.parameters(), lr=base_lr, weight_decay=1e-5)
+        if getattr(model, "pre_projection", 0) > 0
+        else None
+    )
+
+    epoch_losses: list[float] = []
+    step_counter = 0
+
+    for epoch in range(epochs):
+        if cancel_check and cancel_check():
+            raise InterruptedError("训练任务已被用户终止")
+        model.calculate_center(train_loader, device)
+        model.train()
+        model.forward_modules.eval()
+        if proj_opt is not None:
+            model.projection.train()
+        model.discriminator.train()
+
+        running_loss = 0.0
+        for batch in train_loader:
+            if cancel_check and cancel_check():
+                raise InterruptedError("训练任务已被用户终止")
+            images = batch["image"].to(device=device, dtype=torch.float32)
+            disc_opt.zero_grad(set_to_none=True)
+            if proj_opt is not None:
+                proj_opt.zero_grad(set_to_none=True)
+
+            _true_loss, _gaus_loss, _bce_loss, _focal_loss, loss = model(images)
+            loss.backward()
+            if proj_opt is not None:
+                proj_opt.step()
+            disc_opt.step()
+            running_loss += float(loss.item())
+            step_counter += 1
+
+        avg_loss = running_loss / max(1, len(train_loader))
+        epoch_losses.append(avg_loss)
+        if progress_cb:
+            progress_cb(
+                "training",
+                10.0 + 65.0 * (epoch + 1) / epochs,
+                {"epoch": epoch + 1, "max_epochs": epochs, "train_loss": avg_loss},
+            )
+
+    return {
+        "epochs_completed": epochs,
+        "total_steps": step_counter,
+        "final_train_loss": epoch_losses[-1] if epoch_losses else None,
+        "epoch_losses": epoch_losses,
+        "dtd_dataset_active": dtd_active,
+        "gas_steps": int(config.glass_step),
+    }
+
+
 def run_anomaly_training(
     *,
     dataset_bundle: AnomalyDatasetBundle,
@@ -1173,6 +1888,7 @@ def run_anomaly_training(
         val_fallback_strategy=config.val_fallback_strategy,
         val_split_ratio=config.val_split_ratio,
         seed=config.seed,
+        calibration_mode=config.calibration_mode,
     )
     input_spec, center_crop = resolve_anomaly_input_contract(config)
     if config.tiling is not None and center_crop is not None:
@@ -1189,7 +1905,18 @@ def run_anomaly_training(
         progress_cb("preflight_completed", 5.0, preflight.summary)
 
     # 2. 构建数据集并结合 AutoBatch 显存探测与首轮 OOM 降批恢复执行训练
-    model_kwargs = {
+    warnings = list(preflight.warnings)
+    glass_dtd_dir: Path | None = None
+    if config.model_type == GLASS_MODEL_TYPE:
+        glass_dtd_dir, dtd_warn = _resolve_glass_dtd_dir(
+            config=config,
+            pretrained_root=pretrained_root,
+        )
+        if dtd_warn:
+            warnings.append(dtd_warn)
+
+    model_kwargs: dict[str, Any] = {
+        "input_size": list(input_spec.spatial_size.hw),
         "num_neighbors": config.num_neighbors,
         "pca_variance_ratio": config.pca_variance_ratio,
         "covariance_shrinkage": config.covariance_shrinkage,
@@ -1199,6 +1926,25 @@ def run_anomaly_training(
         "use_context_recentering": config.use_context_recentering,
         "bottleneck_dropout": config.bottleneck_dropout,
         "decoder_depth": config.decoder_depth,
+        "inp_num": config.inp_num,
+        "remove_class_token": (
+            config.remove_class_token
+            if config.model_type == INP_FORMER_MODEL_TYPE
+            else False
+        ),
+        "pooling_kernel_size": config.pooling_kernel_size,
+        "latent_dim": config.latent_dim,
+        "pred_depth": config.pred_depth,
+        "pred_emb_dim": config.pred_emb_dim,
+        "n_layer": config.n_layer,
+        "top_k": config.top_k,
+        "dropout": config.foundad_dropout,
+        "precision": config.vfm_precision,
+        "step": config.glass_step,
+        "gaussian_noise_std": config.gaussian_noise_std,
+        "radius_quantile": config.radius_quantile,
+        "focal_loss_quantile_threshold": config.focal_loss_quantile_threshold,
+        "anomaly_source_path": str(glass_dtd_dir) if glass_dtd_dir is not None else None,
     }
     train_dataset = AnomalyTorchDataset(
         preflight.train_samples,
@@ -1218,13 +1964,17 @@ def run_anomaly_training(
         resolve_anomaly_training_batch_size,
     )
 
-    warnings = list(preflight.warnings)
     oom_recovery_count = 0
     retry_max_batch = config.batch_maximum_size
     effective_batch_mode = str(
         config.batch_mode or ("fixed" if config.batch_size is not None else "auto")
     ).strip().lower()
     oom_cls = getattr(getattr(torch, "cuda", None), "OutOfMemoryError", ())
+    dataset_size_for_batch = (
+        max(1, len(val_dataset))
+        if config.model_type == ANOMALYVFM_MODEL_TYPE
+        else max(1, len(train_dataset))
+    )
 
     while True:
         _seed_everything(config.seed)
@@ -1254,7 +2004,7 @@ def run_anomaly_training(
                 model=model,
                 device=device,
                 input_size_hw=input_spec.spatial_size.hw,
-                dataset_size=max(1, len(train_dataset)),
+                dataset_size=dataset_size_for_batch,
                 batch_mode=effective_batch_mode,
                 requested_batch_size=config.batch_size,
                 target_memory_fraction=config.batch_target_memory_fraction,
@@ -1275,15 +2025,28 @@ def run_anomaly_training(
                         "oom_recovery_count": oom_recovery_count,
                     },
                 )
-            train_loader = DataLoader(
-                train_dataset,
-                batch_size=effective_batch_size,
-                shuffle=config.model_type in {SUPERSIMPLENET_MODEL_TYPE, DINOMALY_MODEL_TYPE},
-                num_workers=max(0, int(config.num_workers)),
+            train_loader = (
+                DataLoader(
+                    train_dataset,
+                    batch_size=effective_batch_size,
+                    shuffle=config.model_type
+                    in {
+                        SUPERSIMPLENET_MODEL_TYPE,
+                        DINOMALY_MODEL_TYPE,
+                        INP_FORMER_MODEL_TYPE,
+                        FRE_MODEL_TYPE,
+                        FOUNDAD_MODEL_TYPE,
+                        GLASS_MODEL_TYPE,
+                    },
+                    num_workers=max(0, int(config.num_workers)),
+                )
+                if len(train_dataset) > 0
+                else None
             )
 
             # 3. 执行模型专属离线拟合/训练
             if config.model_type == PATCHCORE_MODEL_TYPE:
+                assert train_loader is not None
                 fit_metrics = _fit_patchcore(
                     model,
                     train_loader,
@@ -1293,6 +2056,7 @@ def run_anomaly_training(
                     cancel_check=cancel_check,
                 )
             elif config.model_type == MH_PATCHCORE_MODEL_TYPE:
+                assert train_loader is not None
                 fit_metrics = _fit_mh_patchcore(
                     model,
                     train_loader,
@@ -1314,6 +2078,7 @@ def run_anomaly_training(
                 )
                 warnings.extend(eff_warnings)
             elif config.model_type == SUPERSIMPLENET_MODEL_TYPE:
+                assert train_loader is not None
                 fit_metrics = _fit_supersimplenet(
                     model,
                     train_loader,
@@ -1323,11 +2088,61 @@ def run_anomaly_training(
                     cancel_check=cancel_check,
                 )
             elif config.model_type == DINOMALY_MODEL_TYPE:
+                assert train_loader is not None
                 fit_metrics = _fit_dinomaly(
                     model,
                     train_loader,
                     config=config,
                     device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == INP_FORMER_MODEL_TYPE:
+                assert train_loader is not None
+                fit_metrics = _fit_inp_former(
+                    model,
+                    train_loader,
+                    config=config,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == FRE_MODEL_TYPE:
+                assert train_loader is not None
+                fit_metrics = _fit_fre(
+                    model,
+                    train_loader,
+                    config=config,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == FOUNDAD_MODEL_TYPE:
+                assert train_loader is not None
+                fit_metrics = _fit_foundad(
+                    model,
+                    train_loader,
+                    config=config,
+                    input_spec=input_spec,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == ANOMALYVFM_MODEL_TYPE:
+                fit_metrics, vfm_warnings = _fit_anomalyvfm(
+                    config=config,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                )
+                warnings.extend(vfm_warnings)
+            elif config.model_type == GLASS_MODEL_TYPE:
+                assert train_loader is not None
+                fit_metrics = _fit_glass(
+                    model,
+                    train_loader,
+                    config=config,
+                    device=device,
+                    dtd_active=glass_dtd_dir is not None,
                     progress_cb=_tracked_progress,
                     cancel_check=cancel_check,
                 )
@@ -1338,31 +2153,44 @@ def run_anomaly_training(
             if progress_cb:
                 progress_cb("calibrating", 82.0, {"val_sample_count": len(preflight.val_samples)})
 
-            eval_batch_size = min(16, max(1, effective_batch_size))
-            if config.tiling is not None:
-                raw_scores, raw_maps, val_labels, val_masks = _predict_tiled_samples_raw(
-                    model,
-                    preflight.val_samples,
-                    input_spec=input_spec,
-                    tiling=config.tiling,
-                    device=device,
-                    batch_size=eval_batch_size,
+            if config.model_type == ANOMALYVFM_MODEL_TYPE and config.calibration_mode == "sigmoid_default":
+                raw_calibration = AnomalyRawCalibration(
+                    image_min=0.0,
+                    image_max=1.0,
+                    pixel_min=0.0,
+                    pixel_max=1.0,
+                    raw_image_threshold=0.5,
+                    raw_pixel_threshold=0.5,
+                    threshold_source="zero_shot_sigmoid_default",
+                    normal_quantile=None,
+                    validation_split_used="zero_shot_default",
                 )
             else:
-                raw_scores, raw_maps, val_labels, val_masks = _predict_dataset_raw(
-                    model,
-                    val_dataset,
-                    device=device,
-                    batch_size=eval_batch_size,
+                eval_batch_size = min(16, max(1, effective_batch_size))
+                if config.tiling is not None:
+                    raw_scores, raw_maps, val_labels, val_masks = _predict_tiled_samples_raw(
+                        model,
+                        preflight.val_samples,
+                        input_spec=input_spec,
+                        tiling=config.tiling,
+                        device=device,
+                        batch_size=eval_batch_size,
+                    )
+                else:
+                    raw_scores, raw_maps, val_labels, val_masks = _predict_dataset_raw(
+                        model,
+                        val_dataset,
+                        device=device,
+                        batch_size=eval_batch_size,
+                    )
+                raw_calibration = calibrate_anomaly_outputs(
+                    raw_scores=raw_scores,
+                    raw_maps=raw_maps,
+                    labels=val_labels,
+                    pixel_masks=val_masks,
+                    validation_split_used=preflight.validation_split_used,
+                    normal_quantile=config.normal_quantile,
                 )
-            raw_calibration = calibrate_anomaly_outputs(
-                raw_scores=raw_scores,
-                raw_maps=raw_maps,
-                labels=val_labels,
-                pixel_masks=val_masks,
-                validation_split_used=preflight.validation_split_used,
-                normal_quantile=config.normal_quantile,
-            )
 
             # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -1386,6 +2214,13 @@ def run_anomaly_training(
                 tiling=config.tiling,
             )
 
+            is_zero_shot_ref = config.model_type == ANOMALYVFM_MODEL_TYPE
+            external_rel_path = (
+                f"{ANOMALY_PRETRAINED_CATALOG_ROOT}/{asset.weight_relative_path}"
+                if is_zero_shot_ref
+                else None
+            )
+            external_sha256 = compute_file_sha256(weights_path) if is_zero_shot_ref else None
             checkpoint_path = save_anomaly_torch_checkpoint(
                 output_dir / "model_checkpoint.pt",
                 model=model,
@@ -1395,6 +2230,9 @@ def run_anomaly_training(
                 model_init_kwargs=init_cfg,
                 input_spec=input_spec,
                 center_crop=center_crop,
+                zero_shot_reference=is_zero_shot_ref,
+                external_weights_relative_path=external_rel_path,
+                external_weights_sha256=external_sha256,
             )
             metadata_path = write_anomaly_artifact_metadata(
                 output_dir / "metadata.json",

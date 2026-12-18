@@ -963,6 +963,54 @@ class DinomalyModelParameters(TrainingParameterGroup):
     weight_decay: float = Field(default=1e-4, ge=0.0, le=1e-1, multiple_of=1e-6)
 
 
+class InpFormerModelParameters(TrainingParameterGroup):
+    """INP-Former 内生正常原型特征重建参数。"""
+
+    inp_num: int = Field(default=6, ge=1, le=32)
+    remove_class_token: bool = True
+    learning_rate: float = Field(default=1e-3, ge=1e-6, le=1e-1, multiple_of=1e-6)
+    weight_decay: float = Field(default=1e-4, ge=0.0, le=1e-1, multiple_of=1e-6)
+
+
+class FreModelParameters(TrainingParameterGroup):
+    """FRE 浅层绑定线性自编码器（纯 CPU 极速）参数。"""
+
+    pooling_kernel_size: int = Field(default=2, ge=1, le=8)
+    latent_dim: int = Field(default=220, ge=16, le=4096)
+    learning_rate: float = Field(default=1e-3, ge=1e-6, le=1e-1, multiple_of=1e-6)
+
+
+class FoundAdModelParameters(TrainingParameterGroup):
+    """FoundAD 少样本流形投影器参数。"""
+
+    pred_depth: int = Field(default=6, ge=1, le=12)
+    pred_emb_dim: int = Field(default=384, ge=64, le=1024)
+    n_layer: int = Field(default=3, ge=1, le=12)
+    top_k: int = Field(default=10, ge=1, le=256)
+    dropout: float = Field(default=0.2, ge=0.0, le=0.8, multiple_of=0.05)
+    use_few_shot_augmentation: bool = True
+    learning_rate: float = Field(default=1e-3, ge=1e-6, le=1e-1, multiple_of=1e-6)
+    weight_decay: float = Field(default=1e-4, ge=0.0, le=1e-1, multiple_of=1e-6)
+
+
+class AnomalyVfmModelParameters(TrainingParameterGroup):
+    """AnomalyVFM 零样本视觉基础模型单遍标定参数。"""
+
+    calibration_mode: Literal["dataset", "sigmoid_default"] = "dataset"
+    precision: Literal["float32", "float16"] = "float32"
+
+
+class GlassModelParameters(TrainingParameterGroup):
+    """GLASS 全局梯度上升 GAS + 本地 DTD 局部合成 LAS 判别分割参数。"""
+
+    use_dtd_dataset: bool = True
+    step: int = Field(default=20, ge=1, le=100)
+    gaussian_noise_std: float = Field(default=0.015, ge=0.001, le=0.5, multiple_of=0.001)
+    radius_quantile: float = Field(default=0.75, ge=0.1, le=0.99, multiple_of=0.01)
+    focal_loss_quantile_threshold: float = Field(default=0.5, ge=0.0, le=0.95, multiple_of=0.05)
+    learning_rate: float = Field(default=1e-4, ge=1e-6, le=1e-1, multiple_of=1e-6)
+
+
 class _AnomalyTrainingParametersBase(StrictTrainingParameters):
     """异常检测训练参数基类，统一校验 center_crop 与 tiling 互斥。"""
 
@@ -1010,12 +1058,47 @@ class DinomalyTrainingParameters(_AnomalyTrainingParametersBase):
     model: DinomalyModelParameters = Field(default_factory=DinomalyModelParameters)
 
 
+class InpFormerTrainingParameters(_AnomalyTrainingParametersBase):
+    """INP-Former 异常检测完整公开参数。"""
+
+    model: InpFormerModelParameters = Field(default_factory=InpFormerModelParameters)
+
+
+class FreTrainingParameters(_AnomalyTrainingParametersBase):
+    """FRE 异常检测完整公开参数。"""
+
+    model: FreModelParameters = Field(default_factory=FreModelParameters)
+
+
+class FoundAdTrainingParameters(_AnomalyTrainingParametersBase):
+    """FoundAD 异常检测完整公开参数。"""
+
+    model: FoundAdModelParameters = Field(default_factory=FoundAdModelParameters)
+
+
+class AnomalyVfmTrainingParameters(_AnomalyTrainingParametersBase):
+    """AnomalyVFM 零样本异常检测完整公开参数。"""
+
+    model: AnomalyVfmModelParameters = Field(default_factory=AnomalyVfmModelParameters)
+
+
+class GlassTrainingParameters(_AnomalyTrainingParametersBase):
+    """GLASS 异常检测完整公开参数。"""
+
+    model: GlassModelParameters = Field(default_factory=GlassModelParameters)
+
+
 AnomalyTrainingParameters: TypeAlias = (
     PatchcoreTrainingParameters
     | MHPatchcoreTrainingParameters
     | EfficientAdTrainingParameters
     | SupersimplenetTrainingParameters
     | DinomalyTrainingParameters
+    | InpFormerTrainingParameters
+    | FreTrainingParameters
+    | FoundAdTrainingParameters
+    | AnomalyVfmTrainingParameters
+    | GlassTrainingParameters
 )
 
 DetectionTrainingParameters: TypeAlias = (
@@ -1056,6 +1139,11 @@ TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL: Final[
     ("anomaly", "efficient-ad"): EfficientAdTrainingParameters,
     ("anomaly", "supersimplenet"): SupersimplenetTrainingParameters,
     ("anomaly", "dinomaly"): DinomalyTrainingParameters,
+    ("anomaly", "inp-former"): InpFormerTrainingParameters,
+    ("anomaly", "fre"): FreTrainingParameters,
+    ("anomaly", "foundad"): FoundAdTrainingParameters,
+    ("anomaly", "anomalyvfm"): AnomalyVfmTrainingParameters,
+    ("anomaly", "glass"): GlassTrainingParameters,
 }
 
 
@@ -1120,9 +1208,14 @@ def build_anomaly_training_parameters(
 
 __all__ = [
     "AnomalyTrainingParameters",
+    "AnomalyVfmTrainingParameters",
     "DetectionTrainingParameters",
     "DinomalyTrainingParameters",
     "EfficientAdTrainingParameters",
+    "FoundAdTrainingParameters",
+    "FreTrainingParameters",
+    "GlassTrainingParameters",
+    "InpFormerTrainingParameters",
     "MHPatchcoreTrainingParameters",
     "ObbTrainingParameters",
     "PatchcoreTrainingParameters",

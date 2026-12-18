@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from backend.service.domain.models.anomaly_model_spec import ANOMALY_MODEL_TYPES
+
 
 TrainingPostprocessMode = Literal[
     "nms",
@@ -83,13 +85,7 @@ def _build_capability_registry() -> dict[tuple[str, str], TrainingParameterCapab
             best_metric_name="top1_accuracy",
             best_metric_direction="maximize",
         )
-    for anomaly_model in (
-        "patchcore",
-        "mh-patchcore",
-        "efficient-ad",
-        "supersimplenet",
-        "dinomaly",
-    ):
+    for anomaly_model in ANOMALY_MODEL_TYPES:
         registry[("anomaly", anomaly_model)] = TrainingParameterCapabilities(
             postprocess_mode="anomaly_threshold",
             supports_nms_threshold=False,

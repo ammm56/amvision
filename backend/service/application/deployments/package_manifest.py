@@ -3,16 +3,64 @@
 from __future__ import annotations
 
 from pathlib import Path
+from stat import S_ISREG
 from uuid import uuid4
 from backend.version import BACKEND_VERSION
 
 from backend.contracts.deployments.model_package import ModelDeploymentPackage, PackageFile, safe_package_path
 from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
 from backend.service.application.models.anomaly.artifact_metadata import read_anomaly_artifact_metadata
+from backend.service.application.models.anomaly.trainer import (
+    resolve_zero_shot_external_weights_path,
+)
 from backend.service.domain.deployments.deployment_runtime_configuration import serialize_deployment_runtime_configuration
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALY_PRETRAINED_CATALOG_ROOT,
+    ANOMALYVFM_MODEL_TYPE,
+)
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.model_package_archive import file_digest
 from backend.service.infrastructure.persistence.model_transfer_repository import transfer_now
+
+
+def _validate_regular_file_under_allowed_roots(
+    target: Path,
+    allowed_roots: tuple[Path, ...],
+) -> Path:
+    """校验待打包外部权重文件位于受控根目录内且路径段不包含符号链接或联接点。"""
+
+    resolved = target.resolve()
+    for root in allowed_roots:
+        resolved_root = root.resolve()
+        if not resolved.is_relative_to(resolved_root):
+            continue
+        rel_parts = resolved.relative_to(resolved_root).parts
+        cursor = resolved_root
+        for part in rel_parts:
+            cursor = cursor / part
+            if cursor.is_symlink() or (hasattr(cursor, "is_junction") and cursor.is_junction()):
+                raise InvalidRequestError(
+                    "外部权重文件路径包含不允许的符号链接或目录联接",
+                    details={"file": target.name},
+                )
+        try:
+            mode = resolved.lstat().st_mode
+        except OSError as error:
+            raise InvalidRequestError(
+                "无法读取外部权重文件状态",
+                details={"file": target.name},
+            ) from error
+        if not S_ISREG(mode):
+            raise InvalidRequestError(
+                "外部权重目标必须是普通文件",
+                details={"file": target.name},
+            )
+        return resolved
+
+    raise InvalidRequestError(
+        "外部权重文件超出允许的受管存储或本地预训练目录边界",
+        details={"file": target.name},
+    )
 
 
 def compile_deployment_package(factory, storage, deployment_id: str, project_id: str, progress=None) -> tuple[ModelDeploymentPackage, dict[str, Path]]:
@@ -91,8 +139,69 @@ def compile_deployment_package(factory, storage, deployment_id: str, project_id:
         portable_model_config = {
             key: value
             for key, value in snap_model_config.items()
-            if key not in {"anomaly_metadata_storage_uri", "anomaly_metadata_file_id"}
+            if key
+            not in {
+                "anomaly_metadata_storage_uri",
+                "anomaly_metadata_file_id",
+                "anomaly_external_weights_storage_uri",
+                "anomaly_external_weights_file_id",
+            }
         }
+        file_references["external_weights_file"] = None
+        if model.model_type == ANOMALYVFM_MODEL_TYPE:
+            import torch
+
+            ckpt_key = file_references.get("checkpoint_file") or file_references["runtime_file"]
+            ckpt_path = sources[ckpt_key]
+            ckpt_payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+            if isinstance(ckpt_payload, dict) and ckpt_payload.get("zero_shot_reference") is True:
+                explicit_ext_uri = snap_model_config.get("anomaly_external_weights_storage_uri")
+                explicit_ext_path = (
+                    storage.resolve(explicit_ext_uri)
+                    if isinstance(explicit_ext_uri, str) and explicit_ext_uri.strip()
+                    else None
+                )
+                ext_path = resolve_zero_shot_external_weights_path(
+                    checkpoint_path=ckpt_path,
+                    payload=ckpt_payload,
+                    explicit_weights_path=explicit_ext_path,
+                    storage_root=storage.root_dir,
+                )
+                allowed_roots = (
+                    storage.root_dir,
+                    Path("data/files") / ANOMALY_PRETRAINED_CATALOG_ROOT,
+                )
+                verified_ext_path = _validate_regular_file_under_allowed_roots(
+                    ext_path,
+                    allowed_roots,
+                )
+                ext_digest, ext_size = file_digest(verified_ext_path, progress)
+                expected_sha = ckpt_payload.get("external_weights_sha256")
+                if (
+                    isinstance(expected_sha, str)
+                    and expected_sha.strip()
+                    and ext_digest.lower() != expected_sha.strip().lower()
+                ):
+                    raise InvalidRequestError(
+                        "AnomalyVFM 外部权重文件 SHA-256 校验失败，无法打包迁移",
+                        details={
+                            "expected_sha256": expected_sha,
+                            "actual_sha256": ext_digest,
+                        },
+                    )
+                files.append(
+                    PackageFile(
+                        key="anomaly-external-weights",
+                        owner="version",
+                        path=safe_package_path("anomalyvfm_weights.safetensors"),
+                        logical_name="anomalyvfm_weights.safetensors",
+                        file_type="anomaly-external-weights",
+                        sha256=ext_digest,
+                        byte_size=ext_size,
+                    )
+                )
+                sources["anomaly-external-weights"] = verified_ext_path
+                file_references["external_weights_file"] = "anomaly-external-weights"
         runtime_path = sources[file_references["runtime_file"]]
         if build and build.build_format == "openvino-ir":
             add_file("openvino-weights", "build", runtime_path.with_suffix(".bin"), "openvino-weights")

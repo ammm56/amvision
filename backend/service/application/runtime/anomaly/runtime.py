@@ -304,6 +304,16 @@ class DefaultAnomalyModelRuntime:
             if locked_cfg.get("pixel_threshold") is not None:
                 pixel_thr_override = float(locked_cfg["pixel_threshold"])
 
+        external_weights_path: Path | None = None
+        external_weights_uri = model_cfg.get("anomaly_external_weights_storage_uri")
+        if isinstance(external_weights_uri, str) and external_weights_uri.strip():
+            external_weights_path = dataset_storage.resolve(external_weights_uri)
+            if not external_weights_path.is_file():
+                raise ServiceConfigurationError(
+                    "找不到异常检测模型外部权重文件",
+                    details={"external_weights_uri": external_weights_uri},
+                )
+
         postprocessor = AnomalyPostProcessor(
             metadata,
             image_threshold_override=image_thr_override,
@@ -315,6 +325,8 @@ class DefaultAnomalyModelRuntime:
             device_name=runtime_target.device_name,
             runtime_precision=runtime_target.runtime_precision,
             runtime_configuration=runtime_configuration,
+            external_weights_path=external_weights_path,
+            storage_root=dataset_storage.root_dir,
         )
         session_info = AnomalyRuntimeSessionInfo(
             model_type=runtime_target.model_type,

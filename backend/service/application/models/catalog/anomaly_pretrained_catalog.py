@@ -84,7 +84,7 @@ class SqlAlchemyAnomalyModelService(SqlAlchemyModelService):
 
 
 class AnomalyPretrainedModelCatalogSeeder:
-    """扫描本地异常检测预训练资产目录并自动登记第一批可用预训练模型引用。"""
+    """扫描本地异常检测预训练资产目录并自动登记全部可用预训练模型引用。"""
 
     def get_step_name(self) -> str:
         """返回当前 seeder 的稳定步骤名。"""
@@ -92,7 +92,7 @@ class AnomalyPretrainedModelCatalogSeeder:
         return "seed-anomaly-pretrained-model-catalog"
 
     def seed(self, runtime: BackendServiceRuntime) -> None:
-        """按第一批 5 模型 8 档位规格扫描本地离线权重并幂等登记。
+        """按 10 模型 18 档位规格扫描本地离线权重并幂等登记。
 
         参数：
         - runtime：当前 backend-service 进程使用的运行时资源。

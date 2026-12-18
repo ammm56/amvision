@@ -71,6 +71,14 @@ class SqlAlchemyAnomalyRuntimeTargetResolver(SqlAlchemyRuntimeTargetResolver):
                 ),
                 None,
             )
+            external_weights_file = next(
+                (
+                    item
+                    for item in files
+                    if item.file_type == "anomaly-external-weights"
+                ),
+                None,
+            )
         finally:
             uow.close()
 
@@ -90,6 +98,15 @@ class SqlAlchemyAnomalyRuntimeTargetResolver(SqlAlchemyRuntimeTargetResolver):
         next_model_config = dict(snapshot.model_config)
         next_model_config["anomaly_metadata_file_id"] = metadata_file.file_id
         next_model_config["anomaly_metadata_storage_uri"] = metadata_file.storage_uri
+        if external_weights_file is not None:
+            ext_path = self.dataset_storage.resolve(external_weights_file.storage_uri)
+            if not ext_path.is_file():
+                raise InvalidRequestError(
+                    "找不到异常检测模型版本的外部权重文件",
+                    details={"storage_uri": external_weights_file.storage_uri},
+                )
+            next_model_config["anomaly_external_weights_file_id"] = external_weights_file.file_id
+            next_model_config["anomaly_external_weights_storage_uri"] = external_weights_file.storage_uri
         next_model_config["anomaly_schema_version"] = artifact_meta.schema_version
         next_model_config["anomaly_training_mode"] = artifact_meta.training_mode
         next_model_config["anomaly_thresholds"] = artifact_meta.active_thresholds.model_dump(

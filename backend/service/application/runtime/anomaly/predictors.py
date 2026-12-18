@@ -55,7 +55,14 @@ def _normalize_raw_outputs(
 class PyTorchAnomalyPredictor:
     """PyTorch 后端异常检测纯前向预测器。"""
 
-    def __init__(self, *, checkpoint_path: Path, device_name: str = "cpu") -> None:
+    def __init__(
+        self,
+        *,
+        checkpoint_path: Path,
+        device_name: str = "cpu",
+        external_weights_path: Path | None = None,
+        storage_root: Path | None = None,
+    ) -> None:
         import torch
 
         from backend.service.application.models.anomaly.trainer import (
@@ -65,7 +72,12 @@ class PyTorchAnomalyPredictor:
 
         self._torch = torch
         self.device = resolve_torch_device(device_name)
-        self.model, _ = load_anomaly_torch_checkpoint(checkpoint_path, device=self.device)
+        self.model, _ = load_anomaly_torch_checkpoint(
+            checkpoint_path,
+            device=self.device,
+            external_weights_path=external_weights_path,
+            storage_root=storage_root,
+        )
         self.model.eval()
 
     def predict_batch(self, batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -350,12 +362,19 @@ def create_anomaly_predictor(
     device_name: str,
     runtime_precision: str = "fp32",
     runtime_configuration: DeploymentRuntimeConfiguration | None = None,
+    external_weights_path: Path | None = None,
+    storage_root: Path | None = None,
 ) -> AnomalyRawPredictor:
     """按 ``runtime_backend`` 工厂化构建对应后端的异常检测预测器。"""
 
     backend = runtime_backend.strip().lower()
     if backend == "pytorch":
-        return PyTorchAnomalyPredictor(checkpoint_path=artifact_path, device_name=device_name)
+        return PyTorchAnomalyPredictor(
+            checkpoint_path=artifact_path,
+            device_name=device_name,
+            external_weights_path=external_weights_path,
+            storage_root=storage_root,
+        )
     if backend == "onnxruntime":
         return OnnxAnomalyPredictor(onnx_path=artifact_path, device_name=device_name)
     if backend == "openvino":

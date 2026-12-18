@@ -536,3 +536,285 @@ def test_anomaly_conversion_api_worker_and_strict_readonly_threshold_inference(
             assert art_bad.status_code == 400
     finally:
         factory.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("model_type", "model_scale", "spatial_size", "extra_params"),
+    [
+        ("inp-former", "small", 224, {"inp_num": 4}),
+        ("fre", "default", 128, {"pooling_kernel_size": 2}),
+        ("foundad", "dinov2-small", 224, {"pred_emb_dim": 192}),
+        ("foundad", "dinov3-base", 224, {"pred_emb_dim": 384}),
+        ("glass", "default", 288, {"use_dtd_dataset": False}),
+    ],
+)
+def test_batch2_four_backend_export_and_numerical_parity(
+    tmp_path: Path,
+    model_type: str,
+    model_scale: str,
+    spatial_size: int,
+    extra_params: dict[str, object],
+) -> None:
+    """验证第二批 4 个可导出模型（含 FoundAD DINOv3-Base RoPE）四后端数值一致性 ≤ 1e-3。"""
+
+    bundle, probe_ok, probe_ng = _build_bundle(tmp_path / "data", size=spatial_size)
+    input_spec = build_anomaly_model_input_spec(
+        model_type=model_type,
+        spatial_size=SpatialSize(width=spatial_size, height=spatial_size),
+    )
+    train_device = "cuda:0" if torch.cuda.is_available() and model_type != "fre" else "cpu"
+    train_res = run_anomaly_training(
+        dataset_bundle=bundle,
+        config=AnomalyTrainingConfig(
+            model_type=model_type,  # type: ignore[arg-type]
+            model_scale=model_scale,
+            input_width=spatial_size,
+            input_height=spatial_size,
+            device=train_device,
+            max_epochs=1,
+            batch_size=2,
+            learning_rate=1e-4,
+            seed=42,
+            **extra_params,  # type: ignore[arg-type]
+        ),
+        output_dir=tmp_path / "train_out",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    ckpt_path = train_res.checkpoint_path
+    meta_path = train_res.metadata_path
+    metadata = read_anomaly_artifact_metadata(meta_path)
+    postprocessor = AnomalyPostProcessor(metadata)
+
+    # 1. ONNX（优化后）
+    onnx_path = tmp_path / "export_onnx" / "model.optimized.onnx"
+    onnx_res = export_anomaly_to_onnx(
+        checkpoint_path=ckpt_path,
+        metadata_path=meta_path,
+        output_onnx_path=onnx_path,
+        optimize=True,
+    )
+    assert Path(onnx_res["output_path"]).is_file()
+    assert onnx_res["build_format"] == "onnx-optimized"
+
+    # 2. OpenVINO IR (fp32)
+    ov_xml = tmp_path / "export_ov" / "model.xml"
+    ov_res = export_anomaly_to_openvino_ir(
+        checkpoint_path=ckpt_path,
+        metadata_path=meta_path,
+        output_xml_path=ov_xml,
+        precision="fp32",
+    )
+    assert ov_xml.is_file()
+    assert ov_xml.with_suffix(".bin").is_file()
+    assert ov_res["build_format"] == "openvino-ir"
+
+    backend_specs: list[tuple[str, Path, str, str, float]] = [
+        ("pytorch", ckpt_path, "cpu", "fp32", 0.0),
+        ("onnxruntime", onnx_path, "cpu", "fp32", 1e-3),
+        ("openvino", ov_xml, "cpu", "fp32", 1e-3),
+    ]
+
+    # 3. CUDA + TensorRT 可用时，实测 TensorRT FP32（重点覆盖 FoundAD DINOv3-Base RoPE）
+    if _tensorrt_cuda_ready():
+        trt_engine = tmp_path / "export_trt" / "model.engine"
+        trt_res = export_anomaly_to_tensorrt_engine(
+            checkpoint_path=ckpt_path,
+            metadata_path=meta_path,
+            output_engine_path=trt_engine,
+            precision="fp32",
+        )
+        assert trt_engine.is_file()
+        assert trt_res["build_format"] == "tensorrt-engine"
+        backend_specs.append(("tensorrt", trt_engine, "cuda:0", "fp32", 1e-3))
+
+    probe_images = {
+        "normal": np.asarray(Image.open(probe_ok).convert("RGB"), dtype=np.uint8),
+        "defect": np.asarray(Image.open(probe_ng).convert("RGB"), dtype=np.uint8),
+    }
+
+    baseline_outputs: dict[str, tuple[float, np.ndarray, bool]] = {}
+    for backend_name, artifact_path, device_name, precision, atol in backend_specs:
+        predictor = create_anomaly_predictor(
+            runtime_backend=backend_name,
+            artifact_path=artifact_path,
+            device_name=device_name,
+            runtime_precision=precision,
+        )
+        for label, rgb in probe_images.items():
+            tensor = preprocess_image_rgb(rgb, input_spec, metadata.center_crop)
+            raw_scores, raw_maps = predictor.predict_batch(tensor[None, ...])
+            assert raw_scores.shape == (1,)
+            assert raw_maps.ndim == 4 and raw_maps.shape[0] == 1 and raw_maps.shape[1] == 1
+            post = postprocessor.postprocess(
+                raw_score=float(raw_scores[0]),
+                raw_map=raw_maps[0, 0],
+                original_height=rgb.shape[0],
+                original_width=rgb.shape[1],
+            )
+            if backend_name == "pytorch":
+                baseline_outputs[label] = (post.anomaly_score, post.pixel_norm_orig, post.is_anomalous)
+            else:
+                ref_score, ref_map, ref_flag = baseline_outputs[label]
+                assert abs(post.anomaly_score - ref_score) <= atol, (
+                    f"{model_type}({model_scale}) {backend_name} ({label}) score diff="
+                    f"{abs(post.anomaly_score - ref_score):.6f} > {atol}"
+                )
+                max_pixel_diff = float(np.max(np.abs(post.pixel_norm_orig - ref_map)))
+                assert max_pixel_diff <= atol, (
+                    f"{model_type}({model_scale}) {backend_name} ({label}) pixel diff="
+                    f"{max_pixel_diff:.6f} > {atol}"
+                )
+                if abs(ref_score - postprocessor.effective_image_threshold) > atol:
+                    assert post.is_anomalous == ref_flag, (
+                        f"{model_type}({model_scale}) {backend_name} ({label}) verdict mismatch: "
+                        f"{post.is_anomalous} vs {ref_flag}"
+                    )
+
+
+def test_anomalyvfm_conversion_rejected_in_exporter_and_service(tmp_path: Path) -> None:
+    """验证 AnomalyVFM 在导出器、转换服务预览与提交接口均被明确拒绝。"""
+
+    from backend.service.application.errors import InvalidRequestError
+    from backend.service.application.models.anomaly.conversion_task_service import (
+        AnomalyConversionTaskRequest,
+        SqlAlchemyAnomalyConversionTaskService,
+    )
+
+    bundle, _, _ = _build_bundle(tmp_path / "vfm_data", size=128)
+    train_res = run_anomaly_training(
+        dataset_bundle=bundle,
+        config=AnomalyTrainingConfig(
+            model_type="anomalyvfm",
+            model_scale="default",
+            input_width=128,
+            input_height=128,
+            max_epochs=1,
+            batch_size=1,
+            calibration_mode="sigmoid_default",
+            device="cuda:0" if torch.cuda.is_available() else "cpu",
+        ),
+        output_dir=tmp_path / "vfm_out",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+
+    # 1. 导出器直接拒绝
+    with pytest.raises(InvalidRequestError, match="anomalyvfm"):
+        export_anomaly_to_onnx(
+            checkpoint_path=train_res.checkpoint_path,
+            metadata_path=train_res.metadata_path,
+            output_onnx_path=tmp_path / "vfm.onnx",
+        )
+    with pytest.raises(InvalidRequestError, match="anomalyvfm"):
+        export_anomaly_to_openvino_ir(
+            checkpoint_path=train_res.checkpoint_path,
+            metadata_path=train_res.metadata_path,
+            output_xml_path=tmp_path / "vfm.xml",
+        )
+    with pytest.raises(InvalidRequestError, match="anomalyvfm"):
+        export_anomaly_to_tensorrt_engine(
+            checkpoint_path=train_res.checkpoint_path,
+            metadata_path=train_res.metadata_path,
+            output_engine_path=tmp_path / "vfm.engine",
+        )
+
+    # 2. 转换任务服务 preview 与 submit 均拒绝
+    ctx = create_api_test_context(
+        tmp_path / "api_ctx",
+        database_name="vfm_conv_reject.db",
+        enable_local_buffer_broker=False,
+        enable_queue_outbox_dispatcher=False,
+    )
+    factory, storage = ctx.session_factory, ctx.dataset_storage
+    headers = build_test_headers(
+        scopes="models:read,models:write,datasets:read,datasets:write,tasks:read,tasks:write"
+    )
+    project_id = "project-1"
+    try:
+        zip_path = tmp_path / "vfm_mvtec.zip"
+        with ZipFile(zip_path, "w") as zf:
+            zf.writestr("train/good/ok_0.png", _png_bytes(_make_rgb_array(1, size=128)))
+            zf.writestr("test/good/ok_0.png", _png_bytes(_make_rgb_array(2, size=128)))
+
+        imp = SqlAlchemyDatasetImportService(
+            session_factory=factory,
+            dataset_storage=storage,
+        ).import_dataset(
+            DatasetImportRequest(
+                project_id=project_id,
+                dataset_id="ds-vfm-conv-reject",
+                package_file_name=zip_path.name,
+                task_type="anomaly",
+                format_type=None,
+            ),
+            package_file=BytesIO(zip_path.read_bytes()),
+        )
+        claiming_queue = TaskAttemptClaimingQueueBackend(
+            queue_backend=ctx.queue_backend,
+            session_factory=factory,
+        )
+        with ctx.client as client:
+            train_resp = client.post(
+                "/api/v1/models/anomaly/training-tasks",
+                headers=headers,
+                json={
+                    "project_id": project_id,
+                    "dataset_version_id": imp.dataset_version.dataset_version_id,
+                    "model_type": "anomalyvfm",
+                    "model_scale": "default",
+                    "output_model_name": "vfm-no-export",
+                    "execution": {
+                        "max_epochs": 1,
+                        "input_size": {"width": 128, "height": 128},
+                        "batch": {"mode": "fixed", "size": 1},
+                    },
+                    "parameters": {
+                        "runtime": {"device": "cpu", "seed": 42},
+                        "model": {"calibration_mode": "sigmoid_default"},
+                    },
+                },
+            )
+            assert train_resp.status_code == 202, train_resp.text
+            train_task_id = train_resp.json()["task_id"]
+            dispatch_queue_outbox(session_factory=factory, queue_backend=ctx.queue_backend)
+            assert (
+                AnomalyTrainingQueueWorker(
+                    session_factory=factory,
+                    dataset_storage=storage,
+                    queue_backend=claiming_queue,
+                ).run_once()
+                is True
+            )
+            uow = SqlAlchemyUnitOfWork(factory.create_session())
+            try:
+                model_version_id = str(uow.tasks.get_task(train_task_id).result["model_version_id"])
+            finally:
+                uow.close()
+
+            conv_service = SqlAlchemyAnomalyConversionTaskService(
+                session_factory=factory,
+                dataset_storage=storage,
+            )
+            req = AnomalyConversionTaskRequest(
+                project_id=project_id,
+                source_model_version_id=model_version_id,
+                target_format="onnx",
+                precision="fp32",
+            )
+            with pytest.raises(InvalidRequestError, match="anomalyvfm"):
+                conv_service.preview_conversion_task(req)
+            with pytest.raises(InvalidRequestError, match="anomalyvfm"):
+                conv_service.submit_conversion_task(req, created_by="test-user")
+
+            conv_resp = client.post(
+                "/api/v1/models/anomaly/conversion-tasks",
+                headers=headers,
+                json={
+                    "project_id": project_id,
+                    "source_model_version_id": model_version_id,
+                    "target_format": "onnx",
+                    "precision": "fp32",
+                },
+            )
+            assert conv_resp.status_code == 400
+    finally:
+        factory.engine.dispose()

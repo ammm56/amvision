@@ -139,11 +139,17 @@ def register_import(unit, package: ModelDeploymentPackage, project_id: str, plan
     if inf.metadata_file:
         imported_model_config["anomaly_metadata_file_id"] = file_ids[inf.metadata_file]
         imported_model_config["anomaly_metadata_storage_uri"] = uri(inf.metadata_file)
+    if inf.external_weights_file:
+        imported_model_config["anomaly_external_weights_file_id"] = file_ids[inf.external_weights_file]
+        imported_model_config["anomaly_external_weights_storage_uri"] = uri(inf.external_weights_file)
     if "version" not in reused:
         version_metadata = {**package.model_version.metadata, "import_provenance": package.model_version.provenance}
         if inf.metadata_file:
             version_metadata["anomaly_metadata_file_id"] = file_ids[inf.metadata_file]
             version_metadata["anomaly_metadata_storage_uri"] = uri(inf.metadata_file)
+        if inf.external_weights_file:
+            version_metadata["anomaly_external_weights_file_id"] = file_ids[inf.external_weights_file]
+            version_metadata["anomaly_external_weights_storage_uri"] = uri(inf.external_weights_file)
         unit.models.save_model_version(ModelVersion(model_version_id=ids["version"], model_id=ids["model"], source_kind="deployment-import", file_ids=tuple(file_ids[f.key] for f in package.files if f.owner == "version"), metadata=version_metadata))
         unit.flush()
     if package.model_build and "build" not in reused:
