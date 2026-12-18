@@ -5,7 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+)
 from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyArtifactMetadata,
     read_anomaly_artifact_metadata,
@@ -97,7 +100,13 @@ class AnomalyPretrainedModelCatalogSeeder:
 
         catalog_root = runtime.dataset_storage.resolve(ANOMALY_PRETRAINED_CATALOG_ROOT)
         if not catalog_root.is_dir():
-            return
+            # 自定义或隔离存储目录未复制预置权重时，回退扫描默认 data/files 离线目录。
+            fallback_root = (
+                Path("data/files") / ANOMALY_PRETRAINED_CATALOG_ROOT
+            ).resolve()
+            if not fallback_root.is_dir():
+                return
+            catalog_root = fallback_root
 
         services: dict[str, SqlAlchemyAnomalyModelService] = {
             model_type: SqlAlchemyAnomalyModelService(

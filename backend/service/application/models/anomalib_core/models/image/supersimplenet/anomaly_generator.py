@@ -4,10 +4,12 @@
 """Anomaly generator for the SuperSimplenet model implementation."""
 
 import torch
-import torch.nn.functional as F  # noqa: N812
+import torch.nn.functional as F
 from torch import nn
 
-from backend.service.application.models.anomalib_core.data.utils.generators import generate_perlin_noise
+from backend.service.application.models.anomalib_core.data.utils.generators import (
+    generate_perlin_noise,
+)
 
 
 class AnomalyGenerator(nn.Module):
@@ -55,13 +57,17 @@ class AnomalyGenerator(nn.Module):
         Returns:
             tensor with b perlin binarized masks
         """
+        cpu_device = torch.device("cpu")
+        perlin_height = self.next_power_2(height)
+        perlin_width = self.next_power_2(width)
         perlin = []
         for _ in range(batches):
-            perlin_height = self.next_power_2(height)
-            perlin_width = self.next_power_2(width)
-
-            # keep power of 2 here for reproduction purpose, although this function supports power2 internally
-            perlin_noise = generate_perlin_noise(height=perlin_height, width=perlin_width)
+            # 在 CPU 上生成小尺寸 Perlin 噪声，避免循环内多次 CUDA .item() 同步卡顿
+            perlin_noise = generate_perlin_noise(
+                height=perlin_height,
+                width=perlin_width,
+                device=cpu_device,
+            )
 
             # Rescale with threshold at center if all values are below the threshold
             if not (perlin_noise > self.threshold).any():
@@ -121,6 +127,7 @@ class AnomalyGenerator(nn.Module):
             std=self.noise_std,
             size=adapted_features.shape,
             device=adapted_features.device,
+            dtype=adapted_features.dtype,
             requires_grad=False,
         )
 
@@ -132,6 +139,7 @@ class AnomalyGenerator(nn.Module):
             h,
             w,
             device=adapted_features.device,
+            dtype=mask.dtype,
             requires_grad=False,
         )
 
@@ -139,7 +147,7 @@ class AnomalyGenerator(nn.Module):
         noise_mask = noise_mask * (1 - mask)
 
         # shape of noise is [B * 2, 1, H, W]
-        perlin_mask = self.generate_perlin(b * 2, h, w).to(adapted_features.device)
+        perlin_mask = self.generate_perlin(b * 2, h, w).to(device=adapted_features.device, dtype=mask.dtype)
         # only apply where perlin mask is 1
         noise_mask = noise_mask * perlin_mask
 
@@ -154,8 +162,14 @@ class AnomalyGenerator(nn.Module):
         # binarize
         labels = torch.where(labels > 0, torch.ones_like(labels), torch.zeros_like(labels))
 
-        # apply masked noise
-        perturbed_adapt = adapted_features + noise * noise_mask
-        perturbed_feat = input_features + noise * noise_mask if input_features is not None else None
+        # 原地掩膜噪声并复用冻结特征缓冲，消除 3 份重复 [2*B, C, H, W] 巨型临时张量分配
+        noise.mul_(noise_mask.to(dtype=noise.dtype))
+        perturbed_adapt = adapted_features + noise
+        if input_features is None:
+            perturbed_feat = None
+        elif not input_features.requires_grad:
+            perturbed_feat = input_features.add_(noise)
+        else:
+            perturbed_feat = input_features + noise
 
         return perturbed_feat, perturbed_adapt, mask, labels

@@ -168,6 +168,7 @@ def _tensorrt_cuda_ready() -> bool:
     ("model_type", "model_scale", "spatial_size", "extra_params"),
     [
         ("patchcore", "default", 128, {"coreset_sampling_ratio": 0.5, "num_neighbors": 3}),
+        ("mh-patchcore", "default", 128, {"memory_bank_size": 128, "local_coreset_size": 64, "num_neighbors": 3}),
         ("efficient-ad", "small", 256, {"use_penalty_dataset": False}),
     ],
 )
@@ -193,7 +194,7 @@ def test_anomaly_four_backend_export_and_numerical_parity(
         input_height=spatial_size,
         device="cpu",
         max_epochs=1,
-        batch_size=2,
+        batch_size=(1 if model_type == "efficient-ad" else 2),
         learning_rate=1e-4,
         seed=42,
         **extra_params,

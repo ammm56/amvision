@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from stat import S_ISREG
 
 from backend.service.api.rest.v1.routes.models.responses import (
@@ -16,14 +17,23 @@ from backend.service.api.rest.v1.routes.models.schemas import (
     DeploymentSourceModelSummaryResponse,
     PlatformBaseModelDetailResponse,
     PlatformBaseModelSummaryResponse,
-    ProjectModelCatalogResponse,
     ProjectModelCatalogItemResponse,
+    ProjectModelCatalogResponse,
 )
-from backend.service.application.errors import ResourceNotFoundError
-from backend.service.application.models.registry.model_service import SqlAlchemyModelService
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+)
+from backend.service.application.models.registry.model_service import (
+    SqlAlchemyModelService,
+)
+from backend.service.domain.models.anomaly_model_spec import (
+    ANOMALY_PRETRAINED_CATALOG_ROOT,
+)
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
-from backend.service.application.errors import InvalidRequestError
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 
 def list_project_model_catalog_response(
@@ -79,9 +89,28 @@ def _check_checkpoint_states(
                 path = storage.resolve_deletion_path(version.checkpoint_storage_uri)
                 version.checkpoint_state = "present" if S_ISREG(path.stat().st_mode) else "unavailable"
             except FileNotFoundError:
-                version.checkpoint_state = "missing"
+                version.checkpoint_state = _resolve_anomaly_pretrained_fallback_state(
+                    version.checkpoint_storage_uri
+                )
             except (OSError, InvalidRequestError, ValueError):
                 version.checkpoint_state = "unavailable"
+
+
+def _resolve_anomaly_pretrained_fallback_state(storage_uri: str) -> str:
+    """当隔离存储目录不含异常检测预置权重时，回退检查默认 data/files 离线目录。"""
+
+    if not storage_uri.startswith(f"{ANOMALY_PRETRAINED_CATALOG_ROOT}/"):
+        return "missing"
+    fallback_root = (Path("data/files") / ANOMALY_PRETRAINED_CATALOG_ROOT).resolve()
+    fallback_path = (Path("data/files") / storage_uri).resolve()
+    if not fallback_path.is_relative_to(fallback_root):
+        return "missing"
+    try:
+        return "present" if S_ISREG(fallback_path.stat().st_mode) else "unavailable"
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "unavailable"
 
 
 def get_platform_base_model_detail_response(

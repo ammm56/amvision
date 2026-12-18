@@ -5,11 +5,11 @@
 
 import math
 
-import numpy as np
 import torch
-from sklearn.decomposition import IncrementalPCA
 
-from backend.service.application.models.anomalib_core.models.components import DynamicBufferMixin
+from backend.service.application.models.anomalib_core.models.components import (
+    DynamicBufferMixin,
+)
 
 _EIGENVALUE_FLOOR_RATIO = 1e-8
 _MIN_EIGENVALUE_SCALE = 1e-12
@@ -96,9 +96,9 @@ class StreamingPCA(DynamicBufferMixin):
         self.projected_mean: torch.Tensor
         self.num_components: torch.Tensor
 
-        self._estimator: IncrementalPCA | None = None
-        self._carry: torch.Tensor | None = None
-        self._pending_batch: torch.Tensor | None = None
+        self._sample_count = 0
+        self._running_mean: torch.Tensor | None = None
+        self._m2: torch.Tensor | None = None
         self._feature_dimension: int | None = None
 
     @property
@@ -107,7 +107,7 @@ class StreamingPCA(DynamicBufferMixin):
         return bool(self.num_components.item())
 
     def update(self, embeddings: torch.Tensor) -> None:
-        """Add an embedding batch to the incremental PCA stream.
+        """Add an embedding batch to the exact streaming covariance PCA accumulator.
 
         Args:
             embeddings (torch.Tensor): Embeddings with shape ``[N, D]``.
@@ -122,20 +122,28 @@ class StreamingPCA(DynamicBufferMixin):
             raise RuntimeError(msg)
 
         batch = self._prepare_batch(embeddings)
-        if self._carry is not None:
-            batch = torch.cat((self._carry, batch), dim=0)
-            self._carry = None
+        batch_count = len(batch)
+        batch_mean = batch.mean(dim=0)
+        centered = batch - batch_mean
+        batch_m2 = centered.T @ centered
 
-        if len(batch) < batch.shape[1]:
-            self._carry = batch
+        if self._running_mean is None:
+            self._sample_count = batch_count
+            self._running_mean = batch_mean
+            self._m2 = batch_m2
             return
 
-        if self._pending_batch is not None:
-            self._partial_fit(self._pending_batch)
-        self._pending_batch = batch
+        if self._m2 is None:  # pragma: no cover - internal invariant
+            msg = "StreamingPCA second moment is unavailable during update."
+            raise RuntimeError(msg)
+        delta = batch_mean - self._running_mean
+        combined_count = self._sample_count + batch_count
+        self._running_mean += delta * (batch_count / combined_count)
+        self._m2 += batch_m2 + torch.outer(delta, delta) * (self._sample_count * batch_count / combined_count)
+        self._sample_count = combined_count
 
     def finalize(self) -> None:
-        """Finalize fitting and convert the estimator to persistent Torch buffers.
+        """Finalize exact PCA from the accumulated streaming covariance matrix.
 
         Raises:
             RuntimeError: If PCA is already finalized, received no samples, or
@@ -144,51 +152,56 @@ class StreamingPCA(DynamicBufferMixin):
         if self.is_fitted:
             msg = "StreamingPCA is already finalized."
             raise RuntimeError(msg)
-        if self._pending_batch is None and self._carry is None:
+        if self._sample_count == 0 or self._running_mean is None or self._m2 is None:
             msg = "StreamingPCA received no embedding batches."
             raise RuntimeError(msg)
 
-        final_batch = self._pending_batch
-        if final_batch is None:
-            final_batch = self._carry
-        elif self._carry is not None:
-            final_batch = torch.cat((final_batch, self._carry), dim=0)
-        if final_batch is None:  # pragma: no cover - guarded above
-            msg = "StreamingPCA received no embedding batches."
-            raise RuntimeError(msg)
-        self._partial_fit(final_batch)
+        dimension = int(self._running_mean.shape[0])
+        sym_m2 = 0.5 * (self._m2 + self._m2.T)
+        eigenvalues, eigenvectors = torch.linalg.eigh(sym_m2)
+        eigenvalues = eigenvalues.flip(0).clamp_min(0.0)
+        eigenvectors = eigenvectors.flip(1)
 
-        estimator = self._estimator
-        if estimator is None:  # pragma: no cover - internal invariant
-            msg = "StreamingPCA estimator is unavailable during finalization."
-            raise RuntimeError(msg)
-        explained_variance_ratio = estimator.explained_variance_ratio_
-        if not np.isfinite(explained_variance_ratio).all():
+        # 与 sklearn svd_flip 一致的确定性符号约定：每个主成分中绝对值最大分量为正。
+        max_abs_rows = torch.argmax(eigenvectors.abs(), dim=0)
+        signs = torch.sign(eigenvectors[max_abs_rows, torch.arange(dimension, device=eigenvectors.device)])
+        signs = torch.where(signs == 0, torch.ones_like(signs), signs)
+        eigenvectors = eigenvectors * signs.unsqueeze(0)
+
+        max_rank = min(self._sample_count, dimension)
+        ranked_eigenvalues = eigenvalues[:max_rank]
+        total_variance = ranked_eigenvalues.sum()
+        if not bool(torch.isfinite(total_variance).item()):
             msg = "StreamingPCA produced non-finite explained variance."
             raise RuntimeError(msg)
 
-        cumulative_variance = np.cumsum(explained_variance_ratio)
-        matching_components = np.flatnonzero(cumulative_variance >= self.variance_ratio)
-        retained_components = int(matching_components[0] + 1) if matching_components.size else len(cumulative_variance)
-        fitted_components = estimator.components_[:retained_components]
-        fitted_mean = estimator.mean_
+        if float(total_variance.item()) > 0.0:
+            cumulative_variance = torch.cumsum(ranked_eigenvalues / total_variance, dim=0)
+            matching_components = torch.nonzero(cumulative_variance >= self.variance_ratio, as_tuple=False).reshape(-1)
+            retained_components = int(matching_components[0].item()) + 1 if matching_components.numel() else max_rank
+        else:
+            retained_components = 1
+
+        fitted_components = eigenvectors[:, :retained_components].T.contiguous()
+        fitted_mean = self._running_mean.clone()
         projected_mean = fitted_mean @ fitted_components.T
         if (
-            not np.isfinite(fitted_components).all()
-            or not np.isfinite(fitted_mean).all()
-            or not np.isfinite(projected_mean).all()
+            not bool(torch.isfinite(fitted_components).all())
+            or not bool(torch.isfinite(fitted_mean).all())
+            or not bool(torch.isfinite(projected_mean).all())
         ):
             msg = "StreamingPCA produced non-finite fitted state."
             raise RuntimeError(msg)
 
         buffer_device = self.components.device
-        self.components = torch.from_numpy(fitted_components.astype(np.float32, copy=True)).to(buffer_device)
-        self.mean = torch.from_numpy(fitted_mean.astype(np.float64, copy=True)).to(buffer_device)
-        self.projected_mean = torch.from_numpy(projected_mean.astype(np.float32, copy=True)).to(buffer_device)
+        self.components = fitted_components.to(device=buffer_device, dtype=torch.float32)
+        self.mean = fitted_mean.to(device=buffer_device, dtype=torch.float64)
+        self.projected_mean = projected_mean.to(device=buffer_device, dtype=torch.float32)
         self.num_components = torch.tensor(retained_components, dtype=torch.int64, device=buffer_device)
-        self._estimator = None
-        self._carry = None
-        self._pending_batch = None
+        self._sample_count = 0
+        self._running_mean = None
+        self._m2 = None
+        self._feature_dimension = None
 
     def transform(self, embeddings: torch.Tensor) -> torch.Tensor:
         """Project embeddings using the finalized Torch PCA state.
@@ -204,8 +217,8 @@ class StreamingPCA(DynamicBufferMixin):
             ValueError: If the embeddings are empty, non-finite, not two-dimensional,
                 or have an incompatible feature dimension.
         """
-        # Value checks are eager-only: dynamo cannot export branches on tensor values.
-        checking = not torch.compiler.is_compiling()
+        # Value checks are eager-only: dynamo and ONNX tracing cannot export branches on tensor values.
+        checking = not torch.compiler.is_compiling() and not torch.onnx.is_in_onnx_export()
         if checking and not self.is_fitted:
             msg = "StreamingPCA must be finalized before transform()."
             raise RuntimeError(msg)
@@ -253,12 +266,7 @@ class StreamingPCA(DynamicBufferMixin):
                 f"but previous batches have dimension {self._feature_dimension}."
             )
             raise ValueError(msg)
-        return embeddings.detach().to(device="cpu", dtype=torch.float32).contiguous()
-
-    def _partial_fit(self, batch: torch.Tensor) -> None:
-        if self._estimator is None:
-            self._estimator = IncrementalPCA(n_components=None)
-        self._estimator.partial_fit(batch.numpy())
+        return embeddings.detach().to(device="cpu", dtype=torch.float64).contiguous()
 
 
 class CovarianceWhitening(DynamicBufferMixin):
@@ -401,8 +409,8 @@ class CovarianceWhitening(DynamicBufferMixin):
             ValueError: If the embeddings are empty, non-finite, not two-dimensional,
                 or have an incompatible feature dimension.
         """
-        # Value checks are eager-only: dynamo cannot export branches on tensor values.
-        checking = not torch.compiler.is_compiling()
+        # Value checks are eager-only: dynamo and ONNX tracing cannot export branches on tensor values.
+        checking = not torch.compiler.is_compiling() and not torch.onnx.is_in_onnx_export()
         if checking and not self.is_fitted:
             msg = "CovarianceWhitening must be finalized before transform()."
             raise RuntimeError(msg)
@@ -418,6 +426,13 @@ class CovarianceWhitening(DynamicBufferMixin):
         if checking and not torch.isfinite(embeddings).all():
             msg = "embeddings must contain only finite values."
             raise ValueError(msg)
+
+        if torch.onnx.is_in_onnx_export():
+            # ONNX/OpenVINO 静态导出保持纯 float32 白化算子，避免 f32↔f64 Cast 在 OpenVINO 融合中引入数值漂移。
+            embeddings_f32 = embeddings.to(device=self.mean.device, dtype=torch.float32)
+            return (embeddings_f32 - self.mean.to(dtype=torch.float32)) @ self.whitening_matrix.to(
+                dtype=torch.float32
+            )
 
         embeddings = embeddings.to(device=self.mean.device, dtype=torch.float64)
         whitened = (embeddings - self.mean) @ self.whitening_matrix
@@ -463,18 +478,22 @@ def _farthest_first_coreset(embeddings: torch.Tensor, target_size: int) -> torch
     if coreset_size == sample_count:
         return embeddings.clone()
 
-    mean = embeddings.mean(dim=0, keepdim=True)
-    first_index = int(torch.argmax(torch.linalg.vector_norm(embeddings - mean, dim=1)).item())
+    # 预计算平方范数并用 BLAS 矩阵向量乘法计算平方欧氏距离，避免每步分配 [N, D] 临时张量。
+    norms_sq = (embeddings * embeddings).sum(dim=1)
+    mean = embeddings.mean(dim=0)
+    mean_norm_sq = (mean * mean).sum()
+    sq_dists_to_mean = (norms_sq + mean_norm_sq - 2.0 * (embeddings @ mean)).clamp_min(0.0)
+    first_index = int(torch.argmax(sq_dists_to_mean).item())
     selected_indices = [first_index]
-    min_distances = torch.linalg.vector_norm(embeddings - embeddings[first_index], dim=1)
-    min_distances[first_index] = 0.0
+    min_sq_distances = (norms_sq + norms_sq[first_index] - 2.0 * (embeddings @ embeddings[first_index])).clamp_min(0.0)
+    min_sq_distances[first_index] = 0.0
 
     while len(selected_indices) < coreset_size:
-        next_index = int(torch.argmax(min_distances).item())
+        next_index = int(torch.argmax(min_sq_distances).item())
         selected_indices.append(next_index)
-        distances = torch.linalg.vector_norm(embeddings - embeddings[next_index], dim=1)
-        min_distances = torch.minimum(min_distances, distances)
-        min_distances[next_index] = 0.0
+        sq_distances = (norms_sq + norms_sq[next_index] - 2.0 * (embeddings @ embeddings[next_index])).clamp_min(0.0)
+        min_sq_distances = torch.minimum(min_sq_distances, sq_distances)
+        min_sq_distances[next_index] = 0.0
 
     return embeddings[torch.tensor(selected_indices, dtype=torch.int64)]
 
