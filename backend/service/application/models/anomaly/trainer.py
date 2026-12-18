@@ -10,14 +10,16 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import random
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
@@ -93,7 +95,13 @@ class AnomalyTrainingConfig:
     center_crop_width: int | None = None
     center_crop_height: int | None = None
     max_epochs: int = 10
-    batch_size: int = 8
+    batch_mode: Literal["auto", "fixed"] = "fixed"
+    batch_size: int | None = 8
+    batch_target_memory_fraction: float = 0.6
+    batch_minimum_size: int = 1
+    batch_maximum_size: int | None = None
+    batch_recover_on_oom: bool = True
+    batch_oom_max_retries: int = 3
     learning_rate: float | None = None
     weight_decay: float | None = None
     num_workers: int = 0
@@ -156,6 +164,32 @@ def _seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def _resolve_cuda_amp_config(
+    device: torch.device,
+    *,
+    prefer_fp16: bool = False,
+    allow_fp16: bool = True,
+) -> tuple[bool, torch.dtype, torch.amp.GradScaler | None]:
+    """根据设备与模型数值特性返回 CUDA 自动混合精度配置。
+
+    说明：
+    - ``SuperSimpleNet`` 含 ``Conv2d(1537 -> 128, k=5)``，在 Windows cuDNN 上 FP16 + GradScaler
+      吞吐较 BF16 高约 2.4 倍且显存减半；
+    - ``Dinomaly``（ViT / DINOv2）在 FP16 窄指数范围下易溢出 NaN，因此仅在支持 BF16 的
+      Ampere 及以上 GPU 启用 BF16，不支持 BF16 时回退 FP32。
+    """
+
+    if device.type != "cuda":
+        return False, torch.float32, None
+    if prefer_fp16 and allow_fp16:
+        return True, torch.float16, torch.amp.GradScaler("cuda")
+    if torch.cuda.is_bf16_supported():
+        return True, torch.bfloat16, None
+    if allow_fp16:
+        return True, torch.float16, torch.amp.GradScaler("cuda")
+    return False, torch.float32, None
 
 
 def resolve_anomaly_input_contract(
@@ -952,6 +986,12 @@ def _fit_supersimplenet(
 
     model.train()
     model.feature_extractor.eval()
+    use_amp, amp_dtype, scaler = _resolve_cuda_amp_config(
+        device,
+        prefer_fp16=True,
+        allow_fp16=True,
+    )
+    trainable_params = list(model.adaptor.parameters()) + list(model.segdec.parameters())
     epoch_losses: list[float] = []
     step_counter = 0
 
@@ -965,24 +1005,35 @@ def _fit_supersimplenet(
             masks = batch["mask"].to(device=device, dtype=torch.float32) if supervised else None
 
             optimizer.zero_grad(set_to_none=True)
-            pred_map, pred_score, target_mask, target_label = model(
-                images=images,
-                masks=masks,
-                labels=labels,
+            amp_ctx = (
+                torch.amp.autocast(device_type="cuda", dtype=amp_dtype)
+                if use_amp
+                else nullcontext()
             )
-            loss = criterion(
-                pred_map=pred_map,
-                pred_score=pred_score,
-                target_mask=target_mask,
-                target_label=target_label,
-            )
-            loss.backward()
-            if grad_clip > 0.0:
-                nn.utils.clip_grad_norm_(
-                    list(model.adaptor.parameters()) + list(model.segdec.parameters()),
-                    max_norm=grad_clip,
+            with amp_ctx:
+                pred_map, pred_score, target_mask, target_label = model(
+                    images=images,
+                    masks=masks,
+                    labels=labels,
                 )
-            optimizer.step()
+            loss = criterion(
+                pred_map=pred_map.float(),
+                pred_score=pred_score.float(),
+                target_mask=target_mask.float(),
+                target_label=target_label.float(),
+            )
+            if scaler is not None:
+                scaler.scale(loss).backward()
+                if grad_clip > 0.0:
+                    scaler.unscale_(optimizer)
+                    nn.utils.clip_grad_norm_(trainable_params, max_norm=grad_clip)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss.backward()
+                if grad_clip > 0.0:
+                    nn.utils.clip_grad_norm_(trainable_params, max_norm=grad_clip)
+                optimizer.step()
             running_loss += float(loss.item())
             step_counter += 1
 
@@ -1045,6 +1096,11 @@ def _fit_dinomaly(
 
     model.train()
     model.encoder.eval()
+    use_amp, amp_dtype, scaler = _resolve_cuda_amp_config(
+        device,
+        prefer_fp16=False,
+        allow_fp16=False,
+    )
     epoch_losses: list[float] = []
     global_step = 0
 
@@ -1055,12 +1111,26 @@ def _fit_dinomaly(
                 raise InterruptedError("训练任务已被用户终止")
             images = batch["image"].to(device=device, dtype=torch.float32)
             optimizer.zero_grad(set_to_none=True)
-            loss = model(images, global_step=global_step)
-            loss.backward()
-            nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
-            optimizer.step()
+            amp_ctx = (
+                torch.amp.autocast(device_type="cuda", dtype=amp_dtype)
+                if use_amp
+                else nullcontext()
+            )
+            with amp_ctx:
+                loss = model(images, global_step=global_step)
+            loss_fp32 = loss.float()
+            if scaler is not None:
+                scaler.scale(loss_fp32).backward()
+                scaler.unscale_(optimizer)
+                nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss_fp32.backward()
+                nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
+                optimizer.step()
             scheduler.step()
-            running_loss += float(loss.item())
+            running_loss += float(loss_fp32.item())
             global_step += 1
 
         avg_loss = running_loss / max(1, len(train_loader))
@@ -1118,7 +1188,7 @@ def run_anomaly_training(
     if progress_cb:
         progress_cb("preflight_completed", 5.0, preflight.summary)
 
-    # 2. 构建模型与数据集
+    # 2. 构建数据集并结合 AutoBatch 显存探测与首轮 OOM 降批恢复执行训练
     model_kwargs = {
         "num_neighbors": config.num_neighbors,
         "pca_variance_ratio": config.pca_variance_ratio,
@@ -1130,16 +1200,6 @@ def run_anomaly_training(
         "bottleneck_dropout": config.bottleneck_dropout,
         "decoder_depth": config.decoder_depth,
     }
-    model, init_cfg = build_anomaly_torch_model(
-        model_type=config.model_type,
-        model_scale=config.model_scale,
-        pretrained_weights_path=weights_path,
-        pre_trained=True,
-        training_mode=config.training_mode,
-        model_kwargs=model_kwargs,
-    )
-    model = model.to(device)
-
     train_dataset = AnomalyTorchDataset(
         preflight.train_samples,
         input_spec=input_spec,
@@ -1153,133 +1213,252 @@ def run_anomaly_training(
         center_crop=center_crop,
         tiling=config.tiling,
     )
-    effective_batch_size = 1 if config.model_type == EFFICIENT_AD_MODEL_TYPE else max(1, int(config.batch_size))
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=effective_batch_size,
-        shuffle=config.model_type in {SUPERSIMPLENET_MODEL_TYPE, DINOMALY_MODEL_TYPE},
-        num_workers=max(0, int(config.num_workers)),
+
+    from backend.service.application.models.anomaly.batch_probe import (
+        resolve_anomaly_training_batch_size,
     )
 
     warnings = list(preflight.warnings)
+    oom_recovery_count = 0
+    retry_max_batch = config.batch_maximum_size
+    effective_batch_mode = str(
+        config.batch_mode or ("fixed" if config.batch_size is not None else "auto")
+    ).strip().lower()
+    oom_cls = getattr(getattr(torch, "cuda", None), "OutOfMemoryError", ())
 
-    # 3. 执行模型专属离线拟合/训练
-    if config.model_type == PATCHCORE_MODEL_TYPE:
-        fit_metrics = _fit_patchcore(
-            model,
-            train_loader,
-            device=device,
-            coreset_sampling_ratio=config.coreset_sampling_ratio,
-            progress_cb=progress_cb,
-            cancel_check=cancel_check,
+    while True:
+        _seed_everything(config.seed)
+        model, init_cfg = build_anomaly_torch_model(
+            model_type=config.model_type,
+            model_scale=config.model_scale,
+            pretrained_weights_path=weights_path,
+            pre_trained=True,
+            training_mode=config.training_mode,
+            model_kwargs=model_kwargs,
         )
-    elif config.model_type == MH_PATCHCORE_MODEL_TYPE:
-        fit_metrics = _fit_mh_patchcore(
-            model,
-            train_loader,
-            device=device,
-            progress_cb=progress_cb,
-            cancel_check=cancel_check,
-        )
-    elif config.model_type == EFFICIENT_AD_MODEL_TYPE:
-        fit_metrics, eff_warnings = _fit_efficient_ad(
-            model,
-            train_dataset,
-            val_dataset,
-            config=config,
-            input_spec=input_spec,
-            device=device,
-            pretrained_root=pretrained_root,
-            progress_cb=progress_cb,
-            cancel_check=cancel_check,
-        )
-        warnings.extend(eff_warnings)
-    elif config.model_type == SUPERSIMPLENET_MODEL_TYPE:
-        fit_metrics = _fit_supersimplenet(
-            model,
-            train_loader,
-            config=config,
-            device=device,
-            progress_cb=progress_cb,
-            cancel_check=cancel_check,
-        )
-    elif config.model_type == DINOMALY_MODEL_TYPE:
-        fit_metrics = _fit_dinomaly(
-            model,
-            train_loader,
-            config=config,
-            device=device,
-            progress_cb=progress_cb,
-            cancel_check=cancel_check,
-        )
-    else:
-        raise InvalidRequestError(f"不支持的异常检测模型类型: {config.model_type}")
+        model = model.to(device)
+        epochs_completed_in_attempt = 0
 
-    # 4. 在验证集上执行离线标定（生成不可变 raw_calibration）
-    if progress_cb:
-        progress_cb("calibrating", 82.0, {"val_sample_count": len(preflight.val_samples)})
+        def _tracked_progress(stage: str, pct: float, detail: dict[str, Any]) -> None:
+            nonlocal epochs_completed_in_attempt
+            if stage == "training" and isinstance(detail.get("epoch"), int):
+                epochs_completed_in_attempt = max(epochs_completed_in_attempt, int(detail["epoch"]))
+            if progress_cb:
+                progress_cb(stage, pct, detail)
 
-    if config.tiling is not None:
-        raw_scores, raw_maps, val_labels, val_masks = _predict_tiled_samples_raw(
-            model,
-            preflight.val_samples,
-            input_spec=input_spec,
-            tiling=config.tiling,
-            device=device,
-            batch_size=min(8, max(1, effective_batch_size)),
-        )
-    else:
-        raw_scores, raw_maps, val_labels, val_masks = _predict_dataset_raw(
-            model,
-            val_dataset,
-            device=device,
-            batch_size=min(8, max(1, effective_batch_size)),
-        )
-    raw_calibration = calibrate_anomaly_outputs(
-        raw_scores=raw_scores,
-        raw_maps=raw_maps,
-        labels=val_labels,
-        pixel_masks=val_masks,
-        validation_split_used=preflight.validation_split_used,
-        normal_quantile=config.normal_quantile,
-    )
+        batch_resolution = None
+        try:
+            batch_resolution = resolve_anomaly_training_batch_size(
+                model_type=config.model_type,
+                training_mode=config.training_mode,
+                model=model,
+                device=device,
+                input_size_hw=input_spec.spatial_size.hw,
+                dataset_size=max(1, len(train_dataset)),
+                batch_mode=effective_batch_mode,
+                requested_batch_size=config.batch_size,
+                target_memory_fraction=config.batch_target_memory_fraction,
+                minimum_size=config.batch_minimum_size,
+                maximum_size=retry_max_batch,
+            )
+            effective_batch_size = int(batch_resolution.batch_size)
+            if progress_cb:
+                progress_cb(
+                    "batch_resolved",
+                    8.0,
+                    {
+                        "batch_size": effective_batch_size,
+                        "batch_mode": effective_batch_mode,
+                        "batch_resolution_mode": batch_resolution.mode,
+                        "batch_target_memory_fraction": batch_resolution.target_memory_fraction,
+                        "probed_batch_sizes": list(batch_resolution.probed_batch_sizes),
+                        "oom_recovery_count": oom_recovery_count,
+                    },
+                )
+            train_loader = DataLoader(
+                train_dataset,
+                batch_size=effective_batch_size,
+                shuffle=config.model_type in {SUPERSIMPLENET_MODEL_TYPE, DINOMALY_MODEL_TYPE},
+                num_workers=max(0, int(config.num_workers)),
+            )
 
-    # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json
-    output_dir.mkdir(parents=True, exist_ok=True)
-    asset = resolve_anomaly_pretrained_asset(
-        model_type=config.model_type,
-        model_scale=config.model_scale,
-    )
-    artifact_metadata = AnomalyArtifactMetadata(
-        model_type=config.model_type,
-        model_scale=asset.model_scale,
-        training_mode=config.training_mode,
-        input_spec=input_spec.to_payload(),
-        center_crop=center_crop,
-        raw_calibration=raw_calibration,
-        active_thresholds=AnomalyActiveThresholds(
-            image_threshold=0.5,
-            pixel_threshold=0.5,
-            updated_from="training_default",
-        ),
-        postprocess_defaults=AnomalyPostprocessDefaults(),
-        tiling=config.tiling,
-    )
+            # 3. 执行模型专属离线拟合/训练
+            if config.model_type == PATCHCORE_MODEL_TYPE:
+                fit_metrics = _fit_patchcore(
+                    model,
+                    train_loader,
+                    device=device,
+                    coreset_sampling_ratio=config.coreset_sampling_ratio,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == MH_PATCHCORE_MODEL_TYPE:
+                fit_metrics = _fit_mh_patchcore(
+                    model,
+                    train_loader,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == EFFICIENT_AD_MODEL_TYPE:
+                fit_metrics, eff_warnings = _fit_efficient_ad(
+                    model,
+                    train_dataset,
+                    val_dataset,
+                    config=config,
+                    input_spec=input_spec,
+                    device=device,
+                    pretrained_root=pretrained_root,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+                warnings.extend(eff_warnings)
+            elif config.model_type == SUPERSIMPLENET_MODEL_TYPE:
+                fit_metrics = _fit_supersimplenet(
+                    model,
+                    train_loader,
+                    config=config,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            elif config.model_type == DINOMALY_MODEL_TYPE:
+                fit_metrics = _fit_dinomaly(
+                    model,
+                    train_loader,
+                    config=config,
+                    device=device,
+                    progress_cb=_tracked_progress,
+                    cancel_check=cancel_check,
+                )
+            else:
+                raise InvalidRequestError(f"不支持的异常检测模型类型: {config.model_type}")
 
-    checkpoint_path = save_anomaly_torch_checkpoint(
-        output_dir / "model_checkpoint.pt",
-        model=model,
-        model_type=config.model_type,
-        model_scale=asset.model_scale,
-        training_mode=config.training_mode,
-        model_init_kwargs=init_cfg,
-        input_spec=input_spec,
-        center_crop=center_crop,
-    )
-    metadata_path = write_anomaly_artifact_metadata(
-        output_dir / "metadata.json",
-        artifact_metadata,
-    )
+            # 4. 在验证集上执行离线标定（生成不可变 raw_calibration）
+            if progress_cb:
+                progress_cb("calibrating", 82.0, {"val_sample_count": len(preflight.val_samples)})
+
+            eval_batch_size = min(16, max(1, effective_batch_size))
+            if config.tiling is not None:
+                raw_scores, raw_maps, val_labels, val_masks = _predict_tiled_samples_raw(
+                    model,
+                    preflight.val_samples,
+                    input_spec=input_spec,
+                    tiling=config.tiling,
+                    device=device,
+                    batch_size=eval_batch_size,
+                )
+            else:
+                raw_scores, raw_maps, val_labels, val_masks = _predict_dataset_raw(
+                    model,
+                    val_dataset,
+                    device=device,
+                    batch_size=eval_batch_size,
+                )
+            raw_calibration = calibrate_anomaly_outputs(
+                raw_scores=raw_scores,
+                raw_maps=raw_maps,
+                labels=val_labels,
+                pixel_masks=val_masks,
+                validation_split_used=preflight.validation_split_used,
+                normal_quantile=config.normal_quantile,
+            )
+
+            # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json
+            output_dir.mkdir(parents=True, exist_ok=True)
+            asset = resolve_anomaly_pretrained_asset(
+                model_type=config.model_type,
+                model_scale=config.model_scale,
+            )
+            artifact_metadata = AnomalyArtifactMetadata(
+                model_type=config.model_type,
+                model_scale=asset.model_scale,
+                training_mode=config.training_mode,
+                input_spec=input_spec.to_payload(),
+                center_crop=center_crop,
+                raw_calibration=raw_calibration,
+                active_thresholds=AnomalyActiveThresholds(
+                    image_threshold=0.5,
+                    pixel_threshold=0.5,
+                    updated_from="training_default",
+                ),
+                postprocess_defaults=AnomalyPostprocessDefaults(),
+                tiling=config.tiling,
+            )
+
+            checkpoint_path = save_anomaly_torch_checkpoint(
+                output_dir / "model_checkpoint.pt",
+                model=model,
+                model_type=config.model_type,
+                model_scale=asset.model_scale,
+                training_mode=config.training_mode,
+                model_init_kwargs=init_cfg,
+                input_spec=input_spec,
+                center_crop=center_crop,
+            )
+            metadata_path = write_anomaly_artifact_metadata(
+                output_dir / "metadata.json",
+                artifact_metadata,
+            )
+            break
+        except Exception as error:
+            is_oom = bool(
+                (oom_cls and isinstance(error, oom_cls))
+                or "out of memory" in str(error).lower()
+            )
+            can_recover = (
+                is_oom
+                and effective_batch_mode == "auto"
+                and bool(config.batch_recover_on_oom)
+                and batch_resolution is not None
+                and epochs_completed_in_attempt == 0
+                and oom_recovery_count < max(0, int(config.batch_oom_max_retries))
+            )
+            if not can_recover:
+                raise
+            assert batch_resolution is not None
+            next_max = max(max(1, int(config.batch_minimum_size)), int(batch_resolution.batch_size) // 2)
+            if next_max >= int(batch_resolution.batch_size):
+                raise InvalidRequestError(
+                    "AutoBatch 在最小 batch 下仍发生 CUDA OOM",
+                    details={
+                        "batch_size": int(batch_resolution.batch_size),
+                        "minimum_size": int(config.batch_minimum_size),
+                        "oom_recovery_count": oom_recovery_count,
+                    },
+                ) from error
+            oom_recovery_count += 1
+            retry_max_batch = next_max
+            error.__traceback__ = None
+            warnings.append(
+                f"首轮训练发生 CUDA OOM（batch_size={batch_resolution.batch_size}），"
+                f"已自动降批上限至 {next_max} 并重新执行（第 {oom_recovery_count} 次恢复）。"
+            )
+        finally:
+            # 释放训练后驻留的 CUDA 缓存块，避免连续训练或小显存设备发生显存溢出至共享内存。
+            if device.type == "cuda" and torch.cuda.is_available():
+                model.cpu()
+            del model
+            gc.collect()
+            if device.type == "cuda" and torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    assert batch_resolution is not None
+    batch_resolution_payload = {
+        "batch_size": int(batch_resolution.batch_size),
+        "mode": batch_resolution.mode,
+        "requested_mode": effective_batch_mode,
+        "target_memory_fraction": float(batch_resolution.target_memory_fraction),
+        "probed_batch_sizes": list(batch_resolution.probed_batch_sizes),
+        "oom_recovery_count": oom_recovery_count,
+    }
+    fit_metrics = {
+        **fit_metrics,
+        "batch_size": int(batch_resolution.batch_size),
+        "batch_resolution_mode": batch_resolution.mode,
+        "batch_target_memory_fraction": float(batch_resolution.target_memory_fraction),
+        "oom_recovery_count": oom_recovery_count,
+    }
 
     duration_seconds = monotonic() - started
     metrics_payload: dict[str, Any] = {
@@ -1289,6 +1468,7 @@ def run_anomaly_training(
         "device": str(device),
         "duration_seconds": round(duration_seconds, 4),
         "preflight": preflight.summary,
+        "batch_resolution": batch_resolution_payload,
         "fit_metrics": fit_metrics,
         "raw_calibration": raw_calibration.model_dump(mode="json"),
         "active_thresholds": artifact_metadata.active_thresholds.model_dump(mode="json"),

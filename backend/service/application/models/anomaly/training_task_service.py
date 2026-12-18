@@ -82,7 +82,7 @@ class AnomalyTrainingTaskRequest:
     warm_start_model_version_id: str | None = None
     recipe_id: str = "default"
     max_epochs: int = 10
-    batch_size: int = 8
+    batch_size: int | None = None
     input_size: tuple[int, int] | None = None
     extra_options: dict[str, Any] = field(default_factory=dict)
     display_name: str = ""
@@ -126,7 +126,37 @@ class SqlAlchemyAnomalyTrainingService:
                 f"模型 {asset.model_type} 不支持 supervised 模式，仅 supersimplenet 支持"
             )
 
-        effective_batch_size = 1 if asset.model_type == EFFICIENT_AD_MODEL_TYPE else max(1, int(request.batch_size))
+        batch_mode = str(
+            options.get("batch_mode")
+            or ("fixed" if request.batch_size is not None else "auto")
+        ).strip().lower()
+        if batch_mode not in {"auto", "fixed"}:
+            raise InvalidRequestError(f"不支持的 batch_mode: {batch_mode!r}")
+        fraction_raw = options.get("batch_target_memory_fraction", 0.6)
+        if isinstance(fraction_raw, bool) or not isinstance(fraction_raw, int | float):
+            raise InvalidRequestError("batch_target_memory_fraction 必须是数值")
+        fraction = float(fraction_raw)
+        if not 0.1 <= fraction <= 0.95:
+            raise InvalidRequestError("batch_target_memory_fraction 必须在 0.1 到 0.95 之间")
+        min_batch = int(options.get("batch_minimum_size", 1))
+        if min_batch < 1:
+            raise InvalidRequestError("batch_minimum_size 必须大于等于 1")
+        max_batch_raw = options.get("batch_maximum_size")
+        if max_batch_raw is not None and int(max_batch_raw) < min_batch:
+            raise InvalidRequestError("batch_maximum_size 不能小于 batch_minimum_size")
+        if asset.model_type == EFFICIENT_AD_MODEL_TYPE:
+            if batch_mode == "fixed" and request.batch_size is not None and int(request.batch_size) != 1:
+                raise InvalidRequestError("efficient-ad 算法要求固定批大小 batch_size = 1")
+            effective_batch_mode = "fixed"
+            effective_batch_size: int | None = 1
+        elif batch_mode == "fixed":
+            effective_batch_mode = "fixed"
+            effective_batch_size = max(1, int(request.batch_size if request.batch_size is not None else 8))
+        else:
+            effective_batch_mode = "auto"
+            effective_batch_size = None
+        options["batch_mode"] = effective_batch_mode
+        options["batch_target_memory_fraction"] = fraction
         # 提交阶段即提前校验输入尺寸契约（零 PyTorch 依赖）
         width = request.input_size[0] if request.input_size is not None else asset.default_spatial_size.width
         height = request.input_size[1] if request.input_size is not None else asset.default_spatial_size.height
@@ -191,6 +221,7 @@ class SqlAlchemyAnomalyTrainingService:
             "warm_start_model_version_id": request.warm_start_model_version_id,
             "training_mode": training_mode,
             "max_epochs": int(request.max_epochs),
+            "batch_mode": effective_batch_mode,
             "batch_size": effective_batch_size,
             "input_size": input_spec.spatial_size.to_payload(),
             "center_crop": center_crop.model_dump(mode="json") if center_crop is not None else None,
@@ -313,7 +344,7 @@ class SqlAlchemyAnomalyTrainingService:
                 model_type=str(spec["model_type"]),
                 model_scale=str(spec["model_scale"]),
                 max_epochs=int(spec.get("max_epochs", 10)),
-                batch_size=int(spec.get("batch_size", 8)),
+                batch_size=(int(spec["batch_size"]) if spec.get("batch_size") is not None else None),
                 input_size=input_size_tuple,
                 extra_options=dict(spec.get("extra_options") or {}),
             )
@@ -387,11 +418,20 @@ class SqlAlchemyAnomalyTrainingService:
             finally:
                 uow.close()
 
+            batch_res_info = (
+                dict(outcome.metrics.get("batch_resolution") or {})
+                if isinstance(outcome.metrics.get("batch_resolution"), dict)
+                else {}
+            )
             result_payload: dict[str, Any] = {
                 "task_type": ANOMALY_TASK_TYPE,
                 "model_type": outcome.metadata.model_type,
                 "model_scale": outcome.metadata.model_scale,
                 "training_mode": outcome.metadata.training_mode,
+                "batch_size": batch_res_info.get("batch_size"),
+                "batch_resolution_mode": batch_res_info.get("mode"),
+                "batch_target_memory_fraction": batch_res_info.get("target_memory_fraction"),
+                "oom_recovery_count": batch_res_info.get("oom_recovery_count", 0),
                 "model_id": registered_model_id,
                 "model_version_id": model_version_id,
                 "dataset_version_id": dataset_version_id,
@@ -618,7 +658,7 @@ class SqlAlchemyAnomalyTrainingService:
         model_type: str,
         model_scale: str,
         max_epochs: int,
-        batch_size: int,
+        batch_size: int | None,
         input_size: tuple[int, int] | None,
         extra_options: dict[str, Any],
     ) -> AnomalyTrainingConfig:
@@ -645,6 +685,11 @@ class SqlAlchemyAnomalyTrainingService:
             has_center_crop=has_crop,
         )
 
+        batch_mode_raw = str(
+            extra_options.get("batch_mode") or ("fixed" if batch_size is not None else "auto")
+        ).strip().lower()
+        resolved_batch_mode = "auto" if batch_mode_raw == "auto" else "fixed"
+
         return AnomalyTrainingConfig(
             model_type=model_type,  # type: ignore[arg-type]
             model_scale=model_scale,
@@ -662,7 +707,17 @@ class SqlAlchemyAnomalyTrainingService:
                 else None
             ),
             max_epochs=max(1, int(max_epochs)),
-            batch_size=max(1, int(batch_size)),
+            batch_mode=resolved_batch_mode,  # type: ignore[arg-type]
+            batch_size=(max(1, int(batch_size)) if batch_size is not None else None),
+            batch_target_memory_fraction=float(extra_options.get("batch_target_memory_fraction", 0.6)),
+            batch_minimum_size=max(1, int(extra_options.get("batch_minimum_size", 1))),
+            batch_maximum_size=(
+                int(extra_options["batch_maximum_size"])
+                if extra_options.get("batch_maximum_size") is not None
+                else None
+            ),
+            batch_recover_on_oom=bool(extra_options.get("batch_recover_on_oom", True)),
+            batch_oom_max_retries=max(0, int(extra_options.get("batch_oom_max_retries", 3))),
             learning_rate=(
                 float(extra_options["learning_rate"])
                 if extra_options.get("learning_rate") is not None

@@ -102,6 +102,7 @@ def resolve_training_batch_size(
     parameter_bytes = sum(
         int(parameter.numel()) * int(parameter.element_size())
         for parameter in model.parameters()
+        if getattr(parameter, "requires_grad", True)
     )
     # AdamW 的两个 FP32 moment 在首次 optimizer step 才分配，探针时必须预留。
     optimizer_reserve_bytes = parameter_bytes * 2

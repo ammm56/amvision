@@ -426,3 +426,161 @@ def test_pure_normal_validation_triggers_q99_fallback(
     assert cal.normal_quantile == pytest.approx(0.99)
     assert cal.image_max > cal.raw_image_threshold
     assert cal.pixel_max > cal.raw_pixel_threshold
+
+
+def test_anomaly_auto_batch_memory_fraction_and_efficientad_constraint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证异常训练 AutoBatch 显存比例解析（CPU 回退 + CUDA 实测探测）与 EfficientAD 单图约束。"""
+
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **kw: (_ for _ in ()).throw(OSError("offline")))
+
+    bundle = _build_synthetic_mvtec_bundle(
+        tmp_path / "autobatch_ds",
+        train_normal=6,
+        train_anomaly=0,
+        val_normal=2,
+        val_anomaly=2,
+        include_masks=True,
+        width=128,
+        height=128,
+    )
+
+    # 1. CPU AutoBatch 回退
+    cpu_outcome = run_anomaly_training(
+        dataset_bundle=bundle,
+        config=AnomalyTrainingConfig(
+            model_type="patchcore",
+            model_scale="default",
+            input_width=128,
+            input_height=128,
+            batch_mode="auto",
+            batch_size=None,
+            batch_target_memory_fraction=0.5,
+            coreset_sampling_ratio=0.25,
+            device="cpu",
+        ),
+        output_dir=tmp_path / "out_cpu_auto",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    cpu_res = cpu_outcome.metrics["batch_resolution"]
+    assert cpu_res["mode"] == "auto-cpu-fallback"
+    assert cpu_res["batch_size"] == 6
+    assert cpu_res["target_memory_fraction"] == pytest.approx(0.5)
+
+    # 2. EfficientAD 在 auto 模式下自动锁定为 batch_size=1（不报错阻断）
+    ead_bundle = _build_synthetic_mvtec_bundle(
+        tmp_path / "autobatch_ead_ds",
+        train_normal=3,
+        train_anomaly=0,
+        val_normal=2,
+        val_anomaly=2,
+        include_masks=True,
+        width=256,
+        height=256,
+    )
+    ead_outcome = run_anomaly_training(
+        dataset_bundle=ead_bundle,
+        config=AnomalyTrainingConfig(
+            model_type="efficient-ad",
+            model_scale="small",
+            input_width=256,
+            input_height=256,
+            max_epochs=1,
+            batch_mode="auto",
+            batch_size=None,
+            batch_target_memory_fraction=0.6,
+            use_penalty_dataset=False,
+            device="cpu",
+        ),
+        output_dir=tmp_path / "out_ead_auto",
+        pretrained_root=PRETRAINED_ROOT,
+    )
+    ead_res = ead_outcome.metrics["batch_resolution"]
+    assert ead_res["mode"] == "fixed-model-constraint"
+    assert ead_res["batch_size"] == 1
+
+    # 3. 当 CUDA 可用时，实测 SuperSimpleNet 按显存百分比自动探测真实 batch_size
+    if torch.cuda.is_available():
+        cuda_outcome = run_anomaly_training(
+            dataset_bundle=bundle,
+            config=AnomalyTrainingConfig(
+                model_type="supersimplenet",
+                model_scale="default",
+                input_width=128,
+                input_height=128,
+                max_epochs=1,
+                batch_mode="auto",
+                batch_size=None,
+                batch_target_memory_fraction=0.45,
+                device="cuda:0",
+            ),
+            output_dir=tmp_path / "out_ssn_cuda_auto",
+            pretrained_root=PRETRAINED_ROOT,
+        )
+        cuda_res = cuda_outcome.metrics["batch_resolution"]
+        assert cuda_res["mode"] in {"auto-cuda-profile", "auto-memory-fallback"}
+        assert 1 <= int(cuda_res["batch_size"]) <= 6
+        assert cuda_res["target_memory_fraction"] == pytest.approx(0.45)
+
+
+def test_anomaly_pretrained_seeder_and_platform_base_fallback_for_isolated_storage(
+    tmp_path: Path,
+) -> None:
+    """隔离存储目录未复制预置权重时，seeder 与 platform-base 均应回退识别默认离线权重目录。"""
+
+    if not PRETRAINED_ROOT.is_dir():
+        pytest.skip("本地离线预训练权重目录不存在")
+
+    from types import SimpleNamespace
+
+    from backend.service.api.rest.v1.routes.models.services import (
+        list_platform_base_model_responses,
+    )
+    from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
+        AnomalyPretrainedModelCatalogSeeder,
+    )
+    from backend.service.domain.models.anomaly_model_spec import (
+        ANOMALY_PRETRAINED_ASSET_SPECS,
+    )
+    from backend.service.infrastructure.db.schema import initialize_database_schema
+    from backend.service.infrastructure.db.session import (
+        DatabaseSettings,
+        SessionFactory,
+    )
+    from backend.service.infrastructure.object_store.local_dataset_storage import (
+        DatasetStorageSettings,
+        LocalDatasetStorage,
+    )
+
+    isolated_root = tmp_path / "isolated_storage"
+    isolated_root.mkdir(parents=True, exist_ok=True)
+    storage = LocalDatasetStorage(DatasetStorageSettings(root_dir=isolated_root))
+    session_factory = SessionFactory(
+        DatabaseSettings(url=f"sqlite:///{(tmp_path / 'isolated.db').as_posix()}")
+    )
+    initialize_database_schema(session_factory)
+    try:
+        runtime = SimpleNamespace(
+            session_factory=session_factory,
+            dataset_storage=storage,
+        )
+        AnomalyPretrainedModelCatalogSeeder().seed(runtime)  # type: ignore[arg-type]
+
+        models = list_platform_base_model_responses(
+            session_factory=session_factory,
+            model_name=None,
+            model_scale=None,
+            task_type="anomaly",
+            limit=100,
+            storage=storage,
+        )
+        assert len(models) == len(ANOMALY_PRETRAINED_ASSET_SPECS)
+        assert all(
+            version.checkpoint_state == "present"
+            for model in models
+            for version in model.available_versions
+        )
+    finally:
+        session_factory.engine.dispose()

@@ -82,15 +82,17 @@ def create_anomaly_training_task(
         output_model_name=body.output_model_name,
     )
 
+    execution_options = body.execution.to_execution_options()
     params_options = (
         body.parameters.to_execution_options()
         if hasattr(body.parameters, "to_execution_options")
         else {}
     )
+    merged_options = {**execution_options, **params_options}
     batch_size = (
         int(body.execution.batch.size)
         if body.execution.batch.mode == "fixed" and body.execution.batch.size is not None
-        else 8
+        else None
     )
     input_size_tuple = (
         (int(body.execution.input_size.width), int(body.execution.input_size.height))
@@ -116,7 +118,7 @@ def create_anomaly_training_task(
             max_epochs=int(body.execution.max_epochs),
             batch_size=batch_size,
             input_size=input_size_tuple,
-            extra_options=params_options,
+            extra_options=merged_options,
             display_name=body.display_name,
         ),
         created_by=principal.principal_id,
