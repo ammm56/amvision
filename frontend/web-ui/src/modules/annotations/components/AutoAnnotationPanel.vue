@@ -761,7 +761,7 @@ void refresh()
   <section class="ann-auto-panel" :aria-label="text('自动标注配置', 'Auto annotation configuration')">
     <header v-if="canConfigure" class="ann-auto-toolbar">
       <strong>{{ sourceKind === 'workflow-app' ? text('本地工作流应用', 'Local Workflow App') : text('已部署模型', 'Model Deployment') }}</strong>
-      <div class="ann-auto-source-switch" role="group" :aria-label="text('自动标注引擎切换', 'Auto-annotation engine switch')">
+      <div v-if="workflowSupportedTask" class="ann-auto-source-switch" role="group" :aria-label="text('自动标注引擎切换', 'Auto-annotation engine switch')">
         <Button
           icon-only
           size="sm"
@@ -953,7 +953,9 @@ void refresh()
         <InlineMessage
           v-if="sourceKind === 'deployment' && source && !source.ready"
           tone="warning"
-          :message="text('部署未启动或缺少类别列表', 'Deployment stopped or missing class labels')"
+          :message="isAnomalyJob
+            ? text('所选异常部署未启动，请前往部署页启动后刷新。', 'Selected anomaly deployment is stopped. Start it in Deployments and refresh.')
+            : text('部署未启动或缺少类别列表', 'Deployment stopped or missing class labels')"
         />
 
         <!-- 来源参数、映射以及样本范围 -->

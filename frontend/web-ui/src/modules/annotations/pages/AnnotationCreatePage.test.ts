@@ -275,3 +275,61 @@ it('confirms and restores frame removals before deriving a 50-image batch and cr
     page.unmount()
   }
 })
+
+it('shows the auto-label option for anomaly annotation jobs', async () => {
+  vi.resetAllMocks()
+  setActivePinia(createPinia())
+  vi.mocked(annotations.getAnnotationCapabilities).mockResolvedValue({
+    task_types: ['detection', 'anomaly'],
+    auto_annotation: true,
+    workflow_annotation: false,
+  })
+  useProjectStore().selectedProjectId = 'project-1'
+  useSessionStore().currentUser = {
+    scopes: ['datasets:read', 'annotations:write'],
+    project_ids: ['project-1'],
+  } as never
+  const version = {
+    dataset_id: 'ds-anom',
+    dataset_version_id: 'v-anom',
+    version_number: 1,
+    display_name: 'Bottle anomaly',
+    task_type: 'anomaly',
+    sample_count: 10,
+    metadata: { content_revision: 'r1' },
+    split_counts: { train: 10 },
+  }
+  vi.mocked(datasets.listDatasetVersionPage).mockResolvedValue({ items: [version], total: 1 } as never)
+  vi.mocked(datasets.getDatasetWorkspace).mockResolvedValue({ ...version, categories: [{ category_id: 1, name: 'defect' }] } as never)
+  vi.mocked(datasets.listDatasetSamples).mockResolvedValue({ items: [], total: 0 } as never)
+  vi.mocked(annotations.createJob).mockResolvedValue({ job_id: 'anom-job', task_id: 'task-prep-anom' } as never)
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/annotations/new', component: AnnotationCreatePage },
+      { path: '/annotations/:id', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/annotations/new')
+  const page = mount(AnnotationCreatePage, { global: { plugins: [router, i18n], stubs: { DatasetSampleImage: true } } })
+  try {
+    await flushPromises()
+    const sourceSegment = page.findAllComponents(SegmentedButtonGroup)[0]!
+    sourceSegment.vm.$emit('update:modelValue', 'dataset')
+    await flushPromises()
+    await page.get('.ann-version-table input[value="v-anom"]').setValue(true)
+    await flushPromises()
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
+    await flushPromises()
+    await page.get('.ann-create-actions .ui-button--primary').trigger('click')
+    await flushPromises()
+
+    const typeSelect = page.findAllComponents(Select).find(c => c.attributes('aria-label') === '标注类型' || c.props('ariaLabel') === '标注类型')!
+    typeSelect.vm.$emit('update:modelValue', 'anomaly')
+    await flushPromises()
+    expect(page.text()).toContain('创建后进入完全自动标注')
+  } finally {
+    page.unmount()
+  }
+})

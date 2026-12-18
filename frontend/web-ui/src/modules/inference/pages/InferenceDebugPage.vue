@@ -462,7 +462,7 @@ function deploymentOptionLabel(deployment: TaskDeploymentInstance): string {
 
 async function setTaskType(value: SelectValue): Promise<void> {
   const normalized = typeof value === 'string' ? value : String(value ?? '')
-  if (!['detection', 'classification', 'segmentation', 'pose', 'obb'].includes(normalized)) return
+  if (!['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly'].includes(normalized)) return
   selectedTaskType.value = normalized as ModelTaskType
   selectedDeploymentId.value = ''
   directInferenceResult.value = null

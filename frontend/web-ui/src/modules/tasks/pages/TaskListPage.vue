@@ -222,6 +222,7 @@ function inferModelTaskType(task: TaskRecord): string {
   if (candidates.some((value) => value.includes('segmentation') || value.includes('segment'))) return 'segmentation'
   if (candidates.some((value) => value.includes('pose'))) return 'pose'
   if (candidates.some((value) => value.includes('obb'))) return 'obb'
+  if (candidates.some((value) => value.includes('anomaly'))) return 'anomaly'
   return 'detection'
 }
 

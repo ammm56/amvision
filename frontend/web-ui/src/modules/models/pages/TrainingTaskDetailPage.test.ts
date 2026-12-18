@@ -28,6 +28,11 @@ const trainingTelemetryStreamMock = vi.hoisted(() => ({
   start: vi.fn(),
 }))
 
+const routeParamsMock = vi.hoisted(() => ({
+  taskType: 'classification',
+  taskId: 'task-classification-1',
+}))
+
 vi.mock('@/app/stores/session.store', () => ({ useSessionStore: () => ({ hasScopes: () => true }) }))
 
 vi.mock('vue-router', async () => {
@@ -36,10 +41,7 @@ vi.mock('vue-router', async () => {
     ...actual,
     RouterLink: { template: '<a><slot /></a>' },
     useRoute: () => ({
-      params: {
-        taskType: 'classification',
-        taskId: 'task-classification-1',
-      },
+      params: routeParamsMock,
     }),
     useRouter: () => ({ push: vi.fn() }),
   }
@@ -92,6 +94,8 @@ describe('TrainingTaskDetailPage', () => {
     vi.clearAllMocks()
     taskEventStreamMock.handler = null
     trainingTelemetryStreamMock.handler = null
+    routeParamsMock.taskType = 'classification'
+    routeParamsMock.taskId = 'task-classification-1'
   })
 
   it('estimates the remaining time from completed rounds including validation, without mixing attempts', () => {
@@ -742,5 +746,37 @@ describe('TrainingTaskDetailPage', () => {
     expect(wrapper.text()).toContain('3 / 4')
     expect(completedMetricsPanel?.text()).not.toContain('1.25')
     expect(getModelTrainingTaskDetail).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads anomaly training task detail routes without rejecting the taskType param', async () => {
+    routeParamsMock.taskType = 'anomaly'
+    routeParamsMock.taskId = 'task-anomaly-1'
+    const anomalyTask: ModelTrainingTaskDetail = {
+      task_id: 'task-anomaly-1',
+      task_type: 'anomaly',
+      model_type: 'patchcore',
+      display_name: 'Bottle PatchCore',
+      project_id: 'project-1',
+      created_at: '2026-12-18T02:00:00Z',
+      state: 'succeeded',
+      current_attempt_no: 1,
+      progress: { percent: 100 },
+      result: { model_id: 'model-1', model_version_id: 'ver-1' },
+      metadata: {},
+      training_summary: {},
+      available_actions: [],
+      control_status: { status: 'idle', resume_count: 0 },
+      task_spec: { max_epochs: 1 },
+      events: [],
+    }
+    vi.mocked(getModelTrainingTaskDetail).mockResolvedValue(anomalyTask)
+    vi.mocked(listModelTrainingOutputFiles).mockResolvedValue([])
+
+    const wrapper = mount(TrainingTaskDetailPage, { global: { plugins: [i18n] } })
+    await flushPromises()
+
+    expect(getModelTrainingTaskDetail).toHaveBeenCalledWith('anomaly', 'task-anomaly-1', expect.anything(), true)
+    expect(wrapper.text()).toContain('Bottle PatchCore')
+    expect(wrapper.text()).not.toContain('task_type 不能为空')
   })
 })

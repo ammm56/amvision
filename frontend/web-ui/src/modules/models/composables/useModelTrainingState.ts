@@ -141,9 +141,6 @@ export function useModelTrainingState(options: {
         if (Math.min(width, height) < 256) {
           return `EfficientAD 要求输入最小边不小于 256，当前为 ${width}×${height}`
         }
-        if (options.batchMode.value !== 'fixed' || Number(options.batchSize.value) !== 1) {
-          return 'EfficientAD 要求固定批大小（batch_size = 1）'
-        }
       }
       const cropW = Number(String(options.trainingModelParameterValues.center_crop_width ?? '').trim())
       const cropH = Number(String(options.trainingModelParameterValues.center_crop_height ?? '').trim())
@@ -167,6 +164,14 @@ export function useModelTrainingState(options: {
   }
 
   function trainingInput(alignedInputSize: { width: number; height: number }): ModelTrainingTaskCreateInput {
+    const isAnomaly = options.selectedTaskType.value === 'anomaly'
+    const normalizedModelType = normalizeText(options.resolvedTrainingModelType.value)
+    const effectiveMaxEpochs = isAnomaly
+      ? (normalizedModelType === 'patchcore' ? 1 : normalizedModelType === 'mh-patchcore' ? 3 : options.maxEpochs.value)
+      : options.maxEpochs.value
+    const isEfficientAd = isAnomaly && normalizedModelType === 'efficient-ad'
+    const effectiveBatchMode = isEfficientAd ? 'fixed' : options.batchMode.value
+    const effectiveBatchSize = isEfficientAd ? 1 : options.batchSize.value
     return {
       taskType: options.selectedTaskType.value,
       projectId: options.selectedProjectId.value,
@@ -179,9 +184,9 @@ export function useModelTrainingState(options: {
       warmStartModelVersionId: options.trainingTaskSupportsWarmStart.value
         ? options.warmStartModelVersionId.value.trim()
         : '',
-      maxEpochs: options.maxEpochs.value,
-      batchMode: options.batchMode.value,
-      batchSize: options.batchSize.value,
+      maxEpochs: effectiveMaxEpochs,
+      batchMode: effectiveBatchMode,
+      batchSize: effectiveBatchSize,
       batchTargetMemoryFraction: options.batchTargetMemoryFraction.value,
       batchMinimumSize: options.batchMinimumSize.value,
       batchMaximumSize: options.batchMaximumSize.value,

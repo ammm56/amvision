@@ -54,19 +54,16 @@
 
       <div class="inf-viewer__bar-group">
         <template v-if="taskType === 'anomaly'">
-          <select
-            :value="anomalyLayer"
-            class="inf-opacity-select"
+          <SelectField
+            :model-value="anomalyLayer"
+            class="inf-anomaly-layer-select"
+            :options="anomalyLayerOptions"
             :disabled="!hasResult"
+            floating
             aria-label="叠加图层"
             data-anomaly-layer-select
-            @change="emit('update:anomalyLayer', ($event.target as HTMLSelectElement).value as AnomalyOverlayLayer)"
-          >
-            <option value="heatmap">热图</option>
-            <option value="mask">掩膜</option>
-            <option value="contour">轮廓</option>
-            <option value="original">原图</option>
-          </select>
+            @update:model-value="emit('update:anomalyLayer', String($event) as AnomalyOverlayLayer)"
+          />
           <label
             v-if="anomalyLayer === 'heatmap' || anomalyLayer === 'mask'"
             class="inf-anomaly-opacity"
@@ -468,6 +465,14 @@ import {
 } from '@lucide/vue'
 
 import type { ModelTaskType } from '@/modules/deployments/services/deployment.service'
+import SelectField from '@/shared/ui/components/Select.vue'
+
+const anomalyLayerOptions = [
+  { value: 'heatmap', label: '热图' },
+  { value: 'mask', label: '掩膜' },
+  { value: 'contour', label: '轮廓' },
+  { value: 'original', label: '原图' },
+]
 import Button from '@/shared/ui/components/Button.vue'
 import {
   COCO_POSE_SKELETON_EDGES,
@@ -1087,6 +1092,18 @@ defineExpose({ fitToContainer, resetToFit, zoomToOne })
   background: var(--am-input);
   color: var(--am-text);
   font-size: 12px;
+}
+
+.inf-anomaly-layer-select {
+  min-width: 84px;
+}
+
+.inf-anomaly-layer-select :deep(.ui-select__button) {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 6px;
 }
 
 .inf-bar-divider {

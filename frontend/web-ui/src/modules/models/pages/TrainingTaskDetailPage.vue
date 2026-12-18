@@ -586,7 +586,7 @@ let taskStateRefreshTimer: ReturnType<typeof window.setTimeout> | null = null
 const taskId = computed(() => String(route.params.taskId ?? ''))
 const taskType = computed<ModelTaskType | null>(() => {
   const value = String(route.params.taskType ?? '')
-  return ['detection', 'classification', 'segmentation', 'pose', 'obb'].includes(value)
+  return ['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly'].includes(value)
     ? value as ModelTaskType
     : null
 })

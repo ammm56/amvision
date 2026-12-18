@@ -216,4 +216,88 @@ describe('training wizard', () => {
     expect(wrapper.text()).toContain('初始化方式')
     expect(wrapper.props('outputModelName')).toBe('retained-output')
   })
+
+  it('shows clean anomaly initialization, hoists SuperSimpleNet training_mode, and hides YOLO-only sections', async () => {
+    const wrapper = mountWizard()
+    await wrapper.setProps({
+      selectedTaskType: 'anomaly',
+      outputModelName: 'bottle-ssn',
+      trainingTaskSupportsWarmStart: false,
+      trainingSelectedModelSummary: {
+        model_id: 'base-ssn',
+        model_name: 'SuperSimpleNet',
+        model_type: 'supersimplenet',
+        model_scale: 'default',
+      } as never,
+      selectedTrainingDatasetExport: {
+        dataset_export_id: 'exp-anom-1',
+        category_names: ['normal', 'anomaly'],
+        task_type: 'anomaly',
+        format_id: 'mvtec-anomaly-v1',
+        split_names: ['train', 'test'],
+        metadata: { split_counts: { train: 50, test: 20 } },
+      } as never,
+      trainingModelParameterFields: [
+        { key: 'training_mode', label: '训练模式', inputKind: 'select', options: [{ value: 'unsupervised', label: '无监督' }, { value: 'supervised', label: '监督' }] },
+        { key: 'tiling_enabled', label: '启用滑窗切片', inputKind: 'select', options: [{ value: 'false', label: '关闭' }, { value: 'true', label: '开启' }] },
+        { key: 'tiling_tile_width', label: '切片宽度', inputKind: 'number' },
+      ] as never,
+      trainingModelParameterValues: {
+        training_mode: 'unsupervised',
+        tiling_enabled: 'false',
+        tiling_tile_width: '512',
+      },
+      batchSize: 8,
+    })
+    // Step 1 -> Step 2 -> Step 3 (Initialization)
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.find('[data-anomaly-init-card]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('本地预置预训练骨干初始化')
+    expect(wrapper.text()).not.toContain('使用随机初始化的模型权重')
+    expect(wrapper.text()).not.toContain('恢复中断任务')
+
+    // Step 4 (Parameters): SuperSimpleNet supports GPU-fraction AutoBatch while hiding AMP & Save settings
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.find('[data-anomaly-basic-training-mode]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('批次大小')
+    expect(wrapper.text()).toContain('modelOps.fields.batchTargetMemoryFraction')
+    expect(wrapper.text()).not.toContain('modelOps.fields.ampMode')
+    expect(wrapper.text()).not.toContain('保存设置')
+    expect(wrapper.text()).toContain('高级参数（验证标定、滑窗切片与模型参数）')
+    expect(wrapper.text()).not.toContain('切片宽度')
+
+    // Step 5 (Review)
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.text()).toContain('本地预置骨干')
+    expect(wrapper.text()).toContain('AutoBatch · 60%')
+    expect(wrapper.text()).not.toContain('AMP')
+    expect(wrapper.text()).not.toContain('验证间隔')
+  })
+
+  it('locks EfficientAD batch size to fixed 1 inside the batch section', async () => {
+    const wrapper = mountWizard()
+    await wrapper.setProps({
+      selectedTaskType: 'anomaly',
+      outputModelName: 'bottle-ead',
+      trainingTaskSupportsWarmStart: false,
+      trainingSelectedModelSummary: {
+        model_id: 'base-ead',
+        model_name: 'EfficientAD',
+        model_type: 'efficient-ad',
+        model_scale: 'small',
+      } as never,
+      selectedTrainingDatasetExport: {
+        dataset_export_id: 'exp-anom-1',
+        category_names: ['normal', 'anomaly'],
+        task_type: 'anomaly',
+        format_id: 'mvtec-anomaly-v1',
+        split_names: ['train', 'test'],
+        metadata: { split_counts: { train: 50, test: 20 } },
+      } as never,
+    })
+    for (let i = 0; i < 3; i++) await wrapper.find('form').trigger('submit')
+    expect(wrapper.find('[data-anomaly-efficientad-fixed-batch]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('modelOps.fields.batchTargetMemoryFraction')
+  })
 })

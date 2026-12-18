@@ -41,7 +41,7 @@
             <Box :size="20" aria-hidden="true" />
             <strong>{{ baseModelLabel }}</strong>
             <span v-if="trainingSelectedModelSummary" class="training-selection-strip__state">
-              {{ evaluationTypes[selectedTaskType][zh ? 0 : 1] }} · {{ warmStartModelVersionId ? warmStartLabel || warmStartSource : (zh ? '从头训练' : 'From scratch') }}
+              {{ evaluationTypes[selectedTaskType][zh ? 0 : 1] }} · {{ initializationSummaryLabel }}
             </span>
             <Button size="sm" variant="ghost" @click="$emit('open-base-model-picker')">{{ t('modelOps.actions.chooseBaseModel') }}</Button>
           </div>
@@ -98,6 +98,14 @@
 
       <section v-if="step === 3" class="training-initialization field--wide" :aria-label="zh ? '初始化方式' : 'Initialization'">
         <h3 class="sr-only">{{ zh ? '初始化方式' : 'Initialization' }}</h3>
+        <div v-if="isAnomalyTask" class="training-choice is-selected" data-anomaly-init-card>
+          <Box :size="18" aria-hidden="true" />
+          <div class="training-choice__content">
+            <div class="training-choice__heading"><strong>{{ zh ? '本地预置预训练骨干初始化' : 'Local offline pretrained backbone' }}</strong></div>
+            <small>{{ zh ? '自动加载本地离线预置骨干权重，无需联网；异常检测任务不支持外部权重热启动或中断恢复。' : 'Automatically loads local offline pretrained backbone weights without internet access. Warm-start and interrupted-task resume are not used for anomaly models.' }}</small>
+          </div>
+        </div>
+        <template v-else>
         <label class="training-choice" :class="{ 'is-selected': !warmStartModelVersionId }">
           <input type="radio" name="training-initialization" :checked="!warmStartModelVersionId" @change="$emit('clear-training-warm-start')" />
           <span><strong>{{ zh ? '从头训练' : 'Train from scratch' }}</strong><small>{{ zh ? '使用随机初始化的模型权重。' : 'Start with randomly initialized weights.' }}</small></span>
@@ -128,6 +136,7 @@
             <small>{{ zh ? '暂停或失败的任务可在任务详情中检查 checkpoint 并恢复；已取消的任务不能恢复。' : 'Paused or failed tasks can be resumed from their detail page after checking the checkpoint; cancelled tasks cannot be resumed.' }}</small>
           </div>
         </div>
+        </template>
       </section>
 
       <section v-if="step === 4" class="training-parameter-summary field--wide" :aria-label="zh ? '训练配置摘要' : 'Training configuration summary'">
@@ -148,7 +157,7 @@
             <dt class="visually-hidden">{{ zh ? '初始化方式' : 'Initialization' }}</dt>
             <dd>
               <Database :size="20" aria-hidden="true" />
-              <span>{{ warmStartModelVersionId ? (zh ? '使用权重初始化' : 'Initialize from weights') : (zh ? '从头训练' : 'From scratch') }}</span>
+              <span>{{ initializationSummaryLabel }}</span>
             </dd>
           </div>
         </dl>
@@ -181,9 +190,24 @@
               <span>{{ t('modelOps.fields.outputModelName') }}</span>
               <input :value="outputModelLabel" :readonly="!!selectedOutputModel" maxlength="128" @input="emitString('update:outputModelName', $event)" />
             </label>
+            <label v-if="hoistedTrainingModeField" class="field" data-anomaly-basic-training-mode>
+              <span>{{ localizeTrainingParameterLabel(hoistedTrainingModeField) }}</span>
+              <SelectField
+                :model-value="trainingModelParameterValues[hoistedTrainingModeField.key] ?? 'unsupervised'"
+                :options="localizeTrainingParameterOptions(hoistedTrainingModeField)"
+                @update:model-value="$emit('update:trainingModelParameterValue', hoistedTrainingModeField.key, normalizeSelectValue($event))"
+              />
+            </label>
             <label class="field">
-              <span>{{ t('modelOps.fields.maxEpochs') }}</span>
-              <input :value="maxEpochs" type="number" min="1" step="1" @input="emitNumber('update:maxEpochs', $event)" />
+              <span>{{ t('modelOps.fields.maxEpochs') }}<template v-if="fixedAnomalyEpochsHint">（{{ fixedAnomalyEpochsHint }}）</template></span>
+              <input
+                :value="fixedAnomalyEpochs ?? maxEpochs"
+                type="number"
+                min="1"
+                step="1"
+                :readonly="fixedAnomalyEpochs !== null"
+                @input="fixedAnomalyEpochs === null && emitNumber('update:maxEpochs', $event)"
+              />
             </label>
             <div class="field training-size">
               <span>{{ locale.startsWith('zh') ? '输入尺寸' : 'Input size' }}</span>
@@ -204,8 +228,14 @@
           </div>
         </section>
         <section class="training-parameter-group">
-          <h3>{{ locale.startsWith('zh') ? '批次与精度' : 'Batch and precision' }}</h3>
-          <div class="training-parameter-grid form-grid">
+          <h3>{{ isAnomalyTask ? (locale.startsWith('zh') ? '批次大小' : 'Batch size') : (locale.startsWith('zh') ? '批次与精度' : 'Batch and precision') }}</h3>
+          <div v-if="isAnomalyTask && selectedAnomalyModelType === 'efficient-ad'" class="training-parameter-grid form-grid">
+            <label class="field" data-anomaly-efficientad-fixed-batch>
+              <span>{{ t('modelOps.fields.batchSize') }}</span>
+              <input :value="zh ? '1（EfficientAD 算法约束，单图蒸馏）' : '1 (Fixed by EfficientAD algorithm)'" type="text" readonly />
+            </label>
+          </div>
+          <div v-else class="training-parameter-grid form-grid">
             <label class="field">
               <span>{{ t('modelOps.fields.batchMode') }}</span>
               <SelectField
@@ -225,7 +255,7 @@
                 <span aria-hidden="true">%</span>
               </span>
             </label>
-            <label class="field">
+            <label v-if="!isAnomalyTask" class="field">
               <span>{{ t('modelOps.fields.ampMode') }}</span>
               <SelectField
                 :model-value="ampMode"
@@ -233,7 +263,7 @@
                 @update:model-value="$emit('update:ampMode', normalizeSelectValue($event))"
               />
             </label>
-            <label v-if="ampMode !== 'disabled'" class="field">
+            <label v-if="!isAnomalyTask && ampMode !== 'disabled'" class="field">
               <span>{{ t('modelOps.fields.ampDtype') }}</span>
               <SelectField
                 :model-value="ampDtype"
@@ -262,7 +292,7 @@
             </label>
           </div>
         </section>
-        <section class="training-parameter-group">
+        <section v-if="!isAnomalyTask" class="training-parameter-group">
           <h3>{{ locale.startsWith('zh') ? '保存设置' : 'Save settings' }}</h3>
           <div class="training-parameter-grid form-grid">
             <label class="field">
@@ -278,7 +308,7 @@
       </div>
 
       <details v-if="step === 4 && (advancedModelFields.length > 0 || trainingSupportsAugmentationToggle)" class="training-advanced field field--wide" :open="advancedOpen" @toggle="rememberAdvancedState">
-      <summary>{{ locale.startsWith('zh') ? '高级参数（数据增强、优化器等）' : 'Advanced parameters' }}</summary>
+      <summary>{{ isAnomalyTask ? (zh ? '高级参数（验证标定、滑窗切片与模型参数）' : 'Advanced parameters (calibration, tiling & model)') : (locale.startsWith('zh') ? '高级参数（数据增强、优化器等）' : 'Advanced parameters') }}</summary>
       <section v-if="advancedModelFields.length > 0" class="training-parameter-section field field--wide">
         <div class="training-parameter-section__header">
           <div>
@@ -378,7 +408,7 @@
           </Button>
           <dl><div v-for="[label, value] in group.fields" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div></dl>
           <p v-if="group.step === 1" class="training-review__initial">
-            {{ zh ? '初始化' : 'Initialization' }} · {{ warmStartModelVersionId ? ([warmStartLabel, warmStartFileName].filter(Boolean).join(' · ') || '—') : (zh ? '从头训练' : 'From scratch') }}
+            {{ zh ? '初始化' : 'Initialization' }} · {{ isAnomalyTask ? initializationSummaryLabel : (warmStartModelVersionId ? ([warmStartLabel, warmStartFileName].filter(Boolean).join(' · ') || '—') : (zh ? '从头训练' : 'From scratch')) }}
           </p>
         </section>
         <TrainingPreflightResults
@@ -549,11 +579,43 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
 const wizard = ref<HTMLFormElement | null>(null)
+const isAnomalyTask = computed(() => props.selectedTaskType === 'anomaly')
 const selectedAnomalyModelType = computed(() =>
-  props.selectedTaskType === 'anomaly'
+  isAnomalyTask.value
     ? String(props.trainingSelectedModelSummary?.model_type ?? '').trim().toLowerCase()
     : '',
 )
+const initializationSummaryLabel = computed(() => {
+  if (isAnomalyTask.value) {
+    return zh.value ? '本地预置骨干' : 'Local pretrained backbone'
+  }
+  return props.warmStartModelVersionId
+    ? (props.warmStartLabel || props.warmStartSource || (zh.value ? '使用权重初始化' : 'Initialize from weights'))
+    : (zh.value ? '从头训练' : 'From scratch')
+})
+const fixedAnomalyEpochs = computed<number | null>(() => {
+  if (!isAnomalyTask.value) return null
+  if (selectedAnomalyModelType.value === 'patchcore') return 1
+  if (selectedAnomalyModelType.value === 'mh-patchcore') return 3
+  return null
+})
+const fixedAnomalyEpochsHint = computed(() => {
+  if (selectedAnomalyModelType.value === 'patchcore') return zh.value ? '单次建库' : '1-pass build'
+  if (selectedAnomalyModelType.value === 'mh-patchcore') return zh.value ? '3 阶段流式建库' : '3-pass streaming'
+  return ''
+})
+const hoistedTrainingModeField = computed(() =>
+  isAnomalyTask.value && selectedAnomalyModelType.value === 'supersimplenet'
+    ? props.trainingModelParameterFields.find(field => field.key === 'training_mode')
+    : undefined,
+)
+const ANOMALY_TILING_SUBFIELD_KEYS = new Set([
+  'tiling_tile_width',
+  'tiling_tile_height',
+  'tiling_stride_width',
+  'tiling_stride_height',
+  'tiling_image_score_aggregation',
+])
 const inputSizeStep = computed(() => {
   if (selectedAnomalyModelType.value === 'dinomaly') return 14
   if (props.selectedTaskType === 'anomaly') return 1
@@ -575,8 +637,8 @@ const anomalyModelNotice = computed(() => {
         : 'SuperSimpleNet supervised mode requires both normal images and pixel-masked anomaly images in train.'
     }
     return zh.value
-      ? 'SuperSimpleNet 无监督模式使用正常图与特征空间 Perlin 噪声合成异常；可在高级参数中切换为监督模式。'
-      : 'SuperSimpleNet unsupervised mode trains on normal images with Perlin feature synthesis; switch to supervised in advanced parameters.'
+      ? 'SuperSimpleNet 无监督模式使用正常图与特征空间 Perlin 噪声合成异常；可直接在此切换为监督模式。'
+      : 'SuperSimpleNet unsupervised mode trains on normal images with Perlin feature synthesis; switch to supervised above.'
   }
   if (modelType === 'efficient-ad') {
     return zh.value
@@ -605,7 +667,15 @@ const taskRuleFieldDisabled = computed(() => {
   if (!field) return false
   return props.selectedTaskType === 'obb' ? isAugmentationFieldDisabled(field) : isModelFieldDisabled(field)
 })
-const advancedModelFields = computed(() => props.trainingModelParameterFields.filter(field => field !== taskRuleField.value))
+const advancedModelFields = computed(() => {
+  const tilingEnabled = String(props.trainingModelParameterValues.tiling_enabled ?? 'false') === 'true'
+  return props.trainingModelParameterFields.filter((field) => {
+    if (field === taskRuleField.value) return false
+    if (field === hoistedTrainingModeField.value) return false
+    if (isAnomalyTask.value && !tilingEnabled && ANOMALY_TILING_SUBFIELD_KEYS.has(field.key)) return false
+    return true
+  })
+})
 const advancedAugmentationFields = computed(() => props.trainingAugmentationParameterFields.filter(field => field !== taskRuleField.value))
 const step = ref(1)
 watch(step, () => wizard.value?.scrollIntoView?.({ block: 'start' }), { flush: 'post' })
@@ -760,16 +830,44 @@ const reviewGroups = computed(() => {
       [text('类别数量', 'Classes'), props.selectedTrainingDatasetExport?.category_names?.length ?? '—'],
       [text('导出格式', 'Export format'), datasetFormatLabel(props.selectedTrainingDatasetExport?.format_id)],
     ] },
-    { step: 4, icon: Settings, title: stepLabels.value[3], fields: [
-      [text('最大轮数', 'Epochs'), props.maxEpochs],
-      [text('输入尺寸', 'Input size'), `${props.inputWidth} × ${props.inputHeight}`],
-      [text('训练设备', 'Device'), device || props.trainingDevice || 'Auto'],
-      [text('批大小策略', 'Batch size'), props.batchMode === 'auto' ? `AutoBatch · ${Math.round(props.batchTargetMemoryFraction * 100)}%` : props.batchSize],
-      ['AMP', props.ampMode === 'disabled' ? text('关闭', 'Off') : (props.ampDtype === 'auto' ? t('modelOps.trainingParameters.ampDtypeAuto') : props.ampDtype.toUpperCase())],
-      ...(props.batchRecoverOnOom ? [[text('首轮 OOM 重试', 'First-epoch OOM retries'), props.batchMaxOomRetries]] : []),
-      [text('验证间隔（轮）', 'Validation interval'), props.evaluationInterval],
-      [text('保存间隔（轮）', 'Checkpoint interval'), props.checkpointInterval],
-    ] },
+    { step: 4, icon: Settings, title: stepLabels.value[3], fields: isAnomalyTask.value
+      ? [
+          ...(hoistedTrainingModeField.value
+            ? [[
+                text('训练模式', 'Training mode'),
+                String(props.trainingModelParameterValues.training_mode ?? 'unsupervised') === 'supervised'
+                  ? text('监督（需带掩膜异常图）', 'Supervised')
+                  : text('无监督（仅正常图）', 'Unsupervised'),
+              ]]
+            : []),
+          [text('最大轮数', 'Epochs'), fixedAnomalyEpochs.value ?? props.maxEpochs],
+          [text('输入尺寸', 'Input size'), `${props.inputWidth} × ${props.inputHeight}`],
+          [text('训练设备', 'Device'), device || props.trainingDevice || 'Auto'],
+          [
+            text('批大小策略', 'Batch size'),
+            selectedAnomalyModelType.value === 'efficient-ad'
+              ? text('固定 1（算法约束）', 'Fixed 1 (algorithm constraint)')
+              : props.batchMode === 'auto'
+                ? `AutoBatch · ${Math.round(props.batchTargetMemoryFraction * 100)}%`
+                : props.batchSize,
+          ],
+          ...(selectedAnomalyModelType.value !== 'efficient-ad' && props.batchMode === 'auto' && props.batchRecoverOnOom
+            ? [[text('首轮 OOM 重试', 'First-epoch OOM retries'), props.batchMaxOomRetries]]
+            : []),
+          ...(String(props.trainingModelParameterValues.tiling_enabled ?? 'false') === 'true'
+            ? [[text('滑窗切片', 'Tiled inference'), text('启用', 'Enabled')]]
+            : []),
+        ]
+      : [
+          [text('最大轮数', 'Epochs'), props.maxEpochs],
+          [text('输入尺寸', 'Input size'), `${props.inputWidth} × ${props.inputHeight}`],
+          [text('训练设备', 'Device'), device || props.trainingDevice || 'Auto'],
+          [text('批大小策略', 'Batch size'), props.batchMode === 'auto' ? `AutoBatch · ${Math.round(props.batchTargetMemoryFraction * 100)}%` : props.batchSize],
+          ['AMP', props.ampMode === 'disabled' ? text('关闭', 'Off') : (props.ampDtype === 'auto' ? t('modelOps.trainingParameters.ampDtypeAuto') : props.ampDtype.toUpperCase())],
+          ...(props.batchRecoverOnOom ? [[text('首轮 OOM 重试', 'First-epoch OOM retries'), props.batchMaxOomRetries]] : []),
+          [text('验证间隔（轮）', 'Validation interval'), props.evaluationInterval],
+          [text('保存间隔（轮）', 'Checkpoint interval'), props.checkpointInterval],
+        ] },
   ]
 })
 

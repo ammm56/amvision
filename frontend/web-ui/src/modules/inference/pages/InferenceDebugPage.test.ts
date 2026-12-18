@@ -230,4 +230,21 @@ describe('InferenceDebugPage', () => {
     expect(findResultSection()?.element).toBe(resultElement)
     expect(findResultSection()?.text()).toContain('28.125')
   })
+
+  it('allows switching task type to anomaly and reloads anomaly deployments', async () => {
+    const wrapper = mount(InferenceDebugPage, {
+      global: {
+        plugins: [pinia, i18n],
+        stubs: { RouterLink: { template: '<a><slot /></a>' } },
+      },
+    })
+    await flushPromises()
+
+    const taskSelect = wrapper.findAllComponents({ name: 'Select' })[0]
+    expect(taskSelect).toBeDefined()
+    taskSelect!.vm.$emit('update:modelValue', 'anomaly')
+    await flushPromises()
+
+    expect(listTaskDeployments).toHaveBeenCalledWith('anomaly', 'project-1')
+  })
 })

@@ -121,4 +121,25 @@ describe('PlatformBaseModelPickerDialog', () => {
     await wrapper.get('[role="alert"] button').trigger('click')
     expect(wrapper.emitted('retry-detail')).toHaveLength(1)
   })
+
+  it('uses clean family names and local pretrained backbone copy for anomaly base models', () => {
+    const effSmall: PlatformBaseModelSummary = {
+      model_id: 'eff-s', scope_kind: 'platform-base', model_name: 'efficient-ad-small', model_type: 'efficient-ad',
+      task_type: 'anomaly', model_scale: 'small', metadata: {}, version_count: 1, build_count: 0, available_versions: [],
+    }
+    const effMedium: PlatformBaseModelSummary = {
+      model_id: 'eff-m', scope_kind: 'platform-base', model_name: 'efficient-ad-medium', model_type: 'efficient-ad',
+      task_type: 'anomaly', model_scale: 'medium', metadata: {}, version_count: 1, build_count: 0, available_versions: [],
+    }
+    const { wrapper } = mountDialog({
+      selectedTaskType: 'anomaly',
+      taskTypeOptions: [{ label: '异常检测', value: 'anomaly' }],
+      models: [effMedium, effSmall],
+      selectedModelId: 'eff-s',
+      selectedModelDetail: { ...effSmall, versions: [], builds: [] },
+    })
+    expect(wrapper.findAll('.model-picker__family-button').map(button => button.text())).toEqual(['efficient-ad'])
+    expect(wrapper.text()).toContain('使用本地预置预训练骨干')
+    expect(wrapper.text()).not.toContain('仅选择模型结构（从头训练）')
+  })
 })

@@ -72,3 +72,52 @@ it('keeps full service requests and detail payloads available to other callers',
   expect(await getTask('task-1')).toEqual(detail)
   expect(apiRequest).toHaveBeenCalledWith('/tasks/task-1', { signal: undefined })
 })
+
+it('routes anomaly training and conversion tasks to /models/anomaly detail pages', async () => {
+  vi.mocked(apiRequestWithHeaders).mockResolvedValue({
+    payload: [
+      {
+        task_id: 'task-anom-train',
+        task_kind: 'anomaly-training',
+        state: 'succeeded',
+        project_id: 'project-1',
+        created_at: '2026-12-18T00:00:00Z',
+        progress: { percent: 100 },
+        metadata: {},
+        result: {},
+      },
+      {
+        task_id: 'task-anom-conv',
+        task_kind: 'anomaly-conversion',
+        state: 'succeeded',
+        project_id: 'project-1',
+        created_at: '2026-12-18T00:01:00Z',
+        progress: { percent: 100 },
+        metadata: {},
+        result: {},
+      },
+    ],
+    headers: new Headers({ 'x-offset': '0', 'x-limit': '50', 'x-total-count': '2', 'x-has-more': 'false' }),
+  })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/tasks', component: TaskListPage },
+      { path: '/:pathMatch(.*)*', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/tasks')
+  await router.isReady()
+  wrapper = mount(TaskListPage, {
+    global: {
+      plugins: [router, i18n],
+      stubs: { ResourceCleanupPanel: true, ResourceDeleteButton: true },
+    },
+  })
+  await flushPromises()
+  const links = wrapper.findAll('tbody a').map((link) => link.attributes('href'))
+  expect(links).toEqual([
+    '/models/anomaly/training-tasks/task-anom-train',
+    '/models/anomaly/conversion-tasks/task-anom-conv',
+  ])
+})

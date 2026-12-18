@@ -1095,7 +1095,7 @@ function setRuntimeMode(value: SelectValue): void {
 
 function setTaskType(value: SelectValue): void {
   const normalized = selectValueToString(value)
-  if (['detection', 'classification', 'segmentation', 'pose', 'obb'].includes(normalized)) {
+  if (['detection', 'classification', 'segmentation', 'pose', 'obb', 'anomaly'].includes(normalized)) {
     selectedTaskType.value = normalized as ModelTaskType
   }
 }

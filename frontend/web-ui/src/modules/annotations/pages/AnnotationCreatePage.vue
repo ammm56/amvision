@@ -296,7 +296,7 @@ watch([step, sourceTab], () => {
   if (wizardBody.value) wizardBody.value.scrollTop = 0
   reviewVideo.value = false
 })
-const canGoAuto = computed(() => ['classification', 'detection', 'segmentation', 'obb', 'pose'].includes(taskType.value))
+const canGoAuto = computed(() => ['classification', 'detection', 'segmentation', 'obb', 'pose', 'anomaly'].includes(taskType.value))
 const sourceVersionLabel = computed(() => {
   const version = selectedVersion.value
   return version ? `${version.display_name || version.dataset_id} v${version.version_number}` : '—'

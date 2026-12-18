@@ -49,7 +49,7 @@
           </div>
           <label v-if="!weightsOnly" class="model-picker__option" :class="{ 'is-selected': choice === '' }">
             <input type="radio" :name="choiceName" value="" :checked="choice === ''" @change="pendingChoice = ''" />
-            <span>{{ zh ? '仅选择模型结构（从头训练）' : 'Select architecture only (train from scratch)' }}</span>
+            <span>{{ selectedTaskType === 'anomaly' ? (zh ? '使用本地预置预训练骨干' : 'Use local preset pretrained backbone') : (zh ? '仅选择模型结构（从头训练）' : 'Select architecture only (train from scratch)') }}</span>
           </label>
           <div v-for="group in visibleVersionGroups" :key="group.id" class="model-picker__versions" role="group" :aria-label="group.title">
             <h3>{{ group.title }} <small v-if="group.versions.length">{{ group.versions.length }}</small></h3>
@@ -157,8 +157,12 @@ const modelGroups = computed(() => {
     const key = model.model_type.trim().toLowerCase()
     if (![name, key, `${name}-${model.model_scale}`, `${key}-${model.model_scale}`].some(value => value.toLowerCase().includes(search))) continue
     const group = groups.get(key)
+    const scaleSuffix = model.model_scale ? `-${model.model_scale.toLowerCase()}` : ''
+    const familyName = scaleSuffix && name.toLowerCase().endsWith(scaleSuffix)
+      ? name.slice(0, -scaleSuffix.length)
+      : name
     if (group) group.models.push(model)
-    else groups.set(key, { key, name, models: [model] })
+    else groups.set(key, { key, name: familyName, models: [model] })
   }
   for (const group of groups.values()) group.models.sort((left, right) => {
     const a = left.model_scale.toLowerCase()

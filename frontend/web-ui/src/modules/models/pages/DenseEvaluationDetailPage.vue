@@ -66,7 +66,7 @@
         <header class="operating-points-head">
           <div>
             <h2>{{ zh ? '产线零漏检工作点（FPR@Recall）' : 'Production Operating Points (FPR@Recall)' }}</h2>
-            <p class="operating-points-sub">{{ zh ? '点击“设为版本默认阈值”仅更新 active_thresholds，原始标定 raw_calibration 保持不可变供审计对照。' : 'Setting a version threshold updates active_thresholds while preserving immutable raw_calibration.' }}</p>
+            <p class="operating-points-sub">{{ zh ? '点击“设为版本默认阈值”仅更新版本默认阈值，训练原始标定保持不变供审计对照。' : 'Setting a version threshold updates the active version threshold while preserving the immutable training calibration.' }}</p>
           </div>
           <span v-if="thresholdFeedback" class="operating-points-feedback" role="status">{{ thresholdFeedback }}</span>
         </header>
@@ -267,16 +267,17 @@
       <article v-else-if="activeTab === 'source'" ref="metricDefinition" class="resource-section" tabindex="-1">
         <h2>{{ zh ? '评估来源' : 'Evaluation provenance' }}</h2>
         <p v-if="semantic">{{ zh ? 'mIoU 对计入均值的前景类别等权平均。真值为 ignore_index 的像素不参与统计。' : 'mIoU averages foreground classes with equal weight. Ground-truth pixels labeled ignore_index are excluded.' }}</p>
-        <p>{{ zh ? '输入为独立预测包。包内记录模型与数据来源。' : 'The independent prediction bundle records the model and dataset provenance.' }}</p>
+        <p v-if="semantic">{{ zh ? '输入为独立预测包。包内记录模型与数据来源。' : 'The independent prediction bundle records the model and dataset provenance.' }}</p>
+        <p v-else>{{ zh ? '基于所选模型版本与数据集划分离线计算，保留训练原始标定与当前版本默认阈值。' : 'Computed offline from the selected model version and dataset split, preserving original training calibration and active version thresholds.' }}</p>
         <p v-if="report.input_sha256" class="asset-hash">SHA-256 · {{ report.input_sha256 }}</p>
         <dl v-if="!semantic && (report.raw_calibration || report.active_thresholds)" class="pixel-metrics">
           <template v-if="report.model_type"><dt>{{ zh ? '模型架构' : 'Model architecture' }}</dt><dd>{{ report.model_type }} ({{ report.model_scale || 'default' }})</dd></template>
           <template v-if="report.training_mode"><dt>{{ zh ? '训练模式' : 'Training mode' }}</dt><dd>{{ report.training_mode }}</dd></template>
-          <dt>{{ zh ? '生效操作阈值 (active_thresholds)' : 'Active thresholds' }}</dt>
+          <dt>{{ zh ? '当前版本默认阈值' : 'Active version thresholds' }}</dt>
           <dd>{{ zh ? '整图' : 'Image' }} {{ metric(activeImageThreshold) }} · {{ zh ? '像素' : 'Pixel' }} {{ metric(activePixelThreshold) }}</dd>
           <template v-if="report.raw_calibration">
-            <dt>{{ zh ? '原始标定参考 (raw_calibration，不可变)' : 'Raw calibration (immutable)' }}</dt>
-            <dd>min {{ formatRawNumber(report.raw_calibration.image_min) }} / max {{ formatRawNumber(report.raw_calibration.image_max) }} · raw_thr {{ formatRawNumber(report.raw_calibration.raw_image_threshold) }} ({{ String(report.raw_calibration.threshold_source ?? '—') }})</dd>
+            <dt>{{ zh ? '训练原始标定（不可变）' : 'Original calibration (immutable)' }}</dt>
+            <dd>{{ zh ? '范围' : 'Range' }} {{ formatRawNumber(report.raw_calibration.image_min) }} ~ {{ formatRawNumber(report.raw_calibration.image_max) }} · {{ zh ? '原始阈值' : 'Raw threshold' }} {{ formatRawNumber(report.raw_calibration.raw_image_threshold) }} ({{ String(report.raw_calibration.threshold_source ?? '—') }})</dd>
           </template>
         </dl>
         <dl v-if="semantic" class="pixel-metrics">
