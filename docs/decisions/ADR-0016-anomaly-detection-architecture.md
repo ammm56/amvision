@@ -18,7 +18,7 @@
 2. **三层工业算法栈与明确淘汰清单**：
    - 第一批（首发 5 个核心模型、8 个预训练档位）：`patchcore`（经典单类标杆）、`mh-patchcore`（流式有界内存协方差记忆库）、`efficient-ad`（`small` / `medium`，高速产线与边缘端主力）、`supersimplenet`（无监督 / 监督双模式数据闭环主力）、`dinomaly`（`small` / `base` / `large`，多 SKU 统一与复杂纹理主力）。
    - 明确淘汰 `padim`、`stfpm`、`fastflow`、`reverse-distillation`，不纳入平台支持矩阵，避免位置敏感度高、生态位被替代或量化稳定性差的模型带来长期维护与回归成本。
-   - 第二批按需增量扩展：`foundad`（1–8 张图少样本冷启动）、`anomalyvfm`（零样本 GPU PyTorch 预筛）、`inp-former`（抗光照与批次域偏移）、`fre`（纯 CPU 工控机极速方案）及可选 `glass`（精细边界判别分割，需另行备齐 DTD 辅助数据集）。
+   - 第二批（已交付 5 个核心模型、10 个预训练档位）：`foundad`（`dinov2-small`/`dinov2-base`/`dinov2-large`/`dinov3-base`，1–8 张图少样本冷启动）、`anomalyvfm`（零样本 PyTorch 预筛，支持 CUDA/CPU 且推荐 GPU，跨机迁移采用方案 A 自包含打包）、`inp-former`（`small`/`base`/`large`，抗光照与批次域偏移）、`fre`（纯 CPU 工控机极速方案）及 `glass`（结合本地 DTD 纹理合成实现精细边界判别分割）。
    - 第三批特种扩展：`cfm`（3D / RGB-D 跨模态异常检测，复用既有 `amvision-rgbd-v1` / `amvision-point-cloud-v1` 契约）以及基于 Workflow 编排的“监督模型（已知缺陷）+ 异常模型（未知缺陷）+ 本地 VLM 灰区复判”双轨架构。
 3. **默认整图 `Resize` 预处理与可选中心裁剪**：第一批全部 5 个模型默认采用全图 `ModelInputSpec.preprocess="resize"`，避免上游默认 `Resize + CenterCrop` 裁掉边缘 12.5% 区域造成工业边缘微瑕漏检，并保持热图与原图 1:1 对齐。其中 `efficient-ad` 因内部执行 ImageNet 归一化采用 `normalization="zero-to-one"`，其余 4 个模型采用 `normalization="imagenet"`。保留可选 `center_crop_size` 高级训练参数，仅在显式启用时固化至制品元数据并在后处理还原原图坐标。
 4. **纯净前向导出图与四后端统一后处理**：ONNX、OpenVINO IR 与 TensorRT Engine 仅导出纯净前向计算图，输入输出张量固定为 `input: float32[B, 3, H, W] -> (pred_score: float32[B], anomaly_map: float32[B, 1, H, W])`。输入契约、原始标定参数、生效阈值与切片配置固化在伴随制品 `metadata.json`（`amvar.anomaly-artifact.v1`）中，由 amvar 在 PyTorch、ONNX Runtime、OpenVINO 与 TensorRT 四后端执行完全一致的确定性后处理（分数归一化、阈值判定、原图坐标还原、二值掩膜、连通域 `defect_regions[]` 提取及 8-bit 灰度热图生成）。

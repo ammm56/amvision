@@ -118,7 +118,7 @@ Phase 0 同步任务：更新 `data/files/models/pretrained/anomaly/inventory.js
 | 保留 | `data/dataclasses/`、`data/utils/tiler.py` | 保留核心张量数据结构及 `Tiler`（为 Phase 5 外部滑窗预留） |
 | 保留 | `metrics/`（`aupro`、`pimo`、`threshold`、`auroc`、`f1_score`、`min_max`） | 保留工业核心指标与 F1 自适应阈值组件，移除外部 logger 依赖 |
 | 保留 | `models/components/`（`base`、`feature_extractors`、`filters`、`layers`、`sampling`、`stats`） | 保留共用骨干提取器、高斯滤波、Coreset 采样与模型基类 |
-| 保留 | `models/image/{patchcore,mh_patchcore,efficient_ad,supersimplenet,dinomaly}` | 仅保留第一批 5 个选型模型 |
+| 保留 | `models/image/{patchcore,mh_patchcore,efficient_ad,supersimplenet,dinomaly,inp_former,fre,foundad,anomalyvfm,glass}` | 涵盖第一批 5 个与第二批 5 个选型模型（共 10 个图像异常模型，按需惰性导入） |
 | 保留 | `post_processing/`、`pre_processing/`、`utils/`（精简版） | 保留数学/张量基础工具，剔除网络下载器与 CLI 辅助 |
 | 剔除 | `cli/`、`loggers/`、`visualization/`、`pipelines/`、`deploy/`、`engine/`、`callbacks/`、`models/video/`、其余未选型 `models/image/*` | 彻底移除，消除 `matplotlib`、`wandb`、`mlflow`、`comet`、`gradio`、`jsonargparse`、`FrEIA`、`open-clip-torch`、`ollama` 等依赖 |
 

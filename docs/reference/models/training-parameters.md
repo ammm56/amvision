@@ -2,7 +2,7 @@
 
 ## 目标
 
-训练创建接口使用同一套 v1 规则覆盖 detection、classification、segmentation、pose、OBB，参数按任务和模型族隔离。公开请求不接受无类型字典，不允许未知字段，也不保留旧扁平参数入口。
+训练创建接口使用同一套 v1 规则覆盖 detection、classification、segmentation、pose、OBB 与 anomaly 六类任务，参数按任务和模型族隔离。公开请求不接受无类型字典，不允许未知字段，也不保留旧扁平参数入口。
 
 本协议解决以下问题：
 
@@ -49,6 +49,8 @@
 | `evaluation` | 训练期验证阈值和最大检测数 |
 | `augmentation` | 当前任务的增强参数和总开关 |
 | `advanced` | 不属于通用优化器或增强的模型行为参数 |
+| `model` | 异常检测模型专属参数（如记忆库采样、原型数量、潜空间维度、零样本标定方式等） |
+| `center_crop` / `tiling` | 异常检测可选中心裁剪与高分辨率外部滑窗切片配置 |
 
 公开 schema 统一设置 `additionalProperties=false`。字段拼写错误、模型族不匹配或旧扁平字段会返回 422，不会进入队列。
 
@@ -68,8 +70,18 @@
 | pose | YOLO26 | `Yolo26PoseTrainingParameters` |
 | OBB | YOLOv8 / YOLO11 | `YoloObbTrainingParameters` |
 | OBB | YOLO26 | `Yolo26ObbTrainingParameters` |
+| anomaly | PatchCore | `PatchcoreTrainingParameters` |
+| anomaly | MH-PatchCore | `MHPatchcoreTrainingParameters` |
+| anomaly | EfficientAD | `EfficientAdTrainingParameters` |
+| anomaly | SuperSimpleNet | `SupersimplenetTrainingParameters` |
+| anomaly | Dinomaly | `DinomalyTrainingParameters` |
+| anomaly | INP-Former | `InpFormerTrainingParameters` |
+| anomaly | FRE | `FreTrainingParameters` |
+| anomaly | FoundAD | `FoundAdTrainingParameters` |
+| anomaly | AnomalyVFM | `AnomalyVfmTrainingParameters` |
+| anomaly | GLASS | `GlassTrainingParameters` |
 
-完整机器可读目录由 `GET /api/v1/models/training-parameter-schemas` 返回。目录包含 18 个 `task_type / model_type` 组合、JSON Schema、默认参数、`numeric_fields` 数值输入规格和 `capabilities` 能力声明，供前端、SDK 和外部集成读取。前端运行时以该目录为数值范围、步长、默认值和后处理能力的唯一来源；页面内只保留标签、分组、选项和依赖关系等展示规则。`capabilities.postprocess_mode` 区分 `nms`、`end_to_end`、`set_prediction` 和 `classification`，`supports_nms_threshold=false` 时前端不得展示或提交 NMS 参数。
+完整机器可读目录由 `GET /api/v1/models/training-parameter-schemas` 返回。目录包含 28 个 `task_type / model_type` 组合（18 个传统视觉组合 + 10 个异常检测组合）、JSON Schema、默认参数、`numeric_fields` 数值输入规格和 `capabilities` 能力声明，供前端、SDK 和外部集成读取。前端运行时以该目录为数值范围、步长、默认值和后处理能力的唯一来源；页面内只保留标签、分组、选项和依赖关系等展示规则。`capabilities.postprocess_mode` 区分 `nms`、`end_to_end`、`set_prediction`、`classification` 和 `anomaly_threshold`，`supports_nms_threshold=false` 时前端不得展示或提交 NMS 参数。异常检测任务中除 `efficient-ad` 固定批大小 `1` 外均支持显存占比 AutoBatch 与首轮 CUDA OOM 折半降批；`anomalyvfm` 只读锁定 `execution.max_epochs=1`（零样本单遍标定，不训练权重）。
 
 ## 数值输入精度
 
