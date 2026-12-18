@@ -16,8 +16,13 @@
 | `efficient-ad` | `anomaly` |
 | `supersimplenet` | `anomaly` |
 | `dinomaly` | `anomaly` |
+| `inp-former` | `anomaly` |
+| `fre` | `anomaly` |
+| `foundad` | `anomaly` |
+| `anomalyvfm` | `anomaly` |
+| `glass` | `anomaly` |
 
-RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3 走 Custom Node/Workflow Runtime，不属于 DeploymentInstance 模型注册主链。异常检测第一批正式公开 5 个离线模型（8 档位：`patchcore/default`、`mh-patchcore/default`、`efficient-ad/{small,medium}`、`supersimplenet/default` 支持无监督与监督双模式、`dinomaly/{small,base,large}`），架构与双层阈值边界见 [ADR-0016](../../decisions/ADR-0016-anomaly-detection-architecture.md)。
+RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3 走 Custom Node/Workflow Runtime，不属于 DeploymentInstance 模型注册主链。异常检测正式公开 **10 个离线模型（18 个预训练档位）**：第一批 5 模型（`patchcore/default`、`mh-patchcore/default`、`efficient-ad/{small,medium}`、`supersimplenet/default` 支持无监督与监督双模式、`dinomaly/{small,base,large}`）与第二批 5 模型（`inp-former/{small,base,large}`、`fre/default` 推荐纯 CPU 工控机极速部署、`foundad/{dinov2-small,dinov2-base,dinov2-large,dinov3-base}` 面向 1–8 图少样本冷启动、`anomalyvfm/default` 面向零样本单遍标定与 PyTorch 直接部署、`glass/default` 结合本地 DTD 纹理合成实现精细边界分割）。其中 `anomalyvfm` 仅支持 PyTorch 运行时（支持 CUDA / CPU，推荐 CUDA GPU；不支持 ONNX / OpenVINO / TensorRT 静态导出，跨机部署通过方案 A 自包含迁移包随包打入并校验 `model.safetensors`）。架构与双层阈值边界见 [ADR-0016](../../decisions/ADR-0016-anomaly-detection-architecture.md)。
 
 ## 状态
 
@@ -54,6 +59,11 @@ RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3
 | EfficientAD | anomaly | tested | tested | tested | tested | tested | tested | tested |
 | SuperSimpleNet | anomaly | tested | tested | tested | tested | tested | tested | tested |
 | Dinomaly | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| INP-Former | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| FRE | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| FoundAD | anomaly | tested | tested | tested | tested | tested | tested | tested |
+| AnomalyVFM | anomaly | tested | tested（零样本单遍标定） | tested | —（仅 PyTorch） | tested（CUDA / CPU） | tested | tested |
+| GLASS | anomaly | tested | tested | tested | tested | tested | tested | tested |
 
 2026-10-13 真实短链覆盖上述 18 组合：首轮 16 通过，YOLO26 segmentation 与 RF-DETR segmentation 使用原模型续验通过。表内 `tested` 表示当前 nano、固定 batch 1、fp32、小数据集的调用与产物验证，不代表所有 scale、精度、设备或长期运行均已验收；首次数值拒绝与 GPU 租约冲突仍保留在 [代码与链路核对](../../operations/code-audit-20261013.md) 中。前端另完成主要页面与实际节点预览验证，未逐项通过 UI 重跑全部训练组合。
 

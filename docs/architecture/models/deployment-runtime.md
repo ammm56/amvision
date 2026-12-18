@@ -476,7 +476,9 @@ OpenVINO stream：自动（当前实际 1）
 
 工业异常检测任务（`task_type="anomaly"`，完整架构决议见 [ADR-0016](../../decisions/ADR-0016-anomaly-detection-architecture.md)）遵守独立的数值一致性与阈值治理边界：
 
-- **纯净前向静态导出**：ONNX、OpenVINO IR 与 TensorRT Engine 仅导出单图/单切片纯前向计算图，输入 `input: float32[B, 3, H, W]`，输出原始未归一化 `(pred_score: float32[B], anomaly_map: float32[B, 1, H, W])`；归一化、阈值判定、原图坐标还原、热图/掩膜编码与连通域提取统一由四后端共享的 `AnomalyPostProcessor` 在图外执行。
+- **纯净前向静态导出**：第一批 5 模型（`patchcore`、`mh-patchcore`、`efficient-ad`、`supersimplenet`、`dinomaly`）与第二批 4 模型（`inp-former`、`fre`、`foundad` 含 DINOv3 RoPE、`glass`）均支持 ONNX、OpenVINO IR 与 TensorRT Engine 纯前向静态导出，输入 `input: float32[B, 3, H, W]`，输出原始未归一化 `(pred_score: float32[B], anomaly_map: float32[B, 1, H, W])`；归一化、阈值判定、原图坐标还原、热图/掩膜编码与连通域提取统一由四后端共享的 `AnomalyPostProcessor` 在图外执行，四后端实测数值一致性误差 `<= 1e-3`。
+- **`AnomalyVFM` PyTorch 专属直接部署与方案 A 跨机迁移包**：`anomalyvfm`（RADIO + DoRA 零样本视觉基础模型）声明 `supported_build_formats = ()`，后端转换服务与前端向导均拦截静态导出并引导在部署向导直接选择 `PyTorch 原始权重（直接部署）`（`sourceKind="model-version"`）。运行设备同时兼容 PyTorch CUDA 与 CPU（推荐 CUDA GPU，选择 CPU 时在前端与运行日志显式提示推理较慢而不硬性阻断）。本地单遍标定生成的 `best.pt` 为 `< 64 KB` 轻量引用结构（记录 `zero_shot_reference=True` 与 SHA-256），避免重复复制 `1.42 GB` 权重；导出跨机部署迁移包时通过 `PortableInference.external_weights_file`（方案 A）自动将 `model.safetensors` 打入归档并纳入 SHA-256 清单，导入端校验哈希并落盘至目标项目受管存储，使目标机在未预置资产目录下也能独立运行。
+- **`FRE` 纯 CPU 运行与冻结特征加速**：`fre` 采用冻结 ResNet-50 特征 + 浅层线性绑定自编码器，在无独立 GPU 的纯 CPU 工控机上即可快速完成训练与 OpenVINO / ONNX Runtime CPU 推理。
 - **双层阈值治理与只读推理**：`metadata.json`（`amvar.anomaly-artifact.v1`）分离不可变训练标定锚点 `raw_calibration` 与可评估定稿的 `active_thresholds`；部署实例在创建时冻结阈值快照（继承 `ModelVersion` 或显式覆写），单图/批量推理请求与 `core.model.anomaly` / `core.model.anomaly-batch` 节点严格只读锁定阈值，不接受推理期临时阈值覆写。
 - **外部滑窗切片集成（Tiled Ensemble）**：高分辨率滑窗切分（复用 `anomalib_core.data.utils.tiler.Tiler` 按行条带切块）、静态 batch 安全分块前向与二维线性羽化拼接（feather blend）完全位于静态导出图之外，由 `metadata.json.tiling` 驱动；默认非滑窗路径维持 `16,777,216`（16MP）上限，仅启用滑窗切片时按受控上限放宽至 `100,000,000` 像素（单边 `<= 16,384`、总切片 `<= 2,048`）。
 

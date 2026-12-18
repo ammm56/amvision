@@ -1,6 +1,6 @@
 # 工业异常与瑕疵检测第二批实施规划（Batch 2）
 
-状态：规划已确认，待分阶段实施（2026-12-18）。依据 [ADR-0016](../decisions/ADR-0016-anomaly-detection-architecture.md) 与第一批基线 [工业异常与瑕疵检测实施基线](anomaly-detection-implementation-plan.md) 组织。在对应阶段通过验收门禁前，不得将本文件规划项宣称为当前已交付能力。
+状态：Phase B2-0 – B2-5 已全部通过验收门禁并交付（2026-12-18）。依据 [ADR-0016](../decisions/ADR-0016-anomaly-detection-architecture.md) 与第一批基线 [工业异常与瑕疵检测实施基线](anomaly-detection-implementation-plan.md) 组织，第二批 5 模型（10 档位）已与第一批合并形成 10 模型 18 档位公开能力，并已同步转正至模型支持矩阵与运行时参考文档。
 
 ---
 
@@ -12,7 +12,7 @@
 | --- | --- | --- | --- | --- |
 | `inp-former` | `small` / `base` / `large` | 强光照波动、跨批次色差与纹理域漂移 | 无监督梯度训练（单图动态提取内生正常原型） | ONNX / OpenVINO / TensorRT 全支持 |
 | `fre` | `default` | 无独立 GPU 的纯 CPU 低成本工控机极速检测 | 无监督浅层线性绑定自编码器训练 | ONNX / OpenVINO / TensorRT 全支持 |
-| `foundad` | `dinov2-small` / `dinov2-base` / `dinov2-large` / `dinov3-base` | 新品换线 1–8 张正常图少样本冷启动 | 无监督轻量流形投影器 + CutPaste 自监督训练 | 四后端（DINOv3 ONNX / ORT / OV 实测已通，TRT 于 B2-3 验证） |
+| `foundad` | `dinov2-small` / `dinov2-base` / `dinov2-large` / `dinov3-base` | 新品换线 1–8 张正常图少样本冷启动 | 无监督轻量流形投影器 + CutPaste 自监督训练 | ONNX / OpenVINO / TensorRT 全支持（含 DINOv3 RoPE 四后端 `<= 1e-3` 实测通过） |
 | `anomalyvfm` | `default` | 零样本视觉基础模型预筛（RADIO + DoRA） | 1 轮零样本单遍标定（不训练权重） | **仅 PyTorch（支持 CUDA / CPU，推荐 GPU）** |
 | `glass` | `default` | 金属微划痕、玻璃崩边等精细边界判别分割 | 无监督全局梯度上升 GAS + 本地 DTD 纹理合成 LAS | ONNX / OpenVINO / TensorRT 全支持 |
 
@@ -163,14 +163,13 @@ flowchart LR
 
 ### Phase B2-0：`anomalib_core` 增量移植、10 项补丁与法务归档
 
-- [ ] **B2-0.1 源码裁剪移植与 10 项离线/稳定性补丁**
-  - `[NEW]` `backend/service/application/models/anomalib_core/models/image/{inp_former,fre,foundad,anomalyvfm,glass}/`
-  - `[NEW]` `backend/service/application/models/anomalib_core/data/transforms/multi_random_choice.py`、`data/utils/generators/perlin.py`
-  - `[MODIFY]` `backend/service/application/models/anomalib_core/models/image/__init__.py`（惰性导入）
-- [ ] **B2-0.2 法务与发行归档更新**
+- [x] **B2-0.1 源码裁剪移植与 10 项离线/稳定性补丁**（2026-12-18 已验收：`test_anomalib_core_offline_weights.py` 5/5 全绿，覆盖 10 项补丁与全部 18 档断网离线加载）
+  - `[NEW]` `backend/service/application/models/anomalib_core/models/image/{inp_former,fre,foundad,anomalyvfm,glass}/`（含 `glass/dtd_cache.py`；`multi_random_choice.py` 与 `perlin.py` 已复用既有模块）
+  - `[MODIFY]` `backend/service/application/models/anomalib_core/models/__init__.py`、`models/image/__init__.py`（惰性导入）
+- [x] **B2-0.2 法务与发行归档更新**（2026-12-18 已验收：`tests/test_release_assembly.py` 34/34 全绿）
   - `[MODIFY]` `docs/legal/anomalib-core-notices.md`、`docs/legal/README.md`、`backend/maintenance/release_assembly.py`（补录 `inp_former` / `foundad` / `anomalyvfm` MIT 声明及 DINOv3 权重许可说明）
-- [ ] **B2-0.3 断网离线权重加载测试**
-  - `[MODIFY]` `tests/test_anomalib_core_offline_weights.py`：在禁止外网 socket 条件下验证新增 10 档位与 `dtd-r1.0.1.tar.gz` 缓存解压全部通过，缺失路径严格抛出 `ValueError`。
+- [x] **B2-0.3 断网离线权重加载测试**（2026-12-18 已验收）
+  - `[MODIFY]` `tests/test_anomalib_core_offline_weights.py`：在禁止外网 socket 条件下验证全部 18 档（含新增 10 档）与 `dtd-r1.0.1.tar.gz` 缓存解压全部通过，缺失路径严格抛出 `ValueError`。
 - **Phase B2-0 验收门禁**：
   ```powershell
   conda activate amvision
@@ -180,13 +179,13 @@ flowchart LR
 
 ### Phase B2-1：领域规格、控制面注册与参数 Schema
 
-- [ ] **B2-1.1 领域模型与平台支持矩阵注册**
-  - `[MODIFY]` `anomaly_model_spec.py`、`model_input_spec.py`、`platform_model_support.py`、`export_support.py`、`runtime_target.py`、`artifact_metadata.py`、`anomaly_training_tasks/schemas.py`。
-- [ ] **B2-1.2 结构化训练参数 Schema 与预训练目录登记验证**
-  - `[MODIFY]` `training_parameter_schemas.py`、`training_parameter_capabilities.py`、`training_parameter_catalog.py`。
-  - 校验 `AnomalyPretrainedModelCatalogSeeder` 可幂等登记全部 10 模型 18 档位。
-- [ ] **B2-1.3 控制面回归测试**
-  - `[MODIFY]` 同步更新 `tests/test_model_profiles.py`、`tests/test_local_auth_api.py`（如断言支持模型清单）。
+- [x] **B2-1.1 领域模型与平台支持矩阵注册**（2026-12-18 已验收）
+  - `[MODIFY]` `anomaly_model_spec.py`、`model_input_spec.py`、`platform_model_support.py`（动态汇聚）、`export_support.py`、`runtime_target.py`、`artifact_metadata.py`、`anomaly_training_tasks/schemas.py`。
+- [x] **B2-1.2 结构化训练参数 Schema 与预训练目录登记验证**（2026-12-18 已验收）
+  - `[MODIFY]` `training_parameter_schemas.py`、`training_parameter_capabilities.py`、`training_parameter_catalog.py`、`anomaly_pretrained_catalog.py`。
+  - 校验 `AnomalyPretrainedModelCatalogSeeder` 可幂等登记全部 10 模型 18 档位（含 `glass` 的 `dtd_archive` 辅助资产）。
+- [x] **B2-1.3 控制面回归测试**（2026-12-18 已验收：`test_model_profiles.py` 9/9、`test_local_auth_api.py` 9/9 全绿）
+  - `[MODIFY]` 同步更新 `tests/test_model_profiles.py`、`tests/test_local_auth_api.py`（动态校验通过）。
 - **Phase B2-1 验收门禁**：
   ```powershell
   conda activate amvision
@@ -196,10 +195,10 @@ flowchart LR
 
 ### Phase B2-2：离线训练器、AutoBatch 探针、极少样本与零样本标定
 
-- [ ] **B2-2.1 5 模型训练/标定器与 AutoBatch 显存探测**
-  - `[MODIFY]` `backend/service/application/models/anomaly/{trainer.py,batch_probe.py,dataset_loader.py,training_task_service.py}`。
-- [ ] **B2-2.2 自动化训练、标定与 AutoBatch 测试**
-  - `[MODIFY]` `tests/test_anomaly_training_and_calibration.py`：覆盖 5 新模型离线训练烟测、`foundad` 2-shot 极少样本、`anomalyvfm` `dataset` 与 `sigmoid_default` 双标定、`glass` 有/无 DTD 降级、`fre` 纯 CPU 闭环与 5 模型 AutoBatch 显存探测。
+- [x] **B2-2.1 5 模型训练/标定器与 AutoBatch 显存探测**（2026-12-18 已验收）
+  - `[MODIFY]` `backend/service/application/models/anomaly/{trainer.py,batch_probe.py,dataset_loader.py,training_task_service.py}`、`backend/service/domain/models/anomaly_model_spec.py`、`backend/service/application/models/anomalib_core/models/image/foundad/components/augmentation.py`、`backend/service/application/models/anomalib_core/models/image/inp_former/components/loss.py`（修复 BF16 autocast 反向 hook dtype 保持）。
+- [x] **B2-2.2 自动化训练、标定与 AutoBatch 测试**（2026-12-18 已验收：`test_anomaly_training_and_calibration.py` + `test_training_batch_policy.py` + `test_anomaly_evaluation_and_thresholds.py` 26/26 全绿，ruff 0 报错）
+  - `[MODIFY]` `tests/test_anomaly_training_and_calibration.py`：覆盖 5 新模型离线训练烟测、`foundad` 2-shot 极少样本（`train_self`）、`anomalyvfm` `dataset` 与 `sigmoid_default` 双标定（`< 64 KB` 轻量引用 + CPU 告警）、`glass` 有/无 DTD 降级、`fre` 纯 CPU 闭环与 5 模型 AutoBatch 显存探测。
 - **Phase B2-2 验收门禁**：
   ```powershell
   conda activate amvision
@@ -209,11 +208,11 @@ flowchart LR
 
 ### Phase B2-3：四后端纯净前向导出、PyTorch 专属拦截与方案 A 迁移包
 
-- [ ] **B2-3.1 转换格式拦截与导出适配**
+- [x] **B2-3.1 转换格式拦截与导出适配**（2026-12-18 已验收）
   - `[MODIFY]` `backend/service/application/models/anomaly/{conversion_task_service.py,exporter.py}`。
-- [ ] **B2-3.2 `AnomalyVFM` PyTorch 运行时与方案 A 迁移包自包含打包**
-  - `[MODIFY]` `backend/contracts/deployments/model_package.py`、`backend/service/application/runtime/anomaly/predictors.py`、`backend/service/application/deployments/{package_manifest.py,package_import.py}`。
-- [ ] **B2-3.3 四后端一致性与迁移包回归测试**
+- [x] **B2-3.2 `AnomalyVFM` PyTorch 运行时与方案 A 迁移包自包含打包**（2026-12-18 已验收）
+  - `[MODIFY]` `backend/contracts/deployments/model_package.py`、`backend/service/application/runtime/anomaly/{predictors.py,runtime.py}`、`backend/service/application/runtime/targets/anomaly.py`、`backend/service/application/deployments/{package_manifest.py,package_import.py}`。
+- [x] **B2-3.3 四后端一致性与迁移包回归测试**（2026-12-18 已验收：`test_anomaly_export_and_parity.py` + `test_anomaly_deployment_package_transfer.py` 12/12 全绿；`inp-former` / `fre` / `foundad(dinov2-small)` / `foundad(dinov3-base)` 含 DINOv3 RoPE / `glass` 均实测通过 PyTorch + ONNXRuntime + OpenVINO + TensorRT FP32 四后端 `<= 1e-3` 一致性，`anomalyvfm` 方案 A 迁移包脱离默认预置目录独立推理一致）
   - `[MODIFY]` `tests/test_anomaly_export_and_parity.py`（验证 `inp-former`、`fre`、`foundad`、`glass` 四后端 `score_norm` / `pixel_norm` 误差 `<= 1e-3`，并验证 `anomalyvfm` 转换提交返回预期 `InvalidRequestError`）。
   - `[MODIFY]` `tests/test_anomaly_deployment_package_transfer.py`（验证 `anomalyvfm` 迁移包内含 `model.safetensors`、SHA-256 校验与跨项目脱离源预置目录导入还原成功）。
 - **Phase B2-3 验收门禁**：
@@ -225,9 +224,9 @@ flowchart LR
 
 ### Phase B2-4：前端工作台适配与单测构建
 
-- [ ] **B2-4.1 训练与转换表单适配**
-  - `[MODIFY]` `training-parameter-support.ts`、`ModelTrainingForm.vue`、`useModelTrainingState.ts`、`ModelOperationsPage.vue`、`ModelConversionForm.vue`。
-- [ ] **B2-4.2 前端单元测试与生产构建**
+- [x] **B2-4.1 训练与转换表单适配**（2026-12-18 已验收）
+  - `[MODIFY]` `training-parameter-support.ts`、`useTrainingParameters.ts`、`useModelTrainingState.ts`、`ModelTrainingForm.vue`、`PlatformBaseModelPickerDialog.vue`、`ModelOperationsPage.vue`、`ModelConversionForm.vue`、`DeploymentCreateWizard.vue`。
+- [x] **B2-4.2 前端单元测试与生产构建**（2026-12-18 已验收：Vitest 4 文件 74/74 全绿，`vue-tsc --noEmit && vite build` 0 报错通过）
   - `[MODIFY]` `training-parameter-support.test.ts`、`ModelTrainingForm.test.ts`、`PlatformBaseModelPickerDialog.test.ts`、`tests/frontend/models/test_model_operations_page.ts`。
 - **Phase B2-4 验收门禁**：
   ```powershell
@@ -237,16 +236,24 @@ flowchart LR
 
 ### Phase B2-5：真实 `Q:\MVTec_AD\data` 精度实测、亮暗浏览器 E2E 与公开文档转正
 
-- [ ] **B2-5.1 真实工业数据 5 模型精度实测**
-  - `inp-former`（`small` / `base`）：真实 `bottle` 与 `bottle + tile` 多 SKU 的 Image/Pixel AUROC、AUPRO@0.30、AUPIMO、FPR@Recall99；
-  - `fre`（`default`）：纯 CPU 训练耗时、推理延迟与真实 `bottle` 精度；
-  - `foundad`（`dinov2-small` / `dinov2-base` / `dinov2-large` / `dinov3-base`，至少覆盖 `dinov2-base` 与 `dinov3-base`）：仅 **4 张正常图（4-shot）** 冷启动训练，实测 83 张真实测试集精度；
-  - `anomalyvfm`（`default`）：**零样本单遍标定（不训练权重，`max_epochs=1`）** 直评真实 `bottle` 精度与单图 GPU 推理耗时；
-  - `glass`（`default`）：结合本地 `dtd-r1.0.1.tar.gz` 训练实测真实 `bottle` 像素边界定位精度。
-- [ ] **B2-5.2 亮 / 暗双主题实时浏览器全链路验收**
-  - 在独立隔离库验证 10 家族 18 档位模型选择器、5 新模型训练参数表单（含 `anomalyvfm` 只读 `max_epochs=1` 零样本单遍标定、CPU 慢速提示与 AutoBatch）、`anomalyvfm` 转换页拦截提示、评估定阈值、PyTorch / ONNX 部署、亮/暗在线推理、自动标注与 Workflow 预览；验收后停止全部隔离进程并彻底清理 `.tmp/`。
-- [ ] **B2-5.3 公开文档转正**
-  - `[MODIFY]` `docs/development/anomaly-detection-implementation-plan.md`、`docs/reference/models/support-matrix.md`、`docs/architecture/models/deployment-runtime.md`（升级为 10 模型 18 档位，标注 `anomalyvfm` PyTorch 专属且支持 CUDA/CPU 与 `fre` 纯 CPU 推荐）。
+- [x] **B2-5.1 真实工业数据 5 模型精度实测**（2026-12-18 已验收：7 组实测全通过，硬件环境 NVIDIA GeForce RTX 3060 Laptop GPU；`fre` 使用纯 CPU）
+  - 实测汇总表（测试集 `bottle` 83 张，`bottle + tile` 多 SKU 200 张；全部使用离线预置权重与统一评估管线）：
+
+| 模型与档位 | 数据与配置 | 训练 / 标定耗时 | 推理延迟 | Image AUROC | Pixel AUROC | AUPRO@0.30 | AUPIMO | FPR@Recall99 | Image F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `inp-former` (`small`) | 单 SKU `bottle`（209→83，`392×392`，15 ep，CUDA AutoBatch=15） | `246.6 s` | `36.5 ms` | `1.0000` | `0.9754` | `0.9422` | `0.7532` | `0.0000` | `0.9920` |
+| `inp-former` (`small`) | 多 SKU `bottle + tile`（439→200，`392×392`，15 ep，CUDA AutoBatch=15） | `484.1 s` | `34.1 ms` | `1.0000`（`bottle` `1.0000` / `tile` `1.0000`） | `0.9713` | `0.9181` | `0.7507` | `0.0000` | `1.0000`（0 FP / 0 FN） |
+| `fre` (`default`) | 纯 CPU `bottle`（209→83，`256×256`，30 ep，Fixed=16，`device="cpu"`，冻结特征缓存） | `108.7 s` | PyTorch CPU `82.3 ms` / OpenVINO CPU `39.8 ms` | `0.9873` | `0.9738` | `0.8726` | `0.3082` | `0.1000` | `0.9844`（Recall 100%，0 FN） |
+| `foundad` (`dinov2-base`) | 4-shot `bottle`（4→83，`518×518`，30 ep，CUDA AutoBatch=4） | `39.0 s` | `234.9 ms` | `0.9373` | `0.8311` | `0.6993` | `0.0912` | `1.0000` | `0.9231` |
+| `foundad` (`dinov3-base`) | 4-shot `bottle`（4→83，`512×512`，30 ep，CUDA AutoBatch=4） | `43.2 s` | `171.3 ms` | `0.9976` | `0.9722` | `0.9439` | `0.4902` | `0.0500` | `0.9841`（1 FP / 1 FN） |
+| `anomalyvfm` (`default`) | 0-shot `bottle`（0 权重训练，1 遍标定，`768×768`，CUDA AutoBatch=16，`ckpt=2,339 B`） | `214.4 s` | GPU FP32 `2547.7 ms` | `0.9841` | `0.9491` | `0.9010` | `0.7780` | `0.4500` | `0.9683` |
+| `glass` (`default`) | `bottle` + 本地 `dtd-r1.0.1.tar.gz`（209→83，`288×288`，25 ep，CUDA AutoBatch=13） | `4176.3 s` | `39.9 ms` | `0.9984` | `0.9766` | `0.9563` | `0.7378` | `0.0500` | `0.9841` |
+
+- [x] **B2-5.2 亮 / 暗双主题实时浏览器全链路验收**（2026-12-18 已验收：7/7 检查项全部通过，0 控制台错误、0 页面异常、0 失败 HTTP 请求）
+  - 首轮实测暴露并顺带修复两项真实缺陷与一项文案微瑕：（1）补全异常训练版本元数据 `task_type` / `category_names` 并向前端 4 处 `conversionSourceIssue(...)` 透传 `task_type`；（2）在 `DeploymentCreateWizard.vue` 与 `DeploymentSourcePickerDialog.vue` 补齐异常模型 PyTorch 原始权重直接部署条目（`sourceKind: "model-version"`），保障零转换产物的 `anomalyvfm` 可在界面直接创建部署并展示 CPU 慢速提示；（3）补齐部署向导 Step 1 异常任务输出摘要中文/英文显示。
+  - 二轮亮/暗双主题全链路验收确认：10 家族 18 档位选择器、`fre` AutoBatch/CPU、`foundad` `dinov2-base`/`dinov3-base` 分辨率自动切换（`518×518` ↔ `512×512`）、`anomalyvfm` 只读 `max_epochs=1` 标定表单与转换页拦截、部署向导 PyTorch 直接部署与 CPU 提示、`fre-onnx-live` 启动及 `bottle_defect.png` 实时同步推理（`判定 异常`，`异常分数 0.79`，`服务端 77.9 ms`）、`FRE-Bottle-实测评估` 详情页以及 `/annotations` 与 `/workflows` 页面均正常通过，所有隔离进程已停止且 `.tmp/` 已彻底清理。
+- [x] **B2-5.3 公开文档转正**（2026-12-18 已验收）
+  - 已同步更新 `docs/development/anomaly-detection-implementation-plan.md`、`docs/reference/models/support-matrix.md`、`docs/architecture/models/deployment-runtime.md` 与 `docs/decisions/ADR-0016-anomaly-detection-architecture.md`（升级为 10 模型 18 档位，标注 `anomalyvfm` PyTorch 专属且支持 CUDA/CPU、方案 A 迁移包边界及 `fre` 纯 CPU 推荐）。
 
 ---
 

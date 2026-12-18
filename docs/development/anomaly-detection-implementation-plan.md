@@ -1,6 +1,6 @@
 # 工业异常与瑕疵检测实施基线
 
-状态：Phase 0–5 已全部通过验收门禁，第一批 5 模型（8 档位）端到端闭环已交付（2026-12-17）。依据 [ADR-0016](../decisions/ADR-0016-anomaly-detection-architecture.md) 组织。本文件是工业异常与瑕疵检测功能的唯一详细实施基线；各阶段未通过验收门禁前，不得将设计内容描述为当前已交付功能。
+状态：第一批（Phase 0–5：5 模型 8 档位，2026-12-17）与第二批（Phase B2-0 – B2-5：5 模型 10 档位，2026-12-18）已全部通过验收门禁，平台工业异常检测 **10 模型 18 档位**端到端闭环已正式交付。依据 [ADR-0016](../decisions/ADR-0016-anomaly-detection-architecture.md) 组织；第二批增量实施详情与真实工业数据实测见 [工业异常与瑕疵检测第二批实施规划](anomaly-detection-batch2-plan.md)。第三批规划项在通过验收门禁前仍不作为当前已交付功能。
 
 ---
 
@@ -11,7 +11,7 @@
 | 批次 / 范围 | 纳入内容 | 明确边界 |
 | --- | --- | --- |
 | 第一批（Phase 0–5 首发闭环） | `patchcore`、`mh-patchcore`、`efficient-ad`（`small`/`medium`）、`supersimplenet`（无监督/监督双模式）、`dinomaly`（`small`/`base`/`large`）；`amvision-anomaly-v1` + `mvtec-anomaly-v1`（单品类与多 SKU）；纯净前向 ONNX / OpenVINO / TensorRT 导出与四后端统一后处理；双层阈值冻结；推理工作台；异常自动标注；Workflow 三端口节点；Phase 5 外部滑窗切片集成 | 全部运行与训练严格离线；不通过 `pip install anomalib` 引入完整上游包；首期不修改既有检测/分类/分割/姿态/OBB 公开契约 |
-| 第二批（增量扩展） | `foundad`（`dinov2-small`/`dinov2-base`/`dinov2-large`/`dinov3-base`，1–8 图少样本）、`anomalyvfm`（零样本 PyTorch 预筛，支持 CUDA / CPU，推荐 GPU）、`inp-former`（`small`/`base`/`large`，抗光照与批次漂移）、`fre`（纯 CPU 工控机极速方案）、`glass`（精细边界判别分割） | 在第一批稳定交付后按需接入；全部 5 个模型（10 档位）所需离线权重与 `dtd-r1.0.1.tar.gz` 已核对就绪 |
+| 第二批（Phase B2-0 – B2-5 已交付） | `foundad`（`dinov2-small`/`dinov2-base`/`dinov2-large`/`dinov3-base`，1–8 图少样本）、`anomalyvfm`（零样本 PyTorch 预筛，支持 CUDA / CPU，推荐 GPU，方案 A 跨机迁移包）、`inp-former`（`small`/`base`/`large`，抗光照与批次漂移）、`fre`（纯 CPU 工控机极速方案）、`glass`（精细边界判别分割 + 本地 DTD 合成） | 全部 5 个模型（10 档位）已完成离线移植、训练/标定、AutoBatch、导出/迁移包、真实 MVTec AD 实测与亮/暗双主题浏览器验收（与第一批合计 10 模型 18 档位）；详见 [第二批实施规划](anomaly-detection-batch2-plan.md) |
 | 第三批（特种模态与双轨复判） | `cfm`（3D / RGB-D 跨模态异常检测）；Workflow 双轨编排（监督检测/分割 + 异常模型 + 灰区样本路由本地 VLM 复判） | `cfm` 复用既有 `amvision-rgbd-v1` / `amvision-point-cloud-v1`；VLM 逻辑复判以 Workflow 节点组合实现，不内嵌到核心异常训练器 |
 | 明确排除 | `padim`、`stfpm`、`fastflow`、`reverse-distillation`；在线实验追踪（W&B / Comet / MLflow / Gradio）；导出计算图内置归一化/阈值/滑窗；推理页临时修改阈值；视频异常模型 | 不再维护已淘汰算法，不引入 `FrEIA`、`open-clip-torch`、`ollama`、`matplotlib`、`jsonargparse` |
 
@@ -90,7 +90,7 @@ Phase 0 同步任务：更新 `data/files/models/pretrained/anomaly/inventory.js
 | `fastflow` | Normalizing Flow 依赖额外 `FrEIA`，训练对超参敏感，且流算子在 TensorRT / OpenVINO INT8 量化时精度回退明显。 |
 | `reverse-distillation` | 编码-解码特征重建生态位在单类与多类精度上已被 `dinomaly` 超越，边缘轻量场景已被 `efficient-ad` 与 `supersimplenet` 覆盖。 |
 
-### 3.3 第二批（增量扩展 5 模型）资产与准入状态
+### 3.3 第二批（已交付 5 模型 10 档位）资产与准入状态
 
 | 模型 | 适用场景 | 依赖本地资产状态 |
 | --- | --- | --- |
