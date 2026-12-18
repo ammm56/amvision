@@ -4,7 +4,7 @@
 
 已接受，第一批（Phase 0–5）已实施交付（2026-12-18）。
 
-唯一详细实施基线与分阶段验收清单见[工业异常与瑕疵检测实施基线](../development/anomaly-detection-implementation-plan.md)。第一批 5 模型（8 档位）、`mvtec-anomaly-v1` 数据集格式、四后端纯净前向导出、Workflow 三端口节点与外部滑窗切片已通过全部验收门禁并同步转正至公开支持矩阵与参考文档；第二批与第三批规划项在各自通过验收门禁前仍属于后续演进边界，不作为当前公开运行时能力宣称。
+唯一详细实施基线与分阶段验收清单见[工业异常与瑕疵检测实施基线](../development/anomaly-detection-implementation-plan.md)（第一批）与[工业异常与瑕疵检测第二批实施规划](../development/anomaly-detection-batch2-plan.md)（第二批）。第一批 5 模型（8 档位）、`mvtec-anomaly-v1` 数据集格式、四后端纯净前向导出、Workflow 三端口节点与外部滑窗切片已通过全部验收门禁并同步转正至公开支持矩阵与参考文档；第二批与第三批规划项在各自通过验收门禁前仍属于后续演进边界，不作为当前公开运行时能力宣称。
 
 ## 背景
 

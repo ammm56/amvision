@@ -11,7 +11,7 @@
 | 批次 / 范围 | 纳入内容 | 明确边界 |
 | --- | --- | --- |
 | 第一批（Phase 0–5 首发闭环） | `patchcore`、`mh-patchcore`、`efficient-ad`（`small`/`medium`）、`supersimplenet`（无监督/监督双模式）、`dinomaly`（`small`/`base`/`large`）；`amvision-anomaly-v1` + `mvtec-anomaly-v1`（单品类与多 SKU）；纯净前向 ONNX / OpenVINO / TensorRT 导出与四后端统一后处理；双层阈值冻结；推理工作台；异常自动标注；Workflow 三端口节点；Phase 5 外部滑窗切片集成 | 全部运行与训练严格离线；不通过 `pip install anomalib` 引入完整上游包；首期不修改既有检测/分类/分割/姿态/OBB 公开契约 |
-| 第二批（增量扩展） | `foundad`（`dinov2-base`/`dinov3-base`，1–8 图少样本）、`anomalyvfm`（零样本 GPU PyTorch 预筛）、`inp-former`（`small`/`base`/`large`，抗光照与批次漂移）、`fre`（纯 CPU 工控机极速方案）、可选 `glass`（精细边界判别分割） | 在第一批稳定交付后按需接入；全部 5 个模型所需离线权重与 `dtd-r1.0.1.tar.gz` 已核对就绪 |
+| 第二批（增量扩展） | `foundad`（`dinov2-small`/`dinov2-base`/`dinov2-large`/`dinov3-base`，1–8 图少样本）、`anomalyvfm`（零样本 PyTorch 预筛，支持 CUDA / CPU，推荐 GPU）、`inp-former`（`small`/`base`/`large`，抗光照与批次漂移）、`fre`（纯 CPU 工控机极速方案）、`glass`（精细边界判别分割） | 在第一批稳定交付后按需接入；全部 5 个模型（10 档位）所需离线权重与 `dtd-r1.0.1.tar.gz` 已核对就绪 |
 | 第三批（特种模态与双轨复判） | `cfm`（3D / RGB-D 跨模态异常检测）；Workflow 双轨编排（监督检测/分割 + 异常模型 + 灰区样本路由本地 VLM 复判） | `cfm` 复用既有 `amvision-rgbd-v1` / `amvision-point-cloud-v1`；VLM 逻辑复判以 Workflow 节点组合实现，不内嵌到核心异常训练器 |
 | 明确排除 | `padim`、`stfpm`、`fastflow`、`reverse-distillation`；在线实验追踪（W&B / Comet / MLflow / Gradio）；导出计算图内置归一化/阈值/滑窗；推理页临时修改阈值；视频异常模型 | 不再维护已淘汰算法，不引入 `FrEIA`、`open-clip-torch`、`ollama`、`matplotlib`、`jsonargparse` |
 
@@ -20,6 +20,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [ADR-0016：工业异常与瑕疵检测架构与算法栈](../decisions/ADR-0016-anomaly-detection-architecture.md) | 架构决策、未采用方案与长期边界 |
+| [工业异常与瑕疵检测第二批实施规划](anomaly-detection-batch2-plan.md) | 第二批 5 模型（10 档位）详细实施步骤、离线补丁与验收门禁 |
 | [推理结果-异常热图-暗色设计规范](../design/frontend/prompts/推理完整设计请求/推理结果-异常热图-暗色.txt) | 异常推理工作台视觉、语义、交互与亮暗双主题硬性约束 |
 | [许可、来源与贡献](../legal/README.md) | 第三方许可与发行归档规范 |
 | [模型支持矩阵](../reference/models/support-matrix.md) | 平台当前已落地模型矩阵（随阶段验收后同步更新） |
@@ -93,8 +94,8 @@ Phase 0 同步任务：更新 `data/files/models/pretrained/anomaly/inventory.js
 
 | 模型 | 适用场景 | 依赖本地资产状态 |
 | --- | --- | --- |
-| `foundad` | 新品换线 1–8 张图少样本冷启动 | 已就绪：`reserve/backbones/dinov2-vitb14/dinov2_vitb14_pretrain.pth`（`346,378,731` bytes，SHA-256 `0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73`）与 `reserve/model-snapshots/dinov3-vit-base-patch16/model.safetensors`（`342,579,728` bytes，SHA-256 `1f9ed8a2378d65e24bb710ba522ac9fa7be4e036d7aefb4384ce022833926332`；同目录 `config.json` `669` bytes，SHA-256 `5ca17ece8677541aa067db570946330ecca4125b713a51e89be9e7ec97395e94`） |
-| `anomalyvfm` | 零样本视觉基础模型预筛（PyTorch GPU 推理） | 已就绪：`reserve/model-snapshots/anomalyvfm/model.safetensors`（`1,421,491,228` bytes，SHA-256 `50a219ba436ed656ad3c0405f9e81df8ad00b2e715c98be66d7e2edb62a83a37`）与 `config.json`（`157` bytes） |
+| `foundad` | 新品换线 1–8 张图少样本冷启动 | 已就绪：`reserve/backbones/dinov2-vits14/dinov2_vits14_pretrain.pth`（`88,283,115` bytes，SHA-256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`）、`reserve/backbones/dinov2-vitb14/dinov2_vitb14_pretrain.pth`（`346,378,731` bytes，SHA-256 `0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73`）、`reserve/backbones/dinov2-vitl14/dinov2_vitl14_pretrain.pth`（`1,217,586,395` bytes，SHA-256 `d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428`）与 `reserve/model-snapshots/dinov3-vit-base-patch16/model.safetensors`（`342,579,728` bytes，SHA-256 `1f9ed8a2378d65e24bb710ba522ac9fa7be4e036d7aefb4384ce022833926332`；同目录 `config.json` `669` bytes，SHA-256 `5ca17ece8677541aa067db570946330ecca4125b713a51e89be9e7ec97395e94`） |
+| `anomalyvfm` | 零样本视觉基础模型预筛（PyTorch，支持 CUDA / CPU，推荐 GPU） | 已就绪：`reserve/model-snapshots/anomalyvfm/model.safetensors`（`1,421,491,228` bytes，SHA-256 `50a219ba436ed656ad3c0405f9e81df8ad00b2e715c98be66d7e2edb62a83a37`）与 `config.json`（`157` bytes） |
 | `inp-former` | 强光照波动与跨批次域漂移 | 已就绪：完整复用第一批 3 档 DINOv2-reg4 本地权重（`small` / `base` / `large`） |
 | `fre` | 无独立 GPU 的纯 CPU 工控机极速训练与推理 | 已就绪：`reserve/backbones/torchvision-resnet50/resnet50-11ad3fa6.pth`（`102,540,417` bytes，SHA-256 `11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca`）或 `reserve/backbones/timm-resnet50-a1/resnet50_a1_0-14fe96d1.pth` |
 | `glass`（可选） | 金属微划痕、玻璃崩边等精细边界判别式分割 | 已就绪：骨干复用 `wide_resnet50_2`，辅助纹理包 `reserve/auxiliary-datasets/dtd-r1.0.1.tar.gz`（`625,239,812` bytes，SHA-256 `e42855a52a4950a3b59612834602aa253914755c95b0cff9ead6d07395f8e205`，含 `5,640` 张纹理图）已核对 |
@@ -560,7 +561,7 @@ flowchart LR
   - `[NEW] tests/test_anomaly_tiled_ensemble.py`：在 4K（`3840×2160`）`28×28` 微瑕合成数据集上实测通过，验证 ONNX 单切片静态输入 `[1, 3, 256, 256]`、滑窗微瑕检出与分离度优于整图降采样，以及 PyTorch / ONNX Runtime / OpenVINO / TensorRT FP32 四后端滑窗拼接数值一致（`<= 1e-3`）与评估器兼容。
 - [x] **5.2 Batch 2 与 Batch 3 准入检查表及公开文档转正**（2026-12-17 已验收）
   - 已完成 Batch 1 公开能力向 [模型支持矩阵](../reference/models/support-matrix.md)、[数据集格式](../reference/datasets/README.md)（含 [MVTec 异常格式](../reference/datasets/mvtec-anomaly.md)）及 [模型发布运行时配置](../architecture/models/deployment-runtime.md) 的同步转正。
-  - 后续新增 `foundad`、`anomalyvfm`、`inp-former`、`fre`、`glass`、`cfm` 均须复用相同架构规范：
+  - 第二批 5 模型（`inp-former`、`fre`、`foundad`、`anomalyvfm`、`glass`，共 10 档位）的详细实施规划与分阶段验收门禁见[工业异常与瑕疵检测第二批实施规划](anomaly-detection-batch2-plan.md)。后续新增第二批与第三批模型均须复用相同架构规范：
     1. 校验本地预训练资产 SHA-256 并更新 `inventory.json`。
     2. 遵循 `anomalib_core` 离线加载、无外网请求。
     3. 复用 `amvar.anomaly-artifact.v1`（`cfm` 另按三维契约扩展）与双层阈值治理。
