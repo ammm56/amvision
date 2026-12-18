@@ -44,13 +44,13 @@ from typing import Any
 
 import torch
 from torchmetrics.classification.roc import BinaryROC
-
-Figure = Any
 from torchmetrics.utilities.compute import auc
 
 from backend.service.application.models.anomalib_core.metrics.base import AnomalibMetric
 
 from .utils import plot_metric_curve
+
+Figure = Any
 
 
 class _AUROC(BinaryROC):

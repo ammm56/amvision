@@ -36,9 +36,9 @@ from typing import Any
 import torch
 from torchmetrics import Metric
 
-Figure = Any
-
 from .utils import plot_score_histogram
+
+Figure = Any
 
 
 class AnomalyScoreDistribution(Metric):

@@ -41,12 +41,12 @@ from typing import Any
 
 import torch
 from torchmetrics.classification import BinaryPrecisionRecallCurve
-
-Figure = Any
 from torchmetrics.utilities.data import dim_zero_cat
 
 from .base import AnomalibMetric
 from .utils import plot_metric_curve
+
+Figure = Any
 
 
 class _AUPR(BinaryPrecisionRecallCurve):
