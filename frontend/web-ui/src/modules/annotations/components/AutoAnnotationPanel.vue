@@ -155,11 +155,31 @@ function formatDeploymentChannel(item: api.AutoAnnotationSource) {
   return text('就绪', 'Ready')
 }
 
+const sortedSources = computed(() =>
+  [...sources.value].sort((a, b) => {
+    if (a.ready !== b.ready) return a.ready ? -1 : 1
+    return a.name.localeCompare(b.name)
+  }),
+)
+
+const duplicateSourceNames = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of sources.value) counts.set(item.name, (counts.get(item.name) ?? 0) + 1)
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([name]) => name))
+})
+
+function formatDeploymentDisplayName(item: api.AutoAnnotationSource): string {
+  const idTag = item.deployment_instance_id && duplicateSourceNames.value.has(item.name)
+    ? ` #${item.deployment_instance_id.slice(-6)}`
+    : ''
+  return `${item.name}${idTag}`
+}
+
 const sourceOptions = computed(() => [
   { value: '', label: text('请选择模型部署…', 'Select a model deployment…') },
-  ...sources.value.map(item => ({
+  ...sortedSources.value.map(item => ({
     value: item.deployment_instance_id ?? '',
-    label: `${item.name}${item.device ? ` · ${item.device}` : ''} (${formatDeploymentChannel(item)})`,
+    label: `${formatDeploymentDisplayName(item)}${item.device ? ` · ${item.device}` : ''} (${formatDeploymentChannel(item)})`,
     description: [item.model_version_id, item.backend].filter(Boolean).join(' · '),
   })),
 ])
@@ -837,7 +857,7 @@ void refresh()
             :aria-label="text('训练部署', 'Deployment')"
             @update:model-value="selectSource(String($event))"
           >
-            <template #value="{ option }">{{ source?.name || option?.label }}</template>
+            <template #value="{ option }">{{ source ? formatDeploymentDisplayName(source) : option?.label }}</template>
           </Select>
           <div v-if="sourceKind === 'deployment' && source" class="ann-auto-source__status">
             <StatusBadge :tone="source.ready ? 'success' : 'neutral'" :label="formatDeploymentChannel(source)" with-dot />

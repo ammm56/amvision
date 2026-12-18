@@ -413,7 +413,8 @@
         </section>
         <TrainingPreflightResults
           :checks="previewChecks" :loading="previewLoading" :passed="previewPassed" :error="configurationError || previewError"
-          :warm-start="!!warmStartModelVersionId" :editable="!trainingSubmitting && !trainingSubmissionUncertain && !lastTrainingSubmission"
+          :warm-start="!!warmStartModelVersionId" :skipped-initialization-label="isAnomalyTask ? initializationSummaryLabel : undefined"
+          :editable="!trainingSubmitting && !trainingSubmissionUncertain && !lastTrainingSubmission"
           :zh="zh" @retry="previewRetry++" @edit="step = $event"
         />
         <p v-if="validationSplitNote" class="training-wizard__hint">{{ validationSplitNote }}</p>

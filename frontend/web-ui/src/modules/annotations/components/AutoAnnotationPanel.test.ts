@@ -345,3 +345,24 @@ it('supports batch undo confirmation for applied auto-label runs', async () => {
 
   expect(api.undoAutoLabelRun).toHaveBeenCalledWith('j1', 'run-batch-1')
 })
+
+it('disambiguates duplicate deployment names with short instance ids and sorts ready first', async () => {
+  vi.mocked(api.listSources).mockResolvedValue({
+    items: [
+      { ...readySource, deployment_instance_id: 'dep-dup-aaaaaa', name: 'PatchCore 瓶口缺陷检测', ready: false, runtime_state: 'stopped', device: 'cpu' },
+      { ...readySource, deployment_instance_id: 'dep-dup-bbbbbb', name: 'PatchCore 瓶口缺陷检测', ready: true, runtime_state: 'running', device: 'cpu' },
+    ],
+  })
+
+  const panel = await mountPanel('anomaly')
+  const trigger = panel.get('[aria-label="训练部署"]')
+  expect(trigger.text()).toContain('PatchCore 瓶口缺陷检测 #bbbbbb')
+  await trigger.trigger('click')
+  const options = Array.from(document.querySelectorAll('[role="option"]')).map(el => el.textContent ?? '')
+  expect(options.some(text => text.includes('PatchCore 瓶口缺陷检测 #bbbbbb'))).toBe(true)
+  expect(options.some(text => text.includes('PatchCore 瓶口缺陷检测 #aaaaaa'))).toBe(true)
+  const readyIdx = options.findIndex(text => text.includes('#bbbbbb'))
+  const stoppedIdx = options.findIndex(text => text.includes('#aaaaaa'))
+  expect(readyIdx).toBeGreaterThan(-1)
+  expect(readyIdx).toBeLessThan(stoppedIdx)
+})

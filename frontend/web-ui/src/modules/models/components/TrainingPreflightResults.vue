@@ -23,7 +23,7 @@
               <span class="training-preflight__state" :class="'training-preflight__state--' + row.status">
                 <CircleCheck v-if="row.status === 'passed'" :size="15" aria-hidden="true" />
                 <CircleX v-else-if="row.status === 'failed'" :size="15" aria-hidden="true" />
-                {{ statusLabels[row.status] }}
+                {{ row.statusText }}
               </span>
               <span v-if="row.message" class="training-preflight__detail">{{ row.message }}</span>
               <details v-if="row.missing_files?.length" class="training-preflight__files">
@@ -54,6 +54,7 @@ const props = defineProps<{
   passed: boolean
   error: string
   warmStart: boolean
+  skippedInitializationLabel?: string
   editable: boolean
   zh: boolean
 }>()
@@ -77,7 +78,10 @@ const rows = computed(() => {
     const result = props.checks.find(check => check.check === item.check)
     const status: keyof typeof statusLabels.value = result?.status ??
       (item.check === 'environment' ? 'deferred' : item.check === 'initialization' && !props.warmStart ? 'skipped' : props.passed ? 'passed' : 'pending')
-    return { ...item, step: 'step' in item ? item.step : undefined, action: 'action' in item ? item.action : '', status, message: result?.message, missing_files: result?.missing_files }
+    const statusText = item.check === 'initialization' && status === 'skipped' && props.skippedInitializationLabel
+      ? props.skippedInitializationLabel
+      : statusLabels.value[status]
+    return { ...item, step: 'step' in item ? item.step : undefined, action: 'action' in item ? item.action : '', status, statusText, message: result?.message, missing_files: result?.missing_files }
   })
 })
 const failedCount = computed(() => rows.value.filter(row => row.status === 'failed').length)

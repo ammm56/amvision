@@ -216,6 +216,82 @@ describe('ModelOperationsPage copied training draft', () => {
     expect(other.wrapper.text()).toContain('无法在当前项目读取原训练配置')
     expect(getDatasetExportDetail).not.toHaveBeenCalled()
   })
+
+  it('opens and populates the training wizard when trainingFrom is pushed on an already-mounted page', async () => {
+    const anomalyBase = {
+      ...baseModel,
+      model_id: 'base-patchcore',
+      model_name: 'patchcore-default',
+      model_type: 'patchcore',
+      model_scale: 'default',
+      task_type: 'anomaly' as const,
+    }
+    const anomalyDataset = {
+      ...dataset,
+      dataset_export_id: 'anom-export-1',
+      task_type: 'anomaly',
+      format_id: 'amvision-anomaly-v1',
+      manifest_object_key: 'datasets/anom-export-1/samples.json',
+    } as DatasetExportSummary
+    const anomalyTask = {
+      ...trainingTask('anomaly-train-1'),
+      task_type: 'anomaly' as const,
+      model_type: 'patchcore',
+      model_scale: 'default',
+      state: 'succeeded',
+      task_spec: {
+        model_type: 'patchcore',
+        model_scale: 'default',
+        output_model_name: 'bottle-patchcore',
+        max_epochs: 1,
+        input_size: { width: 256, height: 256 },
+        dataset_export_id: 'anom-export-1',
+        dataset_export_manifest_key: 'datasets/anom-export-1/samples.json',
+        extra_options: { batch_mode: 'auto', batch_target_memory_fraction: 0.65, requested_device: 'cpu' },
+      },
+    }
+    vi.mocked(listPlatformBaseModels).mockResolvedValue([anomalyBase])
+    vi.mocked(listTrainingParameterSchemas).mockResolvedValue({
+      protocol_version: 1,
+      items: [{
+        task_type: 'anomaly',
+        model_type: 'patchcore',
+        schema_name: 'anomaly-patchcore',
+        parameter_schema: {},
+        default_parameters: {},
+        numeric_fields: [],
+        capabilities: {
+          postprocess_mode: 'anomaly_threshold',
+          supports_nms_threshold: false,
+          distribution_loss_name: null,
+          augmentation_families: [],
+          best_metric_name: 'image_auroc',
+          best_metric_direction: 'maximize',
+        },
+      }],
+    })
+    vi.mocked(getModelTrainingTaskDetail).mockResolvedValue(anomalyTask)
+    vi.mocked(getDatasetExportDetail).mockResolvedValue(anomalyDataset)
+
+    const app = setupPage()
+    await app.router.push('/models?tab=training&task=anomaly')
+    const { wrapper, router } = app.mountPage()
+    await settlePage()
+    expect(wrapper.findComponent(ModelTrainingForm).exists()).toBe(false)
+
+    await router.push({ path: '/models', query: { tab: 'training', task: 'anomaly', trainingFrom: 'anomaly-train-1' } })
+    await settlePage()
+
+    const form = wrapper.getComponent(ModelTrainingForm)
+    expect(form.props()).toMatchObject({
+      outputModelName: 'bottle-patchcore',
+      trainingSelectedModelSummary: anomalyBase,
+      selectedTrainingDatasetExport: anomalyDataset,
+      batchMode: 'auto',
+      batchTargetMemoryFraction: 0.65,
+      trainingDevice: 'cpu',
+    })
+  })
 })
 
 describe('ModelOperationsPage conversion flow', () => {

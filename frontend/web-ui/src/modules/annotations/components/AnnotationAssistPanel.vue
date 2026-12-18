@@ -191,12 +191,21 @@ function formatChannelTag(src: AutoAnnotationSource) {
   return text('运行中', 'Running')
 }
 
+const duplicateQuickNames = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of allQuickSources.value) counts.set(item.name, (counts.get(item.name) ?? 0) + 1)
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([name]) => name))
+})
+
 function formatQuickOptionLabel(src: AutoAnnotationSource) {
   const channel = formatChannelTag(src)
+  const idTag = src.deployment_instance_id && duplicateQuickNames.value.has(src.name)
+    ? ` #${src.deployment_instance_id.slice(-6)}`
+    : ''
   if (src.ready && src.device) {
-    return `${src.name} (${channel} · ${src.device})`
+    return `${src.name}${idTag} (${channel} · ${src.device})`
   }
-  return `${src.name} (${channel})`
+  return `${src.name}${idTag} (${channel})`
 }
 
 function formatScore(score: number | null | undefined) {
@@ -292,7 +301,7 @@ function goApplications(applicationId?: string) {
               allQuickSources.map(src => ({
                 value: src.deployment_instance_id!,
                 label: formatQuickOptionLabel(src),
-                description: [src.backend, src.device].filter(Boolean).join(' · '),
+                description: [src.model_version_id, src.backend, src.device].filter(Boolean).join(' · '),
               }))
             "
           />

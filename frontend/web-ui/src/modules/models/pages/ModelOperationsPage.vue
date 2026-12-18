@@ -1112,6 +1112,7 @@ async function loadConversionCopy(taskId: string, pageReady: Promise<boolean>, d
   const projectId = selectedProjectId.value
   const principal = submissionPrincipal.value
   if (!canWriteTasks.value || !canWriteModels.value || !projectId) return
+  conversionCopyRequest?.abort()
   const request = new AbortController()
   conversionCopyRequest = request
   conversionCopyLoading.value = true
@@ -1170,6 +1171,7 @@ async function loadTrainingCopy(taskId: string, pageReady: Promise<boolean>, dev
   const projectId = selectedProjectId.value
   const principal = submissionPrincipal.value
   if (!canWriteTasks.value || !projectId) return
+  trainingCopyRequest?.abort()
   const request = new AbortController()
   trainingCopyRequest = request
   trainingCopyLoading.value = true
@@ -1189,7 +1191,9 @@ async function loadTrainingCopy(taskId: string, pageReady: Promise<boolean>, dev
     const spec = source.task_spec
     const modelType = savedTrainingText(spec.model_type || source.model_type).toLowerCase()
     const modelScale = savedTrainingText(spec.model_scale || source.model_scale).toLowerCase()
-    const model = baseModels.value.find(item => item.model_type.toLowerCase() === modelType && item.model_scale.toLowerCase() === modelScale)
+    const model = baseModels.value.find(item => item.model_type.toLowerCase() === modelType
+      && item.model_scale.toLowerCase() === (modelScale || 'default'))
+      ?? (!modelScale ? baseModels.value.find(item => item.model_type.toLowerCase() === modelType) : undefined)
     const exportId = savedTrainingText(spec.dataset_export_id || source.dataset_export_id)
     const manifestKey = savedTrainingText(spec.dataset_export_manifest_key || source.dataset_export_manifest_key)
     const dataset = exportId ? (trainingDatasetExports.value.find(item => item.dataset_export_id === exportId)
@@ -1279,8 +1283,32 @@ async function applyTaskType(nextValue: ModelTaskType, selection?: { model: Plat
   trainingDatasetTitle.value = ''
   if (selection) commitTrainingSelection(selection)
   else resetSuggestedOutputModelName()
-  await refreshPage()
+  await refreshPage({
+    training: Boolean(transferRoute?.query.trainingFrom || transferRoute?.query.datasetExport),
+    conversion: Boolean(transferRoute?.query.conversionFrom),
+  })
 }
+
+watch(
+  () => [transferRoute?.query.trainingFrom, transferRoute?.query.conversionFrom] as const,
+  ([nextTrainingFrom, nextConversionFrom], [prevTrainingFrom, prevConversionFrom]) => {
+    const queryTask = transferRoute?.query.task
+    if ((nextTrainingFrom || nextConversionFrom) && taskTypeOptions.value.some(item => item.value === queryTask)
+      && selectedTaskType.value !== queryTask) {
+      selectedTaskType.value = queryTask as ModelTaskType
+    }
+    if (typeof nextConversionFrom === 'string' && nextConversionFrom && nextConversionFrom !== prevConversionFrom) {
+      const pageReady = refreshPage({ conversion: true })
+      void loadConversionCopy(nextConversionFrom, pageReady, sessionStore.ensureDeviceBootstrap())
+      return
+    }
+    if (typeof nextTrainingFrom === 'string' && nextTrainingFrom && nextTrainingFrom !== prevTrainingFrom) {
+      const pageReady = refreshPage({ training: true })
+      void loadTrainingCopy(nextTrainingFrom, pageReady, sessionStore.ensureDeviceBootstrap())
+    }
+  },
+  { flush: 'post' },
+)
 
 function setConversionTarget(value: SelectValue): void {
   conversionTarget.value = (normalizeSelectValue(value) || 'onnx') as ConversionTargetKey

@@ -273,6 +273,8 @@ describe('training wizard', () => {
     expect(wrapper.text()).toContain('AutoBatch · 60%')
     expect(wrapper.text()).not.toContain('AMP')
     expect(wrapper.text()).not.toContain('验证间隔')
+    expect(wrapper.get('.training-preflight').text()).toContain('本地预置骨干')
+    expect(wrapper.get('.training-preflight').text()).not.toContain('从头训练')
   })
 
   it('locks EfficientAD batch size to fixed 1 inside the batch section', async () => {

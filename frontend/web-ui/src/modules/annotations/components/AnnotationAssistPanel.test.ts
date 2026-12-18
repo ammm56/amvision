@@ -320,4 +320,66 @@ describe('AnnotationAssistPanel', () => {
     await flushPromises()
     expect(wrapper.emitted('propagateKeyframe')).toEqual([[{ direction: 'forward', windowSize: 8 }]])
   })
+
+  it('disambiguates duplicate quick-predict deployment names with short instance ids', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
+    const wrapper = mount(AnnotationAssistPanel, {
+      global: { plugins: [router, i18n] },
+      props: {
+        job: { ...job, task_type: 'anomaly' as const },
+        sample,
+        readOnly: false,
+        quickSources: [
+          {
+            deployment_instance_id: 'deployment-instance-111111',
+            name: 'PatchCore 瓶口缺陷检测',
+            model_version_id: 'mv-1',
+            revision: 'r1',
+            ready: false,
+            sync_ready: false,
+            async_ready: false,
+            available_modes: [],
+            device: 'cpu',
+            backend: 'onnxruntime',
+            runtime_state: 'stopped',
+          },
+          {
+            deployment_instance_id: 'deployment-instance-222222',
+            name: 'PatchCore 瓶口缺陷检测',
+            model_version_id: 'mv-2',
+            revision: 'r2',
+            ready: true,
+            sync_ready: true,
+            async_ready: false,
+            available_modes: ['sync'],
+            device: 'cpu',
+            backend: 'onnxruntime',
+            runtime_state: 'running',
+          },
+        ],
+        quickBusy: false,
+        interactiveSupported: false,
+        interactivePresets: [],
+        assistSources: [],
+        selectedAssistRuntimeId: '',
+        assistMode: 'off',
+        assistPoints: [],
+        assistBox: null,
+        assistBusy: false,
+        assistError: '',
+        previewObjects: [],
+        previewScores: [],
+        previewWarnings: [],
+        canRunAutoLabel: true,
+      },
+    })
+
+    await wrapper.get('button[data-method="quick"]').trigger('click')
+    const trigger = wrapper.get('[aria-label="单图预测部署"]')
+    expect(trigger.text()).toContain('#222222')
+    await trigger.trigger('click')
+    const options = Array.from(document.querySelectorAll('[role="option"]')).map(el => el.textContent ?? '')
+    expect(options.some(text => text.includes('PatchCore 瓶口缺陷检测 #222222'))).toBe(true)
+    expect(options.some(text => text.includes('PatchCore 瓶口缺陷检测 #111111'))).toBe(true)
+  })
 })
