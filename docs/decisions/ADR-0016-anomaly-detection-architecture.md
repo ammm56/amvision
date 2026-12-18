@@ -2,9 +2,9 @@
 
 ## 状态
 
-已接受，待实现（2026-12-17）。
+已接受，第一批（Phase 0–5）已实施交付（2026-12-18）。
 
-唯一详细实施基线与分阶段验收清单见[工业异常与瑕疵检测实施基线](../development/anomaly-detection-implementation-plan.md)。各阶段完成代码实现与验证门禁前，架构专题文档仅描述当前已落地行为；本 ADR 及实施基线中拟定的 `task_type`、`model_type`、数据集格式 ID、接口路径、元数据 schema 与 Workflow 节点均尚未成为当前公开运行时能力。
+唯一详细实施基线与分阶段验收清单见[工业异常与瑕疵检测实施基线](../development/anomaly-detection-implementation-plan.md)。第一批 5 模型（8 档位）、`mvtec-anomaly-v1` 数据集格式、四后端纯净前向导出、Workflow 三端口节点与外部滑窗切片已通过全部验收门禁并同步转正至公开支持矩阵与参考文档；第二批与第三批规划项在各自通过验收门禁前仍属于后续演进边界，不作为当前公开运行时能力宣称。
 
 ## 背景
 
