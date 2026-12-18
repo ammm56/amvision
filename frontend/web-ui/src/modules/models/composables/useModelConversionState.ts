@@ -43,7 +43,7 @@ export function useModelConversionState(options: {
     if (
       !projectId || !source || source.model.task_type !== taskType
       || (source.model.project_id !== projectId && source.model.scope_kind !== 'platform-base')
-      || conversionSourceIssue(source.version) !== null
+      || conversionSourceIssue(source.version, source.model.task_type) !== null
     ) {
       options.setErrorMessage(translate('modelConversionSource.required'))
       return

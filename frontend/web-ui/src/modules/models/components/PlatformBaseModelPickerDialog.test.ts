@@ -142,4 +142,52 @@ describe('PlatformBaseModelPickerDialog', () => {
     expect(wrapper.text()).toContain('使用本地预置预训练骨干')
     expect(wrapper.text()).not.toContain('仅选择模型结构（从头训练）')
   })
+
+  it('orders FoundAD 4 scales cleanly and groups all 10 anomaly families', () => {
+    const mk = (modelType: string, scale: string): PlatformBaseModelSummary => ({
+      model_id: `${modelType}-${scale}`,
+      scope_kind: 'platform-base',
+      model_name: `${modelType}-${scale}`,
+      model_type: modelType,
+      task_type: 'anomaly',
+      model_scale: scale,
+      metadata: {},
+      version_count: 1,
+      build_count: 0,
+      available_versions: [],
+    })
+    const allAnomalyModels: PlatformBaseModelSummary[] = [
+      mk('patchcore', 'default'),
+      mk('mh-patchcore', 'default'),
+      mk('efficient-ad', 'small'),
+      mk('efficient-ad', 'medium'),
+      mk('supersimplenet', 'default'),
+      mk('dinomaly', 'small'),
+      mk('inp-former', 'small'),
+      mk('fre', 'default'),
+      mk('foundad', 'dinov3-base'),
+      mk('foundad', 'dinov2-large'),
+      mk('foundad', 'dinov2-small'),
+      mk('foundad', 'dinov2-base'),
+      mk('anomalyvfm', 'default'),
+      mk('glass', 'default'),
+    ]
+    const selected = mk('foundad', 'dinov2-small')
+    const { wrapper } = mountDialog({
+      selectedTaskType: 'anomaly',
+      taskTypeOptions: [{ label: '异常检测', value: 'anomaly' }],
+      models: allAnomalyModels,
+      selectedModelId: selected.model_id,
+      selectedModelDetail: { ...selected, versions: [], builds: [] },
+    })
+    const families = wrapper.findAll('.model-picker__family-button').map(button => button.text())
+    expect(families).toHaveLength(10)
+    expect(families).toEqual(expect.arrayContaining(['inp-former', 'fre', 'foundad', 'anomalyvfm', 'glass']))
+    expect(wrapper.findAll('.base-picker__scale-options button').map(button => button.text())).toEqual([
+      'dinov2-small',
+      'dinov2-base',
+      'dinov2-large',
+      'dinov3-base',
+    ])
+  })
 })

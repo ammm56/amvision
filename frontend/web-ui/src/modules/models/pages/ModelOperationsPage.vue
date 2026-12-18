@@ -799,6 +799,12 @@ watch(conversionModelType, () => {
   conversionInputShapeMode.value = undefined
 })
 const conversionTargetOptions = computed(() => {
+  if (
+    selectedTaskType.value === 'anomaly'
+    && conversionModelType.value.trim().toLowerCase() === 'anomalyvfm'
+  ) {
+    return []
+  }
   const cuda = hasCudaDevice(sessionStore.bootstrap?.devices ?? null)
   const trtInt8 = (selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11')
     || selectedTaskType.value === 'anomaly'
@@ -811,7 +817,10 @@ const conversionTargetOptions = computed(() => {
   })
 })
 watch(conversionTargetOptions, (options) => {
-  if (!options.some(option => option.value === conversionTarget.value)) conversionTarget.value = 'onnx'
+  if (options.length === 0) return
+  if (!options.some(option => option.value === conversionTarget.value)) {
+    conversionTarget.value = (options[0]?.value as ConversionTargetKey) ?? 'onnx'
+  }
 }, { immediate: true })
 watch([conversionTarget, selectedTaskType], () => {
   if (selectedTaskType.value === 'anomaly') return

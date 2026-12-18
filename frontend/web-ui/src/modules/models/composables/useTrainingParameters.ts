@@ -57,12 +57,16 @@ function resolveRfdetrInputDivisor(
   return 1
 }
 
-function resolveAnomalyDefaults(modelTypeValue: string): {
+function resolveAnomalyDefaults(
+  modelTypeValue: string,
+  modelScaleValue?: string,
+): {
   width: number
   height: number
   epochs: number
   batchSize: number
 } | null {
+  const normalizedScale = normalizeText(modelScaleValue)
   switch (normalizeText(modelTypeValue)) {
     case 'patchcore':
       return { width: 256, height: 256, epochs: 1, batchSize: 8 }
@@ -74,6 +78,18 @@ function resolveAnomalyDefaults(modelTypeValue: string): {
       return { width: 256, height: 256, epochs: 40, batchSize: 8 }
     case 'dinomaly':
       return { width: 392, height: 392, epochs: 20, batchSize: 4 }
+    case 'inp-former':
+      return { width: 392, height: 392, epochs: 20, batchSize: 4 }
+    case 'fre':
+      return { width: 256, height: 256, epochs: 50, batchSize: 16 }
+    case 'foundad':
+      return normalizedScale === 'dinov3-base'
+        ? { width: 512, height: 512, epochs: 50, batchSize: 4 }
+        : { width: 518, height: 518, epochs: 50, batchSize: 4 }
+    case 'anomalyvfm':
+      return { width: 768, height: 768, epochs: 1, batchSize: 2 }
+    case 'glass':
+      return { width: 288, height: 288, epochs: 50, batchSize: 4 }
     default:
       return null
   }
@@ -293,10 +309,12 @@ export function useTrainingParameters(options: {
     [
       options.selectedTaskType,
       options.resolvedTrainingModelType,
+      options.resolvedTrainingModelScale,
       options.trainingParameterSchema,
     ],
-    ([taskType, modelType, parameterSchema], [previousTaskType, previousModelType, previousSchema]) => {
+    ([taskType, modelType, modelScale, parameterSchema], [previousTaskType, previousModelType, previousModelScale, previousSchema]) => {
       const sameModel = taskType === previousTaskType && modelType === previousModelType && Boolean(previousSchema && parameterSchema)
+      const scaleChanged = taskType === previousTaskType && modelType === previousModelType && modelScale !== previousModelScale
       const defaultValues = modelType && parameterSchema
         ? getDefaultTrainingModelParameterValues(taskType, modelType, parameterSchema)
         : {}
@@ -312,14 +330,20 @@ export function useTrainingParameters(options: {
       if (!sameModel) {
         trainingAugmentationEnabled.value = true
         if (taskType === 'anomaly') {
-          const defaults = resolveAnomalyDefaults(modelType)
+          const defaults = resolveAnomalyDefaults(modelType, modelScale)
           if (defaults) {
             inputWidth.value = defaults.width
             inputHeight.value = defaults.height
             maxEpochs.value = defaults.epochs
-            batchMode.value = 'fixed'
+            batchMode.value = normalizeText(modelType) === 'efficient-ad' ? 'fixed' : 'auto'
             batchSize.value = defaults.batchSize
           }
+        }
+      } else if (scaleChanged && taskType === 'anomaly') {
+        const defaults = resolveAnomalyDefaults(modelType, modelScale)
+        if (defaults) {
+          inputWidth.value = defaults.width
+          inputHeight.value = defaults.height
         }
       }
     },

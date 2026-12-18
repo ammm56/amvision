@@ -198,6 +198,14 @@
                 @update:model-value="$emit('update:trainingModelParameterValue', hoistedTrainingModeField.key, normalizeSelectValue($event))"
               />
             </label>
+            <label v-if="hoistedCalibrationModeField" class="field" data-anomaly-basic-calibration-mode>
+              <span>{{ localizeTrainingParameterLabel(hoistedCalibrationModeField) }}</span>
+              <SelectField
+                :model-value="trainingModelParameterValues[hoistedCalibrationModeField.key] ?? 'dataset'"
+                :options="localizeTrainingParameterOptions(hoistedCalibrationModeField)"
+                @update:model-value="$emit('update:trainingModelParameterValue', hoistedCalibrationModeField.key, normalizeSelectValue($event))"
+              />
+            </label>
             <label class="field">
               <span>{{ t('modelOps.fields.maxEpochs') }}<template v-if="fixedAnomalyEpochsHint">（{{ fixedAnomalyEpochsHint }}）</template></span>
               <input
@@ -226,6 +234,7 @@
               />
             </label>
           </div>
+          <p v-if="anomalyVfmCpuNotice" class="training-wizard__hint" role="note" data-anomalyvfm-cpu-hint>{{ anomalyVfmCpuNotice }}</p>
         </section>
         <section class="training-parameter-group">
           <h3>{{ isAnomalyTask ? (locale.startsWith('zh') ? '批次大小' : 'Batch size') : (locale.startsWith('zh') ? '批次与精度' : 'Batch and precision') }}</h3>
@@ -586,6 +595,11 @@ const selectedAnomalyModelType = computed(() =>
     ? String(props.trainingSelectedModelSummary?.model_type ?? '').trim().toLowerCase()
     : '',
 )
+const selectedAnomalyModelScale = computed(() =>
+  isAnomalyTask.value
+    ? String(props.trainingSelectedModelSummary?.model_scale ?? '').trim().toLowerCase()
+    : '',
+)
 const initializationSummaryLabel = computed(() => {
   if (isAnomalyTask.value) {
     return zh.value ? '本地预置骨干' : 'Local pretrained backbone'
@@ -598,16 +612,23 @@ const fixedAnomalyEpochs = computed<number | null>(() => {
   if (!isAnomalyTask.value) return null
   if (selectedAnomalyModelType.value === 'patchcore') return 1
   if (selectedAnomalyModelType.value === 'mh-patchcore') return 3
+  if (selectedAnomalyModelType.value === 'anomalyvfm') return 1
   return null
 })
 const fixedAnomalyEpochsHint = computed(() => {
   if (selectedAnomalyModelType.value === 'patchcore') return zh.value ? '单次建库' : '1-pass build'
   if (selectedAnomalyModelType.value === 'mh-patchcore') return zh.value ? '3 阶段流式建库' : '3-pass streaming'
+  if (selectedAnomalyModelType.value === 'anomalyvfm') return zh.value ? '零样本单遍标定，不训练权重' : 'Zero-shot 1-pass calibration'
   return ''
 })
 const hoistedTrainingModeField = computed(() =>
   isAnomalyTask.value && selectedAnomalyModelType.value === 'supersimplenet'
     ? props.trainingModelParameterFields.find(field => field.key === 'training_mode')
+    : undefined,
+)
+const hoistedCalibrationModeField = computed(() =>
+  isAnomalyTask.value && selectedAnomalyModelType.value === 'anomalyvfm'
+    ? props.trainingModelParameterFields.find(field => field.key === 'calibration_mode')
     : undefined,
 )
 const ANOMALY_TILING_SUBFIELD_KEYS = new Set([
@@ -618,13 +639,19 @@ const ANOMALY_TILING_SUBFIELD_KEYS = new Set([
   'tiling_image_score_aggregation',
 ])
 const inputSizeStep = computed(() => {
-  if (selectedAnomalyModelType.value === 'dinomaly') return 14
+  const modelType = selectedAnomalyModelType.value
+  if (modelType === 'dinomaly' || modelType === 'inp-former') return 14
+  if (modelType === 'foundad') return selectedAnomalyModelScale.value === 'dinov3-base' ? 16 : 14
+  if (modelType === 'anomalyvfm' || modelType === 'glass') return 16
   if (props.selectedTaskType === 'anomaly') return 1
   return 32
 })
 const inputSizeMin = computed(() => {
-  if (selectedAnomalyModelType.value === 'efficient-ad') return 256
-  if (selectedAnomalyModelType.value === 'dinomaly') return 28
+  const modelType = selectedAnomalyModelType.value
+  if (modelType === 'efficient-ad') return 256
+  if (modelType === 'fre') return 64
+  if (modelType === 'dinomaly' || modelType === 'inp-former') return 28
+  if (modelType === 'foundad') return selectedAnomalyModelScale.value === 'dinov3-base' ? 32 : 28
   return 32
 })
 const anomalyModelNotice = computed(() => {
@@ -651,10 +678,51 @@ const anomalyModelNotice = computed(() => {
       ? 'Dinomaly 要求输入宽高均为 14 的倍数（推荐 392×392），支持多 SKU 统一训练与上下文中心化选项。'
       : 'Dinomaly requires width and height divisible by 14 (recommended 392x392) and supports multi-SKU unified training.'
   }
+  if (modelType === 'inp-former') {
+    return zh.value
+      ? 'INP-Former 要求输入宽高均为 14 的倍数（推荐 392×392），通过单图动态内生正常原型抵抗强光照波动与跨批次色差漂移。'
+      : 'INP-Former requires width and height divisible by 14 (recommended 392x392) and uses intrinsic normal prototypes to resist lighting drift.'
+  }
+  if (modelType === 'fre') {
+    return zh.value
+      ? 'FRE（浅层绑定线性自编码器）适合无独立 GPU 的纯 CPU 工控机极速训练与推理，要求输入最小边 ≥ 64（推荐 256×256）。'
+      : 'FRE (shallow tied linear autoencoder) is optimized for fast pure-CPU workstation training and inference (minimum side >= 64, recommended 256x256).'
+  }
+  if (modelType === 'foundad') {
+    if (selectedAnomalyModelScale.value === 'dinov3-base') {
+      return zh.value
+        ? 'FoundAD (DINOv3-Base) 面向 1–8 张正常图少样本冷启动，要求输入宽高均为 16 的倍数（推荐 512×512），投影维度 pred_emb_dim 须为 12 的倍数（默认 384）。'
+        : 'FoundAD (DINOv3-Base) targets 1–8 shot cold start; width/height must be divisible by 16 (recommended 512x512) and pred_emb_dim divisible by 12.'
+    }
+    return zh.value
+      ? 'FoundAD 面向 1–8 张正常图少样本冷启动，要求输入宽高均为 14 的倍数（推荐 518×518），极少样本无验证集时自动启用防抽空标定保护。'
+      : 'FoundAD targets 1–8 shot cold start; width/height must be divisible by 14 (recommended 518x518), with train-self calibration protection when val/test are empty.'
+  }
+  if (modelType === 'anomalyvfm') {
+    return zh.value
+      ? 'AnomalyVFM 为零样本视觉基础模型，不训练权重，仅执行 1 轮单遍标定即可发布；仅支持 PyTorch 直接部署，不支持 ONNX / OpenVINO / TensorRT 静态导出。'
+      : 'AnomalyVFM is a zero-shot vision foundation model that runs a single calibration pass without weight training; PyTorch deployment only (no static export).'
+  }
+  if (modelType === 'glass') {
+    return zh.value
+      ? 'GLASS 结合全局梯度上升（GAS）与本地 DTD 纹理合成（LAS）输出精细缺陷边界，要求输入宽高均为 16 的倍数（推荐 288×288）。'
+      : 'GLASS combines GAS and local DTD texture synthesis (LAS) for sharp defect boundaries; width/height must be divisible by 16 (recommended 288x288).'
+  }
   if (modelType === 'patchcore' || modelType === 'mh-patchcore') {
     return zh.value
       ? '记忆库类异常模型仅需少量 epoch 即可建库（PatchCore 1 轮，MH-PatchCore 3 阶段流式建库），train 中异常样本会自动过滤。'
       : 'Memory-bank anomaly models build in a few epochs (PatchCore 1 pass, MH-PatchCore 3 streaming passes); train anomaly images are auto-filtered.'
+  }
+  return ''
+})
+const anomalyVfmCpuNotice = computed(() => {
+  if (!isAnomalyTask.value || selectedAnomalyModelType.value !== 'anomalyvfm') return ''
+  const selectedDevice = String(props.trainingDevice ?? '').trim().toLowerCase()
+  const hasCudaOption = props.trainingDeviceOptions.some(option => String(option.value ?? '').trim().toLowerCase().startsWith('cuda'))
+  if (selectedDevice === 'cpu' || (!selectedDevice && !hasCudaOption)) {
+    return zh.value
+      ? '提示：AnomalyVFM 在纯 CPU 上单图标定与推理耗时较长（仍允许提交执行），建议在配备 NVIDIA GPU 的设备上优先选择 CUDA。'
+      : 'Note: AnomalyVFM calibration and inference are slow on CPU (submission is still allowed). Prefer CUDA when an NVIDIA GPU is available.'
   }
   return ''
 })
@@ -673,6 +741,7 @@ const advancedModelFields = computed(() => {
   return props.trainingModelParameterFields.filter((field) => {
     if (field === taskRuleField.value) return false
     if (field === hoistedTrainingModeField.value) return false
+    if (field === hoistedCalibrationModeField.value) return false
     if (isAnomalyTask.value && !tilingEnabled && ANOMALY_TILING_SUBFIELD_KEYS.has(field.key)) return false
     return true
   })
@@ -839,6 +908,14 @@ const reviewGroups = computed(() => {
                 String(props.trainingModelParameterValues.training_mode ?? 'unsupervised') === 'supervised'
                   ? text('监督（需带掩膜异常图）', 'Supervised')
                   : text('无监督（仅正常图）', 'Unsupervised'),
+              ]]
+            : []),
+          ...(hoistedCalibrationModeField.value
+            ? [[
+                text('标定方式', 'Calibration mode'),
+                String(props.trainingModelParameterValues.calibration_mode ?? 'dataset') === 'sigmoid_default'
+                  ? text('原生 Sigmoid 默认标尺', 'Sigmoid default')
+                  : text('按数据集单遍标定', 'Dataset 1-pass calibration'),
               ]]
             : []),
           [text('最大轮数', 'Epochs'), fixedAnomalyEpochs.value ?? props.maxEpochs],

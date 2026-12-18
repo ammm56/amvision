@@ -437,11 +437,17 @@ const versionAction = computed<ModelVersionAction | null>(() => {
 const conversionUnavailable = computed(() => {
   if (!props.canConvert) return zh.value ? '当前账号无权创建转换任务' : 'This account cannot create conversion tasks'
   if (error.value || !versionAction.value) return zh.value ? '请刷新并确认版本后再创建转换' : 'Refresh and verify the version before creating a conversion'
-  return activeVersion.value && conversionSourceIssue(activeVersion.value) ? (zh.value ? '当前版本缺少可转换的原始权重或类别信息' : 'This version has no usable original weights or class information') : ''
+  if (detail.value?.task_type === 'anomaly' && detail.value?.model_type?.trim().toLowerCase() === 'anomalyvfm') {
+    return zh.value
+      ? 'AnomalyVFM 为零样本 PyTorch 模型，不支持静态格式转换，请直接创建部署'
+      : 'AnomalyVFM is a zero-shot PyTorch model and does not support static format conversion. Create a deployment directly.'
+  }
+  return activeVersion.value && conversionSourceIssue(activeVersion.value, detail.value?.task_type) ? (zh.value ? '当前版本缺少可转换的原始权重或类别信息' : 'This version has no usable original weights or class information') : ''
 })
 const deploymentUnavailable = computed(() => {
   if (!props.canDeploy) return zh.value ? '当前账号无权创建部署' : 'This account cannot create deployments'
   if (error.value || !versionAction.value) return zh.value ? '请刷新并确认版本后再创建部署' : 'Refresh and verify the version before creating a deployment'
+  if (detail.value?.task_type === 'anomaly' && activeVersion.value?.checkpoint_file_id && activeVersion.value?.checkpoint_state !== 'missing' && checkpointState.value !== 'missing') return ''
   return versionBuilds.value.length ? '' : (zh.value ? '此版本没有转换产物，请先创建转换' : 'Convert this version before creating a deployment')
 })
 const canConvertVersion = computed(() => !conversionUnavailable.value)

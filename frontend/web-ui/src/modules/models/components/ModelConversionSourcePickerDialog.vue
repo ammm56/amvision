@@ -100,7 +100,7 @@ const localizedTasks = computed(() => props.taskTypeOptions.map(({ value }) => (
   value, label: evaluationTypes[value][locale.value.startsWith('zh') ? 0 : 1],
 })))
 const modelRows = computed(() => props.models.map(model => {
-  const versions = model.available_versions.map(version => ({ version, issue: conversionSourceIssue(version) }))
+  const versions = model.available_versions.map(version => ({ version, issue: conversionSourceIssue(version, model.task_type) }))
   return { model, versions, usableCount: versions.filter(item => item.issue === null).length }
 }))
 const filteredModels = computed(() => {

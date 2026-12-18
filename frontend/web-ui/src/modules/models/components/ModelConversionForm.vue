@@ -57,6 +57,19 @@
       </div>
       <fieldset v-if="step === 2" class="field field--wide conversion-targets">
         <legend>{{ t('modelOps.fields.targetFormat') }}</legend>
+        <section v-if="isAnomalyVfm" class="conversion-target-requirements" data-anomalyvfm-no-conversion>
+          <div class="conversion-target-requirements__warning" role="status">
+            <TriangleAlert :size="18" aria-hidden="true" />
+            <span>
+              {{ zh
+                ? 'AnomalyVFM 为零样本 PyTorch 视觉基础模型，不支持 ONNX / OpenVINO / TensorRT 静态格式导出，请直接前往「模型部署」页创建 PyTorch 部署。'
+                : 'AnomalyVFM is a zero-shot PyTorch vision foundation model and does not support static export (ONNX / OpenVINO / TensorRT). Create a PyTorch deployment directly on the Deployments page.' }}
+            </span>
+          </div>
+          <RouterLink class="conversion-deployment-link" to="/deployments">
+            {{ zh ? '前往模型部署页' : 'Go to Deployments' }}
+          </RouterLink>
+        </section>
         <div class="conversion-targets__grid">
           <div v-for="group in targetGroups" :key="group.key" class="conversion-target-choice" :class="{ 'is-selected': group.key === activeTargetGroup, 'is-unavailable': !group.enabled, 'conversion-target-choice--platform': group.platform }">
             <label class="conversion-target">
@@ -305,6 +318,7 @@
 import { Check, Info, TriangleAlert, Wand2 } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import armNpuLogo from '../assets/arm-npu.svg'
 import coremlLogo from '../assets/coreml.svg'
 
@@ -371,6 +385,10 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
+const isAnomalyVfm = computed(() =>
+  props.selectedTaskType === 'anomaly'
+  && props.conversionModelType.trim().toLowerCase() === 'anomalyvfm',
+)
 const step = ref(1)
 const defaultOpsetVersion = computed(() => props.selectedTaskType === 'anomaly' ? 17 : 18)
 const opsetEditable = computed(() => ['yolox', 'yolov8', 'yolo11', 'yolo26'].includes(props.conversionModelType.toLowerCase()) || props.selectedTaskType === 'anomaly')
@@ -668,6 +686,8 @@ html[data-theme='dark'] .conversion-target__logo:is(.is-coreml, .is-arm-npu) { f
 .conversion-target-requirements dt { color:var(--am-text-muted); }
 .conversion-target-requirements dd { margin:4px 0 0; overflow-wrap:anywhere; }
 .conversion-target-requirements > .ui-button { justify-self:start; }
+.conversion-deployment-link { justify-self:start; color:var(--am-brand-primary); font-weight:600; text-decoration:none; }
+.conversion-deployment-link:hover { text-decoration:underline; }
 .conversion-target-requirements h3 { margin:0; }
 .conversion-platform-configuration { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .conversion-platform-configuration__target, .conversion-platform-configuration__environment { display:grid; align-content:start; gap:10px; min-width:0; }

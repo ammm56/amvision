@@ -15,6 +15,8 @@ import {
 } from '../services/model.service'
 import {
   buildTrainingParameters,
+  validateAnomalySpatialSize,
+  validateFoundAdEmbedDim,
   validateTrainingModelLayerValues,
   type TrainingParameterValues,
 } from '../training-parameter-support'
@@ -132,14 +134,20 @@ export function useModelTrainingState(options: {
     if (validationError) return validationError
     if (options.selectedTaskType.value === 'anomaly') {
       const modelType = normalizeText(options.resolvedTrainingModelType.value)
+      const modelScale = normalizeText(options.resolvedTrainingModelScale.value)
       const width = Number(options.inputWidth.value)
       const height = Number(options.inputHeight.value)
-      if (modelType === 'dinomaly' && (width % 14 !== 0 || height % 14 !== 0)) {
-        return `Dinomaly 要求输入宽高均为 14 的倍数（推荐 392×392），当前为 ${width}×${height}`
+      const spatialError = validateAnomalySpatialSize(modelType, modelScale, width, height)
+      if (spatialError) {
+        return spatialError
       }
-      if (modelType === 'efficient-ad') {
-        if (Math.min(width, height) < 256) {
-          return `EfficientAD 要求输入最小边不小于 256，当前为 ${width}×${height}`
+      if (modelType === 'foundad') {
+        const rawEmbedDim = String(options.trainingModelParameterValues.pred_emb_dim ?? '').trim()
+        if (rawEmbedDim) {
+          const embedDimError = validateFoundAdEmbedDim(modelScale, Number(rawEmbedDim))
+          if (embedDimError) {
+            return embedDimError
+          }
         }
       }
       const cropW = Number(String(options.trainingModelParameterValues.center_crop_width ?? '').trim())
@@ -167,7 +175,11 @@ export function useModelTrainingState(options: {
     const isAnomaly = options.selectedTaskType.value === 'anomaly'
     const normalizedModelType = normalizeText(options.resolvedTrainingModelType.value)
     const effectiveMaxEpochs = isAnomaly
-      ? (normalizedModelType === 'patchcore' ? 1 : normalizedModelType === 'mh-patchcore' ? 3 : options.maxEpochs.value)
+      ? (normalizedModelType === 'patchcore' || normalizedModelType === 'anomalyvfm'
+        ? 1
+        : normalizedModelType === 'mh-patchcore'
+          ? 3
+          : options.maxEpochs.value)
       : options.maxEpochs.value
     const isEfficientAd = isAnomaly && normalizedModelType === 'efficient-ad'
     const effectiveBatchMode = isEfficientAd ? 'fixed' : options.batchMode.value

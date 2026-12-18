@@ -142,7 +142,7 @@ const searchLabel = computed(() => zh.value ? '搜索模型名称' : 'Search mod
 const query = ref('')
 const choiceName = useId()
 const pendingChoice = ref<string | null>(null)
-const scaleOrder = ['tiny', 'nano', 'n', 'xs', 'small', 's', 'medium', 'm', 'base', 'b', 'large', 'l', 'xl', 'x']
+const scaleOrder = ['default', 'tiny', 'nano', 'n', 'xs', 'small', 's', 'dinov2-small', 'medium', 'm', 'base', 'b', 'dinov2-base', 'large', 'l', 'dinov2-large', 'dinov3-base', 'xl', 'x']
 const scaleRank = new Map(scaleOrder.map((scale, index) => [scale, index]))
 
 watch(() => props.open, open => { if (!open) query.value = '' })

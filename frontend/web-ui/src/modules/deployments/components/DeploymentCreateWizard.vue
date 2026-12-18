@@ -81,7 +81,7 @@
             <Button type="button" variant="secondary" :disabled="wizardModelsLoading" @click="emit('retry-source')">{{ t('deploymentWorkspace.actions.retry') }}</Button>
           </div>
           <LoadingPanel v-if="wizardModelsLoading || wizardDetailLoading" compact :title="t('deploymentOps.sourcePicker.detailLoading')" />
-          <div v-else-if="versionBuilds.length" class="wizard-build-table">
+          <div v-else-if="versionBuilds.length || directPyTorchVersionSelectable" class="wizard-build-table">
             <table>
               <colgroup>
                 <col style="width: 24%" />
@@ -141,6 +141,44 @@
                       :aria-checked="selectedDeploymentSource?.modelBuildId === build.model_build_id"
                       role="radio"
                       @click.stop="selectWizardBuild(build)"
+                    />
+                  </td>
+                </tr>
+                <tr
+                  v-if="directPyTorchVersionSelectable && currentWizardVersion"
+                  data-pytorch-direct-row
+                  :class="{ 'is-selected': isPyTorchDirectSelected }"
+                  @click="selectWizardPyTorchDirect()"
+                >
+                  <td :title="zh ? 'PyTorch 原始权重（直接部署）' : 'PyTorch Original Weights (Direct)'">
+                    <span class="wizard-build-format-cell">
+                      <DeploymentRuntimeBadge
+                        backend="pytorch"
+                        precision="fp32"
+                        build-format="pytorch"
+                        backend-only
+                      />
+                      <strong class="wizard-ellipsis">{{ zh ? 'PyTorch 原始权重（直接部署）' : 'PyTorch Original Weights (Direct)' }}</strong>
+                    </span>
+                  </td>
+                  <td :title="`FP32 · ${formatDeploymentBackend('pytorch')}`">
+                    FP32 · {{ formatDeploymentBackend('pytorch') }}
+                  </td>
+                  <td :title="versionCheckpointLabel()">
+                    <code>{{ versionCheckpointLabel() }}</code>
+                  </td>
+                  <td :title="t('deploymentWorkspace.wizard.fields.buildVerified')">
+                    <span class="wizard-check-dot is-success">● {{ t('deploymentWorkspace.wizard.fields.buildVerified') }}</span>
+                  </td>
+                  <td class="wizard-radio-col">
+                    <button
+                      type="button"
+                      class="wizard-radio"
+                      :class="{ 'is-checked': isPyTorchDirectSelected }"
+                      :aria-label="zh ? 'PyTorch 原始权重（直接部署）' : 'PyTorch Original Weights (Direct)'"
+                      :aria-checked="isPyTorchDirectSelected"
+                      role="radio"
+                      @click.stop="selectWizardPyTorchDirect()"
                     />
                   </td>
                 </tr>
@@ -242,6 +280,7 @@
             </label>
             <span v-if="instanceCountError" id="deployment-instance-count-error" class="deployment-field-error field--wide">{{ instanceCountError }}</span>
           </div>
+          <InlineMessage v-if="anomalyVfmCpuHint" tone="warning" data-anomalyvfm-cpu-hint>{{ anomalyVfmCpuHint }}</InlineMessage>
           <small class="deployment-field-hint">{{ t('deploymentWorkspace.wizard.modeHint') }}</small>
         </section>
 
@@ -722,7 +761,10 @@ const stepLabels = computed(() => [
 const inheritedAnomalyThresholds = computed(() => {
   const versionId = props.selectedDeploymentSource?.modelVersionId || wizardSelectedVersionId.value
   const version = props.wizardSelectedModelDetail?.versions.find(v => v.model_version_id === versionId)
-  const active = version?.metadata?.active_thresholds as { image_threshold?: number; pixel_threshold?: number } | undefined
+  const anomalyArtifact = version?.metadata?.anomaly_artifact as Record<string, unknown> | undefined
+  const active = (version?.metadata?.active_thresholds ?? anomalyArtifact?.active_thresholds) as
+    | { image_threshold?: number; pixel_threshold?: number }
+    | undefined
   const img = typeof active?.image_threshold === 'number' ? active.image_threshold.toFixed(2) : '0.50'
   const pix = typeof active?.pixel_threshold === 'number' ? active.pixel_threshold.toFixed(2) : '0.50'
   return { image: img, pixel: pix }
@@ -741,6 +783,18 @@ const effectiveAnomalyThresholdsText = computed(() => {
   return zh.value
     ? `整图 ${inheritedAnomalyThresholds.value.image} / 像素 ${inheritedAnomalyThresholds.value.pixel}（继承版本默认）`
     : `Image ${inheritedAnomalyThresholds.value.image} / Pixel ${inheritedAnomalyThresholds.value.pixel} (Inherited)`
+})
+
+const anomalyVfmCpuHint = computed(() => {
+  if (props.selectedDeploymentSource?.modelType?.trim().toLowerCase() !== 'anomalyvfm') return ''
+  const selected = String(props.deviceName ?? '').trim().toLowerCase()
+  const hasCudaOption = props.deploymentDeviceOptions.some(option => String(option.value ?? '').trim().toLowerCase().startsWith('cuda'))
+  if (selected === 'cpu' || (!selected && !hasCudaOption)) {
+    return zh.value
+      ? '提示：AnomalyVFM 在纯 CPU 上推理速度较慢（仍允许创建并运行），如现场具备 NVIDIA GPU 建议切换至 CUDA 设备。'
+      : 'Note: AnomalyVFM runs slowly on CPU (still allowed). Switch to a CUDA device when an NVIDIA GPU is available.'
+  }
+  return ''
 })
 
 const modelDropdownOptions = computed(() => props.wizardModels
@@ -779,6 +833,62 @@ watch(() => props.selectedDeploymentSource, (source) => {
 function selectVersion(id: string): void {
   if (id !== wizardSelectedVersionId.value) emit('clear-source')
   wizardSelectedVersionId.value = id
+}
+
+const currentWizardVersion = computed(() => {
+  const detail = props.wizardSelectedModelDetail
+  if (!detail) return null
+  if (wizardSelectedVersionId.value) {
+    return detail.versions.find(v => v.model_version_id === wizardSelectedVersionId.value) ?? null
+  }
+  return detail.versions[0] ?? null
+})
+
+const directPyTorchVersionSelectable = computed(() => {
+  const detail = props.wizardSelectedModelDetail
+  const version = currentWizardVersion.value
+  if (!detail || !version) return false
+  return detail.task_type === 'anomaly'
+    && Boolean(version.checkpoint_file_id?.trim())
+    && version.checkpoint_state !== 'missing'
+})
+
+const isPyTorchDirectSelected = computed(() => (
+  props.selectedDeploymentSource?.sourceKind === 'model-version'
+  && props.selectedDeploymentSource?.modelVersionId === currentWizardVersion.value?.model_version_id
+))
+
+function versionCheckpointLabel(): string {
+  const version = currentWizardVersion.value
+  if (!version) return 'model.pt'
+  const ckptFile = version.files?.find(file => file.file_id === version.checkpoint_file_id)
+  if (ckptFile?.logical_name) return ckptFile.logical_name
+  if (version.checkpoint_storage_uri) {
+    const base = version.checkpoint_storage_uri.split(/[\\/]/).pop()
+    if (base) return base
+  }
+  return version.checkpoint_file_id || 'model.pt'
+}
+
+function selectWizardPyTorchDirect(): void {
+  const detail = props.wizardSelectedModelDetail
+  const version = currentWizardVersion.value
+  if (!detail || !version || !directPyTorchVersionSelectable.value) return
+  emit('select-inline-source', {
+    sourceKind: 'model-version',
+    modelId: detail.model_id,
+    modelName: modelDisplayName(detail),
+    modelType: detail.model_type,
+    modelScale: detail.model_scale,
+    taskType: detail.task_type,
+    modelVersionId: version.model_version_id,
+    modelBuildId: '',
+    buildFormat: 'pytorch',
+    runtimeProfileId: '',
+    runtimeBackend: 'pytorch',
+    runtimePrecision: 'fp32',
+    buildMetadata: { ...version.metadata },
+  })
 }
 
 const versionBuilds = computed(() => {
@@ -860,17 +970,29 @@ const selectedInputSize = computed(() => {
   if (meta && Array.isArray(meta.input_shape) && meta.input_shape.length >= 2) {
     return `${meta.input_shape.at(-2)} × ${meta.input_shape.at(-1)}`
   }
+  const inputSize = meta?.input_size as { width?: number; height?: number } | undefined
+  if (inputSize && typeof inputSize.height === 'number' && typeof inputSize.width === 'number') {
+    return `${inputSize.height} × ${inputSize.width}`
+  }
+  const modelInputSpec = meta?.model_input_spec as { tensor_shape?: unknown[] } | undefined
+  if (modelInputSpec && Array.isArray(modelInputSpec.tensor_shape) && modelInputSpec.tensor_shape.length >= 2) {
+    return `${modelInputSpec.tensor_shape.at(-2)} × ${modelInputSpec.tensor_shape.at(-1)}`
+  }
   return '—'
 })
 
 const selectedClassCount = computed(() => {
   const meta = props.selectedDeploymentSource?.buildMetadata
   if (meta && Array.isArray(meta.labels)) return String(meta.labels.length)
+  if (meta && Array.isArray(meta.category_names)) return String(meta.category_names.length)
   return '—'
 })
 
 const selectedOutputSummary = computed(() => {
   const task = props.selectedDeploymentSource?.taskType
+  if (task === 'anomaly') {
+    return zh.value ? '异常分数、热图与区域' : 'Anomaly score, heatmap, regions'
+  }
   return task ? t(`deploymentWorkspace.wizard.outputs.${task}`) : '—'
 })
 

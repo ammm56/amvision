@@ -34,7 +34,7 @@ export function useModelConversionSourceSelection(options: {
   const selectedConversionSource = computed<ModelConversionSource | null>(() => {
     for (const model of conversionModels.value) {
       const version = model.available_versions.find((item) => item.model_version_id === selectedVersionId.value)
-      if (version && conversionSourceIssue(version) === null) return { model, version }
+      if (version && conversionSourceIssue(version, model.task_type) === null) return { model, version }
     }
     return null
   })
@@ -51,7 +51,7 @@ export function useModelConversionSourceSelection(options: {
   function selectConversionVersion(modelVersionId: string, modelId = conversionBrowseModelId.value): void {
     const model = conversionModels.value.find(item => item.model_id === modelId)
     const version = model?.available_versions.find((item) => item.model_version_id === modelVersionId)
-    if (!version || conversionSourceIssue(version) !== null) return
+    if (!model || !version || conversionSourceIssue(version, model.task_type) !== null) return
     conversionBrowseModelId.value = modelId
     selectedVersionId.value = version.model_version_id
     conversionSourcePickerOpen.value = false
@@ -67,7 +67,7 @@ export function useModelConversionSourceSelection(options: {
   function applyVersionSource(model: DeploymentSourceModelSummary, versionId: string): boolean {
     const version = model.available_versions.find(item => item.model_version_id === versionId)
     if ((model.scope_kind !== 'platform-base' && (model.project_id !== options.projectId.value || model.scope_kind !== 'project'))
-      || model.task_type !== options.taskType.value || !version || conversionSourceIssue(version)) return false
+      || model.task_type !== options.taskType.value || !version || conversionSourceIssue(version, model.task_type)) return false
     exactSourceModel.value = model
     conversionBrowseModelId.value = model.model_id
     selectedVersionId.value = versionId

@@ -574,4 +574,95 @@ describe('ModelOperationsPage conversion flow', () => {
     expect(picker.get('input[type="radio"]').attributes('disabled')).toBeDefined()
     expect(picker.findAll('button').find(button => button.text() === '使用所选版本')?.attributes('disabled')).toBeDefined()
   })
+
+  it('blocks static export for AnomalyVFM in Conversion Step 2 and guides to Deployments', async () => {
+    const anomalyVfmSource: DeploymentSourceModelSummary = {
+      model_id: 'model-vfm-1',
+      project_id: 'project-1',
+      scope_kind: 'project',
+      model_name: 'bottle-anomalyvfm',
+      model_type: 'anomalyvfm',
+      task_type: 'anomaly',
+      model_scale: 'default',
+      metadata: { display_name: 'AnomalyVFM 预筛' },
+      version_count: 1,
+      build_count: 0,
+      available_versions: [{
+        model_version_id: 'version-vfm-1',
+        source_kind: 'training-output',
+        file_ids: ['ckpt-vfm', 'meta-vfm'],
+        metadata: { category_names: ['normal', 'anomaly'] },
+        checkpoint_file_id: 'ckpt-vfm',
+        checkpoint_storage_uri: 'projects/project-1/models/vfm/model_checkpoint.pt',
+        checkpoint_state: 'present',
+        labels_file_id: null,
+        labels_storage_uri: null,
+      }],
+    }
+    vi.mocked(listDeploymentSourceModels).mockImplementation(async (projectId, taskType) =>
+      projectId === 'project-1' && taskType === 'anomaly' ? [anomalyVfmSource] : [],
+    )
+    const { wrapper } = await page()
+    await openConversionWizard(wrapper)
+    wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
+    await settlePage()
+    wrapper.findComponent(ModelConversionSourcePickerDialog).vm.$emit('change-task-type', 'anomaly')
+    await settlePage()
+    const picker = wrapper.findComponent(ModelConversionSourcePickerDialog)
+    await picker.findAll('button').find(button => button.text() === '使用所选版本')!.trigger('click')
+    await settlePage()
+
+    const form = wrapper.findComponent(ModelConversionForm)
+    // Advance Step 1 -> Step 2 (Target selection)
+    await form.find('form').trigger('submit')
+    await settlePage()
+    expect(form.find('[data-anomalyvfm-no-conversion]').exists()).toBe(true)
+    expect(form.text()).toContain('AnomalyVFM 为零样本 PyTorch 视觉基础模型')
+    expect(form.get('[data-anomalyvfm-no-conversion] a').attributes('href')).toBe('/deployments')
+    expect(form.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(createModelConversionTask).not.toHaveBeenCalled()
+  })
+
+  it('allows selecting an anomaly model version with empty metadata in ModelConversionSourcePickerDialog', async () => {
+    const anomalyEmptyMeta: DeploymentSourceModelSummary = {
+      model_id: 'model-fre-empty-meta',
+      project_id: 'project-1',
+      scope_kind: 'project',
+      model_name: 'bottle-fre',
+      model_type: 'fre',
+      task_type: 'anomaly',
+      model_scale: 'default',
+      metadata: { display_name: 'FRE 空元数据回归' },
+      version_count: 1,
+      build_count: 0,
+      available_versions: [{
+        model_version_id: 'version-fre-1',
+        source_kind: 'training-output',
+        file_ids: ['ckpt-fre'],
+        metadata: {},
+        checkpoint_file_id: 'ckpt-fre',
+        checkpoint_storage_uri: 'projects/project-1/models/fre/model_checkpoint.pt',
+        checkpoint_state: 'present',
+        labels_file_id: null,
+        labels_storage_uri: null,
+      }],
+    }
+    vi.mocked(listDeploymentSourceModels).mockImplementation(async (projectId, taskType) =>
+      projectId === 'project-1' && taskType === 'anomaly' ? [anomalyEmptyMeta] : [],
+    )
+    const { wrapper } = await page()
+    await openConversionWizard(wrapper)
+    wrapper.findComponent(ModelConversionForm).vm.$emit('open-source-picker')
+    await settlePage()
+    wrapper.findComponent(ModelConversionSourcePickerDialog).vm.$emit('change-task-type', 'anomaly')
+    await settlePage()
+    const picker = wrapper.findComponent(ModelConversionSourcePickerDialog)
+    expect(picker.get('input[type="radio"]').attributes('disabled')).toBeUndefined()
+    const useButton = picker.findAll('button').find(button => button.text() === '使用所选版本')
+    expect(useButton?.attributes('disabled')).toBeUndefined()
+    await useButton!.trigger('click')
+    await settlePage()
+    expect(wrapper.findComponent(ModelConversionSourcePickerDialog).exists()).toBe(false)
+    expect(wrapper.findComponent(ModelConversionForm).text()).toContain('FRE 空元数据回归')
+  })
 })

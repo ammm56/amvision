@@ -302,4 +302,95 @@ describe('training wizard', () => {
     expect(wrapper.find('[data-anomaly-efficientad-fixed-batch]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('modelOps.fields.batchTargetMemoryFraction')
   })
+
+  it('locks AnomalyVFM epochs to 1, hoists calibration_mode, keeps AutoBatch, and warns on CPU without blocking', async () => {
+    const wrapper = mountWizard()
+    await wrapper.setProps({
+      selectedTaskType: 'anomaly',
+      outputModelName: 'bottle-vfm',
+      trainingTaskSupportsWarmStart: false,
+      trainingDevice: 'cpu',
+      trainingDeviceOptions: [
+        { label: '自动选择', value: '' },
+        { label: 'cpu', value: 'cpu' },
+        { label: 'cuda:0', value: 'cuda:0' },
+      ],
+      trainingSelectedModelSummary: {
+        model_id: 'base-vfm',
+        model_name: 'anomalyvfm-default',
+        model_type: 'anomalyvfm',
+        model_scale: 'default',
+      } as never,
+      selectedTrainingDatasetExport: {
+        dataset_export_id: 'exp-anom-1',
+        category_names: ['normal', 'anomaly'],
+        task_type: 'anomaly',
+        format_id: 'mvtec-anomaly-v1',
+        split_names: ['train', 'test'],
+        metadata: { split_counts: { train: 50, test: 20 } },
+      } as never,
+      trainingModelParameterFields: [
+        { key: 'calibration_mode', label: '标定方式', inputKind: 'select', valueKind: 'string', options: [{ value: 'dataset', label: '按数据集单遍标定' }, { value: 'sigmoid_default', label: '原生 Sigmoid 默认标尺' }] },
+        { key: 'precision', label: '推理计算精度', inputKind: 'select', valueKind: 'string', options: [{ value: 'float32', label: 'FP32' }, { value: 'float16', label: 'FP16' }] },
+      ] as never,
+      trainingModelParameterValues: {
+        calibration_mode: 'sigmoid_default',
+        precision: 'float32',
+      },
+      inputWidth: 768,
+      inputHeight: 768,
+    })
+    for (let i = 0; i < 3; i++) await wrapper.find('form').trigger('submit')
+    expect(wrapper.find('[data-anomaly-basic-calibration-mode]').exists()).toBe(true)
+    expect(wrapper.find('[data-anomalyvfm-cpu-hint]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('零样本单遍标定，不训练权重')
+    expect(wrapper.text()).toContain('modelOps.fields.batchTargetMemoryFraction')
+    const widthInput = wrapper.get('input[aria-label="modelOps.fields.inputWidth"]')
+    expect(widthInput.attributes('step')).toBe('16')
+
+    // Step 5 review still accessible (CPU hint is non-blocking)
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.text()).toContain('原生 Sigmoid 默认标尺')
+  })
+
+  it('uses step=16 for FoundAD dinov3-base and step=14 for INP-Former', async () => {
+    const wrapper = mountWizard()
+    await wrapper.setProps({
+      selectedTaskType: 'anomaly',
+      outputModelName: 'bottle-foundad',
+      trainingTaskSupportsWarmStart: false,
+      trainingSelectedModelSummary: {
+        model_id: 'base-foundad-v3',
+        model_name: 'foundad-dinov3-base',
+        model_type: 'foundad',
+        model_scale: 'dinov3-base',
+      } as never,
+      selectedTrainingDatasetExport: {
+        dataset_export_id: 'exp-anom-1',
+        category_names: ['normal', 'anomaly'],
+        task_type: 'anomaly',
+        format_id: 'mvtec-anomaly-v1',
+        split_names: ['train', 'test'],
+        metadata: { split_counts: { train: 4, test: 20 } },
+      } as never,
+      inputWidth: 512,
+      inputHeight: 512,
+    })
+    for (let i = 0; i < 3; i++) await wrapper.find('form').trigger('submit')
+    expect(wrapper.get('input[aria-label="modelOps.fields.inputWidth"]').attributes('step')).toBe('16')
+    expect(wrapper.text()).toContain('FoundAD (DINOv3-Base)')
+
+    await wrapper.setProps({
+      trainingSelectedModelSummary: {
+        model_id: 'base-inp-s',
+        model_name: 'inp-former-small',
+        model_type: 'inp-former',
+        model_scale: 'small',
+      } as never,
+      inputWidth: 392,
+      inputHeight: 392,
+    })
+    expect(wrapper.get('input[aria-label="modelOps.fields.inputWidth"]').attributes('step')).toBe('14')
+    expect(wrapper.text()).toContain('INP-Former')
+  })
 })

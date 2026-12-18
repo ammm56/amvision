@@ -124,11 +124,11 @@
             <header class="deployment-source-detail__section-heading">
               <strong>{{ t('deploymentOps.sourcePicker.completedBuilds') }}</strong>
               <span class="deployment-source-detail__section-count">
-                {{ visibleBuilds.length }}
+                {{ visibleBuilds.length + visibleDirectPyTorchVersions.length }}
               </span>
             </header>
             <div
-              v-if="visibleBuilds.length > 0"
+              v-if="visibleBuilds.length > 0 || visibleDirectPyTorchVersions.length > 0"
               class="compact-list deployment-source-list"
             >
               <div
@@ -171,6 +171,31 @@
                   </Button>
                 </div>
               </div>
+              <div
+                v-for="version in visibleDirectPyTorchVersions"
+                :key="`pytorch-${version.model_version_id}`"
+                class="compact-list__item"
+                data-pytorch-direct-version
+              >
+                <div class="deployment-source-build-meta">
+                  <strong>{{ modelVersionDisplayName(version) }}</strong>
+                  <span>
+                    {{ zh ? 'PyTorch 原始权重（直接部署）' : 'PyTorch Original Weights (Direct)' }} ·
+                    {{ formatDeploymentBackend('pytorch') }} · FP32
+                  </span>
+                </div>
+                <div class="table-actions">
+                  <Button
+                    class="deployment-source-action"
+                    size="sm"
+                    variant="secondary"
+                    :title="t('deploymentOps.sourcePicker.useBuild')"
+                    @click.stop="applyVersionSelection(version)"
+                  >
+                    {{ t('deploymentOps.sourcePicker.useBuild') }}
+                  </Button>
+                </div>
+              </div>
             </div>
             <div v-else class="deployment-source-detail__empty">
               <strong>{{ t('deploymentOps.sourcePicker.emptyBuildsTitle') }}</strong>
@@ -204,6 +229,7 @@ import type {
   DeploymentSourceModelBuild,
   DeploymentSourceModelDetail,
   DeploymentSourceModelSummary,
+  DeploymentSourceModelVersionDetail,
 } from '@/modules/models/services/model.service'
 import Button from '@/shared/ui/components/Button.vue'
 import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
@@ -268,6 +294,16 @@ function sourceImportLabel(build: DeploymentSourceModelBuild): string {
 const visibleBuilds = computed(() => (props.selectedModelDetail?.builds ?? [])
   .filter(build => (!props.versionId || build.source_model_version_id === props.versionId)
     && (!props.buildId || build.model_build_id === props.buildId)))
+
+const visibleDirectPyTorchVersions = computed(() => {
+  const detail = props.selectedModelDetail
+  if (!detail || detail.task_type !== 'anomaly' || props.buildId) return []
+  return detail.versions.filter(version => (
+    (!props.versionId || version.model_version_id === props.versionId)
+    && Boolean(version.checkpoint_file_id?.trim())
+    && version.checkpoint_state !== 'missing'
+  ))
+})
 
 const scaleOrder = new Map([
   ['tiny', 0],
@@ -414,6 +450,32 @@ function applyBuildSelection(build: DeploymentSourceModelBuild): void {
   if (isBuildSelectable(build)) {
     emit('apply-source', buildSelection(build))
   }
+}
+
+function versionSelection(version: DeploymentSourceModelVersionDetail): DeploymentSourceSelection {
+  const model = props.selectedModelDetail
+  if (!model || model.model_id !== props.selectedModelId) {
+    throw new Error('missing selected model detail')
+  }
+  return {
+    sourceKind: 'model-version',
+    modelId: model.model_id,
+    modelName: modelDisplayName(model),
+    modelType: model.model_type,
+    modelScale: model.model_scale,
+    taskType: props.taskType,
+    modelVersionId: version.model_version_id,
+    modelBuildId: '',
+    buildFormat: 'pytorch',
+    runtimeProfileId: '',
+    runtimeBackend: 'pytorch',
+    runtimePrecision: 'fp32',
+    buildMetadata: { ...version.metadata },
+  }
+}
+
+function applyVersionSelection(version: DeploymentSourceModelVersionDetail): void {
+  emit('apply-source', versionSelection(version))
 }
 
 function isBuildSelectable(build: DeploymentSourceModelBuild): boolean {

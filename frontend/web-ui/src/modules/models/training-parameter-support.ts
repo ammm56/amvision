@@ -512,6 +512,16 @@ const supersimplenetModeOptions: TrainingParameterFieldOption[] = [
   { label: '监督（正常图 + 带掩膜异常图）', value: 'supervised' },
 ]
 
+const anomalyVfmCalibrationModeOptions: TrainingParameterFieldOption[] = [
+  { label: '按数据集单遍标定（推荐，贴合产线工况）', value: 'dataset' },
+  { label: '原生 Sigmoid 默认标尺（无验证异常图快速发布）', value: 'sigmoid_default' },
+]
+
+const anomalyVfmPrecisionOptions: TrainingParameterFieldOption[] = [
+  { label: 'FP32（推荐，精度最稳）', value: 'float32' },
+  { label: 'FP16（仅 CUDA GPU 生效，CPU 自动回退 FP32）', value: 'float16' },
+]
+
 function textField(
   key: string,
   label: string,
@@ -598,6 +608,116 @@ const anomalyDinomalyFields: TrainingParameterField[] = [
   numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
 ]
 
+const anomalyInpFormerFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  numberField('inp_num', '内生原型数量 (INP)', { integer: true, min: 1, max: 32, step: 1, defaultValue: '6' }),
+  selectField('remove_class_token', '移除 Class Token', boolOptions, { valueKind: 'bool', defaultValue: 'true' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.001' }),
+  numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
+]
+
+const anomalyFreFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  numberField('pooling_kernel_size', '特征池化核大小', { integer: true, min: 1, max: 8, step: 1, defaultValue: '2' }),
+  numberField('latent_dim', '线性自编码潜空间维度', { integer: true, min: 16, max: 4096, step: 1, defaultValue: '220' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.001' }),
+]
+
+const anomalyFoundAdFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  numberField('pred_depth', '流形投影器层数', { integer: true, min: 1, max: 12, step: 1, defaultValue: '6' }),
+  numberField('pred_emb_dim', '投影嵌入维度', { integer: true, min: 64, max: 1024, step: 1, defaultValue: '384' }),
+  numberField('n_layer', '提取编码器层数', { integer: true, min: 1, max: 12, step: 1, defaultValue: '3' }),
+  numberField('top_k', 'Top-K 异常块聚合数', { integer: true, min: 1, max: 256, step: 1, defaultValue: '10' }),
+  numberField('dropout', '投影器 Dropout', { min: 0, max: 0.8, step: 0.05, defaultValue: '0.2' }),
+  selectField('use_few_shot_augmentation', '启用少样本图像增强', boolOptions, { valueKind: 'bool', defaultValue: 'true' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.001' }),
+  numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
+]
+
+const anomalyVfmFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  selectField('calibration_mode', '标定方式', anomalyVfmCalibrationModeOptions, { defaultValue: 'dataset' }),
+  selectField('precision', '推理计算精度', anomalyVfmPrecisionOptions, { defaultValue: 'float32' }),
+]
+
+const anomalyGlassFields: TrainingParameterField[] = [
+  ...anomalyCommonFields,
+  selectField('use_dtd_dataset', '启用本地 DTD 纹理合成集', boolOptions, { valueKind: 'bool', defaultValue: 'true' }),
+  numberField('step', 'GAS 梯度上升步数', { integer: true, min: 1, max: 100, step: 1, defaultValue: '20' }),
+  numberField('gaussian_noise_std', 'GAS 高斯噪声标准差', { min: 0.001, max: 0.5, step: 0.001, defaultValue: '0.015' }),
+  numberField('radius_quantile', '超球半径分位数', { min: 0.1, max: 0.99, step: 0.01, defaultValue: '0.75' }),
+  numberField('focal_loss_quantile_threshold', 'Focal 损失分位阈值', { min: 0, max: 0.95, step: 0.05, defaultValue: '0.5' }),
+  numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
+]
+
+const foundAdNumHeadsByScale: Record<string, number> = {
+  'dinov2-small': 6,
+  'dinov2-base': 12,
+  'dinov2-large': 16,
+  'dinov3-base': 12,
+}
+
+export function validateAnomalySpatialSize(
+  modelType: string | null | undefined,
+  modelScale: string | null | undefined,
+  width: number,
+  height: number,
+): string | null {
+  const normalizedType = normalizeModelType(modelType)
+  const normalizedScale = normalizeModelType(modelScale)
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    return '输入宽高必须为正整数'
+  }
+  if (normalizedType === 'efficient-ad') {
+    if (Math.min(width, height) < 256) {
+      return `EfficientAD 要求输入最小边不小于 256，当前为 ${width}×${height}`
+    }
+    return null
+  }
+  if (normalizedType === 'dinomaly' || normalizedType === 'inp-former') {
+    if (width % 14 !== 0 || height % 14 !== 0) {
+      const displayName = normalizedType === 'dinomaly' ? 'Dinomaly' : 'INP-Former'
+      return `${displayName} 要求输入宽高均为 14 的倍数（推荐 392×392），当前为 ${width}×${height}`
+    }
+    return null
+  }
+  if (normalizedType === 'foundad') {
+    const divisor = normalizedScale === 'dinov3-base' ? 16 : 14
+    const recommended = normalizedScale === 'dinov3-base' ? '512×512' : '518×518'
+    if (width % divisor !== 0 || height % divisor !== 0) {
+      return `FoundAD (${normalizedScale || 'default'}) 要求输入宽高均为 ${divisor} 的倍数（推荐 ${recommended}），当前为 ${width}×${height}`
+    }
+    return null
+  }
+  if (normalizedType === 'anomalyvfm' || normalizedType === 'glass') {
+    if (width % 16 !== 0 || height % 16 !== 0) {
+      const displayName = normalizedType === 'anomalyvfm' ? 'AnomalyVFM' : 'GLASS'
+      const recommended = normalizedType === 'anomalyvfm' ? '768×768' : '288×288'
+      return `${displayName} 要求输入宽高均为 16 的倍数（推荐 ${recommended}），当前为 ${width}×${height}`
+    }
+    return null
+  }
+  if (normalizedType === 'fre') {
+    if (Math.min(width, height) < 64) {
+      return `FRE 要求输入最小边不小于 64（推荐 256×256），当前为 ${width}×${height}`
+    }
+  }
+  return null
+}
+
+export function validateFoundAdEmbedDim(
+  modelScale: string | null | undefined,
+  predEmbDim: number,
+): string | null {
+  const normalizedScale = normalizeModelType(modelScale) || 'dinov2-base'
+  const numHeads = foundAdNumHeadsByScale[normalizedScale] ?? 12
+  if (!Number.isInteger(predEmbDim) || predEmbDim <= 0 || predEmbDim % numHeads !== 0) {
+    return `FoundAD (${normalizedScale}) 编码器注意力头数为 ${numHeads}，投影嵌入维度 pred_emb_dim 必须能被 ${numHeads} 整除（推荐使用 384），当前为 ${predEmbDim}`
+  }
+  return null
+}
+
 function normalizeModelType(modelType: string | null | undefined): string {
   return String(modelType ?? '').trim().toLowerCase()
 }
@@ -680,6 +800,11 @@ export function getModelLayerTrainingFields(
     else if (normalizedModelType === 'efficient-ad') fields = anomalyEfficientAdFields
     else if (normalizedModelType === 'supersimplenet') fields = anomalySupersimplenetFields
     else if (normalizedModelType === 'dinomaly') fields = anomalyDinomalyFields
+    else if (normalizedModelType === 'inp-former') fields = anomalyInpFormerFields
+    else if (normalizedModelType === 'fre') fields = anomalyFreFields
+    else if (normalizedModelType === 'foundad') fields = anomalyFoundAdFields
+    else if (normalizedModelType === 'anomalyvfm') fields = anomalyVfmFields
+    else if (normalizedModelType === 'glass') fields = anomalyGlassFields
   }
   if (normalizedModelType === 'yolo26') {
     fields = fields
@@ -1117,6 +1242,23 @@ function buildFlatTrainingParameterValues(
       'use_context_recentering',
       'bottleneck_dropout',
       'decoder_depth',
+      'inp_num',
+      'remove_class_token',
+      'pooling_kernel_size',
+      'latent_dim',
+      'pred_depth',
+      'pred_emb_dim',
+      'n_layer',
+      'top_k',
+      'dropout',
+      'use_few_shot_augmentation',
+      'calibration_mode',
+      'precision',
+      'use_dtd_dataset',
+      'step',
+      'gaussian_noise_std',
+      'radius_quantile',
+      'focal_loss_quantile_threshold',
       'learning_rate',
       'weight_decay',
     ]) {
@@ -1241,6 +1383,44 @@ export function buildTrainingParameters(
         decoder_depth: flat.decoder_depth,
         learning_rate: flat.learning_rate,
         weight_decay: flat.weight_decay,
+      })
+    } else if (normalizedModelType === 'inp-former') {
+      model = compactTrainingGroup({
+        inp_num: flat.inp_num,
+        remove_class_token: flat.remove_class_token,
+        learning_rate: flat.learning_rate,
+        weight_decay: flat.weight_decay,
+      })
+    } else if (normalizedModelType === 'fre') {
+      model = compactTrainingGroup({
+        pooling_kernel_size: flat.pooling_kernel_size,
+        latent_dim: flat.latent_dim,
+        learning_rate: flat.learning_rate,
+      })
+    } else if (normalizedModelType === 'foundad') {
+      model = compactTrainingGroup({
+        pred_depth: flat.pred_depth,
+        pred_emb_dim: flat.pred_emb_dim,
+        n_layer: flat.n_layer,
+        top_k: flat.top_k,
+        dropout: flat.dropout,
+        use_few_shot_augmentation: flat.use_few_shot_augmentation,
+        learning_rate: flat.learning_rate,
+        weight_decay: flat.weight_decay,
+      })
+    } else if (normalizedModelType === 'anomalyvfm') {
+      model = compactTrainingGroup({
+        calibration_mode: flat.calibration_mode,
+        precision: flat.precision,
+      })
+    } else if (normalizedModelType === 'glass') {
+      model = compactTrainingGroup({
+        use_dtd_dataset: flat.use_dtd_dataset,
+        step: flat.step,
+        gaussian_noise_std: flat.gaussian_noise_std,
+        radius_quantile: flat.radius_quantile,
+        focal_loss_quantile_threshold: flat.focal_loss_quantile_threshold,
+        learning_rate: flat.learning_rate,
       })
     }
     const result: Record<string, unknown> = {

@@ -9,6 +9,8 @@ import {
   isTrainingAugmentationParameterDisabled,
   isTrainingModelParameterDisabled,
   normalizeTrainingParameterNumber,
+  validateAnomalySpatialSize,
+  validateFoundAdEmbedDim,
   validateTrainingModelLayerValues,
 } from './training-parameter-support'
 import type {
@@ -510,13 +512,18 @@ describe('training parameter augmentation support', () => {
     expect(normalizeTrainingParameterNumber(field('rotation_degrees'), '360')).toBe('180')
   })
 
-  it('supports all 5 Batch-1 anomaly models with runtime/model/center_crop builders and validation', () => {
+  it('supports all 10 Batch-1 and Batch-2 anomaly models with builders and validation', () => {
     const anomalyModels = [
       'patchcore',
       'mh-patchcore',
       'efficient-ad',
       'supersimplenet',
       'dinomaly',
+      'inp-former',
+      'fre',
+      'foundad',
+      'anomalyvfm',
+      'glass',
     ] as const
 
     for (const modelType of anomalyModels) {
@@ -563,6 +570,54 @@ describe('training parameter augmentation support', () => {
       use_context_recentering: false,
       decoder_depth: 8,
     })
+
+    expect(buildTrainingParameters('anomaly', 'inp-former', defaultValues('anomaly', 'inp-former')).model).toMatchObject({
+      inp_num: 6,
+      remove_class_token: true,
+    })
+    expect(buildTrainingParameters('anomaly', 'fre', defaultValues('anomaly', 'fre')).model).toMatchObject({
+      pooling_kernel_size: 2,
+      latent_dim: 220,
+    })
+    expect(buildTrainingParameters('anomaly', 'foundad', defaultValues('anomaly', 'foundad')).model).toMatchObject({
+      pred_depth: 6,
+      pred_emb_dim: 384,
+      n_layer: 3,
+      top_k: 10,
+      use_few_shot_augmentation: true,
+    })
+    expect(buildTrainingParameters('anomaly', 'anomalyvfm', {
+      ...defaultValues('anomaly', 'anomalyvfm'),
+      calibration_mode: 'sigmoid_default',
+      precision: 'float16',
+    }).model).toEqual({
+      calibration_mode: 'sigmoid_default',
+      precision: 'float16',
+    })
+    expect(buildTrainingParameters('anomaly', 'glass', defaultValues('anomaly', 'glass')).model).toMatchObject({
+      use_dtd_dataset: true,
+      step: 20,
+      gaussian_noise_std: 0.015,
+      radius_quantile: 0.75,
+      focal_loss_quantile_threshold: 0.5,
+    })
+
+    // Batch 2 spatial size & FoundAD embed dim validations
+    expect(validateAnomalySpatialSize('inp-former', 'small', 256, 256)).toContain('14')
+    expect(validateAnomalySpatialSize('inp-former', 'small', 392, 392)).toBeNull()
+    expect(validateAnomalySpatialSize('foundad', 'dinov2-base', 518, 518)).toBeNull()
+    expect(validateAnomalySpatialSize('foundad', 'dinov2-base', 512, 512)).toContain('14')
+    expect(validateAnomalySpatialSize('foundad', 'dinov3-base', 512, 512)).toBeNull()
+    expect(validateAnomalySpatialSize('foundad', 'dinov3-base', 518, 518)).toContain('16')
+    expect(validateAnomalySpatialSize('anomalyvfm', 'default', 768, 768)).toBeNull()
+    expect(validateAnomalySpatialSize('anomalyvfm', 'default', 250, 250)).toContain('16')
+    expect(validateAnomalySpatialSize('glass', 'default', 288, 288)).toBeNull()
+    expect(validateAnomalySpatialSize('glass', 'default', 250, 250)).toContain('16')
+    expect(validateAnomalySpatialSize('fre', 'default', 64, 64)).toBeNull()
+    expect(validateAnomalySpatialSize('fre', 'default', 32, 32)).toContain('64')
+    expect(validateFoundAdEmbedDim('dinov2-large', 380)).toContain('16')
+    expect(validateFoundAdEmbedDim('dinov2-large', 384)).toBeNull()
+    expect(validateFoundAdEmbedDim('dinov3-base', 384)).toBeNull()
 
     // Phase 5: 可选外部滑窗切片参数（默认关闭不落库，开启后校验步长与中心裁剪互斥）
     const tiledValues = defaultValues('anomaly', 'patchcore')
