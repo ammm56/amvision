@@ -16,7 +16,7 @@
 | 材料 | 声明及许可原文 |
 | --- | --- |
 | RF-DETR Core 及相关上游代码 | [修改与来源说明](rfdetr-core-notices.md) · [Apache License 2.0](../../backend/service/application/models/rfdetr_core/LICENSE) |
-| Anomalib Core 及相关上游代码 | [修改与来源说明](anomalib-core-notices.md) · [Apache License 2.0](../../backend/service/application/models/anomalib_core/LICENSE) · [第三方声明](../../backend/service/application/models/anomalib_core/third-party-programs.txt) |
+| Anomalib Core 及相关上游代码 | [修改与来源说明](anomalib-core-notices.md) · [Apache License 2.0](../../backend/service/application/models/anomalib_core/LICENSE) · [第三方声明](../../backend/service/application/models/anomalib_core/third-party-programs.txt) · [INP-Former MIT](../../backend/service/application/models/anomalib_core/models/image/inp_former/LICENSE) · [FoundAD MIT](../../backend/service/application/models/anomalib_core/models/image/foundad/LICENSE) · [AnomalyVFM MIT](../../backend/service/application/models/anomalib_core/models/image/anomalyvfm/LICENSE) |
 | LiteGraph | [MIT](../../frontend/web-ui/src/lib/litegraph/LICENSE) |
 | Noto Sans SC | [SIL Open Font License 1.1](../../frontend/web-ui/public/licenses/Noto-Sans-SC-OFL.txt) |
 | pypcd4 补丁 | [版权](../../runtimes/python_patches/pypcd4/COPYRIGHT.txt) · [BSD 3-Clause](../../runtimes/python_patches/pypcd4/LICENSE.txt) |

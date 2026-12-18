@@ -10,10 +10,20 @@ import pytest
 import torch
 
 from backend.service.application.models.anomalib_core.models import (
+    AnomalyVFM,
+    AnomalyVFMModel,
     Dinomaly,
     DinomalyModel,
     EfficientAd,
     EfficientAdModel,
+    FoundAD,
+    FoundADModel,
+    Fre,
+    FREModel,
+    Glass,
+    GlassModel,
+    InpFormer,
+    InpFormerModel,
     MHPatchcore,
     MHPatchcoreModel,
     Patchcore,
@@ -21,26 +31,44 @@ from backend.service.application.models.anomalib_core.models import (
     Supersimplenet,
     SupersimplenetModel,
 )
+from backend.service.application.models.anomalib_core.models.image.glass.dtd_cache import (
+    ensure_local_dtd_extracted,
+)
 from backend.service.application.models.anomalib_core.offline_weights import (
     load_local_backbone_weights,
 )
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_ASSET_SPECS,
+    GLASS_DTD_ARCHIVE_REL,
 )
 
 LOCAL_PRETRAINED_ROOT = Path("data/files/models/pretrained/anomaly")
 
 
 def test_anomalib_core_avoids_forbidden_third_party_imports() -> None:
-    """验证导入 anomalib_core 及其 5 个核心模型不会引入已裁剪依赖。"""
+    """验证导入 anomalib_core 及其全部 10 个异常检测模型不会引入已裁剪依赖。"""
 
-    assert Patchcore is not None
-    assert MHPatchcore is not None
-    assert EfficientAd is not None
-    assert Supersimplenet is not None
-    assert Dinomaly is not None
+    for symbol in (
+        Patchcore,
+        MHPatchcore,
+        EfficientAd,
+        Supersimplenet,
+        Dinomaly,
+        InpFormer,
+        Fre,
+        FoundAD,
+        AnomalyVFM,
+        Glass,
+    ):
+        assert symbol is not None
     for forbidden in ("FrEIA", "omegaconf", "jsonargparse"):
         assert forbidden not in sys.modules, f"不应导入已裁剪依赖: {forbidden}"
+    vfm_source = Path(
+        "backend/service/application/models/anomalib_core/models/image/anomalyvfm/torch_model.py"
+    ).read_text(encoding="utf-8")
+    assert "from huggingface_hub" not in vfm_source
+    assert "import huggingface_hub" not in vfm_source
+    assert "hf_hub_download" not in vfm_source
 
 
 def test_offline_loader_rejects_missing_path_and_missing_keys(tmp_path: Path) -> None:
@@ -55,6 +83,44 @@ def test_offline_loader_rejects_missing_path_and_missing_keys(tmp_path: Path) ->
             pre_trained=True,
             pretrained_weights_path=tmp_path / "does-not-exist.pth",
         )
+
+    with pytest.raises(ValueError, match="pretrained_weights_path"):
+        InpFormerModel(
+            encoder_name="vit_small_patch14_reg4_dinov2",
+            pre_trained=True,
+            pretrained_weights_path=None,
+        )
+
+    with pytest.raises(ValueError, match="pretrained_weights_path"):
+        FREModel(
+            backbone="resnet50.a1_in1k",
+            layer="layer3",
+            pre_trained=True,
+            pretrained_weights_path=None,
+        )
+
+    with pytest.raises(ValueError, match="pretrained_weights_path"):
+        FoundADModel(
+            encoder_name="vit_small_patch14_dinov2.lvd142m",
+            pre_trained=True,
+            pretrained_weights_path=None,
+        )
+
+    with pytest.raises(ValueError, match="weights_path"):
+        AnomalyVFMModel(weights_path=None, load_weights=True)
+
+    with pytest.raises(ValueError, match="找不到 AnomalyVFM 本地权重文件"):
+        AnomalyVFMModel(weights_path=tmp_path / "missing.safetensors", load_weights=True)
+
+    with pytest.raises(ValueError, match="pretrained_weights_path"):
+        GlassModel(
+            backbone="wide_resnet50_2",
+            pre_trained=True,
+            pretrained_weights_path=None,
+        )
+
+    with pytest.raises(ValueError, match="找不到本地 DTD 纹理压缩包"):
+        ensure_local_dtd_extracted(tmp_path / "missing-dtd.tar.gz", tmp_path / "dtd_cache")
 
     broken_path = tmp_path / "incomplete.pth"
     torch.save({"unrelated.weight": torch.zeros(2, 2)}, broken_path)
@@ -114,8 +180,118 @@ def test_patch_specific_stability_fixes() -> None:
         Dinomaly.configure_pre_processor(image_size=(256, 256))
 
 
+def test_batch2_patch_specific_stability_fixes(tmp_path: Path) -> None:
+    """验证第二批 10 项离线与稳定性补丁：INP-Former、FRE、FoundAD、AnomalyVFM、GLASS。"""
+
+    # 1. INP-Former: large 目标层索引、矩形 14 倍数输入、loss 防除零与默认预处理
+    inp_large = InpFormerModel(
+        encoder_name="vit_large_patch14_reg4_dinov2",
+        pre_trained=False,
+    ).eval()
+    assert inp_large.target_layers == [4, 6, 8, 10, 12, 14, 16, 18]
+
+    inp_small = InpFormerModel(
+        encoder_name="vit_small_patch14_reg4_dinov2",
+        pre_trained=False,
+    ).eval()
+    x_rect = torch.rand(1, 3, 224, 308)
+    with torch.no_grad():
+        inp_out = inp_small(x_rect)
+    assert inp_out.pred_score.shape == (1,)
+    assert inp_out.anomaly_map.shape == (1, 1, 224, 308)
+    assert torch.isfinite(inp_out.pred_score).all()
+    assert torch.isfinite(inp_out.anomaly_map).all()
+
+    identical_en = [torch.ones(1, 8, 4, 4)]
+    identical_de = [torch.ones(1, 8, 4, 4, requires_grad=True)]
+    loss_val = inp_small.loss(identical_en, identical_de, torch.tensor(0.0))
+    assert torch.isfinite(loss_val)
+
+    inp_pre = InpFormer.configure_pre_processor()
+    assert inp_pre(torch.rand(1, 3, 200, 300)).shape == (1, 3, 392, 392)
+    with pytest.raises(ValueError, match="14"):
+        InpFormer.configure_pre_processor(image_size=(256, 256))
+
+    # 2. FRE: 动态推导非 256x256 输入维度且自动钳位过大的 latent_dim
+    fre_model = FREModel(
+        backbone="resnet50.a1_in1k",
+        layer="layer3",
+        input_dim=None,
+        latent_dim=999_999,
+        pre_trained=False,
+        pooling_kernel_size=2,
+        input_size=(192, 256),
+    ).eval()
+    assert fre_model.input_dim == 1024 * 6 * 8
+    assert fre_model.latent_dim == fre_model.input_dim
+    with torch.no_grad():
+        fre_out = fre_model(torch.rand(1, 3, 192, 256))
+    assert fre_out.pred_score.shape == (1,)
+    assert fre_out.anomaly_map.shape == (1, 1, 192, 256)
+    assert torch.isfinite(fre_out.anomaly_map).all()
+
+    # 3. FoundAD: 推理路径纯前向无增强，输出 [B, 1, H, W]
+    foundad_model = FoundADModel(
+        encoder_name="vit_small_patch14_dinov2.lvd142m",
+        pred_depth=2,
+        pred_emb_dim=192,
+        image_size=(224, 224),
+        pre_trained=False,
+    ).eval()
+    with torch.no_grad():
+        foundad_out = foundad_model(torch.rand(1, 3, 224, 224))
+    assert foundad_out.pred_score.shape == (1,)
+    assert foundad_out.anomaly_map.shape == (1, 1, 224, 224)
+    assert torch.isfinite(foundad_out.anomaly_map).all()
+
+    # 4. AnomalyVFM: CPU 下忽略 fp16 隐式 autocast，返回规范 InferenceBatch(float32)
+    vfm_model = AnomalyVFMModel(load_weights=False, precision="float16").eval()
+    with torch.no_grad():
+        vfm_out = vfm_model(torch.rand(1, 3, 128, 128))
+    assert vfm_out.pred_score.shape == (1,)
+    assert vfm_out.anomaly_map.shape == (1, 1, 128, 128)
+    assert vfm_out.pred_score.dtype == torch.float32
+    assert vfm_out.anomaly_map.dtype == torch.float32
+    assert torch.isfinite(vfm_out.anomaly_map).all()
+
+    # 5. GLASS: 字典批次 calculate_center、无 DTD 降级训练及动态尺寸 [B, 1, H, W] 推理
+    glass_model = GlassModel(
+        input_shape=(128, 128),
+        anomaly_source_path=None,
+        backbone="wide_resnet50_2",
+        pre_trained=False,
+        step=2,
+        pretrain_embed_dim=64,
+        target_embed_dim=64,
+        discriminator_hidden=64,
+    )
+    dict_loader = [{"image": torch.rand(2, 3, 128, 128)}]
+    glass_model.calculate_center(dict_loader, torch.device("cpu"))
+    assert glass_model.center is not None
+
+    glass_model.train()
+    true_loss, gaus_loss, bce_loss, focal_loss, total_loss = glass_model(torch.rand(2, 3, 128, 128))
+    assert all(torch.isfinite(v) for v in (true_loss, gaus_loss, bce_loss, focal_loss, total_loss))
+
+    glass_model.eval()
+    with torch.no_grad():
+        glass_out = glass_model(torch.rand(1, 3, 128, 128))
+    assert glass_out.pred_score.shape == (1,)
+    assert glass_out.anomaly_map.shape == (1, 1, 128, 128)
+    assert torch.isfinite(glass_out.anomaly_map).all()
+
+    # 6. 本地 DTD 压缩包安全解压与缓存复用
+    dtd_archive = LOCAL_PRETRAINED_ROOT / GLASS_DTD_ARCHIVE_REL
+    if dtd_archive.is_file():
+        cache_dir = tmp_path / "dtd_cache"
+        images_dir = ensure_local_dtd_extracted(dtd_archive, cache_dir)
+        assert images_dir.is_dir()
+        assert any(images_dir.rglob("*.jpg"))
+        assert ensure_local_dtd_extracted(dtd_archive, cache_dir) == images_dir
+
+
 def test_all_batch1_local_pretrained_weights_load_offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """在完全断网条件下验证本地全部 8 档预训练权重加载成功并完成前向。"""
+    """在完全断网条件下验证本地全部 18 档（第一批 + 第二批）预训练权重加载成功并完成前向。"""
 
     if not LOCAL_PRETRAINED_ROOT.is_dir():
         pytest.skip("本地异常预训练资产目录不存在，跳过离线权重实测")
@@ -125,6 +301,8 @@ def test_all_batch1_local_pretrained_weights_load_offline(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(socket, "create_connection", _forbid_network)
 
+    x128 = torch.rand(1, 3, 128, 128)
+    x224 = torch.rand(1, 3, 224, 224)
     x256 = torch.rand(1, 3, 256, 256)
     x392 = torch.rand(1, 3, 392, 392)
     tested = 0
@@ -186,5 +364,66 @@ def test_all_batch1_local_pretrained_weights_load_offline(monkeypatch: pytest.Mo
                 out = model(x392)
             assert out.anomaly_map.shape == (1, 1, 392, 392)
             assert torch.isfinite(out.anomaly_map).all()
+        elif asset.model_type == "inp-former":
+            model = InpFormerModel(
+                encoder_name=asset.backbone,
+                pre_trained=True,
+                pretrained_weights_path=weight_path,
+            ).eval()
+            with torch.no_grad():
+                out = model(x224)
+            assert out.anomaly_map.shape == (1, 1, 224, 224)
+            assert torch.isfinite(out.anomaly_map).all()
+        elif asset.model_type == "fre":
+            model = FREModel(
+                backbone=asset.backbone,
+                layer="layer3",
+                input_dim=None,
+                pooling_kernel_size=2,
+                input_size=(256, 256),
+                pre_trained=True,
+                pretrained_weights_path=weight_path,
+            ).eval()
+            with torch.no_grad():
+                out = model(x256)
+            assert out.anomaly_map.shape == (1, 1, 256, 256)
+            assert torch.isfinite(out.anomaly_map).all()
+        elif asset.model_type == "foundad":
+            sample = x256 if "dinov3" in asset.backbone else x224
+            sample_size = (sample.shape[2], sample.shape[3])
+            model = FoundADModel(
+                encoder_name=asset.backbone,
+                image_size=sample_size,
+                pre_trained=True,
+                pretrained_weights_path=weight_path,
+            ).eval()
+            with torch.no_grad():
+                out = model(sample)
+            assert out.anomaly_map.shape == (1, 1, *sample_size)
+            assert torch.isfinite(out.anomaly_map).all()
+        elif asset.model_type == "anomalyvfm":
+            model = AnomalyVFMModel(
+                weights_path=weight_path,
+                load_weights=True,
+                precision="float32",
+            ).eval()
+            with torch.no_grad():
+                out = model(x128)
+            assert out.pred_score.shape == (1,)
+            assert out.anomaly_map.shape == (1, 1, 128, 128)
+            assert torch.isfinite(out.anomaly_map).all()
+        elif asset.model_type == "glass":
+            model = GlassModel(
+                input_shape=(256, 256),
+                anomaly_source_path=None,
+                backbone=asset.backbone,
+                pre_trained=True,
+                pretrained_weights_path=weight_path,
+            ).eval()
+            with torch.no_grad():
+                out = model(x256)
+            assert out.pred_score.shape == (1,)
+            assert out.anomaly_map.shape == (1, 1, 256, 256)
+            assert torch.isfinite(out.anomaly_map).all()
 
-    assert tested > 0
+    assert tested == len(ANOMALY_PRETRAINED_ASSET_SPECS)

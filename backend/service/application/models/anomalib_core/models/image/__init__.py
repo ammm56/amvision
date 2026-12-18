@@ -19,6 +19,16 @@ _IMAGE_MODEL_EXPORTS: dict[str, tuple[str, str]] = {
     "SupersimplenetModel": (".supersimplenet.torch_model", "SupersimplenetModel"),
     "Dinomaly": (".dinomaly", "Dinomaly"),
     "DinomalyModel": (".dinomaly.torch_model", "DinomalyModel"),
+    "InpFormer": (".inp_former", "InpFormer"),
+    "InpFormerModel": (".inp_former.torch_model", "InpFormerModel"),
+    "Fre": (".fre", "Fre"),
+    "FREModel": (".fre.torch_model", "FREModel"),
+    "FoundAD": (".foundad", "FoundAD"),
+    "FoundADModel": (".foundad.torch_model", "FoundADModel"),
+    "AnomalyVFM": (".anomalyvfm", "AnomalyVFM"),
+    "AnomalyVFMModel": (".anomalyvfm.torch_model", "AnomalyVFMModel"),
+    "Glass": (".glass", "Glass"),
+    "GlassModel": (".glass.torch_model", "GlassModel"),
 }
 
 __all__ = list(_IMAGE_MODEL_EXPORTS.keys())

@@ -56,6 +56,46 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "backend.service.application.models.anomalib_core.models.image.dinomaly.torch_model",
         "DinomalyModel",
     ),
+    "InpFormer": (
+        "backend.service.application.models.anomalib_core.models.image.inp_former",
+        "InpFormer",
+    ),
+    "InpFormerModel": (
+        "backend.service.application.models.anomalib_core.models.image.inp_former.torch_model",
+        "InpFormerModel",
+    ),
+    "Fre": (
+        "backend.service.application.models.anomalib_core.models.image.fre",
+        "Fre",
+    ),
+    "FREModel": (
+        "backend.service.application.models.anomalib_core.models.image.fre.torch_model",
+        "FREModel",
+    ),
+    "FoundAD": (
+        "backend.service.application.models.anomalib_core.models.image.foundad",
+        "FoundAD",
+    ),
+    "FoundADModel": (
+        "backend.service.application.models.anomalib_core.models.image.foundad.torch_model",
+        "FoundADModel",
+    ),
+    "AnomalyVFM": (
+        "backend.service.application.models.anomalib_core.models.image.anomalyvfm",
+        "AnomalyVFM",
+    ),
+    "AnomalyVFMModel": (
+        "backend.service.application.models.anomalib_core.models.image.anomalyvfm.torch_model",
+        "AnomalyVFMModel",
+    ),
+    "Glass": (
+        "backend.service.application.models.anomalib_core.models.image.glass",
+        "Glass",
+    ),
+    "GlassModel": (
+        "backend.service.application.models.anomalib_core.models.image.glass.torch_model",
+        "GlassModel",
+    ),
 }
 
 __all__ = list(_LAZY_EXPORTS.keys())
