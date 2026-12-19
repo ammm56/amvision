@@ -44,6 +44,51 @@ def _touch_target(path):
     Path(path).touch()
 
 
+class _RestoreMarker:
+    """记录业务参数何时被子进程还原。"""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __reduce__(self):
+        return _touch_target, (self.path,)
+
+
+def _report_restore(marker, restored, *, ready, messages):
+    """通过原生同步对象验证放行后已恢复业务参数。"""
+    messages.put(marker.is_file() and restored is None)
+    ready.set()
+
+
+def test_spawn_defers_business_imports_until_registration(tmp_path, monkeypatch):
+    """先确认子进程归属，再解析业务参数，避免模型模块导入阻塞启动门。"""
+    marker = tmp_path / "restored"
+    register = OwnershipScope.register
+
+    def checked_register(*args, **kwargs):
+        assert not marker.exists()
+        return register(*args, **kwargs)
+
+    monkeypatch.setattr(OwnershipScope, "register", checked_register)
+    ctx = managed_spawn_context()
+    ready = ctx.Event()
+    messages = ctx.Queue()
+    process = ctx.Process(
+        target=_report_restore,
+        args=(marker, _RestoreMarker(marker)),
+        kwargs={"ready": ready, "messages": messages},
+    )
+    process.start()
+    try:
+        assert ready.wait(15)
+        assert messages.get(timeout=5) is True
+        process.join(10)
+        assert process.exitcode == 0
+    finally:
+        process.close()
+        messages.close()
+
+
 def test_spawn_registration_failure_never_runs_target(tmp_path, monkeypatch):
     """spawn 绑定失败也必须停止门内进程并关闭控制 pipe。"""
     marker = tmp_path / "executed"

@@ -38,7 +38,7 @@ from backend.service.application.models.inference.detection_inference_payloads i
 from backend.service.application.models.inference.detection_inference_payloads import (
     serialize_detection_normalized_inference_input as serialize_anomaly_normalized_inference_input,
 )
-from backend.service.application.runtime.anomaly.runtime import (
+from backend.service.application.runtime.contracts.anomaly.prediction import (
     AnomalyPredictionExecutionResult,
     AnomalyPredictionRequest,
 )

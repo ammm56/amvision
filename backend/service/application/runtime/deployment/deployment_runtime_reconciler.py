@@ -103,6 +103,7 @@ class DeploymentRuntimeReconciler:
         }
         self._initial_reconcile_completed = False
         self._desired_running_count = 0
+        self._reconcile_ready_count = 0
         self._last_round_failure_count = 0
         self._last_round_not_ready_count = 0
         self._lease_clock_error: str | None = None
@@ -129,6 +130,7 @@ class DeploymentRuntimeReconciler:
                 self._dependency_snapshot = dependency_snapshot
                 self._initial_reconcile_completed = True
                 self._desired_running_count = 0
+                self._reconcile_ready_count = 0
                 self._last_round_failure_count = 0
                 self._last_round_not_ready_count = 0
                 self._recovery_in_progress = False
@@ -141,6 +143,7 @@ class DeploymentRuntimeReconciler:
             self._stop_event.clear()
             with self._readiness_lock:
                 self._initial_reconcile_completed = False
+                self._reconcile_ready_count = 0
                 self._recovery_in_progress = False
             self._thread = Thread(
                 target=self._run_loop,
@@ -205,6 +208,7 @@ class DeploymentRuntimeReconciler:
                 self._dependency_snapshot = dependency_snapshot
                 self._initial_reconcile_completed = False
                 self._desired_running_count = 0
+                self._reconcile_ready_count = 0
                 self._last_round_failure_count = 0
                 self._last_round_not_ready_count = 0
                 self._recovery_in_progress = False
@@ -222,6 +226,8 @@ class DeploymentRuntimeReconciler:
             # 先发布已确认的依赖和目标数量，不能在模型预热期间保留默认依赖状态。
             self._dependency_snapshot = dependency_snapshot
             self._desired_running_count = len(desired_states)
+            if initial_recovery:
+                self._reconcile_ready_count = 0
         failure_count, not_ready_count = self._reconcile_states(
             desired_states,
             parallelism=self.settings.startup_parallelism if initial_recovery else 1,
@@ -233,6 +239,7 @@ class DeploymentRuntimeReconciler:
             self._initial_reconcile_completed = True
             self._last_round_failure_count = failure_count
             self._last_round_not_ready_count = not_ready_count
+            self._reconcile_ready_count = len(desired_states) - failure_count - not_ready_count
             self._recovery_in_progress = False
 
     def _reconcile_states(
@@ -285,7 +292,13 @@ class DeploymentRuntimeReconciler:
         if self._stop_event.is_set():
             return 0, 1
         try:
-            return 0, int(not self._reconcile_running_state(state))
+            ready = self._reconcile_running_state(state)
+            if ready:
+                # 首轮逐项报告真实就绪进度。日常巡检只在整轮结束时更新快照。
+                with self._readiness_lock:
+                    if not self._initial_reconcile_completed:
+                        self._reconcile_ready_count += 1
+            return 0, int(not ready)
         except Exception as error:  # noqa: BLE001 - 协调循环必须隔离单项失败
             self._record_reconcile_failure(state, error)
             return 1, 0
@@ -297,6 +310,7 @@ class DeploymentRuntimeReconciler:
             dependency_snapshot = dict(self._dependency_snapshot)
             initial_reconcile_completed = self._initial_reconcile_completed
             desired_running_count = self._desired_running_count
+            ready_count = self._reconcile_ready_count
             failure_count = self._last_round_failure_count
             not_ready_count = self._last_round_not_ready_count
             recovery_in_progress = self._recovery_in_progress
@@ -314,6 +328,7 @@ class DeploymentRuntimeReconciler:
             "local_buffer": dependency_snapshot,
             "initial_reconcile_completed": initial_reconcile_completed,
             "desired_running_count": desired_running_count,
+            "reconcile_ready_count": ready_count,
             "reconcile_failure_count": failure_count,
             "reconcile_not_ready_count": not_ready_count,
             "recovery_in_progress": recovery_in_progress,

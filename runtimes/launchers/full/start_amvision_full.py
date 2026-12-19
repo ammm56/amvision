@@ -157,7 +157,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--service-ready-timeout-seconds",
         type=float,
         default=120.0,
-        help="等待 backend-service health 可用的最长秒数；成功后再启动 worker",
+        help="各服务就绪等待秒数，首轮部署恢复按连续无进展时间计",
     )
     parser.add_argument(
         "--worker-ready-timeout-seconds",
@@ -952,7 +952,18 @@ def _wait_for_inference_daemon_ready(
     with contextlib.chdir(app_root):
         settings = BackendServiceSettings()
     buffers_root = resolve_path(app_root, settings.local_memory.root_dir)
-    deadline = time.monotonic() + max(1.0, timeout_seconds)
+    budget = max(1.0, timeout_seconds)
+    deadline = time.monotonic() + budget
+    most_ready = 0
+
+    def report_progress(completed: int, total: int) -> None:
+        """只认首轮已就绪数的新高，反复心跳、失败和重试不能延后停滞检查。"""
+        nonlocal deadline, most_ready
+        if completed > most_ready:
+            most_ready = completed
+            deadline = time.monotonic() + budget
+            print(f"inference-daemon 部署预热已就绪 {completed}/{total}。", flush=True)
+
     ready_marker = "inference-daemon ready"
     last_probe_error = ""
     while time.monotonic() < deadline:
@@ -971,6 +982,7 @@ def _wait_for_inference_daemon_ready(
                 settings,
                 buffers_root=buffers_root,
                 fail_on_clock_skew=True,
+                on_initial_progress=report_progress,
                 timeout_seconds=min(5.0, max(0.1, deadline - time.monotonic())),
             )
             if error is None and process.poll() is None:
@@ -980,7 +992,7 @@ def _wait_for_inference_daemon_ready(
             last_probe_error = (error or "inference-daemon 已退出")[-4096:]
         time.sleep(0.2)
     raise TimeoutError(
-        f"inference-daemon 未在 {timeout_seconds:.0f}s 内完成初始化，"
+        f"inference-daemon 初始化连续 {timeout_seconds:.0f}s 无就绪进展，"
         f"日志={_format_runtime_path(app_root, log_capture.current_log_path)}\n"
         f"最近探测错误={last_probe_error}\n"
         f"{log_capture.tail_text()}"

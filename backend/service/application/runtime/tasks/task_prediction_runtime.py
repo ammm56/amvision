@@ -10,7 +10,7 @@ from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
 )
-from backend.service.application.runtime.anomaly.runtime import (
+from backend.service.application.runtime.contracts.anomaly.prediction import (
     AnomalyPredictionExecutionResult,
     AnomalyPredictionRequest,
     AnomalyRuntimeSessionInfo,

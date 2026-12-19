@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event
 from typing import TYPE_CHECKING
@@ -60,8 +61,9 @@ def probe_inference_mailbox(
     buffers_root: str | Path,
     timeout_seconds: float = 5.0,
     fail_on_clock_skew: bool = False,
+    on_initial_progress: Callable[[int, int], None] | None = None,
 ) -> str | None:
-    """探测完整就绪状态，启动器可在租约时间异常时提前结束等待。"""
+    """探测完整就绪状态。可选回调仅报告首轮已就绪数和目标数，不能替代 ready。"""
 
     if not settings.inference_daemon.mmap_mailbox.enabled:
         return "mmap v1 热路径未启用"
@@ -91,8 +93,18 @@ def probe_inference_mailbox(
         if fail_on_clock_skew:
             raise RuntimeError(f"inference-daemon 启动受阻：{clock_error}")
         return clock_error
+    completed = result.get("reconcile_ready_count")
+    total = result.get("desired_running_count")
+    if (
+        on_initial_progress is not None
+        and result.get("initial_reconcile_completed") is False
+        and type(completed) is int and type(total) is int
+        and 0 < completed <= total
+    ):
+        on_initial_progress(completed, total)
     return (
         f"部署恢复未就绪，目标 {result.get('desired_running_count', 0)}，"
+        f"已就绪 {result.get('reconcile_ready_count', 0)}，"
         f"失败 {result.get('reconcile_failure_count', 0)}，"
         f"待就绪 {result.get('reconcile_not_ready_count', 0)}，"
         f"首轮完成={result.get('initial_reconcile_completed')}，"

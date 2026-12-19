@@ -16,15 +16,8 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-import torch
 
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.models.anomalib_core.data.utils.tiler import (
-    ImageUpscaleMode,
-    StrideSizeError,
-    Tiler,
-    compute_new_image_size,
-)
 from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyTilingConfig,
     CenterCropConfig,
@@ -120,6 +113,11 @@ def compute_anomaly_tile_grid(
 
     eff_h = max(int(original_height), tile_h)
     eff_w = max(int(original_width), tile_w)
+    # 通用推理契约也会引用本模块。只在实际需要滑窗时加载依赖 PyTorch 的切片器。
+    from backend.service.application.models.anomalib_core.data.utils.tiler import (
+        compute_new_image_size,
+    )
+
     canvas_h, canvas_w = compute_new_image_size(
         image_size=(eff_h, eff_w),
         tile_size=(tile_h, tile_w),
@@ -276,6 +274,12 @@ class AnomalyTiledProcessor:
     """封装 ``anomalib_core.data.utils.tiler.Tiler`` 的高分辨率滑窗切分与羽化拼接器。"""
 
     def __init__(self, tiling: AnomalyTilingConfig) -> None:
+        from backend.service.application.models.anomalib_core.data.utils.tiler import (
+            ImageUpscaleMode,
+            StrideSizeError,
+            Tiler,
+        )
+
         self.tiling = tiling
         self.tile_h = int(tiling.tile_size.height)
         self.tile_w = int(tiling.tile_size.width)
@@ -313,6 +317,8 @@ class AnomalyTiledProcessor:
         每次仅将高度为 ``tile_height`` 的单行水平条带送入 ``Tiler.tile()``，
         峰值内存与整图高度解耦，确保 4K/8K/12K 推理内存有界。
         """
+
+        import torch
 
         orig_h, orig_w = image_rgb.shape[:2]
         for row_idx in range(plan.num_rows):

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from backend.service.application.models.anomaly.artifact_metadata import (
     ANOMALY_ARTIFACT_SCHEMA_VERSION,
     AnomalyActiveThresholds,
@@ -17,16 +19,18 @@ from backend.service.application.models.anomaly.artifact_metadata import (
     read_anomaly_artifact_metadata,
     write_anomaly_artifact_metadata,
 )
-from backend.service.application.models.anomaly.postprocessor import (
-    AnomalyDefectRegion,
-    AnomalyPostProcessor,
-    AnomalyPostprocessResult,
-    calibrate_anomaly_outputs,
-    encode_binary_mask_png,
-    encode_grayscale_heatmap_png,
-    encode_heatmap_preview_png,
-    preprocess_image_rgb,
-)
+
+if TYPE_CHECKING:
+    from backend.service.application.models.anomaly.postprocessor import (
+        AnomalyDefectRegion,
+        AnomalyPostProcessor,
+        AnomalyPostprocessResult,
+        calibrate_anomaly_outputs,
+        encode_binary_mask_png,
+        encode_grayscale_heatmap_png,
+        encode_heatmap_preview_png,
+        preprocess_image_rgb,
+    )
 
 __all__ = [
     "ANOMALY_ARTIFACT_SCHEMA_VERSION",
@@ -48,3 +52,14 @@ __all__ = [
     "read_anomaly_artifact_metadata",
     "write_anomaly_artifact_metadata",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """单独读取制品元数据时跳过后处理依赖，保留原有包级导入方式。"""
+    if name not in __all__:
+        raise AttributeError(name)
+    from backend.service.application.models.anomaly import postprocessor
+
+    value = getattr(postprocessor, name)
+    globals()[name] = value
+    return value

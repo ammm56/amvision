@@ -93,6 +93,24 @@ def test_initial_recovery_is_bounded_and_normal_round_does_not_create_threads(mo
     assert len(calls) == 10
 
 
+def test_initial_recovery_counts_only_ready_targets_before_last_model(monkeypatch):
+    """恢复进行中必须能看到成功进度，轮次未结束时不得提前报告就绪。"""
+    reconciler = _scheduler(count=3, parallelism=1)
+    observed = []
+
+    def restore(state):
+        snapshot = reconciler.readiness_snapshot()
+        assert snapshot["ready"] is False
+        observed.append(snapshot["reconcile_ready_count"])
+        return state.deployment_instance_id != "deployment-1"
+
+    monkeypatch.setattr(reconciler, "_reconcile_running_state", restore)
+    reconciler.reconcile_once()
+    assert observed == [0, 1, 1]
+    assert reconciler.readiness_snapshot()["reconcile_ready_count"] == 2
+    assert reconciler.readiness_snapshot()["ready"] is False
+
+
 def test_initial_recovery_isolates_failure_and_keeps_readiness_false(monkeypatch):
     """一项加载失败仍恢复其余部署；未就绪和失败数量分别统计。"""
     reconciler = _scheduler()
@@ -112,6 +130,7 @@ def test_initial_recovery_isolates_failure_and_keeps_readiness_false(monkeypatch
     assert snapshot["initial_reconcile_completed"] is True
     assert snapshot["reconcile_failure_count"] == 1
     assert snapshot["reconcile_not_ready_count"] == 1
+    assert snapshot["reconcile_ready_count"] == 3
     assert snapshot["ready"] is False
 
 

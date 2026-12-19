@@ -23,7 +23,7 @@ from backend.service.application.errors import (
     ServiceConfigurationError,
     ServiceError,
 )
-from backend.service.application.runtime.anomaly.runtime import (
+from backend.service.application.runtime.contracts.anomaly.prediction import (
     AnomalyPredictionRequest,
 )
 from backend.service.application.runtime.contracts.classification.prediction import (

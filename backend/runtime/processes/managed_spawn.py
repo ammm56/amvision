@@ -5,6 +5,7 @@ from __future__ import annotations
 import multiprocessing
 import math
 from multiprocessing.context import SpawnContext, SpawnProcess
+from multiprocessing.reduction import ForkingPickler
 import os
 from pathlib import Path
 import subprocess
@@ -20,6 +21,15 @@ from backend.runtime.processes.process_group import ProcessGroup
 
 class ManagedSpawnProcess(SpawnProcess):
     """仅在父进程完成归属登记后调用 target；停止必须回收整个子域。"""
+
+    def __getstate__(self) -> dict:
+        """分开传递启动门和业务参数，避免 spawn 在登记前导入整个业务依赖树。"""
+        state = self.__dict__.copy()
+        # 在原生 spawn 上下文内序列化，保留 Queue、Event、socket 等句柄的传递语义。
+        # target 与参数共用一次序列化，子进程仅在父进程登记并放行后还原它们。
+        entry = (state.pop("_target"), state.pop("_args"), state.pop("_kwargs"))
+        state["_startup_payload"] = bytes(ForkingPickler.dumps(entry))
+        return state
 
     def start(self):
         """spawn 的准备阶段不执行 target，父端绑定成功后发送放行令牌。"""
@@ -109,6 +119,8 @@ class ManagedSpawnProcess(SpawnProcess):
             return
         finally:
             self._start_gate.close()
+        self._target, self._args, self._kwargs = ForkingPickler.loads(self._startup_payload)
+        del self._startup_payload
         super().run()
 
     def stop_group(self, timeout: float = 10, *, force: bool = True):

@@ -18,7 +18,7 @@ RUNNER_MODULE = (
 
 
 def test_idle_conversion_profile_does_not_load_model_dependencies():
-    """组装和空闲轮询五类消费者，保留空 publication 恢复入口且不加载 PyTorch。"""
+    """组装和空闲轮询六类消费者，保留空 publication 恢复入口且不加载 PyTorch。"""
     code = """
 import sys
 from types import SimpleNamespace
@@ -32,7 +32,8 @@ class Storage:
         return SimpleNamespace(is_dir=lambda: False)
 kinds = tuple(getattr(settings, n) for n in vars(settings) if n.startswith('BACKEND_WORKER_CONSUMER_') and n.endswith('_CONVERSION'))
 workers = build_background_task_consumers(resources=BackgroundTaskConsumerResources(session_factory=None, dataset_storage=Storage(), queue_backend=Queue(), worker_id_prefix='test'), enabled_consumer_kinds=kinds)
-assert len(workers) == 5
+assert 'anomaly-conversion' in kinds
+assert len(workers) == len(kinds) == 6
 assert all(w.run_once() is False for w in workers)
 assert 'torch' not in sys.modules
 assert 'backend.service.application.conversions.runtime.rfdetr_conversion_runner' not in sys.modules

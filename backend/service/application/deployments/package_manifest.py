@@ -10,9 +10,6 @@ from backend.version import BACKEND_VERSION
 from backend.contracts.deployments.model_package import ModelDeploymentPackage, PackageFile, safe_package_path
 from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
 from backend.service.application.models.anomaly.artifact_metadata import read_anomaly_artifact_metadata
-from backend.service.application.models.anomaly.trainer import (
-    resolve_zero_shot_external_weights_path,
-)
 from backend.service.domain.deployments.deployment_runtime_configuration import serialize_deployment_runtime_configuration
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_CATALOG_ROOT,
@@ -155,6 +152,11 @@ def compile_deployment_package(factory, storage, deployment_id: str, project_id:
             ckpt_path = sources[ckpt_key]
             ckpt_payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
             if isinstance(ckpt_payload, dict) and ckpt_payload.get("zero_shot_reference") is True:
+                # 只有打包零样本引用时需要解析训练权重，避免空闲导出进程加载训练框架。
+                from backend.service.application.models.anomaly.trainer import (
+                    resolve_zero_shot_external_weights_path,
+                )
+
                 explicit_ext_uri = snap_model_config.get("anomaly_external_weights_storage_uri")
                 explicit_ext_path = (
                     storage.resolve(explicit_ext_uri)

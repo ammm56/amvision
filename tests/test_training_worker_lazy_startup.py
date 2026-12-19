@@ -69,7 +69,8 @@ class Queue:
     def recover_expired_leases(self, **kwargs): return 0
 kinds = tuple(getattr(settings, n) for n in vars(settings) if n.startswith('BACKEND_WORKER_CONSUMER_') and n.endswith('_TRAINING'))
 consumers = build_background_task_consumers(resources=BackgroundTaskConsumerResources(session_factory=None, dataset_storage=None, queue_backend=Queue(), worker_id_prefix='test'), enabled_consumer_kinds=kinds)
-assert len(consumers) == 9
+assert 'anomaly-training' in kinds
+assert len(consumers) == len(kinds) == 10
 assert all(c.run_once() is False for c in consumers)
 assert 'torch' not in sys.modules
 assert not any(n.startswith('backend.workers.training.') and n.endswith(('trainer_runner', 'training_runner')) for n in sys.modules)

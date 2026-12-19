@@ -140,7 +140,7 @@ NVIDIA 环境替换为对应目录。布局校验失败必须修正发行资产�
 
 full 脚本通过 service launcher 默认选择 `--ws wsproto`，固定传入 `--ws-per-message-deflate false`，同时启用 Windows HTTP accept 修复所用的专用事件循环。`wsproto==1.3.2` 随 Python 依赖一起分发；服务端不协商 WebSocket 数据压缩，保留发送背压。无需给 `start-amvision-full.bat` 或桌面启动器追加这些 Uvicorn 参数；full 脚本不提供它们的透传入口。生产不启用 `--reload`，API 保持单进程，Preview 和正式 Workflow 使用各自执行进程。已有发行包需要重新 assemble 才包含更新后的 launcher，单纯重启旧包不会更新脚本。
 
-full 启动器的 `--worker-ready-timeout-seconds` 默认值为 120 秒，仅用于等待每个 worker 完成初始化并报告就绪；不改变推理、Trigger 或 Workflow 调用超时，也不把尚未初始化的服务标记为可用。冷启动需要导入训练框架，不能以热启动耗时设置启动预算。
+full 启动器的 `--worker-ready-timeout-seconds` 默认值为 120 秒，仅用于等待每个 worker 完成初始化并报告就绪，不改变推理、Trigger 或 Workflow 调用超时。CPU 和 NVIDIA 发行包共用后端进程管理代码。受管子进程完成归属登记后再加载业务入口，空闲 Worker 按需加载训练和后处理依赖。进程登记成功不代表模型已就绪，验收时仍须检查部署恢复、预热结果和全部 Worker 心跳。更新后端代码后，需要为相应发行目录重新执行 `assemble-release`。
 
 默认发行保留 `frontend/runtime-config.template.json`，Backend 按浏览器当前请求来源返回 `/runtime-config.json`，API/WebSocket 随实际端口和 HTTP/HTTPS 协议变化，不改写静态文件。这样同机多个发行实例不会因固定的 `5600` 地址而误连。需要前后端独立地址时，组装前显式提供 `runtime-config.json`；显式配置保持原值。
 
@@ -150,7 +150,7 @@ full 启动器的 `--worker-ready-timeout-seconds` 默认值为 120 秒，仅用
 
 1. Alembic `upgrade head`，SQLite schema 变化前创建一致性备份；
 2. backend-service 启动，独立 probe 确认主 LocalBufferBroker owner/layout 可用；
-3. inference daemon 恢复并预热 Deployment，通过完整 mmap ready/probe；
+3. inference daemon 恢复并预热 Deployment，通过完整 mmap ready/probe。预热期间日志显示首轮已就绪数和目标数。`--service-ready-timeout-seconds` 默认 120 秒，在此阶段只计算连续无进展时间。只有首轮已就绪数创新高才重置计时，重复心跳、失败和重试均不重置。桌面启动器的等待提示仍由 `startup_timeout_seconds` 控制；
 4. backend-service 连续两次通过 liveness，就绪响应的进程身份与受管服务匹配；
 5. 六个 Worker Profile 启动并通过 heartbeat；
 6. 写入 `logs/full-stack/runtime-state.json`。

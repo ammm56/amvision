@@ -16,7 +16,6 @@ from typing import Any
 
 import cv2
 import numpy as np
-from sklearn.metrics import precision_recall_curve
 
 from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyArtifactMetadata,
@@ -153,6 +152,8 @@ def preprocess_image_rgb(
 
 def _compute_f1_adaptive_threshold(y_true: np.ndarray, scores: np.ndarray) -> float:
     """基于 Precision-Recall 曲线计算最大化 F1 分数的原始标定阈值。"""
+
+    from sklearn.metrics import precision_recall_curve
 
     precisions, recalls, thresholds = precision_recall_curve(y_true, scores)
     if thresholds.size == 0:

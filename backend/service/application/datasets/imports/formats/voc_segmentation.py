@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from pycocotools import mask as coco_mask
-from scipy.optimize import linear_sum_assignment
 
 from backend.service.application.datasets.imports.contracts import (
     ParsedDatasetContent,
@@ -574,6 +573,8 @@ class VocInstanceSegmentationImportParserMixin:
         issues: DatasetIssueCollector,
     ) -> tuple[VocInstanceMaskRecord, ...] | None:
         """按类别执行最大总 IoU 匹配；mask 是几何和类别事实来源。"""
+
+        from scipy.optimize import linear_sum_assignment
 
         error_count_before = issues.error_count
         if len(mask_records) != len(xml_annotations):
