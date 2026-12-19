@@ -952,7 +952,7 @@ class SqlAlchemyDatasetImportService(
         extracted_root = self.dataset_storage.resolve_filesystem_path(
             import_layout.extracted_path
         )
-        dataset_root = self._unwrap_single_directory(extracted_root)
+        dataset_root = self._unwrap_single_directory(extracted_root, preserve_split=request.task_type == "anomaly")
         export_manifest = self._read_export_manifest(dataset_root)
         format_type = self._detect_format(
             dataset_root=dataset_root,
@@ -969,7 +969,9 @@ class SqlAlchemyDatasetImportService(
                 return self._attach_registered_format_profile(parsed_content)
         elif format_type == "mvtec":
             from .formats.mvtec_anomaly import parse_mvtec_anomaly
-            parsed_content = parse_mvtec_anomaly(dataset_root, request)
+            parsed_content = parse_mvtec_anomaly(
+                dataset_root, request, single_sku_name=export_manifest.get("single_sku_name")
+            )
             if not parsed_content.categories:
                 return self._attach_registered_format_profile(parsed_content)
         elif format_type == "coco":

@@ -694,13 +694,14 @@ class _SdkConfigPackageBuilder:
             "deployment_instance_id": deployment.deployment_instance_id,
             "runtime_mode": runtime_mode,
             "input_transport_mode": "memory",
-            "score_threshold": _read_float(deployment.metadata, "score_threshold", 0.3),
             "save_result_image": False,
             "return_preview_image_base64": False,
             "default_image_path": "",
             "default_file_name": _DEFAULT_MODEL_FILE_NAME,
             "default_media_type": _DEFAULT_MODEL_MEDIA_TYPE,
         }
+        if deployment.task_type != "anomaly":
+            config["score_threshold"] = _read_float(deployment.metadata, "score_threshold", 0.3)
         if deployment.task_type == "classification":
             config["top_k"] = 5
         if deployment.task_type == "segmentation":

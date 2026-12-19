@@ -127,7 +127,8 @@
         :class="{ 'training-overview-progress--running': task.state === 'running' }"
         :aria-label="t('trainingDetail.progressTitle')">
         <dl class="training-progress-facts">
-          <div><dt>{{ zh ? '已完成' : 'Completed' }}</dt><dd><strong :class="{ 'is-failed': failedTraining }">{{ completedTrainingEpoch ?? (task.state === 'running' || failedTraining ? 0 : '—') }}</strong><template v-if="totalTrainingEpochs"> / {{ totalTrainingEpochs }}</template> {{ zh ? '轮' : 'epochs' }}</dd></div>
+          <div v-if="showAnomalyStage"><dt>{{ zh ? '阶段' : 'Stage' }}</dt><dd>{{ anomalyStage }}</dd></div>
+          <div v-else><dt>{{ zh ? '已完成' : 'Completed' }}</dt><dd><strong :class="{ 'is-failed': failedTraining }">{{ completedTrainingEpoch ?? (task.state === 'running' || failedTraining ? 0 : '—') }}</strong><template v-if="totalTrainingEpochs"> / {{ totalTrainingEpochs }}</template> {{ zh ? '轮' : 'epochs' }}</dd></div>
           <div v-if="activeEpoch"><dt>{{ epochLabel }}</dt><dd>{{ activeEpoch }}</dd></div>
           <div v-if="batchText"><dt>{{ zh ? '当前批次' : 'Current batch' }}</dt><dd>{{ batchText }}</dd></div>
           <div v-if="failedTraining && task.started_at"><dt>{{ zh ? '开始时间' : 'Started at' }}</dt><dd>{{ formatSystemDateTime(task.started_at) }}</dd></div>
@@ -137,12 +138,18 @@
         <TaskProgress :percent="progressPercent" compact :failed="failedTraining"
           :indeterminate="task.state === 'running'" :aria-label="t('trainingDetail.progressTitle')"
           :value-text="task.state === 'running' && progressPercent === null ? (zh ? '准备中' : 'Preparing') : undefined" />
-        <dl v-if="task.state === 'running'" class="training-progress-eta">
+        <dl v-if="task.state === 'running' && !showAnomalyStage" class="training-progress-eta">
           <dt>{{ trainingRoundsFinished ? (zh ? '阶段' : 'Stage') : (zh ? '预计剩余' : 'Estimated remaining') }}</dt>
           <dd>{{ estimatedDuration }}</dd>
         </dl>
       </section>
-      <TrainingMetricsCharts v-if="taskType && !queuedTraining" compact :task-type="taskType" :train-history="completedTrainHistory"
+      <dl v-if="anomalyFacts.length" class="training-cancelled-context" data-anomaly-training-summary>
+        <div v-for="field in anomalyFacts" :key="field.label">
+          <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+        </div>
+      </dl>
+      <InlineMessage v-for="warning in anomalyWarnings" :key="warning" tone="warning" :message="warning" />
+      <TrainingMetricsCharts v-if="taskType && !queuedTraining && (taskType !== 'anomaly' || completedTrainHistory.length || completedValidationHistory.length)" compact :task-type="taskType" :train-history="completedTrainHistory"
         :validation-history="completedValidationHistory" :learning-rate-history="learningRateHistory" :runtime-history="runtimeHistory"
         :metrics-empty-text="task.state === 'running' ? (zh ? '等待本轮指标' : 'Waiting for epoch metrics') : undefined"
         :runtime-empty-text="runtimeHistoryEmptyText" :best-epoch="bestMetricEpoch" :primary-metric="task.best_metric_name" />
@@ -458,6 +465,7 @@
 </template>
 
 <script setup lang='ts'>
+import { formatAnomalyThreshold } from '@/shared/formatters/anomaly'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
 import { formatLearningRate, formatModelNumber, formatTrainingMetric } from '../model-number-format'
@@ -468,6 +476,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { modelTaskListLocation } from '../model-task-navigation'
 import { isDeletedTrainingVersion } from '../model-version-action'
 import { useI18n } from 'vue-i18n'
+import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 
 import {
@@ -595,6 +604,7 @@ let deleteTarget: ModelTaskTarget | null = null
 const zh = computed(() => locale.value.startsWith('zh'))
 const detailTitle = computed(() => task.value?.display_name || task.value?.task_id || (zh.value ? '训练详情' : 'Training details'))
 const sessionStore = useSessionStore()
+const projects = useProjectStore()
 const trainingCopyLocation = computed(() => {
   const source = task.value
   if (!taskType.value || source?.task_id !== taskId.value || !['cancelled', 'failed', 'timed_out', 'succeeded'].includes(source.state)
@@ -684,7 +694,7 @@ const trainingContext = computed(() => {
   ].filter((entry): entry is [string, number] => typeof entry[1] === 'number')
     .map(([name, count]) => `${name} ${count.toLocaleString(locale.value)}`).join(' / ')
   return [
-    { label: zh.value ? '数据集版本' : 'Dataset version', value: trainingDatasetName.value || task.value?.dataset_export_id },
+    { label: zh.value ? '数据集版本' : 'Dataset version', value: trainingDatasetName.value || task.value?.dataset_export_id || task.value?.dataset_version_id },
     { label: zh.value ? '数据划分' : 'Dataset splits', value: splits },
     { label: zh.value ? '训练设备' : 'Device', value: typeof device === 'string' ? device : '' },
     { label: zh.value ? '输入尺寸' : 'Input size', value: readNumber(input.width) && readNumber(input.height) ? `${input.width} × ${input.height}` : '' },
@@ -711,7 +721,7 @@ const evaluationLocation = computed(() => {
   const source = task.value
   if (!taskType.value || source?.state !== 'succeeded' || !source.model_version_id || primaryVersionDeleted.value
     || !sessionStore.hasScopes(['models:read', 'datasets:read', 'tasks:read', 'tasks:write'])) return null
-  return { path: '/models', query: { tab: 'evaluation', evaluation: taskType.value, evaluationFrom: source.model_version_id, datasetFrom: source.dataset_export_id ?? undefined } }
+  return { path: '/models', query: { tab: 'evaluation', evaluation: taskType.value, evaluationFrom: source.model_version_id, datasetFrom: (taskType.value === 'anomaly' ? source.dataset_version_id : source.dataset_export_id) ?? undefined } }
 })
 function selectOutputTab(tab: string): void {
   if (tab === 'events' && !cancelledTraining.value) {
@@ -827,7 +837,51 @@ const showsYoloSpatialLossHint = computed(() => (
 const canDeleteTask = computed(() => task.value?.available_actions.includes('delete') ?? false)
 const canRegisterCheckpoint = computed(() => Boolean(task.value?.latest_checkpoint_object_key || task.value?.control_status.resume_checkpoint_object_key))
 const progressSnapshot = computed(() => task.value?.progress ?? {})
+const showAnomalyStage = computed(() => taskType.value === 'anomaly' && completedTrainingEpoch.value === null)
+const anomalyStage = computed(() => {
+  if (task.value?.state === 'succeeded') return zh.value ? '已完成' : 'Completed'
+  if (failedTraining.value) return zh.value ? '失败' : 'Failed'
+  const labels: Record<string, [string, string]> = {
+    preflight_completed: ['数据检查完成', 'Data checked'],
+    extracting_features: ['提取特征', 'Feature extraction'],
+    subsampling_coreset: ['筛选代表特征', 'Coreset selection'],
+    mh_patchcore_pca: ['特征降维', 'Feature reduction'],
+    mh_patchcore_covariance: ['估计协方差', 'Covariance estimation'],
+    mh_patchcore_memory_bank: ['构建特征库', 'Building feature bank'],
+    training: ['训练', 'Training'],
+    calibrating: ['标定阈值', 'Threshold calibration'],
+  }
+  return labels[String(progressSnapshot.value.stage)]?.[zh.value ? 0 : 1] ?? (zh.value ? '准备中' : 'Preparing')
+})
+const anomalyFacts = computed(() => {
+  if (taskType.value !== 'anomaly' || !task.value) return []
+  const p = progressSnapshot.value
+  const result = task.value.result
+  const thresholds = readRecord(result?.active_thresholds)
+  const train = readNumber(p.train_sample_count)
+  const val = readNumber(p.val_sample_count)
+  const split = String(result?.validation_split_used ?? p.validation_split_used ?? '')
+  const normal = readNumber(p.val_normal_count)
+  const abnormal = readNumber(p.val_anomaly_count)
+  return [
+    { label: zh.value ? '训练样本' : 'Training samples', value: train?.toLocaleString(locale.value) },
+    { label: zh.value ? '标定样本' : 'Calibration samples', value: val === null ? '' : [split, val].filter(x => x !== '').join(' · ') },
+    { label: zh.value ? '标定集正常 / 异常' : 'Normal / anomalous', value: normal === null || abnormal === null ? '' : normal + ' / ' + abnormal },
+    { label: zh.value ? '训练阈值（整图 / 像素）' : 'Training thresholds (image / pixel)', value: thresholds.image_threshold == null ? ''
+      : formatAnomalyThreshold(thresholds.image_threshold) + ' / ' + formatAnomalyThreshold(thresholds.pixel_threshold) },
+  ].filter(field => field.value)
+})
+const anomalyWarnings = computed<string[]>(() => {
+  if (taskType.value !== 'anomaly') return []
+  const warnings = task.value?.result?.warnings ?? progressSnapshot.value.warnings
+  return Array.isArray(warnings) ? [...new Set(warnings.filter((w): w is string => typeof w === 'string' && !!w.trim()))] : []
+})
 const progressPercent = computed(() => {
+  if (taskType.value === 'anomaly') {
+    if (task.value?.state === 'succeeded') return 100
+    const percent = readNumber(progressSnapshot.value.percent)
+    if (percent !== null) return Math.min(100, Math.max(0, percent))
+  }
   const completed = completedTrainingEpoch.value
   const total = totalTrainingEpochs.value
   if (completed === null || total === null || total <= 0) return null
@@ -1040,6 +1094,11 @@ async function refreshPage(): Promise<void> {
     ])
     if (!request.isCurrent()) return
     const current = task.value
+    // 刷新或直接打开详情时恢复任务项目，后续评估和复制训练使用同一目录。
+    if (current?.task_id !== taskDetail.task_id && taskDetail.project_id !== projects.selectedProjectId
+      && projects.projects.some(project => project.project_id === taskDetail.project_id)) {
+      projects.selectProject(taskDetail.project_id)
+    }
     if (current?.task_id === taskDetail.task_id) {
       if (taskDetail.current_attempt_no < current.current_attempt_no
         || (taskDetail.current_attempt_no === current.current_attempt_no

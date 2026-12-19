@@ -63,6 +63,7 @@ def build_mvtec_anomaly_manifest(
 
     multi_sku = len(resolved_skus) > 1
     used_image_paths: set[str] = set()
+    used_mask_stems: set[str] = set()
     rows: list[dict[str, object]] = []
 
     for split_name, sample in flat_rows:
@@ -71,16 +72,24 @@ def build_mvtec_anomaly_manifest(
         is_normal = label == "normal"
         sku = _resolve_sample_sku(sample)
         defect = None if is_normal else _sanitize_dir_segment(str(media.get("defect") or "defect"))
+        if defect is not None and defect.casefold() == "good":
+            raise InvalidRequestError("MVTec 的 good 目录仅用于正常样本，缺陷名称不能为 good")
         class_dir = "good" if is_normal else defect
         prefix = f"{sku}/" if multi_sku else ""
 
-        base_name = PurePosixPath(sample.file_name.replace("\\", "/")).name
-        image_rel = f"{prefix}{split_name}/{class_dir}/{base_name}"
-        if image_rel.casefold() in used_image_paths:
-            stem = PurePosixPath(base_name).stem
-            suffix = PurePosixPath(base_name).suffix or ".png"
-            image_rel = f"{prefix}{split_name}/{class_dir}/{stem}_{sample.sample_id}{suffix}"
-        used_image_paths.add(image_rel.casefold())
+        # ground_truth 不区分划分和图片扩展名；无掩膜样本也要避免误配同名或 _mask 文件。
+        image = PurePosixPath(sample.file_name.replace("\\", "/"))
+        serial = 0
+        while True:
+            stem = image.stem if serial == 0 else f"{image.stem}_{len(rows)}_{serial}"
+            image_rel = f"{prefix}{split_name}/{class_dir}/{stem}{image.suffix}"
+            mask_stem = f"{prefix}ground_truth/{defect}/{stem}".casefold()
+            candidates = {mask_stem, f"{mask_stem}_mask"} if not is_normal else set()
+            if image_rel.casefold() not in used_image_paths and used_mask_stems.isdisjoint(candidates):
+                used_image_paths.add(image_rel.casefold())
+                used_mask_stems.update(candidates)
+                break
+            serial += 1
 
         assets = tuple(media.get("assets", ())) if isinstance(media.get("assets"), (list, tuple)) else ()
         mask_rel: str | None = None

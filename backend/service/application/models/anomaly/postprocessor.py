@@ -150,6 +150,16 @@ def preprocess_image_rgb(
     return np.ascontiguousarray(np.transpose(tensor, (2, 0, 1)), dtype=np.float32)
 
 
+def separating_threshold(lower: float | None, upper: float) -> float:
+    """在最大未选分 lower 和最小入选分 upper 之间取中点，保持 >= 判定结果。"""
+
+    # 直接选 upper 时，切换推理后端产生的微小浮点误差可能把边界样本判为正常。
+    if lower is None:
+        return upper
+    midpoint = lower * 0.5 + upper * 0.5
+    return midpoint if lower < midpoint < upper else upper
+
+
 def _compute_f1_adaptive_threshold(y_true: np.ndarray, scores: np.ndarray) -> float:
     """基于 Precision-Recall 曲线计算最大化 F1 分数的原始标定阈值。"""
 
@@ -164,15 +174,17 @@ def _compute_f1_adaptive_threshold(y_true: np.ndarray, scores: np.ndarray) -> fl
     denom = p + r
     f1 = np.where(denom > 0.0, 2.0 * p * r / np.maximum(denom, _EPSILON), 0.0)
     best_idx = int(np.argmax(f1))
-    return float(thresholds[best_idx])
+    lower = float(thresholds[best_idx - 1]) if best_idx > 0 else None
+    return separating_threshold(lower, float(thresholds[best_idx]))
 
 
 def _compute_normal_quantile_stats(
     values: np.ndarray,
     *,
     quantile: float = 0.99,
+    normalization_span: float = 0.0,
 ) -> tuple[float, float, float]:
-    """针对纯正常样本分值计算 ``(min_val, max_val, threshold)`` 及 ``3*std`` 上界保护。"""
+    """按正常样本 values 计算分位数 quantile，按完整归一化跨度 normalization_span 保护同分判定。"""
 
     flat = np.asarray(values, dtype=np.float64).reshape(-1)
     if flat.size == 0:
@@ -181,6 +193,10 @@ def _compute_normal_quantile_stats(
     raw_max = float(np.max(flat))
     threshold = float(np.quantile(flat, quantile))
     std_val = float(np.std(flat))
+    if threshold == min_val:
+        # 单样本或大量同分时，>= 会把所有正常响应判成异常。偏移量需经得住 float32 归一化。
+        scale = max(abs(threshold), raw_max - min_val, normalization_span, 3.0 * std_val, 1e-6)
+        threshold += scale * float(np.finfo(np.float32).eps)
     protected_max = max(raw_max, threshold + max(3.0 * std_val, 1e-6))
     return min_val, protected_max, threshold
 
@@ -202,20 +218,25 @@ def calibrate_anomaly_outputs(
     - 当验证集只含正常样本时，启用纯正常分位数回退（默认 ``q=0.99`` + ``3*std`` 上界保护），
       记录 ``threshold_source="normal_quantile_fallback"`` 与 ``normal_quantile=0.99``。
     - 像素级阈值：若存在有效的正负像素真值掩膜则执行像素 F1 自适应标定，否则按正常图响应
-      （或全图响应）使用相同分位数回退。
+      使用相同分位数回退。
     """
 
     scores_arr = np.asarray(raw_scores, dtype=np.float64).reshape(-1)
     labels_arr = np.asarray(labels, dtype=np.int32).reshape(-1)
     if scores_arr.size == 0 or scores_arr.size != labels_arr.size:
         raise ValueError("raw_scores 与 labels 长度必须非空且一致")
+    if not np.isfinite(scores_arr).all():
+        raise ValueError("标定图像分数必须为有限值")
     if len(raw_maps) != scores_arr.size:
         raise ValueError("raw_maps 数量必须与 raw_scores 一致")
+    if pixel_masks is not None and len(pixel_masks) != scores_arr.size:
+        raise ValueError("pixel_masks 数量必须与 raw_scores 一致")
+    if not np.all((labels_arr == 0) | (labels_arr == 1)):
+        raise ValueError("标定标签只能是 0 或 1")
+    if not np.any(labels_arr == 0):
+        raise ValueError("标定集必须包含正常样本")
 
-    has_normal = bool(np.any(labels_arr == 0))
-    has_anomaly = bool(np.any(labels_arr == 1))
-
-    if has_normal and has_anomaly:
+    if np.any(labels_arr == 1):
         threshold_source = "f1_adaptive"
         used_quantile: float | None = None
         image_min = float(np.min(scores_arr))
@@ -224,9 +245,8 @@ def calibrate_anomaly_outputs(
     else:
         threshold_source = "normal_quantile_fallback"
         used_quantile = float(normal_quantile)
-        normal_scores = scores_arr[labels_arr == 0] if has_normal else scores_arr
         image_min, image_max, raw_image_threshold = _compute_normal_quantile_stats(
-            normal_scores,
+            scores_arr,
             quantile=normal_quantile,
         )
 
@@ -248,6 +268,8 @@ def calibrate_anomaly_outputs(
             arr = arr[0, 0]
         if arr.ndim != 2:
             raise ValueError(f"第 {idx} 个 raw_map 维度非法，期望 2D 或 [1, H, W]，实际为 {raw_map.shape}")
+        if not arr.size or not np.isfinite(arr).all():
+            raise ValueError(f"第 {idx} 个标定热图为空或包含非有限值")
         pixel_min = min(pixel_min, float(np.min(arr)))
         pixel_max = max(pixel_max, float(np.max(arr)))
 
@@ -276,24 +298,24 @@ def calibrate_anomaly_outputs(
         all_pred = np.concatenate(pred_chunks)
         if np.any(all_gt == 1) and np.any(all_gt == 0):
             if all_gt.size > _MAX_PIXEL_CALIBRATION_SAMPLES:
-                step = max(1, all_gt.size // _MAX_PIXEL_CALIBRATION_SAMPLES)
-                all_gt = all_gt[::step]
-                all_pred = all_pred[::step]
+                # 按真值类别分别等距抽样，避免固定全图步长漏掉孤立的缺陷像素。
+                step = math.ceil(all_gt.size / _MAX_PIXEL_CALIBRATION_SAMPLES)
+                positives = all_pred[all_gt == 1][::step].copy()
+                negatives = all_pred[all_gt == 0][::step].copy()
+                all_gt = np.repeat(np.array([1, 0], dtype=np.uint8), [positives.size, negatives.size])
+                all_pred = np.concatenate((positives, negatives))
             raw_pixel_threshold = _compute_f1_adaptive_threshold(all_gt, all_pred)
             pixel_threshold_from_f1 = True
 
     if not pixel_threshold_from_f1:
-        source_pixels = (
-            np.concatenate(normal_map_chunks)
-            if normal_map_chunks
-            else np.concatenate([np.asarray(m, dtype=np.float32).reshape(-1) for m in raw_maps])
-        )
+        source_pixels = np.concatenate(normal_map_chunks)
         if source_pixels.size > _MAX_PIXEL_CALIBRATION_SAMPLES:
-            step = max(1, source_pixels.size // _MAX_PIXEL_CALIBRATION_SAMPLES)
+            step = math.ceil(source_pixels.size / _MAX_PIXEL_CALIBRATION_SAMPLES)
             source_pixels = source_pixels[::step]
         p_min, p_max, raw_pixel_threshold = _compute_normal_quantile_stats(
             source_pixels,
             quantile=normal_quantile,
+            normalization_span=pixel_max - pixel_min,
         )
         pixel_min = min(pixel_min, p_min)
         pixel_max = max(pixel_max, p_max)

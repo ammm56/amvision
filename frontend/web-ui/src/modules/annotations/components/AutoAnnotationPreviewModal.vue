@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatAnomalyScore } from '@/shared/formatters/anomaly'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RefreshCw } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
@@ -28,6 +29,12 @@ const imageUrls = ref<Record<string, string>>({})
 let imageLoadAbort: AbortController | null = null
 
 const categoryMap = computed(() => new Map(props.categories.map(c => [c.id, c])))
+
+function verdictLabel(item: AutoAnnotationPreviewItem): string {
+  const label = item.verdict === 'anomaly' ? text('判定 异常', 'Anomaly') : text('判定 正常', 'Normal')
+  const score = formatAnomalyScore(item.anomaly_score, item.decision_threshold)
+  return score === '—' ? label : `${label} · ${score}`
+}
 
 function revokeAllUrls() {
   for (const url of Object.values(imageUrls.value)) {
@@ -124,17 +131,7 @@ function labelFor(item: AutoAnnotationPreviewItem, obj: api.AnnotationObject, id
               <StatusBadge
                 v-if="!item.error && (item.verdict === 'anomaly' || item.verdict === 'normal')"
                 :tone="item.verdict === 'anomaly' ? 'warning' : 'neutral'"
-                :label="
-                  item.verdict === 'anomaly'
-                    ? text(
-                        `判定 异常${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
-                        `Anomaly${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
-                      )
-                    : text(
-                        `判定 正常${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
-                        `Normal${typeof item.anomaly_score === 'number' ? ` · ${item.anomaly_score.toFixed(2)}` : ''}`,
-                      )
-                "
+                :label="verdictLabel(item)"
               />
               <StatusBadge
                 :tone="item.error ? 'danger' : item.objects.length ? 'success' : 'neutral'"

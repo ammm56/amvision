@@ -176,7 +176,8 @@ function inspectMvtecAnomaly(result: ArchivePreview, images: string[], task: str
   const commonPrefix: string[] = []
   if (splitParts.length) {
     const first = splitParts[0]!
-    for (let i = 0; i < first.length - 1; i++) {
+    // 单划分、单类别包也要保留 split / class / image 三层。
+    for (let i = 0; i < first.length - 3; i++) {
       if (splitParts.every(parts => parts.length > i + 1 && parts[i] === first[i])) {
         commonPrefix.push(first[i]!)
       } else break
@@ -200,8 +201,7 @@ function inspectMvtecAnomaly(result: ArchivePreview, images: string[], task: str
   )
   const hasGroundTruth = relParts.some(parts => parts[splitIndex]?.toLowerCase() === 'ground_truth')
   const hasTestSplit = relParts.some(parts => parts[splitIndex]?.toLowerCase() === 'test')
-  if (!hasTrainGood) return false
-  if (result.format !== 'mvtec' && task !== 'anomaly' && !hasGroundTruth && !isMultiSku && !hasTestSplit) {
+  if (result.format !== 'mvtec' && task !== 'anomaly' && (!hasTrainGood || (!hasGroundTruth && !isMultiSku && !hasTestSplit))) {
     return false
   }
 

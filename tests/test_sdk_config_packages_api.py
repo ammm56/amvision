@@ -8,18 +8,23 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.service.api.app import create_app
-from backend.service.application.local_buffers.broker_settings import LocalBufferBrokerSettings
+from backend.service.application.local_buffers.broker_settings import (
+    LocalBufferBrokerSettings,
+)
 from backend.service.application.workflows.trigger_sources.output_delivery import (
     TRIGGER_RESPONSE_PLAN_METADATA_KEY,
     build_trigger_response_plan,
 )
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime
-from backend.service.domain.workflows.workflow_trigger_source_records import WorkflowTriggerSource
+from backend.service.domain.workflows.workflow_trigger_source_records import (
+    WorkflowTriggerSource,
+)
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.settings import (
     BackendServiceProjectCatalogItemConfig,
@@ -28,6 +33,37 @@ from backend.service.settings import (
 )
 from tests.api_test_support import build_test_headers, create_test_runtime
 from tests.yolox_test_support import seed_yolox_model_version
+
+
+def test_sdk_anomaly_config_excludes_generic_threshold(tmp_path: Path) -> None:
+    """异常检测同步和异步配置均沿用部署阈值，其他模型仍可导出分数阈值。"""
+
+    from backend.service.application.local_memory import LocalMemorySettings
+    from backend.service.application.sdk_config_packages.sdk_config_package_service import (
+        SdkConfigPackageBuildRequest,
+        _SdkConfigPackageBuilder,
+    )
+
+    builder = _SdkConfigPackageBuilder(
+        SdkConfigPackageBuildRequest(
+            project_id="project-1", base_api_url="http://localhost", model_runtime_modes=("sync", "async")
+        ),
+        local_memory_settings=LocalMemorySettings(root_dir=str(tmp_path)),
+        dataset_storage=Mock(),
+    )
+    deployments = tuple(
+        Mock(task_type=task, deployment_instance_id=task, display_name=task, metadata={"score_threshold": 0.7})
+        for task in ("anomaly", "detection")
+    )
+    exported = builder._build_model_deployment_file(deployments)
+    assert exported is not None
+    configs = json.loads(exported.content)["model_deployments"]
+    assert len(configs) == 4
+    for config in configs:
+        if config["task_type"] == "anomaly":
+            assert "score_threshold" not in config
+        else:
+            assert config["score_threshold"] == 0.7
 
 
 def test_sdk_config_package_preview_and_download_include_project_resources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -77,7 +113,9 @@ def test_sdk_config_package_preview_and_download_include_project_resources(tmp_p
             )
             assert create_deployment_response.status_code == 201
 
-            from backend.service.application.sdk_config_packages import sdk_config_package_service as package_module
+            from backend.service.application.sdk_config_packages import (
+                sdk_config_package_service as package_module,
+            )
             clock = {"second": 0}
             class PackageClock:
                 """模拟跨秒生成，不等待真实时钟或改变服务进程的时间。"""

@@ -24,6 +24,7 @@ class DatasetExportMetadata(TypedDict, total=False):
     format_id: str
     task_type: str
     category_names: list[str]
+    single_sku_name: str
 
 
 class DatasetImportFormatDetectorMixin:
@@ -53,11 +54,17 @@ class DatasetImportFormatDetectorMixin:
             or len(set(names)) != len(names)
         ):
             raise InvalidRequestError("数据集清单中的类别名称无效或重复")
-        return DatasetExportMetadata(
+        metadata = DatasetExportMetadata(
             format_id=format_id,
             task_type=manifest.get("task_type", spec.task_type),
             category_names=names,
         )
+        if spec.family == "mvtec" and manifest.get("sku_layout") == "single-sku":
+            skus = manifest.get("sku_names")
+            if not isinstance(skus, list) or len(skus) != 1 or not isinstance(skus[0], str) or not skus[0].strip():
+                raise InvalidRequestError("单品类 MVTec 清单需要一个有效的 SKU 名称")
+            metadata["single_sku_name"] = skus[0].strip()
+        return metadata
 
     def _detect_format(
         self,

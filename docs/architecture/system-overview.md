@@ -108,28 +108,22 @@ LocalMessageChannel 只传 JSON、UTF-8 文本、控制元数据、结构化结�
 
 ## 端到端链路
 
-### 数据集
+### 标注与数据集
 
 ```text
-zip upload
-  -> DatasetImport + Task
-  -> safe extract / format validation
-  -> immutable DatasetVersion
-  -> DatasetExport
+图片包 / 视频抽帧 / 已有数据集版本 → 标注作业 → 手动、交互或自动标注 → 保存并发布数据集版本
+已标注数据集 ZIP → DatasetImport + Task → 解压、校验、统一化 → DatasetVersion
+DatasetVersion → 按任务与目标格式导出 → DatasetExport
 ```
 
-导入、导出和训练只接受格式注册表中已实现的组合；准确范围见 [数据格式参考](../reference/datasets/README.md)。训练读取经过校验的 DatasetVersion / DatasetExport，不直接读取原始 zip。
+[标注工作台](../design/frontend/annotation-implementation-progress.md)支持保存快照、直接发布和从快照发布。已部署模型可辅助单图预测与批量标注，本地工作流可提供交互式分割和文本定位。作业类型、数据集格式与可训练任务分别校验，见[数据格式参考](../reference/datasets/README.md)。训练读取经过校验的 DatasetVersion 或 DatasetExport，不直接读取原始 ZIP。
 
 ### 模型
 
 ```text
-DatasetExport
-  -> TrainingTask
-  -> checkpoint + ModelVersion
-  -> Validation / Evaluation
-  -> ONNX / OpenVINO / TensorRT ModelBuild
-  -> DeploymentInstance
-  -> sync / async inference
+训练输入 → 训练或标定 → ModelVersion → 验证与评估
+ModelVersion → PyTorch 直接部署，或转换为 ONNX / OpenVINO / TensorRT ModelBuild 后部署
+DeploymentInstance → 同步推理 / 异步推理 / 工作流调用
 ```
 
 模型和任务组合以运行时注册表与 [模型支持矩阵](../reference/models/support-matrix.md) 为准，架构文档不复制第二份静态矩阵。
@@ -178,7 +172,12 @@ Workflow 节点可调用已发布 Deployment，也可执行 OpenCV、逻辑、�
 
 ## 当前实现与验收边界
 
-模型主链包含 18 个公开模型/任务组合；YOLOX 仅 detection，RF-DETR 为 detection/segmentation，YOLOv8/11/26 覆盖五类任务。各组合验证深度见支持矩阵，不用代码路径存在推断目标设备精度已经验收。CoreML、ARM NPU 与在线形态属于长期方向。
+| 领域 | 已实现与验证范围 |
+| --- | --- |
+| 模型 | [支持矩阵](../reference/models/support-matrix.md)列出 15 个模型家族、6 类任务和 28 个模型与任务组合。其中 YOLOX、YOLOv8/11/26、RF-DETR 共 18 组，异常检测 10 组。预训练档位另计。 |
+| 异常检测 | 两批离线模型均已接入标注、训练或标定、评估、部署、推理和工作流。9 个家族支持静态转换，AnomalyVFM 仅支持 PyTorch。部署时固定整图和像素阈值，见[运行时配置](models/deployment-runtime.md#异常检测纯前向运行时与外部滑窗边界)。 |
+
+CoreML、ARM NPU 与在线服务属于长期规划。
 
 Task 可靠性、App Entry、节点参数输入、说明节点、二维工业节点、Runtime 显示与 App Mode 已实现。LocalMessage 代码迁移、本机故障/压力与发行装配已经完成，真实目标发行环境 30 分钟混合运行仍待验收。已完成设计进入正式专题，持续门禁进入 development；不保留相互矛盾的旧实施计划。
 

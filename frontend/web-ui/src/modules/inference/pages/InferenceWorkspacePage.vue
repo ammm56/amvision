@@ -566,6 +566,7 @@
 </template>
 
 <script setup lang='ts'>
+import { formatAnomalyScore } from '@/shared/formatters/anomaly'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { anomalyVerdict, formatAnomalyThreshold } from '../anomaly-result'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
@@ -773,9 +774,7 @@ const resolvedAnomalyPixelThreshold = computed<number | null>(() => {
 })
 
 const anomalyScoreText = computed(() =>
-  typeof anomalyResult.value?.anomaly_score === 'number' && Number.isFinite(anomalyResult.value.anomaly_score)
-    ? anomalyResult.value.anomaly_score.toFixed(2)
-    : '—',
+  formatAnomalyScore(anomalyResult.value?.anomaly_score, resolvedAnomalyDecisionThreshold.value),
 )
 
 const anomalyThresholdText = computed(() => formatAnomalyThreshold(resolvedAnomalyDecisionThreshold.value))

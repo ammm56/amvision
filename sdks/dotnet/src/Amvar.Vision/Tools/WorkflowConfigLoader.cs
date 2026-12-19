@@ -254,6 +254,7 @@ namespace Amvar.Vision.Tools
                 && TextEquals(left.DefaultInputUri, right.DefaultInputUri)
                 && TextEquals(left.DefaultInputFileId, right.DefaultInputFileId)
                 && left.ScoreThreshold == right.ScoreThreshold
+                && left.GrayZoneMargin == right.GrayZoneMargin
                 && left.TopK == right.TopK
                 && left.MaskThreshold == right.MaskThreshold
                 && left.KeypointConfidenceThreshold == right.KeypointConfidenceThreshold

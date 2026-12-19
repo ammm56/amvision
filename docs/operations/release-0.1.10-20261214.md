@@ -1,6 +1,6 @@
 # 0.1.10 发布前验证记录
 
-> 本文保留 2026-12-14 的实测环境。后续 Windows NVIDIA 依赖已更新到 cu130，装配、更新和校验请按[生产环境说明](../deployment/production-environment.md)执行。
+> 本文只记录 2026-12-14 的构建与实测环境。此后 Windows NVIDIA 依赖已更新到 cu130，源码还增加了[异常检测](../reference/models/support-matrix.md#验证范围)、瑕疵标注工具和启动恢复改动。即使版本号相同，本文结果也不能替代新构建的验收。装配、更新和校验见[生产环境说明](../deployment/production-environment.md)。
 
 2026-12-14，Windows x64，基于 `3b85642b` 及工作区修改。开发服务完成 30 分钟运行和 3D 实样复测。已有 NVIDIA 包完成启动与恢复检查。正式发行包仍需用修复后的源码重新装配并验收。
 

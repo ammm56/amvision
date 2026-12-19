@@ -22,11 +22,12 @@
 | 模块 | 主要职责 |
 | --- | --- |
 | `projects` | 项目选择、项目资源入口 |
-| `datasets` | 数据集、导入、导出和版本 |
+| `annotations` | [标注作业](../../design/frontend/annotation-pages-design.md)、手动编辑、交互辅助、自动标注、快照与版本发布 |
+| `datasets` | 数据集、导入导出、样本管理、内容修订和版本 |
 | `tasks` | 跨业务任务索引、事件和错误 |
-| `models` | 基础模型、训练、评估、转换和模型产物 |
+| `models` | 基础模型、训练、异常检测标定、评估、转换和模型产物 |
 | `deployments` | DeploymentInstance 创建、启停、预热、健康和重置 |
-| `inference` | 同步推理、异步推理任务和结果 |
+| `inference` | 同步、异步与批量推理，历史结果、异常热图和缺陷掩膜 |
 | `integrations` | Trigger、协议集成和外部系统配置 |
 | `workflows/workflow-editor` | Workflow App 列表、详情、图编辑、Preview、版本、Runtime、Trigger、只读监视和 App Mode |
 | `custom-nodes` | Node Pack 和节点目录视图 |

@@ -46,7 +46,7 @@ Outbox、DeploymentRuntimeReconciler 和 Deployment supervisor 的停止同样�
 
 Workflow manager 采用相同的确认边界：先关闭准入并唤醒 monitor，再确认 monitor、recovery、异步完成回调及全部 Runtime 进程组退出，最后关闭 cleanup client。首轮恢复与停止并发时，启动不得继续发布 monitor；有界等待未完成则保留停止标记。组停止或 client close 的错误必须传给上层并保留可重试引用，不能继续释放 Broker、数据库或恢复接入。停止失败后，即使旧线程稍后自行退出，也须再次成功完成 stop。
 
-API 与 inference daemon 资源容器采用统一生命周期阶段，启动失败或进入停止后禁止再次复用。停止可重试；生产者停止失败时不得关闭下游模型进程、Broker 或数据库。已经成功 drain 的资源不重复 drain。backend 必须枚举五类任务的全部 sync/async supervisor 和 gateway，不能根据不统一的属性命名猜测成员。
+API 与 inference daemon 资源容器采用统一生命周期阶段，启动失败或进入停止后禁止再次复用。停止可重试，生产者停止失败时不得关闭下游模型进程、Broker 或数据库。已经成功 drain 的资源不重复 drain。backend 通过 `iter_all_deployment_supervisors()` 显式遍历检测、分类、实例分割、姿态、旋转框和异常检测的同步与异步部署管理器及网关。
 
 API 状态采集也属于依赖使用者：正常退出与 HTTP recovery 排空均须先确认采集线程退出。Training Telemetry 接收线程退出之前不得关闭 reader 或业务 broker；Worker heartbeat 必须等在途写入结束后才能发布 stopped。停止失败保留线程及资源引用，禁止直接 start；确认清理完成后才解除组件的停止状态。
 

@@ -250,7 +250,7 @@ Measurement、Inspection、Output 十个一级分类，并在每个一级分类�
 
 > 状态：以下 contract 已进入当前 Core Catalog；实现状态以[视觉并行与模型批量节点设计](vision-parallel-and-model-batch.md)和实际 Catalog 为准。
 
-五类模型 Batch 节点使用五个强类型 payload，但共享同一个外层信封：
+六类模型 Batch 节点共用外层结构，批量结果和单项结果各有对应类型。
 
 | Batch payload | 单项 result payload | task_type |
 | --- | --- | --- |
@@ -259,6 +259,7 @@ Measurement、Inspection、Output 十个一级分类，并在每个一级分类�
 | `segments-batch.v1` | `segments.v1` | `segmentation` |
 | `poses-batch.v1` | `poses.v1` | `pose` |
 | `obbs-batch.v1` | `obbs.v1` | `obb` |
+| `anomaly-results-batch.v1` | `anomaly-result.v1` | `anomaly` |
 
 统一字段为 `format_id`、`task_type`、`result_payload_type_id`、`count`、有序 `items`、`batch_latency_ms` 和 `metadata`。每个 item 固定包含从 0 开始的 `item_index`、稳定 `item_id`、不含临时 locator 的 `source` 和符合对应单项 contract 的 `result`。
 
@@ -268,7 +269,8 @@ Batch payload 是 inline JSON，不得嵌套 memory image handle、BufferRef、F
 `item_index/item_id/source/result` 的 `value.v1` List。需要纯结果时显式使用
 `Map List(path=result)`，之后可通过 `Get List Item` 和
 `Value To Detections/Categories/Segments/Poses/OBBs` 恢复单项强类型结果。
-`Payload To Value` 已支持的 image-refs、circles 和五类模型 payload 也必须具有对称恢复节点，避免 Parallel 或 For Each 只能收集而无法继续接入强类型节点。
+
+异常检测通过独立端口传递图像。`core.model.anomaly` 输出 `anomaly`、`heatmap_image` 和 `mask_image`，`core.model.anomaly-batch` 按输入顺序输出 `anomaly_batch`、`heatmap_images` 和 `mask_images`。热图和掩膜在单图时使用 `image-ref.v1`，批量时使用 `image-refs.v1`。使用 `core.logic.anomaly-results-batch-to-items` 拆分批量判定。结构化判定和图像的连线见[双轨复判示例](../../examples/workflows/anomaly-dual-track-inspection.md)。
 
 ROI crop 的 `source` 额外携带 `source_image_identity`，用于跨 Parallel 和模型调用校验父图身份。分类结果绘制回父图时，`Classification Items To Regions` 必须按
 `source.roi_id` 严格一一连接，并要求父图 `content_sha256` 一致；不能按数组位置、拖动后的画布位置、分支完成顺序或仅图片尺寸推断。

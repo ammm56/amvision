@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from backend.contracts.workflows.workflow_graph import (
@@ -29,6 +30,9 @@ from backend.nodes.core_nodes.logic.value.anomaly_results_batch_to_items import 
 from backend.nodes.core_nodes.model.deployment.deployment_anomaly_batch import (
     CORE_NODE_SPEC as ANOMALY_BATCH_SPEC,
 )
+from backend.nodes.core_nodes.support.deployment_result_payloads import (
+    build_deployment_result_payload,
+)
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.runtime_support import build_storage_image_payload
@@ -41,6 +45,7 @@ from backend.service.application.deployments.published_inference_gateway import 
     PublishedInferenceResult,
     _build_published_inference_result,
 )
+from backend.service.application.errors import InvalidRequestError
 from backend.service.application.models.anomaly.artifact_metadata import (
     read_anomaly_artifact_metadata,
 )
@@ -316,6 +321,39 @@ def test_core_catalog_contains_anomaly_three_port_nodes_and_readonly_threshold_s
         {"score_threshold", "mask_threshold", "decision_threshold", "pixel_threshold"}
         & batch_props
     )
+
+
+def test_workflow_anomaly_result_preserves_zero_thresholds_and_requires_decision() -> None:
+    """单图和批量节点保留部署的零阈值，拒绝将缺失判定的结果当作正常样本。"""
+
+    def build_result(**decision: object) -> dict[str, object]:
+        """将网关返回的判定字段转换成共享节点输出。"""
+
+        return build_deployment_result_payload(
+            task_type="anomaly",
+            inference_result=PublishedInferenceResult(
+                task_type="anomaly",
+                deployment_instance_id="deploy-anom-1",
+                latency_ms=1.0,
+                image_width=128,
+                image_height=128,
+                anomaly={
+                    "anomaly_score": 0.0,
+                    "decision_threshold": 0.0,
+                    "pixel_threshold": 0.0,
+                    **decision,
+                },
+            ),
+            source_image=None,
+        )
+
+    result = build_result(verdict="anomaly")
+    assert result["is_anomalous"] is True
+    assert result["decision_threshold"] == result["pixel_threshold"] == 0.0
+    with pytest.raises(InvalidRequestError, match="判定"):
+        build_result()
+    with pytest.raises(InvalidRequestError, match="判定"):
+        build_result(verdict="normal", is_anomalous=True)
 
 
 def test_preview_gateway_ipc_roundtrip_preserves_anomaly_and_gray_zone_margin() -> None:

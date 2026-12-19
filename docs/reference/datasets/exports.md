@@ -18,7 +18,7 @@
 
 - 命名格式：{format}-{task}-{version}
 - format id 一旦公开，应按版本维护，例如 yolo-detection-v1、coco-detection-v1
-- 格式定义至少包括目录布局、annotation 文件、类别顺序约束、split 表达方式和最小字段要求
+- 格式定义说明目录布局、标注或样本清单、数据划分和必填字段。使用类别的任务还需明确类别顺序。
 
 ## 当前已实现格式
 
@@ -55,7 +55,11 @@
 - task type：detection
 - 目录布局：images/{split}/、annotations/instances_{split}.json
 - 主要内容：COCO detection json
-- 适用模型：YOLOX、RT-DETR
+- 适用模型：YOLOX、RF-DETR、YOLOv8/11/26 detection
+
+### voc-detection-v1
+
+按 [Pascal VOC detection](voc-detection.md) 组织图片和 XML 标注。YOLOX 可读取该导出进行训练与评估。
 
 ### coco-instance-seg-v1
 
@@ -92,17 +96,24 @@
 - 主要内容：DOTA 四角点 polygon 风格 OBB annotation json
 - 适用模型：YOLOv8/11/26 obb
 
+### 异常检测与专用样本
+
+- `amvision-anomaly-v1`、`amvision-connector-reference-v1`、`amvision-rgbd-v1`、`amvision-point-cloud-v1` 使用 `samples.json` 记录样本与配对文件。详见[样本媒体](../../development/dataset-sample-media.md)。
+- `mvtec-anomaly-v1` 使用单品类或多 SKU 目录，按划分、正常或缺陷子类组织图片，缺陷掩膜位于 `ground_truth/`。详见[异常检测格式](mvtec-anomaly.md)。
+
 ## 模型默认格式映射
 
 | 模型 | 主要任务 | 默认数据集导出格式 | 备选格式 | 说明 |
 | --- | --- | --- | --- | --- |
 | YOLOX | detection | coco-detection-v1 | voc-detection-v1 | 默认优先 COCO detection；VOC detection 也已接入训练与评估 |
 | YOLOv8/11/26 | detection | yolo-detection-v1 | coco-detection-v1 | 默认优先原生 YOLO 目录格式 |
-| YOLOv8/11/26 | segmentation | yolo-instance-seg-v1 | coco-instance-seg-v1 / voc-instance-seg-v1 | 默认优先原生 YOLO segmentation；VOC 用于 indexed mask 互操作 |
+| YOLOv8/11/26 | segmentation | yolo-instance-seg-v1 | coco-instance-seg-v1 | VOC indexed mask 用于导入导出，训练时选择 YOLO 或 COCO |
 | YOLOv8/11/26 | pose | yolo-pose-v1 | coco-keypoints-v1 | 默认优先原生 YOLO pose 格式 |
-| YOLOv8/11/26 | classification | imagenet-classification-v1 | backend-specific classification manifest | 当前导出为 ImageNet 风格目录，同时保留 split annotation json |
+| YOLOv8/11/26 | classification | imagenet-classification-v1 | — | ImageNet 风格目录，同时保留各划分的标注 JSON |
 | YOLOv8/11/26 | obb | yolo-obb-v1 | dota-obb-v1 | 默认使用 YOLO 归一化四角点标签，DOTA 用于外部 DOTA 工具链 |
-| RT-DETR | detection | coco-detection-v1 | backend-specific detection manifest | 默认优先 COCO detection |
+| RF-DETR | detection | coco-detection-v1 | — | 只接受 COCO detection |
+| RF-DETR | segmentation | coco-instance-seg-v1 | — | 只接受 COCO instance segmentation |
+| 异常检测模型 | anomaly | amvision-anomaly-v1 | mvtec-anomaly-v1 | 也可直接引用数据集版本 |
 
 ## 选择规则
 
@@ -112,18 +123,7 @@
 
 ## 当前实现状态
 
-- 当前已经正式实现并公开：
-  - coco-detection-v1
-  - voc-detection-v1
-  - yolo-detection-v1
-  - coco-instance-seg-v1
-  - voc-instance-seg-v1
-  - yolo-instance-seg-v1
-  - coco-keypoints-v1
-  - yolo-pose-v1
-  - yolo-obb-v1
-  - imagenet-classification-v1
-  - dota-obb-v1
+- 完整列表见[格式总表](model-contract.md#当前支持总表)。运行环境的可选项由 `GET /api/v1/datasets/export-formats` 返回。
 - `YOLOv8 / YOLO11 / YOLO26` 的 detection 训练与评估当前已经同时接通 `yolo-detection-v1` 和 `coco-detection-v1`，其中 `yolo-detection-v1` 仍是首选默认格式。
 - `YOLOX` detection 当前已经接通 `coco-detection-v1` 和 `voc-detection-v1` 的训练与评估入口，其中 `coco-detection-v1` 仍是默认格式。
 - `RF-DETR` detection 当前仍只接 `coco-detection-v1`。上游参考仓库虽然还存在更多数据集变体入口，但本项目没有把这些变体全部接成正式训练输入。
@@ -136,6 +136,6 @@
 
 ## 推荐后续文档
 
-- [docs/architecture/imports.md](imports.md)
+- [数据集导入](imports.md)
 - [数据和文件](../../architecture/platform/data-and-files.md)
 - [项目结构](../../architecture/project-structure.md)

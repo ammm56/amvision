@@ -74,8 +74,10 @@ def looks_like_mvtec_anomaly_dataset(dataset_root: Path) -> bool:
 def parse_mvtec_anomaly(
     root: Path,
     request: DatasetImportRequest,
+    *,
+    single_sku_name: str | None = None,
 ) -> ParsedDatasetContent:
-    """解析单品类或多 SKU 的 MVTec 风格异常数据集。"""
+    """解析 MVTec 目录，单品类导出包从清单恢复未写入目录名的 SKU。"""
 
     if request.task_type != "anomaly":
         raise InvalidRequestError(
@@ -83,7 +85,7 @@ def parse_mvtec_anomaly(
             details={"task_type": request.task_type},
         )
 
-    sku_roots = _resolve_sku_roots(root)
+    sku_roots = _resolve_sku_roots(root, single_sku_name)
     if not sku_roots:
         raise InvalidRequestError(
             "未识别到有效的 MVTec 异常检测目录结构（需要 train/good 或 <sku>/train/good）"
@@ -134,7 +136,7 @@ def parse_mvtec_anomaly(
 
                         mask_source = _locate_mask_file(
                             ground_truth_root=ground_truth_root,
-                            defect_name=defect_name,
+                            defect_name=class_dir.name,
                             image_stem=image_file.stem,
                         )
                         assets: list[str] = []
@@ -293,10 +295,12 @@ def _collect_multi_sku_roots(root: Path) -> list[tuple[str, Path]]:
     return sku_roots
 
 
-def _resolve_sku_roots(root: Path) -> list[tuple[str, Path]]:
+def _resolve_sku_roots(root: Path, single_sku_name: str | None) -> list[tuple[str, Path]]:
     """识别单品类或多 SKU 根目录列表。"""
 
     if _looks_like_single_sku_root(root):
+        if single_sku_name:
+            return [(single_sku_name, root)]
         inferred_name = root.name.strip()
         if not inferred_name or inferred_name.lower() in {"extracted", "dataset", "root"}:
             inferred_name = "default"
@@ -327,12 +331,12 @@ def _prepare_work_image(source: Path, target_dir: Path) -> tuple[Path, str, tupl
 def _locate_mask_file(
     *,
     ground_truth_root: Path | None,
-    defect_name: str | None,
+    defect_name: str,
     image_stem: str,
 ) -> Path | None:
     """按 MVTec 约定定位异常样本对应的二值掩膜文件。"""
 
-    if ground_truth_root is None or defect_name is None:
+    if ground_truth_root is None:
         return None
     defect_dir = _find_child_dir_case_insensitive(ground_truth_root, defect_name)
     if defect_dir is None:

@@ -63,12 +63,12 @@ const report: DenseEvaluationReport = {
   aupro_030: 0.934,
   aupimo: 0.912,
   pixel_sample_count: 10,
-  threshold: 0.55,
+  threshold: 0.514259,
   pixel_threshold: 0.45,
   normal_quantile_warning: true,
   confusion_matrix: { tp: 10, fp: 1, tn: 9, fn: 0 },
   operating_points: [
-    { target_recall: 0.95, threshold: 0.6125, fpr: 0.0, actual_recall: 1.0, tp: 10, fp: 0, tn: 10, fn: 0 },
+    { target_recall: 0.95, threshold: 0.612500041, fpr: 0.0, actual_recall: 1.0, tp: 10, fp: 0, tn: 10, fn: 0 },
     { target_recall: 0.99, threshold: 0.584, fpr: 0.1, actual_recall: 1.0, tp: 10, fp: 1, tn: 9, fn: 0 },
     { target_recall: 1.0, threshold: 0.584, fpr: 0.1, actual_recall: 1.0, tp: 10, fp: 1, tn: 9, fn: 0 },
   ],
@@ -103,7 +103,8 @@ const report: DenseEvaluationReport = {
     image_min: 0.12,
     image_max: 4.5,
     raw_image_threshold: 2.31,
-    threshold_source: 'normal_quantile_99',
+    threshold_source: 'normal_quantile_fallback',
+    normal_quantile: 0.975,
   },
   active_thresholds: {
     image_threshold: 0.55,
@@ -124,7 +125,7 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
       model_id: 'model-anom-1',
       model_version_id: 'mv-anom-1',
       active_thresholds: {
-        image_threshold: 0.6125,
+        image_threshold: 0.612500041,
         pixel_threshold: 0.45,
         updated_from: 'evaluation_fpr_at_recall_95',
         updated_at: '2026-12-17T03:00:00Z',
@@ -139,13 +140,14 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('q=0.99 回退标定')
+    expect(wrapper.text()).toContain('q=0.975')
     expect(wrapper.text()).toContain('0.985')
     expect(wrapper.text()).toContain('AUPRO@0.30 0.934')
     expect(wrapper.text()).toContain('AUPIMO 0.912')
     expect(wrapper.text()).toContain('Recall ≥ 95%')
-    expect(wrapper.text()).toContain('0.6125')
+    expect(wrapper.text()).toContain('0.612500041')
 
+    expect(wrapper.get('[data-evaluated-threshold]').text()).toBe('0.514259')
     const applyButtons = wrapper.findAll('[data-apply-operating-point]')
     expect(applyButtons).toHaveLength(3)
     await applyButtons[0].trigger('click')
@@ -155,11 +157,12 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
       projectId: 'proj-1',
       modelId: 'model-anom-1',
       versionId: 'mv-anom-1',
-      imageThreshold: 0.6125,
+      imageThreshold: 0.612500041,
       updatedFrom: 'evaluation_fpr_at_recall_95',
     })
-    expect(wrapper.text()).toContain('已将版本默认阈值更新为 0.6125')
+    expect(wrapper.text()).toContain('已将版本默认阈值更新为 0.612500041')
 
+    expect(wrapper.get('[data-evaluated-threshold]').text()).toBe('0.514259')
     // Switch to 多维度拆解 tab
     const breakdownTab = wrapper.findAll('[role="tab"], button').find((b) => b.text().includes('多维度拆解'))
     expect(breakdownTab).toBeDefined()

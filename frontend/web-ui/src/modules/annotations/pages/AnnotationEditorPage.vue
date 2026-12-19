@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatAnomalyScore } from '@/shared/formatters/anomaly'
 import { defineAsyncComponent, computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useResizeObserver } from '@vueuse/core'
@@ -725,6 +726,7 @@ async function handleQuickPredict(deploymentInstanceId: string) {
   const revision = sample.value.revision
   const rulesRevision = job.value.rules_revision
   const generation = locateGeneration
+  const submittedDraft = draft.value
   quickBusy.value = true
   error.value = ''
   try {
@@ -742,7 +744,21 @@ async function handleQuickPredict(deploymentInstanceId: string) {
       ...clone(obj),
       id: crypto.randomUUID(),
     }))
-    if (isAnomaly && typeof res.is_anomalous === 'boolean') {
+    if (isAnomaly) {
+      if (draft.value !== submittedDraft) {
+        feedback.warning(text('预测期间标注已修改，已保留当前草稿', 'Annotations changed during prediction. Current draft kept.'))
+        return
+      }
+      if (typeof res.is_anomalous !== 'boolean'
+        || (res.verdict != null && res.verdict !== (res.is_anomalous ? 'anomaly' : 'normal'))
+        || (!res.is_anomalous && added.length)) {
+        feedback.warning(text('模型未返回有效的瑕疵判定，未写入画布', 'Invalid anomaly verdict. The canvas was not changed.'))
+        return
+      }
+      if (!res.is_anomalous && draft.value.objects.length) {
+        feedback.warning(text('模型判定正常，已保留现有缺陷区域。请复核后手动确认图像结论。', 'Predicted normal. Existing defect regions kept for review.'))
+        return
+      }
       const next = clone(draft.value)
       next.disposition = 'normal'
       next.reason = ''
@@ -750,7 +766,7 @@ async function handleQuickPredict(deploymentInstanceId: string) {
       if (added.length) next.objects.push(...added)
       edit(next, 'interactive')
       if (added.length) selected.value = added[added.length - 1]?.id ?? selected.value
-      const scoreText = typeof res.anomaly_score === 'number' ? res.anomaly_score.toFixed(2) : '—'
+      const scoreText = formatAnomalyScore(res.anomaly_score, res.decision_threshold ?? src.decision_threshold)
       feedback.success(
         res.is_anomalous
           ? text(

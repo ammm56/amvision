@@ -41,13 +41,15 @@ sequenceDiagram
     Worker->>Queue: ACK
 ```
 
-DatasetVersion 是统一数据事实，DatasetExport 是面向训练/交换的格式化产物；训练引用选定导出，不直接把上传 zip 当作训练目录。格式与模型/任务组合均由相应注册表限制。
+DatasetVersion 保存校验后的样本和划分，也可以由[标注作业](../api/annotations.md)发布生成。DatasetExport 是按指定格式生成的训练或交换文件。常规训练引用选定导出，异常检测还可直接指定数据集版本。原始 ZIP 只用作导入来源。
 
 代码入口：[导入任务](../../backend/service/application/datasets/tasks/imports.py)、[导入处理](../../backend/service/application/datasets/imports/service.py)、[导出任务](../../backend/service/application/datasets/exports/task_service.py)、[导出处理](../../backend/service/application/datasets/exports/service.py)。
 
 ## 训练链
 
-当前正式模型/任务组合为 YOLOX detection，YOLOv8/11/26 各五类任务，以及 RF-DETR detection/segmentation，共 18 组。独立评估使用 `evaluation` Worker Profile，具体指标口径见[模型支持矩阵](../reference/models/support-matrix.md)。
+模型与任务的可用组合由[平台注册表](../../backend/service/domain/models/platform_model_support.py)确定，适用范围见[模型支持矩阵](../reference/models/support-matrix.md)。独立评估使用 `evaluation` Worker Profile。
+
+下图描述按 epoch 训练并支持暂停恢复的路径。异常检测按模型执行训练、特征建库或零样本标定，保存模型文件与标定信息。相关输入和评估入口见[异常检测 API](../api/anomaly.md)。
 
 ```mermaid
 sequenceDiagram
@@ -88,6 +90,8 @@ sequenceDiagram
 协议见 [Task 执行、暂停与终态](platform/task-execution.md)、[训练与评估](models/training-evaluation.md)、[本机结构化消息通道](platform/local-message-channel.md)。
 
 ## 转换链
+
+下图适用于需要 ModelBuild 的转换任务。选择可直接部署的 PyTorch 模型版本时跳过转换。AnomalyVFM 只支持这条直接部署路径。
 
 ```mermaid
 sequenceDiagram

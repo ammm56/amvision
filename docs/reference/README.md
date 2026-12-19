@@ -4,7 +4,7 @@
 
 ## 数据集
 
-[数据格式索引](datasets/README.md)覆盖导入、导出、分类、检测、实例分割、姿态和 OBB。公开 API 调用见 [DatasetImport](../api/datasets-imports.md) 与 [DatasetExport](../api/datasets-exports.md)。
+[数据格式索引](datasets/README.md)覆盖分类、检测、实例分割、姿态、旋转框、异常检测，以及连接器参考、RGB-D 和点云样本。公开 API 调用见 [DatasetImport](../api/datasets-imports.md) 与 [DatasetExport](../api/datasets-exports.md)。
 
 ## 模型
 

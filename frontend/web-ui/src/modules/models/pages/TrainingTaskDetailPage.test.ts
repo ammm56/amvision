@@ -33,6 +33,10 @@ const routeParamsMock = vi.hoisted(() => ({
   taskId: 'task-classification-1',
 }))
 
+const selectProject = vi.hoisted(() => vi.fn())
+vi.mock('@/app/stores/project.store', () => ({
+  useProjectStore: () => ({ selectedProjectId: 'default-project', projects: [{ project_id: 'project-1' }], selectProject }),
+}))
 vi.mock('@/app/stores/session.store', () => ({ useSessionStore: () => ({ hasScopes: () => true }) }))
 
 vi.mock('vue-router', async () => {
@@ -751,6 +755,7 @@ describe('TrainingTaskDetailPage', () => {
   it('loads anomaly training task detail routes without rejecting the taskType param', async () => {
     routeParamsMock.taskType = 'anomaly'
     routeParamsMock.taskId = 'task-anomaly-1'
+    selectProject.mockClear()
     const anomalyTask: ModelTrainingTaskDetail = {
       task_id: 'task-anomaly-1',
       task_type: 'anomaly',
@@ -760,8 +765,10 @@ describe('TrainingTaskDetailPage', () => {
       created_at: '2026-12-18T02:00:00Z',
       state: 'succeeded',
       current_attempt_no: 1,
-      progress: { percent: 100 },
-      result: { model_id: 'model-1', model_version_id: 'ver-1' },
+      dataset_version_id: 'version-metal',
+      progress: { percent: 100, train_sample_count: 12, val_sample_count: 14, val_normal_count: 6, val_anomaly_count: 8 },
+      result: { model_id: 'model-1', model_version_id: 'ver-1', validation_split_used: 'test',
+        active_thresholds: { image_threshold: 0.51243, pixel_threshold: 0 }, warnings: ['使用 test 标定'] },
       metadata: {},
       training_summary: {},
       available_actions: [],
@@ -776,7 +783,14 @@ describe('TrainingTaskDetailPage', () => {
     await flushPromises()
 
     expect(getModelTrainingTaskDetail).toHaveBeenCalledWith('anomaly', 'task-anomaly-1', expect.anything(), true)
+    expect(selectProject).toHaveBeenCalledWith('project-1')
     expect(wrapper.text()).toContain('Bottle PatchCore')
+    const facts = wrapper.get('[data-anomaly-training-summary]').text()
+    expect(facts).toContain('test · 14')
+    expect(facts).toContain('6 / 8')
+    expect(facts).toContain('0.51243 / 0.00')
+    expect(wrapper.text()).toContain('使用 test 标定')
+    expect(wrapper.text()).not.toContain('— / 1')
     expect(wrapper.text()).not.toContain('task_type 不能为空')
   })
 })

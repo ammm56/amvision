@@ -190,6 +190,22 @@ public static async Task Main()
 }
 ```
 
+## 异常检测推理
+
+已部署的异常检测模型使用 `ModelTaskTypes.Anomaly`。同步推理可从 `ModelDeploymentInferenceResponse` 读取整图判定、缺陷区域和热图、掩膜对象键。
+
+```csharp
+var request = ModelDeploymentInferenceRequest.FromFileId(inputFileId);
+request.GrayZoneMargin = 0.05;
+var result = await client.InferModelDeploymentResponseAsync(
+    ModelTaskTypes.Anomaly, deploymentInstanceId, request);
+Console.WriteLine($"{result.Verdict} {result.AnomalyScore} {result.DefectRegionCount}");
+```
+
+JSON 和 multipart 请求均可设置 `GrayZoneMargin`，配置文件对应 `gray_zone_margin`，范围为 0 到 0.5。整图和像素阈值沿用部署快照。SDK 读取旧配置包时忽略异常检测条目中的通用 `score_threshold`，直接推理请求传入阈值会触发校验错误。
+
+异步推理通过 `GetModelInferenceTaskResultResponseAsync` 查询，`FileStatus` 为 `ready` 时从 `Payload` 读取结果。字段和 PNG 下载接口见[异常检测 API](../../docs/api/anomaly.md)。
+
 ## VS2019 使用方式
 
 1. 打开 `sdks/dotnet/amvar-vision-vs2019-net472.sln`。

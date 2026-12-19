@@ -70,8 +70,8 @@
 | project_id | string | 是 | 所属 Project id。接口会用它做权限可见性校验。 |
 | dataset_id | string | 是 | 所属 Dataset id。当前导入记录和生成的 DatasetVersion 都挂到这个 Dataset 下。 |
 | package | file | 是 | zip 压缩包文件。当前接口只接受 zip。 |
-| format_type | string \| null | 否 | 显式指定数据集格式。当前支持 COCO、VOC、YOLO、ImageNet classification 和 DOTA OBB；为空时自动识别。 |
-| task_type | string | 是 | 任务类型。必须显式传入；当前支持 detection、classification、segmentation、pose、obb。 |
+| format_type | string \| null | 否 | 格式族，可用值为 `coco`、`voc`、`yolo`、`imagenet`、`dota`、`amvision-media`、`mvtec`。省略时按任务和目录识别。 |
+| task_type | string | 是 | 必须显式指定，与[任务和格式对应表](../reference/datasets/model-contract.md#当前支持总表)及包内清单一致。 |
 | split_strategy | string \| null | 否 | 显式 split 策略。允许值为 auto、train、val、test。auto 表示按数据集结构自动识别；train、val、test 表示强制把全部样本归到对应 split。 |
 | class_map_json | string \| null | 否 | JSON 对象字符串。键和值都会被转成 string，用于覆盖导入时识别到的类别映射。 |
 
@@ -491,13 +491,15 @@ Construction-PPE 的原始类别 5 为 `none`、类别 6 为 `Person`。在已�
 - 当前导入接口只支持 zip 压缩包。
 - 默认资源边界为：单 metadata 文件 256 MiB、单 label/XML 文件 16 MiB、单 DatasetVersion 100000 个样本和 1000000 条标注。具体值由 backend-service 与 dataset worker 的 `dataset_storage.max_import_*` 配置共同决定，两端应保持一致。
 - 达到资源边界时任务以结构化校验错误结束，不会继续读取超大文本或构建无界内存对象。
-- 当前任务类型支持 detection、classification、segmentation、pose、obb。
+- 数据集支持 6 类模型任务与 3 类专用样本。未标注图片包及视频抽帧使用[标注作业](annotations.md)入口。
 - 当前自动识别和解析覆盖：
   - COCO：detection、segmentation、pose
   - Pascal VOC：detection、segmentation
   - YOLO：detection、segmentation、pose、obb
   - ImageNet 风格目录：classification
   - DOTA 风格目录：obb
+  - `amvision-media` 使用 `samples.json`，支持 `anomaly`、`connector-reference`、`rgbd`、`point-cloud`
+  - `mvtec` 支持 `anomaly`，目录可为单品类或多 SKU，详见[异常检测数据格式](../reference/datasets/mvtec-anomaly.md)
 - 当前上传流程会先把 zip 流式写入 package.zip，再提交一条 received 状态的 DatasetImport、创建关联 TaskRecord 并入队；解析、校验和版本生成由独立 worker 从本地持久化队列异步执行。
 - task_id 是正式任务主记录 id，queue_task_id 只是队列里的调度消息 id；两者用途不同。
 - 当前导入成功后会清空 staging/extracted 中的临时解压内容；如需重做解析或人工复查，应以 package.zip 为准重新执行处理。

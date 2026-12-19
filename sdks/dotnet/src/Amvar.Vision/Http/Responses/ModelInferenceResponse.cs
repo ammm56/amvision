@@ -40,6 +40,42 @@ namespace Amvar.Vision
         [JsonProperty("score_threshold")]
         public double? ScoreThreshold { get; set; }
 
+        [JsonProperty("verdict")]
+        public string? Verdict { get; set; }
+
+        [JsonProperty("is_anomalous")]
+        public bool? IsAnomalous { get; set; }
+
+        [JsonProperty("anomaly_score")]
+        public double? AnomalyScore { get; set; }
+
+        [JsonProperty("raw_score")]
+        public double? RawScore { get; set; }
+
+        [JsonProperty("decision_threshold")]
+        public double? DecisionThreshold { get; set; }
+
+        [JsonProperty("pixel_threshold")]
+        public double? PixelThreshold { get; set; }
+
+        [JsonProperty("gray_zone")]
+        public bool? GrayZone { get; set; }
+
+        [JsonProperty("defect_region_count")]
+        public int? DefectRegionCount { get; set; }
+
+        [JsonProperty("defect_regions")]
+        public IList<AnomalyDefectRegionResponse>? DefectRegions { get; set; }
+
+        [JsonProperty("heatmap_object_key")]
+        public string? HeatmapObjectKey { get; set; }
+
+        [JsonProperty("mask_object_key")]
+        public string? MaskObjectKey { get; set; }
+
+        [JsonProperty("preview_object_key")]
+        public string? PreviewObjectKey { get; set; }
+
         [JsonProperty("save_result_image")]
         public bool? SaveResultImage { get; set; }
 
@@ -93,6 +129,33 @@ namespace Amvar.Vision
 
         [JsonProperty("result_object_key")]
         public string? ResultObjectKey { get; set; }
+
+        [JsonExtensionData]
+        public IDictionary<string, JToken> ExtensionData { get; set; } = new Dictionary<string, JToken>();
+    }
+
+    /// <summary>
+    /// 异常检测缺陷连通域，坐标和面积均基于原图。
+    /// </summary>
+    public sealed class AnomalyDefectRegionResponse
+    {
+        [JsonProperty("region_id")]
+        public int? RegionId { get; set; }
+
+        [JsonProperty("bbox_xyxy")]
+        public IList<double> BboxXyxy { get; set; } = new List<double>();
+
+        [JsonProperty("area_pixels")]
+        public int? AreaPixels { get; set; }
+
+        [JsonProperty("max_score")]
+        public double? MaxScore { get; set; }
+
+        [JsonProperty("mean_score")]
+        public double? MeanScore { get; set; }
+
+        [JsonProperty("polygon")]
+        public IList<IList<double>> Polygon { get; set; } = new List<IList<double>>();
 
         [JsonExtensionData]
         public IDictionary<string, JToken> ExtensionData { get; set; } = new Dictionary<string, JToken>();

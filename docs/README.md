@@ -11,6 +11,7 @@ amvar 优先支持本地部署，当前主要用于工业视觉。开发应用�
 | 选择检测方法 | [典型应用与验收要点](examples/workflows/industrial-applications.md) | 物料计数、定位读码、外观与装配检查、尺寸测量的输入和输出 |
 | 安装与启动 | [发行包](deployment/production-environment.md) · [桌面启动器](deployment/desktop-launcher.md) · [源码开发](deployment/development-environment.md) | 操作系统、运行时、设备驱动和服务状态 |
 | 准备数据 | [格式说明](reference/datasets/README.md) · [标注工作台](design/frontend/annotation-pages-design.md) · [标注 API](api/annotations.md) | 任务类型、类别、样本范围和版本划分 |
+| 检查外观异常 | [异常样本与掩膜](reference/datasets/mvtec-anomaly.md) · [自动标注](design/frontend/auto-annotation-design.md) · [异常检测 API](api/anomaly.md) | 正常样本、缺陷区域、整图判定、像素阈值与部署方式 |
 | 训练与评估 | [模型参数](reference/models/README.md) · [支持矩阵](reference/models/support-matrix.md) · [评估报告](api/model-evaluation-reports.md) | 模型与任务组合、输入尺寸和指标口径 |
 | 转换与部署 | [运行时配置](architecture/models/deployment-runtime.md) · [实例迁移](api/model-deployment-transfers.md) | 模型版本、目标硬件、精度和推理通道 |
 | 设计工作流 | [编辑器](architecture/workflows/editor.md) · [可复用示例](examples/workflows/README.md) · [应用导入与导出](api/workflow-app-packages.md) · [本地辅助模型](architecture/workflows/yoloe-sam3-assets.md) | 输入输出、节点依赖和已发布应用版本 |
@@ -25,6 +26,8 @@ amvar 优先支持本地部署，当前主要用于工业视觉。开发应用�
 - [许可与第三方声明](legal/README.md)汇总各组件来源。[版本与权属核对](legal/provenance.md)说明发布归档、授权核验与来源争议处理。
 
 ## 版本与验证范围
+
+当前源码的功能范围与待验收项见[系统总览](architecture/system-overview.md#当前实现与验收边界)。[0.1.10 发布前验证](operations/release-0.1.10-20261214.md)记录的是 2026-12-14 的构建。后续加入的异常检测模型和启动恢复改动需在重新装配的目标发行包上复验。
 
 导入[工作流示例](examples/workflows/README.md)前，请核对目标环境的节点和输入资源。示例索引位于仓库的 `docs/examples/workflows/README.md`。本机大图传递使用 [LocalBufferBroker](architecture/platform/local-buffer-broker.md)，运行时的缓冲区引用不能随应用包迁移。
 

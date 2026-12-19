@@ -40,8 +40,9 @@ class AnomalyRawPredictor(Protocol):
 def _normalize_raw_outputs(
     pred_score: np.ndarray,
     anomaly_map: np.ndarray,
+    batch_size: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """规整不同后端的输出维度为 ``(float32[B], float32[B, 1, H, W])``。"""
+    """按输入 batch_size 校验整图分数和单通道热图，拒绝无效结果进入阈值判定。"""
 
     scores = np.asarray(pred_score, dtype=np.float32).reshape(-1)
     amap = np.asarray(anomaly_map, dtype=np.float32)
@@ -49,6 +50,13 @@ def _normalize_raw_outputs(
         amap = amap[None, None, :, :]
     elif amap.ndim == 3:
         amap = amap[:, None, :, :]
+    if scores.size != batch_size or amap.ndim != 4 or amap.shape[:2] != (batch_size, 1) or not amap.size:
+        raise ServiceConfigurationError(
+            "异常检测模型输出与输入批次或热图维度不匹配",
+            details={"batch_size": batch_size, "score_count": scores.size, "map_shape": list(amap.shape)},
+        )
+    if not np.isfinite(scores).all() or not np.isfinite(amap).all():
+        raise ServiceConfigurationError("异常检测模型输出包含非有限分数或像素值")
     return np.ascontiguousarray(scores, dtype=np.float32), np.ascontiguousarray(amap, dtype=np.float32)
 
 
@@ -89,7 +97,7 @@ class PyTorchAnomalyPredictor:
             output = self.model(tensor)
             pred_score = output.pred_score.detach().float().cpu().numpy()
             anomaly_map = output.anomaly_map.detach().float().cpu().numpy()
-        return _normalize_raw_outputs(pred_score, anomaly_map)
+        return _normalize_raw_outputs(pred_score, anomaly_map, arr.shape[0])
 
 
 class OnnxAnomalyPredictor:
@@ -124,7 +132,7 @@ class OnnxAnomalyPredictor:
         """执行单个合规 batch 大小的 ONNX Runtime 前向推理。"""
 
         outputs = self.session.run([self.score_name, self.map_name], {self.input_name: chunk})
-        return _normalize_raw_outputs(outputs[0], outputs[1])
+        return _normalize_raw_outputs(outputs[0], outputs[1], chunk.shape[0])
 
     def predict_batch(self, batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """执行 ONNX Runtime 纯前向推理（静态 batch 模型自动分块兼容）。"""
@@ -214,7 +222,7 @@ class OpenVinoAnomalyPredictor:
         """执行单个合规 batch 大小的 OpenVINO IR 前向推理。"""
 
         results = self.infer_request.infer({self.input_port: chunk})
-        return _normalize_raw_outputs(results[self.score_port], results[self.map_port])
+        return _normalize_raw_outputs(results[self.score_port], results[self.map_port], chunk.shape[0])
 
     def predict_batch(self, batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """执行 OpenVINO IR 纯前向推理（静态 batch 模型自动分块兼容）。"""
@@ -321,7 +329,7 @@ class TensorRtAnomalyPredictor:
 
             pred_score = output_tensors[self._score_name].detach().float().cpu().numpy()
             anomaly_map = output_tensors[self._map_name].detach().float().cpu().numpy()
-        return _normalize_raw_outputs(pred_score, anomaly_map)
+        return _normalize_raw_outputs(pred_score, anomaly_map, chunk.shape[0])
 
     def predict_batch(self, batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """执行 TensorRT Engine 异步推理并返回同步后的 CPU float32 数组（自动兼容静态/受限 batch）。"""

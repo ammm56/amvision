@@ -146,6 +146,30 @@ def _build_isolated_settings(tmp_path: Path) -> BackendServiceSettings:
     )
 
 
+def test_anomaly_predictor_rejects_invalid_scores_and_maps() -> None:
+    """四后端共享的输出校验拒绝非有限值、批次数量错误和多通道热图。"""
+
+    from backend.service.application.errors import ServiceConfigurationError
+    from backend.service.application.runtime.anomaly.predictors import (
+        _normalize_raw_outputs,
+    )
+
+    scores = np.array([0.25, 0.75])
+    maps = np.zeros((2, 3, 4), dtype=np.float32)
+    normalized_scores, normalized_maps = _normalize_raw_outputs(scores, maps, 2)
+    assert normalized_scores.dtype == normalized_maps.dtype == np.float32
+    assert normalized_maps.shape == (2, 1, 3, 4)
+    for invalid_scores, invalid_maps in (
+        (scores[:1], maps),
+        (scores, maps[:1]),
+        (scores, np.zeros((2, 2, 3, 4))),
+        (np.array([0.0, np.inf]), maps),
+        (scores, np.full_like(maps, np.nan)),
+    ):
+        with pytest.raises(ServiceConfigurationError, match="异常检测模型输出"):
+            _normalize_raw_outputs(invalid_scores, invalid_maps, 2)
+
+
 def test_anomaly_runtime_decodes_zero_copy_frame_and_preserves_locked_threshold_on_partial_override(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -208,6 +232,15 @@ def test_anomaly_runtime_decodes_zero_copy_frame_and_preserves_locked_threshold_
         device_name = "cpu"
         runtime_precision = "fp32"
 
+        def predict_batch(self, batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            """验证输入张量，并给出刚好命中整图阈值的分数和两档像素响应。"""
+
+            assert batch_nchw.shape == (1, 3, 256, 256)
+            assert batch_nchw.dtype == np.float32
+            raw_map = np.full((1, 1, 16, 20), 6.0, dtype=np.float32)
+            raw_map[0, 0, 3:11, 5:15] = 8.0
+            return np.array([7.5], dtype=np.float32), raw_map
+
     monkeypatch.setattr(
         "backend.service.application.runtime.anomaly.runtime.create_anomaly_predictor",
         lambda **kwargs: _DummyPredictor(),
@@ -246,6 +279,28 @@ def test_anomaly_runtime_decodes_zero_copy_frame_and_preserves_locked_threshold_
     assert session.session_info.decision_threshold == pytest.approx(0.75)
     assert session.session_info.pixel_threshold == pytest.approx(0.68)
     assert session.session_info.threshold_override_active is True
+
+    _write_rgb_png(storage.resolve("input.png"), decoded_rgb)
+    result = session.predict(
+        AnomalyPredictionRequest(
+            input_uri="input.png",
+            gray_zone_margin=0.05,
+            save_result_image=True,
+            extra_options={"artifact_object_prefix": "outputs"},
+        )
+    )
+    assert result.verdict == "anomaly" and result.gray_zone
+    assert result.anomaly_score == result.decision_threshold == 0.75
+    assert result.defect_regions[0]["bbox_xyxy"] == [5.0, 3.0, 15.0, 11.0]
+    assert result.defect_regions[0]["area_pixels"] == 80
+    with Image.open(storage.resolve("outputs/mask.png")) as mask:
+        expected = np.zeros((16, 20), dtype=np.uint8)
+        expected[3:11, 5:15] = 255
+        np.testing.assert_array_equal(np.asarray(mask), expected)
+    with Image.open(storage.resolve("outputs/heatmap.png")) as heatmap:
+        assert heatmap.mode == "L" and heatmap.getextrema() == (153, 204)
+    with Image.open(storage.resolve("outputs/preview.png")) as preview:
+        assert preview.size == (20, 16)
 
 
 def test_center_crop_resize_preserved_and_calibration_mask_aligned(tmp_path: Path) -> None:

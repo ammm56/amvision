@@ -72,11 +72,18 @@ def anomaly_output(
     by_id = {category_id: name for name, category_id in categories.items()}
     ids = {region.category_id for region in draft.objects}
     category = by_id[next(iter(ids))] if len(ids) == 1 else label
+    source = row.get("source", {})
+    # 继承或原样复核的样本保留来源 SKU 和缺陷子类，无区域时也不能以整图标签覆盖 SKU。
+    preserve = inherited or (
+        "anomaly_draft" in source and source["anomaly_draft"] == draft.model_dump(mode="json")
+    )
+    if preserve and source.get("annotations"):
+        category = by_id.get(source["annotations"][0]["category_id"], category)
     if category not in categories:
         categories[category] = max(categories.values(), default=-1) + 1
     metadata = {
         "sample_media": {
-            **(row["source"].get("anomaly_media", {}) if inherited else {}),
+            **(source.get("anomaly_media", {}) if preserve else {}),
             "id": row["id"],
             "kind": "anomaly",
             "label": label,

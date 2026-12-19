@@ -14,6 +14,7 @@ amvar 支持在本地开发、部署和运行工业应用，当前主要用于�
 | --- | --- |
 | 在设备上查看检测结果 | [现场使用](#现场使用) · [常见故障排查](docs/operations/README.md) |
 | 标注图片、训练和部署模型 | [标注与数据集](docs/README.md#按工作阶段查找) · [模型与任务支持范围](docs/reference/models/support-matrix.md) · [推理部署](docs/architecture/models/deployment-runtime.md) |
+| 使用正常样本训练瑕疵检测模型 | [异常检测数据格式](docs/reference/datasets/mvtec-anomaly.md) · [训练参数](docs/reference/models/training-parameters.md) · [部署阈值与滑窗推理](docs/architecture/models/deployment-runtime.md#异常检测纯前向运行时与外部滑窗边界) |
 | 搭建检测流程、迁移到工控机 | [工作流示例](docs/examples/workflows/README.md) · [应用导入与导出](docs/api/workflow-app-packages.md) |
 | 对接上位机、MES 或设备网关 | [API 与 SDK](docs/api/README.md) · [通信协议](docs/api/communication-contracts.md) · [PLC 联调](docs/operations/plc-modbus.md) |
 | 采购选型、编制招标要求或组织验收 | [采购与验收](#采购与验收) · [商业授权协议](COMMERCIAL_LICENSE.md) |
@@ -27,6 +28,7 @@ amvar 支持在本地开发、部署和运行工业应用，当前主要用于�
 | 定位与分拣 | 区分混放物料，统计各类数量，给出目标中心、朝向和偏移量 | 模板匹配、目标检测、旋转框检测 |
 | 条码识别与追溯 | 在多件同图时定位码区，读取一维码或二维码，将码值、位置和未读状态对应到工件 | 目标检测、原图裁剪、条码解码 |
 | 外观与装配检查 | 查找划痕、缺口、异物、漏装和装反，标出缺陷位置或轮廓 | 图像比对、图像分类、目标检测、实例分割 |
+| 工业异常检测 | 用正常样本学习外观特征，按整图分数判断异常，通过热图和掩膜定位可疑区域 | 异常检测模型、像素阈值、可选滑窗切片 |
 | 胶路与密封检查 | 检查断胶、溢胶、宽度变化和路径偏移 | 轮廓分析、边缘测量、实例分割 |
 | 二维尺寸与位置测量 | 测量孔径、间距、间隙和装配偏差，按公差判定 | 相机标定、亚像素边缘提取、几何拟合、关键点定位 |
 | 三维测量 | 从点云建立工件坐标系，测量高度差、距离和角度 | 点云配准、几何特征拟合 |

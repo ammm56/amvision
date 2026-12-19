@@ -22,7 +22,7 @@ namespace Amvar.Vision
                 throw new ArgumentNullException(nameof(request));
             }
 
-            request.ValidateForDirectInference();
+            request.ValidateForDirectInference(taskType);
             var requestPath = BuildModelDeploymentInferencePath(taskType, deploymentInstanceId);
             var requestJson = SerializeJson(request);
             var apiResponse = await SendAsync(
@@ -106,7 +106,7 @@ namespace Amvar.Vision
             }
 
             var requestPath = BuildModelDeploymentInferencePath(taskType, deploymentInstanceId);
-            var multipartContent = request.ToDirectInferenceContent();
+            var multipartContent = request.ToDirectInferenceContent(taskType);
             var apiResponse = await SendAsync(
                 HttpMethod.Post,
                 requestPath,
@@ -233,7 +233,7 @@ namespace Amvar.Vision
                 throw new ArgumentNullException(nameof(request));
             }
 
-            request.ValidateForInferenceTask();
+            request.ValidateForInferenceTask(taskType);
             var requestPath = BuildModelInferenceTasksPath(taskType);
             var requestJson = SerializeJson(request);
             var apiResponse = await SendAsync(
@@ -276,7 +276,7 @@ namespace Amvar.Vision
             }
 
             var requestPath = BuildModelInferenceTasksPath(taskType);
-            var multipartContent = request.ToInferenceTaskContent();
+            var multipartContent = request.ToInferenceTaskContent(taskType);
             var apiResponse = await SendAsync(
                 HttpMethod.Post,
                 requestPath,

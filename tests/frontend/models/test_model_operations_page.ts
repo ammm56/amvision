@@ -116,6 +116,37 @@ beforeEach(() => {
   vi.mocked(previewModelConversion).mockResolvedValue({ task_type: 'classification', source_model_version_id: 'version-trained', target_formats: ['openvino-ir'], steps: [] })
 })
 
+it('prefills an anomaly training version from later pages and blocks empty evaluation splits', async () => {
+  const app = setupPage()
+  app.session.currentUser!.scopes.push('datasets:read')
+  vi.mocked(listDeploymentSourceModels).mockResolvedValue([{ ...sourceModel, task_type: 'anomaly', model_type: 'patchcore' }])
+  const dataset = {
+    dataset_version_id: 'metal-v2', version_number: 2, display_name: '金属', dataset_id: 'metal',
+    project_id: 'project-1', task_type: 'anomaly', created_at: null, sample_count: 3, category_count: 2,
+    object_count: 0, split_counts: { val: 3 }, metadata: {},
+  }
+  vi.mocked(listDatasetVersionPage).mockImplementation(async query => ({
+    items: query.offset ? [dataset] : [{ ...dataset, dataset_version_id: 'train-only', version_number: 1, split_counts: { train: 3 } }],
+    total: 2, offset: Number(query.offset), limit: 1,
+  }))
+  await app.router.push({ path: '/models', query: {
+    tab: 'evaluation', evaluation: 'anomaly', evaluationFrom: 'version-trained', datasetFrom: 'metal-v2',
+  } })
+  const { wrapper } = app.mountPage()
+  await settlePage()
+  const panel = wrapper.getComponent(AdditionalEvaluationPanel)
+  const [model, version, split] = panel.findAllComponents(SelectField)
+  expect(model?.props('modelValue')).toBe('version-trained')
+  expect(version?.props('modelValue')).toBe('metal-v2')
+  expect(split?.props('modelValue')).toBe('val')
+  expect(split?.props('options')).toEqual([{ value: 'val', label: 'val · 3' }])
+  version!.vm.$emit('update:modelValue', 'train-only')
+  await settlePage()
+  expect(panel.text()).toContain('该版本没有 test 或 val 样本')
+  expect(panel.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  wrapper.unmount()
+})
+
 it('shows report titles for existing classification evaluations and preserves user-entered names', async () => {
   const app = setupPage()
   const existing = {

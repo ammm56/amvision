@@ -336,9 +336,11 @@
                   type="number"
                   min="0"
                   max="1"
-                  step="0.01"
-                  :value="anomalyImageThresholdOverride ?? 0.5"
-                  @input="emit('update:anomalyImageThresholdOverride', Number(($event.target as HTMLInputElement).value))"
+                  step="any"
+                  required
+                  :value="anomalyImageThresholdOverride"
+                  :aria-invalid="!isAnomalyThreshold(anomalyImageThresholdOverride)"
+                  @input="emit('update:anomalyImageThresholdOverride', readThreshold($event))"
                 />
               </label>
               <label class="field">
@@ -347,11 +349,16 @@
                   type="number"
                   min="0"
                   max="1"
-                  step="0.01"
-                  :value="anomalyPixelThresholdOverride ?? 0.5"
-                  @input="emit('update:anomalyPixelThresholdOverride', Number(($event.target as HTMLInputElement).value))"
+                  step="any"
+                  required
+                  :value="anomalyPixelThresholdOverride"
+                  :aria-invalid="!isAnomalyThreshold(anomalyPixelThresholdOverride)"
+                  @input="emit('update:anomalyPixelThresholdOverride', readThreshold($event))"
                 />
               </label>
+              <span v-if="invalidAnomalyThresholds" role="alert" class="deployment-field-error field--wide">
+                {{ zh ? '请填写整图和像素阈值，范围均为 0 到 1。' : 'Enter both thresholds between 0 and 1 inclusive.' }}
+              </span>
             </div>
           </section>
 
@@ -611,6 +618,7 @@
 </template>
 
 <script setup lang="ts">
+import { anomalyVersionThresholds, formatAnomalyThreshold, isAnomalyThreshold } from '@/shared/formatters/anomaly'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertCircle, Check, CheckCircle2, ChevronRight, Info, Lock, XCircle } from '@lucide/vue'
@@ -761,29 +769,30 @@ const stepLabels = computed(() => [
 const inheritedAnomalyThresholds = computed(() => {
   const versionId = props.selectedDeploymentSource?.modelVersionId || wizardSelectedVersionId.value
   const version = props.wizardSelectedModelDetail?.versions.find(v => v.model_version_id === versionId)
-  const anomalyArtifact = version?.metadata?.anomaly_artifact as Record<string, unknown> | undefined
-  const active = (version?.metadata?.active_thresholds ?? anomalyArtifact?.active_thresholds) as
-    | { image_threshold?: number; pixel_threshold?: number }
-    | undefined
-  const img = typeof active?.image_threshold === 'number' ? active.image_threshold.toFixed(2) : '0.50'
-  const pix = typeof active?.pixel_threshold === 'number' ? active.pixel_threshold.toFixed(2) : '0.50'
-  return { image: img, pixel: pix }
+  const thresholds = anomalyVersionThresholds(version?.metadata)
+  return { image: formatAnomalyThreshold(thresholds.image), pixel: formatAnomalyThreshold(thresholds.pixel) }
 })
 
+const invalidAnomalyThresholds = computed(() => Boolean(
+  props.selectedDeploymentSource?.taskType === 'anomaly' && props.anomalyThresholdOverrideEnabled &&
+  (!isAnomalyThreshold(props.anomalyImageThresholdOverride) || !isAnomalyThreshold(props.anomalyPixelThresholdOverride)),
+))
+
+function readThreshold(event: Event): number | null {
+  const value = (event.target as HTMLInputElement).valueAsNumber
+  return Number.isFinite(value) ? value : null
+}
+
 const effectiveAnomalyThresholdsText = computed(() => {
-  if (props.anomalyThresholdOverrideEnabled) {
-    const img = typeof props.anomalyImageThresholdOverride === 'number'
-      ? props.anomalyImageThresholdOverride.toFixed(2)
-      : inheritedAnomalyThresholds.value.image
-    const pix = typeof props.anomalyPixelThresholdOverride === 'number'
-      ? props.anomalyPixelThresholdOverride.toFixed(2)
-      : inheritedAnomalyThresholds.value.pixel
-    return zh.value ? `整图 ${img} / 像素 ${pix}（部署覆写）` : `Image ${img} / Pixel ${pix} (Override)`
-  }
-  return zh.value
-    ? `整图 ${inheritedAnomalyThresholds.value.image} / 像素 ${inheritedAnomalyThresholds.value.pixel}（继承版本默认）`
-    : `Image ${inheritedAnomalyThresholds.value.image} / Pixel ${inheritedAnomalyThresholds.value.pixel} (Inherited)`
+  const { image, pixel } = props.anomalyThresholdOverrideEnabled
+    ? { image: formatAnomalyThreshold(props.anomalyImageThresholdOverride), pixel: formatAnomalyThreshold(props.anomalyPixelThresholdOverride) }
+    : inheritedAnomalyThresholds.value
+  const source = props.anomalyThresholdOverrideEnabled
+    ? (zh.value ? '部署覆写' : 'Override')
+    : (zh.value ? '继承版本默认' : 'Inherited')
+  return zh.value ? `整图 ${image} / 像素 ${pixel}（${source}）` : `Image ${image} / Pixel ${pixel} (${source})`
 })
+
 
 const anomalyVfmCpuHint = computed(() => {
   if (props.selectedDeploymentSource?.modelType?.trim().toLowerCase() !== 'anomalyvfm') return ''
@@ -1029,7 +1038,7 @@ const keepWarmIntervalError = computed(() => {
 })
 
 const validationErrorCount = computed(() => (
-  (instanceCountError.value ? 1 : 0) + (keepWarmIntervalError.value ? 1 : 0)
+  (instanceCountError.value ? 1 : 0) + (keepWarmIntervalError.value ? 1 : 0) + (invalidAnomalyThresholds.value ? 1 : 0)
 ))
 const hasValidationError = computed(() => validationErrorCount.value > 0)
 const canReview = computed(() => Boolean(

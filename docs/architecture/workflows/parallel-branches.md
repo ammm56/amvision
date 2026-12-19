@@ -4,7 +4,7 @@
 
 本文固定 Workflow 图中通用 Parallel 分支的公开契约、执行边界和使用方式。节点实现不能绑定某个 Workflow App、模型类型、ROI 数量或 deployment instance 数量。
 
-具体 Hough 同类节点和五类模型 Batch 节点设计见[视觉并行与模型批量节点设计](vision-parallel-and-model-batch.md)。其中 ROI 数量、图片数量和 deployment instance 数量只决定当前应用的画布分支与 `max_concurrency`，不属于任何基础节点的名称、端口或固定行为。
+Hough 和首批模型 Batch 节点设计见[视觉并行与模型批量节点设计](vision-parallel-and-model-batch.md)，包含异常检测的完整列表见[批量结果契约](json-contracts.md#模型-batch-payload-设计)。ROI 数量、图片数量和部署实例数量只决定当前应用的画布分支与 `max_concurrency`。
 
 ## 设计原则
 

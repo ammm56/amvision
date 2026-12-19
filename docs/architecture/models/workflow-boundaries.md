@@ -58,8 +58,9 @@ Project
 
 最常见的正确引用关系是：
 
-- TrainingTask 读取 `DatasetExport`，产出 `ModelVersion`
-- EvaluationTask 读取 `DatasetExport` 和 `ModelVersion`
+- TrainingTask 通常读取 `DatasetExport`，产出 `ModelVersion`
+- EvaluationTask 使用选定的评估数据和 `ModelVersion`
+- [异常检测](../../api/anomaly.md)训练和模型评估也支持直接引用 `DatasetVersion`
 - ConversionTask 读取 `ModelVersion`，产出 `ModelBuild`
 - DeploymentInstance 绑定 `ModelBuild` 或可部署的 `ModelVersion`
 - Workflow 节点通过正式 service 或 PublishedInferenceGateway 调用上面这些资源
@@ -67,7 +68,7 @@ Project
 
 ## 跨链执行关系
 
-模型资源长期保持下面这条主关系：
+以下展示通过导出文件训练并转换后部署的路径。直接部署 PyTorch 权重时，DeploymentInstance 引用 ModelVersion，跳过 ConversionTask 和 ModelBuild。
 
 ```text
 DatasetImport

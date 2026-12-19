@@ -64,7 +64,7 @@
             </div>
             <div>
               <dt>异常分数</dt>
-              <dd><strong>{{ formatAnomalyNumber(anomalyPayload.anomaly_score) }}</strong></dd>
+              <dd><strong>{{ formatAnomalyScore(anomalyPayload.anomaly_score, anomalyPayload.decision_threshold) }}</strong></dd>
             </div>
             <div>
               <dt>模型阈值</dt>
@@ -76,7 +76,15 @@
             </div>
             <div>
               <dt>异常区域数</dt>
-              <dd>{{ anomalyPayload.defect_regions?.length ?? 0 }}</dd>
+              <dd>
+                {{ anomalyPayload.defect_regions?.length ?? 0 }}
+                <small v-if="decision === 'normal' && anomalyPayload.defect_regions?.length">
+                  整图分数低于模型阈值，局部响应达到像素阈值。请复核标出的区域。
+                </small>
+                <small v-else-if="decision === 'anomaly' && anomalyPayload.defect_regions?.length === 0">
+                  整图分数达到模型阈值，未检出符合像素阈值和面积要求的区域。
+                </small>
+              </dd>
             </div>
           </template>
           <div v-else-if="overviewSummaryText">
@@ -674,6 +682,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatAnomalyScore } from '@/shared/formatters/anomaly'
 import { computed, ref, watch } from 'vue'
 import { anomalyVerdict, formatAnomalyThreshold } from '../anomaly-result'
 import { CheckCircle2, ChevronUp, Copy, Download, FileCode, Image as ImageIcon, X } from '@lucide/vue'
@@ -757,10 +766,6 @@ const anomalyPayload = computed<AnomalyInferencePayload | null>(() => {
   if (props.taskType !== 'anomaly' || !props.payload) return null
   return props.payload as AnomalyInferencePayload
 })
-
-function formatAnomalyNumber(value: unknown): string {
-  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : '—'
-}
 
 function formatAnomalyRegionMean(item: OverlayRenderItem): string {
   const raw = item.raw as AnomalyDefectRegion | undefined

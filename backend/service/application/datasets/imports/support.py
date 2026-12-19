@@ -97,13 +97,15 @@ class DatasetImportSupportMixin:
             return auto_strategy
         return f"forced-{forced_split}"
 
-    def _unwrap_single_directory(self, extracted_root: Path) -> Path:
-        """连续消除 zip 中的单目录包裹层级。"""
+    def _unwrap_single_directory(self, extracted_root: Path, *, preserve_split: bool = False) -> Path:
+        """连续消除 ZIP 外层目录，按需保留 MVTec 单划分目录。"""
 
         current_root = extracted_root
         while True:
             children = list(current_root.iterdir())
             if len(children) != 1 or not children[0].is_dir():
+                return current_root
+            if preserve_split and children[0].name.lower() in {"train", "val", "valid", "test"}:
                 return current_root
             current_root = children[0]
 

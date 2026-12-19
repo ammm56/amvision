@@ -1,6 +1,6 @@
 # 模型 Core 架构
 
-本文说明 YOLOX、YOLOv8、YOLO11、YOLO26 和 RF-DETR 在 amvar 内的当前实现边界。
+本文说明 YOLOX、YOLOv8、YOLO11、YOLO26、RF-DETR 和工业异常检测模型在 amvar 内的实现边界。
 
 ## 原则
 
@@ -25,6 +25,10 @@ backend/service/application/models/
 │  └─ 独立 end-to-end/task/export 语义
 ├─ rfdetr_core/
 │  ├─ assets/ datasets/ evaluation/ export/ models/ training/ utilities/ visualize/
+├─ anomalib_core/
+│  └─ 离线权重加载、异常检测算法、预处理与指标
+├─ anomaly/
+│  └─ 数据读取、训练与标定、评估、转换、后处理与产物元数据
 ├─ yolo_core_common/
 │  └─ 不包含代际判断的基础 layer/geometry/weights
 ├─ training/ evaluation/ export/ inference/ postprocess/
@@ -64,7 +68,7 @@ backend/service/application/models/
 
 - 加载 PyTorch、ONNXRuntime、OpenVINO 或 TensorRT artifact。
 - 将平台 image payload 转为模型输入。
-- 调用模型 Core 后处理并输出统一 detection/category/segment/pose/OBB payload。
+- 按任务输出检测、分类、实例分割、姿态、旋转框或异常检测结果。
 - 管理 session 生命周期、预热、buffer 和设备资源。
 
 ## 模型边界
@@ -89,6 +93,13 @@ backend/service/application/models/
 - 输入高宽必须为正并满足 patch/window divisor；不在 export 中静默对齐。
 - 训练使用方形 resolution 时，非方形输入按同一规则取 `max(height, width)` 构建 position embeddings。
 - checkpoint strict load 在 ONNX/OpenVINO/TensorRT 前完成；不能插值或忽略 position embedding mismatch。
+
+### 工业异常检测
+
+- [模型规格](../../../backend/service/domain/models/anomaly_model_spec.py)定义各家族的预训练档位、输入规格和可转换格式。算法在 `anomalib_core/` 中离线加载，平台任务由 `anomaly/` 组织。
+- 训练或标定生成模型版本与 `metadata.json`。`raw_calibration` 保存原始标定依据，`active_thresholds` 保存当前阈值。创建部署时固定整图和像素阈值，修改模型版本的阈值不会改变已有实例。
+- `runtime/contracts/anomaly/` 下的推理契约可单独导入。`runtime/anomaly/` 负责预测器与滑窗处理，空闲进程无需为读取契约加载训练栈。两个目录均位于 `backend/service/application/`。
+- 静态导出仅包含模型前向计算，后处理由运行时执行。AnomalyVFM 使用 PyTorch 直接部署，迁移时随包携带并校验基础权重。详见[异常检测运行时](deployment-runtime.md#异常检测纯前向运行时与外部滑窗边界)。
 
 ## Checkpoint 与来源
 
@@ -129,13 +140,13 @@ ModelVersion/Build
 
 ## 验收
 
-每个公开组合至少覆盖：
+各组合按支持的能力核对以下项目，实际验证范围见支持矩阵。
 
 1. 配置与 checkpoint strict load。
 2. DatasetImport/Export 往返。
-3. 短训练、validation 和 checkpoint 产出。
+3. 短训练、建库或标定，核对验证结果与模型文件。
 4. dataset evaluation。
-5. ONNX、OpenVINO、TensorRT 转换。
+5. 支持的 ONNX、OpenVINO、TensorRT 转换，或仅支持 PyTorch 时的转换拒绝与直接部署。
 6. artifact 实际加载与单次推理。
 7. Deployment sync/async、warmup、reset 和 stop。
 8. Workflow 模型节点。

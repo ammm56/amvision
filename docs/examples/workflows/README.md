@@ -2,6 +2,8 @@
 
 按现场需求选择方法，见[典型应用与验收要点](industrial-applications.md)。其中按任务列出了传统机器视觉、深度学习和组合流程的示例入口。
 
+[工业质检双轨复判](anomaly-dual-track-inspection.md)展示目标检测与异常检测如何配合，以及如何使用异常分数、热图和掩膜安排复检。
+
 本目录保存经过自动化测试的 Workflow Template 和 Application 源文档。示例用于说明节点组合与契约，不保存某次运行结果、固定数据库 id 或客户现场数据。
 
 ## 文件规则

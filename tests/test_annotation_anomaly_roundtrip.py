@@ -15,7 +15,10 @@ from backend.contracts.annotations import (
     SaveDraft,
     UpdateRules,
 )
-from backend.service.application.annotation_anomaly import read_anomaly_source
+from backend.service.application.annotation_anomaly import (
+    anomaly_output,
+    read_anomaly_source,
+)
 from backend.service.application.annotation_image_batches import store_batch
 from backend.service.application.annotations import AnnotationService
 from backend.service.application.datasets.exports.formats.sample_media import (
@@ -61,6 +64,28 @@ def test_anomaly_label_and_optional_defect_region():
             12,
             8,
         )
+
+
+@pytest.mark.parametrize("inherited", [True, False])
+@pytest.mark.parametrize("anomalous", [True, False])
+def test_anomaly_publication_preserves_source_sku_without_regions(inherited, anomalous):
+    """直接继承和未修改的复核样本都应保留 SKU，更新整图标签后不沿用旧缺陷。"""
+    draft = Draft(is_anomalous=anomalous)
+    original = {"defect": "scratch"} if anomalous else {}
+    row = {
+        "id": "item-1",
+        "source": {
+            "annotations": [{"category_id": 3}],
+            "anomaly_media": original,
+            "anomaly_draft": draft.model_dump(mode="json"),
+        },
+    }
+    annotations, metadata = anomaly_output(draft, row, {"bottle": 3}, "a1", inherited=inherited)
+    assert annotations[0].category_id == 3
+    assert metadata["sample_media"]["category"] == "bottle"
+    assert metadata["sample_media"].get("defect") == original.get("defect")
+    _, updated = anomaly_output(Draft(is_anomalous=not anomalous), row, {"bottle": 3}, "a1", inherited=False)
+    assert "defect" not in updated["sample_media"]
 
 
 def test_anomaly_frozen_publication_reopen_and_selective_review_invalidation(tmp_path):

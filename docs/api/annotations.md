@@ -60,7 +60,7 @@
 
 | 方法与路径 | 行为 | 说明 |
 | --- | --- | --- |
-| GET `/auto-label-sources` | 列出同项目同任务类型的已部署训练模型 | 支持 `classification` / `detection` / `segmentation` / `obb` / `pose` |
+| GET `/auto-label-sources` | 列出同项目同任务类型的已部署训练模型 | 支持 `classification` / `detection` / `segmentation` / `obb` / `pose` / `anomaly` |
 | GET `/auto-label-workflow-sources` | 列出已发布的通用 Workflow App 运行时 | 返回 `image_inputs`、`text_inputs`、`outputs` 及设备/精度会话摘要 |
 | POST `/auto-label/preview` | 同步抽样最多 5 张图像试跑推理，返回预测对象与耗时 | 仅用于参数/提示词预览，不修改任何数据库样本状态 |
 | POST `/auto-label-runs` | 启动批量完全自动标注（无需前置试跑） | 支持 `write_strategy`: `unannotated_only`（默认）或 `overwrite`；直接写入草稿（`annotation_source="auto"`） |
@@ -73,6 +73,12 @@
 | POST `/samples/{sample_id}/assist/predict` | 基于前景/背景点或框提示执行同步交互式预测 | 校验 `expected_source_revision`、`expected_worker_epoch` 与草稿/规则修订 |
 | GET `/propagation-sources` | 跨帧传播已停用 | 返回空列表 |
 | POST `/samples/{sample_id}/propagate` | 跨帧传播已停用，不写入相邻图片 | 对有效请求返回 `409 annotation_video_propagation_disabled` |
+
+### 异常检测候选
+
+`anomaly` 作业使用同项目的[异常检测部署](anomaly.md)。预览可查看整图判定、`anomaly_score` 和 `decision_threshold`。整图判定与缺陷区域分别保存，不能按区域数量推断整图正常或异常。
+
+模型结果必须提供有效的 `verdict` 或 `is_anomalous`，同时提供时二者必须一致。异常分数、整图阈值和像素阈值应为 0 到 1 的有限数值。缺少有效判定或字段冲突时拒绝该结果，避免误写为正常样本。
 
 ## 一致性边界
 

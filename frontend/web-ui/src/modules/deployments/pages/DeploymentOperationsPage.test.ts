@@ -1050,6 +1050,48 @@ describe('DeploymentOperationsPage', () => {
     expect(pickerBody.text()).toContain('Classification model')
   })
 
+  it('keeps nested anomaly thresholds and prevents blank or invalid overrides', async () => {
+    const source: DeploymentSourceModelSummary = { ...detectionSourceModel, model_id: 'patchcore-id', model_name: 'PatchCore', task_type: 'anomaly', model_type: 'patchcore' }
+    vi.mocked(listDeploymentSourceModels).mockResolvedValue([source])
+    vi.mocked(getDeploymentSourceModelDetail).mockResolvedValue({
+      ...openvinoSourceModelDetail,
+      ...source,
+      versions: [{
+        model_version_id: 'model-version-1',
+        version_number: 1, source_kind: 'training', file_ids: [], files: [],
+        metadata: { anomaly_artifact: { active_thresholds: { image_threshold: 0.000742, pixel_threshold: 0 } } },
+      }],
+    })
+    const wrapper = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+    await openSourcePickerFromWizard(wrapper)
+    const picker = wrapper.get('.model-picker-shell')
+    await picker.findAll('button').find(b => b.text().includes('异常检测'))!.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(listDeploymentSourceModels).mock.calls.at(-1)?.[1]).toBe('anomaly')
+    await picker.findAll('button').find(b => b.text().includes('用于部署'))!.trigger('click')
+    await flushPromises()
+    await clickButtonByText(wrapper, '下一步')
+    await flushPromises()
+    const section = wrapper.get('[data-anomaly-threshold-section]')
+    expect(section.text()).toContain('整图 0.000742 / 像素 0.00')
+    await section.get('input[type="checkbox"]').setValue(true)
+    const [image, pixel] = section.findAll<HTMLInputElement>('input[type="number"]')
+    expect(image.element.value).toBe('0.000742')
+    expect(pixel.element.value).toBe('0')
+    const review = wrapper.findAll('button').find(button => button.text().includes('检查配置'))!
+    await image.setValue('')
+    expect(image.element.value).toBe('')
+    expect(review.attributes('disabled')).toBeDefined()
+    await image.setValue('1.01')
+    expect(review.attributes('disabled')).toBeDefined()
+    await image.setValue('0.000017')
+    expect(review.attributes('disabled')).toBeUndefined()
+    await submitWizardFromConfig(wrapper)
+    expect(vi.mocked(createTaskDeployment).mock.calls.at(-1)?.[0].anomalyThresholdsOverride)
+      .toEqual({ image_threshold: 0.000017, pixel_threshold: 0 })
+  })
+
   it('renders guarded OpenVINO CPU controls with shared select components', async () => {
     vi.mocked(listDeploymentSourceModels).mockResolvedValue([detectionSourceModel])
     vi.mocked(getDeploymentSourceModelDetail).mockResolvedValue(openvinoSourceModelDetail)

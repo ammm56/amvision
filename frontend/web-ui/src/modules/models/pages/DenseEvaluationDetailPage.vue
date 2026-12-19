@@ -40,7 +40,7 @@
         </dl>
       </article>
       <InlineMessage v-if="!semantic && report.normal_quantile_warning" tone="warning">
-        {{ zh ? '该模型训练验证集无异常样本，当前使用正常图 q=0.99 回退标定。建议核对下方产线工作点表并设为版本默认阈值。' : 'Trained without anomalous validation samples (q=0.99 normal-quantile fallback). Review operating points below to set a production threshold.' }}
+        {{ zh ? '验证集中只有正常样本，使用正常图分位数标定' : 'Calibrated using a quantile of normal images only' }}{{ calibrationQuantile }}{{ zh ? '。建议用含异常样本的数据集核对召回率。' : '. Verify recall on data that includes anomalies.' }}
       </InlineMessage>
       <div v-if="!semantic" class="dense-grid dense-grid--anomaly">
         <article class="resource-section">
@@ -56,16 +56,16 @@
           <p>{{ zh ? '含掩膜样本' : 'Masked samples' }} {{ report.pixel_sample_count ?? '—' }}</p>
         </article>
         <article class="resource-section">
-          <h2>{{ zh ? '当前阈值与混淆矩阵' : 'Active thresholds & confusion' }}</h2>
-          <strong>{{ metric(activeImageThreshold) }}</strong>
-          <p>{{ zh ? '像素阈值' : 'Pixel threshold' }} {{ metric(activePixelThreshold) }}<template v-if="report.image_fpr != null"> · FPR {{ formatPercent(report.image_fpr) }}</template></p>
+          <h2>{{ zh ? '本次评估阈值与混淆矩阵' : 'Evaluation thresholds and confusion matrix' }}</h2>
+          <strong data-evaluated-threshold>{{ formatAnomalyThreshold(report.threshold ?? report.active_thresholds?.image_threshold) }}</strong>
+          <p>{{ zh ? '像素阈值' : 'Pixel threshold' }} {{ formatAnomalyThreshold(report.pixel_threshold ?? report.active_thresholds?.pixel_threshold) }}<template v-if="report.image_fpr != null"> · FPR {{ formatPercent(report.image_fpr) }}</template></p>
           <p v-if="report.confusion_matrix">TP {{ report.confusion_matrix.tp }} · FP {{ report.confusion_matrix.fp }} · TN {{ report.confusion_matrix.tn }} · FN {{ report.confusion_matrix.fn }}</p>
         </article>
       </div>
       <article v-if="!semantic && report.operating_points?.length" class="resource-section operating-points-card">
         <header class="operating-points-head">
           <div>
-            <h2>{{ zh ? '产线零漏检工作点（FPR@Recall）' : 'Production Operating Points (FPR@Recall)' }}</h2>
+            <h2>{{ zh ? '不同召回率下的误报率（FPR@Recall）' : 'False positive rate at target recall (FPR@Recall)' }}</h2>
             <p class="operating-points-sub">{{ zh ? '点击“设为版本默认阈值”仅更新版本默认阈值，训练原始标定保持不变供审计对照。' : 'Setting a version threshold updates the active version threshold while preserving the immutable training calibration.' }}</p>
           </div>
           <span v-if="thresholdFeedback" class="operating-points-feedback" role="status">{{ thresholdFeedback }}</span>
@@ -86,7 +86,7 @@
             <tbody>
               <tr v-for="point in report.operating_points" :key="point.target_recall">
                 <td><strong>Recall ≥ {{ Math.round(point.target_recall * 100) }}%</strong></td>
-                <td><code>{{ point.threshold.toFixed(4) }}</code></td>
+                <td><code>{{ formatAnomalyThreshold(point.threshold) }}</code></td>
                 <td>{{ formatPercent(point.fpr) }}</td>
                 <td>{{ formatPercent(point.actual_recall) }}</td>
                 <td>{{ point.fp }} / {{ point.fn }}</td>
@@ -95,7 +95,7 @@
                     size="sm"
                     variant="secondary"
                     :loading="applyingThresholdTarget === point.target_recall"
-                    :disabled="applyingThresholdTarget !== null"
+                    :disabled="applyingThresholdTarget !== null || !isAnomalyThreshold(point.threshold)"
                     data-apply-operating-point
                     @click="applyOperatingPointThreshold(point)"
                   >
@@ -126,7 +126,7 @@
         <template v-if="sample">
           <div class="dense-context"><strong>{{ sample.name }}</strong>
             <span v-if="semantic">{{ zh ? '差异像素' : 'Different pixels' }} {{ sample.different_pixels?.toLocaleString() }}</span>
-            <template v-else><span>{{ zh ? '标注' : 'Actual' }} · {{ outcome(sample.label) }}</span><span>{{ zh ? '预测' : 'Predicted' }} · {{ outcome(sample.predicted_label) }}</span><span>{{ zh ? '分数' : 'Score' }} · {{ metric(sample.score) }}</span></template>
+            <template v-else><span>{{ zh ? '标注' : 'Actual' }} · {{ outcome(sample.label) }}</span><span>{{ zh ? '预测' : 'Predicted' }} · {{ outcome(sample.predicted_label) }}</span><span>{{ zh ? '分数' : 'Score' }} · {{ formatAnomalyScore(sample.score, report.threshold ?? report.active_thresholds?.image_threshold, 3) }}</span></template>
           </div>
           <div :class="['dense-images', { 'dense-images--two': !semantic }]">
             <figure v-for="layer in layers" :key="layer.id">
@@ -191,9 +191,12 @@
           <dt>AUPRO @0.10</dt><dd>{{ metric(report.aupro?.['0.10']) }}</dd>
           <dt>AUPRO @0.30</dt><dd>{{ metric(report.aupro_030 ?? report.aupro?.['0.30']) }}</dd>
           <dt>AUPIMO</dt><dd>{{ metric(report.aupimo) }}</dd>
-          <dt>{{ zh ? '有效像素标注图像' : 'Pixel-labeled images' }}</dt><dd>{{ report.pixel_sample_count ?? 0 }} / {{ report.sample_count }}</dd>
+          <dt>{{ zh ? '含真值掩膜的图像' : 'Images with ground-truth masks' }}</dt><dd>{{ report.pixel_sample_count ?? 0 }} / {{ report.sample_count }}</dd>
         </dl>
-        <p>{{ zh ? '像素级指标仅统计包含像素级缺陷掩膜与异常响应图的样本。' : 'Pixel metrics use samples with both a pixel defect mask and an anomaly score map.' }}</p>
+        <p v-if="boundModelVersionId">{{ zh
+          ? '无真值掩膜的正常图按全背景计入像素指标。无掩膜的异常图只参与整图评估。'
+          : 'Normal images without masks count as background. Anomalous images without masks only contribute to image metrics.' }}</p>
+        <p v-else>{{ zh ? '离线包只统计同时提供真值掩膜和异常响应图的像素。' : 'Offline pixel metrics require both a ground-truth mask and an anomaly map.' }}</p>
       </article>
       <article v-else-if="activeTab === 'breakdown'" class="resource-section breakdown-section">
         <h2>{{ zh ? '按品类 (SKU) 拆解' : 'Per-SKU breakdown' }}</h2>
@@ -273,8 +276,8 @@
         <dl v-if="!semantic && (report.raw_calibration || report.active_thresholds)" class="pixel-metrics">
           <template v-if="report.model_type"><dt>{{ zh ? '模型架构' : 'Model architecture' }}</dt><dd>{{ report.model_type }} ({{ report.model_scale || 'default' }})</dd></template>
           <template v-if="report.training_mode"><dt>{{ zh ? '训练模式' : 'Training mode' }}</dt><dd>{{ report.training_mode }}</dd></template>
-          <dt>{{ zh ? '当前版本默认阈值' : 'Active version thresholds' }}</dt>
-          <dd>{{ zh ? '整图' : 'Image' }} {{ metric(activeImageThreshold) }} · {{ zh ? '像素' : 'Pixel' }} {{ metric(activePixelThreshold) }}</dd>
+          <dt>{{ zh ? '评估时的版本默认阈值' : 'Version defaults at evaluation time' }}</dt>
+          <dd>{{ zh ? '整图' : 'Image' }} {{ formatAnomalyThreshold(report.active_thresholds?.image_threshold) }} · {{ zh ? '像素' : 'Pixel' }} {{ formatAnomalyThreshold(report.active_thresholds?.pixel_threshold) }}</dd>
           <template v-if="report.raw_calibration">
             <dt>{{ zh ? '训练原始标定（不可变）' : 'Original calibration (immutable)' }}</dt>
             <dd>{{ zh ? '范围' : 'Range' }} {{ formatRawNumber(report.raw_calibration.image_min) }} ~ {{ formatRawNumber(report.raw_calibration.image_max) }} · {{ zh ? '原始阈值' : 'Raw threshold' }} {{ formatRawNumber(report.raw_calibration.raw_image_threshold) }} ({{ String(report.raw_calibration.threshold_source ?? '—') }})</dd>
@@ -293,6 +296,7 @@
 </template>
 
 <script setup lang='ts'>
+import { formatAnomalyScore, formatAnomalyThreshold, isAnomalyThreshold } from '@/shared/formatters/anomaly'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -350,8 +354,11 @@ const anomalyTabs = computed(() => [
 const applyingThresholdTarget = ref<number | null>(null)
 const thresholdFeedback = ref('')
 const thresholdUpdateError = ref('')
-const activeImageThreshold = computed(() => report.value?.active_thresholds?.image_threshold ?? report.value?.threshold ?? null)
-const activePixelThreshold = computed(() => report.value?.active_thresholds?.pixel_threshold ?? report.value?.pixel_threshold ?? null)
+const calibrationQuantile = computed(() => {
+  const q = report.value?.raw_calibration?.normal_quantile
+  return isAnomalyThreshold(q) ? ' (q=' + q + ')' : ''
+})
+let thresholdRequest = 0
 const boundModelId = computed(() => task.value?.model_id ?? task.value?.metadata?.model_id ?? '')
 const boundModelVersionId = computed(() => task.value?.model_version_id ?? task.value?.metadata?.model_version_id ?? '')
 const canApplyVersionThreshold = computed(() => Boolean(
@@ -372,7 +379,9 @@ function formatRawNumber(value: unknown): string {
 }
 
 async function applyOperatingPointThreshold(point: AnomalyEvaluationOperatingPoint): Promise<void> {
-  if (!canApplyVersionThreshold.value || !task.value?.project_id) return
+  if (!canApplyVersionThreshold.value || !task.value?.project_id || applyingThresholdTarget.value !== null
+    || !isAnomalyThreshold(point.threshold)) return
+  const request = ++thresholdRequest
   applyingThresholdTarget.value = point.target_recall
   thresholdUpdateError.value = ''
   thresholdFeedback.value = ''
@@ -381,22 +390,19 @@ async function applyOperatingPointThreshold(point: AnomalyEvaluationOperatingPoi
       projectId: task.value.project_id,
       modelId: boundModelId.value,
       versionId: boundModelVersionId.value,
-      imageThreshold: Number(point.threshold.toFixed(6)),
+      imageThreshold: point.threshold,
       updatedFrom: `evaluation_fpr_at_recall_${Math.round(point.target_recall * 100)}`,
     })
-    if (report.value) {
-      report.value = {
-        ...report.value,
-        active_thresholds: updated.active_thresholds,
-      }
-    }
+    if (request !== thresholdRequest) return
+    // 修改版本默认值时保留报告及其对应的混淆矩阵。
+    const value = formatAnomalyThreshold(updated.active_thresholds.image_threshold)
     thresholdFeedback.value = zh.value
-      ? `已将版本默认阈值更新为 ${updated.active_thresholds.image_threshold.toFixed(4)}（Recall ≥ ${Math.round(point.target_recall * 100)}%）`
-      : `Updated version default threshold to ${updated.active_thresholds.image_threshold.toFixed(4)}`
+      ? '已将版本默认阈值更新为 ' + value + '。本次报告和已有部署保持不变。'
+      : 'Version threshold updated to ' + value + '. This report and existing deployments are unchanged.'
   } catch (cause) {
-    thresholdUpdateError.value = cause instanceof Error ? cause.message : String(cause)
+    if (request === thresholdRequest) thresholdUpdateError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
-    applyingThresholdTarget.value = null
+    if (request === thresholdRequest) applyingThresholdTarget.value = null
   }
 }
 const showSamples = computed(() => semantic.value || activeTab.value === 'samples' || activeTab.value === 'errors')
@@ -492,6 +498,10 @@ async function cancel(): Promise<void> {
 }
 
 watch([taskId, kind], () => {
+  thresholdRequest++
+  applyingThresholdTarget.value = null
+  thresholdFeedback.value = ''
+  thresholdUpdateError.value = ''
   task.value = undefined
   report.value = undefined
   filter.value = 'all'

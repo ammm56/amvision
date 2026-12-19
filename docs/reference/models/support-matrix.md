@@ -4,6 +4,8 @@
 
 ## 模型与任务
 
+按 `model_type` 与 `task_type` 配对，当前[平台注册表](../../../backend/service/domain/models/platform_model_support.py)共支持 **15 个模型家族、6 类任务、28 个组合**。同一组合下的 `model_scale`、推理后端和设备不重复计数。
+
 | model_type | 正式任务 |
 | --- | --- |
 | `yolox` | `detection` |
@@ -22,7 +24,21 @@
 | `anomalyvfm` | `anomaly` |
 | `glass` | `anomaly` |
 
-RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3 走 Custom Node/Workflow Runtime，不属于 DeploymentInstance 模型注册主链。异常检测正式公开 **10 个离线模型（18 个预训练档位）**：第一批 5 模型（`patchcore/default`、`mh-patchcore/default`、`efficient-ad/{small,medium}`、`supersimplenet/default` 支持无监督与监督双模式、`dinomaly/{small,base,large}`）与第二批 5 模型（`inp-former/{small,base,large}`、`fre/default` 推荐纯 CPU 工控机极速部署、`foundad/{dinov2-small,dinov2-base,dinov2-large,dinov3-base}` 面向 1–8 图少样本冷启动、`anomalyvfm/default` 面向零样本单遍标定与 PyTorch 直接部署、`glass/default` 结合本地 DTD 纹理合成实现精细边界分割）。其中 `anomalyvfm` 仅支持 PyTorch 运行时（支持 CUDA / CPU，推荐 CUDA GPU；不支持 ONNX / OpenVINO / TensorRT 静态导出，跨机部署通过方案 A 自包含迁移包随包打入并校验 `model.safetensors`）。架构与双层阈值边界见 [ADR-0016](../../decisions/ADR-0016-anomaly-detection-architecture.md)。
+RF-DETR 仅支持检测与实例分割。YOLOE、SAM3、LocateAnything 通过自定义节点和工作流运行，单独管理。标注工作台还提供语义分割编辑，不能据此推断存在语义分割训练模型。
+
+异常检测包含 10 个离线模型和 18 个预训练档位，详见[模型规格](../../../backend/service/domain/models/anomaly_model_spec.py)与[输入尺寸](input-sizes.md)。
+
+| 模型 | `model_scale` | 使用说明 |
+| --- | --- | --- |
+| PatchCore、MH-PatchCore、SuperSimpleNet | `default` | SuperSimpleNet 支持无监督与监督模式 |
+| EfficientAD | `small`、`medium` | 按档位核对输入尺寸 |
+| Dinomaly、INP-Former | `small`、`base`、`large` | 按档位选择本地预训练权重 |
+| FRE | `default` | 可用于纯 CPU 工控机 |
+| FoundAD | `dinov2-small`、`dinov2-base`、`dinov2-large`、`dinov3-base` | 支持少样本训练 |
+| AnomalyVFM | `default` | 零样本标定，仅支持 PyTorch CUDA 或 CPU。迁移包包含并校验 `model.safetensors` |
+| GLASS | `default` | 使用本地 DTD 纹理合成缺陷 |
+
+训练、评估与推理入口见[异常检测 API](../../api/anomaly.md)，部署阈值与运行时限制见[运行时配置](../../architecture/models/deployment-runtime.md#异常检测纯前向运行时与外部滑窗边界)。
 
 ## 状态
 
@@ -65,7 +81,10 @@ RF-DETR classification、pose 和 OBB 不属于当前公开能力。YOLOE、SAM3
 | AnomalyVFM | anomaly | tested | tested（零样本单遍标定） | tested | —（仅 PyTorch） | tested（CUDA / CPU） | tested | tested |
 | GLASS | anomaly | tested | tested | tested | tested | tested | tested | tested |
 
-2026-10-13 真实短链覆盖上述 18 组合：首轮 16 通过，YOLO26 segmentation 与 RF-DETR segmentation 使用原模型续验通过。表内 `tested` 表示当前 nano、固定 batch 1、fp32、小数据集的调用与产物验证，不代表所有 scale、精度、设备或长期运行均已验收；首次数值拒绝与 GPU 租约冲突仍保留在 [代码与链路核对](../../operations/code-audit-20261013.md) 中。前端另完成主要页面与实际节点预览验证，未逐项通过 UI 重跑全部训练组合。
+### 验证范围
+
+- **YOLOX、YOLOv8/11/26、RF-DETR** 共 18 个组合。[2026-10-13 短链验证](../../operations/code-audit-20261013.md)使用小数据集、固定 batch 1 和 FP32。首轮通过 16 组，YOLO26 与 RF-DETR 的实例分割使用原模型续验通过。前端覆盖主要页面与节点预览，未逐组通过界面重跑训练。
+- **异常检测**另有 10 个组合。[第一批记录](../../development/anomaly-detection-implementation-plan.md)包含离线训练、标定、转换一致性、自动标注和滑窗验证。[第二批记录](../../development/anomaly-detection-batch2-plan.md)包含 MVTec AD 实样、选定档位的四后端 FP32 对照、AnomalyVFM 迁移包和工作台验证。各项结果限于记录中的权重、输入、设备与精度。
 
 `implemented` 不是精度承诺。模型准确率取决于数据、标注、训练参数、checkpoint、评估口径和目标 runtime；进入现场前必须使用目标数据与硬件验收。
 
@@ -103,13 +122,13 @@ RF-DETR 当前不公开 LoRA/PEFT，不接受任意 Python optimizer callable。
 
 ## 验收入口
 
-统一矩阵入口：
+YOLOX、YOLOv8/11/26 和 RF-DETR 的 18 组短链入口如下。
 
 ```powershell
 python -m tests.integration.model_task_e2e_matrix --start-processes
 ```
 
-该入口覆盖真实数据导入、导出、短训练、评估、三类转换 artifact、独立进程 sync/async 推理和清理。筛选运行只能证明子集，不能替代完整矩阵。
+该入口覆盖真实数据导入、导出、短训练、评估、三类转换文件、独立进程同步和异步推理及清理。[脚本](../../../tests/integration/model_task_e2e_matrix.py)的任务列表不含 `anomaly`。异常检测应按上述两批记录和下列专项用例单独验证，筛选运行仅证明所选子集。
 
 其他证据：
 

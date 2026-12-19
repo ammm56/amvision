@@ -432,8 +432,12 @@ def inspect_anomaly_training_dataset(
 
     val_normal_count = sum(1 for item in val_samples if item.label == "normal")
     val_anomaly_count = sum(1 for item in val_samples if item.label == "anomaly")
+    if validation_split_used != "zero_shot_default" and val_normal_count == 0:
+        raise InvalidRequestError(
+            f"标定集 {validation_split_used} 缺少正常样本，无法计算正常分位数或 F1 阈值"
+        )
     if validation_split_used != "zero_shot_default" and val_anomaly_count == 0:
-        warnings.append("当前验证集不含异常样本，训练标定将启用纯正常分位数回退（q=0.99）。")
+        warnings.append("当前验证集不含异常样本，训练标定将按配置的正常分位数回退。")
 
     summary: dict[str, Any] = {
         "model_type": normalized_model,

@@ -52,31 +52,13 @@
 
 ## 当前实现边界
 
-- 当前已经支持 detection、segmentation、pose、classification、obb 五类 DatasetVersion 导出
-- 当前已经公开独立的格式规则接口 `GET /api/v1/datasets/export-formats`，用于先读取 implemented_formats 和 default_format，再决定是否创建导出任务
-- 当前模型维度的训练导出格式矩阵由 `GET /api/v1/system/bootstrap` 的 `capabilities.training_export_formats_by_task_and_model_type` 返回；训练页面和脚本不应自己维护第二份静态模型格式表
-- 当前已经正式实现并对外开放的 format_id：
-  - coco-detection-v1
-  - voc-detection-v1
-  - yolo-detection-v1
-  - coco-instance-seg-v1
-  - yolo-instance-seg-v1
-  - coco-keypoints-v1
-  - yolo-pose-v1
-  - yolo-obb-v1
-  - imagenet-classification-v1
-  - dota-obb-v1
-- DatasetVersion 的内部保存结构是按当前任务类型归一化后的平台内部格式，不是“跨所有任务通用”的标注集合
-- 导出只能在同一 task_type 内切换目标格式：
-  - detection 版本只能导出 detection 格式
-  - segmentation 版本只能导出 segmentation 格式
-  - pose 版本只能导出 pose 格式
-  - classification 版本只能导出 classification 格式
-  - obb 版本只能导出 obb 格式
+- 导出只允许使用当前 DatasetVersion 任务对应的格式。完整列表见[任务和格式对应表](../reference/datasets/model-contract.md#当前支持总表)，运行时按 `GET /api/v1/datasets/export-formats` 的 `format_types_by_task_type` 筛选。
+- `anomaly` 可导出 `amvision-anomaly-v1` 或 `mvtec-anomaly-v1`。连接器参考、RGB-D、点云各自使用对应的[专用样本格式](../reference/datasets/exports.md#异常检测与专用样本)。
+- 模型可用的训练格式由 `GET /api/v1/system/bootstrap` 的 `capabilities.training_export_formats_by_task_and_model_type` 返回。导出成功不代表所有模型都能直接使用该格式。
 - 当前不会把 detection 标注自动补造成 segmentation、pose 或 obb；如果源版本本身没有这些标注，导出阶段也不会凭空生成
 - DatasetImport 可以兼容多种外部目录结构与命名方式，但 DatasetExport 不保留原始导入包的目录结构；导出阶段始终按 format_id 收口为单一标准格式
 - 当前如果 format_id=coco-detection-v1，则目录结构固定为 images/{split}/ 和 annotations/instances_{split}.json，不再区分传统 annotations 目录、年份后缀命名或 Roboflow split-local manifest 这类导入变体
-- training 前置步骤应消费 manifest_object_key，而不是直接读取 DatasetVersion 内部目录结构
+- 通过导出训练时使用已完成的导出记录或其清单。异常检测还支持直接提交 `dataset_version_id`，详见[异常检测 API](anomaly.md)。
 
 ## 接口清单
 

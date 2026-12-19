@@ -105,7 +105,7 @@ Grayscale、mask 和明确要求灰度输入的算法可以继续使用同一 `i
 - 默认要求彩色输入的节点继续显式请求 BGR；要求保留输入真实通道的节点使用 unchanged 语义。
 - Grayscale 输入已经为 gray8 且没有显式 `save_location` 时直接透传，不创建重复像素主体；显式保存仍按保存契约执行。
 - Hough Circles 的可选灰度转换必须先解析 Search ROI，再只转换 ROI。默认启用以接受 BGR/BGRA 输入；显式关闭时彩色输入明确报错，不执行隐藏整图转换。
-- Hough、gray8、Parallel 和五类模型 Batch 的当前实现与性能边界见[视觉并行与模型批量节点设计](../workflows/vision-parallel-and-model-batch.md)。
+- Hough、gray8、Parallel 和首批五类模型 Batch 的性能记录见[视觉并行与模型批量节点设计](../workflows/vision-parallel-and-model-batch.md)。异常检测批量节点将热图、掩膜和判定分开输出，见[批量结果契约](../workflows/json-contracts.md#模型-batch-payload-设计)。
 
 ## 推荐高速调用链
 

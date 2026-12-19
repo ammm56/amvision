@@ -21,7 +21,4 @@ export function anomalySummary(result: AnomalySource): string {
   return result?.gray_zone === true ? `${verdict} · 灰区` : verdict
 }
 
-export function formatAnomalyThreshold(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) return '—'
-  return Number(value.toFixed(2)) === value ? value.toFixed(2) : String(value)
-}
+export { formatAnomalyThreshold } from '@/shared/formatters/anomaly'

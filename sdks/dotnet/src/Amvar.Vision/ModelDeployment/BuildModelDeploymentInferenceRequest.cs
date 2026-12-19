@@ -154,6 +154,7 @@ internal sealed partial class ModelDeploymentOperations
         }
 
         request.ScoreThreshold = modelDeployment.ScoreThreshold;
+        request.GrayZoneMargin = modelDeployment.GrayZoneMargin;
         request.TopK = modelDeployment.TopK;
         request.MaskThreshold = modelDeployment.MaskThreshold;
         request.KeypointConfidenceThreshold = modelDeployment.KeypointConfidenceThreshold;
@@ -174,6 +175,7 @@ internal sealed partial class ModelDeploymentOperations
         request.DeploymentInstanceId = modelDeployment.DeploymentInstanceId;
         request.InputTransportMode = modelDeployment.InputTransportMode;
         request.ScoreThreshold = modelDeployment.ScoreThreshold;
+        request.GrayZoneMargin = modelDeployment.GrayZoneMargin;
         request.TopK = modelDeployment.TopK;
         request.MaskThreshold = modelDeployment.MaskThreshold;
         request.KeypointConfidenceThreshold = modelDeployment.KeypointConfidenceThreshold;

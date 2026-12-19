@@ -123,6 +123,8 @@ Invoke-RestMethod http://127.0.0.1:5600/api/v1/system/status
 
 都已经出现在文档里。
 
+交付异常检测功能时，另核对 `POST /api/v1/models/anomaly/training-tasks` 和 `POST /api/v1/models/anomaly/evaluation-tasks/from-model`。使用目标机的离线权重、实际部署和已知正常及异常样本，复验整图判定、热图、掩膜与结果回看。核对所用模型、档位、后端和阈值，详见[异常检测 API](../api/anomaly.md)。
+
 ## 5. 确认 worker 已经被一键启动脚本拉起
 
 当前根目录脚本会默认拉起 release manifest 中声明的全部 worker。

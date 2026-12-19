@@ -70,6 +70,7 @@ backend/service/
 | 目录 | 职责 |
 |---|---|
 | `datasets/` | 导入、导出、版本和格式处理 |
+| `annotations.py`、`annotation_*.py`、`auto_annotations.py`、`auto_annotation_*.py` | 标注作业、样本草稿、模型与工作流辅助、快照与版本发布 |
 | `conversions/` | 转换任务、总 deadline、发布 reservation 与模型转换运行实现 |
 | `ports/` | QueueBackend、ObjectStore 等稳定应用边界 |
 | `models/` | 模型 core、训练、验证、导出、registry 和 catalog |
@@ -91,6 +92,8 @@ backend/service/
 - `yolo11_core/`
 - `yolo26_core/`
 - `rfdetr_core/`
+- `anomalib_core/`（异常检测算法、离线权重加载与指标）
+- `anomaly/`（异常样本、训练标定、评估、导出和后处理，推理适配见 `application/runtime/anomaly/`）
 - `yolo_core_common/`（仅放三个 Ultralytics YOLO 家族真正共享且不分支判断模型类型的实现）
 - `training/`、`validation/`、`evaluation/`、`export/`、`inference/`（应用服务边界）
 - `catalog/`、`registry/`（模型目录、版本、构建和能力查询）

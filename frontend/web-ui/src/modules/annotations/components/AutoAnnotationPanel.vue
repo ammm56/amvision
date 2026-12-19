@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatAnomalyThreshold } from '@/shared/formatters/anomaly'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -988,7 +989,7 @@ void refresh()
               :aria-label="text('模型阈值', 'Model threshold')"
               :value="
                 typeof source?.decision_threshold === 'number'
-                  ? `${source.decision_threshold.toFixed(2)}${typeof source?.pixel_threshold === 'number' ? ` · 像素 ${source.pixel_threshold.toFixed(2)}` : ''}`
+                  ? `${formatAnomalyThreshold(source.decision_threshold)}${typeof source?.pixel_threshold === 'number' ? ` · ${text('像素', 'Pixel')} ${formatAnomalyThreshold(source.pixel_threshold)}` : ''}`
                   : '—'
               "
             />

@@ -179,6 +179,32 @@ it('preserves local draft on 409 conflict without losing edits', async () => {
   expect(localStorage.getItem('amvision:annotation:editor:p1:j1:s1:digest')).not.toBeNull()
 })
 
+it('keeps manual defect regions when whole-image prediction returns normal', async () => {
+  const region = { id: 'manual-1', category_id: 0, bbox: [5, 5, 20, 20], polygons: [], rle: null, keypoints: [], rotation: 0 }
+  const original = { ...draft, is_anomalous: true, objects: [region] }
+  vi.mocked(api.getJob).mockResolvedValue({ ...job, task_type: 'anomaly' } as never)
+  vi.mocked(api.getSample).mockResolvedValue({ ...sample, draft: original } as never)
+  vi.mocked(autoApi.listSources).mockResolvedValue({
+    items: [{ deployment_instance_id: 'dep-1', name: '瑕疵部署', labels: [], revision: 'rev-1', ready: true,
+      task_type: 'anomaly', runtime_state: 'running', decision_threshold: 0.5 }],
+  } as never)
+  vi.mocked(autoApi.quickPredictSample).mockResolvedValue({
+    sample_id: 's1', draft_revision: 3, rules_revision: 2, objects: [], scores: [], elapsed_ms: 20, warnings: [],
+    is_anomalous: false, verdict: 'normal', anomaly_score: 0.4999996, decision_threshold: 0.5,
+  })
+  const page = await open()
+  vi.useFakeTimers()
+  await page.findAll('.ui-segment').find(el => el.text().includes('交互式标注'))!.get('input').setValue(true)
+  await flushPromises()
+  await page.get('button[data-method="quick"]').trigger('click')
+  await page.findAll('button').find(b => b.text().includes('一键预测并写入画布'))!.trigger('click')
+  await flushPromises()
+  expect(autoApi.quickPredictSample).toHaveBeenCalledOnce()
+  expect(page.findComponent({ name: 'AnomalyTools' }).props('draft')).toMatchObject(original)
+  await vi.advanceTimersByTimeAsync(750)
+  expect(api.saveDraft).not.toHaveBeenCalled()
+})
+
 it('switches between manual and interactive modes, runs sync quick predict, and writes objects directly to canvas', async () => {
   vi.mocked(autoApi.listSources).mockResolvedValue({
     items: [

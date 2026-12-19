@@ -91,6 +91,7 @@ namespace Amvar.Vision.ContractTests
         {
             VerifyPollWaiterLifetime();
             await VerifyServiceStatusAsync().ConfigureAwait(false);
+            await VerifyAnomalyInferenceAsync().ConfigureAwait(false);
             WorkflowTriggerMailboxV1Fixture.Verify();
             LocalMessageChannelV1Fixture.Verify();
             VerifyZeroMqTriggerResultFrames();
@@ -163,6 +164,56 @@ namespace Amvar.Vision.ContractTests
             }
             process.Refresh();
             Assert(process.HandleCount <= before + 2, "poll timers must release native handles: " + before + " -> " + process.HandleCount);
+        }
+
+        private static async Task VerifyAnomalyInferenceAsync()
+        {
+            var config = new ModelDeploymentConfig
+            {
+                Name = "inspection", DeploymentInstanceId = "dep", TaskType = " ANOMALY ",
+                GrayZoneMargin = 0.1, ScoreThreshold = 0.3
+            };
+            config.Validate("model_deployments[0]");
+            Assert(config.TaskType == ModelTaskTypes.Anomaly && config.ScoreThreshold == null,
+                "legacy anomaly configurations must ignore the generic score threshold");
+            const string payload = @"{
+                ""verdict"":""anomaly"",""is_anomalous"":true,""anomaly_score"":0.04,""raw_score"":-2.1,
+                ""decision_threshold"":0,""pixel_threshold"":0.7,""gray_zone"":true,
+                ""defect_region_count"":1,""heatmap_object_key"":""heatmap.png"",""mask_object_key"":""mask.png"",
+                ""defect_regions"":[{""region_id"":1,""bbox_xyxy"":[1,2,4,5],""area_pixels"":9,
+                    ""max_score"":0.9,""mean_score"":0.8,""polygon"":[[1,2],[4,2],[4,5]]}]
+            }";
+            var handler = new StubHandler(HttpStatusCode.OK, payload);
+            using var client = CreateClient(handler);
+            var request = ModelDeploymentInferenceRequest.FromUri("test.png");
+            request.GrayZoneMargin = config.GrayZoneMargin;
+            var result = await client.InferModelDeploymentResponseAsync(config.TaskType, "dep", request);
+            Assert(handler.LastRequestPath == "http://127.0.0.1:5600/api/v1/models/anomaly/deployment-instances/dep/infer",
+                "anomaly deployment inference path");
+            var body = JObject.Parse(handler.LastRequestBody!);
+            Assert((double?)body["gray_zone_margin"] == 0.1 && body["score_threshold"] == null, "anomaly JSON options");
+            Assert(result.Verdict == "anomaly" && result.IsAnomalous == true && result.GrayZone == true
+                && result.DecisionThreshold == 0 && result.PixelThreshold == 0.7 && result.AnomalyScore == 0.04
+                && result.RawScore == -2.1 && result.MaskObjectKey == "mask.png" && result.HeatmapObjectKey == "heatmap.png"
+                && result.DefectRegionCount == 1 && result.DefectRegions![0].Polygon[0][1] == 2,
+                "anomaly decision, regions and PNG keys");
+
+            var upload = ModelDeploymentInferenceUploadRequest.FromBytes(new byte[] { 1, 2, 3 });
+            upload.ProjectId = "project";
+            upload.DeploymentInstanceId = "dep";
+            upload.GrayZoneMargin = 0.25;
+            await client.CreateModelInferenceTaskUploadAsync(config.TaskType, upload);
+            Assert(handler.LastRequestPath == "http://127.0.0.1:5600/api/v1/models/anomaly/inference-tasks"
+                && handler.LastRequestBody!.Contains("gray_zone_margin") && handler.LastRequestBody.Contains("0.25")
+                && !handler.LastRequestBody.Contains("score_threshold"), "anomaly multipart task options");
+
+            request.ScoreThreshold = 0;
+            AssertThrows<InvalidOperationException>(() => request.ValidateForDirectInference(config.TaskType));
+            upload.GrayZoneMargin = double.NaN;
+            AssertThrows<InvalidOperationException>(() => upload.ToInferenceTaskContent(config.TaskType));
+            request.ScoreThreshold = null;
+            request.ExtraOptions["image_threshold"] = 0.5;
+            AssertThrows<InvalidOperationException>(() => request.ValidateForDirectInference(config.TaskType));
         }
 
         private static async Task VerifyServiceStatusAsync()

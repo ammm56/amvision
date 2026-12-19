@@ -4,14 +4,14 @@
 
 本文档统一定义当前模型和任务类型的数据集导入、DatasetVersion 内部表示、DatasetExport 导出格式和训练输入格式选择规则。
 
-本文档按模型顺序 `YOLOX / YOLOv8 / YOLO11 / YOLO26 / RF-DETR`，以及任务顺序 `classification / detection / segmentation / pose / obb` 整理。未列为支持的组合不得在前端、API 示例或训练任务中作为可用能力暴露。
+数据集格式注册表覆盖 9 类任务。其中分类、检测、实例分割、姿态、旋转框和异常检测可用于相应模型的训练或标定。连接器参考、RGB-D 和点云是专用样本类型。模型与任务的有效组合见[支持矩阵](../models/support-matrix.md)。
 
 ## 边界
 
 - DatasetImport 只按 `task_type` 和外部格式导入，不绑定 `model_type`。
 - DatasetVersion 是平台内部稳定数据版本，训练、评估和导出均以它为来源。
 - DatasetExport 按 `format_id` 生成目标训练或评估输入，模型差异在这一层体现。
-- 模型 conversion 任务消费 `ModelVersion`，不消费数据集；本文中的“导出转换数据集”指 `DatasetVersion -> DatasetExport` 的数据格式转换。
+- 数据集导出将 `DatasetVersion` 转为 `DatasetExport`。模型转换以 `ModelVersion` 为来源，部分量化路径还需校准样本。例如异常检测 TensorRT INT8 只使用原数据集训练划分中的正常图片。
 
 ## 当前支持总表
 
@@ -22,8 +22,12 @@
 | `segmentation` | `coco / voc / yolo` | `yolo-instance-seg-v1 / coco-instance-seg-v1 / voc-instance-seg-v1` |
 | `pose` | `coco / yolo` | `yolo-pose-v1 / coco-keypoints-v1` |
 | `obb` | `dota / yolo` | `yolo-obb-v1 / dota-obb-v1` |
+| `anomaly` | `amvision-media / mvtec` | `amvision-anomaly-v1 / mvtec-anomaly-v1` |
+| `connector-reference` | `amvision-media` | `amvision-connector-reference-v1` |
+| `rgbd` | `amvision-media` | `amvision-rgbd-v1` |
+| `point-cloud` | `amvision-media` | `amvision-point-cloud-v1` |
 
-代码中的统一格式注册表是导入、导出、API 能力目录和训练格式矩阵的单一事实来源。公开能力中不保留未实现格式。
+导入使用 `format_type`，导出使用 `format_id`。可用格式见[数据集格式注册表](../../../backend/contracts/datasets/dataset_formats.py)，各模型接受的导出格式及优先顺序见[训练格式映射](../../../backend/service/application/datasets/formats/export_support.py)。
 
 ## 模型任务规范
 
@@ -43,7 +47,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `classification` | 支持 | `imagenet` | `imagenet-classification-v1` | - | 每个样本必须且只能有一条 classification 标注。 |
 | `detection` | 支持 | `coco / voc / yolo` | `yolo-detection-v1` | `coco-detection-v1` | YOLO 原生目录为默认训练格式。 |
-| `segmentation` | 支持 | `coco / voc / yolo` | `yolo-instance-seg-v1` | `coco-instance-seg-v1 / voc-instance-seg-v1` | VOC indexed mask 先统一为 RLE；YOLO 导出拒绝无法无损表达的 RLE、孔洞或多 polygon 样本。 |
+| `segmentation` | 支持 | `coco / voc / yolo` | `yolo-instance-seg-v1` | `coco-instance-seg-v1` | VOC 实例掩膜可导入导出。含 RLE、孔洞或多 polygon 且 YOLO 无法无损表达时，训练选择 COCO。 |
 | `pose` | 支持 | `coco / yolo` | `yolo-pose-v1` | `coco-keypoints-v1` | YOLO pose 导出要求全部标注关键点数量一致。 |
 | `obb` | 支持 | `dota / yolo` | `yolo-obb-v1` | `dota-obb-v1` | OBB 内部统一用像素四角点，YOLO 导出使用归一化四角点。 |
 
@@ -53,7 +57,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `classification` | 支持 | `imagenet` | `imagenet-classification-v1` | - | 与 YOLOv8 classification 共用数据边界。 |
 | `detection` | 支持 | `coco / voc / yolo` | `yolo-detection-v1` | `coco-detection-v1` | 与 YOLOv8 detection 共用导入导出格式。 |
-| `segmentation` | 支持 | `coco / voc / yolo` | `yolo-instance-seg-v1` | `coco-instance-seg-v1 / voc-instance-seg-v1` | 与 YOLOv8 segmentation 共用格式规则。 |
+| `segmentation` | 支持 | `coco / voc / yolo` | `yolo-instance-seg-v1` | `coco-instance-seg-v1` | 与 YOLOv8 segmentation 共用格式规则。 |
 | `pose` | 支持 | `coco / yolo` | `yolo-pose-v1` | `coco-keypoints-v1` | 与 YOLOv8 pose 共用格式规则。 |
 | `obb` | 支持 | `dota / yolo` | `yolo-obb-v1` | `dota-obb-v1` | 与 YOLOv8 OBB 共用格式规则。 |
 
@@ -63,7 +67,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `classification` | 支持 | `imagenet` | `imagenet-classification-v1` | - | 与 YOLOv8 classification 共用数据边界。 |
 | `detection` | 支持 | `coco / voc / yolo` | `yolo-detection-v1` | `coco-detection-v1` | 与 YOLOv8 detection 共用导入导出格式。 |
-| `segmentation` | 支持 | `coco / voc / yolo` | `yolo-instance-seg-v1` | `coco-instance-seg-v1 / voc-instance-seg-v1` | 与 YOLOv8 segmentation 共用格式规则。 |
+| `segmentation` | 支持 | `coco / voc / yolo` | `yolo-instance-seg-v1` | `coco-instance-seg-v1` | 与 YOLOv8 segmentation 共用格式规则。 |
 | `pose` | 支持 | `coco / yolo` | `yolo-pose-v1` | `coco-keypoints-v1` | 与 YOLOv8 pose 共用格式规则。 |
 | `obb` | 支持 | `dota / yolo` | `yolo-obb-v1` | `dota-obb-v1` | 与 YOLOv8 OBB 共用格式规则。 |
 
@@ -76,6 +80,10 @@
 | `segmentation` | 支持 | `coco / voc / yolo` | `coco-instance-seg-v1` | - | VOC indexed mask 先进入统一 DatasetVersion；RF-DETR 训练当前只接受 COCO instance segmentation 导出。 |
 | `pose` | 不支持 | - | - | - | RF-DETR keypoint 分支未进入平台公开 pose 主链。 |
 | `obb` | 不支持 | - | - | - | 不作为 RF-DETR 公开能力。 |
+
+### 异常检测模型
+
+10 个异常检测模型共用 `anomaly` 任务。训练可直接引用版本，也可使用 `amvision-anomaly-v1`（首选）或 `mvtec-anomaly-v1` 导出。前者以 `samples.json` 关联图片、标签和可选掩膜，后者按单品类或多 SKU 目录组织。详见[异常检测格式](mvtec-anomaly.md)及[模型评估与标定](../../api/anomaly.md)。
 
 ## 导入格式规范
 
@@ -309,7 +317,9 @@ DatasetVersion 当前用任务专属 annotation 类型表达：
 - `ClassificationAnnotation`：`category_id / metadata`
 - `ObbAnnotation`：`bbox_xywh / polygon_xy / area / iscrowd / metadata`
 
-类别在导入后统一重排为连续的 0-based `category_id`。外部原始类别 id、类别名和特殊字段写入 metadata。
+按类别标注的任务在导入后将类别重排为连续的 0-based `category_id`。外部原始类别 id、类别名和特殊字段写入 metadata。
+
+专用样本使用 `metadata.sample_media` 记录来源与配对资产。异常检测使用 `label` 保存整图真值，取值为 `normal` 或 `anomaly`，可附像素掩膜。各专用类型的字段见[样本媒体契约](../../../backend/contracts/datasets/sample_media.py)。
 
 ## 导出格式规范
 

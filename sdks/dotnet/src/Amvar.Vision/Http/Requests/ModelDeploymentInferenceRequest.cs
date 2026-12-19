@@ -59,6 +59,12 @@ namespace Amvar.Vision
         public double? ScoreThreshold { get; set; }
 
         /// <summary>
+        /// 异常检测灰区半宽，范围为 0 到 0.5。
+        /// </summary>
+        [JsonProperty("gray_zone_margin")]
+        public double? GrayZoneMargin { get; set; }
+
+        /// <summary>
         /// classification top-k。
         /// </summary>
         [JsonProperty("top_k")]
@@ -152,17 +158,17 @@ namespace Amvar.Vision
         /// <summary>
         /// 校验直接推理请求字段。
         /// </summary>
-        internal void ValidateForDirectInference()
+        internal void ValidateForDirectInference(string taskType)
         {
-            Validate(requireTaskFields: false);
+            Validate(taskType, requireTaskFields: false);
         }
 
         /// <summary>
         /// 校验异步推理任务请求字段。
         /// </summary>
-        internal void ValidateForInferenceTask()
+        internal void ValidateForInferenceTask(string taskType)
         {
-            Validate(requireTaskFields: true);
+            Validate(taskType, requireTaskFields: true);
         }
 
         private static string NormalizeBase64(string imageBase64)
@@ -178,8 +184,10 @@ namespace Amvar.Vision
             return normalized;
         }
 
-        private void Validate(bool requireTaskFields)
+        private void Validate(string taskType, bool requireTaskFields)
         {
+            ModelTaskTypes.ValidateInferenceOptions(taskType, GrayZoneMargin, ScoreThreshold, TopK,
+                MaskThreshold, KeypointConfidenceThreshold, ExtraOptions);
             if (requireTaskFields)
             {
                 if (string.IsNullOrWhiteSpace(ProjectId))

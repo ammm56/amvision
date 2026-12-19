@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,9 @@ from backend.contracts.datasets.dataset_formats import (
     resolve_dataset_format_id,
 )
 from backend.service.application.datasets.exports.contracts import DatasetExportRequest
+from backend.service.application.datasets.exports.formats.mvtec_anomaly import (
+    build_mvtec_anomaly_manifest,
+)
 from backend.service.application.datasets.exports.service import (
     SqlAlchemyDatasetExporter,
 )
@@ -33,6 +37,7 @@ from backend.service.application.datasets.imports.formats.sample_media import (
 from backend.service.application.datasets.imports.service import (
     SqlAlchemyDatasetImportService,
 )
+from backend.service.application.datasets.workspace_analysis import image_path
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
     AnomalyPretrainedModelCatalogSeeder,
@@ -238,6 +243,85 @@ def test_multi_sku_mvtec_import_and_roundtrip_export(tmp_path: Path) -> None:
         factory.engine.dispose()
 
 
+def test_mvtec_train_only_zip_preserves_single_split(tmp_path: Path) -> None:
+    """单目录外层可移除，唯一的 train/good 划分必须保留。"""
+    factory, _, importer, _ = _create_import_export_env(tmp_path)
+    try:
+        result = importer.import_dataset(
+            DatasetImportRequest("project-1", "ds-train", "train.zip", "anomaly"),
+            package_file=BytesIO(_build_zip_bytes({"bottle/train/good/000.png": _png_bytes()})),
+        )
+        (sample,) = result.dataset_version.samples
+        assert sample.split == "train"
+        assert sample.metadata["sample_media"]["category"] == "bottle"
+        assert sample.metadata["sample_media"]["label"] == "normal"
+    finally:
+        factory.engine.dispose()
+
+
+def test_mvtec_reimport_preserves_sku_and_distinct_masks(tmp_path: Path) -> None:
+    """同一 SKU 下不同划分的同名图和 _mask 同名图不能共享缺陷掩膜。"""
+    factory, storage, importer, exporter = _create_import_export_env(tmp_path)
+    try:
+        samples = []
+        entries = {}
+        for split, name in (("train", "000.png"), ("val", "000.png"), ("test", "000_mask.png")):
+            path = f"{split}/{name}"
+            entries[path] = _png_bytes()
+            samples.append({
+                "id": split, "split": split, "image": path, "category": "bottle",
+                "defect": "scratch", "label": "anomaly",
+            })
+            if split != "test":
+                samples[-1]["mask"] = f"{split}/mask.png"
+                entries[f"{split}/mask.png"] = _mask_bytes(width=32, has_defect=split == "train")
+        entries["samples.json"] = json.dumps({
+            "format_id": "amvision.sample-media.v1", "task_type": "anomaly", "samples": samples,
+        }).encode()
+        source = importer.import_dataset(
+            DatasetImportRequest("project-1", "ds-source", "native.zip", "anomaly"),
+            package_file=BytesIO(_build_zip_bytes(entries)),
+        )
+        exported = exporter.export_dataset(
+            DatasetExportRequest(
+                project_id="project-1", dataset_id="ds-source",
+                dataset_version_id=source.dataset_version.dataset_version_id,
+                format_id=MVTEC_ANOMALY_DATASET_FORMAT, include_test_split=True,
+            )
+        )
+        root = storage.resolve(exported.export_path)
+        files = {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        assert len([path for path in files if path.startswith("ground_truth/")]) == 2
+        result = importer.import_dataset(
+            DatasetImportRequest("project-1", "ds-restored", "mvtec.zip", "anomaly"),
+            package_file=BytesIO(_build_zip_bytes(files)),
+        )
+        assert result.sample_count == 3
+        for sample in result.dataset_version.samples:
+            media = sample.metadata["sample_media"]
+            assert (media["category"], media["defect"], media["label"]) == ("bottle", "scratch", "anomaly")
+            assert ("mask" in media["assets"]) == (sample.split != "test")
+            if sample.split != "test":
+                path = image_path(storage, result.dataset_version, sample)
+                with Image.open(asset_path(path, "mask")) as mask:
+                    assert mask.getpixel((8, 6)) == (255 if sample.split == "train" else 0)
+    finally:
+        factory.engine.dispose()
+
+
+def test_mvtec_rejects_good_as_defect_name() -> None:
+    """拒绝导出会被 MVTec 误判为正常的异常目录。"""
+    sample = SimpleNamespace(
+        sample_id="ng", file_name="ng.png",
+        metadata={"sample_media": {"label": "anomaly", "defect": "Good"}},
+    )
+    with pytest.raises(InvalidRequestError, match="good"):
+        build_mvtec_anomaly_manifest(
+            dataset_version=SimpleNamespace(dataset_version_id="version"),
+            split_samples=(("test", (sample,)),), category_names=(), metadata={},
+        )
+
+
 def test_mvtec_rejects_mismatched_mask_size_and_normal_nonempty_mask(tmp_path: Path) -> None:
     """验证异常掩膜尺寸错配与正常样本非空掩膜会被严格拒绝。"""
 
@@ -252,6 +336,17 @@ def test_mvtec_rejects_mismatched_mask_size_and_normal_nonempty_mask(tmp_path: P
     with pytest.raises(InvalidRequestError, match="尺寸"):
         parse_mvtec_anomaly(
             bad_size_root,
+            DatasetImportRequest("project-1", "ds-bad", "bad.zip", "anomaly"),
+        )
+
+    normal_root = tmp_path / "bad_normal"
+    (normal_root / "train" / "good").mkdir(parents=True)
+    (normal_root / "ground_truth" / "good").mkdir(parents=True)
+    (normal_root / "train" / "good" / "ok.png").write_bytes(_png_bytes())
+    (normal_root / "ground_truth" / "good" / "ok_mask.png").write_bytes(_mask_bytes())
+    with pytest.raises(InvalidRequestError, match="正常样本"):
+        parse_mvtec_anomaly(
+            normal_root,
             DatasetImportRequest("project-1", "ds-bad", "bad.zip", "anomaly"),
         )
 

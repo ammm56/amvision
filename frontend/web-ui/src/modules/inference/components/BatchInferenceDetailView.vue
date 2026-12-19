@@ -660,6 +660,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatAnomalyScore } from '@/shared/formatters/anomaly'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { anomalyVerdict, formatAnomalyThreshold, verdictLabel, verdictTone } from '../anomaly-result'
 import {
@@ -852,7 +853,8 @@ function itemAnomalyScoreText(item: BatchInferenceTaskItem): string {
   const score = summary.anomaly_score
   if (typeof score === 'number' && Number.isFinite(score)) {
     const regions = typeof summary.defect_region_count === 'number' ? summary.defect_region_count : item.item_count
-    return regions && regions > 0 ? `${score.toFixed(3)} · ${regions} 区域` : score.toFixed(3)
+    const display = formatAnomalyScore(score, summary.decision_threshold ?? task.value?.parameters?.decision_threshold, 3)
+    return regions && regions > 0 ? `${display} · ${regions} 区域` : display
   }
   return ''
 }

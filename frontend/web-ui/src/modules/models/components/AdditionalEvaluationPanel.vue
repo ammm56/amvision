@@ -68,7 +68,9 @@
         <p v-if="inputLoading" role="status">{{ zh ? '正在读取异常模型版本和数据集版本…' : 'Loading anomaly model versions and datasets…' }}</p>
         <label class="field"><span>{{ zh ? '模型版本' : 'Model version' }}</span><Select v-model="modelId" :options="sourceOptions" :aria-label="zh ? '模型版本' : 'Model version'" /></label>
         <label class="field"><span>{{ zh ? '异常数据集版本' : 'Anomaly dataset version' }}</span><Select v-model="anomalyDatasetVersionId" :options="anomalyDatasetOptions" :aria-label="zh ? '异常数据集版本' : 'Anomaly dataset version'" /></label>
-        <label class="field"><span>{{ zh ? '评估划分' : 'Evaluation split' }}</span><Select v-model="anomalySplit" :options="anomalySplitOptions" :aria-label="zh ? '评估划分' : 'Evaluation split'" /></label>
+        <label class="field"><span>{{ zh ? '评估划分' : 'Evaluation split' }}</span><Select v-model="anomalySplit" :options="anomalySplitOptions" :disabled="!anomalyDatasetVersionId || !anomalySplitOptions.length" :aria-label="zh ? '评估划分' : 'Evaluation split'" /></label>
+        <p v-if="anomalyDatasetVersionId && !anomalySplitOptions.length" role="alert">{{ zh ? '该版本没有 test 或 val 样本，请选择其他版本。' : 'This version has no test or validation samples. Choose another version.' }}</p>
+        <p v-if="prefillUnavailable && !modelId" role="status">{{ zh ? '训练输出的模型版本当前不可用，请重新选择。' : 'The trained version is unavailable. Select another version.' }}</p>
         <p v-if="!inputLoading && (!sources.length || !anomalyDatasets.length)" role="status">{{ zh ? '需要已训练的异常检测模型版本和可用异常数据集版本。' : 'Requires a trained anomaly model version and an available anomaly dataset version.' }}</p>
       </template>
       <template v-else-if="dense">
@@ -100,7 +102,7 @@ import { modelDisplayName, modelVersionDisplayName, readCatalogVersionNames } fr
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { listProjectDatasetExports, type DatasetExportSummary } from '@/modules/datasets/services/dataset.service'
-import { listDatasetVersionPage } from '@/modules/datasets/services/dataset-workspace.service'
+import { listDatasetVersionPage, type DatasetVersion } from '@/modules/datasets/services/dataset-workspace.service'
 import TaskStateBadge from '@/modules/tasks/components/TaskStateBadge.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
@@ -147,19 +149,36 @@ const datasetVersions = ref(new Map<string, EvaluationDatasetVersion>())
 const modelId = ref('')
 const exportId = ref('')
 const prefillUnavailable = ref(false)
-let pendingPrefill: { projectId: string; versionId: string; exportId: string } | null = null
+let pendingPrefill: { projectId: string; versionId: string; datasetRef: string } | null = null
 const name = ref('')
 const file = ref<File | null>(null)
 const threshold = ref(0.5)
 const anomalyCreateMode = ref<'model' | 'bundle'>('model')
 const anomalyDatasetVersionId = ref('')
 const anomalySplit = ref<'test' | 'val'>('test')
-const anomalyDatasets = ref<Array<{ dataset_id: string; dataset_version_id: string; display_name: string; version_number: number }>>([])
+const anomalyDatasets = ref<DatasetVersion[]>([])
 const dense = computed(() => isDenseEvaluation(props.kind))
-const anomalySplitOptions = computed(() => [
-  { value: 'test', label: 'test' },
-  { value: 'val', label: 'val' },
-])
+const anomalySplitOptions = computed(() => {
+  const counts = anomalyDatasets.value.find(item => item.dataset_version_id === anomalyDatasetVersionId.value)?.split_counts
+  return (['test', 'val'] as const)
+    .filter(split => !counts || (counts[split] ?? 0) > 0)
+    .map(split => ({ value: split, label: counts ? split + ' · ' + counts[split] : split }))
+})
+watch(anomalyDatasetVersionId, () => {
+  anomalySplit.value = anomalySplitOptions.value[0]?.value ?? 'test'
+})
+
+async function listAnomalyVersions(projectId: string, signal: AbortSignal) {
+  const versions: DatasetVersion[] = []
+  while (!signal.aborted) {
+    const page = await listDatasetVersionPage({
+      project_id: projectId, task_type: 'anomaly', offset: versions.length, limit: 100,
+    }, signal)
+    versions.push(...page.items)
+    if (!page.items.length || versions.length >= page.total) break
+  }
+  return versions
+}
 const anomalyDatasetOptions = computed(() => anomalyDatasets.value.map(item => ({
   value: item.dataset_version_id,
   label: `${item.display_name || item.dataset_id} · v${item.version_number}`,
@@ -184,7 +203,7 @@ const mismatch = computed(() => {
 })
 const readyToSubmit = computed(() => {
   if (props.kind === 'anomaly' && anomalyCreateMode.value === 'model') {
-    return Boolean(modelId.value && anomalyDatasetVersionId.value)
+    return Boolean(modelId.value && anomalyDatasetVersionId.value && anomalySplitOptions.value.some(x => x.value === anomalySplit.value))
   }
   return dense.value ? Boolean(file.value) : Boolean(modelId.value && selectedExport.value && !mismatch.value)
 })
@@ -200,7 +219,7 @@ watch([() => route.query.evaluation, () => route.query.evaluationFrom, () => rou
   () => props.projectId, () => props.canWrite],
 ([kind, versionId, datasetId, projectId, canWrite]) => {
   if (kind !== props.kind || kind === 'semantic' || !projectId || !canWrite || typeof versionId !== 'string' || !versionId) return
-  pendingPrefill = { projectId, versionId, exportId: typeof datasetId === 'string' ? datasetId : '' }
+  pendingPrefill = { projectId, versionId, datasetRef: typeof datasetId === 'string' ? datasetId : '' }
   if (creating.value) revision.value++
   else creating.value = true
   const { evaluationFrom: _version, datasetFrom: _dataset, ...query } = route.query
@@ -220,6 +239,7 @@ watch([() => props.projectId, () => props.kind, revision, creating], async ([pro
     const prefill = pendingPrefill?.projectId === project ? pendingPrefill : null
     pendingPrefill = null
     modelId.value = ''; exportId.value = ''; name.value = ''
+    anomalyCreateMode.value = 'model'
     anomalyDatasetVersionId.value = ''; anomalySplit.value = 'test'; anomalyDatasets.value = []
     file.value = null; threshold.value = 0.5
     models.value = []; exports.value = []; datasetVersions.value = new Map()
@@ -228,15 +248,21 @@ watch([() => props.projectId, () => props.kind, revision, creating], async ([pro
     if (kind === 'anomaly') {
       inputLoading.value = true
       try {
-        const [availableModels, datasetPage] = await Promise.all([
+        const [availableModels, versions] = await Promise.all([
           listDeploymentSourceModels(project, 'anomaly', request.signal),
-          listDatasetVersionPage({ project_id: project, task_type: 'anomaly', offset: 0, limit: 100 }, request.signal),
+          listAnomalyVersions(project, request.signal),
         ])
         if (request.signal.aborted) return
         models.value = availableModels
-        anomalyDatasets.value = datasetPage.items
-        if (prefill && sources.value.some(({ version }) => version.model_version_id === prefill.versionId)) {
-          modelId.value = prefill.versionId
+        anomalyDatasets.value = versions
+        if (prefill) {
+          const source = sources.value.find(({ version }) => version.model_version_id === prefill.versionId)
+          if (source) {
+            modelId.value = prefill.versionId
+            const dataset = versions.find(item => item.dataset_version_id === prefill.datasetRef)
+              ?? versions.find(item => item.dataset_version_id === source.version.dataset_version_id)
+            anomalyDatasetVersionId.value = dataset?.dataset_version_id ?? ''
+          } else prefillUnavailable.value = true
         }
       } catch (cause) { if (!request.signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause) }
       finally { if (!request.signal.aborted) inputLoading.value = false }
@@ -271,7 +297,7 @@ watch([() => props.projectId, () => props.kind, revision, creating], async ([pro
       if (prefill) {
         if (sources.value.some(({ version }) => version.model_version_id === prefill.versionId)) {
           modelId.value = prefill.versionId
-          if (exports.value.some(item => item.dataset_export_id === prefill.exportId)) exportId.value = prefill.exportId
+          if (exports.value.some(item => item.dataset_export_id === prefill.datasetRef)) exportId.value = prefill.datasetRef
         } else prefillUnavailable.value = true
       }
     } catch (cause) { if (!request.signal.aborted) error.value = cause instanceof Error ? cause.message : String(cause) }

@@ -151,6 +151,8 @@ def export_anomaly_to_onnx(
 
     onnx_model = onnx.load(str(raw_onnx_path))
     onnx.checker.check_model(onnx_model)
+    # dynamo 回退可能提升 opset，制品应记录实际图中标准 ONNX 域的版本。
+    actual_opset = next(item.version for item in onnx_model.opset_import if item.domain in ("", "ai.onnx"))
 
     if optimize:
         import onnxruntime as ort
@@ -172,7 +174,7 @@ def export_anomaly_to_onnx(
         "runtime_backend": "onnxruntime",
         "runtime_precision": "fp32",
         "output_path": str(output_onnx_path),
-        "opset_version": int(opset_version),
+        "opset_version": int(actual_opset),
         "input_shape_mode": "dynamic-batch" if dynamic_batch else "static",
         "input_tensor": {
             "name": ANOMALY_EXPORT_INPUT_NAME,
@@ -238,7 +240,7 @@ def export_anomaly_to_openvino_ir(
         "runtime_precision": normalized_precision,
         "output_path": str(output_xml_path),
         "weights_path": str(weights_bin),
-        "opset_version": int(opset_version),
+        "opset_version": onnx_info["opset_version"],
         "input_shape_mode": onnx_info["input_shape_mode"],
         "input_tensor": onnx_info["input_tensor"],
         "output_tensors": list(ANOMALY_EXPORT_OUTPUT_NAMES),
@@ -347,7 +349,7 @@ def export_anomaly_to_tensorrt_engine(
         "runtime_backend": "tensorrt",
         "runtime_precision": normalized_precision,
         "output_path": str(output_engine_path),
-        "opset_version": int(opset_version),
+        "opset_version": onnx_info["opset_version"],
         "tensorrt_version": str(getattr(trt, "__version__", "")),
         "input_shape_mode": onnx_info["input_shape_mode"],
         "optimization_profile_count": 1,

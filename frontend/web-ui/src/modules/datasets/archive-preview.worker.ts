@@ -101,7 +101,7 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
       const rootManifest = paths.has(manifestPath) ? manifestPath : ''
       const manifest = rootManifest ? JSON.parse(await readText(rootManifest)) : null
       const declared = datasetExportFormat(manifest?.format_id)
-      if (!declared && /^(amvision\.|imagenet-|coco-|voc-|dota-|yolo-)/.test(manifest?.format_id))
+      if (!declared && /^(amvision\.|imagenet-|coco-|voc-|dota-|yolo-|mvtec-)/.test(manifest?.format_id))
         throw new Error('此 ZIP 不是支持的数据集导出包')
       if (declared) {
         const [format, declaredTask] = declared
@@ -134,6 +134,8 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
           result.objects = data.task_type === 'anomaly' ? result.samples : 0
           const prefix = entry.filename.slice(0, -'samples.json'.length)
           for (const row of data.samples) {
+            if (data.task_type === 'anomaly' && row?.label !== 'normal' && row?.label !== 'anomaly')
+              throw new Error('异常检测样本 label 必须为 normal 或 anomaly')
             result.splits[row.split] = (result.splits[row.split] || 0) + 1
             result.splitObjects[row.split] = (result.splitObjects[row.split] || 0) + (data.task_type === 'anomaly' ? 1 : 0)
             for (const k of ['image', 'depth', 'cloud', 'mask', 'calibration'])

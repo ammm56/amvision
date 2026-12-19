@@ -103,12 +103,12 @@
               <dd>
                 <span>
                   {{ zh ? '整图' : 'Image' }}
-                  {{ typeof deployment.decision_threshold === 'number' ? deployment.decision_threshold.toFixed(2) : '—' }}
+                  {{ formatAnomalyThreshold(deployment.decision_threshold) }}
                 </span>
                 <span class="drawer-kv-sep">·</span>
                 <span>
                   {{ zh ? '像素' : 'Pixel' }}
-                  {{ typeof deployment.pixel_threshold === 'number' ? deployment.pixel_threshold.toFixed(2) : '—' }}
+                  {{ formatAnomalyThreshold(deployment.pixel_threshold) }}
                 </span>
                 <span v-if="deployment.threshold_override_active" class="drawer-mode-chip">
                   {{ zh ? '部署覆写' : 'Override' }}
@@ -603,6 +603,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatAnomalyThreshold } from '@/shared/formatters/anomaly'
 import StartupPolicyField from '@/shared/ui/components/StartupPolicyField.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

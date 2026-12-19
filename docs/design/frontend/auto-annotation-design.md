@@ -5,7 +5,8 @@
 ## 1. 两类模型引擎
 
 1. **本项目已部署训练模型（`deployment`）**：
-   - 复用同项目、同任务类型的 `DeploymentInstance`（支持 `classification`、`detection`、`segmentation`、`obb`、`pose`），不重复加载模型权重。
+   - 复用同项目、同任务类型的 `DeploymentInstance`，支持 `classification`、`detection`、`segmentation`、`obb`、`pose` 和 `anomaly`。
+   - 异常检测使用部署固定的整图和像素阈值。预览时分别核对整图判定、异常分数和缺陷区域。无效或互相冲突的判定不会写成正常样本，见[候选校验](../../api/annotations.md#异常检测候选)。
    - 批量任务由 Worker 逐张派发。部署仅开同步通道时，图片经主服务的已发布模型推理网关送入该同步实例；异步通道可用时优先使用异步网关。每张完成后按作业的写入策略提交，编辑器即可显示已写入的结果。
    - 适合同场景迭代：已有训练模型直接推理返回类别与坐标，按映射规则写入标注作业。
 2. **本地 Workflow 节点应用（`workflow-app`）**：

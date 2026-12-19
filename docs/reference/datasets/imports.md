@@ -2,19 +2,25 @@
 
 ## 目标
 
-数据集导入把外部 zip 数据集转换为平台统一、版本化且可训练的数据集结构。上传、解析和校验由 backend-service 接纳，实际导入通过任务系统异步执行。
+数据集导入把外部 ZIP 转换为平台管理的数据集版本。backend-service 接收上传，Worker 异步解析并校验。能否用于训练取决于任务类型、模型和样本划分。
 
-格式注册表 `backend/contracts/datasets/dataset_formats.py` 是导入、导出、训练输入和 API 能力目录的单一事实来源。
+[格式注册表](../../../backend/contracts/datasets/dataset_formats.py)定义导入和导出能力。[训练格式映射](../../../backend/service/application/datasets/formats/export_support.py)进一步限制各模型可读取的导出格式。
 
 ## 当前格式
 
-| 任务 | 导入/导出格式 id |
+下表列出统一格式 ID。上传时 `format_type` 使用格式族名，导出时 `format_id` 使用带版本的标识。两者的对应关系见[格式契约](model-contract.md)。
+
+| 任务 | 格式 ID |
 |---|---|
 | detection | `coco-detection-v1`、`voc-detection-v1`、`yolo-detection-v1` |
 | segmentation | `coco-instance-seg-v1`、`voc-instance-seg-v1`、`yolo-instance-seg-v1` |
 | pose | `coco-keypoints-v1`、`yolo-pose-v1` |
 | classification | `imagenet-classification-v1` |
 | obb | `dota-obb-v1`、`yolo-obb-v1` |
+| anomaly | `amvision-anomaly-v1`、`mvtec-anomaly-v1` |
+| connector-reference | `amvision-connector-reference-v1` |
+| rgbd | `amvision-rgbd-v1` |
+| point-cloud | `amvision-point-cloud-v1` |
 
 格式 id 同时固定任务类型与序列化规则，不使用只有 `coco` 或 `yolo` 的模糊公开标识。
 
@@ -28,7 +34,7 @@ upload zip
   -> detect/validate format
   -> parse samples, categories and splits
   -> normalize annotations
-  -> write immutable DatasetVersion
+  -> write DatasetVersion and content revision
   -> publish manifest/statistics
   -> clean completed staging
 ```
@@ -63,7 +69,7 @@ upload zip
 
 ## 导出与训练
 
-导出器从统一 DatasetVersion 生成指定的版本化格式；训练适配器也只读取统一版本，不直接依赖原始 zip 布局。这样导入、导出、YOLOX/Ultralytics/RF-DETR 训练共享类别、split 和标注不变量。
+导出器从指定的 DatasetVersion 生成训练或交换文件。常规训练读取兼容的 DatasetExport，异常检测训练还可直接引用数据集版本。模型不会直接读取上传的 ZIP。
 
 格式细节：
 
@@ -77,6 +83,8 @@ upload zip
 - [YOLO pose](yolo-pose.md)
 - [ImageNet classification](classification.md)
 - [DOTA / YOLO OBB](dota-obb.md)
+- [异常检测与 MVTec AD](mvtec-anomaly.md)
+- [专用样本与配对资产](../../development/dataset-sample-media.md)
 
 ## 实现入口
 
@@ -89,7 +97,7 @@ upload zip
 
 ## 明确边界
 
-- 当前尚未实现内建标注编辑器；内建人工/自动标注已纳入首期规划，详见[标注页面设计](../../design/frontend/annotation-pages-design.md)。现有外部标注导入继续保留；任意未标注图片ZIP尚无通用导入契约，需新增受管图片批次入口，不能默认视为已支持格式。
+- 未标注图片包和视频抽帧可从[标注工作台](../../design/frontend/annotation-pages-design.md)创建作业。已有数据集版本也可选作来源。人工编辑、交互辅助或自动标注完成后，可直接发布或从快照生成数据集版本。数据集 ZIP 导入仍按上表校验格式。
 - 不把某个模型仓库的数据目录当平台内部格式。
 - 不在请求线程同步解压和解析大型数据集。
 - 不允许格式探测结果覆盖调用方明确指定且通过校验的任务类型。

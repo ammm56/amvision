@@ -213,6 +213,24 @@ describe('Anomaly Inference Workbench', () => {
     return wrapper
   }
 
+  it('explains a local response below the image threshold without rounding it to the boundary', async () => {
+    vi.mocked(inferTaskDeployment).mockResolvedValue({
+      ...makeAnomalyResult(), verdict: 'normal', is_anomalous: false, anomaly_score: 0.4999996, decision_threshold: 0.5,
+    })
+    const wrapper = await mountPage()
+    await selectInputFieldDropdown(wrapper, '输入来源', 'Base64')
+    await wrapper.find('textarea').setValue('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=')
+    await wrapper.find('[data-run-inference]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-toggle-inspector]').trigger('click')
+    await flushPromises()
+    const details = wrapper.get('[data-inspector-panel]').text()
+    expect(details).toContain('判定 正常')
+    expect(details).toContain('0.4999996')
+    expect(details).toContain('局部响应达到像素阈值')
+  })
+
   it('shows read-only model threshold, renders anomaly controls/colorbar/separated verdict, and keeps inspector closed by default', async () => {
     vi.mocked(inferTaskDeployment).mockResolvedValue(makeAnomalyResult())
     const wrapper = await mountPage()

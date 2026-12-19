@@ -55,6 +55,11 @@ namespace Amvar.Vision
         public double? ScoreThreshold { get; set; }
 
         /// <summary>
+        /// 异常检测灰区半宽，范围为 0 到 0.5。
+        /// </summary>
+        public double? GrayZoneMargin { get; set; }
+
+        /// <summary>
         /// classification top-k。
         /// </summary>
         public int? TopK { get; set; }
@@ -148,23 +153,23 @@ namespace Amvar.Vision
         /// <summary>
         /// 构造直接推理 multipart content。
         /// </summary>
-        internal MultipartFormDataContent ToDirectInferenceContent()
+        internal MultipartFormDataContent ToDirectInferenceContent(string taskType)
         {
-            var content = ToMultipartContent(includeTaskFields: false);
-            return content;
+            return ToMultipartContent(taskType, includeTaskFields: false);
         }
 
         /// <summary>
         /// 构造异步推理任务 multipart content。
         /// </summary>
-        internal MultipartFormDataContent ToInferenceTaskContent()
+        internal MultipartFormDataContent ToInferenceTaskContent(string taskType)
         {
-            var content = ToMultipartContent(includeTaskFields: true);
-            return content;
+            return ToMultipartContent(taskType, includeTaskFields: true);
         }
 
-        private MultipartFormDataContent ToMultipartContent(bool includeTaskFields)
+        private MultipartFormDataContent ToMultipartContent(string taskType, bool includeTaskFields)
         {
+            ModelTaskTypes.ValidateInferenceOptions(taskType, GrayZoneMargin, ScoreThreshold, TopK,
+                MaskThreshold, KeypointConfidenceThreshold, ExtraOptions);
             Validate(includeTaskFields);
             var content = new MultipartFormDataContent();
             if (includeTaskFields)
@@ -177,6 +182,7 @@ namespace Amvar.Vision
             AddString(content, "model_type", ModelType);
             AddString(content, "input_transport_mode", InputTransportMode);
             AddString(content, "score_threshold", FormatInvariant(ScoreThreshold));
+            AddString(content, "gray_zone_margin", FormatInvariant(GrayZoneMargin));
             AddString(content, "top_k", TopK?.ToString(CultureInfo.InvariantCulture));
             AddString(content, "mask_threshold", FormatInvariant(MaskThreshold));
             AddString(content, "keypoint_confidence_threshold", FormatInvariant(KeypointConfidenceThreshold));

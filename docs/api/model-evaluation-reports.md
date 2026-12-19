@@ -35,6 +35,8 @@
 
 ## 语义分割与异常检测
 
+本节说明已有预测 ZIP 的评估。使用已训练的异常检测模型在数据集上运行评估时，调用 `POST /api/v1/models/anomaly/evaluation-tasks/from-model`，以 JSON 提交模型版本和评估配置。两种入口及更新模型阈值的区别见[异常检测 API](anomaly.md#评估与阈值)。
+
 独立评估接受已生成的模型输出。将独立验证或测试集的原图、真值、预测和 `manifest.json` 打包。向 `POST /api/v1/models/{kind}/evaluation-tasks` 提交 multipart 表单，`kind` 为 `semantic` 或 `anomaly`。表单字段为 `project_id`、`file`、可选的 `display_name` 和异常任务的 `threshold`。该阈值默认 0.5，仅决定样本判定。输入包限制 128 MiB，单图最多 4,194,304 像素，包内原图累计最多 160,000,000 像素。
 
 清单字段 `format` 固定为 `amvision.dense-evaluation.v1`。必填字段包括 `kind`、`model`、`dataset`、`split` 和 `samples`。划分必须为 `val` 或 `test`。每个样本包含唯一的 `id` 和包内原图路径 `image`。

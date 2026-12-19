@@ -473,6 +473,7 @@
 </template>
 
 <script setup lang='ts'>
+import { anomalyVersionThresholds, isAnomalyThreshold } from '@/shared/formatters/anomaly'
 import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { useCatalogVersionLabel } from '@/modules/models/composables/useCatalogVersionLabel'
 import { modelDisplayName, modelVersionDisplayName } from '@/modules/models/model-display-name'
@@ -716,9 +717,9 @@ watch(selectedDeploymentSource, (source) => {
   }
   const version = wizardSelectedModelDetail.value?.versions.find(v => v.model_version_id === source.modelVersionId)
     ?? selectedSourceModelDetail.value?.versions.find(v => v.model_version_id === source.modelVersionId)
-  const active = version?.metadata?.active_thresholds as { image_threshold?: number; pixel_threshold?: number } | undefined
-  anomalyImageThresholdOverride.value = typeof active?.image_threshold === 'number' ? active.image_threshold : 0.5
-  anomalyPixelThresholdOverride.value = typeof active?.pixel_threshold === 'number' ? active.pixel_threshold : 0.5
+  const thresholds = anomalyVersionThresholds(version?.metadata)
+  anomalyImageThresholdOverride.value = thresholds.image
+  anomalyPixelThresholdOverride.value = thresholds.pixel
 })
 
 const canWriteModels = computed(() => sessionStore.hasScopes(['models:write']))
@@ -1995,6 +1996,8 @@ async function handleWizardSubmit(payload: { startAfterCreate: boolean; runtimeM
     errorMessage.value = t('deploymentOps.messages.sourceRequired')
     return
   }
+  if (selectedDeploymentSource.value.taskType === 'anomaly' && anomalyThresholdOverrideEnabled.value &&
+    (!isAnomalyThreshold(anomalyImageThresholdOverride.value) || !isAnomalyThreshold(anomalyPixelThresholdOverride.value))) return
   const unavailableReason = deploymentSourceUnavailableReason(selectedDeploymentSource.value)
   if (unavailableReason) {
     errorMessage.value = unavailableReason

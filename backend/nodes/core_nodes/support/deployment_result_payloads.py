@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from backend.service.application.anomaly_decision import require_anomaly_decision
 from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.models.model_task_types import (
     ANOMALY_TASK_TYPE,
@@ -280,15 +281,15 @@ def _build_anomaly_result_payload(
         if isinstance(raw_regions, list | tuple)
         else []
     )
-    is_anomalous = bool(raw.get("is_anomalous", False))
-    verdict = str(raw.get("verdict") or ("anomaly" if is_anomalous else "normal"))
     payload: dict[str, object] = {
-        "verdict": verdict,
-        "is_anomalous": is_anomalous,
-        "anomaly_score": float(raw.get("anomaly_score") or 0.0),
+        **require_anomaly_decision(
+            raw.get("verdict"),
+            raw.get("is_anomalous"),
+            raw.get("anomaly_score"),
+            raw.get("decision_threshold"),
+            raw.get("pixel_threshold"),
+        ),
         "raw_score": float(raw.get("raw_score") or 0.0),
-        "decision_threshold": float(raw.get("decision_threshold") or 0.5),
-        "pixel_threshold": float(raw.get("pixel_threshold") or 0.5),
         "gray_zone": bool(raw.get("gray_zone", False)),
         "defect_region_count": len(defect_regions),
         "defect_regions": defect_regions,

@@ -41,6 +41,7 @@ from backend.service.application.models.anomaly.postprocessor import (
     encode_binary_mask_png,
     encode_heatmap_preview_png,
     preprocess_image_rgb,
+    separating_threshold,
 )
 from backend.service.application.models.anomaly.trainer import (
     load_anomaly_torch_checkpoint,
@@ -118,8 +119,10 @@ def _compute_operating_points(
     points: list[dict[str, Any]] = []
     for target in _OPERATING_RECALL_TARGETS:
         required_tp = min(pos_count, max(1, math.ceil(target * pos_count - 1e-12)))
-        # 需召回最大的 required_tp 个异常分，因此阈值取第 (pos_count - required_tp) 个最小正样本分值
-        threshold = float(np.clip(pos_scores[pos_count - required_tp], 0.0, 1.0))
+        # 下界需考虑全部样本，避免越过正常图的分数改变误报率。相同分数必须同时入选。
+        upper = float(pos_scores[pos_count - required_tp])
+        below = scores[scores < upper]
+        threshold = separating_threshold(float(below.max()) if below.size else None, upper)
         preds = (scores >= threshold).astype(np.int32)
         stats = _binary_classification_metrics(y_true, preds)
         pct = round(target * 100)
@@ -430,6 +433,7 @@ def evaluate_anomaly_samples(
             zero_mask = np.zeros((orig_h, orig_w), dtype=np.uint8)
             pixel_maps_for_metrics.append(post.pixel_norm_orig)
             pixel_masks_for_metrics.append(zero_mask)
+        if is_gt_anomaly == 0:
             normal_maps_for_pimo.append(post.pixel_norm_orig)
 
         if has_truth_mask or is_gt_anomaly == 0:

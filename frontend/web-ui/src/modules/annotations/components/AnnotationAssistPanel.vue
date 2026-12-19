@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatAnomalyThreshold } from '@/shared/formatters/anomaly'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -311,8 +312,8 @@ function goApplications(applicationId?: string) {
           >
             {{
               text(
-                `模型阈值：${selectedQuickSource.decision_threshold.toFixed(2)}（只读）`,
-                `Model threshold: ${selectedQuickSource.decision_threshold.toFixed(2)} (read-only)`,
+                `模型阈值：${formatAnomalyThreshold(selectedQuickSource.decision_threshold)}（只读）`,
+                `Model threshold: ${formatAnomalyThreshold(selectedQuickSource.decision_threshold)} (read-only)`,
               )
             }}
           </p>

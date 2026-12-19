@@ -15,7 +15,7 @@ namespace Amvar.Vision.Configuration
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// 模型任务类型，例如 detection、classification、segmentation、pose、obb。
+        /// 模型任务类型，例如 detection、classification、segmentation、pose、obb、anomaly。
         /// </summary>
         [JsonProperty("task_type")]
         public string TaskType { get; set; } = ModelTaskTypes.Detection;
@@ -61,6 +61,12 @@ namespace Amvar.Vision.Configuration
         /// </summary>
         [JsonProperty("score_threshold")]
         public double? ScoreThreshold { get; set; }
+
+        /// <summary>
+        /// 异常检测灰区半宽，范围为 0 到 0.5。
+        /// </summary>
+        [JsonProperty("gray_zone_margin")]
+        public double? GrayZoneMargin { get; set; }
 
         /// <summary>
         /// classification top-k。
@@ -117,6 +123,11 @@ namespace Amvar.Vision.Configuration
             InputTransportMode = ConfigValidation.RequireText(InputTransportMode, $"{path}.input_transport_mode");
             DefaultFileName = ConfigValidation.RequireText(DefaultFileName, $"{path}.default_file_name");
             DefaultMediaType = ConfigValidation.RequireText(DefaultMediaType, $"{path}.default_media_type");
+            // 旧版配置包为所有任务写入通用 score_threshold，异常检测始终使用部署快照。
+            if (TaskType == ModelTaskTypes.Anomaly)
+                ScoreThreshold = null;
+            ModelTaskTypes.ValidateInferenceOptions(TaskType, GrayZoneMargin, ScoreThreshold, TopK,
+                MaskThreshold, KeypointConfidenceThreshold);
             ValidateThreshold(ScoreThreshold, $"{path}.score_threshold");
             ValidateThreshold(MaskThreshold, $"{path}.mask_threshold");
             ValidateThreshold(KeypointConfidenceThreshold, $"{path}.keypoint_confidence_threshold");

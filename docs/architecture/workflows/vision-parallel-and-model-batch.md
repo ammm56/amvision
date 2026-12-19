@@ -1,6 +1,6 @@
 # 视觉并行与模型批量节点设计
 
-> 状态：已实现并完成开发环境真实数据验收。本文固定 Hough Circles、显式 Parallel、五类模型 Batch 节点、payload 互操作和同步 deployment 调用边界；后续变更仍需同步更新公开契约和验证证据。
+> 本文记录 Hough Circles、显式 Parallel 和首批五类模型 Batch 节点的设计与开发环境验证。后续新增的异常检测批量节点见[六类批量结果契约](json-contracts.md#模型-batch-payload-设计)，其验证范围见[异常检测实施记录](../../development/anomaly-detection-implementation-plan.md)。
 
 ## 文档目的
 
@@ -281,6 +281,8 @@ Image Ref(BGR/BGRA/gray8)
 四路 native/Python CPU 工作同时运行可能因 OpenCV 内部线程和内存带宽争用而变慢。v4 已实测 1、2、4，并按 wall time、资源占用和结果一致性选择 `max_concurrency=1`。后续只有在 CPU、OpenCV 配置或输入尺寸变化时才重新比较，不引入自动调参。
 
 ## 五类模型 Batch 节点
+
+本节仅描述检测、分类、实例分割、姿态和旋转框。异常检测使用 `core.model.anomaly-batch`，除结构化结果外还输出热图和掩膜，三端口接线见[工作流示例](../../examples/workflows/anomaly-dual-track-inspection.md)。
 
 ### 节点和端口
 

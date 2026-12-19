@@ -101,6 +101,16 @@ it('自动识别单品类 MVTec AD 异常目录结构并排除 ground_truth 掩�
   expect(result.classes.map(c => c.name)).toEqual(['normal', 'scratch'])
 })
 
+it.each([['train', 'good'], ['val', 'scratch'], ['test', 'dent']])(
+  '仅有 %s/%s 的 MVTec ZIP 也保留原划分',
+  async (split, label) => {
+    const zip = await archive({ [`bottle/${split}/${label}/000.png`]: '' })
+    expect(await inspect(zip, 'anomaly')).toMatchObject({
+      format: 'mvtec', task: 'anomaly', samples: 1, splits: { [split]: 1 },
+    })
+  },
+)
+
 it('自动识别多 SKU MVTec AD 异常目录结构', async () => {
   const zip = await archive({
     'dataset/sku_a/train/good/000.png': '',
@@ -129,8 +139,8 @@ it('支持重新导入已导出的 amvision-anomaly-v1 数据集压缩包（含 
       format_id: 'amvision.sample-media.v1',
       task_type: 'anomaly',
       samples: [
-        { split: 'train', image: 'images/train/ok_0.png', label: 'normal' },
-        { split: 'test', image: 'images/test/ng_0.png', mask: 'masks/test/ng_0.png', label: 'scratch' },
+        { id: 'ok', split: 'train', image: 'images/train/ok_0.png', label: 'normal' },
+        { id: 'ng', split: 'test', image: 'images/test/ng_0.png', mask: 'masks/test/ng_0.png', label: 'anomaly', defect: 'scratch' },
       ],
     }),
     'images/train/ok_0.png': '',
@@ -145,4 +155,16 @@ it('支持重新导入已导出的 amvision-anomaly-v1 数据集压缩包（含 
     splits: { train: 1, test: 1 },
     issues: [],
   })
+})
+
+it.each(['scratch', undefined])('预览拒绝错误或缺失的整图异常标签 %s', async label => {
+  const zip = await archive({
+    'samples.json': JSON.stringify({
+      format_id: 'amvision.sample-media.v1',
+      task_type: 'anomaly',
+      samples: [{ id: 'ng', split: 'test', image: 'ng.png', label }],
+    }),
+    'ng.png': '',
+  })
+  await expect(inspect(zip, 'anomaly')).rejects.toThrow('normal 或 anomaly')
 })
