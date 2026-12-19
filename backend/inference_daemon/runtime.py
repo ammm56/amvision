@@ -35,6 +35,7 @@ from backend.service.application.events import InMemoryServiceEventBus
 from backend.service.application.runtime.deployment.deployment_process_supervisor import (
     DeploymentProcessSupervisor,
 )
+from backend.service.application.workflows.startup_dependencies import load_trigger_plan
 from backend.service.application.runtime.deployment.deployment_runtime_reconciler import (
     DeploymentRuntimeBinding,
     DeploymentRuntimeReconciler,
@@ -235,6 +236,8 @@ def build_inference_daemon_runtime(
         broker_settings=settings.local_buffer_broker,
     )
     deployment_runtime_reconciler = DeploymentRuntimeReconciler(
+        startup_plan=lambda: load_trigger_plan(session_factory, dataset_storage),
+        startup_buffers_root=settings.local_memory.root_dir,
         state_service=DeploymentRuntimeStateService(session_factory=session_factory),
         lookup_service=SqlAlchemyDeploymentInstanceService(
             session_factory=session_factory,

@@ -1,7 +1,23 @@
 <template>
-  <main class="workbench-shell" :class="{ 'workbench-shell--sidebar-collapsed': effectiveSidebarCollapsed }">
+  <main v-if="!admitted" class="startup-wait" role="status">
+    <section>
+      <strong>{{ t('startup.preparing') }}</strong>
+      <progress v-if="startup?.required?.total" :max="startup.required.total" :value="startup.required.ready" />
+      <progress v-else />
+      <p>{{ startup?.required?.total ? t('startup.readyCount', { ...startup.required }) : t('startup.connecting') }}</p>
+      <p v-if="startup?.phase === 'failed'">{{ t('startup.recoveryFailed') }}</p>
+      <p v-else-if="startup?.phase === 'ready' && startup.daemon_ready && startup.triggers_checked">{{ t('startup.blocked') }}</p>
+      <p v-else-if="message">{{ message }}</p>
+    </section>
+  </main>
+  <main v-else class="workbench-shell" :class="{ 'workbench-shell--sidebar-collapsed': effectiveSidebarCollapsed }">
     <AppSidebar :collapsed="effectiveSidebarCollapsed" @toggle-collapsed="toggleSidebarCollapsed" />
-    <section class="workbench-shell__main">
+    <section
+      class="workbench-shell__main"
+      :class="{ 'has-recovery': message }"
+      :data-amvar-workbench-ready="projectStore.directoryLoaded && !projectStore.loading && !projectStore.error ? 'v1' : undefined"
+    >
+      <div v-if="message" class="recovery" role="status" :title="message">{{ message }}</div>
       <div class="workbench-shell__content" :class="{ 'workbench-shell__content--full-bleed': isFullBleed }">
         <slot />
       </div>
@@ -12,6 +28,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { apiRequest } from '@/shared/api/http-client'
 
 import AppSidebar from './components/AppSidebar.vue'
 import { useProjectStore } from '@/app/stores/project.store'
@@ -20,6 +38,49 @@ import { readStorageValue, writeStorageValue } from '@/platform/storage/browser-
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'amvision.web-ui.sidebarCollapsed'
 const SIDEBAR_AUTO_COLLAPSE_MEDIA = '(max-width: 899px)'
+
+type StartupProgress = {
+  phase: string
+  workspace_ready: boolean
+  required: { ready: number; total: number }
+  daemon_ready: boolean
+  triggers_checked: boolean
+  workflows: { completed: number; total: number }
+  triggers: { ready: number; total: number; failed: number }
+  deployments: { ready: number; total: number }
+}
+const { t } = useI18n()
+const startup = ref<StartupProgress>()
+const admitted = ref(false)
+const controller = new AbortController()
+let refreshTimer: number | undefined
+const message = computed(() => {
+  const value = startup.value
+  if (!value) return ''
+  if (value.phase === 'failed') return t('startup.recoveryFailed')
+  if (value.phase === 'ready' && value.daemon_ready && value.triggers_checked) {
+    return value.triggers.failed ? t('startup.triggerBlocked', { count: value.triggers.failed }) : ''
+  }
+  return t('startup.recovering', {
+    workflows: [value.workflows.completed, value.workflows.total].join('/'),
+    triggers: [value.triggers.ready, value.triggers.total].join('/'),
+    deployments: [value.deployments.ready, value.deployments.total].join('/'),
+  })
+})
+
+async function checkStartup() {
+  try {
+    const result = await apiRequest<StartupProgress>('/system/startup', {
+      signal: controller.signal, retryTransientRead: false,
+    })
+    startup.value = result
+    if (result.workspace_ready) admitted.value = true
+    if (admitted.value && result.phase === 'ready' && result.daemon_ready && result.triggers_checked) return
+  } catch {
+    // 服务重启或暂时无法连接时保留等待页，继续核对本次启动状态。
+  }
+  if (!controller.signal.aborted) refreshTimer = window.setTimeout(checkStartup, admitted.value ? 1500 : 500)
+}
 
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
@@ -54,6 +115,7 @@ function collapseSidebarWhenViewportIsNarrow(mediaQuery: MediaQueryList): void {
 }
 
 onMounted(() => {
+  void checkStartup()
   window.addEventListener('focus', refreshPermissionsOnFocus)
   if (sessionStore.isAuthenticated && !projectStore.directoryLoaded && projectStore.projects.length === 0) {
     void projectStore.loadProjects()
@@ -75,7 +137,29 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  controller.abort()
+  window.clearTimeout(refreshTimer)
   window.removeEventListener('focus', refreshPermissionsOnFocus)
   removeSidebarAutoCollapseListener?.()
 })
 </script>
+
+<style scoped>
+.startup-wait { display: grid; min-height: 100dvh; place-items: center; text-align: center; }
+.startup-wait section { width: min(460px, 90vw); }
+.startup-wait strong { font-size: 19px; }
+.startup-wait progress { display: block; width: 100%; height: 6px; margin-block: 20px 12px; accent-color: var(--am-action-primary); }
+.startup-wait p { margin: 6px 0; color: var(--am-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.workbench-shell__main.has-recovery {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.recovery {
+  padding: 5px 16px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+</style>

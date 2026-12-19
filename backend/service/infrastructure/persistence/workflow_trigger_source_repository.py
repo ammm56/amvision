@@ -10,10 +10,15 @@ from backend.service.application.errors import PersistenceOperationError
 from backend.service.domain.workflows.workflow_trigger_source_records import (
     WorkflowTriggerSource,
 )
+from backend.service.infrastructure.persistence.startup_policy import (
+    preserve_startup_policy,
+)
+from backend.service.infrastructure.persistence.workflow_runtime_orm import (
+    WorkflowAppRuntimeRecord,
+)
 from backend.service.infrastructure.persistence.workflow_trigger_source_orm import (
     WorkflowTriggerSourceRecord,
 )
-from backend.service.infrastructure.persistence.workflow_runtime_orm import WorkflowAppRuntimeRecord
 
 
 class SqlAlchemyWorkflowTriggerSourceRepository:
@@ -85,7 +90,7 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
             existing_record.last_triggered_at = trigger_source.last_triggered_at
             existing_record.last_error = trigger_source.last_error
             existing_record.health_summary_json = dict(trigger_source.health_summary)
-            existing_record.metadata_json = dict(trigger_source.metadata)
+            existing_record.metadata_json = preserve_startup_policy(existing_record.metadata_json, trigger_source.metadata)
             existing_record.created_at = trigger_source.created_at
             existing_record.updated_at = trigger_source.updated_at
             existing_record.created_by = trigger_source.created_by

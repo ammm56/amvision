@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 from typing import Literal
 
@@ -25,6 +25,13 @@ class ServiceLivenessResponse(BaseModel):
 async def get_service_liveness(request: Request) -> dict[str, str | int]:
     """只读取当前进程内状态，验证新 HTTP 连接和事件循环可用。"""
     return request.app.state.service_liveness.snapshot()
+
+
+@system_health_router.get("/startup")
+async def get_startup_progress(request: Request, response: Response) -> dict[str, object]:
+    """工作台与后台恢复的独立状态，仅读取进程内快照。"""
+    response.headers["Cache-Control"] = "no-store"
+    return request.app.state.startup_progress.snapshot(request.app.state.service_liveness.phase)
 
 
 @system_health_router.get("/health")

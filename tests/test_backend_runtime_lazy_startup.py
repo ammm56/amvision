@@ -1,5 +1,6 @@
 """确认服务入口和空闲 worker 不会间接拉起异常检测训练栈。"""
 
+import pickle
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,8 @@ def test_control_and_worker_imports_do_not_load_torch() -> None:
     code = """
 import importlib
 import sys
+importlib.import_module("backend.service.api.bootstrap")
+assert "backend.service.application.datasets.imports.service" not in sys.modules
 for module in (
     "backend.service.application.runtime.deployment.deployment_process_worker",
     "backend.service.application.workflows.worker.process",
@@ -40,3 +43,30 @@ assert "torch" not in sys.modules
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_spawn_rebuilds_deployment_arguments_without_server_stack() -> None:
+    """模拟 Windows 重载主模块并反序列化工作函数与配置，不让 ORM 回流。"""
+    from backend.service.application.runtime.deployment.deployment_process_supervisor import DeploymentProcessConfig
+    from backend.service.application.runtime.deployment.deployment_process_worker import run_deployment_process_worker
+
+    # 通过监督器原有路径创建，子进程只应导入轻量快照和运行器。
+    payload = pickle.dumps((run_deployment_process_worker, DeploymentProcessConfig("test", None)))
+    code = """
+import sys, pickle
+import backend.inference_daemon.main
+worker, config = pickle.loads(sys.stdin.buffer.read())
+assert worker.__name__ == 'run_deployment_process_worker'
+assert config.deployment_instance_id == 'test'
+for module in ('sqlalchemy', 'backend.service.settings', 'backend.service.infrastructure.db.unit_of_work',
+               'backend.service.application.workflows.graph_executor',
+               'backend.service.application.runtime.deployment.deployment_process_supervisor', 'torch'):
+    assert module not in sys.modules, module
+"""
+    subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).resolve().parents[1],
+        input=payload,
+        check=True,
+        timeout=60,
+    )

@@ -25,8 +25,8 @@ public sealed class HttpServiceProbe : IServiceProbe, IDisposable
 
     // Windows 的未监听端口可能在 TCP 重试结束前触发连接超时。
     // 以本机监听表确认端口空闲，不把超时本身当成允许启动第二个服务的依据。
-    private bool HasLocalListener() => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint =>
-        endpoint.Port == address.Port && (endpoint.Address.Equals(IPAddress.Loopback) ||
+    internal static bool HasLocalListener(int port) => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint =>
+        endpoint.Port == port && (endpoint.Address.Equals(IPAddress.Loopback) || endpoint.Address.Equals(IPAddress.IPv6Loopback) ||
             endpoint.Address.Equals(IPAddress.Any) || endpoint.Address.Equals(IPAddress.IPv6Any) ||
             endpoint.Address.Equals(IPAddress.Loopback.MapToIPv6())));
 
@@ -35,7 +35,7 @@ public sealed class HttpServiceProbe : IServiceProbe, IDisposable
         token.ThrowIfCancellationRequested();
         try
         {
-            if (!HasLocalListener()) return new(ProbeKind.NotListening);
+            if (!HasLocalListener(address.Port)) return new(ProbeKind.NotListening);
         }
         catch (NetworkInformationException ex)
         { return new(ProbeKind.Unavailable, "无法确认本机端口监听状态：" + ex.Message); }
@@ -84,7 +84,7 @@ public sealed class HttpServiceProbe : IServiceProbe, IDisposable
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
             var root = json.RootElement;
             return root.GetProperty("format_id").GetString() == "amvision.service-liveness.v1" &&
-                root.GetProperty("phase").GetString() == "ready" &&
+                (root.GetProperty("phase").GetString() is "starting" or "ready") &&
                 root.GetProperty("pid").GetInt32() > 0 &&
                 Guid.TryParseExact(root.GetProperty("instance_id").GetString(), "N", out _)
                 ? new(ProbeKind.Available) : new(ProbeKind.Unavailable, "视觉服务尚未就绪。");

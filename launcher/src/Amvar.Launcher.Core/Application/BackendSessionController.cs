@@ -25,7 +25,7 @@ public sealed class BackendSessionController(IServiceProbe probe, IStackControll
             if (observation.Phase == StackPhase.Failed)
                 throw new InvalidOperationException(observation.Error ?? "视觉服务启动失败。");
             var inProgress = observation.Phase is StackPhase.Starting or StackPhase.Stopping or StackPhase.Recovering or StackPhase.Degraded;
-            if (ownsService && observation.Phase == StackPhase.Running &&
+            if (ownsService && (observation.Phase is StackPhase.WorkspaceReady or StackPhase.Running) &&
                 (await probe.ProbeAsync(token)).Kind == ProbeKind.Available) return;
 
             if (observation.Phase == StackPhase.Absent)
@@ -61,7 +61,7 @@ public sealed class BackendSessionController(IServiceProbe probe, IStackControll
                 if (OwnsService)
                 {
                     var state = await stack.ObserveAsync(installation, token);
-                    if (state.Phase != StackPhase.Running)
+                    if (state.Phase is not (StackPhase.Running or StackPhase.WorkspaceReady))
                     {
                         consecutiveFailures = 0;
                         report(state.Phase == StackPhase.Failed ? BackendPhase.Faulted :

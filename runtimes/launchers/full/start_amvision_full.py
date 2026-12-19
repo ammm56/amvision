@@ -796,6 +796,20 @@ def _service_python_executable_matches(expected: str, observed: str) -> bool:
     return Path(executables[0]).resolve() == observed_path
 
 
+def _verify_backend_probe(result: ProbeResult, process: subprocess.Popen[bytes]) -> None:
+    """提前开独立队列和最终放行共用相同的进程树、解释器和目录检查。"""
+    import psutil
+
+    try:
+        child, parent = psutil.Process(result.pid), psutil.Process(process.pid)
+        if child.pid != parent.pid and parent.pid not in {p.pid for p in child.parents()}:
+            raise RuntimeError("HTTP 响应来自非受管进程，拒绝接管端口")
+        if not _service_python_executable_matches(parent.exe(), child.exe()) or Path(child.cwd()).resolve() != Path(parent.cwd()).resolve():
+            raise RuntimeError("HTTP 服务解释器或目录与受管组件不匹配")
+    except psutil.Error as error:
+        raise RuntimeError("无法核实 HTTP 服务身份") from error
+
+
 def _wait_for_backend_service_ready(
     *,
     host: str,
@@ -804,7 +818,6 @@ def _wait_for_backend_service_ready(
     process: subprocess.Popen[bytes],
 ) -> ProbeResult:
     """严格校验新连接、协议及受管 service 身份，连续两次就绪才放行。"""
-    import psutil
 
     deadline = time.monotonic() + max(1.0, timeout_seconds)
     previous = None
@@ -815,14 +828,7 @@ def _wait_for_backend_service_ready(
             raise RuntimeError(f"backend-service 已退出，returncode={process.returncode}")
         result = probe_service(host, port, timeout=min(1.0, max(.01, deadline - time.monotonic())))
         if result.kind == "ready":
-            try:
-                child, parent = psutil.Process(result.pid), psutil.Process(process.pid)
-                if child.pid != parent.pid and parent.pid not in {p.pid for p in child.parents()}:
-                    raise RuntimeError("HTTP 响应来自非受管进程，拒绝接管端口")
-                if not _service_python_executable_matches(parent.exe(), child.exe()) or Path(child.cwd()).resolve() != Path(parent.cwd()).resolve():
-                    raise RuntimeError("HTTP 服务解释器或目录与受管组件不匹配")
-            except psutil.Error as error:
-                raise RuntimeError("无法核实 HTTP 服务身份") from error
+            _verify_backend_probe(result, process)
             if previous and (result.instance_id, result.pid) == (previous.instance_id, previous.pid):
                 print("backend-service liveness 已就绪，开始启动 worker。", flush=True)
                 return result
@@ -933,6 +939,7 @@ def _wait_for_inference_daemon_ready(
     backend_process: subprocess.Popen[bytes],
     log_capture: DailyAppendLogCapture,
     timeout_seconds: float,
+    on_recovery_progress: Callable[[], None] | None = None,
 ) -> None:
     """等待 daemon 初始化及真实控制往返；API 同时退出时立即结束等待。"""
 
@@ -964,6 +971,7 @@ def _wait_for_inference_daemon_ready(
             deadline = time.monotonic() + budget
             print(f"inference-daemon 部署预热已就绪 {completed}/{total}。", flush=True)
 
+    marker_seen = False
     ready_marker = "inference-daemon ready"
     last_probe_error = ""
     while time.monotonic() < deadline:
@@ -977,7 +985,8 @@ def _wait_for_inference_daemon_ready(
                 f"inference-daemon 初始化失败，returncode={return_code}，"
                 f"日志={_format_runtime_path(app_root, log_capture.current_log_path)}\n{log_tail}"
             )
-        if ready_marker in log_tail:
+        marker_seen = marker_seen or ready_marker in log_tail
+        if marker_seen:
             error = probe_inference_mailbox(
                 settings,
                 buffers_root=buffers_root,
@@ -989,6 +998,8 @@ def _wait_for_inference_daemon_ready(
                 require_backend_running()
                 print("inference-daemon mmap 热路径探测成功。", flush=True)
                 return
+            if most_ready and on_recovery_progress:
+                on_recovery_progress()
             last_probe_error = (error or "inference-daemon 已退出")[-4096:]
         time.sleep(0.2)
     raise TimeoutError(
@@ -1476,25 +1487,6 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 persist_stack_state()
                 daemon_started = time.monotonic()
-                _wait_for_inference_daemon_ready(
-                    app_root=app_root,
-                    process=daemon_process,
-                    backend_process=service_process,
-                    log_capture=daemon_log_capture,
-                    timeout_seconds=args.service_ready_timeout_seconds,
-                )
-                report_startup_phase("full.inference-daemon-ready", daemon_started)
-
-                # Workflow Runtime 的 startup 可能包含依赖 daemon 的模型节点。
-                # daemon 完整 ready 后再等待 FastAPI health，可避免二者互相等待。
-                service_identity = _wait_for_backend_service_ready(
-                    host=args.host,
-                    port=args.port,
-                    timeout_seconds=args.service_ready_timeout_seconds,
-                    process=service_process,
-                )
-                report_startup_phase("full.backend-http-ready", components[0].started_monotonic)
-
                 from backend.workers.startup import start_worker_profiles
 
                 def launch_profile(entry: dict[str, object]):
@@ -1547,10 +1539,62 @@ def main(argv: list[str] | None = None) -> int:
 
                     if psutil.virtual_memory().available >= 8 * 1024**3:
                         parallelism = 3
-                start_worker_profiles(
-                    worker_entries, launch=launch_profile, wait_ready=wait_profile, check_shutdown=check_shutdown,
-                    parallelism=parallelism,
+                # 先恢复不依赖推理模型的 worker。完整 HTTP 身份核对和本代心跳要求不变。
+                remaining_workers = list(worker_entries)
+                workspace_probe: ProbeResult | None = None
+                early_started = False
+
+                def start_independent_workers() -> None:
+                    """首次模型预热成功后，连续核对同一工作台实例，独立队列不等待工作流。"""
+                    nonlocal workspace_probe, remaining_workers, early_started
+                    if early_started or parallelism < 3:
+                        return
+                    result = probe_service(
+                        _resolve_health_host(args.host), args.port, timeout=0.5, include_starting=True,
+                    )
+                    if result.kind not in {"starting", "ready"}:
+                        workspace_probe = None
+                        return
+                    _verify_backend_probe(result, service_process)
+                    prior, workspace_probe = workspace_probe, result
+                    if prior is None or (prior.instance_id, prior.pid) != (result.instance_id, result.pid):
+                        return
+                    early_started = True
+                    report_startup_phase("full.independent-workers", components[0].started_monotonic)
+                    early = [entry for entry in remaining_workers if entry["profile_id"] in {
+                        "dataset-import", "dataset-export", "training", "conversion", "evaluation",
+                    }]
+                    if early:
+                        start_worker_profiles(
+                            early, launch=launch_profile, wait_ready=wait_profile, check_shutdown=check_shutdown,
+                            parallelism=2,
+                        )
+                        remaining_workers = [entry for entry in remaining_workers if entry not in early]
+
+                _wait_for_inference_daemon_ready(
+                    app_root=app_root,
+                    process=daemon_process,
+                    backend_process=service_process,
+                    log_capture=daemon_log_capture,
+                    timeout_seconds=args.service_ready_timeout_seconds,
+                    on_recovery_progress=start_independent_workers,
                 )
+                report_startup_phase("full.inference-daemon-ready", daemon_started)
+                # 工作台提前可用不等于整栈可用，必须再拿到两次正式 ready 应答。
+                service_identity = _wait_for_backend_service_ready(
+                    host=args.host, port=args.port,
+                    timeout_seconds=args.service_ready_timeout_seconds, process=service_process,
+                )
+                if early_started and workspace_probe is not None and (
+                    service_identity.instance_id, service_identity.pid
+                ) != (workspace_probe.instance_id, workspace_probe.pid):
+                    raise RuntimeError("独立队列启动后 HTTP 服务身份已改变")
+                report_startup_phase("full.backend-http-ready", components[0].started_monotonic)
+                if remaining_workers:
+                    start_worker_profiles(
+                        remaining_workers, launch=launch_profile, wait_ready=wait_profile, check_shutdown=check_shutdown,
+                        parallelism=parallelism,
+                    )
 
                 worker_topology = _update_worker_topology_state(
                     app_root,

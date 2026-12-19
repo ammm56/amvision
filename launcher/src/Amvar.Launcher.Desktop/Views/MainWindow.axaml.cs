@@ -26,7 +26,31 @@ public partial class MainWindow : Window
     private readonly FullscreenController fullscreen = new();
     private bool fullscreenKeyDown;
     private long lastRevision = -1, navigationId;
-    private bool mayClose, exiting, initialized;
+    private bool mayClose, exiting, initialized, firstPageReported;
+    private readonly DateTime processStartedUtc = ReadProcessStart();
+
+    private static DateTime ReadProcessStart()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.StartTime.ToUniversalTime();
+    }
+
+    private readonly TaskCompletionSource firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void LogFrame(string phase)
+    {
+        var elapsed = (DateTime.UtcNow - processStartedUtc).TotalMilliseconds;
+        composition.Log.Write(FormattableString.Invariant($"startup_phase=desktop.{phase} elapsed_ms={elapsed:F1}"));
+    }
+
+    private void AfterFrame(Action report)
+    {
+        // 等待一次完整的窗口渲染周期，不把构造或挂载控件时间当作首屏。
+        RequestAnimationFrame(_ => RequestAnimationFrame(_ =>
+        {
+            if (IsVisible && !exiting && !mayClose) report();
+        }));
+    }
     private Window? settingsWindow, aboutWindow;
     private double restoredWidth = 1280, restoredHeight = 800;
     public MainWindow()
@@ -59,7 +83,15 @@ public partial class MainWindow : Window
         };
         composition.Coordinator.Changed += OnSnapshot;
         Closing += (_, args) => { if (!mayClose) { args.Cancel = true; HideToTray(); } };
-        Opened += async (_, _) => await StartAsync();
+        Opened += async (_, _) =>
+        {
+            RequestAnimationFrame(_ => RequestAnimationFrame(_ =>
+            {
+                LogFrame("first-frame");
+                firstFrame.TrySetResult();
+            }));
+            await StartAsync();
+        };
         PropertyChanged += (_, args) =>
         {
             if (args.Property == ActualThemeVariantProperty) _ = SyncThemeAsync();
@@ -85,11 +117,46 @@ public partial class MainWindow : Window
             Height = Math.Clamp(preferences.Window.Height, MinHeight, Math.Max(MinHeight, Screens.Primary?.WorkingArea.Height / RenderScaling ?? 1080));
             if (preferences.Window.Maximized) WindowState = WindowState.Maximized;
             if (preferences.StartFullscreen) ToggleFullscreen();
+            var startup = composition.InitializeAsync();
+            // 先绘制启动窗口。后端无需等待图标解码和 WebView2 宿主初始化。
+            await firstFrame.Task;
+            if (exiting || mayClose) { await startup; return; }
             CreateTray();
-            await composition.InitializeAsync();
+            // WebView2 与服务同时初始化，验证归属和首页可用之前禁止导航。
+            try
+            {
+                EnsureBrowser();
+                if (navigationId == 0) SetBrowserPresentation(false, true);
+            }
+            catch (Exception ex) { composition.Log.Write("工作台浏览器预加载失败", ex); }
+            await startup;
         }
         catch (Exception ex) { composition.Log.Write("初始化失败", ex); composition.Coordinator.InitializationFailed(ex.Message); }
     }
+    private void EnsureBrowser()
+    {
+        if (browser != null) return;
+        browser = composition.CreateBrowser();
+        browser.FullscreenRequested += () => Dispatcher.UIThread.Post(ToggleFullscreen);
+        _ = SyncThemeAsync();
+        historyTimer.Start();
+        BrowserHost.Content = browser.View;
+        browser.Completed += (success, error) =>
+        {
+            BackButton.IsEnabled = browser.View.CanGoBack;
+            ForwardButton.IsEnabled = browser.View.CanGoForward;
+            if (navigationId > 0)
+            {
+                composition.Coordinator.ReportNavigation(navigationId, success, error);
+            }
+        };
+        browser.View.PropertyChanged += (_, args) =>
+        {
+            if (args.Property.Name is "CanGoBack" or "CanGoForward")
+            { BackButton.IsEnabled = browser.View.CanGoBack; ForwardButton.IsEnabled = browser.View.CanGoForward; }
+        };
+    }
+
     private void CreateTray()
     {
         using var stream = AssetLoader.Open(new Uri("avares://amvar.launcher/Assets/app.ico"));
@@ -112,32 +179,14 @@ public partial class MainWindow : Window
             navigationId = snapshot.NavigationId;
             try
             {
-                if (browser == null)
-                {
-                    browser = composition.CreateBrowser();
-                    browser.FullscreenRequested += () => Dispatcher.UIThread.Post(ToggleFullscreen);
-                    _ = SyncThemeAsync();
-                    historyTimer.Start();
-                    BrowserHost.Content = browser.View;
-                    browser.Completed += (success, error) =>
-                    {
-                        BackButton.IsEnabled = browser.View.CanGoBack;
-                        ForwardButton.IsEnabled = browser.View.CanGoForward;
-                        composition.Coordinator.ReportNavigation(navigationId, success, error);
-                    };
-                    browser.View.PropertyChanged += (_, args) =>
-                    {
-                        if (args.Property.Name is "CanGoBack" or "CanGoForward")
-                        { BackButton.IsEnabled = browser.View.CanGoBack; ForwardButton.IsEnabled = browser.View.CanGoForward; }
-                    };
-                }
+                EnsureBrowser();
                 // 原生 HWND 无法由 XAML 覆盖；预载阶段保留 1px 宿主，首屏就绪后再展开。
                 SetBrowserPresentation(false, true);
-                browser.NavigateHome();
+                browser!.NavigateHome();
             }
             catch (Exception ex) { composition.Coordinator.ReportNavigation(navigationId, false, ex.Message); }
         }
-        else SetBrowserPresentation(model.ShowBrowser, false);
+        else SetBrowserPresentation(model.ShowBrowser, browser != null && navigationId == 0 && !exiting);
     });
     private void SetBrowserPresentation(bool ready, bool preloading)
     {
@@ -147,6 +196,41 @@ public partial class MainWindow : Window
         BrowserHost.VerticalAlignment = ready ? Avalonia.Layout.VerticalAlignment.Stretch : Avalonia.Layout.VerticalAlignment.Bottom;
         BrowserHost.IsVisible = ready || preloading;
         LoadingSurface.IsVisible = !ready;
+        if (ready && !firstPageReported)
+        {
+            firstPageReported = true;
+            AfterFrame(() =>
+            {
+                LogFrame("page-visible");
+                _ = MeasureWorkbenchAsync();
+            });
+        }
+    }
+
+    private async Task MeasureWorkbenchAsync()
+    {
+        // 登录页单独计时。统计失败不改变导航、登录或服务状态。
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (browser != null && !mayClose && !exiting && watch.Elapsed < TimeSpan.FromSeconds(300))
+            {
+                var result = await browser.View.InvokeScript(
+                    "location.origin === 'http://127.0.0.1:5600' && !!document.querySelector('[data-amvar-workbench-ready=v1] .workbench-shell__content > *')")
+                    .WaitAsync(TimeSpan.FromSeconds(2));
+                if (result == "true")
+                {
+                    AfterFrame(() => LogFrame("workbench-ready"));
+                    return;
+                }
+                await Task.Delay(watch.Elapsed.TotalSeconds < 30 ? 200 : 500);
+            }
+        }
+        catch (Exception ex) when (!mayClose && !exiting)
+        {
+            composition.Log.Write("无法读取工作台首屏状态", ex);
+        }
+        catch (Exception) when (mayClose || exiting) { }
     }
     private async Task PersistWindowAsync()
     {

@@ -21,12 +21,19 @@ def _response(*, status="200 OK", body=None, content_type="application/json"):
 
 @pytest.mark.parametrize("response,expected", [
     (_response(), "ready"),
+    (_response(body={
+        "format_id": "amvision.service-liveness.v1", "instance_id": "a" * 32, "pid": 123, "phase": "starting",
+    }), "starting"),
+    (_response(body={
+        "format_id": "amvision.service-liveness.v1", "instance_id": "a" * 32, "pid": 123, "phase": "draining",
+    }), "invalid"),
     (_response(status="302 Found"), "invalid"),
     (_response(content_type="text/html"), "invalid"),
     (_response(body={"status": "ok"}), "invalid"),
     (_response(body={"padding": "x" * 4200}), "invalid"),
 ])
-def test_probe_validates_response(response, expected):
+@pytest.mark.parametrize("include_starting", [False, True])
+def test_probe_validates_response(response, expected, include_starting):
     """只接受固定 liveness 契约，拒绝 SPA 和无关服务。"""
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -45,7 +52,11 @@ def test_probe_validates_response(response, expected):
     thread.start()
     try:
         for _ in range(2):
-            assert probe_service("127.0.0.1", listener.getsockname()[1]).kind == expected
+            probe = probe_service("127.0.0.1", listener.getsockname()[1], include_starting=include_starting)
+            if expected == "starting" and not include_starting:
+                assert probe.kind == "invalid"
+            else:
+                assert probe.kind == expected
         thread.join(2)
         assert not thread.is_alive()
         assert len(requests) == 2

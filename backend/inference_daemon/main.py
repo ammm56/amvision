@@ -17,12 +17,18 @@ from backend.inference_daemon.local_buffer_dependency import (
     LocalBufferDependencyProbe,
 )
 from backend.service.infrastructure.ipc.inference_mailbox import InferenceLocalMmapClient
-from backend.service.settings import get_backend_service_settings
 from backend.service.infrastructure.ipc.mmap_primitives import MmapOwnerLockBusyError
 
 if TYPE_CHECKING:
     from backend.inference_daemon.runtime import InferenceDaemonRuntime
     from backend.service.settings import BackendServiceSettings
+
+
+def get_backend_service_settings() -> BackendServiceSettings:
+    """仅由守护进程读取配置，Windows spawn 子进程不重复装配服务依赖。"""
+    from backend.service.settings import get_backend_service_settings as load_settings
+
+    return load_settings()
 
 
 def build_inference_daemon_runtime(settings: BackendServiceSettings) -> InferenceDaemonRuntime:

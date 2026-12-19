@@ -9,6 +9,22 @@ namespace Amvar.Launcher.Core.Tests;
 public sealed class CoordinatorTests
 {
     [Fact]
+    public async Task Managed_workspace_opens_while_background_startup_is_pending()
+    {
+        var fake = new Dependencies { HasOwnedSession = true, Phase = StackPhase.WorkspaceReady, Probe = ProbeKind.Available };
+        var coordinator = Create(fake);
+        try
+        {
+            await coordinator.InitializeAsync(new(), new("release")).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.True(coordinator.Snapshot.NavigationId > 0);
+            coordinator.ReportNavigation(coordinator.Snapshot.NavigationId, true);
+            Assert.Equal(BackendPhase.Connected, coordinator.Snapshot.Backend);
+            Assert.Equal(0, fake.Starts);
+        }
+        finally { Assert.True(await coordinator.RequestExitAsync()); }
+    }
+
+    [Fact]
     public async Task Managed_degraded_state_keeps_checking_until_recovery_is_confirmed()
     {
         var fake = new Dependencies { HasOwnedSession = true, Phase = StackPhase.Running };

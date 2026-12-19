@@ -8,21 +8,24 @@ from sqlalchemy.orm import Session
 
 from backend.service.application.errors import PersistenceOperationError
 from backend.service.domain.workflows.workflow_runtime_records import (
-    WorkflowApplicationLifecycle,
     WorkflowApplicationDeletionInventory,
+    WorkflowApplicationLifecycle,
     WorkflowAppRuntime,
     WorkflowAppVersion,
     WorkflowExecutionPolicy,
-    WorkflowRuntimeRevision,
     WorkflowRun,
+    WorkflowRuntimeRevision,
+)
+from backend.service.infrastructure.persistence.startup_policy import (
+    preserve_startup_policy,
 )
 from backend.service.infrastructure.persistence.workflow_runtime_orm import (
     WorkflowApplicationLifecycleRecord,
     WorkflowAppRuntimeRecord,
     WorkflowAppVersionRecord,
     WorkflowExecutionPolicyRecord,
-    WorkflowRuntimeRevisionRecord,
     WorkflowRunRecord,
+    WorkflowRuntimeRevisionRecord,
 )
 
 
@@ -1283,7 +1286,7 @@ class SqlAlchemyWorkflowRuntimeRepository:
         )
         existing_record.last_error = workflow_app_runtime.last_error
         existing_record.health_summary_json = dict(workflow_app_runtime.health_summary)
-        existing_record.metadata_json = dict(workflow_app_runtime.metadata)
+        existing_record.metadata_json = preserve_startup_policy(existing_record.metadata_json, workflow_app_runtime.metadata)
 
     def list_workflow_app_runtimes_by_desired_state(
         self,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import (
@@ -14,22 +14,26 @@ from pydantic_settings import (
 )
 
 from backend.bootstrap.settings import build_json_config_sources
+from backend.contracts.deployments.model_package import TransferLimits
 from backend.service.application.local_buffers import LocalBufferBrokerSettings
 from backend.service.application.local_memory import LocalMemorySettings
 from backend.service.application.runtime.deployment.deployment_process_settings import (
     DeploymentProcessSupervisorConfig,
 )
-from backend.service.application.workflows.trigger_sources.zeromq_transport import (
-    ZeroMqTriggerRuntimeConfig,
+from backend.service.application.workflows.point_cloud.execution_policy import (
+    PointCloudExecutionPolicy,
 )
-from backend.service.infrastructure.db.session import DatabaseSettings
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
 )
 from backend.service.infrastructure.queue.local_file import LocalFileQueueSettings
 from backend.version import BACKEND_VERSION
-from backend.contracts.deployments.model_package import TransferLimits
-from backend.service.application.workflows.point_cloud.execution_policy import PointCloudExecutionPolicy
+
+if TYPE_CHECKING:
+    from backend.service.application.workflows.trigger_sources.zeromq_transport import (
+        ZeroMqTriggerRuntimeConfig,
+    )
+    from backend.service.infrastructure.db.session import DatabaseSettings
 
 CONFIG_DIR = Path("config")
 BACKEND_SERVICE_CONFIG_FILE = CONFIG_DIR / "backend-service.json"
@@ -381,6 +385,9 @@ class BackendServiceWorkflowRuntimeConfig(BaseModel):
         gt=0,
         description="等待 Workflow AppRuntime 模型 session 全部 ready 的最长秒数",
     )
+    runtime_startup_parallelism: int = Field(
+        default=2, ge=1, le=8, description="不同工作流实例启动恢复的并发上限",
+    )
     model_startup_parallelism: int = Field(
         default=2,
         gt=0,
@@ -464,6 +471,11 @@ class BackendServiceZeroMqTriggerConfig(BaseModel):
     def to_runtime_config(self) -> ZeroMqTriggerRuntimeConfig:
         """转换为 application/infrastructure 共用的不可变运行配置。"""
 
+        # 仅读取配置的启动器和探针不需要触发器实现。
+        from backend.service.application.workflows.trigger_sources.zeromq_transport import (
+            ZeroMqTriggerRuntimeConfig,
+        )
+
         return ZeroMqTriggerRuntimeConfig(
             buffer_ttl_seconds=self.buffer_ttl_seconds,
             buffer_ttl_safety_margin_seconds=self.buffer_ttl_safety_margin_seconds,
@@ -513,6 +525,8 @@ class BackendServiceDeploymentRuntimeReconcilerConfig(BaseModel):
     reconcile_interval_seconds: float = Field(default=2.0, gt=0)
     controller_lease_seconds: float = Field(default=15.0, gt=0)
     startup_parallelism: int = Field(default=2, ge=1, le=8)
+    # 手动管理的部署即使被工作流引用，也不得在停止状态下自动启动。
+    manual_deployments: tuple[str, ...] = ()
     restart_backoff_initial_seconds: float = Field(default=1.0, gt=0)
     restart_backoff_max_seconds: float = Field(default=60.0, gt=0)
     restart_backoff_jitter_ratio: float = Field(default=0.2, ge=0, le=1)
@@ -707,6 +721,8 @@ class BackendServiceSettings(BaseSettings):
         - 供 SessionFactory 使用的 DatabaseSettings。
         """
 
+        from backend.service.infrastructure.db.session import DatabaseSettings
+
         return DatabaseSettings(
             url=self.database.url,
             echo=self.database.echo,
@@ -760,3 +776,15 @@ def get_backend_service_settings() -> BackendServiceSettings:
     """
 
     return BackendServiceSettings()
+
+
+def startup_parallelism_limit(configured: int) -> int:
+    """按主机资源限制启动并行数，不调整运行期计算线程与模型预热参数。"""
+    if configured <= 2:
+        return configured
+    import psutil
+
+    cores = psutil.cpu_count() or 1
+    if cores < 8 or psutil.virtual_memory().available < 8 * 1024**3:
+        return 2
+    return min(3, configured) if cores < 16 else configured

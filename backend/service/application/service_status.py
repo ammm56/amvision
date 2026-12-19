@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import UTC, datetime
 import json
 import logging
+from collections.abc import Callable
+from datetime import UTC, datetime
 from threading import Event, Lock, Thread, current_thread
 from time import monotonic
 
-from backend.service.application.errors import InvalidRequestError, OperationTimeoutError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationTimeoutError,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -22,12 +25,14 @@ class ServiceStatusMonitor:
         collector: Callable[[], list[dict[str, object]]],
         instance_id: str,
         *,
+        observe_required: Callable[[list[dict[str, object]]], None] | None = None,
         interval: float = 1.0,
         max_age: float = 5.0,
     ) -> None:
         """设置采集器、启动身份、采集间隔和快照有效期（秒）。"""
         self.collector = collector
         self.instance_id = instance_id
+        self.observe_required = observe_required
         self.interval = interval
         self.max_age = max_age
         self._stop = Event()
@@ -81,6 +86,8 @@ class ServiceStatusMonitor:
         started = monotonic()
         try:
             resources = self.collector()
+            if self.observe_required and monotonic() - started <= self.max_age:
+                self.observe_required(resources)
             ready = all(item["ready"] is True for item in resources)
             state = (
                 "ready" if ready else ("degraded" if self._ever_ready else "starting")
@@ -88,7 +95,7 @@ class ServiceStatusMonitor:
             encoded = self._encode(resources, state)
             self._ever_ready |= ready
             self._last_error_type = None
-        except Exception as error:  # noqa: BLE001 - 后台监控必须持续工作并撤销成功快照
+        except Exception as error:
             if self._last_error_type is not type(error):
                 LOGGER.exception("服务状态采集失败")
             self._last_error_type = type(error)

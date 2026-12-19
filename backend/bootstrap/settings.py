@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic_settings import BaseSettings, JsonConfigSettingsSource, PydanticBaseSettingsSource
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
 
 def build_json_config_sources(
@@ -20,6 +23,8 @@ def build_json_config_sources(
     返回：
     - 所有存在的 JSON 配置源元组。
     """
+
+    from pydantic_settings import JsonConfigSettingsSource
 
     json_sources: list[PydanticBaseSettingsSource] = []
     for config_file in config_files:

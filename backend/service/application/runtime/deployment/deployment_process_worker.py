@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from time import monotonic
+
+from backend.bootstrap.core import report_startup_phase
 from dataclasses import dataclass, field
 from functools import partial
 import multiprocessing
@@ -203,6 +207,11 @@ def run_deployment_process_worker(
     dataset_storage = LocalDatasetStorage(
         DatasetStorageSettings(root_dir=dataset_storage_root_dir)
     )
+    # 仅子进程使用本机编译缓存，不能写入模型目录或跨机器打包。
+    os.environ.setdefault(
+        "AMVISION_OPENVINO_CACHE_DIR",
+        str(Path(dataset_storage_root_dir).resolve().parent / "cache" / "openvino"),
+    )
     runtime_pool = DeploymentRuntimePool(dataset_storage=dataset_storage)
     effective_runtime_configuration = (
         config.effective_runtime_configuration or config.runtime_configuration
@@ -297,14 +306,18 @@ def run_deployment_process_worker(
                         action=action,
                         timeout_seconds=behavior.keep_warm_yield_timeout_seconds,
                     )
+                    load_started = monotonic()
                     runtime_pool.warmup_deployment(runtime_pool_config)
+                    report_startup_phase(f"deployment.{os.getpid()}.model-load", load_started)
                     if dummy_request is not None:
+                        warmup_started = monotonic()
                         _run_dummy_warmup_passes(
                             runtime_pool=runtime_pool,
                             runtime_pool_config=runtime_pool_config,
                             dummy_request=dummy_request,
                             count=behavior.warmup_dummy_inference_count,
                         )
+                        report_startup_phase(f"deployment.{os.getpid()}.warmup", warmup_started)
                     _activate_keep_warm(keep_warm_state)
                 finally:
                     _release_keep_warm_control_pause(keep_warm_state)
@@ -914,8 +927,11 @@ def _run_dummy_warmup_passes(
     - count：需要执行的 dummy infer 次数。
     """
 
-    for _ in range(max(0, int(count))):
+    started = monotonic()
+    for index in range(max(0, int(count))):
         runtime_pool.run_inference(config=runtime_pool_config, request=dummy_request)
+        if index == 0:
+            report_startup_phase(f"deployment.{os.getpid()}.first-dummy-inference", started)
 
 
 def _start_keep_warm_thread(

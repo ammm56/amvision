@@ -210,3 +210,39 @@ def test_batch_counts_still_validate_full_runtime_configuration(factory):
             unit.deployments.get_deployment_instance_counts(("deployment-1",))
     finally:
         unit.close()
+
+
+def test_startup_policy_defaults_permissions_and_project_scope(factory):
+    """部署、实例的策略独立保存，授权和项目边界与原配置一致。"""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.service.api.deps.auth import AuthenticatedPrincipal, require_principal
+    from backend.service.api.error_handlers import register_exception_handlers
+    from backend.service.api.rest.v1.routes.system.startup_policy import router
+    from backend.service.infrastructure.persistence.startup_policy import load_background_resources
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.state.session_factory = factory
+    app.include_router(router)
+    principal = AuthenticatedPrincipal("test", "user", ("project",), ("models:read",))
+    app.dependency_overrides[require_principal] = lambda: principal
+    path = "/projects/project/startup-policy/deployments/deployment-1"
+    with TestClient(app) as client:
+        assert client.get(path).json() == {"policy": "required"}
+        assert client.put(path, json={"policy": "background"}).status_code == 403
+        principal = AuthenticatedPrincipal("test", "user", ("project",), ("*",))
+        assert client.put(path, json={"policy": "skip"}).status_code == 422
+        assert client.put(path, json={"policy": "background"}).status_code == 200
+        assert client.get(path).json() == {"policy": "background"}
+        assert client.get(path.replace("/project/", "/other/")).status_code == 403
+        assert client.get(path.replace("deployment-1", "missing")).status_code == 404
+        rt = "/projects/project/startup-policy/runtimes/runtime-1"
+        assert client.get(rt).json() == {"policy": "required"}
+        assert client.put(rt, json={"policy": "background"}).status_code == 200
+        with factory.create_session() as session:
+            assert load_background_resources(session) == {
+                ("deployments", "deployment-1"), ("runtimes", "runtime-1")
+            }
+        assert client.put(path, json={"policy": "required"}).status_code == 200
+        assert client.get(path).json() == {"policy": "required"}

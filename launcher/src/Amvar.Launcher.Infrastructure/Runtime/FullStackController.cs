@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Amvar.Launcher.Core.Abstractions;
 using Amvar.Launcher.Core.Runtime;
 using Amvar.Launcher.Infrastructure.Contracts;
+using Amvar.Launcher.Infrastructure.Http;
 using Amvar.Launcher.Infrastructure.Processes;
 using Amvar.Launcher.Infrastructure.Serialization;
 
@@ -19,6 +20,7 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
     private string? stopRequest;
     private long launchTimestamp;
     private bool startupReported;
+    private bool listenerReported;
     public bool HasOwnedSession => launcher is not null;
     private static string StateFile(string path) => Path.Combine(path, "logs", "full-stack", "runtime-state.json");
 
@@ -35,6 +37,7 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
         // 创建与赋值之间没有 await；Coordinator 等待本方法结束后才执行停止。
         launchTimestamp = Stopwatch.GetTimestamp();
         startupReported = false;
+        listenerReported = false;
         launcher = ScriptProcess.Start(path, "start-amvision-full.bat", log);
         return Task.CompletedTask;
     }
@@ -53,6 +56,20 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
         (await inspector.InspectAsync(root!, identity.Pid, token)).Identity is { } current && identity.Matches(current);
 
     public async Task<StackObservation> ObserveAsync(ProjectInstallation installation, CancellationToken token)
+    {
+        try
+        {
+            return await InspectStackAsync(installation, token);
+        }
+        catch (TimeoutException ex) when (!token.IsCancellationRequested && launcher is { Process.HasExited: false })
+        {
+            // 单次只读探测超时不代表服务退出。有结果前不允许导航或接管其他进程。
+            log.Write("本次进程身份探测超时，等待下一次确认。", ex);
+            return new(listenerReported ? StackPhase.Degraded : StackPhase.Starting);
+        }
+    }
+
+    private async Task<StackObservation> InspectStackAsync(ProjectInstallation installation, CancellationToken token)
     {
         var path = installation.RootDirectory;
         var state = await ReadState(path, token);
@@ -88,13 +105,33 @@ public sealed class FullStackController(string requestDirectory, ILauncherLog lo
         if (status.FormatId != "amvision.launcher-status.v3")
             return new(StackPhase.Failed, "不支持的服务状态版本，请使用同一发行包的启动器。");
         if (!status.RootProcess.Matches(ownedRoot)) return new(StackPhase.Failed, "服务状态身份不匹配。");
-        if (status.State == "running")
+        if (status.State is "running" or "starting")
         {
+            // 启动阶段本机端口尚未监听时无需每 250ms 拉起一个 Python。只有完整归属校验能放行。
+            if (status.State == "starting" && !listenerReported)
+            {
+                try
+                {
+                    if (!HttpServiceProbe.HasLocalListener(listeningPort)) return new(StackPhase.Starting);
+                }
+                catch (System.Net.NetworkInformation.NetworkInformationException)
+                {
+                    // 系统表暂时不可读时沿用原有进程与监听者联合检查。
+                }
+            }
             var endpoint = await inspector.InspectAsync(path, ownedRoot.Pid, token, listeningPort);
             if (endpoint.Identity == null || !endpoint.Identity.Matches(ownedRoot)) return new(StackPhase.Failed, "本次服务身份已改变。");
+            if (endpoint.Listeners.Count == 0 && status.State == "starting") return new(StackPhase.Starting);
             if (endpoint.Listeners.Count == 0) return new(StackPhase.Degraded, "视觉服务进程存活，但 HTTP 监听不可用。");
             if (endpoint.Listeners.Any(listener => !listener.Identity.Matches(ownedRoot) && !listener.AncestorPids.Contains(ownedRoot.Pid)))
                 return new(StackPhase.Failed, "工作台端口由其他进程占用。");
+            // 仅将所属进程的监听端口交给 HTTP 探测，完整启动仍以 Supervisor 的 running 为准。
+            if (!listenerReported)
+            {
+                listenerReported = true;
+                log.Write(FormattableString.Invariant($"startup_phase=desktop.owned-listener elapsed_ms={Stopwatch.GetElapsedTime(launchTimestamp).TotalMilliseconds:F1}"));
+            }
+            if (status.State == "starting") return new(StackPhase.WorkspaceReady);
             if (!startupReported)
             {
                 startupReported = true;

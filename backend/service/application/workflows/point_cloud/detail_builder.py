@@ -5,7 +5,6 @@ from contextlib import closing
 import json
 
 import numpy as np
-from scipy.spatial import KDTree
 
 from backend.contracts.workflows.point_cloud import FIELD_WIDTHS
 from backend.contracts.workflows.point_cloud_detail import (
@@ -172,6 +171,8 @@ def _write_partition(
     coordinates = np.asarray(values["positions"], dtype=np.float64)
     del values
     cancel()
+    from scipy.spatial import KDTree
+
     tree = KDTree(
         coordinates,
         leafsize=leaf_limit,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -101,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
                 ("--reload-dir", str((app_root / source_directory).resolve()))
             )
     module_args.extend(extra_args)
+    # 仅对受管服务启用。启动前必须完成路由注册与基础数据初始化两项检查。
+    os.environ["AMVISION_OVERLAP_ROUTES"] = "1"
     return run_python_module(
         app_root=app_root,
         module_name=(

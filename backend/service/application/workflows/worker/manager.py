@@ -275,7 +275,7 @@ class WorkflowRuntimeWorkerManager:
                 raise ResourceConflictError("Runtime 已停止或版本身份已变化")
             return handle.preview_channel
 
-    def start(self) -> None:
+    def start(self, *, priority_ids=(), progress=None) -> None:
         """启动管理器本身。
 
         启动返回前先恢复持久化为 desired=running 的 Runtime，确保随后启动的
@@ -292,10 +292,18 @@ class WorkflowRuntimeWorkerManager:
                     return
                 self._stopping.clear()
             try:
-                self._recover_desired_runtimes_before_monitor()
+                if progress is None:
+                    self._recover_desired_runtimes_before_monitor()
+                else:
+                    self._recover_desired_runtimes_before_monitor(priority_ids=priority_ids, progress=progress)
                 with self._lock:
                     if self._stopping.is_set():
                         raise OperationCancelledError("Workflow manager 启动期间收到停止请求")
+                    if progress is not None and progress.stopping.is_set():
+                        # 热重载期间首轮恢复会跳过剩余实例。不能再让监控线程补启动它们。
+                        self._stopping.set()
+                        self._stop_pending = True
+                        return
                     self._monitor_stop_event.clear()
                     self._monitor_wake_event.clear()
                     thread = Thread(
@@ -313,14 +321,18 @@ class WorkflowRuntimeWorkerManager:
         finally:
             self._manager_lifecycle_lock.release()
 
-    def _recover_desired_runtimes_before_monitor(self) -> None:
+    def _recover_desired_runtimes_before_monitor(self, *, priority_ids=(), progress=None) -> None:
         """按配置并行度完成一次有界启动恢复，并等待每个恢复任务结束。"""
 
-        pending = iter(self._load_recoverable_desired_runtimes())
-        max_parallel = max(
-            1,
-            self.settings.workflow_runtime.model_startup_parallelism,
-        )
+        targets = self._load_recoverable_desired_runtimes()
+        if progress is not None:
+            progress.workflow_total = len(targets)
+        pending = iter(item for item in targets if progress is None or item.workflow_runtime_id in priority_ids)
+        deferred = [item for item in targets if progress is not None and item.workflow_runtime_id not in priority_ids]
+        from backend.service.settings import startup_parallelism_limit
+
+        settings = self.settings.workflow_runtime
+        max_parallel = startup_parallelism_limit(getattr(settings, "runtime_startup_parallelism", settings.model_startup_parallelism))
         completed: SimpleQueue[str] = SimpleQueue()
         running: dict[str, Thread] = {}
 
@@ -336,10 +348,12 @@ class WorkflowRuntimeWorkerManager:
             """按待恢复顺序填补空位，略过已可用的 Runtime。"""
 
             for workflow_app_runtime in pending:
-                if self._stopping.is_set():
+                if self._stopping.is_set() or (progress is not None and progress.stopping.is_set()):
                     break
                 runtime_id = workflow_app_runtime.workflow_runtime_id
                 if self.is_runtime_available(runtime_id):
+                    if progress is not None:
+                        progress.workflow_recovered(runtime_id)
                     continue
                 recovery_thread = Thread(
                     target=recover,
@@ -353,13 +367,25 @@ class WorkflowRuntimeWorkerManager:
                 running[runtime_id] = recovery_thread
                 break
 
-        try:
+        def start_group() -> None:
+            """每批结束时已回收全部线程，等待开放期间不持有运行锁。"""
             for _ in range(max_parallel):
                 start_next()
             while running:
                 runtime_id = completed.get()
                 running.pop(runtime_id).join()
+                if progress is not None:
+                    progress.workflow_recovered(runtime_id)
                 start_next()
+
+        try:
+            start_group()
+            if deferred:
+                while not progress.admitted.wait(0.1):
+                    if self._stopping.is_set() or progress.stopping.is_set() or progress.failed:
+                        return
+                pending = iter(deferred)
+                start_group()
         finally:
             for recovery_thread in running.values():
                 recovery_thread.join()
@@ -539,86 +565,88 @@ class WorkflowRuntimeWorkerManager:
                         None,
                     )
 
-            request_queue = self._context.Queue()
-            response_queue = self._context.Queue()
-            run_cancellation_event = self._context.Event()
-            preview_observed = self._context.Event()
-            preview_parent_socket, preview_child_socket = socket.socketpair()
-            local_buffer_broker_event_channel = (
-                self._resolve_local_buffer_broker_event_channel()
-            )
-            gateway_channel = self._build_published_inference_gateway_channel()
-            gateway_dispatcher = self._build_published_inference_gateway_dispatcher(
-                gateway_channel
-            )
-            if gateway_dispatcher is not None:
-                gateway_dispatcher.start()
-            process = self._context.Process(
-                target=worker_process.run_workflow_runtime_worker_process,
-                kwargs={
-                    "settings_payload": self.settings.model_dump(mode="python"),
-                    "runtime_payload": {
-                        "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id,
-                        "application_id": workflow_app_runtime.application_id,
-                        "application_snapshot_object_key": workflow_app_runtime.application_snapshot_object_key,
-                        "template_snapshot_object_key": workflow_app_runtime.template_snapshot_object_key,
-                        "contract_snapshot_object_key": workflow_app_runtime.metadata.get(
-                            "contract_snapshot_object_key"
-                        ),
-                        "dependency_manifest_object_key": workflow_app_runtime.metadata.get(
-                            "dependency_manifest_object_key"
-                        ),
-                        "workflow_app_version_id": workflow_app_runtime.metadata.get(
-                            "workflow_app_version_id"
-                        ),
-                        "heartbeat_interval_seconds": workflow_app_runtime.heartbeat_interval_seconds,
-                        "workflow_runtime_revision_id": resolved_revision_id,
-                        "runtime_generation": resolved_generation,
-                        "expected_snapshot_fingerprint": resolved_fingerprint,
-                        "worker_instance_id": worker_instance_id,
-                    },
-                    "local_buffer_broker_event_channel": local_buffer_broker_event_channel,
-                    "published_inference_gateway_event_channel": gateway_channel,
-                    "request_queue": request_queue,
-                    "response_queue": response_queue,
-                    "run_cancellation_event": run_cancellation_event,
-                    "preview_socket": preview_child_socket,
-                    "preview_observed": preview_observed,
+        # 此时已持有单实例生命周期锁。不同实例可并行建立启动门，
+        # manager 全局锁只保护句柄集合，进程通过就绪校验后再发布。
+        request_queue = self._context.Queue()
+        response_queue = self._context.Queue()
+        run_cancellation_event = self._context.Event()
+        preview_observed = self._context.Event()
+        preview_parent_socket, preview_child_socket = socket.socketpair()
+        local_buffer_broker_event_channel = (
+            self._resolve_local_buffer_broker_event_channel()
+        )
+        gateway_channel = self._build_published_inference_gateway_channel()
+        gateway_dispatcher = self._build_published_inference_gateway_dispatcher(
+            gateway_channel
+        )
+        if gateway_dispatcher is not None:
+            gateway_dispatcher.start()
+        process = self._context.Process(
+            target=worker_process.run_workflow_runtime_worker_process,
+            kwargs={
+                "settings_payload": self.settings.model_dump(mode="python"),
+                "runtime_payload": {
+                    "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id,
+                    "application_id": workflow_app_runtime.application_id,
+                    "application_snapshot_object_key": workflow_app_runtime.application_snapshot_object_key,
+                    "template_snapshot_object_key": workflow_app_runtime.template_snapshot_object_key,
+                    "contract_snapshot_object_key": workflow_app_runtime.metadata.get(
+                        "contract_snapshot_object_key"
+                    ),
+                    "dependency_manifest_object_key": workflow_app_runtime.metadata.get(
+                        "dependency_manifest_object_key"
+                    ),
+                    "workflow_app_version_id": workflow_app_runtime.metadata.get(
+                        "workflow_app_version_id"
+                    ),
+                    "heartbeat_interval_seconds": workflow_app_runtime.heartbeat_interval_seconds,
+                    "workflow_runtime_revision_id": resolved_revision_id,
+                    "runtime_generation": resolved_generation,
+                    "expected_snapshot_fingerprint": resolved_fingerprint,
+                    "worker_instance_id": worker_instance_id,
                 },
-                name=f"workflow-runtime-{workflow_app_runtime.workflow_runtime_id}",
-                daemon=False,
-            )
-            try:
-                process.start()
-            except Exception:
-                preview_parent_socket.close()
-                raise
-            finally:
-                preview_child_socket.close()
-            handle = _WorkflowRuntimeProcessHandle(
-                workflow_runtime_id=workflow_app_runtime.workflow_runtime_id,
-                process=process,
-                request_queue=request_queue,
-                response_queue=response_queue,
-                run_cancellation_event=run_cancellation_event,
-                workflow_runtime_revision_id=resolved_revision_id,
-                runtime_generation=resolved_generation,
-                expected_snapshot_fingerprint=resolved_fingerprint,
-                worker_instance_id=worker_instance_id,
-                local_buffer_broker_event_channel=local_buffer_broker_event_channel,
-                published_inference_gateway_channel=gateway_channel,
-                published_inference_gateway_dispatcher=gateway_dispatcher,
-                heartbeat_interval_seconds=workflow_app_runtime.heartbeat_interval_seconds,
-                heartbeat_timeout_seconds=workflow_app_runtime.heartbeat_timeout_seconds,
-                preview_channel=RuntimePreviewChannel(preview_parent_socket, preview_observed),
-            )
-            handle.response_thread = Thread(
-                target=self._run_response_loop,
-                args=(handle,),
-                name=f"workflow-runtime-response-{workflow_app_runtime.workflow_runtime_id}",
-                daemon=True,
-            )
-            handle.response_thread.start()
+                "local_buffer_broker_event_channel": local_buffer_broker_event_channel,
+                "published_inference_gateway_event_channel": gateway_channel,
+                "request_queue": request_queue,
+                "response_queue": response_queue,
+                "run_cancellation_event": run_cancellation_event,
+                "preview_socket": preview_child_socket,
+                "preview_observed": preview_observed,
+            },
+            name=f"workflow-runtime-{workflow_app_runtime.workflow_runtime_id}",
+            daemon=False,
+        )
+        try:
+            process.start()
+        except Exception:
+            preview_parent_socket.close()
+            raise
+        finally:
+            preview_child_socket.close()
+        handle = _WorkflowRuntimeProcessHandle(
+            workflow_runtime_id=workflow_app_runtime.workflow_runtime_id,
+            process=process,
+            request_queue=request_queue,
+            response_queue=response_queue,
+            run_cancellation_event=run_cancellation_event,
+            workflow_runtime_revision_id=resolved_revision_id,
+            runtime_generation=resolved_generation,
+            expected_snapshot_fingerprint=resolved_fingerprint,
+            worker_instance_id=worker_instance_id,
+            local_buffer_broker_event_channel=local_buffer_broker_event_channel,
+            published_inference_gateway_channel=gateway_channel,
+            published_inference_gateway_dispatcher=gateway_dispatcher,
+            heartbeat_interval_seconds=workflow_app_runtime.heartbeat_interval_seconds,
+            heartbeat_timeout_seconds=workflow_app_runtime.heartbeat_timeout_seconds,
+            preview_channel=RuntimePreviewChannel(preview_parent_socket, preview_observed),
+        )
+        handle.response_thread = Thread(
+            target=self._run_response_loop,
+            args=(handle,),
+            name=f"workflow-runtime-response-{workflow_app_runtime.workflow_runtime_id}",
+            daemon=True,
+        )
+        handle.response_thread.start()
 
         try:
             runtime_state = self._wait_for_startup_state(

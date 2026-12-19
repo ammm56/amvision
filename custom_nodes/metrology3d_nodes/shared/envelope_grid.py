@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from math import ceil
 
 import numpy as np
-from scipy import ndimage, stats
+from scipy import ndimage
 
 from backend.contracts.workflows.envelope3d import VisibleEnvelopeSettings
 from backend.service.application.errors import InvalidRequestError
@@ -71,6 +71,8 @@ def build_envelope_grid(
     cancel()
     # 保留 SciPy 的末端闭区间规则；后续来源使用同一次分箱返回的编号。
     if len(points):
+        from scipy import stats
+
         result = stats.binned_statistic_2d(
             uvh[:, 0], uvh[:, 1], uvh[:, 2], statistic="median", bins=edges
         )

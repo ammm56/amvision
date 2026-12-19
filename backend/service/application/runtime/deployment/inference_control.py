@@ -440,6 +440,10 @@ class QueueBackedInferenceControlClient(DeploymentProcessSupervisor):
             runtime_mode=runtime_mode,
         )
 
+    def startup_snapshot(self, *, timeout_seconds: float) -> dict[str, object]:
+        """允许读取恢复中的进度，不改变 ping 必须完整就绪的约定。"""
+        return self._request_message_read("ping", None, timeout_seconds=timeout_seconds)
+
     def ping(self, *, timeout_seconds: float | None = None) -> dict[str, object]:
         """通过 mmap v1 探测 daemon 和 mailbox。"""
 

@@ -77,10 +77,12 @@ def test_daemon_progress_requires_new_ready_deployments(tmp_path, monkeypatch, s
     ))
     process = SimpleNamespace(poll=lambda: None)
     log = SimpleNamespace(
-        assert_healthy=lambda: None, tail_text=lambda: "inference-daemon ready",
+        assert_healthy=lambda: None, tail_text=lambda: "inference-daemon ready" if not elapsed else "warmup",
         current_log_path=tmp_path / "daemon.log",
     )
+    recovery_checks = []
     args = {
+        "on_recovery_progress": lambda: recovery_checks.append(elapsed),
         "app_root": tmp_path, "process": process, "backend_process": process,
         "log_capture": log, "timeout_seconds": 120,
     }
@@ -90,3 +92,5 @@ def test_daemon_progress_requires_new_ready_deployments(tmp_path, monkeypatch, s
     else:
         launcher._wait_for_inference_daemon_ready(**args)
         assert elapsed == 150
+    # 仅在已有模型就绪但整批尚未结束时允许核对提前启动条件。
+    assert recovery_checks == ([50, 100, 150] if stalled else [50, 100])

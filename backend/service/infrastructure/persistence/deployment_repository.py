@@ -15,6 +15,9 @@ from backend.service.domain.deployments.deployment_runtime_configuration import 
 from backend.service.infrastructure.persistence.deployment_orm import (
     DeploymentInstanceRecord,
 )
+from backend.service.infrastructure.persistence.startup_policy import (
+    preserve_startup_policy,
+)
 
 
 class SqlAlchemyDeploymentInstanceRepository:
@@ -96,7 +99,7 @@ class SqlAlchemyDeploymentInstanceRepository:
             existing_record.created_at = deployment_instance.created_at
             existing_record.updated_at = deployment_instance.updated_at
             existing_record.created_by = deployment_instance.created_by
-            existing_record.metadata_json = dict(deployment_instance.metadata)
+            existing_record.metadata_json = preserve_startup_policy(existing_record.metadata_json, deployment_instance.metadata)
         except SQLAlchemyError as error:
             raise PersistenceOperationError(
                 "保存 DeploymentInstance 失败",

@@ -41,6 +41,10 @@ from backend.service.application.project_summary import (
     publish_project_summary_event,
     should_publish_project_summary_for_deployment_event,
 )
+# 保留既有导入路径及旧版 pickle 的模块属性。
+from backend.service.application.runtime.deployment.deployment_process_config import (
+    DeploymentProcessConfig,
+)
 from backend.service.application.runtime.deployment.deployment_process_settings import (
     DeploymentProcessSupervisorConfig,
 )
@@ -93,33 +97,6 @@ from backend.service.domain.deployments.deployment_runtime_configuration import 
     OpenVinoCpuRuntimeOptions,
     serialize_deployment_runtime_configuration,
 )
-
-
-@dataclass(frozen=True)
-class DeploymentProcessConfig:
-    """描述一个 deployment 进程的稳定配置。
-
-    字段：
-    - deployment_instance_id：DeploymentInstance id。
-    - runtime_target：当前 deployment 绑定的运行时快照。
-    - project_id：所属 Project id；为空时表示当前调用方不关心项目级聚合事件。
-    - runtime_configuration：完整 deployment 运行时配置。
-    - effective_runtime_configuration：仅供 supervisor 传入 worker 的资源调度后配置。
-    """
-
-    deployment_instance_id: str
-    runtime_target: RuntimeTargetSnapshot
-    project_id: str = ""
-    runtime_configuration: DeploymentRuntimeConfiguration = field(
-        default_factory=DeploymentRuntimeConfiguration
-    )
-    effective_runtime_configuration: DeploymentRuntimeConfiguration | None = None
-
-    @property
-    def instance_count(self) -> int:
-        """返回平台实例数。"""
-
-        return self.runtime_configuration.instance_count
 
 
 @dataclass(frozen=True)
@@ -307,6 +284,7 @@ class _DeploymentProcessFleetLimiter:
         """初始化进程级 deployment 子进程上限计数器。"""
 
         self._lock = Lock()
+        self._starting: set[int] = set()
         self._supervisors: weakref.WeakSet[DeploymentProcessSupervisor] = (
             weakref.WeakSet()
         )
@@ -332,12 +310,14 @@ class _DeploymentProcessFleetLimiter:
         - starter：真实启动函数；调用方必须已经持有 state.lock。
         """
 
+        # 同一部署由调用方的 state.lock 串行化。全局锁只分配名额，
+        # 不能跨 Windows spawn 导入、启动门握手和进程归属登记持有。
+        process = state.process
+        if process is not None and process.is_alive():
+            starter()
+            return
         with self._lock:
-            process = state.process
-            if process is not None and process.is_alive():
-                starter()
-                return
-            running_count = self._count_running_processes_locked(excluded_state=state)
+            running_count = len(self._starting) + self._count_running_processes_locked(excluded_state=state)
             if running_count >= max_running_process_count:
                 message = (
                     "当前 backend-service 已启动 "
@@ -354,7 +334,12 @@ class _DeploymentProcessFleetLimiter:
                         "deployment_instance_id": state.config.deployment_instance_id,
                     },
                 )
+            self._starting.add(id(state))
+        try:
             starter()
+        finally:
+            with self._lock:
+                self._starting.discard(id(state))
 
     def _count_running_processes_locked(
         self,
@@ -366,7 +351,7 @@ class _DeploymentProcessFleetLimiter:
         running_count = 0
         for supervisor in tuple(self._supervisors):
             for state in tuple(supervisor._deployments.values()):
-                if state is excluded_state:
+                if state is excluded_state or id(state) in self._starting:
                     continue
                 process = state.process
                 if process is not None and process.is_alive():

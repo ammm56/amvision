@@ -8,20 +8,32 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from backend.service.application.errors import InvalidRequestError, OperationTimeoutError
-from backend.service.application.runtime.deployment import deployment_runtime_reconciler as module
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationTimeoutError,
+)
+from backend.service.application.runtime.deployment import (
+    deployment_runtime_reconciler as module,
+)
 from backend.service.application.runtime.deployment.deployment_runtime_reconciler import (
-    DeploymentRuntimeBinding, DeploymentRuntimeReconciler,
+    DeploymentRuntimeBinding,
+    DeploymentRuntimeReconciler,
 )
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
-from backend.service.domain.deployments.deployment_runtime_state import DeploymentRuntimeState
+from backend.service.domain.deployments.deployment_runtime_state import (
+    DeploymentRuntimeState,
+)
 from backend.service.settings import BackendServiceDeploymentRuntimeReconcilerConfig
 from tests.api_test_support import create_test_runtime
 from tests.test_deployment_runtime_reconciler import (
-    _BlockingSupervisor, _DeploymentService, _LookupService, _Registry, _Supervisor,
+    _BlockingSupervisor,
+    _DeploymentService,
     _insert_deployment_record,
+    _LookupService,
+    _Registry,
+    _Supervisor,
 )
 
 
@@ -279,3 +291,26 @@ def test_restarted_manager_withdraws_previous_readiness_before_first_round(monke
     finally:
         release.set()
         reconciler.stop()
+
+
+def test_background_round_does_not_reset_or_double_count(monkeypatch):
+    """第二批恢复开始时第一批通道仍然可用，续租不重复计数。"""
+    scheduler = _scheduler(count=3, parallelism=1)
+    observed = []
+
+    def restore(_):
+        observed.append(scheduler.readiness_snapshot()["reconcile_ready_count"])
+        return True
+
+    def schedule(states):
+        scheduler._deferred = not observed
+        return states[:2] if scheduler._deferred else states
+
+    scheduler.startup_plan = list
+    monkeypatch.setattr(scheduler, "_startup_order", schedule)
+    monkeypatch.setattr(scheduler, "_reconcile_running_state", restore)
+    scheduler.reconcile_once()
+    assert not scheduler.readiness_snapshot()["ready"]
+    scheduler.reconcile_once()
+    assert observed == [0, 1, 2, 2, 2]
+    assert scheduler.readiness_snapshot()["ready"]

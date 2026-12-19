@@ -34,6 +34,10 @@ public sealed class ProcessInspector
             if (document.FormatId != "amvision.launcher-process.v2") throw new IOException("进程身份格式无效。");
             return document;
         }
+        catch (OperationCanceledException ex) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            throw new TimeoutException("进程身份探测未在本轮完成。", ex);
+        }
         finally
         {
             // 只回收本次只读检查进程，不触碰被检查对象。

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from backend.service.application.workflows.startup_dependencies import (
+    deployment_channels,
+    model_modes,
+)
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.ipc.service_status_channel import (
     read_inference_status,
@@ -38,14 +42,7 @@ class ServiceStatusCollector:
 
     def _refresh_model_modes(self) -> None:
         """启动完成后读取目录；节点包刷新时同步失效派生的部署依赖。"""
-        modes = {
-            definition.node_type_id: definition.runtime_requirements[
-                "deployment_process"
-            ]
-            for definition in self.runtime.node_catalog_registry.get_workflow_node_definitions()
-            if definition.runtime_requirements.get("deployment_process")
-            in {"sync", "async"}
-        }
+        modes = model_modes(self.runtime.node_catalog_registry.get_workflow_node_definitions())
         if modes != self._model_modes:
             self._model_modes = modes
             self._dependencies.clear()
@@ -57,23 +54,7 @@ class ServiceStatusCollector:
             template = self.runtime.dataset_storage.read_json(
                 workflow.template_snapshot_object_key
             )
-            self._dependencies[key] = tuple(
-                sorted(
-                    {
-                        (
-                            node["parameters"]["deployment_instance_id"],
-                            self._model_modes[node["node_type_id"]],
-                        )
-                        for node in template.get("nodes", [])
-                        if node.get("enabled", True)
-                        and node.get("node_type_id") in self._model_modes
-                        and isinstance(
-                            node.get("parameters", {}).get("deployment_instance_id"),
-                            str,
-                        )
-                    }
-                )
-            )
+            self._dependencies[key] = tuple(sorted(deployment_channels(template, self._model_modes)))
         return self._dependencies[key]
 
     def __call__(self) -> list[dict[str, object]]:
@@ -140,6 +121,7 @@ class ServiceStatusCollector:
                 for supervisor in (binding.sync_supervisor, binding.async_supervisor):
                     models.extend(supervisor.service_status_snapshot())
         model_index = {(item["id"], item["mode"]): item for item in models}
+        channel_ready = {}
         for deployment in deployments:
             observed = model_index.get(
                 (deployment.deployment_instance_id, deployment.runtime_mode), {}
@@ -159,6 +141,8 @@ class ServiceStatusCollector:
                 )
             )
 
+            channel_ready[(deployment.deployment_instance_id, deployment.runtime_mode)] = items[-1]["ready"]
+
         observed_workflows = (
             runtime.workflow_runtime_worker_manager.service_status_snapshot()
         )
@@ -168,7 +152,7 @@ class ServiceStatusCollector:
             revision = revisions.get(workflow.active_revision_id)
             dependencies = self._model_dependencies(workflow)
             models_ready = all(
-                model_index.get(key, {}).get("ready") is True for key in dependencies
+                channel_ready.get(key, model_index.get(key, {}).get("ready")) is True for key in dependencies
             ) and (daemon_ready or not dependencies)
             ready = (
                 broker_ready

@@ -331,3 +331,26 @@ def test_scan_failure_retains_periodic_retry(manager, monkeypatch):
     manager._schedule_desired_runtime_recoveries = scan
     manager._run_monitor_loop()
     assert scans == pytest.approx([0.0, 0.5])
+
+
+def test_reload_during_initial_recovery_does_not_reschedule_skipped_workers(manager, monkeypatch):
+    """退出信号到达首轮恢复后，不创建扫描线程，已启动的资源仍按正常路径收回。"""
+    progress = SimpleNamespace(stopping=Event())
+    launched = Event()
+
+    def interrupt_recovery(*, priority_ids, progress):
+        """模拟工作台已开放后收到热重载请求。"""
+        progress.stopping.set()
+
+    monkeypatch.setattr(manager, "_recover_desired_runtimes_before_monitor", interrupt_recovery)
+    monkeypatch.setattr(manager, "_run_monitor_loop", launched.set)
+    try:
+        manager.start(progress=progress)
+        assert manager._monitor_thread is None
+        assert manager._stopping.is_set()
+        with pytest.raises(InvalidRequestError):
+            manager.start()
+    finally:
+        manager.stop()
+    assert not launched.is_set()
+    assert not manager._stop_pending

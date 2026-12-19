@@ -2,6 +2,39 @@
 
 `GET /api/v1/system/status` 用于第三方查询视觉服务是否完成启动并正常运行。每次查询立即返回当前内存快照，不等待业务完成、不等待空闲实例、不自动重试。
 
+## 启动进度与业务就绪
+
+| 接口 | 适用场景 | 判断依据 |
+| --- | --- | --- |
+| `GET /api/v1/system/health` | 检查主服务和主 LocalBufferBroker | 查看 `status`、`request_id` 和 `local_buffer_broker` |
+| `GET /api/v1/system/liveness` | 核对 HTTP 服务身份与阶段 | 查看 `instance_id`、`pid` 与 `phase` |
+| `GET /api/v1/system/startup` | 观察分阶段启动进度 | 查看工作台开放状态、工作流、触发器与部署计数 |
+| `GET /api/v1/system/status` | 外部系统判断能否开始业务调用 | 检查 HTTP 状态、`ready` 和阻塞项 |
+
+`/startup` 返回 `amvision.startup.v1` 内存快照。读取时需区分恢复进度与实际可用状态。
+
+- `workspace_ready` 表示本轮启动的必需检查已通过，工作台可以打开。它只记录首次开放，运行中的故障通过 `/status` 查询。`required.ready` 和 `required.total` 为必需检查通过数与总数，包含基础服务和运行资源。`phase=failed` 时应检查启动日志。
+- `workflows.completed` 统计已完成恢复处理的实例数，成功与否还要核对实际运行状态。
+- `triggers_checked` 表示触发器已检查完毕，成功和失败都计入进度。查看 `triggers.ready`、`triggers.failed` 和 `triggers.total` 可确认是否存在恢复失败的触发器。
+- `deployments.ready` 与 `deployments.total` 描述部署恢复进度，`daemon_ready` 表示推理守护进程的就绪情况。
+
+独立服务先开放登录、查询和启动进度。工作台开放前，提交业务操作会收到 HTTP 503 和 `Retry-After`。工作台开放后，后台恢复可继续进行。外部程序始终以 `/status` 为准，全部期望运行的资源（含后台恢复）通过检查才返回就绪。高频查询直接读取同一份内存快照。
+
+## 资源启动方式
+
+`GET /api/v1/system/projects/{project_id}/startup-policy/{kind}/{resource_id}` 读取启动方式。`PUT` 在同一路径保存，返回保存后的内容。两种请求共用项目访问限制，部署要求模型权限，运行实例和触发入口要求工作流权限。读取需要读权限，更新还需要写权限。
+
+| kind | resource_id |
+| --- | --- |
+| `deployments` | 部署实例 ID，覆盖该实例的运行通道 |
+| `runtimes` | 应用运行实例 ID |
+| `triggers` | 触发入口 ID |
+
+- `{"policy":"required"}` 随系统启动，必需资源就绪后才能打开工作台。
+- `{"policy":"background"}` 后台恢复，工作台开放后加载。被必需入口或实例引用的依赖优先恢复。
+
+策略保存在资源原有的 `metadata_json.startup_policy` 字段，旧数据缺省为 `required`，无需变更表结构。设置在下次启动生效，保留原有运行意图和启用状态。已停止的实例、已禁用的触发入口不会因设置策略自动开启。显式允许节点按需启动的模型仍遵循[部署恢复规则](../deployment/backend-service-startup.md)。
+
 ## 状态含义
 
 - HTTP `200`、`ready: true`：当前要求运行的资源及其可确定的依赖全部就绪。

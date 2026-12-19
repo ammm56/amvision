@@ -19,6 +19,7 @@
         </TabsList>
 
         <TabsContent value="overview" class="trigger-detail__sections">
+          <StartupPolicyField kind="triggers" :project-id="source.project_id" :resource-id="source.trigger_source_id" />
           <section>
             <h4>{{ label('basic') }}</h4>
             <dl class="trigger-detail__fields">
@@ -172,6 +173,7 @@
 </template>
 
 <script setup lang="ts">
+import StartupPolicyField from '@/shared/ui/components/StartupPolicyField.vue'
 import { computed, ref, useId, watch } from 'vue'
 import { Copy, Pencil, RefreshCw } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'

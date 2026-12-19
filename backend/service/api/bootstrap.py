@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-import logging
 
 from fastapi import FastAPI
 
-from backend.bootstrap.core import BootstrapStep, BootstrapStepRunner, RuntimeBootstrap, RuntimeLifecycle, startup_phase
+from backend.bootstrap.core import (
+    BootstrapStep,
+    BootstrapStepRunner,
+    RuntimeBootstrap,
+    RuntimeLifecycle,
+    startup_phase,
+)
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_loader import NodePackLoader
 from backend.nodes.runtime_support import ExecutionImageRegistry
 from backend.service.api.seeders import BackendServiceSeeder, BackendServiceSeederRunner
+from backend.service.api.startup import ProductionRecovery, StartupProgress
 from backend.service.application.auth.default_local_auth_seeder import (
     DefaultLocalAuthSeeder,
 )
@@ -96,9 +103,6 @@ from backend.service.application.runtime.deployment.inference_control import (
     NoOpAsyncInferenceGatewayRegistry,
     QueueBackedInferenceControlClient,
 )
-from backend.service.infrastructure.ipc.inference_mailbox import (
-    InferenceLocalMmapClient,
-)
 from backend.service.application.runtime.deployment.runtime_factory import (
     build_task_type_deployment_runtimes,
 )
@@ -115,11 +119,11 @@ from backend.service.application.workflows.app_version_service import (
 from backend.service.application.workflows.application_bundle_journal import (
     WorkflowApplicationBundleJournalService,
 )
-from backend.service.application.workflows.application_lifecycle import (
-    WorkflowApplicationLifecycleService,
-)
 from backend.service.application.workflows.application_deletion import (
     WorkflowApplicationDeletionService,
+)
+from backend.service.application.workflows.application_lifecycle import (
+    WorkflowApplicationLifecycleService,
 )
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeRuntimeRegistry,
@@ -127,8 +131,8 @@ from backend.service.application.workflows.graph_executor import (
 from backend.service.application.workflows.model_sessions import (
     WorkflowModelSessionManager,
 )
-from backend.service.application.workflows.preview.session import PreviewSessionManager
 from backend.service.application.workflows.preview.pool import PreviewSessionPool
+from backend.service.application.workflows.preview.session import PreviewSessionManager
 from backend.service.application.workflows.resource_deletion_recovery import (
     WorkflowResourceDeletionRecoveryService,
 )
@@ -139,11 +143,12 @@ from backend.service.application.workflows.runtime_service import WorkflowRuntim
 from backend.service.application.workflows.service_runtime.context import (
     WorkflowServiceNodeRuntimeContext,
 )
-from backend.service.application.workflows.trigger_sources.trigger_source_service import (
-    WorkflowTriggerSourceService,
-)
+from backend.service.application.workflows.startup_dependencies import load_trigger_plan
 from backend.service.application.workflows.trigger_sources.local_shared_mailbox_supervisor import (
     WorkflowTriggerMailboxSupervisor,
+)
+from backend.service.application.workflows.trigger_sources.trigger_source_service import (
+    WorkflowTriggerSourceService,
 )
 from backend.service.application.workflows.trigger_sources.trigger_source_supervisor import (
     TriggerSourceSupervisor,
@@ -156,23 +161,26 @@ from backend.service.application.workflows.worker.manager import (
 )
 from backend.service.infrastructure.db.schema import initialize_database_schema
 from backend.service.infrastructure.db.session import SessionFactory
+from backend.service.infrastructure.integrations.directory import (
+    DirectoryPollTriggerAdapter,
+    DirectoryWatchTriggerAdapter,
+)
+from backend.service.infrastructure.integrations.local_shared_memory import (
+    LocalSharedMemoryTriggerAdapter,
+)
+from backend.service.infrastructure.integrations.modbus import (
+    PlcRegisterTriggerAdapter,
+)
+from backend.service.infrastructure.integrations.zeromq import ZeroMqTriggerAdapter
+from backend.service.infrastructure.ipc.inference_mailbox import (
+    InferenceLocalMmapClient,
+)
 from backend.service.infrastructure.ipc.training_telemetry import (
     TrainingTelemetryMmapReceiver,
 )
 from backend.service.infrastructure.ipc.workflow_trigger_mailbox import (
     WorkflowTriggerMailboxServer,
 )
-from backend.service.infrastructure.integrations.directory import (
-    DirectoryPollTriggerAdapter,
-    DirectoryWatchTriggerAdapter,
-)
-from backend.service.infrastructure.integrations.modbus import (
-    PlcRegisterTriggerAdapter,
-)
-from backend.service.infrastructure.integrations.local_shared_memory import (
-    LocalSharedMemoryTriggerAdapter,
-)
-from backend.service.infrastructure.integrations.zeromq import ZeroMqTriggerAdapter
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
@@ -181,7 +189,6 @@ from backend.service.settings import (
     BackendServiceSettings,
     get_backend_service_settings,
 )
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -270,6 +277,7 @@ class BackendServiceRuntime:
     workflow_auto_annotation_gateway_dispatcher: (
         WorkflowAutoAnnotationGatewayDispatcher | None
     ) = None
+    startup_progress: StartupProgress = field(default_factory=StartupProgress, repr=False, compare=False)
     lifecycle: RuntimeLifecycle = field(default_factory=RuntimeLifecycle, repr=False, compare=False)
 
     def iter_all_deployment_supervisors(self):
@@ -381,6 +389,12 @@ class LoadBackendServiceNodeCatalogStep:
 
         with startup_phase("backend-service.node-pack-catalog"):
             runtime.node_pack_loader.refresh()
+        if not getattr(getattr(runtime, "startup_progress", None), "enabled", False):
+            self.load_handlers(runtime)
+
+    @staticmethod
+    def load_handlers(runtime: BackendServiceRuntime) -> None:
+        """处理器可能加载三维计算库，版本迁移只依赖完整节点目录。"""
         with startup_phase("backend-service.node-handlers"):
             runtime.workflow_node_runtime_registry_loader.refresh()
 
@@ -416,7 +430,9 @@ class RecoverIncompleteWorkflowAppVersionsStep:
     def run(self, runtime: BackendServiceRuntime) -> None:
         """在 Runtime/Trigger 恢复前完成全部持久 mutation 恢复。"""
 
-        from backend.service.application.resource_deletion import ResourceDeletionService
+        from backend.service.application.resource_deletion import (
+            ResourceDeletionService,
+        )
 
         ResourceDeletionService(
             session_factory=runtime.session_factory,
@@ -456,7 +472,9 @@ class RecoverIncompleteWorkflowAppVersionsStep:
             session_factory=runtime.session_factory,
             dataset_storage=runtime.dataset_storage,
         ).recover_interrupted_operations()
-        from backend.service.application.workflows.app_package_operations import recover_pending_imports
+        from backend.service.application.workflows.app_package_operations import (
+            recover_pending_imports,
+        )
 
         recover_pending_imports(runtime)
 
@@ -484,7 +502,9 @@ class CleanupExpiredDatasetUploadDraftsStep:
 
     def run(self, runtime: BackendServiceRuntime) -> None:
         """不等待上传锁，不删除新鲜草稿或受管数据集版本。"""
-        from backend.service.application.datasets.imports.upload_draft_cleanup import cleanup_upload_drafts
+        from backend.service.application.datasets.imports.upload_draft_cleanup import (
+            cleanup_upload_drafts,
+        )
         cleanup_upload_drafts(runtime.dataset_storage)
 
 
@@ -537,7 +557,9 @@ class BackendServiceBootstrap(
         - 当前应用实例要绑定的运行时资源。
         """
 
-        from backend.service.application.workflows.preview.deployment import validate_preview_api_processes
+        from backend.service.application.workflows.preview.deployment import (
+            validate_preview_api_processes,
+        )
         validate_preview_api_processes()
         session_factory = self._provided_session_factory or SessionFactory(
             settings.to_database_settings()
@@ -700,15 +722,15 @@ class BackendServiceBootstrap(
             )
         else:
             # embedded 仅用于开发兼容；正式发布由独立 inference daemon 持有模型进程。
-            build_kwargs = dict(
-                dataset_storage=dataset_storage,
-                service_event_bus=service_event_bus,
-                session_factory=session_factory,
-                local_buffer_broker_supervisor=local_buffer_broker_supervisor,
-                queue_backend=queue_backend,
-                async_inference_service_id=async_inference_service_id,
-                settings=settings,
-            )
+            build_kwargs = {
+                "dataset_storage": dataset_storage,
+                "service_event_bus": service_event_bus,
+                "session_factory": session_factory,
+                "local_buffer_broker_supervisor": local_buffer_broker_supervisor,
+                "queue_backend": queue_backend,
+                "async_inference_service_id": async_inference_service_id,
+                "settings": settings,
+            }
             (
                 detection_sync_deployment_process_supervisor,
                 detection_async_deployment_process_supervisor,
@@ -747,6 +769,7 @@ class BackendServiceBootstrap(
             ) = build_task_type_deployment_runtimes(task_type="anomaly", **build_kwargs)
         runtime_state_service = DeploymentRuntimeStateService(session_factory=session_factory)
         published_inference_gateway = TaskTypeDeploymentPublishedInferenceGateway(
+            manual_deployments=settings.deployment_runtime_reconciler.manual_deployments,
             runtime_state_service=runtime_state_service,
             deployment_services_by_task_type=deployment_services_by_task_type,
             deployment_process_supervisors_by_task_type={
@@ -767,6 +790,8 @@ class BackendServiceBootstrap(
             },
         )
         deployment_runtime_reconciler = DeploymentRuntimeReconciler(
+            startup_plan=lambda: load_trigger_plan(session_factory, dataset_storage),
+            startup_buffers_root=settings.local_memory.root_dir,
             state_service=runtime_state_service,
             lookup_service=SqlAlchemyDeploymentInstanceService(
                 session_factory=session_factory,
@@ -1130,13 +1155,29 @@ class BackendServiceBootstrap(
             if not should_start:
                 return
             BootstrapStepRunner(self._build_foundation_steps()).run(runtime)
+            progress = getattr(runtime, "startup_progress", None)
+            if progress and progress.enabled:
+                from backend.service.infrastructure.persistence.startup_policy import (
+                    load_background_resources,
+                )
+
+                with runtime.session_factory.create_session() as session:
+                    progress.background = load_background_resources(session)
+                progress.hold_background(runtime.settings.local_memory.root_dir)
             # 首次创建大容量 mmap 时由独立 Broker 初始化文件，主线程同时装配节点。
             # 离开线程池前必须等启动任务结束，避免异常清理与 Broker 创建并发。
-            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="broker-startup") as pool:
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="service-startup") as pool:
                 broker = pool.submit(self._start_primary_buffer, runtime)
                 BootstrapStepRunner(self._build_catalog_steps()).run(runtime)
+                handlers = None
+                if progress and progress.enabled:
+                    handlers = pool.submit(LoadBackendServiceNodeCatalogStep.load_handlers, runtime)
                 broker.result()
-            BootstrapStepRunner(self._build_recovery_steps()).run(runtime)
+                BootstrapStepRunner(self._build_recovery_steps()).run(runtime)
+                if handlers is not None:
+                    # HTTP 登录和进度查询不依赖处理器。业务接入仍需处理器、通道和入口全部通过检查。
+                    progress.http_ready.set()
+                    handlers.result()
             self._start_runtime(runtime, primary_buffer_started=True)
 
     def _start_primary_buffer(self, runtime: BackendServiceRuntime) -> None:
@@ -1160,28 +1201,41 @@ class BackendServiceBootstrap(
         for component in runtime.iter_all_deployment_supervisors():
             component.start()
         runtime.deployment_runtime_reconciler.start()
-        with startup_phase("backend-service.workflow-runtime"):
-            runtime.workflow_runtime_worker_manager.start()
+        progress = runtime.startup_progress
+        manager = runtime.workflow_runtime_worker_manager
+        if not progress.enabled:
+            with startup_phase("backend-service.workflow-runtime"):
+                manager.start()
         if runtime.workflow_auto_annotation_gateway_dispatcher is not None:
             runtime.workflow_auto_annotation_gateway_dispatcher.start()
         runtime.workflow_preview_sessions.start()
         if runtime.workflow_trigger_mailbox_supervisor is not None:
             runtime.workflow_trigger_mailbox_supervisor.start()
-        with startup_phase("backend-service.trigger-sources"):
-            WorkflowTriggerSourceService(
-                session_factory=runtime.session_factory,
-                trigger_source_supervisor=runtime.trigger_source_supervisor,
-                dataset_storage=runtime.dataset_storage,
-                workflow_runtime_worker_manager=runtime.workflow_runtime_worker_manager,
-                local_shared_default_reply_timeout_seconds=(
-                    runtime.settings.workflow_runtime.local_shared_trigger_default_reply_timeout_seconds
-                ),
-                local_shared_response_ack_timeout_seconds=(
-                    runtime.settings.workflow_runtime.local_shared_trigger_response_ack_timeout_seconds
-                ),
-            ).start_enabled_trigger_sources()
         if runtime.training_telemetry_receiver is not None:
             runtime.training_telemetry_receiver.start()
+
+        service = WorkflowTriggerSourceService(
+            session_factory=runtime.session_factory,
+            trigger_source_supervisor=runtime.trigger_source_supervisor,
+            dataset_storage=runtime.dataset_storage,
+            workflow_runtime_worker_manager=runtime.workflow_runtime_worker_manager,
+            local_shared_default_reply_timeout_seconds=(
+                runtime.settings.workflow_runtime.local_shared_trigger_default_reply_timeout_seconds
+            ),
+            local_shared_response_ack_timeout_seconds=(
+                runtime.settings.workflow_runtime.local_shared_trigger_response_ack_timeout_seconds
+            ),
+        )
+        if not progress.enabled:
+            with startup_phase("backend-service.trigger-sources"):
+                service.start_enabled_trigger_sources()
+            return
+        plans = load_trigger_plan(runtime.session_factory, runtime.dataset_storage, runtime.node_catalog_registry)
+        ProductionRecovery(runtime, service, plans).start()
+        progress.workspace.set()
+        with startup_phase("backend-service.workflow-runtime"):
+            manager.start(priority_ids={plan.runtime_id for plan in plans if plan.required}, progress=progress)
+        progress.finished.set()
 
     def stop_runtime(self, runtime: BackendServiceRuntime) -> None:
         """停止 backend-service 托管的长生命周期资源。
@@ -1204,6 +1258,7 @@ class BackendServiceBootstrap(
 
     def _drain_runtime(self, runtime: BackendServiceRuntime, *, strict: bool) -> None:
         """依赖的使用者退出失败时立即保留依赖，不将未知退出当作成功。"""
+        runtime.startup_progress.stop()
         runtime.queue_outbox_dispatcher.stop()
         if runtime.training_telemetry_receiver is not None:
             runtime.training_telemetry_receiver.stop()

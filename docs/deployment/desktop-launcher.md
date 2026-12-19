@@ -55,9 +55,9 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 配置路径基于启动器程序目录，而非终端工作目录。缺少配置时使用默认值；示例见 [launcher.example.json](../../launcher/config/launcher.example.json)。使用强类型模型与 Newtonsoft.Json 读写，不通过字符串拼接 JSON。
 
-启动器默认等待完整服务就绪 300 秒。超过等待时间后可继续等待或查看日志。已有配置显式填写的 `startup_timeout_seconds` 优先于默认值。
+启动器默认启动等待时间为 300 秒。超过等待时间后可继续等待或查看日志。已有配置显式填写的 `startup_timeout_seconds` 优先于默认值。该设置与 full 启动器判断部署恢复是否停滞的计时分别生效。
 
-数据库和基础记录就绪后，主图像缓冲区初始化与工作流节点装配并行执行。两项均成功后才恢复工作流和触发入口。Windows 完整发行包在至少有 8 个逻辑处理器、可用内存至少 8 GiB 时同时初始化最多 3 个 Worker，其他环境最多 2 个。启动器仍逐个核对心跳，全部就绪后才加载页面。
+数据库和基础记录就绪后，主图像缓冲区初始化与工作流节点装配并行执行。两项均成功后才恢复工作流和触发入口。Windows 完整发行包在至少有 8 个逻辑处理器、可用内存至少 8 GiB 时同时初始化最多 3 个 Worker，其他环境最多 2 个。满足上述 Windows 资源条件时，首个部署预热成功并连续两次确认工作台实例身份后，可提前启动数据集导入、导出、训练、转换和评估队列，最多同时初始化 2 个。批量推理队列仍等待推理守护进程和 HTTP 服务正式就绪。全部 Worker 的本次心跳核对通过后，完整栈才会标记为运行中。
 
 | 情况 | 启动 | 托盘退出 |
 | --- | --- | --- |
@@ -67,7 +67,11 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 管理方式与项目目录下次启动生效，主题立即生效。手动 conda/Uvicorn/Vite 开发进程和第三方服务不受启动器管理。服务身份依据进程创建时间、可执行路径和本次进程祖先链确认；不能仅凭端口或旧 PID 文件停止进程。
 
-正式发行默认 `manage_service=true`、`project_root="."`。本机监听表确认 5600 空闲时，启动发行根的 full 脚本，并等待完整栈就绪后载入页面。端口已有监听但健康检查或页面异常时，明确报告错误，不重复创建服务。不能仅凭 2 秒 TCP 超时判断服务存在或不存在。
+正式发行默认 `manage_service=true`、`project_root="."`。本机监听表确认 5600 空闲时，启动发行根的 full 脚本。端口已有监听但健康检查或页面异常时，启动器报告错误，避免重复创建服务。不能仅凭 2 秒 TCP 超时判断服务是否存在。
+
+桌面窗口先绘制启动界面。WebView2 初始化与服务启动并行，确认受管端口及 HTTP 服务身份后加载本地静态资源。进入工作台前显示本次启动的必需检查进度。[随系统启动](backend-service-startup.md)的资源就绪后才显示业务页面，其余资源继续在后台恢复。完整栈启动以 Supervisor 的 `running` 状态为准，外部程序调用前还需核对[业务就绪状态](../api/system-status.md)。
+
+开发环境继续使用 Conda 和 Vue 3，CPU 与 NVIDIA 发行包共用上述启动顺序、同目录 Python 和离线前端，更新需重新装配。
 
 开发调试仍使用终端启动 conda 后端和 Vite；启动器关闭服务管理后只显示 5600 页面。是否允许启动由配置决定，实际启动目标由发行文件和项目目录确定，不根据 EXE 文件名或目录名称猜测开发/生产模式。日志分别记录“管理服务”配置和“服务归属”；尚未创建服务或连接外部服务时没有停止权限，并不表示配置被关闭。
 
@@ -81,7 +85,10 @@ python -m backend.maintenance.main assemble-release --profile-id full-windows-x6
 
 ## 启动慢或窗口退出
 
-1. 查看 `launcher/logs/launcher/` 中的当日日志。`desktop.full-stack-ready` 记录启动器从发起启动到确认全部服务就绪的时间。它不含 WebView 首屏耗时。连接已有服务时不会重新启动后端。
+1. 查看 `launcher/logs/launcher/` 中的当日日志。`desktop.owned-listener` 记录本次启动的服务取得监听端口的时间。确认健康检查和首页可访问后才导航到工作台。浏览器可以同时初始化。
+   `desktop.full-stack-ready` 记录启动器从发起启动到确认全部服务就绪的时间。它不含 WebView 首屏耗时。连接已有服务时不会重新启动后端。
+   桌面日志另有三个从启动器进程创建时起算的时间点。`desktop.first-frame` 表示初始窗口已经过一次完整渲染周期，`desktop.page-visible` 表示 WebView 展开后的首帧，可能仍是登录页。`desktop.workbench-ready` 需要已登录、项目目录加载成功且工作台内容完成渲染。此项只在页面展开后的前 300 秒内采样，未记录时不能用登录页时间代替。计时不影响登录、导航和服务启停。
+   生产业务就绪以 `GET /api/v1/system/status` 的 `ready` 和各类依赖计数为准。比较整栈耗时时应使用同一台机器、相同数据和相同启动入口，区分开发模式、空库测试及现场数据恢复。
 2. 在 `logs/full-stack/` 中对照数据库迁移、主缓冲区初始化、节点装配和各 Worker 的耗时。首次启动会创建数据库及图像缓冲文件。各阶段有重叠，不能直接相加。
 3. 如果服务已就绪但窗口消失，查看 Windows 事件查看器中的“应用程序”日志。若 .NET Runtime 事件 1026 包含 `Unable to create child window for native control host`，核对根目录 EXE 是否包含 Windows 兼容性声明。按上面的构建流程更新启动器，保留配置和数据。后端可能仍在运行，重开窗口会连接已有服务。
 

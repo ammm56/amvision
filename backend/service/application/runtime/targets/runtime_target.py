@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
 from backend.service.application.errors import (
@@ -15,15 +16,11 @@ from backend.service.domain.files.detection_model_file_types import (
     DetectionModelFileTypes,
     YOLOX_DETECTION_FILE_TYPES,
 )
-from backend.service.application.models.registry.model_service import (
-    SqlAlchemyModelService,
-)
 from backend.service.domain.files.model_file import ModelFile
 from backend.service.domain.models.anomaly_model_spec import ANOMALY_MODEL_TYPES
 from backend.service.domain.models.model_input_spec import ModelInputSpec, SpatialSize
 from backend.service.domain.datasets.category_names import parse_category_names
 from backend.service.domain.models.model_task_types import DETECTION_TASK_TYPE
-from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
@@ -61,6 +58,11 @@ _MODEL_INPUT_CONTRACT_TYPES = frozenset(
         *ANOMALY_MODEL_TYPES,
     }
 )
+
+
+if TYPE_CHECKING:
+    from backend.service.application.models.registry.model_service import SqlAlchemyModelService
+    from backend.service.infrastructure.db.session import SessionFactory
 
 
 @dataclass(frozen=True)
@@ -311,6 +313,9 @@ class SqlAlchemyRuntimeTargetResolver:
         - file_types：当前 detection 模型分类使用的文件类型集合。
         - model_service_factory：用于构建模型登记服务的工厂。
         """
+
+        # 部署子进程只反序列化快照，不需要加载模型登记服务和全部 ORM。
+        from backend.service.application.models.registry.model_service import SqlAlchemyModelService
 
         self.session_factory = session_factory
         self.dataset_storage = dataset_storage

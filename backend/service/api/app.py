@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import mimetypes
-import json
 import asyncio
+import json
+import mimetypes
 import os
 import re
 import signal
@@ -23,19 +23,17 @@ from backend.bootstrap.core import startup_phase
 from backend.service.api.bootstrap import BackendServiceBootstrap
 from backend.service.api.error_handlers import register_exception_handlers
 from backend.service.api.middleware.request_context import RequestContextMiddleware
-from backend.service.api.rest.router import register_rest_routes
 from backend.service.api.seeders import BackendServiceSeeder
-from backend.service.api.ws.router import ws_router
+from backend.service.application.service_status import ServiceStatusMonitor
+from backend.service.application.service_status_collector import ServiceStatusCollector
 from backend.service.infrastructure.db.session import SessionFactory
+from backend.service.infrastructure.http.drain_middleware import HttpDrainMiddleware
+from backend.service.infrastructure.http.liveness import ServiceLiveness
+from backend.service.infrastructure.http.recovery_control import HttpRecoveryControl
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
-from backend.service.infrastructure.http.liveness import ServiceLiveness
-from backend.service.application.service_status import ServiceStatusMonitor
-from backend.service.application.service_status_collector import ServiceStatusCollector
-from backend.service.infrastructure.http.recovery_control import HttpRecoveryControl
-from backend.service.infrastructure.http.drain_middleware import HttpDrainMiddleware
 from backend.service.settings import BackendServiceSettings
 
 
@@ -201,6 +199,7 @@ def create_app(
     dataset_storage: LocalDatasetStorage | None = None,
     queue_backend: LocalFileQueueBackend | None = None,
     seeders: tuple[BackendServiceSeeder, ...] | None = None,
+    *, phased_startup: bool = False,
 ) -> FastAPI:
     """创建 backend-service 的 FastAPI 应用。
 
@@ -210,6 +209,7 @@ def create_app(
     - dataset_storage：可选的数据集本地文件存储服务；未传入时使用默认配置创建。
     - queue_backend：可选的本地任务队列后端；未传入时使用默认配置创建。
     - seeders：可选的启动期 seeder 列表。
+    - phased_startup：独立服务允许工作台在后台恢复期间先行访问。
 
     返回：
     - 已完成路由和基础中间件装配的 FastAPI 应用。
@@ -227,7 +227,26 @@ def create_app(
     with startup_phase("backend-service.build-runtime"):
         runtime = bootstrap.build_runtime(resolved_settings)
     liveness = ServiceLiveness()
-    status_monitor = ServiceStatusMonitor(ServiceStatusCollector(runtime), liveness.instance_id)
+    progress = runtime.startup_progress
+    progress.enabled = phased_startup
+    status_monitor = ServiceStatusMonitor(
+        ServiceStatusCollector(runtime), liveness.instance_id, observe_required=progress.observe_required,
+    )
+
+    # 仅独立服务在 lifespan 期间并行装配路由，嵌入式应用和离线 OpenAPI 仍同步注册。
+    routes_pending = phased_startup and os.environ.get("AMVISION_OVERLAP_ROUTES") == "1"
+
+    def register_routes() -> None:
+        """所有路由和静态资源按原顺序挂载，ASGI startup 成功前不得对外接收请求。"""
+        nonlocal routes_pending
+        with startup_phase("backend-service.router-assembly"):
+            from backend.service.api.rest.router import register_rest_routes
+            from backend.service.api.ws.router import ws_router
+
+            register_rest_routes(application)
+            application.include_router(ws_router)
+            _register_frontend_static_files(application)
+        routes_pending = False
 
     def drain_application() -> None:
         """恢复排空与正常退出同样先确认只读采集者停止。"""
@@ -239,16 +258,16 @@ def create_app(
         """在应用生命周期启动阶段执行服务级初始化。"""
 
         control = None
-        try:
-            # 初始化及启动包含多个跨进程组件。任一步失败也必须进入同一
-            # stop 路径，避免 FastAPI 尚未 yield 时遗留 Broker、Workflow
-            # Runtime 或模型子进程。
-            bootstrap.initialize_and_start_runtime(runtime)
-            liveness.phase = "ready"
-            status_monitor.start()
+        recovery = None
+
+        def finish_startup() -> None:
+            """完整恢复后才允许排空控制器接管组件。"""
+            nonlocal control
             recovery_directory = os.environ.get("AMVISION_HTTP_RECOVERY_DIR")
             if recovery_directory:
-                from backend.service.infrastructure.ipc.local_message.paths import build_inference_mailbox_paths
+                from backend.service.infrastructure.ipc.local_message.paths import (
+                    build_inference_mailbox_paths,
+                )
 
                 loop = asyncio.get_running_loop()
                 control = HttpRecoveryControl(
@@ -260,9 +279,32 @@ def create_app(
                     ).owner_lock_path.resolve()),
                 )
                 control.start()
+            liveness.phase = "ready"
+
+        try:
+            if phased_startup:
+                recovery = asyncio.create_task(progress.run(
+                    lambda: bootstrap.initialize_and_start_runtime(runtime), finish_startup,
+                ))
+                if routes_pending:
+                    # 先提交初始化线程。路由装配只在当前事件循环线程中执行。
+                    await asyncio.sleep(0)
+                    register_routes()
+                await progress.wait_workspace(recovery)
+            else:
+                bootstrap.initialize_and_start_runtime(runtime)
+                progress.workspace.set()
+                progress.daemon_ready = True
+                finish_startup()
+            status_monitor.start()
             yield
         finally:
+            progress.stopping.set()
             liveness.phase = "draining"
+            if recovery is not None:
+                # 不能取消 to_thread 后立即销毁 Broker，必须先收回正在启动的组件。
+                await asyncio.gather(recovery, return_exceptions=True)
+                progress.release_background()
             status_monitor.stop()
             if control is not None:
                 control.close()
@@ -287,20 +329,19 @@ def create_app(
     )
     bootstrap.bind_application_state(application, runtime)
     application.state.service_liveness = liveness
+    application.state.startup_progress = progress
     application.state.service_status_monitor = status_monitor
     # 同步推理维持单请求执行，阻塞阶段在独立限流的工作线程中运行。
     application.state.direct_inference_limiter = CapacityLimiter(1)
 
     _register_cors_middleware(application, resolved_settings)
     application.add_middleware(RequestContextMiddleware)
-    application.add_middleware(HttpDrainMiddleware, liveness=liveness)
+    application.add_middleware(HttpDrainMiddleware, liveness=liveness, startup=progress if phased_startup else None)
     register_exception_handlers(application)
-    with startup_phase("backend-service.router-assembly"):
-        register_rest_routes(application)
-        application.include_router(ws_router)
-    _register_frontend_static_files(application)
+    if not routes_pending:
+        register_routes()
 
     return application
 
 
-app = create_app()
+app = create_app(phased_startup=True)

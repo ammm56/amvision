@@ -70,6 +70,7 @@
     "service_id": "backend-service-main"
   },
   "workflow_runtime": {
+    "runtime_startup_parallelism": 4,
     "operator_thread_count": 1,
     "decoded_image_cache_max_entries": 8,
     "decoded_image_cache_max_bytes": 268435456,
@@ -143,7 +144,8 @@
   },
   "deployment_runtime_reconciler": {
     "enabled": true,
-    "startup_parallelism": 2,
+    "startup_parallelism": 4,
+    "manual_deployments": [],
     "reconcile_interval_seconds": 2.0,
     "controller_lease_seconds": 15.0,
     "restart_backoff_initial_seconds": 1.0,

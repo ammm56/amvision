@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import logging
+import os
+from pathlib import Path
 from dataclasses import asdict, dataclass
 from threading import Lock
 from typing import Any
@@ -108,7 +111,17 @@ def compile_openvino_model(
         openvino_module=openvino_module,
         properties=accepted_properties,
     )
-    session = core.compile_model(model_path, device_name, compile_properties)
+    cache_root = os.environ.get("AMVISION_OPENVINO_CACHE_DIR")
+    if cache_root and "CACHE_DIR" not in compile_properties:
+        try:
+            # OpenVINO 使用模型路径、编译属性和设备信息管理编译产物。
+            Path(cache_root).mkdir(parents=True, exist_ok=True)
+            session = core.compile_model(model_path, device_name, {**compile_properties, "CACHE_DIR": cache_root})
+        except (OSError, RuntimeError) as error:
+            logging.getLogger(__name__).warning("OpenVINO 编译缓存不可用，尝试无缓存编译 %s", error)
+            session = core.compile_model(model_path, device_name, compile_properties)
+    else:
+        session = core.compile_model(model_path, device_name, compile_properties)
     effective = _read_effective_properties(
         session,
         tuple(requested_properties),

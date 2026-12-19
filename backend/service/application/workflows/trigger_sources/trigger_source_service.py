@@ -1213,9 +1213,18 @@ class WorkflowTriggerSourceService:
             "failed_count": failed_count,
         }
 
+    def restore_planned_source(
+        self, source: WorkflowTriggerSource, snapshot_key: str, problem: str | None,
+    ) -> WorkflowTriggerSource:
+        """只恢复启动计划中核对过的版本，避免把旧结果用于新配置。"""
+        return self._restore_enabled_trigger_source(source, snapshot_key=snapshot_key, dependency_error=problem)
+
     def _restore_enabled_trigger_source(
         self,
         trigger_source: WorkflowTriggerSource,
+        *,
+        snapshot_key: str | None = None,
+        dependency_error: str | None = None,
     ) -> WorkflowTriggerSource:
         """在恢复 adapter 前重新固定 active Runtime revision 并校验映射。"""
 
@@ -1253,6 +1262,14 @@ class WorkflowTriggerSourceService:
                         unit_of_work.workflow_trigger_sources.save_trigger_source(stopped)
                         unit_of_work.commit()
                         return stopped
+                    if snapshot_key is not None:
+                        if (workflow_runtime.template_snapshot_object_key != snapshot_key
+                                or current.workflow_runtime_id != trigger_source.workflow_runtime_id
+                                or current.updated_at != trigger_source.updated_at):
+                            return current
+                        trigger_source = current
+                        if dependency_error:
+                            raise ResourceConflictError(dependency_error)
                     if workflow_runtime.desired_state != "running":
                         raise ResourceConflictError(
                             "恢复 TriggerSource 前绑定的 WorkflowAppRuntime 必须处于期望运行状态",

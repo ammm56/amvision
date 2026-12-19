@@ -20,7 +20,6 @@ from PIL import Image
 from pycocotools import mask as coco_mask
 
 from backend.contracts.annotations import AnnotationObject, Draft, Rules
-from backend.service.application.annotations import digest
 from backend.service.application.annotations_rle import uncompress_rle
 from backend.service.application.error_serialization import serialize_error
 from backend.service.application.errors import (
@@ -641,6 +640,9 @@ class AutoAnnotationWorkflows:
             outputs = [item for item in outputs if item["binding_id"] in output_ids]
         if not image_inputs or not outputs:
             return None
+
+        # 只在查询候选来源时生成摘要。后台网关注册不依赖标注和数据集导入服务。
+        from backend.service.application.annotations import digest
 
         ready = (
             runtime.desired_state == "running"

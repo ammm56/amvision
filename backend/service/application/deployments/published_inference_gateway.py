@@ -208,6 +208,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         str, DeploymentProcessSupervisor
     ] = field(default_factory=dict)
     runtime_state_service: DeploymentRuntimeStateService | None = None
+    manual_deployments: tuple[str, ...] = ()
     _prepared_process_configs: OrderedDict[tuple[str, str, str, str], object] = field(
         default_factory=OrderedDict,
         init=False,
@@ -596,7 +597,8 @@ class TaskTypeDeploymentPublishedInferenceGateway:
 
         effective_mode = runtime_mode or self.runtime_mode
         status = deployment_process_supervisor.get_status(process_config)
-        if status.process_state != "running" and auto_start_process:
+        if (status.process_state != "running" and auto_start_process
+                and request_fallback_id(process_config) not in self.manual_deployments):
             if self.runtime_state_service is not None:
                 # daemon 会拒绝与持久化期望状态不一致的启动命令。
                 deployment_id = request_fallback_id(process_config)

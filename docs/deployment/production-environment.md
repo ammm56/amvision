@@ -128,7 +128,7 @@ NVIDIA 环境替换为对应目录。布局校验失败必须修正发行资产�
 .\amvar.launcher.exe
 ```
 
-启动器默认启动并管理本次创建的完整服务，服务就绪后显示 `http://127.0.0.1:5600`。已有外部服务时只连接。关闭窗口隐藏至托盘，托盘“退出”才会停止本次启动的服务并退出。只连接第三方服务可将 `launcher/config/launcher.json` 中 `manage_service` 设为 `false`。
+启动器默认启动并管理本次创建的完整服务，工作台地址为 `http://127.0.0.1:5600`。随系统启动的模型部署、应用运行实例和触发入口就绪后开放工作台，设为后台恢复的其余资源随后加载。生产调用前应检查[业务就绪状态](../api/system-status.md)。已有外部服务时只连接。关闭窗口隐藏至托盘，托盘“退出”才会停止本次启动的服务并退出。只连接第三方服务可将 `launcher/config/launcher.json` 中 `manage_service` 设为 `false`。
 
 需要终端方式运行时使用以下脚本，不需要同时启动两种入口：
 
@@ -146,13 +146,13 @@ full 启动器的 `--worker-ready-timeout-seconds` 默认值为 120 秒，仅用
 
 源码开发态由 Backend 托管 `frontend/web-ui/dist` 时沿用相同的模板响应规则；已有 `runtime-config.json` 或 `runtime-config.local.json` 优先使用显式地址。发行组装不隐式携带开发态 local 配置，Vite 开发态的独立后端地址配置不受影响。
 
-启动器按顺序：
+完整启动需要通过以下检查。部署预热、HTTP 身份核对与部分 Worker 初始化可以重叠。
 
 1. Alembic `upgrade head`，SQLite schema 变化前创建一致性备份；
 2. backend-service 启动，独立 probe 确认主 LocalBufferBroker owner/layout 可用；
 3. inference daemon 恢复并预热 Deployment，通过完整 mmap ready/probe。预热期间日志显示首轮已就绪数和目标数。`--service-ready-timeout-seconds` 默认 120 秒，在此阶段只计算连续无进展时间。只有首轮已就绪数创新高才重置计时，重复心跳、失败和重试均不重置。桌面启动器的等待提示仍由 `startup_timeout_seconds` 控制；
 4. backend-service 连续两次通过 liveness，就绪响应的进程身份与受管服务匹配；
-5. 六个 Worker Profile 启动并通过 heartbeat；
+5. 六个 Worker Profile 启动并通过本次启动的心跳检查。有部署已就绪、HTTP 身份核对通过且启动并发配置允许时，数据集导入、导出、训练、转换和评估可提前启动。批量推理等待推理守护进程完整就绪；
 6. 写入 `logs/full-stack/runtime-state.json`。
 
 任一关键步骤失败都会回收已经启动的组件并返回非零。启动完成后 full Supervisor 持续检查 HTTP liveness 和服务身份，确认故障后按现有恢复策略处理，不仅检查进程是否存活。根脚本保持前台运行；直接按 `Ctrl+C` 会按逆序停止进程树。

@@ -40,7 +40,22 @@ config/backend-service.json
 
 配置由 Pydantic 严格解析。删除或改名的字段不会被静默忽略；发现未知/旧字段时应修改配置，不增加双格式解析分支。
 
-`deployment_runtime_reconciler.startup_parallelism` 控制首轮部署恢复的并发数，默认 `2`，范围 `1–8`；资源受限设备可设置为 `1`，保持串行启动。启动仍受 supervisor 进程数量、CPU 分配和设备租约约束，并发数不代表显存容量。首轮恢复排空后才发布完整就绪；停止期间不再领取后续部署，已开始的加载必须结束后才能关闭依赖。日常巡检继续使用单线程，不重复创建启动线程池。该配置适用于 Conda 开发态和同目录 Python 发行态，无额外依赖或数据库迁移。
+首轮部署恢复的并发上限由 `deployment_runtime_reconciler.startup_parallelism` 控制，范围为 1 到 8。仓库配置为 4，省略时为 2。逻辑处理器少于 16 个时最多 3 个，少于 8 个或可用内存不足 8 GiB 时最多 2 个。设备资源有限时可设为 1。进程总数、CPU 分配与设备租约限制继续生效。日常巡检保持单线程。
+
+在部署实例详情、应用运行实例详情和触发入口详情中选择启动方式。修改后自动保存，下次启动生效。
+
+| 启动方式 | 加载时机 | 适用场景 |
+| --- | --- | --- |
+| 随系统启动（默认） | 优先加载并完成预热，检查运行版本、模型通道和触发适配器后开放工作台 | 实时检测、外部程序开机即调用 |
+| 后台恢复 | 工作台开放后开始恢复 | 低频调用、非关键应用 |
+
+系统只恢复期望运行的实例和已启用的入口。必需触发依赖的应用、必需应用依赖的模型通道会优先恢复，即使它们设置为后台恢复。同一实例的其他后台入口仍延后启用。检查失败时查看 `/api/v1/system/status?details=true` 的阻塞项和服务日志。启动方式不改变 SDK 全局就绪范围。
+
+`workflow_runtime.runtime_startup_parallelism` 限制同时恢复的工作流实例数量，取值 1 到 8，仓库配置为 4，未配置时为 2。与部署恢复采用相同的 CPU 和内存限制。单个实例内的模型加载并发仍由 `model_startup_parallelism` 控制。
+
+已启用的触发入口优先恢复。系统按运行快照和节点声明区分同步与异步通道。对已停止的内置模型部署，只有显式配置 `auto_start_process=true` 的依赖允许随入口临时预热。预热不会把持久启动意图改为运行。将部署 ID 加入 `deployment_runtime_reconciler.manual_deployments` 后，停止状态下的部署需要手动启动。此设置同时约束工作流推理网关。依赖未就绪时，相关入口不打开，其他入口独立恢复。
+
+部署子进程使用数据根目录下的 `cache/openvino` 保存本机编译缓存。可以通过 `AMVISION_OPENVINO_CACHE_DIR` 指定本机缓存目录。缓存不可用时按原参数编译。日志中 `model-load`、`first-dummy-inference` 和 `warmup` 分别记录模型加载、首次模拟推理和全部模拟预热。首次模拟推理已计入预热总时长。
 
 ## 开发态启动
 
@@ -90,7 +105,7 @@ Invoke-RestMethod http://127.0.0.1:5600/api/v1/system/liveness
 Invoke-RestMethod http://127.0.0.1:5600/api/v1/system/health
 ```
 
-liveness 的 `phase=ready` 表示 HTTP 就绪；health 提供主 LocalBuffer 健康信息。完整开发环境应先通过 daemon probe，再进行这两项检查，详见 [开发环境](development-environment.md)。
+liveness 的 `phase=ready` 表示 HTTP 就绪，health 提供主 LocalBuffer 健康信息。分阶段启动时可用 `GET /api/v1/system/startup` 观察恢复进度。完整开发环境还应检查 daemon probe、Worker 心跳及 `GET /api/v1/system/status` 的业务就绪状态，详见[开发环境](development-environment.md)与[服务状态](../api/system-status.md)。
 
 文档：
 
@@ -131,10 +146,10 @@ launchers/service/start-backend-service.bat
 2. 构建 SessionFactory、ObjectStore、Queue、LocalBuffer 和应用服务。
 3. 准备数据库和 seed 数据。
 4. 启动主 LocalBufferBroker，确认数据面可用。full Supervisor 此时可以启动 inference daemon。
-5. 装配 Node Pack/Custom Node catalog 与 handler，并恢复 Workflow bundle journal 与 lifecycle。
-6. 恢复 Workflow Runtime，等待实际 ready。
-7. 恢复 enabled TriggerSource。
-8. 接受 API 流量。
+5. 并行初始化主缓冲区与节点目录、处理器。独立启动脚本在此期间装配 HTTP 路由，等待装配和基础恢复均成功后接收请求。
+6. 开放登录和进度查询，启动部署管理、预览和消息组件。
+7. 恢复必需的模型和工作流实例，按依赖分组核对每个触发入口。必需检查全部通过后开放工作台和业务写入。
+8. 后台恢复其他资源。外部系统通过 `/api/v1/system/status` 确认完整业务就绪。
 
 主数据面不依赖节点处理器，因而节点装配可以与 daemon 初始化重叠；Broker 就绪不代表 HTTP 或完整业务拓扑就绪。节点初始化失败同样进入统一资源清理，启动器在等待 daemon 期间发现 backend-service 退出会立即失败，不继续等待数据面超时。原有就绪预算保持不变。
 

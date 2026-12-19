@@ -51,19 +51,14 @@ API 路由不直接执行训练、转换或模型推理，也不直接拼写数�
 
 开发和发布都先通过 Alembic 把数据库升级到唯一 head。应用 lifespan 只执行运行期装配和可恢复状态收敛，不隐式修改 schema。
 
-启动期关键顺序为：
+1. 校验配置与路径，构造 SessionFactory、Repository/UoW、ObjectStore 和 QueueBackend。
+2. 准备数据库与初始数据，启动主 LocalBufferBroker。完整发行启动器核对主缓冲区后即可启动 inference daemon。
+3. 装配模型和节点目录、Node Pack 与处理器。恢复 Workflow bundle journal、应用生命周期、版本发布与项目删除等中断操作。
+4. 启动部署管理、预览与消息组件，按启动模式恢复 Workflow Runtime 和已启用的 Trigger Source。
 
-1. 读取并校验 Settings、路径和数据库配置；
-2. 构造 SessionFactory、Repository/UoW、ObjectStore 和 QueueBackend；
-3. 装载模型目录、节点目录、Node Pack 与公开契约；
-4. 恢复 Workflow bundle journal 和 Application lifecycle；
-5. 恢复 publishing App Version、项目删除与其他可恢复控制操作；
-6. 启动 deployment/workflow manager 和后台 monitor；
-7. 等待 desired Workflow Runtime 恢复就绪；
-8. 恢复 enabled Trigger Source；
-9. 接收公开 API 流量。
+独立服务启用分阶段启动时，基础组件就绪后先开放登录和进度查询。随系统启动的部署、运行实例、触发入口及其依赖就绪后开放工作台，随后恢复其余资源。每个触发器在恢复监听前核对目标运行版本和所需部署通道。未启用分阶段启动时，服务先恢复工作流实例，再恢复触发器，完成后才开放 HTTP。
 
-恢复顺序不可交换：Trigger 不能早于目标 Runtime 可用，Application lifecycle claim 不能早于 durable journal 收敛而释放。
+工作台可访问、HTTP 进程就绪和业务资源可用分别判断，见[服务状态](../../api/system-status.md#启动进度与业务就绪)。Application lifecycle claim 必须等持久化 journal 恢复完成才能释放。
 
 ## 数据库与事务
 
@@ -86,7 +81,7 @@ API 路由不直接执行训练、转换或模型推理，也不直接拼写数�
 
 ## 运行与发布
 
-开发时可单独启动 backend-service 进行 API/UI 调试；完整源码链路分别启动 inference daemon、backend-service、`python -m backend.workers.supervisor` 和 Vite；生产发行由 full Supervisor 统一启动并管理迁移、topology identity、日志、恢复和停止。不能直接运行低层 Worker launcher。
+开发时可单独启动 backend-service 进行 API/UI 调试。完整源码链路按[开发环境说明](../../deployment/development-environment.md)依次启动 backend-service、inference daemon、`python -m backend.workers.supervisor` 和 Vite。生产发行由 full Supervisor 管理迁移、进程身份、日志、恢复和停止。
 
 发行模式日志写入 `logs/full-stack/`，文件名带 `YYYYMMDD`，同一天追加写入当天文件。完整步骤见：
 

@@ -12,7 +12,7 @@ import mimetypes
 from pathlib import Path, PurePosixPath
 from threading import RLock
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from backend.contracts.buffers import BufferRef, FrameRef
@@ -46,12 +46,12 @@ from backend.service.application.errors import (
 from backend.service.application.workflows.execution_cleanup import (
     register_dataset_storage_object_cleanup,
 )
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
+
+if TYPE_CHECKING:
+    from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
 
 
 IMAGE_TRANSPORT_MEMORY = "memory"

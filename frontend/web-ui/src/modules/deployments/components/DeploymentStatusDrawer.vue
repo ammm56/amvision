@@ -51,6 +51,7 @@
 
       <!-- 1. 概览 -->
       <div v-if="activeTab === 'overview'" class="deployment-status-drawer__panel">
+        <StartupPolicyField kind="deployments" :project-id="deployment.project_id" :resource-id="deployment.deployment_instance_id" />
         <section class="deployment-status-drawer__section">
           <h3>{{ t('deploymentOps.instanceDetailsTitle') }}</h3>
 
@@ -602,6 +603,7 @@
 </template>
 
 <script setup lang="ts">
+import StartupPolicyField from '@/shared/ui/components/StartupPolicyField.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'

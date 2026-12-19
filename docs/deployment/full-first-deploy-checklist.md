@@ -88,22 +88,17 @@
 
 当前 service 只承担控制面，不消费任务队列；deployment 子进程由独立 inference daemon 托管；一键启动脚本会把当前 release profile 里的 worker 一起拉起。
 
-## 3. 检查 health
+## 3. 检查进程与业务就绪状态
 
 在第二个终端执行：
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:5600/api/v1/system/health
+Invoke-RestMethod http://127.0.0.1:5600/api/v1/system/liveness
+Invoke-RestMethod http://127.0.0.1:5600/api/v1/system/status
 ```
 
-预期结果示例：
-
-```json
-{
-  "status": "ok",
-  "request_id": "..."
-}
-```
+分别核对主服务健康、HTTP 进程和业务资源。`liveness` 的 `phase=ready` 表示 HTTP 已就绪。`status` 返回 HTTP 200 且 `ready=true` 表示当前要求运行的资源及可确定的依赖就绪。返回 503 时检查[服务状态](../api/system-status.md)中的阻塞项及启动日志。工作台已打开时仍需完成这些检查。
 
 如果 health 不通，先只排查 service：
 

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Event, Lock, Thread, current_thread
+from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
@@ -25,7 +26,9 @@ from backend.service.application.runtime.deployment.deployment_process_superviso
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
-from backend.service.application.runtime.device_capabilities import NvidiaDeviceUnavailableError
+from backend.service.application.runtime.device_capabilities import (
+    NvidiaDeviceUnavailableError,
+)
 from backend.service.application.runtime.support.safe_counter import (
     JSON_SAFE_INTEGER_MAX,
     normalize_safe_counter_value,
@@ -34,6 +37,7 @@ from backend.service.domain.deployments.deployment_runtime_state import (
     DeploymentRuntimeMode,
     DeploymentRuntimeState,
 )
+from backend.service.infrastructure.persistence.startup_policy import is_required
 from backend.service.settings import BackendServiceDeploymentRuntimeReconcilerConfig
 
 LOGGER = logging.getLogger(__name__)
@@ -80,6 +84,8 @@ class DeploymentRuntimeReconciler:
         lookup_service: SqlAlchemyDeploymentInstanceService,
         bindings_by_task_type: dict[str, DeploymentRuntimeBinding],
         settings: BackendServiceDeploymentRuntimeReconcilerConfig,
+        startup_plan: Callable | None = None,
+        startup_buffers_root=None,
         controller_id: str | None = None,
         dependency_readiness_provider: Callable[[], dict[str, object]] | None = None,
     ) -> None:
@@ -89,6 +95,9 @@ class DeploymentRuntimeReconciler:
         self.lookup_service = lookup_service
         self.bindings_by_task_type = dict(bindings_by_task_type)
         self.settings = settings
+        self.startup_plan = startup_plan
+        self._startup_buffers_root = startup_buffers_root
+        self._deferred = False
         self.controller_id = controller_id or f"deployment-controller-{uuid4().hex}"
         self.dependency_readiness_provider = dependency_readiness_provider
         self._stop_event = Event()
@@ -103,6 +112,7 @@ class DeploymentRuntimeReconciler:
         }
         self._initial_reconcile_completed = False
         self._desired_running_count = 0
+        self._startup_ready_channels: set[tuple[str, str, int]] = set()
         self._reconcile_ready_count = 0
         self._last_round_failure_count = 0
         self._last_round_not_ready_count = 0
@@ -227,20 +237,124 @@ class DeploymentRuntimeReconciler:
             self._dependency_snapshot = dependency_snapshot
             self._desired_running_count = len(desired_states)
             if initial_recovery:
-                self._reconcile_ready_count = 0
+                # 首轮可能分批跨过多个续租周期，只保留同一通道、同一代的成功结果。
+                if not self._deferred:
+                    self._startup_ready_channels.clear()
+                self._startup_ready_channels.intersection_update(
+                    (state.deployment_instance_id, state.runtime_mode, state.generation)
+                    for state in desired_states
+                )
+                self._reconcile_ready_count = len(self._startup_ready_channels)
+        self._deferred = False
+        scheduled = self._startup_order(desired_states) if initial_recovery and self.startup_plan else desired_states
         failure_count, not_ready_count = self._reconcile_states(
-            desired_states,
-            parallelism=self.settings.startup_parallelism if initial_recovery else 1,
+            scheduled,
+            parallelism=self._startup_parallelism() if initial_recovery else 1,
         )
         if self._stop_event.is_set():
             return
         with self._readiness_lock:
             self._dependency_snapshot = dependency_snapshot
-            self._initial_reconcile_completed = True
+            self._initial_reconcile_completed = not self._deferred
             self._last_round_failure_count = failure_count
             self._last_round_not_ready_count = not_ready_count
-            self._reconcile_ready_count = len(desired_states) - failure_count - not_ready_count
+            self._reconcile_ready_count = sum(
+                state.desired_state == "running" for state in scheduled
+            ) - failure_count - not_ready_count
             self._recovery_in_progress = False
+
+    def _startup_parallelism(self) -> int:
+        """扩展并行仅适用于有足够 CPU 和可用内存的机器。"""
+        from backend.service.settings import startup_parallelism_limit
+
+        return startup_parallelism_limit(self.settings.startup_parallelism)
+
+    def _startup_order(self, states: tuple[DeploymentRuntimeState, ...]) -> tuple[DeploymentRuntimeState, ...]:
+        """优先处理启用入口，并把无关的 CPU 和 GPU 工作交错送入有界线程池。"""
+        targets = {(s.deployment_instance_id, s.runtime_mode): s for s in states}
+        priority = set()
+        views = {}
+        try:
+            plans = self.startup_plan()
+        except Exception:
+            LOGGER.exception("无法读取触发依赖清单，仅执行持久化部署恢复")
+            return states
+        for plan in plans:
+            for key, auto in (plan.channels or {}).items():
+                deployment_id, mode = key
+                try:
+                    view = self.lookup_service.get_deployment_instance(deployment_id)
+                    if view.project_id != plan.project_id:
+                        continue
+                    views[deployment_id] = view
+                    if getattr(plan, "required", True):
+                        priority.add(key)
+                    if auto and key not in targets and deployment_id not in self.settings.manual_deployments:
+                        state = self.state_service.get_runtime_state(
+                            deployment_instance_id=deployment_id, runtime_mode=mode,
+                        )
+                        if state.desired_state == "stopped":
+                            targets[key] = state
+                except Exception:
+                    LOGGER.exception("触发依赖不可用，跳过预热 %s", key)
+
+        groups = {0: ([], []), 1: ([], []), 2: ([], [])}
+        for key, state in targets.items():
+            try:
+                view = views.get(key[0]) or self.lookup_service.get_deployment_instance(key[0])
+                views[key[0]] = view
+                gpu = view.device_name.lower().startswith(("gpu", "cuda")) or view.runtime_backend == "tensorrt"
+            except Exception:  # noqa: BLE001 - 排序失败不能跳过原有的恢复和诊断
+                gpu = False  # 原协调路径负责上报缺失的持久化部署。
+            # 先处理产线实例引用的通道，再恢复独立的必需部署，最后处理后台资源。
+            required = is_required(getattr(views.get(key[0]), "metadata", None))
+            level = 0 if key in priority else 1 if required else 2
+            groups[level][int(gpu)].append(state)
+        # 暂缓的通道仍计入目标总数。继续正常巡检和续租，不占用恢复线程等待页面。
+        if any(groups[2]) and self._background_blocked():
+            self._deferred = True
+            del groups[2]
+        ordered = []
+        for cpu, gpu in groups.values():
+            # 长耗时部署优先，避免所有重模型集中在最后一批。
+            cpu.sort(key=lambda item: getattr(views.get(item.deployment_instance_id), "runtime_backend", "") == "openvino")
+            for index in range(max(len(cpu), len(gpu))):
+                for queue in (cpu, gpu):
+                    if index < len(queue):
+                        ordered.append(queue[index])
+        return tuple(ordered)
+
+    def _background_blocked(self) -> bool:
+        """查询当前服务实例的启动锁，不读取上次启动的持久化健康状态。"""
+        from backend.service.infrastructure.ipc.startup_gate import background_blocked
+
+        return self._startup_buffers_root is not None and background_blocked(self._startup_buffers_root)
+
+    def _prepare_temporary(self, state: DeploymentRuntimeState) -> None:
+        """节点授权的预热只属于当前 daemon，不修改持久化启动意图或抢占租约。"""
+        key = state.deployment_instance_id
+        mode = state.runtime_mode
+        self.state_service.validate_recovery_device(key)
+        view = self.lookup_service.get_deployment_instance(key)
+        binding = self.bindings_by_task_type[view.task_type]
+        config = binding.deployment_service.resolve_process_config(key)
+        supervisor = binding.get_supervisor(mode)
+
+        def unchanged() -> bool:
+            current = self.state_service.get_runtime_state(deployment_instance_id=key, runtime_mode=mode)
+            return current.generation == state.generation and current.desired_state == "stopped"
+
+        if self._stop_event.is_set() or not unchanged():
+            return
+        supervisor.start_deployment(config)
+        if mode == "async":
+            binding.async_gateway_registry.ensure_dispatcher_for_deployment(key)
+        # 排队或加载期间若有显式停止指令，不能让临时进程重新接管。
+        latest = self.state_service.get_runtime_state(deployment_instance_id=key, runtime_mode=mode)
+        if latest.generation != state.generation and latest.desired_state == "stopped":
+            if mode == "async":
+                binding.async_gateway_registry.stop_dispatcher_for_deployment(key)
+            supervisor.stop_deployment(config)
 
     def _reconcile_states(
         self,
@@ -291,17 +405,31 @@ class DeploymentRuntimeReconciler:
 
         if self._stop_event.is_set():
             return 0, 1
+        if state.desired_state == "stopped":
+            try:
+                self._prepare_temporary(state)
+            except Exception:
+                LOGGER.exception("触发依赖预热失败 %s，相关入口保持关闭", state.deployment_instance_id)
+            return 0, 0
         try:
             ready = self._reconcile_running_state(state)
-            if ready:
-                # 首轮逐项报告真实就绪进度。日常巡检只在整轮结束时更新快照。
-                with self._readiness_lock:
-                    if not self._initial_reconcile_completed:
-                        self._reconcile_ready_count += 1
-            return 0, int(not ready)
         except Exception as error:  # noqa: BLE001 - 协调循环必须隔离单项失败
             self._record_reconcile_failure(state, error)
+            self._record_startup_channel(state, False)
             return 1, 0
+        self._record_startup_channel(state, ready)
+        return 0, int(not ready)
+
+    def _record_startup_channel(self, state: DeploymentRuntimeState, ready: bool) -> None:
+        """等待后台恢复时重复巡检不清零、不重复计数，失败即时撤回。"""
+        with self._readiness_lock:
+            if not self._initial_reconcile_completed:
+                key = (state.deployment_instance_id, state.runtime_mode, state.generation)
+                if ready:
+                    self._startup_ready_channels.add(key)
+                else:
+                    self._startup_ready_channels.discard(key)
+                self._reconcile_ready_count = len(self._startup_ready_channels)
 
     def readiness_snapshot(self) -> dict[str, object]:
         """返回 daemon probe 使用的依赖与首轮恢复就绪状态。"""
@@ -360,7 +488,19 @@ class DeploymentRuntimeReconciler:
                 self.reconcile_once()
             except Exception:
                 LOGGER.exception("deployment runtime 协调循环发生异常，将继续重试")
-            self._stop_event.wait(self.settings.reconcile_interval_seconds)
+            if not self._deferred:
+                self._stop_event.wait(self.settings.reconcile_interval_seconds)
+                continue
+            # 开放后立即继续；到达正常巡检周期则先给必需通道续租。
+            deadline = monotonic() + self.settings.reconcile_interval_seconds
+            while monotonic() < deadline and not self._stop_event.wait(0.1):
+                try:
+                    if not self._background_blocked():
+                        break
+                except OSError:
+                    # 下一次完整协调会重新核对并报告异常，不因锁文件暂不可读丢失巡检线程。
+                    self._stop_event.wait(max(0, deadline - monotonic()))
+                    break
 
     def _reconcile_running_state(self, state: DeploymentRuntimeState) -> bool:
         """恢复或续租一条 desired=running 状态，并返回本轮是否已就绪。"""

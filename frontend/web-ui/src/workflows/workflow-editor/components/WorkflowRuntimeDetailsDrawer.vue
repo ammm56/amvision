@@ -38,6 +38,7 @@
       </nav>
 
       <div v-show="activeTab === 'overview'" class="rtd-panel">
+        <StartupPolicyField kind="runtimes" :project-id="runtime.project_id" :resource-id="runtime.workflow_runtime_id" />
         <dl class="rtd-kv">
           <div>
             <dt>所属应用</dt>
@@ -176,6 +177,7 @@
 </template>
 
 <script setup lang="ts">
+import StartupPolicyField from '@/shared/ui/components/StartupPolicyField.vue'
 import { AlertCircle, ChevronRight, Copy, RefreshCw } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

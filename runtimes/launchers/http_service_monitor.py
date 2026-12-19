@@ -21,7 +21,7 @@ class ProbeResult:
     detail: str = ""
 
 
-def probe_service(host: str, port: int, *, timeout: float = 1.0) -> ProbeResult:
+def probe_service(host: str, port: int, *, timeout: float = 1.0, include_starting: bool = False) -> ProbeResult:
     """新建 loopback TCP 连接，限制整个请求时长和响应容量。"""
     started = time.monotonic()
     address = "127.0.0.1" if host in {"", "0.0.0.0", "localhost"} else "::1" if host == "::" else host
@@ -78,7 +78,12 @@ def probe_service(host: str, port: int, *, timeout: float = 1.0) -> ProbeResult:
                 identity, pid = data.get("instance_id"), data.get("pid")
                 if not isinstance(identity, str) or len(identity) != 32 or any(c not in "0123456789abcdef" for c in identity):
                     raise ValueError("invalid service identity")
-                if type(pid) is not int or pid <= 0 or data.get("phase") != "ready":
+                if type(pid) is not int or pid <= 0:
+                    raise ValueError("invalid service pid")
+                if include_starting and data.get("phase") == "starting":
+                    # 仅给启动期的独立队列使用，持续巡检和整栈就绪仍只认 ready。
+                    return ProbeResult("starting", time.monotonic(), identity, pid)
+                if data.get("phase") != "ready":
                     raise ValueError("service not ready")
                 return ProbeResult("ready", time.monotonic(), identity, pid)
     except ConnectionRefusedError:
