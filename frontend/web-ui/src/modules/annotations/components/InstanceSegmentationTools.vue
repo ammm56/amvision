@@ -8,7 +8,7 @@ import AnnotationRangeSlider from './AnnotationRangeSlider.vue'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import type { AnnotationObject, AnnotationSample, Category, Draft } from '../services/annotation.service'
 import type { InteractivePromptPoint } from '../services/auto-annotation.service'
-import { holesInside, instancePixels, polygonArea, rasterInstance, splitInstance, type InstancePoint, type InstanceVertex } from '../services/instance-mask'
+import { holesInside, instancePixels, polygonArea, rasterInstance, roundCoord, splitInstance, type InstancePoint, type InstanceVertex } from '../services/instance-mask'
 import { paintMask } from '../services/semantic-mask'
 
 const props = withDefaults(
@@ -354,7 +354,7 @@ function closeRing() {
   const obj: AnnotationObject = tool.value === 'new' ? {
     id: crypto.randomUUID(), category_id: category.value, bbox: null, polygons: [], holes: [], rle: null, keypoints: [], rotation: 0,
   } : objectCopy(previous!)
-  const ring = points.value.flat()
+  const ring = points.value.flat().map(roundCoord)
   if (tool.value === 'hole') (obj.holes ??= []).push(ring)
   else obj.polygons.push(ring)
   if (!validate(obj)) return
@@ -381,8 +381,9 @@ function changeVertex(address: InstanceVertex, axis: 0 | 1, value: number) {
   if (!original || !writable.value || selectedLocked.value || !Number.isFinite(value) || value < 0 || value > max) return
   const next = objectCopy(original)
   const ring = ringAt(next, address.hole, address.ring)
-  if (!ring || address.index >= ring.length || ring[address.index + axis] === value) return
-  ring[address.index + axis] = value
+  const rounded = roundCoord(value)
+  if (!ring || address.index >= ring.length || ring[address.index + axis] === rounded) return
+  ring[address.index + axis] = rounded
   if (validate(next)) replace(next)
 }
 
@@ -468,7 +469,7 @@ function down(event: PointerEvent) {
       const ring = ringAt(next, handle.hole, handle.ring)!
       if (tool.value === 'insert') {
         const index = handle.index + 2
-        ring.splice(index, 0, ...handle.point)
+        ring.splice(index, 0, roundCoord(handle.point[0]), roundCoord(handle.point[1]))
         if (validate(next)) {
           vertex.value = { hole: handle.hole, ring: handle.ring, index }
           replace(next)
@@ -545,7 +546,7 @@ function move(event: PointerEvent) {
   }
   const drag = vertexDrag
   if (drag?.pointer !== event.pointerId) return
-  ringAt(drag.object, drag.hole, drag.ring)?.splice(drag.index, 2, ...point)
+  ringAt(drag.object, drag.hole, drag.ring)?.splice(drag.index, 2, roundCoord(point[0]), roundCoord(point[1]))
   schedulePaint()
 }
 

@@ -38,7 +38,7 @@ import AnnotationAssistPanel from '../components/AnnotationAssistPanel.vue'
 import EditorShortcutHelp from '../components/EditorShortcutHelp.vue'
 import AnnotationConflictDialog from '../components/AnnotationConflictDialog.vue'
 import { fitsImage } from '../services/oriented-box'
-import type { InstanceVertex } from '../services/instance-mask'
+import { roundCoord, shiftInstanceRle, type InstanceVertex } from '../services/instance-mask'
 import { lastSample } from '../services/last-sample'
 import { readAnnotationSelection } from '../services/annotation-selection'
 import { readRecovery, writeRecovery, removeRecovery, type RecoveryCopy } from '../services/draft-recovery'
@@ -1197,7 +1197,7 @@ function shiftObjectCopy(obj: api.AnnotationObject, width: number, height: numbe
     if (!Number.isFinite(appliedDy)) appliedDy = 0
     const shiftPolyList = (list: number[][]) =>
       list.map(ring =>
-        ring.map((val, idx) => (idx % 2 === 0 ? val + appliedDx : val + appliedDy)),
+        ring.map((val, idx) => roundCoord(idx % 2 === 0 ? val + appliedDx : val + appliedDy)),
       )
     if (copy.polygons.length) {
       copy.polygons = shiftPolyList(copy.polygons)
@@ -1205,6 +1205,8 @@ function shiftObjectCopy(obj: api.AnnotationObject, width: number, height: numbe
     if (copy.holes?.length) {
       copy.holes = shiftPolyList(copy.holes)
     }
+  } else if (copy.rle) {
+    return shiftInstanceRle(copy, width, height, dx, dy)
   }
   return copy
 }
@@ -1557,8 +1559,13 @@ function key(event: KeyboardEvent) {
     return
   }
   if (event.code === 'Space') {
+    if (autoMode.value) return
     if (target.closest('button,[role="button"],[role="tab"],a')) return
     event.preventDefault()
+    if (job.value?.task_type === 'anomaly') {
+      anomalyCanvas.value?.startTempPan()
+      return
+    }
     if (tool.value !== 'pan') {
       toolBeforeSpace = tool.value
       tool.value = 'pan'
@@ -1566,6 +1573,38 @@ function key(event: KeyboardEvent) {
     return
   }
   const lower = event.key.toLowerCase()
+  if (job.value?.task_type === 'anomaly' && !event.altKey && !autoMode.value) {
+    if (lower === 'x') {
+      showCrosshair.value = !showCrosshair.value
+      return
+    }
+    if (lower === 'h') {
+      showCanvasAnnotations.value = !showCanvasAnnotations.value
+      return
+    }
+    if (lower === 'v') {
+      anomalyCanvas.value?.setTool('select')
+      return
+    }
+    if (!readOnly.value) {
+      if (lower === 'b') { anomalyCanvas.value?.setTool('brush'); return }
+      if (lower === 'e') { anomalyCanvas.value?.setTool('erase'); return }
+      if (lower === 'l') { anomalyCanvas.value?.setTool('lasso'); return }
+      if (lower === 'p') { anomalyCanvas.value?.setTool('polygon'); return }
+      if (event.key === '[') { anomalyCanvas.value?.adjustBrushDiameter(-4); return }
+      if (event.key === ']') { anomalyCanvas.value?.adjustBrushDiameter(4); return }
+      if (/^[1-9]$/.test(event.key)) {
+        const matched =
+          enabledCategories.value.find(c => c.shortcut === event.key) ??
+          enabledCategories.value[Number(event.key) - 1]
+        if (matched) {
+          category.value = matched.id
+          anomalyCanvas.value?.setCategory(matched.id)
+        }
+        return
+      }
+    }
+  }
   if (!event.altKey && job.value?.task_type === 'classification' && !readOnly.value) {
     const numericIndex = /^[1-9]$/.test(lower) ? Number(lower) - 1 : -1
     const matched = enabledCategories.value.find(c => c.shortcut?.trim().toLowerCase() === lower) ?? enabledCategories.value[numericIndex]
@@ -1596,9 +1635,16 @@ function key(event: KeyboardEvent) {
 }
 
 function keyUp(event: KeyboardEvent) {
-  if (event.code === 'Space' && toolBeforeSpace) {
-    tool.value = toolBeforeSpace
-    toolBeforeSpace = null
+  if (event.code === 'Space') {
+    if (autoMode.value) return
+    if (job.value?.task_type === 'anomaly') {
+      anomalyCanvas.value?.endTempPan()
+      return
+    }
+    if (toolBeforeSpace) {
+      tool.value = toolBeforeSpace
+      toolBeforeSpace = null
+    }
   }
 }
 
@@ -2022,6 +2068,8 @@ const currentCategoryObj = computed(() =>
         @change-box="changeBox"
         @change-angle="changeAngle"
         @change-vertex="changeVertex"
+        @split-mask-components="anomalyCanvas?.splitSelectedRegion()"
+        @merge-same-class="anomalyCanvas?.mergeSameClassRegions()"
         @place-point="placePoint"
         @set-visibility="setVisibility"
       >

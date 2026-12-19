@@ -7,6 +7,8 @@ interface ImageViewerViewportOptions {
   reservedRightPx?: ComputedRef<number>
   /** 调整窗口或切换侧栏时维持适应模式，用户手动调整视口后停止。 */
   keepFitOnResize?: boolean
+  /** 适应窗口允许的最大放大倍率，默认 1（不放大超过 100%）。 */
+  maxFitScale?: number
 }
 
 interface ViewportPoint {
@@ -91,7 +93,7 @@ export function useImageViewerViewport(options: ImageViewerViewportOptions) {
     if (sourceWidth <= 0 || sourceHeight <= 0 || viewportWidth.value <= 0 || viewportHeight.value <= 0) return
     const reservedRight = readReservedRight()
     const availableWidth = Math.max(1, viewportWidth.value - reservedRight)
-    scale.value = clampScale(Math.min(availableWidth / sourceWidth, viewportHeight.value / sourceHeight, 1))
+    scale.value = clampScale(Math.min(availableWidth / sourceWidth, viewportHeight.value / sourceHeight, options.maxFitScale ?? 1))
     offsetX.value = -reservedRight / 2
     offsetY.value = 0
   }

@@ -11,8 +11,10 @@ type Shortcut = [label: string, keys: string]
 
 const groups = computed(() => {
   const boxes = ['detection', 'obb', 'pose'].includes(props.taskType)
+  const anomaly = props.taskType === 'anomaly'
   const navigation: Shortcut[] = [[text('上一张 / 下一张', 'Previous / next image'), '← / →']]
-  if (boxes || props.taskType === 'classification') navigation.push([text('按住平移', 'Hold to pan'), 'Space'])
+  if (boxes || anomaly || props.taskType === 'classification') navigation.push([text('按住平移', 'Hold to pan'), 'Space'])
+  if (anomaly) navigation.push([text('隐藏 / 显示标注对比原图', 'Toggle mask overlay'), 'H'])
   if (props.taskType !== 'semantic-segmentation') navigation.push([text('切换十字线', 'Toggle crosshair'), 'X'])
   const sections = [{ title: text('浏览', 'Navigate'), rows: navigation }]
   if (props.readOnly) return sections
@@ -23,7 +25,18 @@ const groups = computed(() => {
     if (props.taskType === 'pose') edit.push([text('标记关键点', 'Place keypoint'), 'P'])
     edit.push([text('多选对象', 'Select multiple'), text('Shift + 点击', 'Shift + click')])
   }
-  if (boxes || props.taskType === 'classification') edit.push([text('切换类别', 'Switch class'), '1–9'])
+  if (anomaly) {
+    edit.push(
+      [text('画笔涂抹', 'Brush paint'), 'B'],
+      [text('直线划痕画笔', 'Straight brush stroke'), text('Shift + 涂抹', 'Shift + drag')],
+      [text('橡皮擦', 'Eraser'), 'E'],
+      [text('缩小 / 放大笔刷', 'Resize brush'), '[ / ]'],
+      [text('自由套索填充', 'Lasso fill'), 'L'],
+      [text('绘制多边形', 'Draw polygon'), 'P'],
+      [text('选择与编辑', 'Select / edit'), 'V'],
+    )
+  }
+  if (boxes || anomaly || props.taskType === 'classification') edit.push([text('切换类别', 'Switch class'), '1–9'])
   if (props.taskType !== 'semantic-segmentation') {
     if (props.taskType === 'classification') edit.push([text('清除标签', 'Clear label'), 'Delete'])
     else edit.push([text('复制对象', 'Duplicate object'), modifier + ' + D'], [text('删除对象', 'Delete object'), 'Delete'])

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import AutoAnnotationGeometryResult from './AutoAnnotationGeometryResult.vue'
+import { formatCoord } from '../services/instance-mask'
 import { useAnnotationText } from '../composables/useAnnotationText'
 import type { AnnotationType, Category } from '../services/annotation.service'
 import type { AutoAnnotationPreviewItem } from '../services/auto-annotation.service'
@@ -54,7 +55,7 @@ const tabs = computed(() => [
               <summary>{{ r < object.polygons.length ? text('外轮廓', 'Contour') : text('孔洞', 'Hole') }} · {{ ring.length / 2 }} {{ text('点', 'points') }}</summary>
               <table>
                 <thead><tr><th>{{ text('顶点', 'Point') }}</th><th>X</th><th>Y</th></tr></thead>
-                <tbody><tr v-for="n in Math.floor(ring.length / 2)" :key="n"><td>P{{ String(n).padStart(2, '0') }}</td><td>{{ ring[2*n-2] }}</td><td>{{ ring[2*n-1] }}</td></tr></tbody>
+                <tbody><tr v-for="n in Math.floor(ring.length / 2)" :key="n"><td>P{{ String(n).padStart(2, '0') }}</td><td>{{ formatCoord(ring[2*n-2]!) }}</td><td>{{ formatCoord(ring[2*n-1]!) }}</td></tr></tbody>
               </table>
             </details>
           </template>

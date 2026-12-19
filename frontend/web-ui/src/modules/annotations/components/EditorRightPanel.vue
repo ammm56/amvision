@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Eye, EyeOff, Lock, Settings2, Trash2, Unlock } from '@lucide/vue'
+import { Brush, Eye, EyeOff, Lock, Merge, Pentagon, Settings2, Split, Trash2, Unlock } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import PosePointList from './PosePointList.vue'
 import * as api from '../services/annotation.service'
-import type { InstanceVertex } from '../services/instance-mask'
+import { describeInstanceMask, formatCoord, roundCoord, type InstanceVertex } from '../services/instance-mask'
 import { useAnnotationText } from '../composables/useAnnotationText'
 
 const props = defineProps<{
@@ -43,6 +43,8 @@ const emit = defineEmits<{
   changeBox: [index: number, value: number]
   changeAngle: [value: number]
   changeVertex: [vertex: InstanceVertex, axis: 0 | 1, value: number]
+  splitMaskComponents: []
+  mergeSameClass: []
   placePoint: [index: number]
   setVisibility: [index: number, value: number]
 }>()
@@ -89,22 +91,54 @@ const rings = computed(() => {
     ...(object.holes ?? []).map((points, ring) => ({ hole:true, ring, points }))]
 })
 const activeRing = computed(() => rings.value.find(r => r.hole === vertex.value?.hole && r.ring === vertex.value.ring) ?? rings.value[0])
+const activeRingIndex = computed(() => activeRing.value ? rings.value.indexOf(activeRing.value) : 0)
+const ringOptions = computed(() => rings.value.map((r, i) => ({
+  value: i,
+  label: `${r.hole ? text('孔洞', 'Hole') : text('外轮廓', 'Contour')} ${r.ring + 1} · ${r.points.length / 2} ${text('点', 'points')}`,
+})))
 const activeVertex = computed(() => {
   const ring = activeRing.value
   const point = vertex.value
   if (ring && point && ring.hole === point.hole && ring.ring === point.ring) return point.index
 })
-function pickRing(value: string) {
+function pickRing(value: unknown) {
   const ring = rings.value[Number(value)]
-  if (ring) vertex.value = {hole:ring.hole, ring:ring.ring, index:0}
+  if (ring) vertex.value = { hole: ring.hole, ring: ring.ring, index: 0 }
 }
+
+function isRleObject(obj: api.AnnotationObject): boolean {
+  return Boolean(obj.rle && !obj.polygons.length)
+}
+
+const currentRleSummary = computed(() => {
+  const object = currentObject.value
+  if (!object || !['segmentation', 'anomaly'].includes(props.job.task_type) || !object.rle || activeRing.value) return null
+  return describeInstanceMask(object, props.sample.width, props.sample.height)
+})
+
+const canMergeSameClass = computed(() => {
+  const object = currentObject.value
+  if (!object || props.job.task_type !== 'anomaly' || props.readOnly || currentLocked.value) return false
+  const locked = new Set(props.lockedIds ?? [])
+  return props.draft.objects.some(
+    candidate => candidate.id !== object.id && candidate.category_id === object.category_id && !locked.has(candidate.id),
+  )
+})
 
 function changeVertexCoordinate(event: Event, axis: 0 | 1) {
   const input = event.target as HTMLInputElement
   const selectedVertex = vertex.value
   if (!selectedVertex || activeVertex.value === undefined) return
-  emit('changeVertex', selectedVertex, axis, input.valueAsNumber)
-  void nextTick(() => { input.value = String(activeRing.value?.points[selectedVertex.index + axis] ?? '') })
+  if (!Number.isFinite(input.valueAsNumber)) {
+    const currentVal = activeRing.value?.points[selectedVertex.index + axis]
+    input.value = typeof currentVal === 'number' ? formatCoord(currentVal) : ''
+    return
+  }
+  emit('changeVertex', selectedVertex, axis, roundCoord(input.valueAsNumber))
+  void nextTick(() => {
+    const nextVal = activeRing.value?.points[selectedVertex.index + axis]
+    input.value = typeof nextVal === 'number' ? formatCoord(nextVal) : ''
+  })
 }
 
 const boxValues = computed(() => {
@@ -333,6 +367,13 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
                 >
                   <i class="ann-color-dot" :style="{ background: categoryFor(object.category_id)?.color || '#3385ff' }" />
                   <span class="ann-object-row__name">{{ objectDisplayName(object, idx) }}</span>
+                  <span
+                    v-if="['anomaly', 'segmentation'].includes(job.task_type)"
+                    class="ann-object-row__kind"
+                    :title="isRleObject(object) ? text('像素掩膜', 'Pixel mask') : text('多边形轮廓', 'Polygon contour')"
+                  >
+                    <component :is="isRleObject(object) ? Brush : Pentagon" :size="12" />
+                  </span>
                 </button>
                 <button
                   v-if="!readOnly"
@@ -410,25 +451,106 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
             </label>
 
             <template v-if="['segmentation', 'anomaly'].includes(job.task_type) && activeRing">
-              <select :aria-label="text('轮廓','Contour')" :value="rings.indexOf(activeRing)" @change="pickRing(($event.target as HTMLSelectElement).value)">
-                <option v-for="(r,i) in rings" :key="i" :value="i">{{ r.hole ? text('孔洞','Hole') : text('外轮廓','Contour') }} {{ r.ring + 1 }} · {{ r.points.length / 2 }} {{ text('点','points') }}</option>
-              </select>
+              <Select
+                :model-value="activeRingIndex"
+                floating
+                :aria-label="text('轮廓', 'Contour')"
+                :options="ringOptions"
+                @update:model-value="pickRing($event)"
+              />
               <div class="ann-point-table">
                 <table>
-                  <thead><tr><th>{{ text('顶点','Vertex') }}</th><th>X</th><th>Y</th></tr></thead>
+                  <colgroup>
+                    <col style="width: 48px" />
+                    <col />
+                    <col />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>{{ text('顶点', 'Vertex') }}</th>
+                      <th class="is-num">X</th>
+                      <th class="is-num">Y</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     <tr v-for="i in Math.floor(activeRing.points.length / 2)" :key="i" :class="{ active: activeVertex === 2 * i - 2 }">
-                      <td><button type="button" :aria-pressed="activeVertex === 2 * i - 2" @click="vertex = { hole: activeRing.hole, ring: activeRing.ring, index: 2 * i - 2 }">P{{ String(i).padStart(2, '0') }}</button></td>
-                      <td v-for="axis in [0, 1] as const" :key="axis">
-                        <input v-if="activeVertex === 2 * i - 2 && !readOnly && !currentLocked" type="number" step="any" min="0" :max="axis === 0 ? sample.width : sample.height"
-                          class="ann-compact-input" :aria-label="`P${String(i).padStart(2, '0')} ${axis === 0 ? 'X' : 'Y'}`" :value="activeRing.points[2 * i - 2 + axis]" @change="changeVertexCoordinate($event, axis)" />
-                        <template v-else>{{ activeRing.points[2 * i - 2 + axis] }}</template>
+                      <td>
+                        <button type="button" :aria-pressed="activeVertex === 2 * i - 2" @click="vertex = { hole: activeRing.hole, ring: activeRing.ring, index: 2 * i - 2 }">
+                          P{{ String(i).padStart(2, '0') }}
+                        </button>
+                      </td>
+                      <td v-for="axis in [0, 1] as const" :key="axis" class="is-num">
+                        <input
+                          v-if="activeVertex === 2 * i - 2 && !readOnly && !currentLocked"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          :max="axis === 0 ? sample.width : sample.height"
+                          class="ann-compact-input ann-point-input"
+                          :aria-label="`P${String(i).padStart(2, '0')} ${axis === 0 ? 'X' : 'Y'}`"
+                          :value="formatCoord(activeRing.points[2 * i - 2 + axis]!)"
+                          @change="changeVertexCoordinate($event, axis)"
+                        />
+                        <template v-else>{{ formatCoord(activeRing.points[2 * i - 2 + axis]!) }}</template>
                       </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             </template>
+
+            <div
+              v-else-if="currentRleSummary"
+              class="ann-rle-summary"
+              data-rle-mask-summary
+            >
+              <div class="ann-rle-summary__header">
+                <Brush :size="13" />
+                <strong>{{ text('像素掩膜', 'Pixel mask') }}</strong>
+              </div>
+              <div class="ann-meta-compact">
+                <div>
+                  <small>{{ text('缺陷面积', 'Mask area') }}</small>
+                  <strong>{{ currentRleSummary.pixelCount.toLocaleString() }} px</strong>
+                </div>
+                <div>
+                  <small>{{ text('整图占比', 'Coverage') }}</small>
+                  <strong>{{ (currentRleSummary.ratio * 100).toFixed(2) }}%</strong>
+                </div>
+                <div>
+                  <small>{{ text('独立连通区', 'Components') }}</small>
+                  <strong>{{ currentRleSummary.componentCount }}</strong>
+                </div>
+                <div v-if="currentRleSummary.bbox">
+                  <small>{{ text('外接尺寸', 'Bounds W×H') }}</small>
+                  <strong>{{ formatCoord(currentRleSummary.bbox[2]) }} × {{ formatCoord(currentRleSummary.bbox[3]) }}</strong>
+                </div>
+              </div>
+              <div v-if="currentRleSummary.bbox" class="ann-rle-summary__bbox">
+                <span>X {{ formatCoord(currentRleSummary.bbox[0]) }}</span>
+                <span>Y {{ formatCoord(currentRleSummary.bbox[1]) }}</span>
+              </div>
+              <div v-if="job.task_type === 'anomaly' && !readOnly && !currentLocked" class="ann-rle-summary__actions">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  :disabled="currentRleSummary.componentCount <= 1"
+                  @click="emit('splitMaskComponents')"
+                >
+                  <Split :size="13" />
+                  {{ text('按连通域拆分', 'Split regions') }}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  :disabled="!canMergeSameClass"
+                  @click="emit('mergeSameClass')"
+                >
+                  <Merge :size="13" />
+                  {{ text('合并同类', 'Merge class') }}
+                </Button>
+              </div>
+            </div>
             <div v-if="currentObject.bbox && job.task_type !== 'segmentation'" class="ann-box-grid">
               <label v-for="(label, index) in job.task_type === 'obb' ? [text('中心 X', 'Center X'), text('中心 Y', 'Center Y'), 'W', 'H'] : ['X', 'Y', 'W', 'H']" :key="label" class="ann-box-cell">
                 <span>{{ label }}</span>
@@ -494,11 +616,99 @@ function objectDisplayName(obj: api.AnnotationObject, index: number) {
 </template>
 
 <style scoped>
-.ann-point-table { max-height:260px; overflow:auto; font-size:13px; font-variant-numeric:tabular-nums; }
-.ann-point-table table { width:100%; text-align:left; table-layout:fixed; }
-.ann-point-table tr.active { background:var(--am-brand-soft); }
-.ann-point-table button { color:inherit; border:0; background:transparent; cursor:pointer; }
-.ann-point-table input { width:100%; box-sizing:border-box; }
+.ann-point-table {
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ann-point-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  table-layout: fixed;
+}
+.ann-point-table th,
+.ann-point-table td {
+  padding: 5px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--am-border);
+}
+.ann-point-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--am-surface);
+  color: var(--am-text-muted);
+  font-weight: 600;
+}
+.ann-point-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ann-point-table .is-num {
+  text-align: right;
+}
+.ann-point-table tr.active {
+  background: var(--am-brand-soft);
+}
+.ann-point-table button {
+  padding: 0;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.ann-point-table .ann-point-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 26px !important;
+  padding: 2px 4px !important;
+  text-align: right;
+  font-size: 12px;
+}
+.ann-object-row__kind {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--am-text-muted);
+}
+.ann-rle-summary {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--am-border);
+  border-radius: var(--am-radius-sm);
+  background: var(--am-surface-soft);
+  font-variant-numeric: tabular-nums;
+}
+.ann-rle-summary__header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--am-text-strong);
+}
+.ann-rle-summary__bbox {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--am-text-muted);
+}
+.ann-rle-summary__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--am-border);
+}
 .ann-right-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
