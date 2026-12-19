@@ -2,22 +2,34 @@
   <main v-if="!admitted" class="startup-wait" role="status">
     <section>
       <strong>{{ t('startup.preparing') }}</strong>
-      <progress v-if="startup?.required?.total" :max="startup.required.total" :value="startup.required.ready" />
-      <progress v-else />
+      <progress
+        v-if="startup?.required?.total"
+        :max="startup.required.total"
+        :value="startup.required.ready"
+        :aria-label="t('startup.preparing')"
+      />
+      <progress v-else :aria-label="t('startup.connecting')" />
       <p>{{ startup?.required?.total ? t('startup.readyCount', { ...startup.required }) : t('startup.connecting') }}</p>
       <p v-if="startup?.phase === 'failed'">{{ t('startup.recoveryFailed') }}</p>
-      <p v-else-if="startup?.phase === 'ready' && startup.daemon_ready && startup.triggers_checked">{{ t('startup.blocked') }}</p>
-      <p v-else-if="message">{{ message }}</p>
+      <p v-else-if="recoveryFinished">{{ t('startup.blocked') }}</p>
+      <RecoveryStatus v-else-if="recoveryRows.length" preparing :rows="recoveryRows" />
     </section>
   </main>
   <main v-else class="workbench-shell" :class="{ 'workbench-shell--sidebar-collapsed': effectiveSidebarCollapsed }">
-    <AppSidebar :collapsed="effectiveSidebarCollapsed" @toggle-collapsed="toggleSidebarCollapsed" />
+    <AppSidebar :collapsed="effectiveSidebarCollapsed" @toggle-collapsed="toggleSidebarCollapsed">
+      <template #status>
+        <RecoveryStatus
+          v-if="startup && (!recoveryFinished || recoveryIssue)"
+          :compact="effectiveSidebarCollapsed"
+          :rows="recoveryRows"
+          :issue="recoveryIssue"
+        />
+      </template>
+    </AppSidebar>
     <section
       class="workbench-shell__main"
-      :class="{ 'has-recovery': message }"
       :data-amvar-workbench-ready="projectStore.directoryLoaded && !projectStore.loading && !projectStore.error ? 'v1' : undefined"
     >
-      <div v-if="message" class="recovery" role="status" :title="message">{{ message }}</div>
       <div class="workbench-shell__content" :class="{ 'workbench-shell__content--full-bleed': isFullBleed }">
         <slot />
       </div>
@@ -32,6 +44,7 @@ import { useI18n } from 'vue-i18n'
 import { apiRequest } from '@/shared/api/http-client'
 
 import AppSidebar from './components/AppSidebar.vue'
+import RecoveryStatus from './components/RecoveryStatus.vue'
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 import { readStorageValue, writeStorageValue } from '@/platform/storage/browser-storage'
@@ -54,18 +67,26 @@ const startup = ref<StartupProgress>()
 const admitted = ref(false)
 const controller = new AbortController()
 let refreshTimer: number | undefined
-const message = computed(() => {
+const recoveryFinished = computed(() => {
   const value = startup.value
-  if (!value) return ''
-  if (value.phase === 'failed') return t('startup.recoveryFailed')
-  if (value.phase === 'ready' && value.daemon_ready && value.triggers_checked) {
-    return value.triggers.failed ? t('startup.triggerBlocked', { count: value.triggers.failed }) : ''
+  return value?.phase === 'ready' && value.daemon_ready && value.triggers_checked
+})
+const recoveryIssue = computed(() => {
+  const value = startup.value
+  if (value?.phase === 'failed') return t('startup.recoveryFailed')
+  if (recoveryFinished.value && value?.triggers.failed) {
+    return t('startup.triggerBlocked', { count: value.triggers.failed })
   }
-  return t('startup.recovering', {
-    workflows: [value.workflows.completed, value.workflows.total].join('/'),
-    triggers: [value.triggers.ready, value.triggers.total].join('/'),
-    deployments: [value.deployments.ready, value.deployments.total].join('/'),
-  })
+  return ''
+})
+const recoveryRows = computed(() => {
+  const value = startup.value
+  if (!value) return []
+  return [
+    { label: t('startup.workflows'), count: value.workflows.completed, total: value.workflows.total },
+    { label: t('startup.deployments'), count: value.deployments.ready, total: value.deployments.total },
+    { label: t('startup.triggers'), count: value.triggers.ready, total: value.triggers.total },
+  ].filter(row => row.total > 0)
 })
 
 async function checkStartup() {
@@ -75,7 +96,7 @@ async function checkStartup() {
     })
     startup.value = result
     if (result.workspace_ready) admitted.value = true
-    if (admitted.value && result.phase === 'ready' && result.daemon_ready && result.triggers_checked) return
+    if (admitted.value && recoveryFinished.value) return
   } catch {
     // 服务重启或暂时无法连接时保留等待页，继续核对本次启动状态。
   }
@@ -148,18 +169,16 @@ onUnmounted(() => {
 .startup-wait { display: grid; min-height: 100dvh; place-items: center; text-align: center; }
 .startup-wait section { width: min(460px, 90vw); }
 .startup-wait strong { font-size: 19px; }
-.startup-wait progress { display: block; width: 100%; height: 6px; margin-block: 20px 12px; accent-color: var(--am-action-primary); }
-.startup-wait p { margin: 6px 0; color: var(--am-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
-.workbench-shell__main.has-recovery {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-.recovery {
-  padding: 5px 16px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+.startup-wait progress { display: block; width: 100%; height: 6px; margin-block: 20px 12px; accent-color: var(--am-progress-fill); }
+.startup-wait progress[value] {
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  background: var(--am-progress-track);
 }
+.startup-wait progress[value]::-webkit-progress-bar { background: var(--am-progress-track); }
+.startup-wait progress[value]::-webkit-progress-value { background: var(--am-progress-fill); }
+.startup-wait progress[value]::-moz-progress-bar { background: var(--am-progress-fill); }
+.startup-wait p { margin: 6px 0; color: var(--am-text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 </style>

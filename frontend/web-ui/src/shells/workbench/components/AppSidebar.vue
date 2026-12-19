@@ -44,6 +44,7 @@
       </RouterLink>
     </nav>
     <footer class="app-sidebar__footer">
+      <slot name="status" />
       <UserMenu :compact="collapsed" />
     </footer>
   </aside>
