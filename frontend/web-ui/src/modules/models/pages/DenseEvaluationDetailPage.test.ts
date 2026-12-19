@@ -1,3 +1,4 @@
+import { findTaskDatasetVersion } from '@/modules/datasets/services/dataset-workspace.service'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +16,13 @@ import DenseEvaluationDetailPage from './DenseEvaluationDetailPage.vue'
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { taskType: 'anomaly', taskId: 'eval-anom-1' } }),
 }))
+const selectProject = vi.hoisted(() => vi.fn())
+vi.mock('@/app/stores/project.store', () => ({
+  useProjectStore: () => ({ projects: [{ project_id: 'proj-1' }], selectedProjectId: 'other', selectProject }),
+}))
+vi.mock('../model-display-name', () => ({
+  readCatalogVersionNames: vi.fn(async () => new Map([['mv-anom-1', 'Metal · v2']])),
+}))
 vi.mock('@/app/stores/session.store', () => ({
   useSessionStore: () => ({ currentUser: null, hasScopes: () => true }),
 }))
@@ -27,6 +35,11 @@ vi.mock('../services/model-evaluation.service', async (importOriginal) => ({
   getModelEvaluation: vi.fn(),
   getDenseReport: vi.fn(),
   listDenseSamples: vi.fn(),
+}))
+
+vi.mock('@/modules/datasets/services/dataset-workspace.service', () => ({
+  findTaskDatasetVersion: vi.fn(),
+  getDatasetWorkspace: vi.fn(),
 }))
 
 enableAutoUnmount(afterEach)
@@ -132,6 +145,26 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
       },
       raw_calibration: report.raw_calibration ?? {},
     })
+  })
+
+  it('resolves a dataset version for the summary and preserves the original report reference', async () => {
+    vi.mocked(getModelEvaluation).mockResolvedValue({
+      ...task, metadata: { ...task.metadata, dataset_version_id: 'version-metal' },
+    })
+    vi.mocked(getDenseReport).mockResolvedValue({
+      file_status: 'ready', payload: { ...report, source_dataset: 'version-metal' },
+    })
+    vi.mocked(findTaskDatasetVersion).mockResolvedValue({
+      project_id: 'proj-1', dataset_version_id: 'version-metal', dataset_id: 'metal',
+      display_name: 'Metal Nut', version_number: 3, task_type: 'anomaly', created_at: null,
+      sample_count: 26, category_count: 1, object_count: 26, split_counts: { train: 12, test: 14 }, metadata: {},
+    })
+    const wrapper = mount(DenseEvaluationDetailPage, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(selectProject).toHaveBeenCalledExactlyOnceWith('proj-1')
+    expect(wrapper.text()).toContain('Metal · v2')
+    expect(findTaskDatasetVersion).toHaveBeenCalledWith('proj-1', 'version-metal', expect.anything())
+    expect(wrapper.get('[title="version-metal"]').text()).toBe('Metal Nut · v3')
   })
 
   it('renders industrial metrics, FPR@Recall operating points, breakdown tab, and updates active_thresholds on click', async () => {

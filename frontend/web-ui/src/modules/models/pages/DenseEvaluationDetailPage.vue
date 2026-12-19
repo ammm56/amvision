@@ -21,7 +21,7 @@
       :confirm-label="zh ? '确认取消' : 'Confirm cancellation'" :cancel-label="zh ? '返回' : 'Back'" :busy="cancelling" @cancel="cancelOpen = false" @confirm="cancel" />
     <template v-if="report">
       <div class="resource-section dense-context">
-        <span>{{ report.source_model }}</span><span>{{ report.source_dataset }}</span><span>{{ report.split_name }} · {{ report.sample_count }} {{ zh ? '张' : 'images' }}</span>
+        <span :title="report.source_model">{{ modelLabel || report.source_model }}</span><span :title="report.source_dataset">{{ datasetLabel || report.source_dataset }}</span><span>{{ report.split_name }} · {{ report.sample_count }} {{ zh ? '张' : 'images' }}</span>
         <span>{{ evaluationTypes[kind][zh ? 0 : 1] }}</span>
         <time v-if="task?.finished_at" :datetime="task.finished_at">{{ formatSystemDateTime(task.finished_at, 'minutes') }}</time>
       </div>
@@ -296,12 +296,15 @@
 </template>
 
 <script setup lang='ts'>
+import { useTaskProject } from '../composables/useTaskProject'
 import { formatAnomalyScore, formatAnomalyThreshold, isAnomalyThreshold } from '@/shared/formatters/anomaly'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Download } from '@lucide/vue'
+import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
+import { findTaskDatasetVersion } from '@/modules/datasets/services/dataset-workspace.service'
 import { useSessionStore } from '@/app/stores/session.store'
 import { cancelTask, getTaskEvents } from '@/modules/tasks/services/task.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
@@ -331,7 +334,25 @@ const kind = computed<DenseEvaluationKind>(() => route.params.taskType === 'anom
 const taskId = computed(() => String(route.params.taskId))
 const semantic = computed(() => kind.value === 'semantic')
 const task = ref<ModelEvaluationRecord>()
+useTaskProject(task)
 const report = ref<DenseEvaluationReport>()
+const modelLabel = useCatalogVersionLabel(() => [
+  task.value?.project_id, kind.value,
+  !semantic.value && session.hasScopes(['models:read'])
+    ? task.value?.model_version_id ?? task.value?.metadata?.model_version_id
+    : undefined,
+])
+const datasetLabel = ref('')
+watch([() => task.value?.project_id, () => task.value?.metadata?.dataset_version_id, semantic], async ([projectId, versionId, isSemantic], _, onCleanup) => {
+  datasetLabel.value = ''
+  if (isSemantic || !projectId || !versionId || !session.hasScopes(['datasets:read'])) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const version = await findTaskDatasetVersion(projectId, versionId, request.signal)
+    if (version && !request.signal.aborted) datasetLabel.value = `${version.display_name} · v${version.version_number}`
+  } catch { /* 旧数据集不可访问时保留原报告来源。 */ }
+})
 const error = ref('')
 const revision = ref(0)
 const loading = ref(false)

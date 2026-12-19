@@ -465,6 +465,7 @@
 </template>
 
 <script setup lang='ts'>
+import { useTaskProject } from '../composables/useTaskProject'
 import { formatAnomalyThreshold } from '@/shared/formatters/anomaly'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
@@ -476,7 +477,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { modelTaskListLocation } from '../model-task-navigation'
 import { isDeletedTrainingVersion } from '../model-version-action'
 import { useI18n } from 'vue-i18n'
-import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
 
 import {
@@ -510,7 +510,7 @@ import TabList from '@/shared/ui/navigation/TabList.vue'
 import TrainingRunLog from '../components/TrainingRunLog.vue'
 import TrainingOutputPreview from '../components/TrainingOutputPreview.vue'
 import { getDatasetExportDetail } from '@/modules/datasets/services/dataset.service'
-import { getDatasetWorkspace } from '@/modules/datasets/services/dataset-workspace.service'
+import { findTaskDatasetVersion, getDatasetWorkspace } from '@/modules/datasets/services/dataset-workspace.service'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import TaskProgress from '@/modules/tasks/components/TaskProgress.vue'
 import TaskStateBadge from '@/modules/tasks/components/TaskStateBadge.vue'
@@ -549,6 +549,7 @@ const router = useRouter()
 const { t, locale } = useI18n()
 
 const task = ref<ModelTrainingTaskDetail | null>(null)
+useTaskProject(task)
 const outputVersionName = useCatalogVersionLabel(() => [task.value?.project_id, String(route.params.taskType ?? ''), task.value?.model_version_id || task.value?.latest_checkpoint_model_version_id])
 const primaryVersionDeleted = computed(() => isDeletedTrainingVersion(task.value, task.value?.model_version_id))
 const outputVersionDeleted = computed(() => isDeletedTrainingVersion(task.value, task.value?.model_version_id || task.value?.latest_checkpoint_model_version_id))
@@ -604,7 +605,6 @@ let deleteTarget: ModelTaskTarget | null = null
 const zh = computed(() => locale.value.startsWith('zh'))
 const detailTitle = computed(() => task.value?.display_name || task.value?.task_id || (zh.value ? '训练详情' : 'Training details'))
 const sessionStore = useSessionStore()
-const projects = useProjectStore()
 const trainingCopyLocation = computed(() => {
   const source = task.value
   if (!taskType.value || source?.task_id !== taskId.value || !['cancelled', 'failed', 'timed_out', 'succeeded'].includes(source.state)
@@ -700,13 +700,21 @@ const trainingContext = computed(() => {
     { label: zh.value ? '输入尺寸' : 'Input size', value: readNumber(input.width) && readNumber(input.height) ? `${input.width} × ${input.height}` : '' },
   ].filter(field => field.value)
 })
-watch([() => task.value?.project_id, () => task.value?.dataset_export_id, cancelledTraining], async ([projectId, exportId, cancelled], _, onCleanup) => {
+watch([() => task.value?.project_id, () => task.value?.dataset_export_id, () => task.value?.dataset_version_id, cancelledTraining], async ([projectId, exportId, versionId, cancelled], _, onCleanup) => {
   trainingDatasetName.value = ''
   trainingDatasetSplits.value = {}
-  if (!projectId || !exportId || cancelled || !sessionStore.hasScopes(['datasets:read'])) return
+  if (!projectId || (!exportId && !versionId) || cancelled || !sessionStore.hasScopes(['datasets:read'])) return
   const request = new AbortController()
   onCleanup(() => request.abort())
   try {
+    if (!exportId) {
+      const version = versionId && await findTaskDatasetVersion(projectId, versionId, request.signal)
+      if (version && !request.signal.aborted) {
+        trainingDatasetName.value = `${version.display_name} · v${version.version_number}`
+        trainingDatasetSplits.value = version.split_counts
+      }
+      return
+    }
     const data = await getDatasetExportDetail(exportId, request.signal)
     if (request.signal.aborted || data.project_id !== projectId) return
     trainingDatasetName.value = data.display_name ?? ''
@@ -715,7 +723,7 @@ watch([() => task.value?.project_id, () => task.value?.dataset_export_id, cancel
     if (!request.signal.aborted && version.project_id === projectId) {
       trainingDatasetName.value = `${version.dataset.display_name} · v${version.version_number}`
     }
-  } catch { /* 历史导出不可读时保留训练任务保存的引用。 */ }
+  } catch { /* 数据集或历史导出不可读时保留训练任务保存的引用。 */ }
 })
 const evaluationLocation = computed(() => {
   const source = task.value
@@ -1094,11 +1102,6 @@ async function refreshPage(): Promise<void> {
     ])
     if (!request.isCurrent()) return
     const current = task.value
-    // 刷新或直接打开详情时恢复任务项目，后续评估和复制训练使用同一目录。
-    if (current?.task_id !== taskDetail.task_id && taskDetail.project_id !== projects.selectedProjectId
-      && projects.projects.some(project => project.project_id === taskDetail.project_id)) {
-      projects.selectProject(taskDetail.project_id)
-    }
     if (current?.task_id === taskDetail.task_id) {
       if (taskDetail.current_attempt_no < current.current_attempt_no
         || (taskDetail.current_attempt_no === current.current_attempt_no

@@ -34,6 +34,8 @@
 
 ## 转换与部署
 
+PatchCore 和 MH-PatchCore 使用 CUDA 执行 PyTorch FP32 前向计算时，卷积和矩阵乘法采用 IEEE FP32，避免 TF32 舍入影响近邻选择和异常分数。已有权重、标定参数和接口保持兼容。更换设备或推理后端时，使用同一批独立样本核对分数、判定和异常区域，重点检查接近阈值的样本。需要重新标定时使用验证集，保留测试集独立验收。
+
 `POST /anomaly/conversion-tasks` 接收 `project_id`、`source_model_version_id` 和 `target_format`。支持转换的模型可选择 `onnx`、`onnx-optimized`、`openvino-ir` 或 `tensorrt-engine`。使用 `GET /anomaly/conversion-tasks/{task_id}` 查询结果。TensorRT INT8 校准只使用原数据集训练划分中的正常图片。
 
 `POST /anomaly/deployment-instances` 创建部署实例。填写 `project_id` 和 `model_type`，直接部署时选择 `model_version_id`，使用转换产物时选择 `model_build_id`。省略 `anomaly_thresholds_override` 时继承模型版本当前阈值。使用 `GET /anomaly/deployment-instances/{deployment_instance_id}` 查看实例。

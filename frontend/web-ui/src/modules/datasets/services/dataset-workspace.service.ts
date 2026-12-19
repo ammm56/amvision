@@ -188,6 +188,14 @@ export function listDatasetVersionPage(
     },
   )
 }
+/** 按完整版本号读取任务引用，搜索返回的其他项目或相似名称不能代替原版本。 */
+export async function findTaskDatasetVersion(projectId: string, versionId: string, signal: AbortSignal) {
+  const { items } = await listDatasetVersionPage({
+    project_id: projectId, q: versionId, include_references: 'false', limit: 20,
+  }, signal)
+  return items.find(item => item.project_id === projectId && item.dataset_version_id === versionId)
+}
+
 export function listDatasetRecordPage(
   kind: 'imports' | 'exports',
   query: DatasetQuery,

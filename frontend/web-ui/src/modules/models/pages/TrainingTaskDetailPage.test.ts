@@ -1,3 +1,4 @@
+import { findTaskDatasetVersion } from '@/modules/datasets/services/dataset-workspace.service'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,6 +15,11 @@ import {
   requestModelTrainingTaskAction,
   type ModelTrainingTaskDetail,
 } from '../services/model.service'
+
+vi.mock('@/modules/datasets/services/dataset-workspace.service', () => ({
+  findTaskDatasetVersion: vi.fn(),
+  getDatasetWorkspace: vi.fn(),
+}))
 
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
@@ -776,6 +782,11 @@ describe('TrainingTaskDetailPage', () => {
       task_spec: { max_epochs: 1 },
       events: [],
     }
+    vi.mocked(findTaskDatasetVersion).mockResolvedValue({
+      project_id: 'project-1', dataset_version_id: 'version-metal', dataset_id: 'metal',
+      display_name: 'Metal Nut', version_number: 3, task_type: 'anomaly', created_at: null,
+      sample_count: 26, category_count: 1, object_count: 26, split_counts: { train: 12, test: 14 }, metadata: {},
+    })
     vi.mocked(getModelTrainingTaskDetail).mockResolvedValue(anomalyTask)
     vi.mocked(listModelTrainingOutputFiles).mockResolvedValue([])
 
@@ -785,6 +796,9 @@ describe('TrainingTaskDetailPage', () => {
     expect(getModelTrainingTaskDetail).toHaveBeenCalledWith('anomaly', 'task-anomaly-1', expect.anything(), true)
     expect(selectProject).toHaveBeenCalledWith('project-1')
     expect(wrapper.text()).toContain('Bottle PatchCore')
+    expect(findTaskDatasetVersion).toHaveBeenCalledWith('project-1', 'version-metal', expect.anything())
+    expect(wrapper.text()).toContain('Metal Nut · v3')
+    expect(wrapper.text()).toContain('train 12 / test 14')
     const facts = wrapper.get('[data-anomaly-training-summary]').text()
     expect(facts).toContain('test · 14')
     expect(facts).toContain('6 / 8')

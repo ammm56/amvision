@@ -275,6 +275,7 @@
 </template>
 
 <script setup lang='ts'>
+import { useTaskProject } from '../composables/useTaskProject'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
 import { computed, ref, watch } from 'vue'
@@ -322,6 +323,7 @@ const { t, locale } = useI18n()
 const label = (zh: string, en: string) => locale.value.startsWith('zh') ? zh : en
 
 const task = ref<ModelConversionTaskDetail | null>(null)
+useTaskProject(task)
 const sourceVersionName = useCatalogVersionLabel(() => [task.value?.project_id, String(route.params.taskType ?? ''), task.value?.source_model_version_id])
 const failureDetails = computed(() => task.value?.state === 'failed' ? readConversionValidationFailure(task.value.result.error_details) : null)
 const wasCancelled = computed(() => task.value?.state === 'cancelled')

@@ -239,6 +239,10 @@ def test_anomaly_four_backend_export_and_numerical_parity(
         ("openvino", ov_xml, "cpu", "fp32", 1e-3),
     ]
 
+    # 同一权重在 CUDA 离线评估与 CPU 部署之间也必须保持一致。
+    if model_type in {"patchcore", "mh-patchcore"} and torch.cuda.is_available():
+        backend_specs.append(("pytorch", ckpt_path, "cuda:0", "fp32", 1e-3))
+
     # 3. 当本机具备 CUDA + TensorRT 时，额外实测 TensorRT FP32 引擎一致性
     if _tensorrt_cuda_ready():
         trt_engine = tmp_path / "export_trt" / "model.engine"
@@ -277,7 +281,7 @@ def test_anomaly_four_backend_export_and_numerical_parity(
                 original_height=rgb.shape[0],
                 original_width=rgb.shape[1],
             )
-            if backend_name == "pytorch":
+            if backend_name == "pytorch" and device_name == "cpu":
                 baseline_outputs[label] = (post.anomaly_score, post.pixel_norm_orig, post.is_anomalous)
             else:
                 ref_score, ref_map, ref_flag = baseline_outputs[label]
@@ -818,3 +822,18 @@ def test_anomalyvfm_conversion_rejected_in_exporter_and_service(tmp_path: Path) 
             assert conv_resp.status_code == 400
     finally:
         factory.engine.dispose()
+
+
+def test_patchcore_precision_restores_settings_on_error() -> None:
+    """CUDA 前向异常也必须恢复其他推理任务原有的计算精度。"""
+    from backend.service.application.models.anomalib_core.models.image.patchcore_precision import (
+        patchcore_precision,
+    )
+
+    conv = torch.backends.cudnn.conv
+    matmul = torch.backends.cuda.matmul
+    original = conv.fp32_precision, matmul.fp32_precision
+    with pytest.raises(RuntimeError, match="模拟前向异常"), patchcore_precision():
+        assert (conv.fp32_precision, matmul.fp32_precision) == ("ieee", "ieee")
+        raise RuntimeError("模拟前向异常")
+    assert (conv.fp32_precision, matmul.fp32_precision) == original

@@ -49,6 +49,7 @@ from backend.service.application.models.anomalib_core.models.components import (
 )
 from backend.service.application.models.anomalib_core.utils import deprecate
 
+from ..patchcore_precision import patchcore_precision
 from .anomaly_map import AnomalyMapGenerator
 
 if TYPE_CHECKING:
@@ -162,6 +163,13 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             ... else:
             ...     assert isinstance(output, InferenceBatch)
         """
+        if input_tensor.is_cuda and not torch.compiler.is_compiling():
+            with patchcore_precision():
+                return self._forward_impl(input_tensor)
+        return self._forward_impl(input_tensor)
+
+    def _forward_impl(self, input_tensor: torch.Tensor) -> torch.Tensor | InferenceBatch:
+        """根据输入图像提取训练特征，或返回图像级分数和异常响应图。"""
         input_tensor = input_tensor.type(self.memory_bank.dtype)
         output_size = input_tensor.shape[-2:]
         if self.tiler:

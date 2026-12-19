@@ -15,6 +15,7 @@ from backend.service.application.models.anomalib_core.models.components import (
     TimmFeatureExtractor,
 )
 
+from ..patchcore_precision import patchcore_precision
 from .anomaly_map import AnomalyMapGenerator
 from .components import CovarianceWhitening, MergeReduceMemoryBank, StreamingPCA
 
@@ -214,6 +215,13 @@ class MHPatchcoreModel(nn.Module):
             RuntimeError: If evaluation is requested before all fitted state is
                 available.
         """
+        if input_tensor.is_cuda and not torch.compiler.is_compiling():
+            with patchcore_precision():
+                return self._forward_impl(input_tensor)
+        return self._forward_impl(input_tensor)
+
+    def _forward_impl(self, input_tensor: torch.Tensor) -> torch.Tensor | InferenceBatch:
+        """根据输入图像提取训练特征，或返回图像级分数和异常响应图。"""
         if not self.training and not torch.compiler.is_compiling():
             # Eager-only guard: it reads buffer values, which dynamo cannot export.
             self._validate_inference_state()
