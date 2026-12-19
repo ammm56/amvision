@@ -396,7 +396,17 @@
 
             <div class="inf-bc-section inf-bc-section--divider">
               <h3 class="inf-bc-panel__title">参数设置</h3>
-              <div class="inf-bc-param-row">
+              <template v-if="activeTaskType === 'anomaly'">
+                <div class="inf-bc-param-row" data-anomaly-batch-thresholds>
+                  <span class="inf-bc-row__label">整图判定阈值</span>
+                  <span class="inf-bc-readonly-dim">{{ anomalyFrozenThresholds.imageThreshold }}（部署冻结）</span>
+                </div>
+                <div class="inf-bc-param-row">
+                  <span class="inf-bc-row__label">像素定位阈值</span>
+                  <span class="inf-bc-readonly-dim">{{ anomalyFrozenThresholds.pixelThreshold }}（部署冻结）</span>
+                </div>
+              </template>
+              <div v-else class="inf-bc-param-row">
                 <span class="inf-bc-row__label">
                   {{ activeTaskType === 'classification' ? 'Top-K' : activeTaskType === 'pose' ? '对象置信度阈值' : '置信度阈值' }}
                 </span>
@@ -496,7 +506,17 @@
                 <dt>输入范围</dt>
                 <dd>{{ inputRangeSummary }}</dd>
               </div>
-              <div>
+              <template v-if="activeTaskType === 'anomaly'">
+                <div>
+                  <dt>整图判定阈值</dt>
+                  <dd>{{ anomalyFrozenThresholds.imageThreshold }}</dd>
+                </div>
+                <div>
+                  <dt>像素定位阈值</dt>
+                  <dd>{{ anomalyFrozenThresholds.pixelThreshold }}</dd>
+                </div>
+              </template>
+              <div v-else>
                 <dt>{{ activeTaskType === 'classification' ? 'Top-K' : '置信度阈值' }}</dt>
                 <dd>{{ activeTaskType === 'classification' ? topK : scoreThreshold.toFixed(2) }}</dd>
               </div>
@@ -670,6 +690,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { formatAnomalyThreshold } from '../anomaly-result'
 import {
   Check,
   ChevronDown,
@@ -827,6 +848,14 @@ const selectedDeployment = computed(
 const activeTaskType = computed<ModelTaskType>(() => {
   const raw = selectedDeployment.value?.task_type
   return SUPPORTED_INFERENCE_TASK_TYPES.includes(raw as ModelTaskType) ? (raw as ModelTaskType) : 'detection'
+})
+const anomalyFrozenThresholds = computed(() => {
+  const rawImage = selectedDeployment.value?.decision_threshold
+  const rawPixel = selectedDeployment.value?.pixel_threshold
+  return {
+    imageThreshold: formatAnomalyThreshold(rawImage),
+    pixelThreshold: formatAnomalyThreshold(rawPixel),
+  }
 })
 
 interface CheckListPreviewItem {

@@ -313,7 +313,7 @@ async function submitAppend() {
     :title="text('追加样本图片', 'Append Samples')"
     :close-label="text('关闭', 'Close')"
     size="compact"
-    class="ann-append-drawer"
+    panel-class="ann-append-drawer"
     plain
     :busy="submitting || videoBusy"
     @close="emit('close')"

@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as F  # noqa: N812
+import torch.nn.functional as F
 from torch import nn
 
 from backend.service.application.errors import InvalidRequestError
@@ -122,6 +122,9 @@ def _profile_no_grad_cuda_batch(
             return None
         raise
     finally:
+        embedding_store = getattr(model, "embedding_store", None)
+        if isinstance(embedding_store, list):
+            embedding_store.clear()
         for module, was_training in module_states:
             module.training = was_training
         del images

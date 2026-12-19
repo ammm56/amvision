@@ -13,20 +13,42 @@ from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.queue import get_queue_backend
 from backend.service.api.deps.storage import get_dataset_storage
 from backend.service.api.resource_file_response import ResourceFileResponse
-from backend.service.api.rest.v1.routes.classification_conversion_tasks.services import CLASSIFICATION_CONVERSION_SERVICE_ENTRIES
-from backend.service.api.rest.v1.routes.detection_conversion_tasks.visibility import require_visible_detection_conversion_task
-from backend.service.api.rest.v1.routes.obb_conversion_tasks.services import OBB_CONVERSION_SERVICE_ENTRIES
-from backend.service.api.rest.v1.routes.pose_conversion_tasks.services import POSE_CONVERSION_SERVICE_ENTRIES
-from backend.service.api.rest.v1.routes.segmentation_conversion_tasks.services import SEGMENTATION_CONVERSION_SERVICE_ENTRIES
-from backend.service.api.rest.v1.routes.task_conversion.visibility import require_visible_task_conversion_task
-from backend.service.api.rest.v1.routes.task_conversion.deletion import delete_conversion_task_record
-from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+from backend.service.api.rest.v1.routes.classification_conversion_tasks.services import (
+    CLASSIFICATION_CONVERSION_SERVICE_ENTRIES,
+)
+from backend.service.api.rest.v1.routes.detection_conversion_tasks.visibility import (
+    require_visible_detection_conversion_task,
+)
+from backend.service.api.rest.v1.routes.obb_conversion_tasks.services import (
+    OBB_CONVERSION_SERVICE_ENTRIES,
+)
+from backend.service.api.rest.v1.routes.pose_conversion_tasks.services import (
+    POSE_CONVERSION_SERVICE_ENTRIES,
+)
+from backend.service.api.rest.v1.routes.segmentation_conversion_tasks.services import (
+    SEGMENTATION_CONVERSION_SERVICE_ENTRIES,
+)
+from backend.service.api.rest.v1.routes.task_conversion.deletion import (
+    delete_conversion_task_record,
+)
+from backend.service.api.rest.v1.routes.task_conversion.visibility import (
+    require_visible_task_conversion_task,
+)
+from backend.service.application.conversions.task_kinds import (
+    ANOMALY_CONVERSION_TASK_KIND,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+)
 from backend.service.application.ports.queue import normalize_queue_path_component
+from backend.service.application.tasks.task_service import SqlAlchemyTaskService
 from backend.service.domain.tasks.task_records import TaskRecord
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
-
 
 conversion_report_downloads_router = APIRouter(prefix="/models", tags=["models"])
 _SERVICE_ENTRIES = {
@@ -46,11 +68,18 @@ def _visible_conversion_task(
         detail = require_visible_detection_conversion_task(
             principal=principal, task_id=task_id, session_factory=session_factory, include_events=False,
         )
-    else:
-        detail = require_visible_task_conversion_task(
-            principal=principal, task_id=task_id, task_type=task_type,
-            service_entries=_SERVICE_ENTRIES[task_type], session_factory=session_factory, include_events=False,
-        )
+        return detail.task
+    if task_type == "anomaly":
+        task = SqlAlchemyTaskService(session_factory).get_visible_task(
+            task_id, visible_project_ids=principal.project_ids,
+        ).task
+        if task.task_kind != ANOMALY_CONVERSION_TASK_KIND:
+            raise ResourceNotFoundError("找不到指定的异常检测转换任务")
+        return task
+    detail = require_visible_task_conversion_task(
+        principal=principal, task_id=task_id, task_type=task_type,
+        service_entries=_SERVICE_ENTRIES[task_type], session_factory=session_factory, include_events=False,
+    )
     return detail.task
 
 
@@ -63,8 +92,11 @@ def _owned_file_response(
         raise ResourceNotFoundError("转换文件尚不可用")
     try:
         path = storage.resolve_deletion_path(object_key)
-        root = storage.resolve(f"task-runs/conversion/{task.task_id}/artifacts/{folder}").absolute()
-        if not path.is_relative_to(root) or path == root or not path.is_file():
+        roots = (
+            storage.resolve(f"task-runs/conversion/{task.task_id}/artifacts/{folder}").absolute(),
+            storage.resolve(f"projects/{task.project_id}/model-conversions/{task.task_id}").absolute(),
+        )
+        if not any(path.is_relative_to(root) and path != root for root in roots) or not path.is_file():
             raise ResourceNotFoundError("转换文件不存在或归属无法确认")
     except (OSError, InvalidRequestError, ValueError) as error:
         raise ResourceNotFoundError("转换文件不可读取") from error
@@ -80,7 +112,7 @@ def _owned_file_response(
     "/{task_type}/conversion-tasks/{task_id}/record", status_code=status.HTTP_204_NO_CONTENT,
 )
 def delete_conversion_record(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     task_id: str,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("models:write", "tasks:write"))],
     session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
@@ -97,7 +129,7 @@ def delete_conversion_record(
 
 @conversion_report_downloads_router.get("/{task_type}/conversion-tasks/{task_id}/report/download")
 def download_conversion_report(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     task_id: str,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("tasks:read"))],
     session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
@@ -139,7 +171,7 @@ def _read_numeric_validation(details: object) -> dict[str, object] | None:
 
 @conversion_report_downloads_router.get("/{task_type}/conversion-tasks/{task_id}/builds/{build_id}/{part}/download")
 def download_conversion_build_file(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     task_id: str,
     build_id: str,
     part: Literal["primary", "weights"],
@@ -150,12 +182,29 @@ def download_conversion_build_file(
     """下载任务报告登记的构建文件或 OpenVINO 权重文件。"""
     task = _visible_conversion_task(task_type, task_id, principal, session_factory)
     builds = task.result.get("builds")
-    if not isinstance(builds, list):
-        raise ResourceNotFoundError("转换产物尚不可用")
-    build = next((item for item in builds if isinstance(item, dict) and item.get("model_build_id") == build_id), None)
+    build: dict[str, object] | None = None
+    if isinstance(builds, list):
+        build = next((item for item in builds if isinstance(item, dict) and item.get("model_build_id") == build_id), None)
+    elif task.result.get("model_build_id") == build_id:
+        primary_uri = task.result.get("build_file_uri") or task.result.get("output_object_key")
+        legacy_meta = dict(task.result.get("metadata") or {}) if isinstance(task.result.get("metadata"), dict) else {}
+        if isinstance(primary_uri, str) and primary_uri.endswith(".xml") and not legacy_meta.get("weights_object_uri"):
+            legacy_meta["weights_object_uri"] = f"{primary_uri[:-4]}.bin"
+        build = {
+            "model_build_id": build_id,
+            "build_file_uri": primary_uri,
+            "metadata": legacy_meta,
+        }
     if build is None:
         raise ResourceNotFoundError("找不到指定的转换产物")
     metadata = build.get("metadata")
-    object_key = build.get("build_file_uri") if part == "primary" else metadata.get("weights_object_uri") if isinstance(metadata, dict) else None
+    if part == "primary":
+        object_key = build.get("build_file_uri") or build.get("output_object_key")
+    else:
+        object_key = metadata.get("weights_object_uri") if isinstance(metadata, dict) else None
+        if not object_key:
+            primary_uri = build.get("build_file_uri") or build.get("output_object_key")
+            if isinstance(primary_uri, str) and primary_uri.endswith(".xml"):
+                object_key = f"{primary_uri[:-4]}.bin"
     return _owned_file_response(task=task, object_key=object_key, folder="builds", session_factory=session_factory,
                                 storage=storage, media_type="application/octet-stream")

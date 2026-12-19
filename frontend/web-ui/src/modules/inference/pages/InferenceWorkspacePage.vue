@@ -149,7 +149,7 @@
             :task-type="activeTaskType"
             :has-result="Boolean(inferenceResult) && !versionChangedNotice"
             :inspector-open="inspectorOpen"
-            :no-deployment="readyProjectId === selectedProjectId && deployments.length === 0"
+            :no-deployment="!historyTaskType && readyProjectId === selectedProjectId && deployments.length === 0"
             :source-error="sourceError"
             :overload-message="overloadMessage"
             :all-items="allItems"
@@ -312,10 +312,10 @@
                     <template v-if="activeTaskType === 'anomaly' && anomalyResult">
                       <span
                         class="inf-anomaly-verdict"
-                        :class="anomalyResult.is_anomalous ? 'is-anomaly' : 'is-normal'"
+                        :class="decision === 'anomaly' ? 'is-anomaly' : decision === 'normal' ? 'is-normal' : ''"
                         data-anomaly-verdict
                       >
-                        {{ anomalyResult.is_anomalous ? '判定 异常' : '判定 正常' }}
+                        {{ decision === 'anomaly' ? '判定 异常' : decision === 'normal' ? '判定 正常' : '未判定' }}
                       </span>
                       <span>异常分数 {{ anomalyScoreText }}</span>
                       <span>阈值 {{ anomalyThresholdText }}</span>
@@ -504,9 +504,9 @@
                   <template v-if="activeTaskType === 'anomaly' && anomalyResult">
                     <span
                       class="inf-anomaly-verdict"
-                      :class="anomalyResult.is_anomalous ? 'is-anomaly' : 'is-normal'"
+                      :class="decision === 'anomaly' ? 'is-anomaly' : decision === 'normal' ? 'is-normal' : ''"
                     >
-                      {{ anomalyResult.is_anomalous ? '判定 异常' : '判定 正常' }}
+                      {{ decision === 'anomaly' ? '判定 异常' : decision === 'normal' ? '判定 正常' : '未判定' }}
                     </span>
                     <span>异常分数 {{ anomalyScoreText }}</span>
                     <span>阈值 {{ anomalyThresholdText }}</span>
@@ -567,6 +567,7 @@
 
 <script setup lang='ts'>
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { anomalyVerdict, formatAnomalyThreshold } from '../anomaly-result'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { AlertTriangle, ArrowLeft, Bookmark, Info, Plus, RefreshCw } from '@lucide/vue'
@@ -743,11 +744,13 @@ const selectedProjectName = computed(
 const selectedDeployment = computed(
   () => deployments.value.find((d) => d.deployment_instance_id === selectedDeploymentId.value) ?? null,
 )
+const historyTaskType = ref<ModelTaskType | null>(null)
 const activeTaskType = computed<ModelTaskType>(() => {
-  const raw = selectedDeployment.value?.task_type
+  const raw = historyTaskType.value ?? selectedDeployment.value?.task_type
   return SUPPORTED_INFERENCE_TASK_TYPES.includes(raw as ModelTaskType) ? (raw as ModelTaskType) : 'detection'
 })
 
+const decision = computed(() => anomalyVerdict(anomalyResult.value))
 const anomalyResult = computed<AnomalyInferencePayload | null>(() => {
   if (activeTaskType.value !== 'anomaly' || !inferenceResult.value) return null
   return inferenceResult.value as AnomalyInferencePayload
@@ -755,9 +758,7 @@ const anomalyResult = computed<AnomalyInferencePayload | null>(() => {
 
 const resolvedAnomalyDecisionThreshold = computed<number | null>(() => {
   if (activeTaskType.value !== 'anomaly') return null
-  if (typeof anomalyResult.value?.decision_threshold === 'number') {
-    return anomalyResult.value.decision_threshold
-  }
+  if (anomalyResult.value) return anomalyResult.value.decision_threshold ?? null
   return typeof selectedDeployment.value?.decision_threshold === 'number'
     ? selectedDeployment.value.decision_threshold
     : null
@@ -765,9 +766,7 @@ const resolvedAnomalyDecisionThreshold = computed<number | null>(() => {
 
 const resolvedAnomalyPixelThreshold = computed<number | null>(() => {
   if (activeTaskType.value !== 'anomaly') return null
-  if (typeof anomalyResult.value?.pixel_threshold === 'number') {
-    return anomalyResult.value.pixel_threshold
-  }
+  if (anomalyResult.value) return anomalyResult.value.pixel_threshold ?? null
   return typeof selectedDeployment.value?.pixel_threshold === 'number'
     ? selectedDeployment.value.pixel_threshold
     : null
@@ -779,11 +778,7 @@ const anomalyScoreText = computed(() =>
     : '—',
 )
 
-const anomalyThresholdText = computed(() =>
-  typeof resolvedAnomalyDecisionThreshold.value === 'number' && Number.isFinite(resolvedAnomalyDecisionThreshold.value)
-    ? resolvedAnomalyDecisionThreshold.value.toFixed(2)
-    : '—',
-)
+const anomalyThresholdText = computed(() => formatAnomalyThreshold(resolvedAnomalyDecisionThreshold.value))
 
 function clearAnomalyArtifactUrls(): void {
   anomalyArtifactAbort?.abort()
@@ -821,6 +816,16 @@ watch(
 
 const inspectorDeploymentMeta = computed<InspectorDeploymentMeta | null>(() => {
   const dep = selectedDeployment.value
+  if (historyTaskType.value && savedRecord.value) {
+    const record = savedRecord.value
+    return {
+      projectName: selectedProjectName.value,
+      displayName: record.deployment_display_name || record.deployment_instance_id,
+      modelName: record.model_version_id || '—',
+      runtimeLabel: '—',
+      deviceLabel: '—',
+    }
+  }
   if (!dep) return null
   return {
     projectName: selectedProjectName.value,
@@ -878,7 +883,7 @@ const canRunInference = computed(() =>
 )
 
 const activeImageSrc = computed(() => {
-  if (externalImageUrl.value) return externalImageUrl.value
+  if (historyTaskType.value) return externalImageUrl.value
   if (sourceMode.value === 'upload') return uploadObjectUrl.value
   if (sourceMode.value === 'existing') return existingPreviewUrl.value
   if (sourceMode.value === 'base64') {
@@ -890,6 +895,7 @@ const activeImageSrc = computed(() => {
 })
 
 const currentInputLabel = computed(() => {
+  if (historyTaskType.value) return savedRecord.value?.input_label || lastRequestId.value || '历史结果'
   if (resultName.value.trim()) return resultName.value.trim()
   if (sourceMode.value === 'upload') return uploadedFile.value?.name || '上传图片'
   if (sourceMode.value === 'existing') return existingFileLabel.value || '已有文件'
@@ -1092,8 +1098,16 @@ async function refreshContext(): Promise<void> {
       const target = items.find(item => item.deployment_instance_id === requestedDeploymentId)
       if (!target) {
         if (confirmed) {
-          clearDeploymentSelection()
-          errorMessage.value = '当前项目中找不到指定的部署，请重新选择。'
+          if (historyTaskType.value) {
+            // 查看历史结果无需启动或重新选择部署。
+            selectedDeploymentId.value = ''
+            pinDeploymentVersion(null)
+            syncStatus.value = null
+            asyncStatus.value = null
+          } else {
+            clearDeploymentSelection()
+            errorMessage.value = '当前项目中找不到指定的部署，请重新选择。'
+          }
         }
         return
       }
@@ -1137,6 +1151,8 @@ async function selectDeployment(value: string | number | boolean | null): Promis
 }
 
 function resetPredictionState(): void {
+  historyTaskType.value = null
+  revokeExternalImageUrl()
   clearAnomalyArtifactUrls()
   lastRequestId.value = null
   inferenceResult.value = null
@@ -1197,7 +1213,6 @@ function handleInvocationModeChange(mode: InferenceInvocationMode): void {
 function handleSourceModeChange(mode: InferenceSourceMode): void {
   resetPredictionState()
   sourceMode.value = mode
-  externalImageUrl.value = null
   sourceError.value = null
   loadedImageDims.value = null
 }
@@ -1208,7 +1223,6 @@ function handleUploadedFileChange(file: File | null): void {
     uploadObjectUrl.value = null
   }
   uploadedFile.value = file
-  externalImageUrl.value = null
   sourceError.value = null
   loadedImageDims.value = null
   resetPredictionState()
@@ -1237,7 +1251,6 @@ function handleExistingSelection(payload: ExistingFileSelectionResult | null): v
   existingFileLabel.value = payload.label
   existingFileSizeBytes.value = payload.sizeBytes ?? null
   existingPreviewUrl.value = payload.previewUrl
-  externalImageUrl.value = null
   sourceError.value = null
   loadedImageDims.value =
     payload.width && payload.height ? { width: payload.width, height: payload.height } : null
@@ -1253,7 +1266,6 @@ function handleUriChange(value: string): void {
 function handleBase64Change(value: string): void {
   resetPredictionState()
   imageBase64.value = value
-  externalImageUrl.value = null
   sourceError.value = null
 }
 
@@ -1290,6 +1302,7 @@ async function submitAsyncInference(): Promise<void> {
   if (!dep || !hasActiveInput.value || !asyncReady.value || !canWriteTasks.value || versionChangedNotice.value) {
     return
   }
+  if (historyTaskType.value) resetPredictionState()
   inferRunning.value = true
   errorMessage.value = null
   sourceError.value = null
@@ -1340,6 +1353,7 @@ async function submitAsyncInference(): Promise<void> {
 async function runSyncInference(): Promise<void> {
   const dep = selectedDeployment.value
   if (!dep || !hasActiveInput.value || versionChangedNotice.value) return
+  if (historyTaskType.value) resetPredictionState()
   inferRunning.value = true
   errorMessage.value = null
   sourceError.value = null
@@ -1474,22 +1488,28 @@ async function lookupTimedOutSave(): Promise<void> {
 async function openSavedRecordInWorkbench(recordId: string): Promise<void> {
   try {
     const detail = await getDirectInferenceRecord(recordId)
+    if (detail.project_id !== selectedProjectId.value) return
+    if (detail.file_status !== 'ready') throw new Error('推理记录的结果文件已缺失')
     invocationMode.value = 'sync'
     await selectDeployment(detail.deployment_instance_id)
+    if (detail.project_id !== selectedProjectId.value) return
+    historyTaskType.value = detail.task_type
     inferenceResult.value = detail.result_payload as unknown as TaskInferencePayload
     savedRecord.value = detail
     lastRequestId.value = detail.request_id
     requestDurationMs.value = detail.latency_ms ?? null
     completedAtText.value = formatSystemDateTime(detail.created_at)
-    revokeExternalImageUrl()
+    const historyResult = inferenceResult.value
     if (detail.has_input_image || detail.has_preview_image) {
       try {
         const blob = await fetchDirectInferenceRecordImageBlob(
           detail.record_id,
           detail.has_input_image ? 'input' : 'preview',
         )
+        if (inferenceResult.value !== historyResult) return
         externalImageUrl.value = URL.createObjectURL(blob)
       } catch {
+        if (inferenceResult.value !== historyResult) return
         externalImageUrl.value = null
       }
     }
@@ -1506,13 +1526,17 @@ async function openAsyncTaskInWorkbench(
   try {
     const res = await getTaskInferenceTaskResult(asyncTask.task_type, asyncTask.task_id)
     invocationMode.value = 'async'
+    if (asyncTask.project_id !== selectedProjectId.value) return
+    if (res.file_status !== 'ready') throw new Error('推理任务的结果文件尚未就绪')
     await selectDeployment(asyncTask.deployment_instance_id)
+    if (asyncTask.project_id !== selectedProjectId.value) return
+    historyTaskType.value = asyncTask.task_type
     inferenceResult.value = res.payload as unknown as TaskInferencePayload
     savedRecord.value = null
     lastRequestId.value = asyncTask.task_id
     requestDurationMs.value = asyncTask.latency_ms ?? null
     completedAtText.value = formatSystemDateTime(asyncTask.finished_at || asyncTask.created_at)
-    revokeExternalImageUrl()
+    const historyResult = inferenceResult.value
     const imgKey =
       asyncTask.preview_image_object_key ||
       (typeof asyncTask.input_uri === 'string' && asyncTask.input_uri.startsWith('projects/')
@@ -1521,8 +1545,10 @@ async function openAsyncTaskInWorkbench(
     if (imgKey) {
       try {
         const blob = await fetchAuthorizedProjectFileBlob(selectedProjectId.value, imgKey)
+        if (inferenceResult.value !== historyResult) return
         externalImageUrl.value = URL.createObjectURL(blob)
       } catch {
+        if (inferenceResult.value !== historyResult) return
         externalImageUrl.value = null
       }
     }

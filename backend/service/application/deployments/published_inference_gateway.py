@@ -16,6 +16,7 @@ from backend.nodes.runtime_support import (
     IMAGE_TRANSPORT_STORAGE,
     require_image_payload,
 )
+from backend.service.application.anomaly_decision import require_anomaly_decision
 from backend.service.application.errors import (
     InvalidRequestError,
     OperationTimeoutError,
@@ -1118,14 +1119,14 @@ def _build_published_inference_result(
             else None
         )
         anomaly_payload: dict[str, object] = {
-            "verdict": str(getattr(execution_result, "verdict", "normal")),
-            "is_anomalous": bool(getattr(execution_result, "is_anomalous", False)),
-            "anomaly_score": float(getattr(execution_result, "anomaly_score", 0.0)),
-            "raw_score": float(getattr(execution_result, "raw_score", 0.0)),
-            "decision_threshold": float(
-                getattr(execution_result, "decision_threshold", 0.5)
+            **require_anomaly_decision(
+                getattr(execution_result, "verdict", None),
+                getattr(execution_result, "is_anomalous", None),
+                getattr(execution_result, "anomaly_score", None),
+                getattr(execution_result, "decision_threshold", None),
+                getattr(execution_result, "pixel_threshold", None),
             ),
-            "pixel_threshold": float(getattr(execution_result, "pixel_threshold", 0.5)),
+            "raw_score": float(getattr(execution_result, "raw_score", 0.0)),
             "gray_zone": bool(getattr(execution_result, "gray_zone", False)),
             "defect_regions": [
                 dict(item)

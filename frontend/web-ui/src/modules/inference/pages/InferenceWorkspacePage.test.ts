@@ -16,6 +16,7 @@ import {
 } from '@/modules/deployments/services/deployment.service'
 import {
   createTaskInferenceTask,
+  getDirectInferenceRecord,
   inferTaskDeployment,
   listDirectInferenceRecords,
   saveDirectInferenceRecord,
@@ -223,6 +224,29 @@ describe('InferenceWorkspacePage', () => {
     expect(wrapper.get('.inf-status-dot-label').text()).toBe('异步通道就绪')
     expect(runTaskDeploymentStatusAction).toHaveBeenCalledWith('detection', 'deploy-det-2', 'async', 'status', expect.anything())
     expect(vi.mocked(runTaskDeploymentStatusAction).mock.calls.every(call => call[1] === 'deploy-det-2')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the archived anomaly decision visible after its deployment has been removed', async () => {
+    const record = {
+      record_id: 'archived', project_id: 'project-1', deployment_instance_id: 'removed',
+      deployment_display_name: '历史部署', input_label: 'sample.png', task_type: 'anomaly',
+      result_summary: { is_anomalous: true }, item_count: 0, created_at: '2026-12-01T00:00:00Z',
+    }
+    vi.mocked(listDirectInferenceRecords).mockResolvedValueOnce([record] as never)
+    vi.mocked(getDirectInferenceRecord).mockResolvedValueOnce({
+      ...record, file_status: 'ready', result_payload: {
+        is_anomalous: true, verdict: 'anomaly', anomaly_score: 0.89, decision_threshold: 0.4,
+        pixel_threshold: 0.65, defect_regions: [],
+      },
+    } as never)
+    const wrapper = await mountPage('/inference?tab=tasks')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('异常 (NG)'))
+    await wrapper.findAll('button').find(button => button.text() === '查看')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('判定 异常')
+    expect(wrapper.text()).not.toContain('找不到指定的部署')
+    expect(wrapper.get('[data-run-inference]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
 

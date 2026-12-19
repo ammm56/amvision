@@ -195,4 +195,65 @@ describe('batch detail request lifecycle', () => {
     expect(wrapper.find('h2').text()).toBe('Batch a')
     expect(wrapper.emitted('deleted')).toBeUndefined()
   })
+
+  it('keeps unknown decisions out of OK counts and reads historical thresholds from the actual results', async () => {
+    vi.mocked(service.getBatchInferenceTask).mockResolvedValueOnce({
+      ...task('history', 'succeeded'), task_type: 'anomaly',
+      parameters: { decision_threshold: 0.31, pixel_threshold: 0.72 },
+    })
+    vi.mocked(service.listBatchInferenceTaskItems).mockResolvedValueOnce([
+      { ...item('empty', 'succeeded'), result_summary: {} },
+      { ...item('mixed', 'succeeded'), result_summary: { verdict: 'normal', is_anomalous: true } },
+      { ...item('old', 'succeeded'), result_summary: {
+        verdict: 'normal', gray_zone: true, decision_threshold: 0.415, pixel_threshold: 0,
+      } },
+    ])
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.get('[data-anomaly-unknown-count]').text()).toContain('2')
+    expect(wrapper.get('[data-anomaly-ok-count]').text()).toContain('1')
+    expect(wrapper.text()).toContain('灰区')
+    await click(wrapper, '未判定 (2)')
+    expect(wrapper.findAll('[data-anomaly-verdict="unknown"]')).toHaveLength(2)
+    expect(wrapper.find('[data-anomaly-verdict="normal"]').exists()).toBe(false)
+    await click(wrapper, '任务信息')
+    expect(wrapper.text()).toContain('整图 0.415 / 像素 0.00')
+  })
+
+  it('renders anomaly OK/NG counts, verdict column, and fetches heatmap/mask blobs in fullscreen', async () => {
+    vi.mocked(service.getBatchInferenceTask).mockResolvedValueOnce({
+      ...task('anom-1', 'succeeded'),
+      task_type: 'anomaly',
+      total_items: 2,
+      completed_items: 2,
+      succeeded_items: 2,
+    })
+    vi.mocked(service.listBatchInferenceTaskItems).mockResolvedValueOnce([
+      {
+        ...item('ok-item', 'succeeded'),
+        result_summary: { verdict: 'normal', is_anomalous: false, anomaly_score: 0.12, defect_region_count: 0 },
+      },
+      {
+        ...item('ng-item', 'succeeded'),
+        result_summary: { verdict: 'anomaly', is_anomalous: true, anomaly_score: 0.88, defect_region_count: 2 },
+      },
+    ])
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[data-anomaly-ok-count]').text()).toContain('1')
+    expect(wrapper.find('[data-anomaly-ng-count]').text()).toContain('1')
+    expect(wrapper.text()).toContain('判定 / 得分')
+    expect(wrapper.text()).toContain('异常 (NG)')
+    expect(wrapper.text()).toContain('0.880')
+
+    const viewBtns = wrapper.findAll('button').filter(b => b.text() === '查看结果')
+    expect(viewBtns).toHaveLength(2)
+    await viewBtns[1]!.trigger('click')
+    await flushPromises()
+
+    const kinds = vi.mocked(service.fetchBatchInferenceTaskItemImageBlob).mock.calls.map(c => c[2])
+    expect(kinds).toContain('input')
+    expect(kinds).toContain('heatmap')
+    expect(kinds).toContain('mask')
+  })
 })

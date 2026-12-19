@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
-from contextlib import contextmanager
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from sqlalchemy.exc import IntegrityError
 
+from backend.service.application.anomaly_decision import read_anomaly_flag
 from backend.service.application.deployments.deployment_instance_service import (
     SqlAlchemyDeploymentInstanceService,
 )
@@ -43,6 +44,7 @@ SUPPORTED_INFERENCE_TASK_TYPES: tuple[str, ...] = (
     "segmentation",
     "pose",
     "obb",
+    "anomaly",
 )
 
 
@@ -486,6 +488,12 @@ def compute_result_item_count(task_type: str, payload: dict[str, object]) -> int
             return count
         items = payload.get("categories")
         return len(items) if isinstance(items, list) else 0
+    if task_type == "anomaly":
+        count = _read_optional_int(payload, "defect_region_count")
+        if count is not None:
+            return count
+        items = payload.get("defect_regions")
+        return len(items) if isinstance(items, list) else 0
     count = _read_optional_int(payload, "instance_count")
     if count is not None:
         return count
@@ -508,6 +516,15 @@ def build_result_summary(task_type: str, payload: dict[str, object]) -> dict[str
         if isinstance(top, dict):
             summary["top_label"] = top.get("class_name") or f"class_{top.get('class_id', 0)}"
             summary["top_score"] = top.get("probability")
+    elif task_type == "anomaly":
+        flag = read_anomaly_flag(payload.get("verdict"), payload.get("is_anomalous"))
+        summary["is_anomalous"] = flag
+        summary["verdict"] = None if flag is None else ("anomaly" if flag else "normal")
+        summary["anomaly_score"] = _read_optional_float(payload, "anomaly_score")
+        summary["decision_threshold"] = _read_optional_float(payload, "decision_threshold")
+        summary["pixel_threshold"] = _read_optional_float(payload, "pixel_threshold")
+        summary["gray_zone"] = bool(payload.get("gray_zone"))
+        summary["defect_region_count"] = item_count
     else:
         raw_items = payload.get("detections") if task_type == "detection" else payload.get("instances")
         class_counts: dict[str, int] = {}

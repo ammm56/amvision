@@ -22,6 +22,7 @@ from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
 )
+from backend.service.application.images.image_matrix import decode_image_bytes_to_matrix
 from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyArtifactMetadata,
     read_anomaly_artifact_metadata,
@@ -43,6 +44,7 @@ from backend.service.application.runtime.anomaly.tiling import (
 )
 from backend.service.application.runtime.targets.runtime_target import (
     RuntimeTargetSnapshot,
+    resolve_local_file_path,
 )
 from backend.service.domain.deployments.deployment_runtime_configuration import (
     DeploymentRuntimeConfiguration,
@@ -235,20 +237,38 @@ class AnomalyModelRuntimeSession:
         )
 
     def _decode_input_rgb(self, request: AnomalyPredictionRequest) -> np.ndarray:
-        """从字节流、对象存储 URI 或本地路径解码 RGB uint8 图像。"""
+        """从字节流（含零拷贝原始帧）、对象存储 URI 或本地路径解码 RGB uint8 图像。"""
 
         if request.input_image_bytes is not None:
             raw_bytes = bytes(request.input_image_bytes)
+            if request.input_image_payload:
+                import cv2
+
+                matrix = decode_image_bytes_to_matrix(
+                    cv2_module=cv2,
+                    np_module=np,
+                    image_bytes=raw_bytes,
+                    image_payload=request.input_image_payload,
+                    error_message="input_image_bytes 不是可读取的图片内容",
+                )
+                if matrix.ndim == 2:
+                    return np.ascontiguousarray(np.stack([matrix, matrix, matrix], axis=-1), dtype=np.uint8)
+                if matrix.ndim == 3 and matrix.shape[2] == 4:
+                    return np.ascontiguousarray(cv2.cvtColor(matrix, cv2.COLOR_BGRA2RGB), dtype=np.uint8)
+                return np.ascontiguousarray(matrix[:, :, ::-1], dtype=np.uint8)
             with Image.open(BytesIO(raw_bytes)) as img:
                 return np.asarray(img.convert("RGB"), dtype=np.uint8)
 
         if request.input_uri:
             uri = request.input_uri.strip()
-            candidate = (
-                self.dataset_storage.resolve(uri)
-                if self.dataset_storage is not None and not Path(uri).is_absolute()
-                else Path(uri)
-            )
+            if self.dataset_storage is not None and not Path(uri).is_absolute():
+                candidate = resolve_local_file_path(
+                    dataset_storage=self.dataset_storage,
+                    storage_uri=uri,
+                    field_name="input_uri",
+                )
+            else:
+                candidate = Path(uri)
             if not candidate.is_file():
                 raise InvalidRequestError("找不到推理输入图像文件", details={"input_uri": uri})
             with Image.open(candidate) as img:
@@ -285,12 +305,18 @@ class DefaultAnomalyModelRuntime:
         metadata = read_anomaly_artifact_metadata(metadata_path)
 
         # 部署快照锁定阈值优先级：显式部署覆写 > 快照固化阈值 > metadata.json active_thresholds
+        # 先加载部署冻结快照，再按非空字段叠加显式覆写，避免单边覆写导致另一阈值穿透到可变 metadata.json。
         override_cfg = model_cfg.get("anomaly_thresholds_override")
         locked_cfg = model_cfg.get("anomaly_thresholds")
         image_thr_override: float | None = None
         pixel_thr_override: float | None = None
         override_active = False
 
+        if isinstance(locked_cfg, dict):
+            if locked_cfg.get("image_threshold") is not None:
+                image_thr_override = float(locked_cfg["image_threshold"])
+            if locked_cfg.get("pixel_threshold") is not None:
+                pixel_thr_override = float(locked_cfg["pixel_threshold"])
         if isinstance(override_cfg, dict):
             if override_cfg.get("image_threshold") is not None:
                 image_thr_override = float(override_cfg["image_threshold"])
@@ -298,11 +324,6 @@ class DefaultAnomalyModelRuntime:
             if override_cfg.get("pixel_threshold") is not None:
                 pixel_thr_override = float(override_cfg["pixel_threshold"])
                 override_active = True
-        elif isinstance(locked_cfg, dict):
-            if locked_cfg.get("image_threshold") is not None:
-                image_thr_override = float(locked_cfg["image_threshold"])
-            if locked_cfg.get("pixel_threshold") is not None:
-                pixel_thr_override = float(locked_cfg["pixel_threshold"])
 
         external_weights_path: Path | None = None
         external_weights_uri = model_cfg.get("anomaly_external_weights_storage_uri")

@@ -142,6 +142,21 @@ describe('inference service task-native parameters', () => {
     expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[0]).toBe('/inference-records')
   })
 
+  it('omits unrelated parameters for anomaly batches in both transports', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({} as never)
+    for (const sourceKind of ['upload', 'dataset_version'] as const) {
+      await createBatchInferenceTask({
+        projectId: 'project-1', taskType: 'anomaly', deploymentInstanceId: 'anomaly-1', sourceKind,
+        scoreThreshold: 0.88, maskThreshold: 0.1,
+      })
+      const body = vi.mocked(apiRequest).mock.calls.at(-1)?.[1]?.body
+      for (const key of ['score_threshold', 'top_k', 'mask_threshold', 'keypoint_confidence_threshold']) {
+        if (body instanceof FormData) expect(body.has(key)).toBe(false)
+        else expect(body).not.toHaveProperty(key)
+      }
+    }
+  })
+
   it('supports batch inference creation (upload FormData & dataset JSON), cancel, and delete', async () => {
     vi.mocked(apiRequest).mockResolvedValue({} as never)
     const file = new File(['abc'], 'part.jpg', { type: 'image/jpeg' })

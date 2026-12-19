@@ -267,6 +267,8 @@ def export_anomaly_to_tensorrt_engine(
         )
     metadata = read_anomaly_artifact_metadata(metadata_path)
     _ensure_anomaly_export_supported(metadata.model_type, "tensorrt-engine")
+    if normalized_precision == "int8" and not calibration_batches:
+        raise InvalidRequestError("TensorRT INT8 需要正常训练样本进行校准，请提供样本或选择 FP16 / FP32")
     if not torch.cuda.is_available():
         raise ServiceConfigurationError("当前环境未检测到可用 CUDA GPU，无法构建 TensorRT Engine")
 
@@ -323,11 +325,7 @@ def export_anomaly_to_tensorrt_engine(
         elif normalized_precision == "int8":
             config.set_flag(trt.BuilderFlag.INT8)
             config.set_flag(trt.BuilderFlag.FP16)
-            batches = (
-                list(calibration_batches)
-                if calibration_batches
-                else [np.zeros((1, 3, height, width), dtype=np.float32)]
-            )
+            batches = list(calibration_batches or ())
             calibrator = _TorchCudaInt8Calibrator(
                 trt_module=trt,
                 batches=batches,

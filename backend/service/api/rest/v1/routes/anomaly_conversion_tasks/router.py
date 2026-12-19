@@ -70,15 +70,20 @@ def _serialize_conversion_task(
     if isinstance(builds_raw, list):
         builds = builds_raw
     elif result.get("model_build_id"):
+        resolved_build_uri = str(result.get("build_file_uri") or result.get("output_object_key") or "")
+        build_format = str(result.get("build_format") or spec.get("target_format") or "")
+        build_meta = dict(result.get("metadata") or {}) if isinstance(result.get("metadata"), dict) else {}
+        if build_format == "openvino-ir" and resolved_build_uri.endswith(".xml") and not build_meta.get("weights_object_uri"):
+            build_meta["weights_object_uri"] = f"{resolved_build_uri[:-4]}.bin"
         builds = [
             {
                 "model_build_id": str(result["model_build_id"]),
-                "build_format": str(result.get("build_format") or spec.get("target_format") or ""),
+                "build_format": build_format,
                 "runtime_backend": str(result.get("runtime_backend") or ""),
                 "runtime_precision": str(result.get("runtime_precision") or spec.get("precision") or ""),
                 "build_file_id": str(result.get("build_file_id") or ""),
-                "build_file_uri": str(result.get("build_file_uri") or ""),
-                "metadata": dict(result.get("metadata") or {}) if isinstance(result.get("metadata"), dict) else {},
+                "build_file_uri": resolved_build_uri,
+                "metadata": build_meta,
             }
         ]
     else:

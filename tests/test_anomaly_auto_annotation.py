@@ -102,6 +102,34 @@ class _InProcessAnomalyPublishedGateway:
         )
 
 
+@pytest.mark.parametrize("invalid", [
+    {},
+    {"is_anomalous": "false"},
+    {"verdict": "unknown"},
+    {"verdict": "normal", "is_anomalous": True},
+    {"verdict": "anomaly", "is_anomalous": False},
+])
+def test_anomaly_invalid_decision_cannot_be_written_as_normal(invalid: dict[str, object]) -> None:
+    """判定缺失或冲突时禁止自动写入，旧记录的摘要不得标记为正常。"""
+    from backend.service.application.errors import InvalidRequestError
+    from backend.service.application.models.inference.direct_inference_record_service import (
+        build_result_summary,
+    )
+
+    payload = {"anomaly_score": 0.8, "decision_threshold": 0.4, "pixel_threshold": 0.6, **invalid}
+    summary = build_result_summary("anomaly", payload)
+    assert summary["verdict"] is None
+    assert summary["is_anomalous"] is None
+    with pytest.raises(InvalidRequestError, match="判定"):
+        normalize_candidates(
+            {"image_width": 128, "image_height": 128, "anomaly": payload},
+            run_id="decision-check",
+            sample={"id": "s-1", "width": 128, "height": 128},
+            config={"mapping": {"0": None, "1": 7}, "source": {"labels": ["normal", "anomaly"]}},
+            job={"task_type": "anomaly", "rules": {"categories": [{"id": 7, "name": "划痕"}]}},
+        )
+
+
 def test_normalize_anomaly_candidates_normal_regions_and_bbox_fallback() -> None:
     """验证正常样本、带多边形缺陷区域、bbox 回退及图像级异常候选规范化。"""
 

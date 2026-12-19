@@ -88,6 +88,11 @@
       <div class="inf-bd-counts-row">
         <div class="inf-bd-counts-left">
           <span><i class="inf-dot is-ok" /> 成功 <strong>{{ task.succeeded_items }}</strong></span>
+          <template v-if="taskType === 'anomaly'">
+            <span data-anomaly-ok-count><i class="inf-dot is-ok" /> 正常 (OK) <strong>{{ anomalyNormalCount }}</strong></span>
+            <span v-if="anomalyUnknownCount" data-anomaly-unknown-count><i class="inf-dot is-warn" /> 未判定 <strong>{{ anomalyUnknownCount }}</strong></span>
+            <span data-anomaly-ng-count><i class="inf-dot is-danger" /> 异常 (NG) <strong>{{ anomalyDefectCount }}</strong></span>
+          </template>
           <span><i class="inf-dot is-danger" /> 失败 <strong>{{ task.failed_items }}</strong></span>
           <span><i class="inf-dot is-warn" /> 执行中/排队 <strong>{{ runningOrQueuedCount }}</strong></span>
           <span><i class="inf-dot is-neutral" /> 未执行 <strong>{{ pendingOrSkippedCount }}</strong></span>
@@ -133,7 +138,7 @@
                 <tr>
                   <th>文件名</th>
                   <th>状态</th>
-                  <th>目标数</th>
+                  <th>{{ taskType === 'anomaly' ? '判定 / 得分' : '目标数' }}</th>
                   <th>服务端耗时</th>
                   <th v-if="showFailureReasonColumn">失败原因</th>
                   <th>操作</th>
@@ -154,7 +159,26 @@
                       <span>{{ formatItemStatus(item.state) }}</span>
                     </span>
                   </td>
-                  <td>{{ typeof item.item_count === 'number' ? item.item_count : '—' }}</td>
+                  <td v-if="taskType === 'anomaly'">
+                    <template v-if="item.state === 'succeeded'">
+                      <span
+                        class="inf-dot-status"
+                        :data-anomaly-verdict="itemAnomalyVerdict(item)"
+                      >
+                        <span
+                          class="inf-dot"
+                          :class="verdictTone[itemAnomalyVerdict(item)]"
+                        />
+                        <span>{{ verdictLabel[itemAnomalyVerdict(item)] }}</span>
+                      </span>
+                      <span v-if="item.result_summary?.gray_zone === true" class="inf-muted"> · 灰区</span>
+                      <span v-if="itemAnomalyScoreText(item)" class="inf-muted" style="margin-left: 6px">
+                        {{ itemAnomalyScoreText(item) }}
+                      </span>
+                    </template>
+                    <span v-else class="inf-muted">—</span>
+                  </td>
+                  <td v-else>{{ typeof item.item_count === 'number' ? item.item_count : '—' }}</td>
                   <td>{{ typeof item.latency_ms === 'number' ? `${item.latency_ms.toFixed(1)} ms` : '—' }}</td>
                   <td v-if="showFailureReasonColumn" class="col-err">
                     <span :title="item.error_message || ''">{{ item.error_message || '—' }}</span>
@@ -238,8 +262,24 @@
               <div><dt>输入来源</dt><dd>{{ formatSourceKindLabel(task.source_kind) }}</dd></div>
               <div><dt>总样本数</dt><dd>{{ task.total_items }} 张</dd></div>
               <div>
-                <dt>{{ task.task_type === 'classification' ? 'Top-K' : '置信度阈值' }}</dt>
-                <dd>{{ task.task_type === 'classification' ? (task.parameters?.top_k ?? '—') : (task.parameters?.score_threshold ?? '—') }}</dd>
+                <dt>
+                  {{
+                    task.task_type === 'classification'
+                      ? 'Top-K'
+                      : task.task_type === 'anomaly'
+                        ? '异常判定阈值'
+                        : '置信度阈值'
+                  }}
+                </dt>
+                <dd>
+                  {{
+                    task.task_type === 'classification'
+                      ? (task.parameters?.top_k ?? '—')
+                      : task.task_type === 'anomaly'
+                        ? anomalyDeploymentThresholdSummary
+                        : (task.parameters?.score_threshold ?? '—')
+                  }}
+                </dd>
               </div>
               <div><dt>保存预览图</dt><dd>{{ task.parameters?.save_result_image ? '是' : '否' }}</dd></div>
             </dl>
@@ -416,12 +456,18 @@
           :layers="fullscreenLayers"
           :mask-opacity="fullscreenMaskOpacity"
           :show-contours="fullscreenShowContours"
+          :anomaly-layer="fullscreenAnomalyLayer"
+          :anomaly-opacity="fullscreenAnomalyOpacity"
+          :anomaly-heatmap-url="fullscreenAnomalyHeatmapUrl"
+          :anomaly-mask-url="fullscreenAnomalyMaskUrl"
           :min-display-score="fullscreenMinScore"
           :selected-classes="fullscreenSelectedClasses"
           :fullscreen="true"
           @update:view-mode="fullscreenViewMode = $event"
           @update:layers="fullscreenLayers = $event"
           @update:mask-opacity="fullscreenMaskOpacity = $event"
+          @update:anomaly-layer="fullscreenAnomalyLayer = $event"
+          @update:anomaly-opacity="fullscreenAnomalyOpacity = $event"
           @update:min-display-score="fullscreenMinScore = $event"
           @update:selected-classes="fullscreenSelectedClasses = $event"
           @select-item="handleFullscreenSelectItem"
@@ -455,7 +501,11 @@
                   }}
                 </span>
                 <span v-if="fullscreenItem.state === 'succeeded'" class="inf-bfs-meta">
-                  目标 {{ fullscreenVisibleItems.length }}
+                  <template v-if="taskType === 'anomaly'">
+                    {{ verdictLabel[itemAnomalyVerdict(fullscreenItem)] }}
+                    <span v-if="fullscreenItem.result_summary?.gray_zone === true"> · 灰区</span>
+                  </template>
+                  <template v-else>目标 {{ fullscreenVisibleItems.length }}</template>
                 </span>
               </div>
 
@@ -503,7 +553,10 @@
 
           <template #footer>
             <div class="inf-bfs-footer">
-              <div class="inf-bfs-footer__classes">
+              <div v-if="taskType === 'anomaly'" class="inf-bfs-footer__classes">
+                <span v-if="itemAnomalyScoreText(fullscreenItem)">异常分数 {{ itemAnomalyScoreText(fullscreenItem) }}</span>
+              </div>
+              <div v-else class="inf-bfs-footer__classes">
                 <span v-for="cls in fullscreenClassPills" :key="cls.className" class="inf-dot-status">
                   <span class="inf-dot" :style="{ backgroundColor: cls.color }" />
                   <span>{{ cls.className }} {{ cls.count }}</span>
@@ -608,6 +661,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { anomalyVerdict, formatAnomalyThreshold, verdictLabel, verdictTone } from '../anomaly-result'
 import {
   ArrowLeft,
   ChevronDown,
@@ -653,6 +707,7 @@ import {
   filterOverlayItems,
   normalizeInferenceOverlayItems,
   summarizeOverlayClasses,
+  type AnomalyOverlayLayer,
   type CanvasViewMode,
   type InferenceLayerVisibility,
 } from './inference-overlay.utils'
@@ -688,7 +743,7 @@ const detailTabs = [
   { id: 'logs', label: '任务日志' },
   { id: 'json', label: '汇总 JSON' },
 ]
-const itemStateFilter = ref<'all' | 'succeeded' | 'failed' | 'pending'>('all')
+const itemStateFilter = ref<'all' | 'succeeded' | 'failed' | 'pending' | 'anomaly' | 'normal' | 'unknown'>('all')
 const itemSearch = ref('')
 const itemOffset = ref(0)
 const itemPageSize = ref(10)
@@ -699,6 +754,10 @@ const showFailureDiag = ref(false)
 
 const fullscreenItem = ref<BatchInferenceTaskItem | null>(null)
 const fullscreenImageUrl = ref<string | null>(null)
+const fullscreenAnomalyHeatmapUrl = ref<string | null>(null)
+const fullscreenAnomalyMaskUrl = ref<string | null>(null)
+const fullscreenAnomalyLayer = ref<AnomalyOverlayLayer>('heatmap')
+const fullscreenAnomalyOpacity = ref(0.4)
 const fullscreenLoading = ref(false)
 const fullscreenResultPayload = ref<TaskInferencePayload | null>(null)
 const fullscreenInspectorOpen = ref(false)
@@ -784,8 +843,50 @@ const pendingOrSkippedCount = computed(() =>
     : 0,
 )
 
+function itemAnomalyVerdict(item: BatchInferenceTaskItem) {
+  return anomalyVerdict(item.result_summary)
+}
+
+function itemAnomalyScoreText(item: BatchInferenceTaskItem): string {
+  const summary = (item.result_summary ?? {}) as Record<string, unknown>
+  const score = summary.anomaly_score
+  if (typeof score === 'number' && Number.isFinite(score)) {
+    const regions = typeof summary.defect_region_count === 'number' ? summary.defect_region_count : item.item_count
+    return regions && regions > 0 ? `${score.toFixed(3)} · ${regions} 区域` : score.toFixed(3)
+  }
+  return ''
+}
+
+const anomalyNormalCount = computed(() =>
+  allItems.value.filter((i) => i.state === 'succeeded' && itemAnomalyVerdict(i) === 'normal').length,
+)
+const anomalyDefectCount = computed(() =>
+  allItems.value.filter((i) => i.state === 'succeeded' && itemAnomalyVerdict(i) === 'anomaly').length,
+)
+const anomalyUnknownCount = computed(() =>
+  allItems.value.filter((i) => i.state === 'succeeded' && itemAnomalyVerdict(i) === 'unknown').length,
+)
+const anomalyDeploymentThresholdSummary = computed(() => {
+  function threshold(key: 'decision_threshold' | 'pixel_threshold'): string {
+    const values = new Set(allItems.value
+      .filter(item => item.state === 'succeeded')
+      .map(item => formatAnomalyThreshold(item.result_summary?.[key]))
+      .filter(value => value !== '—'))
+    if (values.size > 1) return '多组'
+    return values.values().next().value ?? formatAnomalyThreshold(task.value?.parameters?.[key])
+  }
+  return `整图 ${threshold('decision_threshold')} / 像素 ${threshold('pixel_threshold')}`
+})
+
 const itemStatePills = computed(() => [
   { value: 'all' as const, label: `全部 (${allItems.value.length})` },
+  ...(taskType.value === 'anomaly'
+    ? [
+        { value: 'anomaly' as const, label: `异常 (${anomalyDefectCount.value})` },
+        { value: 'normal' as const, label: `正常 (${anomalyNormalCount.value})` },
+        ...(anomalyUnknownCount.value ? [{ value: 'unknown' as const, label: `未判定 (${anomalyUnknownCount.value})` }] : []),
+      ]
+    : []),
   {
     value: 'succeeded' as const,
     label: `成功 (${allItems.value.filter((i) => i.state === 'succeeded').length})`,
@@ -806,6 +907,8 @@ const filteredItems = computed(() => {
     if (itemStateFilter.value === 'succeeded' && item.state !== 'succeeded') return false
     if (itemStateFilter.value === 'failed' && item.state !== 'failed') return false
     if (itemStateFilter.value === 'pending' && ['succeeded', 'failed'].includes(item.state)) return false
+    if (['normal', 'anomaly', 'unknown'].includes(itemStateFilter.value)
+        && (item.state !== 'succeeded' || itemAnomalyVerdict(item) !== itemStateFilter.value)) return false
     if (!kw) return true
     return item.input_label.toLowerCase().includes(kw)
   })
@@ -952,7 +1055,7 @@ async function refreshAll(silent = false): Promise<void> {
   }
 }
 
-function selectItemStateFilter(next: 'all' | 'succeeded' | 'failed' | 'pending'): void {
+function selectItemStateFilter(next: 'all' | 'succeeded' | 'failed' | 'pending' | 'anomaly' | 'normal' | 'unknown'): void {
   itemStateFilter.value = next
   itemOffset.value = 0
 }
@@ -1008,6 +1111,14 @@ async function openFullscreenForItem(item: BatchInferenceTaskItem): Promise<void
     URL.revokeObjectURL(fullscreenImageUrl.value)
     fullscreenImageUrl.value = null
   }
+  if (fullscreenAnomalyHeatmapUrl.value) {
+    URL.revokeObjectURL(fullscreenAnomalyHeatmapUrl.value)
+    fullscreenAnomalyHeatmapUrl.value = null
+  }
+  if (fullscreenAnomalyMaskUrl.value) {
+    URL.revokeObjectURL(fullscreenAnomalyMaskUrl.value)
+    fullscreenAnomalyMaskUrl.value = null
+  }
 
   // 图像与结果互不依赖；各自失败不阻塞另一项展示。
   await Promise.allSettled([
@@ -1021,6 +1132,16 @@ async function openFullscreenForItem(item: BatchInferenceTaskItem): Promise<void
           if (!request.signal.aborted && res.file_status === 'ready') {
             fullscreenResultPayload.value = res.payload as unknown as TaskInferencePayload
           }
+        })
+      : Promise.resolve(),
+    taskType.value === 'anomaly' && item.state === 'succeeded'
+      ? fetchBatchInferenceTaskItemImageBlob(taskId, item.item_id, 'heatmap', request.signal).then(blob => {
+          if (!request.signal.aborted) fullscreenAnomalyHeatmapUrl.value = URL.createObjectURL(blob)
+        })
+      : Promise.resolve(),
+    taskType.value === 'anomaly' && item.state === 'succeeded'
+      ? fetchBatchInferenceTaskItemImageBlob(taskId, item.item_id, 'mask', request.signal).then(blob => {
+          if (!request.signal.aborted) fullscreenAnomalyMaskUrl.value = URL.createObjectURL(blob)
         })
       : Promise.resolve(),
   ])
@@ -1037,6 +1158,14 @@ function closeFullscreen(): void {
   if (fullscreenImageUrl.value) {
     URL.revokeObjectURL(fullscreenImageUrl.value)
     fullscreenImageUrl.value = null
+  }
+  if (fullscreenAnomalyHeatmapUrl.value) {
+    URL.revokeObjectURL(fullscreenAnomalyHeatmapUrl.value)
+    fullscreenAnomalyHeatmapUrl.value = null
+  }
+  if (fullscreenAnomalyMaskUrl.value) {
+    URL.revokeObjectURL(fullscreenAnomalyMaskUrl.value)
+    fullscreenAnomalyMaskUrl.value = null
   }
 }
 

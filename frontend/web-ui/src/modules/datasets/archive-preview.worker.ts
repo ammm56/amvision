@@ -115,7 +115,7 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
           throw new Error('数据集清单中的类别名称无效或重复')
       }
       if (result.limited) return result
-      if (declared && result.format !== 'coco') {
+      if (declared && result.format !== 'coco' && result.format !== 'amvision-media') {
         result.annotationFiles = manifests.map(entry => entry.filename)
         await inspectArchiveLayout(result, paths, readText, result.task, manifest.category_names ?? [])
         return result
@@ -126,9 +126,10 @@ export async function inspect(file: File, task = 'detection'): Promise<ArchivePr
           data?.format_id === 'amvision.sample-media.v1' &&
           Array.isArray(data.samples)
         ) {
-          if (declared) throw new Error('样本清单与数据集导出格式不一致')
+          if (declared && (result.format !== 'amvision-media' || (data.task_type && result.task && data.task_type !== result.task)))
+            throw new Error('样本清单与数据集导出格式不一致')
           result.format = 'amvision-media'
-          result.task = data.task_type
+          result.task = data.task_type || result.task
           result.samples = data.samples.length
           result.objects = data.task_type === 'anomaly' ? result.samples : 0
           const prefix = entry.filename.slice(0, -'samples.json'.length)

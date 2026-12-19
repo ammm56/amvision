@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from backend.contracts.datasets.dataset_formats import MVTEC_ANOMALY_DATASET_FORMAT
+from backend.service.application.anomaly_decision import require_anomaly_label
 from backend.service.application.datasets.exports.formats.common import (
     _build_version_image_relative_path,
 )
@@ -66,7 +67,7 @@ def build_mvtec_anomaly_manifest(
 
     for split_name, sample in flat_rows:
         media = sample.metadata.get("sample_media", {})
-        label = str(media.get("label") or "normal").strip().lower()
+        label = require_anomaly_label(media, sample.sample_id)
         is_normal = label == "normal"
         sku = _resolve_sample_sku(sample)
         defect = None if is_normal else _sanitize_dir_segment(str(media.get("defect") or "defect"))

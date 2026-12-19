@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from backend.service.application.anomaly_decision import require_anomaly_decision
 from backend.service.application.deployments.anomaly_deployment_service import (
     SqlAlchemyAnomalyDeploymentService,
 )
@@ -287,11 +288,13 @@ class SqlAlchemyAnomalyInferenceTaskService(TaskNativeInferenceTaskServiceBase):
             "model_build_id": runtime_target.model_build_id,
             "input_uri": normalized_input.input_uri,
             "input_source_kind": normalized_input.input_source_kind,
-            "verdict": getattr(result, "verdict", "normal"),
-            "is_anomalous": bool(getattr(result, "is_anomalous", False)),
-            "anomaly_score": float(getattr(result, "anomaly_score", 0.0)),
-            "decision_threshold": float(getattr(result, "decision_threshold", 0.5)),
-            "pixel_threshold": float(getattr(result, "pixel_threshold", 0.5)),
+            **require_anomaly_decision(
+                getattr(result, "verdict", None),
+                getattr(result, "is_anomalous", None),
+                getattr(result, "anomaly_score", None),
+                getattr(result, "decision_threshold", None),
+                getattr(result, "pixel_threshold", None),
+            ),
             "gray_zone": bool(getattr(result, "gray_zone", False)),
             "defect_region_count": len(getattr(result, "defect_regions", ())),
             "latency_ms": getattr(result, "latency_ms", None),

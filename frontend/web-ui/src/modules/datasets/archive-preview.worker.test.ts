@@ -117,3 +117,32 @@ it('自动识别多 SKU MVTec AD 异常目录结构', async () => {
     splits: { train: 2, test: 2 },
   })
 })
+
+it('支持重新导入已导出的 amvision-anomaly-v1 数据集压缩包（含 manifest.json 与 samples.json）', async () => {
+  const zip = await archive({
+    'manifest.json': JSON.stringify({
+      format_id: 'amvision-anomaly-v1',
+      task_type: 'anomaly',
+      category_names: ['normal', 'scratch'],
+    }),
+    'samples.json': JSON.stringify({
+      format_id: 'amvision.sample-media.v1',
+      task_type: 'anomaly',
+      samples: [
+        { split: 'train', image: 'images/train/ok_0.png', label: 'normal' },
+        { split: 'test', image: 'images/test/ng_0.png', mask: 'masks/test/ng_0.png', label: 'scratch' },
+      ],
+    }),
+    'images/train/ok_0.png': '',
+    'images/test/ng_0.png': '',
+    'masks/test/ng_0.png': '',
+  })
+  const result = await inspect(zip, 'anomaly')
+  expect(result).toMatchObject({
+    format: 'amvision-media',
+    task: 'anomaly',
+    samples: 2,
+    splits: { train: 1, test: 1 },
+    issues: [],
+  })
+})

@@ -266,7 +266,8 @@ def test_anomaly_pretrained_catalog_seeder_is_idempotent_and_skips_missing(tmp_p
     try:
         runtime = SimpleNamespace(session_factory=factory, dataset_storage=storage)
         seeder = AnomalyPretrainedModelCatalogSeeder()
-        # 目录为空时不报错
+        # 明确创建空目录，避免缺失目录触发开发机默认离线权重回退。
+        storage.resolve(ANOMALY_PRETRAINED_CATALOG_ROOT).mkdir(parents=True, exist_ok=True)
         seeder.seed(runtime)
 
         # 写入第一批其中两个模拟权重文件
@@ -288,8 +289,14 @@ def test_anomaly_pretrained_catalog_seeder_is_idempotent_and_skips_missing(tmp_p
             ]
         finally:
             uow.close()
-        assert len(versions) == 2
-        ids = {v.model_version_id for v in versions}
-        assert ids == {spec.model_version_id for spec in ANOMALY_PRETRAINED_ASSET_SPECS[:2]}
+        # PatchCore 和 GLASS 共用骨干，按可用文件对应的所有版本核对幂等性。
+        available = {spec.weight_relative_path for spec in ANOMALY_PRETRAINED_ASSET_SPECS[:2]}
+        expected_ids = {
+            spec.model_version_id
+            for spec in ANOMALY_PRETRAINED_ASSET_SPECS
+            if spec.weight_relative_path in available
+        }
+        assert len(versions) == len(expected_ids)
+        assert {v.model_version_id for v in versions} == expected_ids
     finally:
         factory.engine.dispose()

@@ -214,6 +214,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { anomalySummary } from '../anomaly-result'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { AlertCircle, AlertTriangle, FileText, RefreshCw, X } from '@lucide/vue'
@@ -358,12 +359,9 @@ const allRows = computed<UnifiedTaskRow[]>(() => {
 
   for (const a of asyncTasks.value) {
     const terminal = ['succeeded', 'failed', 'cancelled'].includes(a.state)
-    const countText =
-      typeof a.item_count === 'number'
-        ? `目标 ${a.item_count}`
-        : a.error_message
-          ? a.error_message
-          : ''
+    const countText = a.task_type === 'anomaly' && a.state === 'succeeded'
+      ? anomalySummary(a.result_summary)
+      : typeof a.item_count === 'number' ? `目标 ${a.item_count}` : a.error_message || ''
     rows.push({
       kind: 'async',
       id: a.task_id,
@@ -400,7 +398,7 @@ const allRows = computed<UnifiedTaskRow[]>(() => {
       completedItems: 1,
       progressPercent: 100,
       status: 'succeeded',
-      subSummary: [`目标 ${r.item_count}`, latencyText].filter(Boolean).join(' · '),
+      subSummary: [r.task_type === 'anomaly' ? anomalySummary(r.result_summary) : `目标 ${r.item_count}`, latencyText].filter(Boolean).join(' · '),
       createdAt: r.created_at,
       canCancel: false,
       canDelete: props.canWriteTasks,

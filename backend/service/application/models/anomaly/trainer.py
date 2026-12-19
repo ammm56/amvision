@@ -829,13 +829,27 @@ def _predict_dataset_raw(
             anomaly_map = anomaly_map.unsqueeze(0)
 
         batch_len = int(images.shape[0])
+        batch_masks = batch.get("mask")
         for i in range(batch_len):
             item: AnomalySampleItem = dataset.samples[sample_offset + i]
             raw_scores.append(float(pred_score[i].item()))
             raw_maps.append(anomaly_map[i].numpy().astype(np.float32, copy=False))
             labels.append(1 if item.is_anomaly else 0)
             if item.mask_path is not None and item.mask_path.is_file():
-                masks.append(load_binary_mask(item.mask_path, target_hw=anomaly_map[i].shape))
+                if isinstance(batch_masks, torch.Tensor) and i < int(batch_masks.shape[0]):
+                    target_h, target_w = int(anomaly_map[i].shape[-2]), int(anomaly_map[i].shape[-1])
+                    mask_tensor = batch_masks[i].detach().float().cpu()
+                    if mask_tensor.ndim == 3:
+                        mask_tensor = mask_tensor[0]
+                    if tuple(mask_tensor.shape[-2:]) != (target_h, target_w):
+                        mask_tensor = torch.nn.functional.interpolate(
+                            mask_tensor.unsqueeze(0).unsqueeze(0),
+                            size=(target_h, target_w),
+                            mode="nearest",
+                        )[0, 0]
+                    masks.append((mask_tensor.numpy() > 0.5).astype(np.uint8))
+                else:
+                    masks.append(load_binary_mask(item.mask_path, target_hw=anomaly_map[i].shape))
             else:
                 masks.append(None)
         sample_offset += batch_len

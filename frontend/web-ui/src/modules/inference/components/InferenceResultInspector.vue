@@ -56,8 +56,8 @@
             <div>
               <dt>业务判定</dt>
               <dd>
-                <strong :class="anomalyPayload.is_anomalous ? 'inf-verdict-anomaly' : 'inf-verdict-normal'">
-                  {{ anomalyPayload.is_anomalous ? '判定 异常' : '判定 正常' }}
+                <strong :class="decision === 'anomaly' ? 'inf-verdict-anomaly' : decision === 'normal' ? 'inf-verdict-normal' : ''">
+                  {{ decision === 'anomaly' ? '判定 异常' : decision === 'normal' ? '判定 正常' : '未判定' }}
                 </strong>
                 <span v-if="anomalyPayload.gray_zone" class="inf-gray-zone-tag">灰区</span>
               </dd>
@@ -68,11 +68,11 @@
             </div>
             <div>
               <dt>模型阈值</dt>
-              <dd>{{ formatAnomalyNumber(anomalyPayload.decision_threshold) }}</dd>
+              <dd>{{ formatAnomalyThreshold(anomalyPayload.decision_threshold) }}</dd>
             </div>
             <div>
               <dt>像素阈值</dt>
-              <dd>{{ formatAnomalyNumber(anomalyPayload.pixel_threshold) }}</dd>
+              <dd>{{ formatAnomalyThreshold(anomalyPayload.pixel_threshold) }}</dd>
             </div>
             <div>
               <dt>异常区域数</dt>
@@ -675,6 +675,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { anomalyVerdict, formatAnomalyThreshold } from '../anomaly-result'
 import { CheckCircle2, ChevronUp, Copy, Download, FileCode, Image as ImageIcon, X } from '@lucide/vue'
 
 import type { ModelTaskType } from '@/modules/deployments/services/deployment.service'
@@ -751,6 +752,7 @@ const secondTabLabel = computed(() => {
   return '对象'
 })
 
+const decision = computed(() => anomalyVerdict(anomalyPayload.value))
 const anomalyPayload = computed<AnomalyInferencePayload | null>(() => {
   if (props.taskType !== 'anomaly' || !props.payload) return null
   return props.payload as AnomalyInferencePayload

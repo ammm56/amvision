@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
+
+import numpy as np
 
 from backend.service.application.conversions.task_kinds import (
     ANOMALY_CONVERSION_TASK_KIND,
@@ -151,6 +154,8 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise InvalidRequestError("找不到异常模型 checkpoint 文件")
             if not self.dataset_storage.resolve(metadata_file.storage_uri).is_file():
                 raise InvalidRequestError("找不到异常模型 metadata.json 文件")
+            if request.precision == "int8":
+                self._int8_training_images(uow, request.project_id, request.source_model_version_id, 1)
         finally:
             uow.close()
 
@@ -213,6 +218,8 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise InvalidRequestError("找不到异常模型 checkpoint 文件")
             if not self.dataset_storage.resolve(metadata_file.storage_uri).is_file():
                 raise InvalidRequestError("找不到异常模型 metadata.json 文件")
+            if request.precision == "int8":
+                self._int8_training_images(uow, request.project_id, request.source_model_version_id, 1)
         finally:
             uow.close()
 
@@ -340,6 +347,15 @@ class SqlAlchemyAnomalyConversionTaskService:
                 )
             elif target_format == "tensorrt-engine":
                 output_key = f"{attempt_prefix}/model.engine"
+                calibration_batches = (
+                    self._load_int8_calibration_batches(
+                        project_id=task.project_id,
+                        source_model_version_id=str(spec["source_model_version_id"]),
+                        metadata_path=metadata_path,
+                    )
+                    if precision.strip().lower() == "int8"
+                    else None
+                )
                 export_info = export_anomaly_to_tensorrt_engine(
                     checkpoint_path=checkpoint_path,
                     metadata_path=metadata_path,
@@ -348,6 +364,7 @@ class SqlAlchemyAnomalyConversionTaskService:
                     opset_version=opset_version,
                     dynamic_batch=dynamic_batch,
                     workspace_gib=int(spec.get("workspace_gib", 2)),
+                    calibration_batches=calibration_batches,
                 )
             else:
                 raise InvalidRequestError(f"不支持的异常转换目标格式: {target_format!r}")
@@ -357,6 +374,23 @@ class SqlAlchemyAnomalyConversionTaskService:
                 model_type=str(spec["model_type"]),
             )
             build_file_id = f"file-anomaly-build-{uuid4().hex[:12]}"
+            extra_build_metadata: dict[str, Any] = {}
+            if target_format == "openvino-ir":
+                weights_key = f"{attempt_prefix}/model.bin"
+                if self.dataset_storage.resolve(weights_key).is_file():
+                    extra_build_metadata["weights_object_uri"] = weights_key
+            if "tensorrt_version" in export_info:
+                extra_build_metadata["tensorrt_version"] = export_info["tensorrt_version"]
+            build_metadata: dict[str, Any] = {
+                "model_input_spec": export_info["model_input_spec"],
+                "input_tensor": export_info["input_tensor"],
+                "output_tensors": export_info["output_tensors"],
+                "input_shape_mode": export_info["input_shape_mode"],
+                "opset_version": export_info["opset_version"],
+                "anomaly_metadata_file_id": spec["metadata_file_id"],
+                "anomaly_metadata_storage_uri": spec["metadata_object_key"],
+                **extra_build_metadata,
+            }
             build_registration = ModelBuildRegistration(
                 project_id=task.project_id,
                 source_model_version_id=str(spec["source_model_version_id"]),
@@ -367,20 +401,7 @@ class SqlAlchemyAnomalyConversionTaskService:
                 build_file_uri=output_key,
                 runtime_profile_id=spec.get("runtime_profile_id"),
                 conversion_task_id=task_id,
-                metadata={
-                    "model_input_spec": export_info["model_input_spec"],
-                    "input_tensor": export_info["input_tensor"],
-                    "output_tensors": export_info["output_tensors"],
-                    "input_shape_mode": export_info["input_shape_mode"],
-                    "opset_version": export_info["opset_version"],
-                    "anomaly_metadata_file_id": spec["metadata_file_id"],
-                    "anomaly_metadata_storage_uri": spec["metadata_object_key"],
-                    **(
-                        {"tensorrt_version": export_info["tensorrt_version"]}
-                        if "tensorrt_version" in export_info
-                        else {}
-                    ),
-                },
+                metadata=build_metadata,
             )
             publication_token = uuid4().hex
             self.task_service.begin_conversion_publication(
@@ -403,18 +424,30 @@ class SqlAlchemyAnomalyConversionTaskService:
                     unit_of_work=unit_of_work,
                     requests=(build_registration,),
                 )[0]
+                staged_build_entry: dict[str, Any] = {
+                    "model_build_id": model_build_id,
+                    "build_format": str(export_info["build_format"]),
+                    "runtime_backend": str(export_info["runtime_backend"]),
+                    "runtime_precision": str(export_info["runtime_precision"]),
+                    "build_file_id": build_file_id,
+                    "build_file_uri": output_key,
+                    "metadata": dict(build_metadata),
+                }
                 staged_result: dict[str, Any] = {
                     "task_type": ANOMALY_TASK_TYPE,
                     "model_id": spec["model_id"],
                     "model_type": spec["model_type"],
                     "source_model_version_id": spec["source_model_version_id"],
                     "model_build_id": model_build_id,
+                    "build_file_id": build_file_id,
+                    "build_file_uri": output_key,
                     "build_format": export_info["build_format"],
                     "runtime_backend": export_info["runtime_backend"],
                     "runtime_precision": export_info["runtime_precision"],
                     "output_object_prefix": attempt_prefix,
                     "output_object_key": output_key,
                     "metadata_object_key": spec["metadata_object_key"],
+                    "builds": [staged_build_entry],
                 }
                 return ConversionPublicationCommitPayload(
                     business_result=staged_result,
@@ -457,3 +490,66 @@ class SqlAlchemyAnomalyConversionTaskService:
                 fence=fence,
             )
             raise
+
+    def _int8_training_images(
+        self,
+        uow: SqlAlchemyUnitOfWork,
+        project_id: str,
+        source_model_version_id: str,
+        max_samples: int,
+    ) -> list[Path]:
+        """预检和执行共用来源校验，只选取当前项目训练划分中存在的正常图像。"""
+        from backend.service.application.models.anomaly.dataset_loader import (
+            load_anomaly_samples_from_dataset_version,
+        )
+
+        version = uow.models.get_model_version(source_model_version_id)
+        dataset_id = getattr(version, "dataset_version_id", None)
+        if not dataset_id and version is not None and isinstance(version.metadata, dict):
+            dataset_id = version.metadata.get("dataset_version_id")
+        dataset = uow.datasets.get_dataset_version(str(dataset_id)) if dataset_id else None
+        if dataset is None or dataset.project_id != project_id:
+            raise InvalidRequestError("TensorRT INT8 找不到原训练数据集，请恢复数据集或选择 FP16 / FP32")
+        bundle = load_anomaly_samples_from_dataset_version(dataset, self.dataset_storage)
+        paths: list[Path] = []
+        for item in bundle.train:
+            if item.label == "normal" and item.image_path.is_file():
+                paths.append(item.image_path)
+                if len(paths) >= max(1, max_samples):
+                    break
+        if not paths:
+            raise InvalidRequestError("TensorRT INT8 校准缺少正常训练样本，请检查训练集或选择 FP16 / FP32")
+        return paths
+
+    def _load_int8_calibration_batches(
+        self,
+        *,
+        project_id: str,
+        source_model_version_id: str,
+        metadata_path: Path,
+        max_samples: int = 32,
+    ) -> list[np.ndarray]:
+        """由转换 worker 使用模型训练时的尺寸、归一化和裁剪方式准备校准样本。"""
+        from backend.service.application.models.anomaly.artifact_metadata import (
+            read_anomaly_artifact_metadata,
+        )
+        from backend.service.application.models.anomaly.dataset_loader import (
+            load_rgb_image,
+        )
+        from backend.service.application.models.anomaly.postprocessor import (
+            preprocess_image_rgb,
+        )
+
+        metadata = read_anomaly_artifact_metadata(metadata_path)
+        input_spec = metadata.to_model_input_spec()
+        uow = SqlAlchemyUnitOfWork(self.session_factory.create_session())
+        try:
+            paths = self._int8_training_images(uow, project_id, source_model_version_id, max_samples)
+        finally:
+            uow.close()
+
+        batches: list[np.ndarray] = []
+        for path in paths:
+            chw = preprocess_image_rgb(load_rgb_image(path), input_spec, metadata.center_crop)
+            batches.append(np.ascontiguousarray(chw[None, ...], dtype=np.float32))
+        return batches

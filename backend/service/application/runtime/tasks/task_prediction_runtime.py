@@ -5,12 +5,10 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TypeAlias
 
+from backend.service.application.anomaly_decision import require_anomaly_decision
 from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
-)
-from backend.service.application.task_type_support import (
-    require_supported_platform_task_type,
 )
 from backend.service.application.runtime.anomaly.runtime import (
     AnomalyPredictionExecutionResult,
@@ -21,6 +19,22 @@ from backend.service.application.runtime.contracts.classification.prediction imp
     ClassificationPredictionExecutionResult,
     ClassificationPredictionRequest,
 )
+from backend.service.application.runtime.contracts.detection.prediction import (
+    DetectionPredictionExecutionResult,
+    DetectionPredictionRequest,
+)
+from backend.service.application.runtime.contracts.obb.prediction import (
+    ObbPredictionExecutionResult,
+    ObbPredictionRequest,
+)
+from backend.service.application.runtime.contracts.pose.prediction import (
+    PosePredictionExecutionResult,
+    PosePredictionRequest,
+)
+from backend.service.application.runtime.contracts.segmentation.prediction import (
+    SegmentationPredictionExecutionResult,
+    SegmentationPredictionRequest,
+)
 from backend.service.application.runtime.serialization.classification.prediction import (
     deserialize_classification_categories,
     deserialize_classification_category,
@@ -28,19 +42,11 @@ from backend.service.application.runtime.serialization.classification.prediction
     serialize_classification_category,
     serialize_classification_runtime_session_info,
 )
-from backend.service.application.runtime.contracts.detection.prediction import (
-    DetectionPredictionExecutionResult,
-    DetectionPredictionRequest,
-)
 from backend.service.application.runtime.serialization.detection.prediction import (
     deserialize_detection_items,
     deserialize_runtime_session_info,
     serialize_detection,
     serialize_runtime_session_info,
-)
-from backend.service.application.runtime.contracts.obb.prediction import (
-    ObbPredictionExecutionResult,
-    ObbPredictionRequest,
 )
 from backend.service.application.runtime.serialization.obb.prediction import (
     deserialize_obb_instances,
@@ -48,22 +54,11 @@ from backend.service.application.runtime.serialization.obb.prediction import (
     serialize_obb_instance,
     serialize_obb_runtime_session_info,
 )
-from backend.service.application.runtime.contracts.pose.prediction import (
-    PosePredictionExecutionResult,
-    PosePredictionRequest,
-)
 from backend.service.application.runtime.serialization.pose.prediction import (
     deserialize_pose_instances,
     deserialize_pose_runtime_session_info,
     serialize_pose_instance,
     serialize_pose_runtime_session_info,
-)
-from backend.service.application.runtime.targets.runtime_target import (
-    RuntimeTargetSnapshot,
-)
-from backend.service.application.runtime.contracts.segmentation.prediction import (
-    SegmentationPredictionExecutionResult,
-    SegmentationPredictionRequest,
 )
 from backend.service.application.runtime.serialization.segmentation.prediction import (
     deserialize_segmentation_instances,
@@ -71,13 +66,18 @@ from backend.service.application.runtime.serialization.segmentation.prediction i
     serialize_segmentation_instance,
     serialize_segmentation_runtime_session_info,
 )
-from backend.service.infrastructure.object_store.local_dataset_storage import (
-    LocalDatasetStorage,
+from backend.service.application.runtime.targets.runtime_target import (
+    RuntimeTargetSnapshot,
+)
+from backend.service.application.task_type_support import (
+    require_supported_platform_task_type,
 )
 from backend.service.domain.deployments.deployment_runtime_configuration import (
     DeploymentRuntimeConfiguration,
 )
-
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 PredictionRequest: TypeAlias = (
     DetectionPredictionRequest
@@ -607,13 +607,16 @@ def deserialize_prediction_execution_result(
             if isinstance(raw_regions, list)
             else ()
         )
+        decision = require_anomaly_decision(
+            payload.get("verdict"),
+            payload.get("is_anomalous"),
+            payload.get("anomaly_score"),
+            payload.get("decision_threshold"),
+            payload.get("pixel_threshold"),
+        )
         return AnomalyPredictionExecutionResult(
-            verdict=str(payload.get("verdict", "normal")),
-            is_anomalous=bool(payload.get("is_anomalous", False)),
-            anomaly_score=float(payload.get("anomaly_score", 0.0)),
+            **decision,
             raw_score=float(payload.get("raw_score", 0.0)),
-            decision_threshold=float(payload.get("decision_threshold", 0.5)),
-            pixel_threshold=float(payload.get("pixel_threshold", 0.5)),
             gray_zone=bool(payload.get("gray_zone", False)),
             defect_regions=regions,
             latency_ms=latency_ms,

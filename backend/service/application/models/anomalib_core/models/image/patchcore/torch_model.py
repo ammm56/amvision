@@ -39,10 +39,14 @@ from typing import TYPE_CHECKING
 
 import torch
 from torch import nn
-from torch.nn import functional as F  # noqa: N812
+from torch.nn import functional as F
 
 from backend.service.application.models.anomalib_core.data import InferenceBatch
-from backend.service.application.models.anomalib_core.models.components import DynamicBufferMixin, KCenterGreedy, TimmFeatureExtractor
+from backend.service.application.models.anomalib_core.models.components import (
+    DynamicBufferMixin,
+    KCenterGreedy,
+    TimmFeatureExtractor,
+)
 from backend.service.application.models.anomalib_core.utils import deprecate
 
 from .anomaly_map import AnomalyMapGenerator
@@ -350,10 +354,11 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         n = embedding.shape[0]
         # Rows are searched independently, so chunking only bounds memory. When exporting, search all rows
         # at once: branching on the row count would fix the exported batch size to the one used for tracing.
-        # ``is_exporting`` rather than ``is_compiling`` keeps chunking under ``torch.compile``.
-        chunk_size = n if torch.compiler.is_exporting() else DEFAULT_CHUNK_SIZE
+        # Guard both legacy TorchScript ONNX export (dynamo=False) and dynamo export.
+        is_export = torch.onnx.is_in_onnx_export() or torch.compiler.is_exporting()
+        chunk_size = n if is_export else DEFAULT_CHUNK_SIZE
 
-        if n <= chunk_size:
+        if is_export or n <= chunk_size:
             # Small embedding set: process all at once
             distances = self.euclidean_dist(embedding, self.memory_bank)
             if n_neighbors == 1:

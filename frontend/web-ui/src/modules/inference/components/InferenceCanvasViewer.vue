@@ -255,7 +255,7 @@
 
       <div v-else-if="!imageSrc" class="inf-viewer__empty">
         <ImageIcon :size="36" />
-        <p>选择图片后开始推理</p>
+        <p>{{ hasResult ? '此结果没有可显示的图片' : '选择图片后开始推理' }}</p>
       </div>
 
       <div v-else class="inf-viewer__stage" :style="stageStyle">

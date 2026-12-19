@@ -20,6 +20,7 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
+from backend.service.application.anomaly_decision import require_anomaly_label
 from backend.service.application.datasets.exports.formats.common import (
     _build_version_image_relative_path,
 )
@@ -149,8 +150,7 @@ def load_anomaly_samples_from_dataset_version(
         if split not in buckets:
             continue
         media = sample.metadata.get("sample_media", {}) if isinstance(sample.metadata, dict) else {}
-        raw_label = str(media.get("label") or "normal").strip().lower()
-        label: Literal["normal", "anomaly"] = "anomaly" if raw_label == "anomaly" else "normal"
+        label = require_anomaly_label(media, sample.sample_id)
         category = str(media.get("category") or "").strip()
         if not category and sample.annotations:
             category = category_names.get(sample.annotations[0].category_id, "default")
@@ -219,8 +219,7 @@ def load_anomaly_samples_from_export_manifest(manifest_path: Path) -> AnomalyDat
         if not isinstance(image_rel, str) or not image_rel.strip():
             raise InvalidRequestError(f"导出清单第 {idx} 条样本缺少 image 路径")
         image_path = _resolve_safe_relative(root_dir, image_rel)
-        raw_label = str(entry.get("label") or "normal").strip().lower()
-        label: Literal["normal", "anomaly"] = "anomaly" if raw_label == "anomaly" else "normal"
+        label = require_anomaly_label(entry, idx + 1)
         category = str(entry.get("category") or entry.get("sku") or "default").strip() or "default"
         defect_raw = entry.get("defect")
         defect = str(defect_raw).strip() if isinstance(defect_raw, str) and defect_raw.strip() else None

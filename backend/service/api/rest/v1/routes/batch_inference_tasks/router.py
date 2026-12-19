@@ -29,7 +29,9 @@ from backend.service.api.rest.v1.routes.projects.responses import guess_media_ty
 from backend.service.api.rest.v1.routes.task_deployments.runtime_controls import (
     read_async_inference_service_id,
 )
-from backend.service.api.rest.v1.routes.tasks.visibility import resolve_visible_project_ids
+from backend.service.api.rest.v1.routes.tasks.visibility import (
+    resolve_visible_project_ids,
+)
 from backend.service.application.errors import (
     InvalidRequestError,
     PermissionDeniedError,
@@ -60,6 +62,7 @@ _ASYNC_SUPERVISOR_ATTRS: dict[str, str] = {
     "segmentation": "segmentation_async_deployment_process_supervisor",
     "pose": "pose_async_deployment_process_supervisor",
     "obb": "obb_async_deployment_process_supervisor",
+    "anomaly": "anomaly_async_deployment_process_supervisor",
 }
 _SYNC_SUPERVISOR_ATTRS: dict[str, str] = {
     "detection": "detection_sync_deployment_process_supervisor",
@@ -67,6 +70,7 @@ _SYNC_SUPERVISOR_ATTRS: dict[str, str] = {
     "segmentation": "segmentation_sync_deployment_process_supervisor",
     "pose": "pose_sync_deployment_process_supervisor",
     "obb": "obb_sync_deployment_process_supervisor",
+    "anomaly": "anomaly_sync_deployment_process_supervisor",
 }
 _ASYNC_REGISTRY_ATTRS: dict[str, str] = {
     "detection": "detection_async_inference_gateway_dispatcher_registry",
@@ -74,6 +78,7 @@ _ASYNC_REGISTRY_ATTRS: dict[str, str] = {
     "segmentation": "segmentation_async_inference_gateway_dispatcher_registry",
     "pose": "pose_async_inference_gateway_dispatcher_registry",
     "obb": "obb_async_inference_gateway_dispatcher_registry",
+    "anomaly": "anomaly_async_inference_gateway_dispatcher_registry",
 }
 
 
@@ -406,7 +411,7 @@ def get_batch_inference_task_item_image(
     session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
     dataset_storage: Annotated[LocalDatasetStorage, Depends(get_dataset_storage)],
     queue_backend: Annotated[LocalFileQueueBackend, Depends(get_queue_backend)],
-    kind: Annotated[Literal["input", "preview"], Query(description="图片类型")] = "input",
+    kind: Annotated[Literal["input", "preview", "heatmap", "mask"], Query(description="图片类型")] = "input",
     download: Annotated[bool, Query(description="是否按附件下载")] = False,
 ) -> FileResponse:
     """读取或下载批量推理单张图像子项的原图或服务端预览图。"""

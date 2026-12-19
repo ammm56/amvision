@@ -8,10 +8,12 @@ from pathlib import Path
 
 import torch
 from torch import nn
-from torch.nn import functional as F  # noqa: N812
+from torch.nn import functional as F
 
 from backend.service.application.models.anomalib_core.data import InferenceBatch
-from backend.service.application.models.anomalib_core.models.components import TimmFeatureExtractor
+from backend.service.application.models.anomalib_core.models.components import (
+    TimmFeatureExtractor,
+)
 
 from .anomaly_map import AnomalyMapGenerator
 from .components import CovarianceWhitening, MergeReduceMemoryBank, StreamingPCA
@@ -76,6 +78,11 @@ def _nearest_neighbors(
     references: torch.Tensor,
     num_neighbors: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    if torch.onnx.is_in_onnx_export() or torch.compiler.is_exporting():
+        distances = _squared_l2_distance(queries, references)
+        if num_neighbors == 1:
+            return distances.min(dim=1)
+        return distances.topk(k=num_neighbors, largest=False, dim=1)
     scores: list[torch.Tensor] = []
     indices: list[torch.Tensor] = []
     for start in range(0, len(queries), _QUERY_CHUNK_SIZE):

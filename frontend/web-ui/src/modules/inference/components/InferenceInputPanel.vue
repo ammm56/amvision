@@ -399,6 +399,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { formatAnomalyThreshold } from '../anomaly-result'
 import {
   AlertCircle,
   ChevronDown,
@@ -502,14 +503,10 @@ const invocationOptions = [
 ]
 
 const formattedAnomalyDecisionThreshold = computed(() =>
-  typeof props.anomalyDecisionThreshold === 'number' && Number.isFinite(props.anomalyDecisionThreshold)
-    ? props.anomalyDecisionThreshold.toFixed(2)
-    : '—',
+  formatAnomalyThreshold(props.anomalyDecisionThreshold),
 )
 const formattedAnomalyPixelThreshold = computed(() =>
-  typeof props.anomalyPixelThreshold === 'number' && Number.isFinite(props.anomalyPixelThreshold)
-    ? props.anomalyPixelThreshold.toFixed(2)
-    : '—',
+  formatAnomalyThreshold(props.anomalyPixelThreshold),
 )
 
 const runButtonDisabled = computed(() => {

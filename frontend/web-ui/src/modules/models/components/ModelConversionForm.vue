@@ -210,7 +210,7 @@
         />
         <p v-else-if="int8Enabled && selectedTaskType === 'anomaly'" class="conversion-parameters__hint">
           <Info :size="16" aria-hidden="true" />
-          {{ zh ? '异常检测 TensorRT INT8 使用模型训练集的正常样本校准，并保持纯净前向图输出原始分数与热图。' : 'Anomaly TensorRT INT8 calibrates on normal samples from the training dataset with a pure forward graph.' }}
+          {{ zh ? 'TensorRT INT8 使用原训练集中的正常图片校准。缺少这些图片时，请选择 FP16 或 FP32。' : 'TensorRT INT8 requires normal images from the original training split. If unavailable, select FP16 or FP32.' }}
         </p>
         <Int8SampleFields
           v-else-if="openVinoInt8Enabled && openVinoInt8"

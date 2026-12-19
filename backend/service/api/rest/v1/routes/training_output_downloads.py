@@ -18,17 +18,23 @@ from backend.service.api.rest.v1.routes.detection_training_tasks.output_files im
 from backend.service.api.rest.v1.routes.detection_training_tasks.services import (
     _require_visible_detection_training_task,
 )
-from backend.service.api.rest.v1.routes.task_training.catalog import TASK_KIND_TO_TASK_TYPE
+from backend.service.api.rest.v1.routes.task_training.catalog import (
+    TASK_KIND_TO_TASK_TYPE,
+)
 from backend.service.api.rest.v1.routes.task_training.output_files import (
     _parse_training_output_file_name,
     _resolve_training_output_file_object_key,
 )
-from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+)
 from backend.service.application.ports.queue import normalize_queue_path_component
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
-
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 training_output_downloads_router = APIRouter(prefix="/models", tags=["models"])
 
@@ -37,7 +43,7 @@ training_output_downloads_router = APIRouter(prefix="/models", tags=["models"])
     "/{task_type}/training-tasks/{task_id}/output-files/{file_name}/download"
 )
 def download_training_output_file(
-    task_type: Literal["detection", "classification", "segmentation", "pose", "obb"],
+    task_type: Literal["detection", "classification", "segmentation", "pose", "obb", "anomaly"],
     task_id: str,
     file_name: str,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("tasks:read"))],
@@ -71,6 +77,7 @@ def download_training_output_file(
         roots = (
             storage.resolve(f"task-runs/{task_id}").absolute(),
             storage.resolve(f"task-runs/training/{task_id}").absolute(),
+            storage.resolve(f"projects/{task.project_id}/model-trainings/{task_id}").absolute(),
         )
         if not any(path.is_relative_to(root) and path != root for root in roots) or not path.is_file():
             raise ResourceNotFoundError("训练输出文件不存在或归属无法确认")

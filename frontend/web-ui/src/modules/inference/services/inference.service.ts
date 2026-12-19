@@ -578,6 +578,12 @@ export async function listBatchInferenceTasks(params: {
 export async function createBatchInferenceTask(
   input: CreateBatchInferenceTaskInput,
 ): Promise<BatchInferenceTask> {
+  const options = input.taskType === 'anomaly' ? {} : {
+    score_threshold: input.scoreThreshold ?? 0.3,
+    top_k: input.topK ?? 5,
+    mask_threshold: input.maskThreshold ?? 0.5,
+    keypoint_confidence_threshold: input.keypointConfidenceThreshold ?? 0.3,
+  }
   if (input.sourceKind === 'upload') {
     const form = new FormData()
     form.set('project_id', input.projectId)
@@ -585,10 +591,7 @@ export async function createBatchInferenceTask(
     form.set('deployment_instance_id', input.deploymentInstanceId)
     form.set('runtime_mode', input.runtimeMode ?? 'auto')
     form.set('display_name', input.displayName ?? '')
-    form.set('score_threshold', String(input.scoreThreshold ?? 0.3))
-    form.set('top_k', String(input.topK ?? 5))
-    form.set('mask_threshold', String(input.maskThreshold ?? 0.5))
-    form.set('keypoint_confidence_threshold', String(input.keypointConfidenceThreshold ?? 0.3))
+    for (const [key, value] of Object.entries(options)) form.set(key, String(value))
     form.set('save_result_image', String(input.saveResultImage ?? true))
     form.set('extra_options', JSON.stringify(input.extraOptions ?? {}))
     for (const file of input.files ?? []) {
@@ -614,10 +617,7 @@ export async function createBatchInferenceTask(
       dataset_split: input.datasetSplit ?? '',
       sample_ids: input.sampleIds ?? [],
       input_file_ids: input.inputFileIds ?? [],
-      score_threshold: input.scoreThreshold ?? 0.3,
-      top_k: input.topK ?? 5,
-      mask_threshold: input.maskThreshold ?? 0.5,
-      keypoint_confidence_threshold: input.keypointConfidenceThreshold ?? 0.3,
+      ...options,
       save_result_image: input.saveResultImage ?? true,
       extra_options: input.extraOptions ?? {},
     },
@@ -660,7 +660,7 @@ export async function getBatchInferenceTaskItemResult(
 export async function fetchBatchInferenceTaskItemImageBlob(
   batchTaskId: string,
   itemId: string,
-  kind: 'input' | 'preview' = 'input',
+  kind: 'input' | 'preview' | 'heatmap' | 'mask' = 'input',
   signal?: AbortSignal,
 ): Promise<Blob> {
   return apiRequest<Blob>(

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from backend.contracts.annotations import AnnotationObject, Draft, Rules
 from backend.service.application.annotations import digest
 from backend.service.application.annotations_rle import uncompress_rle
+from backend.service.application.anomaly_decision import require_anomaly_decision
 from backend.service.application.deployments.deployment_instance_service import (
     SqlAlchemyDeploymentInstanceService,
 )
@@ -352,18 +353,18 @@ def _normalize_anomaly_candidates(
 ) -> list[dict[str, object]]:
     """将异常检测推理结果转换为符合 anomaly 草稿规则的候选列表。"""
     anomaly_data = result.get("anomaly") if isinstance(result.get("anomaly"), dict) else result
-    raw_score = anomaly_data.get("anomaly_score")
-    if (
-        type(raw_score) not in (int, float)
-        or not isfinite(raw_score)
-        or not (0.0 <= float(raw_score) <= 1.0)
-    ):
-        raise InvalidRequestError("异常检测模型输出的 anomaly_score 无效")
-    anomaly_score = float(raw_score)
-    is_anomalous = bool(anomaly_data.get("is_anomalous"))
-    verdict = str(anomaly_data.get("verdict") or ("anomaly" if is_anomalous else "normal"))
-    decision_threshold = float(anomaly_data.get("decision_threshold", 0.5))
-    pixel_threshold = float(anomaly_data.get("pixel_threshold", 0.5))
+    decision = require_anomaly_decision(
+        anomaly_data.get("verdict"),
+        anomaly_data.get("is_anomalous"),
+        anomaly_data.get("anomaly_score"),
+        anomaly_data.get("decision_threshold"),
+        anomaly_data.get("pixel_threshold"),
+    )
+    is_anomalous = decision["is_anomalous"]
+    verdict = decision["verdict"]
+    anomaly_score = decision["anomaly_score"]
+    decision_threshold = decision["decision_threshold"]
+    pixel_threshold = decision["pixel_threshold"]
 
     mapping = config["mapping"]
     defect_category_id = mapping.get("1")

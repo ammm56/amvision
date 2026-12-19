@@ -12,6 +12,7 @@ from time import perf_counter
 from typing import Callable
 from uuid import uuid4
 
+from backend.service.application.datasets.content import content_key
 from backend.service.application.deployments.deployment_instance_service import (
     SqlAlchemyDeploymentInstanceService,
 )
@@ -21,6 +22,12 @@ from backend.service.application.errors import (
     ResourceConflictError,
     ResourceNotFoundError,
     ServiceError,
+)
+from backend.service.application.models.inference.anomaly_inference_payloads import (
+    AnomalyNormalizedInferenceInput,
+    attach_anomaly_inference_serialize_timing,
+    build_anomaly_inference_payload,
+    serialize_anomaly_inference_payload,
 )
 from backend.service.application.models.inference.classification_inference_payloads import (
     ClassificationNormalizedInferenceInput,
@@ -72,17 +79,16 @@ from backend.service.application.project_mutation import ProjectMutationAdmissio
 from backend.service.application.project_public_files import (
     resolve_public_project_file_reference,
 )
-from backend.service.application.datasets.content import content_key
 from backend.service.application.runtime.deployment.deployment_process_supervisor import (
     DeploymentProcessConfig,
     DeploymentProcessSupervisor,
 )
-from backend.service.application.runtime.tasks.task_prediction_runtime import (
-    build_prediction_request_from_payload,
-)
 from backend.service.application.runtime.serialization.detection.prediction import (
     serialize_detection,
     serialize_runtime_session_info,
+)
+from backend.service.application.runtime.tasks.task_prediction_runtime import (
+    build_prediction_request_from_payload,
 )
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
@@ -338,17 +344,28 @@ class SqlAlchemyBatchInferenceTaskService:
             command.display_name.strip()
             or f"批量推理 · {deployment_view.display_name} ({len(resolved_items)}图)"
         )
-        parameters = {
-            "score_threshold": command.score_threshold,
-            "top_k": command.top_k,
-            "mask_threshold": command.mask_threshold,
-            "keypoint_confidence_threshold": command.keypoint_confidence_threshold,
+        parameters: dict[str, object] = {
             "save_result_image": command.save_result_image,
             "extra_options": dict(command.extra_options),
             "async_inference_owner_id": command.async_inference_owner_id,
             "requested_runtime_mode": requested_mode,
             "execution_runtime_mode": execution_runtime_mode,
         }
+        if task_type == "anomaly":
+            # 保存提交时部署锁定的双阈值，历史记录不再依赖当前部署是否存在。
+            thresholds = (process_config.runtime_target.model_config or {}).get("anomaly_thresholds")
+            if isinstance(thresholds, dict):
+                parameters.update(
+                    decision_threshold=thresholds.get("image_threshold"),
+                    pixel_threshold=thresholds.get("pixel_threshold"),
+                )
+        else:
+            parameters.update(
+                score_threshold=command.score_threshold,
+                top_k=command.top_k,
+                mask_threshold=command.mask_threshold,
+                keypoint_confidence_threshold=command.keypoint_confidence_threshold,
+            )
         batch_record = BatchInferenceTaskRecord(
             batch_task_id=batch_task_id,
             project_id=command.project_id,
@@ -680,11 +697,24 @@ class SqlAlchemyBatchInferenceTaskService:
                 "找不到指定的批量推理子项",
                 details={"batch_task_id": batch_task_id, "item_id": item_id},
             )
-        object_key = (
-            item.preview_image_object_key
-            if kind == "preview"
-            else item.input_image_object_key
-        )
+        if kind in {"heatmap", "mask"}:
+            key_field = "heatmap_object_key" if kind == "heatmap" else "mask_object_key"
+            object_key = None
+            if item.result_object_key and self.dataset_storage.resolve(item.result_object_key).is_file():
+                try:
+                    raw_payload = self.dataset_storage.read_json(item.result_object_key)
+                    if isinstance(raw_payload, dict) and isinstance(raw_payload.get(key_field), str):
+                        object_key = str(raw_payload[key_field])
+                except (OSError, ValueError):
+                    object_key = None
+            if not object_key:
+                object_key = f"{task.output_object_prefix}/items/{item.item_id}/{kind}.png"
+        else:
+            object_key = (
+                item.preview_image_object_key
+                if kind == "preview"
+                else item.input_image_object_key
+            )
         if not object_key:
             raise ResourceNotFoundError(
                 "当前子项没有可读取的图片文件",
@@ -925,6 +955,10 @@ class SqlAlchemyBatchInferenceTaskService:
         keypoint_threshold = float(parameters.get("keypoint_confidence_threshold", 0.3))
         save_result_image = bool(parameters.get("save_result_image", True))
         extra_options = dict(parameters.get("extra_options") or {})
+        item_prefix = f"{batch_output_prefix}/items/{item_id}"
+        if task_type == "anomaly":
+            # 同步和异步部署跨进程仅传回图层的对象键，目录由任务分配，不能复用调用方的路径。
+            extra_options["artifact_object_prefix"] = item_prefix
 
         payload_spec: dict[str, object] = {
             "input_uri": input_uri,
@@ -965,11 +999,27 @@ class SqlAlchemyBatchInferenceTaskService:
             instance_id = deserialized.get("instance_id")
             execution_result = deserialized["execution_result"]
 
-        item_prefix = f"{batch_output_prefix}/items/{item_id}"
         result_object_key = f"{item_prefix}/raw-result.json"
         preview_bytes = getattr(execution_result, "preview_image_bytes", None)
         preview_key: str | None = None
-        if save_result_image and isinstance(preview_bytes, bytes) and preview_bytes:
+        heatmap_key: str | None = None
+        mask_key: str | None = None
+        if task_type == "anomaly":
+            def artifact(name: str, data: object) -> str | None:
+                """优先使用部署落盘的 PNG，进程内推理返回图像字节时补写。"""
+                key = f"{item_prefix}/{name}.png"
+                if self.dataset_storage.resolve(key).is_file():
+                    return key
+                if isinstance(data, bytes) and data:
+                    self.dataset_storage.write_bytes(key, data)
+                    return key
+                return None
+
+            heatmap_key = artifact("heatmap", getattr(execution_result, "heatmap_png_bytes", None))
+            mask_key = artifact("mask", getattr(execution_result, "mask_png_bytes", None))
+            if save_result_image:
+                preview_key = artifact("preview", preview_bytes)
+        elif save_result_image and isinstance(preview_bytes, bytes) and preview_bytes:
             preview_key = f"{item_prefix}/preview.jpg"
             self.dataset_storage.write_bytes(preview_key, preview_bytes)
 
@@ -989,6 +1039,8 @@ class SqlAlchemyBatchInferenceTaskService:
             preview_image_uri=preview_key,
             result_object_key=result_object_key,
             serialize_ms=(perf_counter() - serialize_started) * 1000,
+            heatmap_object_key=heatmap_key,
+            mask_object_key=mask_key,
         )
         self.dataset_storage.write_json(result_object_key, serialized_payload)
 
@@ -1019,6 +1071,8 @@ class SqlAlchemyBatchInferenceTaskService:
         preview_image_uri: str | None,
         result_object_key: str,
         serialize_ms: float,
+        heatmap_object_key: str | None = None,
+        mask_object_key: str | None = None,
     ) -> dict[str, object]:
         """使用与单图正式推理一致的序列化器构造单图结果 JSON。"""
 
@@ -1179,6 +1233,37 @@ class SqlAlchemyBatchInferenceTaskService:
                 )
             )
             return attach_obb_inference_serialize_timing(
+                payload=payload,
+                serialize_ms=serialize_ms,
+            )
+
+        if task_type == "anomaly":
+            normalized = AnomalyNormalizedInferenceInput(
+                input_uri=input_uri,
+                input_source_kind=input_source_kind,
+                input_file_id=input_file_id,
+                input_transport_mode="storage",
+            )
+            payload = serialize_anomaly_inference_payload(
+                build_anomaly_inference_payload(
+                    request_id=request_id,
+                    inference_task_id=batch_task_id,
+                    deployment_instance_id=deployment_instance_id,
+                    instance_id=instance_id,
+                    runtime_target=runtime_target,
+                    normalized_input=normalized,
+                    save_result_image=save_result_image,
+                    return_preview_image_base64=False,
+                    execution_result=execution_result,  # type: ignore[arg-type]
+                    preview_image_uri=preview_image_uri,
+                    result_object_key=result_object_key,
+                )
+            )
+            if heatmap_object_key is not None:
+                payload["heatmap_object_key"] = heatmap_object_key
+            if mask_object_key is not None:
+                payload["mask_object_key"] = mask_object_key
+            return attach_anomaly_inference_serialize_timing(
                 payload=payload,
                 serialize_ms=serialize_ms,
             )

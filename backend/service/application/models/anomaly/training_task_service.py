@@ -349,13 +349,28 @@ class SqlAlchemyAnomalyTrainingService:
                     int(input_size_payload["width"]),
                     int(input_size_payload["height"]),
                 )
+            resolved_extra_options = dict(spec.get("extra_options") or {})
+            center_crop_payload = spec.get("center_crop")
+            if isinstance(center_crop_payload, dict):
+                resize_payload = center_crop_payload.get("resize_size")
+                crop_payload = center_crop_payload.get("crop_size")
+                if isinstance(resize_payload, dict) and resize_payload.get("width") and resize_payload.get("height"):
+                    input_size_tuple = (
+                        int(resize_payload["width"]),
+                        int(resize_payload["height"]),
+                    )
+                if isinstance(crop_payload, dict):
+                    if crop_payload.get("width") is not None and resolved_extra_options.get("center_crop_width") is None:
+                        resolved_extra_options["center_crop_width"] = int(crop_payload["width"])
+                    if crop_payload.get("height") is not None and resolved_extra_options.get("center_crop_height") is None:
+                        resolved_extra_options["center_crop_height"] = int(crop_payload["height"])
             config = self._build_training_config(
                 model_type=str(spec["model_type"]),
                 model_scale=str(spec["model_scale"]),
                 max_epochs=int(spec.get("max_epochs", 10)),
                 batch_size=(int(spec["batch_size"]) if spec.get("batch_size") is not None else None),
                 input_size=input_size_tuple,
-                extra_options=dict(spec.get("extra_options") or {}),
+                extra_options=resolved_extra_options,
             )
 
             pretrained_root = self.dataset_storage.resolve(ANOMALY_PRETRAINED_CATALOG_ROOT)

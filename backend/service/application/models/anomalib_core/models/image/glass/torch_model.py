@@ -28,9 +28,15 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from backend.service.application.models.anomalib_core.data import InferenceBatch
-from backend.service.application.models.anomalib_core.data.utils.generators import PerlinAnomalyGenerator
-from backend.service.application.models.anomalib_core.models.components import TimmFeatureExtractor
-from backend.service.application.models.anomalib_core.models.components.feature_extractors import dryrun_find_featuremap_dims
+from backend.service.application.models.anomalib_core.data.utils.generators import (
+    PerlinAnomalyGenerator,
+)
+from backend.service.application.models.anomalib_core.models.components import (
+    TimmFeatureExtractor,
+)
+from backend.service.application.models.anomalib_core.models.components.feature_extractors import (
+    dryrun_find_featuremap_dims,
+)
 
 from .components import (
     Aggregator,
@@ -285,7 +291,7 @@ class GlassModel(nn.Module):
         features = [features[layer] for layer in self.layers]
         for i, feat in enumerate(features):
             if len(feat.shape) == 3:
-                B, L, C = feat.shape  # noqa: N806
+                B, L, C = feat.shape
                 features[i] = feat.reshape(
                     B,
                     int(math.sqrt(L)),
@@ -327,7 +333,7 @@ class GlassModel(nn.Module):
                 ref_num_patches[1],
             )
             features_ = features_.permute(0, 4, 5, 1, 2, 3)
-            features_ = features_.reshape(len(features_), -1, *features_.shape[-3:])
+            features_ = features_.flatten(1, 2)
             patch_features[i] = features_
 
         patch_features = [x.reshape(-1, *x.shape[-3:]) for x in patch_features]
