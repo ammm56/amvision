@@ -45,9 +45,11 @@ export async function validateWorkflowApplication(
   projectId: string,
   application: FlowApplication,
   template?: WorkflowGraphTemplate | null,
+  signal?: AbortSignal,
 ): Promise<WorkflowApplicationValidationResponse> {
   return apiRequest<WorkflowApplicationValidationResponse>('/workflows/applications/validate', {
     method: 'POST',
+    ...(signal ? { signal } : {}),
     body: { project_id: projectId, application, template: template ?? null },
   })
 }
@@ -80,11 +82,13 @@ export async function updateWorkflowApplicationMetadata(
   projectId: string,
   applicationId: string,
   input: WorkflowApplicationMetadataUpdateInput,
+  signal?: AbortSignal,
 ): Promise<WorkflowApplicationDocument> {
   return apiRequest<WorkflowApplicationDocument>(
     `/workflows/projects/${encodePathPart(projectId)}/applications/${encodePathPart(applicationId)}`,
     {
       method: 'PATCH',
+      ...(signal ? { signal, retryOnUnauthorized: false, redirect: 'error' as const } : {}),
       body: {
         display_name: input.displayName ?? null,
         description: input.description ?? null,

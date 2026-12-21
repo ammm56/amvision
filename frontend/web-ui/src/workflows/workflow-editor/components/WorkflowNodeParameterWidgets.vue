@@ -1,5 +1,5 @@
 <template>
-  <div class="workflow-graph-node-widgets">
+  <div ref="widgets" class="workflow-graph-node-widgets">
     <div
       v-for="field in fields"
       :key="`${node.node.node_id}-${field.parameter_name}`"
@@ -37,9 +37,10 @@
           :title="readParameterInputSourceTitle(node, field)"
         >{{ t('workflowEditor.feedback.parameterFromConnection') }}</small>
       </div>
+      <WorkflowNodeExtension :node="node" :field="field">
       <component
-        :is="trustedParameterEditor(node.node.node_type_id, field.parameter_name)"
-        v-if="trustedParameterEditor(node.node.node_type_id, field.parameter_name)"
+        :is="builtinEditor(node.definition, field.parameter_name)"
+        v-if="builtinEditor(node.definition, field.parameter_name)"
         :key="`${node.node.node_id}:${field.parameter_name}`"
         :node-type="node.node.node_type_id"
         :model-value="readValue(node, field)" :disabled="isParameterEditorDisabled(node, field)"
@@ -145,13 +146,15 @@
           @change="emit('commit-json-draft', node, field, $event)"
         />
       </template>
+      </WorkflowNodeExtension>
     </div>
-    <WorkflowCalibrationResourceSave v-if="node.node.node_type_id === 'custom.opencv.planar-calibrate'" :parameters="node.node.parameters" :display="previewDisplay" />
+    <WorkflowCalibrationResourceSave v-if="isCalibrationDefinition(node.definition)" :parameters="node.node.parameters" :display="previewDisplay" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { inject,provide } from 'vue'
+import { inject, provide, ref, watchPostEffect } from 'vue'
+import { widgetMeasurementKey } from '../geometry/extension-widget-layout'
 import { parameterEditorSourcesKey, parameterDraftIssuesKey,parameterNodeContextKey } from '../parameters/editor-context'
 import { ListFilter } from '@lucide/vue'
 import WorkflowDisplayAppearance from './WorkflowDisplayAppearance.vue'
@@ -164,7 +167,8 @@ import WorkflowParameterRowsEditor from './WorkflowParameterRowsEditor.vue'
 import WorkflowMeasurementResourcePicker from './WorkflowMeasurementResourcePicker.vue'
 import CloudResourceParameter from '../point-cloud/CloudResourceParameter.vue'
 import WorkflowCalibrationResourceSave from './WorkflowCalibrationResourceSave.vue'
-import { trustedParameterEditor } from '../parameters/trusted-editors'
+import WorkflowNodeExtension from './WorkflowNodeExtension.vue'
+import { builtinEditor, isCalibrationDefinition } from '../parameters/trusted-editors'
 import { readNodeParameterInputPort } from '../parameters/parameter-input-bindings'
 import { isModelInferenceDeploymentField } from '../parameters/useWorkflowDeploymentInstancePicker'
 import { readWorkflowNumericParameterInputAttributes } from '../parameters/numeric-parameter-input'
@@ -216,6 +220,14 @@ const props = defineProps<{
   isDraftAnchorPort: (nodeId: string, portName: string, direction: 'input' | 'output') => boolean
   readInputSourceLabel: (nodeId: string, portName: string) => string
 }>()
+
+const widgets = ref<HTMLElement>()
+const measurements = inject(widgetMeasurementKey, undefined)
+watchPostEffect(cleanup => {
+  if (!widgets.value || !measurements) return
+  const stop = measurements.observe(widgets.value, props.node, props.fields)
+  if (stop) cleanup(stop)
+})
 
 provide(parameterNodeContextKey,()=>({nodeId:props.node.node.node_id,cloudPorts:props.node.inputs.filter(port=>port.payload_type_id==='point-cloud-ref.v1').map(port=>port.name),sources:editorSources?.(props.node.node.node_id)??{}}))
 const emit = defineEmits<{
@@ -271,3 +283,25 @@ function readColorMapSchemaTitle(
   return typeof title === 'string' && title.trim() ? title.trim() : fallback
 }
 </script>
+
+<style>
+/* 扩展负责表单标签。保留宿主的接线端口及连接来源，失败时恢复字段名称。 */
+.workflow-graph-node-widgets:has(.workflow-extension-field),
+.workflow-graph-node-widget:has(> .workflow-extension-field) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.workflow-graph-node-widget:has(> .workflow-extension-field) { gap: 4px; }
+.workflow-graph-node-widget:has(> .workflow-extension-field.is-ready) > .workflow-graph-node-widget__label:not(.has-parameter-input),
+.workflow-graph-node-widget:has(> .workflow-extension-field.is-ready) .workflow-graph-node-widget__label-text { display: none; }
+.workflow-graph-node-widget:has(> .workflow-extension-field.is-ready):has(> .has-parameter-input):not(.is-connected-input) {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+.workflow-graph-node-widget > .workflow-extension-field {
+  min-width: 0;
+  max-width: 100%;
+  max-height: 360px;
+  overflow: auto;
+  cursor: default;
+}
+</style>

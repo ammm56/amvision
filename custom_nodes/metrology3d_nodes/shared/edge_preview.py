@@ -5,10 +5,10 @@ from hashlib import sha256
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.edge_assets import StoredEdgeResult
-from custom_nodes.metrology3d_nodes.shared.edge_reference import resolve_edge_diagnostic
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.edge_assets import StoredEdgeResult
+from ..shared.edge_reference import resolve_edge_diagnostic
 
 
 # 固定 LE 紧凑记录，浏览器按同一偏移读取；不建立新的运行资源系统。

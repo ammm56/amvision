@@ -6,8 +6,8 @@ import struct
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from backend.contracts.workflows.point_cloud_preview import CloudInputDisplayOptions
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+from amvar_node_sdk.cloud.contracts.point_cloud_preview import CloudInputDisplayOptions
 
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
@@ -78,6 +78,23 @@ class PreviewSessionRunCreate(PreviewContract):
         default_factory=PreviewExecutionScope
     )
     timeout_seconds: int | None = Field(default=None, ge=1, le=86400)
+
+
+class PreviewNodeControl(PreviewContract):
+    """传送单个交互节点的完整调节快照，具体字段由节点包校验。"""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    format_id: Literal["amvision.preview-node-control.v1"]
+    node_id: str = Field(min_length=1, max_length=256)
+    revision: int = Field(strict=True, ge=1, le=2147483647)
+    parameters: dict[str, StrictBool | StrictInt | StrictFloat | StrictStr] = Field(max_length=16)
+
+    @model_validator(mode="after")
+    def validate_snapshot(self):
+        """限制每个键和值的长度，禁止通过控制通道发送图像或任意对象。"""
+        if any(not 1 <= len(k) <= 64 or len(str(v)) > 128 for k, v in self.parameters.items()):
+            raise ValueError("preview_control_size_invalid")
+        return self
 
 
 class PreviewInputBegin(PreviewContract):

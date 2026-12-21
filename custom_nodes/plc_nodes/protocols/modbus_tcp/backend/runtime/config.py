@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.addresses import (
+from amvar_node_sdk import Invocation
+
+from .addresses import (
     _read_byte_position,
     _read_data_type,
     _read_logical_address,
@@ -15,7 +13,8 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.addresses impor
     _validate_read_type_for_address,
     _validate_write_type_for_address,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from .errors import NodeError
+from .parameters import (
     _normalize_json_value,
     _read_non_negative_int_parameter,
     _read_optional_non_empty_str_parameter,
@@ -24,7 +23,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters impo
     _read_request_overrides,
     _read_required_str_parameter,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from .types import (
     ModbusConnectionConfig,
     ModbusReadConfig,
     ModbusWriteConfig,
@@ -33,7 +32,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
 
 def _build_read_config(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> ModbusReadConfig:
     """构造通用读值配置。"""
@@ -97,7 +96,7 @@ def _build_read_config(
 
 def _build_write_config(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> ModbusWriteConfig:
     """构造通用写值配置。"""
@@ -150,7 +149,7 @@ def _build_write_config(
     )
     raw_value = overrides.get("value", request.parameters.get("value"))
     if raw_value is None:
-        raise InvalidRequestError(f"{node_name} 的 value 不能为空")
+        raise NodeError(f"{node_name} 的 value 不能为空")
     normalized_value = _normalize_json_value(
         raw_value, field_name="value", node_name=node_name
     )
@@ -168,7 +167,7 @@ def _build_write_config(
 
 def _build_connection_config(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
     overrides: dict[str, object],
 ) -> ModbusConnectionConfig:
@@ -188,7 +187,7 @@ def _build_connection_config(
         default_value=502,
     )
     if port > 65535:
-        raise InvalidRequestError(f"{node_name} 的 port 必须在 1 到 65535 之间")
+        raise NodeError(f"{node_name} 的 port 必须在 1 到 65535 之间")
     unit_id = _read_positive_int_parameter(
         field_name="unit_id",
         node_name=node_name,
@@ -197,7 +196,7 @@ def _build_connection_config(
         default_value=1,
     )
     if unit_id > 255:
-        raise InvalidRequestError(f"{node_name} 的 unit_id 必须在 1 到 255 之间")
+        raise NodeError(f"{node_name} 的 unit_id 必须在 1 到 255 之间")
     timeout_seconds = _read_positive_float_parameter(
         field_name="timeout_seconds",
         node_name=node_name,

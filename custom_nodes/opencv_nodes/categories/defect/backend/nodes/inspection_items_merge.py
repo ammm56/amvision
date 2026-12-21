@@ -1,8 +1,8 @@
 """按显式检查名称和区域标识汇总判定。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.region import build_regions_payload
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import build_regions_payload
+from amvar_node_sdk.values import NodeError
 from .inspection_items import read_records, same_source
 
 NODE_TYPE_ID = "custom.opencv.inspection-items-merge"
@@ -10,10 +10,10 @@ NODE_TYPE_ID = "custom.opencv.inspection-items-merge"
 
 def handle_node(request):
     """检查集合由 Create Object 命名端口提供，禁止缺项或重复检查混入。"""
-    payload = request.input_values.get("checks")
+    payload = request.vision.inputs.get("checks")
     body = payload.get("value") if isinstance(payload, dict) else None
     if not isinstance(body, dict) or not body or len(body) > 64:
-        raise InvalidRequestError("汇总输入必须是非空的检查名称到检查记录的对象")
+        raise NodeError("汇总输入必须是非空的检查名称到检查记录的对象")
     groups = {}
     for name, value in body.items():
         group = read_records(
@@ -27,13 +27,13 @@ def handle_node(request):
                 or not isinstance(result.get("passed"), bool)
                 or result.get("state") not in {"pass", "fail", "unavailable"}
             ):
-                raise InvalidRequestError("检查名称、状态或 passed 不符合检查记录契约")
+                raise NodeError("检查名称、状态或 passed 不符合检查记录契约")
             if result["passed"] != (result["state"] == "pass"):
-                raise InvalidRequestError("检查状态与 passed 不一致")
+                raise NodeError("检查状态与 passed 不一致")
         groups[name] = group
     first = next(iter(groups.values()))
     if any(group.keys() != first.keys() for group in groups.values()):
-        raise InvalidRequestError("各项检查的区域标识集合不完整")
+        raise NodeError("各项检查的区域标识集合不完整")
     items, regions = [], []
     for key, base in first.items():
         for group in groups.values():
@@ -75,7 +75,7 @@ def handle_node(request):
     return {
         "summary": build_value_payload(summary),
         "regions": build_regions_payload(
-            source_image=request.input_values.get("image"),
+            source_image=request.vision.inputs.get("image"),
             selected_frame_index=None,
             items=regions,
         ),

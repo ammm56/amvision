@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import (
+    NodeError,
     build_value_payload,
     require_value_payload,
     try_extract_value_by_path,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.database_nodes.providers.sql.backend.runtime.parameters import (
+
+from .parameters import (
     _read_optional_non_empty_string,
     _read_optional_on_missing_policy,
     _read_required_non_empty_string,
 )
-from custom_nodes.database_nodes.providers.sql.backend.runtime.types import (
+from .types import (
     ColumnMappingConfig,
     OnMissingPolicy,
     SourceKind,
@@ -25,7 +24,7 @@ from custom_nodes.database_nodes.providers.sql.backend.runtime.types import (
 
 def _read_source_roots(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> tuple[str, dict[SourceKind, dict[str, object] | None]]:
     """读取并校验主业务输入与 request 上下文。"""
@@ -60,11 +59,11 @@ def _read_source_roots(
         if source_value is not None
     )
     if not primary_sources:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 缺少主业务输入，必须提供 result / workflow_result / summary 之一"
         )
     if len(primary_sources) > 1:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 result / workflow_result / summary 只能同时提供一个",
             details={
                 "provided_sources": [source_kind for source_kind, _ in primary_sources]
@@ -83,37 +82,35 @@ def _read_source_roots(
 
 def _read_optional_inline_object_input(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     input_name: str,
     node_name: str,
 ) -> dict[str, object] | None:
     """读取可选 inline-json 对象输入。"""
 
-    raw_payload = request.input_values.get(input_name)
+    raw_payload = request.inputs.get(input_name)
     if raw_payload is None:
         return None
     normalized_value = build_value_payload(raw_payload)["value"]
     if not isinstance(normalized_value, dict):
-        raise InvalidRequestError(f"{node_name} 的输入 {input_name} 必须是对象 payload")
+        raise NodeError(f"{node_name} 的输入 {input_name} 必须是对象 payload")
     return normalized_value
 
 
 def _read_optional_value_object_input(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     input_name: str,
     node_name: str,
 ) -> dict[str, object] | None:
     """读取可选 value.v1 对象输入。"""
 
-    raw_payload = request.input_values.get(input_name)
+    raw_payload = request.inputs.get(input_name)
     if raw_payload is None:
         return None
     object_value = require_value_payload(raw_payload, field_name=input_name)["value"]
     if not isinstance(object_value, dict):
-        raise InvalidRequestError(
-            f"{node_name} 的输入 {input_name} 必须是对象 value payload"
-        )
+        raise NodeError(f"{node_name} 的输入 {input_name} 必须是对象 value payload")
     return object_value
 
 
@@ -206,7 +203,7 @@ def _handle_missing_mapping_value(
         return True, None
     if on_missing == "null":
         return False, None
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 的 {field_name} 缺少来源值",
         details={"reason": reason, **details},
     )
@@ -220,7 +217,7 @@ def _read_column_mappings(
     if raw_value is None:
         return ()
     if not isinstance(raw_value, list):
-        raise InvalidRequestError(f"{node_name} 的 column_mappings 必须是数组")
+        raise NodeError(f"{node_name} 的 column_mappings 必须是数组")
     return tuple(
         _build_column_mapping_config(
             raw_mapping=raw_mapping,
@@ -240,9 +237,7 @@ def _build_column_mapping_config(
     """构造单个数据库列映射。"""
 
     if not isinstance(raw_mapping, dict):
-        raise InvalidRequestError(
-            f"{node_name} 的 column_mappings[{mapping_index}] 必须是对象"
-        )
+        raise NodeError(f"{node_name} 的 column_mappings[{mapping_index}] 必须是对象")
     field_prefix = f"column_mappings[{mapping_index}]"
     source_kind = _read_source_kind(
         raw_value=raw_mapping.get("source_kind"),
@@ -255,14 +250,12 @@ def _build_column_mapping_config(
         field_name=f"{field_prefix}.source_path",
     )
     if source_kind != "literal" and source_path is None:
-        raise InvalidRequestError(f"{node_name} 的 {field_prefix}.source_path 不能为空")
+        raise NodeError(f"{node_name} 的 {field_prefix}.source_path 不能为空")
     literal_value = None
     if "literal_value" in raw_mapping:
         literal_value = build_value_payload(raw_mapping.get("literal_value"))["value"]
     if source_kind == "literal" and "literal_value" not in raw_mapping:
-        raise InvalidRequestError(
-            f"{node_name} 的 {field_prefix}.literal_value 不能为空"
-        )
+        raise NodeError(f"{node_name} 的 {field_prefix}.literal_value 不能为空")
     return ColumnMappingConfig(
         column_name=_read_required_non_empty_string(
             raw_value=raw_mapping.get("column_name"),
@@ -286,7 +279,7 @@ def _read_source_kind(
     """读取来源域。"""
 
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须是字符串")
+        raise NodeError(f"{node_name} 的 {field_name} 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {
         "result",
@@ -295,7 +288,7 @@ def _read_source_kind(
         "request",
         "literal",
     }:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 {field_name} 不支持当前取值",
             details={"source_kind": raw_value},
         )
@@ -328,7 +321,7 @@ def _normalize_row_cell_value(
 
     if raw_value is None or isinstance(raw_value, (str, int, float, bool)):
         return raw_value
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 的 {field_name} 当前只支持标量或 null",
         details={"value_type": raw_value.__class__.__name__},
     )
@@ -344,12 +337,12 @@ def _validate_key_column_values_present(
 
     for key_column in key_columns:
         if key_column not in row_payload:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 key_columns 缺少对应行值",
                 details={"column_name": key_column},
             )
         if row_payload[key_column] is None:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 key_columns 不能写入 null",
                 details={"column_name": key_column},
             )

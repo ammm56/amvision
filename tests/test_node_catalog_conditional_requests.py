@@ -43,7 +43,9 @@ def test_conditional_catalog_skips_body_work_but_checks_access(tmp_path: Path, m
             assert initial.json()["node_definitions"]
             etag = initial.headers["etag"]
             assert initial.headers["cache-control"] == "private, no-cache"
-            assert initial.headers["vary"] == "Authorization"
+            # Vary 是字段列表。跨域中间件可追加 Origin，目录始终须按凭据区分缓存。
+            vary = {field.strip().lower() for field in initial.headers["vary"].split(",")}
+            assert "authorization" in vary
 
             def forbidden_body_work(*args, **kwargs):
                 """304 不能重新筛选、装配和序列化完整目录。"""
@@ -59,7 +61,7 @@ def test_conditional_catalog_skips_body_work_but_checks_access(tmp_path: Path, m
                 assert response.content == b""
                 assert response.headers["etag"] == etag
                 assert response.headers["cache-control"] == initial.headers["cache-control"]
-                assert response.headers["vary"] == "Authorization"
+                assert {field.strip().lower() for field in response.headers["vary"].split(",")} == vary
             assert client.get(PATH, params=PARAMS, headers={"Authorization": "Bearer invalid", "If-None-Match": etag}).status_code == 401
 
             def without_scope() -> AuthenticatedPrincipal:

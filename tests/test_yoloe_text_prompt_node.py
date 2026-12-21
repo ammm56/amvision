@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from backend.nodes import ExecutionImageRegistry, build_memory_image_payload
-from backend.nodes.text_encoder_runtime_support import (
+from amvar_node_sdk.text_encoder import (
     get_or_create_mobileclip_blt_text_encoder,
     resolve_clip_tokenizer_bpe_path,
     resolve_mobileclip_blt_ts_path,
 )
+from backend.nodes import ExecutionImageRegistry, build_memory_image_payload
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
 )
@@ -26,6 +26,8 @@ from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.types import (
 from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.access import (
     get_or_create_yoloe_text_prompt_runtime_session,
 )
+from tests.sdk_invocation import model_call as model_call
+from tests.sdk_invocation import vision_call
 
 
 def test_resolve_yoloe_pretrained_variant_reads_local_manifest() -> None:
@@ -39,7 +41,7 @@ def test_resolve_yoloe_pretrained_variant_reads_local_manifest() -> None:
 
     assert variant.task_type == "segmentation"
     assert variant.variant_name == "v8-default"
-    assert variant.checkpoint_path.name == "yoloe-v8s-seg.pt"
+    assert variant.checkpoint_path.name == "yoloe-v8s-seg.weights.pt"
     assert variant.metadata["node_primary_output"] == "detections.v1"
 
 
@@ -173,7 +175,7 @@ def test_text_prompt_detect_returns_detection_payload_and_summary(monkeypatch) -
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    output = text_prompt_detect.handle_node(request)
+    output = vision_call(text_prompt_detect.handle_node)(request)
 
     assert captured["session_kwargs"] == {
         "model_series": "v8",
@@ -253,10 +255,13 @@ def test_local_text_encoder_assets_can_be_loaded() -> None:
     assert features.shape[0] == 1
 
 
-def test_text_prompt_runtime_session_runs_project_native_smoke() -> None:
+def test_text_prompt_runtime_session_runs_project_native_smoke(
+    model_call,
+) -> None:
     """验证 text-prompt 节点会加载本地 project-native runtime。"""
 
     runtime_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
@@ -284,12 +289,13 @@ def test_text_prompt_runtime_session_runs_project_native_smoke() -> None:
     assert isinstance(prediction.regions, tuple)
 
 
-def test_text_prompt_runtime_session_runs_project_native_smoke_with_grouped_negative_prompts() -> (
-    None
-):
+def test_text_prompt_runtime_session_runs_project_native_smoke_with_grouped_negative_prompts(
+    model_call,
+) -> None:
     """验证 text-prompt runtime 支持同一 prompt_id 下的正负文本组合。"""
 
     runtime_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",

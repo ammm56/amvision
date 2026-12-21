@@ -17,7 +17,9 @@ from backend.nodes.core_nodes.support.region.metadata import (
     normalize_optional_text,
 )
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 
 
 def compute_regions_linearity_metrics(
@@ -118,7 +120,7 @@ def compute_region_bbox_metrics(region_item: dict[str, object]) -> dict[str, obj
         "center_x": center_x,
         "center_y": center_y,
         "area": int(region_item["area"]),
-        "score": float(region_item["score"]),
+        "score": region_item["score"],
     }
 
 
@@ -280,7 +282,7 @@ def _build_metric_base_item(
         "prompt_id": normalize_optional_text(region_item.get("prompt_id")),
         "track_id": normalize_optional_text(region_item.get("track_id")),
         "state": normalize_optional_text(region_item.get("state")),
-        "score": float(region_item["score"]),
+        "score": region_item["score"],
         "declared_area": int(region_item["area"]),
         "mask_area": mask_area,
     }

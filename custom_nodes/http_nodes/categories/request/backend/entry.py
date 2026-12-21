@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
-from custom_nodes.http_nodes.categories.request.backend.nodes import NODE_HANDLERS
+from amvar_node_sdk import Registrar
+
+from .nodes import NODE_HANDLERS
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """注册 HTTP Request节点包中的全部 python-callable 节点。"""
 
     for node_type_id, handler in NODE_HANDLERS.items():

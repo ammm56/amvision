@@ -24,6 +24,9 @@ export const pageDefinitions = [
   { id: 'settings-accounts', label: '用户管理', scopes: ['auth:read'], path: '/settings?category=security&section=accounts' },
 ] as const
 export type PageId = typeof pageDefinitions[number]['id']
+export function hasProjectAccess(user: CurrentUser | null, projectId: string): boolean {
+  return Boolean(user && projectId && (!user.project_ids.length || user.project_ids.includes(projectId)))
+}
 export function canAccessPage(user: CurrentUser | null, id: string): boolean {
   const page = pageDefinitions.find((item) => item.id === id)
   if (id === 'projects' && !['annotations:read', 'datasets:read', 'models:read', 'workflows:read', 'tasks:read', 'datasets:write', 'workflows:write'].some(scope => hasScope(user, scope))) return false
@@ -42,6 +45,7 @@ export function settingsPath(user: CurrentUser | null): string | null {
 export function pageForPath(path: string): string | null {
   const url = new URL(path, 'http://local')
   const p = url.pathname
+  if (/^\/extensions\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(p)) return 'custom-nodes'
   if (p === '/settings') {
     const category = url.searchParams.get('category') || 'system'
     if (category === 'security') return url.searchParams.get('section') === 'accounts' ? 'settings-accounts' : 'settings-session'

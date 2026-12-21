@@ -2,35 +2,35 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, extract_value_by_path, require_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.vision_geometry import extract_value_by_path
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_numeric_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_resize_interpolation,
     require_number,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.remap"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按显式映射表重映射输入图片。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -41,16 +41,22 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         mapping_object=mapping_object,
         np_module=np_module,
     )
-    raw_interpolation = request.parameters.get("interpolation")
+    raw_interpolation = request.vision.parameters.get("interpolation")
     interpolation = (
         cv2_module.INTER_LINEAR
         if is_empty_parameter(raw_interpolation)
         else normalize_resize_interpolation(raw_interpolation, cv2_module=cv2_module)
     )
-    border_mode = _resolve_border_mode(request.parameters.get("border_mode"), cv2_module=cv2_module)
-    border_value = _read_optional_border_value(request.parameters.get("border_value"))
+    border_mode = _resolve_border_mode(
+        request.vision.parameters.get("border_mode"), cv2_module=cv2_module
+    )
+    border_value = _read_optional_border_value(
+        request.vision.parameters.get("border_value")
+    )
     border_value_argument = (
-        (border_value, border_value, border_value) if len(image_matrix.shape) == 3 else border_value
+        (border_value, border_value, border_value)
+        if len(image_matrix.shape) == 3
+        else border_value
     )
     remapped_image = cv2_module.remap(
         image_matrix,
@@ -69,7 +75,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="remap",
         output_extension=".png",
         width=int(remapped_image.shape[1]),
@@ -103,7 +109,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def _build_remap_debug_preview(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     output_payload: object,
     border_value: int,
@@ -113,8 +119,7 @@ def _build_remap_debug_preview(
     remap 的核心参数通常来自标定文件或上游 mapping 输入，因此图片面板主要承担结果确认和边界填充值快速调节。
     """
 
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=output_payload,
         title="Remap Result",
         artifact_name="remap-debug-preview",
@@ -134,26 +139,30 @@ def _build_remap_debug_preview(
     )
 
 
-def _resolve_mapping_object(request: WorkflowNodeExecutionRequest) -> tuple[dict[str, object] | None, str]:
+def _resolve_mapping_object(
+    request: Invocation,
+) -> tuple[dict[str, object] | None, str]:
     """读取可选动态映射对象。"""
 
-    raw_mapping_payload = request.input_values.get("mapping")
+    raw_mapping_payload = request.vision.inputs.get("mapping")
     if raw_mapping_payload is None:
         return None, "parameters"
     mapping_payload = require_value_payload(raw_mapping_payload, field_name="mapping")
-    mapping_path = _read_optional_text(request.parameters.get("mapping_path"), field_name="mapping_path")
+    mapping_path = _read_optional_text(
+        request.vision.parameters.get("mapping_path"), field_name="mapping_path"
+    )
     resolved_value = (
         extract_value_by_path(root=mapping_payload["value"], path=mapping_path)
         if mapping_path is not None
         else mapping_payload["value"]
     )
     if not isinstance(resolved_value, dict):
-        raise InvalidRequestError("remap 节点的 mapping 输入必须解析为对象")
+        raise NodeError("remap 节点的 mapping 输入必须解析为对象")
     return dict(resolved_value), "input"
 
 
 def _resolve_maps(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     mapping_object: dict[str, object] | None,
     np_module: Any,
@@ -163,7 +172,7 @@ def _resolve_maps(
     raw_map_xy = _resolve_mapping_field_value(
         mapping_object=mapping_object,
         field_name="map_xy",
-        parameter_value=request.parameters.get("map_xy"),
+        parameter_value=request.vision.parameters.get("map_xy"),
     )
     if raw_map_xy is not None and raw_map_xy != "":
         return _normalize_map_xy(raw_map_xy, np_module=np_module)
@@ -171,16 +180,18 @@ def _resolve_maps(
     raw_map_x = _resolve_mapping_field_value(
         mapping_object=mapping_object,
         field_name="map_x",
-        parameter_value=request.parameters.get("map_x"),
+        parameter_value=request.vision.parameters.get("map_x"),
     )
     raw_map_y = _resolve_mapping_field_value(
         mapping_object=mapping_object,
         field_name="map_y",
-        parameter_value=request.parameters.get("map_y"),
+        parameter_value=request.vision.parameters.get("map_y"),
     )
     if raw_map_x is None or raw_map_x == "" or raw_map_y is None or raw_map_y == "":
-        raise InvalidRequestError("remap 节点要求 map_xy，或 map_x 与 map_y 至少提供一种映射方式")
-    return _normalize_separate_maps(raw_map_x=raw_map_x, raw_map_y=raw_map_y, np_module=np_module)
+        raise NodeError("remap 节点要求 map_xy，或 map_x 与 map_y 至少提供一种映射方式")
+    return _normalize_separate_maps(
+        raw_map_x=raw_map_x, raw_map_y=raw_map_y, np_module=np_module
+    )
 
 
 def _resolve_mapping_field_value(
@@ -200,27 +211,31 @@ def _normalize_map_xy(raw_value: object, *, np_module: Any):
     """把 HxWx2 的 map_xy 规范化为 OpenCV remap 需要的 map_x/map_y。"""
 
     if not isinstance(raw_value, list) or not raw_value:
-        raise InvalidRequestError("map_xy 必须是非空 HxWx2 数组")
+        raise NodeError("map_xy 必须是非空 HxWx2 数组")
     normalized_map_x: list[list[float]] = []
     normalized_map_y: list[list[float]] = []
     expected_row_width: int | None = None
     for row_index, row_value in enumerate(raw_value):
         if not isinstance(row_value, list) or not row_value:
-            raise InvalidRequestError(f"map_xy[{row_index}] 必须是非空数组")
+            raise NodeError(f"map_xy[{row_index}] 必须是非空数组")
         if expected_row_width is None:
             expected_row_width = len(row_value)
         elif len(row_value) != expected_row_width:
-            raise InvalidRequestError("map_xy 每一行长度必须一致")
+            raise NodeError("map_xy 每一行长度必须一致")
         normalized_row_x: list[float] = []
         normalized_row_y: list[float] = []
         for column_index, point_value in enumerate(row_value):
             if not isinstance(point_value, list) or len(point_value) != 2:
-                raise InvalidRequestError(f"map_xy[{row_index}][{column_index}] 必须是 [x, y]")
+                raise NodeError(f"map_xy[{row_index}][{column_index}] 必须是 [x, y]")
             normalized_row_x.append(
-                require_number(point_value[0], field_name=f"map_xy[{row_index}][{column_index}][0]")
+                require_number(
+                    point_value[0], field_name=f"map_xy[{row_index}][{column_index}][0]"
+                )
             )
             normalized_row_y.append(
-                require_number(point_value[1], field_name=f"map_xy[{row_index}][{column_index}][1]")
+                require_number(
+                    point_value[1], field_name=f"map_xy[{row_index}][{column_index}][1]"
+                )
             )
         normalized_map_x.append(normalized_row_x)
         normalized_map_y.append(normalized_row_y)
@@ -234,10 +249,14 @@ def _normalize_map_xy(raw_value: object, *, np_module: Any):
 def _normalize_separate_maps(*, raw_map_x: object, raw_map_y: object, np_module: Any):
     """把分离的 map_x/map_y 规范化为 OpenCV remap 所需 ndarray。"""
 
-    normalized_map_x = _normalize_numeric_grid(raw_map_x, field_name="map_x", np_module=np_module)
-    normalized_map_y = _normalize_numeric_grid(raw_map_y, field_name="map_y", np_module=np_module)
+    normalized_map_x = _normalize_numeric_grid(
+        raw_map_x, field_name="map_x", np_module=np_module
+    )
+    normalized_map_y = _normalize_numeric_grid(
+        raw_map_y, field_name="map_y", np_module=np_module
+    )
     if normalized_map_x.shape != normalized_map_y.shape:
-        raise InvalidRequestError("map_x 与 map_y 的形状必须一致")
+        raise NodeError("map_x 与 map_y 的形状必须一致")
     return normalized_map_x, normalized_map_y, "map_x_map_y"
 
 
@@ -245,19 +264,21 @@ def _normalize_numeric_grid(raw_value: object, *, field_name: str, np_module: An
     """把 HxW 数值网格规范化为 float32 ndarray。"""
 
     if not isinstance(raw_value, list) or not raw_value:
-        raise InvalidRequestError(f"{field_name} 必须是非空二维数值数组")
+        raise NodeError(f"{field_name} 必须是非空二维数值数组")
     normalized_rows: list[list[float]] = []
     expected_row_width: int | None = None
     for row_index, row_value in enumerate(raw_value):
         if not isinstance(row_value, list) or not row_value:
-            raise InvalidRequestError(f"{field_name}[{row_index}] 必须是非空数组")
+            raise NodeError(f"{field_name}[{row_index}] 必须是非空数组")
         if expected_row_width is None:
             expected_row_width = len(row_value)
         elif len(row_value) != expected_row_width:
-            raise InvalidRequestError(f"{field_name} 每一行长度必须一致")
+            raise NodeError(f"{field_name} 每一行长度必须一致")
         normalized_rows.append(
             [
-                require_number(cell_value, field_name=f"{field_name}[{row_index}][{column_index}]")
+                require_number(
+                    cell_value, field_name=f"{field_name}[{row_index}][{column_index}]"
+                )
                 for column_index, cell_value in enumerate(row_value)
             ]
         )
@@ -270,7 +291,7 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
     if is_empty_parameter(raw_value):
         return cv2_module.BORDER_CONSTANT
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("border_mode 必须是字符串")
+        raise NodeError("border_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value == "constant":
         return cv2_module.BORDER_CONSTANT
@@ -282,7 +303,9 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
         return cv2_module.BORDER_REFLECT_101
     if normalized_value == "wrap":
         return cv2_module.BORDER_WRAP
-    raise InvalidRequestError("border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap")
+    raise NodeError(
+        "border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap"
+    )
 
 
 def _read_optional_border_value(raw_value: object) -> int:
@@ -299,6 +322,6 @@ def _read_optional_text(raw_value: object, *, field_name: str) -> str | None:
     if is_empty_parameter(raw_value):
         return None
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     normalized_value = raw_value.strip()
     return normalized_value or None

@@ -1,26 +1,24 @@
 """依据针孔或 fisheye 标定参数矫正二维点。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.calibration_runtime import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .calibration_runtime import (
     parse_camera_model,
     require_object_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from .....shared.backend.runtime.atomic_ops import (
     read_bool,
     read_points,
     require_value_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.undistort-points"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """矫正二维点，并按参数选择像素坐标或归一化坐标。"""
 
     cv2, np = require_opencv_imports()
@@ -40,7 +38,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         np_module=np,
     )
     normalize = read_bool(
-        request.parameters.get("normalize"),
+        request.vision.parameters.get("normalize"),
         field_name="normalize",
         default=False,
     )

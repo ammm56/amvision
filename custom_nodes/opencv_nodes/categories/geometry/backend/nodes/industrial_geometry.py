@@ -5,11 +5,11 @@ from __future__ import annotations
 import math
 from typing import Any, Callable
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, require_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import (
     build_circles_payload,
     build_ellipses_payload,
     build_lines_payload,
@@ -19,15 +19,15 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
     require_lines_payload,
     require_points_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.points import (
+from .....shared.backend.runtime.payloads.points import (
     require_coordinate_space,
     require_point_unit,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.transforms import (
+from .....shared.backend.runtime.transforms import (
     build_planar_transform_payload,
     require_planar_transform_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_number
+from .....shared.backend.runtime.validators import require_number
 
 
 POINT_CREATE_NODE_TYPE_ID = "custom.opencv.point-create"
@@ -50,17 +50,19 @@ LINE_CIRCLE_RELATION_NODE_TYPE_ID = "custom.opencv.line-circle-relation"
 CIRCLE_CIRCLE_RELATION_NODE_TYPE_ID = "custom.opencv.circle-circle-relation"
 
 
-def handle_point_create(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_point_create(request: Invocation) -> dict[str, object]:
     """从显式坐标数组创建 points.v1。"""
 
     raw_points = _read_input_value_or_parameter(request, "points")
     if not isinstance(raw_points, list):
-        raise InvalidRequestError("Point Create 的 points 必须是数组")
+        raise NodeError("Point Create 的 points 必须是数组")
     coordinate_space, unit = _read_geometry_context(request)
     items: list[dict[str, object]] = []
     for point_offset, raw_point in enumerate(raw_points):
         if isinstance(raw_point, dict):
-            xy = _require_xy(raw_point.get("xy"), field_name=f"points[{point_offset}].xy")
+            xy = _require_xy(
+                raw_point.get("xy"), field_name=f"points[{point_offset}].xy"
+            )
             point_id = raw_point.get("point_id", f"point-{point_offset + 1}")
             label = raw_point.get("label")
         else:
@@ -85,30 +87,34 @@ def handle_point_create(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     }
 
 
-def handle_line_create(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_line_create(request: Invocation) -> dict[str, object]:
     """由两个显式端点创建一条 lines.v1 线段。"""
 
-    points_payload = request.input_values.get("points")
+    points_payload = request.vision.inputs.get("points")
     if points_payload is not None:
         normalized_points = require_points_payload(points_payload)
         coordinate_space = str(normalized_points["coordinate_space"])
         unit = str(normalized_points["unit"])
-        if request.parameters.get("coordinate_space") is not None:
+        if request.vision.parameters.get("coordinate_space") is not None:
             _require_context_matches(
                 coordinate_space=require_coordinate_space(
-                    request.parameters.get("coordinate_space")
+                    request.vision.parameters.get("coordinate_space")
                 ),
-                unit=require_point_unit(request.parameters.get("unit", unit)),
+                unit=require_point_unit(request.vision.parameters.get("unit", unit)),
                 payload=normalized_points,
             )
         if len(normalized_points["items"]) != 2:
-            raise InvalidRequestError("Line Create 的 points 输入必须恰好包含两个点")
+            raise NodeError("Line Create 的 points 输入必须恰好包含两个点")
         start_xy = tuple(normalized_points["items"][0]["xy"])
         end_xy = tuple(normalized_points["items"][1]["xy"])
     else:
         coordinate_space, unit = _read_geometry_context(request)
-        start_xy = _require_xy(request.parameters.get("start_xy"), field_name="start_xy")
-        end_xy = _require_xy(request.parameters.get("end_xy"), field_name="end_xy")
+        start_xy = _require_xy(
+            request.vision.parameters.get("start_xy"), field_name="start_xy"
+        )
+        end_xy = _require_xy(
+            request.vision.parameters.get("end_xy"), field_name="end_xy"
+        )
     item = _build_line_item(start_xy=start_xy, end_xy=end_xy, line_index=1)
     return {
         "lines": build_lines_payload(
@@ -122,12 +128,16 @@ def handle_line_create(request: WorkflowNodeExecutionRequest) -> dict[str, objec
     }
 
 
-def handle_circle_create(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_circle_create(request: Invocation) -> dict[str, object]:
     """由中心和半径创建一条 circles.v1 记录。"""
 
     coordinate_space, unit = _read_geometry_context(request)
-    center_xy = _require_xy(request.parameters.get("center_xy"), field_name="center_xy")
-    radius = _require_positive_number(request.parameters.get("radius"), field_name="radius")
+    center_xy = _require_xy(
+        request.vision.parameters.get("center_xy"), field_name="center_xy"
+    )
+    radius = _require_positive_number(
+        request.vision.parameters.get("radius"), field_name="radius"
+    )
     item = _build_circle_item(center_xy=center_xy, radius=radius, circle_index=1)
     return {
         "circles": build_circles_payload(
@@ -141,20 +151,24 @@ def handle_circle_create(request: WorkflowNodeExecutionRequest) -> dict[str, obj
     }
 
 
-def handle_ellipse_create(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_ellipse_create(request: Invocation) -> dict[str, object]:
     """由中心、长短轴和角度创建 ellipses.v1。"""
 
     coordinate_space, unit = _read_geometry_context(request)
-    center_xy = _require_xy(request.parameters.get("center_xy"), field_name="center_xy")
+    center_xy = _require_xy(
+        request.vision.parameters.get("center_xy"), field_name="center_xy"
+    )
     major_axis = _require_positive_number(
-        request.parameters.get("major_axis"), field_name="major_axis"
+        request.vision.parameters.get("major_axis"), field_name="major_axis"
     )
     minor_axis = _require_positive_number(
-        request.parameters.get("minor_axis"), field_name="minor_axis"
+        request.vision.parameters.get("minor_axis"), field_name="minor_axis"
     )
     if major_axis < minor_axis:
-        raise InvalidRequestError("Ellipse Create 要求 major_axis 不能小于 minor_axis")
-    angle_deg = require_number(request.parameters.get("angle_deg", 0.0), field_name="angle_deg")
+        raise NodeError("Ellipse Create 要求 major_axis 不能小于 minor_axis")
+    angle_deg = require_number(
+        request.vision.parameters.get("angle_deg", 0.0), field_name="angle_deg"
+    )
     bbox_xyxy = _ellipse_axis_aligned_bbox(
         center_xy=center_xy,
         major_axis=major_axis,
@@ -181,14 +195,13 @@ def handle_ellipse_create(request: WorkflowNodeExecutionRequest) -> dict[str, ob
     }
 
 
-def handle_points_select(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_points_select(request: Invocation) -> dict[str, object]:
     """按一基位置和可选数值过滤选择 points.v1。"""
 
-    payload = require_points_payload(request.input_values.get("points"))
+    payload = require_points_payload(request.vision.inputs.get("points"))
     selected = _select_items(payload["items"], request=request)
     normalized_items = [
-        {**item, "point_index": index}
-        for index, item in enumerate(selected)
+        {**item, "point_index": index} for index, item in enumerate(selected)
     ]
     return {
         "points": build_points_payload(
@@ -200,14 +213,13 @@ def handle_points_select(request: WorkflowNodeExecutionRequest) -> dict[str, obj
     }
 
 
-def handle_lines_select(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_lines_select(request: Invocation) -> dict[str, object]:
     """按一基位置和可选数值过滤选择 lines.v1。"""
 
-    payload = require_lines_payload(request.input_values.get("lines"))
+    payload = require_lines_payload(request.vision.inputs.get("lines"))
     selected = _select_items(payload["items"], request=request)
     normalized_items = [
-        {**item, "line_index": index}
-        for index, item in enumerate(selected, start=1)
+        {**item, "line_index": index} for index, item in enumerate(selected, start=1)
     ]
     return {
         "lines": build_lines_payload(
@@ -221,14 +233,13 @@ def handle_lines_select(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     }
 
 
-def handle_circles_select(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_circles_select(request: Invocation) -> dict[str, object]:
     """按一基位置和可选数值过滤选择 circles.v1。"""
 
-    payload = require_circles_payload(request.input_values.get("circles"))
+    payload = require_circles_payload(request.vision.inputs.get("circles"))
     selected = _select_items(payload["items"], request=request)
     normalized_items = [
-        {**item, "circle_index": index}
-        for index, item in enumerate(selected, start=1)
+        {**item, "circle_index": index} for index, item in enumerate(selected, start=1)
     ]
     return {
         "circles": build_circles_payload(
@@ -242,14 +253,13 @@ def handle_circles_select(request: WorkflowNodeExecutionRequest) -> dict[str, ob
     }
 
 
-def handle_ellipses_select(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_ellipses_select(request: Invocation) -> dict[str, object]:
     """按一基位置和可选数值过滤选择 ellipses.v1。"""
 
-    payload = require_ellipses_payload(request.input_values.get("ellipses"))
+    payload = require_ellipses_payload(request.vision.inputs.get("ellipses"))
     selected = _select_items(payload["items"], request=request)
     normalized_items = [
-        {**item, "ellipse_index": index}
-        for index, item in enumerate(selected, start=1)
+        {**item, "ellipse_index": index} for index, item in enumerate(selected, start=1)
     ]
     return {
         "ellipses": build_ellipses_payload(
@@ -263,12 +273,12 @@ def handle_ellipses_select(request: WorkflowNodeExecutionRequest) -> dict[str, o
     }
 
 
-def handle_transform_create(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_transform_create(request: Invocation) -> dict[str, object]:
     """创建 rigid、similarity、affine 或 homography 二维变换。"""
 
     _cv2_module, np_module = require_opencv_imports()
     transform_kind = _require_choice(
-        request.parameters.get("transform_kind", "rigid"),
+        request.vision.parameters.get("transform_kind", "rigid"),
         field_name="transform_kind",
         supported={"rigid", "similarity", "affine", "homography"},
     )
@@ -281,32 +291,38 @@ def handle_transform_create(request: WorkflowNodeExecutionRequest) -> dict[str, 
         matrix=matrix,
         transform_kind=transform_kind,
         source_coordinate_space=require_coordinate_space(
-            request.parameters.get("source_coordinate_space"),
+            request.vision.parameters.get("source_coordinate_space"),
             field_name="source_coordinate_space",
         ),
         target_coordinate_space=require_coordinate_space(
-            request.parameters.get("target_coordinate_space"),
+            request.vision.parameters.get("target_coordinate_space"),
             field_name="target_coordinate_space",
         ),
         np_module=np_module,
     )
 
 
-def handle_transform_compose(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_transform_compose(request: Invocation) -> dict[str, object]:
     """按输入顺序组合多个 planar-transform.v1。"""
 
     _cv2_module, np_module = require_opencv_imports()
-    raw_transforms = request.input_values.get("transforms")
+    raw_transforms = request.vision.inputs.get("transforms")
     if not isinstance(raw_transforms, tuple) or len(raw_transforms) < 2:
-        raise InvalidRequestError("Transform Compose 至少需要两个 transforms 输入")
+        raise NodeError("Transform Compose 至少需要两个 transforms 输入")
     transforms = [require_planar_transform_payload(item) for item in raw_transforms]
     composed = np_module.eye(3, dtype=np_module.float64)
     for transform_index, transform in enumerate(transforms):
         if transform_index > 0:
             previous = transforms[transform_index - 1]
-            if previous["target_coordinate_space"] != transform["source_coordinate_space"]:
-                raise InvalidRequestError("Transform Compose 的相邻坐标空间不连续")
-        composed = np_module.asarray(transform["matrix_3x3"], dtype=np_module.float64) @ composed
+            if (
+                previous["target_coordinate_space"]
+                != transform["source_coordinate_space"]
+            ):
+                raise NodeError("Transform Compose 的相邻坐标空间不连续")
+        composed = (
+            np_module.asarray(transform["matrix_3x3"], dtype=np_module.float64)
+            @ composed
+        )
     return _transform_output(
         matrix=composed,
         transform_kind="composed",
@@ -317,15 +333,15 @@ def handle_transform_compose(request: WorkflowNodeExecutionRequest) -> dict[str,
     )
 
 
-def handle_transform_invert(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_transform_invert(request: Invocation) -> dict[str, object]:
     """反演 planar-transform.v1，并明确拒绝奇异矩阵。"""
 
     _cv2_module, np_module = require_opencv_imports()
-    transform = require_planar_transform_payload(request.input_values.get("transform"))
+    transform = require_planar_transform_payload(request.vision.inputs.get("transform"))
     matrix = np_module.asarray(transform["matrix_3x3"], dtype=np_module.float64)
     determinant = float(np_module.linalg.det(matrix))
     if not math.isfinite(determinant) or abs(determinant) <= 1e-12:
-        raise InvalidRequestError("Transform Invert 不能反演奇异矩阵")
+        raise NodeError("Transform Invert 不能反演奇异矩阵")
     return _transform_output(
         matrix=np_module.linalg.inv(matrix),
         transform_kind=f"inverse-{transform['transform_kind']}",
@@ -335,17 +351,17 @@ def handle_transform_invert(request: WorkflowNodeExecutionRequest) -> dict[str, 
     )
 
 
-def handle_transform_points(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_transform_points(request: Invocation) -> dict[str, object]:
     """使用明确方向的 planar transform 变换 points.v1。"""
 
     return _handle_points_transform(request, source_unit=None, target_unit=None)
 
 
-def handle_pixel_to_world(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_pixel_to_world(request: Invocation) -> dict[str, object]:
     """使用平面标定 transform 把像素点转换到世界平面。"""
 
     target_unit = _require_choice(
-        request.parameters.get("world_unit", "millimeter"),
+        request.vision.parameters.get("world_unit", "millimeter"),
         field_name="world_unit",
         supported={"millimeter", "meter", "unitless"},
     )
@@ -356,23 +372,31 @@ def handle_pixel_to_world(request: WorkflowNodeExecutionRequest) -> dict[str, ob
     )
 
 
-def handle_world_to_pixel(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_world_to_pixel(request: Invocation) -> dict[str, object]:
     """使用平面标定 transform 把世界平面点投影到像素坐标。"""
 
-    points = require_points_payload(request.input_values.get("points"))
+    points = require_points_payload(request.vision.inputs.get("points"))
     if points["unit"] == "pixel":
-        raise InvalidRequestError("World To Pixel 的输入点不能已经是 pixel 单位")
+        raise NodeError("World To Pixel 的输入点不能已经是 pixel 单位")
     return _handle_points_transform(request, source_unit=None, target_unit="pixel")
 
 
-def handle_line_line_relation(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_line_line_relation(request: Invocation) -> dict[str, object]:
     """计算两条无限直线的夹角、交点和平行距离。"""
 
-    first_payload = require_lines_payload(request.input_values.get("first_lines"))
-    second_payload = require_lines_payload(request.input_values.get("second_lines"))
+    first_payload = require_lines_payload(request.vision.inputs.get("first_lines"))
+    second_payload = require_lines_payload(request.vision.inputs.get("second_lines"))
     coordinate_space, unit = _require_same_context(first_payload, second_payload)
-    first = _select_one(first_payload["items"], request.parameters.get("first_index"), "first_index")
-    second = _select_one(second_payload["items"], request.parameters.get("second_index"), "second_index")
+    first = _select_one(
+        first_payload["items"],
+        request.vision.parameters.get("first_index"),
+        "first_index",
+    )
+    second = _select_one(
+        second_payload["items"],
+        request.vision.parameters.get("second_index"),
+        "second_index",
+    )
     first_start, first_end = _line_points(first)
     second_start, second_end = _line_points(second)
     first_vector = (first_end[0] - first_start[0], first_end[1] - first_start[1])
@@ -380,20 +404,30 @@ def handle_line_line_relation(request: WorkflowNodeExecutionRequest) -> dict[str
     denominator = _cross(first_vector, second_vector)
     length_product = math.hypot(*first_vector) * math.hypot(*second_vector)
     if length_product <= 1e-12:
-        raise InvalidRequestError("Line Line Relation 不能处理零长度直线")
+        raise NodeError("Line Line Relation 不能处理零长度直线")
     normalized_cross = denominator / length_product
-    angle_deg = math.degrees(math.acos(min(1.0, abs(_dot(first_vector, second_vector)) / length_product)))
+    angle_deg = math.degrees(
+        math.acos(min(1.0, abs(_dot(first_vector, second_vector)) / length_product))
+    )
     intersections: list[list[float]] = []
     if abs(normalized_cross) > 1e-10:
         delta = (second_start[0] - first_start[0], second_start[1] - first_start[1])
         parameter = _cross(delta, second_vector) / denominator
         intersections.append(
-            [first_start[0] + parameter * first_vector[0], first_start[1] + parameter * first_vector[1]]
+            [
+                first_start[0] + parameter * first_vector[0],
+                first_start[1] + parameter * first_vector[1],
+            ]
         )
         distance = 0.0
         relation = "intersecting"
     else:
-        distance = abs(_cross((second_start[0] - first_start[0], second_start[1] - first_start[1]), first_vector)) / math.hypot(*first_vector)
+        distance = abs(
+            _cross(
+                (second_start[0] - first_start[0], second_start[1] - first_start[1]),
+                first_vector,
+            )
+        ) / math.hypot(*first_vector)
         relation = "coincident" if distance <= 1e-10 else "parallel"
     return _relation_output(
         kind="line-line",
@@ -408,14 +442,18 @@ def handle_line_line_relation(request: WorkflowNodeExecutionRequest) -> dict[str
     )
 
 
-def handle_point_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_point_circle_relation(request: Invocation) -> dict[str, object]:
     """计算点到圆周的有符号距离和最近点。"""
 
-    points = require_points_payload(request.input_values.get("points"))
-    circles = require_circles_payload(request.input_values.get("circles"))
+    points = require_points_payload(request.vision.inputs.get("points"))
+    circles = require_circles_payload(request.vision.inputs.get("circles"))
     coordinate_space, unit = _require_same_context(points, circles)
-    point = _select_one(points["items"], request.parameters.get("point_index"), "point_index")
-    circle = _select_one(circles["items"], request.parameters.get("circle_index"), "circle_index")
+    point = _select_one(
+        points["items"], request.vision.parameters.get("point_index"), "point_index"
+    )
+    circle = _select_one(
+        circles["items"], request.vision.parameters.get("circle_index"), "circle_index"
+    )
     point_xy = tuple(point["xy"])
     center_xy = tuple(circle["center_xy"])
     radius = float(circle["radius"])
@@ -434,7 +472,11 @@ def handle_point_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[
         coordinate_space=coordinate_space,
         unit=unit,
         values={
-            "relation": "outside" if signed_distance > 0 else "inside" if signed_distance < 0 else "on-circle",
+            "relation": "outside"
+            if signed_distance > 0
+            else "inside"
+            if signed_distance < 0
+            else "on-circle",
             "center_distance": center_distance,
             "signed_distance": signed_distance,
             "distance": abs(signed_distance),
@@ -443,21 +485,25 @@ def handle_point_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[
     )
 
 
-def handle_line_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_line_circle_relation(request: Invocation) -> dict[str, object]:
     """计算无限直线与圆的交点、距离和相切状态。"""
 
-    lines = require_lines_payload(request.input_values.get("lines"))
-    circles = require_circles_payload(request.input_values.get("circles"))
+    lines = require_lines_payload(request.vision.inputs.get("lines"))
+    circles = require_circles_payload(request.vision.inputs.get("circles"))
     coordinate_space, unit = _require_same_context(lines, circles)
-    line = _select_one(lines["items"], request.parameters.get("line_index"), "line_index")
-    circle = _select_one(circles["items"], request.parameters.get("circle_index"), "circle_index")
+    line = _select_one(
+        lines["items"], request.vision.parameters.get("line_index"), "line_index"
+    )
+    circle = _select_one(
+        circles["items"], request.vision.parameters.get("circle_index"), "circle_index"
+    )
     start, end = _line_points(line)
     direction = (end[0] - start[0], end[1] - start[1])
     center = tuple(circle["center_xy"])
     radius = float(circle["radius"])
     a = _dot(direction, direction)
     if a <= 1e-12:
-        raise InvalidRequestError("Line Circle Relation 不能处理零长度直线")
+        raise NodeError("Line Circle Relation 不能处理零长度直线")
     offset = (start[0] - center[0], start[1] - center[1])
     b = 2.0 * _dot(direction, offset)
     c = _dot(offset, offset) - radius * radius
@@ -473,8 +519,16 @@ def handle_line_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[s
             [start[0] + value * direction[0], start[1] + value * direction[1]]
             for value in parameters
         ]
-    line_distance = abs(_cross((center[0] - start[0], center[1] - start[1]), direction)) / math.sqrt(a)
-    relation = "intersecting" if len(intersections) == 2 else "tangent" if intersections else "disjoint"
+    line_distance = abs(
+        _cross((center[0] - start[0], center[1] - start[1]), direction)
+    ) / math.sqrt(a)
+    relation = (
+        "intersecting"
+        if len(intersections) == 2
+        else "tangent"
+        if intersections
+        else "disjoint"
+    )
     return _relation_output(
         kind="line-circle",
         coordinate_space=coordinate_space,
@@ -488,14 +542,24 @@ def handle_line_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[s
     )
 
 
-def handle_circle_circle_relation(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_circle_circle_relation(request: Invocation) -> dict[str, object]:
     """计算两个圆的相对状态、间隙和交点。"""
 
-    first_payload = require_circles_payload(request.input_values.get("first_circles"))
-    second_payload = require_circles_payload(request.input_values.get("second_circles"))
+    first_payload = require_circles_payload(request.vision.inputs.get("first_circles"))
+    second_payload = require_circles_payload(
+        request.vision.inputs.get("second_circles")
+    )
     coordinate_space, unit = _require_same_context(first_payload, second_payload)
-    first = _select_one(first_payload["items"], request.parameters.get("first_index"), "first_index")
-    second = _select_one(second_payload["items"], request.parameters.get("second_index"), "second_index")
+    first = _select_one(
+        first_payload["items"],
+        request.vision.parameters.get("first_index"),
+        "first_index",
+    )
+    second = _select_one(
+        second_payload["items"],
+        request.vision.parameters.get("second_index"),
+        "second_index",
+    )
     first_center = tuple(first["center_xy"])
     second_center = tuple(second["center_xy"])
     first_radius = float(first["radius"])
@@ -521,9 +585,13 @@ def handle_circle_circle_relation(request: WorkflowNodeExecutionRequest) -> dict
         base_y = first_center[1] + a * dy / distance
         perpendicular_x = -dy / distance
         perpendicular_y = dx / distance
-        intersections.append([base_x + height * perpendicular_x, base_y + height * perpendicular_y])
+        intersections.append(
+            [base_x + height * perpendicular_x, base_y + height * perpendicular_y]
+        )
         if height > tolerance:
-            intersections.append([base_x - height * perpendicular_x, base_y - height * perpendicular_y])
+            intersections.append(
+                [base_x - height * perpendicular_x, base_y - height * perpendicular_y]
+            )
         relation = "intersecting" if len(intersections) == 2 else "tangent"
     return _relation_output(
         kind="circle-circle",
@@ -539,7 +607,7 @@ def handle_circle_circle_relation(request: WorkflowNodeExecutionRequest) -> dict
 
 
 def _handle_points_transform(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     source_unit: str | None,
     target_unit: str | None,
@@ -547,28 +615,33 @@ def _handle_points_transform(
     """共享 points 平面变换实现。"""
 
     _cv2_module, np_module = require_opencv_imports()
-    points = require_points_payload(request.input_values.get("points"))
-    transform = require_planar_transform_payload(request.input_values.get("transform"))
+    points = require_points_payload(request.vision.inputs.get("points"))
+    transform = require_planar_transform_payload(request.vision.inputs.get("transform"))
     if points["coordinate_space"] != transform["source_coordinate_space"]:
-        raise InvalidRequestError("Points 的 coordinate_space 与 Transform source 不一致")
+        raise NodeError("Points 的 coordinate_space 与 Transform source 不一致")
     if source_unit is not None and points["unit"] != source_unit:
-        raise InvalidRequestError(f"当前节点要求 points.unit 为 {source_unit}")
+        raise NodeError(f"当前节点要求 points.unit 为 {source_unit}")
     resolved_target_unit = target_unit or _read_optional_unit(
-        request.parameters.get("target_unit"),
+        request.vision.parameters.get("target_unit"),
         default=str(points["unit"]),
     )
     matrix = np_module.asarray(transform["matrix_3x3"], dtype=np_module.float64)
     transformed_items: list[dict[str, object]] = []
     for item in points["items"]:
         x_value, y_value = item["xy"]
-        homogeneous = matrix @ np_module.asarray([x_value, y_value, 1.0], dtype=np_module.float64)
+        homogeneous = matrix @ np_module.asarray(
+            [x_value, y_value, 1.0], dtype=np_module.float64
+        )
         denominator = float(homogeneous[2])
         if abs(denominator) <= 1e-12:
-            raise InvalidRequestError("Transform Points 产生了无穷远点")
+            raise NodeError("Transform Points 产生了无穷远点")
         transformed_items.append(
             {
                 **item,
-                "xy": [float(homogeneous[0] / denominator), float(homogeneous[1] / denominator)],
+                "xy": [
+                    float(homogeneous[0] / denominator),
+                    float(homogeneous[1] / denominator),
+                ],
             }
         )
     output_points = build_points_payload(
@@ -592,7 +665,7 @@ def _handle_points_transform(
 
 def _create_transform_matrix(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     transform_kind: str,
     np_module: Any,
 ) -> Any:
@@ -600,28 +673,39 @@ def _create_transform_matrix(
 
     if transform_kind in {"rigid", "similarity"}:
         angle = math.radians(
-            require_number(request.parameters.get("angle_degrees", 0.0), field_name="angle_degrees")
+            require_number(
+                request.vision.parameters.get("angle_degrees", 0.0),
+                field_name="angle_degrees",
+            )
         )
         scale = (
-            _require_positive_number(request.parameters.get("scale", 1.0), field_name="scale")
+            _require_positive_number(
+                request.vision.parameters.get("scale", 1.0), field_name="scale"
+            )
             if transform_kind == "similarity"
             else 1.0
         )
         translation_x = require_number(
-            request.parameters.get("translation_x", 0.0), field_name="translation_x"
+            request.vision.parameters.get("translation_x", 0.0),
+            field_name="translation_x",
         )
         translation_y = require_number(
-            request.parameters.get("translation_y", 0.0), field_name="translation_y"
+            request.vision.parameters.get("translation_y", 0.0),
+            field_name="translation_y",
         )
         cosine = scale * math.cos(angle)
         sine = scale * math.sin(angle)
         return np_module.asarray(
-            [[cosine, -sine, translation_x], [sine, cosine, translation_y], [0.0, 0.0, 1.0]],
+            [
+                [cosine, -sine, translation_x],
+                [sine, cosine, translation_y],
+                [0.0, 0.0, 1.0],
+            ],
             dtype=np_module.float64,
         )
     matrix_parameter = "matrix_2x3" if transform_kind == "affine" else "matrix_3x3"
-    raw_matrix = request.parameters.get(matrix_parameter)
-    expected_rows, expected_columns = ((2, 3) if transform_kind == "affine" else (3, 3))
+    raw_matrix = request.vision.parameters.get(matrix_parameter)
+    expected_rows, expected_columns = (2, 3) if transform_kind == "affine" else (3, 3)
     matrix = _require_matrix(
         raw_matrix,
         rows=expected_rows,
@@ -647,10 +731,10 @@ def _transform_output(
 
     determinant = float(np_module.linalg.det(matrix))
     if not math.isfinite(determinant) or abs(determinant) <= 1e-12:
-        raise InvalidRequestError("二维变换矩阵奇异或不可逆")
+        raise NodeError("二维变换矩阵奇异或不可逆")
     condition_number = float(np_module.linalg.cond(matrix))
     if not math.isfinite(condition_number) or condition_number > 1e12:
-        raise InvalidRequestError("二维变换矩阵病态，condition number 过大")
+        raise NodeError("二维变换矩阵病态，condition number 过大")
     inverse = np_module.linalg.inv(matrix)
     payload = build_planar_transform_payload(
         matrix_3x3=matrix.astype(float).tolist(),
@@ -681,37 +765,48 @@ def _transform_output(
 def _select_items(
     items: list[dict[str, object]],
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> list[dict[str, object]]:
     """按一基位置数组与可选数值字段范围筛选。"""
 
-    raw_indexes = request.parameters.get("indexes")
+    raw_indexes = request.vision.parameters.get("indexes")
     if raw_indexes in (None, []):
         selected = [dict(item) for item in items]
     else:
         if not isinstance(raw_indexes, list):
-            raise InvalidRequestError("indexes 必须是一基整数数组")
-        indexes = [_require_one_based_index(value, field_name="indexes") for value in raw_indexes]
+            raise NodeError("indexes 必须是一基整数数组")
+        indexes = [
+            _require_one_based_index(value, field_name="indexes")
+            for value in raw_indexes
+        ]
         if len(set(indexes)) != len(indexes):
-            raise InvalidRequestError("indexes 不能重复")
+            raise NodeError("indexes 不能重复")
         if any(index > len(items) for index in indexes):
-            raise InvalidRequestError("indexes 超出输入 items 数量")
+            raise NodeError("indexes 超出输入 items 数量")
         selected = [dict(items[index - 1]) for index in indexes]
-    filter_field = _optional_text(request.parameters.get("filter_field"))
+    filter_field = _optional_text(request.vision.parameters.get("filter_field"))
     if filter_field is None:
         return selected
-    minimum = request.parameters.get("minimum")
-    maximum = request.parameters.get("maximum")
-    minimum_value = require_number(minimum, field_name="minimum") if minimum is not None else None
-    maximum_value = require_number(maximum, field_name="maximum") if maximum is not None else None
+    minimum = request.vision.parameters.get("minimum")
+    maximum = request.vision.parameters.get("maximum")
+    minimum_value = (
+        require_number(minimum, field_name="minimum") if minimum is not None else None
+    )
+    maximum_value = (
+        require_number(maximum, field_name="maximum") if maximum is not None else None
+    )
     if minimum_value is None and maximum_value is None:
-        raise InvalidRequestError("设置 filter_field 时必须提供 minimum 或 maximum")
-    if minimum_value is not None and maximum_value is not None and minimum_value > maximum_value:
-        raise InvalidRequestError("minimum 不能大于 maximum")
+        raise NodeError("设置 filter_field 时必须提供 minimum 或 maximum")
+    if (
+        minimum_value is not None
+        and maximum_value is not None
+        and minimum_value > maximum_value
+    ):
+        raise NodeError("minimum 不能大于 maximum")
     filtered: list[dict[str, object]] = []
     for item in selected:
         if filter_field not in item:
-            raise InvalidRequestError("filter_field 在 item 中不存在")
+            raise NodeError("filter_field 在 item 中不存在")
         field_value = require_number(item[filter_field], field_name=filter_field)
         if minimum_value is not None and field_value < minimum_value:
             continue
@@ -766,23 +861,23 @@ def _relation_output(
 
 
 def _read_input_value_or_parameter(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     name: str,
 ) -> object:
     """优先读取 value.v1 输入，否则读取同名参数。"""
 
-    input_payload = request.input_values.get(name)
+    input_payload = request.vision.inputs.get(name)
     if input_payload is not None:
         return require_value_payload(input_payload, field_name=name)["value"]
-    return request.parameters.get(name)
+    return request.vision.parameters.get(name)
 
 
-def _read_geometry_context(request: WorkflowNodeExecutionRequest) -> tuple[str, str]:
+def _read_geometry_context(request: Invocation) -> tuple[str, str]:
     """读取坐标空间和单位。"""
 
     return (
-        require_coordinate_space(request.parameters.get("coordinate_space")),
-        require_point_unit(request.parameters.get("unit", "pixel")),
+        require_coordinate_space(request.vision.parameters.get("coordinate_space")),
+        require_point_unit(request.vision.parameters.get("unit", "pixel")),
     )
 
 
@@ -795,7 +890,7 @@ def _require_context_matches(
     """校验显式参数与输入 geometry 上下文一致。"""
 
     if payload["coordinate_space"] != coordinate_space or payload["unit"] != unit:
-        raise InvalidRequestError("输入几何的 coordinate_space/unit 与节点参数不一致")
+        raise NodeError("输入几何的 coordinate_space/unit 与节点参数不一致")
 
 
 def _require_same_context(
@@ -805,9 +900,9 @@ def _require_same_context(
     """校验两类几何来自同一坐标空间和单位。"""
 
     if first.get("coordinate_space") != second.get("coordinate_space"):
-        raise InvalidRequestError("几何关系输入的 coordinate_space 必须一致")
+        raise NodeError("几何关系输入的 coordinate_space 必须一致")
     if first.get("unit") != second.get("unit"):
-        raise InvalidRequestError("几何关系输入的 unit 必须一致")
+        raise NodeError("几何关系输入的 unit 必须一致")
     return str(first["coordinate_space"]), str(first["unit"])
 
 
@@ -823,15 +918,23 @@ def _build_line_item(
     dy = end_xy[1] - start_xy[1]
     length = math.hypot(dx, dy)
     if length <= 1e-12:
-        raise InvalidRequestError("Line Create 的两个端点不能重合")
+        raise NodeError("Line Create 的两个端点不能重合")
     return {
         "line_index": line_index,
         "start_xy": list(start_xy),
         "end_xy": list(end_xy),
         "length_pixels": length,
         "angle_deg": math.degrees(math.atan2(dy, dx)),
-        "midpoint_xy": [(start_xy[0] + end_xy[0]) / 2.0, (start_xy[1] + end_xy[1]) / 2.0],
-        "bbox_xyxy": [min(start_xy[0], end_xy[0]), min(start_xy[1], end_xy[1]), max(start_xy[0], end_xy[0]), max(start_xy[1], end_xy[1])],
+        "midpoint_xy": [
+            (start_xy[0] + end_xy[0]) / 2.0,
+            (start_xy[1] + end_xy[1]) / 2.0,
+        ],
+        "bbox_xyxy": [
+            min(start_xy[0], end_xy[0]),
+            min(start_xy[1], end_xy[1]),
+            max(start_xy[0], end_xy[0]),
+            max(start_xy[1], end_xy[1]),
+        ],
     }
 
 
@@ -849,7 +952,12 @@ def _build_circle_item(
         "radius": radius,
         "diameter": radius * 2.0,
         "area": math.pi * radius * radius,
-        "bbox_xyxy": [center_xy[0] - radius, center_xy[1] - radius, center_xy[0] + radius, center_xy[1] + radius],
+        "bbox_xyxy": [
+            center_xy[0] - radius,
+            center_xy[1] - radius,
+            center_xy[0] + radius,
+            center_xy[1] + radius,
+        ],
     }
 
 
@@ -865,9 +973,18 @@ def _ellipse_axis_aligned_bbox(
     angle = math.radians(angle_deg)
     semi_major = major_axis / 2.0
     semi_minor = minor_axis / 2.0
-    extent_x = math.sqrt((semi_major * math.cos(angle)) ** 2 + (semi_minor * math.sin(angle)) ** 2)
-    extent_y = math.sqrt((semi_major * math.sin(angle)) ** 2 + (semi_minor * math.cos(angle)) ** 2)
-    return [center_xy[0] - extent_x, center_xy[1] - extent_y, center_xy[0] + extent_x, center_xy[1] + extent_y]
+    extent_x = math.sqrt(
+        (semi_major * math.cos(angle)) ** 2 + (semi_minor * math.sin(angle)) ** 2
+    )
+    extent_y = math.sqrt(
+        (semi_major * math.sin(angle)) ** 2 + (semi_minor * math.cos(angle)) ** 2
+    )
+    return [
+        center_xy[0] - extent_x,
+        center_xy[1] - extent_y,
+        center_xy[0] + extent_x,
+        center_xy[1] + extent_y,
+    ]
 
 
 def _select_one(
@@ -877,9 +994,11 @@ def _select_one(
 ) -> dict[str, object]:
     """按一基位置选择一个 item。"""
 
-    index = _require_one_based_index(raw_index if raw_index is not None else 1, field_name=field_name)
+    index = _require_one_based_index(
+        raw_index if raw_index is not None else 1, field_name=field_name
+    )
     if index > len(items):
-        raise InvalidRequestError(f"{field_name} 超出输入数量")
+        raise NodeError(f"{field_name} 超出输入数量")
     return dict(items[index - 1])
 
 
@@ -887,7 +1006,7 @@ def _require_one_based_index(raw_value: object, *, field_name: str) -> int:
     """读取一基正整数。"""
 
     if isinstance(raw_value, bool) or not isinstance(raw_value, int) or raw_value < 1:
-        raise InvalidRequestError(f"{field_name} 必须是正整数")
+        raise NodeError(f"{field_name} 必须是正整数")
     return raw_value
 
 
@@ -895,7 +1014,7 @@ def _require_xy(raw_value: object, *, field_name: str) -> tuple[float, float]:
     """读取二维有限坐标。"""
 
     if not isinstance(raw_value, (list, tuple)) or len(raw_value) != 2:
-        raise InvalidRequestError(f"{field_name} 必须是 [x, y]")
+        raise NodeError(f"{field_name} 必须是 [x, y]")
     return (
         require_number(raw_value[0], field_name=f"{field_name}[0]"),
         require_number(raw_value[1], field_name=f"{field_name}[1]"),
@@ -907,7 +1026,7 @@ def _require_positive_number(raw_value: object, *, field_name: str) -> float:
 
     value = require_number(raw_value, field_name=field_name)
     if value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return float(value)
 
 
@@ -915,7 +1034,7 @@ def _require_choice(raw_value: object, *, field_name: str, supported: set[str]) 
     """读取受控字符串枚举。"""
 
     if not isinstance(raw_value, str) or raw_value.strip().lower() not in supported:
-        raise InvalidRequestError(f"{field_name} 不在支持列表中")
+        raise NodeError(f"{field_name} 不在支持列表中")
     return raw_value.strip().lower()
 
 
@@ -936,21 +1055,25 @@ def _require_matrix(
     """读取固定形状的有限矩阵。"""
 
     if not isinstance(raw_value, list) or len(raw_value) != rows:
-        raise InvalidRequestError(f"{field_name} 必须是 {rows}x{columns} 矩阵")
+        raise NodeError(f"{field_name} 必须是 {rows}x{columns} 矩阵")
     values: list[list[float]] = []
     for row_index, row in enumerate(raw_value):
         if not isinstance(row, list) or len(row) != columns:
-            raise InvalidRequestError(f"{field_name}[{row_index}] 长度必须为 {columns}")
+            raise NodeError(f"{field_name}[{row_index}] 长度必须为 {columns}")
         values.append(
             [
-                require_number(cell, field_name=f"{field_name}[{row_index}][{column_index}]")
+                require_number(
+                    cell, field_name=f"{field_name}[{row_index}][{column_index}]"
+                )
                 for column_index, cell in enumerate(row)
             ]
         )
     return np_module.asarray(values, dtype=np_module.float64)
 
 
-def _line_points(line: dict[str, object]) -> tuple[tuple[float, float], tuple[float, float]]:
+def _line_points(
+    line: dict[str, object],
+) -> tuple[tuple[float, float], tuple[float, float]]:
     """读取规范线段端点。"""
 
     return tuple(line["start_xy"]), tuple(line["end_xy"])
@@ -971,12 +1094,12 @@ def _cross(first: tuple[float, float], second: tuple[float, float]) -> float:
 def _optional_text(raw_value: object) -> str | None:
     """读取可选非空文本。"""
 
-    return raw_value.strip() if isinstance(raw_value, str) and raw_value.strip() else None
+    return (
+        raw_value.strip() if isinstance(raw_value, str) and raw_value.strip() else None
+    )
 
 
-NODE_HANDLERS: tuple[
-    tuple[str, Callable[[WorkflowNodeExecutionRequest], dict[str, object]]], ...
-] = (
+NODE_HANDLERS: tuple[tuple[str, Callable[[Invocation], dict[str, object]]], ...] = (
     (POINT_CREATE_NODE_TYPE_ID, handle_point_create),
     (LINE_CREATE_NODE_TYPE_ID, handle_line_create),
     (CIRCLE_CREATE_NODE_TYPE_ID, handle_circle_create),

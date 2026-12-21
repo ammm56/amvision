@@ -9,7 +9,7 @@ from threading import Lock
 from time import perf_counter
 from uuid import uuid4
 import logging
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
 
@@ -42,12 +42,15 @@ from backend.service.application.workflows.graph_executor import (
     WorkflowGraphExecutor,
     WorkflowNodeExecutionRecord,
     WorkflowNodeRuntimeRegistry,
+    is_terminal_image_display,
 )
 from backend.service.application.workflows.execution.execution_control import (
     prepare_execution_control_metadata,
 )
 from backend.service.application.workflows.trigger_sources.output_delivery import (
+    WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY,
     PreparedTriggerResult,
+    WorkflowOutputDeliveryPlan,
     prepare_trigger_result_before_cleanup,
 )
 from backend.service.application.workflows.execution.node_pack_timeout import (
@@ -381,6 +384,12 @@ class SnapshotExecutionService:
         owns_image_registry = image_registry is None
         if image_registry is None:
             image_registry = ExecutionImageRegistry(
+                transient_output_nodes=(
+                    _transient_image_outputs(application, full_template, execution_metadata_payload)
+                    if not target_node_id and self.runtime_context.worker_identity is not None
+                    and self.event_sink is None and preview_lifetime is None
+                    else frozenset()
+                ),
                 decoded_cache_max_entries=self.decoded_image_cache_max_entries,
                 decoded_cache_max_bytes=self.decoded_image_cache_max_bytes,
                 shared_decoded_cache=(
@@ -431,7 +440,9 @@ class SnapshotExecutionService:
         )
         workflow_execute_ms = _elapsed_ms(workflow_execute_started_at)
         output_handoff_started_at = perf_counter()
+        output_timings: dict[str, float] = {}
         prepared_trigger_result = prepare_trigger_result_before_cleanup(
+            timings=output_timings,
             outputs=binding_outputs,
             output_payload_types=_build_binding_output_payload_types(
                 application=application, template=full_template
@@ -453,12 +464,23 @@ class SnapshotExecutionService:
             timings={
                 "workflow_execute_ms": workflow_execute_ms,
                 "output_handoff_ms": output_handoff_ms,
+                **output_timings,
                 "response_image_encode_ms": _sum_response_image_encode_ms(
                     graph_execution_result.node_records
                 ),
                 **read_workflow_image_access_timings(execution_metadata_payload),
             },
         )
+
+    def prepare_worker_resources(
+        self, request: WorkflowSnapshotExecutionRequest
+    ) -> None:
+        """正式进程仅在启动时通知已注册的节点，预览和单次执行不走此入口。"""
+        if self.runtime_context.worker_identity is None or request.target_node_id:
+            raise ServiceConfigurationError("仅正式 Worker 可初始化完整工作流资源")
+        self.prepare_model_sessions(request)
+        _, template = self._load_validated_snapshots(request=request)
+        self.runtime_registry.prepare_worker_resources(template, self.runtime_context)
 
     def prepare_model_sessions(
         self, request: WorkflowSnapshotExecutionRequest
@@ -881,6 +903,57 @@ def _build_template_input_values(
         for binding in input_binding_index.values()
         if binding.binding_id in input_bindings
     }
+
+
+def _transient_image_outputs(
+    application: FlowApplication, template: WorkflowGraphTemplate, metadata: dict[str, object]
+) -> frozenset[str]:
+    """仅允许正式本机直返的无记录原图省去摘要，额外连线只接受独立显示。"""
+    if (
+        metadata.get("trigger_kind") != "local-shared-memory"
+        or metadata.get("workflow_run_record_mode") != "none"
+        or metadata.get("retain_outputs_enabled") is not False
+        or metadata.get("retain_node_records_enabled") is not False
+        or metadata.get("retain_trace_enabled") is not False
+        or metadata.get("_preview_execution") is True
+    ):
+        return frozenset()
+    raw_plan = metadata.get(WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY)
+    if raw_plan is None:
+        return frozenset()
+    plan = WorkflowOutputDeliveryPlan.model_validate(raw_plan)
+    if plan.attachment_delivery_kind != "local-buffer" or plan.result_mode != "sync-reply":
+        return frozenset()
+    selected = {
+        binding.template_port_id for binding in application.bindings
+        if binding.direction == FLOW_BINDING_DIRECTION_OUTPUT and binding.binding_id in plan.result_bindings
+    }
+    selected_images = {
+        (port.source_node_id, port.source_port) for port in template.template_outputs
+        if port.output_id in selected and port.payload_type_id == "image-ref.v1"
+    }
+    candidates = {node_id for node_id, _ in selected_images}
+    if not candidates or not template.edges:
+        return frozenset(candidates)
+
+    # 结果叠加会校验完整原图引用。只放行单独连接原图的内联显示，模板输入、
+    # 其他上游、显式保存及任何业务消费者都保留生产者的跨 Run 身份。
+    extra_inputs = {port.target_node_id for port in template.template_inputs}
+    extra_inputs.update(edge.target_node_id for edge in template.edges if edge.target_port != "image")
+    displays = {
+        node.node_id for node in template.nodes
+        if node.enabled and node.node_id not in extra_inputs
+        and is_terminal_image_display(node, template, metadata)
+        and node.parameters.get("response_transport_mode", "inline-base64") == "inline-base64"
+        and not node.parameters.get("save_location")
+    }
+    for edge in template.edges:
+        if (
+            edge.target_node_id not in displays
+            or (edge.source_node_id, edge.source_port) not in selected_images
+        ):
+            candidates.discard(edge.source_node_id)
+    return frozenset(candidates)
 
 
 def _build_binding_outputs(

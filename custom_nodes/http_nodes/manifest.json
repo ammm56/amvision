@@ -18,7 +18,10 @@
   },
   "compatibility": {
     "api": ">=0.1 <1.0",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "httpx2>=2.18.1,<3"
+    ]
   },
   "timeout": {
     "defaultSeconds": 30,
@@ -30,6 +33,110 @@
   "metadata": {
     "categoryRoot": "http",
     "sourceLayout": "categories/<category>",
-    "implementedCategories": ["request"]
-  }
+    "implementedCategories": [
+      "request"
+    ]
+  },
+  "module": "http_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "httpx2": "httpx2"
+  },
+  "files": [
+    {
+      "file": "backend/entry.py",
+      "sha256": "f33ea06a678ebc9a0057e73b00a5eda51be68c565dda21b036e03c55da75bb08",
+      "size": 352
+    },
+    {
+      "file": "categories/request/backend/__init__.py",
+      "sha256": "ac2c9a2456cf76785cf963fc249aef76314fed23eff18eda8dc21ab6607e71a2",
+      "size": 34
+    },
+    {
+      "file": "categories/request/backend/entry.py",
+      "sha256": "3235fc33bba2c129e166e2489cd77cdd048508856c1b492bded882b3f2acee3a",
+      "size": 403
+    },
+    {
+      "file": "categories/request/backend/nodes/__init__.py",
+      "sha256": "d3251f8ea6cd7a33706c97fe237983c5cdfb1fe8148cf15a059dcb939742ae84",
+      "size": 180
+    },
+    {
+      "file": "categories/request/backend/nodes/http_request.py",
+      "sha256": "6b4718ccd85bf2304b6da6c6eac4612afc54eda4a9936d293d5740dcc8011f68",
+      "size": 473
+    },
+    {
+      "file": "categories/request/backend/runtime/__init__.py",
+      "sha256": "14791803a2eedb4b7678429cc217096fcb3a9dc047f6d7844d5fb1aa2b7ccac7",
+      "size": 149
+    },
+    {
+      "file": "categories/request/backend/runtime/execution.py",
+      "sha256": "4de43ea011ae300eb3e3d75136aa87ec1eb945a71b13c847933befb19c8ae616",
+      "size": 5107
+    },
+    {
+      "file": "categories/request/backend/runtime/http_client.py",
+      "sha256": "3f7002f4948ad725ab54372d725cdd9b270224a332c69eb7b347855f3a6767e7",
+      "size": 1182
+    },
+    {
+      "file": "categories/request/backend/runtime/parameters.py",
+      "sha256": "b0b689f1818555428b889e086fef7065442e346efb2a4a820223cd423217ae46",
+      "size": 5368
+    },
+    {
+      "file": "categories/request/backend/runtime/payloads/__init__.py",
+      "sha256": "2e0ae4cd038170fa9fab40b8f2267ca4603a94d59a99081ed8553c7e6233626d",
+      "size": 406
+    },
+    {
+      "file": "categories/request/backend/runtime/payloads/builders.py",
+      "sha256": "43fcb9d6d4abcaef2e7c1197c7cc652b398ae250e83e0a9317d16c23f7a15e93",
+      "size": 4076
+    },
+    {
+      "file": "categories/request/backend/runtime/payloads/mappings.py",
+      "sha256": "24742bab3f2e7d2ba557330abd90352412b32b3bf25f475c72115e7a7f24c0a0",
+      "size": 5591
+    },
+    {
+      "file": "categories/request/backend/runtime/payloads/sources.py",
+      "sha256": "57c80bb887f604258990263592dabc45b3f684ec62afd8b626f68efde40bdb8b",
+      "size": 3716
+    },
+    {
+      "file": "categories/request/backend/runtime/payloads/values.py",
+      "sha256": "5212383509e011fec7f576d4e8a76c4cc834ec1864850e2edabdc9094f32cc28",
+      "size": 3750
+    },
+    {
+      "file": "categories/request/backend/runtime/request.py",
+      "sha256": "33f5a447cf924e7860cb3621983d379b37a2b9f3b03ccdff257b5eebbba0cd00",
+      "size": 3036
+    },
+    {
+      "file": "categories/request/backend/runtime/transport.py",
+      "sha256": "b63158b4d8c096b2811b38079f2de6ef88ec6f7cf61216008ee457c0d28a69cc",
+      "size": 7665
+    },
+    {
+      "file": "categories/request/backend/runtime/types.py",
+      "sha256": "eb9a617919de995fd89b42a191d497c87bcfeb367ca8dd5db35a526222cc8db5",
+      "size": 991
+    },
+    {
+      "file": "categories/request/specs.py",
+      "sha256": "c57359142460352465441a6d2f77d95ddaeb6c790d6fd6e8bda007a33a1409e8",
+      "size": 253
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "53a877caf354f21d4f044fa7a6429f6eed93edf0cf2e2f89d2488bae52ff3c01",
+      "size": 8613
+    }
+  ]
 }

@@ -5,19 +5,16 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
 from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.backend.entry import HANDLERS
 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import extract_boundary
-from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence
 from custom_nodes.metrology3d_nodes.shared.measure_extents import measure_extents
-from tests.test_metrology3d_dimension_contracts import extent_parameters
-from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
-    build_custom_node_catalog_document,
-)
+from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence
 from tests.integration.metrology3d.test_boundary_extraction import extract_parameters
 from tests.integration.metrology3d.test_boundary_runtime import runtime_policy
+from tests.metrology3d_sdk import definition_for, invoke_node
+from tests.test_metrology3d_dimension_contracts import extent_parameters
 from tests.test_metrology3d_local_thickness import fixture, selection
 from tests.test_metrology3d_preprocess import make_cloud
 from tests.test_metrology3d_thickness_node import request_for
@@ -118,12 +115,8 @@ def test_public_node_preserves_source_and_invalidity(tmp_path, failure):
     scope, runtime, cloud, _, parameters, boundary = workpiece(failure=failure)
     request = request_for(tmp_path, runtime, scope, cloud, parameters)
     try:
-        measured = HANDLERS["measure-step"](request)
-        definition = next(
-            d
-            for d in build_custom_node_catalog_document().node_definitions
-            if d.node_type_id.endswith(".extract-boundary")
-        )
+        measured = invoke_node(request)
+        definition = definition_for("extract-boundary")
         request = replace(
             request,
             node_id="half",
@@ -135,7 +128,7 @@ def test_public_node_preserves_source_and_invalidity(tmp_path, failure):
                 "evidence": [measured["evidence"]],
             },
         )
-        outputs = HANDLERS["extract-boundary"](request)
+        outputs = invoke_node(request)
         result = Features3d.model_validate(outputs["features"]).items[0]
         assert result.valid is not failure
         assert (
@@ -209,11 +202,11 @@ def test_explicit_save_restore_keeps_all_window_evidence(tmp_path):
     from backend.service.application.workflows.point_cloud.runtime import (
         get_cloud_runtime,
     )
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import (
-        save_cloud,
-        read_asset,
-    )
     from custom_nodes.metrology3d_nodes.shared.boundary_assets import restore_boundary
+    from custom_nodes.metrology3d_nodes.shared.cloud_assets import (
+        read_asset,
+        save_cloud,
+    )
     from tests.point_cloud_support import create_resource_service
     from tests.test_point_cloud_assets import POLICY
 

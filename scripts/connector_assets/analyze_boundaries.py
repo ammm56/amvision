@@ -33,7 +33,7 @@ from custom_nodes.connector_nodes.categories.measurement.backend.nodes.measure i
 from custom_nodes.opencv_nodes.categories.matching.backend.nodes.rigid_locate import (
     handle_node as pose_node,
 )
-from custom_nodes.opencv_nodes.shared.backend.metrology import (
+from amvar_node_sdk.metrology import (
     EdgePairSettings,
     extract_edge_pair,
     measure_section,

@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.region import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_class_distribution,
     build_regions_payload,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import compute_contour_metrics_from_points
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.geometry import compute_contour_metrics_from_points
+from .....shared.backend.runtime.payloads import (
     require_contours_payload,
     resolve_contours_source_image,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_non_negative_float
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.validators import require_non_negative_float
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.contours-to-regions"
@@ -27,7 +27,7 @@ def _read_region_id_prefix(raw_value: object) -> str:
     if raw_value is None:
         return "ctr"
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError("contours-to-regions 节点的 region_id_prefix 必须是非空字符串")
+        raise NodeError("contours-to-regions 节点的 region_id_prefix 必须是非空字符串")
     return raw_value.strip()
 
 
@@ -37,7 +37,7 @@ def _read_class_id_default(raw_value: object) -> int:
     if raw_value is None:
         return -1
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError("contours-to-regions 节点的 class_id_default 必须是整数")
+        raise NodeError("contours-to-regions 节点的 class_id_default 必须是整数")
     return int(raw_value)
 
 
@@ -47,7 +47,9 @@ def _read_class_name_default(raw_value: object) -> str:
     if raw_value is None:
         return "contour"
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError("contours-to-regions 节点的 class_name_default 必须是非空字符串")
+        raise NodeError(
+            "contours-to-regions 节点的 class_name_default 必须是非空字符串"
+        )
     return raw_value.strip()
 
 
@@ -59,19 +61,25 @@ def _read_score_default(raw_value: object) -> float:
     return require_non_negative_float(raw_value, field_name="score_default")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 contours.v1 规整成标准 regions.v1。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
     source_image = resolve_contours_source_image(
         contours_payload=contours_payload,
-        image_payload=request.input_values.get("image"),
+        image_payload=request.vision.inputs.get("image"),
     )
-    region_id_prefix = _read_region_id_prefix(request.parameters.get("region_id_prefix"))
-    class_id_default = _read_class_id_default(request.parameters.get("class_id_default"))
-    class_name_default = _read_class_name_default(request.parameters.get("class_name_default"))
-    score_default = _read_score_default(request.parameters.get("score_default"))
+    region_id_prefix = _read_region_id_prefix(
+        request.vision.parameters.get("region_id_prefix")
+    )
+    class_id_default = _read_class_id_default(
+        request.vision.parameters.get("class_id_default")
+    )
+    class_name_default = _read_class_name_default(
+        request.vision.parameters.get("class_name_default")
+    )
+    score_default = _read_score_default(request.vision.parameters.get("score_default"))
 
     region_items: list[dict[str, object]] = []
     skipped_contour_indexes: list[int] = []

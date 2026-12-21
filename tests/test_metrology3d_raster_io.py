@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from custom_nodes.metrology3d_nodes.shared.io.raster_file import borrow_raster_file
 from tests.point_cloud_support import policy
 from tests.test_metrology3d_raster_conversion import specification

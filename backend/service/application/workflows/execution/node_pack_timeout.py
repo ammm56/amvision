@@ -18,6 +18,7 @@ class NodePackExecutionTimeoutPolicy:
 
     default_seconds: float
     kill_grace_seconds: float
+    max_seconds: float | None = None
 
 
 def build_node_pack_timeout_policy_index(
@@ -29,6 +30,7 @@ def build_node_pack_timeout_policy_index(
         (manifest.node_pack_id, manifest.version): NodePackExecutionTimeoutPolicy(
             default_seconds=float(manifest.timeout.default_seconds),
             kill_grace_seconds=float(manifest.timeout.kill_grace_seconds),
+            max_seconds=float(manifest.timeout.max_seconds),
         )
         for manifest in manifests
     }

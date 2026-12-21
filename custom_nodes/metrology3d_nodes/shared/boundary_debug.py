@@ -8,16 +8,16 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d_debug import (
+from amvar_node_sdk.cloud.contracts.boundary3d_debug import (
     BoundaryDebugDisplay,
     BoundaryDebugReference,
     DebugArray,
     DebugGrid,
 )
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 
 
 class BoundaryCapture:
@@ -418,7 +418,7 @@ def capture_candidates(capture, vertices, selected, candidates, section, faces):
 
 def attach_debug(runtime, cloud, body, values, *, policy, cancel):
     """沿现有 features 连线读取可选诊断；容量不足不删除基础显示或测量结果。"""
-    from backend.contracts.workflows.geometry3d_observations import Features3d
+    from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
 
     if body["state"] not in {"ready", "empty"}:
         return body
@@ -475,7 +475,7 @@ def attach_debug(runtime, cloud, body, values, *, policy, cancel):
 
 def preview_base_policy(runtime, values, policy, *, cancel):
     """预留全部状态的最小正文；调试容量不足不能挤掉已经生成的基础显示。"""
-    from backend.contracts.workflows.geometry3d_observations import Features3d
+    from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
 
     statuses = []
     seen = set()

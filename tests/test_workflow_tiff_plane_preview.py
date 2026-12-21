@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.contracts.workflows.point_cloud_preview import CloudInputDisplayOptions
+from amvar_node_sdk.cloud.contracts.point_cloud_preview import CloudInputDisplayOptions
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.preview.input_inspection import (
     resolve_inspection,

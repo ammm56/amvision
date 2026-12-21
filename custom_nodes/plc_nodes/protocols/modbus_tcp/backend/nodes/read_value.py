@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime import execute_read_value_node
-from custom_nodes.plc_nodes.protocols.modbus_tcp.specs import READ_VALUE_NODE_TYPE_ID
+from amvar_node_sdk import Invocation
 
+from ...specs import READ_VALUE_NODE_TYPE_ID
+from ..runtime import execute_read_value_node
 
 NODE_TYPE_ID = READ_VALUE_NODE_TYPE_ID
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行通用 Modbus 读值。"""
 
     return execute_read_value_node(

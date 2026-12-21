@@ -12,6 +12,12 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
+from pydantic import ValidationError
+
+from backend.contracts.workflows.device_status import (
+    RuntimeDeviceAction,
+    RuntimeDeviceStatus,
+)
 from backend.service.application.events import ServiceEvent
 from backend.service.application.project_summary import (
     PROJECT_SUMMARY_TOPIC_WORKFLOW_RUNS,
@@ -35,6 +41,7 @@ from backend.service.application.errors import (
     OperationTimeoutError,
     ResourceNotFoundError,
     ResourceConflictError,
+    ServiceConfigurationError,
     ServiceError,
 )
 from backend.service.application.workflows.input_contracts import (
@@ -114,11 +121,9 @@ from backend.service.application.workflows.runtime.metadata import (
     strip_output_diagnostic_timings as _strip_output_diagnostic_timings,
 )
 from backend.service.application.workflows.runtime.persistence import (
-    WORKFLOW_RUN_TERMINAL_EVENT_TYPES,
     append_workflow_run_event,
     apply_workflow_run_result,
     read_workflow_run_events,
-    release_workflow_run_event_sequence,
     with_input_buffer_ref_cleanups,
 )
 from backend.service.application.workflows.workflow_service import (
@@ -160,15 +165,14 @@ if TYPE_CHECKING:
     from backend.service.application.deployments import PublishedInferenceGateway
 
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
-from backend.nodes.node_pack_lifecycle import LocalNodePackLifecycleManager
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.nodes.node_pack_lifecycle import LocalNodePackLifecycleManager
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeRuntimeRegistry,
 )
 from backend.service.application.workflows.service_runtime.context import (
     WorkflowServiceNodeRuntimeContext,
 )
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -247,7 +251,6 @@ class WorkflowRuntimeService:
     ) -> None:
         """初始化 workflow runtime 控制面服务。"""
 
-        self.queries = WorkflowRuntimeQueries(lambda: self._open_unit_of_work())
         self.settings = settings
         self.session_factory = session_factory
         self.dataset_storage = dataset_storage
@@ -263,6 +266,11 @@ class WorkflowRuntimeService:
             session_factory=session_factory,
             dataset_storage=dataset_storage,
         )
+
+    @property
+    def queries(self) -> WorkflowRuntimeQueries:
+        """按需绑定当前事务入口，避免服务与其查询对象互相持有，拖到循环 GC 才释放。"""
+        return WorkflowRuntimeQueries(self._open_unit_of_work)
 
     def create_execution_policy(
         self,
@@ -389,7 +397,7 @@ class WorkflowRuntimeService:
                     application_id=None,
                     workflow_app_version_id=app_version.workflow_app_version_id,
                 )
-            with self.application_lifecycle.operation(
+            with self._node_pack_control_guard(), self.application_lifecycle.operation(
                 project_id=app_version.project_id,
                 application_id=app_version.application_id,
                 operation="saving",
@@ -434,6 +442,7 @@ class WorkflowRuntimeService:
             workflow_app_version_id=app_version.workflow_app_version_id,
         )
         self._require_current_workflow_app_contract(version_detail.contract)
+        version_service.require_version_execution(app_version)
         application = FlowApplication.model_validate(version_detail.application)
         execution_policy = self._resolve_execution_policy_for_project(
             project_id=normalized_request.project_id,
@@ -590,6 +599,18 @@ class WorkflowRuntimeService:
                 dependencies=dependencies,
             )
         )
+        package_digests = {}
+        if isinstance(dependencies, dict) and "execution_lock" in dependencies:
+            # 只读观察按该发布版本的冻结身份显示，禁止根据当前安装目录反推历史输出。
+            from backend.service.application.workflows.node_pack_execution import (
+                locked_digests,
+            )
+
+            try:
+                package_digests = locked_digests(dependencies)
+            except ResourceConflictError:
+                # 无法辨认的旧依赖仍允许查看通用结果，不能交给扩展脚本。
+                package_digests = {}
         return {
             "format_id": "amvision.workflow-runtime-preview-snapshot.v1",
             "workflow_runtime_id": workflow_runtime_id,
@@ -610,6 +631,7 @@ class WorkflowRuntimeService:
             ),
             "template": template,
             "node_definitions": node_definitions,
+            "package_digests": package_digests,
             "node_definition_warnings": node_definition_warnings,
         }
 
@@ -967,8 +989,14 @@ class WorkflowRuntimeService:
     ) -> WorkflowAppRuntime:
         """在已持有本地生命周期锁时选择另一已发布版本。"""
 
+        from .runtime.shutdown_recovery import require_shutdown_resolved
+
         normalized_request = normalize_select_version_request(request)
-        workflow_app_runtime = self.get_workflow_app_runtime(workflow_runtime_id)
+        workflow_app_runtime = require_shutdown_resolved(
+            self.worker_manager,
+            self.get_workflow_app_runtime(workflow_runtime_id),
+            self.get_workflow_app_runtime,
+        )
         live_state = self.worker_manager.get_runtime_health(workflow_runtime_id)
         if (
             live_state.observed_state != "stopped"
@@ -1409,7 +1437,11 @@ class WorkflowRuntimeService:
         """查询一个 WorkflowAppRuntime 的当前健康状态。"""
 
         workflow_app_runtime = self.get_workflow_app_runtime(workflow_runtime_id)
-        runtime_state = self.worker_manager.get_runtime_health(workflow_runtime_id)
+        return self._with_worker_health(workflow_app_runtime)
+
+    def _with_worker_health(self, workflow_app_runtime: WorkflowAppRuntime) -> WorkflowAppRuntime:
+        """在数据库事务外读取当前 Worker 的状态，不能沿用上次准入的健康快照。"""
+        runtime_state = self.worker_manager.get_runtime_health(workflow_app_runtime.workflow_runtime_id)
         updated_runtime = apply_observed_worker_health(
             replace(
                 workflow_app_runtime,
@@ -1418,6 +1450,91 @@ class WorkflowRuntimeService:
             runtime_state,
         )
         return updated_runtime
+
+    def apply_device_action(
+        self,
+        workflow_runtime_id: str,
+        *,
+        action: RuntimeDeviceAction,
+        visible_project_ids: tuple[str, ...],
+        principal_id: str,
+    ) -> RuntimeDeviceStatus:
+        """将已确认的 action 交给目标实例，按项目可见范围授权并记录操作主体。
+
+        workflow_runtime_id 指向正式运行实例。visible_project_ids 和 principal_id
+        由鉴权结果提供。操作期间沿用启停互斥，等待 Worker 时不持有数据库事务。
+        """
+
+        runtime = self.get_visible_workflow_app_runtime(
+            workflow_runtime_id, visible_project_ids=visible_project_ids
+        )
+        audit = {
+            **action.model_dump(exclude={"state_token"}),
+            "principal_id": principal_id,
+        }
+        with self._project_control_mutation(
+            project_id=runtime.project_id,
+            resource_kind="runtime",
+            identity_parts=(workflow_runtime_id,),
+        ):
+            try:
+                with self.worker_manager.runtime_lifecycle_guard(
+                    workflow_runtime_id, acquisition_mode="reject"
+                ):
+                    runtime = self.get_visible_workflow_app_runtime(
+                        workflow_runtime_id, visible_project_ids=visible_project_ids
+                    )
+                    result = self._dispatch_device_action(runtime, action)
+            except Exception as error:
+                self._append_workflow_app_runtime_event(
+                    replace(runtime, updated_at=_now_isoformat()),
+                    event_type="runtime.device_action_failed",
+                    message="设备操作未成功，请刷新设备状态后核对",
+                    payload={
+                        **audit,
+                        "error_code": (
+                            error.code if isinstance(error, ServiceError) else "internal_error"
+                        ),
+                    },
+                )
+                raise
+            self._append_workflow_app_runtime_event(
+                replace(runtime, updated_at=_now_isoformat()),
+                event_type="runtime.device_action_succeeded",
+                message="设备操作已完成",
+                payload={
+                    **audit,
+                    "device_state": result.state,
+                    "available": result.available,
+                },
+            )
+            return result
+
+    def _dispatch_device_action(
+        self, runtime: WorkflowAppRuntime, action: RuntimeDeviceAction
+    ) -> RuntimeDeviceStatus:
+        """核对 runtime 的活动修订、快照指纹和进程身份，再校验 action 回包。"""
+
+        if runtime.desired_state != "running" or runtime.observed_state != "running":
+            raise ResourceConflictError("运行实例未运行，无法操作设备")
+        revision = self._require_active_runtime_revision(runtime)
+        if (
+            revision.workflow_runtime_id != runtime.workflow_runtime_id
+            or revision.workflow_runtime_revision_id != action.workflow_runtime_revision_id
+            or revision.generation != action.runtime_generation
+            or runtime.worker_instance_id != action.worker_instance_id
+        ):
+            raise ResourceConflictError("运行版本或 Worker 实例已变化，请刷新设备状态")
+        response = self.worker_manager.apply_device_action(
+            runtime.workflow_runtime_id, action=action.model_dump(mode="json")
+        )
+        try:
+            result = RuntimeDeviceStatus.model_validate(response)
+        except ValidationError as error:
+            raise ServiceConfigurationError("Worker 返回的设备状态格式无效") from error
+        if not result.matches_action_result(action):
+            raise ServiceConfigurationError("Worker 返回的设备身份不匹配或状态已过期")
+        return result
 
     def list_workflow_app_runtime_instances(
         self,
@@ -1780,6 +1897,10 @@ class WorkflowRuntimeService:
                     active_revision.expected_snapshot_fingerprint
                 ),
                 cancel_event=admission.cancel_event,
+                public_response_only=(
+                    normalized_request.public_response_only
+                    and record_mode in {WORKFLOW_RUN_RECORD_MODE_MINIMAL, WORKFLOW_RUN_RECORD_MODE_NONE}
+                ),
                 cancellation_grace_seconds=admission.cancellation_grace_seconds,
                 execution_token=admission.execution_token,
             )
@@ -1895,7 +2016,11 @@ class WorkflowRuntimeService:
             runtime_state_updated = False
             if should_persist_workflow_run(execution_metadata):
                 with self._open_unit_of_work() as unit_of_work:
-                    unit_of_work.workflow_runtime.save_workflow_run(workflow_run)
+                    if dispatch_record_persisted:
+                        unit_of_work.workflow_runtime.save_workflow_run(workflow_run)
+                    else:
+                        # minimal 首次落库，主键冲突时回滚，不能覆盖既有运行记录。
+                        unit_of_work.workflow_runtime.add_workflow_run(workflow_run)
                     if (
                         record_mode == WORKFLOW_RUN_RECORD_MODE_FULL
                         or workflow_app_runtime.observed_state == "failed"
@@ -1980,6 +2105,26 @@ class WorkflowRuntimeService:
             list_prepared_result_ownership_receipts(prepared)
         )
 
+    def _sync_admission_state(
+        self, workflow_runtime_id: str
+    ) -> tuple[WorkflowAppRuntime, WorkflowRuntimeRevision]:
+        """生命周期锁内只读一次实例与修订，离开事务后再核验当前 Worker。"""
+        with self._open_unit_of_work() as unit_of_work:
+            row = unit_of_work.workflow_runtime.get_runtime_with_active_revision(workflow_runtime_id)
+        if row is None:
+            raise ResourceNotFoundError(
+                "请求的 WorkflowAppRuntime 不存在",
+                details={"workflow_runtime_id": workflow_runtime_id},
+            )
+        runtime, revision = row
+        runtime = self._with_worker_health(runtime)
+        if runtime.observed_state != "running":
+            raise InvalidRequestError(
+                "当前 WorkflowAppRuntime 未处于 running 状态",
+                details={"workflow_runtime_id": workflow_runtime_id, "observed_state": runtime.observed_state},
+            )
+        return runtime, self._validate_active_revision(runtime, revision)
+
     def _admit_sync_workflow_run(
         self,
         workflow_runtime_id: str,
@@ -1991,16 +2136,7 @@ class WorkflowRuntimeService:
     ) -> WorkflowRuntimeSyncAdmission:
         """在生命周期锁内固定执行来源并持久化同步 dispatching 记录。"""
 
-        workflow_app_runtime = self.get_workflow_app_runtime_health(workflow_runtime_id)
-        if workflow_app_runtime.observed_state != "running":
-            raise InvalidRequestError(
-                "当前 WorkflowAppRuntime 未处于 running 状态",
-                details={
-                    "workflow_runtime_id": workflow_runtime_id,
-                    "observed_state": workflow_app_runtime.observed_state,
-                },
-            )
-        active_revision = self._require_active_runtime_revision(workflow_app_runtime)
+        workflow_app_runtime, active_revision = self._sync_admission_state(workflow_runtime_id)
         execution_policy = self._load_runtime_execution_policy(workflow_app_runtime)
         normalized_request = normalize_runtime_invoke_request(request)
         require_runtime_preconditions(
@@ -2074,7 +2210,7 @@ class WorkflowRuntimeService:
             if dispatch_record_persisted:
                 db_create_started_at = perf_counter()
                 with self._open_unit_of_work() as unit_of_work:
-                    unit_of_work.workflow_runtime.save_workflow_run(workflow_run)
+                    unit_of_work.workflow_runtime.add_workflow_run(workflow_run)
                     unit_of_work.commit()
                 sync_timings["workflow_run_db_create_ms"] = _elapsed_ms(
                     db_create_started_at
@@ -2584,28 +2720,19 @@ class WorkflowRuntimeService:
         )
         if event.sequence <= 0:
             return event
-        try:
-            self._publish_workflow_run_event(event)
-            if should_publish_project_summary_for_workflow_run_event(event.event_type):
-                publish_project_summary_event(
-                    session_factory=self.session_factory,
-                    dataset_storage=self.dataset_storage,
-                    service_event_bus=self.service_event_bus,
-                    node_catalog_registry=self.node_catalog_registry,
-                    project_id=workflow_run.project_id,
-                    topic=PROJECT_SUMMARY_TOPIC_WORKFLOW_RUNS,
-                    source_stream="workflows.runs.events",
-                    source_resource_kind="workflow_run",
-                    source_resource_id=workflow_run.workflow_run_id,
-                )
-        finally:
-            if event.event_type in WORKFLOW_RUN_TERMINAL_EVENT_TYPES:
-                release_workflow_run_event_sequence(
-                    dataset_storage=self.dataset_storage,
-                    workflow_run_id=workflow_run.workflow_run_id,
-                    event_sequences=self._workflow_run_event_sequences,
-                    event_sequence_lock=self._event_lock,
-                )
+        self._publish_workflow_run_event(event)
+        if should_publish_project_summary_for_workflow_run_event(event.event_type):
+            publish_project_summary_event(
+                session_factory=self.session_factory,
+                dataset_storage=self.dataset_storage,
+                service_event_bus=self.service_event_bus,
+                node_catalog_registry=self.node_catalog_registry,
+                project_id=workflow_run.project_id,
+                topic=PROJECT_SUMMARY_TOPIC_WORKFLOW_RUNS,
+                source_stream="workflows.runs.events",
+                source_resource_kind="workflow_run",
+                source_resource_id=workflow_run.workflow_run_id,
+            )
         return event
 
     def _append_workflow_app_runtime_event(
@@ -2709,6 +2836,9 @@ class WorkflowRuntimeService:
         """使实例的启动和版本选择与本地节点包修改串行。"""
 
         loader = self.node_catalog_registry.node_pack_loader
+        if getattr(self.node_catalog_registry, "sync_on_read", False):
+            from backend.nodes.node_pack_leases import pack_usage
+            return pack_usage(loader.custom_nodes_root_dir, ["@control"])
         if isinstance(loader, LocalNodePackLoader):
             return LocalNodePackLifecycleManager(loader).control_guard()
         return nullcontext()
@@ -2774,6 +2904,19 @@ class WorkflowRuntimeService:
     ) -> WorkflowRuntimeRevision:
         """固定当前 active revision，并校验 worker 实际快照与 epoch。"""
 
+        revision = None
+        if workflow_app_runtime.active_revision_id is not None:
+            with self._open_unit_of_work() as unit_of_work:
+                revision = unit_of_work.workflow_runtime.get_workflow_runtime_revision(
+                    workflow_app_runtime.active_revision_id
+                )
+        return self._validate_active_revision(workflow_app_runtime, revision)
+
+    @staticmethod
+    def _validate_active_revision(
+        workflow_app_runtime: WorkflowAppRuntime, revision: WorkflowRuntimeRevision | None
+    ) -> WorkflowRuntimeRevision:
+        """两种读取方式共享同一组活动修订、代次、指纹及进程身份检查。"""
         if workflow_app_runtime.active_revision_id is None:
             raise ResourceConflictError(
                 "WorkflowAppRuntime 尚未激活可执行版本",
@@ -2781,11 +2924,12 @@ class WorkflowRuntimeService:
                     "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id
                 },
             )
-        with self._open_unit_of_work() as unit_of_work:
-            revision = unit_of_work.workflow_runtime.get_workflow_runtime_revision(
-                workflow_app_runtime.active_revision_id
-            )
-        if revision is None or revision.state != "active":
+        if (
+            revision is None
+            or revision.state != "active"
+            or revision.workflow_runtime_id != workflow_app_runtime.workflow_runtime_id
+            or revision.workflow_runtime_revision_id != workflow_app_runtime.active_revision_id
+        ):
             raise ResourceConflictError(
                 "WorkflowAppRuntime active revision 状态无效",
                 details={

@@ -5,10 +5,10 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence
 from custom_nodes.metrology3d_nodes.shared.measurement_preview import (

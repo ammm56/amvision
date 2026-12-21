@@ -1,14 +1,14 @@
 """本次 pose + 固定 U/V 的来源解算，不新增资源或变换整片源云。"""
 
-from backend.contracts.workflows.measurement3d_query import (
+from amvar_node_sdk.cloud.contracts.measurement3d_query import (
     ConfiguredQuery,
     QueryLine,
     QueryPoseEvidence,
     QueryResolution,
     pose_query_line,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.pose_source import require_pose
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.pose_source import require_pose
 
 
 def resolve_query(runtime, parameters, settings, pose, observation_id, *, cancel):

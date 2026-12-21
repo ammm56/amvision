@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+import math
+import socket
 from collections.abc import Callable, Iterable
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from queue import Empty, SimpleQueue
 from threading import Event, Lock, RLock, Thread, current_thread
@@ -11,14 +14,13 @@ from time import monotonic, perf_counter
 from typing import TYPE_CHECKING, Any, Iterator
 from uuid import uuid4
 from weakref import WeakValueDictionary
-import logging
-import math
-from backend.runtime.processes.managed_spawn import managed_spawn_context
-import socket
-
-from backend.service.application.workflows.runtime_preview import RuntimePreviewChannel
 
 from backend.contracts.buffers.lease_ownership import LeaseOwnershipReceipt
+from backend.contracts.workflows.device_status import (
+    RuntimeDeviceAction,
+    RuntimeDeviceStatus,
+)
+from backend.runtime.processes.managed_spawn import managed_spawn_context
 from backend.service.application.errors import (
     InvalidRequestError,
     OperationCancelledError,
@@ -40,12 +42,21 @@ from backend.service.application.workflows.execution_cleanup import (
     build_process_safe_execution_metadata,
     list_registered_execution_cleanups,
 )
+from backend.service.application.workflows.runtime.policies import (
+    should_return_workflow_timing_metadata,
+)
 from backend.service.application.workflows.runtime_app_events import (
     append_workflow_app_runtime_event,
 )
+from backend.service.application.workflows.runtime_preview import RuntimePreviewChannel
 from backend.service.application.workflows.trigger_sources.output_delivery import (
     WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY,
     WorkflowOutputDeliveryPlan,
+)
+from backend.service.application.workflows.worker import process as worker_process
+from backend.service.application.workflows.worker.device_actions import (
+    DEVICE_ACTION_TIMEOUT_SECONDS,
+    require_advertised_action,
 )
 from backend.service.application.workflows.worker.health import (
     WorkflowRuntimeWorkerInstance,
@@ -58,15 +69,19 @@ from backend.service.application.workflows.worker.health import (
 )
 from backend.service.application.workflows.worker.messages import (
     WorkflowRuntimeAsyncRunCallbacks,
-    WorkflowRuntimePendingResponse as _WorkflowRuntimePendingResponse,
     WorkflowRuntimeWorkerRunResult,
     deserialize_run_result,
     resolve_backend_service_settings,
     try_deserialize_run_result_worker_state,
 )
-from backend.service.application.workflows.worker import process as worker_process
+from backend.service.application.workflows.worker.messages import (
+    WorkflowRuntimePendingResponse as _WorkflowRuntimePendingResponse,
+)
 from backend.service.application.workflows.worker.startup import (
-    build_recovery_failure, missing_cuda_for_snapshot, read_startup_failure, recovery_blocked,
+    build_recovery_failure,
+    missing_cuda_for_snapshot,
+    read_startup_failure,
+    recovery_blocked,
 )
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime
 from backend.service.infrastructure.db.session import SessionFactory
@@ -85,6 +100,8 @@ if TYPE_CHECKING:
 
 
 LOGGER = logging.getLogger(__name__)
+# 从开始巡检到下一轮的最长计划间隔，节点唤醒判定与等待上限共用。
+_MONITOR_INTERVAL_SECONDS = 0.5
 
 
 @dataclass
@@ -124,6 +141,7 @@ class _WorkflowRuntimeProcessHandle:
     started_event: Event = field(default_factory=Event, repr=False)
     startup_error: ServiceError | None = None
     request_lock: Lock = field(default_factory=Lock, repr=False)
+    device_action_active: bool = False
     active_execution_token_id: str | None = None
     active_execution_run_id: str | None = None
     state_lock: Lock = field(default_factory=Lock, repr=False)
@@ -132,6 +150,8 @@ class _WorkflowRuntimeProcessHandle:
     latest_runtime_state_monotonic: float | None = None
     expected_shutdown: bool = False
     cleanup_completed: bool = False
+    # 启动中的进程也属于使用者，整组回收完成才能释放安装库引用。
+    package_scope: ExitStack | None = field(default=None, repr=False)
     preview_channel: RuntimePreviewChannel | None = None
     heartbeat_timeout_reported: bool = False
     background_failure_reported: bool = False
@@ -215,6 +235,7 @@ class WorkflowRuntimeWorkerManager:
             [], LocalBufferBrokerEventChannel | None
         ]
         | None = None,
+        cleanup_client_provider: Callable[[], LocalBufferBrokerClient | None] | None = None,
         published_inference_gateway: PublishedInferenceGateway | None = None,
     ) -> None:
         """初始化 workflow runtime worker 管理器。
@@ -224,6 +245,7 @@ class WorkflowRuntimeWorkerManager:
         - session_factory：数据库会话工厂；用于后台 heartbeat 状态回写。
         - dataset_storage：本地文件存储；用于后台事件写入。
         - local_buffer_broker_event_channel_provider：启动 worker 子进程时读取 broker 事件通道的函数。
+        - cleanup_client_provider：为父进程创建独占响应路由的本地 Broker 清理客户端。
         - published_inference_gateway：父进程持有的已发布推理 gateway。
         """
 
@@ -234,8 +256,10 @@ class WorkflowRuntimeWorkerManager:
         self.local_buffer_broker_event_channel_provider = (
             local_buffer_broker_event_channel_provider
         )
+        self._cleanup_client_provider = cleanup_client_provider
         self.published_inference_gateway = published_inference_gateway
         self._context = managed_spawn_context()
+        self.trigger_health = None
         self._handles: dict[str, _WorkflowRuntimeProcessHandle] = {}
         self._retained_resource_handles: dict[str, _WorkflowRuntimeProcessHandle] = {}
         self._async_runs: dict[str, _WorkflowRuntimeAsyncRunHandle] = {}
@@ -256,6 +280,8 @@ class WorkflowRuntimeWorkerManager:
         self._runtime_lifecycle_locks: WeakValueDictionary[str, RLock] = WeakValueDictionary()
         self._runtime_lifecycle_registry_lock = Lock()
         self._cleanup_client_lock = Lock()
+        # 同时仅有一次 Run 清理借用常驻通道，其他调用可立即取得独立直达路由。
+        self._owner_cleanup_lock = Lock()
         self._cleanup_local_buffer_client: LocalBufferBrokerClient | None = None
 
     def get_preview_channel(
@@ -292,6 +318,9 @@ class WorkflowRuntimeWorkerManager:
                     return
                 self._stopping.clear()
             try:
+                from ..runtime.shutdown_recovery import reconcile_stops
+
+                reconcile_stops(self)
                 if progress is None:
                     self._recover_desired_runtimes_before_monitor()
                 else:
@@ -526,7 +555,12 @@ class WorkflowRuntimeWorkerManager:
             existing_handle = self._handles.get(
                 workflow_app_runtime.workflow_runtime_id
             )
-            if existing_handle is not None and existing_handle.process.is_alive():
+        # 旧句柄的收尾可能再次获取全局锁，或等待另一个 Run 归还资源。
+        # 当前持有单实例生命周期锁，禁止在全局锁内等待请求或关闭进程。
+        if existing_handle is not None:
+            if existing_handle.process.is_alive():
+                if existing_handle.expected_shutdown:
+                    raise ServiceConfigurationError("旧 Workflow Worker 尚未完成回收")
                 existing_state = self._read_cached_runtime_state(
                     existing_handle
                 ) or self._request_runtime_state(existing_handle)
@@ -545,110 +579,111 @@ class WorkflowRuntimeWorkerManager:
                             "WorkflowAppRuntime 已由另一版本的 worker 占用"
                         )
                     return existing_state
-                self._cleanup_handle(existing_handle)
-                if (
-                    self._handles.get(workflow_app_runtime.workflow_runtime_id)
-                    is existing_handle
-                ):
-                    self._handles.pop(
-                        workflow_app_runtime.workflow_runtime_id,
-                        None,
-                    )
-            elif existing_handle is not None:
-                self._cleanup_handle(existing_handle)
-                if (
-                    self._handles.get(workflow_app_runtime.workflow_runtime_id)
-                    is existing_handle
-                ):
-                    self._handles.pop(
-                        workflow_app_runtime.workflow_runtime_id,
-                        None,
-                    )
+            self._cleanup_handle(existing_handle)
+            self._remove_handle_if_current(
+                workflow_app_runtime.workflow_runtime_id, existing_handle
+            )
 
         # 此时已持有单实例生命周期锁。不同实例可并行建立启动门，
         # manager 全局锁只保护句柄集合，进程通过就绪校验后再发布。
-        request_queue = self._context.Queue()
-        response_queue = self._context.Queue()
-        run_cancellation_event = self._context.Event()
-        preview_observed = self._context.Event()
-        preview_parent_socket, preview_child_socket = socket.socketpair()
-        local_buffer_broker_event_channel = (
-            self._resolve_local_buffer_broker_event_channel()
+        # 启动门打开之前的通道也需要回收。句柄构造完成后交给统一清理路径。
+        from backend.service.application.workflows.node_pack_execution import (
+            hold_runtime_packages,
         )
-        gateway_channel = self._build_published_inference_gateway_channel()
-        gateway_dispatcher = self._build_published_inference_gateway_dispatcher(
-            gateway_channel
-        )
-        if gateway_dispatcher is not None:
-            gateway_dispatcher.start()
-        process = self._context.Process(
-            target=worker_process.run_workflow_runtime_worker_process,
-            kwargs={
-                "settings_payload": self.settings.model_dump(mode="python"),
-                "runtime_payload": {
-                    "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id,
-                    "application_id": workflow_app_runtime.application_id,
-                    "application_snapshot_object_key": workflow_app_runtime.application_snapshot_object_key,
-                    "template_snapshot_object_key": workflow_app_runtime.template_snapshot_object_key,
-                    "contract_snapshot_object_key": workflow_app_runtime.metadata.get(
-                        "contract_snapshot_object_key"
-                    ),
-                    "dependency_manifest_object_key": workflow_app_runtime.metadata.get(
-                        "dependency_manifest_object_key"
-                    ),
-                    "workflow_app_version_id": workflow_app_runtime.metadata.get(
-                        "workflow_app_version_id"
-                    ),
-                    "heartbeat_interval_seconds": workflow_app_runtime.heartbeat_interval_seconds,
-                    "workflow_runtime_revision_id": resolved_revision_id,
-                    "runtime_generation": resolved_generation,
-                    "expected_snapshot_fingerprint": resolved_fingerprint,
-                    "worker_instance_id": worker_instance_id,
+
+        with ExitStack() as setup:
+            package_scope = setup.enter_context(ExitStack())
+            hold_runtime_packages(self.settings, self.dataset_storage, workflow_app_runtime, package_scope)
+            request_queue = self._context.Queue()
+            setup.callback(request_queue.close)
+            response_queue = self._context.Queue()
+            setup.callback(response_queue.close)
+            run_cancellation_event = self._context.Event()
+            preview_observed = self._context.Event()
+            preview_parent_socket, preview_child_socket = socket.socketpair()
+            setup.callback(preview_parent_socket.close)
+            setup.callback(preview_child_socket.close)
+            local_buffer_broker_event_channel = (
+                self._resolve_local_buffer_broker_event_channel()
+            )
+            setup.callback(
+                worker_process.close_local_buffer_broker_channel,
+                local_buffer_broker_event_channel,
+            )
+            gateway_channel = self._build_published_inference_gateway_channel()
+            setup.callback(worker_process.close_published_inference_gateway_channel, gateway_channel)
+            gateway_dispatcher = self._build_published_inference_gateway_dispatcher(
+                gateway_channel
+            )
+            process = self._context.Process(
+                target=worker_process.run_workflow_runtime_worker_process,
+                kwargs={
+                    "settings_payload": self.settings.model_dump(mode="python"),
+                    "runtime_payload": {
+                        "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id,
+                        "application_id": workflow_app_runtime.application_id,
+                        "application_snapshot_object_key": workflow_app_runtime.application_snapshot_object_key,
+                        "template_snapshot_object_key": workflow_app_runtime.template_snapshot_object_key,
+                        "contract_snapshot_object_key": workflow_app_runtime.metadata.get(
+                            "contract_snapshot_object_key"
+                        ),
+                        "dependency_manifest_object_key": workflow_app_runtime.metadata.get(
+                            "dependency_manifest_object_key"
+                        ),
+                        "workflow_app_version_id": workflow_app_runtime.metadata.get(
+                            "workflow_app_version_id"
+                        ),
+                        "heartbeat_interval_seconds": workflow_app_runtime.heartbeat_interval_seconds,
+                        "workflow_runtime_revision_id": resolved_revision_id,
+                        "runtime_generation": resolved_generation,
+                        "expected_snapshot_fingerprint": resolved_fingerprint,
+                        "worker_instance_id": worker_instance_id,
+                    },
+                    "local_buffer_broker_event_channel": local_buffer_broker_event_channel,
+                    "published_inference_gateway_event_channel": gateway_channel,
+                    "request_queue": request_queue,
+                    "response_queue": response_queue,
+                    "run_cancellation_event": run_cancellation_event,
+                    "preview_socket": preview_child_socket,
+                    "preview_observed": preview_observed,
                 },
-                "local_buffer_broker_event_channel": local_buffer_broker_event_channel,
-                "published_inference_gateway_event_channel": gateway_channel,
-                "request_queue": request_queue,
-                "response_queue": response_queue,
-                "run_cancellation_event": run_cancellation_event,
-                "preview_socket": preview_child_socket,
-                "preview_observed": preview_observed,
-            },
-            name=f"workflow-runtime-{workflow_app_runtime.workflow_runtime_id}",
-            daemon=False,
-        )
-        try:
-            process.start()
-        except Exception:
-            preview_parent_socket.close()
-            raise
-        finally:
-            preview_child_socket.close()
-        handle = _WorkflowRuntimeProcessHandle(
-            workflow_runtime_id=workflow_app_runtime.workflow_runtime_id,
-            process=process,
-            request_queue=request_queue,
-            response_queue=response_queue,
-            run_cancellation_event=run_cancellation_event,
-            workflow_runtime_revision_id=resolved_revision_id,
-            runtime_generation=resolved_generation,
-            expected_snapshot_fingerprint=resolved_fingerprint,
-            worker_instance_id=worker_instance_id,
-            local_buffer_broker_event_channel=local_buffer_broker_event_channel,
-            published_inference_gateway_channel=gateway_channel,
-            published_inference_gateway_dispatcher=gateway_dispatcher,
-            heartbeat_interval_seconds=workflow_app_runtime.heartbeat_interval_seconds,
-            heartbeat_timeout_seconds=workflow_app_runtime.heartbeat_timeout_seconds,
-            preview_channel=RuntimePreviewChannel(preview_parent_socket, preview_observed),
-        )
-        handle.response_thread = Thread(
-            target=self._run_response_loop,
-            args=(handle,),
-            name=f"workflow-runtime-response-{workflow_app_runtime.workflow_runtime_id}",
-            daemon=True,
-        )
-        handle.response_thread.start()
+                name=f"workflow-runtime-{workflow_app_runtime.workflow_runtime_id}",
+                daemon=False,
+            )
+            handle = _WorkflowRuntimeProcessHandle(
+                workflow_runtime_id=workflow_app_runtime.workflow_runtime_id,
+                process=process,
+                request_queue=request_queue,
+                response_queue=response_queue,
+                run_cancellation_event=run_cancellation_event,
+                workflow_runtime_revision_id=resolved_revision_id,
+                runtime_generation=resolved_generation,
+                expected_snapshot_fingerprint=resolved_fingerprint,
+                worker_instance_id=worker_instance_id,
+                local_buffer_broker_event_channel=local_buffer_broker_event_channel,
+                published_inference_gateway_channel=gateway_channel,
+                published_inference_gateway_dispatcher=gateway_dispatcher,
+                heartbeat_interval_seconds=workflow_app_runtime.heartbeat_interval_seconds,
+                heartbeat_timeout_seconds=workflow_app_runtime.heartbeat_timeout_seconds,
+                preview_channel=RuntimePreviewChannel(preview_parent_socket, preview_observed),
+                package_scope=package_scope,
+            )
+            setup.pop_all()
 
         try:
+            try:
+                if gateway_dispatcher is not None:
+                    gateway_dispatcher.start()
+                process.start()
+            finally:
+                preview_child_socket.close()
+            handle.response_thread = Thread(
+                target=self._run_response_loop,
+                args=(handle,),
+                name=f"workflow-runtime-response-{workflow_app_runtime.workflow_runtime_id}",
+                daemon=True,
+            )
+            handle.response_thread.start()
             runtime_state = self._wait_for_startup_state(
                 handle,
                 timeout_seconds=self._resolve_runtime_start_timeout_seconds(
@@ -721,32 +756,71 @@ class WorkflowRuntimeWorkerManager:
             return WorkflowRuntimeWorkerState(observed_state="stopped")
 
         if not handle.process.is_alive():
+            # 已退出无法补发正式的关闭证明，自动排空不能借重试绕过确认。
+            if graceful_only:
+                raise ServiceConfigurationError("Workflow Worker 已退出，无法确认资源释放")
+            pid = handle.process.pid
             self._cleanup_handle(handle)
             self._remove_handle_if_current(workflow_runtime_id, handle)
-            return WorkflowRuntimeWorkerState(observed_state="stopped")
-
-        with handle.state_lock:
-            handle.expected_shutdown = True
-        with handle.request_lock:
-            message_id = uuid4().hex
-            runtime_state = self._wait_for_runtime_state(
-                handle,
-                message_id=message_id,
-                timeout_seconds=10.0,
-                payload={
-                    "message_type": "stop-runtime",
-                    "message_id": message_id,
-                    "workflow_runtime_id": workflow_runtime_id,
-                },
+            return WorkflowRuntimeWorkerState(
+                observed_state="stopped",
+                health_summary={"shutdown": {
+                    "confirmed": False, "reason": "already_exited",
+                    "group_reaped": handle.cleanup_completed, "worker_pid": pid,
+                    "revision_id": handle.workflow_runtime_revision_id,
+                    "generation": handle.runtime_generation,
+                }},
             )
-        if graceful_only:
-            handle.process.join(timeout=10)
-            if handle.process.is_alive() or handle.process.exitcode != 0:
-                raise OperationTimeoutError("Workflow worker 未确认正常退出，拒绝自动恢复")
-            handle.process.stop_group(timeout=10, force=False)
-        self._cleanup_handle(handle)
-        self._remove_handle_if_current(workflow_runtime_id, handle)
-        return runtime_state
+
+        if not handle.request_lock.acquire(timeout=10.0):
+            raise OperationTimeoutError("Workflow Worker 仍在执行，尚未取得停止权")
+        try:
+            with handle.state_lock:
+                handle.expected_shutdown = True
+            message_id = uuid4().hex
+            try:
+                runtime_state = self._wait_for_runtime_state(
+                    handle,
+                    message_id=message_id,
+                    timeout_seconds=10.0,
+                    payload={
+                        "message_type": "stop-runtime",
+                        "message_id": message_id,
+                        "workflow_runtime_id": workflow_runtime_id,
+                    },
+                )
+                # 回执只证明退出动作已完成，还要核对进程确实正常退出。
+                handle.process.join(timeout=10)
+                if handle.process.is_alive():
+                    raise OperationTimeoutError("Workflow Worker 未在停止期限内退出")
+                shutdown = runtime_state.health_summary.get("shutdown")
+                if (
+                    handle.process.exitcode != 0
+                    or runtime_state.observed_state != "stopped"
+                    or runtime_state.instance_id != handle.worker_instance_id
+                    or not isinstance(shutdown, dict)
+                    or shutdown.get("confirmed") is not True
+                ):
+                    raise ServiceConfigurationError(
+                        "Workflow Worker 未确认资源完整释放",
+                        details={
+                            "workflow_runtime_id": workflow_runtime_id,
+                            "process_exit_code": handle.process.exitcode,
+                            "shutdown": shutdown,
+                        },
+                    )
+            except BaseException:
+                # 优雅排空不允许强杀。普通停止即使超时也要收回整个进程组，
+                # 回收出错时保留 handle，禁止新实例提前接管。
+                if not graceful_only:
+                    self._cleanup_handle(handle)
+                    self._remove_handle_if_current(workflow_runtime_id, handle)
+                raise
+            self._cleanup_handle(handle, graceful_only=graceful_only)
+            self._remove_handle_if_current(workflow_runtime_id, handle)
+            return runtime_state
+        finally:
+            handle.request_lock.release()
 
     def restart_runtime(
         self,
@@ -865,6 +939,129 @@ class WorkflowRuntimeWorkerManager:
             ),
         )
 
+    @contextmanager
+    def _reserve_device_action(
+        self, workflow_runtime_id: str, request: RuntimeDeviceAction
+    ) -> Iterator[_WorkflowRuntimeProcessHandle]:
+        """在生命周期锁内立即取得空闲槽位，与异步登记和已准入的执行互斥。"""
+        with self._lock:
+            handle = self._handles.get(workflow_runtime_id)
+            if (
+                self._stopping.is_set()
+                or handle is None
+                or handle.expected_shutdown
+                or handle.worker_instance_id != request.worker_instance_id
+                or handle.workflow_runtime_revision_id
+                != request.workflow_runtime_revision_id
+                or handle.runtime_generation != request.runtime_generation
+                or not handle.expected_snapshot_fingerprint
+            ):
+                raise ResourceConflictError("设备所属 Worker 已停止或切换")
+            if (
+                handle.active_execution_token_id
+                or any(
+                    run.workflow_app_runtime.workflow_runtime_id == workflow_runtime_id
+                    for run in self._async_runs.values()
+                )
+                or not handle.request_lock.acquire(blocking=False)
+            ):
+                raise WorkflowRuntimeBusyError()
+            handle.device_action_active = True
+        try:
+            with handle.state_lock:
+                state = handle.latest_runtime_state
+                last_seen = handle.latest_runtime_state_monotonic
+                if (
+                    handle.expected_shutdown
+                    or not handle.process.is_alive()
+                    or state is None
+                    or state.observed_state != "running"
+                    or state.instance_id != request.worker_instance_id
+                    or state.loaded_snapshot_fingerprint
+                    != handle.expected_snapshot_fingerprint
+                    or last_seen is None
+                    or monotonic() - last_seen >= handle.heartbeat_timeout_seconds
+                    or handle.heartbeat_timeout_reported
+                ):
+                    raise ResourceConflictError("Worker 身份或健康状态已过期")
+                if handle.active_run_request_ids or state.current_run_id:
+                    raise WorkflowRuntimeBusyError()
+                resources = state.health_summary.get("worker_resources")
+                if not isinstance(resources, dict) or resources.get(
+                    "expired_operation"
+                ):
+                    raise ResourceConflictError("Worker 资源不可用")
+                require_advertised_action(resources.get("devices"), request)
+            yield handle
+        finally:
+            with self._lock:
+                handle.device_action_active = False
+                handle.request_lock.release()
+
+    def apply_device_action(self, workflow_runtime_id: str, *, action: dict) -> dict:
+        """向目标实例发送一次有期限的维护命令，只返回该设备的新状态。"""
+        request = RuntimeDeviceAction.model_validate(action)
+        with (
+            self.runtime_lifecycle_guard(
+                workflow_runtime_id, acquisition_mode="reject"
+            ),
+            self._reserve_device_action(workflow_runtime_id, request) as handle,
+        ):
+            message_id = uuid4().hex
+            deadline = monotonic() + DEVICE_ACTION_TIMEOUT_SECONDS
+            try:
+                reply = self._wait_for_control_response(
+                    handle,
+                    message_id=message_id,
+                    timeout_seconds=DEVICE_ACTION_TIMEOUT_SECONDS,
+                    payload={
+                        "message_type": "device-action",
+                        "message_id": message_id,
+                        "workflow_runtime_id": workflow_runtime_id,
+                        "expected_snapshot_fingerprint": handle.expected_snapshot_fingerprint,
+                        "deadline_monotonic": deadline,
+                        "action": request.model_dump(),
+                    },
+                )
+                self._validate_worker_response_identity(reply, handle)
+                state = deserialize_runtime_state(reply)
+                resources = state.health_summary.get("worker_resources")
+                error = reply.get("device_action_error")
+                if error == "expired" or monotonic() >= deadline:
+                    raise OperationTimeoutError("Worker 设备维护操作超时")
+                if (
+                    handle.expected_shutdown
+                    or reply.get("workflow_runtime_id") != workflow_runtime_id
+                    or state.observed_state != "running"
+                    or state.instance_id != request.worker_instance_id
+                    or state.loaded_snapshot_fingerprint
+                    != handle.expected_snapshot_fingerprint
+                    or not isinstance(resources, dict)
+                    or resources.get("expired_operation")
+                ):
+                    raise ServiceConfigurationError(
+                        "Worker 设备维护回执无效或资源已失效"
+                    )
+            except (OperationTimeoutError, ServiceConfigurationError):
+                # 原生调用可能仍在执行。释放槽位前隔离原进程，禁止后续 Run 复用。
+                self._terminate_failed_handle(
+                    workflow_runtime_id=workflow_runtime_id, handle=handle
+                )
+                raise
+            if error == "conflict":
+                raise ResourceConflictError("设备状态已变化或当前不允许该操作")
+            if error:
+                raise ServiceConfigurationError("Worker 设备维护操作失败")
+            try:
+                status = RuntimeDeviceStatus.model_validate(reply.get("device"))
+            except ValueError as exc:
+                raise ServiceConfigurationError(
+                    "Worker 设备操作返回了无效状态"
+                ) from exc
+            if not status.matches_action_result(request):
+                raise ServiceConfigurationError("Worker 设备操作返回了错误设备或过期状态")
+            return status.model_dump(mode="json")
+
     def submit_async_run(
         self,
         *,
@@ -922,11 +1119,15 @@ class WorkflowRuntimeWorkerManager:
         )
         async_handle.thread = async_thread
         with self._lock:
+            handle = self._handles.get(workflow_app_runtime.workflow_runtime_id)
+            maintaining = handle is not None and handle.device_action_active
             rejected = self._stopping.is_set()
-            if not rejected:
+            if not rejected and not maintaining:
                 self._async_runs[workflow_run_id] = async_handle
-        if rejected:
+        if rejected or maintaining:
             self.cleanup_parent_local_buffer_leases(execution_metadata)
+            if maintaining:
+                raise WorkflowRuntimeBusyError("Worker 正在执行设备操作")
             raise ServiceConfigurationError("workflow runtime worker manager 正在排空")
         try:
             async_thread.start()
@@ -993,6 +1194,7 @@ class WorkflowRuntimeWorkerManager:
         on_dispatched: Callable[[], None] | None = None,
         execution_token: WorkflowRuntimeExecutionToken | None = None,
         execution_acquisition_mode: str = "wait",
+        public_response_only: bool = False,
     ) -> WorkflowRuntimeWorkerRunResult:
         """通过统一 execution token 向已运行 worker 发起一次调用。"""
 
@@ -1021,6 +1223,8 @@ class WorkflowRuntimeWorkerManager:
         handle = execution_token._handle
         request_lock_wait_ms = execution_token.wait_ms
         worker_process_id = handle.process.pid
+        measure_ipc = should_return_workflow_timing_metadata(execution_metadata)
+        owner_cleanup_ms = None
 
         try:
             if cancel_event is not None and cancel_event.is_set():
@@ -1043,11 +1247,8 @@ class WorkflowRuntimeWorkerManager:
             # 分发前归属原进程；monitor 可能先于调用线程收到退出/失败消息。
             self._retain_run_resources(handle, workflow_run_id, process_execution_metadata)
             with handle.state_lock:
-                if not handle.process.is_alive():
-                    self._terminate_failed_handle(
-                        workflow_runtime_id=workflow_app_runtime.workflow_runtime_id,
-                        handle=handle,
-                    )
+                if handle.expected_shutdown or not handle.process.is_alive():
+                    # 由外层异常处理在释放 state_lock 后统一回收，禁止递归获取同一把锁。
                     raise ServiceConfigurationError(
                         "workflow runtime worker 当前未运行",
                         details={
@@ -1082,6 +1283,9 @@ class WorkflowRuntimeWorkerManager:
                         "requested_timeout_seconds": timeout_seconds,
                         "input_bindings": dict(input_bindings),
                         "execution_metadata": process_execution_metadata,
+                        "public_response_only": public_response_only,
+                        # 内部命令字段，独立于节点可见的 execution_metadata。
+                        "_request_put_at": queue_put_started_at if measure_ipc else None,
                     }
                 )
                 request_queue_put_ms = _elapsed_ms(queue_put_started_at)
@@ -1190,7 +1394,11 @@ class WorkflowRuntimeWorkerManager:
                         if invocation.workflow_run_id != workflow_run_id
                     }
             if "message_id" in locals() and not locals().get("resource_cleanup_deferred", False):
+                if measure_ipc:
+                    cleanup_started_at = perf_counter()
                 self.cleanup_workflow_run_local_buffer_owner(workflow_run_id)
+                if measure_ipc:
+                    owner_cleanup_ms = _elapsed_ms(cleanup_started_at)
             if not locals().get("worker_response_received", False) and not locals().get("resource_cleanup_deferred", False):
                 # worker 未返回时无法确认其 finally 是否运行；覆盖入队失败、取消、
                 # 超时和进程硬退出，释放 TriggerSource 输入等父进程已知 lease。
@@ -1201,6 +1409,8 @@ class WorkflowRuntimeWorkerManager:
         self._validate_worker_response_identity(message, handle)
         worker_result = deserialize_run_result(message)
         timings = dict(worker_result.timings)
+        if owner_cleanup_ms is not None:
+            timings["worker_owner_cleanup_ms"] = owner_cleanup_ms
         timings.update(
             {
                 "worker_request_lock_wait_ms": request_lock_wait_ms,
@@ -1594,21 +1804,14 @@ class WorkflowRuntimeWorkerManager:
                 if normalized_run_id in getattr(self, "_retained_resource_handles", {}):
                     return 0
         try:
-            client = self._get_cleanup_local_buffer_client()
+            with self._owner_cleanup_client() as client:
+                if client is None:
+                    return 0
+                return client.release_owner(
+                    owner_kind="workflow-runtime",
+                    owner_id_prefix=f"{normalized_run_id}:",
+                )
         except Exception as exc:
-            if require_complete:
-                raise
-            LOGGER.warning("创建 LocalBufferBroker owner cleanup client 失败: %s", exc)
-            return 0
-        if client is None:
-            return 0
-        try:
-            return client.release_owner(
-                owner_kind="workflow-runtime",
-                owner_id_prefix=f"{normalized_run_id}:",
-            )
-        except Exception as exc:
-            self._invalidate_cleanup_local_buffer_client(client)
             if require_complete:
                 raise
             LOGGER.warning(
@@ -1618,6 +1821,37 @@ class WorkflowRuntimeWorkerManager:
                 exc,
             )
             return 0
+
+    @contextmanager
+    def _owner_cleanup_client(self) -> Iterator[LocalBufferBrokerClient | None]:
+        """同拍清理重叠时独占临时响应路由，生命周期限定在当前同步调用内。"""
+
+        provider = getattr(self, "_cleanup_client_provider", None)
+        lock = getattr(self, "_owner_cleanup_lock", None)
+        if lock is None:
+            lock = vars(self).setdefault("_owner_cleanup_lock", Lock())
+        borrowed = provider is not None and lock.acquire(blocking=False)
+        if provider is not None and not borrowed:
+            # 直达通道只登记本进程响应路由，不启动转发线程。旧宿主仍复用常驻通道。
+            temporary = provider()
+            if temporary is None:
+                raise ServiceConfigurationError("并发清理时 LocalBufferBroker 不可用")
+            try:
+                yield temporary
+            finally:
+                temporary.close()
+            return
+        try:
+            client = self._get_cleanup_local_buffer_client()
+            try:
+                yield client
+            except Exception:
+                if client is not None:
+                    self._invalidate_cleanup_local_buffer_client(client)
+                raise
+        finally:
+            if borrowed:
+                lock.release()
 
     def _get_cleanup_local_buffer_client(self) -> LocalBufferBrokerClient | None:
         """复用父进程 cleanup 控制通道，避免每个 Workflow Run 创建队列。"""
@@ -1630,10 +1864,18 @@ class WorkflowRuntimeWorkerManager:
             client = getattr(self, "_cleanup_local_buffer_client", None)
             if client is not None:
                 return client
-            channel = self._resolve_local_buffer_broker_event_channel()
-            if channel is None:
-                return None
-            client = LocalBufferBrokerClient(channel)
+            # 清理只在父进程执行，直接登记响应路由，避免经过 Worker 跨进程转发线程。
+            provider = getattr(self, "_cleanup_client_provider", None)
+            if provider is None:
+                # 只提供 Worker 事件通道的独立宿主仍须完成原有租约回收。
+                if getattr(self, "local_buffer_broker_event_channel_provider", None) is None:
+                    return None
+                channel = self._resolve_local_buffer_broker_event_channel()
+                if channel is None:
+                    return None
+                client = LocalBufferBrokerClient(channel)
+            else:
+                client = provider()
             self._cleanup_local_buffer_client = client
             return client
 
@@ -1755,15 +1997,33 @@ class WorkflowRuntimeWorkerManager:
     ) -> WorkflowRuntimeWorkerState:
         """等待 worker 返回 runtime-state 消息。"""
 
+        message = self._wait_for_control_response(
+            handle, message_id=message_id, timeout_seconds=timeout_seconds, payload=payload
+        )
+        return self._attach_parent_health_summary(
+            handle, deserialize_runtime_state(message)
+        )
+
+    def _wait_for_control_response(
+        self, handle: _WorkflowRuntimeProcessHandle, *, message_id: str,
+        timeout_seconds: float, payload: dict[str, object],
+    ) -> dict[str, object]:
+        """按消息编号分发控制命令并等待对应回执，保留状态之外的命令结果。"""
         pending = _WorkflowRuntimePendingResponse()
         with handle.state_lock:
+            if handle.expected_shutdown and payload["message_type"] == "device-action":
+                raise ResourceConflictError("设备所属 Worker 正在停止")
             if not handle.process.is_alive():
                 raise ServiceConfigurationError(
                     "workflow runtime worker 当前未运行",
                     details={"workflow_runtime_id": handle.workflow_runtime_id},
                 )
             handle.pending_responses[message_id] = pending
-            handle.request_queue.put(dict(payload))
+            try:
+                handle.request_queue.put(dict(payload))
+            except Exception as error:
+                handle.pending_responses.pop(message_id, None)
+                raise ServiceConfigurationError("Workflow Worker 控制消息发送失败") from error
         if not pending.event.wait(timeout=max(0.1, timeout_seconds)):
             with handle.state_lock:
                 handle.pending_responses.pop(message_id, None)
@@ -1780,9 +2040,7 @@ class WorkflowRuntimeWorkerManager:
                 pending.error_message,
                 details={"workflow_runtime_id": handle.workflow_runtime_id},
             )
-        return self._attach_parent_health_summary(
-            handle, deserialize_runtime_state(message)
-        )
+        return message
 
     def _read_cached_runtime_state(
         self,
@@ -1838,8 +2096,10 @@ class WorkflowRuntimeWorkerManager:
             self._handles.pop(workflow_runtime_id, None)
             return True
 
-    def _cleanup_handle(self, handle: _WorkflowRuntimeProcessHandle) -> None:
-        """按单一所有权关闭并回收一个 worker 句柄。"""
+    def _cleanup_handle(
+        self, handle: _WorkflowRuntimeProcessHandle, *, graceful_only: bool = False
+    ) -> None:
+        """按单一所有权关闭并回收句柄，自动排空只检查进程组已清空。"""
 
         # monitor、显式 stop/restart 和 startup 失败可能同时观察到同一个旧
         # handle。清理锁保证 Queue、Process 和 dispatcher 只由一个调用方
@@ -1850,7 +2110,10 @@ class WorkflowRuntimeWorkerManager:
             with handle.state_lock:
                 handle.expected_shutdown = True
 
-            handle.process.stop_group(timeout=10)
+            if graceful_only:
+                handle.process.stop_group(timeout=10, force=False)
+            else:
+                handle.process.stop_group(timeout=10)
             # 停止失败时此表留在原 handle，恢复/再次停止仍须完成同一归属的清理。
             with handle.state_lock:
                 deferred = tuple(handle.pending_resource_cleanups.items())
@@ -1866,7 +2129,7 @@ class WorkflowRuntimeWorkerManager:
             if handle.preview_channel is not None:
                 handle.preview_channel.close()
             response_thread = handle.response_thread
-            if response_thread is not None:
+            if response_thread is not None and response_thread.ident is not None:
                 response_thread.join(timeout=1.0)
             if handle.published_inference_gateway_dispatcher is not None:
                 handle.published_inference_gateway_dispatcher.stop()
@@ -1888,6 +2151,9 @@ class WorkflowRuntimeWorkerManager:
             worker_process.close_published_inference_gateway_channel(
                 handle.published_inference_gateway_channel
             )
+            if getattr(handle, "package_scope", None) is not None:
+                handle.package_scope.close()
+                handle.package_scope = None
             handle.cleanup_completed = True
 
     def _run_response_loop(self, handle: _WorkflowRuntimeProcessHandle) -> None:
@@ -1910,6 +2176,9 @@ class WorkflowRuntimeWorkerManager:
             if not isinstance(message, dict):
                 continue
 
+            response_put_at = message.pop("_response_put_at", None)
+            if isinstance(response_put_at, float) and isinstance(message.get("timings"), dict):
+                message["timings"]["worker_response_ipc_ms"] = _elapsed_ms(response_put_at)
             message_type = str(message.get("message_type") or "")
             request_id = str(message.get("request_id") or "")
             pending: _WorkflowRuntimePendingResponse | None = None
@@ -1956,7 +2225,7 @@ class WorkflowRuntimeWorkerManager:
                     handle.latest_runtime_state = runtime_state
                     handle.latest_runtime_state_monotonic = monotonic()
                     handle.background_failure_reported = False
-                    if handle.heartbeat_timeout_reported:
+                    if handle.heartbeat_timeout_reported and not handle.expected_shutdown:
                         handle.heartbeat_timeout_reported = False
                         should_persist = True
                     if request_id:
@@ -2050,7 +2319,7 @@ class WorkflowRuntimeWorkerManager:
                     and existing.runtime_generation == handle.runtime_generation
                 ):
                     handle.active_node_invocations.pop(invocation_id, None)
-            self._monitor_wake_event.set()
+            # 删除节点只可能推迟下一次检查。已锁定的超时仍按原 grace 处理。
             return
 
         deadline_value = message.get("deadline_monotonic")
@@ -2081,7 +2350,9 @@ class WorkflowRuntimeWorkerManager:
                 kill_grace_seconds=float(grace_value),
                 runtime_generation=handle.runtime_generation,
             )
-        self._monitor_wake_event.set()
+        # 较远的 deadline 由下一轮巡检覆盖，避免每个节点都唤醒全量进程检查。
+        if deadline_value <= monotonic() + _MONITOR_INTERVAL_SECONDS:
+            self._monitor_wake_event.set()
 
     def _build_node_timeout_response(
         self,
@@ -2142,6 +2413,8 @@ class WorkflowRuntimeWorkerManager:
         while not self._monitor_stop_event.is_set():
             # 先清唤醒再观测状态，避免观测后到达的节点 deadline 或恢复请求被清掉。
             self._monitor_wake_event.clear()
+            # 在读取句柄前确定上限，扫描期间刚注册的 Worker 也能按期被检查。
+            check_by = monotonic() + _MONITOR_INTERVAL_SECONDS
             with self._lock:
                 handles = tuple(self._handles.items())
             now = monotonic()
@@ -2177,6 +2450,10 @@ class WorkflowRuntimeWorkerManager:
                             != node_timeout_to_force.request_id
                         ):
                             node_timeout_to_force = None
+                        resource_health = (
+                            latest_runtime_state.health_summary.get("worker_resources")
+                            if latest_runtime_state is not None else None
+                        )
                         if node_timeout_to_force is not None:
                             timeout_request_id = node_timeout_to_force.request_id
                             pending = handle.pending_responses.pop(
@@ -2217,6 +2494,27 @@ class WorkflowRuntimeWorkerManager:
                                 "workflow runtime Node Pack timeout 后已终止 worker"
                             )
                             remove_handle = True
+                        elif (
+                            not handle.expected_shutdown
+                            and isinstance(resource_health, dict)
+                            and resource_health.get("expired_operation")
+                        ):
+                            # 健康快照由子进程独立心跳提供，不在监控线程调用资源。
+                            handle.expected_shutdown = True
+                            failure_reason = (
+                                "Workflow Worker 资源回收或监督失败"
+                                if resource_health.get("failure_kind") == "resource_failure"
+                                else "Workflow Worker 资源操作超时"
+                            )
+                            runtime_state_to_persist = build_synthetic_runtime_state(
+                                previous_state=latest_runtime_state,
+                                observed_state="failed",
+                                last_error=failure_reason,
+                            )
+                            handle.latest_runtime_state = runtime_state_to_persist
+                            event_type = "runtime.failed"
+                            message = f"{failure_reason}，隔离进程组"
+                            remove_handle = True
                         elif not process_alive:
                             if handle.expected_shutdown:
                                 # stop/restart 调用方持有生命周期锁并负责移除、回收句柄；
@@ -2237,7 +2535,8 @@ class WorkflowRuntimeWorkerManager:
                                 message = "workflow runtime worker 进程异常退出"
                             remove_handle = True
                         elif (
-                            latest_runtime_state is not None
+                            not handle.expected_shutdown
+                            and latest_runtime_state is not None
                             and latest_runtime_state_monotonic is not None
                             and not handle.heartbeat_timeout_reported
                             and now - latest_runtime_state_monotonic
@@ -2292,10 +2591,8 @@ class WorkflowRuntimeWorkerManager:
                     self._schedule_desired_runtime_recoveries()
                 except Exception:  # noqa: BLE001 - 数据库暂时不可用不能终止监控线程
                     LOGGER.exception("扫描 WorkflowAppRuntime 自动恢复状态失败")
-            wait_now = monotonic()
-            wait_seconds = min(
-                self._resolve_monitor_wait_seconds(handles, now=wait_now),
-                max(0.0, next_recovery_scan_at - wait_now),
+            wait_seconds = self._resolve_monitor_wait_seconds(
+                handles, check_by=min(check_by, next_recovery_scan_at),
             )
             self._monitor_wake_event.wait(wait_seconds)
 
@@ -2374,9 +2671,9 @@ class WorkflowRuntimeWorkerManager:
     def _resolve_monitor_wait_seconds(
         handles: tuple[tuple[str, _WorkflowRuntimeProcessHandle], ...],
         *,
-        now: float,
+        check_by: float,
     ) -> float:
-        """按最早 invocation/force-kill deadline 计算有界 monitor 等待。"""
+        """在巡检和恢复上限 check_by 内，按最早节点或强制退出截止时间等待。"""
 
         next_deadline: float | None = None
         for _, handle in handles:
@@ -2396,9 +2693,11 @@ class WorkflowRuntimeWorkerManager:
                     if next_deadline is None
                     else min(next_deadline, candidate)
                 )
+        now = monotonic()
+        remaining = min(_MONITOR_INTERVAL_SECONDS, max(0.0, check_by - now))
         if next_deadline is None:
-            return 0.5
-        return max(0.001, min(0.5, next_deadline - now))
+            return remaining
+        return min(remaining, max(0.001, next_deadline - now))
 
     def _schedule_desired_runtime_recoveries(self) -> None:
         """扫描 desired=running 记录并并行调度缺失 worker 的恢复。"""
@@ -2860,7 +3159,7 @@ class WorkflowRuntimeWorkerManager:
 
             with self._lock:
                 handle = self._handles.get(workflow_runtime_id)
-            if handle is None or not handle.process.is_alive():
+            if handle is None or handle.expected_shutdown or not handle.process.is_alive():
                 raise ServiceConfigurationError(
                     "workflow runtime worker 当前未运行",
                     details={"workflow_runtime_id": workflow_runtime_id},
@@ -2918,7 +3217,7 @@ class WorkflowRuntimeWorkerManager:
                 current_handle = self._handles.get(workflow_runtime_id)
                 if self._stopping.is_set():
                     raise InvalidRequestError("Workflow manager 已停止接入，禁止分配执行 token")
-                if current_handle is not handle:
+                if current_handle is not handle or handle.expected_shutdown:
                     raise ResourceConflictError(
                         "WorkflowAppRuntime worker 已在调用前切换版本",
                         details={"workflow_runtime_id": workflow_runtime_id},
@@ -3030,6 +3329,7 @@ class WorkflowRuntimeWorkerManager:
             if (
                 registered is not token
                 or current_handle is not token._handle
+                or token._handle.expected_shutdown
                 or token._handle.active_execution_token_id != token.token_id
                 or token.workflow_runtime_id != workflow_app_runtime.workflow_runtime_id
                 or token.workflow_run_id != workflow_run_id
@@ -3122,6 +3422,9 @@ class WorkflowRuntimeWorkerManager:
         response_instance_id = message.get("worker_instance_id")
         if (
             handle.expected_snapshot_fingerprint is None
+            and response_revision_id == handle.workflow_runtime_revision_id
+            and response_generation == handle.runtime_generation
+            and response_instance_id == handle.worker_instance_id
             and isinstance(response_fingerprint, str)
             and response_fingerprint
         ):

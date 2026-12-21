@@ -7,15 +7,15 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.point_cloud import (
+from amvar_node_sdk.cloud.contracts.point_cloud import (
     CloudBufferDescriptor,
     CloudField,
     CloudFileOptions,
 )
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from tests.point_cloud_support import options, policy, spatial
 
 

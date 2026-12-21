@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.height_map3d import HeightMapParameters
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.height_grid import grid_working_bytes
 from custom_nodes.metrology3d_nodes.shared.height_map import cloud_to_height_map
@@ -360,7 +360,7 @@ def test_budget_rejection_and_cancel_after_owner_registration(monkeypatch):
 
 def test_generated_members_keep_input_identity_not_fake_source_rows():
     from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
-    from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+    from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
 
     points = np.array([[0, 0, 0], [0.1, 0, 2], [1, 0, 3]], dtype="f4")
     scope, runtime, cloud = make_cloud(
@@ -455,7 +455,7 @@ def test_saved_input_restores_same_height_members(tmp_path, generated):
         read_asset,
     )
     from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
-    from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+    from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
     from tests.point_cloud_support import create_resource_service
     from tests.test_point_cloud_assets import POLICY
 

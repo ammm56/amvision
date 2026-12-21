@@ -6,12 +6,15 @@ from threading import RLock
 from uuid import uuid4
 
 from backend.contracts.nodes.node_pack_manifest import NodePackManifest
-from backend.contracts.workflows.workflow_graph import NodeDefinition, WorkflowPayloadContract
+from backend.contracts.workflows.workflow_graph import (
+    NodeDefinition,
+    WorkflowPayloadContract,
+)
+from backend.nodes.concurrency_policy import apply_inferred_concurrency_policy
 from backend.nodes.core_catalog import (
     get_core_workflow_node_definitions,
     get_core_workflow_payload_contracts,
 )
-from backend.nodes.concurrency_policy import apply_inferred_concurrency_policy
 from backend.nodes.definition_metadata import enrich_node_definition_metadata
 from backend.nodes.node_pack_loader import NodeCatalogSnapshot, NodePackLoader
 
@@ -28,25 +31,49 @@ class NodeCatalogRegistry:
 
         self.node_pack_loader = node_pack_loader
         self._catalog_snapshot: NodeCatalogSnapshot | None = None
+        self._source_snapshot: NodeCatalogSnapshot | None = None
         self._catalog_revision = uuid4().hex
         self._catalog_snapshot_lock = RLock()
+        # 仅服务进程在取目录时核对跨进程指针。Worker 在安全任务边界自行刷新。
+        self.sync_on_read = False
 
     def get_catalog_snapshot(self) -> NodeCatalogSnapshot:
         """返回合并内建 core nodes 与自定义节点后的目录快照。"""
 
-        if self._catalog_snapshot is not None:
+        with self._catalog_snapshot_lock:
+            if self.sync_on_read and self.node_pack_loader is not None:
+                self.node_pack_loader.sync()
+            source = self.node_pack_loader.get_catalog_snapshot() if self.node_pack_loader else None
+            # 生命周期管理器也可直接刷新 loader。只比较内存快照，无需重复扫描磁盘。
+            if self._catalog_snapshot is None or source is not self._source_snapshot:
+                self._catalog_snapshot = self._build_catalog_snapshot(source or NodeCatalogSnapshot())
+                self._source_snapshot = source
+                self._catalog_revision = uuid4().hex
             return self._catalog_snapshot
 
+    def execution_snapshot(self) -> tuple[NodeCatalogSnapshot, dict[str, str] | None]:
+        """同一代目录及其有效后端内容摘要。开发源码目录没有安装身份。"""
         with self._catalog_snapshot_lock:
-            if self._catalog_snapshot is None:
-                self._catalog_snapshot = self._build_catalog_snapshot()
-            return self._catalog_snapshot
+            snapshot = self.get_catalog_snapshot()
+            loader = self.node_pack_loader
+            if getattr(loader, "generation", None) is None:
+                # 开发期允许独立的节点定义提供者覆盖默认目录。
+                definitions = self.get_workflow_node_definitions()
+                if definitions is not snapshot.node_definitions:
+                    snapshot = NodeCatalogSnapshot(
+                        node_definitions=definitions,
+                        payload_contracts=snapshot.payload_contracts,
+                        node_pack_manifests=snapshot.node_pack_manifests,
+                    )
+                return snapshot, None
+            return snapshot, dict(loader.runtime_digests)
 
     def get_versioned_catalog_snapshot(self) -> tuple[str, NodeCatalogSnapshot]:
         """在同一锁内读取版本与快照，避免失效期间把旧内容标成新版本。"""
 
         with self._catalog_snapshot_lock:
-            return self._catalog_revision, self.get_catalog_snapshot()
+            snapshot = self.get_catalog_snapshot()
+            return self._catalog_revision, snapshot
 
     def invalidate_cache(self) -> None:
         """清空已合并的节点目录快照缓存。
@@ -58,7 +85,7 @@ class NodeCatalogRegistry:
 
         with self._catalog_snapshot_lock:
             self._catalog_snapshot = None
-            self._catalog_revision = uuid4().hex
+            self._source_snapshot = None
 
     def refresh(self) -> None:
         """刷新下层 node pack loader 并清空合并目录快照。"""
@@ -67,14 +94,9 @@ class NodeCatalogRegistry:
             self.node_pack_loader.refresh()
         self.invalidate_cache()
 
-    def _build_catalog_snapshot(self) -> NodeCatalogSnapshot:
+    def _build_catalog_snapshot(self, custom_node_catalog: NodeCatalogSnapshot) -> NodeCatalogSnapshot:
         """构建一次合并后的节点目录快照。"""
 
-        custom_node_catalog = (
-            self.node_pack_loader.get_catalog_snapshot()
-            if self.node_pack_loader is not None
-            else NodeCatalogSnapshot()
-        )
         return NodeCatalogSnapshot(
             node_pack_manifests=custom_node_catalog.node_pack_manifests,
             payload_contracts=_merge_payload_contracts(

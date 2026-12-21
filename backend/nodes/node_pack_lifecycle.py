@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 import tempfile
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Literal
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile, ZipInfo
@@ -26,8 +26,15 @@ from backend.nodes.node_pack_loader import NodePackStatusSnapshot
 from backend.nodes.node_pack_runtime_validation import (
     validate_staged_node_pack_runtime,
 )
-from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError, ServiceConfigurationError
-
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+    ServiceConfigurationError,
+)
+from backend.service.infrastructure.filesystem.atomic_files import (
+    rename_path_with_retry,
+    replace_path_with_retry,
+)
 
 NODE_PACK_STATE_FORMAT = "amvision.node-pack-state.v1"
 NODE_PACK_AUDIT_FORMAT = "amvision.node-pack-audit.v1"
@@ -141,6 +148,7 @@ class LocalNodePackLifecycleManager:
             directory = self._resolve_active_directory_name(
                 manifest=manifest, source_package_dir=source, extracted_root=extracted_root,
             )
+            self._check_directory_owner(directory, manifest.node_pack_id)
             staging = root / self.custom_nodes_root_dir.name
             package_dir = staging / directory
             staging.mkdir()
@@ -255,6 +263,7 @@ class LocalNodePackLifecycleManager:
                         source_package_dir=source_package_dir,
                         extracted_root=extracted_root,
                     )
+                    self._check_directory_owner(active_directory, manifest.node_pack_id)
                     staged_custom_nodes_root = transaction_dir / "validated" / self.custom_nodes_root_dir.name
                     staged_package_dir = staged_custom_nodes_root / active_directory
                     staged_custom_nodes_root.mkdir(parents=True, exist_ok=True)
@@ -266,11 +275,12 @@ class LocalNodePackLifecycleManager:
                         active_directory=active_directory,
                     )
                     self._validate_dependencies(manifest)
-                    self._validate_staged_runtime(
-                        staged_custom_nodes_root=staged_custom_nodes_root,
-                        active_directory=active_directory,
-                        manifest=manifest,
-                    )
+                    if manifest.enabled_by_default:
+                        self._validate_staged_runtime(
+                            staged_custom_nodes_root=staged_custom_nodes_root,
+                            active_directory=active_directory,
+                            manifest=manifest,
+                        )
                     content_sha256 = _hash_package_tree(staged_package_dir)
 
                     state = self._read_state()
@@ -705,6 +715,12 @@ class LocalNodePackLifecycleManager:
                     enabled,
                     allow_affected_dependents=allow_affected_dependents,
                 )
+                if enabled and post_activate is None:
+                    self._validate_staged_runtime(
+                        staged_custom_nodes_root=self.custom_nodes_root_dir,
+                        active_directory=active_dir.name,
+                        manifest=self._load_json_manifest(active_dir),
+                    )
                 if post_activate is not None:
                     post_activate()
             except Exception as error:
@@ -920,6 +936,31 @@ class LocalNodePackLifecycleManager:
             )
         return derived_name
 
+    def _check_directory_owner(self, directory_name: str, node_pack_id: str) -> Path:
+        """只允许包替换自身的一级目录，保护其他包、管理目录和未登记文件。"""
+
+        directory = self.custom_nodes_root_dir / directory_name
+        if (
+            not directory_name.isidentifier()
+            or directory_name.startswith("_")
+            or directory.resolve() != directory
+        ):
+            raise InvalidRequestError("节点包运行目录无效", details={"directory": directory_name})
+        if not directory.exists():
+            return directory
+        if (
+            directory.is_dir()
+            and not (directory / "manifest.json").is_file()
+            and self.node_pack_loader.is_orphan_cache_directory(directory)
+        ):
+            return directory
+        if not directory.is_dir() or self._load_json_manifest(directory).node_pack_id != node_pack_id:
+            raise InvalidRequestError(
+                "节点包运行目录已被其他包占用",
+                details={"directory": directory_name, "node_pack_id": node_pack_id},
+            )
+        return directory
+
     def _validate_staged_package(
         self,
         *,
@@ -1034,6 +1075,8 @@ class LocalNodePackLifecycleManager:
             except InvalidRequestError:
                 continue
             if manifest.node_pack_id == node_pack_id:
+                if manifest_path.resolve() != manifest_path:
+                    raise InvalidRequestError("节点包 manifest 路径不能重定向", details={"node_pack_id": node_pack_id})
                 matches.append((package_dir.resolve(), manifest))
         if len(matches) > 1:
             raise ServiceConfigurationError(
@@ -1109,7 +1152,7 @@ class LocalNodePackLifecycleManager:
         if _hash_package_tree(temporary_target) != content_sha256:
             _remove_internal_tree(temporary_target, self.management_root_dir)
             raise ServiceConfigurationError("node pack 版本库复制后哈希校验失败")
-        os.replace(temporary_target, target_dir)
+        rename_path_with_retry(temporary_target, target_dir)
 
     def _activate_stored_version(
         self,
@@ -1121,15 +1164,16 @@ class LocalNodePackLifecycleManager:
     ) -> _ActivationTransaction:
         """通过同卷目录 rename 原子切换激活版本，失败时恢复旧目录。"""
 
-        active_dir = (self.custom_nodes_root_dir / directory_name).resolve()
-        if not active_dir.is_relative_to(self.custom_nodes_root_dir):
-            raise ServiceConfigurationError("node pack 激活目录超出 custom_nodes 根目录")
+        active_dir = self._check_directory_owner(directory_name, manifest.node_pack_id)
         transaction_id = uuid4().hex
         candidate_dir = self.custom_nodes_root_dir / f".{directory_name}.candidate-{transaction_id}"
         transaction_swap_dir = self.swap_root_dir / transaction_id
         previous_dir = transaction_swap_dir / "previous"
         transaction_swap_dir.mkdir(parents=True, exist_ok=False)
         _copy_package_tree(stored_package_dir, candidate_dir)
+        # 启用开关不参与版本哈希。重装同一版本时沿用本次请求的开关。
+        if self._load_json_manifest(candidate_dir).enabled_by_default != manifest.enabled_by_default:
+            self._write_manifest_enabled(candidate_dir / "manifest.json", manifest.enabled_by_default)
         journal = {
             "format": "amvision.node-pack-transaction.v1",
             "transactionId": transaction_id,
@@ -1146,10 +1190,10 @@ class LocalNodePackLifecycleManager:
         self._write_json_atomic(self.journal_path, journal)
         try:
             if had_previous:
-                os.replace(active_dir, previous_dir)
+                rename_path_with_retry(active_dir, previous_dir)
             journal["phase"] = "previous-moved"
             self._write_json_atomic(self.journal_path, journal)
-            os.replace(candidate_dir, active_dir)
+            rename_path_with_retry(candidate_dir, active_dir)
             journal["phase"] = "activated"
             self._write_json_atomic(self.journal_path, journal)
             status_snapshot = self.node_pack_loader.reload()
@@ -1207,11 +1251,11 @@ class LocalNodePackLifecycleManager:
             if transaction.previous_dir.exists():
                 if transaction.active_dir.exists():
                     failed_dir = transaction.transaction_dir / "failed-active"
-                    os.replace(transaction.active_dir, failed_dir)
-                os.replace(transaction.previous_dir, transaction.active_dir)
+                    rename_path_with_retry(transaction.active_dir, failed_dir)
+                rename_path_with_retry(transaction.previous_dir, transaction.active_dir)
         elif transaction.active_dir.exists():
             failed_dir = transaction.transaction_dir / "failed-active"
-            os.replace(transaction.active_dir, failed_dir)
+            rename_path_with_retry(transaction.active_dir, failed_dir)
         if transaction.candidate_dir.exists():
             _remove_internal_tree(transaction.candidate_dir, self.custom_nodes_root_dir)
         self.node_pack_loader.reload()
@@ -1255,9 +1299,9 @@ class LocalNodePackLifecycleManager:
         if not committed and (previous_dir.exists() or (not had_previous and phase in {"previous-moved", "activated"})):
             if active_dir.exists():
                 abandoned_dir = previous_dir.parent / "abandoned-active"
-                os.replace(active_dir, abandoned_dir)
+                rename_path_with_retry(active_dir, abandoned_dir)
             if had_previous and previous_dir.exists():
-                os.replace(previous_dir, active_dir)
+                rename_path_with_retry(previous_dir, active_dir)
         if candidate_dir.exists():
             _remove_internal_tree(candidate_dir, self.custom_nodes_root_dir)
         transaction_dir = previous_dir.parent
@@ -1402,7 +1446,7 @@ class LocalNodePackLifecycleManager:
         return record
 
     def _write_json_atomic(self, target_path: Path, payload: dict[str, object]) -> None:
-        """在目标目录内写临时文件并使用 os.replace 原子提交。"""
+        """在目标目录内写临时文件并原子提交，短暂共享冲突按预算重试。"""
 
         target_path.parent.mkdir(parents=True, exist_ok=True)
         temporary_path = target_path.parent / f".{target_path.name}.tmp-{uuid4().hex}"
@@ -1412,7 +1456,7 @@ class LocalNodePackLifecycleManager:
                 temporary_file.write("\n")
                 temporary_file.flush()
                 os.fsync(temporary_file.fileno())
-            os.replace(temporary_path, target_path)
+            replace_path_with_retry(temporary_path, target_path)
         finally:
             temporary_path.unlink(missing_ok=True)
 

@@ -163,14 +163,28 @@ def build_synthetic_runtime_state(
             last_error=last_error,
             health_summary={"mode": "single-instance-sync"},
         )
+    summary = dict(previous_state.health_summary)
+    resources = summary.get("worker_resources")
+    if isinstance(resources, dict) and isinstance(resources.get("devices"), list):
+        # 进程失联后保留诊断字段，不再宣称设备可用或向客户端提供旧操作令牌。
+        summary["worker_resources"] = {
+            **resources,
+            "devices": [
+                dict(device, available=False, actions=[], state_token=None)
+                for device in resources["devices"]
+                if isinstance(device, dict)
+            ],
+        }
     return replace(
         previous_state,
         observed_state=observed_state,
         heartbeat_at=now_isoformat(),
         last_error=last_error,
         health_summary={
-            **dict(previous_state.health_summary),
-            "heartbeat_status": "timed_out" if "超时" in last_error else "process_exited",
+            **summary,
+            "heartbeat_status": "timed_out"
+            if "超时" in last_error
+            else "process_exited",
         },
     )
 

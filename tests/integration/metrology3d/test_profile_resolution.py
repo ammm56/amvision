@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.envelope3d import RobustProfileSpans
-from backend.contracts.workflows.evaluation3d import EvaluationPlane3d
+from amvar_node_sdk.cloud.contracts.envelope3d import RobustProfileSpans
+from amvar_node_sdk.cloud.contracts.evaluation3d import EvaluationPlane3d
 from tests.integration.metrology3d.profile_stage_audit import audit_profile_stages
 from tests.integration.metrology3d.test_metric_envelope import metric_settings
 

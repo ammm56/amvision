@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from scripts.metrology_glue_candidate import OBJECTS, build_documents, roi
 from scripts.metrology_glue_selected import edge_settings
 from tests.integration.metrology3d.published_support import published_system

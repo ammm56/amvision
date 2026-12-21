@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.geometry3d import FitPlaneParameters
-from backend.contracts.workflows.geometry3d_observations import PlaneFeature
+from amvar_node_sdk.cloud.contracts.geometry3d import FitPlaneParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import PlaneFeature
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
 from tests.point_cloud_support import policy

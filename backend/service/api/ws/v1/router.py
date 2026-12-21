@@ -897,29 +897,29 @@ async def subscribe_project_events(socket: WebSocket) -> None:
     subscription = event_bus.subscribe(
         stream="projects.events",
         resource_id=project_id,
+        topic=topic,
     )
 
-    await socket.accept()
-    await socket.send_json(
-        {
-            "stream": "projects.events",
-            "event_type": "projects.connected",
-            "event_version": "v1",
-            "occurred_at": _now_iso(),
-            "resource_kind": "project",
-            "resource_id": project_id,
-            "cursor": None,
-            "payload": {
-                "filters": {
-                    "topic": topic,
+    async def send_updates() -> None:
+        """先读取已提交快照，再逐条发送注册后到达的更新。"""
+        await socket.send_json(
+            {
+                "stream": "projects.events",
+                "event_type": "projects.connected",
+                "event_version": "v1",
+                "occurred_at": _now_iso(),
+                "resource_kind": "project",
+                "resource_id": project_id,
+                "cursor": None,
+                "payload": {
+                    "filters": {"topic": topic},
+                    "supported_topics": list(get_supported_project_summary_topics()),
                 },
-                "supported_topics": list(get_supported_project_summary_topics()),
-            },
-        }
-    )
-
-    try:
-        summary = project_summary_service.get_project_summary(project_id)
+            }
+        )
+        summary = await run_in_threadpool(
+            project_summary_service.get_project_summary, project_id
+        )
         await socket.send_json(
             _build_project_summary_message(
                 summary,
@@ -938,13 +938,31 @@ async def subscribe_project_events(socket: WebSocket) -> None:
             if service_event is None:
                 await socket.send_json(_build_project_heartbeat_message(project_id))
                 continue
-            if topic is not None and service_event.payload.get("topic") != topic:
-                continue
             await socket.send_json(_build_service_event_message(service_event))
+
+    async def wait_disconnect() -> None:
+        """工作台退出项目后立即移除订阅，避免一直聚合到下个心跳。"""
+        while True:
+            if (await socket.receive())["type"] == "websocket.disconnect":
+                return
+
+    tasks: list[asyncio.Task] = []
+    try:
+        await socket.accept()
+        tasks = [
+            asyncio.create_task(send_updates()),
+            asyncio.create_task(wait_disconnect()),
+        ]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
     except WebSocketDisconnect:
         return
     finally:
         subscription.close()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def _build_task_event_message(event: TaskEvent) -> dict[str, object]:

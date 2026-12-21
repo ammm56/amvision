@@ -1,30 +1,31 @@
 """点云传输验收助手；真实 Catalog/注册，仅对传输样本附加完整性断言。"""
 
+import os
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
-import os
 
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.service.application.workflows import node_sdk_metrology
 from backend.service.application.workflows.runtime_registry_loader import (
     WorkflowNodeRuntimeRegistryLoader,
 )
-from custom_nodes.metrology3d_nodes.backend.entry import HANDLERS
 
-_PREVIEW = HANDLERS["cloud-preview"]
+_BIND = node_sdk_metrology.bind_cloud
 
 
-def checked_preview(request):
-    """同一真实 handler 执行前全量核验，测试输出数组留给另一路入口复验。"""
-    from custom_nodes.metrology3d_nodes.shared.node_runtime import (
-        require_node_runtime,
-        cloud_input,
-    )
+def checked_binding(request, *args, **kwargs):
+    """仅在正式预览节点绑定能力后读取样本，原回调仍通过 SDK 校验执行。"""
     from contextlib import nullcontext
+
     import numpy as np
 
-    env = require_node_runtime(request)
-    cloud = cloud_input(request, env.runtime)
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+
+    env = _BIND(request, *args, **kwargs)
+    if request.node_definition.node_type_id != "custom.metrology3d.cloud-preview":
+        return env
+    cloud = CloudReference.model_validate(env.inputs["cloud"])
     expected = os.environ.get("AMVISION_M1_ARRAY_SHA256")
     if expected:
         path = os.environ.get("AMVISION_M1_ARRAY_OUTPUT")
@@ -44,22 +45,22 @@ def checked_preview(request):
                             assert stream.write(data) == len(data)
                     block = None
         assert digest.hexdigest() == expected
-    return _PREVIEW(request)
+    return env
 
 
 def cloud_preview_worker(**kwargs):
     """正常发现与加载，只附加样本数组摘要断言，不绕过准入。"""
     from backend.service.application.workflows.preview.worker import run_preview_worker
 
-    with patch.dict(HANDLERS, {"cloud-preview": checked_preview}):
+    with patch.object(node_sdk_metrology, "bind_cloud", checked_binding):
         run_preview_worker(**kwargs)
 
 
 def cloud_documents(file_options=None):
     """完整文件或数组沿同一个 filter/preview 图运行。"""
     from backend.contracts.workflows.workflow_graph import (
-        WorkflowGraphTemplate,
         FlowApplication,
+        WorkflowGraphTemplate,
     )
 
     file = file_options is not None
@@ -170,9 +171,11 @@ def cloud_snapshot_child(
 ):
     """真实 spawn 子进程经过 Snapshot 输入验证、映射、图执行和 Scope 收尾。"""
     from types import SimpleNamespace
+
+    from backend.nodes.local_node_pack_loader import LocalNodePackLoader
     from backend.service.application.workflows.preview.execution import (
-        PreviewMemoryExecutionService,
         PreviewMemoryExecutionRequest,
+        PreviewMemoryExecutionService,
     )
     from backend.service.application.workflows.service_runtime.context import (
         WorkflowServiceNodeRuntimeContext,
@@ -181,7 +184,6 @@ def cloud_snapshot_child(
         MmapBufferArenaExternalAccess,
     )
     from tests.point_cloud_support import create_resource_service
-    from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 
     os.environ.pop("AMVISION_M1_ARRAY_OUTPUT", None)
     access = MmapBufferArenaExternalAccess(pool_config)
@@ -199,35 +201,36 @@ def cloud_snapshot_child(
         )
         packs.refresh()
         catalog = NodeCatalogRegistry(node_pack_loader=packs)
+        template, application = cloud_documents()
         loader = WorkflowNodeRuntimeRegistryLoader(
             node_catalog_registry=catalog,
             node_pack_loader=packs,
+            required_node_type_ids={node.node_type_id for node in template.nodes},
         )
-        with patch.dict(HANDLERS, {"cloud-preview": checked_preview}):
-            loader.refresh()
-        template, application = cloud_documents()
+        loader.refresh()
         # 协议回复由父 supervisor 完成；此子进程只验证正式 Snapshot 输入及图执行。
         metadata = {
             k: v
             for k, v in metadata.items()
             if k in {"workflow_run_id", "_workflow_cloud_input_handoff"}
         }
-        result = PreviewMemoryExecutionService(
-            dataset_storage=context.dataset_storage,
-            node_catalog_registry=catalog,
-            runtime_registry=loader.get_runtime_registry(),
-            runtime_context=context,
-        ).execute(
-            PreviewMemoryExecutionRequest(
-                project_id="project-1",
-                application_id=application.application_id,
-                application=application,
-                template=template,
-                session_id="test",
-                input_bindings=bindings,
-                execution_metadata=metadata,
+        with patch.object(node_sdk_metrology, "bind_cloud", checked_binding):
+            result = PreviewMemoryExecutionService(
+                dataset_storage=context.dataset_storage,
+                node_catalog_registry=catalog,
+                runtime_registry=loader.get_runtime_registry(),
+                runtime_context=context,
+            ).execute(
+                PreviewMemoryExecutionRequest(
+                    project_id="project-1",
+                    application_id=application.application_id,
+                    application=application,
+                    template=template,
+                    session_id="test",
+                    input_bindings=bindings,
+                    execution_metadata=metadata,
+                )
             )
-        )
         connection.send((True, result.outputs))
     except BaseException:
         import traceback

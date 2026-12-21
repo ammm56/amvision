@@ -1,27 +1,27 @@
 """位姿代数节点只接线，沿用同次运行与质量证据。"""
 
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.pose3d_operations import PoseOperationParameters
-from backend.nodes.core_nodes.support.logic import build_boolean_payload
-from custom_nodes.metrology3d_nodes.shared.node_runtime import require_node_runtime
-from custom_nodes.metrology3d_nodes.shared.pose_operations import operate_pose
-from backend.contracts.workflows.registration3d import RegistrationParameters
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from custom_nodes.metrology3d_nodes.shared.register_cloud import register_cloud
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.pose3d_operations import PoseOperationParameters
+from amvar_node_sdk.values import build_boolean_payload
+from ..shared.node_runtime import require_node_runtime
+from ..shared.pose_operations import operate_pose
+from amvar_node_sdk.cloud.contracts.registration3d import RegistrationParameters
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from ..shared.register_cloud import register_cloud
 
 
 def register(request):
     """两个完整输入，显式初值与方法；不混用观测或自动降采样。"""
-    p = RegistrationParameters.model_validate(request.parameters)
+    p = RegistrationParameters.model_validate(request.cloud.parameters)
     env = require_node_runtime(request)
     pose = register_cloud(
         env.runtime,
-        CloudReference.model_validate(request.input_values.get("source")),
-        CloudReference.model_validate(request.input_values.get("reference")),
+        CloudReference.model_validate(request.cloud.inputs.get("source")),
+        CloudReference.model_validate(request.cloud.inputs.get("reference")),
         p.settings,
         cancel=env.cancel,
-        source_datum=None if request.input_values.get("source_datum") is None else Pose3d.model_validate(request.input_values["source_datum"]),
-        reference_datum=None if request.input_values.get("reference_datum") is None else Pose3d.model_validate(request.input_values["reference_datum"]),
+        source_datum=None if request.cloud.inputs.get("source_datum") is None else Pose3d.model_validate(request.cloud.inputs["source_datum"]),
+        reference_datum=None if request.cloud.inputs.get("reference_datum") is None else Pose3d.model_validate(request.cloud.inputs["reference_datum"]),
     )
     return {
         "pose": pose.model_dump(mode="json"),
@@ -31,13 +31,13 @@ def register(request):
 
 def _execute(request, *, inverse):
     """解析固定端口，不重排用户连接或填充未提供的位姿。"""
-    parameters = PoseOperationParameters.model_validate(request.parameters)
+    parameters = PoseOperationParameters.model_validate(request.cloud.parameters)
     env = require_node_runtime(request)
     first = Pose3d.model_validate(
-        request.input_values.get("pose" if inverse else "first")
+        request.cloud.inputs.get("pose" if inverse else "first")
     )
     second = (
-        None if inverse else Pose3d.model_validate(request.input_values.get("second"))
+        None if inverse else Pose3d.model_validate(request.cloud.inputs.get("second"))
     )
     pose = operate_pose(
         env.runtime,

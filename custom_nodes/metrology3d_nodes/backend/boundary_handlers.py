@@ -1,37 +1,37 @@
 """M3.2 三节点接线；复用既有 Scope、参数 Schema 和执行控制。"""
 
-from backend.contracts.workflows.boundary3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import (
     FitLineNodeParameters,
     FitCircleNodeParameters,
 )
-from backend.contracts.workflows.edge_extraction import (
+from amvar_node_sdk.cloud.contracts.edge_extraction import (
     BoundaryExtractionNodeParameters,
     MeasuredEdgeParameters,
     SamplingExtractionParameters,
 )
-from backend.contracts.workflows.geometry3d_observations import Features3d, Pose3d
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.measurement3d_directional import (
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d, Pose3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_directional import (
     MeasurementEvidenceItem,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_support import select_planes
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.node_runtime import (
+from ..shared.measurement_support import select_planes
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.node_runtime import (
     require_node_runtime,
     cloud_input,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import extract_boundary
-from custom_nodes.metrology3d_nodes.shared.fit_boundary import fit_boundary
+from ..shared.boundary_runtime import extract_boundary
+from ..shared.fit_boundary import fit_boundary
 
 
 def extract(request):
     """按显式方法校验输入；未连接的多输入端口由执行器传空列表。"""
     node_parameters = BoundaryExtractionNodeParameters.model_validate(
-        request.parameters
+        request.cloud.parameters
     )
     parameters = node_parameters.settings
     env = require_node_runtime(request)
-    values = request.input_values
+    values = request.cloud.inputs
     groups = [Features3d.model_validate(raw) for raw in values.get("features") or ()]
     reference = cloud_input(request, env.runtime)
     if isinstance(parameters, (MeasuredEdgeParameters, SamplingExtractionParameters)):
@@ -44,13 +44,13 @@ def extract(request):
         if isinstance(parameters, SamplingExtractionParameters):
             if values.get("height_map") is not None:
                 raise InvalidRequestError("采样诊断不接受高度图")
-            from custom_nodes.metrology3d_nodes.shared.edge_sampling import (
+            from ..shared.edge_sampling import (
                 sampling_candidates,
             )
-            from custom_nodes.metrology3d_nodes.shared.edge_sampling_context import (
+            from ..shared.edge_sampling_context import (
                 sampling_context,
             )
-            from custom_nodes.metrology3d_nodes.shared.edge_reference import (
+            from ..shared.edge_reference import (
                 publish_edge_diagnostic,
             )
 
@@ -73,8 +73,8 @@ def extract(request):
                 "source_cloud": reference.model_dump(mode="json"),
                 "diagnostics": diagnostic.model_dump(mode="json"),
             }
-        from backend.contracts.workflows.height_map_reference import HeightMapReference
-        from custom_nodes.metrology3d_nodes.shared.edge_extraction import (
+        from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapReference
+        from ..shared.edge_extraction import (
             extract_measured_edge,
         )
 
@@ -167,7 +167,7 @@ def extract(request):
         raise InvalidRequestError("投影和截面不接受多余基准特征输入")
     capture = None
     if node_parameters.capture_debug:
-        from custom_nodes.metrology3d_nodes.shared.boundary_debug import BoundaryCapture
+        from ..shared.boundary_debug import BoundaryCapture
 
         capture = BoundaryCapture(
             env.runtime,
@@ -176,7 +176,7 @@ def extract(request):
             policy=env.policy.preview,
             directory=env.service.storage.root_dir,
             node_id=request.node_id,
-            invocation_id=request.node_invocation_id,
+            invocation_id=request.invocation_id,
             cancel=env.cancel,
         )
     result = extract_boundary(
@@ -214,11 +214,11 @@ def circle(request):
 
 def _fit(request, model):
     """两个拟合入口共用输入和运行身份核验。"""
-    parameters = model.model_validate(request.parameters).settings
+    parameters = model.model_validate(request.cloud.parameters).settings
     env = require_node_runtime(request)
     result = fit_boundary(
         env.runtime,
-        Features3d.model_validate(request.input_values.get("features")),
+        Features3d.model_validate(request.cloud.inputs.get("features")),
         parameters,
         cancel=env.cancel,
     )

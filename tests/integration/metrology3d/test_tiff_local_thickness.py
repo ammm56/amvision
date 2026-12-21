@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 import tifffile
 
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
-from backend.contracts.workflows.thickness_contour import ThicknessContourSource
-from backend.contracts.workflows.thickness_contour_evidence import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.thickness_contour import ThicknessContourSource
+from amvar_node_sdk.cloud.contracts.thickness_contour_evidence import (
     ThicknessContourEvidence,
 )
 from backend.service.application.runtime.resource_scope import ResourceScope
@@ -20,7 +20,7 @@ from custom_nodes.metrology3d_nodes.shared.io.read_raster import read_raster_ref
 from custom_nodes.metrology3d_nodes.shared.local_thickness import local_thickness
 from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence
 from custom_nodes.metrology3d_nodes.shared.thickness_seams import check_thickness_seams
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from tests.point_cloud_support import create_resource_service, policy
 from tests.test_metrology3d_local_thickness import fixture, selection
 from tests.test_metrology3d_raster_conversion import specification

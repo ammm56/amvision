@@ -3,7 +3,7 @@
 import numpy as np
 from numpy.lib.recfunctions import structured_to_unstructured
 
-from backend.contracts.workflows.point_cloud import CloudFieldMapping
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudFieldMapping
 
 
 def can_view_field(source_dtype: np.dtype, mapping: CloudFieldMapping) -> bool:

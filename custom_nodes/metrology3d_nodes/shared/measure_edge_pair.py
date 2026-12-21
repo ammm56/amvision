@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.contracts.workflows.dimension3d_evidence import EdgePairGeometry
-from custom_nodes.metrology3d_nodes.shared.dimension_runtime import (
+from amvar_node_sdk.cloud.contracts.dimension3d_evidence import EdgePairGeometry
+from ..shared.dimension_runtime import (
     dimension_result,
     dimension_support,
     select_features,

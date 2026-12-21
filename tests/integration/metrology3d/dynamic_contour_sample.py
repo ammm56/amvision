@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d import ExtractBoundaryParameters
-from backend.contracts.workflows.geometry3d_observations import Features3d, Pose3d
+from amvar_node_sdk.cloud.contracts.boundary3d import ExtractBoundaryParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d, Pose3d
 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import extract_boundary
 from custom_nodes.metrology3d_nodes.shared.fit_boundary import fit_boundary
 from custom_nodes.metrology3d_nodes.shared.geometry_preview import attach_geometry

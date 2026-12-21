@@ -4,55 +4,56 @@ from __future__ import annotations
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_circle_overlay,
-    build_debug_image_preview_output,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_numeric_control,
     build_select_control,
 )
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.circle_measurement import (
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.circle_measurement import (
     fit_circle_robust,
     sample_radial_edges,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import (
     build_circles_payload,
     require_circles_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import (
+from .....shared.backend.runtime.performance import (
     build_processing_image,
     build_processing_summary,
     read_processing_max_long_edge,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.search_roi import (
+from .....shared.backend.runtime.search_roi import (
     ResolvedSearchRoi,
     build_search_roi_overlay,
     build_search_roi_summary,
     resolve_search_roi,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_non_negative_float
+from .....shared.backend.runtime.validators import require_non_negative_float
 
 
 NODE_TYPE_ID = "custom.opencv.circle-measure"
 
 
-def _read_positive_float(raw_value: object, *, field_name: str, default: float | None = None) -> float:
+def _read_positive_float(
+    raw_value: object, *, field_name: str, default: float | None = None
+) -> float:
     """读取必填或带默认值的正浮点参数。"""
 
     if is_empty_parameter(raw_value):
         if default is None:
-            raise InvalidRequestError(f"{field_name} 不能为空")
+            raise NodeError(f"{field_name} 不能为空")
         return float(default)
     value = float(require_non_negative_float(raw_value, field_name=field_name))
     if value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return value
 
 
@@ -63,24 +64,28 @@ def _read_reference_center(raw_value: object) -> list[float] | None:
         return None
 
     if not isinstance(raw_value, list) or len(raw_value) != 2:
-        raise InvalidRequestError("reference_center_xy 必须是 [x, y]")
+        raise NodeError("reference_center_xy 必须是 [x, y]")
     values: list[float] = []
     for item in raw_value:
-        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(float(item)):
-            raise InvalidRequestError("reference_center_xy 坐标必须是有限数值")
+        if (
+            isinstance(item, bool)
+            or not isinstance(item, (int, float))
+            or not math.isfinite(float(item))
+        ):
+            raise NodeError("reference_center_xy 坐标必须是有限数值")
         values.append(float(item))
     return values
 
 
 def _resolve_reference_circle(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> tuple[list[float] | None, float | None, str]:
     """解析显式参数或上游 circles.v1 提供的参考圆。"""
 
     reference_center_xy = _read_reference_center(
-        request.parameters.get("reference_center_xy")
+        request.vision.parameters.get("reference_center_xy")
     )
-    raw_reference_radius = request.parameters.get("reference_radius_px")
+    raw_reference_radius = request.vision.parameters.get("reference_radius_px")
     reference_radius_px = (
         None
         if is_empty_parameter(raw_reference_radius)
@@ -90,13 +95,13 @@ def _resolve_reference_circle(
         )
     )
     if (reference_center_xy is None) != (reference_radius_px is None):
-        raise InvalidRequestError(
+        raise NodeError(
             "reference_center_xy 和 reference_radius_px 必须同时设置或同时留空"
         )
     if reference_center_xy is not None and reference_radius_px is not None:
         return reference_center_xy, reference_radius_px, "parameters"
 
-    raw_reference_circles = request.input_values.get("reference_circles")
+    raw_reference_circles = request.vision.inputs.get("reference_circles")
     if raw_reference_circles is None:
         return None, None, "missing"
     reference_payload = require_circles_payload(raw_reference_circles)
@@ -115,26 +120,28 @@ def _resolve_reference_circle(
         field_name="reference_circles.items[].radius",
     )
     if reference_center_xy is None:
-        raise InvalidRequestError(
-            "reference_circles.items[].center_xy 必须是 [x, y]"
-        )
+        raise NodeError("reference_circles.items[].center_xy 必须是 [x, y]")
     return reference_center_xy, reference_radius_px, "input"
 
 
-def _read_choice(raw_value: object, *, field_name: str, default: str, choices: set[str]) -> str:
+def _read_choice(
+    raw_value: object, *, field_name: str, default: str, choices: set[str]
+) -> str:
     """读取字符串枚举参数。"""
 
     if is_empty_parameter(raw_value):
         return default
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     value = raw_value.strip().lower()
     if value not in choices:
-        raise InvalidRequestError(f"{field_name} 仅支持 {', '.join(sorted(choices))}")
+        raise NodeError(f"{field_name} 仅支持 {', '.join(sorted(choices))}")
     return value
 
 
-def _build_circle_item(*, center_x: float, center_y: float, radius: float, metrics: dict[str, object]) -> dict[str, object]:
+def _build_circle_item(
+    *, center_x: float, center_y: float, radius: float, metrics: dict[str, object]
+) -> dict[str, object]:
     """构造 Circle Measure 输出的 circles.v1 item。"""
 
     center_x = round(center_x, 4)
@@ -200,23 +207,100 @@ def _build_circle_measure_interaction(
             ),
         ],
         controls=[
-            build_numeric_control("center_tolerance_px", "Center Tolerance (px)", center_tolerance_px, min_value=0.1, max_value=float(max(image_width, image_height)), step=0.5),
-            build_numeric_control("radius_tolerance_px", "Radius Tolerance (px)", radius_tolerance_px, min_value=0.1, max_value=float(min(image_width, image_height) / 2), step=0.5),
-            build_numeric_control("radial_sample_count", "Radial Sample Count", radial_sample_count, min_value=12, max_value=720, step=1),
-            build_numeric_control("gradient_threshold", "Gradient Threshold", gradient_threshold, min_value=0, max_value=255, step=1),
-            build_select_control("edge_polarity", "Edge Polarity", edge_polarity, options=[("any", "Any"), ("dark-to-bright", "Dark To Bright"), ("bright-to-dark", "Bright To Dark")]),
-            build_select_control("robust_loss", "Robust Loss", robust_loss, options=[("huber", "Huber"), ("tukey", "Tukey")]),
-            build_numeric_control("ransac_iterations", "RANSAC Iterations", ransac_iterations, min_value=1, max_value=256, step=1),
-            build_numeric_control("fit_inlier_threshold_px", "Fit Inlier Threshold (px)", fit_inlier_threshold_px, min_value=0.1, max_value=20, step=0.1),
-            build_numeric_control("minimum_arc_coverage", "Minimum Arc Coverage", minimum_arc_coverage, min_value=0, max_value=1, step=0.01),
-            build_numeric_control("maximum_fit_error_px", "Maximum Fit Error (px)", maximum_fit_error_px, min_value=0.1, max_value=20, step=0.1),
-            build_numeric_control("processing_max_long_edge_px", "Processing Max Long Edge (px)", processing_max_long_edge_px, min_value=256, max_value=32768, step=256),
+            build_numeric_control(
+                "center_tolerance_px",
+                "Center Tolerance (px)",
+                center_tolerance_px,
+                min_value=0.1,
+                max_value=float(max(image_width, image_height)),
+                step=0.5,
+            ),
+            build_numeric_control(
+                "radius_tolerance_px",
+                "Radius Tolerance (px)",
+                radius_tolerance_px,
+                min_value=0.1,
+                max_value=float(min(image_width, image_height) / 2),
+                step=0.5,
+            ),
+            build_numeric_control(
+                "radial_sample_count",
+                "Radial Sample Count",
+                radial_sample_count,
+                min_value=12,
+                max_value=720,
+                step=1,
+            ),
+            build_numeric_control(
+                "gradient_threshold",
+                "Gradient Threshold",
+                gradient_threshold,
+                min_value=0,
+                max_value=255,
+                step=1,
+            ),
+            build_select_control(
+                "edge_polarity",
+                "Edge Polarity",
+                edge_polarity,
+                options=[
+                    ("any", "Any"),
+                    ("dark-to-bright", "Dark To Bright"),
+                    ("bright-to-dark", "Bright To Dark"),
+                ],
+            ),
+            build_select_control(
+                "robust_loss",
+                "Robust Loss",
+                robust_loss,
+                options=[("huber", "Huber"), ("tukey", "Tukey")],
+            ),
+            build_numeric_control(
+                "ransac_iterations",
+                "RANSAC Iterations",
+                ransac_iterations,
+                min_value=1,
+                max_value=256,
+                step=1,
+            ),
+            build_numeric_control(
+                "fit_inlier_threshold_px",
+                "Fit Inlier Threshold (px)",
+                fit_inlier_threshold_px,
+                min_value=0.1,
+                max_value=20,
+                step=0.1,
+            ),
+            build_numeric_control(
+                "minimum_arc_coverage",
+                "Minimum Arc Coverage",
+                minimum_arc_coverage,
+                min_value=0,
+                max_value=1,
+                step=0.01,
+            ),
+            build_numeric_control(
+                "maximum_fit_error_px",
+                "Maximum Fit Error (px)",
+                maximum_fit_error_px,
+                min_value=0.1,
+                max_value=20,
+                step=0.1,
+            ),
+            build_numeric_control(
+                "processing_max_long_edge_px",
+                "Processing Max Long Edge (px)",
+                processing_max_long_edge_px,
+                min_value=256,
+                max_value=32768,
+                step=256,
+            ),
         ],
     )
 
 
 def _build_reference_pending_outputs(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_payload: dict[str, object],
     source_object_key: str | None,
@@ -285,8 +369,7 @@ def _build_reference_pending_outputs(
         ),
     }
     outputs.update(
-        build_debug_image_preview_output(
-            request,
+        request.vision.panel(
             image_payload=image_payload,
             title="Circle Measure",
             artifact_name="circle-measure-debug-preview",
@@ -311,7 +394,7 @@ def _build_reference_pending_outputs(
     return outputs
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """在 Search ROI 中按参考圆执行径向边缘采样和 robust circle fitting。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -321,75 +404,79 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     image_height, image_width = [int(value) for value in image_matrix.shape[:2]]
     search_roi = resolve_search_roi(request, image_matrix=image_matrix)
-    reference_center_xy, reference_radius_px, reference_source = _resolve_reference_circle(
-        request
+    reference_center_xy, reference_radius_px, reference_source = (
+        _resolve_reference_circle(request)
     )
     center_tolerance_px = _read_positive_float(
-        request.parameters.get("center_tolerance_px"),
+        request.vision.parameters.get("center_tolerance_px"),
         field_name="center_tolerance_px",
         default=20.0,
     )
     radius_tolerance_px = _read_positive_float(
-        request.parameters.get("radius_tolerance_px"),
+        request.vision.parameters.get("radius_tolerance_px"),
         field_name="radius_tolerance_px",
         default=10.0,
     )
     radial_sample_count = int(
         _read_positive_float(
-            request.parameters.get("radial_sample_count"),
+            request.vision.parameters.get("radial_sample_count"),
             field_name="radial_sample_count",
             default=180.0,
         )
     )
     if radial_sample_count < 12 or radial_sample_count > 720:
-        raise InvalidRequestError("radial_sample_count 必须在 12 到 720 之间")
+        raise NodeError("radial_sample_count 必须在 12 到 720 之间")
     gradient_threshold = float(
         require_non_negative_float(
-            5.0 if is_empty_parameter(request.parameters.get("gradient_threshold")) else request.parameters.get("gradient_threshold"),
+            5.0
+            if is_empty_parameter(request.vision.parameters.get("gradient_threshold"))
+            else request.vision.parameters.get("gradient_threshold"),
             field_name="gradient_threshold",
         )
     )
     edge_polarity = _read_choice(
-        request.parameters.get("edge_polarity"),
+        request.vision.parameters.get("edge_polarity"),
         field_name="edge_polarity",
         default="any",
         choices={"any", "dark-to-bright", "bright-to-dark"},
     )
     robust_loss = _read_choice(
-        request.parameters.get("robust_loss"),
+        request.vision.parameters.get("robust_loss"),
         field_name="robust_loss",
         default="huber",
         choices={"huber", "tukey"},
     )
     ransac_iterations = int(
         _read_positive_float(
-            request.parameters.get("ransac_iterations"),
+            request.vision.parameters.get("ransac_iterations"),
             field_name="ransac_iterations",
             default=64.0,
         )
     )
     if ransac_iterations > 256:
-        raise InvalidRequestError("ransac_iterations 不能大于 256")
+        raise NodeError("ransac_iterations 不能大于 256")
     fit_inlier_threshold_px = _read_positive_float(
-        request.parameters.get("fit_inlier_threshold_px"),
+        request.vision.parameters.get("fit_inlier_threshold_px"),
         field_name="fit_inlier_threshold_px",
         default=2.0,
     )
     minimum_arc_coverage = float(
         require_non_negative_float(
-            0.5 if is_empty_parameter(request.parameters.get("minimum_arc_coverage")) else request.parameters.get("minimum_arc_coverage"),
+            0.5
+            if is_empty_parameter(request.vision.parameters.get("minimum_arc_coverage"))
+            else request.vision.parameters.get("minimum_arc_coverage"),
             field_name="minimum_arc_coverage",
         )
     )
     if minimum_arc_coverage > 1:
-        raise InvalidRequestError("minimum_arc_coverage 不能大于 1")
+        raise NodeError("minimum_arc_coverage 不能大于 1")
     maximum_fit_error_px = _read_positive_float(
-        request.parameters.get("maximum_fit_error_px"),
+        request.vision.parameters.get("maximum_fit_error_px"),
         field_name="maximum_fit_error_px",
         default=2.0,
     )
     processing_max_long_edge_px = read_processing_max_long_edge(
-        request.parameters.get("processing_max_long_edge_px")
+        request.vision.parameters.get("processing_max_long_edge_px")
     )
 
     if reference_center_xy is None or reference_radius_px is None:
@@ -419,8 +506,13 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
     local_reference_x = reference_center_xy[0] - float(search_roi.offset_x)
     local_reference_y = reference_center_xy[1] - float(search_roi.offset_y)
-    search_height, search_width = [int(value) for value in search_roi.image_matrix.shape[:2]]
-    if not (0.0 <= local_reference_x < search_width and 0.0 <= local_reference_y < search_height):
+    search_height, search_width = [
+        int(value) for value in search_roi.image_matrix.shape[:2]
+    ]
+    if not (
+        0.0 <= local_reference_x < search_width
+        and 0.0 <= local_reference_y < search_height
+    ):
         return _build_reference_pending_outputs(
             request,
             image_payload=image_payload,
@@ -449,7 +541,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         cv2_module=cv2_module,
         max_long_edge=processing_max_long_edge_px,
     )
-    radius_scale = (processing_image.scale_x_to_source + processing_image.scale_y_to_source) / 2.0
+    radius_scale = (
+        processing_image.scale_x_to_source + processing_image.scale_y_to_source
+    ) / 2.0
     processing_center_x = local_reference_x / processing_image.scale_x_to_source
     processing_center_y = local_reference_y / processing_image.scale_y_to_source
     processing_reference_radius = reference_radius_px / radius_scale
@@ -475,7 +569,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             inlier_threshold_px=max(0.25, fit_inlier_threshold_px / radius_scale),
             ransac_iterations=ransac_iterations,
         )
-    except (InvalidRequestError, ValueError, ArithmeticError):
+    except (NodeError, ValueError, ArithmeticError):
         fitted = None
         rejection_reasons.append(
             "insufficient_edge_samples"
@@ -502,8 +596,12 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     measured_circle: tuple[float, float, float] | None = None
     output_items: list[dict[str, object]] = []
     if fitted is not None:
-        center_x = fitted.center_x * processing_image.scale_x_to_source + float(search_roi.offset_x)
-        center_y = fitted.center_y * processing_image.scale_y_to_source + float(search_roi.offset_y)
+        center_x = fitted.center_x * processing_image.scale_x_to_source + float(
+            search_roi.offset_x
+        )
+        center_y = fitted.center_y * processing_image.scale_y_to_source + float(
+            search_roi.offset_y
+        )
         radius = fitted.radius * radius_scale
         center_deviation_px = math.hypot(
             center_x - reference_center_xy[0],
@@ -604,8 +702,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         "summary": build_value_payload(summary),
     }
     outputs.update(
-        build_debug_image_preview_output(
-            request,
+        request.vision.panel(
             image_payload=image_payload,
             title="Circle Measure",
             artifact_name="circle-measure-debug-preview",

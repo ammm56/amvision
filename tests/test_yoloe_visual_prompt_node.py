@@ -8,13 +8,16 @@ import numpy as np
 import pytest
 import torch
 
+from amvar_node_sdk.values import NodeError
 from backend.nodes import ExecutionImageRegistry, build_memory_image_payload
 from backend.service.application.models.yolo_core_common.geometry import (
     build_yolo_letterbox_transform,
 )
-from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
+)
+from custom_nodes.yoloe_open_vocab_nodes.backend.core.prompts.visual import (
+    build_visual_prompt_tensor,
 )
 from custom_nodes.yoloe_open_vocab_nodes.backend.nodes import visual_prompt_detect
 from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.types import (
@@ -24,9 +27,8 @@ from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.types import (
 from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.access import (
     get_or_create_yoloe_visual_prompt_runtime_session,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.prompts.visual import (
-    build_visual_prompt_tensor,
-)
+from tests.sdk_invocation import model_call as model_call
+from tests.sdk_invocation import vision_call
 
 
 def test_visual_prompt_detect_returns_detection_payload_and_summary(
@@ -149,7 +151,7 @@ def test_visual_prompt_detect_returns_detection_payload_and_summary(
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    output = visual_prompt_detect.handle_node(request)
+    output = vision_call(visual_prompt_detect.handle_node)(request)
 
     assert captured["session_kwargs"] == {
         "model_series": "v8",
@@ -190,7 +192,7 @@ def test_visual_prompt_detect_accepts_point_prompt(monkeypatch) -> None:
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    output = visual_prompt_detect.handle_node(request)
+    output = vision_call(visual_prompt_detect.handle_node)(request)
 
     prompt_item = captured["prompts"][0]
     assert prompt_item.prompt_kind == "point"
@@ -224,7 +226,7 @@ def test_visual_prompt_detect_accepts_polygon_prompt(monkeypatch) -> None:
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    output = visual_prompt_detect.handle_node(request)
+    output = vision_call(visual_prompt_detect.handle_node)(request)
 
     prompt_item = captured["prompts"][0]
     assert prompt_item.prompt_kind == "polygon"
@@ -259,7 +261,7 @@ def test_visual_prompt_detect_accepts_mask_prompt(monkeypatch) -> None:
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    output = visual_prompt_detect.handle_node(request)
+    output = vision_call(visual_prompt_detect.handle_node)(request)
 
     prompt_item = captured["prompts"][0]
     assert prompt_item.prompt_kind == "mask"
@@ -308,8 +310,8 @@ def test_visual_prompt_detect_rejects_same_prompt_id_mixed_prompts(monkeypatch) 
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    with pytest.raises(InvalidRequestError, match="不能混合"):
-        visual_prompt_detect.handle_node(request)
+    with pytest.raises(NodeError, match="不能混合"):
+        vision_call(visual_prompt_detect.handle_node)(request)
 
 
 def test_visual_prompt_detect_groups_positive_and_negative_points(monkeypatch) -> None:
@@ -354,7 +356,7 @@ def test_visual_prompt_detect_groups_positive_and_negative_points(monkeypatch) -
         execution_metadata={"execution_image_registry": image_registry},
     )
 
-    output = visual_prompt_detect.handle_node(request)
+    output = vision_call(visual_prompt_detect.handle_node)(request)
 
     prompt_item = captured["prompts"][0]
     assert len(captured["prompts"]) == 1
@@ -435,10 +437,13 @@ def test_build_visual_prompt_tensor_supports_multiple_prompt_kinds() -> None:
     assert float(visual_tensor[0, 3].max().item()) > 0
 
 
-def test_visual_prompt_runtime_session_is_not_backfilled_by_external_runtime() -> None:
+def test_visual_prompt_runtime_session_is_not_backfilled_by_external_runtime(
+    model_call,
+) -> None:
     """验证 visual-prompt 节点会加载本地 project-native runtime。"""
 
     runtime_session = get_or_create_yoloe_visual_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
@@ -479,11 +484,13 @@ def test_visual_prompt_runtime_session_is_not_backfilled_by_external_runtime() -
 
 @pytest.mark.parametrize("prompt_kind", ["point", "polygon", "mask"])
 def test_visual_prompt_runtime_session_runs_project_native_smoke_for_extended_prompt_kinds(
+    model_call,
     prompt_kind: str,
 ) -> None:
     """验证 visual-prompt runtime 能用本地权重处理 point、polygon、mask。"""
 
     runtime_session = get_or_create_yoloe_visual_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
@@ -547,12 +554,13 @@ def test_visual_prompt_runtime_session_runs_project_native_smoke_for_extended_pr
     assert isinstance(prediction.regions, tuple)
 
 
-def test_visual_prompt_runtime_session_runs_project_native_smoke_for_mixed_prompt_item() -> (
-    None
-):
+def test_visual_prompt_runtime_session_runs_project_native_smoke_for_mixed_prompt_item(
+    model_call,
+) -> None:
     """验证聚合后的 mixed visual prompt 也能走本地权重链。"""
 
     runtime_session = get_or_create_yoloe_visual_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",

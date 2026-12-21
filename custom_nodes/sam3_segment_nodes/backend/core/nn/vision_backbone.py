@@ -6,14 +6,16 @@ import math
 from typing import Callable
 
 import torch
-from torch import nn
 import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
+from torch import nn
 
 from .common import DropPath, LayerScale
 
 
-def compute_axial_cis(dim: int, end_x: int, end_y: int, theta: float = 10000.0, scale_pos: float = 1.0) -> torch.Tensor:
+def compute_axial_cis(
+    dim: int, end_x: int, end_y: int, theta: float = 10000.0, scale_pos: float = 1.0
+) -> torch.Tensor:
     """生成二维 rotary embedding 频率。"""
 
     freqs_x = 1.0 / (theta ** (torch.arange(0, dim, 4)[: (dim // 4)].float() / dim))
@@ -38,7 +40,9 @@ def reshape_for_broadcast(freqs_cis: torch.Tensor, x: torch.Tensor) -> torch.Ten
         raise ValueError("reshape_for_broadcast 要求输入至少二维")
     if freqs_cis.shape != (x.shape[-2], x.shape[-1]):
         raise ValueError("rope 频率尺寸与输入张量不匹配")
-    shape = [dimension if index >= ndim - 2 else 1 for index, dimension in enumerate(x.shape)]
+    shape = [
+        dimension if index >= ndim - 2 else 1 for index, dimension in enumerate(x.shape)
+    ]
     return freqs_cis.view(*shape)
 
 
@@ -51,18 +55,27 @@ def apply_rotary_enc(
     """对 query/key 应用 rotary encoding。"""
 
     xq_complex = torch.view_as_complex(xq.float().reshape(*xq.shape[:-1], -1, 2))
-    xk_complex = torch.view_as_complex(xk.float().reshape(*xk.shape[:-1], -1, 2)) if xk.shape[-2] != 0 else None
+    xk_complex = (
+        torch.view_as_complex(xk.float().reshape(*xk.shape[:-1], -1, 2))
+        if xk.shape[-2] != 0
+        else None
+    )
     freqs_cis = reshape_for_broadcast(freqs_cis, xq_complex)
     xq_out = torch.view_as_real(xq_complex * freqs_cis).flatten(3)
     if xk_complex is None:
         return xq_out.type_as(xq).to(xq.device), xk
-    if repeat_freqs_k and (repeat_count := xk_complex.shape[-2] // xq_complex.shape[-2]) > 1:
+    if (
+        repeat_freqs_k
+        and (repeat_count := xk_complex.shape[-2] // xq_complex.shape[-2]) > 1
+    ):
         freqs_cis = freqs_cis.repeat(*([1] * (freqs_cis.ndim - 2)), repeat_count, 1)
     xk_out = torch.view_as_real(xk_complex * freqs_cis).flatten(3)
     return xq_out.type_as(xq).to(xq.device), xk_out.type_as(xk).to(xk.device)
 
 
-def window_partition(x: torch.Tensor, window_size: int) -> tuple[torch.Tensor, tuple[int, int]]:
+def window_partition(
+    x: torch.Tensor, window_size: int
+) -> tuple[torch.Tensor, tuple[int, int]]:
     """把特征图分成窗口。"""
 
     batch_size, height, width, channels = x.shape
@@ -79,7 +92,11 @@ def window_partition(x: torch.Tensor, window_size: int) -> tuple[torch.Tensor, t
         window_size,
         channels,
     )
-    windows = x.permute(0, 1, 3, 2, 4, 5).contiguous().view(-1, window_size, window_size, channels)
+    windows = (
+        x.permute(0, 1, 3, 2, 4, 5)
+        .contiguous()
+        .view(-1, window_size, window_size, channels)
+    )
     return windows, (padded_height, padded_width)
 
 
@@ -93,7 +110,9 @@ def window_unpartition(
 
     padded_height, padded_width = padded_hw
     height, width = hw
-    batch_size = windows.shape[0] // (padded_height * padded_width // window_size // window_size)
+    batch_size = windows.shape[0] // (
+        padded_height * padded_width // window_size // window_size
+    )
     x = windows.view(
         batch_size,
         padded_height // window_size,
@@ -102,7 +121,11 @@ def window_unpartition(
         window_size,
         -1,
     )
-    x = x.permute(0, 1, 3, 2, 4, 5).contiguous().view(batch_size, padded_height, padded_width, -1)
+    x = (
+        x.permute(0, 1, 3, 2, 4, 5)
+        .contiguous()
+        .view(batch_size, padded_height, padded_width, -1)
+    )
     if padded_height > height or padded_width > width:
         x = x[:, :height, :width, :].contiguous()
     return x
@@ -133,17 +156,28 @@ def get_abs_pos(
     if size != height or size != width:
         new_abs_pos = abs_pos.reshape(1, size, size, -1).permute(0, 3, 1, 2)
         if tiling:
-            new_abs_pos = new_abs_pos.tile([1, 1] + [target // source + 1 for target, source in zip((height, width), new_abs_pos.shape[2:])])[
+            new_abs_pos = new_abs_pos.tile(
+                [1, 1]
+                + [
+                    target // source + 1
+                    for target, source in zip((height, width), new_abs_pos.shape[2:])
+                ]
+            )[
                 :,
                 :,
                 :height,
                 :width,
             ]
         else:
-            new_abs_pos = F.interpolate(new_abs_pos, size=(height, width), mode="bicubic", align_corners=False)
+            new_abs_pos = F.interpolate(
+                new_abs_pos, size=(height, width), mode="bicubic", align_corners=False
+            )
         if not retain_cls_token:
             return new_abs_pos.permute(0, 2, 3, 1)
-        return torch.cat([cls_pos, new_abs_pos.permute(0, 2, 3, 1).reshape(1, height * width, -1)], dim=1)
+        return torch.cat(
+            [cls_pos, new_abs_pos.permute(0, 2, 3, 1).reshape(1, height * width, -1)],
+            dim=1,
+        )
 
     if not retain_cls_token:
         return abs_pos.reshape(1, height, width, -1)
@@ -196,8 +230,12 @@ class PositionEmbeddingSine(nn.Module):
         dim_t = self.temperature ** (2 * (dim_t // 2) / self.num_pos_feats)
         pos_x = x_embed[:, :, :, None] / dim_t
         pos_y = y_embed[:, :, :, None] / dim_t
-        pos_x = torch.stack((pos_x[:, :, :, 0::2].sin(), pos_x[:, :, :, 1::2].cos()), dim=4).flatten(3)
-        pos_y = torch.stack((pos_y[:, :, :, 0::2].sin(), pos_y[:, :, :, 1::2].cos()), dim=4).flatten(3)
+        pos_x = torch.stack(
+            (pos_x[:, :, :, 0::2].sin(), pos_x[:, :, :, 1::2].cos()), dim=4
+        ).flatten(3)
+        pos_y = torch.stack(
+            (pos_y[:, :, :, 0::2].sin(), pos_y[:, :, :, 1::2].cos()), dim=4
+        ).flatten(3)
         pos = torch.cat((pos_y, pos_x), dim=3).permute(0, 3, 1, 2)
         self.cache[cache_key] = pos[0]
         return pos
@@ -216,7 +254,14 @@ class PatchEmbed(nn.Module):
         bias: bool = True,
     ) -> None:
         super().__init__()
-        self.proj = nn.Conv2d(in_chans, embed_dim, kernel_size=kernel_size, stride=stride, padding=padding, bias=bias)
+        self.proj = nn.Conv2d(
+            in_chans,
+            embed_dim,
+            kernel_size=kernel_size,
+            stride=stride,
+            padding=padding,
+            bias=bias,
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.proj(x).permute(0, 2, 3, 1)
@@ -225,7 +270,13 @@ class PatchEmbed(nn.Module):
 class VisionMlp(nn.Module):
     """ViT block 内部使用的前馈层。"""
 
-    def __init__(self, in_features: int, hidden_features: int, act_layer: type[nn.Module] = nn.GELU, drop: float = 0.0) -> None:
+    def __init__(
+        self,
+        in_features: int,
+        hidden_features: int,
+        act_layer: type[nn.Module] = nn.GELU,
+        drop: float = 0.0,
+    ) -> None:
         super().__init__()
         self.fc1 = nn.Linear(in_features, hidden_features)
         self.act = act_layer()
@@ -289,12 +340,16 @@ class VisionAttention(nn.Module):
             scale_pos=scale_pos,
         )
         if self.cls_token:
-            t = torch.zeros(self.head_dim // 2, dtype=torch.float32, device=freqs_cis.device)
+            t = torch.zeros(
+                self.head_dim // 2, dtype=torch.float32, device=freqs_cis.device
+            )
             cls_freqs_cis = torch.polar(torch.ones_like(t), t)[None, :]
             freqs_cis = torch.cat([cls_freqs_cis, freqs_cis], dim=0)
         self.freqs_cis = freqs_cis
 
-    def _apply_rope(self, q: torch.Tensor, k: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _apply_rope(
+        self, q: torch.Tensor, k: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         if not self.use_rope:
             return q, k
         if self.freqs_cis is None:
@@ -330,9 +385,17 @@ class VisionAttention(nn.Module):
         x = F.scaled_dot_product_attention(q, k, v)
 
         if output_ndim == 4:
-            x = x.view(batch_size, self.num_heads, height, width, -1).permute(0, 2, 3, 1, 4).reshape(batch_size, height, width, -1)
+            x = (
+                x.view(batch_size, self.num_heads, height, width, -1)
+                .permute(0, 2, 3, 1, 4)
+                .reshape(batch_size, height, width, -1)
+            )
         else:
-            x = x.view(batch_size, self.num_heads, token_count, -1).permute(0, 2, 1, 3).reshape(batch_size, token_count, -1)
+            x = (
+                x.view(batch_size, self.num_heads, token_count, -1)
+                .permute(0, 2, 1, 3)
+                .reshape(batch_size, token_count, -1)
+            )
         return self.proj(x)
 
 
@@ -359,7 +422,9 @@ class VisionBlock(nn.Module):
     ) -> None:
         super().__init__()
         self.norm1 = norm_layer(dim)
-        attention_input_size = input_size if window_size == 0 else (window_size, window_size)
+        attention_input_size = (
+            input_size if window_size == 0 else (window_size, window_size)
+        )
         self.attn = VisionAttention(
             dim,
             num_heads=num_heads,
@@ -370,12 +435,21 @@ class VisionBlock(nn.Module):
             rope_interp=rope_interp,
             cls_token=cls_token,
         )
-        self.ls1 = LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
+        self.ls1 = (
+            LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
+        )
         self.drop_path = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
 
         self.norm2 = norm_layer(dim)
-        self.mlp = VisionMlp(in_features=dim, hidden_features=int(dim * mlp_ratio), act_layer=act_layer, drop=dropout)
-        self.ls2 = LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
+        self.mlp = VisionMlp(
+            in_features=dim,
+            hidden_features=int(dim * mlp_ratio),
+            act_layer=act_layer,
+            drop=dropout,
+        )
+        self.ls2 = (
+            LayerScale(dim, init_values=init_values) if init_values else nn.Identity()
+        )
         self.dropout = nn.Dropout(dropout)
         self.window_size = window_size
 
@@ -433,7 +507,9 @@ class ViT(nn.Module):
         super().__init__()
         self.pretrain_use_cls_token = bool(pretrain_use_cls_token)
         self.retain_cls_token = bool(retain_cls_token)
-        window_block_indexes = [index for index in range(depth) if index not in global_att_blocks]
+        window_block_indexes = [
+            index for index in range(depth) if index not in global_att_blocks
+        ]
         self.full_attn_ids = list(global_att_blocks)
         if isinstance(norm_layer, str):
             norm_layer_cls = getattr(nn, norm_layer)
@@ -443,7 +519,9 @@ class ViT(nn.Module):
 
         if self.retain_cls_token:
             if not self.pretrain_use_cls_token:
-                raise ValueError("retain_cls_token=True 时要求 pretrain_use_cls_token=True")
+                raise ValueError(
+                    "retain_cls_token=True 时要求 pretrain_use_cls_token=True"
+                )
             if len(window_block_indexes) != 0:
                 raise ValueError("带 cls token 的配置当前不支持窗口 attention")
             scale = embed_dim**-0.5
@@ -462,8 +540,12 @@ class ViT(nn.Module):
             raise ValueError("tile_abs_pos=True 时必须启用绝对位置编码")
 
         if self.use_abs_pos:
-            num_patches = (pretrain_img_size // patch_size) * (pretrain_img_size // patch_size)
-            num_positions = num_patches + 1 if self.pretrain_use_cls_token else num_patches
+            num_patches = (pretrain_img_size // patch_size) * (
+                pretrain_img_size // patch_size
+            )
+            num_positions = (
+                num_patches + 1 if self.pretrain_use_cls_token else num_patches
+            )
             self.pos_embed = nn.Parameter(torch.zeros(1, num_positions, embed_dim))
         else:
             self.pos_embed = None
@@ -484,7 +566,11 @@ class ViT(nn.Module):
                     window_size=window_size if index in window_block_indexes else 0,
                     input_size=(img_size // patch_size, img_size // patch_size),
                     use_rope=use_rope,
-                    rope_pt_size=((window_size, window_size) if rope_pt_size is None else (rope_pt_size, rope_pt_size)),
+                    rope_pt_size=(
+                        (window_size, window_size)
+                        if rope_pt_size is None
+                        else (rope_pt_size, rope_pt_size)
+                    ),
                     rope_interp=use_interp_rope,
                     cls_token=self.retain_cls_token,
                     dropout=dropout,
@@ -492,7 +578,11 @@ class ViT(nn.Module):
                 )
             )
         self.return_interm_layers = bool(return_interm_layers)
-        self.channel_list = [embed_dim] * len(self.full_attn_ids) if self.return_interm_layers else [embed_dim]
+        self.channel_list = (
+            [embed_dim] * len(self.full_attn_ids)
+            if self.return_interm_layers
+            else [embed_dim]
+        )
         self.ln_pre = norm_layer(embed_dim) if ln_pre else nn.Identity()
         self.ln_post = norm_layer(embed_dim) if ln_post else nn.Identity()
         self.use_act_checkpoint = bool(use_act_checkpoint)
@@ -534,7 +624,9 @@ class ViT(nn.Module):
                 x = checkpoint.checkpoint(block, x, use_reentrant=False)
             else:
                 x = block(x)
-            if (index == self.full_attn_ids[-1]) or (self.return_interm_layers and index in self.full_attn_ids):
+            if (index == self.full_attn_ids[-1]) or (
+                self.return_interm_layers and index in self.full_attn_ids
+            ):
                 if index == self.full_attn_ids[-1]:
                     x = self.ln_post(x)
                 feats = x[:, cls_token_count:]
@@ -542,7 +634,9 @@ class ViT(nn.Module):
                     feats = feats.permute(0, 3, 1, 2)
                 else:
                     spatial_size = int(math.sqrt(feats.shape[1]))
-                    feats = feats.reshape(feats.shape[0], spatial_size, spatial_size, feats.shape[-1]).permute(0, 3, 1, 2)
+                    feats = feats.reshape(
+                        feats.shape[0], spatial_size, spatial_size, feats.shape[-1]
+                    ).permute(0, 3, 1, 2)
                 outputs.append(feats)
         return outputs
 
@@ -550,7 +644,9 @@ class ViT(nn.Module):
         for block in self.blocks:
             if block.window_size != 0:
                 continue
-            block.attn._setup_rope_freqs(input_size=(imgsz[0] // self.patch_size, imgsz[1] // self.patch_size))
+            block.attn._setup_rope_freqs(
+                input_size=(imgsz[0] // self.patch_size, imgsz[1] // self.patch_size)
+            )
 
 
 def build_sam3_vit_trunk() -> ViT:
@@ -617,12 +713,21 @@ class Sam3ViTDetNeck(nn.Module):
         for scale in scale_factors:
             current = nn.Sequential()
             if scale == 4.0:
-                current.add_module("dconv_2x2_0", nn.ConvTranspose2d(dim, dim // 2, kernel_size=2, stride=2))
+                current.add_module(
+                    "dconv_2x2_0",
+                    nn.ConvTranspose2d(dim, dim // 2, kernel_size=2, stride=2),
+                )
                 current.add_module("gelu", nn.GELU())
-                current.add_module("dconv_2x2_1", nn.ConvTranspose2d(dim // 2, dim // 4, kernel_size=2, stride=2))
+                current.add_module(
+                    "dconv_2x2_1",
+                    nn.ConvTranspose2d(dim // 2, dim // 4, kernel_size=2, stride=2),
+                )
                 out_dim = dim // 4
             elif scale == 2.0:
-                current.add_module("dconv_2x2", nn.ConvTranspose2d(dim, dim // 2, kernel_size=2, stride=2))
+                current.add_module(
+                    "dconv_2x2",
+                    nn.ConvTranspose2d(dim, dim // 2, kernel_size=2, stride=2),
+                )
                 out_dim = dim // 2
             elif scale == 1.0:
                 out_dim = dim
@@ -631,8 +736,13 @@ class Sam3ViTDetNeck(nn.Module):
                 out_dim = dim
             else:
                 raise NotImplementedError(f"暂不支持 scale_factor={scale}")
-            current.add_module("conv_1x1", nn.Conv2d(out_dim, d_model, kernel_size=1, bias=True))
-            current.add_module("conv_3x3", nn.Conv2d(d_model, d_model, kernel_size=3, padding=1, bias=True))
+            current.add_module(
+                "conv_1x1", nn.Conv2d(out_dim, d_model, kernel_size=1, bias=True)
+            )
+            current.add_module(
+                "conv_3x3",
+                nn.Conv2d(d_model, d_model, kernel_size=3, padding=1, bias=True),
+            )
             branch_convs.append(current)
 
     def sam_forward_feature_levels(

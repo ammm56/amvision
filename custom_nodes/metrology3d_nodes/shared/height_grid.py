@@ -5,8 +5,8 @@ from math import fsum
 
 import numpy as np
 
-from backend.contracts.workflows.height_map3d import HeightMapParameters
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 @dataclass(frozen=True)

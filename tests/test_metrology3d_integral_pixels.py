@@ -1,6 +1,5 @@
 """对照原 SciPy 三角剖分、临界阈值和有界并行的顺序/释放行为。"""
 
-from contextlib import nullcontext
 from threading import Event, get_ident
 from types import SimpleNamespace
 
@@ -9,8 +8,8 @@ import pytest
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
+from amvar_node_sdk.cloud.contracts.raster_sites import SurfaceIntegral
 from custom_nodes.metrology3d_nodes.shared import raster_site_integral as integral
-from backend.contracts.workflows.raster_sites import SurfaceIntegral
 
 
 def test_nearest_physical_metric_hull_and_limits():
@@ -174,24 +173,15 @@ def test_integral_pool_respects_independent_limits(
     "method,expected", [("grid-nearest", 2), ("triangle-linear", 8)]
 )
 def test_public_integral_uses_workstation_limit_only_for_grid(
-    monkeypatch, method, expected
+    tmp_path, monkeypatch, method, expected
 ):
     from custom_nodes.metrology3d_nodes.backend import site_handlers
+    from tests.metrology3d_sdk import invoke_node, node_request
+    from tests.point_cloud_support import create_resource_service, policy
+    from tests.test_metrology3d_preprocess import make_cloud
 
     seen = []
-    runtime = SimpleNamespace(
-        producing=nullcontext,
-        borrow=nullcontext,
-        policy=SimpleNamespace(max_working_bytes=123456),
-    )
-    env = SimpleNamespace(
-        runtime=runtime,
-        policy=SimpleNamespace(grid_integral_max_workers=2),
-        cancel=lambda: None,
-    )
-    cloud = SimpleNamespace(observation_id="test-board")
-    monkeypatch.setattr(site_handlers, "require_node_runtime", lambda request: env)
-    monkeypatch.setattr(site_handlers, "resolve", lambda *args: (cloud, (None, (), None)))
+    scope, runtime, cloud = make_cloud(runtime_policy=policy(max_working_bytes=123456))
     monkeypatch.setattr(site_handlers, "pixel_reader", lambda *args: None)
     monkeypatch.setattr(site_handlers, "raster_spec", lambda *args: None)
 
@@ -208,5 +198,14 @@ def test_public_integral_uses_workstation_limit_only_for_grid(
     settings = dict(
         method=method, radius=70, height_threshold=0.05, edge_band=1.5, **options
     )
-    site_handlers.integral_node(SimpleNamespace(parameters={"settings": settings}))
+    try:
+        sites = site_handlers.publish(runtime, cloud, "measured", (None, (), None))
+        request = node_request(
+            "local-height-integral", runtime, scope, create_resource_service(tmp_path).storage,
+            parameters={"settings": settings}, input_values={"sites": sites},
+            overrides={"grid_integral_max_workers": 2},
+        )
+        invoke_node(request)
+    finally:
+        assert not scope.close() and runtime.budget.used == 0
     assert seen == [(method, 123456, expected)]

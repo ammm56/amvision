@@ -80,7 +80,7 @@ def test_display_budget_never_changes_computed_grid():
 
 def test_height_map_status_fits_at_body_boundary():
     """基础正文已用满其配额时，附件失败状态仍在统一预算内。"""
-    from backend.contracts.workflows.point_cloud import canonical_cloud_json
+    from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
 
     scope, runtime, cloud = setup_cloud()
     try:
@@ -111,8 +111,8 @@ def test_height_map_status_fits_at_body_boundary():
 
 def test_debug_and_height_map_share_binary_budget(tmp_path):
     """同次完整调试与高度格并存时不能各自占用整个显示额度。"""
-    from backend.contracts.workflows.point_cloud import canonical_cloud_json
-    from backend.contracts.workflows.height_map3d import HeightMapParameters
+    from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+    from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
     from tests.test_metrology3d_debug_capture import (
         fixture,
         make_capture,

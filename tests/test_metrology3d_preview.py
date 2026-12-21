@@ -4,7 +4,7 @@ import base64
 from hashlib import sha256
 import numpy as np
 import pytest
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     FilterCloudValid,
     NormalizeCloudUnits,
 )
@@ -12,7 +12,7 @@ from backend.service.application.workflows.point_cloud.execution_policy import (
     CloudPreviewPolicy,
 )
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.preview import (
+from amvar_node_sdk.cloud.preview import (
     build_cloud_preview,
 )
 from custom_nodes.metrology3d_nodes.shared.filter_valid import filter_valid
@@ -278,7 +278,7 @@ def test_restored_subset_preserves_original_rows_and_count(tmp_path):
 
 def test_display_allocation_failure_and_empty_body_limit(monkeypatch):
     """显示分配失败不能影响计算云；空正文也受已配置的字节预算约束。"""
-    from backend.service.application.workflows.point_cloud import preview
+    from amvar_node_sdk.cloud import preview
 
     scope, runtime, cloud = make_cloud()
     try:

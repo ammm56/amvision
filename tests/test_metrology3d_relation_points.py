@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.relation3d_parameters import (
+from amvar_node_sdk.cloud.contracts.relation3d_parameters import (
     CircleCenterRelationPoint,
     CoordinateRelationPoint,
     SourceRelationPoint,

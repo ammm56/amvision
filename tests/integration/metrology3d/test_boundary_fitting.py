@@ -5,7 +5,7 @@ from math import pi
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.boundary3d import BoundaryTopology
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.boundary_fitting import (
     evaluate_fit_quality,

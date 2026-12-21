@@ -9,8 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.contracts.workflows.measurement_resources import MeasurementResourceContent
-from backend.contracts.workflows.metrology import PlanarCalibration
+from amvar_node_sdk.cloud.contracts.measurement_resources import MeasurementResourceContent
+from amvar_node_sdk.cloud.contracts.metrology import PlanarCalibration
 from backend.contracts.workflows.workflow_app_mode import (
     WorkflowAppModeConfig,
     WorkflowAppModeDisplay,

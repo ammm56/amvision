@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
 from custom_nodes.metrology3d_nodes.shared.local_thickness import local_thickness
@@ -329,7 +329,7 @@ def test_budget_rejection_and_stale_reference():
 @pytest.mark.parametrize("duplicate", [False, True])
 def test_reordered_original_rows_and_duplicate_rejection(duplicate):
     """合法重排不能改变中位数；重复原点不能以两条逻辑记录重复计入。"""
-    from backend.contracts.workflows.boundary3d import BoundaryTopology
+    from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology
     from tests.test_point_cloud_lineage import boundary_method
     from tests.test_point_cloud_runtime import own
 

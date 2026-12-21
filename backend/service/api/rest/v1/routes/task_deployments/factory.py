@@ -1,15 +1,16 @@
 """non-detection deployment 路由工厂。"""
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, Callable
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import Depends, Query, status
 
-from backend.service.api.deps.queue import get_queue_backend
-from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
+from backend.service.api.deps.queue import get_queue_backend
 from backend.service.api.deps.storage import get_dataset_storage
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.rest.v1.routes.task_deployments.runtime_controls import (
     DeploymentProcessEventResponse,
     DeploymentProcessStatusResponse,
@@ -33,6 +34,7 @@ from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
+from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 
 
 @dataclass(frozen=True)
@@ -50,10 +52,10 @@ class TaskDeploymentRouteConfig:
     async_gateway_dispatcher_registry_dependency: Callable[..., Any]
 
 
-def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> APIRouter:
+def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRoutes:
     """创建 classification / segmentation / pose / OBB 共用 deployment 路由。"""
 
-    router = APIRouter(prefix="/models", tags=["models"])
+    router = ModelRoutes()
 
     def build_service(
         *,

@@ -2,29 +2,29 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_checkbox_control,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_numeric_control,
 )
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.debug_pair_preview import (
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .debug_pair_preview import (
     build_pair_match_debug_preview_output,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.features import (
+from .....shared.backend.runtime.features import (
     build_feature_matches_payload,
     require_feature_matches_payload,
     require_local_features_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.orb-match"
@@ -37,10 +37,10 @@ def _read_matcher_kind(raw_value: object, *, descriptor_norm: str) -> str:
     if is_empty_parameter(raw_value):
         return default_value
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("matcher_kind 必须是字符串")
+        raise NodeError("matcher_kind 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"bf-hamming", "bf-hamming2"}:
-        raise InvalidRequestError("matcher_kind 仅支持 bf-hamming 或 bf-hamming2")
+        raise NodeError("matcher_kind 仅支持 bf-hamming 或 bf-hamming2")
     return normalized_value
 
 
@@ -49,9 +49,11 @@ def _read_ratio_test_threshold(raw_value: object) -> float:
 
     if is_empty_parameter(raw_value):
         return 0.75
-    normalized_value = require_non_negative_float(raw_value, field_name="ratio_test_threshold")
+    normalized_value = require_non_negative_float(
+        raw_value, field_name="ratio_test_threshold"
+    )
     if normalized_value <= 0.0 or normalized_value >= 1.0:
-        raise InvalidRequestError("ratio_test_threshold 必须在 0 到 1 之间")
+        raise NodeError("ratio_test_threshold 必须在 0 到 1 之间")
     return float(normalized_value)
 
 
@@ -85,11 +87,11 @@ def _read_debug_selected_match_ids(raw_value: object) -> set[str]:
     if is_empty_parameter(raw_value):
         return set()
     if not isinstance(raw_value, list):
-        raise InvalidRequestError("debug_selected_match_ids 必须是字符串数组")
+        raise NodeError("debug_selected_match_ids 必须是字符串数组")
     selected_match_ids: set[str] = set()
     for item in raw_value:
         if not isinstance(item, str):
-            raise InvalidRequestError("debug_selected_match_ids 必须是字符串数组")
+            raise NodeError("debug_selected_match_ids 必须是字符串数组")
         normalized_value = item.strip()
         if normalized_value:
             selected_match_ids.add(normalized_value)
@@ -102,15 +104,19 @@ def _read_debug_manual_pair_lines(raw_value: object) -> list[list[float]]:
     if raw_value is None or raw_value == "":
         return []
     if not isinstance(raw_value, list):
-        raise InvalidRequestError("debug_manual_pair_lines_xyxy 必须是点对线数组")
+        raise NodeError("debug_manual_pair_lines_xyxy 必须是点对线数组")
     normalized_lines: list[list[float]] = []
     for raw_line in raw_value:
         if not isinstance(raw_line, list) or len(raw_line) < 4:
-            raise InvalidRequestError("debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组")
+            raise NodeError(
+                "debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组"
+            )
         try:
             normalized_lines.append([float(item) for item in raw_line[:4]])
         except (TypeError, ValueError) as error:
-            raise InvalidRequestError("debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组") from error
+            raise NodeError(
+                "debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组"
+            ) from error
     return normalized_lines
 
 
@@ -120,7 +126,7 @@ def _read_bool(raw_value: object, *, field_name: str, default_value: bool) -> bo
     if raw_value is None:
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value
 
 
@@ -131,64 +137,83 @@ def _resolve_norm_type(*, matcher_kind: str, cv2_module) -> int:
         return cv2_module.NORM_HAMMING
     if matcher_kind == "bf-hamming2":
         return cv2_module.NORM_HAMMING2
-    raise InvalidRequestError("不支持的 matcher_kind", details={"matcher_kind": matcher_kind})
+    raise NodeError("不支持的 matcher_kind", details={"matcher_kind": matcher_kind})
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对两组 ORB 局部特征执行描述子匹配与过滤。"""
 
     cv2_module, np_module = require_opencv_imports()
-    features_a_payload = require_local_features_payload(request.input_values.get("features_a"))
-    features_b_payload = require_local_features_payload(request.input_values.get("features_b"))
-    if str(features_a_payload.get("descriptor_kind")) != "orb" or str(features_b_payload.get("descriptor_kind")) != "orb":
-        raise InvalidRequestError("orb-match 当前只支持 ORB 描述子输入")
+    features_a_payload = require_local_features_payload(
+        request.vision.inputs.get("features_a")
+    )
+    features_b_payload = require_local_features_payload(
+        request.vision.inputs.get("features_b")
+    )
+    if (
+        str(features_a_payload.get("descriptor_kind")) != "orb"
+        or str(features_b_payload.get("descriptor_kind")) != "orb"
+    ):
+        raise NodeError("orb-match 当前只支持 ORB 描述子输入")
     descriptor_norm = str(features_a_payload.get("descriptor_norm", "hamming"))
     if str(features_b_payload.get("descriptor_norm", "hamming")) != descriptor_norm:
-        raise InvalidRequestError("两路 local-features 的 descriptor_norm 必须一致")
-    if int(features_a_payload["descriptor_length"]) != int(features_b_payload["descriptor_length"]):
-        raise InvalidRequestError("两路 local-features 的 descriptor_length 必须一致")
+        raise NodeError("两路 local-features 的 descriptor_norm 必须一致")
+    if int(features_a_payload["descriptor_length"]) != int(
+        features_b_payload["descriptor_length"]
+    ):
+        raise NodeError("两路 local-features 的 descriptor_length 必须一致")
 
     matcher_kind = _read_matcher_kind(
-        request.parameters.get("matcher_kind"),
+        request.vision.parameters.get("matcher_kind"),
         descriptor_norm=descriptor_norm,
     )
     cross_check = _read_bool(
-        request.parameters.get("cross_check"),
+        request.vision.parameters.get("cross_check"),
         field_name="cross_check",
         default_value=False,
     )
-    ratio_test_threshold = _read_ratio_test_threshold(request.parameters.get("ratio_test_threshold"))
-    max_matches = _read_max_matches(request.parameters.get("max_matches"))
-    max_distance = _read_optional_max_distance(request.parameters.get("max_distance"))
+    ratio_test_threshold = _read_ratio_test_threshold(
+        request.vision.parameters.get("ratio_test_threshold")
+    )
+    max_matches = _read_max_matches(request.vision.parameters.get("max_matches"))
+    max_distance = _read_optional_max_distance(
+        request.vision.parameters.get("max_distance")
+    )
     debug_show_match_lines = _read_bool(
-        request.parameters.get("debug_show_match_lines"),
+        request.vision.parameters.get("debug_show_match_lines"),
         field_name="debug_show_match_lines",
         default_value=True,
     )
-    debug_max_match_lines = _read_debug_max_match_lines(request.parameters.get("debug_max_match_lines"))
+    debug_max_match_lines = _read_debug_max_match_lines(
+        request.vision.parameters.get("debug_max_match_lines")
+    )
     debug_selected_match_ids = _read_debug_selected_match_ids(
-        request.parameters.get("debug_selected_match_ids")
+        request.vision.parameters.get("debug_selected_match_ids")
     )
     debug_selected_match_only = _read_bool(
-        request.parameters.get("debug_selected_match_only"),
+        request.vision.parameters.get("debug_selected_match_only"),
         field_name="debug_selected_match_only",
         default_value=False,
     )
     debug_show_left_points = _read_bool(
-        request.parameters.get("debug_show_left_points"),
+        request.vision.parameters.get("debug_show_left_points"),
         field_name="debug_show_left_points",
         default_value=True,
     )
     debug_show_right_points = _read_bool(
-        request.parameters.get("debug_show_right_points"),
+        request.vision.parameters.get("debug_show_right_points"),
         field_name="debug_show_right_points",
         default_value=True,
     )
     debug_manual_pair_lines_xyxy = _read_debug_manual_pair_lines(
-        request.parameters.get("debug_manual_pair_lines_xyxy")
+        request.vision.parameters.get("debug_manual_pair_lines_xyxy")
     )
-    descriptor_matrix_a = np_module.array(features_a_payload["descriptors"], dtype=np_module.uint8)
-    descriptor_matrix_b = np_module.array(features_b_payload["descriptors"], dtype=np_module.uint8)
+    descriptor_matrix_a = np_module.array(
+        features_a_payload["descriptors"], dtype=np_module.uint8
+    )
+    descriptor_matrix_b = np_module.array(
+        features_b_payload["descriptors"], dtype=np_module.uint8
+    )
     raw_match_count = 0
     selected_matches: list[object] = []
     if descriptor_matrix_a.size > 0 and descriptor_matrix_b.size > 0:
@@ -201,19 +226,26 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             raw_match_count = len(raw_matches)
             selected_matches = list(raw_matches)
         else:
-            raw_knn_matches = matcher.knnMatch(descriptor_matrix_a, descriptor_matrix_b, k=2)
+            raw_knn_matches = matcher.knnMatch(
+                descriptor_matrix_a, descriptor_matrix_b, k=2
+            )
             raw_match_count = len(raw_knn_matches)
             for knn_item in raw_knn_matches:
                 if len(knn_item) < 2:
                     continue
                 best_match, second_match = knn_item[:2]
-                if float(best_match.distance) < float(second_match.distance) * ratio_test_threshold:
+                if (
+                    float(best_match.distance)
+                    < float(second_match.distance) * ratio_test_threshold
+                ):
                     selected_matches.append(best_match)
 
     selected_matches.sort(key=lambda current_match: float(current_match.distance))
     if max_distance is not None:
         selected_matches = [
-            current_match for current_match in selected_matches if float(current_match.distance) <= max_distance
+            current_match
+            for current_match in selected_matches
+            if float(current_match.distance) <= max_distance
         ]
     selected_matches = selected_matches[:max_matches]
 
@@ -262,9 +294,15 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "train_feature_count": int(features_b_payload["count"]),
                 "raw_match_count": raw_match_count,
                 "match_count": len(match_items),
-                "mean_distance": round(sum(distance_values) / len(distance_values), 6) if distance_values else None,
-                "min_distance": round(min(distance_values), 6) if distance_values else None,
-                "max_distance_observed": round(max(distance_values), 6) if distance_values else None,
+                "mean_distance": round(sum(distance_values) / len(distance_values), 6)
+                if distance_values
+                else None,
+                "min_distance": round(min(distance_values), 6)
+                if distance_values
+                else None,
+                "max_distance_observed": round(max(distance_values), 6)
+                if distance_values
+                else None,
             }
         ),
     }
@@ -317,8 +355,12 @@ def _build_orb_match_interaction(
     return build_debug_panel_interaction(
         coordinate_space="source-image-pair",
         tools=[
-            build_interaction_tool("match-line", "点选匹配线", ["debug_selected_match_ids"]),
-            build_interaction_tool("point-pair", "手动点对", ["debug_manual_pair_lines_xyxy"]),
+            build_interaction_tool(
+                "match-line", "点选匹配线", ["debug_selected_match_ids"]
+            ),
+            build_interaction_tool(
+                "point-pair", "手动点对", ["debug_manual_pair_lines_xyxy"]
+            ),
         ],
         controls=[
             build_numeric_control(
@@ -345,10 +387,18 @@ def _build_orb_match_interaction(
                 max_value=512.0,
                 step=1.0,
             ),
-            build_checkbox_control("debug_show_match_lines", "显示匹配线", debug_show_match_lines),
-            build_checkbox_control("debug_selected_match_only", "只显示点选匹配", debug_selected_match_only),
-            build_checkbox_control("debug_show_left_points", "显示左图端点", debug_show_left_points),
-            build_checkbox_control("debug_show_right_points", "显示右图端点", debug_show_right_points),
+            build_checkbox_control(
+                "debug_show_match_lines", "显示匹配线", debug_show_match_lines
+            ),
+            build_checkbox_control(
+                "debug_selected_match_only", "只显示点选匹配", debug_selected_match_only
+            ),
+            build_checkbox_control(
+                "debug_show_left_points", "显示左图端点", debug_show_left_points
+            ),
+            build_checkbox_control(
+                "debug_show_right_points", "显示右图端点", debug_show_right_points
+            ),
             build_numeric_control(
                 "debug_max_match_lines",
                 "最多显示匹配线",

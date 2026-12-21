@@ -19,9 +19,9 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = (
-    "backend.service.application.workflows.point_cloud.policy",
+    "amvar_node_sdk.cloud.policy",
     "backend.service.application.workflows.point_cloud.execution_policy",
-    "backend.service.application.workflows.documents.cloud_resource_blobs",
+    "amvar_node_sdk.cloud.cloud_resource_blobs",
 )
 
 
@@ -73,7 +73,7 @@ def probe(target: str, snapshot: Path | None) -> None:
     print("RESULT " + json.dumps({
         "elapsed_ms": elapsed_ms, "cpu_ms": cpu_ms, "rss_mib": rss_mib,
         "schema_sha256": digest, "pydantic": pydantic.__version__,
-        "cloud_assets_imported": "backend.contracts.workflows.point_cloud_assets" in sys.modules,
+        "cloud_assets_imported": "amvar_node_sdk.cloud.contracts.point_cloud_assets" in sys.modules,
         "blob_service_imported": MODULES[2] in sys.modules,
     }), flush=True)
 

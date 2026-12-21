@@ -4,6 +4,8 @@
 
 正式 WorkflowAppRuntime、WorkflowRun 和 Trigger 的协议不变。
 
+受管包需要运行前复核时，先以 `workflows:write` 调用 `POST /api/v2/workflows/preview-reviews` 获取摘要，再按原请求确认，提交运行时携带一次性 `X-Preview-Review` 请求头。适用范围、有效期和重复请求语义见[受管包复核](../nodes/node-pack-backend.md)。
+
 ## 连接与控制
 
 所有控制操作需要 `workflows:write`，WebSocket 需要 `workflows:read`。会话绑定认证主体、项目、应用和编辑器身份；其他主体、项目或已过期会话不能读取其数据。
@@ -13,6 +15,7 @@
 | 创建会话 | `POST /api/v1/workflows/preview-sessions` | 201 |
 | 订阅 | `/ws/v1/workflows/preview-sessions/{session_id}` | `session.snapshot` |
 | 提交 | `POST /api/v1/workflows/preview-sessions/{session_id}/runs` | 202 |
+| 更新交互参数 | `POST /api/v1/workflows/preview-sessions/{session_id}/runs/{run_id}/controls` | 202 |
 | 请求取消 | `POST /api/v1/workflows/preview-sessions/{session_id}/runs/{run_id}/cancel` | 202 |
 | 释放会话 | `DELETE /api/v1/workflows/preview-sessions/{session_id}` | 204 |
 
@@ -33,6 +36,23 @@
 
 每会话一条活动执行，全局并发受 `preview_worker_count` 限制；忙返回 409，容量不足返回 429/413。取消受理不代表执行已经停止；协作取消失效时仅终止本次 Preview Worker，确认进程退出后释放借用。
 
+## 交互参数
+
+仅允许拥有会话及当前项目访问权且具有 `workflows:write` 的调用方提交。运行须处于 `running`，有活动订阅，且节点已在 Worker 内通过首次轮询绑定调用身份。一个运行只绑定一个交互调用。该接口不能打开设备、启动节点、改变工作流快照或提交下一次运行。
+
+```json
+{
+  "format_id": "amvision.preview-node-control.v1",
+  "node_id": "image",
+  "revision": 3,
+  "parameters": {"exposure_us": 1250, "gain_db": 4}
+}
+```
+
+`revision` 为 1 至 2147483647 的严格递增整数。`parameters` 是相对启动设置的完整覆盖，最多 16 项，键长 1–64，值只接受布尔、有限数或短字符串，文本长度不超过 128。服务只保留最新版本，允许中间版本跳过。202 返回 `{"revision":3}` 表示已受理。字段白名单、实际应用与回读由节点负责。海康预览用 `display.updated` 中帧的 `revision`、`applied_revision`、`parameter_error` 和 `settings` 分别表示已处理版本、已生效版本、拒写原因及回读值。
+
+会话不存在或非所有者返回 404，运行不匹配、节点未绑定或版本过期返回 409，格式不符返回 422。已绑定的交互预览失去最后一个订阅时立即请求取消。运行结束后清空绑定和参数，重连不自动恢复执行。普通预览的断线宽限保持原行为。
+
 ## 实时状态
 
 事件公共字段为 `format_id, session_id, epoch, run_id, document_revision, seq, type, payload`。`seq` 由服务器分配。节点身份包括 `node_id, invocation_id, scope_path`，能够区分并行和循环。
@@ -41,6 +61,7 @@
 | --- | --- |
 | `session.snapshot` | 当前 run、nodes、displays、values 和 watermark |
 | `run.accepted` / `run.started` | 已受理 / 已进入 Worker |
+| `run.accepted.payload.package_digests` 与 `session.snapshot.payload.run.package_digests` | 受管执行可选字段，记录实际持有使用锁的后端包 ID 到内容 SHA-256 的映射，包含传递依赖。按本次运行的身份匹配扩展视图。字段缺失、版本不符或结果已过期时保留通用显示 |
 | `node.started` / `node.progress` / `node.finished` | 节点状态、节点实际报告的进度、耗时和错误 |
 | `display.updated` / `display.unavailable` | 单节点输出端口的显示内容或明确失败 |
 | `value.updated` | 完整值描述：inline、json 或 unavailable |

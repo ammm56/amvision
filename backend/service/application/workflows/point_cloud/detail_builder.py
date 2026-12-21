@@ -6,7 +6,7 @@ import json
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import FIELD_WIDTHS
+from amvar_node_sdk.cloud.contracts.point_cloud import FIELD_WIDTHS
 from backend.contracts.workflows.point_cloud_detail import (
     CloudDetailIndex,
     detail_index_dtype,

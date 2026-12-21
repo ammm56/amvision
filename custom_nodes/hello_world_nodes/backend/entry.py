@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
+from collections.abc import Mapping
+
+from amvar_node_sdk import Invocation, Registrar
 
 
 NODE_TYPE_ID = "custom.hello-world.message"
 
 
-def _handle_hello_world_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def _handle_hello_world_node(request: Invocation) -> dict[str, object]:
     """根据输入 name 或默认参数生成问候消息。
 
     参数：
@@ -32,7 +30,7 @@ def _handle_hello_world_node(request: WorkflowNodeExecutionRequest) -> dict[str,
         field_name="default_name",
         default_value="World",
     )
-    resolved_name = _read_optional_name_input(request.input_values.get("name")) or default_name
+    resolved_name = _read_optional_name_input(request.inputs.get("name")) or default_name
     return {
         "greeting": {
             "value": f"{greeting}, {resolved_name}!",
@@ -52,13 +50,13 @@ def _read_optional_name_input(payload: object) -> str | None:
 
     if payload is None:
         return None
-    if not isinstance(payload, dict):
-        raise InvalidRequestError("hello-world 节点的 name 输入必须是 value.v1 对象")
+    if not isinstance(payload, Mapping):
+        raise ValueError("hello-world 节点的 name 输入必须是 value.v1 对象")
     raw_value = payload.get("value")
     if raw_value is None:
         return None
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError("hello-world 节点的 name 输入必须是非空字符串")
+        raise ValueError("hello-world 节点的 name 输入必须是非空字符串")
     return raw_value.strip()
 
 
@@ -77,11 +75,11 @@ def _read_non_empty_string_parameter(raw_value: object, *, field_name: str, defa
     if raw_value is None:
         return default_value
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError(f"hello-world 节点的 {field_name} 参数必须是非空字符串")
+        raise ValueError(f"hello-world 节点的 {field_name} 参数必须是非空字符串")
     return raw_value.strip()
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """注册 Hello World 节点包中的 python-callable 节点。
 
     参数：

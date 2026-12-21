@@ -400,6 +400,24 @@ def test_create_app_mounts_frontend_static_files_with_spa_fallback(
         ),
     )
 
+    from backend.service.api.rest import router as rest_router
+
+    register = rest_router.register_rest_routes
+    visited = []
+
+    def observe_business_routes(app):
+        """在业务路由的起点记录匹配，静态请求不应进入这里。"""
+        from starlette.routing import Route
+
+        class ProbeRoute(Route):
+            def matches(self, scope):
+                visited.append(scope["path"])
+                return super().matches(scope)
+
+        app.router.routes.append(ProbeRoute("/api/probe", lambda _: None))
+        register(app)
+
+    monkeypatch.setattr(rest_router, "register_rest_routes", observe_business_routes)
     application = create_app(settings=settings)
     try:
         with TestClient(application) as client:
@@ -408,6 +426,13 @@ def test_create_app_mounts_frontend_static_files_with_spa_fallback(
             asset_response = client.get("/assets/app.js")
             css_response = client.get("/assets/style.css")
             missing_asset_response = client.get("/assets/missing.js")
+            assert client.get("/docs").status_code == 200
+            assert not visited
+            assert client.get("/api/v1/system/startup").json()["format_id"] == "amvision.startup.v1"
+            assert client.get("/api/unknown").status_code == 404
+            assert client.get("/ws/unknown").status_code == 404
+            assert "/api/v1/system/startup" in visited
+            assert "/ws/unknown" in visited
 
         assert root_response.status_code == 200
         assert "amvision frontend" in root_response.text

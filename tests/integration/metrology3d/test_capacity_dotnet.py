@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.documents.measurement_resources import (

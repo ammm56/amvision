@@ -5,16 +5,16 @@ from math import pi
 
 import numpy as np
 from scipy.optimize import least_squares
-from backend.contracts.workflows.boundary3d_quality import boundary_metric_units
+from amvar_node_sdk.cloud.contracts.boundary3d_quality import boundary_metric_units
 
-from backend.contracts.workflows.boundary3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import (
     BoundaryTopology,
     FitCircleParameters,
     FitLineParameters,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality
-from custom_nodes.metrology3d_nodes.shared.circle_weighting import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.geometry_quality import geometry_quality
+from ..shared.circle_weighting import (
     circle_weights,
     weighted_soft_l1,
     measured_arc_support,

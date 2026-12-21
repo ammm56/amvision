@@ -7,3 +7,4 @@ open3d-cpu==0.20.0+amvision.1; sys_platform == "linux"
 Pillow==13.0.0
 tifffile==2026.11.26
 imagecodecs==2026.11.11
+opencv-python>=4.11,<6

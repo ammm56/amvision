@@ -5,23 +5,23 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.contracts.workflows.edge3d import (
+from amvar_node_sdk.cloud.contracts.edge3d import (
     HeightJumpCandidateSettings,
     HeightJumpPairingSettings,
 )
-from backend.contracts.workflows.height_map_reference import HeightMapReference
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapReference
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import own_output
-from custom_nodes.metrology3d_nodes.shared.edge_height_candidates import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.boundary_runtime import own_output
+from ..shared.edge_height_candidates import (
     HeightJumpCandidates,
 )
-from custom_nodes.metrology3d_nodes.shared.edge_pairing import pair_points, PairStatus
-from custom_nodes.metrology3d_nodes.shared.height_grid import grid_local_points
-from custom_nodes.metrology3d_nodes.shared.height_map_reference import (
+from ..shared.edge_pairing import pair_points, PairStatus
+from ..shared.height_grid import grid_local_points
+from ..shared.height_map_reference import (
     resolve_height_map,
 )
 

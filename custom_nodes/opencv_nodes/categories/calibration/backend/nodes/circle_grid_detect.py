@@ -1,55 +1,53 @@
 """检测对称或非对称圆点阵并构造标定观测。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_bool,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.circle-grid-detect"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """检测圆点阵并输出完整的标定观测对象。"""
 
     cv2, np = require_opencv_imports()
     image_payload, _, image = load_image_matrix(request)
     gray = ensure_gray(image, cv2_module=cv2)
     columns = read_int(
-        request.parameters.get("columns"),
+        request.vision.parameters.get("columns"),
         field_name="columns",
         default=4,
         minimum=2,
     )
     rows = read_int(
-        request.parameters.get("rows"),
+        request.vision.parameters.get("rows"),
         field_name="rows",
         default=11,
         minimum=2,
     )
     spacing = read_float(
-        request.parameters.get("spacing"),
+        request.vision.parameters.get("spacing"),
         field_name="spacing",
         default=1.0,
         minimum=1e-9,
     )
     asymmetric = read_bool(
-        request.parameters.get("asymmetric"),
+        request.vision.parameters.get("asymmetric"),
         field_name="asymmetric",
         default=True,
     )
     use_clustering = read_bool(
-        request.parameters.get("use_clustering"),
+        request.vision.parameters.get("use_clustering"),
         field_name="use_clustering",
         default=True,
     )
@@ -58,7 +56,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         flags |= cv2.CALIB_CB_CLUSTERING
     found, centers = cv2.findCirclesGrid(gray, (columns, rows), flags=flags)
     if not found or centers is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "未检测到完整圆点阵",
             details={"columns": columns, "rows": rows, "asymmetric": asymmetric},
         )

@@ -180,6 +180,14 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
     return Object.keys(options.complexParameterDrafts.value).some(key => editedJsonDraftKeys.has(key))
   }
 
+  function applyExtensionParameters(node: NodeView, parameters: WorkflowJsonObject, changed: string[]) {
+    if (hasPendingNodeParameterDrafts()) throw new Error('请先处理未提交的 JSON 草稿。')
+    for (const name of changed) delete options.complexParameterDrafts.value[`${node.node.node_id}:${name}`]
+    node.node.parameters = parameters
+    options.setErrorMessage(null)
+    options.setStatusMessage(translate('workflowEditor.feedback.nodeParametersUpdated'))
+  }
+
   /** 文档被整体替换时同时清理草稿和编辑标记，避免相同节点 id 继承旧状态。 */
   function resetNodeParameterJsonDrafts(): void {
     options.complexParameterDrafts.value = {}
@@ -189,9 +197,13 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
   /** 只提交实际输入过的 JSON 草稿；未触碰字段不补入默认值。 */
   function commitPendingNodeParameterDrafts(nodes: NodeView[]): boolean {
     const updates: Array<{ node: NodeView; field: NodeParameterUiField; value: unknown }> = []
+    const pending = new Set(Object.keys(options.complexParameterDrafts.value)
+      .filter(key => editedJsonDraftKeys.has(key) && nodes.some(view => key.startsWith(view.node.node_id + ':'))))
     for (const node of nodes) for (const field of nodeParameterFieldsForNode(node)) {
       const key = buildComplexParameterDraftKey(node, field)
       if (!editedJsonDraftKeys.has(key) || !Object.hasOwn(options.complexParameterDrafts.value, key)) continue
+      if (field.readonly || field.hidden || !isJsonParameter(field)) continue
+      pending.delete(key)
       const raw = options.complexParameterDrafts.value[key].trim()
       try {
         if (!raw && field.required) {
@@ -207,6 +219,10 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
         }))
         return false
       }
+    }
+    if (pending.size) {
+      options.setErrorMessage('有未提交的 JSON 草稿，当前节点或字段不可编辑。请先恢复对应的节点定义。')
+      return false
     }
     for (const item of updates) {
       updateNodeParameter(item.node, item.field, item.value)
@@ -244,8 +260,9 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
     options.setStatusMessage(translate('workflowEditor.feedback.nodeParametersUpdated'))
   }
 
-  function updateNodeParametersByName(node: NodeView, updates: Record<string, unknown>): void {
-    const parameterNames = new Set(nodeParameterFieldsForNode(node).map((field) => field.parameter_name))
+  function updateNodeParametersByName(node: NodeView, updates: Record<string, unknown>, includeGroupedFields = false): void {
+    const fields = includeGroupedFields ? node.definition?.parameter_ui_schema?.fields ?? [] : nodeParameterFieldsForNode(node)
+    const parameterNames = new Set(fields.map((field) => field.parameter_name))
     const nextParameters = { ...node.node.parameters }
     let changed = false
     for (const [parameterName, value] of Object.entries(updates)) {
@@ -300,6 +317,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
     commitNodeParameterJsonDraft,
     commitPendingNodeParameterDrafts,
     hasPendingNodeParameterDrafts,
+    applyExtensionParameters,
     resetNodeParameterJsonDrafts,
     nodeParameterJsonPlaceholder,
   }

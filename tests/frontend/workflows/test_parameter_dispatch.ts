@@ -5,6 +5,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import Widgets from '@/workflows/workflow-editor/components/WorkflowNodeParameterWidgets.vue'
+import * as hostEditors from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { trustedParameterEditor } from './fixture-editors'
 import RoiEditor from '../../../custom_nodes/metrology3d_nodes/frontend/RoiEditor.vue'
 import CloudFileSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/CloudFileSettingsEditor.vue'
 import CloudDataSettingsEditor from '../../../custom_nodes/metrology3d_nodes/frontend/CloudDataSettingsEditor.vue'
@@ -17,12 +19,16 @@ import catalog from './fixtures/metrology-parameter-ui.json'
 
 const parameters = () => useWorkflowNodeParameters({ complexParameterDrafts: ref({}), readNodeTitle: v => v.node.node_id, readParameterLabel: f => f.display_name, setStatusMessage: vi.fn(), setErrorMessage: vi.fn() })
 const field = (schema: Record<string, unknown>) => ({ parameter_name: 'value', display_name: 'Value', description: '', group_id: 'default', order: 0, required: false, hidden: false, readonly: false, default_value: null, enum_options: [], widget: 'auto', json_schema: schema }) as NodeParameterUiField
-afterEach(() => { document.body.innerHTML = '' })
+afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
 
-function render(kind: keyof typeof catalog, name: string, value: unknown) {
+function render(kind: keyof typeof catalog, name: string, value: unknown, reference = false) {
   const f = structuredClone(catalog[kind].fields.find(f => f.parameter_name === name)!) as NodeParameterUiField
   const node = reactive({ node: { node_id: 'one', node_type_id: `custom.metrology3d.${kind}`, parameters: { [name]: value }, enabled: true, ui_state: {}, metadata: {} } as WorkflowGraphNode, definition: { parameter_schema: {}, input_ports: [], parameter_input_bindings: [] } as unknown as NodeDefinition, title: kind, x: 0, y: 0, width: 250, inputs: [], outputs: [] })
   const p = parameters()
+  node.definition.node_type_id = node.node.node_type_id
+  // 仅参考源码用例显式安装旧表单，仍通过真实控件分发、事件和卸载路径。
+  if (reference) vi.spyOn(hostEditors, 'builtinEditor').mockImplementation((definition, parameter) =>
+    trustedParameterEditor(definition!.node_type_id, parameter) as ReturnType<typeof hostEditors.builtinEditor>)
   const w = mount(Widgets, { attachTo: document.body, props: {
     node, fields: [f], readLabel: f => f.display_name, readEnumValue: p.readNodeParameterEnumIndex, readEnumOptions: p.nodeParameterEnumOptions,
     isBoolean: p.isBooleanParameter, readBooleanValue: p.readNodeParameterBooleanValue, isNumber: p.isNumberParameter, readTextValue: p.readNodeParameterTextValue,
@@ -34,9 +40,19 @@ function render(kind: keyof typeof catalog, name: string, value: unknown) {
   return { w, node, f, p }
 }
 
-it('dispatches the real ROI union schema to its existing editor and isolates node changes', async () => {
+it.each([['crop-roi', 'source'], ['read-cloud', 'file_options'], ['cloud-preview', 'color']] as const)(
+  'keeps %s.%s editable as JSON when the installed UI is absent', (kind, name) => {
+    const value = { original: 1 }
+    const { w, node } = render(kind, name, value)
+    try {
+      expect(JSON.parse((w.get('textarea').element as HTMLTextAreaElement).value)).toEqual(value)
+      expect(node.node.parameters[name]).toEqual(value)
+    } finally { w.unmount() }
+  })
+
+it('dispatches the real ROI union schema to its explicitly installed reference editor and isolates node changes', async () => {
   const source = { kind: 'parameters', bounds: [], roi: { roi_id: 'area', frame_id: 'fixture', length_unit: 'mm', kind: 'box', geometry: { center: [0, 0, 0], size: [2, 3, 4], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] } } }
-  const { w, node } = render('crop-roi', 'source', source)
+  const { w, node } = render('crop-roi', 'source', source, true)
   try {
     await vi.waitFor(() => expect(w.findComponent(RoiEditor).exists()).toBe(true))
     expect(w.findComponent(RoiEditor).exists()).toBe(true)
@@ -79,7 +95,7 @@ it('does not display an uncommitted file source in a blank node', async () => {
 
 it.each([['read-cloud', 'file_options'], ['cloud-preview', 'color']] as const)('dispatches %s.%s to its visual form without flattening or replacing data', async (kind, name) => {
   const value = name === 'color' ? { mode: 'solid' } : { profile_id: 'ply-ascii' }
-  const { w, node } = render(kind, name, value)
+  const { w, node } = render(kind, name, value, true)
   try {
     await vi.waitFor(() => expect(w.findComponent(name === 'color' ? CloudDataSettingsEditor : CloudFileSettingsEditor).exists()).toBe(true))
     const editor=w.findComponent(name==='color'?CloudDataSettingsEditor:CloudFileSettingsEditor)

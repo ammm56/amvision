@@ -12,18 +12,18 @@ from time import perf_counter, monotonic_ns
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import (
+from amvar_node_sdk.cloud.contracts.point_cloud import (
     MAX_POINT_CLOUD_INPUT_BYTES,
     CloudFileOptions,
     CloudBufferDescriptor,
 )
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.application.workflows.point_cloud.local_array import (
     cloud_descriptor_sha256,
 )
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
+from amvar_node_sdk.cloud.policy import PointCloudIoPolicy
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
     LocalDatasetStorage,
@@ -43,7 +43,7 @@ from custom_nodes.metrology3d_nodes.shared.io.export_file import (
 from backend.service.application.workflows.documents.measurement_resources import (
     MeasurementResourceService,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CloudAssetPolicy,
 )
 

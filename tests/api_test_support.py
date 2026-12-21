@@ -33,6 +33,7 @@ from backend.service.infrastructure.queue.local_file import (
     LocalFileQueueSettings,
 )
 from backend.service.settings import (
+    BackendServiceCustomNodesConfig,
     BackendServiceInferenceDaemonConfig,
     BackendServiceQueueOutboxConfig,
     BackendServiceSettings,
@@ -115,6 +116,7 @@ def create_api_test_context(
     database_name: str,
     enable_local_buffer_broker: bool = True,
     enable_queue_outbox_dispatcher: bool = True,
+    reference_node_root: Path | None = None,
 ) -> ApiTestContext:
     """创建绑定测试数据库、本地文件存储和队列的通用 API 测试上下文。
 
@@ -123,6 +125,7 @@ def create_api_test_context(
     - database_name：SQLite 数据库文件名。
     - enable_local_buffer_broker：是否启用 LocalBufferBroker companion process。
     - enable_queue_outbox_dispatcher：是否启动后台投递；手动驱动 worker 的测试可关闭。
+    - reference_node_root：旧源码包测试显式提供的隔离目录，默认走受管安装库。
 
     返回：
     - ApiTestContext：构建完成的 API 测试上下文。
@@ -136,6 +139,10 @@ def create_api_test_context(
         # API 单元测试在同一进程内替换 supervisor/registry；正式发布配置
         # 使用 daemon，但测试必须显式选择 embedded，不能隐式读取现场 JSON。
         inference_daemon=BackendServiceInferenceDaemonConfig(runtime_owner="embedded"),
+        custom_nodes=(
+            BackendServiceCustomNodesConfig(root_dir=str(reference_node_root))
+            if reference_node_root is not None else BackendServiceCustomNodesConfig()
+        ),
         queue_outbox=BackendServiceQueueOutboxConfig(
             enabled=enable_queue_outbox_dispatcher
         ),

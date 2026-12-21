@@ -8,11 +8,11 @@ from typing import Any
 import numpy as np
 import torch
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.support.detection import (
+from amvar_node_sdk.model_tools import (
     enable_pytorch_cuda_inference_fast_path,
     resolve_execution_device_name,
 )
+from amvar_node_sdk.values import NodeError
 
 
 def prepare_runtime_environment(
@@ -31,7 +31,7 @@ def prepare_runtime_environment(
         requested_device_name=requested_device_name,
     )
     if precision == "fp16" and not resolved_device_name.startswith("cuda"):
-        raise InvalidRequestError(
+        raise NodeError(
             f"YOLOE {mode_name} 仅在 CUDA 设备上支持 fp16",
             details={"device": resolved_device_name, "precision": precision},
         )

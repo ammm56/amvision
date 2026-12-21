@@ -7,11 +7,11 @@ import weakref
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.profile3d import ProfileBufferDescriptor
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileBufferDescriptor
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
-from backend.service.application.workflows.point_cloud.profile_buffer import (
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.profile_buffer import (
     borrow_profile_buffer,
     profile_descriptor_sha256,
 )

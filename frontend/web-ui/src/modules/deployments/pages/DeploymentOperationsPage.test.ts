@@ -466,6 +466,15 @@ describe('DeploymentOperationsPage', () => {
     expect(devices).toHaveBeenCalledTimes(1)
   })
 
+  it('shows a missing target without opening the first instance', async () => {
+    await router.push({ path: '/deployments', query: { deployment: 'unknown' } })
+    const wrapper = mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前项目中找不到指定部署实例')
+    expect(document.body.querySelector('[data-deployment-action="copy-id"]')).toBeNull()
+    expect(listTaskDeploymentEvents).not.toHaveBeenCalled()
+  })
+
   it('opens the requested deployment details and reads its runtime state', async () => {
     await router.push({ path: '/deployments', query: { deployment: deployment.deployment_instance_id } })
     mount(DeploymentOperationsPage, { global: { plugins: [pinia, i18n, router] } })

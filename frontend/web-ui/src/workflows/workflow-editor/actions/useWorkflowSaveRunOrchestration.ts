@@ -1,4 +1,5 @@
 import { ref, type ComputedRef, type Ref } from 'vue'
+import { previewScopeNodeIds } from '../preview/preview-scope'
 
 import type { WorkflowSaveActionInput, WorkflowPreviewRunActionInput } from './useWorkflowEditorActions'
 import type { PreviewNodeDisplayRefreshOptions } from '../preview/useWorkflowPreviewDisplays'
@@ -15,6 +16,7 @@ import type {
 import type { WorkflowValidationIssue } from '../validation/useWorkflowPreflight'
 
 export interface WorkflowPreviewRunUiOptions {
+  extensionActive?: () => boolean
   preserveImageViewerNodeId?: string | null
   targetNodeId?: string | null
   inputPort?: string
@@ -27,6 +29,7 @@ export interface WorkflowPreviewRunUiOptions {
 }
 
 export interface WorkflowSaveRunOrchestrationOptions {
+  previewRevision?: (template: WorkflowGraphTemplate, target?: string | null, port?: string) => string
   isDocumentBusy?: () => boolean
   commitParameterDrafts?: () => boolean
   workflowApp: Ref<unknown | null>
@@ -46,6 +49,7 @@ export interface WorkflowSaveRunOrchestrationOptions {
   revokePreviewImageObjectUrls: () => void
   setActionError: (message: string | null) => void
   clearContextMenu: () => void
+  reviewPreview?: (template: WorkflowGraphTemplate, target?: string | null) => Promise<boolean>
 }
 
 export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestrationOptions) {
@@ -89,7 +93,7 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
     return { result }
   }
 
-  async function runPreview(uiOptions: WorkflowPreviewRunUiOptions = {}): Promise<void> {
+  async function runPreview(uiOptions: WorkflowPreviewRunUiOptions = {}): Promise<WorkflowPreviewRun | void> {
     if (!options.workflowApp.value || saveInProgress.value || options.isDocumentBusy?.()) return
     const sourceDocument = options.workflowApp.value
     const isCurrent = () => options.workflowApp.value === sourceDocument && uiOptions.isCurrent?.() !== false
@@ -132,8 +136,12 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
       : scopeNodeId
       ? collectNodeScopeInputBindings(template, application, scopeNodeId)
       : undefined
+    const revision = options.previewRevision?.(template, targetNodeId, uiOptions.inputPort)
+    const canSubmit = () => isCurrent() && revision === options.previewRevision?.(template, targetNodeId, uiOptions.inputPort) &&
+      uiOptions.extensionActive?.() !== false
     const previewInputPayload = await options.buildPreviewInputBindings(scopedInputBindings)
-    if (!previewInputPayload || !isCurrent()) return
+    if (!previewInputPayload || !canSubmit()) return
+    if (!directInputs.length && options.reviewPreview && (!await options.reviewPreview(template, scopeNodeId) || !isCurrent())) return
     options.clearActionMessages()
     options.clearContextMenu()
     const preserveImageViewerNodeId = readOptionalText(uiOptions.preserveImageViewerNodeId)
@@ -142,6 +150,8 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
       template,
       application,
       inputBindings: previewInputPayload.inputBindings,
+      canSubmit,
+      requiredReviewNodeId: uiOptions.extensionActive ? targetNodeId ?? undefined : undefined,
       fileUploads: previewInputPayload.fileUploads,
       displayOptions: { reopenImageViewerNodeId: preserveImageViewerNodeId, isCurrent },
       executionScope: targetNodeId && uiOptions.inputPort ? {kind:'node-input',targetNodeId,inputPort:uiOptions.inputPort,...(uiOptions.inputDisplay?{inputDisplay:structuredClone(uiOptions.inputDisplay)}:{})} : targetNodeId
@@ -150,6 +160,7 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
     })
     if (!previewRun || options.workflowApp.value !== sourceDocument) return
     // 受理响应不代表完成；会话统一处理终态与刷新恢复。
+    return previewRun
   }
 
   return {
@@ -164,29 +175,7 @@ function collectNodeScopeInputBindings(
   application: FlowApplication,
   targetNodeId: string,
 ): FlowApplicationBinding[] {
-  const enabledNodeIds = new Set(
-    template.nodes
-      .filter((node) => node.enabled !== false)
-      .map((node) => node.node_id),
-  )
-  if (!enabledNodeIds.has(targetNodeId)) return []
-  const reverseAdjacency = new Map<string, string[]>()
-  for (const nodeId of enabledNodeIds) reverseAdjacency.set(nodeId, [])
-  for (const edge of template.edges) {
-    if (!enabledNodeIds.has(edge.source_node_id) || !enabledNodeIds.has(edge.target_node_id)) continue
-    reverseAdjacency.get(edge.target_node_id)?.push(edge.source_node_id)
-  }
-  const scopedNodeIds = new Set([targetNodeId])
-  const pendingNodeIds = [targetNodeId]
-  while (pendingNodeIds.length > 0) {
-    const nodeId = pendingNodeIds.shift()
-    if (!nodeId) continue
-    for (const sourceNodeId of reverseAdjacency.get(nodeId) ?? []) {
-      if (scopedNodeIds.has(sourceNodeId)) continue
-      scopedNodeIds.add(sourceNodeId)
-      pendingNodeIds.push(sourceNodeId)
-    }
-  }
+  const scopedNodeIds = previewScopeNodeIds(template, targetNodeId)
   const scopedTemplateInputIds = new Set(
     template.template_inputs
       .filter((input) => scopedNodeIds.has(input.target_node_id))

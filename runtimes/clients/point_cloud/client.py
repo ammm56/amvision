@@ -13,13 +13,13 @@ from backend.contracts.workflows import (
     WorkflowTriggerAllocationV1,
     WorkflowTriggerRequestV1,
 )
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from backend.contracts.workflows.point_cloud_trigger import (
     WorkflowTriggerCloudPrepareV1,
 )
-from backend.contracts.workflows.raster3d import RasterBufferDescriptor
+from amvar_node_sdk.cloud.contracts.raster3d import RasterBufferDescriptor
 from backend.contracts.workflows.raster_trigger import WorkflowTriggerRasterPrepareV1
-from backend.contracts.workflows.profile3d import ProfileBufferDescriptor
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileBufferDescriptor
 from backend.contracts.workflows.profile_trigger import WorkflowTriggerProfilePrepareV1
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.local_buffers import LocalBufferBrokerSettings

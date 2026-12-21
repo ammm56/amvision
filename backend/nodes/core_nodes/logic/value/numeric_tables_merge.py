@@ -2,7 +2,7 @@
 
 from pydantic import ValidationError
 
-from backend.contracts.workflows.metrology import NumericTable
+from amvar_node_sdk.cloud.contracts.metrology import NumericTable
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     NodePortDefinition,

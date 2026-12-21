@@ -2,9 +2,9 @@
 
 ## 状态
 
-设计提案，尚未实现；按当前需求整理，供后续实施核对。已经明确的需求是二维、节点化、复用现有 Workflow/Runtime/Trigger，以及通用基础节点与行业专用节点包隔离。下列节点名称、字段及资产接入方式为拟定方案，尚未成为公开运行时契约。
+`connector.nodes` 已实现。当前节点、字段与执行入口见[节点包说明](../../custom_nodes/connector_nodes/README.md)和运行环境的 Node Catalog。工作台编辑、测量资源与发布链路见[工程验证记录](../development/connector-implementation-validation.md)。依赖本地示例图片的用例在缺少资产时跳过，现场计量精度需另行验证。
 
-2026-10-13 状态核对：上述文字记录提案形成时的状态。`connector.nodes` 已落地，当前契约与执行入口以 [节点包说明](../../custom_nodes/connector_nodes/README.md)和源码 catalog 为准；本页保留原始设计依据，不再作为“尚未实现”的当前能力判断。依赖本地示例图片的验收在资产缺失时跳过，不能据此声明计量精度已经通过。
+下文保留提案形成时的设计依据和拟定名称。
 
 ## 背景
 

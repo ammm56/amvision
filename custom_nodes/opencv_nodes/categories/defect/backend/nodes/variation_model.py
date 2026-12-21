@@ -6,25 +6,16 @@ import hashlib
 from io import BytesIO
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, require_value_payload
-from backend.nodes.runtime_support import load_image_matrix_from_payload, require_dataset_storage
-from backend.nodes.save_locations import (
-    SAVE_LOCATION_OBJECT_STORE,
-    resolve_required_save_location_from_request,
-    save_bytes,
-)
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import read_float, read_int
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import read_float, read_int
+from .....shared.backend.runtime.images import (
     build_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_image_refs_payload
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import require_image_refs_payload
 
 VARIATION_MODEL_BUILD_NODE_TYPE_ID = "custom.opencv.variation-model-build"
 VARIATION_INSPECT_NODE_TYPE_ID = "custom.opencv.variation-inspect"
@@ -32,42 +23,39 @@ _MODEL_FORMAT_ID = "amvision.variation-model.v1"
 
 
 def handle_variation_model_build(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """从同尺寸正常样本建立逐像素均值和标准差模型。"""
 
     cv2_module, np_module = require_opencv_imports()
-    image_refs = require_image_refs_payload(request.input_values.get("images"))
+    image_refs = require_image_refs_payload(request.vision.inputs.get("images"))
     minimum_samples = read_int(
-        request.parameters.get("minimum_samples"),
+        request.vision.parameters.get("minimum_samples"),
         field_name="minimum_samples",
         default=3,
         minimum=2,
     )
     items = list(image_refs["items"])
     if len(items) < minimum_samples:
-        raise InvalidRequestError(
+        raise NodeError(
             "variation-model-build 的正常样本数量不足",
             details={"sample_count": len(items), "minimum_samples": minimum_samples},
         )
     standard_deviation_floor = read_float(
-        request.parameters.get("standard_deviation_floor"),
+        request.vision.parameters.get("standard_deviation_floor"),
         field_name="standard_deviation_floor",
         default=2.0,
         minimum=0.001,
     )
-    execution_control = build_node_execution_control(request)
+    execution_control = request.control
     sample_count = 0
     running_mean = None
     running_m2 = None
     expected_shape: tuple[int, int] | None = None
     for item_index, item in enumerate(items, start=1):
-        execution_control.raise_if_cancelled_or_expired()
-        _, matrix = load_image_matrix_from_payload(
-            request,
+        execution_control.checkpoint()
+        _, matrix = request.vision.decode(
             image_payload=item,
-            cv2_module=cv2_module,
-            np_module=np_module,
             imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
             copy_raw=False,
         )
@@ -75,7 +63,7 @@ def handle_variation_model_build(
         if expected_shape is None:
             expected_shape = shape
         elif shape != expected_shape:
-            raise InvalidRequestError(
+            raise NodeError(
                 "variation-model-build 的全部样本尺寸必须一致",
                 details={
                     "item_index": item_index,
@@ -93,7 +81,7 @@ def handle_variation_model_build(
         running_mean += delta / float(sample_count)
         running_m2 += delta * (sample - running_mean)
     if running_mean is None or running_m2 is None:
-        raise InvalidRequestError("variation-model-build 没有可用的正常样本")
+        raise NodeError("variation-model-build 没有可用的正常样本")
     mean = running_mean.astype(np_module.float32)
     standard_deviation = np_module.sqrt(running_m2 / float(sample_count)).astype(
         np_module.float32
@@ -102,7 +90,7 @@ def handle_variation_model_build(
         standard_deviation,
         np_module.float32(standard_deviation_floor),
     )
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     buffer = BytesIO()
     np_module.savez_compressed(
         buffer,
@@ -111,16 +99,13 @@ def handle_variation_model_build(
     )
     content = buffer.getvalue()
     digest = hashlib.sha256(content).hexdigest()
-    save_location = resolve_required_save_location_from_request(
-        request,
+    save_location = request.vision.destination(
+        required=True,
         scope="directory",
     )
-    if save_location.kind != SAVE_LOCATION_OBJECT_STORE:
-        raise InvalidRequestError(
-            "variation-model-build 的模型必须保存到 ObjectStore 相对位置"
-        )
-    saved = save_bytes(
-        request,
+    if save_location.kind != "object-store":
+        raise NodeError("variation-model-build 的模型必须保存到 ObjectStore 相对位置")
+    saved = request.vision.save(
         save_location=save_location,
         file_name=f"variation-model-{digest[:16]}.npz",
         content=content,
@@ -152,7 +137,7 @@ def handle_variation_model_build(
 
 
 def handle_variation_inspect(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """使用正常样本模型计算 z-score 热图与异常区域。"""
 
@@ -162,29 +147,29 @@ def handle_variation_inspect(
         input_name="image",
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
-    model = _require_model(request.input_values.get("model"))
+    model = _require_model(request.vision.inputs.get("model"))
     expected_width, expected_height = [int(item) for item in model["image_size"]]
     if (int(image.shape[1]), int(image.shape[0])) != (expected_width, expected_height):
-        raise InvalidRequestError(
+        raise NodeError(
             "variation-inspect 的图片尺寸与模型不一致",
             details={
                 "expected_size": [expected_width, expected_height],
                 "actual_size": [int(image.shape[1]), int(image.shape[0])],
             },
         )
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
-    storage = require_dataset_storage(request)
-    model_path = storage.resolve(str(model["object_key"]))
+    execution_control = request.control
+    execution_control.checkpoint()
+
+    model_path = request.vision.artifact(str(model["object_key"]))
     if not model_path.is_file():
-        raise InvalidRequestError(
+        raise NodeError(
             "variation-inspect 引用的模型文件不存在",
             details={"object_key": model["object_key"]},
         )
     with model_path.open("rb") as model_file:
         actual_digest = hashlib.file_digest(model_file, "sha256").hexdigest()
     if actual_digest != model["sha256"]:
-        raise InvalidRequestError("variation-inspect 模型文件完整性校验失败")
+        raise NodeError("variation-inspect 模型文件完整性校验失败")
     with np_module.load(model_path, allow_pickle=False) as archive:
         mean = np_module.asarray(archive["mean"], dtype=np_module.float32)
         standard_deviation = np_module.asarray(
@@ -192,31 +177,33 @@ def handle_variation_inspect(
             dtype=np_module.float32,
         )
     if mean.shape != image.shape or standard_deviation.shape != image.shape:
-        raise InvalidRequestError("variation-inspect 模型矩阵尺寸与模型元数据不一致")
-    execution_control.raise_if_cancelled_or_expired()
+        raise NodeError("variation-inspect 模型矩阵尺寸与模型元数据不一致")
+    execution_control.checkpoint()
     z_score = np_module.abs(image.astype(np_module.float32) - mean) / standard_deviation
     threshold = read_float(
-        request.parameters.get("z_score_threshold"),
+        request.vision.parameters.get("z_score_threshold"),
         field_name="z_score_threshold",
         default=4.0,
         minimum=0.01,
     )
     minimum_area = read_int(
-        request.parameters.get("minimum_area"),
+        request.vision.parameters.get("minimum_area"),
         field_name="minimum_area",
         default=4,
         minimum=1,
     )
     binary = (z_score >= threshold).astype(np_module.uint8)
     morphology_size = read_int(
-        request.parameters.get("morphology_size"),
+        request.vision.parameters.get("morphology_size"),
         field_name="morphology_size",
         default=3,
         minimum=0,
         maximum=31,
     )
     if morphology_size > 0:
-        kernel_size = morphology_size if morphology_size % 2 == 1 else morphology_size + 1
+        kernel_size = (
+            morphology_size if morphology_size % 2 == 1 else morphology_size + 1
+        )
         kernel = np_module.ones((kernel_size, kernel_size), dtype=np_module.uint8)
         binary = cv2_module.morphologyEx(binary, cv2_module.MORPH_OPEN, kernel)
         binary = cv2_module.morphologyEx(binary, cv2_module.MORPH_CLOSE, kernel)
@@ -228,7 +215,7 @@ def handle_variation_inspect(
         np_module=np_module,
     )
     heatmap_scale = read_float(
-        request.parameters.get("heatmap_max_z_score"),
+        request.vision.parameters.get("heatmap_max_z_score"),
         field_name="heatmap_max_z_score",
         default=max(8.0, threshold),
         minimum=threshold,
@@ -241,7 +228,9 @@ def handle_variation_inspect(
             request,
             source_payload=image_payload,
             image_matrix=heatmap,
-            save_location=_optional_text(request.parameters.get("save_location")),
+            save_location=_optional_text(
+                request.vision.parameters.get("save_location")
+            ),
             variant_name="variation-heatmap",
         ),
         "error_regions": _regions_payload(image_payload, regions),
@@ -264,20 +253,23 @@ def _require_model(payload: object) -> dict[str, object]:
 
     value = require_value_payload(payload, field_name="model")["value"]
     if not isinstance(value, dict) or value.get("format_id") != _MODEL_FORMAT_ID:
-        raise InvalidRequestError("model 必须是 amvision.variation-model.v1")
+        raise NodeError("model 必须是 amvision.variation-model.v1")
     object_key = value.get("object_key")
     digest = value.get("sha256")
     image_size = value.get("image_size")
     if not isinstance(object_key, str) or not object_key.strip():
-        raise InvalidRequestError("variation model 缺少 object_key")
+        raise NodeError("variation model 缺少 object_key")
     if not isinstance(digest, str) or len(digest) != 64:
-        raise InvalidRequestError("variation model 缺少有效 sha256")
+        raise NodeError("variation model 缺少有效 sha256")
     if (
         not isinstance(image_size, list)
         or len(image_size) != 2
-        or any(isinstance(item, bool) or not isinstance(item, int) or item <= 0 for item in image_size)
+        or any(
+            isinstance(item, bool) or not isinstance(item, int) or item <= 0
+            for item in image_size
+        )
     ):
-        raise InvalidRequestError("variation model 缺少有效 image_size")
+        raise NodeError("variation model 缺少有效 image_size")
     return dict(value)
 
 
@@ -322,7 +314,9 @@ def _build_anomaly_regions(
     return regions
 
 
-def _regions_payload(source_image: dict[str, object], items: list[dict[str, object]]) -> dict[str, object]:
+def _regions_payload(
+    source_image: dict[str, object], items: list[dict[str, object]]
+) -> dict[str, object]:
     """构建通用 regions.v1，避免检查模块依赖渲染实现。"""
 
     return {

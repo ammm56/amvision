@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from backend.service.infrastructure.controlled_dependencies import (
+from amvar_node_sdk.controlled_dependencies import (
     require_controlled_distribution,
 )
 

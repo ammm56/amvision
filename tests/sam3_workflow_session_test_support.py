@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable, Iterator
 
-from backend.contracts.workflows.workflow_graph import WorkflowGraphNode
+from amvar_node_sdk import ModelInput, ModelLoad
 from custom_nodes.sam3_segment_nodes.backend.core import (
     Sam3InteractiveRuntimeSession,
     Sam3SemanticRuntimeSession,
@@ -39,36 +37,37 @@ class _TestWorkflowSession:
         return self.multiplex
 
 
-@dataclass
-class _TestLease:
-    session_factory: Callable[[], _TestWorkflowSession]
+def _patch_model(monkeypatch, module, factory):
+    """通过正式 SDK 的模型回调传递测试会话。"""
+    from dataclasses import replace
 
-    @contextmanager
-    def locked_session(self, *, capability: str) -> Iterator[_TestWorkflowSession]:
-        del capability
-        yield self.session_factory()
+    from tests.sdk_invocation import vision_call
+
+    import json
+    from pathlib import Path
+
+    manifest = Path(__file__).resolve().parents[1] / "custom_nodes/sam3_segment_nodes/manifest.json"
+    timeout = json.loads(manifest.read_text(encoding="utf-8"))["timeout"]["defaultSeconds"]
+    original = module.handle_node
+    session = factory()
+
+    def consume(call):
+        model = ModelInput(lambda callback: callback(session))
+        return original(replace(call, inputs={**call.inputs, "model": model}))
+
+    monkeypatch.setattr(module, "handle_node", vision_call(consume, timeout=timeout))
 
 
 def patch_interactive_session(monkeypatch, module, session: object) -> None:
     """让一个节点模块通过新 lease 边界使用指定 interactive session。"""
 
-    lease = _TestLease(lambda: _TestWorkflowSession(interactive=session))
-    monkeypatch.setattr(
-        module,
-        "resolve_sam3_session_lease",
-        lambda _request, *, capability: lease,
-    )
+    _patch_model(monkeypatch, module, lambda: _TestWorkflowSession(interactive=session))
 
 
 def patch_semantic_session(monkeypatch, module, session: object) -> None:
     """让一个节点模块通过新 lease 边界使用指定 semantic session。"""
 
-    lease = _TestLease(lambda: _TestWorkflowSession(semantic=session))
-    monkeypatch.setattr(
-        module,
-        "resolve_sam3_session_lease",
-        lambda _request, *, capability: lease,
-    )
+    _patch_model(monkeypatch, module, lambda: _TestWorkflowSession(semantic=session))
 
 
 def patch_video_sessions(
@@ -81,17 +80,14 @@ def patch_video_sessions(
 ) -> None:
     """让视频节点同时取得首帧模型和 Multiplex propagation session。"""
 
-    lease = _TestLease(
+    _patch_model(
+        monkeypatch,
+        module,
         lambda: _TestWorkflowSession(
             interactive=interactive,
             semantic=semantic,
             multiplex=multiplex,
-        )
-    )
-    monkeypatch.setattr(
-        module,
-        "resolve_sam3_session_lease",
-        lambda _request, *, capability: lease,
+        ),
     )
 
 
@@ -102,12 +98,7 @@ def patch_real_video_workflow_session(
 ) -> None:
     """让显式 integration 测试使用真实 AppRuntime SAM3 会话。"""
 
-    lease = _TestLease(lambda: session)
-    monkeypatch.setattr(
-        module,
-        "resolve_sam3_session_lease",
-        lambda _request, *, capability: lease,
-    )
+    _patch_model(monkeypatch, module, lambda: session)
 
 
 def build_real_video_workflow_session(
@@ -122,17 +113,15 @@ def build_real_video_workflow_session(
     if include_semantic:
         consumer_node_type_ids.append("custom.sam3.video-semantic-segment")
     load_result = Sam3WorkflowModelSessionProvider().load(
-        loader_node=WorkflowGraphNode(
-            node_id="sam3-load-checkpoint",
-            node_type_id="custom.sam3.load-checkpoint",
+        ModelLoad(
             parameters={
                 "model_asset_id": "sam3/default",
                 "device": device_name,
                 "precision": precision,
             },
+            consumers=tuple(consumer_node_type_ids),
+            loader_count=1,
         ),
-        consumer_node_type_ids=tuple(consumer_node_type_ids),
-        runtime_context=object(),
     )
     session = load_result.session
     if not isinstance(session, Sam3WorkflowModelSession):
@@ -143,38 +132,32 @@ def build_real_video_workflow_session(
 def patch_real_interactive_session(monkeypatch, module) -> None:
     """为 project-native smoke 测试构造真实 interactive session lease。"""
 
-    lease = _TestLease(
+    _patch_model(
+        monkeypatch,
+        module,
         lambda: _TestWorkflowSession(
             interactive=_build_real_interactive_session(
                 model_asset_id="sam3/default",
                 device_name="cpu",
                 precision="fp32",
             )
-        )
-    )
-    monkeypatch.setattr(
-        module,
-        "resolve_sam3_session_lease",
-        lambda _request, *, capability: lease,
+        ),
     )
 
 
 def patch_real_semantic_session(monkeypatch, module) -> None:
     """为 project-native smoke 测试构造真实 semantic session lease。"""
 
-    lease = _TestLease(
+    _patch_model(
+        monkeypatch,
+        module,
         lambda: _TestWorkflowSession(
             semantic=build_real_semantic_session(
                 model_asset_id="sam3/default",
                 device_name="cpu",
                 precision="fp32",
             )
-        )
-    )
-    monkeypatch.setattr(
-        module,
-        "resolve_sam3_session_lease",
-        lambda _request, *, capability: lease,
+        ),
     )
 
 

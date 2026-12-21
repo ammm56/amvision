@@ -222,8 +222,8 @@ def test_relation_bytes_reject_invalid_indices_with_matching_digest(
 ):
     """摘要匹配也不能导入越界或重复父索引，按单字节分块覆盖记录边界。"""
     from hashlib import sha256
-    from backend.contracts.workflows.point_cloud_assets import CloudBlob
-    from backend.service.application.workflows.documents.cloud_resource_blobs import (
+    from amvar_node_sdk.cloud.contracts.point_cloud_assets import CloudBlob
+    from amvar_node_sdk.cloud.cloud_resource_blobs import (
         CheckedBlobStream,
         cloud_blob_key,
     )
@@ -353,7 +353,7 @@ def test_primary_derived_members_and_fields_are_preserved(tmp_path, kind):
     """原始行号视图和体素生成成员均沿原登记接口恢复，不伪造源点。"""
     from tests.test_metrology3d_resample import parameters as resample_parameters
     from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
-    from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+    from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
 
     scope, runtime, root = make_cloud(
         unit="mm", runtime_policy=policy(max_working_bytes=1024 * 1024)

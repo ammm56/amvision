@@ -4,9 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
-from backend.contracts.workflows.raster3d import RasterBufferDescriptor
-from backend.contracts.workflows.profile3d import ProfileBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.raster3d import RasterBufferDescriptor
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileBufferDescriptor
 from backend.service.settings import get_backend_service_settings
 from runtimes.clients.point_cloud import PointCloudClient
 

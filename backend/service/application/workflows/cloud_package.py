@@ -12,7 +12,7 @@ from backend.contracts.workflows.cloud_package import (
 )
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.io.bounded_output import BoundedBinaryOutput
+from amvar_node_sdk.bounded_output import BoundedBinaryOutput
 from backend.service.application.workflows.application_bundle_journal import (
     bundle_resource_identity,
 )
@@ -307,7 +307,7 @@ class CloudPackageImport:
                     "asset",
                     "new-version",
                 }:
-                    from backend.contracts.workflows.metrology import ResourceReference
+                    from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 
                     key = reference_key(
                         ResourceReference.model_validate(source["reference"])

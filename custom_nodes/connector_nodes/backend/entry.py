@@ -1,7 +1,7 @@
 """连接器包只注册行业处理器，不建立独立执行服务。"""
 
-from custom_nodes.connector_nodes.categories.array.backend.nodes import pin_array_locate
-from custom_nodes.connector_nodes.categories.measurement.backend.nodes import measure
+from ..categories.array.backend.nodes import pin_array_locate
+from ..categories.measurement.backend.nodes import measure
 
 
 def register(context) -> None:

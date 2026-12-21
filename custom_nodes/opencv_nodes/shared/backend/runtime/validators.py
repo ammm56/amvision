@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 def require_boolean(value: object, *, field_name: str) -> bool:
     """读取严格 boolean，禁止字符串和数值被隐式转换。"""
 
     if not isinstance(value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是 boolean")
+        raise NodeError(f"{field_name} 必须是 boolean")
     return value
 
 
@@ -29,7 +29,7 @@ def require_positive_int(value: object, *, field_name: str) -> int:
 
     normalized_value = int(value)
     if normalized_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return normalized_value
 
 
@@ -37,10 +37,10 @@ def require_number(value: object, *, field_name: str) -> float:
     """把输入值解析为数值。"""
 
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise InvalidRequestError(f"{field_name} 必须是数值")
+        raise NodeError(f"{field_name} 必须是数值")
     normalized_value = float(value)
     if not math.isfinite(normalized_value):
-        raise InvalidRequestError(f"{field_name} 必须是有限数值")
+        raise NodeError(f"{field_name} 必须是有限数值")
     return normalized_value
 
 
@@ -57,7 +57,7 @@ def require_non_negative_float(value: object, *, field_name: str) -> float:
 
     normalized_value = require_number(value, field_name=field_name)
     if normalized_value < 0:
-        raise InvalidRequestError(f"{field_name} 不能小于 0")
+        raise NodeError(f"{field_name} 不能小于 0")
     return normalized_value
 
 
@@ -74,7 +74,7 @@ def require_uint8_int(value: object, *, field_name: str) -> int:
 
     normalized_value = require_non_negative_int(value, field_name=field_name)
     if normalized_value > 255:
-        raise InvalidRequestError(f"{field_name} 不能大于 255")
+        raise NodeError(f"{field_name} 不能大于 255")
     return normalized_value
 
 
@@ -90,7 +90,7 @@ def normalize_odd_kernel_size(value: object) -> int:
 
     kernel_size = require_positive_int(value, field_name="kernel_size")
     if kernel_size % 2 == 0:
-        raise InvalidRequestError("kernel_size 必须是奇数")
+        raise NodeError("kernel_size 必须是奇数")
     return kernel_size
 
 
@@ -99,7 +99,7 @@ def normalize_adaptive_block_size(value: object) -> int:
 
     block_size = normalize_odd_kernel_size(value)
     if block_size < 3:
-        raise InvalidRequestError("block_size 必须是大于等于 3 的奇数")
+        raise NodeError("block_size 必须是大于等于 3 的奇数")
     return block_size
 
 
@@ -114,7 +114,7 @@ def normalize_morphology_operation(value: object) -> str:
     """
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("operation 必须是非空字符串")
+        raise NodeError("operation 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value not in {
         "erode",
@@ -125,7 +125,7 @@ def normalize_morphology_operation(value: object) -> str:
         "top-hat",
         "black-hat",
     }:
-        raise InvalidRequestError("operation 不在支持的 morphology 列表中")
+        raise NodeError("operation 不在支持的 morphology 列表中")
     return normalized_value
 
 
@@ -141,7 +141,7 @@ def normalize_contour_retrieval_mode(value: object, *, cv2_module: Any) -> int:
     """
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("retrieval_mode 必须是非空字符串")
+        raise NodeError("retrieval_mode 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value == "external":
         return cv2_module.RETR_EXTERNAL
@@ -151,7 +151,7 @@ def normalize_contour_retrieval_mode(value: object, *, cv2_module: Any) -> int:
         return cv2_module.RETR_TREE
     if normalized_value == "ccomp":
         return cv2_module.RETR_CCOMP
-    raise InvalidRequestError("retrieval_mode 不在支持的 contour retrieval 列表中")
+    raise NodeError("retrieval_mode 不在支持的 contour retrieval 列表中")
 
 
 def normalize_contour_approximation(value: object, *, cv2_module: Any) -> int:
@@ -166,7 +166,7 @@ def normalize_contour_approximation(value: object, *, cv2_module: Any) -> int:
     """
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("approximation 必须是非空字符串")
+        raise NodeError("approximation 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value == "simple":
         return cv2_module.CHAIN_APPROX_SIMPLE
@@ -176,7 +176,7 @@ def normalize_contour_approximation(value: object, *, cv2_module: Any) -> int:
         return cv2_module.CHAIN_APPROX_TC89_L1
     if normalized_value == "tc89-kcos":
         return cv2_module.CHAIN_APPROX_TC89_KCOS
-    raise InvalidRequestError("approximation 不在支持的 contour approximation 列表中")
+    raise NodeError("approximation 不在支持的 contour approximation 列表中")
 
 
 def normalize_kernel_shape(value: object, *, cv2_module: Any) -> int:
@@ -191,7 +191,7 @@ def normalize_kernel_shape(value: object, *, cv2_module: Any) -> int:
     """
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("shape 必须是非空字符串")
+        raise NodeError("shape 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value == "rect":
         return cv2_module.MORPH_RECT
@@ -199,14 +199,14 @@ def normalize_kernel_shape(value: object, *, cv2_module: Any) -> int:
         return cv2_module.MORPH_ELLIPSE
     if normalized_value == "cross":
         return cv2_module.MORPH_CROSS
-    raise InvalidRequestError("shape 不在支持的 morphology 形状列表中")
+    raise NodeError("shape 不在支持的 morphology 形状列表中")
 
 
 def normalize_resize_interpolation(value: object, *, cv2_module: Any) -> int:
     """把 resize interpolation 解析为 OpenCV 常量。"""
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("interpolation 必须是非空字符串")
+        raise NodeError("interpolation 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value == "nearest":
         return cv2_module.INTER_NEAREST
@@ -218,30 +218,30 @@ def normalize_resize_interpolation(value: object, *, cv2_module: Any) -> int:
         return cv2_module.INTER_CUBIC
     if normalized_value == "lanczos4":
         return cv2_module.INTER_LANCZOS4
-    raise InvalidRequestError("interpolation 不在支持的 resize interpolation 列表中")
+    raise NodeError("interpolation 不在支持的 resize interpolation 列表中")
 
 
 def normalize_binary_threshold_mode(value: object, *, cv2_module: Any) -> int:
     """把二值 threshold mode 解析为 OpenCV 常量。"""
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("threshold_type 必须是非空字符串")
+        raise NodeError("threshold_type 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value == "binary":
         return cv2_module.THRESH_BINARY
     if normalized_value == "binary-inv":
         return cv2_module.THRESH_BINARY_INV
-    raise InvalidRequestError("threshold_type 仅支持 binary 或 binary-inv")
+    raise NodeError("threshold_type 仅支持 binary 或 binary-inv")
 
 
 def normalize_image_diff_mode(value: object) -> str:
     """规范化 image-diff 的输出模式。"""
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("diff_mode 必须是非空字符串")
+        raise NodeError("diff_mode 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value not in {"grayscale", "color"}:
-        raise InvalidRequestError("diff_mode 仅支持 grayscale 或 color")
+        raise NodeError("diff_mode 仅支持 grayscale 或 color")
     return normalized_value
 
 
@@ -249,13 +249,13 @@ def normalize_adaptive_threshold_method(value: object, *, cv2_module: Any) -> in
     """把 adaptive threshold method 解析为 OpenCV 常量。"""
 
     if not isinstance(value, str) or not value.strip():
-        raise InvalidRequestError("adaptive_method 必须是非空字符串")
+        raise NodeError("adaptive_method 必须是非空字符串")
     normalized_value = value.strip().lower()
     if normalized_value == "mean":
         return cv2_module.ADAPTIVE_THRESH_MEAN_C
     if normalized_value == "gaussian":
         return cv2_module.ADAPTIVE_THRESH_GAUSSIAN_C
-    raise InvalidRequestError("adaptive_method 仅支持 mean 或 gaussian")
+    raise NodeError("adaptive_method 仅支持 mean 或 gaussian")
 
 
 def normalize_connected_components_connectivity(value: object) -> int:
@@ -263,7 +263,7 @@ def normalize_connected_components_connectivity(value: object) -> int:
 
     connectivity = require_positive_int(value, field_name="connectivity")
     if connectivity not in {4, 8}:
-        raise InvalidRequestError("connectivity 只能是 4 或 8")
+        raise NodeError("connectivity 只能是 4 或 8")
     return connectivity
 
 
@@ -287,9 +287,7 @@ def resolve_morphology_operation(operation_name: str, *, cv2_module: Any) -> int
     }
     operation_value = operation_mapping.get(operation_name)
     if operation_value is None:
-        raise InvalidRequestError(
-            "当前 morphology operation 不支持通过 morphologyEx 执行"
-        )
+        raise NodeError("当前 morphology operation 不支持通过 morphologyEx 执行")
     return operation_value
 
 
@@ -305,7 +303,7 @@ def require_aperture_size(value: object) -> int:
 
     aperture_size = require_positive_int(value, field_name="aperture_size")
     if aperture_size not in {3, 5, 7}:
-        raise InvalidRequestError("aperture_size 只能是 3、5 或 7")
+        raise NodeError("aperture_size 只能是 3、5 或 7")
     return aperture_size
 
 
@@ -322,5 +320,5 @@ def require_non_negative_int(value: object, *, field_name: str) -> int:
 
     normalized_value = int(value)
     if normalized_value < 0:
-        raise InvalidRequestError(f"{field_name} 不能小于 0")
+        raise NodeError(f"{field_name} 不能小于 0")
     return normalized_value

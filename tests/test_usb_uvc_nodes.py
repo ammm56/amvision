@@ -2,34 +2,38 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from amvar_node_sdk.values import NodeError
 from backend.contracts.workflows.workflow_graph import NodeDefinition
 from backend.nodes import ExecutionImageRegistry
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
     LocalDatasetStorage,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime import capture as camera_capture
 from custom_nodes.camera_nodes.providers.usb_uvc.backend.nodes import (
     capture_frame,
     close_device,
     enumerate_devices,
     get_parameter,
     open_device,
-    read_window,
     read_latest_frame,
+    read_window,
     set_parameter,
     start_stream,
 )
-
+from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime import (
+    capture as camera_capture,
+)
+from tests.sdk_invocation import vision_call
 
 CAMERA_CAPTURE_TEST_NODE_DEFINITION = NodeDefinition(
     node_type_id=capture_frame.NODE_TYPE_ID,
@@ -82,7 +86,9 @@ class _FakeCv2Module:
     IMWRITE_JPEG_QUALITY = 1
 
     @staticmethod
-    def imencode(extension: str, frame: object, params: list[int] | None = None) -> tuple[bool, _FakeEncodedImage]:
+    def imencode(
+        extension: str, frame: object, params: list[int] | None = None
+    ) -> tuple[bool, _FakeEncodedImage]:
         """返回固定图片头，便于验证输出格式。"""
 
         if extension == ".jpg":
@@ -147,10 +153,6 @@ class _FakeCapture:
         return self._backend_name
 
 
-class _RuntimeScope:
-    """模拟可跨 invoke 复用的 runtime_context。"""
-
-
 def test_enumerate_devices_node_returns_detected_cameras(monkeypatch) -> None:
     """验证 enumerate-devices 会返回可打开设备的摘要。"""
 
@@ -163,17 +165,23 @@ def test_enumerate_devices_node_returns_detected_cameras(monkeypatch) -> None:
         3: _FakeCapture(opened=False),
     }
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
     monkeypatch.setattr(
         camera_capture,
         "create_video_capture",
-        lambda *, source, api_preference: captures.get(int(source), _FakeCapture(opened=False)),
+        lambda *, source, api_preference: captures.get(
+            int(source), _FakeCapture(opened=False)
+        ),
     )
 
-    output = enumerate_devices.handle_node(
+    output = vision_call(enumerate_devices.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="enumerate-camera-node",
-            node_definition=SimpleNamespace(node_type_id=enumerate_devices.NODE_TYPE_ID),
+            node_definition=SimpleNamespace(
+                node_type_id=enumerate_devices.NODE_TYPE_ID
+            ),
             parameters={
                 "start_index": 0,
                 "device_count": 2,
@@ -215,14 +223,16 @@ def test_capture_frame_node_returns_memory_image(monkeypatch) -> None:
     capture = _FakeCapture(frames=[(True, frame), (True, frame)])
     image_registry = ExecutionImageRegistry()
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
     monkeypatch.setattr(
         camera_capture,
         "create_video_capture",
         lambda *, source, api_preference: capture,
     )
 
-    output = capture_frame.handle_node(
+    output = vision_call(capture_frame.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="capture-camera-node",
             node_definition=SimpleNamespace(node_type_id=capture_frame.NODE_TYPE_ID),
@@ -247,7 +257,9 @@ def test_capture_frame_node_returns_memory_image(monkeypatch) -> None:
     assert image_payload["media_type"] == "image/png"
     assert image_payload["width"] == 320
     assert image_payload["height"] == 240
-    assert image_registry.read_bytes(str(image_payload["image_handle"])).startswith(b"\x89PNG\r\n\x1a\n")
+    assert image_registry.read_bytes(str(image_payload["image_handle"])).startswith(
+        b"\x89PNG\r\n\x1a\n"
+    )
     assert summary_value["transport"] == "usb-uvc"
     assert summary_value["operation"] == "capture_frame"
     assert summary_value["device_index"] == 1
@@ -276,12 +288,10 @@ def test_capture_frame_node_defaults_to_raw_memory_image(monkeypatch) -> None:
         lambda *, source, api_preference: capture,
     )
 
-    output = capture_frame.handle_node(
+    output = vision_call(capture_frame.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="capture-camera-raw-node",
-            node_definition=SimpleNamespace(
-                node_type_id=capture_frame.NODE_TYPE_ID
-            ),
+            node_definition=SimpleNamespace(node_type_id=capture_frame.NODE_TYPE_ID),
             parameters={
                 "device_index": 0,
                 "warmup_frame_count": 0,
@@ -314,14 +324,16 @@ def test_capture_frame_node_supports_request_override_and_storage_output(
     capture = _FakeCapture(frames=[(True, frame)])
     dataset_storage = _create_dataset_storage(tmp_path)
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
     monkeypatch.setattr(
         camera_capture,
         "create_video_capture",
         lambda *, source, api_preference: capture,
     )
 
-    output = capture_frame.handle_node(
+    output = vision_call(capture_frame.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="capture-camera-storage-node",
             node_definition=CAMERA_CAPTURE_TEST_NODE_DEFINITION,
@@ -348,7 +360,11 @@ def test_capture_frame_node_supports_request_override_and_storage_output(
     assert image_payload["transport_kind"] == "storage"
     assert image_payload["object_key"] == "captures/line-a-camera-2.jpg"
     assert image_payload["media_type"] == "image/jpeg"
-    assert dataset_storage.resolve("captures/line-a-camera-2.jpg").read_bytes().startswith(b"\xff\xd8\xff")
+    assert (
+        dataset_storage.resolve("captures/line-a-camera-2.jpg")
+        .read_bytes()
+        .startswith(b"\xff\xd8\xff")
+    )
     assert summary_value["device_index"] == 2
     assert summary_value["output_format"] == "jpeg"
     assert summary_value["transport_kind"] == "storage"
@@ -359,36 +375,42 @@ def test_capture_frame_node_supports_request_override_and_storage_output(
 def test_capture_frame_node_raises_when_camera_cannot_open(monkeypatch) -> None:
     """验证 capture-frame 在相机无法打开时返回明确错误。"""
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
     monkeypatch.setattr(
         camera_capture,
         "create_video_capture",
         lambda *, source, api_preference: _FakeCapture(opened=False),
     )
 
-    with pytest.raises(InvalidRequestError, match="无法打开指定 USB / UVC 相机"):
-        capture_frame.handle_node(
+    with pytest.raises(NodeError, match="无法打开指定 USB / UVC 相机"):
+        vision_call(capture_frame.handle_node)(
             WorkflowNodeExecutionRequest(
                 node_id="capture-camera-failed-node",
-                node_definition=SimpleNamespace(node_type_id=capture_frame.NODE_TYPE_ID),
+                node_definition=SimpleNamespace(
+                    node_type_id=capture_frame.NODE_TYPE_ID
+                ),
                 parameters={"device_index": 0},
                 input_values={},
             )
         )
 
 
-def test_usb_camera_session_nodes_reuse_runtime_scoped_session(monkeypatch) -> None:
-    """验证 open/read/get/set/close 可以复用同一 runtime_context 中的会话。"""
+def test_usb_camera_session_nodes_reuse_run_scoped_session(monkeypatch) -> None:
+    """验证 open/read/get/set/close 可以复用同一工作流运行 中的会话。"""
 
     frame = np.zeros((72, 96, 3), dtype=np.uint8)
     capture = _FakeCapture(
         frames=[(True, frame), (True, frame), (True, frame)],
         backend_name="DSHOW",
     )
-    runtime_scope = _RuntimeScope()
+    runtime_scope = {}
     created_sources: list[tuple[int | str, int]] = []
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
 
     def _create_capture(*, source, api_preference):
         created_sources.append((source, api_preference))
@@ -396,7 +418,7 @@ def test_usb_camera_session_nodes_reuse_runtime_scoped_session(monkeypatch) -> N
 
     monkeypatch.setattr(camera_capture, "create_video_capture", _create_capture)
 
-    open_output = open_device.handle_node(
+    open_output = vision_call(open_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="open-camera-node",
             node_definition=SimpleNamespace(node_type_id=open_device.NODE_TYPE_ID),
@@ -409,12 +431,12 @@ def test_usb_camera_session_nodes_reuse_runtime_scoped_session(monkeypatch) -> N
                 "probe_frame": False,
             },
             input_values={},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     opened_session = open_output["session"]
 
-    set_output = set_parameter.handle_node(
+    set_output = vision_call(set_parameter.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="set-camera-parameter-node",
             node_definition=SimpleNamespace(node_type_id=set_parameter.NODE_TYPE_ID),
@@ -426,50 +448,58 @@ def test_usb_camera_session_nodes_reuse_runtime_scoped_session(monkeypatch) -> N
                 }
             },
             input_values={"session": opened_session},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     updated_session = set_output["session"]
     set_result = set_output["result"]["value"]
 
-    get_output = get_parameter.handle_node(
+    get_output = vision_call(get_parameter.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="get-camera-parameter-node",
             node_definition=SimpleNamespace(node_type_id=get_parameter.NODE_TYPE_ID),
             parameters={
-                "parameter_names": ["width", "height", "fps", "backend_name", "requested_width"]
+                "parameter_names": [
+                    "width",
+                    "height",
+                    "fps",
+                    "backend_name",
+                    "requested_width",
+                ]
             },
             input_values={"session": updated_session},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     get_result = get_output["result"]["value"]
 
     image_registry = ExecutionImageRegistry()
-    read_output = read_latest_frame.handle_node(
+    runtime_scope["execution_image_registry"] = image_registry
+    read_output = vision_call(read_latest_frame.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="read-camera-frame-node",
-            node_definition=SimpleNamespace(node_type_id=read_latest_frame.NODE_TYPE_ID),
+            node_definition=SimpleNamespace(
+                node_type_id=read_latest_frame.NODE_TYPE_ID
+            ),
             parameters={
                 "warmup_frame_count": 0,
                 "retry_read_count": 1,
                 "output_format": "png",
             },
             input_values={"session": updated_session},
-            execution_metadata={"execution_image_registry": image_registry},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     read_session = read_output["session"]
     read_summary = read_output["summary"]["value"]
 
-    close_output = close_device.handle_node(
+    close_output = vision_call(close_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="close-camera-node",
             node_definition=SimpleNamespace(node_type_id=close_device.NODE_TYPE_ID),
             parameters={},
             input_values={"session": read_session},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     close_result = close_output["result"]["value"]
@@ -489,7 +519,9 @@ def test_usb_camera_session_nodes_reuse_runtime_scoped_session(monkeypatch) -> N
     assert get_result["values"]["backend_name"] == "DSHOW"
     assert get_result["values"]["requested_width"] == 800
     assert read_output["image"]["transport_kind"] == "memory"
-    assert image_registry.read_bytes(str(read_output["image"]["image_handle"])).startswith(b"\x89PNG\r\n\x1a\n")
+    assert image_registry.read_bytes(
+        str(read_output["image"]["image_handle"])
+    ).startswith(b"\x89PNG\r\n\x1a\n")
     assert read_summary["frame_width"] == 96
     assert read_summary["frame_height"] == 72
     assert read_summary["successful_reads_total"] == 1
@@ -499,17 +531,27 @@ def test_usb_camera_session_nodes_reuse_runtime_scoped_session(monkeypatch) -> N
     assert capture.released is True
 
 
-def test_usb_camera_session_nodes_support_execution_scoped_registry(monkeypatch) -> None:
+def test_usb_camera_session_nodes_support_execution_scoped_registry(
+    monkeypatch,
+) -> None:
     """验证没有 runtime_context 时，也能在同一 execution_metadata 内复用会话。"""
 
     frame = np.zeros((40, 50, 3), dtype=np.uint8)
     capture = _FakeCapture(frames=[(True, frame)])
-    execution_metadata: dict[str, object] = {"execution_image_registry": ExecutionImageRegistry()}
+    execution_metadata: dict[str, object] = {
+        "execution_image_registry": ExecutionImageRegistry()
+    }
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
-    monkeypatch.setattr(camera_capture, "create_video_capture", lambda *, source, api_preference: capture)
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
+    monkeypatch.setattr(
+        camera_capture,
+        "create_video_capture",
+        lambda *, source, api_preference: capture,
+    )
 
-    opened_session = open_device.handle_node(
+    opened_session = vision_call(open_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="open-camera-execution-scope-node",
             node_definition=SimpleNamespace(node_type_id=open_device.NODE_TYPE_ID),
@@ -519,17 +561,19 @@ def test_usb_camera_session_nodes_support_execution_scoped_registry(monkeypatch)
         )
     )["session"]
 
-    read_output = read_latest_frame.handle_node(
+    read_output = vision_call(read_latest_frame.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="read-camera-execution-scope-node",
-            node_definition=SimpleNamespace(node_type_id=read_latest_frame.NODE_TYPE_ID),
+            node_definition=SimpleNamespace(
+                node_type_id=read_latest_frame.NODE_TYPE_ID
+            ),
             parameters={"retry_read_count": 1},
             input_values={"session": opened_session},
             execution_metadata=execution_metadata,
         )
     )
 
-    close_output = close_device.handle_node(
+    close_output = vision_call(close_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="close-camera-execution-scope-node",
             node_definition=SimpleNamespace(node_type_id=close_device.NODE_TYPE_ID),
@@ -546,28 +590,37 @@ def test_usb_camera_session_nodes_support_execution_scoped_registry(monkeypatch)
     assert capture.released is True
 
 
-def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(monkeypatch) -> None:
+def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(
+    monkeypatch,
+) -> None:
     """验证 start-stream / read-window / read-latest-frame 能围绕同一流缓冲协同工作。"""
 
     frames = [np.zeros((36, 48, 3), dtype=np.uint8) for _ in range(6)]
     capture = _FakeCapture(frames=[(True, frame) for frame in frames])
-    runtime_scope = _RuntimeScope()
+    runtime_scope = {}
     image_registry = ExecutionImageRegistry()
+    runtime_scope["execution_image_registry"] = image_registry
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
-    monkeypatch.setattr(camera_capture, "create_video_capture", lambda *, source, api_preference: capture)
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
+    monkeypatch.setattr(
+        camera_capture,
+        "create_video_capture",
+        lambda *, source, api_preference: capture,
+    )
 
-    opened_session = open_device.handle_node(
+    opened_session = vision_call(open_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="open-camera-stream-node",
             node_definition=SimpleNamespace(node_type_id=open_device.NODE_TYPE_ID),
             parameters={"device_index": 0, "probe_frame": False},
             input_values={},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )["session"]
 
-    started_output = start_stream.handle_node(
+    started_output = vision_call(start_stream.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="start-camera-stream-node",
             node_definition=SimpleNamespace(node_type_id=start_stream.NODE_TYPE_ID),
@@ -576,17 +629,19 @@ def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(monkeypat
                 "failure_retry_delay_ms": 5,
             },
             input_values={"session": opened_session},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     started_session = started_output["session"]
     started_summary = started_output["summary"]["value"]
 
     def _stream_is_ready() -> bool:
-        stream_values = get_parameter.handle_node(
+        stream_values = vision_call(get_parameter.handle_node)(
             WorkflowNodeExecutionRequest(
                 node_id="get-camera-stream-state-node",
-                node_definition=SimpleNamespace(node_type_id=get_parameter.NODE_TYPE_ID),
+                node_definition=SimpleNamespace(
+                    node_type_id=get_parameter.NODE_TYPE_ID
+                ),
                 parameters={
                     "parameter_names": [
                         "stream_active",
@@ -597,7 +652,7 @@ def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(monkeypat
                     ]
                 },
                 input_values={"session": started_session},
-                runtime_context=runtime_scope,
+                execution_metadata=runtime_scope,
             )
         )["result"]["value"]["values"]
         return (
@@ -613,22 +668,25 @@ def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(monkeypat
         time.sleep(0.01)
     assert _stream_is_ready() is True
 
-    read_output = read_latest_frame.handle_node(
+    read_output = vision_call(read_latest_frame.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="read-camera-stream-latest-node",
-            node_definition=SimpleNamespace(node_type_id=read_latest_frame.NODE_TYPE_ID),
+            node_definition=SimpleNamespace(
+                node_type_id=read_latest_frame.NODE_TYPE_ID
+            ),
             parameters={"output_format": "png"},
             input_values={"session": started_session},
-            execution_metadata={"execution_image_registry": image_registry},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
     read_summary = read_output["summary"]["value"]
     assert read_summary["from_stream_buffer"] is True
     assert read_summary["successful_reads"] == 0
-    assert image_registry.read_bytes(str(read_output["image"]["image_handle"])).startswith(b"\x89PNG\r\n\x1a\n")
+    assert image_registry.read_bytes(
+        str(read_output["image"]["image_handle"])
+    ).startswith(b"\x89PNG\r\n\x1a\n")
 
-    frame_window_output = read_window.handle_node(
+    frame_window_output = vision_call(read_window.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="read-camera-window-node",
             node_definition=SimpleNamespace(node_type_id=read_window.NODE_TYPE_ID),
@@ -640,8 +698,7 @@ def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(monkeypat
                 "output_format": "png",
             },
             input_values={"session": started_session},
-            execution_metadata={"execution_image_registry": image_registry},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
 
@@ -657,15 +714,17 @@ def test_usb_camera_stream_nodes_produce_frame_window_and_reuse_buffer(monkeypat
     assert frame_summary["frame_indexes"] == [2, 3, 4]
     assert frame_window_output["session"]["stream_buffer_count"] == 4
     for item in frames_payload["items"]:
-        assert image_registry.read_bytes(str(item["image"]["image_handle"])).startswith(b"\x89PNG\r\n\x1a\n")
+        assert image_registry.read_bytes(str(item["image"]["image_handle"])).startswith(
+            b"\x89PNG\r\n\x1a\n"
+        )
 
-    close_output = close_device.handle_node(
+    close_output = vision_call(close_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="close-camera-stream-node",
             node_definition=SimpleNamespace(node_type_id=close_device.NODE_TYPE_ID),
             parameters={},
             input_values={"session": frame_window_output["session"]},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
 
@@ -678,38 +737,46 @@ def test_read_latest_frame_raises_after_session_closed(monkeypatch) -> None:
     """验证相机会话关闭后再次读帧会返回明确错误。"""
 
     capture = _FakeCapture()
-    runtime_scope = _RuntimeScope()
+    runtime_scope = {}
 
-    monkeypatch.setattr(camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np))
-    monkeypatch.setattr(camera_capture, "create_video_capture", lambda *, source, api_preference: capture)
+    monkeypatch.setattr(
+        camera_capture, "require_opencv_imports", lambda: (_FakeCv2Module, np)
+    )
+    monkeypatch.setattr(
+        camera_capture,
+        "create_video_capture",
+        lambda *, source, api_preference: capture,
+    )
 
-    opened_session = open_device.handle_node(
+    opened_session = vision_call(open_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="open-camera-close-then-read-node",
             node_definition=SimpleNamespace(node_type_id=open_device.NODE_TYPE_ID),
             parameters={"device_index": 1, "probe_frame": False},
             input_values={},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )["session"]
-    close_device.handle_node(
+    vision_call(close_device.handle_node)(
         WorkflowNodeExecutionRequest(
             node_id="close-camera-before-read-node",
             node_definition=SimpleNamespace(node_type_id=close_device.NODE_TYPE_ID),
             parameters={},
             input_values={"session": opened_session},
-            runtime_context=runtime_scope,
+            execution_metadata=runtime_scope,
         )
     )
 
-    with pytest.raises(InvalidRequestError, match="相机会话不存在或已关闭"):
-        read_latest_frame.handle_node(
+    with pytest.raises(NodeError, match="相机会话不存在或已关闭"):
+        vision_call(read_latest_frame.handle_node)(
             WorkflowNodeExecutionRequest(
                 node_id="read-camera-after-close-node",
-                node_definition=SimpleNamespace(node_type_id=read_latest_frame.NODE_TYPE_ID),
+                node_definition=SimpleNamespace(
+                    node_type_id=read_latest_frame.NODE_TYPE_ID
+                ),
                 parameters={"retry_read_count": 1},
                 input_values={"session": opened_session},
-                runtime_context=runtime_scope,
+                execution_metadata=runtime_scope,
             )
         )
 

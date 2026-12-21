@@ -4,18 +4,15 @@ from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError
 
-from backend.contracts.workflows.metrology import (
+from amvar_node_sdk.metrology.contracts import (
     CalibrationPointPair,
     Contract,
     Finite,
     Identifier,
 )
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.opencv_nodes.shared.backend.metrology import fit_planar_calibration
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk.metrology import fit_planar_calibration
 
 NODE_TYPE_ID = "custom.opencv.planar-calibrate"
 
@@ -39,10 +36,10 @@ class Settings(Contract):
 
 def handle_node(request) -> dict:
     """拟合并验证独立点；不合格标定不能成为有效资源。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
+    control = request.control
+    control.checkpoint()
     try:
-        settings = Settings.model_validate(request.parameters)
+        settings = Settings.model_validate(request.vision.parameters)
         result = fit_planar_calibration(
             [p.image for p in settings.control_points],
             [p.world for p in settings.control_points],
@@ -54,10 +51,10 @@ def handle_node(request) -> dict:
             plane_id=settings.plane_id,
         )
     except (ValueError, ValidationError) as exc:
-        raise InvalidRequestError(str(exc)) from exc
-    control.raise_if_cancelled_or_expired()
+        raise NodeError(str(exc)) from exc
+    control.checkpoint()
     if result.validation_max_error > settings.max_validation_error:
-        raise InvalidRequestError(
+        raise NodeError(
             "独立标定验证误差超过配置上限",
             details={
                 "measured": result.validation_max_error,
@@ -77,7 +74,7 @@ def handle_node(request) -> dict:
         ),
     }
     # 仅编辑预览携带完整拟合结果和参数快照，供显式保存；生产调用不复制配置。
-    if request.execution_metadata.get("debug_image_panels_enabled") is True:
+    if request.vision.debug is True:
         outputs["debug_preview"] = {
             "type": "value-preview",
             "title": "Planar Calibration",

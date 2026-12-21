@@ -5,12 +5,12 @@ from dataclasses import replace
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.measurement3d_query import (
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.measurement3d_query import (
     QueryPoseEvidence,
     pose_query_line,
 )
-from backend.contracts.workflows.pose3d_operations import PoseOperationSettings
+from amvar_node_sdk.cloud.contracts.pose3d_operations import PoseOperationSettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.build_frame import build_frame
 from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
@@ -206,7 +206,7 @@ def test_derived_pose_uv_and_compact_schema():
     from tests.test_metrology3d_pose_query import tilted_fixture, query
     from tests.test_metrology3d_measurement_contracts import step_parameters
     from custom_nodes.metrology3d_nodes.shared.measure_step import measure_step
-    from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
+    from scripts.metrology3d_catalog_builder import (
         build_custom_node_catalog_document,
     )
     from jsonschema import Draft202012Validator

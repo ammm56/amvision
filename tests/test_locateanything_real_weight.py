@@ -8,13 +8,10 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from backend.contracts.workflows.workflow_graph import WorkflowGraphNode
-from custom_nodes.locateanything_nodes.backend.parser import LocateAnythingPromptItem
 from custom_nodes.locateanything_nodes.backend.runtime.workflow_session import (
-    LocateAnythingWorkflowModelSessionProvider,
     _is_bnb_4bit_runtime_available,
-    resolve_locateanything_pretrained_variant,
 )
+from tests.locateanything_sdk import registry_from_zip, run_pipeline
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _MANIFEST_PATH = (
@@ -74,183 +71,75 @@ def _bbox_iou_xyxy(
 
 @pytest.mark.skipif(
     not (_MANIFEST_PATH.is_file() and _CONFIG_PATH.is_file()),
-    reason="LocateAnything-3B 本地权重或 manifest.json 尚未就绪",
+    reason="缺少本地 LocateAnything 权重",
 )
-def test_locateanything_real_weight_session_load_warmup_and_predict() -> None:
-    """验证 LocateAnything-3B 本地真实权重解析、auto 选型、预热与真实坐标还原。"""
-
-    variant = resolve_locateanything_pretrained_variant()
-    assert variant.model_asset_id == "locateanything/default"
-    assert variant.model_dir.is_dir()
-
-    provider = LocateAnythingWorkflowModelSessionProvider()
-    loader_node = WorkflowGraphNode(
-        node_id="load_locateanything",
-        node_type_id="custom.locateanything.load-checkpoint",
-        parameters={
-            "model_asset_id": "locateanything/default",
-            "device": "cpu",
-            "precision": "auto",
-            "decode_mode": "hybrid",
-        },
-    )
-    load_result = provider.load(
-        loader_node=loader_node,
-        consumer_node_type_ids=("custom.locateanything.text-locate",),
-        runtime_context=None,
-    )
-    assert load_result.resolved_device == "cpu"
-    assert load_result.resolved_precision == "bf16"
-    session = load_result.session
-    try:
-        warmup_result = provider.warmup(
-            load_result=load_result,
-            consumer_node_type_ids=("custom.locateanything.text-locate",),
-            runtime_context=None,
-        )
-        validation = provider.validate(
-            load_result=load_result,
-            warmup_result=warmup_result,
-            consumer_node_type_ids=("custom.locateanything.text-locate",),
-            runtime_context=None,
-        )
-        assert validation["warmup"] == "passed"
-
-        regions, summary = session.predict(
-            image_bytes=_make_synthetic_image_bytes(),
-            prompt_items=(
-                LocateAnythingPromptItem(
-                    prompt_id="rectangle",
-                    text="rectangle",
-                    display_name="rectangle",
-                ),
-                LocateAnythingPromptItem(
-                    prompt_id="orange circle",
-                    text="orange circle",
-                    display_name="orange circle",
-                ),
-            ),
-            min_box_area=100.0,
-            max_detections=20,
-        )
-
-        assert summary["coordinate_scale"] == 1000
-        assert summary["nullable_score"] is True
-        assert all(region.score is None for region in regions)
-
-        rect_ious = [
-            _bbox_iou_xyxy(region.bbox_xyxy, (90.0, 120.0, 290.0, 340.0))
-            for region in regions
-            if region.class_name == "rectangle"
-        ]
-        circle_ious = [
-            _bbox_iou_xyxy(region.bbox_xyxy, (396.0, 176.0, 544.0, 324.0))
-            for region in regions
-            if region.class_name == "orange circle"
-        ]
-        assert rect_ious and max(rect_ious) >= 0.70, f"regions={regions}"
-        assert circle_ious and max(circle_ious) >= 0.70, f"regions={regions}"
-    finally:
-        provider.close(session)
-
-    assert session.closed is True
-
-
-def _cuda_nf4_skip_reason() -> str | None:
-    if not (_MANIFEST_PATH.is_file() and _CONFIG_PATH.is_file()):
-        return "LocateAnything-3B 本地权重或 manifest.json 尚未就绪"
-    import torch
-
-    if not torch.cuda.is_available():
-        return "当前环境未检测到 CUDA 设备"
-    available, reason = _is_bnb_4bit_runtime_available()
-    if not available:
-        return reason or "bitsandbytes/accelerate 4-bit 量化依赖未就绪"
-    return None
-
-
-@pytest.mark.skipif(
-    _cuda_nf4_skip_reason() is not None,
-    reason=_cuda_nf4_skip_reason() or "",
+@pytest.mark.parametrize(
+    ("device", "precision", "actual"),
+    [("cpu", "auto", "bf16"), ("cuda:0", "nf4", "nf4")],
 )
-def test_locateanything_real_weight_cuda_nf4_load_and_predict() -> None:
-    """验证 LocateAnything-3B CUDA 4-bit (NF4) 真实权重加载、预热、推理与坐标还原。"""
+def test_locateanything_real_weight_pipeline(tmp_path, device, precision, actual):
+    """校验 ZIP 独立登记、SDK 会话预热、像素坐标和 SAM3 桥接。"""
+    if device.startswith("cuda"):
+        import torch
 
-    provider = LocateAnythingWorkflowModelSessionProvider()
-    loader_node = WorkflowGraphNode(
-        node_id="load_locateanything",
-        node_type_id="custom.locateanything.load-checkpoint",
-        parameters={
-            "model_asset_id": "locateanything/default",
-            "device": "cuda:0",
-            "precision": "nf4",
-            "quantize_vision": "auto",
-            "decode_mode": "hybrid",
-        },
+        if not torch.cuda.is_available():
+            pytest.skip("当前环境没有 CUDA")
+        available, reason = _is_bnb_4bit_runtime_available()
+        if not available:
+            pytest.skip(reason or "缺少 NF4 量化算子")
+    registry = registry_from_zip(tmp_path)
+    image = tmp_path / "sample.png"
+    image.write_bytes(_make_synthetic_image_bytes())
+    output, _ = run_pipeline(
+        registry,
+        image,
+        "rectangle</c>orange circle",
+        scope="real-weights",
+        device=device,
+        precision=precision,
     )
-    load_result = provider.load(
-        loader_node=loader_node,
-        consumer_node_type_ids=("custom.locateanything.text-locate",),
-        runtime_context=None,
+    summary = output["summary"]["value"]
+    regions = output["regions"]["items"]
+    assert summary["device"] == device
+    assert summary["precision"] == actual
+    assert summary["quantization_mode"] in (
+        {"nf4-llm-only", "nf4-full"} if precision == "nf4" else {"none"}
     )
-    assert load_result.resolved_device == "cuda:0"
-    assert load_result.resolved_precision == "nf4"
-    session = load_result.session
-    try:
-        warmup_result = provider.warmup(
-            load_result=load_result,
-            consumer_node_type_ids=("custom.locateanything.text-locate",),
-            runtime_context=None,
-        )
-        validation = provider.validate(
-            load_result=load_result,
-            warmup_result=warmup_result,
-            consumer_node_type_ids=("custom.locateanything.text-locate",),
-            runtime_context=None,
-        )
-        assert validation["warmup"] == "passed"
-
-        regions, summary = session.predict(
-            image_bytes=_make_synthetic_image_bytes(),
-            prompt_items=(
-                LocateAnythingPromptItem(
-                    prompt_id="rectangle",
-                    text="rectangle",
-                    display_name="rectangle",
-                ),
-                LocateAnythingPromptItem(
-                    prompt_id="orange circle",
-                    text="orange circle",
-                    display_name="orange circle",
-                ),
-            ),
-            min_box_area=100.0,
-            max_detections=20,
-        )
-
-        print(
-            f"[CUDA NF4] quantization_mode={summary['quantization_mode']}, "
-            f"infer_ms={summary['infer_ms']}, regions={len(regions)}"
-        )
-        assert summary["device"] == "cuda:0"
-        assert summary["precision"] == "nf4"
-        assert summary["quantization_mode"] in {"nf4-llm-only", "nf4-full"}
-        assert summary["nullable_score"] is True
-        assert all(region.score is None for region in regions)
-
-        rect_ious = [
-            _bbox_iou_xyxy(region.bbox_xyxy, (90.0, 120.0, 290.0, 340.0))
-            for region in regions
-            if region.class_name == "rectangle"
+    assert summary["coordinate_scale"] == 1000
+    assert summary["nullable_score"] is True
+    assert all(row["score"] is None for row in regions)
+    for label, target in (
+        ("rectangle", (90.0, 120.0, 290.0, 340.0)),
+        ("orange circle", (396.0, 176.0, 544.0, 324.0)),
+    ):
+        ious = [
+            _bbox_iou_xyxy(row["bbox_xyxy"], target)
+            for row in regions
+            if row["class_name"] == label
         ]
-        circle_ious = [
-            _bbox_iou_xyxy(region.bbox_xyxy, (396.0, 176.0, 544.0, 324.0))
-            for region in regions
-            if region.class_name == "orange circle"
-        ]
-        assert rect_ious and max(rect_ious) >= 0.70, f"regions={regions}"
-        assert circle_ious and max(circle_ious) >= 0.70, f"regions={regions}"
-    finally:
-        provider.close(session)
+        assert ious and max(ious) >= 0.70, regions
 
-    assert session.closed is True
+
+def test_locateanything_real_connector_photo(tmp_path):
+    """使用实拍连接器检查 SDK 输出的定位框与人工量取的包围框。"""
+    photo = (
+        _REPO_ROOT
+        / "data/development/connector-inspection/sources/wuerth/61301011121.jpg"
+    )
+    if not (photo.is_file() and _MANIFEST_PATH.is_file() and _CONFIG_PATH.is_file()):
+        pytest.skip("缺少连接器照片或 LocateAnything 预置权重")
+    output, bridge = run_pipeline(
+        registry_from_zip(tmp_path),
+        photo,
+        "pin header connector",
+        scope="connector",
+        device="auto",
+        precision="auto-nf4",
+    )
+    items = output["regions"]["items"]
+    assert items and bridge["items"]
+    assert all(item["score"] is None for item in items)
+    assert any(
+        _bbox_iou_xyxy(box["bbox_xyxy"], (20.0, 40.0, 110.0, 94.0)) >= 0.7
+        for box in bridge["items"]
+    )

@@ -13,7 +13,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, provide, ref, shallowRef } from 'vue'
-import { RouterView, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
+import { isNavigationFailure, NavigationFailureType, RouterView, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 
 import AuthShell from '@/shells/auth/AuthShell.vue'
 import BlankShell from '@/shells/blank/BlankShell.vue'
@@ -53,7 +53,11 @@ function finishNavigation(to: RouteLocationNormalized): void {
   if (pendingPage.value === to) resetProgress()
 }
 
-const removeFinish = router.afterEach(finishNavigation)
+const removeFinish = router.afterEach((to, _from, failure) => {
+  // 重新定位到当前地址会撤销未完成的异步导航，不会再次进入 beforeEach。
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) resetProgress()
+  else finishNavigation(to)
+})
 const removeError = router.onError((_, to) => finishNavigation(to))
 onUnmounted(() => {
   resetProgress()

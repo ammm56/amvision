@@ -1,25 +1,23 @@
 """对已有二维角点执行亚像素细化。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_float,
     read_int,
     read_points,
     require_value_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.corner-subpix"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """细化输入角点，并保留输入观测对象中的其他元数据。"""
 
     cv2, np = require_opencv_imports()
@@ -33,25 +31,25 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         minimum_count=1,
     )
     window_size = read_int(
-        request.parameters.get("window_size"),
+        request.vision.parameters.get("window_size"),
         field_name="window_size",
         default=5,
         minimum=1,
     )
     zero_zone = read_int(
-        request.parameters.get("zero_zone"),
+        request.vision.parameters.get("zero_zone"),
         field_name="zero_zone",
         default=-1,
         minimum=-1,
     )
     max_iterations = read_int(
-        request.parameters.get("max_iterations"),
+        request.vision.parameters.get("max_iterations"),
         field_name="max_iterations",
         default=30,
         minimum=1,
     )
     epsilon = read_float(
-        request.parameters.get("epsilon"),
+        request.vision.parameters.get("epsilon"),
         field_name="epsilon",
         default=0.01,
         minimum=1e-9,

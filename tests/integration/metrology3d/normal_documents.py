@@ -1,6 +1,6 @@
 """法向节点的真实发布配方，复用文件入口和显示接线。"""
 
-from backend.contracts.workflows.cloud_normals import EstimateNormalsNodeParameters
+from amvar_node_sdk.cloud.contracts.cloud_normals import EstimateNormalsNodeParameters
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from tests.metrology3d_transport_support import cloud_documents
 from tests.point_cloud_support import options

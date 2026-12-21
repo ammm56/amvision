@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
 
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.contracts.workflows.point_cloud_detail import CloudDetailIndex
 from backend.service.api.deps.auth import _require_backend_service_settings
 from backend.service.application.errors import (

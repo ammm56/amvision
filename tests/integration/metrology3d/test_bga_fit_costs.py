@@ -11,7 +11,7 @@ import pytest
 import tifffile
 from threadpoolctl import threadpool_limits
 
-from backend.contracts.workflows.raster_sites import LocalProtrusion, SiteLayout
+from amvar_node_sdk.cloud.contracts.raster_sites import LocalProtrusion, SiteLayout
 from custom_nodes.metrology3d_nodes.shared import raster_sites as rs
 from scripts.metrology_bga import recipe_parameters
 from tests.integration.metrology3d.test_bga_measurement_costs import _reference_fit

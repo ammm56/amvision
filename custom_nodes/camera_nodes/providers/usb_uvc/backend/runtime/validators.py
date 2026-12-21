@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import math
+from datetime import datetime, timezone
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.types import CAMERA_PARAMETER_NAME_VALUES
+from amvar_node_sdk.values import NodeError
+
+from .types import CAMERA_PARAMETER_NAME_VALUES
 
 
 def require_optional_request_object(payload: object) -> dict[str, object]:
@@ -15,10 +16,10 @@ def require_optional_request_object(payload: object) -> dict[str, object]:
     if payload is None:
         return {}
     if not isinstance(payload, dict) or "value" not in payload:
-        raise InvalidRequestError("request payload 必须是包含 value 的对象")
+        raise NodeError("request payload 必须是包含 value 的对象")
     raw_value = payload.get("value")
     if not isinstance(raw_value, dict):
-        raise InvalidRequestError("request.value 必须是对象")
+        raise NodeError("request.value 必须是对象")
     return {str(key): raw_value[key] for key in raw_value}
 
 
@@ -32,8 +33,10 @@ def normalize_json_safe_value(value: object) -> object:
     if isinstance(value, list):
         return [normalize_json_safe_value(item) for item in value]
     if isinstance(value, dict):
-        return {str(key): normalize_json_safe_value(item) for key, item in value.items()}
-    raise InvalidRequestError(
+        return {
+            str(key): normalize_json_safe_value(item) for key, item in value.items()
+        }
+    raise NodeError(
         "当前节点只支持 JSON 安全值",
         details={"value_type": value.__class__.__name__},
     )
@@ -43,9 +46,9 @@ def require_positive_int(raw_value: object, *, field_name: str) -> int:
     """把输入解析为正整数。"""
 
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError(f"{field_name} 必须是整数")
+        raise NodeError(f"{field_name} 必须是整数")
     if raw_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return int(raw_value)
 
 
@@ -53,9 +56,9 @@ def require_non_negative_int(raw_value: object, *, field_name: str) -> int:
     """把输入解析为非负整数。"""
 
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError(f"{field_name} 必须是整数")
+        raise NodeError(f"{field_name} 必须是整数")
     if raw_value < 0:
-        raise InvalidRequestError(f"{field_name} 不能小于 0")
+        raise NodeError(f"{field_name} 不能小于 0")
     return int(raw_value)
 
 
@@ -67,15 +70,17 @@ def require_optional_positive_int(raw_value: object, *, field_name: str) -> int 
     return require_positive_int(raw_value, field_name=field_name)
 
 
-def require_optional_positive_float(raw_value: object, *, field_name: str) -> float | None:
+def require_optional_positive_float(
+    raw_value: object, *, field_name: str
+) -> float | None:
     """把输入解析为可选正浮点数。"""
 
     if raw_value is None:
         return None
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise InvalidRequestError(f"{field_name} 必须是数值")
+        raise NodeError(f"{field_name} 必须是数值")
     if float(raw_value) <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return float(raw_value)
 
 
@@ -90,7 +95,7 @@ def require_uint8_range(
 
     normalized_value = require_positive_int(raw_value, field_name=field_name)
     if normalized_value < minimum or normalized_value > maximum:
-        raise InvalidRequestError(f"{field_name} 必须在 {minimum} 到 {maximum} 之间")
+        raise NodeError(f"{field_name} 必须在 {minimum} 到 {maximum} 之间")
     return normalized_value
 
 
@@ -98,7 +103,7 @@ def require_bool(raw_value: object, *, field_name: str) -> bool:
     """把输入解析为布尔值。"""
 
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return bool(raw_value)
 
 
@@ -106,7 +111,7 @@ def require_string(raw_value: object, *, field_name: str) -> str:
     """把输入解析为非空字符串。"""
 
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError(f"{field_name} 必须是非空字符串")
+        raise NodeError(f"{field_name} 必须是非空字符串")
     return raw_value.strip()
 
 
@@ -114,7 +119,7 @@ def require_parameter_name_list(raw_value: object) -> list[str]:
     """把输入解析为参数名列表。"""
 
     if not isinstance(raw_value, list) or not raw_value:
-        raise InvalidRequestError("parameter_names 必须是非空数组")
+        raise NodeError("parameter_names 必须是非空数组")
     return [require_supported_parameter_name(item) for item in raw_value]
 
 
@@ -122,7 +127,7 @@ def require_parameter_value_mapping(raw_value: object) -> dict[str, object]:
     """把输入解析为参数写入对象。"""
 
     if not isinstance(raw_value, dict) or not raw_value:
-        raise InvalidRequestError("parameter_values 必须是非空对象")
+        raise NodeError("parameter_values 必须是非空对象")
     normalized_mapping: dict[str, object] = {}
     for key, value in raw_value.items():
         normalized_mapping[require_supported_parameter_name(key)] = value
@@ -134,9 +139,12 @@ def require_supported_parameter_name(raw_value: object) -> str:
 
     normalized_name = require_string(raw_value, field_name="parameter_name")
     if normalized_name not in CAMERA_PARAMETER_NAME_VALUES:
-        raise InvalidRequestError(
+        raise NodeError(
             "当前节点不支持指定相机参数名",
-            details={"parameter_name": normalized_name, "allowed_values": list(CAMERA_PARAMETER_NAME_VALUES)},
+            details={
+                "parameter_name": normalized_name,
+                "allowed_values": list(CAMERA_PARAMETER_NAME_VALUES),
+            },
         )
     return normalized_name
 
@@ -145,10 +153,10 @@ def require_number(raw_value: object, *, field_name: str) -> float:
     """把输入解析为有限数值。"""
 
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise InvalidRequestError(f"{field_name} 必须是数值")
+        raise NodeError(f"{field_name} 必须是数值")
     normalized_value = float(raw_value)
     if not math.isfinite(normalized_value):
-        raise InvalidRequestError(f"{field_name} 必须是有限数值")
+        raise NodeError(f"{field_name} 必须是有限数值")
     return normalized_value
 
 
@@ -162,13 +170,13 @@ def require_positive_or_zero_number(
 
     if integer_only:
         if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-            raise InvalidRequestError(f"{field_name} 必须是整数")
+            raise NodeError(f"{field_name} 必须是整数")
         if raw_value < 0:
-            raise InvalidRequestError(f"{field_name} 不能小于 0")
+            raise NodeError(f"{field_name} 不能小于 0")
         return int(raw_value)
     normalized_value = require_number(raw_value, field_name=field_name)
     if normalized_value < 0:
-        raise InvalidRequestError(f"{field_name} 不能小于 0")
+        raise NodeError(f"{field_name} 不能小于 0")
     return normalized_value
 
 

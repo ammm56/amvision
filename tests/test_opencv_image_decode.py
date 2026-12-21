@@ -20,6 +20,11 @@ from custom_nodes.opencv_nodes.categories.basic.backend.nodes.image_decode impor
 )
 from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
 
+from tests.sdk_invocation import vision_call
+
+handle_node = vision_call(handle_node)
+load_image_matrix = vision_call(load_image_matrix)
+
 
 @pytest.mark.parametrize(
     "dtype,channels", [(np.uint8, 1), (np.uint8, 3), (np.uint16, 1), (np.uint8, 4)]

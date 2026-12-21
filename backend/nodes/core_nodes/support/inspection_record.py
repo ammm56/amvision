@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from backend.contracts.workflows.inspection import InspectionRecord
+from amvar_node_sdk.cloud.contracts.inspection import InspectionRecord
 from backend.nodes.core_nodes.support.logic import require_value_payload
 from backend.nodes.runtime_support import require_image_payload
 from backend.nodes.video_runtime_support import require_video_payload

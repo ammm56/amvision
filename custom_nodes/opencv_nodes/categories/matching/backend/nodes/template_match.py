@@ -4,32 +4,31 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.region import build_regions_payload
-from backend.nodes.core_nodes.support.roi import bbox_to_polygon_xy
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import build_regions_payload
+from amvar_node_sdk.vision_geometry import bbox_to_polygon_xy
+from amvar_node_sdk.vision_geometry import (
     build_bbox_overlay,
-    build_debug_image_preview_output,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_numeric_control,
 )
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.search_roi import (
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.search_roi import (
     ResolvedSearchRoi,
     build_search_roi_overlay,
     build_search_roi_summary,
     clip_bbox_xyxy,
     resolve_search_roi,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.template-match"
@@ -41,10 +40,10 @@ def _read_match_method(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "ccoeff-normed"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("method 必须是字符串")
+        raise NodeError("method 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"ccoeff-normed", "ccorr-normed", "sqdiff-normed"}:
-        raise InvalidRequestError("method 仅支持 ccoeff-normed、ccorr-normed 或 sqdiff-normed")
+        raise NodeError("method 仅支持 ccoeff-normed、ccorr-normed 或 sqdiff-normed")
     return normalized_value
 
 
@@ -57,7 +56,7 @@ def _resolve_match_method(method_name: str, *, cv2_module: Any) -> int:
         return cv2_module.TM_CCORR_NORMED
     if method_name == "sqdiff-normed":
         return cv2_module.TM_SQDIFF_NORMED
-    raise InvalidRequestError("不支持的模板匹配方法", details={"method": method_name})
+    raise NodeError("不支持的模板匹配方法", details={"method": method_name})
 
 
 def _read_score_threshold(raw_value: object) -> float:
@@ -65,9 +64,11 @@ def _read_score_threshold(raw_value: object) -> float:
 
     if is_empty_parameter(raw_value):
         return 0.8
-    normalized_value = require_non_negative_float(raw_value, field_name="score_threshold")
+    normalized_value = require_non_negative_float(
+        raw_value, field_name="score_threshold"
+    )
     if normalized_value > 1.0:
-        raise InvalidRequestError("score_threshold 必须在 0 到 1 之间")
+        raise NodeError("score_threshold 必须在 0 到 1 之间")
     return float(normalized_value)
 
 
@@ -76,9 +77,11 @@ def _read_nms_iou_threshold(raw_value: object) -> float:
 
     if is_empty_parameter(raw_value):
         return 0.3
-    normalized_value = require_non_negative_float(raw_value, field_name="nms_iou_threshold")
+    normalized_value = require_non_negative_float(
+        raw_value, field_name="nms_iou_threshold"
+    )
     if normalized_value > 1.0:
-        raise InvalidRequestError("nms_iou_threshold 必须在 0 到 1 之间")
+        raise NodeError("nms_iou_threshold 必须在 0 到 1 之间")
     return float(normalized_value)
 
 
@@ -90,13 +93,15 @@ def _read_max_matches(raw_value: object) -> int:
     return require_positive_int(raw_value, field_name="max_matches")
 
 
-def _read_bool_parameter(raw_value: object, *, field_name: str, default_value: bool) -> bool:
+def _read_bool_parameter(
+    raw_value: object, *, field_name: str, default_value: bool
+) -> bool:
     """读取布尔参数。"""
 
     if raw_value is None:
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value
 
 
@@ -115,7 +120,7 @@ def _read_class_id_default(raw_value: object) -> int:
     if raw_value is None:
         return -1
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError("class_id_default 必须是整数")
+        raise NodeError("class_id_default 必须是整数")
     return int(raw_value)
 
 
@@ -128,7 +133,9 @@ def _read_class_name_default(raw_value: object) -> str:
     return normalized_value or "template-match"
 
 
-def _normalize_score_map(*, raw_result_map: Any, method_name: str, np_module: Any) -> Any:
+def _normalize_score_map(
+    *, raw_result_map: Any, method_name: str, np_module: Any
+) -> Any:
     """把不同模板匹配方法的原始结果规整为统一 0 到 1 分数图。"""
 
     normalized_result_map = raw_result_map.astype(np_module.float32, copy=False)
@@ -210,7 +217,9 @@ def _select_match_candidates(
 
     if max_matches == 1:
         flat_best_index = int(np_module.argmax(score_map))
-        best_match_y, best_match_x = np_module.unravel_index(flat_best_index, score_map.shape)
+        best_match_y, best_match_x = np_module.unravel_index(
+            flat_best_index, score_map.shape
+        )
         best_score = float(score_map[best_match_y, best_match_x])
         if best_score < score_threshold:
             return [], 1, False
@@ -239,7 +248,9 @@ def _select_match_candidates(
     candidate_truncated = False
     candidate_scores = score_map[candidate_indices[:, 0], candidate_indices[:, 1]]
     if candidate_count > candidate_limit:
-        top_indices = np_module.argpartition(candidate_scores, -candidate_limit)[-candidate_limit:]
+        top_indices = np_module.argpartition(candidate_scores, -candidate_limit)[
+            -candidate_limit:
+        ]
         candidate_indices = candidate_indices[top_indices]
         candidate_scores = candidate_scores[top_indices]
         candidate_truncated = True
@@ -259,7 +270,8 @@ def _select_match_candidates(
             search_bbox_xyxy=search_bbox_xyxy,
         )
         if any(
-            _compute_bbox_iou(candidate["bbox_xyxy"], selected_candidate["bbox_xyxy"]) > nms_iou_threshold
+            _compute_bbox_iou(candidate["bbox_xyxy"], selected_candidate["bbox_xyxy"])
+            > nms_iou_threshold
             for selected_candidate in selected_candidates
         ):
             continue
@@ -269,23 +281,35 @@ def _select_match_candidates(
     return selected_candidates, candidate_count, candidate_truncated
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """在输入图片中搜索模板位置，并输出可直接进入工业规则链的 regions.v1。"""
 
     cv2_module, np_module = require_opencv_imports()
-    method_name = _read_match_method(request.parameters.get("method"))
-    score_threshold = _read_score_threshold(request.parameters.get("score_threshold"))
-    max_matches = _read_max_matches(request.parameters.get("max_matches"))
-    nms_iou_threshold = _read_nms_iou_threshold(request.parameters.get("nms_iou_threshold"))
+    method_name = _read_match_method(request.vision.parameters.get("method"))
+    score_threshold = _read_score_threshold(
+        request.vision.parameters.get("score_threshold")
+    )
+    max_matches = _read_max_matches(request.vision.parameters.get("max_matches"))
+    nms_iou_threshold = _read_nms_iou_threshold(
+        request.vision.parameters.get("nms_iou_threshold")
+    )
     convert_to_grayscale = _read_bool_parameter(
-        request.parameters.get("convert_to_grayscale"),
+        request.vision.parameters.get("convert_to_grayscale"),
         field_name="convert_to_grayscale",
         default_value=True,
     )
-    region_id_prefix = _read_region_id_prefix(request.parameters.get("region_id_prefix"))
-    class_id_default = _read_class_id_default(request.parameters.get("class_id_default"))
-    class_name_default = _read_class_name_default(request.parameters.get("class_name_default"))
-    imdecode_flags = cv2_module.IMREAD_GRAYSCALE if convert_to_grayscale else cv2_module.IMREAD_COLOR
+    region_id_prefix = _read_region_id_prefix(
+        request.vision.parameters.get("region_id_prefix")
+    )
+    class_id_default = _read_class_id_default(
+        request.vision.parameters.get("class_id_default")
+    )
+    class_name_default = _read_class_name_default(
+        request.vision.parameters.get("class_name_default")
+    )
+    imdecode_flags = (
+        cv2_module.IMREAD_GRAYSCALE if convert_to_grayscale else cv2_module.IMREAD_COLOR
+    )
 
     source_image_payload, _source_object_key, source_image_matrix = load_image_matrix(
         request,
@@ -294,7 +318,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     source_height = int(source_image_matrix.shape[0])
     source_width = int(source_image_matrix.shape[1])
-    raw_template_bbox_xyxy = request.parameters.get("template_bbox_xyxy")
+    raw_template_bbox_xyxy = request.vision.parameters.get("template_bbox_xyxy")
     template_bbox_xyxy: list[int] | None = None
     if raw_template_bbox_xyxy is not None and raw_template_bbox_xyxy != "":
         template_bbox_xyxy = clip_bbox_xyxy(
@@ -304,13 +328,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             field_name="template_bbox_xyxy",
         )
         template_x1, template_y1, template_x2, template_y2 = template_bbox_xyxy
-        template_image_matrix = source_image_matrix[template_y1:template_y2, template_x1:template_x2].copy()
+        template_image_matrix = source_image_matrix[
+            template_y1:template_y2, template_x1:template_x2
+        ].copy()
         template_source = "template-bbox"
     else:
-        _template_image_payload, _template_object_key, template_image_matrix = load_image_matrix(
-            request,
-            input_name="template_image",
-            imdecode_flags=imdecode_flags,
+        _template_image_payload, _template_object_key, template_image_matrix = (
+            load_image_matrix(
+                request,
+                input_name="template_image",
+                imdecode_flags=imdecode_flags,
+            )
         )
         template_source = "template-image-input"
     search_roi = resolve_search_roi(request, image_matrix=source_image_matrix)
@@ -322,9 +350,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     search_height = int(search_image_matrix.shape[0])
     search_width = int(search_image_matrix.shape[1])
     if template_width <= 0 or template_height <= 0:
-        raise InvalidRequestError("template_image 不能为空")
+        raise NodeError("template_image 不能为空")
     if template_width > search_width or template_height > search_height:
-        raise InvalidRequestError(
+        raise NodeError(
             "template_image 尺寸不能大于搜索区域",
             details={
                 "template_width": template_width,
@@ -344,23 +372,28 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         method_name=method_name,
         np_module=np_module,
     )
-    selected_candidates, candidate_count, candidate_truncated = _select_match_candidates(
-        score_map=score_map,
-        raw_result_map=raw_result_map,
-        score_threshold=score_threshold,
-        max_matches=max_matches,
-        nms_iou_threshold=nms_iou_threshold,
-        template_width=template_width,
-        template_height=template_height,
-        search_bbox_xyxy=search_bbox_xyxy,
-        np_module=np_module,
+    selected_candidates, candidate_count, candidate_truncated = (
+        _select_match_candidates(
+            score_map=score_map,
+            raw_result_map=raw_result_map,
+            score_threshold=score_threshold,
+            max_matches=max_matches,
+            nms_iou_threshold=nms_iou_threshold,
+            template_width=template_width,
+            template_height=template_height,
+            search_bbox_xyxy=search_bbox_xyxy,
+            np_module=np_module,
+        )
     )
 
     region_items: list[dict[str, object]] = []
     summary_items: list[dict[str, object]] = []
     for match_index, candidate in enumerate(selected_candidates, start=1):
         bbox_xyxy = [float(value) for value in candidate["bbox_xyxy"]]
-        top_left_xy = [int(candidate["top_left_xy"][0]), int(candidate["top_left_xy"][1])]
+        top_left_xy = [
+            int(candidate["top_left_xy"][0]),
+            int(candidate["top_left_xy"][1]),
+        ]
         center_xy = [
             round(float((bbox_xyxy[0] + bbox_xyxy[2]) / 2.0), 4),
             round(float((bbox_xyxy[1] + bbox_xyxy[3]) / 2.0), 4),
@@ -416,7 +449,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         "class_name_default": class_name_default,
         "max_score": round(max(score_values), 6) if score_values else None,
         "min_score": round(min(score_values), 6) if score_values else None,
-        "mean_score": round(sum(score_values) / len(score_values), 6) if score_values else None,
+        "mean_score": round(sum(score_values) / len(score_values), 6)
+        if score_values
+        else None,
         "items": summary_items,
     }
     summary_payload.update(build_search_roi_summary(search_roi))
@@ -430,8 +465,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         "summary": build_value_payload(summary_payload),
     }
     outputs.update(
-        build_debug_image_preview_output(
-            request,
+        request.vision.panel(
             image_payload=source_image_payload,
             title="Template Match",
             artifact_name="template-match-debug-preview",
@@ -475,7 +509,14 @@ def _build_template_match_interaction(
                 max_value=1.0,
                 step=0.01,
             ),
-            build_numeric_control("max_matches", "Max Matches", max_matches, min_value=1.0, max_value=200.0, step=1.0),
+            build_numeric_control(
+                "max_matches",
+                "Max Matches",
+                max_matches,
+                min_value=1.0,
+                max_value=200.0,
+                step=1.0,
+            ),
             build_numeric_control(
                 "nms_iou_threshold",
                 "NMS IoU",
@@ -518,7 +559,9 @@ def _build_template_match_overlays(
         overlays.append(
             build_bbox_overlay(
                 overlay_id=region_id,
-                label=f"{region_id} {float(score):.3f}" if isinstance(score, (int, float)) else region_id,
+                label=f"{region_id} {float(score):.3f}"
+                if isinstance(score, (int, float))
+                else region_id,
                 bbox_xyxy=[float(value) for value in bbox_xyxy[:4]],
             )
         )

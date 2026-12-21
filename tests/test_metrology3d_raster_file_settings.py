@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.raster3d import (
+from amvar_node_sdk.cloud.contracts.raster3d import (
     RasterFileInput,
     RasterToCloudParameters,
 )

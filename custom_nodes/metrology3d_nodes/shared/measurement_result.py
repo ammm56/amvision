@@ -2,9 +2,9 @@
 
 from math import fsum
 
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.measurement3d_parameters import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import (
     HeightQueryParameters,
     DirectionalEvaluation,
     StatisticalStep,
@@ -12,13 +12,13 @@ from backend.contracts.workflows.measurement3d_parameters import (
     directional_quality_policy,
     statistic_metric_units,
 )
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality
-from custom_nodes.metrology3d_nodes.shared.measurement_support import (
+from ..shared.geometry_quality import geometry_quality
+from ..shared.measurement_support import (
     plane_coverage,
     support_snapshot,
 )
-from backend.contracts.workflows.measurement3d_reference import reference_uses_extension
-from custom_nodes.metrology3d_nodes.shared.measurement_reference import (
+from amvar_node_sdk.cloud.contracts.measurement3d_reference import reference_uses_extension
+from ..shared.measurement_reference import (
     reference_coverage,
 )
 

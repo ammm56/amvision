@@ -198,7 +198,10 @@ export function useRuntimePreview() {
           const { displays: items, ...summary } = frame
           lastRun.value = summary
           invocations.value = Object.fromEntries(items.map((item) => [item.node_id, item.invocation_id]))
-          await displays.refreshDisplayOutputs({ project_id: next.project_id, readonly: true }, items.map((item) => ({
+          await displays.refreshDisplayOutputs({
+            project_id: next.project_id, readonly: true, workflow_run_id: frame.workflow_run_id,
+            package_digests: next.package_digests,
+          }, items.map((item) => ({
             nodeId: item.node_id, nodeTypeId: item.node_type_id, outputName: item.output_port, payload: item.payload,
           })), { keyByOutput: true })
           if (generation === requestGeneration && socket === activeSocket) {

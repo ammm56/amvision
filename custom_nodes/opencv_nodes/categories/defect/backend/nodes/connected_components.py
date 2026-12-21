@@ -2,35 +2,36 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes import register_image_bytes
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.region import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_class_distribution,
     build_regions_payload,
 )
-from backend.nodes.core_nodes.support.roi import bbox_to_polygon_xy
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.vision_geometry import bbox_to_polygon_xy
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_connected_components_connectivity,
     require_non_negative_float,
     require_positive_int,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.connected-components"
 
 
-def _read_optional_non_negative_float(raw_value: object, *, field_name: str) -> float | None:
+def _read_optional_non_negative_float(
+    raw_value: object, *, field_name: str
+) -> float | None:
     """读取可选非负浮点参数。"""
 
     if is_empty_parameter(raw_value):
@@ -52,7 +53,7 @@ def _read_class_id_default(raw_value: object) -> int:
     if raw_value is None:
         return -1
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError("connected-components 节点的 class_id_default 必须是整数")
+        raise NodeError("connected-components 节点的 class_id_default 必须是整数")
     return int(raw_value)
 
 
@@ -73,7 +74,7 @@ def _read_score_default(raw_value: object) -> float:
     return require_non_negative_float(raw_value, field_name="score_default")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把二值前景图规整成结构化缺陷区域。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -81,30 +82,56 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
-    raw_source_image = request.input_values.get("source_image")
-    source_image = require_image_payload(raw_source_image) if raw_source_image is not None else dict(image_payload)
+    raw_source_image = request.vision.inputs.get("source_image")
+    source_image = (
+        require_image_payload(raw_source_image)
+        if raw_source_image is not None
+        else dict(image_payload)
+    )
 
-    raw_foreground_threshold = request.parameters.get("foreground_threshold")
+    raw_foreground_threshold = request.vision.parameters.get("foreground_threshold")
     foreground_threshold = (
         0
         if is_empty_parameter(raw_foreground_threshold)
-        else require_uint8_int(raw_foreground_threshold, field_name="foreground_threshold")
+        else require_uint8_int(
+            raw_foreground_threshold, field_name="foreground_threshold"
+        )
     )
-    raw_connectivity = request.parameters.get("connectivity")
-    connectivity = 8 if is_empty_parameter(raw_connectivity) else normalize_connected_components_connectivity(raw_connectivity)
-    min_area = _read_optional_non_negative_float(request.parameters.get("min_area"), field_name="min_area")
-    max_area = _read_optional_non_negative_float(request.parameters.get("max_area"), field_name="max_area")
-    raw_max_components = request.parameters.get("max_components")
-    max_components = None if is_empty_parameter(raw_max_components) else require_positive_int(raw_max_components, field_name="max_components")
-    region_id_prefix = _read_region_id_prefix(request.parameters.get("region_id_prefix"))
-    class_id_default = _read_class_id_default(request.parameters.get("class_id_default"))
-    class_name_default = _read_class_name_default(request.parameters.get("class_name_default"))
-    score_default = _read_score_default(request.parameters.get("score_default"))
+    raw_connectivity = request.vision.parameters.get("connectivity")
+    connectivity = (
+        8
+        if is_empty_parameter(raw_connectivity)
+        else normalize_connected_components_connectivity(raw_connectivity)
+    )
+    min_area = _read_optional_non_negative_float(
+        request.vision.parameters.get("min_area"), field_name="min_area"
+    )
+    max_area = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_area"), field_name="max_area"
+    )
+    raw_max_components = request.vision.parameters.get("max_components")
+    max_components = (
+        None
+        if is_empty_parameter(raw_max_components)
+        else require_positive_int(raw_max_components, field_name="max_components")
+    )
+    region_id_prefix = _read_region_id_prefix(
+        request.vision.parameters.get("region_id_prefix")
+    )
+    class_id_default = _read_class_id_default(
+        request.vision.parameters.get("class_id_default")
+    )
+    class_name_default = _read_class_name_default(
+        request.vision.parameters.get("class_name_default")
+    )
+    score_default = _read_score_default(request.vision.parameters.get("score_default"))
 
     binary_mask = (image_matrix > foreground_threshold).astype(np_module.uint8)
-    label_count, labels_matrix, stats, _centroids = cv2_module.connectedComponentsWithStats(
-        binary_mask,
-        connectivity=connectivity,
+    label_count, labels_matrix, stats, _centroids = (
+        cv2_module.connectedComponentsWithStats(
+            binary_mask,
+            connectivity=connectivity,
+        )
     )
     component_items: list[tuple[int, int, dict[str, object]]] = []
     rejected_component_labels: list[int] = []
@@ -139,7 +166,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 for point_x, point_y in largest_contour.reshape(-1, 2).tolist()
             ]
         else:
-            polygon_xy = [[float(point[0]), float(point[1])] for point in bbox_to_polygon_xy(bbox_xyxy)]
+            polygon_xy = [
+                [float(point[0]), float(point[1])]
+                for point in bbox_to_polygon_xy(bbox_xyxy)
+            ]
         encoded_mask_bytes = bytes(
             encode_png_image_bytes(
                 request,
@@ -147,13 +177,11 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 error_message="OpenCV connected-components 无法编码组件 mask",
             )
         )
-        mask_payload = register_image_bytes(
-            request,
+        mask_payload = request.vision.publish_encoded(
             content=encoded_mask_bytes,
             media_type="image/png",
             width=int(component_mask.shape[1]),
             height=int(component_mask.shape[0]),
-            created_by_node_id=request.node_id,
         )
         component_items.append(
             (
@@ -177,7 +205,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         component_items = component_items[:max_components]
 
     region_items: list[dict[str, object]] = []
-    for item_index, (label_index, _area, region_item) in enumerate(component_items, start=1):
+    for item_index, (label_index, _area, region_item) in enumerate(
+        component_items, start=1
+    ):
         normalized_region_item = dict(region_item)
         normalized_region_item["region_id"] = f"{region_id_prefix}-{item_index}"
         normalized_region_item["component_label"] = int(label_index)

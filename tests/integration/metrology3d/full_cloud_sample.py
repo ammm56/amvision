@@ -4,7 +4,7 @@ from hashlib import file_digest, sha256
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from tests.test_point_cloud_trigger import descriptor
 
 FILE_SHA = "ff2b9e0ef2d6c45af02c4bf8d474cd82f77f86ad92bd371a4c0f71b1b90d116b"

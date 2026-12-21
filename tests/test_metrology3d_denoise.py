@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.cloud_preprocess import DenoiseCloudParameters
-from backend.contracts.workflows.point_cloud import CloudField
-from backend.contracts.workflows.point_cloud_runtime import CloudLocalSource
+from amvar_node_sdk.cloud.contracts.cloud_preprocess import DenoiseCloudParameters
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudLocalSource
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime

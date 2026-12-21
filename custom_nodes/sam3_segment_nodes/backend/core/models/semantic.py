@@ -10,20 +10,29 @@ from time import perf_counter
 from uuid import uuid4
 
 import torch
-from torch import nn
 import torch.nn.functional as F
+from torch import nn
 
-from backend.nodes.text_encoder_runtime_support import load_clip_simple_tokenizer
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.support.detection import (
+from amvar_node_sdk.clip import ClipSimpleTokenizer
+from amvar_node_sdk.model_tools import (
     enable_pytorch_cuda_inference_fast_path,
+    pretrained_root,
     resolve_execution_device_name,
 )
+from amvar_node_sdk.values import NodeError
 
 from ..checkpoint.loader import (
     Sam3CheckpointBranches,
     build_sam3_semantic_state_dict,
     load_sam3_checkpoint_branches,
+)
+from ..nn.vision_backbone import (
+    PositionEmbeddingSine,
+    SAM3VisualBackbone,
+    Sam3ViTDetNeck,
+    ViT,
+    build_sam3_vit_trunk,
+    release_rotary_device_caches,
 )
 from ..postprocess.masks import (
     DEFAULT_MASK_THRESHOLD,
@@ -33,14 +42,6 @@ from ..postprocess.masks import (
     postprocess_sam3_interactive_masks,
 )
 from ..preprocess.image import PreparedSam3Image, preprocess_sam3_image
-from ..nn.vision_backbone import (
-    PositionEmbeddingSine,
-    SAM3VisualBackbone,
-    Sam3ViTDetNeck,
-    ViT,
-    build_sam3_vit_trunk,
-    release_rotary_device_caches,
-)
 
 
 @dataclass(frozen=True)
@@ -152,7 +153,10 @@ class Sam3SemanticTextEncoder(nn.Module):
     def __init__(self, *, d_model: int = 256) -> None:
         super().__init__()
         self.context_length = 32
-        self.tokenizer = load_clip_simple_tokenizer()
+        self.tokenizer = ClipSimpleTokenizer(
+            bpe_path=pretrained_root()
+            / "text-encoders/clip/tokenizer/bpe_simple_vocab_16e6.txt.gz"
+        )
         self.encoder = Sam3TextTransformer(
             context_length=self.context_length,
             width=1024,
@@ -438,7 +442,7 @@ def _resolve_runtime_torch_dtype(*, device_name: str, precision: str) -> torch.d
     normalized_precision = str(precision or "auto").strip().lower()
     if not device_name.startswith("cuda"):
         if normalized_precision not in {"auto", "fp32"}:
-            raise InvalidRequestError(
+            raise NodeError(
                 "SAM3 CPU runtime 只支持 fp32",
                 details={"device": device_name, "precision": normalized_precision},
             )
@@ -450,7 +454,7 @@ def _resolve_runtime_torch_dtype(*, device_name: str, precision: str) -> torch.d
     if normalized_precision == "bf16":
         is_bf16_supported = getattr(torch.cuda, "is_bf16_supported", None)
         if not callable(is_bf16_supported) or not bool(is_bf16_supported()):
-            raise InvalidRequestError(
+            raise NodeError(
                 "当前 CUDA device 不支持 bf16",
                 details={"device": device_name, "precision": normalized_precision},
             )
@@ -485,7 +489,7 @@ def _load_compatible_state_dict(
         and tuple(model_state_dict[key].shape) != tuple(value.shape)
     }
     if shape_mismatches:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 与 semantic architecture 的 tensor shape 不兼容",
             details={
                 "checkpoint_path": str(checkpoint_path),
@@ -505,7 +509,7 @@ def _load_compatible_state_dict(
         if key in dict(model.named_parameters())
     )
     if missing_parameter_keys:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 缺少 semantic architecture 必需参数",
             details={
                 "checkpoint_path": str(checkpoint_path),
@@ -712,9 +716,7 @@ class Sam3SemanticRuntimeSession:
                 str(item) for item in getattr(group, "negative_texts", ())
             )
             if not positive_texts:
-                raise InvalidRequestError(
-                    "SAM3 semantic-segment 至少需要一条 positive 文本提示"
-                )
+                raise NodeError("SAM3 semantic-segment 至少需要一条 positive 文本提示")
             positive_start = len(prompt_texts)
             prompt_texts.extend(positive_texts)
             prompt_texts.extend(negative_texts)

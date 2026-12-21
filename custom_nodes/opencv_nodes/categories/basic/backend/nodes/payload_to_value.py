@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.payload_adapters import PAYLOAD_ADAPTER_REGISTRY
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
 
 
 NODE_TYPE_ID = "custom.opencv.payload-to-value"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 OpenCV 结构化 payload 包装成 value.v1。
 
     参数：
@@ -35,26 +34,24 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     }
     candidate_values: list[tuple[str, str, object]] = []
     for port_name, source_contract in contract_by_port.items():
-        raw_payload = request.input_values.get(port_name)
+        raw_payload = request.vision.inputs.get(port_name)
         if raw_payload is None:
             continue
         candidate_values.append((port_name, source_contract, raw_payload))
 
     if not candidate_values:
-        raise InvalidRequestError(
+        raise NodeError(
             "opencv payload-to-value 节点至少需要连接一个 OpenCV 结构化 payload 输入",
             details={"node_id": request.node_id},
         )
     if len(candidate_values) > 1:
-        raise InvalidRequestError(
+        raise NodeError(
             "opencv payload-to-value 节点一次只能连接一个输入端口",
-            details={"node_id": request.node_id, "connected_ports": [name for name, _, _ in candidate_values]},
+            details={
+                "node_id": request.node_id,
+                "connected_ports": [name for name, _, _ in candidate_values],
+            },
         )
     _port_name, source_contract, payload = candidate_values[0]
-    converted = PAYLOAD_ADAPTER_REGISTRY.convert(
-        source_contract,
-        "value.v1",
-        payload,
-        request=request,
-    )
+    converted = request.vision.to_value(source_contract, payload)
     return {"value": build_value_payload(converted)}

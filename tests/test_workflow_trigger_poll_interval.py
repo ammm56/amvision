@@ -14,9 +14,36 @@ def test_poller_keeps_blocking_and_idle_interval(monkeypatch, pending, interval,
         calls.append(seconds)
         stop.set()
     monkeypatch.setattr(module, "sleep", sleep)
-    state = SimpleNamespace(_stop_event=stop, process_once=lambda: False, _pending_lock=Lock(),
-                            _idle_poll_sleep_count=0, _pending={} if pending is None else {1: SimpleNamespace(task_active=pending)},
+    state = SimpleNamespace(_registered_source_ids={"source"}, _stop_event=stop, process_once=lambda: False, _pending_lock=Lock(),
+                            _idle_poll_sleep_count=0, _pending={} if pending is None else {1: SimpleNamespace(task_active=pending, prepare_future=None)},
                             poll_interval_seconds=interval)
     module.WorkflowTriggerMailboxSupervisor._run(state)
     assert calls == [expected]
     assert state._idle_poll_sleep_count == 1
+
+
+def test_poller_dormant_only_without_sources_or_pending():
+    """无入口时低频清扫，注册后立即恢复原轮询频率。"""
+    stop = Event()
+    waits = []
+    registered = set()
+
+    def wake(seconds):
+        """模拟注册入口唤醒休眠线程。"""
+        waits.append(seconds)
+        registered.add("source")
+
+    def poll():
+        """首轮空闲，随后接到正常的轮询。"""
+        if registered:
+            stop.set()
+            return True
+        return False
+
+    state = SimpleNamespace(
+        _registered_source_ids=registered, _pending={}, _pending_lock=Lock(),
+        _stop_event=stop, _idle_poll_sleep_count=0, poll_interval_seconds=0.001,
+        _source_wakeup=SimpleNamespace(wait=wake, clear=lambda: None), process_once=poll,
+    )
+    module.WorkflowTriggerMailboxSupervisor._run(state)
+    assert waits == [0.02]

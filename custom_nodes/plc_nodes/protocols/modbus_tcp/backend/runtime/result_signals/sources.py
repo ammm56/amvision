@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from ..errors import NodeError
+from ..parameters import (
     _coerce_condition_like_value,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from ..types import (
     ModbusSignalMappingConfig,
     ResolvedSignalValue,
     SignalSourceScope,
@@ -47,7 +47,7 @@ def resolve_signal_value(
         )
     if mapping.signal_name in request_signal_values:
         if mapping.source_scope == "result" and mapping.source_path == "state":
-            raise InvalidRequestError("请求不能覆盖已按产品状态配置的三态码")
+            raise NodeError("请求不能覆盖已按产品状态配置的三态码")
         return ResolvedSignalValue(
             signal_name=mapping.signal_name,
             source_scope="request",
@@ -77,7 +77,7 @@ def resolve_signal_value(
                     value=None,
                     skip_reason="source_scope_missing",
                 )
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 signal {mapping.signal_name} 缺少来源对象",
                 details={"source_scope": mapping.source_scope},
             )
@@ -98,7 +98,7 @@ def resolve_signal_value(
                 value=None,
                 skip_reason="source_value_missing",
             )
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 signal {mapping.signal_name} 缺少来源值",
             details={
                 "source_scope": mapping.source_scope,
@@ -112,7 +112,7 @@ def resolve_signal_value(
             not isinstance(source_value, str)
             or source_value not in mapping.state_values
         ):
-            raise InvalidRequestError("三态码来源不是合法产品状态")
+            raise NodeError("三态码来源不是合法产品状态")
         effective_value = mapping.state_values[source_value]
     elif mapping.true_value is not None or mapping.false_value is not None:
         truth_value = _coerce_condition_like_value(

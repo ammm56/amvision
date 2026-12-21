@@ -4,17 +4,17 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pydantic import TypeAdapter
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceContent,
     MeasurementResourceDocument,
 )
-from backend.contracts.workflows.metrology import ResourceReference
-from backend.contracts.workflows.point_cloud import Sha256
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.point_cloud import Sha256
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceConflictError,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     CloudAssetPolicy,
     cloud_blob_key,

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.inspection_record import (
-    require_alarm_record_payload,
-    require_result_record_payload as validate_result_record,
-)
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import plain_json
+
+from ..errors import NodeError
 
 
 def require_result_record_payload(
@@ -17,11 +15,31 @@ def require_result_record_payload(
 ) -> dict[str, object]:
     """校验并规范化 result-record 输入。"""
 
-    if not isinstance(raw_payload, dict):
-        raise InvalidRequestError(
-            f"{node_name} 的 {field_name} 输入必须是 result-record 对象"
-        )
-    return validate_result_record(raw_payload, field_name=f"{node_name}.{field_name}")
+    record = plain_json(raw_payload)
+    if not isinstance(record, dict) or record.get("format_id") != "amvision.result-record.v1":
+        raise NodeError(f"{node_name} 的 {field_name} 输入必须是 result-record 对象")
+    state = record.get("state")
+    if state not in ("ok", "ng", "invalid") or record.get("passed") is not (
+        state == "ok"
+    ):
+        raise NodeError("无效的检测结果状态")
+    if state == "invalid" and not str(record.get("reason") or "").strip():
+        raise NodeError("无法判定的记录必须说明原因")
+    return record
+
+
+def require_alarm_record_payload(payload, *, field_name):
+    """写入前再次核对告警的关键字段。"""
+    alarm = plain_json(payload)
+    if (
+        not isinstance(alarm, dict)
+        or type(alarm.get("active")) is not bool
+        or alarm.get("level") not in ("info", "warning", "error", "critical")
+        or not isinstance(alarm.get("message"), str)
+        or not alarm["message"].strip()
+    ):
+        raise NodeError(f"{field_name} 告警无效")
+    return alarm
 
 
 def read_effective_alarm_payload(

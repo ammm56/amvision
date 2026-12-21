@@ -1,0 +1,27 @@
+:host { display: block; color: var(--am-text, #263849); font: inherit; font-size: 14px; }
+* { box-sizing: border-box; }
+h3, p { margin: 0; }
+h3 { font-size: 16px; font-weight: 600; }
+p, small, .notice, .scale { color: var(--am-text-muted, #697a8b); font-size: 13px; line-height: 1.6; }
+.notice:empty { display: none; }
+.station { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
+.card, .editor { display: grid; min-width: 0; gap: 14px; }
+.card { background: var(--am-surface, #fff); border: 1px solid var(--am-border, #d4dce4); border-radius: 8px; padding: 20px; }
+header, .scale { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
+.form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.field { display: grid; gap: 6px; flex: 1 1 120px; min-width: 0; font-size: 13px; }
+input, button { height: 34px; padding: 0 10px; color: inherit; border: 1px solid var(--am-border,#d4dce4); border-radius: 5px; background: transparent; font: inherit; min-width: 0; }
+button { cursor: pointer; font-size: 13px; background: var(--am-action-primary,#11735a); border-color: var(--am-action-primary,#11735a); color: var(--am-on-action,white); }
+.editor { gap: 3px; }
+.editor .field { flex-basis: 100px; gap: 2px; }
+.editor input, .editor button { height: 28px; padding: 0 7px; font-size: 12px; }
+.editor small { font-size: 11px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--am-focus-ring,#11735a); outline-offset: 1px; }
+button:hover { filter: brightness(1.1); }
+button.secondary { width: fit-content; color: inherit; border-color: var(--am-border,#d4dce4); background: transparent; }
+button:disabled { opacity: .5; cursor: default; }
+.gauge { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+output { font-size: 28px; line-height: 1.3; font-weight: 600; }
+.ruler { position: relative; margin: 8px 0 0; height: 20px; border-bottom: 1px solid #8295a6; background: repeating-linear-gradient(90deg,#8295a6 0 1px,transparent 1px 2.5%); }
+.ruler i { position: absolute; bottom: 0; width: 3px; height: 27px; border-radius: 4px; background: #148165; transform: translateX(-50%); transition: left .15s; }
+@media (prefers-reduced-motion: reduce) { .ruler i { transition: none; } }

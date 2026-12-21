@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from backend.contracts.workflows.raster3d import RasterFileInput
+from amvar_node_sdk.cloud.contracts.raster3d import RasterFileInput
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from custom_nodes.metrology3d_nodes.shared import raster_conversion as conv

@@ -1,37 +1,35 @@
-"""六节点真实执行器链路；只显式注册内部包，不启用生产 manifest。"""
+"""六节点真实执行器链路，使用包内清单和正式 SDK 注册。"""
 
 from dataclasses import replace
+
 import pytest
+
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.errors import (
-    ServiceConfigurationError,
     InvalidRequestError,
+    ServiceConfigurationError,
 )
 from backend.service.application.runtime.resource_scope import (
     get_or_create_workflow_resource_scope,
 )
-from backend.service.application.workflows.service_runtime.context import (
-    WorkflowServiceNodeRuntimeContext,
+from backend.service.application.workflows.graph_executor import (
+    WorkflowGraphExecutor,
+    WorkflowNodeExecutionRequest,
 )
 from backend.service.application.workflows.point_cloud.execution_policy import (
     PointCloudExecutionPolicy,
 )
-from backend.service.application.workflows.graph_executor import (
-    WorkflowGraphExecutor,
-    WorkflowNodeRuntimeRegistry,
-    WorkflowNodeExecutionRequest,
-)
 from backend.service.application.workflows.runtime_preview import (
-    RuntimePreviewCapture,
     PREVIEW_CAPTURE_KEY,
+    RuntimePreviewCapture,
 )
-from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
-    build_custom_node_catalog_document,
+from backend.service.application.workflows.service_runtime.context import (
+    WorkflowServiceNodeRuntimeContext,
 )
-from custom_nodes.metrology3d_nodes.backend.entry import HANDLERS
-from tests.point_cloud_support import create_resource_service, options, policy
-from tests.test_metrology3d_preview import preview_policy, decode
 from tests.integration.metrology3d.test_file_read import ply, publish
+from tests.metrology3d_sdk import definition_for, invoke_node, sdk_registry
+from tests.point_cloud_support import create_resource_service, options, policy
+from tests.test_metrology3d_preview import decode, preview_policy
 
 
 def execution_policy():
@@ -47,12 +45,7 @@ def execution_policy():
 
 def build_chain():
     """相同 Catalog 与 handler 进入项目原有 GraphExecutor。"""
-    catalog = build_custom_node_catalog_document()
-    registry = WorkflowNodeRuntimeRegistry()
-    for definition in catalog.node_definitions:
-        registry.register_python_callable(
-            definition, HANDLERS[definition.node_type_id.rsplit(".", 1)[1]]
-        )
+    registry = sdk_registry()
     params = {
         "read-cloud": dict(
             source=dict(kind="file"), file_options=options().model_dump(mode="json")
@@ -153,16 +146,16 @@ def test_six_node_graph_and_persisted_asset_read(tmp_path):
     assert decode(result.outputs["body"])["source_indices"][:, 0].tolist() == [0, 1]
     other = dict(project_id="test", workflow_run_id="restored")
     try:
-        output = HANDLERS["read-cloud"](
+        output = invoke_node(
             WorkflowNodeExecutionRequest(
                 node_id="restored",
-                node_definition=object(),
+                node_definition=definition_for("read-cloud"),
                 parameters=dict(
                     source=dict(kind="asset", reference=result.outputs["resource"])
                 ),
                 execution_metadata=other,
                 runtime_context=context,
-                input_values={"file": None},
+                input_values={},
             )
         )
         assert (
@@ -181,7 +174,7 @@ def test_missing_policy_and_conflicting_sources(tmp_path):
     )
     request = WorkflowNodeExecutionRequest(
         node_id="read",
-        node_definition=object(),
+        node_definition=definition_for("read-cloud"),
         parameters=dict(
             source=dict(kind="file"), file_options=options().model_dump(mode="json")
         ),
@@ -189,9 +182,9 @@ def test_missing_policy_and_conflicting_sources(tmp_path):
         runtime_context=context,
     )
     with pytest.raises(ServiceConfigurationError):
-        HANDLERS["read-cloud"](request)
+        invoke_node(request)
     with pytest.raises((ValueError, InvalidRequestError)):
-        HANDLERS["read-cloud"](
+        invoke_node(
             replace(
                 request,
                 parameters=dict(

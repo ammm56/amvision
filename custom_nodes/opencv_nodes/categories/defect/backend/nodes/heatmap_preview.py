@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.heatmap-preview"
@@ -34,10 +34,10 @@ def _read_colormap_name(raw_value: object) -> str:
     if raw_value in (None, ""):
         return "turbo"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("colormap 必须是字符串")
+        raise NodeError("colormap 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in _COLORMAP_CODES:
-        raise InvalidRequestError(
+        raise NodeError(
             "colormap 不在支持的列表中",
             details={"supported_values": sorted(_COLORMAP_CODES)},
         )
@@ -50,10 +50,10 @@ def _read_normalize_mode(raw_value: object) -> str:
     if raw_value in (None, ""):
         return "minmax"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("normalize_mode 必须是字符串")
+        raise NodeError("normalize_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"minmax", "none"}:
-        raise InvalidRequestError(
+        raise NodeError(
             "normalize_mode 不在支持的列表中",
             details={"supported_values": ["minmax", "none"]},
         )
@@ -67,7 +67,7 @@ def _read_blend_alpha(raw_value: object) -> float:
         return 0.55
     normalized_value = require_non_negative_float(raw_value, field_name="blend_alpha")
     if normalized_value > 1.0:
-        raise InvalidRequestError("blend_alpha 必须位于 0 到 1 之间")
+        raise NodeError("blend_alpha 必须位于 0 到 1 之间")
     return float(normalized_value)
 
 
@@ -112,7 +112,9 @@ def _normalize_uint8_matrix(
     input_max = float(intensity_float.max()) if pixel_count > 0 else 0.0
     input_mean = float(intensity_float.mean()) if pixel_count > 0 else 0.0
     if normalize_mode == "none":
-        normalized_matrix = np_module.clip(intensity_float, 0.0, 255.0).astype(np_module.uint8)
+        normalized_matrix = np_module.clip(intensity_float, 0.0, 255.0).astype(
+            np_module.uint8
+        )
     elif input_max > input_min:
         normalized_matrix = cv2_module.normalize(
             intensity_float,
@@ -129,9 +131,15 @@ def _normalize_uint8_matrix(
         "input_min": input_min,
         "input_max": input_max,
         "input_mean": round(input_mean, 4),
-        "normalized_min": int(normalized_matrix.min()) if normalized_pixel_count > 0 else 0,
-        "normalized_max": int(normalized_matrix.max()) if normalized_pixel_count > 0 else 0,
-        "normalized_mean": round(float(normalized_matrix.mean()) if normalized_pixel_count > 0 else 0.0, 4),
+        "normalized_min": int(normalized_matrix.min())
+        if normalized_pixel_count > 0
+        else 0,
+        "normalized_max": int(normalized_matrix.max())
+        if normalized_pixel_count > 0
+        else 0,
+        "normalized_mean": round(
+            float(normalized_matrix.mean()) if normalized_pixel_count > 0 else 0.0, 4
+        ),
         "non_zero_ratio": round(
             float(np_module.count_nonzero(normalized_matrix) / normalized_pixel_count)
             if normalized_pixel_count > 0
@@ -140,7 +148,10 @@ def _normalize_uint8_matrix(
         ),
         "hotspot_threshold": hotspot_threshold,
         "hotspot_pixel_ratio": round(
-            float(np_module.count_nonzero(normalized_matrix >= hotspot_threshold) / normalized_pixel_count)
+            float(
+                np_module.count_nonzero(normalized_matrix >= hotspot_threshold)
+                / normalized_pixel_count
+            )
             if normalized_pixel_count > 0
             else 0.0,
             6,
@@ -148,13 +159,15 @@ def _normalize_uint8_matrix(
     }
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把差异/强度图渲染为伪彩色热力图。"""
 
     cv2_module, np_module = require_opencv_imports()
-    colormap_name = _read_colormap_name(request.parameters.get("colormap"))
-    normalize_mode = _read_normalize_mode(request.parameters.get("normalize_mode"))
-    blend_alpha = _read_blend_alpha(request.parameters.get("blend_alpha"))
+    colormap_name = _read_colormap_name(request.vision.parameters.get("colormap"))
+    normalize_mode = _read_normalize_mode(
+        request.vision.parameters.get("normalize_mode")
+    )
+    blend_alpha = _read_blend_alpha(request.vision.parameters.get("blend_alpha"))
 
     image_payload, _, image_matrix = load_image_matrix(
         request,
@@ -173,13 +186,18 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         getattr(cv2_module, _COLORMAP_CODES[colormap_name]),
     )
 
-    base_image_payload = request.input_values.get("base_image")
+    base_image_payload = request.vision.inputs.get("base_image")
     used_base_image = base_image_payload is not None
     output_image_matrix = heatmap_matrix
     if used_base_image:
-        _base_payload, _, base_image_matrix = load_image_matrix(request, input_name="base_image")
-        if base_image_matrix.shape[0] != heatmap_matrix.shape[0] or base_image_matrix.shape[1] != heatmap_matrix.shape[1]:
-            raise InvalidRequestError(
+        _base_payload, _, base_image_matrix = load_image_matrix(
+            request, input_name="base_image"
+        )
+        if (
+            base_image_matrix.shape[0] != heatmap_matrix.shape[0]
+            or base_image_matrix.shape[1] != heatmap_matrix.shape[1]
+        ):
+            raise NodeError(
                 "heatmap-preview 节点要求 base_image 与 image 的尺寸一致",
                 details={
                     "image_shape": list(image_matrix.shape),
@@ -204,7 +222,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             request,
             source_payload=image_payload,
             content=encoded_image,
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
             variant_name="heatmap-preview",
             output_extension=".png",
             width=int(output_image_matrix.shape[1]),

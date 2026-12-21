@@ -3,13 +3,13 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement3d_parameters import (
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import (
     HeightQueryParameters,
     MeasureStepParameters,
     distance_metric_units,
     statistic_metric_units,
 )
-from backend.contracts.workflows.measurement3d_directional import (
+from amvar_node_sdk.cloud.contracts.measurement3d_directional import (
     CoverageEvidence,
     ProjectionStatistics,
 )

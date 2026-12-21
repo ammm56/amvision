@@ -1,18 +1,18 @@
 """将同次完整偏差转成现有公开测量集合，不重新测量或持有详细表。"""
 
-from backend.contracts.workflows.deviation3d_evidence import (
+from amvar_node_sdk.cloud.contracts.deviation3d_evidence import (
     DeviationEvidenceItem,
     DeviationGeometry,
     DeviationMethod,
     DeviationSupport,
     deviation_result_policy,
 )
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from custom_nodes.metrology3d_nodes.shared.datum_deviation import (
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from ..shared.datum_deviation import (
     measure_datum_deviation,
 )
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality
-from custom_nodes.metrology3d_nodes.shared.measurement_support import support_snapshot
+from ..shared.geometry_quality import geometry_quality
+from ..shared.measurement_support import support_snapshot
 
 
 def deviation_evidence(runtime, cloud, groups, parameters, *, cancel):

@@ -2,46 +2,58 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     build_image_output,
     ensure_gray,
     read_choice,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 NODE_TYPE_ID = "custom.opencv.ecc-align"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """使用 ECC 最大化相关系数估计平移、欧氏、仿射或单应变换。"""
 
     cv2_module, np_module = require_opencv_imports()
-    reference_payload, _, reference = load_image_matrix(request, input_name="reference_image")
+    reference_payload, _, reference = load_image_matrix(
+        request, input_name="reference_image"
+    )
     moving_payload, _, moving = load_image_matrix(request, input_name="moving_image")
     if reference.shape[:2] != moving.shape[:2]:
-        raise InvalidRequestError("ecc-align 的两张图片宽高必须一致")
+        raise NodeError("ecc-align 的两张图片宽高必须一致")
     motion = read_choice(
-        request.parameters.get("motion"),
+        request.vision.parameters.get("motion"),
         field_name="motion",
         choices={"translation", "euclidean", "affine", "homography"},
         default="affine",
     )
-    iterations = read_int(request.parameters.get("iterations"), field_name="iterations", default=100, minimum=1)
-    epsilon = read_float(request.parameters.get("epsilon"), field_name="epsilon", default=1e-6, minimum=0.0)
+    iterations = read_int(
+        request.vision.parameters.get("iterations"),
+        field_name="iterations",
+        default=100,
+        minimum=1,
+    )
+    epsilon = read_float(
+        request.vision.parameters.get("epsilon"),
+        field_name="epsilon",
+        default=1e-6,
+        minimum=0.0,
+    )
     gaussian_filter_size = read_int(
-        request.parameters.get("gaussian_filter_size"),
+        request.vision.parameters.get("gaussian_filter_size"),
         field_name="gaussian_filter_size",
         default=5,
         minimum=1,
     )
     if gaussian_filter_size % 2 == 0:
-        raise InvalidRequestError("gaussian_filter_size 必须是奇数")
+        raise NodeError("gaussian_filter_size 必须是奇数")
     motion_type = {
         "translation": cv2_module.MOTION_TRANSLATION,
         "euclidean": cv2_module.MOTION_EUCLIDEAN,
@@ -53,20 +65,30 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         if motion == "homography"
         else np_module.eye(2, 3, dtype=np_module.float32)
     )
-    reference_gray = ensure_gray(reference, cv2_module=cv2_module).astype(np_module.float32) / 255.0
-    moving_gray = ensure_gray(moving, cv2_module=cv2_module).astype(np_module.float32) / 255.0
+    reference_gray = (
+        ensure_gray(reference, cv2_module=cv2_module).astype(np_module.float32) / 255.0
+    )
+    moving_gray = (
+        ensure_gray(moving, cv2_module=cv2_module).astype(np_module.float32) / 255.0
+    )
     try:
         correlation, warp_matrix = cv2_module.findTransformECC(
             reference_gray,
             moving_gray,
             warp_matrix,
             motion_type,
-            (cv2_module.TERM_CRITERIA_COUNT | cv2_module.TERM_CRITERIA_EPS, iterations, epsilon),
+            (
+                cv2_module.TERM_CRITERIA_COUNT | cv2_module.TERM_CRITERIA_EPS,
+                iterations,
+                epsilon,
+            ),
             None,
             gaussian_filter_size,
         )
     except cv2_module.error as error:
-        raise InvalidRequestError("ECC 配准未收敛", details={"opencv_error": str(error)}) from error
+        raise NodeError(
+            "ECC 配准未收敛", details={"opencv_error": str(error)}
+        ) from error
     output_size = (int(reference.shape[1]), int(reference.shape[0]))
     if motion == "homography":
         aligned = cv2_module.warpPerspective(
@@ -90,7 +112,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             source_payload=moving_payload,
             image_matrix=aligned,
             variant_name="ecc-align",
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         ),
         "transform": build_value_payload(
             {

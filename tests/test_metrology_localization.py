@@ -7,8 +7,8 @@ import cv2
 import numpy as np
 import pytest
 
-from custom_nodes.opencv_nodes.shared.backend.metrology import map_points, prepare_gray
-from custom_nodes.opencv_nodes.shared.backend.metrology.localization import (
+from amvar_node_sdk.metrology import map_points, prepare_gray
+from amvar_node_sdk.metrology.localization import (
     RigidLocateSettings,
     locate_rigid,
 )

@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.measurement3d_parameters import HeightQueryParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import HeightQueryParameters
 from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
 from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
 from custom_nodes.metrology3d_nodes.shared.height_query import height_query
@@ -19,7 +19,7 @@ from tests.test_metrology3d_measurement_contracts import (
 from tests.test_metrology3d_plane import plane_parameters
 from tests.test_metrology3d_preprocess import make_cloud
 from tests.point_cloud_support import policy
-from backend.contracts.workflows.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
 
 
 def extension(limit=1.0):

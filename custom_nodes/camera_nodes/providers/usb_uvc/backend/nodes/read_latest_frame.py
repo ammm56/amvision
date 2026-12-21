@@ -2,32 +2,36 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime import capture, config, payloads, sessions, streaming
-from custom_nodes.camera_nodes.providers.usb_uvc.specs import READ_LATEST_FRAME_NODE_TYPE_ID
+from amvar_node_sdk import Invocation
 
+from ...specs import READ_LATEST_FRAME_NODE_TYPE_ID
+from ..runtime import capture, config, payloads, sessions, streaming
 
 NODE_TYPE_ID = READ_LATEST_FRAME_NODE_TYPE_ID
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """从已打开的 USB / UVC 相机会话读取最新单帧。"""
+    _, session_entry = sessions.require_camera_session_entry(request)
 
     cv2_module, _ = capture.require_opencv_imports()
-    _session_payload, session_entry = sessions.require_camera_session_entry(request)
     read_config = config.resolve_session_read_config(request)
-    frame, successful_reads, from_stream_buffer = streaming.read_camera_session_latest_frame(
-        request,
-        entry=session_entry,
-        config=read_config,
+    frame, successful_reads, from_stream_buffer = (
+        streaming.read_camera_session_latest_frame(
+            request,
+            entry=session_entry,
+            config=read_config,
+        )
     )
     if from_stream_buffer:
         frame_width, frame_height, channels = capture.get_frame_dimensions(frame)
     else:
-        frame_width, frame_height, channels = streaming.update_camera_session_read_state(
-            session_entry,
-            frame=frame,
-            successful_reads=successful_reads,
+        frame_width, frame_height, channels = (
+            streaming.update_camera_session_read_state(
+                session_entry,
+                frame=frame,
+                successful_reads=successful_reads,
+            )
         )
     if read_config.output_format == "raw" and read_config.save_location is None:
         media_type = "image/raw"
@@ -72,11 +76,15 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     saved_output = image_payload.get("saved_output")
     if isinstance(saved_output, dict):
-        summary["save_location"] = saved_output.get("object_key") or saved_output.get("local_path")
+        summary["save_location"] = saved_output.get("object_key") or saved_output.get(
+            "local_path"
+        )
     image_handle = image_payload.get("image_handle")
     if isinstance(image_handle, str) and image_handle:
         summary["image_handle"] = image_handle
-    summary.update(sessions.read_session_capture_observation(session_entry, cv2_module=cv2_module))
+    summary.update(
+        sessions.read_session_capture_observation(session_entry, cv2_module=cv2_module)
+    )
     return {
         "session": payloads.build_camera_session_payload(session_entry),
         "image": image_payload,

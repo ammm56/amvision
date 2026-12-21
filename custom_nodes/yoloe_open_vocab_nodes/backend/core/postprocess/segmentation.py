@@ -8,13 +8,13 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.images import decode_image_bytes_to_matrix
-from backend.service.application.models.yolo_core_common.geometry import (
+from amvar_node_sdk.detection import (
     YoloLetterboxTransform,
+    batched_nms_indices,
     scale_yolo_box_from_letterbox,
 )
-from backend.service.application.runtime.support.detection import batched_nms_indices
+from amvar_node_sdk.model_tools import decode_image_bytes_to_matrix
+from amvar_node_sdk.values import NodeError
 
 
 def decode_runtime_image(
@@ -54,18 +54,18 @@ def postprocess_prompt_free_outputs(
     if normalized_proto.ndim == 3:
         normalized_proto = np_module.expand_dims(normalized_proto, axis=0)
     if normalized_prediction.ndim != 3 or normalized_prediction.shape[0] != 1:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE prompt-free 推理输出维度不合法",
             details={"prediction_shape": list(normalized_prediction.shape)},
         )
     if normalized_proto.ndim != 4 or normalized_proto.shape[0] != 1:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE prompt-free proto 输出维度不合法",
             details={"proto_shape": list(normalized_proto.shape)},
         )
     num_classes = len(class_names)
     if int(normalized_prediction.shape[2]) <= 4 + num_classes:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE prompt-free 推理输出通道数不足",
             details={
                 "channel_count": int(normalized_prediction.shape[2]),

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d import FitCircleParameters
+from amvar_node_sdk.cloud.contracts.boundary3d import FitCircleParameters
 from custom_nodes.metrology3d_nodes.shared.boundary_fitting import evaluate_fit_quality
 from tests.integration.metrology3d.test_boundary_fitting import fit_circle
 from tests.integration.metrology3d.test_circle_arc_weights import independent_lengths

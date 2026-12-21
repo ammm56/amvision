@@ -5,9 +5,9 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
-from backend.contracts.workflows.thickness_contour import ThicknessContourSource
-from backend.contracts.workflows.thickness_contour_evidence import (
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.thickness_contour import ThicknessContourSource
+from amvar_node_sdk.cloud.contracts.thickness_contour_evidence import (
     ThicknessContourEvidence,
 )
 from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence

@@ -2,34 +2,34 @@
 
 import numpy as np
 
-from backend.contracts.workflows.deviation3d_rows import DeviationStatus
-from backend.contracts.workflows.geometry3d import PlaneGeometry
-from backend.contracts.workflows.measurement3d_parameters import DirectionalEvaluation
-from backend.contracts.workflows.thickness3d_evidence import ThicknessEvidenceItem
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.deviation3d_rows import DeviationStatus
+from amvar_node_sdk.cloud.contracts.geometry3d import PlaneGeometry
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import DirectionalEvaluation
+from amvar_node_sdk.cloud.contracts.thickness3d_evidence import ThicknessEvidenceItem
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
-from backend.contracts.workflows.thickness_contour_evidence import (
+from amvar_node_sdk.cloud.contracts.thickness_contour_evidence import (
     HalfHeightPlane,
     ThicknessContourEvidence,
     ThicknessSeamCheck,
     thickness_seam_reason,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
-from custom_nodes.metrology3d_nodes.shared.deviation_quality import deviation_quality
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
-from custom_nodes.metrology3d_nodes.shared.measurement_reference import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.cloud_assets import freeze_cloud_parent
+from ..shared.crop_roi import crop_roi
+from ..shared.deviation_quality import deviation_quality
+from ..shared.fit_plane import _positions, _rows
+from ..shared.measurement_reference import (
     reference_coverage,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_support import (
+from ..shared.measurement_support import (
     require_cloud,
     select_planes,
     support_snapshot,
 )
-from custom_nodes.metrology3d_nodes.shared.prepared_plane_support import (
+from ..shared.prepared_plane_support import (
     prepare_plane_support,
 )
 
@@ -37,7 +37,7 @@ from custom_nodes.metrology3d_nodes.shared.prepared_plane_support import (
 def check_thickness_seams(runtime, cloud, evidence, groups, parameters, *, cancel):
     """校验完整来源，再对每个相邻窗界逐点检查，失败沿原 Scope 回收。"""
     if parameters.scalar is not None:
-        from custom_nodes.metrology3d_nodes.shared.bilateral_contour_evidence import (
+        from ..shared.bilateral_contour_evidence import (
             resolve_bilateral_contour,
         )
 

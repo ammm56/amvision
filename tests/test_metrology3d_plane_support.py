@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
 from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane

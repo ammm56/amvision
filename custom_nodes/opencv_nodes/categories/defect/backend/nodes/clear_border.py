@@ -1,20 +1,18 @@
 """删除与图像边界相接的二值连通域。"""
 
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.categories.defect.backend.nodes.binary_region_runtime import (
+from amvar_node_sdk import Invocation
+from .binary_region_runtime import (
     build_mask_result,
     load_binary_image,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.clear-border"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """定位并清除所有接触四边的连通域。"""
 
     cv2, np = require_opencv_imports()

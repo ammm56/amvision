@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from backend.contracts.workflows.cloud_package import WorkflowAppDocument
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.errors import (
@@ -196,7 +196,7 @@ def test_empty_target_roundtrip_preserves_parent_fields_and_sources(source, tmp_
     assert collect_measurement_references(result.template_document.template) == (
         new_child,
     )
-    from backend.service.application.workflows.documents.cloud_resource_blobs import (
+    from amvar_node_sdk.cloud.cloud_resource_blobs import (
         cloud_blob_key,
     )
 

@@ -2,17 +2,17 @@
 
 import numpy as np
 
-from backend.contracts.workflows.thickness_contour_evidence import (
+from amvar_node_sdk.cloud.contracts.thickness_contour_evidence import (
     ThicknessSeamCheck,
     thickness_seam_reason,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.bilateral_datum import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.bilateral_datum import (
     prepare_bilateral_datum,
 )
-from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
-from custom_nodes.metrology3d_nodes.shared.thickness_seams import _source, _unchecked
+from ..shared.crop_roi import crop_roi
+from ..shared.fit_plane import _positions, _rows
+from ..shared.thickness_seams import _source, _unchecked
 
 
 def check_bilateral_thickness_seams(

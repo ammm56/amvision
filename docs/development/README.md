@@ -47,7 +47,9 @@ Set-Location ../..
 | 标注与数据集 | [标注工作台](../design/frontend/annotation-pages-design.md) · [样本管理](dataset-sample-management.md) · [格式](../reference/datasets/README.md) |
 | 模型 | [支持矩阵](../reference/models/support-matrix.md) · [模型验证](model-validation.md) · [部署迁移](model-deployment-import-export.md) · [异常检测第一批实施与验证](anomaly-detection-implementation-plan.md) · [第二批实施与验证](anomaly-detection-batch2-plan.md) |
 | 工作流 | [编辑器](../architecture/workflows/editor.md) · [应用输入](../architecture/workflows/app-inputs.md) · [运行结果显示](../architecture/workflows/runtime-display.md) |
+| 节点实现 | [核心节点、自定义节点及工作流执行代码核对](workflow-node-code-map.md) |
 | 工业测量 | [二维连接器](connector-inspection-2d.md) · [三维测量当前范围与专题索引](3d-metrology-remaining.md) · [工件主流程](3d-metrology-mainflow.md) |
+| 工业相机 | [海康 MVS 节点包使用说明](../../custom_nodes/hikrobot_mvs_nodes/README.md) · [多光源拍摄](hikrobot-mvs-camera.md) · [曝光与拍摄 ROI](hikrobot-mvs-parameters.md) · [常连接与异常恢复设计](hikrobot-mvs-connection-lifecycle.md)（默认按 Run 连接，正式 Runtime 可选常连接，支持节点预连接、断线重连、设备监控和调试交接） |
 | 运行时 | [任务执行](../architecture/platform/task-execution.md) · [结构化消息](local-message-channel-implementation.md) · [共享缓冲区](shared-memory-data-plane-reliability-implementation.md) |
 | 发行验证 | [部署与启动](../deployment/README.md) · [0.1.10 验收边界](../operations/release-0.1.10-20261214.md) |
 

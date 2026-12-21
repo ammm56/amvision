@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import platform
 import sys
-from importlib.metadata import PackageNotFoundError, version as distribution_version
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as distribution_version
 from typing import Literal
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -13,12 +14,12 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.contracts.nodes.node_pack_service import NodePackService
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowPayloadContract,
 )
 from backend.version import BACKEND_VERSION
-
 
 NODE_PACK_MANIFEST_FORMAT = "amvision.node-pack-manifest.v1"
 CUSTOM_NODE_CATALOG_FORMAT = "amvision.custom-node-catalog.v1"
@@ -71,12 +72,22 @@ class NodePackDependency(BaseModel):
 
     node_pack_id: str = Field(alias="nodePackId")
     version_range: str | None = Field(default=None, alias="versionRange")
+    # 算法按 ID 和版本范围请求，数据类型 ID 自带主版本。
+    algorithms: dict[str, str] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    payloads: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_dependency(self) -> NodePackDependency:
         """校验依赖声明字段。"""
 
         _require_stripped_text(self.node_pack_id, "node_pack_id")
+        if len(set(self.payloads)) != len(self.payloads):
+            raise ValueError("重复请求 payload 类型")
+        for name, spec in self.algorithms.items():
+            _require_stripped_text(name, "algorithm")
+            SpecifierSet(_normalize_version_range(spec))
         if self.version_range is not None:
             try:
                 SpecifierSet(_normalize_version_range(self.version_range))
@@ -287,6 +298,25 @@ class NodePackTimeoutPolicy(BaseModel):
         return self
 
 
+class BackendFile(BaseModel):
+    """每个后端相对文件的名称、原始字节数和 SHA-256。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    file: str = Field(min_length=1)
+    size: int = Field(ge=0)
+    sha256: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class PublicAlgorithm(BaseModel):
+    """公开纯计算接口的包内 ID、实现版本和 JSON 请求响应规则。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+    id: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9._-]*$")
+    version: str
+    input_schema: dict[str, object] = Field(alias="inputSchema")
+    output_schema: dict[str, object] = Field(alias="outputSchema")
+
+
 class NodePackManifest(BaseModel):
     """描述单个节点包的稳定 manifest。
 
@@ -328,6 +358,22 @@ class NodePackManifest(BaseModel):
     capabilities: tuple[str, ...] = ()
     dependencies: tuple[NodePackDependency, ...] = ()
     entrypoints: dict[str, str] = Field(default_factory=dict)
+    # 开发目录只读盘点允许省略。受管制品必须通过 require_sdk。
+    module: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    sdk: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    files: tuple[BackendFile, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    algorithms: tuple[PublicAlgorithm, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    services: tuple[NodePackService, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    # 由 Python 导入根名映射到 compatibility 中的分发名。
+    imports: dict[str, str] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     compatibility: NodePackCompatibility
     timeout: NodePackTimeoutPolicy
     enabled_by_default: bool = Field(default=False, alias="enabledByDefault")
@@ -335,6 +381,47 @@ class NodePackManifest(BaseModel):
         default=None, alias="customNodeCatalogPath"
     )
     metadata: dict[str, object] = Field(default_factory=dict)
+
+    def require_sdk(self) -> None:
+        """受管后端结构检查，宿主环境和依赖可用性留到启用时判断。"""
+        if not self.module or not self.module.isidentifier() or not self.sdk:
+            raise ValueError("受管后端需要模块名和作者 SDK 版本范围")
+        SpecifierSet(_normalize_version_range(self.sdk))
+        names = {item.file for item in self.files}
+        if (
+            len(names) != len(self.files)
+            or not self.custom_node_catalog_path
+            or self.custom_node_catalog_path not in names
+            or "manifest.json" in names
+        ):
+            raise ValueError("后端文件重复或缺少节点目录")
+        if set(self.entrypoints) != {"backend"}:
+            raise ValueError("受管后端只接受一个 backend 注册入口")
+        if len({item.service_id for item in self.services}) != len(self.services):
+            raise ValueError("服务 ID 重复")
+        if len({item.id for item in self.algorithms}) != len(self.algorithms):
+            raise ValueError("公开算法 ID 重复")
+        for item in self.algorithms:
+            Version(item.version)
+        for entry in (
+            self.entrypoints["backend"],
+            *(s.entrypoint for s in self.services),
+        ):
+            module, _, symbol = entry.partition(":")
+            parts = module.split(".")
+            if (
+                parts[:2] != ["custom_nodes", self.module]
+                or not symbol.isidentifier()
+                or not all(part.isidentifier() for part in parts)
+            ):
+                raise ValueError("入口不属于本包")
+            stem = "/".join(parts[2:])
+            package = f"{stem}/__init__.py" if stem else "__init__.py"
+            if int(bool(stem) and f"{stem}.py" in names) + int(package in names) != 1:
+                raise ValueError("入口源文件缺失或同名冲突")
+        for dep in self.dependencies:
+            if not dep.version_range or not (dep.algorithms or dep.payloads):
+                raise ValueError("受管依赖需要版本范围和公开算法或数据类型")
 
     @model_validator(mode="after")
     def validate_manifest(self) -> NodePackManifest:

@@ -12,7 +12,7 @@ from backend.service.application.errors import (
     InvalidRequestError,
     ResourceNotFoundError,
 )
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
 from backend.service.infrastructure.filesystem.shared_files import open_shared_read

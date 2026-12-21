@@ -176,8 +176,13 @@ def append_workflow_run_event(
                 ).encode("utf-8")
                 + b"\n"
             )
+        # 终态行已关闭并落盘，后续追加可从文件尾续号。复用本次写入的键，
+        # 避免发布后在所有 Runtime 共用的锁内再次访问文件系统。
         with event_sequence_lock:
-            event_sequences[sequence_key] = sequence
+            if normalized_event_type in WORKFLOW_RUN_TERMINAL_EVENT_TYPES:
+                event_sequences.pop(sequence_key, None)
+            else:
+                event_sequences[sequence_key] = sequence
     return event
 
 
@@ -205,22 +210,6 @@ def read_workflow_run_events(
             if event is not None:
                 events.append(event)
     return tuple(events)
-
-
-def release_workflow_run_event_sequence(
-    *,
-    dataset_storage: LocalDatasetStorage,
-    workflow_run_id: str,
-    event_sequences: dict[str, int],
-    event_sequence_lock: Lock,
-) -> None:
-    """释放已终止 WorkflowRun 的进程内 sequence，避免长期运行持续增长。"""
-
-    events_path = dataset_storage.resolve(
-        build_workflow_run_events_object_key(workflow_run_id)
-    )
-    with event_sequence_lock:
-        event_sequences.pop(str(events_path.resolve()), None)
 
 
 def _deserialize_workflow_run_event(

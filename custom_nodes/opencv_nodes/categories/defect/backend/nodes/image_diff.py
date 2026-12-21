@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_image_diff_mode,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.image-diff"
@@ -29,13 +29,21 @@ def _build_summary_matrix(*, image_matrix, cv2_module):
     return cv2_module.cvtColor(image_matrix, cv2_module.COLOR_BGR2GRAY)
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对当前图片和参考图片执行绝对差分。"""
 
     cv2_module, np_module = require_opencv_imports()
-    raw_diff_mode = request.parameters.get("diff_mode")
-    diff_mode = "grayscale" if is_empty_parameter(raw_diff_mode) else normalize_image_diff_mode(raw_diff_mode)
-    imdecode_flags = cv2_module.IMREAD_GRAYSCALE if diff_mode == "grayscale" else cv2_module.IMREAD_COLOR
+    raw_diff_mode = request.vision.parameters.get("diff_mode")
+    diff_mode = (
+        "grayscale"
+        if is_empty_parameter(raw_diff_mode)
+        else normalize_image_diff_mode(raw_diff_mode)
+    )
+    imdecode_flags = (
+        cv2_module.IMREAD_GRAYSCALE
+        if diff_mode == "grayscale"
+        else cv2_module.IMREAD_COLOR
+    )
     image_payload, _, image_matrix = load_image_matrix(
         request,
         input_name="image",
@@ -47,7 +55,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         imdecode_flags=imdecode_flags,
     )
     if image_matrix.shape != reference_matrix.shape:
-        raise InvalidRequestError(
+        raise NodeError(
             "image-diff 节点要求 image 与 reference_image 的尺寸和通道一致",
             details={
                 "image_shape": list(image_matrix.shape),
@@ -56,7 +64,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         )
 
     diff_image = cv2_module.absdiff(image_matrix, reference_matrix)
-    summary_matrix = _build_summary_matrix(image_matrix=diff_image, cv2_module=cv2_module)
+    summary_matrix = _build_summary_matrix(
+        image_matrix=diff_image, cv2_module=cv2_module
+    )
     encoded_image = encode_png_image_bytes(
         request,
         image_matrix=diff_image,
@@ -66,7 +76,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="image-diff",
         output_extension=".png",
         width=int(diff_image.shape[1]),
@@ -83,10 +93,14 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "width": int(diff_image.shape[1]),
                 "height": int(diff_image.shape[0]),
                 "mean_abs_diff": round(float(summary_matrix.mean()), 4),
-                "max_abs_diff": int(summary_matrix.max()) if total_pixel_count > 0 else 0,
+                "max_abs_diff": int(summary_matrix.max())
+                if total_pixel_count > 0
+                else 0,
                 "non_zero_pixel_count": non_zero_pixel_count,
                 "non_zero_ratio": round(
-                    float(non_zero_pixel_count / total_pixel_count) if total_pixel_count > 0 else 0.0,
+                    float(non_zero_pixel_count / total_pixel_count)
+                    if total_pixel_count > 0
+                    else 0.0,
                     6,
                 ),
             }

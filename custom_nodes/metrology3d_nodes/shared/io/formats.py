@@ -8,13 +8,13 @@ from typing import BinaryIO
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import CloudFileOptions, PcdSourceMetadata
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
-from backend.service.infrastructure.controlled_dependencies import (
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudFileOptions, PcdSourceMetadata
+from amvar_node_sdk.cloud.policy import PointCloudIoPolicy
+from amvar_node_sdk.controlled_dependencies import (
     require_controlled_distribution,
 )
-from custom_nodes.metrology3d_nodes.shared.io.input_errors import format_mismatch
-from custom_nodes.metrology3d_nodes.shared.io.xyz import inspect_xyz, read_xyz
+from ...shared.io.input_errors import format_mismatch
+from ...shared.io.xyz import inspect_xyz, read_xyz
 
 
 class _AsciiBodyStream:

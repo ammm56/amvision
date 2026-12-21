@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 from pydantic import Field
-from backend.contracts.workflows.metrology import Contract, ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import Contract, ResourceReference
 
 
 class UnavailableCloudResource(Contract):

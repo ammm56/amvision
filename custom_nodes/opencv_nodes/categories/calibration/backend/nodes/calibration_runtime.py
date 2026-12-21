@@ -4,24 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     require_value_input,
 )
 
 
 def require_object_input(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     input_name: str,
 ) -> dict[str, object]:
     """读取并校验 value.v1 对象输入。"""
 
     value = require_value_input(request, input_name=input_name)
     if not isinstance(value, dict):
-        raise InvalidRequestError(f"{input_name} 必须解析为对象")
+        raise NodeError(f"{input_name} 必须解析为对象")
     return value
 
 
@@ -37,15 +35,13 @@ def parse_camera_model(
         dtype=np_module.float64,
     )
     if camera_matrix.shape != (3, 3):
-        raise InvalidRequestError("calibration.camera_matrix 必须是 3x3 矩阵")
+        raise NodeError("calibration.camera_matrix 必须是 3x3 矩阵")
     distortion = np_module.asarray(
         calibration.get("distortion_coefficients", []),
         dtype=np_module.float64,
     ).reshape(-1, 1)
     if distortion.size < 4:
-        raise InvalidRequestError(
-            "calibration.distortion_coefficients 至少需要 4 个系数"
-        )
+        raise NodeError("calibration.distortion_coefficients 至少需要 4 个系数")
     return camera_matrix, distortion
 
 
@@ -67,9 +63,7 @@ def parse_rotation_vector(
         dtype=np_module.float64,
     )
     if matrix.shape != (3, 3):
-        raise InvalidRequestError(
-            "pose 必须提供 rotation_vector 或 3x3 rotation_matrix"
-        )
+        raise NodeError("pose 必须提供 rotation_vector 或 3x3 rotation_matrix")
     vector, _ = cv2_module.Rodrigues(matrix)
     return vector
 
@@ -81,7 +75,7 @@ def parse_pose_items(value: object, *, field_name: str) -> list[dict[str, object
     if not isinstance(raw_items, list) or not all(
         isinstance(item, dict) for item in raw_items
     ):
-        raise InvalidRequestError(f"{field_name} 必须包含位姿对象数组")
+        raise NodeError(f"{field_name} 必须包含位姿对象数组")
     return [dict(item) for item in raw_items]
 
 
@@ -107,9 +101,7 @@ def build_pose_matrices(
             dtype=np_module.float64,
         )
         if translation.size != 3:
-            raise InvalidRequestError(
-                "每个位姿都必须提供长度为 3 的 translation_vector"
-            )
+            raise NodeError("每个位姿都必须提供长度为 3 的 translation_vector")
         rotations.append(rotation_matrix)
         translations.append(translation.reshape(3, 1))
     return rotations, translations

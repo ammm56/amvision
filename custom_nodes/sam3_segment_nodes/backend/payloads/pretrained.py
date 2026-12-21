@@ -8,20 +8,12 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.sam3_segment_nodes.backend.payloads.types import Sam3PretrainedVariant
+from amvar_node_sdk.model_tools import pretrained_root
+from amvar_node_sdk.values import NodeError
 
+from .types import Sam3PretrainedVariant
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
-SAM3_PRETRAINED_ROOT = (
-    REPOSITORY_ROOT
-    / "data"
-    / "files"
-    / "models"
-    / "pretrained"
-    / "sam3"
-    / "segmentation"
-)
+SAM3_PRETRAINED_ROOT = pretrained_root() / "sam3/segmentation"
 DEFAULT_MODEL_ASSET_ID = "sam3/default"
 DEFAULT_DEVICE = "auto"
 DEFAULT_PRECISION = "auto"
@@ -41,7 +33,7 @@ def list_sam3_pretrained_variants() -> tuple[Sam3PretrainedVariant, ...]:
     for manifest_path in sorted(SAM3_PRETRAINED_ROOT.rglob("manifest.json")):
         variant = _read_sam3_pretrained_manifest(manifest_path)
         if variant.model_asset_id in seen_asset_ids:
-            raise InvalidRequestError(
+            raise NodeError(
                 "SAM3 模型资产 id 重复",
                 details={
                     "model_asset_id": variant.model_asset_id,
@@ -64,7 +56,7 @@ def resolve_sam3_pretrained_variant(
         if variant.model_asset_id == normalized_asset_id:
             _validate_checkpoint_digest(variant)
             return variant
-    raise InvalidRequestError(
+    raise NodeError(
         "找不到指定的 SAM3 模型资产",
         details={
             "model_asset_id": normalized_asset_id,
@@ -83,7 +75,7 @@ def normalize_model_asset_id(value: object) -> str:
     if not normalized_value:
         return DEFAULT_MODEL_ASSET_ID
     if normalized_value.startswith("/") or ".." in normalized_value.split("/"):
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 model_asset_id 不是合法资产 id",
             details={"model_asset_id": value},
         )
@@ -100,7 +92,7 @@ def normalize_device(value: object) -> str:
         normalized_value
     ):
         return normalized_value
-    raise InvalidRequestError(
+    raise NodeError(
         "SAM3 device 必须是 auto、cpu 或 cuda:<index>",
         details={"device": value},
     )
@@ -113,7 +105,7 @@ def normalize_precision(value: object) -> str:
         str(value or DEFAULT_PRECISION).strip().lower() or DEFAULT_PRECISION
     )
     if normalized_value not in SUPPORTED_PRECISIONS:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 precision 只能是 auto、fp32、fp16 或 bf16",
             details={"precision": value, "supported": sorted(SUPPORTED_PRECISIONS)},
         )
@@ -126,7 +118,7 @@ def _read_sam3_pretrained_manifest(manifest_path: Path) -> Sam3PretrainedVariant
     try:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as exc:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 模型资产 manifest 不是合法 JSON",
             details={"manifest_path": str(manifest_path)},
         ) from exc
@@ -134,18 +126,18 @@ def _read_sam3_pretrained_manifest(manifest_path: Path) -> Sam3PretrainedVariant
     architecture_id = str(payload.get("architecture_id") or "").strip()
     checkpoint_path_value = str(payload.get("checkpoint_path") or "").strip()
     if not architecture_id:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 模型资产 manifest 缺少 architecture_id",
             details={"manifest_path": str(manifest_path)},
         )
     if not checkpoint_path_value:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 模型资产 manifest 缺少 checkpoint_path",
             details={"manifest_path": str(manifest_path)},
         )
     checkpoint_path = (manifest_path.parent / checkpoint_path_value).resolve()
     if not checkpoint_path.is_file():
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 模型资产 checkpoint 不存在",
             details={
                 "manifest_path": str(manifest_path),
@@ -192,7 +184,7 @@ def _validate_checkpoint_digest(variant: Sam3PretrainedVariant) -> None:
         checkpoint_stat.st_mtime_ns,
     )
     if actual_digest != expected_digest:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint SHA-256 校验失败",
             details={
                 "model_asset_id": variant.model_asset_id,

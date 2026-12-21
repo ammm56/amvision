@@ -8,7 +8,7 @@ from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.workflows.runtime_registry_loader import (
     WorkflowNodeRuntimeRegistryLoader,
 )
-from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
+from scripts.metrology3d_catalog_builder import (
     build_custom_node_catalog_document,
 )
 

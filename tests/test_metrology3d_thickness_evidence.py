@@ -5,8 +5,8 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
 from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence
 from tests.test_metrology3d_local_thickness import fixture
 

@@ -4,31 +4,17 @@ from __future__ import annotations
 
 import atexit
 from dataclasses import dataclass
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
+from time import monotonic
 
-import httpx
+import httpx2 as httpx
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.resource_scope import (
-    ResourceScope,
-    create_process_resource_scope,
-)
-from backend.service.application.workflows.execution.contracts import (
-    WorkflowNodeExecutionRequest,
-)
-from backend.service.application.workflows.execution.execution_control import (
-    ExecutionControl,
-    build_node_execution_control,
-)
-from backend.service.application.workflows.service_runtime.context import (
-    WorkflowServiceNodeRuntimeContext,
-)
+from amvar_node_sdk import Control, Invocation
+from amvar_node_sdk.values import NodeError
 
-
-_HTTP_CLIENT_POOL_RESOURCE_KEY = "custom.http.client-pool"
-_DEFAULT_PROCESS_SCOPE = create_process_resource_scope()
+_POOL_LOCK = Lock()
+_pool: HttpClientPool | None = None
 _STREAM_CHUNK_SIZE = 64 * 1024
-atexit.register(_DEFAULT_PROCESS_SCOPE.close)
 
 
 @dataclass(frozen=True)
@@ -70,7 +56,7 @@ class HttpClientPool:
     def request(
         self,
         *,
-        control: ExecutionControl,
+        control: Control,
         method: str,
         url: str,
         timeout: float,
@@ -84,7 +70,7 @@ class HttpClientPool:
             raise RuntimeError("HttpClientPool 已关闭")
         self._acquire_permit(control)
         try:
-            control.raise_if_cancelled_or_expired()
+            control.checkpoint()
             remaining = control.remaining_seconds()
             effective_timeout = float(timeout)
             if remaining is not None:
@@ -97,14 +83,14 @@ class HttpClientPool:
                 headers=headers,
                 json=json,
             ) as response:
-                control.raise_if_cancelled_or_expired()
+                control.checkpoint()
                 _reject_large_content_length(
                     response,
                     max_response_bytes=self.settings.max_response_bytes,
                 )
                 body = bytearray()
                 for chunk in response.iter_bytes(chunk_size=_STREAM_CHUNK_SIZE):
-                    control.raise_if_cancelled_or_expired()
+                    control.checkpoint()
                     if len(body) + len(chunk) > self.settings.max_response_bytes:
                         raise _build_response_too_large_error(
                             max_response_bytes=self.settings.max_response_bytes,
@@ -129,11 +115,11 @@ class HttpClientPool:
         self._closed = True
         self._client.close()
 
-    def _acquire_permit(self, control: ExecutionControl) -> None:
+    def _acquire_permit(self, control: Control) -> None:
         """可取消地等待进程内 HTTP 并发许可。"""
 
         while True:
-            control.raise_if_cancelled_or_expired()
+            control.checkpoint()
             remaining = control.remaining_seconds()
             wait_seconds = self.settings.permit_poll_seconds
             if remaining is not None:
@@ -144,7 +130,7 @@ class HttpClientPool:
 
 def execute_bounded_http_request(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     method: str,
     url: str,
     timeout: float,
@@ -154,11 +140,24 @@ def execute_bounded_http_request(
 ) -> httpx.Response:
     """通过当前 worker 的共享 ClientPool 执行 HTTP 请求。"""
 
-    control = build_node_execution_control(
-        request,
-        operation_timeout_seconds=timeout,
+    deadline = monotonic() + timeout
+    parent = request.control
+
+    def remaining() -> float:
+        """请求预算包括等候连接与流式读取时间。"""
+        return min(parent.remaining_seconds(), deadline - monotonic())
+
+    def checkpoint() -> None:
+        """优先传播宿主取消，再校验请求的局部截止时间。"""
+        parent.checkpoint()
+        if remaining() <= 0:
+            raise TimeoutError("HTTP 请求超时")
+
+    checkpoint()
+    control = Control(
+        checkpoint, remaining, parent.cancelled, parent.on_cleanup, parent.progress
     )
-    pool = _require_http_client_pool(_resolve_process_scope(request))
+    pool = _require_http_client_pool()
     return pool.request(
         control=control,
         method=method,
@@ -170,25 +169,14 @@ def execute_bounded_http_request(
     )
 
 
-def _resolve_process_scope(request: WorkflowNodeExecutionRequest) -> ResourceScope:
-    """解析节点所属 worker 的进程资源作用域。"""
-
-    if isinstance(request.runtime_context, WorkflowServiceNodeRuntimeContext):
-        return request.runtime_context.process_resource_scope
-    return _DEFAULT_PROCESS_SCOPE
-
-
-def _require_http_client_pool(scope: ResourceScope) -> HttpClientPool:
-    """返回当前进程唯一的 HTTP ClientPool。"""
-
-    resource = scope.get_or_create(
-        _HTTP_CLIENT_POOL_RESOURCE_KEY,
-        HttpClientPool,
-        lambda value: value.close(),
-    )
-    if not isinstance(resource, HttpClientPool):
-        raise RuntimeError("HTTP ClientPool 资源类型无效")
-    return resource
+def _require_http_client_pool() -> HttpClientPool:
+    """同一包内延迟创建连接池，进程退出时统一关闭。"""
+    global _pool
+    with _POOL_LOCK:
+        if _pool is None:
+            _pool = HttpClientPool()
+            atexit.register(_pool.close)
+        return _pool
 
 
 def _reject_large_content_length(
@@ -216,10 +204,10 @@ def _build_response_too_large_error(
     *,
     max_response_bytes: int,
     observed_bytes: int,
-) -> InvalidRequestError:
+) -> NodeError:
     """构造稳定的响应大小超限错误。"""
 
-    return InvalidRequestError(
+    return NodeError(
         "HTTP 响应超过平台允许的最大字节数",
         details={
             "max_response_bytes": max_response_bytes,

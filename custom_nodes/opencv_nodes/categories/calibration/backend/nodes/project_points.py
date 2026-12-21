@@ -1,26 +1,24 @@
 """按相机模型和位姿把三维点投影到图像平面。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.calibration_runtime import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .calibration_runtime import (
     parse_camera_model,
     parse_rotation_vector,
     require_object_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from .....shared.backend.runtime.atomic_ops import (
     read_points,
     require_value_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.project-points"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """投影三维点，兼容 pinhole 和 fisheye 标定模型。"""
 
     cv2, np = require_opencv_imports()

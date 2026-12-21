@@ -5,26 +5,21 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_choice,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     build_localizations_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.transforms import (
+from .....shared.backend.runtime.transforms import (
     build_planar_transform_payload,
 )
 
@@ -32,7 +27,7 @@ FEATURE_LOCATE_NODE_TYPE_ID = "custom.opencv.feature-locate"
 SHAPE_LOCATE_NODE_TYPE_ID = "custom.opencv.shape-locate"
 
 
-def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_feature_locate(request: Invocation) -> dict[str, object]:
     """提取局部特征、匹配、RANSAC 验证并输出统一定位结果。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -47,13 +42,13 @@ def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, ob
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
     detector_name = read_choice(
-        request.parameters.get("detector"),
+        request.vision.parameters.get("detector"),
         field_name="detector",
         choices={"orb", "akaze", "sift"},
         default="orb",
     )
     max_features = read_int(
-        request.parameters.get("max_features"),
+        request.vision.parameters.get("max_features"),
         field_name="max_features",
         default=1500,
         minimum=16,
@@ -67,13 +62,13 @@ def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, ob
     template_keypoints, template_descriptors = detector.detectAndCompute(template, None)
     source_keypoints, source_descriptors = detector.detectAndCompute(source, None)
     if template_descriptors is None or len(template_keypoints) < 4:
-        raise InvalidRequestError("template_image 可用特征不足")
+        raise NodeError("template_image 可用特征不足")
     if source_descriptors is None or len(source_keypoints) < 4:
-        raise InvalidRequestError("image 可用特征不足")
+        raise NodeError("image 可用特征不足")
     matcher = cv2_module.BFMatcher(norm_type, crossCheck=False)
     raw_matches = matcher.knnMatch(template_descriptors, source_descriptors, k=2)
     ratio_threshold = read_float(
-        request.parameters.get("ratio_threshold"),
+        request.vision.parameters.get("ratio_threshold"),
         field_name="ratio_threshold",
         default=0.75,
         minimum=0.01,
@@ -87,16 +82,19 @@ def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, ob
         if first.distance < ratio_threshold * second.distance
     ]
     minimum_matches = read_int(
-        request.parameters.get("minimum_matches"),
+        request.vision.parameters.get("minimum_matches"),
         field_name="minimum_matches",
         default=8,
         minimum=4,
         maximum=10000,
     )
     if len(good_matches) < minimum_matches:
-        raise InvalidRequestError(
+        raise NodeError(
             "feature-locate 通过 ratio test 的匹配不足",
-            details={"match_count": len(good_matches), "minimum_matches": minimum_matches},
+            details={
+                "match_count": len(good_matches),
+                "minimum_matches": minimum_matches,
+            },
         )
     source_points = np_module.float32(
         [template_keypoints[match.queryIdx].pt for match in good_matches]
@@ -105,7 +103,7 @@ def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, ob
         [source_keypoints[match.trainIdx].pt for match in good_matches]
     ).reshape(-1, 1, 2)
     ransac_threshold = read_float(
-        request.parameters.get("ransac_reprojection_threshold"),
+        request.vision.parameters.get("ransac_reprojection_threshold"),
         field_name="ransac_reprojection_threshold",
         default=3.0,
         minimum=0.01,
@@ -117,11 +115,11 @@ def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, ob
         ransac_threshold,
     )
     if homography is None or inlier_mask is None:
-        raise InvalidRequestError("feature-locate 无法估计稳定 Homography")
+        raise NodeError("feature-locate 无法估计稳定 Homography")
     inlier_flags = inlier_mask.reshape(-1).astype(bool)
     inlier_count = int(np_module.count_nonzero(inlier_flags))
     if inlier_count < minimum_matches:
-        raise InvalidRequestError(
+        raise NodeError(
             "feature-locate RANSAC 内点不足",
             details={"inlier_count": inlier_count, "minimum_matches": minimum_matches},
         )
@@ -184,7 +182,7 @@ def handle_feature_locate(request: WorkflowNodeExecutionRequest) -> dict[str, ob
     return {"localizations": localizations, "transform": transform}
 
 
-def handle_shape_locate(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_shape_locate(request: Invocation) -> dict[str, object]:
     """在离散角度和尺度范围内进行边缘形状模板定位。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -199,40 +197,68 @@ def handle_shape_locate(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
     canny_low = read_float(
-        request.parameters.get("canny_low_threshold"),
+        request.vision.parameters.get("canny_low_threshold"),
         field_name="canny_low_threshold",
         default=50.0,
         minimum=0.0,
         maximum=255.0,
     )
     canny_high = read_float(
-        request.parameters.get("canny_high_threshold"),
+        request.vision.parameters.get("canny_high_threshold"),
         field_name="canny_high_threshold",
         default=150.0,
         minimum=0.0,
         maximum=255.0,
     )
     if canny_high < canny_low:
-        raise InvalidRequestError("canny_high_threshold 必须大于等于 canny_low_threshold")
+        raise NodeError("canny_high_threshold 必须大于等于 canny_low_threshold")
     source_edges = cv2_module.Canny(source, canny_low, canny_high)
     template_edges = cv2_module.Canny(template, canny_low, canny_high)
     angle_values = _inclusive_range(
-        read_float(request.parameters.get("angle_min"), field_name="angle_min", default=0.0),
-        read_float(request.parameters.get("angle_max"), field_name="angle_max", default=0.0),
-        read_float(request.parameters.get("angle_step"), field_name="angle_step", default=1.0, minimum=0.01),
+        read_float(
+            request.vision.parameters.get("angle_min"),
+            field_name="angle_min",
+            default=0.0,
+        ),
+        read_float(
+            request.vision.parameters.get("angle_max"),
+            field_name="angle_max",
+            default=0.0,
+        ),
+        read_float(
+            request.vision.parameters.get("angle_step"),
+            field_name="angle_step",
+            default=1.0,
+            minimum=0.01,
+        ),
     )
     scale_values = _inclusive_range(
-        read_float(request.parameters.get("scale_min"), field_name="scale_min", default=1.0, minimum=0.01),
-        read_float(request.parameters.get("scale_max"), field_name="scale_max", default=1.0, minimum=0.01),
-        read_float(request.parameters.get("scale_step"), field_name="scale_step", default=0.1, minimum=0.001),
+        read_float(
+            request.vision.parameters.get("scale_min"),
+            field_name="scale_min",
+            default=1.0,
+            minimum=0.01,
+        ),
+        read_float(
+            request.vision.parameters.get("scale_max"),
+            field_name="scale_max",
+            default=1.0,
+            minimum=0.01,
+        ),
+        read_float(
+            request.vision.parameters.get("scale_step"),
+            field_name="scale_step",
+            default=0.1,
+            minimum=0.001,
+        ),
     )
     if len(angle_values) * len(scale_values) > 512:
-        raise InvalidRequestError("shape-locate 角度与尺度组合不能超过 512")
-    execution_control = build_node_execution_control(request)
+        raise NodeError("shape-locate 角度与尺度组合不能超过 512")
+    execution_control = request.control
     best: tuple[float, tuple[int, int], Any, Any, float, float] | None = None
     for scale in scale_values:
         for angle in angle_values:
-            execution_control.raise_if_cancelled_or_expired()
+            execution_control.checkpoint()
             transformed, original_to_variant = _rotate_scale_template(
                 template_edges,
                 angle_degrees=angle,
@@ -263,17 +289,17 @@ def handle_shape_locate(request: WorkflowNodeExecutionRequest) -> dict[str, obje
                     scale,
                 )
     if best is None:
-        raise InvalidRequestError("shape-locate 搜索范围内没有可用模板")
+        raise NodeError("shape-locate 搜索范围内没有可用模板")
     score, location, _, original_to_variant, angle, scale = best
     minimum_score = read_float(
-        request.parameters.get("minimum_score"),
+        request.vision.parameters.get("minimum_score"),
         field_name="minimum_score",
         default=0.5,
         minimum=-1.0,
         maximum=1.0,
     )
     if score < minimum_score:
-        raise InvalidRequestError(
+        raise NodeError(
             "shape-locate 最佳分数低于 minimum_score",
             details={"score": score, "minimum_score": minimum_score},
         )
@@ -330,7 +356,9 @@ def handle_shape_locate(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     return {"localizations": localizations, "transform": transform}
 
 
-def _create_detector(name: str, *, max_features: int, cv2_module: Any) -> tuple[Any, int]:
+def _create_detector(
+    name: str, *, max_features: int, cv2_module: Any
+) -> tuple[Any, int]:
     """创建稳定的局部特征 detector 与匹配距离。"""
 
     if name == "orb":
@@ -351,7 +379,14 @@ def _localization_geometry(
     """从模板到目标 Homography 计算中心、角度、尺度和四角。"""
 
     corners = np_module.float32(
-        [[[0.0, 0.0], [float(width), 0.0], [float(width), float(height)], [0.0, float(height)]]]
+        [
+            [
+                [0.0, 0.0],
+                [float(width), 0.0],
+                [float(width), float(height)],
+                [0.0, float(height)],
+            ]
+        ]
     )
     projected = cv2_module.perspectiveTransform(corners, homography)[0]
     center_point = np_module.float32([[[width / 2.0, height / 2.0]]])
@@ -359,7 +394,7 @@ def _localization_geometry(
     first_edge = projected[1] - projected[0]
     scale = float(np_module.linalg.norm(first_edge) / max(1.0, float(width)))
     if not math.isfinite(scale) or scale <= 0:
-        raise InvalidRequestError("定位变换得到无效 scale")
+        raise NodeError("定位变换得到无效 scale")
     angle = math.degrees(math.atan2(float(first_edge[1]), float(first_edge[0])))
     return (
         [float(center[0]), float(center[1])],
@@ -373,7 +408,7 @@ def _inclusive_range(minimum: float, maximum: float, step: float) -> list[float]
     """生成包含终点且数量有界的浮点搜索序列。"""
 
     if maximum < minimum:
-        raise InvalidRequestError("搜索范围 maximum 必须大于等于 minimum")
+        raise NodeError("搜索范围 maximum 必须大于等于 minimum")
     count = int(math.floor((maximum - minimum) / step + 1e-9)) + 1
     return [minimum + index * step for index in range(count)]
 

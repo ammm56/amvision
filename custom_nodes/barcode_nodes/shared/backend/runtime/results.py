@@ -2,70 +2,28 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-
-
-def require_image_refs_payload(payload: object) -> dict[str, object]:
-    """校验并规范化 image-refs payload。
-
-    参数：
-    - payload：待校验的图片集合 payload。
-
-    返回：
-    - dict[str, object]：规范化后的图片集合 payload。
-    """
-
-    if not isinstance(payload, dict):
-        raise InvalidRequestError("barcode 节点要求 image-refs payload 必须是对象")
-    raw_items = payload.get("items")
-    if not isinstance(raw_items, list):
-        raise InvalidRequestError("barcode 节点要求 image-refs.items 必须是数组")
-
-    normalized_items: list[dict[str, object]] = []
-    for item in raw_items:
-        normalized_item = require_image_payload(item)
-        if isinstance(item, dict):
-            raw_bbox = item.get("bbox_xyxy")
-            if isinstance(raw_bbox, list) and len(raw_bbox) == 4:
-                normalized_item["bbox_xyxy"] = [int(value) for value in raw_bbox]
-            crop_index = item.get("crop_index")
-            if isinstance(crop_index, (int, float)):
-                normalized_item["crop_index"] = int(crop_index)
-        normalized_items.append(normalized_item)
-
-    normalized_payload = dict(payload)
-    normalized_payload["items"] = normalized_items
-    normalized_payload["count"] = int(payload.get("count", len(normalized_items)))
-    source_image = payload.get("source_image")
-    if isinstance(source_image, dict):
-        normalized_payload["source_image"] = require_image_payload(source_image)
-    resolved_source_object_key = normalized_payload.get("source_object_key")
-    if not isinstance(resolved_source_object_key, str) or not resolved_source_object_key:
-        normalized_source_image = normalized_payload.get("source_image")
-        if isinstance(normalized_source_image, dict):
-            source_object_key = normalized_source_image.get("object_key")
-            if isinstance(source_object_key, str) and source_object_key:
-                normalized_payload["source_object_key"] = source_object_key
-    return normalized_payload
+from amvar_node_sdk.values import NodeError, plain_json
 
 
 def require_barcode_results_payload(payload: object) -> dict[str, object]:
     """校验并规范化 barcode-results payload。"""
 
+    payload = plain_json(payload)
     if not isinstance(payload, dict):
-        raise InvalidRequestError("barcode 节点要求 barcode-results payload 必须是对象")
+        raise NodeError("barcode 节点要求 barcode-results payload 必须是对象")
     raw_items = payload.get("items")
     if not isinstance(raw_items, list):
-        raise InvalidRequestError("barcode-results.items 必须是数组")
+        raise NodeError("barcode-results.items 必须是数组")
 
     normalized_items: list[dict[str, object]] = []
     for index, item in enumerate(raw_items, start=1):
         if not isinstance(item, dict):
-            raise InvalidRequestError("barcode-results.items 中的每一项都必须是对象")
+            raise NodeError("barcode-results.items 中的每一项都必须是对象")
         normalized_item = dict(item)
         normalized_item["index"] = int(item.get("index", index))
-        normalized_item["position"] = require_barcode_position_payload(item.get("position"))
+        normalized_item["position"] = require_barcode_position_payload(
+            item.get("position")
+        )
         normalized_items.append(normalized_item)
 
     normalized_payload = dict(payload)
@@ -76,13 +34,18 @@ def require_barcode_results_payload(payload: object) -> dict[str, object]:
         normalized_payload["matched_formats"] = [str(item) for item in matched_formats]
     else:
         normalized_payload["matched_formats"] = [
-            str(item.get("format")) for item in normalized_items if isinstance(item.get("format"), str)
+            str(item.get("format"))
+            for item in normalized_items
+            if isinstance(item.get("format"), str)
         ]
     source_image = payload.get("source_image")
     if isinstance(source_image, dict):
-        normalized_payload["source_image"] = require_image_payload(source_image)
+        normalized_payload["source_image"] = dict(source_image)
     resolved_source_object_key = normalized_payload.get("source_object_key")
-    if not isinstance(resolved_source_object_key, str) or not resolved_source_object_key:
+    if (
+        not isinstance(resolved_source_object_key, str)
+        or not resolved_source_object_key
+    ):
         normalized_source_image = normalized_payload.get("source_image")
         if isinstance(normalized_source_image, dict):
             source_object_key = normalized_source_image.get("object_key")
@@ -135,10 +98,16 @@ def build_barcode_results_summary(results_payload: object) -> dict[str, object]:
         "valid_count": valid_count,
         "invalid_count": len(items) - valid_count,
         "all_valid": valid_count == len(items),
-        "first_index": int(first_item.get("index", 0)) if isinstance(first_item, dict) else None,
+        "first_index": int(first_item.get("index", 0))
+        if isinstance(first_item, dict)
+        else None,
         "first_text": first_item.get("text") if isinstance(first_item, dict) else None,
-        "first_format": first_item.get("format") if isinstance(first_item, dict) else None,
-        "first_item": _build_summary_item(first_item) if isinstance(first_item, dict) else None,
+        "first_format": first_item.get("format")
+        if isinstance(first_item, dict)
+        else None,
+        "first_item": _build_summary_item(first_item)
+        if isinstance(first_item, dict)
+        else None,
     }
 
 
@@ -146,15 +115,20 @@ def require_barcode_position_payload(payload: object) -> dict[str, object]:
     """校验并规范化单个条码结果中的 position 结构。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("barcode 结果中的 position 必须是对象")
+        raise NodeError("barcode 结果中的 position 必须是对象")
     polygon_xy = payload.get("polygon_xy")
     if not isinstance(polygon_xy, list) or len(polygon_xy) < 4:
-        raise InvalidRequestError("barcode position.polygon_xy 至少包含四个点")
+        raise NodeError("barcode position.polygon_xy 至少包含四个点")
     normalized_polygon_xy = [normalize_xy_point(point) for point in polygon_xy[:4]]
 
     normalized_payload = dict(payload)
     normalized_payload["polygon_xy"] = normalized_polygon_xy
-    for field_name in ("top_left_xy", "top_right_xy", "bottom_right_xy", "bottom_left_xy"):
+    for field_name in (
+        "top_left_xy",
+        "top_right_xy",
+        "bottom_right_xy",
+        "bottom_left_xy",
+    ):
         if field_name in payload:
             normalized_payload[field_name] = normalize_xy_point(payload[field_name])
     if "top_left_xy" not in normalized_payload:
@@ -168,7 +142,9 @@ def require_barcode_position_payload(payload: object) -> dict[str, object]:
 
     bounds_xyxy = payload.get("bounds_xyxy")
     if isinstance(bounds_xyxy, (list, tuple)) and len(bounds_xyxy) >= 4:
-        normalized_payload["bounds_xyxy"] = [int(round(float(value))) for value in bounds_xyxy[:4]]
+        normalized_payload["bounds_xyxy"] = [
+            int(round(float(value))) for value in bounds_xyxy[:4]
+        ]
     else:
         normalized_payload["bounds_xyxy"] = build_bounds_xyxy(normalized_polygon_xy)
 
@@ -177,11 +153,17 @@ def require_barcode_position_payload(payload: object) -> dict[str, object]:
         normalized_payload["center_xy"] = [float(center_xy[0]), float(center_xy[1])]
     else:
         x1, y1, x2, y2 = normalized_payload["bounds_xyxy"]
-        normalized_payload["center_xy"] = [(float(x1) + float(x2)) / 2.0, (float(y1) + float(y2)) / 2.0]
+        normalized_payload["center_xy"] = [
+            (float(x1) + float(x2)) / 2.0,
+            (float(y1) + float(y2)) / 2.0,
+        ]
 
     size_wh = payload.get("size_wh")
     if isinstance(size_wh, (list, tuple)) and len(size_wh) >= 2:
-        normalized_payload["size_wh"] = [int(round(float(size_wh[0]))), int(round(float(size_wh[1])))]
+        normalized_payload["size_wh"] = [
+            int(round(float(size_wh[0]))),
+            int(round(float(size_wh[1]))),
+        ]
     else:
         x1, y1, x2, y2 = normalized_payload["bounds_xyxy"]
         normalized_payload["size_wh"] = [int(x2 - x1), int(y2 - y1)]
@@ -248,7 +230,7 @@ def normalize_xy_point(raw_point: object) -> list[int]:
     """把任意两点数组规范化为 [x, y] 整数坐标。"""
 
     if not isinstance(raw_point, (list, tuple)) or len(raw_point) < 2:
-        raise InvalidRequestError("position 中的点必须包含 x 与 y")
+        raise NodeError("position 中的点必须包含 x 与 y")
     return [int(round(float(raw_point[0]))), int(round(float(raw_point[1])))]
 
 

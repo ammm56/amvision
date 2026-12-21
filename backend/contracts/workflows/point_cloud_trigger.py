@@ -5,8 +5,8 @@ from typing import Literal
 from pydantic import model_validator
 
 from backend.contracts.buffers import BufferRef
-from backend.contracts.workflows.metrology import Contract, Identifier
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor, Sha256
+from amvar_node_sdk.cloud.contracts.metrology import Contract, Identifier
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor, Sha256
 
 
 CLOUD_PREPARE_FORMAT = "amvision.workflow-trigger-cloud-prepare.v1"

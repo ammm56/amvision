@@ -42,6 +42,18 @@
         <component :is="iconMap[item.icon]" :size="18" />
         <span class="app-sidebar__link-label">{{ t(item.labelKey) }}</span>
       </RouterLink>
+      <RouterLink
+        v-for="page in pages"
+        :key="page.path"
+        class="app-sidebar__link app-sidebar__extension"
+        :class="{ 'is-active': route.path === page.path }"
+        :to="page.path"
+        :title="page.label"
+        :aria-label="page.label"
+      >
+        <Puzzle :size="18" aria-hidden="true" />
+        <span class="app-sidebar__link-label">{{ page.title }}</span>
+      </RouterLink>
     </nav>
     <footer class="app-sidebar__footer">
       <slot name="status" />
@@ -65,6 +77,7 @@ import {
   Tags,
   PanelLeftClose,
   PanelLeftOpen,
+  Puzzle,
   Rocket,
   Settings,
   Workflow,
@@ -73,6 +86,7 @@ import {
 import { navigationItems, type NavigationItem } from '@/config/navigation.config'
 import { canAccessPath, settingsPath } from '@/platform/auth/page-access'
 import { useSessionStore } from '@/app/stores/session.store'
+import { visibleExtensionPages } from '@/platform/extensions/page-access'
 import UserMenu from './UserMenu.vue'
 import AppSidebarBrand from './AppSidebarBrand.vue'
 
@@ -81,6 +95,11 @@ const router = useRouter()
 const { t } = useI18n()
 const sessionStore = useSessionStore()
 const brandIconUrl = '/favicon.svg'
+const pages = computed(() => visibleExtensionPages(sessionStore.currentUser).map(page => ({
+  title: page.title,
+  label: [page.group, page.title, page.packId].filter(Boolean).join(' · '),
+  path: `/extensions/${page.packId}/${page.id}`,
+})))
 
 defineProps<{
   collapsed: boolean
@@ -137,3 +156,9 @@ function schedulePreload(item: NavigationItem): void {
 }
 onUnmounted(cancelPreload)
 </script>
+
+<style scoped>
+.app-sidebar__extension { min-width: 0; }
+.app-sidebar__extension .app-sidebar__link-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-sidebar__extension svg { flex: none; }
+</style>

@@ -4,21 +4,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import require_value_payload
-from backend.nodes.core_nodes.support.region import require_regions_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import require_value_payload
+from amvar_node_sdk.vision_geometry import require_regions_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_bgr,
     read_bool,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from .....shared.backend.runtime.images import (
     build_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import (
     require_ellipses_payload,
     require_localizations_payload,
 )
@@ -31,15 +31,15 @@ DRAW_CALIBRATION_REPROJECTION_NODE_TYPE_ID = (
 DRAW_INSPECTION_ERRORS_NODE_TYPE_ID = "custom.opencv.draw-inspection-errors"
 
 
-def handle_draw_ellipses(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_draw_ellipses(request: Invocation) -> dict[str, object]:
     """把 ellipses.v1 的中心、轴向和轮廓绘制到图片。"""
 
     cv2_module, _ = require_opencv_imports()
     source_payload, image = _load_bgr(request, cv2_module=cv2_module)
-    ellipses = require_ellipses_payload(request.input_values.get("ellipses"))
+    ellipses = require_ellipses_payload(request.vision.inputs.get("ellipses"))
     thickness = _thickness(request)
     draw_axes = read_bool(
-        request.parameters.get("draw_axes"),
+        request.vision.parameters.get("draw_axes"),
         field_name="draw_axes",
         default=True,
     )
@@ -76,23 +76,23 @@ def handle_draw_ellipses(request: WorkflowNodeExecutionRequest) -> dict[str, obj
 
 
 def handle_draw_localizations(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """绘制统一定位结果的姿态、区域和置信度。"""
 
     cv2_module, np_module = require_opencv_imports()
     source_payload, image = _load_bgr(request, cv2_module=cv2_module)
     localizations = require_localizations_payload(
-        request.input_values.get("localizations")
+        request.vision.inputs.get("localizations")
     )
     thickness = _thickness(request)
     draw_labels = read_bool(
-        request.parameters.get("draw_labels"),
+        request.vision.parameters.get("draw_labels"),
         field_name="draw_labels",
         default=True,
     )
     axis_length = read_int(
-        request.parameters.get("axis_length"),
+        request.vision.parameters.get("axis_length"),
         field_name="axis_length",
         default=30,
         minimum=1,
@@ -102,7 +102,9 @@ def handle_draw_localizations(
         region = item.get("region")
         polygon = region.get("polygon_xy") if isinstance(region, dict) else None
         if isinstance(polygon, list) and len(polygon) >= 2:
-            polygon_array = np_module.asarray(polygon, dtype=np_module.int32).reshape(-1, 1, 2)
+            polygon_array = np_module.asarray(polygon, dtype=np_module.int32).reshape(
+                -1, 1, 2
+            )
             cv2_module.polylines(
                 image,
                 [polygon_array],
@@ -143,20 +145,22 @@ def handle_draw_localizations(
 
 
 def handle_draw_calibration_reprojection(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """绘制单次标定观察的观测点、重投影点和残差线。"""
 
     cv2_module, _ = require_opencv_imports()
     source_payload, image = _load_bgr(request, cv2_module=cv2_module)
     diagnostics = require_value_payload(
-        request.input_values.get("diagnostics"),
+        request.vision.inputs.get("diagnostics"),
         field_name="diagnostics",
     )["value"]
-    if not isinstance(diagnostics, dict) or not isinstance(diagnostics.get("items"), list):
-        raise InvalidRequestError("diagnostics 必须包含 calibration diagnostics items")
+    if not isinstance(diagnostics, dict) or not isinstance(
+        diagnostics.get("items"), list
+    ):
+        raise NodeError("diagnostics 必须包含 calibration diagnostics items")
     observation_index = read_int(
-        request.parameters.get("observation_index"),
+        request.vision.parameters.get("observation_index"),
         field_name="observation_index",
         default=1,
         minimum=1,
@@ -170,11 +174,13 @@ def handle_draw_calibration_reprojection(
         None,
     )
     if not isinstance(selected, dict) or selected.get("valid") is not True:
-        raise InvalidRequestError("指定 observation_index 没有有效重投影结果")
+        raise NodeError("指定 observation_index 没有有效重投影结果")
     observed = _require_point_array(selected.get("observed_points"), "observed_points")
-    projected = _require_point_array(selected.get("projected_points"), "projected_points")
+    projected = _require_point_array(
+        selected.get("projected_points"), "projected_points"
+    )
     if len(observed) != len(projected):
-        raise InvalidRequestError("观测点与重投影点数量不一致")
+        raise NodeError("观测点与重投影点数量不一致")
     thickness = _thickness(request)
     for observed_point, projected_point in zip(observed, projected, strict=True):
         observed_pixel = _pixel_point(observed_point)
@@ -197,23 +203,25 @@ def handle_draw_calibration_reprojection(
             thickness,
             cv2_module.LINE_AA,
         )
-    return _image_result(request, source_payload, image, "draw-calibration-reprojection")
+    return _image_result(
+        request, source_payload, image, "draw-calibration-reprojection"
+    )
 
 
 def handle_draw_inspection_errors(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """按 error_kind 使用稳定颜色绘制通用检查异常区域。"""
 
     cv2_module, np_module = require_opencv_imports()
     source_payload, image = _load_bgr(request, cv2_module=cv2_module)
     regions = require_regions_payload(
-        request.input_values.get("error_regions"),
+        request.vision.inputs.get("error_regions"),
         node_id=request.node_id,
     )
     thickness = _thickness(request)
     draw_labels = read_bool(
-        request.parameters.get("draw_labels"),
+        request.vision.parameters.get("draw_labels"),
         field_name="draw_labels",
         default=True,
     )
@@ -229,7 +237,9 @@ def handle_draw_inspection_errors(
     for item in regions["items"]:
         error_kind = str(item.get("error_kind") or item.get("class_name") or "error")
         color = colors.get(error_kind, (0, 0, 255))
-        polygon = np_module.asarray(item["polygon_xy"], dtype=np_module.int32).reshape(-1, 1, 2)
+        polygon = np_module.asarray(item["polygon_xy"], dtype=np_module.int32).reshape(
+            -1, 1, 2
+        )
         if len(polygon) >= 2:
             cv2_module.polylines(
                 image,
@@ -255,7 +265,7 @@ def handle_draw_inspection_errors(
     return _image_result(request, source_payload, image, "draw-inspection-errors")
 
 
-def _load_bgr(request: WorkflowNodeExecutionRequest, *, cv2_module: Any) -> tuple[dict[str, object], Any]:
+def _load_bgr(request: Invocation, *, cv2_module: Any) -> tuple[dict[str, object], Any]:
     """读取图片并转换为可绘制 BGR 副本。"""
 
     source_payload, _, matrix = load_image_matrix(
@@ -267,14 +277,14 @@ def _load_bgr(request: WorkflowNodeExecutionRequest, *, cv2_module: Any) -> tupl
 
 
 def _image_result(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     source_payload: dict[str, object],
     image: Any,
     variant_name: str,
 ) -> dict[str, object]:
     """构建渲染图片输出。"""
 
-    save_location = request.parameters.get("save_location")
+    save_location = request.vision.parameters.get("save_location")
     return {
         "image": build_output_image_matrix_payload(
             request,
@@ -290,11 +300,11 @@ def _image_result(
     }
 
 
-def _thickness(request: WorkflowNodeExecutionRequest) -> int:
+def _thickness(request: Invocation) -> int:
     """读取公共线宽参数。"""
 
     return read_int(
-        request.parameters.get("line_thickness"),
+        request.vision.parameters.get("line_thickness"),
         field_name="line_thickness",
         default=2,
         minimum=1,
@@ -313,11 +323,11 @@ def _require_point_array(value: object, field_name: str) -> list[list[float]]:
     """校验二维点数组。"""
 
     if not isinstance(value, list):
-        raise InvalidRequestError(f"{field_name} 必须是二维点数组")
+        raise NodeError(f"{field_name} 必须是二维点数组")
     points = []
     for item in value:
         if not isinstance(item, list) or len(item) != 2:
-            raise InvalidRequestError(f"{field_name} 每项必须是 [x,y]")
+            raise NodeError(f"{field_name} 每项必须是 [x,y]")
         points.append([float(item[0]), float(item[1])])
     return points
 

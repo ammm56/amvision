@@ -2,45 +2,40 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import (
-    build_value_payload,
-    extract_value_by_path,
-    require_value_payload,
-)
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.vision_geometry import extract_value_by_path
+from amvar_node_sdk.vision_geometry import (
     build_checkbox_control,
-    build_debug_image_preview_output,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_line_overlay,
     build_numeric_control,
-    is_debug_image_panel_enabled,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_resize_interpolation,
     require_number,
     require_positive_int,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.affine-transform"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按仿射矩阵或三对点关系对输入图片执行几何矫正。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -53,8 +48,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             cv2_module=cv2_module,
             np_module=np_module,
         )
-    except InvalidRequestError:
-        if not is_debug_image_panel_enabled(request):
+    except NodeError:
+        if not request.vision.debug:
             raise
         return _build_waiting_for_point_pairs_response(
             request,
@@ -64,28 +59,36 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     fit_output_bounds = _read_bool_config_field(
         transform_object=transform_object,
         field_name="fit_output_bounds",
-        parameter_value=request.parameters.get("fit_output_bounds"),
+        parameter_value=request.vision.parameters.get("fit_output_bounds"),
         default_value=False,
     )
-    output_width, output_height, output_size_source, adjusted_matrix, bounds_summary = _resolve_output_shape(
-        request,
-        transform_object=transform_object,
-        affine_matrix=affine_matrix,
-        image_width=int(image_matrix.shape[1]),
-        image_height=int(image_matrix.shape[0]),
-        fit_output_bounds=fit_output_bounds,
-        np_module=np_module,
+    output_width, output_height, output_size_source, adjusted_matrix, bounds_summary = (
+        _resolve_output_shape(
+            request,
+            transform_object=transform_object,
+            affine_matrix=affine_matrix,
+            image_width=int(image_matrix.shape[1]),
+            image_height=int(image_matrix.shape[0]),
+            fit_output_bounds=fit_output_bounds,
+            np_module=np_module,
+        )
     )
-    raw_interpolation = request.parameters.get("interpolation")
+    raw_interpolation = request.vision.parameters.get("interpolation")
     interpolation = (
         cv2_module.INTER_LINEAR
         if is_empty_parameter(raw_interpolation)
         else normalize_resize_interpolation(raw_interpolation, cv2_module=cv2_module)
     )
-    border_mode = _resolve_border_mode(request.parameters.get("border_mode"), cv2_module=cv2_module)
-    border_value = _read_optional_border_value(request.parameters.get("border_value"))
+    border_mode = _resolve_border_mode(
+        request.vision.parameters.get("border_mode"), cv2_module=cv2_module
+    )
+    border_value = _read_optional_border_value(
+        request.vision.parameters.get("border_value")
+    )
     border_value_argument = (
-        (border_value, border_value, border_value) if len(image_matrix.shape) == 3 else border_value
+        (border_value, border_value, border_value)
+        if len(image_matrix.shape) == 3
+        else border_value
     )
     output_image = cv2_module.warpAffine(
         image_matrix,
@@ -104,7 +107,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="affine-transform",
         output_extension=".png",
         width=int(output_width),
@@ -145,7 +148,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def _build_waiting_for_point_pairs_response(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_payload: dict[str, object],
     image_matrix: object,
@@ -177,7 +180,7 @@ def _build_waiting_for_point_pairs_response(
 
 
 def _build_affine_debug_preview(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_payload: dict[str, object],
     image_matrix: object,
@@ -189,8 +192,7 @@ def _build_affine_debug_preview(
     """构造 Affine Transform 的统一图像取参面板。"""
 
     source_height, source_width = image_matrix.shape[:2]
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=image_payload,
         title="Affine Point Pairs",
         artifact_name="affine-transform-debug-preview",
@@ -224,18 +226,24 @@ def _build_affine_debug_preview(
                     max_value=max(float(source_height) * 4.0, 1.0),
                     step=1.0,
                 ),
-                build_checkbox_control("fit_output_bounds", "Fit Output Bounds", fit_output_bounds),
+                build_checkbox_control(
+                    "fit_output_bounds", "Fit Output Bounds", fit_output_bounds
+                ),
             ],
         ),
     )
 
 
-def _build_point_pair_overlays(transform_summary: dict[str, object]) -> list[dict[str, object]]:
+def _build_point_pair_overlays(
+    transform_summary: dict[str, object],
+) -> list[dict[str, object]]:
     """把 source/target 三点转换成点对线 overlay。"""
 
     raw_source_points = transform_summary.get("source_points")
     raw_target_points = transform_summary.get("target_points")
-    if not isinstance(raw_source_points, list) or not isinstance(raw_target_points, list):
+    if not isinstance(raw_source_points, list) or not isinstance(
+        raw_target_points, list
+    ):
         return []
     pair_count = min(len(raw_source_points), len(raw_target_points), 3)
     overlays: list[dict[str, object]] = []
@@ -267,26 +275,32 @@ def _build_point_pair_overlays(transform_summary: dict[str, object]) -> list[dic
     return overlays
 
 
-def _resolve_transform_object(request: WorkflowNodeExecutionRequest) -> tuple[dict[str, object] | None, str]:
+def _resolve_transform_object(
+    request: Invocation,
+) -> tuple[dict[str, object] | None, str]:
     """读取可选动态仿射配置对象。"""
 
-    raw_transform_payload = request.input_values.get("transform")
+    raw_transform_payload = request.vision.inputs.get("transform")
     if raw_transform_payload is None:
         return None, "parameters"
-    transform_payload = require_value_payload(raw_transform_payload, field_name="transform")
-    transform_path = _read_optional_text(request.parameters.get("transform_path"), field_name="transform_path")
+    transform_payload = require_value_payload(
+        raw_transform_payload, field_name="transform"
+    )
+    transform_path = _read_optional_text(
+        request.vision.parameters.get("transform_path"), field_name="transform_path"
+    )
     resolved_value = (
         extract_value_by_path(root=transform_payload["value"], path=transform_path)
         if transform_path is not None
         else transform_payload["value"]
     )
     if not isinstance(resolved_value, dict):
-        raise InvalidRequestError("affine-transform 节点的 transform 输入必须解析为对象")
+        raise NodeError("affine-transform 节点的 transform 输入必须解析为对象")
     return dict(resolved_value), "input"
 
 
 def _resolve_affine_matrix(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     transform_object: dict[str, object] | None,
     cv2_module: Any,
@@ -297,7 +311,7 @@ def _resolve_affine_matrix(
     raw_matrix = _resolve_transform_field_value(
         transform_object=transform_object,
         field_name="matrix_2x3",
-        parameter_value=request.parameters.get("matrix_2x3"),
+        parameter_value=request.vision.parameters.get("matrix_2x3"),
     )
     if not _is_missing_config_value(raw_matrix):
         return (
@@ -309,19 +323,25 @@ def _resolve_affine_matrix(
     raw_source_points = _resolve_transform_field_value(
         transform_object=transform_object,
         field_name="source_points",
-        parameter_value=request.parameters.get("source_points"),
+        parameter_value=request.vision.parameters.get("source_points"),
     )
     raw_target_points = _resolve_transform_field_value(
         transform_object=transform_object,
         field_name="target_points",
-        parameter_value=request.parameters.get("target_points"),
+        parameter_value=request.vision.parameters.get("target_points"),
     )
-    if _is_missing_config_value(raw_source_points) or _is_missing_config_value(raw_target_points):
-        raise InvalidRequestError(
+    if _is_missing_config_value(raw_source_points) or _is_missing_config_value(
+        raw_target_points
+    ):
+        raise NodeError(
             "affine-transform 节点要求 matrix_2x3，或 source_points 与 target_points 至少提供一种方式"
         )
-    source_points = _normalize_triangle_points(raw_source_points, field_name="source_points")
-    target_points = _normalize_triangle_points(raw_target_points, field_name="target_points")
+    source_points = _normalize_triangle_points(
+        raw_source_points, field_name="source_points"
+    )
+    target_points = _normalize_triangle_points(
+        raw_target_points, field_name="target_points"
+    )
     affine_matrix = cv2_module.getAffineTransform(
         np_module.array(source_points, dtype=np_module.float32),
         np_module.array(target_points, dtype=np_module.float32),
@@ -330,14 +350,20 @@ def _resolve_affine_matrix(
         affine_matrix.astype(np_module.float32, copy=False),
         "point-pairs",
         {
-            "source_points": [[round(point_x, 4), round(point_y, 4)] for point_x, point_y in source_points],
-            "target_points": [[round(point_x, 4), round(point_y, 4)] for point_x, point_y in target_points],
+            "source_points": [
+                [round(point_x, 4), round(point_y, 4)]
+                for point_x, point_y in source_points
+            ],
+            "target_points": [
+                [round(point_x, 4), round(point_y, 4)]
+                for point_x, point_y in target_points
+            ],
         },
     )
 
 
 def _resolve_output_shape(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     transform_object: dict[str, object] | None,
     affine_matrix: Any,
@@ -369,14 +395,16 @@ def _resolve_output_shape(
     raw_output_width = _resolve_transform_field_value(
         transform_object=transform_object,
         field_name="output_width",
-        parameter_value=request.parameters.get("output_width"),
+        parameter_value=request.vision.parameters.get("output_width"),
     )
     raw_output_height = _resolve_transform_field_value(
         transform_object=transform_object,
         field_name="output_height",
-        parameter_value=request.parameters.get("output_height"),
+        parameter_value=request.vision.parameters.get("output_height"),
     )
-    if _is_missing_config_value(raw_output_width) and _is_missing_config_value(raw_output_height):
+    if _is_missing_config_value(raw_output_width) and _is_missing_config_value(
+        raw_output_height
+    ):
         if fit_output_bounds:
             output_width = fit_width
             output_height = fit_height
@@ -387,7 +415,9 @@ def _resolve_output_shape(
             output_size_source = "source-image"
     elif _is_missing_config_value(raw_output_width):
         output_width = fit_width if fit_output_bounds else int(image_width)
-        output_height = require_positive_int(raw_output_height, field_name="output_height")
+        output_height = require_positive_int(
+            raw_output_height, field_name="output_height"
+        )
         output_size_source = "mixed"
     elif _is_missing_config_value(raw_output_height):
         output_width = require_positive_int(raw_output_width, field_name="output_width")
@@ -395,7 +425,9 @@ def _resolve_output_shape(
         output_size_source = "mixed"
     else:
         output_width = require_positive_int(raw_output_width, field_name="output_width")
-        output_height = require_positive_int(raw_output_height, field_name="output_height")
+        output_height = require_positive_int(
+            raw_output_height, field_name="output_height"
+        )
         output_size_source = "parameters"
 
     return (
@@ -464,36 +496,52 @@ def _normalize_matrix_2x3(raw_value: object, *, np_module: Any):
     """把 2x3 数值矩阵规范化为 float32 ndarray。"""
 
     if not isinstance(raw_value, list) or len(raw_value) != 2:
-        raise InvalidRequestError("matrix_2x3 必须是 2x3 数值矩阵")
+        raise NodeError("matrix_2x3 必须是 2x3 数值矩阵")
     normalized_rows: list[list[float]] = []
     for row_index, row_value in enumerate(raw_value):
         if not isinstance(row_value, list) or len(row_value) != 3:
-            raise InvalidRequestError(f"matrix_2x3[{row_index}] 必须是长度为 3 的数组")
+            raise NodeError(f"matrix_2x3[{row_index}] 必须是长度为 3 的数组")
         normalized_rows.append(
             [
-                require_number(cell_value, field_name=f"matrix_2x3[{row_index}][{column_index}]")
+                require_number(
+                    cell_value, field_name=f"matrix_2x3[{row_index}][{column_index}]"
+                )
                 for column_index, cell_value in enumerate(row_value)
             ]
         )
     return np_module.array(normalized_rows, dtype=np_module.float32)
 
 
-def _normalize_triangle_points(raw_value: object, *, field_name: str) -> list[tuple[float, float]]:
+def _normalize_triangle_points(
+    raw_value: object, *, field_name: str
+) -> list[tuple[float, float]]:
     """把三点输入规范化为可用于仿射变换的点集。"""
 
     if not isinstance(raw_value, list) or len(raw_value) != 3:
-        raise InvalidRequestError(f"{field_name} 必须是恰好 3 个点的数组")
+        raise NodeError(f"{field_name} 必须是恰好 3 个点的数组")
     normalized_points: list[tuple[float, float]] = []
     for point_index, point_value in enumerate(raw_value):
         if not isinstance(point_value, list) or len(point_value) != 2:
-            raise InvalidRequestError(f"{field_name}[{point_index}] 必须是长度为 2 的坐标数组")
-        point_x = require_number(point_value[0], field_name=f"{field_name}[{point_index}][0]")
-        point_y = require_number(point_value[1], field_name=f"{field_name}[{point_index}][1]")
+            raise NodeError(f"{field_name}[{point_index}] 必须是长度为 2 的坐标数组")
+        point_x = require_number(
+            point_value[0], field_name=f"{field_name}[{point_index}][0]"
+        )
+        point_y = require_number(
+            point_value[1], field_name=f"{field_name}[{point_index}][1]"
+        )
         normalized_points.append((float(point_x), float(point_y)))
-    if len({(round(point_x, 6), round(point_y, 6)) for point_x, point_y in normalized_points}) != 3:
-        raise InvalidRequestError(f"{field_name} 的三点不能重复")
+    if (
+        len(
+            {
+                (round(point_x, 6), round(point_y, 6))
+                for point_x, point_y in normalized_points
+            }
+        )
+        != 3
+    ):
+        raise NodeError(f"{field_name} 的三点不能重复")
     if _compute_triangle_area(normalized_points) <= 1.0:
-        raise InvalidRequestError(f"{field_name} 形成的三角形面积必须大于 1")
+        raise NodeError(f"{field_name} 形成的三角形面积必须大于 1")
     return normalized_points
 
 
@@ -501,11 +549,14 @@ def _compute_triangle_area(points: list[tuple[float, float]]) -> float:
     """计算三角形面积。"""
 
     point_a, point_b, point_c = points
-    return abs(
-        point_a[0] * (point_b[1] - point_c[1])
-        + point_b[0] * (point_c[1] - point_a[1])
-        + point_c[0] * (point_a[1] - point_b[1])
-    ) / 2.0
+    return (
+        abs(
+            point_a[0] * (point_b[1] - point_c[1])
+            + point_b[0] * (point_c[1] - point_a[1])
+            + point_c[0] * (point_a[1] - point_b[1])
+        )
+        / 2.0
+    )
 
 
 def _serialize_matrix(matrix: Any) -> list[list[float]]:
@@ -534,7 +585,7 @@ def _read_bool_config_field(
     if _is_missing_config_value(raw_value):
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value
 
 
@@ -544,7 +595,7 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
     if _is_missing_config_value(raw_value):
         return cv2_module.BORDER_CONSTANT
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("border_mode 必须是字符串")
+        raise NodeError("border_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value == "constant":
         return cv2_module.BORDER_CONSTANT
@@ -556,7 +607,9 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
         return cv2_module.BORDER_REFLECT_101
     if normalized_value == "wrap":
         return cv2_module.BORDER_WRAP
-    raise InvalidRequestError("border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap")
+    raise NodeError(
+        "border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap"
+    )
 
 
 def _read_optional_border_value(raw_value: object) -> int:
@@ -573,7 +626,7 @@ def _read_optional_text(raw_value: object, *, field_name: str) -> str | None:
     if _is_missing_config_value(raw_value):
         return None
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     normalized_value = raw_value.strip()
     return normalized_value or None
 

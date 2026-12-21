@@ -297,6 +297,7 @@ def test_sync_invoke_timeout_includes_request_lock_wait() -> None:
     worker_manager._handles = {  # noqa: SLF001
         workflow_app_runtime.workflow_runtime_id: SimpleNamespace(
             process=SimpleNamespace(is_alive=lambda: True),
+            expected_shutdown=False,
             workflow_runtime_revision_id=workflow_app_runtime.active_revision_id,
             runtime_generation=workflow_app_runtime.revision_generation,
             expected_snapshot_fingerprint=(
@@ -379,6 +380,7 @@ def test_sync_invoke_releases_request_lock_when_identity_changes_after_wait() ->
     request_lock = Lock()
     handle = SimpleNamespace(
         process=SimpleNamespace(is_alive=lambda: True),
+        expected_shutdown=False,
         workflow_runtime_revision_id=workflow_app_runtime.active_revision_id,
         runtime_generation=workflow_app_runtime.revision_generation,
         expected_snapshot_fingerprint=(
@@ -423,9 +425,13 @@ def test_sync_invoke_releases_request_lock_when_identity_changes_after_wait() ->
     request_lock.release()
 
 
-def test_manager_start_waits_for_desired_runtime_recovery_before_monitor() -> None:
+def test_manager_start_waits_for_desired_runtime_recovery_before_monitor(monkeypatch) -> None:
     """启动返回前必须完成首轮 Runtime 恢复，供随后 Trigger 启动形成屏障。"""
 
+    from backend.service.application.workflows.runtime import shutdown_recovery
+
+    # 此用例只有待启动实例，无需访问数据库复核历史停机。
+    monkeypatch.setattr(shutdown_recovery, "reconcile_stops", lambda manager: None)
     worker_manager = object.__new__(manager_module.WorkflowRuntimeWorkerManager)
     worker_manager.settings = SimpleNamespace(
         workflow_runtime=SimpleNamespace(model_startup_parallelism=2)
@@ -986,6 +992,7 @@ def _build_epoch_mismatch_worker_manager(
     worker_manager._handles = {  # noqa: SLF001
         workflow_app_runtime.workflow_runtime_id: SimpleNamespace(
             process=SimpleNamespace(is_alive=lambda: True),
+            expected_shutdown=False,
             workflow_runtime_revision_id=workflow_app_runtime.active_revision_id,
             runtime_generation=workflow_app_runtime.revision_generation,
             expected_snapshot_fingerprint=(

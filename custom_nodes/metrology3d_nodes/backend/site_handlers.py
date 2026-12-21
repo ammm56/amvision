@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.metrology import NumericItem, NumericTable
-from backend.contracts.workflows.raster_sites import (
+from amvar_node_sdk.cloud.contracts.metrology import NumericItem, NumericTable
+from amvar_node_sdk.cloud.contracts.raster_sites import (
     ArrayOffsets,
     LocalProtrusion,
     RasterSiteRef,
@@ -16,25 +16,25 @@ from backend.contracts.workflows.raster_sites import (
     SurfaceProfiles,
     TerminalPlane,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.node_runtime import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.node_runtime import (
     cloud_input,
     require_node_runtime,
 )
-from custom_nodes.metrology3d_nodes.shared.raster_sites import (
+from ..shared.raster_sites import (
     array_offsets,
     make_sites,
     measure_site,
 )
-from custom_nodes.metrology3d_nodes.shared.raster_site_integral import integrate_sites
-from custom_nodes.metrology3d_nodes.shared.raster_site_rings import ObservedRings
-from custom_nodes.metrology3d_nodes.shared.raster_surface import (
+from ..shared.raster_site_integral import integrate_sites
+from ..shared.raster_site_rings import ObservedRings
+from ..shared.raster_surface import (
     grid_surface,
     surface_sections,
 )
-from custom_nodes.metrology3d_nodes.shared.terminal_plane import terminal_plane
+from ..shared.terminal_plane import terminal_plane
 
 
 def raster_spec(cloud):
@@ -70,7 +70,7 @@ def publish(runtime, cloud, stage, result, close=None):
 
 def resolve(request, env, stage):
     """拒绝旧运行、伪造来源和不匹配的计算阶段。"""
-    ref = RasterSiteRef.model_validate(request.input_values["sites"])
+    ref = RasterSiteRef.model_validate(request.cloud.inputs["sites"])
     if ref.run_id != env.runtime.run_id or ref.stage != stage:
         raise InvalidRequestError("阵列引用不属于当前运行或阶段")
 
@@ -142,7 +142,7 @@ def site_geometry(o, measured, cloud):
 
 def layout_node(request):
     env = require_node_runtime(request)
-    settings = SiteLayout.model_validate(request.parameters["settings"])
+    settings = SiteLayout.model_validate(request.cloud.parameters["settings"])
     cloud = cloud_input(request, env.runtime)
     spec = raster_spec(cloud)
     with env.runtime.producing(), env.runtime.borrow(cloud):
@@ -159,7 +159,7 @@ def layout_node(request):
 
 def protrusion_node(request):
     env = require_node_runtime(request)
-    settings = LocalProtrusion.model_validate(request.parameters["settings"])
+    settings = LocalProtrusion.model_validate(request.cloud.parameters["settings"])
     with env.runtime.producing(), ExitStack() as cleanup:
         cloud, sites = resolve(request, env, "layout")
         spec = raster_spec(cloud)
@@ -221,7 +221,7 @@ def protrusion_node(request):
 
 def offset_node(request):
     env = require_node_runtime(request)
-    settings = ArrayOffsets.model_validate(request.parameters["settings"])
+    settings = ArrayOffsets.model_validate(request.cloud.parameters["settings"])
     with env.runtime.producing():
         cloud, (measured, obs, rings) = resolve(request, env, "measured")
         if sum(o.state != "excluded" for o in obs) * 2 > 8192:
@@ -278,7 +278,7 @@ def offset_node(request):
 
 def integral_node(request):
     env = require_node_runtime(request)
-    settings = SurfaceIntegral.model_validate(request.parameters["settings"])
+    settings = SurfaceIntegral.model_validate(request.cloud.parameters["settings"])
     with env.runtime.producing():
         cloud, (measured, obs, _) = resolve(request, env, "measured")
         items, rows = [], []
@@ -322,7 +322,7 @@ def integral_node(request):
 def flatness_node(request):
     """按实测环带筛层，再对格代表点计算带误差界的最小区域。"""
     env = require_node_runtime(request)
-    p = SampledSurface.model_validate(request.parameters["settings"])
+    p = SampledSurface.model_validate(request.cloud.parameters["settings"])
     with env.runtime.producing():
         cloud, (measured, obs, model, rings) = resolve(request, env, "aligned")
         with env.runtime.borrow(cloud) as view:
@@ -384,7 +384,7 @@ def flatness_node(request):
 def terminal_node(request):
     """从实测端帽而非单球 H 求每球间隙；保持源像素编号。"""
     env = require_node_runtime(request)
-    p = TerminalPlane.model_validate(request.parameters["settings"])
+    p = TerminalPlane.model_validate(request.cloud.parameters["settings"])
     with env.runtime.producing():
         cloud, (measured, obs, _, meta, reason) = resolve(request, env, "surface")
         result = None
@@ -435,7 +435,7 @@ def terminal_node(request):
 def profiles_node(request):
     """在同次选中表面上提取实测截面；空箱维持 null。"""
     env = require_node_runtime(request)
-    p = SurfaceProfiles.model_validate(request.parameters["settings"])
+    p = SurfaceProfiles.model_validate(request.cloud.parameters["settings"])
     with env.runtime.producing():
         cloud, (_, _, owner, _, reason) = resolve(request, env, "surface")
         if owner:

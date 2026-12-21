@@ -5,16 +5,16 @@ from __future__ import annotations
 from typing import Any
 
 import torch
-from torch import nn
 import torch.nn.functional as F
+from torch import nn
 
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.modules import (
+from amvar_node_sdk.values import NodeError
+
+from .modules import (
     _YOLOE_CONV_USE_BATCH_NORM,
-    _make_divisible,
     YoloeBatchNormContrastiveHead,
-    YoloeC2PSA,
     YoloeC2f,
+    YoloeC2PSA,
     YoloeC3k2,
     YoloeConcat,
     YoloeConv,
@@ -23,9 +23,10 @@ from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.modules import (
     YoloeProto,
     YoloeProto26,
     YoloeResidualTextAdapter,
-    YoloeSPPF,
     YoloeSpatialAwareVisualPromptEmbedding,
+    YoloeSPPF,
     YoloeSwiGluFeedForward,
+    _make_divisible,
 )
 
 
@@ -51,7 +52,9 @@ class YoloePromptFreeRegionProposalHead(nn.Module):
         self.pf = nn.Conv2d(cls_channels, int(proposal_filter_channels), 1)
         self.loc = nn.Conv2d(loc_channels, int(loc_output_channels), 1)
 
-    def forward(self, cls_feat: torch.Tensor, loc_feat: torch.Tensor, conf: float) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward(
+        self, cls_feat: torch.Tensor, loc_feat: torch.Tensor, conf: float
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if self.enabled:
             proposal_scores = self.pf(cls_feat)[0, 0].flatten(0)
             keep_mask = proposal_scores.sigmoid() > float(conf)
@@ -59,7 +62,10 @@ class YoloePromptFreeRegionProposalHead(nn.Module):
             if float(conf) > 0:
                 cls_scores = self.vocab(flattened_cls_feat[:, keep_mask])
             else:
-                cls_scores = self.vocab(flattened_cls_feat * keep_mask.unsqueeze(-1).to(dtype=flattened_cls_feat.dtype))
+                cls_scores = self.vocab(
+                    flattened_cls_feat
+                    * keep_mask.unsqueeze(-1).to(dtype=flattened_cls_feat.dtype)
+                )
             return self.loc(loc_feat), cls_scores.transpose(-1, -2), keep_mask
 
         cls_scores = self.vocab(cls_feat).flatten(2)
@@ -103,17 +109,27 @@ class YoloePromptFreeSegmentationHead(nn.Module):
         self.conf = 0.001
 
         box_hidden_channels = max((16, ch[0] // 4, self.reg_max * 4))
-        class_hidden_count = self.nc if class_hidden_source_count is None else int(class_hidden_source_count)
+        class_hidden_count = (
+            self.nc
+            if class_hidden_source_count is None
+            else int(class_hidden_source_count)
+        )
         class_hidden_channels = max(ch[0], min(class_hidden_count, 100))
         self.cv2 = None
         self.cv3 = None
         if self.end2end:
             self.one2one_cv2 = self._build_box_feature_head(ch, box_hidden_channels)
-            self.one2one_cv3 = self._build_prompt_free_class_head(ch, class_hidden_channels)
+            self.one2one_cv3 = self._build_prompt_free_class_head(
+                ch, class_hidden_channels
+            )
         else:
             self.cv2 = self._build_box_feature_head(ch, box_hidden_channels)
             self.cv3 = self._build_prompt_free_class_head(ch, class_hidden_channels)
-        self.dfl = YoloeDistributionFocalLossDecoder(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.dfl = (
+            YoloeDistributionFocalLossDecoder(self.reg_max)
+            if self.reg_max > 1
+            else nn.Identity()
+        )
         self.proto = (
             YoloeProto26(ch, self.npr, self.nm, class_hidden_count)
             if self.proto26
@@ -124,7 +140,9 @@ class YoloePromptFreeSegmentationHead(nn.Module):
         self.cv5 = self._build_mask_coefficient_head(ch, hidden_channels)
         if self.end2end:
             self.one2one_cv5 = self._build_mask_coefficient_head(ch, hidden_channels)
-        self.savpe = YoloeSpatialAwareVisualPromptEmbedding(ch, class_hidden_channels, self.embed)
+        self.savpe = YoloeSpatialAwareVisualPromptEmbedding(
+            ch, class_hidden_channels, self.embed
+        )
         self.reprta = (
             YoloeResidualTextAdapter(YoloeSwiGluFeedForward(self.embed, self.embed))
             if self.end2end
@@ -160,7 +178,9 @@ class YoloePromptFreeSegmentationHead(nn.Module):
             )
         )
 
-    def _build_box_feature_head(self, feature_channels: tuple[int, ...], box_hidden_channels: int) -> nn.ModuleList:
+    def _build_box_feature_head(
+        self, feature_channels: tuple[int, ...], box_hidden_channels: int
+    ) -> nn.ModuleList:
         """构建 LRPC loc 分支前的 box feature head。"""
 
         return nn.ModuleList(
@@ -171,7 +191,9 @@ class YoloePromptFreeSegmentationHead(nn.Module):
             for input_channels in feature_channels
         )
 
-    def _build_mask_coefficient_head(self, feature_channels: tuple[int, ...], hidden_channels: int) -> nn.ModuleList:
+    def _build_mask_coefficient_head(
+        self, feature_channels: tuple[int, ...], hidden_channels: int
+    ) -> nn.ModuleList:
         """构建 segmentation mask coefficient head。"""
 
         return nn.ModuleList(
@@ -212,9 +234,11 @@ class YoloePromptFreeSegmentationHead(nn.Module):
             for input_channels in feature_channels
         )
 
-    def forward(self, x: list[torch.Tensor] | tuple[torch.Tensor, ...]) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(
+        self, x: list[torch.Tensor] | tuple[torch.Tensor, ...]
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         if not isinstance(x, list | tuple) or len(x) != self.nl:
-            raise InvalidRequestError(
+            raise NodeError(
                 "YOLOE prompt-free 头收到的特征层数量不合法",
                 details={"expected_feature_count": self.nl},
             )
@@ -226,16 +250,21 @@ class YoloePromptFreeSegmentationHead(nn.Module):
         class_head = self.one2one_cv3 if self.end2end else self.cv3
         mask_head = self.one2one_cv5 if self.end2end else self.cv5
         if box_head is None or class_head is None:
-            raise ServiceConfigurationError("YOLOE prompt-free head 缺少可用的 box/class 分支")
+            raise NodeError("YOLOE prompt-free head 缺少可用的 box/class 分支")
         for index in range(self.nl):
             cls_feat = class_head[index](x[index])
             loc_feat = box_head[index](x[index])
-            box_output, score_output, keep_mask = self.lrpc[index](cls_feat, loc_feat, self.conf)
+            box_output, score_output, keep_mask = self.lrpc[index](
+                cls_feat, loc_feat, self.conf
+            )
             boxes.append(box_output.view(batch_size, self.reg_max * 4, -1))
             scores.append(score_output)
             keep_masks.append(keep_mask)
         mask_coefficients = torch.cat(
-            [mask_head[index](x[index]).view(batch_size, self.nm, -1) for index in range(self.nl)],
+            [
+                mask_head[index](x[index]).view(batch_size, self.nm, -1)
+                for index in range(self.nl)
+            ],
             dim=2,
         )
         proposal_mask = torch.cat(keep_masks, dim=0)
@@ -251,7 +280,9 @@ class YoloePromptFreeSegmentationHead(nn.Module):
         proto = self.proto(x) if self.proto26 else self.proto(x[0])
         return decoded.transpose(1, 2).contiguous(), proto
 
-    def _build_inference_prediction(self, predictions: dict[str, torch.Tensor]) -> torch.Tensor:
+    def _build_inference_prediction(
+        self, predictions: dict[str, torch.Tensor]
+    ) -> torch.Tensor:
         anchor_points, stride_tensor = _make_anchors(
             feature_maps=predictions["feats"],
             strides=self.strides,
@@ -298,7 +329,10 @@ class YoloePromptFreeSegmentationModel(nn.Module):
         finally:
             _YOLOE_CONV_USE_BATCH_NORM.reset(conv_context_token)
         self.names: dict[int, str] = {}
-        self.stride = torch.tensor(tuple(int(item) for item in model_config.get("strides", (8, 16, 32))), dtype=torch.float32)
+        self.stride = torch.tensor(
+            tuple(int(item) for item in model_config.get("strides", (8, 16, 32))),
+            dtype=torch.float32,
+        )
         self.task = "segment"
         self.text_model = None
 
@@ -308,7 +342,9 @@ class YoloePromptFreeSegmentationModel(nn.Module):
         for layer in self.model:
             from_index = getattr(layer, "from_index", -1)
             if isinstance(from_index, tuple):
-                layer_input = [current if index == -1 else outputs[index] for index in from_index]
+                layer_input = [
+                    current if index == -1 else outputs[index] for index in from_index
+                ]
             else:
                 layer_input = current if from_index == -1 else outputs[from_index]
             current = layer(layer_input)
@@ -347,7 +383,11 @@ class YoloeTextPromptSegmentationHead(nn.Module):
         self.proto26 = bool(proto26)
 
         box_hidden_channels = max((16, ch[0] // 4, self.reg_max * 4))
-        class_hidden_count = self.nc if class_hidden_source_count is None else int(class_hidden_source_count)
+        class_hidden_count = (
+            self.nc
+            if class_hidden_source_count is None
+            else int(class_hidden_source_count)
+        )
         class_hidden_channels = max(ch[0], min(class_hidden_count, 100))
         self.cv2 = nn.ModuleList(
             nn.Sequential(
@@ -373,9 +413,17 @@ class YoloeTextPromptSegmentationHead(nn.Module):
             )
             for input_channels in ch
         )
-        self.reprta = YoloeResidualTextAdapter(YoloeSwiGluFeedForward(self.embed, self.embed))
-        self.savpe = YoloeSpatialAwareVisualPromptEmbedding(ch, class_hidden_channels, self.embed)
-        self.dfl = YoloeDistributionFocalLossDecoder(self.reg_max) if self.reg_max > 1 else nn.Identity()
+        self.reprta = YoloeResidualTextAdapter(
+            YoloeSwiGluFeedForward(self.embed, self.embed)
+        )
+        self.savpe = YoloeSpatialAwareVisualPromptEmbedding(
+            ch, class_hidden_channels, self.embed
+        )
+        self.dfl = (
+            YoloeDistributionFocalLossDecoder(self.reg_max)
+            if self.reg_max > 1
+            else nn.Identity()
+        )
 
     def _build_text_class_head(
         self,
@@ -417,32 +465,44 @@ class YoloeTextPromptSegmentationHead(nn.Module):
         if vpe.ndim == 4:
             vpe = self.savpe(x, vpe)
         if vpe.ndim != 3:
-            raise InvalidRequestError("YOLOE visual prompt embedding 维度不合法")
+            raise NodeError("YOLOE visual prompt embedding 维度不合法")
         return vpe
 
-    def forward(self, x: list[torch.Tensor] | tuple[torch.Tensor, ...], class_embeddings: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(
+        self,
+        x: list[torch.Tensor] | tuple[torch.Tensor, ...],
+        class_embeddings: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         if not isinstance(x, list | tuple) or len(x) != self.nl:
-            raise InvalidRequestError(
+            raise NodeError(
                 "YOLOE text-prompt 头收到的特征层数量不合法",
                 details={"expected_feature_count": self.nl},
             )
         if class_embeddings.ndim != 3:
-            raise InvalidRequestError("YOLOE text-prompt 类别 embedding 维度不合法")
+            raise NodeError("YOLOE text-prompt 类别 embedding 维度不合法")
         self.nc = int(class_embeddings.shape[1])
         batch_size = int(x[0].shape[0])
         box_outputs = torch.cat(
-            [self.cv2[index](feature).view(batch_size, 4 * self.reg_max, -1) for index, feature in enumerate(x)],
+            [
+                self.cv2[index](feature).view(batch_size, 4 * self.reg_max, -1)
+                for index, feature in enumerate(x)
+            ],
             dim=2,
         )
         score_outputs = torch.cat(
             [
-                self.cv4[index](self.cv3[index](feature), class_embeddings).reshape(batch_size, self.nc, -1)
+                self.cv4[index](self.cv3[index](feature), class_embeddings).reshape(
+                    batch_size, self.nc, -1
+                )
                 for index, feature in enumerate(x)
             ],
             dim=2,
         )
         mask_coefficients = torch.cat(
-            [self.cv5[index](feature).view(batch_size, self.nm, -1) for index, feature in enumerate(x)],
+            [
+                self.cv5[index](feature).view(batch_size, self.nm, -1)
+                for index, feature in enumerate(x)
+            ],
             dim=2,
         )
         prediction = self._build_inference_prediction(
@@ -456,7 +516,9 @@ class YoloeTextPromptSegmentationHead(nn.Module):
         proto = self.proto(x) if self.proto26 else self.proto(x[0])
         return prediction.transpose(1, 2).contiguous(), proto
 
-    def _build_inference_prediction(self, predictions: dict[str, torch.Tensor]) -> torch.Tensor:
+    def _build_inference_prediction(
+        self, predictions: dict[str, torch.Tensor]
+    ) -> torch.Tensor:
         anchor_points, stride_tensor = _make_anchors(
             feature_maps=predictions["feats"],
             strides=self.strides,
@@ -497,7 +559,10 @@ class YoloeTextPromptSegmentationModel(nn.Module):
             input_channels=input_channels,
         )
         self.names: dict[int, str] = {}
-        self.stride = torch.tensor(tuple(int(item) for item in model_config.get("strides", (8, 16, 32))), dtype=torch.float32)
+        self.stride = torch.tensor(
+            tuple(int(item) for item in model_config.get("strides", (8, 16, 32))),
+            dtype=torch.float32,
+        )
         self.task = "segment"
         self.text_model = "mobileclip:blt"
 
@@ -507,7 +572,9 @@ class YoloeTextPromptSegmentationModel(nn.Module):
         for layer in self.model:
             from_index = getattr(layer, "from_index", -1)
             if isinstance(from_index, tuple):
-                layer_input = [current if index == -1 else outputs[index] for index in from_index]
+                layer_input = [
+                    current if index == -1 else outputs[index] for index in from_index
+                ]
             else:
                 layer_input = current if from_index == -1 else outputs[from_index]
             if isinstance(layer, YoloeTextPromptSegmentationHead):
@@ -566,11 +633,11 @@ def _parse_prompt_free_model(
 ) -> tuple[nn.Sequential, tuple[int, ...]]:
     scales = model_config.get("scales")
     if not isinstance(scales, dict):
-        raise ServiceConfigurationError(f"{model_name} 配置缺少 scales")
+        raise NodeError(f"{model_name} 配置缺少 scales")
     scale_key = _resolve_yaml_scale_key(model_scale)
     raw_scale_profile = scales.get(scale_key)
     if not isinstance(raw_scale_profile, list | tuple) or len(raw_scale_profile) != 3:
-        raise InvalidRequestError(
+        raise NodeError(
             f"当前 {model_name} 不支持指定 model_scale",
             details={"model_scale": model_scale},
         )
@@ -581,7 +648,7 @@ def _parse_prompt_free_model(
     backbone = model_config.get("backbone")
     head = model_config.get("head")
     if not isinstance(backbone, list) or not isinstance(head, list):
-        raise ServiceConfigurationError(f"{model_name} 配置缺少 backbone/head")
+        raise NodeError(f"{model_name} 配置缺少 backbone/head")
 
     channels: list[int] = [input_channels]
     layers: list[nn.Module] = []
@@ -601,7 +668,7 @@ def _parse_prompt_free_model(
 
     for layer_index, raw_layer_def in enumerate(module_defs):
         if not isinstance(raw_layer_def, list | tuple) or len(raw_layer_def) != 4:
-            raise ServiceConfigurationError(
+            raise NodeError(
                 f"{model_name} 配置层定义不合法",
                 details={"layer_index": layer_index},
             )
@@ -609,12 +676,12 @@ def _parse_prompt_free_model(
         module_name = str(raw_module_name)
         module_type = module_map.get(module_name)
         if module_type is None:
-            raise ServiceConfigurationError(
+            raise NodeError(
                 f"{model_name} 当前不支持配置里的模块类型",
                 details={"layer_index": layer_index, "module_name": module_name},
             )
         if not isinstance(raw_args, list | tuple):
-            raise ServiceConfigurationError(
+            raise NodeError(
                 f"{model_name} 配置层参数不合法",
                 details={"layer_index": layer_index},
             )
@@ -628,14 +695,23 @@ def _parse_prompt_free_model(
 
         if module_type in {YoloeConv, YoloeC2f, YoloeC3k2, YoloeC2PSA, YoloeSPPF}:
             source_channels = channels[_resolve_single_from_index(from_index)]
-            output_channels = _make_divisible(min(float(module_args[0]), float(max_channels)) * width_multiple, 8)
+            output_channels = _make_divisible(
+                min(float(module_args[0]), float(max_channels)) * width_multiple, 8
+            )
             if module_type is YoloeConv:
                 module = module_type(source_channels, output_channels, *module_args[1:])
             elif module_type is YoloeSPPF:
                 module = module_type(source_channels, output_channels, *module_args[1:])
             else:
-                built_module_args = [source_channels, output_channels, repeat_count, *module_args[1:]]
-                if module_type is YoloeC3k2 and _resolve_yaml_scale_key(model_scale) in {"m", "l", "x"}:
+                built_module_args = [
+                    source_channels,
+                    output_channels,
+                    repeat_count,
+                    *module_args[1:],
+                ]
+                if module_type is YoloeC3k2 and _resolve_yaml_scale_key(
+                    model_scale
+                ) in {"m", "l", "x"}:
                     built_module_args[3] = True
                 module = module_type(*built_module_args)
         elif module_type is YoloeConcat:
@@ -645,16 +721,22 @@ def _parse_prompt_free_model(
         elif module_type is nn.Upsample:
             output_channels = channels[_resolve_single_from_index(from_index)]
             size = None if module_args[0] in {None, "None"} else module_args[0]
-            module = module_type(size=size, scale_factor=module_args[1], mode=module_args[2])
+            module = module_type(
+                size=size, scale_factor=module_args[1], mode=module_args[2]
+            )
         else:
             detect_sources = _resolve_multi_from_indexes(from_index)
             detect_channels = tuple(channels[item] for item in detect_sources)
             output_channels = sum(detect_channels)
-            npr = _make_divisible(min(float(module_args[2]), float(max_channels)) * width_multiple, 8)
+            npr = _make_divisible(
+                min(float(module_args[2]), float(max_channels)) * width_multiple, 8
+            )
             architecture_class_count = int(model_config.get("nc", module_args[0]))
             proposal_filter_channels = (
                 int(module_args[3])
-                if module_name == "YOLOESegment26" and bool(model_config.get("end2end", False)) and scale_key == "n"
+                if module_name == "YOLOESegment26"
+                and bool(model_config.get("end2end", False))
+                and scale_key == "n"
                 else 1
             )
             module = module_type(
@@ -665,7 +747,9 @@ def _parse_prompt_free_model(
                 with_bn=bool(module_args[4]),
                 ch=detect_channels,
                 reg_max=int(model_config.get("reg_max", 16)),
-                strides=tuple(int(item) for item in model_config.get("strides", (8, 16, 32))),
+                strides=tuple(
+                    int(item) for item in model_config.get("strides", (8, 16, 32))
+                ),
                 legacy_class_head=_uses_legacy_yoloe_class_head(
                     model_name=model_name,
                     model_config=model_config,
@@ -706,11 +790,11 @@ def _parse_text_prompt_model(
 ) -> tuple[nn.Sequential, tuple[int, ...]]:
     scales = model_config.get("scales")
     if not isinstance(scales, dict):
-        raise ServiceConfigurationError(f"{model_name} 配置缺少 scales")
+        raise NodeError(f"{model_name} 配置缺少 scales")
     scale_key = _resolve_yaml_scale_key(model_scale)
     raw_scale_profile = scales.get(scale_key)
     if not isinstance(raw_scale_profile, list | tuple) or len(raw_scale_profile) != 3:
-        raise InvalidRequestError(
+        raise NodeError(
             f"当前 {model_name} 不支持指定 model_scale",
             details={"model_scale": model_scale},
         )
@@ -721,7 +805,7 @@ def _parse_text_prompt_model(
     backbone = model_config.get("backbone")
     head = model_config.get("head")
     if not isinstance(backbone, list) or not isinstance(head, list):
-        raise ServiceConfigurationError(f"{model_name} 配置缺少 backbone/head")
+        raise NodeError(f"{model_name} 配置缺少 backbone/head")
 
     channels: list[int] = [input_channels]
     layers: list[nn.Module] = []
@@ -741,7 +825,7 @@ def _parse_text_prompt_model(
 
     for layer_index, raw_layer_def in enumerate(module_defs):
         if not isinstance(raw_layer_def, list | tuple) or len(raw_layer_def) != 4:
-            raise ServiceConfigurationError(
+            raise NodeError(
                 f"{model_name} 配置层定义不合法",
                 details={"layer_index": layer_index},
             )
@@ -749,12 +833,12 @@ def _parse_text_prompt_model(
         module_name = str(raw_module_name)
         module_type = module_map.get(module_name)
         if module_type is None:
-            raise ServiceConfigurationError(
+            raise NodeError(
                 f"{model_name} 当前不支持配置里的模块类型",
                 details={"layer_index": layer_index, "module_name": module_name},
             )
         if not isinstance(raw_args, list | tuple):
-            raise ServiceConfigurationError(
+            raise NodeError(
                 f"{model_name} 配置层参数不合法",
                 details={"layer_index": layer_index},
             )
@@ -768,14 +852,23 @@ def _parse_text_prompt_model(
 
         if module_type in {YoloeConv, YoloeC2f, YoloeC3k2, YoloeC2PSA, YoloeSPPF}:
             source_channels = channels[_resolve_single_from_index(from_index)]
-            output_channels = _make_divisible(min(float(module_args[0]), float(max_channels)) * width_multiple, 8)
+            output_channels = _make_divisible(
+                min(float(module_args[0]), float(max_channels)) * width_multiple, 8
+            )
             if module_type is YoloeConv:
                 module = module_type(source_channels, output_channels, *module_args[1:])
             elif module_type is YoloeSPPF:
                 module = module_type(source_channels, output_channels, *module_args[1:])
             else:
-                built_module_args = [source_channels, output_channels, repeat_count, *module_args[1:]]
-                if module_type is YoloeC3k2 and _resolve_yaml_scale_key(model_scale) in {"m", "l", "x"}:
+                built_module_args = [
+                    source_channels,
+                    output_channels,
+                    repeat_count,
+                    *module_args[1:],
+                ]
+                if module_type is YoloeC3k2 and _resolve_yaml_scale_key(
+                    model_scale
+                ) in {"m", "l", "x"}:
                     built_module_args[3] = True
                 module = module_type(*built_module_args)
         elif module_type is YoloeConcat:
@@ -785,12 +878,16 @@ def _parse_text_prompt_model(
         elif module_type is nn.Upsample:
             output_channels = channels[_resolve_single_from_index(from_index)]
             size = None if module_args[0] in {None, "None"} else module_args[0]
-            module = module_type(size=size, scale_factor=module_args[1], mode=module_args[2])
+            module = module_type(
+                size=size, scale_factor=module_args[1], mode=module_args[2]
+            )
         else:
             detect_sources = _resolve_multi_from_indexes(from_index)
             detect_channels = tuple(channels[item] for item in detect_sources)
             output_channels = sum(detect_channels)
-            npr = _make_divisible(min(float(module_args[2]), float(max_channels)) * width_multiple, 8)
+            npr = _make_divisible(
+                min(float(module_args[2]), float(max_channels)) * width_multiple, 8
+            )
             architecture_class_count = int(model_config.get("nc", module_args[0]))
             module = module_type(
                 nc=int(module_args[0]),
@@ -800,7 +897,9 @@ def _parse_text_prompt_model(
                 with_bn=bool(module_args[4]),
                 ch=detect_channels,
                 reg_max=int(model_config.get("reg_max", 16)),
-                strides=tuple(int(item) for item in model_config.get("strides", (8, 16, 32))),
+                strides=tuple(
+                    int(item) for item in model_config.get("strides", (8, 16, 32))
+                ),
                 legacy_class_head=_uses_legacy_yoloe_class_head(
                     model_name=model_name,
                     model_config=model_config,
@@ -837,7 +936,9 @@ def _resolve_model_config_argument(value: object, *, num_classes: int) -> object
     return value
 
 
-def _uses_legacy_yoloe_class_head(*, model_name: str, model_config: dict[str, object]) -> bool:
+def _uses_legacy_yoloe_class_head(
+    *, model_name: str, model_config: dict[str, object]
+) -> bool:
     """判断 YOLOE checkpoint 对应的分类 head 结构。"""
 
     model_label = f"{model_name} {model_config.get('yaml_file', '')}".lower()
@@ -857,15 +958,15 @@ def _normalize_from_index(raw_from: object) -> int | tuple[int, ...]:
     if isinstance(raw_from, list | tuple):
         normalized = tuple(int(item) for item in raw_from)
         if not normalized:
-            raise InvalidRequestError("YOLOE 配置里的 from 不能为空列表")
+            raise NodeError("YOLOE 配置里的 from 不能为空列表")
         return normalized
-    raise InvalidRequestError("YOLOE 配置里的 from 字段不合法", details={"raw_from": raw_from})
+    raise NodeError("YOLOE 配置里的 from 字段不合法", details={"raw_from": raw_from})
 
 
 def _resolve_single_from_index(from_index: int | tuple[int, ...]) -> int:
     if isinstance(from_index, tuple):
         if len(from_index) != 1:
-            raise InvalidRequestError(
+            raise NodeError(
                 "当前层只接受单输入 from 配置",
                 details={"from_index": list(from_index)},
             )
@@ -882,9 +983,9 @@ def _resolve_yaml_scale_key(model_scale: str) -> str:
     if normalized_scale == "nano":
         return "n"
     if normalized_scale == "tiny":
-        raise InvalidRequestError("当前 YOLOE 预训练权重不支持 tiny scale")
+        raise NodeError("当前 YOLOE 预训练权重不支持 tiny scale")
     if normalized_scale == "xx":
-        raise InvalidRequestError("当前 YOLOE 预训练权重不支持 xx scale")
+        raise NodeError("当前 YOLOE 预训练权重不支持 xx scale")
     return normalized_scale or "s"
 
 

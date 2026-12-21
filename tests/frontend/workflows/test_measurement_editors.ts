@@ -8,7 +8,7 @@ import MeasurementSettingsEditor from '../../../custom_nodes/metrology3d_nodes/f
 import {measurementIssues,measurementMetrics,newMeasurement,newMeasurementMode,measurementRecipeValidator} from '../../../custom_nodes/metrology3d_nodes/frontend/measurement-form'
 import {parameterCloudPreviewsKey,parameterPreviewStateKey} from '@/workflows/workflow-editor/parameters/editor-context'
 import {normalizeLimitRule} from '@/workflows/workflow-editor/parameters/limit-rules'
-import {trustedNumericItemProviders} from '@/workflows/workflow-editor/parameters/trusted-recipe-providers'
+import {trustedNumericItemProviders} from './fixture-recipe-providers'
 import type {WorkflowGraphNode} from '@/workflows/workflow-editor/types'
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({default:{name:'TestCloudViewer',props:['payload','allowPick'],emits:['candidate'],template:'<div data-test="cloud"></div>'}}))
 const plugin=()=>createI18n({legacy:false,locale:'en-US'})

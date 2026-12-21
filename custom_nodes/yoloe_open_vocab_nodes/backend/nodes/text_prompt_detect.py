@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.inputs import (
+from amvar_node_sdk import Invocation
+
+from ..payloads.inputs import (
     read_image_bytes,
     read_text_prompt_items,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.pretrained import (
+from ..payloads.pretrained import (
     normalize_confidence_threshold,
     normalize_device,
     normalize_iou_threshold,
@@ -16,30 +17,35 @@ from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.pretrained import (
     normalize_model_series,
     normalize_precision,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.results import (
+from ..payloads.results import (
     build_regions_payload,
     build_text_prompt_summary_payload,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.access import (
+from ..runtime.access import (
     get_or_create_yoloe_text_prompt_runtime_session,
 )
-
 
 NODE_TYPE_ID = "custom.yoloe.text-prompt-detect"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行 YOLOE 文本提示检测节点。"""
 
     image_payload, image_bytes = read_image_bytes(request, input_name="image")
-    prompt_items = read_text_prompt_items(request.input_values.get("prompts"))
-    model_series = normalize_model_series(request.parameters.get("model_series"))
-    model_scale = normalize_model_scale(request.parameters.get("model_scale"))
-    confidence_threshold = normalize_confidence_threshold(request.parameters.get("confidence_threshold"))
-    iou_threshold = normalize_iou_threshold(request.parameters.get("iou_threshold"))
-    max_detections = normalize_max_detections(request.parameters.get("max_detections"))
-    device = normalize_device(request.parameters.get("device"))
-    precision = normalize_precision(request.parameters.get("precision"))
+    prompt_items = read_text_prompt_items(request.vision.inputs.get("prompts"))
+    model_series = normalize_model_series(request.vision.parameters.get("model_series"))
+    model_scale = normalize_model_scale(request.vision.parameters.get("model_scale"))
+    confidence_threshold = normalize_confidence_threshold(
+        request.vision.parameters.get("confidence_threshold")
+    )
+    iou_threshold = normalize_iou_threshold(
+        request.vision.parameters.get("iou_threshold")
+    )
+    max_detections = normalize_max_detections(
+        request.vision.parameters.get("max_detections")
+    )
+    device = normalize_device(request.vision.parameters.get("device"))
+    precision = normalize_precision(request.vision.parameters.get("precision"))
 
     runtime_session = get_or_create_yoloe_text_prompt_runtime_session(
         model_series=model_series,

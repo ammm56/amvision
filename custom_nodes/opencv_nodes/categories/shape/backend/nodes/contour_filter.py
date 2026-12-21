@@ -2,36 +2,38 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_checkbox_control,
     build_number_control,
     build_select_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.payloads import (
     build_contours_payload,
     require_contours_payload,
 )
-from custom_nodes.opencv_nodes.categories.shape.backend.nodes.debug_contours import build_contours_debug_preview_output
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import compute_contour_metrics_from_points
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .debug_contours import build_contours_debug_preview_output
+from .....shared.backend.runtime.geometry import compute_contour_metrics_from_points
+from .....shared.backend.runtime.validators import (
     require_boolean,
     require_non_negative_float,
     require_non_negative_int,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import read_find_result_limit
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import read_find_result_limit
 
 
 NODE_TYPE_ID = "custom.opencv.contour-filter"
 
 
-def _read_optional_non_negative_float(raw_value: object, *, field_name: str) -> float | None:
+def _read_optional_non_negative_float(
+    raw_value: object, *, field_name: str
+) -> float | None:
     """读取可选非负浮点参数。"""
 
     if is_empty_parameter(raw_value):
@@ -39,7 +41,9 @@ def _read_optional_non_negative_float(raw_value: object, *, field_name: str) -> 
     return require_non_negative_float(raw_value, field_name=field_name)
 
 
-def _read_optional_non_negative_int(raw_value: object, *, field_name: str) -> int | None:
+def _read_optional_non_negative_int(
+    raw_value: object, *, field_name: str
+) -> int | None:
     """读取可选非负整数参数。"""
 
     if is_empty_parameter(raw_value):
@@ -65,7 +69,7 @@ def _validate_optional_range(
     """验证可选过滤范围。"""
 
     if minimum is not None and maximum is not None and minimum > maximum:
-        raise InvalidRequestError(f"{minimum_name} 不能大于 {maximum_name}")
+        raise NodeError(f"{minimum_name} 不能大于 {maximum_name}")
 
 
 def _normalize_sort_by(value: object) -> str:
@@ -84,43 +88,57 @@ def _normalize_sort_by(value: object) -> str:
         "aspect_ratio",
         "rectangularity",
     }:
-        raise InvalidRequestError("sort_by 不在支持的 contour-filter 排序字段列表中")
+        raise NodeError("sort_by 不在支持的 contour-filter 排序字段列表中")
     return normalized_value
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按面积、宽高和点数过滤 contour 集合。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
-    min_area = _read_optional_non_negative_float(request.parameters.get("min_area"), field_name="min_area")
-    max_area = _read_optional_non_negative_float(request.parameters.get("max_area"), field_name="max_area")
-    min_width = _read_optional_non_negative_float(request.parameters.get("min_width"), field_name="min_width")
-    max_width = _read_optional_non_negative_float(request.parameters.get("max_width"), field_name="max_width")
-    min_height = _read_optional_non_negative_float(request.parameters.get("min_height"), field_name="min_height")
-    max_height = _read_optional_non_negative_float(request.parameters.get("max_height"), field_name="max_height")
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
+    min_area = _read_optional_non_negative_float(
+        request.vision.parameters.get("min_area"), field_name="min_area"
+    )
+    max_area = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_area"), field_name="max_area"
+    )
+    min_width = _read_optional_non_negative_float(
+        request.vision.parameters.get("min_width"), field_name="min_width"
+    )
+    max_width = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_width"), field_name="max_width"
+    )
+    min_height = _read_optional_non_negative_float(
+        request.vision.parameters.get("min_height"), field_name="min_height"
+    )
+    max_height = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_height"), field_name="max_height"
+    )
     min_aspect_ratio = _read_optional_non_negative_float(
-        request.parameters.get("min_aspect_ratio"), field_name="min_aspect_ratio"
+        request.vision.parameters.get("min_aspect_ratio"), field_name="min_aspect_ratio"
     )
     max_aspect_ratio = _read_optional_non_negative_float(
-        request.parameters.get("max_aspect_ratio"), field_name="max_aspect_ratio"
+        request.vision.parameters.get("max_aspect_ratio"), field_name="max_aspect_ratio"
     )
     min_rectangularity = _read_optional_non_negative_float(
-        request.parameters.get("min_rectangularity"), field_name="min_rectangularity"
+        request.vision.parameters.get("min_rectangularity"),
+        field_name="min_rectangularity",
     )
     max_rectangularity = _read_optional_non_negative_float(
-        request.parameters.get("max_rectangularity"), field_name="max_rectangularity"
+        request.vision.parameters.get("max_rectangularity"),
+        field_name="max_rectangularity",
     )
     if min_rectangularity is not None and min_rectangularity > 1.0:
-        raise InvalidRequestError("min_rectangularity 不能大于 1")
+        raise NodeError("min_rectangularity 不能大于 1")
     if max_rectangularity is not None and max_rectangularity > 1.0:
-        raise InvalidRequestError("max_rectangularity 不能大于 1")
+        raise NodeError("max_rectangularity 不能大于 1")
     min_point_count = _read_optional_non_negative_int(
-        request.parameters.get("min_point_count"),
+        request.vision.parameters.get("min_point_count"),
         field_name="min_point_count",
     )
     max_point_count = _read_optional_non_negative_int(
-        request.parameters.get("max_point_count"),
+        request.vision.parameters.get("max_point_count"),
         field_name="max_point_count",
     )
     for minimum, maximum, minimum_name, maximum_name in (
@@ -128,7 +146,12 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         (min_width, max_width, "min_width", "max_width"),
         (min_height, max_height, "min_height", "max_height"),
         (min_aspect_ratio, max_aspect_ratio, "min_aspect_ratio", "max_aspect_ratio"),
-        (min_rectangularity, max_rectangularity, "min_rectangularity", "max_rectangularity"),
+        (
+            min_rectangularity,
+            max_rectangularity,
+            "min_rectangularity",
+            "max_rectangularity",
+        ),
         (min_point_count, max_point_count, "min_point_count", "max_point_count"),
     ):
         _validate_optional_range(
@@ -137,21 +160,24 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             minimum_name=minimum_name,
             maximum_name=maximum_name,
         )
-    sort_by = _normalize_sort_by(request.parameters.get("sort_by"))
+    sort_by = _normalize_sort_by(request.vision.parameters.get("sort_by"))
     descending = require_boolean(
-        request.parameters.get("descending", False),
+        request.vision.parameters.get("descending", False),
         field_name="descending",
     )
-    limit = read_find_result_limit(request.parameters.get("limit"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
     selected_contour_index = _read_optional_positive_int(
-        request.parameters.get("selected_contour_index"),
+        request.vision.parameters.get("selected_contour_index"),
         field_name="selected_contour_index",
     )
 
     filtered_items: list[tuple[dict[str, object], dict[str, object]]] = []
     for contour_item in contours_payload["items"]:
         contour_index = int(contour_item["contour_index"])
-        if selected_contour_index is not None and contour_index != selected_contour_index:
+        if (
+            selected_contour_index is not None
+            and contour_index != selected_contour_index
+        ):
             continue
         contour_metrics = compute_contour_metrics_from_points(
             points=contour_item["points"],
@@ -182,9 +208,15 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             continue
         if max_aspect_ratio is not None and contour_aspect_ratio > max_aspect_ratio:
             continue
-        if min_rectangularity is not None and contour_rectangularity < min_rectangularity:
+        if (
+            min_rectangularity is not None
+            and contour_rectangularity < min_rectangularity
+        ):
             continue
-        if max_rectangularity is not None and contour_rectangularity > max_rectangularity:
+        if (
+            max_rectangularity is not None
+            and contour_rectangularity > max_rectangularity
+        ):
             continue
         if min_point_count is not None and point_count < min_point_count:
             continue
@@ -206,7 +238,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             )
         )
 
-    filtered_items.sort(key=lambda current_item: current_item[1][sort_by], reverse=descending)
+    filtered_items.sort(
+        key=lambda current_item: current_item[1][sort_by], reverse=descending
+    )
     filtered_items = filtered_items[:limit]
 
     contour_items = [item for item, _metrics in filtered_items]
@@ -230,9 +264,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "descending": descending,
                 "limit": limit,
                 "selected_contour_index": selected_contour_index,
-                "total_area": round(sum(float(item["area"]) for item in summary_metrics), 4),
-                "max_area": round(max((float(item["area"]) for item in summary_metrics), default=0.0), 4),
-                "min_area": round(min((float(item["area"]) for item in summary_metrics), default=0.0), 4),
+                "total_area": round(
+                    sum(float(item["area"]) for item in summary_metrics), 4
+                ),
+                "max_area": round(
+                    max((float(item["area"]) for item in summary_metrics), default=0.0),
+                    4,
+                ),
+                "min_area": round(
+                    min((float(item["area"]) for item in summary_metrics), default=0.0),
+                    4,
+                ),
             }
         ),
     }
@@ -290,21 +332,95 @@ def _build_contour_filter_controls(
 ) -> list[dict[str, object]]:
     """声明 Contour Filter 在图片面板中的完整调参控件。"""
 
-    area_max, area_step = _build_area_control_range(source_width=source_width, source_height=source_height)
+    area_max, area_step = _build_area_control_range(
+        source_width=source_width, source_height=source_height
+    )
     width_max = float(max(5000, source_width or 0))
     height_max = float(max(5000, source_height or 0))
-    point_count_max = _build_point_count_control_max(source_width=source_width, source_height=source_height)
+    point_count_max = _build_point_count_control_max(
+        source_width=source_width, source_height=source_height
+    )
     return [
-        build_number_control("min_area", "Min Area", min_area, min_value=0.0, max_value=area_max, step=area_step),
-        build_number_control("max_area", "Max Area", max_area, min_value=0.0, max_value=area_max, step=area_step),
-        build_number_control("min_width", "Min Width", min_width, min_value=0.0, max_value=width_max, step=1.0),
-        build_number_control("max_width", "Max Width", max_width, min_value=0.0, max_value=width_max, step=1.0),
-        build_number_control("min_height", "Min Height", min_height, min_value=0.0, max_value=height_max, step=1.0),
-        build_number_control("max_height", "Max Height", max_height, min_value=0.0, max_value=height_max, step=1.0),
-        build_number_control("min_aspect_ratio", "Min Aspect Ratio", min_aspect_ratio, min_value=0.0, max_value=20.0, step=0.05),
-        build_number_control("max_aspect_ratio", "Max Aspect Ratio", max_aspect_ratio, min_value=0.0, max_value=20.0, step=0.05),
-        build_number_control("min_rectangularity", "Min Rectangularity", min_rectangularity, min_value=0.0, max_value=1.0, step=0.01),
-        build_number_control("max_rectangularity", "Max Rectangularity", max_rectangularity, min_value=0.0, max_value=1.0, step=0.01),
+        build_number_control(
+            "min_area",
+            "Min Area",
+            min_area,
+            min_value=0.0,
+            max_value=area_max,
+            step=area_step,
+        ),
+        build_number_control(
+            "max_area",
+            "Max Area",
+            max_area,
+            min_value=0.0,
+            max_value=area_max,
+            step=area_step,
+        ),
+        build_number_control(
+            "min_width",
+            "Min Width",
+            min_width,
+            min_value=0.0,
+            max_value=width_max,
+            step=1.0,
+        ),
+        build_number_control(
+            "max_width",
+            "Max Width",
+            max_width,
+            min_value=0.0,
+            max_value=width_max,
+            step=1.0,
+        ),
+        build_number_control(
+            "min_height",
+            "Min Height",
+            min_height,
+            min_value=0.0,
+            max_value=height_max,
+            step=1.0,
+        ),
+        build_number_control(
+            "max_height",
+            "Max Height",
+            max_height,
+            min_value=0.0,
+            max_value=height_max,
+            step=1.0,
+        ),
+        build_number_control(
+            "min_aspect_ratio",
+            "Min Aspect Ratio",
+            min_aspect_ratio,
+            min_value=0.0,
+            max_value=20.0,
+            step=0.05,
+        ),
+        build_number_control(
+            "max_aspect_ratio",
+            "Max Aspect Ratio",
+            max_aspect_ratio,
+            min_value=0.0,
+            max_value=20.0,
+            step=0.05,
+        ),
+        build_number_control(
+            "min_rectangularity",
+            "Min Rectangularity",
+            min_rectangularity,
+            min_value=0.0,
+            max_value=1.0,
+            step=0.01,
+        ),
+        build_number_control(
+            "max_rectangularity",
+            "Max Rectangularity",
+            max_rectangularity,
+            min_value=0.0,
+            max_value=1.0,
+            step=0.01,
+        ),
         build_number_control(
             "min_point_count",
             "Min Points",
@@ -337,11 +453,15 @@ def _build_contour_filter_controls(
             ],
         ),
         build_checkbox_control("descending", "Descending", descending),
-        build_number_control("limit", "Output Limit", limit, min_value=1.0, max_value=1000.0, step=1.0),
+        build_number_control(
+            "limit", "Output Limit", limit, min_value=1.0, max_value=1000.0, step=1.0
+        ),
     ]
 
 
-def _read_contours_source_size(contours_payload: dict[str, object]) -> tuple[int | None, int | None]:
+def _read_contours_source_size(
+    contours_payload: dict[str, object],
+) -> tuple[int | None, int | None]:
     """从 contours.v1 的 source_image 读取原图尺寸，用于生成自适应调参范围。"""
 
     source_image = contours_payload.get("source_image")
@@ -364,7 +484,9 @@ def _read_positive_int(raw_value: object) -> int | None:
     return None
 
 
-def _build_area_control_range(*, source_width: int | None, source_height: int | None) -> tuple[float, float]:
+def _build_area_control_range(
+    *, source_width: int | None, source_height: int | None
+) -> tuple[float, float]:
     """根据当前原图尺寸生成面积调参范围，适配 20MP/8K 工业图像。"""
 
     image_area = int(source_width or 0) * int(source_height or 0)
@@ -373,7 +495,9 @@ def _build_area_control_range(*, source_width: int | None, source_height: int | 
     return area_max, area_step
 
 
-def _build_point_count_control_max(*, source_width: int | None, source_height: int | None) -> float:
+def _build_point_count_control_max(
+    *, source_width: int | None, source_height: int | None
+) -> float:
     """根据当前原图尺寸生成轮廓点数调参范围。"""
 
     image_perimeter = 2 * (int(source_width or 0) + int(source_height or 0))

@@ -10,7 +10,7 @@ from time import monotonic
 import pytest
 import numpy as np
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from scripts.metrology_glue_candidate import (
     build_documents,
     OBJECTS,
@@ -32,7 +32,7 @@ from tests.test_metrology3d_raster_io import encode
 
 def test_sparse_tiff_core_has_one_vote_per_acquired_row(tmp_path):
     """同一实测核心，比较两种统计；缺测像素不插值，逐窗统计不受影响。"""
-    from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
     from custom_nodes.metrology3d_nodes.shared.filter_valid import filter_valid
     from custom_nodes.metrology3d_nodes.shared.io.read_raster import (
         read_raster_reference,

@@ -87,6 +87,7 @@
 
 <script setup lang='ts'>
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
+import { confirmBusinessPage } from '@/platform/extensions/page-navigation'
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Ban, ExternalLink, RefreshCw } from '@lucide/vue'
@@ -250,8 +251,10 @@ async function loadTaskDetail(nextTaskId: string): Promise<void> {
   const loadSequence = ++taskLoadSequence
   taskEvents.stop()
   await taskStore.loadTask(nextTaskId)
-  if (!disposed && loadSequence === taskLoadSequence && taskId.value === nextTaskId
-    && taskStore.selectedTask?.task_id === nextTaskId) taskEvents.start()
+  if (disposed || loadSequence !== taskLoadSequence || taskId.value !== nextTaskId) return
+  const task = taskStore.selectedTask
+  confirmBusinessPage(router, task?.project_id ?? '', task?.task_id ?? '')
+  if (task?.task_id === nextTaskId) taskEvents.start()
 }
 
 watch(taskId, nextTaskId => { void loadTaskDetail(nextTaskId) }, { immediate: true })

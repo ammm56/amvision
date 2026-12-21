@@ -5,41 +5,39 @@ from __future__ import annotations
 from time import perf_counter
 from typing import cast
 
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
+from amvar_node_sdk import Invocation
+
+from ..payloads.inputs import (
     merge_text_prompt_items,
     read_image_bytes,
     read_text_prompt_items,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.postprocess import (
+from ..payloads.postprocess import (
     resolve_sam3_postprocess_options,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.results import (
+from ..payloads.results import (
     build_regions_payload,
     build_semantic_summary_payload,
 )
-from custom_nodes.sam3_segment_nodes.backend.runtime.workflow_session import (
+from ..runtime.workflow_session import (
     Sam3WorkflowModelSession,
-    resolve_sam3_session_lease,
 )
-
 
 NODE_TYPE_ID = "custom.sam3.semantic-segment"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行 SAM3 语义分割节点。"""
 
     node_started_at = perf_counter()
     image_payload, image_bytes = read_image_bytes(request, input_name="image")
-    prompt_items = read_text_prompt_items(request.input_values.get("prompts"))
+    prompt_items = read_text_prompt_items(request.vision.inputs.get("prompts"))
     prompt_groups = merge_text_prompt_items(prompt_items)
-    postprocess_options = resolve_sam3_postprocess_options(request.parameters)
-    lease = resolve_sam3_session_lease(request, capability="semantic")
+    postprocess_options = resolve_sam3_postprocess_options(request.vision.parameters)
     session_wait_started_at = perf_counter()
-    with lease.locked_session(capability="semantic") as workflow_session:
+
+    def predict(workflow_session):
+        """会话只能在模型锁内使用。"""
         session_wait_ms = round(
             (perf_counter() - session_wait_started_at) * 1000,
             3,
@@ -57,21 +55,23 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 polygon_simplify_ratio=postprocess_options.polygon_simplify_ratio,
             )
         )
-    prediction.summary["runtime_coordination"] = {
-        "policy": "single-session-serial",
-        "session_wait_ms": session_wait_ms,
-        "node_total_ms": round((perf_counter() - node_started_at) * 1000, 3),
-    }
-    return {
-        "regions": build_regions_payload(
-            request,
-            prediction=prediction,
-            image_payload=image_payload,
-        ),
-        "summary": build_semantic_summary_payload(
-            prediction=prediction,
-            image_payload=image_payload,
-            prompt_items=prompt_items,
-            prompt_groups=prompt_groups,
-        ),
-    }
+        prediction.summary["runtime_coordination"] = {
+            "policy": "single-session-serial",
+            "session_wait_ms": session_wait_ms,
+            "node_total_ms": round((perf_counter() - node_started_at) * 1000, 3),
+        }
+        return {
+            "regions": build_regions_payload(
+                request,
+                prediction=prediction,
+                image_payload=image_payload,
+            ),
+            "summary": build_semantic_summary_payload(
+                prediction=prediction,
+                image_payload=image_payload,
+                prompt_items=prompt_items,
+                prompt_groups=prompt_groups,
+            ),
+        }
+
+    return request.inputs["model"].apply(predict)

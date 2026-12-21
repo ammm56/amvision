@@ -6,7 +6,7 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudReference,
     CloudLocalSource,
     CloudProvenance,
@@ -18,7 +18,7 @@ from backend.contracts.workflows.point_cloud_runtime import (
 )
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
 from backend.service.application.workflows.point_cloud.local_array import (
     cloud_descriptor_sha256,
 )

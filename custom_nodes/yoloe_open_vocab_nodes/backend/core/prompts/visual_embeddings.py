@@ -6,8 +6,9 @@ from typing import Any
 
 import torch
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.models import (
+from amvar_node_sdk.values import NodeError
+
+from ..nn.models import (
     YoloeTextPromptSegmentationHead,
     YoloeTextPromptSegmentationModel,
 )
@@ -23,10 +24,10 @@ def forward_with_class_embeddings(
 
     prediction = model(input_tensor, class_embeddings)
     if not isinstance(prediction, tuple) or len(prediction) != 2:
-        raise InvalidRequestError("YOLOE segmentation 头输出格式不合法")
+        raise NodeError("YOLOE segmentation 头输出格式不合法")
     prediction_tensor, proto_tensor = prediction
     if not torch.is_tensor(prediction_tensor) or not torch.is_tensor(proto_tensor):
-        raise InvalidRequestError("YOLOE segmentation 头输出张量类型不合法")
+        raise NodeError("YOLOE segmentation 头输出张量类型不合法")
     return prediction_tensor, proto_tensor
 
 
@@ -43,14 +44,16 @@ def extract_visual_prompt_embeddings(
     for layer in model.model:
         from_index = getattr(layer, "from_index", -1)
         if isinstance(from_index, tuple):
-            layer_input = [current if index == -1 else outputs[index] for index in from_index]
+            layer_input = [
+                current if index == -1 else outputs[index] for index in from_index
+            ]
         else:
             layer_input = current if from_index == -1 else outputs[from_index]
         if isinstance(layer, YoloeTextPromptSegmentationHead):
             return layer.get_vpe(layer_input, visual_prompt_tensor)
         current = layer(layer_input)
         outputs.append(current)
-    raise InvalidRequestError("YOLOE visual-prompt 无法从模型中提取 visual embedding")
+    raise NodeError("YOLOE visual-prompt 无法从模型中提取 visual embedding")
 
 
 __all__ = [

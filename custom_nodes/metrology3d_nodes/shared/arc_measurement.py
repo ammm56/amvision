@@ -5,9 +5,9 @@ from math import fsum, pi
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d import BoundaryTopology
-from custom_nodes.metrology3d_nodes.shared.boundary_fitting import circle_intervals
-from custom_nodes.metrology3d_nodes.shared.circle_weighting import measured_arc_support
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology
+from ..shared.boundary_fitting import circle_intervals
+from ..shared.circle_weighting import measured_arc_support
 
 
 @dataclass(frozen=True)

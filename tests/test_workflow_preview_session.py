@@ -7,6 +7,50 @@ import pytest
 from backend.service.application.workflows.preview.session import PreviewSessionError, PreviewSessionManager
 
 
+@pytest.mark.parametrize(("polls", "status"), [(True, "succeeded"), (False, "timed_out")])
+def test_interactive_preview_heartbeat(manager, monkeypatch, polls, status):
+    """模拟 60 秒执行，轮询可延续运行，无响应仍按默认时限取消。"""
+    from queue import Queue
+    from threading import Event
+    from types import SimpleNamespace
+
+    from backend.service.application.workflows.preview import pool
+
+    sid = manager.create(principal_id="alice", project_id="p", application_id="a", editor_session_id="editor")["session_id"]
+    manager.subscribe(sid, "alice")
+    request = {"request_id": str(uuid4()), "document_revision": "r1", "template": {"nodes": [{"node_id": "n"}]}}
+    rid = manager.submit(sid, "alice", request, lambda *_: None)["run_id"]
+    messages = [
+        (0, "event", {"type": "run.started", "payload": {}}),
+        (0, "lifecycle", {"message_type": "node-started", "node_id": "n", "node_invocation_id": "i",
+                          "idle_timeout_seconds": 30, "deadline_monotonic": 100, "kill_grace_seconds": 2}),
+    ]
+    if polls:
+        messages.extend((t, "memory", {"request_id": str(t), "action": "preview-control",
+                                       "invocation_id": "i", "after_revision": 0}) for t in (20, 40))
+    else:
+        messages.append((31, None, None))
+    messages.extend([(60, "lifecycle", {"message_type": "node-ended", "node_invocation_id": "i"}),
+                     (60, "finished", {"status": "succeeded"})])
+    now = 0
+    def receive(timeout):
+        """按消息时间驱动父进程的无响应计时器。"""
+        nonlocal now
+        now, kind, payload = messages.pop(0)
+        return kind, payload
+
+    monkeypatch.setattr(pool, "monotonic", lambda: now)
+    slot = SimpleNamespace(requests=Queue(), responses=SimpleNamespace(get=receive), replies=Queue(),
+                           core_type="auto", cancellation=Event(), process=SimpleNamespace(is_alive=lambda: True))
+    worker = SimpleNamespace(manager=manager, _start=lambda _: None, _stop=lambda _: None,
+                             settings=SimpleNamespace(workflow_runtime=SimpleNamespace(preview_default_timeout_seconds=100)))
+    pool.PreviewSessionPool._execute(worker, slot, {"session_id": sid, "run_id": rid, "inputs": {}, "request": request})
+    assert manager.authorize(sid, "alice").run["state"] == status
+    assert slot.cancellation.is_set() is not polls
+    if polls:
+        assert [slot.replies.get_nowait()["result"] for _ in range(2)] == [{}, {}]
+
+
 def test_deployment_rejects_multiple_api_processes():
     """会话归属不能因标准启动参数分裂；Preview 执行并发不受此约束。"""
     from backend.service.application.workflows.preview.deployment import validate_preview_api_processes
@@ -33,6 +77,36 @@ def _begin(manager):
     request = {"request_id": str(uuid4()), "document_revision": "r1"}
     reply = manager.submit(sid, "alice", request, lambda session, request: None)
     return sid, sub, request, reply["run_id"]
+
+
+def test_package_digest_capacity_and_rollback(manager, monkeypatch):
+    """受理时按实际身份计费。容量不足不进入 Worker，不遗留假受理消息或丢失前次结果。"""
+    sid, sub, request, rid = _begin(manager)
+    assert manager.accept(sid, rid, "run.finished", {"status": "succeeded", "outputs": {"ok": True}})
+    initial = manager.authorize(sid, "alice").run
+    sizes = []
+    reserve = manager.buffers.reserve
+
+    def limited(owner, name, size):
+        """仅在加入本次包身份后触发容量拒绝。"""
+        if name == "state:run":
+            sizes.append(size)
+            if len(sizes) == 2:
+                raise PreviewSessionError("preview_state_capacity", 413)
+        return reserve(owner, name, size)
+
+    def start(session, _payload):
+        """模拟共享锁内的真实受理顺序。"""
+        manager.bind_package_digests(session, {"meter": "f" * 64})
+        pytest.fail("身份超出预算时禁止提交执行")
+
+    monkeypatch.setattr(manager.buffers, "reserve", limited)
+    with pytest.raises(PreviewSessionError, match="preview_state_capacity"):
+        manager.submit(sid, "alice", {**request, "request_id": str(uuid4())}, start)
+    assert len(sizes) == 3 and sizes[1] > sizes[0] + 64
+    assert manager.authorize(sid, "alice").run is initial
+    assert initial["outputs"] == {"ok": True}
+    assert [event["type"] for event, _ in sub.messages] == ["run.accepted", "run.finished"]
 
 
 def test_node_results_arrive_before_workflow_finishes(manager):

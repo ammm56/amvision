@@ -1,0 +1,21 @@
+{
+  "CloudDataSettingsEditor": ["filter-valid:finite_fields", "filter-valid:sentinels", "cloud-preview:color"],
+  "CloudFileSettingsEditor": ["read-cloud:file_options"],
+  "DeviationSettingsEditor": ["measure-deviation:settings"],
+  "RelationSettingsEditor": ["measure-relation:settings"],
+  "HeightMapSettingsEditor": ["cloud-to-height-map:settings"],
+  "ProfileSettingsEditor": ["profiles-to-cloud:settings"],
+  "RasterSettingsEditor": ["raster-to-cloud:settings"],
+  "SiteSettingsEditor": ["array-sites:settings", "local-protrusions:settings", "array-offsets:settings", "local-height-integral:settings", "sampled-flatness:settings", "terminal-coplanarity:settings", "surface-sections:settings"],
+  "RegistrationSettingsEditor": ["register-cloud:settings"],
+  "PoseSettingsEditor": ["invert-pose:settings", "compose-pose:settings"],
+  "NormalsSettingsEditor": ["estimate-normals:settings"],
+  "ResampleSettingsEditor": ["resample-cloud:settings"],
+  "DenoiseSettingsEditor": ["denoise-cloud:settings"],
+  "DimensionSettingsEditor": ["measure-extents:settings", "measure-edge-pair:settings", "measure-hole:settings", "measure-arc:settings"],
+  "BoundarySettingsEditor": ["extract-boundary:settings", "fit-line:settings", "fit-circle:settings"],
+  "RoiEditor": ["crop-roi:source"],
+  "PlaneSupportEditor": ["fit-plane"],
+  "GeometrySettingsEditor": ["build-frame:settings"],
+  "MeasurementSettingsEditor": ["height-query:settings", "measure-step:settings"]
+}

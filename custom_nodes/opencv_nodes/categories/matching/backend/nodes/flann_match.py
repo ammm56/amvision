@@ -4,46 +4,44 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.features import (
+from .....shared.backend.runtime.features import (
     build_feature_matches_payload,
     require_feature_matches_payload,
     require_local_features_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.flann-match"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按描述子类型选择 KDTree 或 LSH 索引并输出匹配结果。"""
 
     cv2, np = require_opencv_imports()
-    features_a = require_local_features_payload(request.input_values.get("features_a"))
-    features_b = require_local_features_payload(request.input_values.get("features_b"))
+    features_a = require_local_features_payload(request.vision.inputs.get("features_a"))
+    features_b = require_local_features_payload(request.vision.inputs.get("features_b"))
     if int(features_a["descriptor_length"]) != int(features_b["descriptor_length"]):
-        raise InvalidRequestError("两路描述子的长度必须一致")
+        raise NodeError("两路描述子的长度必须一致")
     if str(features_a["descriptor_dtype"]) != str(features_b["descriptor_dtype"]):
-        raise InvalidRequestError("两路描述子的 dtype 必须一致")
+        raise NodeError("两路描述子的 dtype 必须一致")
     ratio = read_float(
-        request.parameters.get("ratio_test_threshold"),
+        request.vision.parameters.get("ratio_test_threshold"),
         field_name="ratio_test_threshold",
         default=0.75,
         minimum=0.01,
         maximum=0.99,
     )
     max_matches = read_int(
-        request.parameters.get("max_matches"),
+        request.vision.parameters.get("max_matches"),
         field_name="max_matches",
         default=200,
         minimum=1,

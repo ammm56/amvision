@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.boundary3d_observations import (
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import (
     LineGeometry,
     LineInterval,
 )
-from backend.contracts.workflows.dimension3d_parameters import MeasureEdgePairParameters
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import MeasureEdgePairParameters
 from custom_nodes.metrology3d_nodes.shared.measure_edge_pair import _intersection
 from tests.test_metrology3d_boundary_contracts import evaluation
 from tests.test_metrology3d_dimension_contracts import dimension_policy

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from backend.service.application.errors import ServiceConfigurationError
@@ -17,12 +18,15 @@ from backend.service.application.runtime.resource_scope import (
 from backend.service.application.task_type_support import (
     require_supported_platform_task_type,
 )
+from backend.service.application.workflows.service_runtime.worker_resources import (
+    WorkerResourceWatch,
+    WorkflowWorkerIdentity,
+)
 from backend.service.domain.models.platform_model_support import (
     get_supported_platform_model_types,
 )
 
 if TYPE_CHECKING:
-    from backend.service.application.workflows.point_cloud.execution_policy import PointCloudExecutionPolicy
     from backend.nodes import ExecutionImageRegistry
     from backend.service.application.deployments import PublishedInferenceGateway
     from backend.service.application.local_buffers import LocalBufferReader
@@ -34,6 +38,9 @@ if TYPE_CHECKING:
     )
     from backend.service.application.workflows.model_sessions import (
         WorkflowModelSessionManager,
+    )
+    from backend.service.application.workflows.point_cloud.execution_policy import (
+        PointCloudExecutionPolicy,
     )
     from backend.service.application.workflows.service_runtime.payloads import (
         WorkflowEvaluationTaskPackage,
@@ -58,6 +65,9 @@ class WorkflowServiceNodeRuntimeContext:
     - local_buffer_reader：读取 LocalBufferBroker 引用的 client。
     - published_inference_gateway：调用已发布推理服务的稳定边界。
     - workflow_storage_image_cache：按 runtime scope 隔离的磁盘图片解码缓存。
+    - worker_identity：由正式 Worker 校验快照后注入的不可变实例身份。
+    - resource_watch：进程资源操作的单调时钟监督状态。
+    - node_pack_root：受管节点使用的整机资源协调目录，不传给包作者。
     """
 
     session_factory: SessionFactory
@@ -91,6 +101,12 @@ class WorkflowServiceNodeRuntimeContext:
         compare=False,
         repr=False,
     )
+    # API、独立执行和预览共用上下文类，但只有正式 Worker 持有该身份。
+    worker_identity: WorkflowWorkerIdentity | None = None
+    resource_watch: WorkerResourceWatch = field(
+        default_factory=WorkerResourceWatch, compare=False, repr=False
+    )
+    node_pack_root: Path | None = None
 
     def close(self) -> tuple[ResourceCloseError, ...]:
         """关闭当前 worker 或服务进程持有的共享运行时资源。"""

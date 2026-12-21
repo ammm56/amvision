@@ -36,8 +36,6 @@ export default defineConfig({
     fs: {
       allow: [
         projectDirectory,
-        path.resolve(projectDirectory, '../../custom_nodes/connector_nodes/frontend'),
-        path.resolve(projectDirectory, '../../custom_nodes/metrology3d_nodes/frontend'),
         ...['LICENSE', 'LICENSE.zh-CN', 'NOTICE', 'COMMERCIAL_LICENSE.md'].map(file =>
           path.resolve(projectDirectory, '../..', file)),
       ],
@@ -100,7 +98,11 @@ export default defineConfig({
     ],
     environment: 'jsdom',
     globals: true,
-    include: ['frontend/web-ui/src/**/*.test.ts', 'tests/frontend/**/test_*.ts'],
+    include: [
+      'frontend/web-ui/src/**/*.test.ts', 'tests/frontend/**/test_*.ts',
+      // 可选源码回归只在显式请求时运行，发行构建和常规测试都不扫描包目录。
+      ...(process.env.AMVAR_REFERENCE_TESTS === '1' ? ['custom_nodes/*/frontend/tests/test_*.ts'] : []),
+    ],
     setupFiles: [vitestSetupFile],
   },
 })

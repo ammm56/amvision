@@ -4,9 +4,9 @@ from math import fsum, sqrt
 
 import numpy as np
 
-from backend.contracts.workflows.measurement3d_directional import ProjectionStatistics
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
+from amvar_node_sdk.cloud.contracts.measurement3d_directional import ProjectionStatistics
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.fit_plane import _positions, _rows
 
 
 def exact_statistic(values, statistic, *, cancel):

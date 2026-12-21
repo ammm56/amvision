@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import (
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
+from ..geometry import (
     normalize_bbox_number,
     normalize_point_xy,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.points import (
+from .points import (
     require_coordinate_space,
     require_point_unit,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_number
+from ..validators import require_number
 
 
 def build_ellipses_payload(
@@ -42,15 +42,15 @@ def require_ellipses_payload(payload: object) -> dict[str, object]:
     """校验并规范化 ellipses.v1。"""
 
     if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
-        raise InvalidRequestError("当前节点要求 ellipses.items 必须是数组")
+        raise NodeError("当前节点要求 ellipses.items 必须是数组")
     normalized_items: list[dict[str, object]] = []
     for item_offset, raw_item in enumerate(payload["items"], start=1):
         if not isinstance(raw_item, dict):
-            raise InvalidRequestError("当前节点要求每个 ellipse item 必须是对象")
+            raise NodeError("当前节点要求每个 ellipse item 必须是对象")
         major_axis = require_number(raw_item.get("major_axis"), field_name="major_axis")
         minor_axis = require_number(raw_item.get("minor_axis"), field_name="minor_axis")
         if major_axis <= 0 or minor_axis <= 0 or major_axis < minor_axis:
-            raise InvalidRequestError("ellipse 要求 major_axis >= minor_axis > 0")
+            raise NodeError("ellipse 要求 major_axis >= minor_axis > 0")
         normalized_item = dict(raw_item)
         normalized_item["ellipse_index"] = _require_positive_index(
             raw_item.get("ellipse_index", item_offset)
@@ -85,7 +85,7 @@ def _require_positive_index(raw_value: object) -> int:
     """读取一基椭圆序号。"""
 
     if isinstance(raw_value, bool) or not isinstance(raw_value, int) or raw_value < 1:
-        raise InvalidRequestError("ellipse_index 必须是正整数")
+        raise NodeError("ellipse_index 必须是正整数")
     return raw_value
 
 

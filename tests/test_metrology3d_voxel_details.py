@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.cloud_voxel import CloudVoxelGrid
-from backend.contracts.workflows.geometry3d import require_rotation
-from backend.contracts.workflows.point_cloud_runtime import NormalizeCloudUnits
+from amvar_node_sdk.cloud.contracts.cloud_voxel import CloudVoxelGrid
+from amvar_node_sdk.cloud.contracts.geometry3d import require_rotation
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import NormalizeCloudUnits
 from backend.service.application.workflows.point_cloud.detail_index import (
     prepare_index,
     read_block,

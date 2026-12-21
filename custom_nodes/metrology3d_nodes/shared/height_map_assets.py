@@ -5,21 +5,21 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.height_map3d import HeightMapParameters
-from backend.contracts.workflows.height_map_evidence import HeightMapEvidence
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.contracts.workflows.pose3d_operations import PoseEvidence
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
+from amvar_node_sdk.cloud.contracts.height_map_evidence import HeightMapEvidence
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.cloud.contracts.pose3d_operations import PoseEvidence
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.height_map import HeightMapResult
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.height_map import HeightMapResult
 
 
 def result_evidence(result, reference):
@@ -114,7 +114,7 @@ def validate_arrays(runtime, reference, evidence, arrays, cancel):
 @contextmanager
 def prepare_height_map(runtime, reference, result, *, mode, chunk_bytes, cancel):
     """只为显式派生保存准备同次不可变流，借用持续到版本提交结束。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _Chunks, _blob
+    from ..shared.cloud_assets import _Chunks, _blob
 
     if mode != "derived":
         raise InvalidRequestError("高度图只允许随派生点云保存")
@@ -138,7 +138,7 @@ def read_height_map(
     runtime, reference, *, document, service, project_id, policy, cancel
 ):
     """恢复保存的统计和来源，不以历史 Pose 发起新测量，也不重新聚合。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _fill
+    from ..shared.cloud_assets import _fill
 
     checked_document = service.read(document.reference, project_id=project_id)
     if (

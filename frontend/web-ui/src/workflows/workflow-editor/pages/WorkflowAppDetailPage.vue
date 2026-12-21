@@ -750,6 +750,7 @@
       @edit-config="(rt) => { runtimeDetailsRuntimeId = ''; openEditConfigDialog(rt) }"
       @monitor="openRuntimeMonitor"
       @refresh-health="refreshRuntimeHealth"
+      @refresh-devices="refreshRuntimeDevices"
     />
 
     <WorkflowAppVersionDetailDrawer
@@ -1680,7 +1681,8 @@ watch(
   },
 )
 
-watch(selectedRuntimeId, (workflowRuntimeId) => {
+// 详情可能从未选中行的菜单打开。复用现有单条订阅，关闭详情后回到选中实例。
+watch(() => runtimeDetailsRuntime.value?.workflow_runtime_id || selectedRuntimeId.value, (workflowRuntimeId) => {
   if (workflowRuntimeId) {
     workflowAppRuntimeStream.start(workflowRuntimeId)
   } else {
@@ -2033,6 +2035,14 @@ async function refreshRuntimeHealth(runtime: WorkflowAppRuntime): Promise<void> 
   } finally {
     busyRuntimeId.value = null
   }
+}
+
+function refreshRuntimeDevices(runtime: WorkflowAppRuntime, scheduled = false): void {
+  // 复用当前订阅，断线时已有回退轮询，定时刷新不再额外排队。
+  if (workflowAppRuntimeStream.activeResourceId.value !== runtime.workflow_runtime_id) return
+  const stream = workflowAppRuntimeStream.streamState.value
+  if (scheduled && (!stream?.connected || stream.stale)) return
+  void workflowAppRuntimeStream.refreshNow(!scheduled)
 }
 
 function menuRequestDeleteRuntime(runtime: WorkflowAppRuntime): void {

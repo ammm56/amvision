@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 from .inspection_items import read_masks, binary_matrix, records, check_cancelled
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import read_float
+from .....shared.backend.runtime.atomic_ops import read_float
 
 NODE_TYPE_ID = "custom.opencv.mask-items-properties"
 
@@ -11,14 +11,14 @@ NODE_TYPE_ID = "custom.opencv.mask-items-properties"
 def handle_node(request):
     """按像素二阶矩测量，孔洞保留；近圆前景不输出不稳定的角度。"""
     minimum = read_float(
-        request.parameters.get("min_axis_anisotropy"),
+        request.vision.parameters.get("min_axis_anisotropy"),
         field_name="min_axis_anisotropy",
         default=0.1,
         minimum=0,
         maximum=1,
     )
     items = []
-    for key, mask in read_masks(request.input_values.get("masks")).items():
+    for key, mask in read_masks(request.vision.inputs.get("masks")).items():
         check_cancelled(request)
         matrix = binary_matrix(request, mask)
         m = cv2.moments(matrix, binaryImage=True)

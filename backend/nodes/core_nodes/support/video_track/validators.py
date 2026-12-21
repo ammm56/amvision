@@ -230,9 +230,9 @@ def _normalize_region_item(
             f"{field_name}.items.region_id 必须是非空字符串",
             details={"node_id": node_id, "item_index": item_index, "region_id": region_id},
         )
-    if isinstance(score, bool) or not isinstance(score, (int, float)):
+    if "score" not in raw_item or type(score) not in (int, float, type(None)):
         raise InvalidRequestError(
-            f"{field_name}.items.score 必须是数值",
+            f"{field_name}.items.score 必须是数值或 null",
             details={"node_id": node_id, "item_index": item_index, "score": score},
         )
     area = raw_item.get("area")
@@ -243,7 +243,7 @@ def _normalize_region_item(
         )
     normalized_item: dict[str, object] = {
         "region_id": region_id.strip(),
-        "score": float(score),
+        "score": None if score is None else float(score),
         "class_id": int(raw_item.get("class_id", 0)) if isinstance(raw_item.get("class_id"), int) else 0,
         "class_name": str(raw_item.get("class_name") or ""),
         "bbox_xyxy": _normalize_bbox(raw_item.get("bbox_xyxy"), node_id=node_id, item_index=item_index),

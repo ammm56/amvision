@@ -3,12 +3,12 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge3d import NormalEdgeSettings
-from backend.contracts.workflows.edge3d_selection import (
+from amvar_node_sdk.cloud.contracts.edge3d import NormalEdgeSettings
+from amvar_node_sdk.cloud.contracts.edge3d_selection import (
     EdgeTargetSelection,
     EdgeTargetReport,
 )
-from backend.contracts.workflows.evaluation3d import EvaluationPlane3d
+from amvar_node_sdk.cloud.contracts.evaluation3d import EvaluationPlane3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.edge_pairing import (
     pair_normal_points,

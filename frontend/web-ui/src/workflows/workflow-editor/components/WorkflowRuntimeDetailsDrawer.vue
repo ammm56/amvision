@@ -132,7 +132,7 @@
         </div>
         <div v-else class="rtd-diag-ok">
           <div>
-            <strong>健康状态：{{ statusLabel }}</strong>
+            <strong>实例状态 · {{ statusLabel }}</strong>
             <small>最近检查：{{ formatDateTime(runtime.heartbeat_at || runtime.updated_at) }}</small>
           </div>
           <Button size="sm" variant="secondary" @click="emit('refresh-health', runtime)">
@@ -141,6 +141,12 @@
           </Button>
         </div>
 
+        <WorkflowRuntimeDeviceHealth
+          v-if="open && activeTab === 'diagnostics'"
+          :runtime="runtime"
+          :can-write="canWrite"
+          @refresh="emit('refresh-devices', runtime)"
+        />
         <details class="rtd-tech-box" open>
           <summary>原始诊断</summary>
           <pre class="rtd-json">{{ healthJsonText }}</pre>
@@ -186,6 +192,7 @@ import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import type { WorkflowAppRuntime, WorkflowJsonObject } from '../types'
+import WorkflowRuntimeDeviceHealth from './WorkflowRuntimeDeviceHealth.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -211,6 +218,7 @@ const emit = defineEmits<{
   'edit-config': [runtime: WorkflowAppRuntime]
   monitor: [runtime: WorkflowAppRuntime]
   'refresh-health': [runtime: WorkflowAppRuntime]
+  'refresh-devices': [runtime: WorkflowAppRuntime, scheduled?: boolean]
 }>()
 
 const { t } = useI18n()
@@ -222,6 +230,24 @@ watch(
     if (isOpen) {
       activeTab.value = tab || 'overview'
     }
+  },
+  { immediate: true },
+)
+
+// WebSocket 保活不携带设备快照。仅在查看诊断时按当前实例的心跳周期更新。
+watch(
+  [
+    () => props.open && activeTab.value === 'diagnostics' && props.runtime?.workflow_runtime_id,
+    () => props.runtime?.observed_state === 'running' ? props.runtime.heartbeat_interval_seconds : 0,
+  ],
+  ([id, interval], _, onCleanup) => {
+    if (!id || !props.runtime) return
+    emit('refresh-devices', props.runtime)
+    if (!(interval > 0)) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden && props.runtime?.workflow_runtime_id === id) emit('refresh-devices', props.runtime, true)
+    }, interval * 1000)
+    onCleanup(() => window.clearInterval(timer))
   },
   { immediate: true },
 )

@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from backend.service.api.deps.queue import get_queue_backend
-from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
-
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import Depends, Query, Response, status
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
-from backend.service.api.rest.v1.routes.model_submissions import track_model_submission
+from backend.service.api.deps.queue import get_queue_backend
 from backend.service.api.deps.storage import get_dataset_storage
+from backend.service.api.rest.v1.model_routes import ModelRoutes
+from backend.service.api.rest.v1.routes.model_submissions import track_model_submission
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceNotFoundError,
@@ -34,6 +33,7 @@ from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
+from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 
 from .deletion import delete_conversion_task_outputs
 from .outputs import read_task_conversion_result_response
@@ -81,11 +81,11 @@ def create_task_conversion_router(
     route_segment: str,
     task_type: str,
     service_entries: dict[str, TaskConversionServiceEntry],
-) -> APIRouter:
+) -> ModelRoutes:
     """生成一个 task_type 专用 conversion REST 路由。"""
 
     task_type = require_supported_platform_task_type(task_type)
-    router = APIRouter(prefix="/models", tags=["models"])
+    router = ModelRoutes()
     supported_text = "、".join(sorted(service_entries))
 
     @router.post(

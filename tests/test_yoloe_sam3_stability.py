@@ -5,22 +5,25 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from PIL import Image
 import pytest
+from PIL import Image
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
-    merge_text_prompt_items as merge_sam3_text_prompt_items,
-    read_text_prompt_items as read_sam3_text_prompt_items,
-)
 import custom_nodes.sam3_segment_nodes.backend.payloads.pretrained as sam3_pretrained
 import custom_nodes.yoloe_open_vocab_nodes.backend.payloads.pretrained as yoloe_pretrained
+from amvar_node_sdk.values import NodeError
+from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
+    merge_text_prompt_items as merge_sam3_text_prompt_items,
+)
+from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
+    read_text_prompt_items as read_sam3_text_prompt_items,
+)
 from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.inputs import (
     read_text_prompt_items as read_yoloe_text_prompt_items,
 )
 from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.access import (
     get_or_create_yoloe_text_prompt_runtime_session,
 )
+from tests.sdk_invocation import model_call as model_call
 
 
 def test_yoloe_resolve_pretrained_variant_rejects_missing_manifest(monkeypatch) -> None:
@@ -37,7 +40,7 @@ def test_yoloe_resolve_pretrained_variant_rejects_missing_manifest(monkeypatch) 
         / "_missing-yoloe",
     )
 
-    with pytest.raises(InvalidRequestError, match="manifest"):
+    with pytest.raises(NodeError, match="manifest"):
         yoloe_pretrained.resolve_yoloe_pretrained_variant(
             model_series="v8",
             model_scale="s",
@@ -60,7 +63,7 @@ def test_sam3_resolve_pretrained_variant_rejects_missing_manifest(monkeypatch) -
     )
 
     sam3_pretrained.list_sam3_pretrained_variants.cache_clear()
-    with pytest.raises(InvalidRequestError, match="模型资产"):
+    with pytest.raises(NodeError, match="模型资产"):
         sam3_pretrained.resolve_sam3_pretrained_variant(model_asset_id="sam3/default")
     sam3_pretrained.list_sam3_pretrained_variants.cache_clear()
 
@@ -68,7 +71,7 @@ def test_sam3_resolve_pretrained_variant_rejects_missing_manifest(monkeypatch) -
 def test_yoloe_text_prompt_items_reject_empty_items() -> None:
     """验证 YOLOE 文本提示会拒绝空 items。"""
 
-    with pytest.raises(InvalidRequestError, match="prompts.items"):
+    with pytest.raises(NodeError, match="prompts.items"):
         read_yoloe_text_prompt_items({"items": []})
 
 
@@ -88,20 +91,24 @@ def test_sam3_text_prompt_groups_reject_negative_only_group() -> None:
         }
     )
 
-    with pytest.raises(InvalidRequestError, match="positive 文本提示"):
+    with pytest.raises(NodeError, match="positive 文本提示"):
         merge_sam3_text_prompt_items(prompt_items)
 
 
-def test_yoloe_text_runtime_session_reuses_cpu_cache() -> None:
+def test_yoloe_text_runtime_session_reuses_cpu_cache(
+    model_call,
+) -> None:
     """验证 YOLOE text runtime 在 CPU 上会复用同一会话。"""
 
     session_a = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
         precision="fp32",
     )
     session_b = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
@@ -131,27 +138,23 @@ def test_yoloe_text_runtime_session_reuses_cpu_cache() -> None:
             language=None,
         ),
     )
-    with session_a as runtime_session_a:
-        runtime_session_identity = id(runtime_session_a)
-        prediction_a = runtime_session_a.predict(
-            image_bytes=_build_test_png_bytes(width=80, height=60),
-            image_payload=None,
-            prompts=prompts,
-            confidence_threshold=0.25,
-            iou_threshold=0.7,
-            max_detections=5,
-        )
-    with session_b as runtime_session_b:
-        assert id(runtime_session_b) == runtime_session_identity
-        prediction_b = runtime_session_b.predict(
-            image_bytes=_build_test_png_bytes(width=80, height=60),
-            image_payload=None,
-            prompts=prompts,
-            confidence_threshold=0.25,
-            iou_threshold=0.7,
-            max_detections=5,
-        )
-
+    assert session_a is session_b
+    prediction_a = session_a.predict(
+        image_bytes=_build_test_png_bytes(width=80, height=60),
+        image_payload=None,
+        prompts=prompts,
+        confidence_threshold=0.25,
+        iou_threshold=0.7,
+        max_detections=5,
+    )
+    prediction_b = session_b.predict(
+        image_bytes=_build_test_png_bytes(width=80, height=60),
+        image_payload=None,
+        prompts=prompts,
+        confidence_threshold=0.25,
+        iou_threshold=0.7,
+        max_detections=5,
+    )
     assert prediction_a.summary["prompt_count"] == 2
     assert prediction_a.summary["prompt_item_count"] == 3
     assert prediction_b.summary["prompt_group_count"] == 2

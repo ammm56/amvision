@@ -4,16 +4,16 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
-from backend.contracts.workflows.thickness3d_evidence import ThicknessEvidenceItem
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.bilateral_thickness_section import (
+from amvar_node_sdk.cloud.contracts.thickness3d_evidence import ThicknessEvidenceItem
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.bilateral_thickness_section import (
     intersect_bilateral_half_surface,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_section import SectionResult
-from custom_nodes.metrology3d_nodes.shared.thickness_section import (
+from ..shared.boundary_section import SectionResult
+from ..shared.thickness_section import (
     ThicknessSectionResult,
     _failed,
     _intersect_window_sections,

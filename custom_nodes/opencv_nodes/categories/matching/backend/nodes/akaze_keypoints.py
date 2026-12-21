@@ -1,27 +1,25 @@
 """提取 AKAZE 关键点和二进制 MLDB 描述子。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.features import (
+from .....shared.backend.runtime.features import (
     build_local_features_payload,
     require_local_features_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.akaze-keypoints"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """运行 AKAZE 检测和描述，并构造 local-features.v1。"""
 
     cv2, np = require_opencv_imports()
@@ -29,19 +27,19 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     gray = ensure_gray(image, cv2_module=cv2)
     detector = cv2.AKAZE_create(
         threshold=read_float(
-            request.parameters.get("threshold"),
+            request.vision.parameters.get("threshold"),
             field_name="threshold",
             default=0.001,
             minimum=1e-9,
         ),
         nOctaves=read_int(
-            request.parameters.get("octaves"),
+            request.vision.parameters.get("octaves"),
             field_name="octaves",
             default=4,
             minimum=1,
         ),
         nOctaveLayers=read_int(
-            request.parameters.get("octave_layers"),
+            request.vision.parameters.get("octave_layers"),
             field_name="octave_layers",
             default=4,
             minimum=1,

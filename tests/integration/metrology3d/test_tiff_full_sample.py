@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from custom_nodes.metrology3d_nodes.shared.io.raster_file import (
     borrow_raster_file,
     inspect_raster,

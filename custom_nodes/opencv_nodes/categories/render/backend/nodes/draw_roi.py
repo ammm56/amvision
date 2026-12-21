@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from backend.nodes.opencv_label_text import build_ascii_overlay_label, choose_ascii_overlay_name
-from backend.nodes.core_nodes.support.roi import require_roi_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.vision_geometry import (
+    build_ascii_overlay_label,
+    choose_ascii_overlay_name,
+)
+from amvar_node_sdk.vision_geometry import require_roi_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.draw-roi"
@@ -27,7 +30,7 @@ def _read_ratio(raw_value: object, *, field_name: str, default: float) -> float:
         return default
     ratio_value = require_non_negative_float(raw_value, field_name=field_name)
     if ratio_value > 1.0:
-        raise InvalidRequestError(f"{field_name} 必须位于 0 到 1 之间")
+        raise NodeError(f"{field_name} 必须位于 0 到 1 之间")
     return float(ratio_value)
 
 
@@ -44,30 +47,49 @@ def _build_roi_label(roi_payload: dict[str, object]) -> str:
     return build_ascii_overlay_label(label_seed, f"{int(roi_payload['area'])}px")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 roi.v1 绘制到图片上。"""
 
     cv2_module, np_module = require_opencv_imports()
     image_payload, _, image_matrix = load_image_matrix(request)
     image_matrix = image_matrix.copy()
-    roi_payload = require_roi_payload(request.input_values.get("roi"), node_id=request.node_id)
+    roi_payload = require_roi_payload(
+        request.vision.inputs.get("roi"), node_id=request.node_id
+    )
 
-    raw_line_thickness = request.parameters.get("line_thickness")
+    raw_line_thickness = request.vision.parameters.get("line_thickness")
     if raw_line_thickness in (None, ""):
         raw_line_thickness = 2
-    line_thickness = require_positive_int(raw_line_thickness, field_name="line_thickness")
+    line_thickness = require_positive_int(
+        raw_line_thickness, field_name="line_thickness"
+    )
 
-    raw_font_scale = request.parameters.get("font_scale")
+    raw_font_scale = request.vision.parameters.get("font_scale")
     if raw_font_scale in (None, ""):
         raw_font_scale = 0.5
     font_scale = require_non_negative_float(raw_font_scale, field_name="font_scale")
 
-    fill_alpha = _read_ratio(request.parameters.get("fill_alpha"), field_name="fill_alpha", default=0.18)
-    draw_label = True if request.parameters.get("draw_label") is None else bool(request.parameters.get("draw_label"))
-    draw_bbox = False if request.parameters.get("draw_bbox") is None else bool(request.parameters.get("draw_bbox"))
+    fill_alpha = _read_ratio(
+        request.vision.parameters.get("fill_alpha"),
+        field_name="fill_alpha",
+        default=0.18,
+    )
+    draw_label = (
+        True
+        if request.vision.parameters.get("draw_label") is None
+        else bool(request.vision.parameters.get("draw_label"))
+    )
+    draw_bbox = (
+        False
+        if request.vision.parameters.get("draw_bbox") is None
+        else bool(request.vision.parameters.get("draw_bbox"))
+    )
 
     polygon_points = np_module.asarray(
-        [[int(round(point[0])), int(round(point[1]))] for point in roi_payload["polygon_xy"]],
+        [
+            [int(round(point[0])), int(round(point[1]))]
+            for point in roi_payload["polygon_xy"]
+        ],
         dtype=np_module.int32,
     ).reshape((-1, 1, 2))
     color = (0, 180, 255)
@@ -93,7 +115,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
 
     if draw_bbox:
-        x1_value, y1_value, x2_value, y2_value = [int(round(float(value))) for value in roi_payload["bbox_xyxy"]]
+        x1_value, y1_value, x2_value, y2_value = [
+            int(round(float(value))) for value in roi_payload["bbox_xyxy"]
+        ]
         cv2_module.rectangle(
             image_matrix,
             (x1_value, y1_value),
@@ -123,7 +147,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             request,
             source_payload=image_payload,
             image_matrix=image_matrix,
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
             variant_name="draw-roi",
             output_extension=".png",
             media_type="image/png",

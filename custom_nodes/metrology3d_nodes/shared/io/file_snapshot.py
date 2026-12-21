@@ -3,17 +3,17 @@
 from contextlib import contextmanager
 from hashlib import sha256
 
-from backend.contracts.workflows.point_cloud import MAX_POINT_CLOUD_INPUT_BYTES
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.input_contracts import WorkflowInputValidator
+from amvar_node_sdk.cloud.contracts.point_cloud import MAX_POINT_CLOUD_INPUT_BYTES
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.file_payloads import require_file_ref_payload,validate_file_ref
 
 
 @contextmanager
 def checked_input_snapshot(*, object_store, project_id, file, policy, cancel):
     """权限、不可变版本与实际字节校验完成后，将同一快照交给解码器。"""
     cancel()
-    payload = WorkflowInputValidator(object_store=object_store).validate_file_reference(
-        payload=file,
+    payload = require_file_ref_payload(file,field_name="file")
+    validate_file_ref(object_store=object_store,file_ref=payload,
         project_id=project_id,
         max_file_bytes=MAX_POINT_CLOUD_INPUT_BYTES,
         binding_id="file",

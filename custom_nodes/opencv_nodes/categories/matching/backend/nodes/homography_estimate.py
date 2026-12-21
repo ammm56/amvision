@@ -2,29 +2,29 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_checkbox_control,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_numeric_control,
 )
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.debug_pair_preview import (
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .debug_pair_preview import (
     build_pair_match_debug_preview_output,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.transforms import build_planar_transform_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.features import (
+from .....shared.backend.runtime.transforms import build_planar_transform_payload
+from .....shared.backend.runtime.features import (
     require_feature_matches_payload,
     require_local_features_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.homography-estimate"
@@ -36,10 +36,10 @@ def _read_method(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "ransac"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("method 必须是字符串")
+        raise NodeError("method 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"ransac", "lmeds"}:
-        raise InvalidRequestError("method 仅支持 ransac 或 lmeds")
+        raise NodeError("method 仅支持 ransac 或 lmeds")
     return normalized_value
 
 
@@ -53,7 +53,7 @@ def _read_ransac_reprojection_threshold(raw_value: object) -> float:
         field_name="ransac_reprojection_threshold",
     )
     if normalized_value <= 0.0:
-        raise InvalidRequestError("ransac_reprojection_threshold 必须大于 0")
+        raise NodeError("ransac_reprojection_threshold 必须大于 0")
     return float(normalized_value)
 
 
@@ -64,7 +64,7 @@ def _read_confidence(raw_value: object) -> float:
         return 0.995
     normalized_value = require_non_negative_float(raw_value, field_name="confidence")
     if normalized_value <= 0.0 or normalized_value >= 1.0:
-        raise InvalidRequestError("confidence 必须在 0 到 1 之间")
+        raise NodeError("confidence 必须在 0 到 1 之间")
     return float(normalized_value)
 
 
@@ -98,11 +98,11 @@ def _read_debug_selected_match_ids(raw_value: object) -> set[str]:
     if is_empty_parameter(raw_value):
         return set()
     if not isinstance(raw_value, list):
-        raise InvalidRequestError("debug_selected_match_ids 必须是字符串数组")
+        raise NodeError("debug_selected_match_ids 必须是字符串数组")
     selected_match_ids: set[str] = set()
     for item in raw_value:
         if not isinstance(item, str):
-            raise InvalidRequestError("debug_selected_match_ids 必须是字符串数组")
+            raise NodeError("debug_selected_match_ids 必须是字符串数组")
         normalized_value = item.strip()
         if normalized_value:
             selected_match_ids.add(normalized_value)
@@ -115,7 +115,7 @@ def _read_optional_debug_selected_projection_id(raw_value: object) -> str | None
     if is_empty_parameter(raw_value):
         return None
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("debug_selected_projection_id 必须是字符串")
+        raise NodeError("debug_selected_projection_id 必须是字符串")
     normalized_value = raw_value.strip()
     return normalized_value or None
 
@@ -126,15 +126,19 @@ def _read_debug_manual_pair_lines(raw_value: object) -> list[list[float]]:
     if raw_value is None or raw_value == "":
         return []
     if not isinstance(raw_value, list):
-        raise InvalidRequestError("debug_manual_pair_lines_xyxy 必须是点对线数组")
+        raise NodeError("debug_manual_pair_lines_xyxy 必须是点对线数组")
     normalized_lines: list[list[float]] = []
     for raw_line in raw_value:
         if not isinstance(raw_line, list) or len(raw_line) < 4:
-            raise InvalidRequestError("debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组")
+            raise NodeError(
+                "debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组"
+            )
         try:
             normalized_lines.append([float(item) for item in raw_line[:4]])
         except (TypeError, ValueError) as error:
-            raise InvalidRequestError("debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组") from error
+            raise NodeError(
+                "debug_manual_pair_lines_xyxy 的每一项必须是 4 个数字组成的数组"
+            ) from error
     return normalized_lines
 
 
@@ -144,7 +148,7 @@ def _read_bool(raw_value: object, *, field_name: str, default_value: bool) -> bo
     if raw_value is None:
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value
 
 
@@ -155,66 +159,76 @@ def _resolve_method(method_name: str, *, cv2_module) -> int:
         return cv2_module.RANSAC
     if method_name == "lmeds":
         return cv2_module.LMEDS
-    raise InvalidRequestError("不支持的 homography 方法", details={"method": method_name})
+    raise NodeError("不支持的 homography 方法", details={"method": method_name})
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """根据两路 ORB 匹配估计平面 homography 变换。"""
 
     cv2_module, np_module = require_opencv_imports()
-    matches_payload = require_feature_matches_payload(request.input_values.get("matches"))
-    features_a_payload = require_local_features_payload(request.input_values.get("features_a"))
-    features_b_payload = require_local_features_payload(request.input_values.get("features_b"))
-    method_name = _read_method(request.parameters.get("method"))
-    ransac_reprojection_threshold = _read_ransac_reprojection_threshold(
-        request.parameters.get("ransac_reprojection_threshold")
+    matches_payload = require_feature_matches_payload(
+        request.vision.inputs.get("matches")
     )
-    confidence = _read_confidence(request.parameters.get("confidence"))
-    min_match_count = _read_min_match_count(request.parameters.get("min_match_count"))
-    max_iters = _read_max_iters(request.parameters.get("max_iters"))
+    features_a_payload = require_local_features_payload(
+        request.vision.inputs.get("features_a")
+    )
+    features_b_payload = require_local_features_payload(
+        request.vision.inputs.get("features_b")
+    )
+    method_name = _read_method(request.vision.parameters.get("method"))
+    ransac_reprojection_threshold = _read_ransac_reprojection_threshold(
+        request.vision.parameters.get("ransac_reprojection_threshold")
+    )
+    confidence = _read_confidence(request.vision.parameters.get("confidence"))
+    min_match_count = _read_min_match_count(
+        request.vision.parameters.get("min_match_count")
+    )
+    max_iters = _read_max_iters(request.vision.parameters.get("max_iters"))
     include_inverse_matrix = _read_bool(
-        request.parameters.get("include_inverse_matrix"),
+        request.vision.parameters.get("include_inverse_matrix"),
         field_name="include_inverse_matrix",
         default_value=True,
     )
     debug_show_match_lines = _read_bool(
-        request.parameters.get("debug_show_match_lines"),
+        request.vision.parameters.get("debug_show_match_lines"),
         field_name="debug_show_match_lines",
         default_value=True,
     )
     debug_show_homography_projection = _read_bool(
-        request.parameters.get("debug_show_homography_projection"),
+        request.vision.parameters.get("debug_show_homography_projection"),
         field_name="debug_show_homography_projection",
         default_value=True,
     )
-    debug_max_match_lines = _read_debug_max_match_lines(request.parameters.get("debug_max_match_lines"))
+    debug_max_match_lines = _read_debug_max_match_lines(
+        request.vision.parameters.get("debug_max_match_lines")
+    )
     debug_selected_match_ids = _read_debug_selected_match_ids(
-        request.parameters.get("debug_selected_match_ids")
+        request.vision.parameters.get("debug_selected_match_ids")
     )
     debug_selected_projection_id = _read_optional_debug_selected_projection_id(
-        request.parameters.get("debug_selected_projection_id")
+        request.vision.parameters.get("debug_selected_projection_id")
     )
     debug_selected_match_only = _read_bool(
-        request.parameters.get("debug_selected_match_only"),
+        request.vision.parameters.get("debug_selected_match_only"),
         field_name="debug_selected_match_only",
         default_value=False,
     )
     debug_show_left_points = _read_bool(
-        request.parameters.get("debug_show_left_points"),
+        request.vision.parameters.get("debug_show_left_points"),
         field_name="debug_show_left_points",
         default_value=True,
     )
     debug_show_right_points = _read_bool(
-        request.parameters.get("debug_show_right_points"),
+        request.vision.parameters.get("debug_show_right_points"),
         field_name="debug_show_right_points",
         default_value=True,
     )
     debug_manual_pair_lines_xyxy = _read_debug_manual_pair_lines(
-        request.parameters.get("debug_manual_pair_lines_xyxy")
+        request.vision.parameters.get("debug_manual_pair_lines_xyxy")
     )
     match_items = matches_payload["items"]
     if len(match_items) < max(4, min_match_count):
-        raise InvalidRequestError(
+        raise NodeError(
             "当前匹配数量不足，无法估计 homography",
             details={
                 "match_count": len(match_items),
@@ -231,13 +245,13 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         query_index = int(match_item["query_index"])
         train_index = int(match_item["train_index"])
         if query_index >= len(feature_items_a) or train_index >= len(feature_items_b):
-            raise InvalidRequestError("feature-matches 中的索引超出 local-features 范围")
+            raise NodeError("feature-matches 中的索引超出 local-features 范围")
         query_feature = feature_items_a[query_index]
         train_feature = feature_items_b[train_index]
         if str(query_feature["feature_id"]) != str(match_item["query_feature_id"]):
-            raise InvalidRequestError("feature-matches.query_feature_id 与 features_a 不一致")
+            raise NodeError("feature-matches.query_feature_id 与 features_a 不一致")
         if str(train_feature["feature_id"]) != str(match_item["train_feature_id"]):
-            raise InvalidRequestError("feature-matches.train_feature_id 与 features_b 不一致")
+            raise NodeError("feature-matches.train_feature_id 与 features_b 不一致")
         source_points.append([float(query_feature["x"]), float(query_feature["y"])])
         target_points.append([float(train_feature["x"]), float(train_feature["y"])])
         match_ids.append(str(match_item["match_id"]))
@@ -253,7 +267,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         confidence=confidence,
     )
     if homography_matrix is None:
-        raise InvalidRequestError("当前匹配无法估计出稳定的 homography")
+        raise NodeError("当前匹配无法估计出稳定的 homography")
 
     inlier_flags = (
         [bool(int(flag_value)) for flag_value in inlier_mask.reshape(-1).tolist()]
@@ -261,7 +275,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         else [True] * len(match_ids)
     )
     inlier_match_ids = [
-        match_id for match_id, inlier_flag in zip(match_ids, inlier_flags, strict=False) if inlier_flag
+        match_id
+        for match_id, inlier_flag in zip(match_ids, inlier_flags, strict=False)
+        if inlier_flag
     ]
     projected_points = cv2_module.perspectiveTransform(
         source_point_matrix.reshape(-1, 1, 2),
@@ -271,11 +287,19 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     for point_index, inlier_flag in enumerate(inlier_flags):
         if not inlier_flag:
             continue
-        dx_value = float(projected_points[point_index][0] - target_point_matrix[point_index][0])
-        dy_value = float(projected_points[point_index][1] - target_point_matrix[point_index][1])
-        reprojection_errors.append(float((dx_value * dx_value + dy_value * dy_value) ** 0.5))
+        dx_value = float(
+            projected_points[point_index][0] - target_point_matrix[point_index][0]
+        )
+        dy_value = float(
+            projected_points[point_index][1] - target_point_matrix[point_index][1]
+        )
+        reprojection_errors.append(
+            float((dx_value * dx_value + dy_value * dy_value) ** 0.5)
+        )
     reprojection_error = (
-        round(sum(reprojection_errors) / len(reprojection_errors), 6) if reprojection_errors else None
+        round(sum(reprojection_errors) / len(reprojection_errors), 6)
+        if reprojection_errors
+        else None
     )
 
     inverse_matrix_payload: list[list[float]] | None = None
@@ -315,7 +339,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "method": method_name,
                 "match_count": len(match_ids),
                 "inlier_count": len(inlier_match_ids),
-                "inlier_ratio": round(len(inlier_match_ids) / len(match_ids), 6) if match_ids else 0.0,
+                "inlier_ratio": round(len(inlier_match_ids) / len(match_ids), 6)
+                if match_ids
+                else 0.0,
                 "ransac_reprojection_threshold": ransac_reprojection_threshold,
                 "confidence": confidence,
                 "max_iters": max_iters,
@@ -383,9 +409,15 @@ def _build_homography_interaction(
     return build_debug_panel_interaction(
         coordinate_space="source-image-pair",
         tools=[
-            build_interaction_tool("match-line", "点选内点线", ["debug_selected_match_ids"]),
-            build_interaction_tool("point-pair", "手动点对", ["debug_manual_pair_lines_xyxy"]),
-            build_interaction_tool("homography-overlay", "点选投影框", ["debug_selected_projection_id"]),
+            build_interaction_tool(
+                "match-line", "点选内点线", ["debug_selected_match_ids"]
+            ),
+            build_interaction_tool(
+                "point-pair", "手动点对", ["debug_manual_pair_lines_xyxy"]
+            ),
+            build_interaction_tool(
+                "homography-overlay", "点选投影框", ["debug_selected_projection_id"]
+            ),
         ],
         controls=[
             build_numeric_control(
@@ -420,10 +452,18 @@ def _build_homography_interaction(
                 max_value=200.0,
                 step=1.0,
             ),
-            build_checkbox_control("debug_show_match_lines", "显示内点线", debug_show_match_lines),
-            build_checkbox_control("debug_selected_match_only", "只显示点选内点", debug_selected_match_only),
-            build_checkbox_control("debug_show_left_points", "显示左图端点", debug_show_left_points),
-            build_checkbox_control("debug_show_right_points", "显示右图端点", debug_show_right_points),
+            build_checkbox_control(
+                "debug_show_match_lines", "显示内点线", debug_show_match_lines
+            ),
+            build_checkbox_control(
+                "debug_selected_match_only", "只显示点选内点", debug_selected_match_only
+            ),
+            build_checkbox_control(
+                "debug_show_left_points", "显示左图端点", debug_show_left_points
+            ),
+            build_checkbox_control(
+                "debug_show_right_points", "显示右图端点", debug_show_right_points
+            ),
             build_checkbox_control(
                 "debug_show_homography_projection",
                 "显示投影框",

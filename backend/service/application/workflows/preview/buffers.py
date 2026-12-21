@@ -62,7 +62,7 @@ class PreviewBuffers:
 
     def allocate_file(self, owner: str, size: int, *, media_type: str, file_name: str) -> str:
         """完整长度先预留，文件数据不进入原图片 SHM 或 Python 副本预算。"""
-        from backend.contracts.workflows.point_cloud import MAX_POINT_CLOUD_INPUT_BYTES
+        from amvar_node_sdk.cloud.contracts.point_cloud import MAX_POINT_CLOUD_INPUT_BYTES
         from backend.service.infrastructure.filesystem.shared_temporary_input import SharedTemporaryInput
 
         with self._lock:

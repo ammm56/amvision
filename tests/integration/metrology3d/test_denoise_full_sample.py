@@ -8,7 +8,7 @@ from time import perf_counter
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.cloud_preprocess import DenoiseCloudParameters
+from amvar_node_sdk.cloud.contracts.cloud_preprocess import DenoiseCloudParameters
 from custom_nodes.metrology3d_nodes.shared.denoise import denoise_mask
 from tests.integration.metrology3d.test_published_runtime import sample_array
 

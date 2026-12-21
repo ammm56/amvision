@@ -10,7 +10,7 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
-from backend.nodes.core_nodes.support.file_payloads import require_file_refs_payload
+from amvar_node_sdk.file_payloads import require_file_refs_payload
 from backend.nodes.core_nodes.support.logic import build_value_payload
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,

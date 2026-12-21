@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
 from backend.service.api import app as app_module
+from backend.service.api.startup import StartupProgress
 from backend.service.settings import BackendServiceSettings
 
 
@@ -18,7 +20,7 @@ def test_lifespan_stops_partially_started_runtime_when_start_fails(
     """start_runtime 尚未完成时抛错也必须进入统一 stop 路径。"""
 
     calls: list[str] = []
-    runtime = object()
+    runtime = SimpleNamespace(startup_progress=StartupProgress())
     settings = BackendServiceSettings(cors={"enabled": False})
 
     class _Bootstrap:

@@ -9,14 +9,18 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
-from backend.nodes.core_nodes.support.logic import build_boolean_payload, build_value_payload
+from backend.nodes.core_nodes.support.logic import (
+    build_boolean_payload,
+    build_value_payload,
+)
 from backend.nodes.core_nodes.support.region import (
     filter_region_items,
     require_regions_payload,
 )
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 
 NODE_NAME = "multi-part-presence-check"
 
@@ -65,7 +69,7 @@ def _multi_part_presence_check_handler(request: WorkflowNodeExecutionRequest) ->
             "max_count": requirement["max_count"],
             "matched_count": matched_count,
             "matched_region_ids": [str(item["region_id"]) for item in matched_items],
-            "matched_scores": [float(item["score"]) for item in matched_items],
+            "matched_scores": [item["score"] for item in matched_items],
             "result": passed,
             "failure_reasons": failure_reasons,
         }

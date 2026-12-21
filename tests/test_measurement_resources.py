@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.measurement_resources import MeasurementResourceContent
+from amvar_node_sdk.cloud.contracts.measurement_resources import MeasurementResourceContent
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceConflictError,

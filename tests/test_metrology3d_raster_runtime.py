@@ -1,52 +1,63 @@
 """标定标量到当前点云、过滤和真实资产存读；不冒充节点发布页面验收。"""
 
+import weakref
 from copy import deepcopy
 from dataclasses import replace
 from io import BytesIO
-import weakref
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
+    cloud_blob_key,
+)
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
+    MeasurementResourceContent,
+)
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudReference,
     FilterCloudValid,
 )
-from backend.contracts.workflows.measurement_resources import MeasurementResourceContent
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
-from backend.service.application.workflows.point_cloud.raster_buffer import (
+from amvar_node_sdk.cloud.raster_buffer import (
     raster_descriptor_sha256,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
-    cloud_blob_key,
-)
+from backend.service.application.errors import InvalidRequestError
+from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.documents.cloud_resource_archives import (
     export_cloud_archive,
     import_cloud_archive,
 )
-from custom_nodes.metrology3d_nodes.shared.io.read_raster import (
-    read_raster_reference,
-    read_raster_local,
-)
+from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import read_asset, save_cloud
 from custom_nodes.metrology3d_nodes.shared.filter_valid import filter_valid
-from tests.point_cloud_support import create_resource_service, policy
-from tests.test_point_cloud_assets import POLICY as BASE_POLICY
-from tests.test_metrology3d_raster_io import encode
-from tests.test_metrology3d_raster_conversion import specification
-from tests.test_metrology3d_raster_buffer import arena_input as arena_input, descriptor
+from custom_nodes.metrology3d_nodes.shared.io.read_raster import (
+    read_raster_local,
+    read_raster_reference,
+)
 from tests.integration.metrology3d.test_file_read import publish
+from tests.point_cloud_support import create_resource_service, policy
+from tests.test_metrology3d_raster_buffer import arena_input as arena_input
+from tests.test_metrology3d_raster_buffer import descriptor
+from tests.test_metrology3d_raster_conversion import specification
+from tests.test_metrology3d_raster_io import encode
+from tests.test_point_cloud_assets import POLICY as BASE_POLICY
 
 POLICY = replace(BASE_POLICY, chunk_bytes=256)
 
 
 @pytest.fixture
-def context(tmp_path, request, arena_input):
-    """Run 先释放输入 guard，外层 arena 再关闭；源寿命覆盖所有消费者。"""
+def raster_scope():
+    """让节点与验证逻辑共用一次正式运行。"""
     scope = ResourceScope(kind="raster-runtime")
+    yield scope
+    assert scope.close() == ()
+
+
+@pytest.fixture
+def context(tmp_path, request, arena_input, raster_scope):
+    """Run 先释放输入 guard，外层 arena 再关闭；源寿命覆盖所有消费者。"""
+    scope = raster_scope
     runtime = get_cloud_runtime(
         scope,
         run_id="raster-test",
@@ -94,9 +105,9 @@ def package_roundtrip(runtime, ref, service, tmp_path):
     from backend.service.application.workflows.documents.measurement_resources import (
         reference_key,
     )
-    from tests.test_workflow_cloud_package import workflow_service, import_package
     from tests.metrology3d_transport_support import cloud_documents
     from tests.point_cloud_support import options
+    from tests.test_workflow_cloud_package import import_package, workflow_service
 
     template, application = cloud_documents(options().model_dump(mode="json"))
     template = template.model_dump(mode="json")
@@ -367,7 +378,7 @@ def test_repeated_asset_derivation_retains_raster_origin(
 @pytest.mark.parametrize("context", [{"max_working_bytes": 65536}], indirect=True)
 def test_restored_raster_resample_preserves_origin_and_archive(context, tmp_path, kind):
     """源点与生成点多代保存及空仓库搬运；生成点不伪造原像素。"""
-    from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+    from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
     from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
     from tests.test_metrology3d_resample import parameters
 
@@ -425,34 +436,27 @@ def test_restored_raster_resample_preserves_origin_and_archive(context, tmp_path
 
 
 def test_node_summary_reuses_conversion_counts_without_cloud_rescan(
-    context, monkeypatch
+    context, monkeypatch, raster_scope
 ):
     """生产 handler 消费同次统计，禁止为摘要再次借用已发布数组。"""
-    from types import SimpleNamespace
-    from custom_nodes.metrology3d_nodes.backend import raster_handler
     from custom_nodes.metrology3d_nodes.shared.raster_conversion import STATUS_NAMES
+    from tests.metrology3d_sdk import invoke_node, node_request
 
     runtime, service = context
     raw = np.array([[np.nan, -3, -2, 0], [1, 2, 3, 4], [5, 6, 7, 8]], dtype="f4")
     values = specification().model_dump(mode="json")
     values["validity"] = dict(invalid_raw_values=[-3.0], minimum=-2.0, maximum=6.0)
-    from backend.contracts.workflows.raster3d import CalibratedRaster
+    from amvar_node_sdk.cloud.contracts.raster3d import CalibratedRaster
 
     spec = CalibratedRaster.model_validate(values)
-    env = SimpleNamespace(
-        runtime=runtime, service=service, project_id="test", cancel=lambda: None
-    )
-    monkeypatch.setattr(raster_handler, "require_node_runtime", lambda _: env)
-
     def no_rescan(*args, **kwargs):
         pytest.fail("摘要不能再次扫描点云")
 
     with monkeypatch.context() as patch:
         patch.setattr(runtime, "borrow", no_rescan)
-        result = raster_handler.raster_to_cloud(
-            SimpleNamespace(
-                node_id="raster",
-                execution_metadata={},
+        result = invoke_node(
+            node_request(
+                "raster-to-cloud", runtime, raster_scope, service.storage,
                 parameters={
                     "settings": {
                         "kind": "file",
@@ -480,7 +484,7 @@ def test_lazy_roi_plane_and_restored_support_match_independent_truth(context, ki
     """ROI 与拟面直接消费延迟源；恢复后沿真实像素身份重复核对解析平面。"""
     from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
     from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
-    from tests.test_metrology3d_crop import parameters, box
+    from tests.test_metrology3d_crop import box, parameters
     from tests.test_metrology3d_plane import plane_parameters
 
     runtime, service = context
@@ -563,8 +567,8 @@ def test_array_registration_failure_releases_input_not_only_budget(
 @pytest.mark.parametrize("context", [{"max_working_bytes": 65536}], indirect=True)
 def test_transformed_restored_raster_keeps_capture_frame_and_current_positions(context):
     """采集标定保留原坐标系，不能覆盖变换后的坐标或将其重投影。"""
-    from tests.test_metrology3d_transform import cloud_pose
     from custom_nodes.metrology3d_nodes.shared.transform_cloud import transform_cloud
+    from tests.test_metrology3d_transform import cloud_pose
 
     runtime, service = context
     source, _ = read_raster_reference(

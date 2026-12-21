@@ -6,7 +6,7 @@ import struct
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 def decode_bgr24_bmp(content: object) -> np.ndarray:
@@ -27,7 +27,7 @@ def decode_bgr24_bmp(content: object) -> np.ndarray:
         finally:
             del rows
     except (ValueError, OverflowError, TypeError) as error:
-        raise InvalidRequestError(
+        raise NodeError(
             "BGR24 BMP 解码失败：要求完整的未压缩 24 位 BMP 数据"
         ) from error
 
@@ -65,6 +65,6 @@ def read_bgr24_bmp(path: Path) -> np.ndarray:
             ) as mapping:
                 return decode_bgr24_bmp(mapping)
     except (OSError, ValueError, OverflowError) as error:
-        raise InvalidRequestError(
+        raise NodeError(
             "BGR24 BMP 读取失败：要求完整的未压缩 24 位 BMP 文件"
         ) from error

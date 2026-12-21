@@ -8,7 +8,11 @@ from time import monotonic, perf_counter
 from typing import Callable, Mapping
 from uuid import uuid4
 
-from backend.service.application.workflows.runtime_preview import PREVIEW_CAPTURE_KEY, RuntimePreviewCapture
+from backend.service.application.workflows.runtime_preview import (
+    PREVIEW_CAPTURE_KEY,
+    RUNTIME_PREVIEW_IDLE,
+    RuntimePreviewCapture,
+)
 
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
@@ -136,14 +140,23 @@ class WorkflowGraphExecutor:
         execution_metadata: dict[str, object],
         runtime_context: object | None,
         inspection_input_port: str | None = None,
+        display_only: bool = False,
     ) -> dict[str, object]:
         """直接调用节点 handler，并在 Node Pack 边界发送轻量生命周期消息。"""
 
         invocation_id = uuid4().hex
         policy = self._resolve_node_pack_timeout_policy(node_definition)
+        interactive = (
+            policy is not None
+            and inspection_input_port is None
+            and execution_metadata.get("_preview_execution") is True
+            and execution_metadata.get(PREVIEW_CAPTURE_KEY) is not None
+            and self.registry.is_interactive_preview(node_definition.node_type_id, parameters)
+        )
         node_deadline = self._resolve_node_deadline(
             execution_metadata=execution_metadata,
             policy=policy,
+            interactive=interactive,
         )
         effective_parameters = dict(parameters) if inspection_input_port is not None else resolve_node_parameters(
             node_id=node_id,
@@ -161,6 +174,7 @@ class WorkflowGraphExecutor:
             node_cancellation_event=self.node_cancellation_event,
             node_deadline_monotonic=node_deadline,
             node_invocation_id=invocation_id,
+            display_only=display_only,
         )
         lifecycle_enabled = policy is not None and node_definition.node_pack_id is not None
         if lifecycle_enabled:
@@ -176,6 +190,7 @@ class WorkflowGraphExecutor:
                     "node_pack_version": node_definition.node_pack_version,
                     "deadline_monotonic": node_deadline,
                     "kill_grace_seconds": policy.kill_grace_seconds,
+                    **({"idle_timeout_seconds": policy.default_seconds} if interactive else {}),
                 }
             )
         outcome = "succeeded"
@@ -258,6 +273,7 @@ class WorkflowGraphExecutor:
         *,
         execution_metadata: dict[str, object],
         policy: NodePackExecutionTimeoutPolicy | None,
+        interactive: bool = False,
     ) -> float | None:
         """组合 Workflow 总 deadline 与 Node Pack 默认 deadline。"""
 
@@ -271,7 +287,8 @@ class WorkflowGraphExecutor:
         ):
             deadlines.append(float(workflow_deadline))
         if policy is not None:
-            deadlines.append(monotonic() + policy.default_seconds)
+            seconds = policy.max_seconds if interactive and policy.max_seconds else policy.default_seconds
+            deadlines.append(monotonic() + seconds)
         return min(deadlines) if deadlines else None
 
     def _emit_node_lifecycle(self, message: dict[str, object]) -> None:
@@ -592,6 +609,13 @@ class WorkflowGraphExecutor:
                     raise
             else:
                 try:
+                    # 只隔离无数据消费者的末端图片。模板输出、下游连线、完整
+                    # 节点记录、编辑器及显式执行目标都必须保留原同步语义。
+                    display_only = (
+                        not target_node_ids
+                        and event_callback is None
+                        and is_terminal_image_display(node, template, execution_metadata_payload)
+                    )
                     raw_outputs = self._invoke_node_handler(
                         node_id=node_id,
                         node_definition=node_definition,
@@ -599,6 +623,7 @@ class WorkflowGraphExecutor:
                         input_values=resolved_inputs,
                         execution_metadata=execution_metadata_payload,
                         runtime_context=runtime_context,
+                        display_only=display_only,
                     )
                 except ServiceError as exc:
                     duration_ms = _elapsed_ms(node_started_at)
@@ -1718,6 +1743,20 @@ def _get_input_port_definition(
 
     return next(
         (port for port in node_definition.input_ports if port.name == port_name), None
+    )
+
+
+def is_terminal_image_display(
+    node: WorkflowGraphNode, template: WorkflowGraphTemplate, metadata: dict[str, object]
+) -> bool:
+    """判断完整执行中的节点是否仅用于 Worker 显示，供调度和图像身份检查共用。"""
+    capture = metadata.get(PREVIEW_CAPTURE_KEY)
+    return (
+        node.node_type_id == "core.io.image-preview"
+        and not _should_retain_node_record_payloads(metadata)
+        and (capture is RUNTIME_PREVIEW_IDLE or type(capture) is RuntimePreviewCapture)
+        and all(edge.source_node_id != node.node_id for edge in template.edges)
+        and all(port.source_node_id != node.node_id for port in template.template_outputs)
     )
 
 

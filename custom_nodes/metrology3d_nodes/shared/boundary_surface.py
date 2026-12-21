@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import Delaunay
 
-from backend.contracts.workflows.geometry3d import require_rotation
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.geometry3d import require_rotation
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 @dataclass(frozen=True)

@@ -117,7 +117,7 @@
       ],
       "runtime_requirements": {
         "python_packages": [
-          "Pillow"
+          "Pillow", "torch", "safetensors", "transformers", "bitsandbytes"
         ],
         "model_asset_ids": [
           "locateanything/default"
@@ -214,7 +214,7 @@
       ],
       "runtime_requirements": {
         "python_packages": [
-          "Pillow"
+          "Pillow", "torch", "safetensors", "transformers", "bitsandbytes"
         ]
       },
       "node_pack_id": "locateanything.nodes",

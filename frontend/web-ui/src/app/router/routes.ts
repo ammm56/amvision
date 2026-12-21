@@ -33,6 +33,12 @@ export const routes: RouteRecordRaw[] = [
   ...integrationRoutes,
   ...workflowEditorRoutes,
   ...customNodeRoutes,
+  {
+    path: '/extensions/:packId/:pageId',
+    name: 'extension-page',
+    component: () => import('@/platform/extensions/ExtensionPage.vue'),
+    meta: { requiredScopes: ['workflows:read'] },
+  },
   ...settingsRoutes,
   {
     path: '/forbidden',

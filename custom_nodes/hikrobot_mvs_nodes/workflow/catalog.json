@@ -1,0 +1,2042 @@
+{
+  "payload_contracts": [
+    {
+      "payload_type_id": "hikrobot-mvs-session.v1",
+      "display_name": "Hikrobot MVS Session",
+      "transport_kind": "inline-json",
+      "json_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "generation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "session_id",
+          "generation",
+          "sequence"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "node_definitions": [
+    {
+      "node_type_id": "custom.hikrobot.mvs-diagnose",
+      "display_name": "MVS 环境诊断",
+      "description": "检查运行库和 Python 绑定，不打开相机。",
+      "category": "hikrobot.camera.diagnostics",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [],
+      "output_ports": [
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": false,
+        "requires_execution_review": false
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-enumerate",
+      "display_name": "枚举海康相机",
+      "description": "列出 GigE 和 USB3 相机。",
+      "category": "hikrobot.camera.diagnostics",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "transport": {
+            "title": "设备接口",
+            "type": "string",
+            "enum": [
+              "all",
+              "gige",
+              "usb3"
+            ],
+            "default": "all"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [],
+      "output_ports": [
+        {
+          "name": "devices",
+          "display_name": "devices",
+          "required": true,
+          "payload_type_id": "value.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": false,
+        "requires_execution_review": false
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-preview-stream",
+      "display_name": "海康实时预览（仅调试）",
+      "description": "工作台预览中按软件触发或外部边沿取图，支持在线调参。正式运行拒绝打开设备。",
+      "category": "hikrobot.camera.diagnostics",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "serial_number": {
+            "title": "相机设置",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^\\S+$"
+          },
+          "expected_model": {
+            "title": "预期型号",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "transport": {
+            "title": "设备接口",
+            "type": "string",
+            "enum": [
+              "all",
+              "gige",
+              "usb3"
+            ],
+            "default": "all"
+          },
+          "exposure_mode": {
+            "title": "曝光控制",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "exposure_us": {
+            "title": "曝光时间 (μs)",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "gain_mode": {
+            "title": "增益控制",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "gain_db": {
+            "title": "增益 (dB)",
+            "type": "number"
+          },
+          "auto_exposure_min_us": {
+            "title": "自动曝光下限 (μs)",
+            "type": "number",
+            "minimum": 0
+          },
+          "auto_exposure_max_us": {
+            "title": "自动曝光上限 (μs)",
+            "type": "number",
+            "minimum": 0
+          },
+          "auto_gain_min_db": {
+            "type": "number",
+            "title": "自动增益下限 (dB)"
+          },
+          "auto_gain_max_db": {
+            "type": "number",
+            "title": "自动增益上限 (dB)"
+          },
+          "roi_mode": {
+            "title": "采集区域",
+            "type": "string",
+            "enum": [
+              "keep",
+              "rect",
+              "full"
+            ],
+            "default": "keep"
+          },
+          "width": {
+            "type": "integer",
+            "title": "宽度",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "title": "高度",
+            "minimum": 1
+          },
+          "offset_x": {
+            "type": "integer",
+            "title": "水平偏移",
+            "minimum": 0
+          },
+          "offset_y": {
+            "type": "integer",
+            "title": "垂直偏移",
+            "minimum": 0
+          },
+          "pixel_format": {
+            "title": "像素格式",
+            "type": "string",
+            "enum": [
+              "Mono8",
+              "Mono10",
+              "Mono12",
+              "Mono16",
+              "RGB8Packed",
+              "BGR8Packed",
+              "RGBA8Packed",
+              "BGRA8Packed",
+              "BayerRG8",
+              "BayerGR8",
+              "BayerGB8",
+              "BayerBG8",
+              "BayerRG10",
+              "BayerGR10",
+              "BayerGB10",
+              "BayerBG10",
+              "BayerRG12",
+              "BayerGR12",
+              "BayerGB12",
+              "BayerBG12",
+              "RGB8",
+              "BGR8",
+              "RGBA8",
+              "BGRA8"
+            ]
+          },
+          "output_format": {
+            "title": "图像输出格式",
+            "type": "string",
+            "enum": [
+              "auto",
+              "gray8",
+              "bgr24",
+              "bgra32"
+            ],
+            "default": "auto"
+          },
+          "white_balance_mode": {
+            "title": "白平衡",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "balance_red": {
+            "title": "红比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "balance_green": {
+            "title": "绿比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "balance_blue": {
+            "title": "蓝比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "gamma_enabled": {
+            "type": "boolean",
+            "title": "启用 Gamma"
+          },
+          "gamma_selector": {
+            "type": "string",
+            "title": "Gamma 曲线",
+            "enum": [
+              "User",
+              "sRGB"
+            ]
+          },
+          "gamma": {
+            "title": "Gamma",
+            "type": "number",
+            "minimum": 0
+          },
+          "black_level_enabled": {
+            "type": "boolean",
+            "title": "启用黑电平"
+          },
+          "black_level": {
+            "title": "黑电平",
+            "type": "number",
+            "minimum": 0
+          },
+          "strobe_line": {
+            "type": "string",
+            "title": "频闪输出线",
+            "enum": [
+              "Line0",
+              "Line1",
+              "Line2",
+              "Line3",
+              "Line4",
+              "Line5",
+              "Line6",
+              "Line7"
+            ]
+          },
+          "strobe_enabled": {
+            "type": "boolean",
+            "title": "启用频闪输出"
+          },
+          "strobe_duration_us": {
+            "title": "频闪时长 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_delay_us": {
+            "title": "频闪延迟 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_pre_delay_us": {
+            "title": "频闪预延迟 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_invert": {
+            "type": "boolean",
+            "title": "反转输出电平"
+          },
+          "trigger_source": {
+            "title": "触发源",
+            "type": "string",
+            "enum": [
+              "software",
+              "hardware"
+            ],
+            "default": "software"
+          },
+          "trigger_line": {
+            "type": "string",
+            "title": "外部输入线",
+            "enum": [
+              "Line0",
+              "Line1",
+              "Line2",
+              "Line3",
+              "Line4",
+              "Line5",
+              "Line6",
+              "Line7"
+            ]
+          },
+          "trigger_activation": {
+            "type": "string",
+            "title": "触发边沿",
+            "enum": [
+              "RisingEdge",
+              "FallingEdge"
+            ]
+          },
+          "line_debouncer_us": {
+            "title": "输入去抖 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "trigger_selector": {
+            "title": "触发选择器",
+            "type": "string",
+            "enum": [
+              "FrameStart"
+            ],
+            "default": "FrameStart"
+          },
+          "trigger_delay_us": {
+            "type": "number",
+            "minimum": 0,
+            "title": "触发延迟 (μs)"
+          },
+          "trigger_cache": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "title": "触发缓存（仅允许关闭）"
+          },
+          "frame_rate_enabled": {
+            "type": "boolean",
+            "title": "限制采集帧率"
+          },
+          "frame_rate_fps": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "采集帧率 (fps)"
+          },
+          "interactive": {
+            "title": "交互调试",
+            "type": "boolean",
+            "default": false
+          },
+          "frame_timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30000,
+            "default": 2000,
+            "title": "单帧超时 (ms)"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "title": "预览间隔 (ms)",
+            "minimum": 100,
+            "maximum": 1000,
+            "default": 200
+          },
+          "frame_limit": {
+            "type": "integer",
+            "title": "最多帧数",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 100
+          }
+        },
+        "required": [
+          "serial_number"
+        ],
+        "additionalProperties": false
+      },
+      "input_ports": [],
+      "output_ports": [
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true,
+        "interactive_preview": true,
+        "preview_control_fields": [
+          "auto_exposure_max_us",
+          "auto_exposure_min_us",
+          "auto_gain_max_db",
+          "auto_gain_min_db",
+          "balance_blue",
+          "balance_green",
+          "balance_red",
+          "black_level",
+          "black_level_enabled",
+          "exposure_mode",
+          "exposure_us",
+          "gain_db",
+          "gain_mode",
+          "gamma",
+          "gamma_enabled",
+          "gamma_selector",
+          "height",
+          "interval_ms",
+          "offset_x",
+          "offset_y",
+          "output_format",
+          "pixel_format",
+          "roi_mode",
+          "strobe_delay_us",
+          "strobe_duration_us",
+          "strobe_pre_delay_us",
+          "white_balance_mode",
+          "width"
+        ]
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-open-device",
+      "display_name": "打开海康相机",
+      "description": "按序列号独占打开或复用正式运行实例的设备，创建本次工作流的会话。",
+      "category": "hikrobot.camera.session",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "serial_number": {
+            "title": "相机设置",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^\\S+$"
+          },
+          "expected_model": {
+            "title": "预期型号",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "transport": {
+            "title": "设备接口",
+            "type": "string",
+            "enum": [
+              "all",
+              "gige",
+              "usb3"
+            ],
+            "default": "all"
+          },
+          "connection_scope": {
+            "title": "连接方式",
+            "type": "string",
+            "enum": [
+              "run",
+              "runtime"
+            ]
+          },
+          "preconnect_on_start": {
+            "title": "启动时预连接",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "serial_number"
+        ],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "request",
+          "required": false,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "worker_startup": true,
+        "requires_preview_review": true,
+        "device_provider": "Hikrobot MVS",
+        "device_actions": [
+          "release",
+          "reconnect",
+          "reset"
+        ],
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-inspect-features",
+      "display_name": "查询相机能力",
+      "description": "读取特性访问权限、当前值和约束。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "exposure",
+                "roi",
+                "format",
+                "trigger",
+                "white_balance",
+                "quality",
+                "io"
+              ]
+            },
+            "title": "相机设置"
+          },
+          "fields": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "features",
+          "display_name": "features",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-read-settings",
+      "display_name": "读取相机参数",
+      "description": "读取指定分组或 MVS 字段名。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "exposure",
+                "roi",
+                "format",
+                "trigger",
+                "white_balance",
+                "quality",
+                "io"
+              ]
+            },
+            "title": "相机设置"
+          },
+          "fields": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "settings",
+          "display_name": "settings",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-exposure-gain",
+      "display_name": "设置曝光和增益",
+      "description": "手动、单次自动或连续自动调节曝光和增益，支持自动范围及手动曝光输入。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "exposure_mode": {
+            "title": "相机设置",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "exposure_us": {
+            "title": "曝光时间 (μs)",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "gain_mode": {
+            "title": "增益控制",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "gain_db": {
+            "title": "增益 (dB)",
+            "type": "number"
+          },
+          "auto_exposure_min_us": {
+            "title": "自动曝光下限 (μs)",
+            "type": "number",
+            "minimum": 0
+          },
+          "auto_exposure_max_us": {
+            "title": "自动曝光上限 (μs)",
+            "type": "number",
+            "minimum": 0
+          },
+          "auto_gain_min_db": {
+            "type": "number",
+            "title": "自动增益下限 (dB)"
+          },
+          "auto_gain_max_db": {
+            "type": "number",
+            "title": "自动增益上限 (dB)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "exposure_input",
+          "display_name": "exposure_input",
+          "required": false,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [
+        {
+          "parameter_name": "exposure_us",
+          "input_port_name": "exposure_input"
+        }
+      ],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-roi",
+      "display_name": "设置拍摄 ROI",
+      "description": "按设备步进设置全幅或单矩形窗口。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "roi_mode": {
+            "title": "相机设置",
+            "type": "string",
+            "enum": [
+              "keep",
+              "rect",
+              "full"
+            ],
+            "default": "keep"
+          },
+          "width": {
+            "type": "integer",
+            "title": "宽度",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "title": "高度",
+            "minimum": 1
+          },
+          "offset_x": {
+            "type": "integer",
+            "title": "水平偏移",
+            "minimum": 0
+          },
+          "offset_y": {
+            "type": "integer",
+            "title": "垂直偏移",
+            "minimum": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-image-format",
+      "display_name": "设置图像格式",
+      "description": "设置可转换的像素格式和翻转。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "pixel_format": {
+            "title": "相机设置",
+            "type": "string",
+            "enum": [
+              "Mono8",
+              "Mono10",
+              "Mono12",
+              "Mono16",
+              "RGB8Packed",
+              "BGR8Packed",
+              "RGBA8Packed",
+              "BGRA8Packed",
+              "BayerRG8",
+              "BayerGR8",
+              "BayerGB8",
+              "BayerBG8",
+              "BayerRG10",
+              "BayerGR10",
+              "BayerGB10",
+              "BayerBG10",
+              "BayerRG12",
+              "BayerGR12",
+              "BayerGB12",
+              "BayerBG12",
+              "RGB8",
+              "BGR8",
+              "RGBA8",
+              "BGRA8"
+            ]
+          },
+          "reverse_x": {
+            "title": "水平翻转",
+            "type": "boolean"
+          },
+          "reverse_y": {
+            "title": "垂直翻转",
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-white-balance",
+      "display_name": "设置白平衡",
+      "description": "设置自动白平衡或按颜色通道写入手动比值。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "white_balance_mode": {
+            "title": "相机设置",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "balance_red": {
+            "title": "红比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "balance_green": {
+            "title": "绿比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "balance_blue": {
+            "title": "蓝比值",
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-image-quality",
+      "display_name": "设置 Gamma 和黑电平",
+      "description": "设置 Gamma 曲线、Gamma 值及黑电平。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "gamma_enabled": {
+            "type": "boolean",
+            "title": "相机设置"
+          },
+          "gamma_selector": {
+            "type": "string",
+            "title": "Gamma 曲线",
+            "enum": [
+              "User",
+              "sRGB"
+            ]
+          },
+          "gamma": {
+            "title": "Gamma",
+            "type": "number",
+            "minimum": 0
+          },
+          "black_level_enabled": {
+            "type": "boolean",
+            "title": "启用黑电平"
+          },
+          "black_level": {
+            "title": "黑电平",
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-strobe",
+      "display_name": "设置频闪输出",
+      "description": "配置指定输出线的曝光同步频闪，不发送触发命令。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "strobe_line": {
+            "type": "string",
+            "title": "相机设置",
+            "enum": [
+              "Line0",
+              "Line1",
+              "Line2",
+              "Line3",
+              "Line4",
+              "Line5",
+              "Line6",
+              "Line7"
+            ]
+          },
+          "strobe_enabled": {
+            "type": "boolean",
+            "title": "启用频闪输出"
+          },
+          "strobe_duration_us": {
+            "title": "频闪时长 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_delay_us": {
+            "title": "频闪延迟 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_pre_delay_us": {
+            "title": "频闪预延迟 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_invert": {
+            "type": "boolean",
+            "title": "反转输出电平"
+          }
+        },
+        "required": [
+          "strobe_line",
+          "strobe_enabled"
+        ],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-set-trigger",
+      "display_name": "设置采集与触发",
+      "description": "设置软件或外部边沿触发、去抖、延迟及帧率限制，不发令。",
+      "category": "hikrobot.camera.settings",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "trigger_source": {
+            "title": "相机设置",
+            "type": "string",
+            "enum": [
+              "software",
+              "hardware"
+            ],
+            "default": "software"
+          },
+          "trigger_line": {
+            "type": "string",
+            "title": "外部输入线",
+            "enum": [
+              "Line0",
+              "Line1",
+              "Line2",
+              "Line3",
+              "Line4",
+              "Line5",
+              "Line6",
+              "Line7"
+            ]
+          },
+          "trigger_activation": {
+            "type": "string",
+            "title": "触发边沿",
+            "enum": [
+              "RisingEdge",
+              "FallingEdge"
+            ]
+          },
+          "line_debouncer_us": {
+            "title": "输入去抖 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "trigger_selector": {
+            "title": "触发选择器",
+            "type": "string",
+            "enum": [
+              "FrameStart"
+            ],
+            "default": "FrameStart"
+          },
+          "trigger_delay_us": {
+            "type": "number",
+            "minimum": 0,
+            "title": "触发延迟 (μs)"
+          },
+          "trigger_cache": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "title": "触发缓存（仅允许关闭）"
+          },
+          "frame_rate_enabled": {
+            "type": "boolean",
+            "title": "限制采集帧率"
+          },
+          "frame_rate_fps": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "采集帧率 (fps)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-capture-frame",
+      "display_name": "触发并采集",
+      "description": "独立取图或接入会话。软件发令或等待外部边沿，本拍设置在采集后恢复。",
+      "category": "hikrobot.camera.acquisition",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "pixel_format": {
+            "title": "像素格式",
+            "type": "string",
+            "enum": [
+              "Mono8",
+              "Mono10",
+              "Mono12",
+              "Mono16",
+              "RGB8Packed",
+              "BGR8Packed",
+              "RGBA8Packed",
+              "BGRA8Packed",
+              "BayerRG8",
+              "BayerGR8",
+              "BayerGB8",
+              "BayerBG8",
+              "BayerRG10",
+              "BayerGR10",
+              "BayerGB10",
+              "BayerBG10",
+              "BayerRG12",
+              "BayerGR12",
+              "BayerGB12",
+              "BayerBG12",
+              "RGB8",
+              "BGR8",
+              "RGBA8",
+              "BGRA8"
+            ]
+          },
+          "output_format": {
+            "title": "图像输出格式",
+            "type": "string",
+            "enum": [
+              "auto",
+              "gray8",
+              "bgr24",
+              "bgra32"
+            ],
+            "default": "auto"
+          },
+          "device_mode": {
+            "title": "相机设置",
+            "type": "string",
+            "enum": [
+              "standalone",
+              "session"
+            ],
+            "default": "standalone"
+          },
+          "serial_number": {
+            "title": "序列号",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^\\S+$"
+          },
+          "expected_model": {
+            "title": "预期型号",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "transport": {
+            "title": "设备接口",
+            "type": "string",
+            "enum": [
+              "all",
+              "gige",
+              "usb3"
+            ],
+            "default": "all"
+          },
+          "connection_scope": {
+            "title": "连接方式",
+            "type": "string",
+            "enum": [
+              "run",
+              "runtime"
+            ]
+          },
+          "preconnect_on_start": {
+            "title": "启动时预连接",
+            "type": "boolean"
+          },
+          "exposure_mode": {
+            "title": "曝光控制",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ]
+          },
+          "exposure_us": {
+            "title": "曝光时间 (μs)",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "gain_mode": {
+            "title": "增益控制",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ]
+          },
+          "gain_db": {
+            "title": "增益 (dB)",
+            "type": "number"
+          },
+          "auto_exposure_min_us": {
+            "title": "自动曝光下限 (μs)",
+            "type": "number",
+            "minimum": 0
+          },
+          "auto_exposure_max_us": {
+            "title": "自动曝光上限 (μs)",
+            "type": "number",
+            "minimum": 0
+          },
+          "auto_gain_min_db": {
+            "type": "number",
+            "title": "自动增益下限 (dB)"
+          },
+          "auto_gain_max_db": {
+            "type": "number",
+            "title": "自动增益上限 (dB)"
+          },
+          "roi_mode": {
+            "title": "采集区域",
+            "type": "string",
+            "enum": [
+              "keep",
+              "rect",
+              "full"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "title": "宽度",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "title": "高度",
+            "minimum": 1
+          },
+          "offset_x": {
+            "type": "integer",
+            "title": "水平偏移",
+            "minimum": 0
+          },
+          "offset_y": {
+            "type": "integer",
+            "title": "垂直偏移",
+            "minimum": 0
+          },
+          "overrides": {
+            "title": "单拍覆盖",
+            "type": "object",
+            "properties": {
+              "exposure_mode": {
+                "title": "曝光控制",
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "manual",
+                  "once",
+                  "continuous"
+                ],
+                "default": "keep"
+              },
+              "exposure_us": {
+                "title": "曝光时间 (μs)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "gain_mode": {
+                "title": "增益控制",
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "manual",
+                  "once",
+                  "continuous"
+                ],
+                "default": "keep"
+              },
+              "gain_db": {
+                "title": "增益 (dB)",
+                "type": "number"
+              },
+              "auto_exposure_min_us": {
+                "title": "自动曝光下限 (μs)",
+                "type": "number",
+                "minimum": 0
+              },
+              "auto_exposure_max_us": {
+                "title": "自动曝光上限 (μs)",
+                "type": "number",
+                "minimum": 0
+              },
+              "auto_gain_min_db": {
+                "type": "number",
+                "title": "自动增益下限 (dB)"
+              },
+              "auto_gain_max_db": {
+                "type": "number",
+                "title": "自动增益上限 (dB)"
+              },
+              "roi_mode": {
+                "title": "采集区域",
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "rect",
+                  "full"
+                ],
+                "default": "keep"
+              },
+              "width": {
+                "type": "integer",
+                "title": "宽度",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "title": "高度",
+                "minimum": 1
+              },
+              "offset_x": {
+                "type": "integer",
+                "title": "水平偏移",
+                "minimum": 0
+              },
+              "offset_y": {
+                "type": "integer",
+                "title": "垂直偏移",
+                "minimum": 0
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "white_balance_mode": {
+            "title": "白平衡",
+            "type": "string",
+            "enum": [
+              "keep",
+              "manual",
+              "once",
+              "continuous"
+            ],
+            "default": "keep"
+          },
+          "balance_red": {
+            "title": "红比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "balance_green": {
+            "title": "绿比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "balance_blue": {
+            "title": "蓝比值",
+            "type": "number",
+            "minimum": 0
+          },
+          "gamma_enabled": {
+            "type": "boolean",
+            "title": "启用 Gamma"
+          },
+          "gamma_selector": {
+            "type": "string",
+            "title": "Gamma 曲线",
+            "enum": [
+              "User",
+              "sRGB"
+            ]
+          },
+          "gamma": {
+            "title": "Gamma",
+            "type": "number",
+            "minimum": 0
+          },
+          "black_level_enabled": {
+            "type": "boolean",
+            "title": "启用黑电平"
+          },
+          "black_level": {
+            "title": "黑电平",
+            "type": "number",
+            "minimum": 0
+          },
+          "strobe_line": {
+            "type": "string",
+            "title": "频闪输出线",
+            "enum": [
+              "Line0",
+              "Line1",
+              "Line2",
+              "Line3",
+              "Line4",
+              "Line5",
+              "Line6",
+              "Line7"
+            ]
+          },
+          "strobe_enabled": {
+            "type": "boolean",
+            "title": "启用频闪输出"
+          },
+          "strobe_duration_us": {
+            "title": "频闪时长 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_delay_us": {
+            "title": "频闪延迟 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_pre_delay_us": {
+            "title": "频闪预延迟 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "strobe_invert": {
+            "type": "boolean",
+            "title": "反转输出电平"
+          },
+          "trigger_source": {
+            "title": "触发源",
+            "type": "string",
+            "enum": [
+              "inherit",
+              "software",
+              "hardware"
+            ],
+            "default": "inherit"
+          },
+          "trigger_line": {
+            "type": "string",
+            "title": "外部输入线",
+            "enum": [
+              "Line0",
+              "Line1",
+              "Line2",
+              "Line3",
+              "Line4",
+              "Line5",
+              "Line6",
+              "Line7"
+            ]
+          },
+          "trigger_activation": {
+            "type": "string",
+            "title": "触发边沿",
+            "enum": [
+              "RisingEdge",
+              "FallingEdge"
+            ]
+          },
+          "line_debouncer_us": {
+            "title": "输入去抖 (μs)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "capture_mode": {
+            "title": "采集方式",
+            "type": "string",
+            "enum": [
+              "trigger_and_wait"
+            ],
+            "default": "trigger_and_wait"
+          },
+          "shot_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "title": "拍摄步骤"
+          },
+          "ready_mode": {
+            "title": "光源放行条件",
+            "type": "string",
+            "enum": [
+              "none",
+              "matched",
+              "confirmed"
+            ],
+            "default": "none"
+          },
+          "settle_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25000,
+            "default": 0,
+            "title": "稳定等待 (ms)"
+          },
+          "frame_timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30000,
+            "default": 2000,
+            "title": "单帧超时 (ms)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": false,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        },
+        {
+          "name": "request",
+          "display_name": "request",
+          "required": false,
+          "payload_type_id": "value.v1"
+        },
+        {
+          "name": "ready",
+          "display_name": "ready",
+          "required": false,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "image",
+          "display_name": "image",
+          "required": true,
+          "payload_type_id": "image-ref.v1"
+        },
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        },
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": false,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "worker_startup": true,
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    },
+    {
+      "node_type_id": "custom.hikrobot.mvs-close-device",
+      "display_name": "关闭海康相机",
+      "description": "恢复本次改动并结束会话。常连接由正式运行实例保留到停止。",
+      "category": "hikrobot.camera.session",
+      "version": "0.1.10",
+      "node_pack_id": "hikrobot.mvs.nodes",
+      "node_pack_version": "0.1.10",
+      "runtime_kind": "python-callable",
+      "implementation_kind": "custom-node",
+      "concurrency_policy": "serialized",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "session",
+          "display_name": "session",
+          "required": true,
+          "payload_type_id": "hikrobot-mvs-session.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "summary",
+          "display_name": "summary",
+          "required": true,
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "parameter_input_bindings": [],
+      "metadata": {
+        "requires_preview_review": true,
+        "requires_execution_review": true
+      },
+      "capability_tags": [
+        "pipeline.node",
+        "integration.camera",
+        "integration.camera.hikrobot-mvs",
+        "vision.image-input",
+        "image.matrix",
+        "image.frame",
+        "run.resources",
+        "device.runtime",
+        "device.driver",
+        "device.preview"
+      ]
+    }
+  ],
+  "metadata": {
+    "categoryRoot": "hikrobot"
+  }
+}

@@ -6,9 +6,9 @@ from math import ceil
 import numpy as np
 from scipy import ndimage
 
-from backend.contracts.workflows.envelope3d import VisibleEnvelopeSettings
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.envelope_selection import metric_membership
+from amvar_node_sdk.cloud.contracts.envelope3d import VisibleEnvelopeSettings
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.envelope_selection import metric_membership
 
 
 @dataclass(frozen=True)
@@ -132,7 +132,7 @@ def build_envelope_grid(
             reason, median, counts, spread, selected, flat, component_count, 0
         )
         if capture is not None:
-            from custom_nodes.metrology3d_nodes.shared.boundary_debug import (
+            from ..shared.boundary_debug import (
                 capture_grid,
             )
 
@@ -190,7 +190,7 @@ def build_envelope_grid(
         reason, median, counts, spread, selected, flat, int(component_count), added
     )
     if capture is not None:
-        from custom_nodes.metrology3d_nodes.shared.boundary_debug import capture_grid
+        from ..shared.boundary_debug import capture_grid
 
         capture_grid(
             capture,

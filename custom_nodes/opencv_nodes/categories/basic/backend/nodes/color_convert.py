@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import build_image_output, read_choice
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import build_image_output, read_choice
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 NODE_TYPE_ID = "custom.opencv.color-convert"
 
@@ -31,24 +31,28 @@ _CONVERSION_NAMES = {
 }
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行显式颜色空间转换。"""
 
     cv2_module, _ = require_opencv_imports()
-    source_payload, _, image = load_image_matrix(request, imdecode_flags=cv2_module.IMREAD_UNCHANGED)
+    source_payload, _, image = load_image_matrix(
+        request, imdecode_flags=cv2_module.IMREAD_UNCHANGED
+    )
     conversion = read_choice(
-        request.parameters.get("conversion"),
+        request.vision.parameters.get("conversion"),
         field_name="conversion",
         choices=_CONVERSION_NAMES,
         default="bgr-to-gray",
     )
-    output = cv2_module.cvtColor(image, getattr(cv2_module, _CONVERSION_NAMES[conversion]))
+    output = cv2_module.cvtColor(
+        image, getattr(cv2_module, _CONVERSION_NAMES[conversion])
+    )
     return {
         "image": build_image_output(
             request,
             source_payload=source_payload,
             image_matrix=output,
             variant_name="color-convert",
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         )
     }

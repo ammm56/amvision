@@ -26,5 +26,19 @@
   "metadata": {
     "phase": "implemented",
     "templateSource": "custom_nodes/_scaffold/simple_node_pack"
-  }
+  },
+  "module": "hello_world_nodes",
+  "sdk": ">=1.2,<2",
+  "files": [
+    {
+      "file": "backend/entry.py",
+      "sha256": "e27715685f6bea11c18dd9b3b3fcf5087dfbd05c9d90aa9bd7a3817961c63e10",
+      "size": 2618
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "a6b575cc35b9e75759a1db229c23e2309ad542d45700d765e6eecbaa613305d9",
+      "size": 1699
+    }
+  ]
 }

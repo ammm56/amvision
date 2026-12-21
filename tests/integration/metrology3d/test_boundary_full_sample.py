@@ -8,8 +8,8 @@ from time import monotonic
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.geometry3d import CropCloudParameters
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.service.application.workflows.point_cloud.runtime import CloudRuntime
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,

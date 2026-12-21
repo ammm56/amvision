@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from backend.contracts.workflows.geometry3d import FitPlaneParameters
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.geometry3d import FitPlaneParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from tests.integration.metrology3d.test_measurement_nodes import measurement_graph
 from tests.integration.metrology3d.test_published_runtime import (

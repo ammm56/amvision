@@ -8,14 +8,14 @@ import numpy as np
 import pytest
 import tifffile
 
-from backend.contracts.workflows.bilateral_datum3d import BilateralDatumParameters
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.bilateral_datum3d import BilateralDatumParameters
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
-from backend.contracts.workflows.geometry3d import CropCloudParameters
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.measurement3d_parameters import MedianStatistic
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import MedianStatistic
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from custom_nodes.metrology3d_nodes.shared.bilateral_datum import (
@@ -30,7 +30,7 @@ from custom_nodes.metrology3d_nodes.shared.thickness_result import serialize_thi
 from custom_nodes.metrology3d_nodes.shared.measurement_preview import (
     attach_measurements,
 )
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from tests.test_metrology3d_preview import preview_policy
 from custom_nodes.metrology3d_nodes.shared.measurement_statistics import exact_statistic
 from scripts.metrology_glue_candidate import (
@@ -42,7 +42,7 @@ from scripts.metrology_glue_candidate import (
     thickness_parameters,
     boundary_parameters,
 )
-from backend.contracts.workflows.thickness_contour import ThicknessContourSource
+from amvar_node_sdk.cloud.contracts.thickness_contour import ThicknessContourSource
 from custom_nodes.metrology3d_nodes.shared.bilateral_thickness_seams import (
     check_bilateral_thickness_seams,
 )
@@ -568,7 +568,7 @@ def test_complete_tiff_bilateral_representative_regions(tmp_path):
                         for w in joined.windows
                     ],
                 )
-                from backend.contracts.workflows.boundary3d import (
+                from amvar_node_sdk.cloud.contracts.boundary3d import (
                     ExtractBoundaryParameters,
                 )
                 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import (

@@ -8,6 +8,7 @@ export interface RuntimePreviewNodeDefinitionWarning {
 }
 
 export interface RuntimePreviewSnapshot {
+  package_digests?: Record<string, string>
   workflow_runtime_id: string
   workflow_runtime_revision_id: string
   workflow_app_version_id: string

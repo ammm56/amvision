@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from backend.contracts.workflows.point_cloud_preview import CloudInputDisplayOptions
+from amvar_node_sdk.cloud.contracts.point_cloud_preview import CloudInputDisplayOptions
 
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
@@ -156,14 +156,14 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
                 )
 
                 return inspect_value(self, request, inspection, value)
-            from backend.contracts.workflows.point_cloud_runtime import CloudReference
+            from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
             from backend.service.application.runtime.resource_scope import (
                 get_or_create_workflow_resource_scope,
             )
             from backend.service.application.workflows.point_cloud.runtime import (
                 get_cloud_runtime,
             )
-            from backend.service.application.workflows.point_cloud.preview import (
+            from amvar_node_sdk.cloud.preview import (
                 build_cloud_preview,
             )
             from backend.service.application.workflows.execution.execution_control import (

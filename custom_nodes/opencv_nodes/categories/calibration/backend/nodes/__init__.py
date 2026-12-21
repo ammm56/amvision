@@ -7,42 +7,42 @@ from .planar_calibrate import (
     handle_node as planar_calibrate_handler,
 )
 
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.camera_calibrate import (
+from .camera_calibrate import (
     NODE_TYPE_ID as CAMERA_CALIBRATE_NODE_TYPE_ID,
     handle_node as camera_calibrate_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.chessboard_corners import (
+from .chessboard_corners import (
     NODE_TYPE_ID as CHESSBOARD_CORNERS_NODE_TYPE_ID,
     handle_node as chessboard_corners_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.solve_pnp import (
+from .solve_pnp import (
     NODE_TYPE_ID as SOLVE_PNP_NODE_TYPE_ID,
     handle_node as solve_pnp_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.circle_grid_detect import (
+from .circle_grid_detect import (
     NODE_TYPE_ID as CIRCLE_GRID_DETECT_NODE_TYPE_ID,
     handle_node as circle_grid_detect_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.corner_subpix import (
+from .corner_subpix import (
     NODE_TYPE_ID as CORNER_SUBPIX_NODE_TYPE_ID,
     handle_node as corner_subpix_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.fisheye_calibrate import (
+from .fisheye_calibrate import (
     NODE_TYPE_ID as FISHEYE_CALIBRATE_NODE_TYPE_ID,
     handle_node as fisheye_calibrate_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.hand_eye_calibrate import (
+from .hand_eye_calibrate import (
     NODE_TYPE_ID as HAND_EYE_CALIBRATE_NODE_TYPE_ID,
     handle_node as hand_eye_calibrate_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.industrial_calibration import (
+from .industrial_calibration import (
     INDUSTRIAL_CALIBRATION_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.project_points import (
+from .project_points import (
     NODE_TYPE_ID as PROJECT_POINTS_NODE_TYPE_ID,
     handle_node as project_points_handler,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.undistort_points import (
+from .undistort_points import (
     NODE_TYPE_ID as UNDISTORT_POINTS_NODE_TYPE_ID,
     handle_node as undistort_points_handler,
 )

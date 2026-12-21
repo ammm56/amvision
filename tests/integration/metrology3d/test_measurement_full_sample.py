@@ -8,9 +8,9 @@ from time import monotonic
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.geometry3d import FitPlaneParameters
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.geometry3d import FitPlaneParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.service.application.runtime.resource_scope import (
     get_or_create_workflow_resource_scope,
 )

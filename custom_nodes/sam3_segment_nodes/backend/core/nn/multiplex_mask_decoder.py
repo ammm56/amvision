@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from .common import LayerNorm2d, MLP
+from .common import MLP, LayerNorm2d
 from .prompt_mask_modules import SAM2TwoWayTransformer
 
 
@@ -39,13 +39,9 @@ class Sam3MultiplexMaskDecoder(nn.Module):
         # SAM3.1 Multiplex 的 propagation decoder 只保存三个 multimask
         # token，不包含单独的 single-mask token。
         self.num_mask_output_per_object = num_multimask_outputs
-        self.num_mask_tokens = (
-            multiplex_count * self.num_mask_output_per_object
-        )
+        self.num_mask_tokens = multiplex_count * self.num_mask_output_per_object
         self.pred_obj_scores = pred_obj_scores
-        self.use_multimask_token_for_obj_ptr = (
-            use_multimask_token_for_obj_ptr
-        )
+        self.use_multimask_token_for_obj_ptr = use_multimask_token_for_obj_ptr
 
         self.iou_token = nn.Embedding(multiplex_count, transformer_dim)
         self.obj_score_token = nn.Embedding(
@@ -111,15 +107,9 @@ class Sam3MultiplexMaskDecoder(nn.Module):
                 3,
             )
 
-        self.dynamic_multimask_via_stability = (
-            dynamic_multimask_via_stability
-        )
-        self.dynamic_multimask_stability_delta = (
-            dynamic_multimask_stability_delta
-        )
-        self.dynamic_multimask_stability_thresh = (
-            dynamic_multimask_stability_thresh
-        )
+        self.dynamic_multimask_via_stability = dynamic_multimask_via_stability
+        self.dynamic_multimask_stability_delta = dynamic_multimask_stability_delta
+        self.dynamic_multimask_stability_thresh = dynamic_multimask_stability_thresh
 
     def forward(
         self,
@@ -167,13 +157,17 @@ class Sam3MultiplexMaskDecoder(nn.Module):
         """执行 bucket token transformer 和 hypernetwork mask 投影。"""
 
         batch_size = image_embeddings.shape[0]
-        attribute_tokens = torch.cat(
-            (
-                self.obj_score_token.weight,
-                self.iou_token.weight,
-            ),
-            dim=0,
-        ).unsqueeze(0).expand(batch_size, -1, -1)
+        attribute_tokens = (
+            torch.cat(
+                (
+                    self.obj_score_token.weight,
+                    self.iou_token.weight,
+                ),
+                dim=0,
+            )
+            .unsqueeze(0)
+            .expand(batch_size, -1, -1)
+        )
         mask_tokens = self.mask_tokens.weight.view(
             1,
             self.multiplex_count,
@@ -185,13 +179,8 @@ class Sam3MultiplexMaskDecoder(nn.Module):
                 batch_size,
                 self.multiplex_count,
             ):
-                raise ValueError(
-                    "SAM3 bucket suppression embedding shape 不匹配"
-                )
-            mask_tokens = (
-                mask_tokens
-                + extra_per_object_embeddings.unsqueeze(2)
-            )
+                raise ValueError("SAM3 bucket suppression embedding shape 不匹配")
+            mask_tokens = mask_tokens + extra_per_object_embeddings.unsqueeze(2)
         flattened_mask_tokens = mask_tokens.flatten(1, 2)
         tokens = torch.cat(
             (attribute_tokens, flattened_mask_tokens),
@@ -230,16 +219,10 @@ class Sam3MultiplexMaskDecoder(nn.Module):
         )
         if self.use_high_res_features:
             if high_res_features is None or len(high_res_features) != 2:
-                raise ValueError(
-                    "SAM3 bucket decoder 缺少两级高分辨率特征"
-                )
-            deconv1, norm1, activation1, deconv2, activation2 = (
-                self.output_upscaling
-            )
+                raise ValueError("SAM3 bucket decoder 缺少两级高分辨率特征")
+            deconv1, norm1, activation1, deconv2, activation2 = self.output_upscaling
             feature_s0, feature_s1 = high_res_features
-            upscaled = activation1(
-                norm1(deconv1(source) + feature_s1)
-            )
+            upscaled = activation1(norm1(deconv1(source) + feature_s1))
             upscaled = activation2(deconv2(upscaled) + feature_s0)
         else:
             upscaled = self.output_upscaling(source)
@@ -253,15 +236,11 @@ class Sam3MultiplexMaskDecoder(nn.Module):
         hyper_inputs = torch.stack(
             tuple(
                 hypernetwork(mask_token_output[:, :, index])
-                for index, hypernetwork in enumerate(
-                    self.output_hypernetworks_mlps
-                )
+                for index, hypernetwork in enumerate(self.output_hypernetworks_mlps)
             ),
             dim=2,
         )
-        _, upscaled_channels, upscaled_height, upscaled_width = (
-            upscaled.shape
-        )
+        _, upscaled_channels, upscaled_height, upscaled_width = upscaled.shape
         masks = torch.bmm(
             hyper_inputs.flatten(1, 2),
             upscaled.reshape(
@@ -281,9 +260,7 @@ class Sam3MultiplexMaskDecoder(nn.Module):
             self.multiplex_count,
             self.num_mask_output_per_object,
         )
-        object_score_logits = self.pred_obj_score_head(
-            object_score_token
-        )
+        object_score_logits = self.pred_obj_score_head(object_score_token)
         return {
             "masks": masks,
             "iou_pred": iou_prediction,
@@ -297,11 +274,11 @@ class Sam3MultiplexMaskDecoder(nn.Module):
     ) -> torch.Tensor:
         flattened = mask_logits.flatten(-2)
         intersection = (
-            flattened > self.dynamic_multimask_stability_delta
-        ).sum(dim=-1).float()
+            (flattened > self.dynamic_multimask_stability_delta).sum(dim=-1).float()
+        )
         union = (
-            flattened > -self.dynamic_multimask_stability_delta
-        ).sum(dim=-1).float()
+            (flattened > -self.dynamic_multimask_stability_delta).sum(dim=-1).float()
+        )
         return torch.where(union > 0, intersection / union, 1.0)
 
     def _dynamic_multimask_via_stability(

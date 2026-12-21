@@ -1,16 +1,15 @@
 """Barcode results 转 value 节点。"""
 
 from __future__ import annotations
+from amvar_node_sdk.values import plain_json
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError, build_value_payload
 
 NODE_TYPE_ID = "custom.barcode.results-to-value"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 barcode-results.v1 包装成 value.v1。
 
     参数：
@@ -20,9 +19,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     - dict[str, object]：包装后的 value payload。
     """
 
-    raw_payload = request.input_values.get("results")
+    raw_payload = plain_json(request.inputs.get("results"))
     if not isinstance(raw_payload, dict):
-        raise InvalidRequestError(
+        raise NodeError(
             "barcode results-to-value 节点要求 results payload 必须是对象",
             details={"node_id": request.node_id},
         )

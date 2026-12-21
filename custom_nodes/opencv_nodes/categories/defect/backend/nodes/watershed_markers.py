@@ -1,23 +1,21 @@
 """使用显式 marker label 图执行 watershed。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     build_image_output,
     ensure_bgr,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.watershed-markers"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按 marker 标签执行 watershed 并输出区域和边界。"""
 
     cv2, np = require_opencv_imports()
@@ -28,7 +26,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         imdecode_flags=cv2.IMREAD_GRAYSCALE,
     )
     if marker_image.shape[:2] != image.shape[:2]:
-        raise InvalidRequestError("markers 与 image 尺寸必须一致")
+        raise NodeError("markers 与 image 尺寸必须一致")
     markers = marker_image.astype(np.int32)
     labels = cv2.watershed(
         ensure_bgr(image, cv2_module=cv2).copy(),
@@ -43,7 +41,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             source_payload=image_payload,
             image_matrix=foreground,
             variant_name="watershed-markers-mask",
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         ),
         "boundary": build_image_output(
             request,

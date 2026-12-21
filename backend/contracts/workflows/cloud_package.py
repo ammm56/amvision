@@ -4,8 +4,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from backend.contracts.workflows.metrology import Contract, ResourceReference
-from backend.contracts.workflows.point_cloud import Sha256
+from amvar_node_sdk.cloud.contracts.metrology import Contract, ResourceReference
+from amvar_node_sdk.cloud.contracts.point_cloud import Sha256
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
     WorkflowGraphTemplate,

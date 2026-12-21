@@ -2,7 +2,17 @@
 
 > 当前状态：本页描述已经落地的可信节点执行边界。Preview 在独立可复用的 Preview Worker 内执行，先协作取消，必要时终止所属 Worker；正式 Runtime 使用 generation 级共享取消信号，并以整个 Runtime worker 作为 Node Pack 超时后的强制终止和自动恢复边界。实现不创建每节点进程或隐藏重试。
 
+## 自定义节点执行
+
+自定义后端必须通过 SDK 清单、目录、依赖和源文件检查，由 `Registrar` 登记。宿主只向节点传递本次调用的输入、参数和已获授权的能力。节点包可以单独安装，应用发布时记录所用包的内容摘要。修改草稿不会改变运行实例绑定的发布版本。
+
+受管后端包的版本目录只读。首次导入和运行中延迟导入都从已校验的源码编译，不在包内读写字节码缓存。版本目录出现额外文件时，重新加载会拒绝该包。
+
+三维计算使用 `amvar_node_sdk.cloud` 的数据契约。宿主按项目和运行身份核对文件与数组，按节点权限控制资产保存、导出和预览。延迟读取使用当前消费节点的时限。点云预览的多路证据和显示数据受 `point_cloud.preview.max_body_bytes` 限制。几何特征与测量证据的结构和 SDK 完全一致时，宿主使用对应的模型严格校验。构建与依赖见[三维节点包](../../../custom_nodes/metrology3d_nodes/README.md)。
+
 ## 定位
+
+核心扫描、自定义节点注册、工作流执行和资源释放的源码入口与验证记录见[工作流节点实现核对](../../development/workflow-node-code-map.md)。
 
 节点系统是 amvar 的可组合能力边界。平台通过统一 NodeDefinition、Node Catalog、payload contract 和执行器，把 Core Node 与安装的 Custom Node 放入同一张 Workflow 图。场景化协议、硬件桥接、行业规则和大型扩展模型优先进入 Node Pack，不写入平台主链。
 
@@ -61,7 +71,7 @@ Node Pack 承担：
 - `id`、SemVer `version`、category 和 display metadata
 - capabilities 与 pack dependencies
 - workflow catalog 和 backend entrypoint
-- config schema、timeout 与 `enabledByDefault`
+- 节点配置 schema 通过 Catalog 中的 `parameter_schema` 声明，清单中提供 timeout 与 `enabledByDefault`
 - 平台/Python/操作系统或厂商 runtime 的兼容范围
 
 依赖必须显式且范围窄。缺少或版本不匹配时，只让依赖该 pack 的能力失败并给出明确原因，不通过隐式顶层 import 让无关节点失效。
@@ -74,15 +84,15 @@ Node Pack 承担：
 - Preview 在独立 Preview Worker 内直接执行可信节点；backend-service 管理会话、容量与显示交付。
 - 正式 Workflow App 在长期 Runtime worker 内直接执行节点。
 - 正常节点调用不创建 per-node 进程，不经过跨进程 Mailbox，也不维护 permission scope。
-- 一次性安装校验可以在辅助进程检查 import 和 handler 注册，但不进入执行热路径。
+- 禁用安装只做静态校验。启用安装在服务进程内校验暂存包的入口和处理函数。注册阶段不得打开设备或启动采集。
 
 Workflow Runtime worker、Deployment 常驻进程和后台 Worker 是服务生命周期与故障恢复边界，不是节点权限沙箱。未经信任的代码必须使用独立服务或操作系统级 container/sandbox，不用 manifest 字段伪装成安全隔离。
 
 ## Node Pack timeout
 
-Node Pack manifest 的 `timeout` 固定包含 `defaultSeconds`、`maxSeconds` 和 `killGraceSeconds`。当前没有节点实例级 override；`maxSeconds` 只校验 `defaultSeconds` 不越界。HTTP、数据库、相机等节点参数中的 timeout 是业务 I/O timeout，不能覆盖执行器 timeout。
+Node Pack manifest 的 `timeout` 固定包含 `defaultSeconds`、`maxSeconds` 和 `killGraceSeconds`。默认使用 `defaultSeconds`。仅满足[交互预览条件](../../nodes/node-pack-manifest.md)的调用使用 `maxSeconds`。当前没有节点实例级 override。HTTP、数据库、相机等节点参数中的 timeout 是业务 I/O timeout，不能覆盖执行器 timeout。
 
-有效执行 deadline 是 Workflow 剩余时间与 `defaultSeconds` 的较小值。Workflow 总 deadline 更早时保留 Workflow 总超时语义；Node Pack deadline 更早时返回 Node Pack 节点超时语义。
+有效执行 deadline 取 Workflow 剩余时间与本次调用适用预算的较小值。先到期的一方决定超时类型。
 
 Preview 的执行边界如下：
 
@@ -116,7 +126,7 @@ Trigger adapter 负责把外部事件转换成 Workflow Run 请求；业务图�
 ## 参数与端口
 
 - JSON Schema 是参数约束事实来源，UI schema 只描述控件呈现。
-- `number` 应显式声明 `multipleOf` 和必要范围；未声明时前端只提供确定性 UI 步长回退，后端仍按 schema 校验。
+- `number` 应显式声明适用的 `multipleOf` 和范围。前端可提供控件步长回退。后端[动态参数解析](../../../backend/service/application/workflows/execution/parameters.py)校验已绑定的属性，未绑定的静态参数和跨字段规则仍需节点自身验证。
 - 输入输出端口必须声明版本化 payload type。
 - 隐式类型转换禁止；需要转换时使用明确 bridge 节点。
 - `node_type_id`、端口或 payload 的破坏性变化必须同步版本、示例、迁移和测试。
@@ -216,7 +226,7 @@ App Entry 是公开 binding 边界，不是新的节点执行器。当前 `reque
 ## Parallel、ForEach 与节点组
 
 - Parallel 和 ForEach 是 Core 结构节点的执行语义，不由普通 Node Pack 自行实现调度器。
-- `max_concurrency` 只限制显式分支或循环项，不自动并行整张 DAG。
+- `max_concurrency` 限制显式 Parallel 分支并发数。[当前执行器](../../../backend/service/application/workflows/graph_executor.py)中的 For Each 按输入顺序逐项执行，普通 DAG 不自动并行。
 - 普通节点不提供 `parallel` 开关；同类节点能否同时执行由显式 Parallel 边界和 NodeDefinition `concurrency_policy` 共同决定。
 - `Payload To Value` 能接收的正式结构化 payload 应具有对称的 `Value To ...` 恢复路径，确保 Parallel、ForEach 和集合节点不会形成只能生成、不能继续消费的数据孤岛。
 - 画布节点组只影响布局与成员的最终 enabled 状态，不创建运行时子图或隔离进程。
@@ -233,15 +243,13 @@ Workflow 说明节点用于画布内文档，不属于 Core Node 或 Custom Node
 
 ## 生命周期
 
-Node Pack 安装和变更遵循 staging、校验、原子激活与恢复：
+默认服务使用[本机安装 API v2](../../api/node-pack-installation.md)和整机受管安装库。后端和界面可以单独或联合安装、启停、升级、回滚和卸载。[工作台扩展 SDK](../../nodes/node-pack-workbench.md)按当前授权目录按需加载独立模块，也可直接复用宿主页面和面板。普通包变更无需重新构建工作台。
 
-1. 校验 ZIP 路径、manifest、版本、依赖和 Catalog。
-2. 在 staging 中检查 Python entrypoint 与 handler 注册。
-3. 原子切换活动版本并重载 Catalog/Registry。
-4. 失败时恢复原版本；启动时先收敛未完成事务。
-5. disable 或 rollback 后，现有 Workflow 必须在 validate/start 时得到明确缺失能力错误。
-
-生命周期 API 与前端目录页使用同一事实，不直接手工修改已激活 manifest。
+1. 静态预检 ZIP、来源、声明、依赖、目录和受影响的项目。可先保存候选与原件。
+2. 切换后端前要求相关服务、运行实例、触发与预览释放。候选注册检查在独立进程进行，提交时在锁内复核并原子替换生效指针。
+3. 仅更换界面不改变生产执行身份。按包撤销旧视图，工作台保留图和参数草稿。界面失配、损坏或停用时提供通用编辑，必要的预览复核不可跳过。
+4. 中断后对照持久记录与指针恢复操作回执。已发布应用按冻结依赖核对版本，未适配时禁止启动。卸载保留归属与审计。
+5. 显式选择旧源码目录只用于独立开发和参考测试。旧包迁移后再使用新交付方式。
 
 ## 验收
 

@@ -70,7 +70,7 @@ def buffer_length(prepare):
 def input_payload(prepare, buffer_ref):
     """构造一次固定布局的输入值，不采用 REQUEST 中的替代描述。"""
     if isinstance(prepare, WorkflowTriggerProfilePrepareV1):
-        from backend.service.application.workflows.point_cloud.profile_buffer import (
+        from amvar_node_sdk.cloud.profile_buffer import (
             profile_descriptor_sha256,
         )
 
@@ -80,7 +80,7 @@ def input_payload(prepare, buffer_ref):
             buffer_ref=buffer_ref,
         ).model_dump(mode="json")
     if isinstance(prepare, WorkflowTriggerRasterPrepareV1):
-        from backend.service.application.workflows.point_cloud.raster_buffer import (
+        from amvar_node_sdk.cloud.raster_buffer import (
             raster_descriptor_sha256,
         )
 

@@ -13,23 +13,23 @@ from backend.service.application.errors import (
     OperationCancelledError,
     WorkflowInputError,
 )
+from backend.service.application.workflows.preview.buffers import PreviewBuffers
+from backend.service.application.workflows.preview.display import PreviewDisplayCapture
 from backend.service.application.workflows.preview.execution import (
     PreviewMemoryExecutionRequest,
     PreviewMemoryExecutionService,
 )
-from backend.service.application.workflows.preview.display import PreviewDisplayCapture
-from backend.service.application.workflows.preview.buffers import PreviewBuffers
 from backend.service.application.workflows.service_runtime.context import (
     WorkflowServiceNodeRuntimeContext,
 )
-from tests.test_workflow_cloud_input_preview import registries as registry_fixture
-from tests.test_workflow_preview_values import Bridge
-from tests.point_cloud_support import create_resource_service
-from tests.integration.metrology3d.test_nodes import execution_policy
 from tests.integration.metrology3d.test_file_read import publish
+from tests.integration.metrology3d.test_nodes import execution_policy
 from tests.integration.metrology3d.test_raster_published import raster_documents
+from tests.point_cloud_support import create_resource_service
 from tests.test_metrology3d_raster_conversion import specification
 from tests.test_metrology3d_raster_io import encode
+from tests.test_workflow_cloud_input_preview import registries as registry_fixture
+from tests.test_workflow_preview_values import Bridge
 
 registries = registry_fixture
 
@@ -145,7 +145,7 @@ def test_explicit_overview_range_stays_in_read_only_inspection(tmp_path, registr
 
 def test_invalid_overview_range_rejected_by_real_inspection(tmp_path, registries):
     """非法显示值走明确输入错误，不返回图像成功。"""
-    with pytest.raises(InvalidRequestError, match="显示范围"):
+    with pytest.raises(InvalidRequestError, match="三维节点输入、参数或资源引用无效"):
         execute(tmp_path, registries, encode(np.ones((2, 2), dtype="uint16"), "tiff"), overview_range=dict(minimum=2, maximum=1))
 
 
@@ -209,9 +209,11 @@ def test_damage_and_cancellation_do_not_return_success(tmp_path, registries):
 def test_overview_borrow_ends_before_facts_and_body_budget_rejects(tmp_path, registries, monkeypatch):
     """交给编码器的是独立副本，原矩阵在构造正文前释放；超正文预算不报成功。"""
     import weakref
+
+    from backend.nodes import runtime_support
     from custom_nodes.metrology3d_nodes.backend import raster_inspection
 
-    original_register = raster_inspection.register_image_matrix
+    original_register = runtime_support.register_image_matrix
     original_facts = raster_inspection.RasterFileInspection
     references = []
 
@@ -223,13 +225,13 @@ def test_overview_borrow_ends_before_facts_and_body_budget_rejects(tmp_path, reg
         assert references and references[-1]() is None
         return original_facts(**values)
 
-    monkeypatch.setattr(raster_inspection, "register_image_matrix", register)
+    monkeypatch.setattr(runtime_support, "register_image_matrix", register)
     monkeypatch.setattr(raster_inspection, "RasterFileInspection", facts)
     content = encode(np.arange(35, dtype="uint16").reshape(5, 7), "npy")
     execute(tmp_path / "release", registries, content, file_format="npy")
     policy = execution_policy()
     policy = policy.model_copy(update={"preview": policy.preview.model_copy(update={"max_body_bytes": 1})})
-    with pytest.raises(InvalidRequestError, match="显示正文预算"):
+    with pytest.raises(InvalidRequestError, match="三维节点输入、参数或资源引用无效"):
         execute(tmp_path / "budget", registries, content, file_format="npy", point_cloud_policy=policy)
 
 
@@ -249,17 +251,28 @@ def test_inspection_rejects_missing_binding_and_mode(tmp_path, registries):
         graph["nodes"][0]["parameters"] = {"settings": {"kind": "local-array"}}
         return replace(request, template=WorkflowGraphTemplate.model_validate(graph))
 
-    with pytest.raises(InvalidRequestError, match="文件输入模式"):
+    with pytest.raises(InvalidRequestError, match="三维节点输入、参数或资源引用无效"):
         execute(tmp_path / "mode", registries, content, mutate=array_mode)
 
 
 def test_registered_inspection_uses_timeout_and_cannot_run_as_measurement(registries):
     """检查不绕过原超时边界；过期调用不执行处理器，清表也清检查注册。"""
-    from backend.service.application.errors import OperationTimeoutError, ServiceConfigurationError
-    from backend.service.application.workflows.graph_executor import WorkflowGraphExecutor
-    from backend.service.application.workflows.execution.registry import WorkflowNodeRuntimeRegistry
-    from backend.service.application.workflows.execution.execution_control import WORKFLOW_EXECUTION_DEADLINE_MONOTONIC_KEY
-    from backend.service.application.workflows.execution.node_pack_timeout import build_node_pack_timeout_policy_index
+    from backend.service.application.errors import (
+        OperationTimeoutError,
+        ServiceConfigurationError,
+    )
+    from backend.service.application.workflows.execution.execution_control import (
+        WORKFLOW_EXECUTION_DEADLINE_MONOTONIC_KEY,
+    )
+    from backend.service.application.workflows.execution.node_pack_timeout import (
+        build_node_pack_timeout_policy_index,
+    )
+    from backend.service.application.workflows.execution.registry import (
+        WorkflowNodeRuntimeRegistry,
+    )
+    from backend.service.application.workflows.graph_executor import (
+        WorkflowGraphExecutor,
+    )
 
     catalog, original = registries
     definition = original.get_node_definition("custom.metrology3d.raster-to-cloud")

@@ -1,0 +1,114 @@
+# 工作台运行时扩展与作者 SDK v1
+
+工作台从[本机安装库](../api/node-pack-installation.md)按需装载界面。首次采用这套机制需要部署带加载器的宿主。之后交付符合当前契约的节点包只需要导入一个 ZIP。新增包、单独更换界面、停用和回滚都不需要改宿主源码、维护编译清单、运行 npm 或重建工作台。新增宿主 API 仍随平台版本发布。
+
+## 现场使用
+
+1. 管理员在“节点 → 节点包”选择“安装节点包”。一个 ZIP 可以只含后端、只含界面或两者。检查发布者、包 ID、版本、选择的部分、依赖、影响范围和占用情况。可先预存候选，也可勾选“安装后启用”。只在本机导入已核实来源的代码。
+2. 同一台机器的项目共用当前选择。一个包同时最多启用一个后端和一个界面版本。没有匹配后端时界面等待配对，不能执行脚本。普通节点缺少专用界面时仍可用通用参数控件。需要复核的操作缺少匹配复核视图时禁止执行。
+3. 从包详情启用、停用、更新、回滚或卸载所选部分。后端切换前停止受影响实例并确认释放。只换界面时正常生产继续，仍需结束占用该界面的交互预览或维护操作。预检失效需重新检查。未适配的已发布工作流保留原文档和执行身份，禁止直接启动。
+4. 变更先记录操作编号。提交中断后按编号查回执，不能根据超时推断失败并重发。卸载解除本机选择，保留发布者归属、原件记录、历史和审计。重新安装同版本须使用一致内容。未卸载的发布物可下载导入时的原 ZIP。
+5. “节点 → 项目服务”单独管理当前项目的后台实例。安装包和打开页面不会自动启动服务。创建、配置、启动、停止及异常恢复的规则见[项目后台服务](../api/node-pack-services.md)。
+
+默认服务使用独立安装库。显式使用旧源码目录的回归环境不叠加 v2 安装库。仓库内原有节点包及其旧工作流按后续迁移批次单独处理，不能把现有开发目录直接压缩后交给新工作台。
+
+## 在无硬件环境试用
+
+开发工具先执行 `conda activate amvision`。在作者开发机安装[离线 SDK](author-sdk-v1.md)或使用仓库中的 SDK 运行以下命令。
+
+```powershell
+python -m amvar_node_sdk.examples.workbench ./packages
+```
+
+| 单独导入的文件 | 验证内容 |
+| --- | --- |
+| `station-joint-1.0.0.zip` | 安装并启用量规后端、专用参数编辑器、读数显示和页面。选择项目后在侧栏打开“量规校验” |
+| `station-ui-1.1.0.zip` | 在已保存的工作流中修改补偿量，从另一标签页单独切换界面并回滚。后端保持 1.0.0 |
+| `station-backend-1.1.0.zip` | 单独切换后端。示例界面同时允许这两个后端的精确摘要 |
+| `station-declarative-1.2.0.zip` | 仅用声明嵌入宿主的部署选择面板，无需加载界面脚本 |
+| `station-backend-1.0.0.zip`、`station-ui-1.0.0.zip` | 卸载后分别安装两侧，也可先导入界面再补后端 |
+| [Vue 示例](../../amvar_node_sdk/examples/vue_workbench/README.md)另行构建的 `station-vue-1.3.0.zip` | 与 1.0.0 后端配对，访问 `/extensions/example.station/vue-gauge`。组件与 Vue 运行时均在该包内 |
+
+量规用 20 mm 固定标准值模拟。输入 1.25 mm 后应显示 21.25 mm。在工作流画布选择 `custom.example.station`，点击“应用补偿”只修改草稿，保存仍用工作台按钮。独立页面的输入只用于试算。“选择检测部署”打开当前项目的面板。“打开编辑器”按已保存的工作流应用 ID 定位目标。[自动化验收步骤](node-pack-acceptance.md#工作台无硬件验收)使用临时数据库，不改开发机的节点安装库。
+
+## 文件和注册
+
+[打包函数](../../amvar_node_sdk/packaging.py)接受一个包的描述和文件字节。`build_backend` 生成后端，`build_ui` 生成界面，`build_distribution` 可组合两者。`backend_digest` 生成精确配对的内容摘要。完整例子见[构建器](../../amvar_node_sdk/examples/workbench.py)、[独立入口](../../amvar_node_sdk/examples/workbench_assets/station.mjs)和[TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)。
+
+- `ui/extension.json` 使用 `amvision.node-pack-ui.v1`，声明 `id`、`version`、`workbenchApi`、`backend`、`hostCapabilities`、`pages`、`contributions` 和资产。打包函数生成资源表。不在静态文件中写本机 API 地址或令牌。
+- `backend.versionRange` 与摘要同时满足才配对。`match: "content"` 列出 `contentSha256`。普通节点可用 `match: "contract"` 配合 `contractSha256`。受保护的复核、调试控制、设备维护及包含后台服务的包需要精确内容匹配。
+- 一个包可带一个独立 ESM 入口和一份可选 CSS，分别至多 8 MiB。作者侧可用 Vue 3、TypeScript、Vite 编译组件并内联私有依赖。禁止外部模块、额外分块、远程资源和源映射。Vue 生产代码内置的 XML 命名空间与固定错误说明模板可以保留。
+- `pages[]` 声明唯一的 `id`、`title`，可指定 `group`、`scopes` 和 `options`。`exportId`、`open`、`panel` 三选一。前者挂载脚本视图，后两者分别提供显式导航按钮或内嵌宿主面板。纯声明页面可省略全部 JS 和 CSS。页面地址为 `/extensions/:packId/:pageId`。
+- `contributions[]` 只引用本包节点和参数。`parameterEditor` 指定 `nodeType`、`parameter` 和 `exportId`。`inspector`、`previewReview`、`previewDisplay`、`resultView` 分别对应整节点检查器、预览复核、预览显示和结果显示，按 `nodeType` 与 `exportId` 注册。显示视图仅接收来源匹配的只读快照，大图和点云原始数据仍由宿主管理。
+- 节点选择器按节点包和分类分组。分类路径三层及以上时首段用作命名空间。自定义节点可在节点定义的 `metadata` 中提供整数 `catalogOrder`，同分类取最小值，未声明时按分类名称排列在已排序的分类之后。同分类节点全部声明相同的非空 `catalogPreset` 文本（最多 128 字符）时显示预设下拉框。搜索始终列出独立节点。两项均为可选展示信息，不改变执行。
+
+最小视图入口如下。`views` 的键须与声明中的 `exportId` 一致。模块顶层不启动定时器、连接或设备动作。
+
+```js
+export const apiMajor = 1
+export const views = {
+  station(root, { signal, host, projectId }) {
+    const button = document.createElement('button')
+    button.textContent = '查看任务'
+    const status = document.createElement('span')
+    let taskId
+    button.addEventListener('click', async () => {
+      const result = await host.openPage('tasks.detail.open', { taskId, projectId })
+      if (!signal.aborted) status.textContent = result.status
+    }, { signal })
+    root.append(button, status)
+    return {
+      update(snapshot) {
+        taskId = snapshot.parameters?.task_id
+        button.disabled = !taskId
+      },
+      dispose() { root.replaceChildren() },
+    }
+  },
+}
+```
+
+此例用于含 `task_id` 参数的节点检查器，需声明 `tasks.detail.open`。独立页面快照提供项目信息、包和页面标识，业务对象由页面选择。Vue 组件以私有 `createApp` 挂载，在 `dispose` 调用 `unmount`。
+
+## 页面和面板
+
+宿主根据 `hostCapabilities`、当前项目、账号页面和业务权限提供能力。独立页面沿用节点页面权限，声明的 `scopes` 只会进一步限制可见性。菜单、直达地址、资源读取和业务操作分别检查。项目由宿主固定，禁止任意 URL 和跨项目引用。
+
+| 调用 | 选项与返回值 |
+| --- | --- |
+| `host.openPage('workflows.editor.open', options)` | `applicationId` 定位已保存应用 |
+| `host.openPage('models.deployments.open', options)` | `deploymentId` 定位部署实例 |
+| `host.openPage('tasks.detail.open', options)` | `taskId` 定位任务 |
+| `host.mountPanel('deployments.select', slot, options)` | `taskType` 及可选 `deploymentId`，选择后返回 `deploymentId` 和 `taskType` |
+| `host.mountPanel('resources.select', slot, options)` | `kind` 可为 `planar-calibration`、`localization-template`、`point-cloud`，可选正整数 `version`。选择后返回 `reference` |
+| `host.mountPanel('images.view', slot, options)` | 用 `resourceId`、`version` 指定当前项目可用的定位模板图像，在宿主图像查看器中打开 |
+| `host.mountPanel('roi.edit', slot, options)` | 同上，返回基于原图像素的整数 `bboxXyxy`，越界和空矩形不可提交 |
+| `host.mountPanel('tasks.progress', slot, options)` | `taskId` 指定任务，运行期间约每 2.5 秒更新，关闭即停止 |
+
+导航结果的 `status` 为 `opened`、`cancelled`、`missing`、`forbidden`、`conflict`、`invalid` 或 `unsupported`。目标页面确认展示正确对象后才返回 `opened`。目标查询完成后，路由加载和页面确认合计最多等待 15 秒。超时返回 `conflict`，不自动重试。页面可通过 `host.setDirty(true)` 请求离开确认。
+
+`slot` 是当前视图根元素内的独立容器。返回句柄提供 `update(options)`、`cancel()`、`dispose()` 和 `result`。选择成功的结果含 `status: "selected"`、`projectId` 及上表字段。关闭时返回 `status: "cancelled"`。选择本身不会修改工作流。关闭视图或移除容器时宿主回收面板、订阅和临时图像 URL。
+
+## 参数、预览和维护
+
+- 参数视图通过 `ctx.snapshot` 和 `update` 接收只读快照，包含项目、应用、节点、参数、schema、直接上游、`expected`、`readonly` 及可用的预览状态。`host.commit(expected, { set, unset })` 整批核对参数归属、字段可写性、接线、取值和关联清理。删除、空值与数值零分开处理。更改可从工作台撤销，保存仍走原有流程。
+- `applied` 和 `unchanged` 返回变更字段及修订。`conflict`、`invalid`、`readonly` 均不写入。用户显式应用前，控件可用 `host.writeDraft('schema.v1', data)` 暂存普通对象，`host.readDraft('schema.v1')` 读取，传 `null` 删除。恢复时应比对原参数，不能自动提交或补发指令。
+- 临时输入仅保留在本标签页内存，限独立页面或有应用与节点身份的编辑器。按授权、项目、包、后端内容、当前文档和视图位置隔离。节点快照中的 `documentId` 仅在本次编辑中有效，导入或替换文档后即使应用和节点 ID 相同也不会带回旧输入。最多 32 条，每条 UTF-8 JSON 至多 16 KiB，有效期 30 分钟。正常离开、退出登录、切换项目或刷新浏览器后不依赖这份输入。已应用的工作流草稿由宿主保留。
+- `preview.start` 接收 `{ expected, set?, unset? }`。先核对本次运行及上游的实际执行范围，再按[复核协议](node-pack-backend.md#预览复核)确认。临时覆盖不写回图。`accepted` 返回 `runId`。提交后未确认且没有匹配事件时返回 `unknown` 和 `requestId`，需查询状态，禁止自动重发。
+- `preview.control` 接收 `{ runId, revision, parameters }`。修订号递增，字段必须属于节点 `metadata.preview_control_fields`，每次提交相对初始设置的完整覆盖。受理后以 `appliedRevision`、`parameterError` 和 `settings` 回读为准。`preview.cancel` 接收 `{ runId }`，请求取消不代表设备已释放。每次交互运行只允许发起视图控制自己的目标。
+- 独立页面与结果视图没有调试控制权限。节点检查器或参数视图需要本包的匹配复核视图、后端 `requires_preview_review` 和已授权的预览能力。设备维护单独通过 `maintenance` 声明提供方、状态与确认动作，按[服务端接口](../api/node-pack-installation.md)复核当前使用者和动作。核心没有设备驱动与接线逻辑。
+
+## 点云编辑器
+
+带点云端口的节点编辑器可从 `EditorSnapshot.cloudDisplays` 读取当前成功预览的显示 ID、坐标系、范围等摘要。`cloudInputs` 给出点云输入端口，`cloudRunId` 标识本次预览。可用显示仅来自当前项目、节点或直接连接的点云来源。快照不包含原始点云和资产读取凭据。
+
+通过可选的 `host.mountCloudPreview(slot, displayId, event)` 在当前视图内挂载宿主查看器。返回的面板通过 `update(options)` 更新 ROI、选中区域、拾取模式和可选对比显示 ID，通过 `dispose()` 释放。回调事件包括 `candidate`、`roi-change`、`arc-change` 和 `feature-selection`。参数写回仍使用 `commit`。项目或预览失效、视图关闭时原显示不可再用。没有此接口时表单应保留手工输入。支持该可选接口的工作台需要部署对应前端构建。
+
+## 装载、撤销和故障
+
+1. 当前目录来自本机授权 API。浏览器登录、切换项目和权限变化会重建作用域。其他标签页发出的通知只提示重新读取。正常轮询间隔前台约 10 秒，后台约 30 秒，约每两分钟完整核对。网络异常采用 2 至 30 秒退避，恢复联网或重新可见时主动核对。提交前额外复核，不能依靠轮询阻止旧页操作。
+2. 读取目录和打开管理页不下载脚本。首次实际使用时并发读取入口和样式，校验 MIME、实际长度和 SHA-256，经短期 Blob URL 执行同一份字节。每个视图一个 ShadowRoot，模块按包共享。短时断线先销毁挂载，重新确认同一授权、代次、内容和声明后可复用已校验工厂。新版本、重新启用、切换账号、切换项目和显式重试会获得新身份。
+3. 更新串行执行，繁忙时只保留最新显示快照。撤销时先中止 `ctx.signal`、封锁写操作、撤下 DOM 并关闭面板，再调用 `dispose`。扩展自行停止计时器、监听、渲染循环和第三方资源。授权或版本变化后迟到的回调不得更新当前视图。
+4. 目录与资源读取各限 15 秒，模块求值 8 秒，工厂挂载 10 秒，单次更新 6 秒，清理等待 2.5 秒。最后一个等待资源的视图关闭后取消下载。已开始执行的动态导入无法强制中止，迟到模块不得挂载。加载异常显示原因和重新加载入口。脚本错误时保留通用控件，缺包时保留原始参数和连线。不可用视图不能代替必要的复核。包管理请求的浏览器等待上限为读取 20 秒、普通写入 120 秒、ZIP 或表单传输 300 秒。超时不会回滚服务端已受理的操作。
+5. 部署使用 64 位同目录 Python 和工作台静态文件。脚本装载要求支持 Web Crypto、ESM、Shadow DOM 的现代浏览器，在本机回环地址或受信 HTTPS 上运行。配置 CSP 时须允许相应 Blob 模块。现场不依赖 CDN、Node、npm 或包源码。设备驱动和厂商运行库按工位安装。
+6. 同页面脚本为可信代码，能访问当前页面环境。Shadow DOM 只隔离样式。静态资源检查不能证明任意代码安全，同线程定时器也无法终止同步死循环。此类故障需在其他正常工作台停用问题界面，再恢复受影响的浏览器。现场长测和真实设备验收仍按[工位测试方案](node-pack-acceptance.md)执行。

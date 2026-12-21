@@ -10,14 +10,22 @@
     "vision.detection",
     "vision.open-vocabulary",
     "model.loader",
-    "prompt.text"
+    "prompt.text",
+    "image.matrix"
   ],
   "entrypoints": {
     "backend": "custom_nodes.locateanything_nodes.backend.entry:register"
   },
   "compatibility": {
     "api": ">=0.1 <1.0",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "pillow==13.0.0",
+      "torch==2.12.1",
+      "transformers==5.27.1",
+      "safetensors==0.8.0",
+      "bitsandbytes==0.51.0"
+    ]
   },
   "timeout": {
     "defaultSeconds": 300,
@@ -34,5 +42,61 @@
       "text-locate 严格将模型输出的 [0, 1000] 归一化坐标还原为原图像素坐标，且不伪造置信度，输出 score=null。",
       "支持与 SAM3 interactive-segment 通过 regions-to-prompts 串联执行文本定位与掩膜分割流程。"
     ]
-  }
+  },
+  "module": "locateanything_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "PIL": "pillow",
+    "torch": "torch",
+    "transformers": "transformers",
+    "safetensors": "safetensors",
+    "bitsandbytes": "bitsandbytes"
+  },
+  "files": [
+    {
+      "file": "__init__.py",
+      "sha256": "9870eafc320b4cf66b8f21769de8aaa3bb1cac7dc705e284ae0be13cbb09b350",
+      "size": 59
+    },
+    {
+      "file": "backend/__init__.py",
+      "sha256": "7011dbef97d109ec84b516e626c3e5fd6591326e202df0256bd2ef8a49dd09f6",
+      "size": 46
+    },
+    {
+      "file": "backend/entry.py",
+      "sha256": "c6377f970213bf37410ded7f49e493d8008ab4ab3e843aaab112b85bf14ae2da",
+      "size": 1151
+    },
+    {
+      "file": "backend/nodes.py",
+      "sha256": "cc39324f824b106571f0b790540a10fd55f1ce703864846f97ca461b82c51a30",
+      "size": 6075
+    },
+    {
+      "file": "backend/parser.py",
+      "sha256": "4abbf4a08c255bcd6580744f181e6bbd57076b35b9271b1b5e31cd625a21e727",
+      "size": 11068
+    },
+    {
+      "file": "backend/runtime/__init__.py",
+      "sha256": "b474aadbd18f55c9e4e096bd93ceafe5e56603fc37416c07adee817b5bc604a7",
+      "size": 49
+    },
+    {
+      "file": "backend/runtime/inference.py",
+      "sha256": "8577cd784667b860875a97f97f41a5071d1d060af1928a0a310aec883cfaef4d",
+      "size": 14194
+    },
+    {
+      "file": "backend/runtime/workflow_session.py",
+      "sha256": "15ba21de94bdc5b12987b83639ff5a62342da10849293a77f6c076fb0cfa585a",
+      "size": 14670
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "05ad2b3fdea5e38b46793c8171b89abe24cd689b4266d2fbfbfedbbacf09fcaa",
+      "size": 11487
+    }
+  ]
 }

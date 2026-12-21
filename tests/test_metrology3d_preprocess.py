@@ -5,8 +5,8 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.point_cloud import CloudField
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudLocalSource,
     FilterCloudSummary,
     FilterCloudValid,

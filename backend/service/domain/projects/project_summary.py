@@ -17,6 +17,7 @@ class ProjectDatabaseSummary:
     - workflow_run_state_counts：WorkflowRun 按 state 的数量。
     - app_runtime_observed_state_counts：WorkflowAppRuntime 按 observed_state 的数量。
     - deployment_status_counts：DeploymentInstance 按 status 的数量。
+    - dataset_total：项目数据集数量。
     """
 
     import_status_counts: dict[str, int] = field(default_factory=dict)
@@ -25,6 +26,7 @@ class ProjectDatabaseSummary:
     workflow_run_state_counts: dict[str, int] = field(default_factory=dict)
     app_runtime_observed_state_counts: dict[str, int] = field(default_factory=dict)
     deployment_status_counts: dict[str, int] = field(default_factory=dict)
+    dataset_total: int = 0
 
 
 class ProjectSummaryRepository(Protocol):

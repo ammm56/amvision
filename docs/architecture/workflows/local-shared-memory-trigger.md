@@ -8,6 +8,12 @@ Trigger 主体、结果 attachments、SDK、输入所有权交接、deadline/ACK
 
 ## 配置与通道
 
+无图片输入的事件与 PREPARE 共用既有执行容量。轮询线程校验路由和来源许可，执行槽位内完成参数映射、Runtime 准入和调用。无空位立即报错。前一拍已 ACK 且任务已结束时，按原请求身份回收后再允许新请求。未 ACK 的在途请求仍占用来源。
+
+原图仍走 LocalBuffer 主 arena。对受信任 Worker 新生成的单张内存图，持有 writer guard 按 128 KiB 分块计算源 CRC，算完一块立即写入该块，避免源图校验完成后再从头遍历整图。写完后仍在同一保护期内独立回读整帧校验，经既有发布屏障一并提交和转交。仅在新旧凭据指向同一租约且 owner token 已轮换时移除旧清理项，接收方仍须持有 reader guard、核对内容后发送 ACK。外部输入和多图批次沿用原路径。
+
+若安装的 imagecodecs 提供通过标准增量校验向量的 deflate_crc32，大块数据可使用该实现，否则使用 Python zlib。公开 IEEE CRC32、数据格式、时限和失败语义不变。只共享已有完整不可变原图供独立末端显示，不改变原图、缩略图编码参数。详见[原图对照](../../nodes/node-pack-mmap-cadence.md)与[双进程验收](../../nodes/node-pack-split-cadence.md)。
+
 - TriggerSource 绑定稳定 `workflow_runtime_id`；切换 App Version 后重新核验 revision/generation 和输入输出契约。
 - 只支持 `submit_mode=sync`、`ack-after-run-finished` 与 `sync-reply`，必须有非空回复 timeout。
 - 全局 Mailbox 路径从 `local_memory.root_dir` 派生为 `local-message/workflow-trigger/mailbox.mmap`；默认根目录为 `data/buffers`。
@@ -37,6 +43,8 @@ Runtime execution token + 当前 revision/generation/worker identity
 PREPARE 固定 source/event、精确图片长度、deadline 和 allocation identity。SDK 取得 writer guard 后重验 descriptor，写完必须销毁 writable view、释放 writer guard，再发布 REQUEST；不能持 guard 等待 Broker commit。服务端取得真实 Runtime 执行权后，原子 commit 并转交图片 owner，成功前不把 provisional 引用发给 worker。
 
 event-only 使用 `amvision.workflow-trigger-event-request.v1`，跳过 PREPARE 和输入图片分配，仍使用同一 App Contract、mapping、admission 和结果契约。它是请求类型，不改变结果模式。
+
+正式主管每轮使用 `poll_next` 沿已有描述符游标领取一条消息，直接解码并处理对应阶段。无需先取完同拍的其他事件再派发第一路。定向轮询接口仍可单独使用。身份、超时、取消、准入失败、结果确认与回收规则保持不变。`mailbox_request_detect_ms` 包含该次领取耗时，跨版本比较应以计划至 ACK 和发起至触发的实际时间为准。
 
 ## 结果与所有权
 

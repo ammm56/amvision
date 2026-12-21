@@ -37,7 +37,7 @@ def setup_cloud():
 
 def test_pose_evidence_survives_closed_run_without_becoming_live_pose(tmp_path):
     """倾斜坐标变换只作历史证据恢复，数值与来源不重新计算。"""
-    from backend.contracts.workflows.height_map3d import HeightMapParameters
+    from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
     from backend.service.application.runtime.resource_scope import ResourceScope
     from backend.service.application.workflows.point_cloud.runtime import (
         get_cloud_runtime,
@@ -544,11 +544,11 @@ def test_generated_lineage_survives_original_scope_close(tmp_path, kind):
     from backend.service.application.workflows.point_cloud.runtime import (
         get_cloud_runtime,
     )
-    from backend.contracts.workflows.height_map3d import HeightMapParameters
+    from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
 
     if kind == "voxel-aggregate":
         from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
-        from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+        from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
 
         scope, runtime, parent = setup_cloud()
         sampling = ResampleCloudParameters(

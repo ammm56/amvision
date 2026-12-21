@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from backend.service.application.errors import OperationTimeoutError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
+import custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.client as modbus_client_runtime
+import custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.wait_condition as modbus_wait_runtime
 from backend.service.infrastructure.integrations.modbus import (
     ModbusBitsReadResponse,
     ModbusRegistersReadResponse,
@@ -21,8 +17,10 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.nodes import (
     write_result_signals,
     write_value,
 )
-import custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.client as modbus_client_runtime
-import custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.wait_condition as modbus_wait_runtime
+from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.errors import (
+    ModbusTimeout,
+)
+from tests.sdk_invocation import invocation as sdk_request
 
 
 def test_read_value_node_returns_typed_scalar(monkeypatch) -> None:
@@ -75,9 +73,9 @@ def test_read_value_node_returns_typed_scalar(monkeypatch) -> None:
     )
 
     output = read_value.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="read-node",
-            node_definition=SimpleNamespace(node_type_id=read_value.NODE_TYPE_ID),
+            node_type_id=read_value.NODE_TYPE_ID,
             parameters={
                 "host": "192.168.10.12",
                 "port": 502,
@@ -87,7 +85,7 @@ def test_read_value_node_returns_typed_scalar(monkeypatch) -> None:
                 "register_address": "400001",
                 "data_type": "uint16",
             },
-            input_values={},
+            inputs={},
         )
     )
 
@@ -149,16 +147,16 @@ def test_read_value_node_decodes_int64(monkeypatch) -> None:
     )
 
     output = read_value.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="read-int64-node",
-            node_definition=SimpleNamespace(node_type_id=read_value.NODE_TYPE_ID),
+            node_type_id=read_value.NODE_TYPE_ID,
             parameters={
                 "host": "192.168.10.22",
                 "unit_id": 2,
                 "register_address": "400002",
                 "data_type": "int64",
             },
-            input_values={},
+            inputs={},
         )
     )
 
@@ -215,16 +213,16 @@ def test_write_value_node_supports_request_override(monkeypatch) -> None:
     )
 
     output = write_value.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="write-node",
-            node_definition=SimpleNamespace(node_type_id=write_value.NODE_TYPE_ID),
+            node_type_id=write_value.NODE_TYPE_ID,
             parameters={
                 "host": "10.0.0.1",
                 "register_address": "400010",
                 "data_type": "uint32",
                 "value": 1,
             },
-            input_values={
+            inputs={
                 "request": {
                     "value": {
                         "host": "10.0.0.25",
@@ -305,9 +303,9 @@ def test_write_value_node_encodes_uint64(monkeypatch) -> None:
     )
 
     output = write_value.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="write-uint64-node",
-            node_definition=SimpleNamespace(node_type_id=write_value.NODE_TYPE_ID),
+            node_type_id=write_value.NODE_TYPE_ID,
             parameters={
                 "host": "10.0.0.25",
                 "unit_id": 7,
@@ -315,7 +313,7 @@ def test_write_value_node_encodes_uint64(monkeypatch) -> None:
                 "data_type": "uint64",
                 "value": 1311768467463790320,
             },
-            input_values={},
+            inputs={},
         )
     )
 
@@ -410,11 +408,9 @@ def test_write_result_signals_node_writes_result_alarm_and_request_override(
     )
 
     output = write_result_signals.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="write-result-signals-node",
-            node_definition=SimpleNamespace(
-                node_type_id=write_result_signals.NODE_TYPE_ID
-            ),
+            node_type_id=write_result_signals.NODE_TYPE_ID,
             parameters={
                 "host": "192.168.10.40",
                 "unit_id": 2,
@@ -442,8 +438,13 @@ def test_write_result_signals_node_writes_result_alarm_and_request_override(
                     },
                 ],
             },
-            input_values={
-                "result": {"format_id": "amvision.result-record.v1", "state": 'ok', "passed": True, "reason": "pass"},
+            inputs={
+                "result": {
+                    "format_id": "amvision.result-record.v1",
+                    "state": "ok",
+                    "passed": True,
+                    "reason": "pass",
+                },
                 "alarm": {
                     "active": True,
                     "level": "warning",
@@ -521,11 +522,9 @@ def test_write_result_signals_node_skips_missing_and_continues_after_failure(
     )
 
     output = write_result_signals.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="write-result-signals-continue-node",
-            node_definition=SimpleNamespace(
-                node_type_id=write_result_signals.NODE_TYPE_ID
-            ),
+            node_type_id=write_result_signals.NODE_TYPE_ID,
             parameters={
                 "host": "192.168.10.41",
                 "continue_on_error": True,
@@ -556,8 +555,13 @@ def test_write_result_signals_node_skips_missing_and_continues_after_failure(
                     },
                 ],
             },
-            input_values={
-                "result": {"format_id": "amvision.result-record.v1", "state": 'ng', "passed": False, "reason": "bad-part"},
+            inputs={
+                "result": {
+                    "format_id": "amvision.result-record.v1",
+                    "state": "ng",
+                    "passed": False,
+                    "reason": "bad-part",
+                },
             },
         )
     )
@@ -570,8 +574,7 @@ def test_write_result_signals_node_skips_missing_and_continues_after_failure(
     assert output["result"]["value"]["failed_count"] == 1
     assert output["result"]["value"]["skipped_items"][0]["signal_name"] == "part_id"
     assert (
-        output["result"]["value"]["failed_items"][0]["signal_name"]
-        == "device_failure"
+        output["result"]["value"]["failed_items"][0]["signal_name"] == "device_failure"
     )
     assert output["result"]["value"]["written_items"][0]["signal_name"] == "blocked"
 
@@ -628,9 +631,9 @@ def test_wait_condition_node_requires_stable_match_count(monkeypatch) -> None:
     )
 
     output = wait_condition.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="wait-node",
-            node_definition=SimpleNamespace(node_type_id=wait_condition.NODE_TYPE_ID),
+            node_type_id=wait_condition.NODE_TYPE_ID,
             parameters={
                 "host": "192.168.0.20",
                 "register_address": "00005",
@@ -641,7 +644,7 @@ def test_wait_condition_node_requires_stable_match_count(monkeypatch) -> None:
                 "poll_interval_ms": 1,
                 "wait_timeout_seconds": 2.0,
             },
-            input_values={},
+            inputs={},
         )
     )
 
@@ -700,13 +703,11 @@ def test_wait_condition_node_defaults_wait_timeout_to_sixty_seconds(
     )
     monkeypatch.setattr(modbus_wait_runtime.time, "sleep", lambda _: None)
 
-    with pytest.raises(OperationTimeoutError) as exc_info:
+    with pytest.raises(ModbusTimeout) as exc_info:
         wait_condition.handle_node(
-            WorkflowNodeExecutionRequest(
+            sdk_request(
                 node_id="wait-default-timeout-node",
-                node_definition=SimpleNamespace(
-                    node_type_id=wait_condition.NODE_TYPE_ID
-                ),
+                node_type_id=wait_condition.NODE_TYPE_ID,
                 parameters={
                     "host": "192.168.0.21",
                     "register_address": "00005",
@@ -715,7 +716,7 @@ def test_wait_condition_node_defaults_wait_timeout_to_sixty_seconds(
                     "expected_value": True,
                     "poll_interval_ms": 1,
                 },
-                input_values={},
+                inputs={},
             )
         )
 
@@ -772,9 +773,9 @@ def test_wait_condition_node_supports_null_timeout_for_infinite_wait(
     monkeypatch.setattr(modbus_wait_runtime.time, "sleep", lambda _: None)
 
     output = wait_condition.handle_node(
-        WorkflowNodeExecutionRequest(
+        sdk_request(
             node_id="wait-null-timeout-node",
-            node_definition=SimpleNamespace(node_type_id=wait_condition.NODE_TYPE_ID),
+            node_type_id=wait_condition.NODE_TYPE_ID,
             parameters={
                 "host": "192.168.0.22",
                 "register_address": "00005",
@@ -784,7 +785,7 @@ def test_wait_condition_node_supports_null_timeout_for_infinite_wait(
                 "poll_interval_ms": 1,
                 "wait_timeout_seconds": None,
             },
-            input_values={},
+            inputs={},
         )
     )
 

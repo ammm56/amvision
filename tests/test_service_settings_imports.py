@@ -12,10 +12,10 @@ def test_settings_import_keeps_cloud_asset_implementation_out_of_bootstrap():
 import sys
 from backend.service.settings import BackendServiceSettings
 assert BackendServiceSettings.model_fields
-assert 'backend.contracts.workflows.point_cloud_assets' not in sys.modules
-assert 'backend.service.application.workflows.documents.cloud_resource_blobs' not in sys.modules
-from backend.service.application.workflows.point_cloud.policy import CloudAssetPolicy
-from backend.service.application.workflows.documents.cloud_resource_blobs import CloudAssetPolicy as ExistingPolicy
+assert 'amvar_node_sdk.cloud.contracts.point_cloud_assets' not in sys.modules
+assert 'amvar_node_sdk.cloud.cloud_resource_blobs' not in sys.modules
+from amvar_node_sdk.cloud.policy import CloudAssetPolicy
+from amvar_node_sdk.cloud.cloud_resource_blobs import CloudAssetPolicy as ExistingPolicy
 assert ExistingPolicy is CloudAssetPolicy
 assert ExistingPolicy(max_asset_bytes=10, max_archive_bytes=20, chunk_bytes=10).chunk_bytes == 10
 for size in (0, -1, True, 1.5, 11):

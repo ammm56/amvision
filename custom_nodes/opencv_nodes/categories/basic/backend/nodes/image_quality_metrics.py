@@ -2,25 +2,23 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_float,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.search_roi import (
+from .....shared.backend.runtime.search_roi import (
     resolve_search_roi,
 )
 
 NODE_TYPE_ID = "custom.opencv.image-quality-metrics"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """一次计算亮度、对比度、清晰度、曝光、饱和度和稳健噪声估计。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -42,25 +40,23 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     gray_float = gray.astype(np_module.float64)
     low_threshold = read_float(
-        request.parameters.get("low_clip_threshold"),
+        request.vision.parameters.get("low_clip_threshold"),
         field_name="low_clip_threshold",
         default=1.0,
         minimum=0.0,
         maximum=255.0,
     )
     high_threshold = read_float(
-        request.parameters.get("high_clip_threshold"),
+        request.vision.parameters.get("high_clip_threshold"),
         field_name="high_clip_threshold",
         default=254.0,
         minimum=0.0,
         maximum=255.0,
     )
     if high_threshold <= low_threshold:
-        from backend.service.application.errors import InvalidRequestError  # noqa: PLC0415
+        from amvar_node_sdk.values import NodeError
 
-        raise InvalidRequestError(
-            "high_clip_threshold 必须大于 low_clip_threshold"
-        )
+        raise NodeError("high_clip_threshold 必须大于 low_clip_threshold")
     laplacian = cv2_module.Laplacian(gray_float, cv2_module.CV_64F)
     gradient_x = cv2_module.Sobel(gray_float, cv2_module.CV_64F, 1, 0, ksize=3)
     gradient_y = cv2_module.Sobel(gray_float, cv2_module.CV_64F, 0, 1, ksize=3)

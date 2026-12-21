@@ -14,13 +14,7 @@ from backend.service.application.runtime.resource_scope import (
 from backend.service.application.workflows.execution_cleanup import (
     build_process_safe_execution_metadata,
 )
-from backend.service.application.workflows.execution.contracts import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.resource_scope import (
-    register_camera_session_resource,
-    unregister_camera_session_resource,
-)
+from backend.service.application.workflows.node_sdk_adapter import bind_run_resource
 
 
 def test_resource_scope_closes_in_reverse_order_and_is_idempotent() -> None:
@@ -108,57 +102,19 @@ def test_resource_pool_defers_close_until_active_lease_returns() -> None:
     assert closed == ["active"]
 
 
-def test_camera_session_resource_closes_with_workflow_scope() -> None:
-    """未显式关闭的 Camera session 应由 Workflow scope 兜底关闭。"""
-
-    metadata: dict[str, object] = {}
-    request = WorkflowNodeExecutionRequest(
-        node_id="open-camera",
-        node_definition=SimpleNamespace(node_type_id="custom.camera.open"),
-        execution_metadata=metadata,
-    )
-    session_entry = object()
-    closed_session_ids: list[str] = []
-    register_camera_session_resource(
-        request,
-        session_entry=session_entry,
-        session_payload={"session_id": "camera-1"},
-        closer=lambda cleanup_request: closed_session_ids.append(
-            str(cleanup_request.input_values["session"]["session_id"])
-        ),
-    )
-
-    get_or_create_workflow_resource_scope(metadata).close()
-
-    assert closed_session_ids == ["camera-1"]
-
-
-def test_explicit_camera_close_unregisters_workflow_fallback() -> None:
-    """显式关闭成功后不应在 Workflow 结束时重复关闭 Camera。"""
-
-    metadata: dict[str, object] = {}
-    request = WorkflowNodeExecutionRequest(
-        node_id="close-camera",
-        node_definition=SimpleNamespace(node_type_id="custom.camera.close"),
-        execution_metadata=metadata,
-    )
-    session_entry = object()
-    close_count = 0
-
-    def close_camera(_cleanup_request: WorkflowNodeExecutionRequest) -> None:
-        nonlocal close_count
-        close_count += 1
-
-    register_camera_session_resource(
-        request,
-        session_entry=session_entry,
-        session_payload={"session_id": "camera-1"},
-        closer=close_camera,
-    )
-    unregister_camera_session_resource(request, session_entry=session_entry)
-    get_or_create_workflow_resource_scope(metadata).close()
-
-    assert close_count == 0
+def test_sdk_resource_is_shared_within_one_run_and_version_only() -> None:
+    """同版本复用同一资源，版本和运行之间隔离，收尾只关闭一次。"""
+    closed = []
+    control = SimpleNamespace(checkpoint=lambda: None)
+    for _ in range(2):
+        request = SimpleNamespace(execution_metadata={})
+        acquire = bind_run_resource(request, control, "camera.nodes", "1")
+        other = bind_run_resource(request, control, "camera.nodes", "2")
+        first = acquire("usb", object, closed.append)
+        assert first is acquire("usb", object, closed.append)
+        assert first is not other("usb", object, closed.append)
+        get_or_create_workflow_resource_scope(request.execution_metadata).close()
+    assert len(set(closed)) == len(closed) == 4
 
 
 def test_registration_transaction_rolls_back_new_resources_in_reverse_order():

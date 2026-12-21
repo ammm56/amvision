@@ -7,7 +7,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 def build_grouped_text_features(
@@ -23,13 +23,17 @@ def build_grouped_text_features(
         positive_end = positive_start + positive_count
         positive_features = text_features[positive_start:positive_end]
         if int(positive_features.shape[0]) <= 0:
-            raise InvalidRequestError("YOLOE text-prompt 组内缺少 positive 文本特征")
-        positive_feature = F.normalize(positive_features.mean(dim=0, keepdim=False), dim=0, p=2)
+            raise NodeError("YOLOE text-prompt 组内缺少 positive 文本特征")
+        positive_feature = F.normalize(
+            positive_features.mean(dim=0, keepdim=False), dim=0, p=2
+        )
         if negative_count > 0:
             negative_start = positive_end
             negative_end = negative_start + negative_count
             negative_features = text_features[negative_start:negative_end]
-            negative_feature = F.normalize(negative_features.mean(dim=0, keepdim=False), dim=0, p=2)
+            negative_feature = F.normalize(
+                negative_features.mean(dim=0, keepdim=False), dim=0, p=2
+            )
             positive_feature = F.normalize(
                 positive_feature - float(negative_prompt_weight) * negative_feature,
                 dim=0,

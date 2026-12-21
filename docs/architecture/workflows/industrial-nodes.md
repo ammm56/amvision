@@ -39,6 +39,7 @@ Core Node 不直接持有相机、PLC、MES 或数据库连接。
 | `opencv_nodes` | 预处理、分割、特征、标定、测量、绘制和图片保存 |
 | `barcode_nodes` | 一维码/二维码解码、过滤、摘要和绘制 |
 | `camera_nodes` | USB UVC 枚举、打开、参数、采集、流窗口和关闭 |
+| [`hikrobot_mvs_nodes`](../../../custom_nodes/hikrobot_mvs_nodes/README.md) | 海康 MVS 独占会话、曝光、增益、ROI、像素格式、触发参数与单拍或会话多拍。默认禁用，已用模拟设备验证 |
 | `plc_nodes` | Modbus TCP 读取、等待条件、写值和结果信号 |
 | `http_nodes` | HTTP 请求与现场系统回调 |
 | `database_nodes` | SQL upsert 等受控数据库交付 |

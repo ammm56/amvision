@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from backend.contracts.workflows.metrology import LimitRule, NumericTable
-from backend.contracts.workflows.measurement3d_multi_reference import (
+from amvar_node_sdk.cloud.contracts.metrology import LimitRule, NumericTable
+from amvar_node_sdk.cloud.contracts.measurement3d_multi_reference import (
     MultiReferenceStepParameters,
 )
-from backend.nodes.core_nodes.support.measurement import check_limits
+from amvar_node_sdk.measurement import check_limits
 from scripts.metrology_workpiece import app_document, build_documents
 from tests.integration.metrology3d.workpiece_workflow import workpiece_documents
 

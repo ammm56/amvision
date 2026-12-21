@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 import base64
-from collections import OrderedDict
-from concurrent.futures import Future
-from dataclasses import dataclass
 import hashlib
 import json
 import mimetypes
+from collections import OrderedDict
+from concurrent.futures import Future
+from dataclasses import dataclass
+from math import gcd
 from pathlib import Path, PurePosixPath
-from threading import RLock
+from threading import Event, Lock, RLock, Thread
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
+
+from amvar_node_sdk.frames import _GrayFrameOwner
 
 from backend.contracts.buffers import BufferRef, FrameRef
 from backend.nodes.save_locations import (
     SAVE_LOCATION_OBJECT_STORE,
     resolve_optional_save_location,
     save_bytes,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ServiceConfigurationError,
 )
 from backend.service.application.images.image_matrix import (
     IMAGE_LAYOUT_HW,
@@ -32,16 +39,13 @@ from backend.service.application.images.image_matrix import (
     build_raw_bgr24_payload_fields,
     build_raw_gray8_payload_fields,
     decode_image_bytes_to_matrix,
+    encode_matrix_to_image_buffer,
     encode_matrix_to_image_bytes,
     is_raw_bgr24_payload,
     is_raw_gray8_payload,
     normalize_image_payload_metadata,
     prepare_matrix_for_raw_bgr24,
     prepare_matrix_for_raw_gray8,
-)
-from backend.service.application.errors import (
-    InvalidRequestError,
-    ServiceConfigurationError,
 )
 from backend.service.application.workflows.execution_cleanup import (
     register_dataset_storage_object_cleanup,
@@ -51,7 +55,11 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 
 if TYPE_CHECKING:
-    from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+    import numpy as np
+
+    from backend.service.application.workflows.graph_executor import (
+        WorkflowNodeExecutionRequest,
+    )
 
 
 IMAGE_TRANSPORT_MEMORY = "memory"
@@ -214,6 +222,7 @@ class ExecutionImageRegistry:
         decoded_cache_max_bytes: int = 256 * 1024 * 1024,
         shared_decoded_cache: ExecutionImageRegistry | None = None,
         shared_cache_scope_id: str | None = None,
+        transient_output_nodes: frozenset[str] = frozenset(),
     ) -> None:
         """初始化空的 execution image registry。
 
@@ -223,8 +232,10 @@ class ExecutionImageRegistry:
           只在当前调用和同一 single-flight 的并发等待方之间共享，不进入长期缓存。
         - shared_decoded_cache：可选的 runtime 级磁盘图片只读缓存。
         - shared_cache_scope_id：跨 Run 缓存所属的应用或 runtime scope。
+        - transient_output_nodes：本次共享内存直返、至多附带独立末端显示的节点。
         """
 
+        self._transient_output_nodes = transient_output_nodes
         if int(decoded_cache_max_entries) <= 0:
             raise InvalidRequestError(
                 "execution image registry 解码缓存条目上限必须为正整数"
@@ -248,6 +259,10 @@ class ExecutionImageRegistry:
         self._shared_decoded_cache = shared_decoded_cache
         self._shared_cache_scope_id = _normalize_optional_text(shared_cache_scope_id)
         self._lock = RLock()
+
+    def is_transient_output(self, node_id: str | None) -> bool:
+        """查询执行图是否已确认节点原图只供本次直返及可选独立末端显示。"""
+        return node_id in self._transient_output_nodes
 
     def register_image_bytes(
         self,
@@ -316,8 +331,9 @@ class ExecutionImageRegistry:
         width: int,
         height: int,
         created_by_node_id: str | None = None,
+        final_output: bool = False,
     ) -> ExecutionImageEntry:
-        """注册一张规范 raw BGR24/GRAY8 内存图片并返回稳定条目。"""
+        """注册 raw 矩阵。final_output 表示生产者不读取该引用的跨 Run 内容身份。"""
 
         matrix_shape = tuple(int(item) for item in getattr(matrix, "shape", ()))
         if matrix_shape == (int(height), int(width)):
@@ -337,13 +353,17 @@ class ExecutionImageRegistry:
             )
 
         image_handle = f"img-{uuid4().hex}"
-        content_hasher = hashlib.sha256()
-        content_hasher.update(
-            (
-                f"{pixel_format}:{int(width)}x{int(height)}:uint8:{layout}\0"
-            ).encode("ascii")
-        )
-        content_hasher.update(memoryview(matrix).cast("B"))
+        # 仅由生产者显式声明且执行图证实无需跨 Run 身份时省去摘要。
+        # 引用仍绑定本次注册表的唯一 handle，交付前要独立校验源和目标 CRC。
+        raw = memoryview(matrix).cast("B")
+        digest = None
+        if not final_output or not self.is_transient_output(created_by_node_id):
+            content_hasher = hashlib.sha256()
+            content_hasher.update(
+                f"{pixel_format}:{int(width)}x{int(height)}:uint8:{layout}\0".encode("ascii")
+            )
+            content_hasher.update(raw)
+            digest = content_hasher.hexdigest()
         entry = ExecutionImageEntry(
             image_handle=image_handle,
             content=None,
@@ -356,7 +376,7 @@ class ExecutionImageRegistry:
             dtype="uint8",
             layout=layout,
             pixel_format=pixel_format,
-            content_sha256=content_hasher.hexdigest(),
+            content_sha256=digest,
             created_by_node_id=_normalize_optional_text(created_by_node_id),
         )
         with self._lock:
@@ -377,7 +397,7 @@ class ExecutionImageRegistry:
         仍保持 BGR24/GRAY8 契约，避免把任意 NumPy layout 扩散到跨进程协议。
         """
 
-        import numpy as np  # noqa: PLC0415
+        import numpy as np
 
         normalized_matrix = np.ascontiguousarray(matrix)
         matrix_shape = tuple(int(item) for item in normalized_matrix.shape)
@@ -1518,6 +1538,7 @@ def register_image_matrix(
     *,
     image_matrix: Any,
     created_by_node_id: str | None = None,
+    final_output: bool = False,
 ) -> dict[str, object]:
     """把 OpenCV matrix 以规范 raw BGR24/GRAY8 注册到 execution image registry。
 
@@ -1525,13 +1546,14 @@ def register_image_matrix(
     - request：当前节点执行请求。
     - image_matrix：OpenCV 图片矩阵。
     - created_by_node_id：创建节点 id。
+    - final_output：节点直接交付此引用，内部不依赖跨 Run 的内容摘要。
 
     返回：
     - dict[str, object]：memory 模式 raw 图片引用。
     """
 
-    import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
+    import cv2
+    import numpy as np
 
     matrix_shape = tuple(int(item) for item in getattr(image_matrix, "shape", ()))
     is_grayscale = len(matrix_shape) == 2 or (
@@ -1556,6 +1578,7 @@ def register_image_matrix(
         width=int(width),
         height=int(height),
         created_by_node_id=created_by_node_id or request.node_id,
+        final_output=final_output and created_by_node_id is None,
     )
     raw_fields = (
         build_raw_gray8_payload_fields(width=int(width), height=int(height))
@@ -1960,102 +1983,326 @@ def build_response_image_payload(
     - dict[str, object]：对外响应使用的稳定图片结构。
     """
 
-    normalized_mode = _normalize_response_transport_mode(response_transport_mode)
-    original_image_payload = require_image_payload(image_payload)
-    resolved_save_location = resolve_optional_save_location(save_location, scope="file")
-    saved_output: dict[str, object] | None = None
-    if resolved_save_location is not None:
-        _, saved_image_bytes = load_encoded_image_bytes_from_payload(
+    mode = _normalize_response_transport_mode(response_transport_mode)
+    original = require_image_payload(image_payload)
+    location = resolve_optional_save_location(save_location, scope="file")
+    saved_image: tuple[dict[str, object], bytes] | None = None
+    saved_file = None
+    if location is not None:
+        # raw 副本使用保存目标的格式，原本就已编码的输入始终保留原字节。
+        saved_image = load_encoded_image_bytes_from_payload(
             request,
-            image_payload=original_image_payload,
+            image_payload=original,
+            target_location=location.object_key or str(location.filesystem_path),
         )
         saved_file = save_bytes(
-            request,
-            save_location=resolved_save_location,
-            content=saved_image_bytes,
+            request, save_location=location, content=saved_image[1], overwrite=overwrite
         )
-        saved_output = saved_file.to_payload()
-        if (
-            saved_file.kind == SAVE_LOCATION_OBJECT_STORE
-            and normalized_mode == RESPONSE_IMAGE_TRANSPORT_STORAGE_REF
+
+    if mode == RESPONSE_IMAGE_TRANSPORT_INLINE_BASE64:
+        if saved_image is not None and _can_reuse_saved_image(
+            original, saved_image, target=None
         ):
-            object_key = saved_file.object_key
-    source_was_raw = _is_raw_image_payload(original_image_payload)
-    original_object_key = _normalize_optional_text(
-        original_image_payload.get("object_key")
-    )
-    if (
-        normalized_mode == RESPONSE_IMAGE_TRANSPORT_STORAGE_REF
-        and original_image_payload["transport_kind"] == IMAGE_TRANSPORT_STORAGE
-        and object_key is None
-        and not source_was_raw
-        and original_object_key is not None
-    ):
+            payload, content = saved_image
+        else:
+            payload, content = load_encoded_image_bytes_from_payload(
+                request, image_payload=original
+            )
         response_image: dict[str, object] = {
-            "transport_kind": normalized_mode,
-            "media_type": str(original_image_payload["media_type"]),
-            "object_key": original_object_key,
+            "transport_kind": mode,
+            "image_base64": base64.b64encode(content).decode("ascii"),
         }
-        normalized_width = _normalize_optional_dimension(
-            original_image_payload.get("width")
-        )
-        normalized_height = _normalize_optional_dimension(
-            original_image_payload.get("height")
-        )
-        if normalized_width is not None:
-            response_image["width"] = normalized_width
-        if normalized_height is not None:
-            response_image["height"] = normalized_height
-        if saved_output is not None:
-            response_image["saved_output"] = saved_output
-        return response_image
-
-    normalized_image_payload, image_bytes = load_encoded_image_bytes_from_payload(
-        request,
-        image_payload=original_image_payload,
-    )
-    response_image: dict[str, object] = {
-        "transport_kind": normalized_mode,
-        "media_type": str(normalized_image_payload["media_type"]),
-    }
-    normalized_width = _normalize_optional_dimension(
-        normalized_image_payload.get("width")
-    )
-    normalized_height = _normalize_optional_dimension(
-        normalized_image_payload.get("height")
-    )
-    if normalized_width is not None:
-        response_image["width"] = normalized_width
-    if normalized_height is not None:
-        response_image["height"] = normalized_height
-
-    if normalized_mode == RESPONSE_IMAGE_TRANSPORT_INLINE_BASE64:
-        response_image["image_base64"] = base64.b64encode(image_bytes).decode("ascii")
-        if saved_output is not None:
-            response_image["saved_output"] = saved_output
-        return response_image
-
-    if (
-        normalized_image_payload["transport_kind"] == IMAGE_TRANSPORT_STORAGE
-        and object_key is None
-        and not source_was_raw
-    ):
-        stored_payload = build_storage_image_payload(
-            object_key=str(normalized_image_payload["object_key"]),
-            source_payload=normalized_image_payload,
-        )
     else:
-        stored_payload = copy_image_payload(
-            request,
-            source_payload=original_image_payload,
-            object_key=object_key,
-            overwrite=overwrite,
-            variant_name=variant_name,
-        )
-    response_image["object_key"] = str(stored_payload["object_key"])
-    if saved_output is not None:
-        response_image["saved_output"] = saved_output
+        if (
+            saved_image is not None
+            and saved_file is not None
+            and saved_file.kind == SAVE_LOCATION_OBJECT_STORE
+        ):
+            # 已经写入的副本就是响应目标，不再覆盖写或重新编码。
+            payload = saved_image[0]
+            object_key = saved_file.object_key
+        elif (
+            original["transport_kind"] == IMAGE_TRANSPORT_STORAGE
+            and object_key is None
+            and not _is_raw_image_payload(original)
+        ):
+            payload = original
+            object_key = str(original["object_key"])
+        else:
+            payload = _store_image_payload(
+                request,
+                normalized_source_payload=original,
+                object_key=object_key,
+                overwrite=overwrite,
+                variant_name=variant_name,
+                saved_image=saved_image,
+            )
+            object_key = str(payload["object_key"])
+        response_image = {"transport_kind": mode, "object_key": object_key}
+
+    response_image["media_type"] = str(payload["media_type"])
+    for dimension in ("width", "height"):
+        size = _normalize_optional_dimension(payload.get(dimension))
+        if size is not None:
+            response_image[dimension] = size
+    if saved_file is not None:
+        response_image["saved_output"] = saved_file.to_payload()
     return response_image
+
+
+def _can_reuse_saved_image(
+    original: dict[str, object],
+    saved_image: tuple[dict[str, object], bytes],
+    target: str | None,
+) -> bool:
+    """原始矩阵只在输出格式一致时复用保存副本，内联目标默认使用 JPEG。"""
+    if not _is_raw_image_payload(original):
+        return True
+    extension = _resolve_encoded_output_extension(target)
+    return saved_image[0]["media_type"] == infer_media_type(f"image{extension}")
+
+
+class _PreviewResizeBands:
+    """一帧的面积缩放。两个调用方各自领取连续行，直接写入唯一的缩略图。"""
+
+    def __init__(self, size: tuple[int, int], count: int) -> None:
+        """size 是整幅显示尺寸，count 是源图和显示图共有的等高分段数。"""
+        import numpy as np
+
+        self.output = np.empty((size[1], size[0]), dtype=np.uint8)
+        self._count = count
+        self._next = 0
+        self._lock = Lock()
+
+    @classmethod
+    def for_matrix(
+        cls, matrix: np.ndarray, size: tuple[int, int]
+    ) -> _PreviewResizeBands | None:
+        """仅拆分大幅 Mono8 和单线程算子，其余矩阵继续由 OpenCV 整幅处理。"""
+        import cv2
+        import numpy as np
+
+        if (
+            matrix.ndim != 2
+            or matrix.dtype != np.uint8
+            or matrix.size < 4 * 1024 * 1024
+            or cv2.getNumThreads() != 1
+        ):
+            return None
+        height = matrix.shape[0]
+        common = gcd(height, size[1])
+        # 每段的首尾必须同时落在源图和目标图的整行边界。归一化后的
+        # 源行数是 2 的幂时，纵向覆盖权重才可由二进制浮点精确表示。
+        period = height // common
+        if period & (period - 1):
+            return None
+        for count in (8, 4, 2):
+            if common % count == 0:
+                return cls(size, count)
+        return None
+
+    def fill(self, matrix: np.ndarray) -> bool:
+        """缩放未领取的行段。返回 True 表示本线程独立写完了整幅图。"""
+        import cv2
+
+        src_rows = matrix.shape[0] // self._count
+        dst_rows = self.output.shape[0] // self._count
+        completed = 0
+        while True:
+            with self._lock:
+                index = self._next
+                if index == self._count:
+                    return completed == self._count
+                self._next += 1
+            cv2.resize(
+                matrix[index * src_rows : (index + 1) * src_rows],
+                (self.output.shape[1], dst_rows),
+                dst=self.output[index * dst_rows : (index + 1) * dst_rows],
+                interpolation=cv2.INTER_AREA,
+            )
+            completed += 1
+
+
+class _WorkerPreviewEncoder:
+    """正式 Worker 独占的单个原图编码线程，任一时刻只接收一张图。"""
+
+    def __init__(self) -> None:
+        """用非阻塞锁限制提交，线程由进程资源作用域统一回收。"""
+        self._slot = Lock()
+        self._ready = Event()
+        self._closed = False
+        self._pending: tuple[
+            np.ndarray, Future[dict[str, object]], _PreviewResizeBands | None
+        ] | None = None
+        self._thread = Thread(
+            target=self._run, name="workflow-preview-source", daemon=True
+        )
+        self._thread.start()
+
+    def _run(self) -> None:
+        """每次只取当前调用交接的矩阵，通知调用方之前释放线程内的借用。"""
+        while True:
+            self._ready.wait()
+            self._ready.clear()
+            if self._pending is None:
+                return
+            matrix, source, bands = self._pending
+            self._pending = None
+            try:
+                result = _inline_jpeg(matrix, "raw 图片无法编码为对外响应图片")
+                if bands is not None:
+                    bands.fill(matrix)
+            except BaseException as error:  # noqa: BLE001 任何线程错误都必须交还调用方
+                del matrix, bands
+                # 原异常栈包含编码器的矩阵参数，不能由常驻线程跨帧持有。
+                source.set_exception(error.with_traceback(None))
+            else:
+                del matrix, bands
+                source.set_result(result)
+            finally:
+                result = None
+                del source
+
+    def close(self) -> None:
+        """在 Worker 确认停止前等待编码线程退出。"""
+        with self._slot:
+            if not self._closed:
+                self._closed = True
+                self._ready.set()
+                self._thread.join()
+
+    def try_encode(
+        self, matrix: np.ndarray
+    ) -> tuple[dict[str, object], dict[str, object], float] | None:
+        """同帧原图与缩略图并行只读，忙时让其他图在自己的节点中串行处理。"""
+        if not self._slot.acquire(blocking=False):
+            return None
+        try:
+            if self._closed:
+                raise RuntimeError("原图编码线程已关闭")
+            size, scale = _preview_resize_size(matrix)
+            bands = _PreviewResizeBands.for_matrix(matrix, size)
+            source: Future[dict[str, object]] = Future()
+            self._pending = (matrix, source, bands)
+            self._ready.set()
+            try:
+                if bands is None:
+                    display_matrix, scale = _resize_preview_matrix(matrix)
+                else:
+                    # 原图先编码完时才参与缩放。独立写完时不必等原图，可立即编码缩略图。
+                    if not bands.fill(matrix) and source.exception() is not None:
+                        # 其他分段未写完时不能读取输出，由 finally 统一抛出原图错误。
+                        return None
+                    display_matrix = bands.output
+                display = _inline_jpeg(display_matrix, "Preview display 图片无法编码")
+            finally:
+                # 缩放或编码失败也必须先结束矩阵借用，原图错误与串行路径一样优先。
+                try:
+                    original = source.result()
+                finally:
+                    # 失败时切断 Future → 异常 → 调用栈 → Future 的引用环。
+                    del source
+            return original, display, scale
+        finally:
+            self._slot.release()
+
+
+def validate_raw_preview_matrix(request: WorkflowNodeExecutionRequest) -> np.ndarray | None:
+    """校验本次 Run 的原图引用，返回仅在节点调用内有效的只读视图。"""
+    value = request.input_values.get("image")
+    if not isinstance(value, dict) or not _is_raw_image_payload(value):
+        return None
+    payload = require_image_payload(value)
+    if payload["transport_kind"] != IMAGE_TRANSPORT_MEMORY:
+        return None
+    entry = require_execution_image_registry(request).get_entry(str(payload["image_handle"]))
+    matrix = entry.matrix
+    if matrix is None or entry.media_type != IMAGE_MEDIA_TYPE_RAW:
+        return None
+    _validate_registry_matrix_payload(entry, payload)
+    if (
+        matrix.shape != entry.shape
+        or str(matrix.dtype) != entry.dtype
+        or matrix.nbytes != entry.byte_length
+        or payload.get("width", entry.width) != entry.width
+        or payload.get("height", entry.height) != entry.height
+        or payload.get("content_sha256", entry.content_sha256) != entry.content_sha256
+    ):
+        raise InvalidRequestError("预览图像元数据与当前执行登记不一致")
+    view = matrix.view()
+    view.setflags(write=False)
+    return view
+
+
+def copy_raw_preview_matrix(
+    request: WorkflowNodeExecutionRequest, *, max_bytes: int
+) -> np.ndarray | None:
+    """校验引用和预算，仅对具有完整不可变底层缓冲区的图像共享快照。"""
+    import numpy as np
+
+    matrix = validate_raw_preview_matrix(request)
+    if matrix is None:
+        return None
+    if matrix.nbytes > max_bytes:
+        raise OverflowError("原图超过预览快照容量")
+    # 只读标记不能阻止其他视图写入。只共享精确 bytes 或有完整借用期的独立灰度帧，
+    # 排除 SDK 指针、可写数组及小视图长期持有超出预算的大缓冲区。
+    owner = matrix
+    while type(owner) is np.ndarray:
+        owner = owner.base
+    if type(owner) is bytes and len(owner) == matrix.nbytes and matrix.flags.c_contiguous:
+        return matrix
+    if type(owner) is _GrayFrameOwner and owner.matches(matrix):
+        return matrix
+    snapshot = matrix.copy()
+    snapshot.setflags(write=False)
+    return snapshot
+
+
+def build_inline_preview_from_matrix(matrix: np.ndarray) -> dict[str, object]:
+    """同步编码独立矩阵快照，返回与节点相同的原图、缩略图和坐标信息。"""
+    height, width = matrix.shape[:2]
+    source = _inline_jpeg(matrix, "raw 图片无法编码为对外响应图片")
+    display, scale = source, 1.0
+    if max(width, height) > PREVIEW_DISPLAY_MAX_LONG_EDGE:
+        resized, scale = _resize_preview_matrix(matrix)
+        display = _inline_jpeg(resized, "Preview display 图片无法编码")
+    return _preview_image_response(source, display, width, height, scale)
+
+
+def _inline_jpeg(matrix: np.ndarray, error_message: str) -> dict[str, object]:
+    """直接读取编码缓冲区，用原有质量和通道生成内联 JPEG。"""
+    import cv2
+
+    encoded = encode_matrix_to_image_buffer(
+        cv2_module=cv2,
+        image_matrix=matrix,
+        extension=PREVIEW_DISPLAY_EXTENSION,
+        error_message=error_message,
+    )
+    return {
+        "transport_kind": RESPONSE_IMAGE_TRANSPORT_INLINE_BASE64,
+        "media_type": PREVIEW_DISPLAY_MEDIA_TYPE,
+        "width": int(matrix.shape[1]),
+        "height": int(matrix.shape[0]),
+        "image_base64": base64.b64encode(encoded).decode("ascii"),
+    }
+
+
+def _preview_resize_size(matrix: np.ndarray) -> tuple[tuple[int, int], float]:
+    """由原图统一计算显示尺寸和比例，分段时也只对整幅图取整。"""
+    height, width = matrix.shape[:2]
+    scale = PREVIEW_DISPLAY_MAX_LONG_EDGE / float(max(width, height))
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    return size, scale
+
+
+def _resize_preview_matrix(matrix: np.ndarray) -> tuple[np.ndarray, float]:
+    """对超过显示长边的原图按相同的比例和面积插值生成缩略矩阵。"""
+    import cv2
+
+    size, scale = _preview_resize_size(matrix)
+    return cv2.resize(matrix, size, interpolation=cv2.INTER_AREA), scale
 
 
 def build_preview_response_image_payload(
@@ -2100,6 +2347,32 @@ def build_preview_response_image_payload(
     ):
         source_mode = RESPONSE_IMAGE_TRANSPORT_STORAGE_REF
 
+    context = getattr(request, "runtime_context", None)
+    scope = getattr(context, "process_resource_scope", None)
+    if (
+        source_mode == RESPONSE_IMAGE_TRANSPORT_INLINE_BASE64
+        and not _normalize_optional_text(save_location)
+        and original_image_payload["transport_kind"] == IMAGE_TRANSPORT_MEMORY
+        and _is_raw_image_payload(original_image_payload)
+    ):
+        loaded_image = loaded_image or _load_preview_image_matrix(
+            request, image_payload=original_image_payload
+        )
+        _, matrix, width, height = loaded_image
+        if (
+            max(width, height) > PREVIEW_DISPLAY_MAX_LONG_EDGE
+            and getattr(context, "worker_identity", None) is not None
+            and scope is not None
+        ):
+            encoder = scope.get_or_create(
+                _WorkerPreviewEncoder, _WorkerPreviewEncoder, _WorkerPreviewEncoder.close
+            )
+            images = encoder.try_encode(matrix)
+            if images is not None:
+                source, display, scale = images
+                return _preview_image_response(source, display, width, height, scale)
+        return build_inline_preview_from_matrix(matrix)
+
     source_image = build_response_image_payload(
         request,
         image_payload=original_image_payload,
@@ -2129,6 +2402,19 @@ def build_preview_response_image_payload(
         source_width = detected_source_width
         source_height = detected_source_height
 
+    return _preview_image_response(
+        source_image, display_image, source_width, source_height, display_scale
+    )
+
+
+def _preview_image_response(
+    source_image: dict[str, object],
+    display_image: dict[str, object],
+    source_width: int | None,
+    source_height: int | None,
+    display_scale: float,
+) -> dict[str, object]:
+    """按同一契约保留原图、显示图和坐标比例。"""
     display_width, display_height = _read_payload_dimensions(display_image)
     response_image = dict(display_image)
     response_image["source_image"] = dict(source_image)
@@ -2160,7 +2446,7 @@ def _build_resized_preview_display_image(
 ) -> tuple[dict[str, object], int | None, int | None, float]:
     """为节点卡片构建高分辨率图片的 display 版本。"""
 
-    import cv2  # noqa: PLC0415
+    import cv2
 
     if loaded_image is None:
         normalized_payload, image_matrix, source_width, source_height = (
@@ -2173,29 +2459,21 @@ def _build_resized_preview_display_image(
         normalized_payload, image_matrix, source_width, source_height = loaded_image
     if source_width <= 0 or source_height <= 0:
         return dict(source_image), None, None, 1.0
-    scale = min(
-        1.0, PREVIEW_DISPLAY_MAX_LONG_EDGE / float(max(source_width, source_height))
-    )
-    if scale >= 1.0:
+    if max(source_width, source_height) <= PREVIEW_DISPLAY_MAX_LONG_EDGE:
         return dict(source_image), source_width, source_height, 1.0
 
-    display_width = max(1, int(round(source_width * scale)))
-    display_height = max(1, int(round(source_height * scale)))
-    display_matrix = cv2.resize(
-        image_matrix,
-        (display_width, display_height),
-        interpolation=cv2.INTER_AREA,
-    )
-    display_bytes = encode_matrix_to_image_bytes(
-        cv2_module=cv2,
-        image_matrix=display_matrix,
-        extension=PREVIEW_DISPLAY_EXTENSION,
-        error_message="Preview display 图片无法编码",
-    )
+    display_matrix, scale = _resize_preview_matrix(image_matrix)
+    display_height, display_width = display_matrix.shape[:2]
     if (
         response_transport_mode == RESPONSE_IMAGE_TRANSPORT_STORAGE_REF
         and object_key is not None
     ):
+        display_bytes = encode_matrix_to_image_bytes(
+            cv2_module=cv2,
+            image_matrix=display_matrix,
+            extension=PREVIEW_DISPLAY_EXTENSION,
+            error_message="Preview display 图片无法编码",
+        )
         stored_payload = write_image_bytes(
             request,
             source_payload=normalized_payload,
@@ -2216,13 +2494,7 @@ def _build_resized_preview_display_image(
         }
         return display_image, source_width, source_height, scale
 
-    display_image = {
-        "transport_kind": RESPONSE_IMAGE_TRANSPORT_INLINE_BASE64,
-        "media_type": PREVIEW_DISPLAY_MEDIA_TYPE,
-        "image_base64": base64.b64encode(display_bytes).decode("ascii"),
-        "width": display_width,
-        "height": display_height,
-    }
+    display_image = _inline_jpeg(display_matrix, "Preview display 图片无法编码")
     return display_image, source_width, source_height, scale
 
 
@@ -2233,8 +2505,8 @@ def _load_preview_image_matrix(
 ) -> PreviewLoadedImage:
     """读取 Preview helper 专用图片矩阵，避免高分辨率预览重复解码。"""
 
-    import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
+    import cv2
+    import numpy as np
 
     normalized_payload, image_matrix = load_image_matrix_from_payload(
         request,
@@ -2273,7 +2545,26 @@ def copy_image_payload(
     - dict[str, object]：复制后的 image-ref payload。
     """
 
-    normalized_source_payload = require_image_payload(source_payload)
+    return _store_image_payload(
+        request,
+        normalized_source_payload=require_image_payload(source_payload),
+        object_key=object_key,
+        overwrite=overwrite,
+        variant_name=variant_name,
+        saved_image=None,
+    )
+
+
+def _store_image_payload(
+    request: WorkflowNodeExecutionRequest,
+    *,
+    normalized_source_payload: dict[str, object],
+    object_key: str | None,
+    overwrite: bool,
+    variant_name: str,
+    saved_image: tuple[dict[str, object], bytes] | None,
+) -> dict[str, object]:
+    """写入指定或临时目标，优先复用同一调用内已保存的同格式字节。"""
     dataset_storage = require_dataset_storage(request)
     source_object_key = _normalize_optional_text(
         normalized_source_payload.get("object_key")
@@ -2293,7 +2584,12 @@ def copy_image_payload(
             "图片保存目标已存在，且当前节点未允许覆盖",
             details={"node_id": request.node_id, "object_key": target_object_key},
         )
-    if _is_raw_image_payload(normalized_source_payload):
+    if saved_image is not None and _can_reuse_saved_image(
+        normalized_source_payload, saved_image, target_object_key
+    ):
+        normalized_source_payload, image_bytes = saved_image
+        dataset_storage.write_bytes(target_object_key, image_bytes)
+    elif _is_raw_image_payload(normalized_source_payload):
         json_safe_payload, image_bytes = load_encoded_image_bytes_from_payload(
             request,
             image_payload=normalized_source_payload,
@@ -2437,8 +2733,8 @@ def load_encoded_image_bytes_from_payload(
         )
         return normalized_image_payload, image_bytes
 
-    import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
+    import cv2
+    import numpy as np
 
     _, image_matrix = load_image_matrix_from_payload(
         request,

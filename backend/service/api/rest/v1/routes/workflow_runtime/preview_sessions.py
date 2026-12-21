@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from backend.contracts.workflows.preview_session import PreviewSessionCreate, PreviewSessionRunCreate
+from backend.contracts.workflows.preview_session import PreviewNodeControl, PreviewSessionCreate, PreviewSessionRunCreate
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.rest.v1.routes.workflow_runtime_support.services import ensure_project_visible
 from backend.service.application.workflows.preview.session import PreviewSessionError
@@ -47,7 +47,27 @@ def submit_run(session_id: str, body: PreviewSessionRunCreate, request: Request,
     manager = _manager(request)
     try:
         submit = partial(manager.pool.submit, core_type=body.template.cpu_core_policy().core_type)
+        if getattr(request.app.state, "node_pack_root", None) is not None:
+            from backend.service.application.workflows.preview.package_access import (
+                submit_managed,
+            )
+            submit = partial(
+                submit_managed, request.app.state, body, principal.principal_id,
+                request.headers.get("X-Preview-Review", ""),
+            )
         return manager.submit(session_id, principal.principal_id, body.model_dump(mode="json"), submit)
+    except PreviewSessionError as error:
+        raise HTTPException(error.status, detail={"code": error.code}) from error
+
+
+@preview_sessions_router.post("/{session_id}/runs/{run_id}/controls", status_code=202)
+def control_node(session_id: str, run_id: str, body: PreviewNodeControl, request: Request, principal: Writer):
+    """向已绑定的交互预览调用提交最新参数快照，不启动节点或创建运行。"""
+    _session(request, session_id, principal)
+    try:
+        return _manager(request).update_control(
+            session_id, principal.principal_id, run_id, body.node_id, body.revision, body.parameters
+        )
     except PreviewSessionError as error:
         raise HTTPException(error.status, detail={"code": error.code}) from error
 
@@ -77,8 +97,8 @@ async def upload_file(
 ):
     """流式文件输入，先准入磁盘配额；正文不经过 multipart 或整块 bytes。"""
     from backend.contracts.workflows.preview_session import PREVIEW_CHUNK_SIZE
-    from backend.service.application.workflows.preview.buffers import PreviewMemoryError
     from backend.service.application.errors import ServiceError
+    from backend.service.application.workflows.preview.buffers import PreviewMemoryError
 
     _session(request, session_id, principal)
     buffers = _manager(request).buffers

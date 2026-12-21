@@ -5,10 +5,10 @@ import json
 
 from pydantic import ValidationError
 from backend.contracts.workflows.cloud_resource_errors import UnavailableCloudResource
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceDocument,
 )
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
 from backend.service.application.errors import InvalidRequestError
 
 

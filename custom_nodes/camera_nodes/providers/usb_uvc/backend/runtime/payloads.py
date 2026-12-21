@@ -2,27 +2,18 @@
 
 from __future__ import annotations
 
-from backend.nodes.save_locations import (
-    SAVE_LOCATION_OBJECT_STORE,
-    resolve_optional_save_location,
-    save_bytes,
-)
-from backend.nodes.runtime_support import (
-    build_storage_image_payload,
-    register_image_bytes,
-    register_image_matrix,
-)
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.types import UsbCameraSessionEntry
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.validators import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from .types import UsbCameraSessionEntry
+from .validators import (
     normalize_json_safe_value,
     require_string,
 )
 
 
 def build_captured_image_payload(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     content: bytes,
     media_type: str,
@@ -33,31 +24,29 @@ def build_captured_image_payload(
 ) -> dict[str, object]:
     """把相机帧注册为 image-ref；需要时再复制到目标 object key。"""
 
-    memory_payload = register_image_bytes(
-        request,
+    memory_payload = request.vision.publish_encoded(
         content=content,
         media_type=media_type,
         width=width,
         height=height,
     )
-    resolved_save_location = resolve_optional_save_location(save_location, scope="file")
+    resolved_save_location = request.vision.destination(scope="file")
     if resolved_save_location is None:
         return memory_payload
-    saved_file = save_bytes(
-        request,
+    saved_file = request.vision.save(
         save_location=resolved_save_location,
         content=content,
         overwrite=overwrite,
     )
     output_payload = (
-        build_storage_image_payload(
+        request.vision.stored_image(
             object_key=str(saved_file.object_key or ""),
             source_payload=memory_payload,
             width=width,
             height=height,
             media_type=media_type,
         )
-        if saved_file.kind == SAVE_LOCATION_OBJECT_STORE
+        if saved_file.kind == "object-store"
         else memory_payload
     )
     output_payload["saved_output"] = saved_file.to_payload()
@@ -65,13 +54,13 @@ def build_captured_image_payload(
 
 
 def build_captured_raw_image_payload(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     frame: object,
 ) -> dict[str, object]:
     """把 OpenCV 相机帧直接注册为 raw BGR24 image-ref。"""
 
-    return register_image_matrix(request, image_matrix=frame)
+    return request.vision.publish(image_matrix=frame)
 
 
 def build_value_payload(value: object) -> dict[str, object]:
@@ -84,9 +73,11 @@ def require_camera_session_payload(payload: object) -> dict[str, object]:
     """校验 camera-session.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("camera-session payload 必须是对象")
+        raise NodeError("camera-session payload 必须是对象")
     session_handle = payload.get("session_handle")
-    normalized_session_handle = require_string(session_handle, field_name="session_handle")
+    normalized_session_handle = require_string(
+        session_handle, field_name="session_handle"
+    )
     normalized_payload: dict[str, object] = {
         "transport": "usb-uvc",
         "session_handle": normalized_session_handle,
@@ -157,7 +148,9 @@ def build_camera_session_payload(entry: UsbCameraSessionEntry) -> dict[str, obje
     return payload
 
 
-def build_camera_session_summary(entry: UsbCameraSessionEntry, *, operation: str) -> dict[str, object]:
+def build_camera_session_summary(
+    entry: UsbCameraSessionEntry, *, operation: str
+) -> dict[str, object]:
     """构造相机会话摘要对象。"""
 
     summary: dict[str, object] = {
@@ -193,7 +186,9 @@ def build_camera_session_summary(entry: UsbCameraSessionEntry, *, operation: str
     return summary
 
 
-def build_camera_session_stream_state_payload(entry: UsbCameraSessionEntry) -> dict[str, object]:
+def build_camera_session_stream_state_payload(
+    entry: UsbCameraSessionEntry,
+) -> dict[str, object]:
     """构造对外可见的流状态字段。"""
 
     with entry.stream_condition:
@@ -205,7 +200,9 @@ def build_camera_session_stream_state_payload(entry: UsbCameraSessionEntry) -> d
                 and entry.stream_stop_event is not None
                 and not entry.stream_stop_event.is_set()
             ),
-            "stream_worker_alive": bool(entry.stream_thread is not None and entry.stream_thread.is_alive()),
+            "stream_worker_alive": bool(
+                entry.stream_thread is not None and entry.stream_thread.is_alive()
+            ),
             "stream_buffer_count": len(entry.stream_buffer),
             "stream_buffer_capacity": entry.stream_buffer_capacity,
             "stream_failure_retry_delay_ms": entry.stream_failure_retry_delay_ms,
@@ -217,7 +214,9 @@ def build_camera_session_stream_state_payload(entry: UsbCameraSessionEntry) -> d
         if entry.stream_last_frame_index is not None:
             stream_state["stream_last_frame_index"] = entry.stream_last_frame_index
         if entry.stream_last_timestamp_ms is not None:
-            stream_state["stream_last_timestamp_ms"] = round(float(entry.stream_last_timestamp_ms), 4)
+            stream_state["stream_last_timestamp_ms"] = round(
+                float(entry.stream_last_timestamp_ms), 4
+            )
         if entry.stream_last_error is not None:
             stream_state["stream_last_error"] = entry.stream_last_error
         return stream_state

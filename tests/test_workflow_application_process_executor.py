@@ -1533,7 +1533,10 @@ def test_workflow_app_runtime_api_invokes_saved_application_in_worker_process(
                 headers=build_test_headers(scopes="workflows:read,workflows:write"),
                 json={
                     "input_bindings": {"request_text": {"value": "hello runtime api"}},
-                    "execution_metadata": {"marker": "runtime-api"},
+                    "execution_metadata": {
+                        "marker": "runtime-api",
+                        "worker_instance_id": "must-not-override-identity",
+                    },
                 },
             )
             workflow_run_id = invoke_response.json()["workflow_run_id"]
@@ -1542,6 +1545,8 @@ def test_workflow_app_runtime_api_invokes_saved_application_in_worker_process(
                 headers=build_test_headers(scopes="workflows:read,workflows:write"),
                 params={"response_mode": "run"},
             )
+            release_file = dataset_storage.root_dir / "worker-release.txt"
+            assert not release_file.exists()
             stop_response = client.post(
                 f"/api/v1/workflows/app-runtimes/{workflow_runtime_id}/stop",
                 headers=build_test_headers(scopes="workflows:read,workflows:write"),
@@ -1570,6 +1575,9 @@ def test_workflow_app_runtime_api_invokes_saved_application_in_worker_process(
     assert run_body["marker"] == "runtime-api"
     assert run_body["pid"] != os.getpid()
     assert run_body["is_daemon"] is False
+    assert run_body["worker_instance"].startswith(f"{workflow_runtime_id}-")
+    assert run_body["fingerprint"] == health_payload["loaded_snapshot_fingerprint"]
+    assert release_file.read_text(encoding="utf-8") == run_body["worker_instance"]
     assert get_run_response.json()["workflow_run_id"] == run_payload["workflow_run_id"]
     assert get_run_response.json()["state"] == "succeeded"
     assert stop_response.json()["observed_state"] == "stopped"
@@ -3223,9 +3231,23 @@ def _process_echo_handler(request):
         message = str(text_payload.get("value") or "")
     else:
         message = str(text_payload or "")
+    owner = {}
+    if request.execution_metadata.get("marker") == "runtime-api":
+        context = request.runtime_context
+        identity = context.worker_identity
+        owner = {
+            "worker_instance": identity.worker_instance_id,
+            "fingerprint": identity.snapshot_fingerprint,
+        }
+        release_file = context.dataset_storage.root_dir / "worker-release.txt"
+        context.process_resource_scope.get_or_create(
+            "test-resource", lambda: identity.worker_instance_id,
+            lambda instance: release_file.write_text(instance, encoding="utf-8"),
+        )
     return {
         "body": {
             "message": message,
+            **owner,
             "marker": request.execution_metadata.get("marker"),
             "workflow_run_id": request.execution_metadata.get("workflow_run_id"),
             "has_execution_image_registry": request.execution_metadata.get("execution_image_registry") is not None,
@@ -3853,6 +3875,7 @@ def _run_test_runtime_worker_without_heartbeat(
                 _build_test_runtime_worker_state_message(
                     workflow_runtime_id=workflow_runtime_id,
                     observed_state="stopped",
+                    health_summary={"shutdown": {"confirmed": True}},
                     instance_id=runtime_instance_id,
                     process_id=process_id,
                     started_at=started_at,

@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from amvar_node_sdk import Invocation
+
+from .errors import NodeError
+from .parameters import (
     _read_named_byte_position,
     _read_named_word_order,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from .types import (
     AddressFamily,
     BytePosition,
     ModbusLogicalAddress,
@@ -22,7 +21,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
 def _read_logical_address(
     *,
     field_name: str,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     overrides: dict[str, object],
     node_name: str,
 ) -> ModbusLogicalAddress:
@@ -48,7 +47,7 @@ def _resolve_prefixed_zero_based_address(
         zero_based_address = raw_address - base_value
         if 0 <= zero_based_address <= 65535:
             return zero_based_address
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 的 {field_name} 不符合当前支持的前缀地址格式",
         details={
             "register_address": raw_address,
@@ -66,13 +65,13 @@ def _parse_logical_address_value(
     """把原始地址值解析成逻辑地址对象。"""
 
     if isinstance(raw_value, bool) or not isinstance(raw_value, (str, int)):
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须是字符串或整数")
+        raise NodeError(f"{node_name} 的 {field_name} 必须是字符串或整数")
     text_value = str(raw_value).strip()
     if not text_value or not text_value.isdigit():
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须是纯数字地址")
+        raise NodeError(f"{node_name} 的 {field_name} 必须是纯数字地址")
     integer_value = int(text_value)
     if integer_value <= 0:
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须大于 0")
+        raise NodeError(f"{node_name} 的 {field_name} 必须大于 0")
     if text_value.startswith("0") or integer_value < 10001:
         zero_based_address = integer_value - 1
         family: AddressFamily = "coil"
@@ -101,11 +100,11 @@ def _parse_logical_address_value(
         )
         family = "holding_register"
     else:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 {field_name} 只支持 0xxxx / 1xxxx / 3xxxx / 4xxxx 地址语义"
         )
     if zero_based_address < 0 or zero_based_address > 65535:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 {field_name} 超出当前实现支持范围",
             details={
                 "register_address": text_value,
@@ -121,7 +120,7 @@ def _parse_logical_address_value(
 
 def _read_data_type(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     overrides: dict[str, object],
     node_name: str,
 ) -> ValueDataType:
@@ -144,7 +143,7 @@ def _validate_read_type_for_address(
 
     if logical_address.family in {"coil", "discrete_input"}:
         if data_type != "bool":
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 {logical_address.family} 地址只支持 bool",
                 details={
                     "register_address": logical_address.raw_address,
@@ -153,7 +152,7 @@ def _validate_read_type_for_address(
             )
         return
     if data_type == "bool":
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的寄存器地址不支持 bool，请使用 0xxxx / 1xxxx 地址",
             details={"register_address": logical_address.raw_address},
         )
@@ -169,7 +168,7 @@ def _validate_write_type_for_address(
 
     if logical_address.family == "coil":
         if data_type != "bool":
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 coil 地址只支持 bool 写入",
                 details={
                     "register_address": logical_address.raw_address,
@@ -178,7 +177,7 @@ def _validate_write_type_for_address(
             )
         return
     if logical_address.family != "holding_register":
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 当前只允许向 coil 或 holding register 写入",
             details={
                 "register_address": logical_address.raw_address,
@@ -186,7 +185,7 @@ def _validate_write_type_for_address(
             },
         )
     if data_type == "bool":
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 holding register 写入不支持 bool，请使用 0xxxx 地址",
             details={"register_address": logical_address.raw_address},
         )
@@ -194,7 +193,7 @@ def _validate_write_type_for_address(
 
 def _read_string_length(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     overrides: dict[str, object],
     node_name: str,
     data_type: ValueDataType,
@@ -215,7 +214,7 @@ def _read_string_length(
 
 def _read_word_order(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     overrides: dict[str, object],
     node_name: str,
 ) -> WordOrder:
@@ -231,7 +230,7 @@ def _read_word_order(
 
 def _read_byte_position(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     overrides: dict[str, object],
     node_name: str,
 ) -> BytePosition:
@@ -256,7 +255,7 @@ def _parse_data_type_value(
     """把原始 data_type 规整为受支持的枚举值。"""
 
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须是字符串")
+        raise NodeError(f"{node_name} 的 {field_name} 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {
         "bool",
@@ -272,7 +271,7 @@ def _parse_data_type_value(
         "double",
         "string",
     }:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 {field_name} 不支持当前取值",
             details={"data_type": raw_value},
         )
@@ -291,16 +290,14 @@ def _parse_string_length_value(
 
     if raw_value is None:
         if required:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 string data_type 要求 {field_name} 不能为空"
             )
         return None
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须是整数")
+        raise NodeError(f"{node_name} 的 {field_name} 必须是整数")
     if raw_value <= 0:
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 必须大于 0")
+        raise NodeError(f"{node_name} 的 {field_name} 必须大于 0")
     if data_type != "string":
-        raise InvalidRequestError(
-            f"{node_name} 只有 string data_type 才允许设置 {field_name}"
-        )
+        raise NodeError(f"{node_name} 只有 string data_type 才允许设置 {field_name}")
     return raw_value

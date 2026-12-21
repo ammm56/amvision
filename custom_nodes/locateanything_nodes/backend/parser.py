@@ -165,7 +165,9 @@ def _resolve_prompt_match(
     return 0, fallback
 
 
-def _extract_raw_entries(answer: str) -> list[tuple[str | None, tuple[float, float, float, float]]]:
+def _extract_raw_entries(
+    answer: str,
+) -> list[tuple[str | None, tuple[float, float, float, float]]]:
     """从文本标记或结构化 JSON 中提取原始 [0, 1000] 边界框列表。"""
 
     text = answer.strip()
@@ -177,17 +179,28 @@ def _extract_raw_entries(answer: str) -> list[tuple[str | None, tuple[float, flo
             parsed = json.loads(text)
             rows = parsed.get("items") if isinstance(parsed, dict) else parsed
             if isinstance(rows, list):
-                extracted: list[tuple[str | None, tuple[float, float, float, float]]] = []
+                extracted: list[
+                    tuple[str | None, tuple[float, float, float, float]]
+                ] = []
                 for row in rows:
                     if not isinstance(row, dict):
                         continue
-                    box = row.get("bbox_2d") or row.get("bbox_1000") or row.get("bbox_xyxy")
+                    box = (
+                        row.get("bbox_2d")
+                        or row.get("bbox_1000")
+                        or row.get("bbox_xyxy")
+                    )
                     if isinstance(box, (list, tuple)) and len(box) == 4:
                         label = row.get("label") or row.get("class_name")
                         extracted.append(
                             (
                                 str(label).strip() if label is not None else None,
-                                (float(box[0]), float(box[1]), float(box[2]), float(box[3])),
+                                (
+                                    float(box[0]),
+                                    float(box[1]),
+                                    float(box[2]),
+                                    float(box[3]),
+                                ),
                             )
                         )
                 return extracted

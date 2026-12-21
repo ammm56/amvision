@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import httpx
+import httpx2 as httpx
 import pytest
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.http_nodes.categories.request.backend.nodes import http_request
 import custom_nodes.http_nodes.categories.request.backend.runtime.execution as http_runtime
+from amvar_node_sdk.values import NodeError
+from custom_nodes.http_nodes.categories.request.backend.nodes import http_request
+from tests.sdk_invocation import invocation
 
 
 def test_http_request_builds_request_from_result_and_request_context(
@@ -35,9 +31,9 @@ def test_http_request_builds_request_from_result_and_request_context(
     monkeypatch.setattr(http_runtime, "execute_bounded_http_request", _fake_request)
 
     output = http_request.handle_node(
-        WorkflowNodeExecutionRequest(
+        invocation(
             node_id="http-request-node",
-            node_definition=SimpleNamespace(node_type_id=http_request.NODE_TYPE_ID),
+            node_type_id=http_request.NODE_TYPE_ID,
             parameters={
                 "url": "https://mes.example.test/api/inspection-result",
                 "method": "PUT",
@@ -79,16 +75,16 @@ def test_http_request_builds_request_from_result_and_request_context(
                     },
                 ],
             },
-            input_values={
-                "result": {"format_id": "amvision.result-record.v1",
-                    "state": 'ng',
+            inputs={
+                "result": {
+                    "format_id": "amvision.result-record.v1",
+                    "state": "ng",
                     "passed": False,
                     "metrics": {"coverage_ratio": 0.73},
                     "metadata": {"part_id": "part-001"},
                 },
                 "request": {"value": {"work_order_id": "WO-1001"}},
             },
-            execution_metadata={},
         )
     )
 
@@ -124,23 +120,24 @@ def test_http_request_builds_request_from_result_and_request_context(
 def test_http_request_rejects_multiple_primary_inputs() -> None:
     """验证 http-request 会拒绝同时提供多个主业务输入。"""
 
-    with pytest.raises(InvalidRequestError, match="只能同时提供一个"):
+    with pytest.raises(NodeError, match="只能同时提供一个"):
         http_request.handle_node(
-            WorkflowNodeExecutionRequest(
+            invocation(
                 node_id="http-request-invalid",
-                node_definition=SimpleNamespace(
-                    node_type_id=http_request.NODE_TYPE_ID
-                ),
+                node_type_id=http_request.NODE_TYPE_ID,
                 parameters={"url": "https://mes.example.test/api/inspection-result"},
-                input_values={
-                    "result": {"format_id": "amvision.result-record.v1", "state": 'ok', "passed": True},
+                inputs={
+                    "result": {
+                        "format_id": "amvision.result-record.v1",
+                        "state": "ok",
+                        "passed": True,
+                    },
                     "workflow_result": {
                         "status": "succeeded",
                         "code": 0,
                         "message": "ok",
                     },
                 },
-                execution_metadata={},
             )
         )
 
@@ -165,11 +162,11 @@ def test_http_request_sends_value_input_as_default_json_body(
     monkeypatch.setattr(http_runtime, "execute_bounded_http_request", _fake_request)
 
     output = http_request.handle_node(
-        WorkflowNodeExecutionRequest(
+        invocation(
             node_id="http-request-value",
-            node_definition=SimpleNamespace(node_type_id=http_request.NODE_TYPE_ID),
+            node_type_id=http_request.NODE_TYPE_ID,
             parameters={"url": "https://api.example.test/results"},
-            input_values={
+            inputs={
                 "value": {
                     "value": {
                         "status": "succeeded",
@@ -177,7 +174,6 @@ def test_http_request_sends_value_input_as_default_json_body(
                     }
                 }
             },
-            execution_metadata={},
         )
     )
 
@@ -208,9 +204,9 @@ def test_http_request_supports_skip_and_null_mapping_policy(
     monkeypatch.setattr(http_runtime, "execute_bounded_http_request", _fake_request)
 
     output = http_request.handle_node(
-        WorkflowNodeExecutionRequest(
+        invocation(
             node_id="http-request-summary",
-            node_definition=SimpleNamespace(node_type_id=http_request.NODE_TYPE_ID),
+            node_type_id=http_request.NODE_TYPE_ID,
             parameters={
                 "url": "https://mes.example.test/api/batch-summary",
                 "query_mappings": [
@@ -235,7 +231,7 @@ def test_http_request_supports_skip_and_null_mapping_policy(
                     },
                 ],
             },
-            input_values={
+            inputs={
                 "summary": {
                     "value": {
                         "ok_count": 9,
@@ -244,7 +240,6 @@ def test_http_request_supports_skip_and_null_mapping_policy(
                     }
                 }
             },
-            execution_metadata={},
         )
     )
 

@@ -31,7 +31,7 @@ from backend.service.application.workflows.trigger_sources.trigger_event_normali
 from backend.service.domain.workflows.workflow_trigger_source_records import (
     WorkflowTriggerSource,
 )
-from backend.service.infrastructure.integrations.modbus.modbus_tcp_client import (
+from amvar_node_sdk.modbus_tcp import (
     ModbusBitsReadResponse,
     ModbusRegistersReadResponse,
     ModbusTcpConnectionError,

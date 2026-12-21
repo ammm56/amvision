@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.contracts.workflows.boundary3d_resolution import BoundaryResolution
-from backend.contracts.workflows.point_cloud import CloudSpatial, canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.boundary3d_resolution import BoundaryResolution
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudSpatial, canonical_cloud_json
 from custom_nodes.metrology3d_nodes.shared.measurement_preview import (
     attach_measurements,
 )

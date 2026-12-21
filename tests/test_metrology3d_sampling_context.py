@@ -5,7 +5,7 @@ from io import BytesIO
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.edge_sampling import sampling_candidates
 from custom_nodes.metrology3d_nodes.shared.edge_sampling_context import (

@@ -3,14 +3,14 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.application.workflows.point_cloud.detail_index import (
     prepare_index,
     read_block,
 )
-from backend.service.application.workflows.point_cloud.preview import build_cloud_preview
+from amvar_node_sdk.cloud.preview import build_cloud_preview
 from custom_nodes.metrology3d_nodes.shared.filter_valid import filter_valid
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import save_cloud, read_asset
 from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud

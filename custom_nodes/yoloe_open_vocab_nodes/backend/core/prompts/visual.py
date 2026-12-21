@@ -8,10 +8,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.models.yolo_core_common.geometry import (
-    YoloLetterboxTransform,
-)
+from amvar_node_sdk.detection import YoloLetterboxTransform
+from amvar_node_sdk.values import NodeError
 
 
 def build_visual_prompt_tensor(
@@ -97,7 +95,7 @@ def _build_visual_prompt_mask(
         if int(normalized_prompt_mask.shape[0]) != int(prompt_image_height) or int(
             normalized_prompt_mask.shape[1]
         ) != int(prompt_image_width):
-            raise InvalidRequestError(
+            raise NodeError(
                 "YOLOE visual prompt mask 尺寸与 prompt_image 不一致",
                 details={
                     "prompt_kind": getattr(item, "prompt_kind", None),

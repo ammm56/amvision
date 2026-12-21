@@ -6,23 +6,23 @@ from typing import Iterator, Mapping
 
 import numpy as np
 
-from backend.contracts.workflows.height_map3d import HeightMapParameters, PoseGridFrame
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.contracts.workflows.pose3d_operations import PoseEvidence
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters, PoseGridFrame
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.cloud.contracts.pose3d_operations import PoseEvidence
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import own_output
-from custom_nodes.metrology3d_nodes.shared.height_grid import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.boundary_runtime import own_output
+from ..shared.height_grid import (
     aggregate_grid,
     grid_edges,
     grid_working_bytes,
     project_grid_block,
 )
-from custom_nodes.metrology3d_nodes.shared.pose_source import require_pose
+from ..shared.pose_source import require_pose
 
 
 @dataclass(frozen=True)

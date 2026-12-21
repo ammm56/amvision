@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 def iter_detection_items(detections_payload: object) -> list[dict[str, object]]:
     """把 detections.v1 payload 规范化为 item 列表。"""
 
     if not isinstance(detections_payload, dict):
-        raise InvalidRequestError("当前节点要求 detections payload 必须是对象")
+        raise NodeError("当前节点要求 detections payload 必须是对象")
     raw_items = detections_payload.get("items")
     if not isinstance(raw_items, list):
-        raise InvalidRequestError("当前节点要求 detections.items 必须是数组")
+        raise NodeError("当前节点要求 detections.items 必须是数组")
     normalized_items: list[dict[str, object]] = []
     for item in raw_items:
         if not isinstance(item, dict):
-            raise InvalidRequestError("当前节点要求每个 detection item 必须是对象")
+            raise NodeError("当前节点要求每个 detection item 必须是对象")
         normalized_items.append(item)
     return normalized_items
 

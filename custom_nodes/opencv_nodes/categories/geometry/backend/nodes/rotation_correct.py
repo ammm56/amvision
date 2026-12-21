@@ -2,75 +2,80 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, extract_value_by_path, require_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.vision_geometry import extract_value_by_path
+from amvar_node_sdk.vision_geometry import (
     build_checkbox_control,
-    build_debug_image_preview_output,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_line_overlay,
     build_numeric_control,
-    is_debug_image_panel_enabled,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_resize_interpolation,
     require_number,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.rotation-correct"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按给定角度对输入图片做旋转矫正。"""
 
     cv2_module, _ = require_opencv_imports()
     image_payload, _, image_matrix = load_image_matrix(request)
     try:
         requested_angle_deg, angle_source = _resolve_requested_angle_deg(request)
-    except InvalidRequestError:
-        if not is_debug_image_panel_enabled(request):
+    except NodeError:
+        if not request.vision.debug:
             raise
-        return _build_waiting_for_angle_response(request, image_payload=image_payload, image_matrix=image_matrix)
+        return _build_waiting_for_angle_response(
+            request, image_payload=image_payload, image_matrix=image_matrix
+        )
     negate_angle = _read_optional_bool(
-        request.parameters.get("negate_angle"),
+        request.vision.parameters.get("negate_angle"),
         field_name="negate_angle",
         default_value=(angle_source == "input"),
     )
     applied_angle_deg = -requested_angle_deg if negate_angle else requested_angle_deg
     expand_canvas = _read_optional_bool(
-        request.parameters.get("expand_canvas"),
+        request.vision.parameters.get("expand_canvas"),
         field_name="expand_canvas",
         default_value=False,
     )
-    raw_interpolation = request.parameters.get("interpolation")
+    raw_interpolation = request.vision.parameters.get("interpolation")
     interpolation = (
         cv2_module.INTER_LINEAR
         if is_empty_parameter(raw_interpolation)
         else normalize_resize_interpolation(raw_interpolation, cv2_module=cv2_module)
     )
     border_mode = _resolve_border_mode(
-        request.parameters.get("border_mode"),
+        request.vision.parameters.get("border_mode"),
         cv2_module=cv2_module,
     )
-    border_value = _read_optional_border_value(request.parameters.get("border_value"))
+    border_value = _read_optional_border_value(
+        request.vision.parameters.get("border_value")
+    )
 
     source_height, source_width = image_matrix.shape[:2]
     rotation_center = (source_width / 2.0, source_height / 2.0)
-    rotation_matrix = cv2_module.getRotationMatrix2D(rotation_center, applied_angle_deg, 1.0)
+    rotation_matrix = cv2_module.getRotationMatrix2D(
+        rotation_center, applied_angle_deg, 1.0
+    )
     if expand_canvas:
         abs_cos = abs(rotation_matrix[0, 0])
         abs_sin = abs(rotation_matrix[0, 1])
@@ -103,7 +108,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="rotation-correct",
         output_extension=".png",
         width=int(output_width),
@@ -140,7 +145,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def _build_waiting_for_angle_response(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_payload: dict[str, object],
     image_matrix: object,
@@ -170,7 +175,7 @@ def _build_waiting_for_angle_response(
 
 
 def _build_rotation_debug_preview(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_payload: dict[str, object],
     image_matrix: object,
@@ -181,8 +186,7 @@ def _build_rotation_debug_preview(
     """构造 Rotation Correct 的统一图像取参面板。"""
 
     source_height, source_width = image_matrix.shape[:2]
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=image_payload,
         title="Rotation Angle",
         artifact_name="rotation-correct-debug-preview",
@@ -222,7 +226,9 @@ def _build_rotation_debug_preview(
     )
 
 
-def _build_angle_line_overlay(*, image_width: int, image_height: int, angle_deg: float) -> dict[str, object]:
+def _build_angle_line_overlay(
+    *, image_width: int, image_height: int, angle_deg: float
+) -> dict[str, object]:
     """按当前角度生成穿过图像中心的参考线 overlay。"""
 
     center_x = float(image_width) / 2.0
@@ -245,22 +251,26 @@ def _build_angle_line_overlay(*, image_width: int, image_height: int, angle_deg:
     )
 
 
-def _resolve_requested_angle_deg(request: WorkflowNodeExecutionRequest) -> tuple[float, str]:
+def _resolve_requested_angle_deg(request: Invocation) -> tuple[float, str]:
     """解析请求角度。"""
 
-    raw_angle_payload = request.input_values.get("angle")
+    raw_angle_payload = request.vision.inputs.get("angle")
     if raw_angle_payload is not None:
         angle_payload = require_value_payload(raw_angle_payload, field_name="angle")
-        angle_path = _read_optional_text(request.parameters.get("angle_path"), field_name="angle_path")
+        angle_path = _read_optional_text(
+            request.vision.parameters.get("angle_path"), field_name="angle_path"
+        )
         resolved_value = (
             extract_value_by_path(root=angle_payload["value"], path=angle_path)
             if angle_path is not None
             else angle_payload["value"]
         )
         return float(require_number(resolved_value, field_name="angle")), "input"
-    raw_angle_deg = request.parameters.get("angle_deg")
+    raw_angle_deg = request.vision.parameters.get("angle_deg")
     if is_empty_parameter(raw_angle_deg):
-        raise InvalidRequestError("rotation-correct 节点要求 angle 输入或 angle_deg 参数至少提供一个")
+        raise NodeError(
+            "rotation-correct 节点要求 angle 输入或 angle_deg 参数至少提供一个"
+        )
     return float(require_number(raw_angle_deg, field_name="angle_deg")), "parameter"
 
 
@@ -270,7 +280,7 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
     if is_empty_parameter(raw_value):
         return cv2_module.BORDER_CONSTANT
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("border_mode 必须是字符串")
+        raise NodeError("border_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value == "constant":
         return cv2_module.BORDER_CONSTANT
@@ -282,7 +292,9 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
         return cv2_module.BORDER_REFLECT_101
     if normalized_value == "wrap":
         return cv2_module.BORDER_WRAP
-    raise InvalidRequestError("border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap")
+    raise NodeError(
+        "border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap"
+    )
 
 
 def _read_optional_border_value(raw_value: object) -> int:
@@ -293,13 +305,15 @@ def _read_optional_border_value(raw_value: object) -> int:
     return require_uint8_int(raw_value, field_name="border_value")
 
 
-def _read_optional_bool(raw_value: object, *, field_name: str, default_value: bool) -> bool:
+def _read_optional_bool(
+    raw_value: object, *, field_name: str, default_value: bool
+) -> bool:
     """读取布尔参数。"""
 
     if is_empty_parameter(raw_value):
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value
 
 
@@ -309,6 +323,6 @@ def _read_optional_text(raw_value: object, *, field_name: str) -> str | None:
     if is_empty_parameter(raw_value):
         return None
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     normalized_value = raw_value.strip()
     return normalized_value or None

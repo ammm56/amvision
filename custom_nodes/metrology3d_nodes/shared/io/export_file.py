@@ -5,18 +5,18 @@ from typing import Annotated, Literal, Self
 import numpy as np
 from pydantic import Field, StrictBool, model_validator
 
-from backend.contracts.workflows.metrology import Contract, Identifier, unique_ids
-from backend.contracts.workflows.point_cloud import (
+from amvar_node_sdk.cloud.contracts.metrology import Contract, Identifier, unique_ids
+from amvar_node_sdk.cloud.contracts.point_cloud import (
     CloudFileOptions,
     CloudFieldMapping,
     ShortText,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.cloud_normal_info import NORMAL_STATES
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.cloud_normal_info import NORMAL_STATES
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.infrastructure.controlled_dependencies import (
+from amvar_node_sdk.controlled_dependencies import (
     require_controlled_distribution,
 )
 
@@ -58,7 +58,7 @@ class CloudExportOptions(Contract):
 
 def export_cloud_file(runtime, reference, options, *, stream, max_output_bytes, cancel):
     """完整物化所选结构数组并计费；成功仅指文件编码完成，不代表已发布。"""
-    from backend.service.application.runtime.io.bounded_output import (
+    from amvar_node_sdk.bounded_output import (
         BoundedBinaryOutput,
     )
 

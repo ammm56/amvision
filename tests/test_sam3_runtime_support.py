@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import io
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-from PIL import Image
 import torch
+from PIL import Image
 
-from backend.contracts.workflows.workflow_graph import WorkflowGraphNode
-from backend.service.application.workflows.model_sessions import (
-    WorkflowModelSessionLoadResult,
-)
+import custom_nodes.sam3_segment_nodes.backend.runtime.workflow_session as workflow_session_module
+from amvar_node_sdk import ModelLoad
 from custom_nodes.sam3_segment_nodes.backend.core import (
     Sam3CheckpointBranches,
     build_sam3_interactive_prompt_tensors,
@@ -23,10 +21,6 @@ from custom_nodes.sam3_segment_nodes.backend.core import (
     postprocess_sam3_interactive_masks,
     preprocess_sam3_image,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.types import (
-    Sam3PretrainedVariant,
-)
-import custom_nodes.sam3_segment_nodes.backend.runtime.workflow_session as workflow_session_module
 from custom_nodes.sam3_segment_nodes.backend.core.models import (
     interactive as interactive_model_module,
 )
@@ -36,7 +30,9 @@ from custom_nodes.sam3_segment_nodes.backend.core.models.shared_owner import (
 from custom_nodes.sam3_segment_nodes.backend.core.prompts.encoding import (
     PreparedSam3InteractivePrompts,
 )
-
+from custom_nodes.sam3_segment_nodes.backend.payloads.types import (
+    Sam3PretrainedVariant,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SAM3_CHECKPOINT_PATH = (
@@ -53,7 +49,9 @@ SAM3_CHECKPOINT_PATH = (
 )
 
 
-def test_auto_workflow_device_respects_free_cuda_memory_and_user_selection(monkeypatch) -> None:
+def test_auto_workflow_device_respects_free_cuda_memory_and_user_selection(
+    monkeypatch,
+) -> None:
     """串联时按空闲显存卸载到 CPU，显式设备保持原样。"""
     gib = 1024**3
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
@@ -67,9 +65,13 @@ def test_auto_workflow_device_respects_free_cuda_memory_and_user_selection(monke
     assert select_device("cpu", 7.5) == ("cpu", None)
     assert select_device("auto", None) == ("auto", None)
 
-    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda index: (int(7.5 * gib), 8 * gib))
+    monkeypatch.setattr(
+        torch.cuda, "mem_get_info", lambda index: (int(7.5 * gib), 8 * gib)
+    )
     assert select_device("auto", 7.5)[0] == "cuda:0"
-    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda index: (int(10.5 * gib), 12 * gib))
+    monkeypatch.setattr(
+        torch.cuda, "mem_get_info", lambda index: (int(10.5 * gib), 12 * gib)
+    )
     assert select_device("auto", 7.5)[0] == "cuda:0"
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     assert select_device("auto", 7.5)[0] == "cpu"
@@ -186,20 +188,18 @@ def test_workflow_provider_reads_checkpoint_once_for_both_capabilities(
     )
 
     result = workflow_session_module.Sam3WorkflowModelSessionProvider().load(
-        loader_node=WorkflowGraphNode(
-            node_id="loader",
-            node_type_id="custom.sam3.load-checkpoint",
+        ModelLoad(
             parameters={
                 "model_asset_id": "sam3-default",
                 "device": "cpu",
                 "precision": "fp32",
             },
+            consumers=(
+                "custom.sam3.interactive-segment",
+                "custom.sam3.semantic-segment",
+            ),
+            loader_count=1,
         ),
-        consumer_node_type_ids=(
-            "custom.sam3.interactive-segment",
-            "custom.sam3.semantic-segment",
-        ),
-        runtime_context=object(),
     )
 
     assert checkpoint_loads == [checkpoint_path]
@@ -319,17 +319,15 @@ def test_video_semantic_provider_builds_one_shared_three_branch_owner(
     )
 
     result = workflow_session_module.Sam3WorkflowModelSessionProvider().load(
-        loader_node=WorkflowGraphNode(
-            node_id="loader",
-            node_type_id="custom.sam3.load-checkpoint",
+        ModelLoad(
             parameters={
                 "model_asset_id": "sam3-default",
                 "device": "cpu",
                 "precision": "fp32",
             },
+            consumers=("custom.sam3.video-semantic-segment",),
+            loader_count=1,
         ),
-        consumer_node_type_ids=("custom.sam3.video-semantic-segment",),
-        runtime_context=object(),
     )
 
     assert checkpoint_loads == [checkpoint_path]
@@ -395,23 +393,12 @@ def test_workflow_provider_validation_exposes_warmup_timings() -> None:
     """验证 runtime 健康信息包含分能力和总 warmup 耗时。"""
 
     validation = workflow_session_module.Sam3WorkflowModelSessionProvider().validate(
-        load_result=WorkflowModelSessionLoadResult(
-            session=workflow_session_module.Sam3WorkflowModelSession(
-                interactive=object(),
-            ),
-            model_family="sam3",
-            model_asset_id="sam3-default",
-            checkpoint_sha256="abc123",
-            resolved_device="cpu",
-            resolved_precision="fp32",
-            capabilities=("interactive",),
-        ),
+        session=workflow_session_module.Sam3WorkflowModelSession(interactive=object()),
         warmup_result={
             "interactive": {"project_native": True},
             "_warmup_timings_ms": {"interactive": 12.5, "total": 12.5},
         },
-        consumer_node_type_ids=("custom.sam3.interactive-segment",),
-        runtime_context=object(),
+        consumers=("custom.sam3.interactive-segment",),
     )
 
     assert validation["warmup"] == "passed"
@@ -488,18 +475,14 @@ def test_build_interactive_state_dict_selects_only_sam31_interactive_weights() -
 
     mapped = build_sam3_interactive_state_dict(branches)
 
-    assert (
-        "image_encoder.vision_backbone.trunk.patch_embed.proj.weight"
-        in mapped
-    )
-    assert (
-        "image_encoder.vision_backbone.interactive_convs.0.conv_1x1.weight"
-        in mapped
-    )
+    assert "image_encoder.vision_backbone.trunk.patch_embed.proj.weight" in mapped
+    assert "image_encoder.vision_backbone.interactive_convs.0.conv_1x1.weight" in mapped
     assert "sam_prompt_encoder.pe_layer.positional_encoding_gaussian_matrix" in mapped
     assert "sam_mask_decoder.iou_token.weight" in mapped
     assert mapped["no_mem_embed"] is scalar
-    assert not any(".convs." in key and ".interactive_convs." not in key for key in mapped)
+    assert not any(
+        ".convs." in key and ".interactive_convs." not in key for key in mapped
+    )
     assert not any("propagation_convs" in key for key in mapped)
 
 
@@ -898,8 +881,11 @@ def test_interactive_mask_keeps_editable_outer_rings_and_hole() -> None:
     mask[:, :, 3:27, 3:27] = 2
     mask[:, :, 9:19, 9:19] = -2
     mask[:, :, 30:37, 30:37] = 2
-    region, = postprocess_sam3_interactive_masks(
-        mask, source_width=40, source_height=40, prompt_items=(),
+    (region,) = postprocess_sam3_interactive_masks(
+        mask,
+        source_width=40,
+        source_height=40,
+        prompt_items=(),
     )
     assert len(region.polygons) == 2
     assert len(region.holes) == 1

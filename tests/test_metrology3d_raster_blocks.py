@@ -9,7 +9,7 @@ import tifffile
 
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from custom_nodes.metrology3d_nodes.shared.io.raster_file import inspect_raster
 from custom_nodes.metrology3d_nodes.shared.io.raster_blocks import TiffScalarBlocks
 from custom_nodes.metrology3d_nodes.shared.raster_conversion import project_raster

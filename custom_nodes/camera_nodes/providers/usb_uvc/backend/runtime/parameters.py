@@ -4,19 +4,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.capture import (
+from amvar_node_sdk.values import NodeError
+
+from .capture import (
     get_capture_backend_name,
     read_capture_property,
     safe_capture_set,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.payloads import build_camera_session_stream_state_payload
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.types import (
+from .payloads import build_camera_session_stream_state_payload
+from .types import (
     CAMERA_PARAMETER_SPECS,
     UsbCameraParameterSpec,
     UsbCameraSessionEntry,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.validators import (
+from .validators import (
     require_number,
     require_positive_or_zero_number,
     require_supported_parameter_name,
@@ -68,7 +69,11 @@ def read_camera_session_parameter(
     if normalized_parameter_name == "requested_height":
         return entry.requested_height
     if normalized_parameter_name == "requested_fps":
-        return round(float(entry.requested_fps), 4) if entry.requested_fps is not None else None
+        return (
+            round(float(entry.requested_fps), 4)
+            if entry.requested_fps is not None
+            else None
+        )
     if normalized_parameter_name == "opened_at":
         return entry.opened_at
     if normalized_parameter_name == "last_read_at":
@@ -88,17 +93,25 @@ def read_camera_session_parameter(
     if normalized_parameter_name == "stream_started_at":
         return build_camera_session_stream_state_payload(entry).get("stream_started_at")
     if normalized_parameter_name == "stream_buffer_capacity":
-        return build_camera_session_stream_state_payload(entry)["stream_buffer_capacity"]
+        return build_camera_session_stream_state_payload(entry)[
+            "stream_buffer_capacity"
+        ]
     if normalized_parameter_name == "stream_buffer_count":
         return build_camera_session_stream_state_payload(entry)["stream_buffer_count"]
     if normalized_parameter_name == "stream_target_fps":
         return build_camera_session_stream_state_payload(entry).get("stream_target_fps")
     if normalized_parameter_name == "stream_failure_retry_delay_ms":
-        return build_camera_session_stream_state_payload(entry)["stream_failure_retry_delay_ms"]
+        return build_camera_session_stream_state_payload(entry)[
+            "stream_failure_retry_delay_ms"
+        ]
     if normalized_parameter_name == "stream_last_frame_index":
-        return build_camera_session_stream_state_payload(entry).get("stream_last_frame_index")
+        return build_camera_session_stream_state_payload(entry).get(
+            "stream_last_frame_index"
+        )
     if normalized_parameter_name == "stream_last_timestamp_ms":
-        return build_camera_session_stream_state_payload(entry).get("stream_last_timestamp_ms")
+        return build_camera_session_stream_state_payload(entry).get(
+            "stream_last_timestamp_ms"
+        )
     if normalized_parameter_name == "stream_last_error":
         return build_camera_session_stream_state_payload(entry).get("stream_last_error")
 
@@ -126,20 +139,20 @@ def set_camera_session_parameter_values(
     """批量写入当前相机会话参数，并返回请求值与观测值。"""
 
     if not parameter_values:
-        raise InvalidRequestError("parameter_values 不能为空")
+        raise NodeError("parameter_values 不能为空")
 
     requested_values: dict[str, object] = {}
     observed_values: dict[str, object] = {}
     for parameter_name, raw_value in parameter_values.items():
         normalized_parameter_name = require_supported_parameter_name(parameter_name)
         if normalized_parameter_name not in CAMERA_PARAMETER_SPECS:
-            raise InvalidRequestError(
+            raise NodeError(
                 "当前节点不支持写入指定相机参数",
                 details={"parameter_name": normalized_parameter_name},
             )
         parameter_spec = CAMERA_PARAMETER_SPECS[normalized_parameter_name]
         if not parameter_spec.writable:
-            raise InvalidRequestError(
+            raise NodeError(
                 "当前节点不支持写入只读相机参数",
                 details={"parameter_name": normalized_parameter_name},
             )
@@ -154,7 +167,9 @@ def set_camera_session_parameter_values(
             parameter_name=normalized_parameter_name,
         )
         with entry.capture_lock:
-            safe_capture_set(entry.capture, property_id=property_id, value=normalized_write_value)
+            safe_capture_set(
+                entry.capture, property_id=property_id, value=normalized_write_value
+            )
         requested_values[normalized_parameter_name] = normalize_camera_parameter_output(
             normalized_write_value,
             value_kind=parameter_spec.value_kind,
@@ -182,7 +197,7 @@ def require_camera_property_id(
     """解析单个相机参数在当前 OpenCV 运行时中的 property id。"""
 
     if not hasattr(cv2_module, parameter_spec.constant_name):
-        raise InvalidRequestError(
+        raise NodeError(
             "当前 OpenCV 运行环境不支持指定相机参数",
             details={
                 "parameter_name": parameter_name,
@@ -219,10 +234,14 @@ def normalize_camera_parameter_write_value(
     """把写入参数值规范化为 OpenCV set 所需的 float。"""
 
     if value_kind == "int":
-        return float(require_positive_or_zero_number(raw_value, field_name=parameter_name, integer_only=True))
+        return float(
+            require_positive_or_zero_number(
+                raw_value, field_name=parameter_name, integer_only=True
+            )
+        )
     if value_kind == "bool":
         if not isinstance(raw_value, bool):
-            raise InvalidRequestError(f"{parameter_name} 必须是布尔值")
+            raise NodeError(f"{parameter_name} 必须是布尔值")
         return 1.0 if raw_value else 0.0
     return float(require_number(raw_value, field_name=parameter_name))
 

@@ -2,24 +2,22 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import require_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import require_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import (
+from .....shared.backend.runtime.geometry import (
     extract_point_from_value,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
@@ -36,15 +34,13 @@ def _normalize_measurement_items(raw_value: object) -> list[dict[str, object]]:
         normalized_items: list[dict[str, object]] = []
         for item_index, item_value in enumerate(raw_value, start=1):
             if not isinstance(item_value, dict):
-                raise InvalidRequestError(
+                raise NodeError(
                     "draw-measurements 要求 measurement.value 列表中的每一项都必须是对象",
                     details={"item_index": item_index},
                 )
             normalized_items.append(dict(item_value))
         return normalized_items
-    raise InvalidRequestError(
-        "draw-measurements 要求 measurement.value 必须是对象或对象数组"
-    )
+    raise NodeError("draw-measurements 要求 measurement.value 必须是对象或对象数组")
 
 
 def _draw_segment(
@@ -104,53 +100,53 @@ def _measurement_label(item: dict, metric_name: str, metric_key: str) -> str | N
             or len(label) > 256
             or any(ord(c) < 32 for c in label)
         ):
-            raise InvalidRequestError("量测 label 必须为不超过 256 字符的单行文本")
+            raise NodeError("量测 label 必须为不超过 256 字符的单行文本")
         return label or None
     return _format_optional_label(metric_name, item.get(metric_key))
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把通用量测 summary 绘制到图片上。"""
 
     cv2_module, _ = require_opencv_imports()
     image_payload, _, image_matrix = load_image_matrix(request)
     measurement_payload = require_value_payload(
-        request.input_values.get("measurement"), field_name="measurement"
+        request.vision.inputs.get("measurement"), field_name="measurement"
     )
     measurement_items = _normalize_measurement_items(measurement_payload["value"])
-    allow_empty = request.parameters.get("allow_empty", False)
+    allow_empty = request.vision.parameters.get("allow_empty", False)
     if not isinstance(allow_empty, bool):
-        raise InvalidRequestError("allow_empty 必须为布尔值")
+        raise NodeError("allow_empty 必须为布尔值")
     if (
         not measurement_items
         and allow_empty
-        and not request.parameters.get("save_location")
+        and not request.vision.parameters.get("save_location")
     ):
         # 显式允许空标注时仍返回本次原图，不复用历史标注或写入临时文件。
         return {"image": image_payload}
     image_matrix = image_matrix.copy()
 
-    raw_line_thickness = request.parameters.get("line_thickness")
+    raw_line_thickness = request.vision.parameters.get("line_thickness")
     if raw_line_thickness in (None, ""):
         raw_line_thickness = 2
     line_thickness = require_positive_int(
         raw_line_thickness, field_name="line_thickness"
     )
 
-    raw_point_radius = request.parameters.get("point_radius")
+    raw_point_radius = request.vision.parameters.get("point_radius")
     if raw_point_radius in (None, ""):
         raw_point_radius = 4
     point_radius = require_positive_int(raw_point_radius, field_name="point_radius")
 
-    raw_font_scale = request.parameters.get("font_scale")
+    raw_font_scale = request.vision.parameters.get("font_scale")
     if raw_font_scale in (None, ""):
         raw_font_scale = 0.5
     font_scale = require_non_negative_float(raw_font_scale, field_name="font_scale")
 
     draw_labels = (
         True
-        if request.parameters.get("draw_labels") is None
-        else bool(request.parameters.get("draw_labels"))
+        if request.vision.parameters.get("draw_labels") is None
+        else bool(request.vision.parameters.get("draw_labels"))
     )
     drawn_segment_count = 0
     for measurement_item in measurement_items:
@@ -298,7 +294,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             drawn_segment_count += 1
 
     if drawn_segment_count <= 0 and not (allow_empty and not measurement_items):
-        raise InvalidRequestError(
+        raise NodeError(
             "draw-measurements 未在输入 measurement 中识别到可绘制的量测形状"
         )
 
@@ -312,7 +308,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             request,
             source_payload=image_payload,
             content=encoded_image_bytes,
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
             variant_name="draw-measurements",
             output_extension=".png",
             width=int(image_matrix.shape[1]),

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-
 NODE_PACK_ID = "barcode.nodes"
 NODE_PACK_VERSION = "0.1.10"
 DRAW_BARCODE_RESULTS_NODE_TYPE_ID = "custom.barcode.draw-results"
@@ -528,7 +527,12 @@ def build_common_parameter_schema() -> dict[str, object]:
             "binarizer": {
                 "type": "string",
                 "default": "local-average",
-                "enum": ["local-average", "global-histogram", "fixed-threshold", "bool-cast"],
+                "enum": [
+                    "local-average",
+                    "global-histogram",
+                    "fixed-threshold",
+                    "bool-cast",
+                ],
                 "description": "默认使用 local-average，适合亮度不均的工业图像。",
             },
             "ean_add_on_symbol": {
@@ -562,4 +566,3 @@ def build_decode_node_module_name(node_type_id: str) -> str:
     if not normalized_node_type_id.startswith(prefix):
         raise ValueError("barcode 节点类型 id 必须以 custom.barcode. 开头")
     return normalized_node_type_id[len(prefix) :].replace("-", "_")
-

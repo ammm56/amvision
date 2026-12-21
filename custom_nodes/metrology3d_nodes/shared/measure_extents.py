@@ -4,28 +4,28 @@ from hashlib import sha256
 
 import numpy as np
 
-from backend.contracts.workflows.dimension3d_evidence import (
+from amvar_node_sdk.cloud.contracts.dimension3d_evidence import (
     ContactEvidence,
     ExtentsGeometry,
     StatisticalContactEvidence,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import (
+from ..shared.boundary_runtime import (
     materialize_positions,
     select_boundary,
 )
-from custom_nodes.metrology3d_nodes.shared.dimension_runtime import (
+from ..shared.dimension_runtime import (
     dimension_result,
     dimension_support,
     select_features,
 )
-from custom_nodes.metrology3d_nodes.shared.extents_rectangle import rectangle_axes
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
-from custom_nodes.metrology3d_nodes.shared.measurement_support import require_cloud
-from custom_nodes.metrology3d_nodes.shared.envelope_statistics import profile_spans
+from ..shared.extents_rectangle import rectangle_axes
+from ..shared.fit_plane import _positions, _rows
+from ..shared.measurement_support import require_cloud
+from ..shared.envelope_statistics import profile_spans
 
 
 def _scan(runtime, cloud, origin, basis, cancel):
@@ -142,7 +142,7 @@ def _measure_extents(runtime, parameters, *, cloud=None, groups=(), cancel):
     support = dimension_support(
         runtime, cloud, "source", feature=boundary, cancel=cancel
     )
-    from custom_nodes.metrology3d_nodes.shared.dimension_runtime import (
+    from ..shared.dimension_runtime import (
         dimension_evaluation,
     )
 

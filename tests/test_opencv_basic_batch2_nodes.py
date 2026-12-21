@@ -152,18 +152,21 @@ def test_opencv_basic_batch2_diff_component_nodes_execute(tmp_path: Path) -> Non
         template=template,
         input_values={
             "request_image_base64": {
+                "transport_kind": "storage",
                 "object_key": "inputs/current.png",
                 "width": 96,
                 "height": 96,
                 "media_type": "image/png",
             },
             "request_reference_image": {
+                "transport_kind": "storage",
                 "object_key": "inputs/reference.png",
                 "width": 96,
                 "height": 96,
                 "media_type": "image/png",
             },
             "request_source_image": {
+                "transport_kind": "storage",
                 "object_key": "inputs/current.png",
                 "width": 96,
                 "height": 96,

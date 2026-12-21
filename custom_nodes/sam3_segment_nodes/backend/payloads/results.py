@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import register_image_bytes
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import merge_text_prompt_items
-from custom_nodes.sam3_segment_nodes.backend.payloads.types import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from .inputs import merge_text_prompt_items
+from .types import (
     Sam3FrameWindowItem,
     Sam3InteractivePromptItem,
     Sam3TextPromptGroup,
@@ -14,18 +14,27 @@ from custom_nodes.sam3_segment_nodes.backend.payloads.types import (
 )
 
 
-def build_source_image_summary_payload(image_payload: dict[str, object]) -> dict[str, object]:
+def build_source_image_summary_payload(
+    image_payload: dict[str, object],
+) -> dict[str, object]:
     """提取图片摘要里需要保留的 source image 字段。"""
 
     return {
         key: image_payload.get(key)
-        for key in ("transport_kind", "media_type", "width", "height", "object_key", "image_handle")
+        for key in (
+            "transport_kind",
+            "media_type",
+            "width",
+            "height",
+            "object_key",
+            "image_handle",
+        )
         if image_payload.get(key) is not None
     }
 
 
 def build_regions_payload(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     prediction: object,
     image_payload: dict[str, object],
@@ -48,18 +57,25 @@ def build_regions_payload(
             normalized_item["holes"] = [list(ring) for ring in item.holes]
         prompt_id = getattr(item, "prompt_id", None)
         source_prompt_text = getattr(item, "source_prompt_text", None)
-        source_prompt_positive_texts = getattr(item, "source_prompt_positive_texts", None)
-        source_prompt_negative_texts = getattr(item, "source_prompt_negative_texts", None)
+        source_prompt_positive_texts = getattr(
+            item, "source_prompt_positive_texts", None
+        )
+        source_prompt_negative_texts = getattr(
+            item, "source_prompt_negative_texts", None
+        )
         if prompt_id is not None:
             normalized_item["prompt_id"] = prompt_id
         if source_prompt_text is not None:
             normalized_item["source_prompt_text"] = source_prompt_text
         if source_prompt_positive_texts is not None:
-            normalized_item["source_prompt_positive_texts"] = list(source_prompt_positive_texts)
+            normalized_item["source_prompt_positive_texts"] = list(
+                source_prompt_positive_texts
+            )
         if source_prompt_negative_texts is not None:
-            normalized_item["source_prompt_negative_texts"] = list(source_prompt_negative_texts)
-        normalized_item["mask_image"] = register_image_bytes(
-            request,
+            normalized_item["source_prompt_negative_texts"] = list(
+                source_prompt_negative_texts
+            )
+        normalized_item["mask_image"] = request.vision.publish_encoded(
             content=item.mask_png_bytes,
             media_type="image/png",
             width=item.mask_width,
@@ -74,7 +90,7 @@ def build_regions_payload(
 
 
 def build_tracks_payload(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     source_video: object,
     frame_predictions: tuple[dict[str, object], ...],
@@ -88,7 +104,9 @@ def build_tracks_payload(
         region_states = frame_prediction.get("region_states")
         for region_index, region in enumerate(frame_prediction["regions"]):
             region_state = None
-            if isinstance(region_states, (list, tuple)) and region_index < len(region_states):
+            if isinstance(region_states, (list, tuple)) and region_index < len(
+                region_states
+            ):
                 region_state = str(region_states[region_index])
             normalized_item = {
                 "track_id": str(region.prompt_id),
@@ -107,11 +125,14 @@ def build_tracks_payload(
             if region.source_prompt_text is not None:
                 normalized_item["source_prompt_text"] = region.source_prompt_text
             if region.source_prompt_positive_texts is not None:
-                normalized_item["source_prompt_positive_texts"] = list(region.source_prompt_positive_texts)
+                normalized_item["source_prompt_positive_texts"] = list(
+                    region.source_prompt_positive_texts
+                )
             if region.source_prompt_negative_texts is not None:
-                normalized_item["source_prompt_negative_texts"] = list(region.source_prompt_negative_texts)
-            normalized_item["mask_image"] = register_image_bytes(
-                request,
+                normalized_item["source_prompt_negative_texts"] = list(
+                    region.source_prompt_negative_texts
+                )
+            normalized_item["mask_image"] = request.vision.publish_encoded(
                 content=region.mask_png_bytes,
                 media_type="image/png",
                 width=region.mask_width,
@@ -181,7 +202,7 @@ def build_video_interactive_summary_payload(
     """构建 video-interactive 节点 summary。"""
 
     if not frame_predictions:
-        raise InvalidRequestError("SAM3 video-interactive summary 构建要求至少包含一帧预测结果")
+        raise NodeError("SAM3 video-interactive summary 构建要求至少包含一帧预测结果")
     first_summary = dict(frame_predictions[0]["summary"])
     unique_track_ids = sorted(
         {
@@ -190,7 +211,9 @@ def build_video_interactive_summary_payload(
             for region in frame_prediction["regions"]
         }
     )
-    total_region_count = sum(len(frame_prediction["regions"]) for frame_prediction in frame_predictions)
+    total_region_count = sum(
+        len(frame_prediction["regions"]) for frame_prediction in frame_predictions
+    )
     prompt_kinds = sorted({item.prompt_kind for item in prompt_items})
     summary_payload = {
         **first_summary,
@@ -214,9 +237,7 @@ def build_video_interactive_summary_payload(
             str(prompt_id): int(history_length)
             for prompt_id, history_length in object_memory_history_lengths.items()
         }
-        summary_payload["memory_object_count"] = len(
-            object_memory_history_lengths
-        )
+        summary_payload["memory_object_count"] = len(object_memory_history_lengths)
     return summary_payload
 
 
@@ -231,7 +252,7 @@ def build_video_semantic_summary_payload(
     """构建 video-semantic 节点 summary。"""
 
     if not frame_predictions:
-        raise InvalidRequestError("SAM3 video-semantic summary 构建要求至少包含一帧预测结果")
+        raise NodeError("SAM3 video-semantic summary 构建要求至少包含一帧预测结果")
     first_summary = dict(frame_predictions[0]["summary"])
     unique_track_ids = sorted(
         {
@@ -240,8 +261,12 @@ def build_video_semantic_summary_payload(
             for region in frame_prediction["regions"]
         }
     )
-    total_region_count = sum(len(frame_prediction["regions"]) for frame_prediction in frame_predictions)
-    frame_region_counts = [len(frame_prediction["regions"]) for frame_prediction in frame_predictions]
+    total_region_count = sum(
+        len(frame_prediction["regions"]) for frame_prediction in frame_predictions
+    )
+    frame_region_counts = [
+        len(frame_prediction["regions"]) for frame_prediction in frame_predictions
+    ]
     return {
         **first_summary,
         "inference_mode": "video-semantic-segment",

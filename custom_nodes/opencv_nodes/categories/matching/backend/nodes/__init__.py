@@ -12,66 +12,66 @@ from .rigid_locate import (
     handle_node as rigid_locate_handler,
 )
 
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.homography_estimate import (
+from .homography_estimate import (
     NODE_TYPE_ID as HOMOGRAPHY_ESTIMATE_NODE_TYPE_ID,
     handle_node as homography_estimate_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.orb_keypoints import (
+from .orb_keypoints import (
     NODE_TYPE_ID as ORB_KEYPOINTS_NODE_TYPE_ID,
     handle_node as orb_keypoints_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.orb_match import (
+from .orb_match import (
     NODE_TYPE_ID as ORB_MATCH_NODE_TYPE_ID,
     handle_node as orb_match_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.template_match import (
+from .template_match import (
     NODE_TYPE_ID as TEMPLATE_MATCH_NODE_TYPE_ID,
     handle_node as template_match_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.industrial_localization import (
+from .industrial_localization import (
     INDUSTRIAL_LOCALIZATION_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.ecc_align import (
+from .ecc_align import (
     NODE_TYPE_ID as ECC_ALIGN_NODE_TYPE_ID,
     handle_node as ecc_align_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.multi_scale_template_match import (
+from .multi_scale_template_match import (
     NODE_TYPE_ID as MULTI_SCALE_TEMPLATE_MATCH_NODE_TYPE_ID,
     handle_node as multi_scale_template_match_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.phase_correlation import (
+from .phase_correlation import (
     NODE_TYPE_ID as PHASE_CORRELATION_NODE_TYPE_ID,
     handle_node as phase_correlation_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.rotation_scale_template_match import (
+from .rotation_scale_template_match import (
     NODE_TYPE_ID as ROTATION_SCALE_TEMPLATE_MATCH_NODE_TYPE_ID,
     handle_node as rotation_scale_template_match_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.akaze_keypoints import (
+from .akaze_keypoints import (
     NODE_TYPE_ID as AKAZE_KEYPOINTS_NODE_TYPE_ID,
     handle_node as akaze_keypoints_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.brisk_keypoints import (
+from .brisk_keypoints import (
     NODE_TYPE_ID as BRISK_KEYPOINTS_NODE_TYPE_ID,
     handle_node as brisk_keypoints_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.fast_corners import (
+from .fast_corners import (
     NODE_TYPE_ID as FAST_CORNERS_NODE_TYPE_ID,
     handle_node as fast_corners_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.flann_match import (
+from .flann_match import (
     NODE_TYPE_ID as FLANN_MATCH_NODE_TYPE_ID,
     handle_node as flann_match_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.good_features_to_track import (
+from .good_features_to_track import (
     NODE_TYPE_ID as GOOD_FEATURES_TO_TRACK_NODE_TYPE_ID,
     handle_node as good_features_to_track_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.line_segment_detect import (
+from .line_segment_detect import (
     NODE_TYPE_ID as LINE_SEGMENT_DETECT_NODE_TYPE_ID,
     handle_node as line_segment_detect_handler,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes.sift_keypoints import (
+from .sift_keypoints import (
     NODE_TYPE_ID as SIFT_KEYPOINTS_NODE_TYPE_ID,
     handle_node as sift_keypoints_handler,
 )

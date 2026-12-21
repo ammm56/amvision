@@ -9,10 +9,10 @@ from time import perf_counter
 from uuid import uuid4
 
 import torch
-from torch import nn
 import torch.nn.functional as F
+from torch import nn
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 from ..checkpoint.loader import (
     Sam3CheckpointBranches,
@@ -121,16 +121,12 @@ class Sam3MultiplexPropagationModel(nn.Module):
         )
         self.transformer = _Sam3MemoryTransformerWrapper()
         self.maskmem_backbone: Sam3MultiplexMaskEncoder = (
-            build_sam3_multiplex_mask_encoder(
-                multiplex_count=multiplex_count
-            )
+            build_sam3_multiplex_mask_encoder(multiplex_count=multiplex_count)
         )
         self.sam_mask_decoder = Sam3MultiplexMaskDecoder(
             multiplex_count=multiplex_count
         )
-        self.image_pe_layer = PositionEmbeddingRandom(
-            self.hidden_dim // 2
-        )
+        self.image_pe_layer = PositionEmbeddingRandom(self.hidden_dim // 2)
         self.maskmem_tpos_enc = nn.Parameter(
             torch.zeros(
                 self.num_mask_memory,
@@ -221,18 +217,14 @@ class Sam3MultiplexPropagationModel(nn.Module):
             -1,
             -1,
         )
-        mask_probability = (
-            mask_logits.sigmoid().to(pixel_feature.dtype) * 2.0 - 1.0
-        )
+        mask_probability = mask_logits.sigmoid().to(pixel_feature.dtype) * 2.0 - 1.0
         multiplexed_masks = multiplex_state.mux(mask_probability).squeeze(2)
         condition_value = 1.0 if conditioning else 0.0
         condition_channels = torch.full_like(
             mask_probability,
             condition_value,
         )
-        multiplexed_conditions = multiplex_state.mux(
-            condition_channels
-        ).squeeze(2)
+        multiplexed_conditions = multiplex_state.mux(condition_channels).squeeze(2)
         memory_input = torch.cat(
             (multiplexed_masks, multiplexed_conditions),
             dim=1,
@@ -244,20 +236,12 @@ class Sam3MultiplexPropagationModel(nn.Module):
         )
         memory_feature = encoded["vision_features"]
         memory_position = encoded["vision_pos_enc"][-1]
-        multiplexed_object_scores = multiplex_state.mux(
-            object_score_logits
-        )
-        appearing = (multiplexed_object_scores > 0).to(
-            memory_feature.dtype
-        )
+        multiplexed_object_scores = multiplex_state.mux(object_score_logits)
+        appearing = (multiplexed_object_scores > 0).to(memory_feature.dtype)
         missing_embedding = (
-            (1.0 - appearing)
-            * self.no_obj_embed_spatial.unsqueeze(0)
+            (1.0 - appearing) * self.no_obj_embed_spatial.unsqueeze(0)
         ).sum(dim=1)
-        memory_feature = (
-            memory_feature
-            + missing_embedding[..., None, None]
-        )
+        memory_feature = memory_feature + missing_embedding[..., None, None]
         return Sam3MultiplexMemoryEntry(
             frame_index=frame_index,
             conditioning=conditioning,
@@ -304,9 +288,7 @@ class Sam3MultiplexPropagationModel(nn.Module):
         )
         selected_entries = (
             conditioning_entries[:1]
-            + non_conditioning_entries[
-                -(self.num_mask_memory - 1) :
-            ]
+            + non_conditioning_entries[-(self.num_mask_memory - 1) :]
         )
         memory_features: list[torch.Tensor] = []
         memory_positions: list[torch.Tensor] = []
@@ -324,27 +306,20 @@ class Sam3MultiplexPropagationModel(nn.Module):
                 if temporal_distance >= self.num_mask_memory
                 else self.num_mask_memory - temporal_distance - 1
             )
-            temporal_embedding = self.maskmem_tpos_enc[
-                temporal_index
-            ].to(entry.memory_position.dtype)
-            memory_features.append(
-                entry.memory_feature.flatten(2).transpose(1, 2)
+            temporal_embedding = self.maskmem_tpos_enc[temporal_index].to(
+                entry.memory_position.dtype
             )
+            memory_features.append(entry.memory_feature.flatten(2).transpose(1, 2))
             memory_positions.append(
-                entry.memory_position.flatten(2).transpose(1, 2)
-                + temporal_embedding
+                entry.memory_position.flatten(2).transpose(1, 2) + temporal_embedding
             )
-            memory_images.append(
-                entry.image_feature.flatten(2).transpose(1, 2)
-            )
+            memory_images.append(entry.image_feature.flatten(2).transpose(1, 2))
             memory_image_positions.append(
-                entry.image_position.flatten(2).transpose(1, 2)
-                + temporal_embedding
+                entry.image_position.flatten(2).transpose(1, 2) + temporal_embedding
             )
         pointer_limit = min(max(1, total_frame_count), 16)
         pointer_entries = (
-            conditioning_entries[:1]
-            + non_conditioning_entries[-(pointer_limit - 1) :]
+            conditioning_entries[:1] + non_conditioning_entries[-(pointer_limit - 1) :]
             if pointer_limit > 1
             else conditioning_entries[:1]
         )
@@ -355,10 +330,7 @@ class Sam3MultiplexPropagationModel(nn.Module):
             )
             pointer_tokens.append(entry.object_pointers)
             normalized_distance = torch.tensor(
-                [
-                    float(temporal_distance)
-                    / float(max(1, pointer_limit - 1))
-                ],
+                [float(temporal_distance) / float(max(1, pointer_limit - 1))],
                 device=current_feature.device,
                 dtype=current_feature.dtype,
             )
@@ -366,9 +338,7 @@ class Sam3MultiplexPropagationModel(nn.Module):
                 normalized_distance,
                 self.hidden_dim,
             ).to(dtype=current_feature.dtype)
-            temporal_pointer = self.obj_ptr_tpos_proj(
-                temporal_pointer
-            )
+            temporal_pointer = self.obj_ptr_tpos_proj(temporal_pointer)
             pointer_positions.append(
                 temporal_pointer[:, None, :].expand(
                     bucket_count,
@@ -414,10 +384,9 @@ class Sam3MultiplexPropagationModel(nn.Module):
             .unsqueeze(-1)
             .to(conditioned_feature.dtype)
         )
-        suppression = (
-            valid * self.output_valid_embed.unsqueeze(0)
-            + (1.0 - valid) * self.output_invalid_embed.unsqueeze(0)
-        )
+        suppression = valid * self.output_valid_embed.unsqueeze(0) + (
+            1.0 - valid
+        ) * self.output_invalid_embed.unsqueeze(0)
         high_resolution_features = [
             feature.expand(bucket_count, -1, -1, -1)
             for feature in frame_features.high_resolution_features
@@ -467,23 +436,15 @@ class Sam3MultiplexPropagationModel(nn.Module):
             best_indices,
         ]
         bucket_object_scores = decoded["object_score_logits"]
-        object_scores = multiplex_state.demux(
-            bucket_object_scores
-        )
-        selected_masks = multiplex_state.demux(
-            selected_bucket_masks
-        )
-        selected_ious = multiplex_state.demux(
-            selected_bucket_ious
-        )
+        object_scores = multiplex_state.demux(bucket_object_scores)
+        selected_masks = multiplex_state.demux(selected_bucket_masks)
+        selected_ious = multiplex_state.demux(selected_bucket_ious)
         object_tokens = multiplex_state.demux(selected_tokens)
         object_pointers = self.obj_ptr_proj(object_tokens)
         object_present = object_scores > 0
-        object_pointers = (
-            object_present.to(object_pointers.dtype) * object_pointers
-            + (~object_present).to(object_pointers.dtype)
-            * self.no_obj_ptr_linear(object_pointers)
-        )
+        object_pointers = object_present.to(object_pointers.dtype) * object_pointers + (
+            ~object_present
+        ).to(object_pointers.dtype) * self.no_obj_ptr_linear(object_pointers)
         high_resolution_masks = F.interpolate(
             selected_masks.float(),
             size=(self.image_size, self.image_size),
@@ -521,9 +482,7 @@ def load_sam3_multiplex_propagation_weights(
 ) -> dict[str, object]:
     """严格验证 propagation 所需 checkpoint tensor 全部匹配。"""
 
-    source = build_sam3_multiplex_propagation_state_dict(
-        checkpoint_branches
-    )
+    source = build_sam3_multiplex_propagation_state_dict(checkpoint_branches)
     target = model.state_dict()
     shape_mismatches = {
         key: {
@@ -545,7 +504,7 @@ def load_sam3_multiplex_propagation_weights(
         if key in dict(model.named_parameters())
     )
     if shape_mismatches or missing_parameters:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3.1 Multiplex propagation 权重与模型结构不兼容",
             details={
                 "checkpoint_path": str(checkpoint_path),

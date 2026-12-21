@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 @dataclass(frozen=True)

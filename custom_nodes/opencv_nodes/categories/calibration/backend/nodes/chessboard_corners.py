@@ -2,31 +2,45 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_bool,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 NODE_TYPE_ID = "custom.opencv.chessboard-corners"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """检测棋盘格内角点并输出标定观测。"""
 
     cv2_module, np_module = require_opencv_imports()
     image_payload, _, image = load_image_matrix(request)
     gray = ensure_gray(image, cv2_module=cv2_module)
-    columns = read_int(request.parameters.get("columns"), field_name="columns", default=9, minimum=2)
-    rows = read_int(request.parameters.get("rows"), field_name="rows", default=6, minimum=2)
-    square_size = read_float(request.parameters.get("square_size"), field_name="square_size", default=1.0, minimum=1e-9)
-    use_sb = read_bool(request.parameters.get("use_sb"), field_name="use_sb", default=True)
+    columns = read_int(
+        request.vision.parameters.get("columns"),
+        field_name="columns",
+        default=9,
+        minimum=2,
+    )
+    rows = read_int(
+        request.vision.parameters.get("rows"), field_name="rows", default=6, minimum=2
+    )
+    square_size = read_float(
+        request.vision.parameters.get("square_size"),
+        field_name="square_size",
+        default=1.0,
+        minimum=1e-9,
+    )
+    use_sb = read_bool(
+        request.vision.parameters.get("use_sb"), field_name="use_sb", default=True
+    )
     if use_sb and hasattr(cv2_module, "findChessboardCornersSB"):
         found, corners = cv2_module.findChessboardCornersSB(
             gray,
@@ -37,7 +51,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         found, corners = cv2_module.findChessboardCorners(
             gray,
             (columns, rows),
-            flags=cv2_module.CALIB_CB_ADAPTIVE_THRESH | cv2_module.CALIB_CB_NORMALIZE_IMAGE,
+            flags=cv2_module.CALIB_CB_ADAPTIVE_THRESH
+            | cv2_module.CALIB_CB_NORMALIZE_IMAGE,
         )
         if found:
             corners = cv2_module.cornerSubPix(
@@ -45,15 +60,21 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 corners,
                 (11, 11),
                 (-1, -1),
-                (cv2_module.TERM_CRITERIA_EPS | cv2_module.TERM_CRITERIA_COUNT, 30, 0.001),
+                (
+                    cv2_module.TERM_CRITERIA_EPS | cv2_module.TERM_CRITERIA_COUNT,
+                    30,
+                    0.001,
+                ),
             )
     if not found or corners is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "未检测到完整棋盘格",
             details={"columns": columns, "rows": rows},
         )
     object_points = np_module.zeros((columns * rows, 3), dtype=np_module.float32)
-    object_points[:, :2] = np_module.mgrid[0:columns, 0:rows].T.reshape(-1, 2) * square_size
+    object_points[:, :2] = (
+        np_module.mgrid[0:columns, 0:rows].T.reshape(-1, 2) * square_size
+    )
     return {
         "observation": build_value_payload(
             {

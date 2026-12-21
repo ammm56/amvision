@@ -4,9 +4,9 @@ from typing import Literal
 from typing import Annotated
 from pydantic import Field, model_validator
 
-from backend.contracts.workflows.geometry3d import SupportBounds
-from backend.contracts.workflows.metrology import Contract, ResourceReference
-from backend.contracts.workflows.point_cloud import (
+from amvar_node_sdk.cloud.contracts.geometry3d import SupportBounds
+from amvar_node_sdk.cloud.contracts.metrology import Contract, ResourceReference
+from amvar_node_sdk.cloud.contracts.point_cloud import (
     CloudField,
     CloudSpatial,
     JsonCount,
@@ -14,9 +14,9 @@ from backend.contracts.workflows.point_cloud import (
     Sha256,
     FIELD_WIDTHS,
 )
-from backend.contracts.workflows.cloud_voxel import CloudVoxelGrid
-from backend.contracts.workflows.cloud_normal_info import CloudNormalInfo
-from backend.contracts.workflows.point_cloud_runtime import ResampleCloudMethod
+from amvar_node_sdk.cloud.contracts.cloud_voxel import CloudVoxelGrid
+from amvar_node_sdk.cloud.contracts.cloud_normal_info import CloudNormalInfo
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import ResampleCloudMethod
 
 
 class DetailVoxel(Contract):

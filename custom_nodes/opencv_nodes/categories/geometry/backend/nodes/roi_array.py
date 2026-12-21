@@ -6,26 +6,22 @@ from typing import Annotated
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.roi import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_roi_list_payload,
     build_roi_payload,
     polygon_area,
     polygon_bbox_xyxy,
     require_roi_payload,
 )
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_number_control,
     build_polygon_overlay,
 )
-from backend.nodes.roi_array_interaction import build_array_step_tools
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
+from amvar_node_sdk.vision_geometry import build_array_step_tools
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
 
 NODE_TYPE_ID = "custom.opencv.roi-array"
 
@@ -43,43 +39,43 @@ class Settings(BaseModel):
 
 def handle_node(request):
     """输出父图坐标中的 ROI 列表；frame 为裁图矩形，seed 使用该裁图局部坐标。"""
-    control = build_node_execution_control(request)
+    control = request.control
     try:
-        settings = Settings.model_validate(request.parameters)
+        settings = Settings.model_validate(request.vision.parameters)
     except ValidationError as exc:
-        raise InvalidRequestError("ROI Array 参数无效") from exc
+        raise NodeError("ROI Array 参数无效") from exc
     if settings.rows * settings.columns > 1024:
-        raise InvalidRequestError("ROI Array 最多生成 1024 项")
+        raise NodeError("ROI Array 最多生成 1024 项")
     column, row = np.asarray(settings.column_step_xy), np.asarray(settings.row_step_xy)
     if (settings.columns > 1 and np.linalg.norm(column) < 1e-8) or (
         settings.rows > 1 and np.linalg.norm(row) < 1e-8
     ):
-        raise InvalidRequestError("多行或多列的位移向量不能为零")
+        raise NodeError("多行或多列的位移向量不能为零")
     if (
         settings.rows > 1
         and settings.columns > 1
         and abs(np.linalg.det([column, row])) < 1e-8
     ):
-        raise InvalidRequestError("二维阵列的行列向量不能共线")
-    seed = require_roi_payload(request.input_values.get("roi"))
+        raise NodeError("二维阵列的行列向量不能共线")
+    seed = require_roi_payload(request.vision.inputs.get("roi"))
     points = np.asarray(seed["polygon_xy"], dtype=float)
     if not np.isfinite(points).all() or polygon_area(points.tolist()) <= 0:
-        raise InvalidRequestError("首个 ROI 必须是有限且非零面积的多边形")
+        raise NodeError("首个 ROI 必须是有限且非零面积的多边形")
     if not np.allclose(
         seed["bbox_xyxy"], polygon_bbox_xyxy(points.tolist()), rtol=0, atol=1e-8
     ):
-        raise InvalidRequestError("首个 ROI 的 bbox 与多边形范围不一致")
-    source = request.input_values.get("image")
-    frame = request.input_values.get("frame")
+        raise NodeError("首个 ROI 的 bbox 与多边形范围不一致")
+    source = request.vision.inputs.get("image")
+    frame = request.vision.inputs.get("frame")
     offset = np.zeros(2)
     bounds = None
     if frame is not None:
         frame = require_roi_payload(frame)
         if frame["roi_kind"] != "bbox":
-            raise InvalidRequestError("Frame 仅支持未缩放的矩形裁剪框")
+            raise NodeError("Frame 仅支持未缩放的矩形裁剪框")
         x1, y1, x2, y2 = frame["bbox_xyxy"]
         if not all(math.isfinite(v) for v in (x1, y1, x2, y2)) or x1 >= x2 or y1 >= y2:
-            raise InvalidRequestError("Frame 必须是有限且非零面积的矩形")
+            raise NodeError("Frame 必须是有限且非零面积的矩形")
         bounds = [math.floor(x1), math.floor(y1), math.ceil(x2), math.ceil(y2)]
         offset = np.asarray(bounds[:2])
         source = source or frame.get("source_image")
@@ -88,29 +84,29 @@ def handle_node(request):
             bounds[2] - bounds[0],
             bounds[3] - bounds[1],
         ):
-            raise InvalidRequestError("首槽图尺寸与 Frame 裁剪尺寸不一致，不能隐式缩放")
+            raise NodeError("首槽图尺寸与 Frame 裁剪尺寸不一致，不能隐式缩放")
     source = require_image_payload(source) if source is not None else None
     if source is not None:
         width, height = source["width"], source["height"]
         if bounds and not (
             0 <= bounds[0] < bounds[2] <= width and 0 <= bounds[1] < bounds[3] <= height
         ):
-            raise InvalidRequestError("Frame 超出父图范围")
+            raise NodeError("Frame 超出父图范围")
         bounds = bounds or [0, 0, width, height]
     items, overlays = [], []
     prefix = settings.roi_id_prefix.strip()
     if not prefix:
-        raise InvalidRequestError("ROI 名称前缀不能为空")
+        raise NodeError("ROI 名称前缀不能为空")
     for r in range(settings.rows):
         for c in range(settings.columns):
-            control.raise_if_cancelled_or_expired()
+            control.checkpoint()
             polygon = (points + offset + r * row + c * column).tolist()
             bbox = polygon_bbox_xyxy(polygon)
             if bounds and not (
                 bounds[0] <= bbox[0] < bbox[2] <= bounds[2]
                 and bounds[1] <= bbox[1] < bbox[3] <= bounds[3]
             ):
-                raise InvalidRequestError(
+                raise NodeError(
                     "阵列 ROI 超出 Frame 或图像范围",
                     details={"row": r + 1, "column": c + 1},
                 )
@@ -150,8 +146,7 @@ def handle_node(request):
     }
     if source is not None:
         result.update(
-            build_debug_image_preview_output(
-                request,
+            request.vision.panel(
                 image_payload=source,
                 title="ROI Array",
                 artifact_name="roi-array-preview",

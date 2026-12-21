@@ -5,24 +5,24 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.edge3d import SamplingBoundarySettings
-from backend.contracts.workflows.edge_sampling_evidence import SamplingEvidence
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.edge3d import SamplingBoundarySettings
+from amvar_node_sdk.cloud.contracts.edge_sampling_evidence import SamplingEvidence
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.service.application.workflows.point_cloud.sampling_bytes import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.sampling_bytes import (
     SAMPLING_DTYPE,
     validate_records,
 )
-from custom_nodes.metrology3d_nodes.shared.edge_sampling import SamplingCandidates
-from custom_nodes.metrology3d_nodes.shared.edge_sampling_context import (
+from ..shared.edge_sampling import SamplingCandidates
+from ..shared.edge_sampling_context import (
     SamplingDiagnostic,
 )
 
@@ -39,7 +39,7 @@ def _check_identities(view, records, start, cancel):
 @contextmanager
 def prepare_sampling(runtime, reference, result, *, mode, chunk_bytes, cancel):
     """冻结同次诊断，逐点证据不依赖调试捕获，也不伪装成有效边界。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _Chunks, _blob
+    from ..shared.cloud_assets import _Chunks, _blob
 
     if (
         mode != "derived"
@@ -102,7 +102,7 @@ def prepare_sampling(runtime, reference, result, *, mode, chunk_bytes, cancel):
 
 def read_sampling(runtime, reference, *, document, service, project_id, policy, cancel):
     """按原始证据恢复并绑定当前云；不重新运行分类或接续历史依赖。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _fill
+    from ..shared.cloud_assets import _fill
 
     if (
         service.read(document.reference, project_id=project_id) != document

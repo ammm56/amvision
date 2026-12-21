@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from custom_nodes.barcode_nodes.specs import BarcodeNodeSpec, get_barcode_node_specs
-
+from ....specs import BarcodeNodeSpec, get_barcode_node_specs
 
 _PRESETS_BY_NODE_TYPE_ID = {
     spec.node_type_id: spec for spec in get_barcode_node_specs()

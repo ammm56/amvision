@@ -4,8 +4,8 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.registration import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.registration import (
     empty_metrics,
     observability,
     validate_arrays,

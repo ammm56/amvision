@@ -6,7 +6,6 @@ from collections import deque
 from dataclasses import dataclass, field
 from threading import Condition, Event, RLock, Thread
 
-
 BACKEND_PREFERENCE_VALUES: tuple[str, ...] = (
     "any",
     "dshow",
@@ -16,7 +15,6 @@ BACKEND_PREFERENCE_VALUES: tuple[str, ...] = (
 )
 OUTPUT_FORMAT_VALUES: tuple[str, ...] = ("raw", "png", "jpeg")
 STREAM_SAMPLE_MODE_VALUES: tuple[str, ...] = ("tail", "head", "uniform")
-CAMERA_SESSION_REGISTRY_METADATA_KEY = "usb_camera_session_registry"
 
 
 @dataclass(frozen=True)
@@ -243,7 +241,9 @@ class UsbCameraSessionEntry:
     stream_condition: Condition = field(init=False, repr=False)
     stream_thread: Thread | None = field(default=None, repr=False)
     stream_stop_event: Event | None = field(default=None, repr=False)
-    stream_buffer: deque[UsbCameraBufferedFrame] = field(default_factory=deque, repr=False)
+    stream_buffer: deque[UsbCameraBufferedFrame] = field(
+        default_factory=deque, repr=False
+    )
     stream_active: bool = False
     stream_started_at: str | None = None
     stream_started_monotonic: float | None = None

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
-from backend.contracts.workflows.thickness_contour import ThicknessContourSource
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.thickness_contour import ThicknessContourSource
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.boundary_topology import order_segments
 from custom_nodes.metrology3d_nodes.shared.thickness_result import thickness_evidence

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest'
 import {staticNumericItems as readStaticItems} from './static-numeric-items'
-import {trustedNumericItemProviders} from './trusted-recipe-providers'
+import {trustedNumericItemProviders} from '../../../../../../tests/frontend/workflows/fixture-recipe-providers'
 const staticNumericItems=(sources:Parameters<typeof readStaticItems>[0],resolve:Parameters<typeof readStaticItems>[1])=>readStaticItems(sources,resolve,trustedNumericItemProviders)
 import type {ParameterEditorSource} from './editor-context'
 describe('static recipe items',()=>{

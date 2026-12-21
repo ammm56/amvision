@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge_extraction import MeasuredEdgeParameters
-from backend.contracts.workflows.height_map_reference import HeightMapReference
+from amvar_node_sdk.cloud.contracts.edge_extraction import MeasuredEdgeParameters
+from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapReference
 from custom_nodes.metrology3d_nodes.shared.edge_extraction import extract_measured_edge
 from custom_nodes.metrology3d_nodes.shared.edge_reference import resolve_edge_diagnostic
 from tests.test_metrology3d_edge_assets import fixture
@@ -57,7 +57,7 @@ def test_public_edge_matches_complete_kernel(kind, invalid):
         item = features.items[0]
         assert item.valid == (not invalid)
         from custom_nodes.metrology3d_nodes.shared.fit_boundary import fit_boundary
-        from backend.contracts.workflows.geometry3d_observations import Features3d
+        from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
         from tests.test_metrology3d_boundary_contracts import (
             line_parameters,
             circle_parameters,

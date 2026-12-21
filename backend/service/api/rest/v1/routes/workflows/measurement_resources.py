@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceContent,
     MeasurementResourceDocument,
 )

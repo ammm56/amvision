@@ -44,6 +44,7 @@ def test_opencv_geometry_planar_transform_bridge_warp_and_roi_execute(tmp_path: 
         ),
         input_values={
             "request_image_base64": {
+                "transport_kind": "storage",
                 "object_key": "inputs/bridge-source.png",
                 "width": 40,
                 "height": 30,
@@ -133,6 +134,7 @@ def test_opencv_geometry_planar_transform_bridge_rejects_source_dimension_mismat
             ),
             input_values={
                 "request_image_base64": {
+                    "transport_kind": "storage",
                     "object_key": "inputs/bridge-source.png",
                     "width": 41,
                     "height": 30,

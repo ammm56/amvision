@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 from importlib import util
 
@@ -370,20 +369,30 @@ def _build_dynamic_parameter_ui_enum_options(
 def _build_sam3_model_asset_options() -> tuple[NodeParameterUiEnumOption, ...]:
     """返回当前安装的 SAM3 模型资产。"""
 
-    try:
-        pretrained_module = importlib.import_module(
-            "custom_nodes.sam3_segment_nodes.backend.payloads.pretrained"
-        )
-        variants = pretrained_module.list_sam3_pretrained_variants()
-    except Exception:
-        return ()
-    return tuple(
-        NodeParameterUiEnumOption(
-            value=variant.model_asset_id,
-            label=f"{variant.model_name} · {variant.model_asset_id}",
-        )
-        for variant in variants
-    )
+    from amvar_node_sdk.model_tools import pretrained_root
+
+    root = pretrained_root() / "sam3/segmentation"
+    options = {}
+    for path in sorted(root.rglob("manifest.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                continue
+            asset_id = payload.get("model_asset_id")
+            checkpoint = payload.get("checkpoint_path")
+            if not isinstance(asset_id, str) or not asset_id.strip() or not isinstance(checkpoint, str):
+                continue
+            file = (path.parent/checkpoint).resolve()
+            if not file.is_relative_to(path.parent.resolve()) or not file.is_file() or not payload.get("architecture_id"):
+                continue
+            label = payload.get("model_name") or "SAM3"
+            if asset_id in options:
+                options[asset_id] = None
+            else:
+                options[asset_id] = NodeParameterUiEnumOption(value=asset_id, label=f"{label} · {asset_id}")
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return tuple(option for option in options.values() if option is not None)
 
 
 def _build_torch_device_options() -> tuple[NodeParameterUiEnumOption, ...]:

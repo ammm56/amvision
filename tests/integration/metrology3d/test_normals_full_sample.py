@@ -8,8 +8,8 @@ from time import perf_counter
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.cloud_normals import EstimateNormalsParameters
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.contracts.cloud_normals import EstimateNormalsParameters
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CloudAssetPolicy,
 )
 from custom_nodes.metrology3d_nodes.shared.estimate_normals import estimate_normals

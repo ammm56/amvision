@@ -383,11 +383,15 @@ class LoadBackendServiceNodeCatalogStep:
 
         说明：
         - 当前阶段把自定义节点包发现和 workflow 节点目录扫描收敛到 NodePackLoader。
-        - 当前步骤同时执行 node pack entrypoint 到 runtime handler 的注册。
-        - 后续节点包 capability 索引、启停状态和版本管理继续在这里扩展。
+        - 受管模式先核对安装指针并恢复未决回执，只在 API 注册内建处理器。
+        - 研发源码目录显式配置时沿用独立源码加载流程。
         """
 
         with startup_phase("backend-service.node-pack-catalog"):
+            if getattr(getattr(runtime, "node_catalog_registry", None), "sync_on_read", False):
+                from backend.nodes.node_pack_installation import NodePackInstallation
+
+                NodePackInstallation(runtime.node_pack_loader.custom_nodes_root_dir).initialize()
             runtime.node_pack_loader.refresh()
         if not getattr(getattr(runtime, "startup_progress", None), "enabled", False):
             self.load_handlers(runtime)
@@ -605,10 +609,12 @@ class BackendServiceBootstrap(
         )
         node_pack_loader = LocalNodePackLoader(settings.custom_nodes.root_dir)
         node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
+        # API 只读已校验的静态目录。受管后端代码仅由独立校验进程和 Worker 导入。
+        node_catalog_registry.sync_on_read = settings.custom_nodes.installation_root is not None
         workflow_node_runtime_registry_loader = WorkflowNodeRuntimeRegistryLoader(
             node_catalog_registry=node_catalog_registry,
             node_pack_loader=node_pack_loader,
-            load_custom_node_handlers=True,
+            load_custom_node_handlers=not node_catalog_registry.sync_on_read,
         )
         workflow_model_session_manager = WorkflowModelSessionManager(
             runtime_registry=workflow_node_runtime_registry_loader.get_runtime_registry(),
@@ -878,6 +884,7 @@ class BackendServiceBootstrap(
             session_factory=session_factory,
             dataset_storage=dataset_storage,
             local_buffer_broker_event_channel_provider=local_buffer_broker_supervisor.get_event_channel,
+            cleanup_client_provider=local_buffer_broker_supervisor.create_client,
             published_inference_gateway=published_inference_gateway,
         )
         from backend.service.application.workflows.preview.buffers import PreviewBuffers
@@ -967,6 +974,7 @@ class BackendServiceBootstrap(
                 runtime_service=trigger_workflow_runtime_service
             ),
         )
+        workflow_runtime_worker_manager.trigger_health = trigger_source_supervisor.get_health
         return BackendServiceRuntime(
             settings=settings,
             async_inference_service_id=async_inference_service_id,

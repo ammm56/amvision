@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime import capture, config, parameters, payloads, sessions
-from custom_nodes.camera_nodes.providers.usb_uvc.specs import SET_PARAMETER_NODE_TYPE_ID
+from amvar_node_sdk import Invocation
 
+from ...specs import SET_PARAMETER_NODE_TYPE_ID
+from ..runtime import capture, config, parameters, payloads, sessions
 
 NODE_TYPE_ID = SET_PARAMETER_NODE_TYPE_ID
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """写入当前相机会话的一组参数值。"""
+    _, session_entry = sessions.require_camera_session_entry(request)
 
     cv2_module, _ = capture.require_opencv_imports()
-    _session_payload, session_entry = sessions.require_camera_session_entry(request)
     set_config = config.resolve_set_parameters_config(request)
     requested_values, observed_values = parameters.set_camera_session_parameter_values(
         session_entry,

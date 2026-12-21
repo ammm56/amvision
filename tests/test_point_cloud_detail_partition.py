@@ -14,7 +14,6 @@ from backend.service.application.errors import (
     InvalidRequestError,
     PersistenceOperationError,
 )
-from backend.service.application.workflows.point_cloud import detail_builder
 from backend.service.application.workflows.point_cloud.detail_index import (
     index_root,
     prepare_index,
@@ -144,7 +143,9 @@ def check_rows(context, index, coordinates, identities):
 def test_tree_is_bounded_with_all_rows_and_small_working_budget(tmp_path, monkeypatch):
     points = np.random.default_rng(41).normal(size=(100_000, 3)).astype("f4")
     calls = []
-    native = detail_builder.KDTree
+    from scipy import spatial
+
+    native = spatial.KDTree
 
     def bounded(points, **kwargs):
         calls.append(len(points))
@@ -153,7 +154,7 @@ def test_tree_is_bounded_with_all_rows_and_small_working_budget(tmp_path, monkey
 
     # 保留 KDTree.innernode 的正式类型判别。
     bounded.innernode = native.innernode
-    monkeypatch.setattr(detail_builder, "KDTree", bounded)
+    monkeypatch.setattr(spatial, "KDTree", bounded)
     with asset(tmp_path, points) as context:
         runtime = context[0]
         assert len(points) * 192 > runtime.policy.max_working_bytes

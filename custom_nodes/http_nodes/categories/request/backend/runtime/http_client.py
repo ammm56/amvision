@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import httpx
+import httpx2 as httpx
 
-from custom_nodes.http_nodes.categories.request.backend.runtime.types import HttpMethod
+from .types import HttpMethod
 
 
 def _build_response_payload(

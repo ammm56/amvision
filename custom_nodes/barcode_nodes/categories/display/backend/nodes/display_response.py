@@ -1,20 +1,20 @@
 """Barcode 结果展示节点。"""
 
 from __future__ import annotations
+from amvar_node_sdk.values import plain_json
 
-from backend.nodes.runtime_support import build_response_image_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.barcode_nodes.shared.backend.runtime.results import (
+from amvar_node_sdk import ImageInput, Invocation
+from amvar_node_sdk.values import NodeError
+
+from .....shared.backend.runtime.results import (
     build_barcode_results_summary,
 )
-
 
 NODE_PACK_ID = "barcode.nodes"
 NODE_TYPE_ID = "custom.barcode.display-response"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把条码结果摘要和标注图片组装成 response-body.v1。
 
     参数：
@@ -24,19 +24,19 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     - dict[str, object]：包含 body 输出的 response-body.v1 payload。
     """
 
-    summary = build_barcode_results_summary(request.input_values.get("results"))
+    summary = build_barcode_results_summary(request.inputs.get("results"))
     response_body: dict[str, object] = {
         "code": _read_response_code(request.parameters.get("code")),
         "message": _read_response_message(request.parameters.get("message")),
         "data": _build_response_data(request=request, summary=summary),
-        "meta": _build_response_meta(request.input_values.get("meta")),
+        "meta": _build_response_meta(plain_json(request.inputs.get("meta"))),
     }
     return {"body": response_body}
 
 
 def _build_response_data(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     summary: dict[str, object],
 ) -> dict[str, object]:
     """构造 display-response 的 data 对象。
@@ -55,13 +55,17 @@ def _build_response_data(
         "matched_formats": list(summary.get("matched_formats", [])),
         "result_table": _build_result_table(summary=summary, request=request),
     }
-    annotated_image_payload = request.input_values.get("annotated_image")
+    annotated_image_payload = request.inputs.get("annotated_image")
     if annotated_image_payload is not None:
-        data["annotated_image"] = _build_image_preview(request=request, image_payload=annotated_image_payload)
+        data["annotated_image"] = _build_image_preview(
+            request=request, image_payload=annotated_image_payload
+        )
     return data
 
 
-def _build_image_preview(*, request: WorkflowNodeExecutionRequest, image_payload: object) -> dict[str, object]:
+def _build_image_preview(
+    *, request: Invocation, image_payload: object
+) -> dict[str, object]:
     """把标注图片转换成响应里的 image-preview 结构。
 
     参数：
@@ -72,20 +76,10 @@ def _build_image_preview(*, request: WorkflowNodeExecutionRequest, image_payload
     - dict[str, object]：可直接进入 response body 的 image-preview 对象。
     """
 
-    save_location = request.parameters.get("save_location")
-    normalized_save_location = (
-        save_location.strip()
-        if isinstance(save_location, str) and save_location.strip()
-        else None
-    )
-    response_image = build_response_image_payload(
-        request,
-        image_payload=image_payload,
-        response_transport_mode=_read_response_transport_mode(
-            request.parameters.get("response_transport_mode"),
-        ),
-        save_location=normalized_save_location,
-        variant_name="barcode-display-response",
+    if not isinstance(image_payload, ImageInput) or image_payload.preview is None:
+        raise NodeError("需要允许预览的图像输入")
+    response_image = image_payload.preview(
+        _read_response_transport_mode(request.parameters.get("response_transport_mode"))
     )
     return {
         "type": "image-preview",
@@ -101,7 +95,7 @@ def _build_image_preview(*, request: WorkflowNodeExecutionRequest, image_payload
 def _build_result_table(
     *,
     summary: dict[str, object],
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """把条码结果摘要投影成固定列的表格预览对象。
 
@@ -148,12 +142,12 @@ def _build_response_meta(meta_payload: object) -> dict[str, object]:
     if meta_payload is None:
         return meta
     if not isinstance(meta_payload, dict):
-        raise InvalidRequestError("barcode display 节点的 meta 输入必须是 value.v1 对象")
+        raise NodeError("barcode display 节点的 meta 输入必须是 value.v1 对象")
     meta_value = meta_payload.get("value")
     if meta_value is None:
         return meta
     if not isinstance(meta_value, dict):
-        raise InvalidRequestError("barcode display 节点的 meta.value 必须是对象")
+        raise NodeError("barcode display 节点的 meta.value 必须是对象")
     normalized_meta = dict(meta_value)
     normalized_meta["node_pack"] = NODE_PACK_ID
     return normalized_meta
@@ -172,7 +166,7 @@ def _read_response_code(raw_value: object) -> int:
     if raw_value is None:
         return 0
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError("barcode display 节点的 code 参数必须是整数")
+        raise NodeError("barcode display 节点的 code 参数必须是整数")
     return raw_value
 
 
@@ -186,7 +180,9 @@ def _read_response_message(raw_value: object) -> str:
     - str：最终响应 message。
     """
 
-    return _read_non_empty_string_parameter(raw_value, field_name="message", default_value="decoded")
+    return _read_non_empty_string_parameter(
+        raw_value, field_name="message", default_value="decoded"
+    )
 
 
 def _read_response_transport_mode(raw_value: object) -> str:
@@ -202,13 +198,15 @@ def _read_response_transport_mode(raw_value: object) -> str:
     if raw_value is None:
         return "inline-base64"
     if raw_value not in {"inline-base64", "storage-ref"}:
-        raise InvalidRequestError(
+        raise NodeError(
             "barcode display 节点的 response_transport_mode 只能是 inline-base64 或 storage-ref"
         )
     return str(raw_value)
 
 
-def _read_non_empty_string_parameter(raw_value: object, *, field_name: str, default_value: str) -> str:
+def _read_non_empty_string_parameter(
+    raw_value: object, *, field_name: str, default_value: str
+) -> str:
     """读取非空字符串参数。
 
     参数：
@@ -223,5 +221,5 @@ def _read_non_empty_string_parameter(raw_value: object, *, field_name: str, defa
     if raw_value is None:
         return default_value
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError(f"barcode display 节点的 {field_name} 参数必须是非空字符串")
+        raise NodeError(f"barcode display 节点的 {field_name} 参数必须是非空字符串")
     return raw_value.strip()

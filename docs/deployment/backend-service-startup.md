@@ -189,6 +189,12 @@ Python 运行时的「重新检查」请求 `GET /api/v1/system/diagnostics?prob
 
 检查 bundle journal、Application lifecycle、Runtime revision/generation、worker instance 和 Trigger recovery 错误。启动期恢复失败不能通过删除 runtime 文件或状态记录绕过。
 
+### 实例已停止，但节点包仍提示资源占用
+
+服务启动、实例停止、重新启动、切换版本及节点包变更检查时，会复核未收到停机回执的实例。系统核对原进程组的回收结果，或根据上次开机的运行事件核对版本、快照和进程身份。确认任务、触发监听及相关节点包资源均已释放后，记录运行事件 `runtime.shutdown_recovered`。
+
+证据不足或资源仍被占用时，保留阻止原因。可先检查对应实例的运行事件和服务日志，停用仍在监听的触发入口后重试。记录沿用现有日志管理和清理方式，排查完成前请保留相关事件。
+
 ## 相关文档
 
 - [开发环境启动](development-environment.md)

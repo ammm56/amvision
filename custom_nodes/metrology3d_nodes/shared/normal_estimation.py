@@ -3,8 +3,8 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.cloud_normal_info import NormalReason
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.cloud_normal_info import NormalReason
 
 
 def _unit_vectors(values):

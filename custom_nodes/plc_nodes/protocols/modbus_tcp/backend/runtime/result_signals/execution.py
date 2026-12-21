@@ -2,42 +2,41 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import ServiceError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.client import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import build_value_payload
+
+from ..client import (
     _open_modbus_client,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.codec import (
+from ..codec import (
     _encode_register_values,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from ..errors import DeviceError
+from ..parameters import (
     _coerce_bool_value,
     _read_request_overrides,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.read_write import (
+from ..read_write import (
     _perform_write_operation,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.result_signals.config import (
+from ..types import (
+    ModbusWriteConfig,
+)
+from .config import (
     build_write_result_signals_config,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.result_signals.payloads import (
+from .payloads import (
     read_effective_alarm_payload,
     require_result_record_payload,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.result_signals.sources import (
+from .sources import (
     resolve_signal_value,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
-    ModbusWriteConfig,
 )
 
 
 def execute_write_result_signals_node(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> dict[str, object]:
     """执行 result-record 到 Modbus 点位的信号回写。"""
@@ -49,12 +48,12 @@ def execute_write_result_signals_node(
         overrides=request_overrides,
     )
     result_payload = require_result_record_payload(
-        request.input_values.get("result"),
+        request.inputs.get("result"),
         field_name="result",
         node_name=node_name,
     )
     alarm_payload = read_effective_alarm_payload(
-        explicit_alarm_payload=request.input_values.get("alarm"),
+        explicit_alarm_payload=request.inputs.get("alarm"),
         result_payload=result_payload,
         node_name=node_name,
     )
@@ -122,13 +121,14 @@ def execute_write_result_signals_node(
                 )
                 continue
 
+            request.control.checkpoint()
             try:
                 write_result = _perform_write_operation(
                     client=client,
                     config=write_config,
                     node_name=f"{node_name}.{mapping.signal_name}",
                 )
-            except ServiceError as exc:
+            except DeviceError as exc:
                 failed_item = {
                     "signal_name": mapping.signal_name,
                     "source_scope": resolved_value.source_scope,
@@ -136,7 +136,7 @@ def execute_write_result_signals_node(
                     "register_address": mapping.logical_address.raw_address,
                     "data_type": mapping.data_type,
                     "value": resolved_value.value,
-                    "error": exc.message,
+                    "error": str(exc),
                     "error_code": exc.code,
                 }
                 failed_items.append(failed_item)

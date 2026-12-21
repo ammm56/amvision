@@ -18,7 +18,10 @@
   },
   "compatibility": {
     "api": ">=0.1 <1.0",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "SQLAlchemy>=2.0,<3"
+    ]
   },
   "timeout": {
     "defaultSeconds": 30,
@@ -30,8 +33,88 @@
   "metadata": {
     "categoryRoot": "database",
     "providerLayout": "providers/<provider>",
-    "implementedProviders": ["sql"],
-    "sqlDialects": ["sqlite", "mysql", "postgresql"],
-    "plannedProviders": ["redis"]
-  }
+    "implementedProviders": [
+      "sql"
+    ],
+    "sqlDialects": [
+      "sqlite",
+      "mysql",
+      "postgresql"
+    ],
+    "plannedProviders": [
+      "redis"
+    ]
+  },
+  "module": "database_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "sqlalchemy": "SQLAlchemy"
+  },
+  "files": [
+    {
+      "file": "backend/entry.py",
+      "sha256": "c3881161bb8f3ba1a31fae9cefddd8e2a36e0a291415f857764a0a0887afe8e4",
+      "size": 353
+    },
+    {
+      "file": "providers/sql/backend/__init__.py",
+      "sha256": "5319f0762682981e6c7f8e526fde0a8aa0282d57172abc843360c370515e2b4b",
+      "size": 34
+    },
+    {
+      "file": "providers/sql/backend/entry.py",
+      "sha256": "c66a48638119eaeb2f4cc590de8721599efd1f470355da3db99ccc19929672eb",
+      "size": 402
+    },
+    {
+      "file": "providers/sql/backend/nodes/__init__.py",
+      "sha256": "4a48c2cbf88ca26fb487532c7b7a6756e52adc9919dc9844bfc147b4d327819b",
+      "size": 178
+    },
+    {
+      "file": "providers/sql/backend/nodes/sql_upsert.py",
+      "sha256": "8f20ed7db1e15582ed6618192eafacdbce207388777188440a26c108114f92bb",
+      "size": 458
+    },
+    {
+      "file": "providers/sql/backend/runtime/__init__.py",
+      "sha256": "2ddbf5e67e42371d2d1a6271e13cdfc9071ce4d74bc78a69e54039a5c40ae18a",
+      "size": 145
+    },
+    {
+      "file": "providers/sql/backend/runtime/database.py",
+      "sha256": "4b3c94fb769a99ceaad32a6830d2ebb7fa8a0d4182c1425ce45cfce5fa87e5e2",
+      "size": 10844
+    },
+    {
+      "file": "providers/sql/backend/runtime/execution.py",
+      "sha256": "84d586e9055276921b416e1913de740feae5f54bde30fe1c9b8c40333fb61ecb",
+      "size": 7528
+    },
+    {
+      "file": "providers/sql/backend/runtime/parameters.py",
+      "sha256": "1c60f9b115289b099b6f0bb9976c2e9ef26c03a9db6c86f31118f2b211f7ce6e",
+      "size": 4621
+    },
+    {
+      "file": "providers/sql/backend/runtime/payloads.py",
+      "sha256": "3bf7094cdb1671a5f131a485821188dfc4d26c0b888238e20dbf7615509e2a22",
+      "size": 11104
+    },
+    {
+      "file": "providers/sql/backend/runtime/types.py",
+      "sha256": "ac495957a94ceb4dab931618a1edbff4937088eb91b53f4315b38c5f7f92982b",
+      "size": 579
+    },
+    {
+      "file": "providers/sql/specs.py",
+      "sha256": "a1c8cd3225493eb954f6d99835825ddfc9743a5223de9cb7e6d3515c5f4b17c7",
+      "size": 260
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "c37a906d431cb432f6a419a05a357096e768816f34373faa3afb6adf1fd91a1a",
+      "size": 6221
+    }
+  ]
 }

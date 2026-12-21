@@ -7,7 +7,7 @@ import imagecodecs
 import numpy as np
 import tifffile
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 @dataclass(frozen=True)

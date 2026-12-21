@@ -12,6 +12,7 @@
     "allow_headers": ["*"],
     "expose_headers": [
       "x-request-id",
+      "etag",
       "x-offset",
       "x-limit",
       "x-total-count",

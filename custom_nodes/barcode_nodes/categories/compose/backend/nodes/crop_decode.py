@@ -2,18 +2,15 @@
 
 from dataclasses import replace
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.barcode_nodes.categories.compose.backend.nodes.qr_crop_decode_remap import (
-    _remap_barcode_item,
-)
-from custom_nodes.barcode_nodes.shared.backend.runtime.decode import decode_barcodes
-from custom_nodes.barcode_nodes.shared.backend.runtime.imports import (
+from amvar_node_sdk import ImageSet
+from amvar_node_sdk.values import NodeError, build_value_payload
+
+from .....shared.backend.runtime.decode import decode_barcodes
+from .....shared.backend.runtime.imports import (
     require_barcode_runtime_imports,
+)
+from .qr_crop_decode_remap import (
+    _remap_barcode_item,
 )
 
 NODE_TYPE_ID = "custom.barcode.crop-decode"
@@ -21,17 +18,17 @@ NODE_TYPE_ID = "custom.barcode.crop-decode"
 
 def handle_node(request):
     """顺序解码 Crop Export 的裁剪图；不重试、不过滤失败项、不依赖位置配对。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
+    control = request.control
+    control.checkpoint()
     decode_scale = request.parameters.get("decode_scale", 1)
     if type(decode_scale) is not int or not 1 <= decode_scale <= 4:
-        raise InvalidRequestError("decode_scale 必须是 1–4 的整数")
-    crops = request.input_values.get("crops")
-    if not isinstance(crops, dict) or not isinstance(crops.get("items"), list):
-        raise InvalidRequestError("Crop Decode 需要 image-refs.v1 裁剪图列表")
-    if len(crops["items"]) > 1024:
-        raise InvalidRequestError("Crop Decode 一次最多处理 1024 张裁剪图")
-    source = require_image_payload(crops.get("source_image"))
+        raise NodeError("decode_scale 必须是 1–4 的整数")
+    crops = request.inputs.get("crops")
+    if not isinstance(crops, ImageSet) or crops.source is None:
+        raise NodeError("Crop Decode 需要 image-refs.v1 裁剪图列表")
+    if len(crops.items) > 1024:
+        raise NodeError("Crop Decode 一次最多处理 1024 张裁剪图")
+    source = crops.source
     formats = {
         "all-readable": ("AllReadable", "All Readable"),
         "data-matrix": ("DataMatrix", "Data Matrix"),
@@ -39,39 +36,45 @@ def handle_node(request):
     }
     selected = request.parameters.get("format", "all-readable")
     if selected not in formats:
-        raise InvalidRequestError("Crop Decode 条码格式不支持")
+        raise NodeError("Crop Decode 条码格式不支持")
     member, label = formats[selected]
     _, _, zxing = require_barcode_runtime_imports()
     rows, decoded, identifiers = [], [], set()
-    for crop in crops["items"]:
-        control.raise_if_cancelled_or_expired()
-        image = require_image_payload(crop)
-        bbox, index = crop.get("bbox_xyxy"), crop.get("crop_index")
+    for crop in crops.items:
+        control.checkpoint()
+        image = crop
+        bbox, index = crop.metadata.get("bbox_xyxy"), crop.metadata.get("crop_index")
+        bbox = list(bbox) if bbox is not None else None
         if not isinstance(index, int) or isinstance(index, bool) or index < 1:
-            raise InvalidRequestError("Crop Decode 要求裁剪图携带正整数 crop_index")
-        item_id = crop.get("roi_id") or crop.get("region_id") or f"crop-{index}"
+            raise NodeError("Crop Decode 要求裁剪图携带正整数 crop_index")
+        item_id = (
+            crop.metadata.get("roi_id")
+            or crop.metadata.get("region_id")
+            or f"crop-{index}"
+        )
         if (
             not isinstance(item_id, str)
             or not item_id.strip()
             or item_id in identifiers
         ):
-            raise InvalidRequestError("Crop Decode 的裁剪标识缺失或重复")
+            raise NodeError("Crop Decode 的裁剪标识缺失或重复")
         identifiers.add(item_id)
         if (
             not isinstance(bbox, list)
             or len(bbox) != 4
             or any(type(v) is not int for v in bbox)
         ):
-            raise InvalidRequestError("Crop Decode 要求整数 bbox_xyxy")
+            raise NodeError("Crop Decode 要求整数 bbox_xyxy")
         x1, y1, x2, y2 = bbox
         if not (
-            0 <= x1 < x2 <= source["width"] and 0 <= y1 < y2 <= source["height"]
-        ) or (x2 - x1, y2 - y1) != (image["width"], image["height"]):
-            raise InvalidRequestError(
+            0 <= x1 < x2 <= source.metadata["width"]
+            and 0 <= y1 < y2 <= source.metadata["height"]
+        ) or (x2 - x1, y2 - y1) != (image.metadata["width"], image.metadata["height"]):
+            raise NodeError(
                 "Crop Decode 裁剪坐标与父图或裁剪尺寸不一致；缩放图不能按平移回映射"
             )
         result = decode_barcodes(
-            replace(request, input_values={"image": image}),
+            replace(request, inputs={"image": image}),
             barcode_format=getattr(zxing.BarcodeFormat, member),
             requested_format=label,
             decode_scale=decode_scale,

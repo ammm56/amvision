@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import (
     BoundaryTopology,
     CircleSolverSettings,
     EvaluationPlane3d,

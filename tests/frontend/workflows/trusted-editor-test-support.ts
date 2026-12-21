@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { trustedParameterEditor } from '@/workflows/workflow-editor/parameters/trusted-editors'
+import { trustedParameterEditor } from './fixture-editors'
 
 /** 校验按需加载后的真实编辑器，避免将异步包装器与组件本身比较。 */
 export async function resolveTrustedParameterEditor(nodeType: string, parameter: string) {

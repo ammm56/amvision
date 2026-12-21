@@ -28,6 +28,8 @@ Value Preview 的表格列可显式设置 `columns[].format`：`value`（省略�
 
 快照格式为 `amvision.workflow-runtime-preview-snapshot.v1`，还包含 `workflow_app_version_id`、`snapshot_fingerprint`、`project_id`、`application_id`、`display_name`、当前发布版本的 `contract`、规范化后的 `app_mode`、`node_definitions` 和 `node_definition_warnings`。未配置 App Mode 时 `app_mode` 为 `null`。重复获取快照不启动 Runtime。
 
+可选的 `package_digests` 按节点包 ID 提供发布时冻结的后端内容摘要。工作台只为来源匹配的节点显示对应的结果扩展。摘要缺失或不符时保留通用显示，不用当前安装版本推断历史执行身份。
+
 WebSocket 使用现有鉴权：第三方客户端可传 `Authorization: Bearer <token>`；浏览器沿用已启用的 query token 能力。不得把 token 写入显示内容或文档示例。身份失效或没有权限拒绝连接；worker 身份变化或停止以 `4409` 拒绝，16 个连接名额用尽以 `4429` 拒绝。页面对 `4429` 不自动重试，避免额外页面持续轮询；用户手动刷新可重新尝试。两类拒绝均不启动新 worker。
 
 ## 显示消息 v1

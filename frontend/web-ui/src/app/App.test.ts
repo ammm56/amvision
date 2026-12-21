@@ -51,7 +51,11 @@ it('shows the first page after startup and reserves skeletons for in-app page ch
   }
 })
 
-it.each([false, true])('keeps the current page visible while loading code (skip progress %s)', async skipRouteProgress => {
+it.each([
+  { skipRouteProgress: true, cancel: false },
+  { skipRouteProgress: false, cancel: false },
+  { skipRouteProgress: false, cancel: true },
+])('keeps the page visible while loading code and clears progress for %o', async ({ skipRouteProgress, cancel }) => {
   const firstPage = defineComponent(() => () => h('p', 'First page'))
   const nextPage = defineComponent(() => () => h('p', 'Next page'))
   let resolveSlow!: (component: typeof nextPage) => void
@@ -75,11 +79,15 @@ it.each([false, true])('keeps the current page visible while loading code (skip 
       await vi.waitFor(() => expect(wrapper.find('.route-progress').exists()).toBe(true))
     }
     expect(wrapper.text()).toContain('First page')
-    await router.push('/next')
+    if (cancel) {
+      await router.replace('/first')
+      await flushPromises()
+      expect(wrapper.find('.route-progress').exists()).toBe(false)
+    } else await router.push('/next')
     resolveSlow(nextPage)
     await pending
     await flushPromises()
-    expect(wrapper.text()).toContain('Next page')
+    expect(wrapper.text()).toContain(cancel ? 'First page' : 'Next page')
     expect(wrapper.find('.route-progress').exists()).toBe(false)
   } finally {
     wrapper.unmount()

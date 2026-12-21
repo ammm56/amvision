@@ -4,8 +4,8 @@ import cv2
 import numpy as np
 import pytest
 
-from custom_nodes.opencv_nodes.shared.backend.metrology.sampling import prepare_gray
-from custom_nodes.opencv_nodes.shared.backend.metrology.localization import (
+from amvar_node_sdk.metrology.sampling import prepare_gray
+from amvar_node_sdk.metrology.localization import (
     _masked_correlation,
     _variant,
 )
@@ -57,7 +57,7 @@ def test_constant_search_area_cannot_be_perfect_match():
 
 def test_relative_gradient_tracks_exposure_with_absolute_noise_floor():
     """相对门限随强度变化，绝对底线仍拒绝低于噪声门限的条纹。"""
-    from custom_nodes.opencv_nodes.shared.backend.metrology.sampling import (
+    from amvar_node_sdk.metrology.sampling import (
         EdgePairSettings,
         extract_edge_pair,
     )

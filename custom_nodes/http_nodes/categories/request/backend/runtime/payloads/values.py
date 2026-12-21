@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import (
+from amvar_node_sdk.values import (
+    NodeError,
     build_value_payload,
     try_extract_value_by_path,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.http_nodes.categories.request.backend.runtime.types import (
+
+from ..types import (
     OnMissingPolicy,
     SourceKind,
 )
@@ -66,7 +67,7 @@ def _handle_missing_mapping_value(
         return True, None
     if on_missing == "null":
         return False, None
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 的 {field_name} 缺少来源值",
         details={"reason": reason, **details},
     )
@@ -103,7 +104,7 @@ def _write_object_path_value(
 
     segments = tuple(segment.strip() for segment in target_path.split("."))
     if not segments or any(not segment for segment in segments):
-        raise InvalidRequestError(f"{node_name} 的 {field_name} 不能包含空路径段")
+        raise NodeError(f"{node_name} 的 {field_name} 不能包含空路径段")
     current_object = target
     for segment in segments[:-1]:
         existing_value = current_object.get(segment)
@@ -113,7 +114,7 @@ def _write_object_path_value(
             current_object = next_object
             continue
         if not isinstance(existing_value, dict):
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 {field_name} 无法写入到非对象路径",
                 details={"target_path": target_path, "conflict_segment": segment},
             )

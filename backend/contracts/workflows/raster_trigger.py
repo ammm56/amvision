@@ -5,9 +5,9 @@ from typing import Literal
 from pydantic import model_validator
 
 from backend.contracts.buffers import BufferRef
-from backend.contracts.workflows.metrology import Contract, Identifier
-from backend.contracts.workflows.point_cloud import Sha256
-from backend.contracts.workflows.raster3d import RasterBufferDescriptor
+from amvar_node_sdk.cloud.contracts.metrology import Contract, Identifier
+from amvar_node_sdk.cloud.contracts.point_cloud import Sha256
+from amvar_node_sdk.cloud.contracts.raster3d import RasterBufferDescriptor
 
 RASTER_PREPARE_FORMAT = "amvision.workflow-trigger-raster-prepare.v1"
 RASTER_INPUT_FORMAT = "amvision.workflow-trigger-raster-input.v1"

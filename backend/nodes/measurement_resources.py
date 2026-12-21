@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.service.application.errors import InvalidRequestError
 
 

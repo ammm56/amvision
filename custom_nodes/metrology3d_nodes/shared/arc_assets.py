@@ -1,10 +1,10 @@
 """圆弧量值随同支持资产保存；重读复核量值而不重复拟圆。"""
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.dimension3d_evidence import close
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.boundary_assets import restore_circle
-from custom_nodes.metrology3d_nodes.shared.measure_arc import measure_arc
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.dimension3d_evidence import close
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.boundary_assets import restore_circle
+from ..shared.measure_arc import measure_arc
 
 
 def _same_recomputed(left, right):

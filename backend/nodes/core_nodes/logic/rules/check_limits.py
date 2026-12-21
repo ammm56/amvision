@@ -2,7 +2,7 @@
 
 from pydantic import TypeAdapter, ValidationError
 
-from backend.contracts.workflows.metrology import LimitRule, NumericTable
+from amvar_node_sdk.cloud.contracts.metrology import LimitRule, NumericTable
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     NodePortDefinition,
@@ -12,7 +12,7 @@ from backend.nodes.core_nodes.support.logic import (
     build_boolean_payload,
     build_value_payload,
 )
-from backend.nodes.core_nodes.support.measurement import check_limits
+from amvar_node_sdk.measurement import check_limits
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,

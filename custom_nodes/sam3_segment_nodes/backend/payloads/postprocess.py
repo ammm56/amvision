@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 @dataclass(frozen=True)
@@ -66,14 +66,14 @@ def _read_float(
         try:
             normalized_value = float(value)
         except (TypeError, ValueError) as exc:
-            raise InvalidRequestError(f"{field_name} 必须是数字") from exc
+            raise NodeError(f"{field_name} 必须是数字") from exc
     if minimum is not None and normalized_value < minimum:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 不能小于 {minimum}",
             details={field_name: normalized_value},
         )
     if maximum is not None and normalized_value > maximum:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 不能大于 {maximum}",
             details={field_name: normalized_value},
         )
@@ -91,13 +91,13 @@ def _read_optional_int(
     if value is None or value == "":
         return None
     if isinstance(value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是整数")
+        raise NodeError(f"{field_name} 必须是整数")
     try:
         normalized_value = int(value)
     except (TypeError, ValueError) as exc:
-        raise InvalidRequestError(f"{field_name} 必须是整数") from exc
+        raise NodeError(f"{field_name} 必须是整数") from exc
     if normalized_value < minimum:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 不能小于 {minimum}",
             details={field_name: normalized_value},
         )

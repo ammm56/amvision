@@ -7,7 +7,7 @@
 | Pin Array Locate | image、pose；显式 Layout | pins、features、checks、summary；可选 debug_preview | 固定身份、有限边缘和具名端点观测；配置候选带内的额外 PIN 检查；Preview 可选逐 PIN 剖面，Runtime 不生成 |
 | Connector Measure | 同次观察的 pins、features | measurements、summary、annotations、result_geometry | Width、Pitch、Total Pitch、Gap、Offset、Length、Angle；不重新读图或检测 |
 
-公差交给通用 Check Limits，图像显示及文件记录使用已有节点。普通二维采样、几何、标定和定位属于 OpenCV 包，共享函数从 `custom_nodes.opencv_nodes.shared.backend.metrology` 导入。Core 不依赖本包。
+公差交给通用 Check Limits，图像显示及文件记录使用已有节点。普通二维采样、几何、标定和定位属于 OpenCV 包，共享函数从 `amvar_node_sdk.metrology` 导入。Core 不依赖本包。
 
 `Image Encoding` 必须与输入来源一致：默认 `native` 保留原始强度；确定采用 sRGB 编码的图片选择 `srgb`，在采样前逐通道还原线性强度。该选项不改变图像坐标或显示图片，也不自动猜测相机 Gamma。相机存在另外的 Gamma、色调映射或饱和裁剪时，需要独立验证成像设置，不能简单套用 sRGB。
 

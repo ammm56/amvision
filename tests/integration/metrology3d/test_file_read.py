@@ -9,7 +9,7 @@ import pytest
 
 from backend.service.application.errors import InvalidRequestError, WorkflowInputError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
     LocalDatasetStorage,

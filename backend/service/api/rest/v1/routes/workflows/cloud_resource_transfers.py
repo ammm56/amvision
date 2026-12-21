@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, Query, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceDocument,
 )
 from backend.service.api.deps.auth import _require_backend_service_settings

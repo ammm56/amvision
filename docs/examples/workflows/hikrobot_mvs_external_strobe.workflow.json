@@ -1,0 +1,242 @@
+{
+  "format_id": "amvision.workflow-app-document.v1",
+  "application": {
+    "format_id": "amvision.flow-application.v1",
+    "application_id": "hikrobot-mvs-external-strobe",
+    "display_name": "海康 · 外部边沿与曝光同步频闪",
+    "description": "Line0 上升沿输入，Line1 频闪输出。使用前核对接线、输出极性和外部单脉冲门控。",
+    "template_ref": {
+      "template_id": "hikrobot-mvs-external-strobe",
+      "template_version": "1.0.0",
+      "source_kind": "embedded",
+      "source_uri": null,
+      "metadata": {}
+    },
+    "runtime_mode": "python-json-workflow",
+    "bindings": [
+      {
+        "binding_id": "front_image",
+        "direction": "output",
+        "template_port_id": "front_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "front_summary",
+        "direction": "output",
+        "template_port_id": "front_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  },
+  "template": {
+    "format_id": "amvision.workflow-graph-template.v1",
+    "template_id": "hikrobot-mvs-external-strobe",
+    "template_version": "1.0.0",
+    "display_name": "海康 · 外部边沿与曝光同步频闪",
+    "description": "Line0 上升沿输入，Line1 频闪输出。使用前核对接线、输出极性和外部单脉冲门控。",
+    "nodes": [
+      {
+        "node_id": "open",
+        "node_type_id": "custom.hikrobot.mvs-open-device",
+        "parameters": {
+          "serial_number": "SET_CAMERA_SN",
+          "transport": "all"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 40,
+          "y": 245,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "trigger",
+        "node_type_id": "custom.hikrobot.mvs-set-trigger",
+        "parameters": {
+          "trigger_source": "hardware",
+          "trigger_line": "Line0",
+          "trigger_activation": "RisingEdge"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 398,
+          "y": 245,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "flash",
+        "node_type_id": "custom.hikrobot.mvs-set-strobe",
+        "parameters": {
+          "strobe_line": "Line1",
+          "strobe_enabled": true,
+          "strobe_duration_us": 200,
+          "strobe_delay_us": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 760,
+          "y": 245,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "shot_front",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "inherit",
+          "shot_key": "external",
+          "frame_timeout_ms": 5000,
+          "exposure_mode": "manual",
+          "exposure_us": 1000
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1160,
+          "y": 245,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_front",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "外部触发 · 预览",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1160,
+          "y": 580,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "close",
+        "node_type_id": "custom.hikrobot.mvs-close-device",
+        "parameters": {},
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1570,
+          "y": 245,
+          "width": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "edge_id": "link_0",
+        "source_node_id": "open",
+        "source_port": "session",
+        "target_node_id": "trigger",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "link_1",
+        "source_node_id": "trigger",
+        "source_port": "session",
+        "target_node_id": "flash",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "link_2",
+        "source_node_id": "flash",
+        "source_port": "session",
+        "target_node_id": "shot_front",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "link_3",
+        "source_node_id": "shot_front",
+        "source_port": "session",
+        "target_node_id": "close",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_3",
+        "source_node_id": "shot_front",
+        "source_port": "image",
+        "target_node_id": "view_front",
+        "target_port": "image",
+        "metadata": {}
+      }
+    ],
+    "template_inputs": [],
+    "template_outputs": [
+      {
+        "output_id": "front_image",
+        "display_name": "外部触发 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_front",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "front_summary",
+        "display_name": "外部触发 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_front",
+        "source_port": "summary",
+        "metadata": {}
+      }
+    ],
+    "groups": [],
+    "notes": [
+      {
+        "note_id": "setup",
+        "title": "开始前",
+        "content": "替换 SET_CAMERA_SN 前核对接线和电平。示例会实际启用 Line1 频闪，持续 200 μs。请先确认光源独立保护。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 40,
+          "y": 30,
+          "width": 640,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_front",
+        "title": "只等外部边沿",
+        "content": "相机布防后，在 5 秒内送入一个 Line0 上升沿。异常后核对设备，禁止自动重拍。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 760,
+          "y": 30,
+          "width": 650,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  }
+}

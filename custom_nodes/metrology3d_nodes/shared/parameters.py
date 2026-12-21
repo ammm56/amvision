@@ -2,9 +2,9 @@
 
 from typing import Annotated, Literal
 from pydantic import Field, model_validator
-from backend.contracts.workflows.metrology import Contract, ResourceReference
-from backend.contracts.workflows.point_cloud import CloudFileOptions, ShortText
-from custom_nodes.metrology3d_nodes.shared.io.export_file import CloudExportOptions
+from amvar_node_sdk.cloud.contracts.metrology import Contract, ResourceReference
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudFileOptions, ShortText
+from ..shared.io.export_file import CloudExportOptions
 
 
 class FileSource(Contract):

@@ -4,11 +4,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.bilateral_datum import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.bilateral_datum import (
     prepare_bilateral_datum,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_section import (
+from ..shared.boundary_section import (
     SectionResult,
     _empty,
     _surface_is_degenerate,

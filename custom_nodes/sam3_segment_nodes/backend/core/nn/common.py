@@ -42,7 +42,9 @@ class MLP(nn.Module):
         super().__init__()
         self.num_layers = num_layers
         dims = [input_dim] + [hidden_dim] * (num_layers - 1) + [output_dim]
-        self.layers = nn.ModuleList(nn.Linear(dims[index], dims[index + 1]) for index in range(num_layers))
+        self.layers = nn.ModuleList(
+            nn.Linear(dims[index], dims[index + 1]) for index in range(num_layers)
+        )
         self.activation = act()
         self.use_sigmoid = bool(sigmoid)
         self.use_residual = bool(residual) and input_dim == output_dim
@@ -106,7 +108,9 @@ class DropPath(nn.Module):
 class LayerScale(nn.Module):
     """逐通道 layer scale。"""
 
-    def __init__(self, dim: int, init_values: float = 1e-5, inplace: bool = False) -> None:
+    def __init__(
+        self, dim: int, init_values: float = 1e-5, inplace: bool = False
+    ) -> None:
         super().__init__()
         self.gamma = nn.Parameter(init_values * torch.ones(dim))
         self.inplace = bool(inplace)

@@ -4,13 +4,13 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, RootModel, model_validator
 
-from backend.contracts.workflows.geometry3d import (
+from amvar_node_sdk.cloud.contracts.geometry3d import (
     BuildFrameParameters,
     CropCloudParameters,
     FitPlaneParameters,
     Roi3d,
 )
-from backend.contracts.workflows.metrology import Contract, unique_ids
+from amvar_node_sdk.cloud.contracts.metrology import Contract, unique_ids
 
 
 class RoiPayload(RootModel[Roi3d]):

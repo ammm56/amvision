@@ -199,13 +199,34 @@ class WorkflowTriggerMailboxServer:
         self._lock = Lock()
         self._last_timeout_diagnostic: dict[str, int] | None = None
 
+    def poll_next(self) -> WorkflowTriggerMailboxPrepare | WorkflowTriggerMailboxRequest | None:
+        """先消费分阶段调用已取得的消息，否则按底层公平游标只取一条。"""
+
+        if self._prepare_queue:
+            return self.poll_prepare()
+        if self._request_queue:
+            return self.poll_request()
+        # 主管从描述符直接解码并交付，既不暂存本次调用，也不预占其他描述符。
+        received = self._receive_one()
+        if received is None:
+            return None
+        if received[1][0] == contract.DESCRIPTOR_STATE_PREPARE:
+            return self._accept_prepare(*received)
+        return self._accept_request(*received)
+
     def poll_prepare(self) -> WorkflowTriggerMailboxPrepare | None:
         """非阻塞取得 PREPARE，并只在 server 侧建立 absolute deadline。"""
 
         received = self._poll_phase(contract.DESCRIPTOR_STATE_PREPARE)
         if received is None:
             return None
-        context, extension = received
+        return self._accept_prepare(*received)
+
+    def _accept_prepare(
+        self, context: MailboxRequestContext, extension: tuple[int, ...]
+    ) -> WorkflowTriggerMailboxPrepare | None:
+        """根据已领取的上下文和扩展字段设置准备期限并校验载荷。"""
+
         requested_timeout_ms = int(extension[2])
         accepted_timeout_ms = min(
             max(requested_timeout_ms, 1),
@@ -345,7 +366,13 @@ class WorkflowTriggerMailboxServer:
         received = self._poll_phase(contract.DESCRIPTOR_STATE_REQUEST)
         if received is None:
             return None
-        context, extension = received
+        return self._accept_request(*received)
+
+    def _accept_request(
+        self, context: MailboxRequestContext, extension: tuple[int, ...]
+    ) -> WorkflowTriggerMailboxRequest | None:
+        """根据已领取的上下文和扩展字段校验事件或图片请求。"""
+
         identity = self._identity(context)
         self._remember(identity, context, extension=extension)
         try:
@@ -671,6 +698,22 @@ class WorkflowTriggerMailboxServer:
         )
         if queue:
             return queue.popleft()
+        # 仅原有分阶段接口需要保留另一阶段已领取的消息。
+        while True:
+            received = self._receive_one()
+            if received is None:
+                return None
+            phase = received[1][0]
+            if phase == expected_phase:
+                return received
+            if phase == contract.DESCRIPTOR_STATE_PREPARE:
+                self._prepare_queue.append(received)
+            else:
+                self._request_queue.append(received)
+
+    def _receive_one(self) -> tuple[MailboxRequestContext, tuple[int, ...]] | None:
+        """收到首条合法阶段的消息即停止扫描。"""
+
         while True:
             # Trigger supervisor 在同一次 process_once 末尾统一执行带活动集合的
             # terminal sweep；此处只扫描 request，避免每个 phase 重复全表扫描。
@@ -686,14 +729,9 @@ class WorkflowTriggerMailboxServer:
             context, extension_bytes = received
             extension = _unpack_extension(extension_bytes)
             phase = int(extension[0])
-            if phase == expected_phase:
+            if phase in (contract.DESCRIPTOR_STATE_PREPARE, contract.DESCRIPTOR_STATE_REQUEST):
                 return context, extension
-            if phase == contract.DESCRIPTOR_STATE_PREPARE:
-                self._prepare_queue.append((context, extension))
-            elif phase == contract.DESCRIPTOR_STATE_REQUEST:
-                self._request_queue.append((context, extension))
-            else:
-                self._mailbox.publish_failure(context)
+            self._mailbox.publish_failure(context)
 
     def _read_extension(self, context: MailboxRequestContext) -> tuple[int, ...]:
         """读取并解码当前 PROCESSING extension。"""

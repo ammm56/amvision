@@ -1,11 +1,11 @@
 """有限三角表面的截面内核；复用 trimesh 求交，不按最近距离补线。"""
 
 from dataclasses import dataclass
-from importlib.metadata import version
+from amvar_node_sdk.controlled_dependencies import version
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 @dataclass(frozen=True)

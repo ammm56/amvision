@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-from custom_nodes.opencv_nodes.shared.backend.metrology import (
+from amvar_node_sdk.metrology import (
     EdgePairSettings,
     extract_edge_pair,
     fit_planar_calibration,

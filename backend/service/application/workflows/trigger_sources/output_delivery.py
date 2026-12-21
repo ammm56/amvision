@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from pathlib import Path
-from time import monotonic_ns
+from time import monotonic_ns, perf_counter
 from typing import Literal
 from zlib import crc32
 
@@ -34,13 +34,13 @@ from backend.service.application.images.image_matrix import (
 )
 from backend.service.application.workflows.execution_cleanup import (
     WORKFLOW_EXECUTION_CLEANUP_KIND_LOCAL_BUFFER_LEASE,
+    forget_transferred_lease_cleanup,
     list_registered_execution_cleanups,
     register_local_buffer_lease_cleanup,
 )
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
-
 
 WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY = "workflow_output_delivery_plan"
 WORKFLOW_OUTPUT_DELIVERY_PLAN_FORMAT = "amvision.workflow-output-delivery-plan.v1"
@@ -428,13 +428,14 @@ def list_prepared_result_ownership_receipts(
 
 @dataclass(frozen=True)
 class _PendingPhysicalPayload:
-    """transfer 前的内部图片表示。"""
+    """内部图片表示。transferred 标识单图原子发布时已取得响应 owner 的 receipt。"""
 
     payload_id: str
     buffer_ref: BufferRef
     receipt: LeaseOwnershipReceipt
     media_type: str
     checksum: str
+    transferred: bool = False
     width: int | None = None
     height: int | None = None
     shape: tuple[int, ...] = ()
@@ -468,8 +469,9 @@ def prepare_trigger_result_before_cleanup(
     execution_metadata: dict[str, object],
     dataset_storage: LocalDatasetStorage,
     local_buffer_client: object | None,
+    timings: dict[str, float] | None = None,
 ) -> PreparedTriggerResult | None:
-    """按固定计划选择输出，并在 Run cleanup 前原子 handoff 图片。"""
+    """按计划选择输出并在清理前交接图片，timings 按本次 Run 聚合各物理载荷耗时。"""
 
     raw_plan = execution_metadata.get(WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY)
     if raw_plan is None:
@@ -526,6 +528,7 @@ def prepare_trigger_result_before_cleanup(
         raise ServiceConfigurationError("Workflow 图片输出缺少 LocalBufferBroker client")
 
     # 所有 binding 和 payload 先完成结构校验，再开始 lease 分配或对象发布。
+    single_output = sum(len(items) for _, _, items in image_bindings) == 1
     for binding_id, payload_type_id, image_items in image_bindings:
         for item_index, image_payload in enumerate(image_items):
             identity = _physical_image_identity(image_payload)
@@ -535,6 +538,8 @@ def prepare_trigger_result_before_cleanup(
                 if plan.attachment_delivery_kind == "local-buffer":
                     pending_payloads.append(
                         _prepare_local_buffer_payload(
+                            timings=timings,
+                            single_plan=plan if single_output else None,
                             payload_id=payload_id,
                             image_payload=image_payload,
                             execution_metadata=execution_metadata,
@@ -569,10 +574,13 @@ def prepare_trigger_result_before_cleanup(
             )
 
     transferred_receipts: tuple[LeaseOwnershipReceipt, ...] = ()
-    if pending_payloads:
+    if len(pending_payloads) == 1 and pending_payloads[0].transferred:
+        transferred_receipts = (pending_payloads[0].receipt,)
+    elif pending_payloads:
         transfer = getattr(local_buffer_client, "transfer_lease_ownership", None)
         if not callable(transfer):
             raise ServiceConfigurationError("LocalBufferBroker client 不支持 output handoff")
+        transfer_started = perf_counter()
         transferred_receipts = tuple(
             transfer(
                 receipts=tuple(item.receipt for item in pending_payloads),
@@ -581,6 +589,7 @@ def prepare_trigger_result_before_cleanup(
                 deadline_ns=int(plan.deadline_ns),
             )
         )
+        _measure_output(timings, "output_transfer_ms", transfer_started)
         if len(transferred_receipts) != len(pending_payloads):
             raise ServiceConfigurationError("LocalBufferBroker output handoff 返回数量不一致")
     physical_payloads = [
@@ -743,6 +752,17 @@ def _physical_image_identity(
     return (kind, str(image_payload["local_path"]), str(image_payload["media_type"]))
 
 
+def _measure_output(timings: dict[str, float] | None, key: str, start: float) -> None:
+    """从单调时刻 start 累加到同一 key，避免多图返回覆盖前一张图的开销。"""
+    _add_output_seconds(timings, key, perf_counter() - start)
+
+
+def _add_output_seconds(timings: dict[str, float] | None, key: str, seconds: float) -> None:
+    """将分块累计的 seconds 转为毫秒，计入 timings 的对应 key。"""
+    if timings is not None:
+        timings[key] = round(timings.get(key, 0.0) + seconds * 1000, 3)
+
+
 def _prepare_local_buffer_payload(
     *,
     payload_id: str,
@@ -752,6 +772,8 @@ def _prepare_local_buffer_payload(
     local_buffer_client: object,
     receipt_index: dict[str, LeaseOwnershipReceipt],
     deadline_ns: int,
+    timings: dict[str, float] | None = None,
+    single_plan: WorkflowOutputDeliveryPlan | None = None,
 ) -> _PendingPhysicalPayload:
     """优先 handoff 当前 Run BufferRef；其余来源只物化一次 output lease。"""
 
@@ -780,6 +802,7 @@ def _prepare_local_buffer_payload(
         local_buffer_client=local_buffer_client,
         deadline_ns=deadline_ns,
     )
+    started = perf_counter()
     allocation = local_buffer_client.allocate_external_buffer(
         content_length=len(content),
         owner_kind="workflow-runtime",
@@ -791,28 +814,66 @@ def _prepare_local_buffer_payload(
         lease_id=allocation.receipt.lease_id,
         ownership_receipt=allocation.receipt,
     )
+    receipt = allocation.receipt
     try:
-        local_buffer_client.write_lease_bytes(
-            lease=allocation.lease,
-            content=content,
-        )
-        checksum_value = crc32(content) & 0xFFFFFFFF
-        committed = local_buffer_client.commit_external_buffer(
-            receipt=allocation.receipt,
-            checksum=checksum_value,
-            media_type=metadata.media_type,
-            shape=metadata.shape,
-            dtype=metadata.dtype,
-            layout=metadata.layout,
-            pixel_format=metadata.pixel_format,
-        )
+        _measure_output(timings, "output_allocate_ms", started)
+        started = perf_counter()
+        # 仅内部单图可分块计算源 CRC 并写入。发布前仍在 writer guard 内整帧回读。
+        verify = getattr(local_buffer_client, "write_output_with_crc", None)
+        publish = getattr(local_buffer_client, "publish_and_transfer_external_buffer", None)
+        fields = {
+            "media_type": metadata.media_type, "shape": metadata.shape,
+            "dtype": metadata.dtype, "layout": metadata.layout, "pixel_format": metadata.pixel_format,
+        }
+        checked = None
+        if (
+            single_plan is not None
+            and image_payload["transport_kind"] == IMAGE_TRANSPORT_MEMORY
+            and callable(verify) and callable(publish)
+        ):
+            checked = verify(lease=allocation.lease, content=content)
+        if checked is not None:
+            checksum_value = checked.value
+            elapsed = perf_counter() - started
+            _add_output_seconds(timings, "output_crc_ms", checked.seconds)
+            _add_output_seconds(timings, "output_mmap_write_verify_ms", elapsed - checked.seconds)
+            # 目标整帧回读已经包含在写入复核合计内，汇总时不能重复累加。
+            _add_output_seconds(timings, "output_mmap_verify_ms", checked.verify_seconds)
+            started = perf_counter()
+            committed = publish(
+                receipt=receipt,
+                new_owner_kind=str(single_plan.response_owner_kind),
+                new_owner_id=str(single_plan.response_owner_id),
+                deadline_ns=deadline_ns,
+                **fields,
+            )
+            receipt = committed.receipt
+            _measure_output(timings, "output_publish_transfer_ms", started)
+            forget_transferred_lease_cleanup(
+                execution_metadata, previous=allocation.receipt, current=receipt
+            )
+            transferred = True
+        else:
+            # 多图必须全部提交后再批量转交。外部输入和旧访问器仍由 Broker 校验。
+            checksum_value = crc32(content) & 0xFFFFFFFF
+            _measure_output(timings, "output_crc_ms", started)
+            started = perf_counter()
+            local_buffer_client.write_lease_bytes(lease=allocation.lease, content=content)
+            _measure_output(timings, "output_mmap_write_ms", started)
+            started = perf_counter()
+            committed = local_buffer_client.commit_external_buffer(
+                receipt=receipt, checksum=checksum_value, **fields
+            )
+            _measure_output(timings, "output_commit_ms", started)
+            transferred = False
     except Exception:
-        local_buffer_client.conditional_release(receipt=allocation.receipt)
+        local_buffer_client.conditional_release(receipt=receipt)
         raise
     return _PendingPhysicalPayload(
         payload_id=payload_id,
         buffer_ref=committed.buffer_ref,
-        receipt=allocation.receipt,
+        receipt=receipt,
+        transferred=transferred,
         media_type=metadata.media_type,
         checksum=f"{checksum_value:08x}",
         width=metadata.width,

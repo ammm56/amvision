@@ -3,29 +3,25 @@
 import numpy as np
 from pydantic import TypeAdapter, ValidationError
 
-from backend.contracts.workflows.metrology import (
+from amvar_node_sdk.metrology.contracts import (
     FeatureObservations,
     NumericItem,
     NumericTable,
     unique_ids,
 )
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.measurement import numeric_table_to_value
-from backend.nodes.measurement_resources import require_prepared_measurement_resource
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.connector_nodes.shared.contracts import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.metrology.numeric import numeric_table_to_value
+from amvar_node_sdk.values import NodeError
+from .....shared.contracts import (
     MeasurementDefinition,
     PinObservations,
 )
-from custom_nodes.connector_nodes.shared.runtime import parse
-from custom_nodes.opencv_nodes.shared.backend.metrology import (
+from .....shared.runtime import parse
+from amvar_node_sdk.metrology import (
     map_points,
     measure_section,
 )
-from custom_nodes.opencv_nodes.shared.backend.metrology.geometry import (
+from amvar_node_sdk.metrology.geometry import (
     calibrated_points,
     map_unit_direction,
 )
@@ -35,33 +31,33 @@ NODE_TYPE_ID = "custom.connector.measure"
 
 def handle_node(request) -> dict:
     """展开显式尺寸项；缺特征与区间外结果无效，错误接线直接失败。"""
-    control = build_node_execution_control(request)
-    observations = parse(PinObservations, request.input_values.get("pins"))
-    features = parse(FeatureObservations, request.input_values.get("features"))
+    control = request.control
+    observations = parse(PinObservations, request.vision.inputs.get("pins"))
+    features = parse(FeatureObservations, request.vision.inputs.get("features"))
     try:
         observations.require_matching_features(features)
         definitions = TypeAdapter(tuple[MeasurementDefinition, ...]).validate_python(
-            request.parameters.get("items", [])
+            request.vision.parameters.get("items", [])
         )
         unique_ids([d.item_id for d in definitions], "items")
         if not 1 <= len(definitions) <= 8192:
             raise ValueError("尺寸项数量必须为 1–8192")
     except (ValidationError, ValueError) as exc:
-        raise InvalidRequestError(str(exc)) from exc
-    requested_unit = request.parameters.get("unit", "pixel")
+        raise NodeError(str(exc)) from exc
+    requested_unit = request.vision.parameters.get("unit", "pixel")
     calibration = None
     if requested_unit != "pixel":
-        prepared = require_prepared_measurement_resource(
-            request, "calibration_resource", "planar-calibration"
+        prepared = request.vision.measurement(
+            "calibration_resource", "planar-calibration"
         )
         calibration = prepared["content"].calibration
         if calibration.unit != requested_unit or (
             calibration.image_width,
             calibration.image_height,
         ) != (observations.image.width, observations.image.height):
-            raise InvalidRequestError("标定单位或图像尺寸与当前测量不匹配")
-    elif request.parameters.get("calibration_resource") is not None:
-        raise InvalidRequestError("Pixel 模式不能配置未使用的物理标定资源")
+            raise NodeError("标定单位或图像尺寸与当前测量不匹配")
+    elif request.vision.parameters.get("calibration_resource") is not None:
+        raise NodeError("Pixel 模式不能配置未使用的物理标定资源")
     pins = {p.pin_id: p for p in observations.pins}
     # 配方方向和截面在 reference 像素坐标定义；先去位姿，不能把参考截面用于旋转后的原图。
     reference_from_image = np.linalg.inv(np.asarray(observations.image_from_reference))
@@ -77,13 +73,13 @@ def handle_node(request) -> dict:
 
     values, annotations, display_shapes = [], [], []
     for definition in definitions:
-        control.raise_if_cancelled_or_expired()
+        control.checkpoint()
         if not definition.enabled:
             continue
         if definition.pin_a not in pins or (
             definition.pin_b is not None and definition.pin_b not in pins
         ):
-            raise InvalidRequestError("尺寸定义引用了不存在的 PIN ID")
+            raise NodeError("尺寸定义引用了不存在的 PIN ID")
         a = pins[definition.pin_a]
         b = pins.get(definition.pin_b)
         reason = None
@@ -206,12 +202,28 @@ def handle_node(request) -> dict:
                         }
                     )
         # 结果解释只记录位置，不填补缺测值；名义位置始终显式标为 expected。
-        missing_pin = b if a.state == "found" and b is not None and b.state != "found" else a
-        display_shapes.append({
-            "item_id": definition.item_id,
-            "kind": "line" if reason is None and endpoints is not None else "expected-point" if reason is not None else "point",
-            "points": image_points.tolist() if reason is None and endpoints is not None else [list(missing_pin.nominal_image_point if reason else a.center_image_point)],
-        })
+        missing_pin = (
+            b if a.state == "found" and b is not None and b.state != "found" else a
+        )
+        display_shapes.append(
+            {
+                "item_id": definition.item_id,
+                "kind": "line"
+                if reason is None and endpoints is not None
+                else "expected-point"
+                if reason is not None
+                else "point",
+                "points": image_points.tolist()
+                if reason is None and endpoints is not None
+                else [
+                    list(
+                        missing_pin.nominal_image_point
+                        if reason
+                        else a.center_image_point
+                    )
+                ],
+            }
+        )
         values.append(
             NumericItem(
                 item_id=definition.item_id,
@@ -224,10 +236,30 @@ def handle_node(request) -> dict:
     table = NumericTable(observation_id=observations.observation_id, items=values)
     # 存在性与定位检查也能回到对应对象；不把名义位置伪装成实测边缘。
     display_ids = {shape["item_id"] for shape in display_shapes}
-    display_shapes.extend({"item_id": f"presence:{pin.pin_id}", "kind": "point" if pin.state == "found" else "expected-point", "points": [list(pin.center_image_point if pin.state == "found" else pin.nominal_image_point)]} for pin in observations.pins if f"presence:{pin.pin_id}" not in display_ids)
+    display_shapes.extend(
+        {
+            "item_id": f"presence:{pin.pin_id}",
+            "kind": "point" if pin.state == "found" else "expected-point",
+            "points": [
+                list(
+                    pin.center_image_point
+                    if pin.state == "found"
+                    else pin.nominal_image_point
+                )
+            ],
+        }
+        for pin in observations.pins
+        if f"presence:{pin.pin_id}" not in display_ids
+    )
     return {
         "measurements": table.model_dump(mode="json"),
         "summary": build_value_payload(numeric_table_to_value(table)),
         "annotations": build_value_payload(annotations),
-        "result_geometry": build_value_payload({"observation_id": observations.observation_id, "image": observations.image.model_dump(mode="json"), "items": display_shapes}),
+        "result_geometry": build_value_payload(
+            {
+                "observation_id": observations.observation_id,
+                "image": observations.image.model_dump(mode="json"),
+                "items": display_shapes,
+            }
+        ),
     }

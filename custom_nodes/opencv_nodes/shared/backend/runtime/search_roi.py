@@ -7,9 +7,9 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from backend.nodes.core_nodes.support.roi import require_roi_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from amvar_node_sdk.vision_geometry import require_roi_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,9 @@ class ResolvedSearchRoi:
     polygon_bbox_only: bool = False
 
 
-def read_optional_bbox_xyxy(raw_value: object, *, field_name: str = "search_bbox_xyxy") -> list[float] | None:
+def read_optional_bbox_xyxy(
+    raw_value: object, *, field_name: str = "search_bbox_xyxy"
+) -> list[float] | None:
     """读取可选 bbox 参数，格式为 [x1, y1, x2, y2]。"""
 
     if raw_value is None or raw_value == "":
@@ -42,27 +44,27 @@ def read_optional_bbox_xyxy(raw_value: object, *, field_name: str = "search_bbox
         try:
             parsed_value = json.loads(raw_value)
         except json.JSONDecodeError as exc:
-            raise InvalidRequestError(f"{field_name} 必须是 JSON 数组") from exc
+            raise NodeError(f"{field_name} 必须是 JSON 数组") from exc
     if not isinstance(parsed_value, list) or len(parsed_value) != 4:
-        raise InvalidRequestError(f"{field_name} 必须是 [x1, y1, x2, y2]")
+        raise NodeError(f"{field_name} 必须是 [x1, y1, x2, y2]")
 
     bbox_values: list[float] = []
     for item in parsed_value:
         if isinstance(item, bool) or not isinstance(item, (int, float)):
-            raise InvalidRequestError(f"{field_name} 的坐标必须是数值")
+            raise NodeError(f"{field_name} 的坐标必须是数值")
         value = float(item)
         if not math.isfinite(value):
-            raise InvalidRequestError(f"{field_name} 的坐标必须是有限数值")
+            raise NodeError(f"{field_name} 的坐标必须是有限数值")
         bbox_values.append(value)
 
     x1_value, y1_value, x2_value, y2_value = bbox_values
     if x2_value <= x1_value or y2_value <= y1_value:
-        raise InvalidRequestError(f"{field_name} 必须满足 x2 > x1 且 y2 > y1")
+        raise NodeError(f"{field_name} 必须满足 x2 > x1 且 y2 > y1")
     return bbox_values
 
 
 def resolve_search_roi(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_matrix: Any,
     roi_input_name: str = "roi",
@@ -77,7 +79,7 @@ def resolve_search_roi(
     """
 
     image_height, image_width = image_matrix.shape[:2]
-    raw_roi_payload = request.input_values.get(roi_input_name)
+    raw_roi_payload = request.vision.inputs.get(roi_input_name)
     if raw_roi_payload is not None:
         roi_payload = require_roi_payload(raw_roi_payload, node_id=request.node_id)
         clipped_bbox = clip_bbox_xyxy(
@@ -96,7 +98,7 @@ def resolve_search_roi(
         )
 
     parameter_bbox = read_optional_bbox_xyxy(
-        request.parameters.get(bbox_parameter_name),
+        request.vision.parameters.get(bbox_parameter_name),
         field_name=bbox_parameter_name,
     )
     if parameter_bbox is None:
@@ -131,7 +133,7 @@ def clip_bbox_xyxy(
 
     bbox_values = read_optional_bbox_xyxy(raw_bbox_xyxy, field_name=field_name)
     if bbox_values is None:
-        raise InvalidRequestError(f"{field_name} 不能为空")
+        raise NodeError(f"{field_name} 不能为空")
     x1_value = max(0, min(int(math.floor(bbox_values[0])), image_width - 1))
     y1_value = max(0, min(int(math.floor(bbox_values[1])), image_height - 1))
     x2_value = max(x1_value + 1, min(int(math.ceil(bbox_values[2])), image_width))

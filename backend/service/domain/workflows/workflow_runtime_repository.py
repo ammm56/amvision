@@ -78,6 +78,13 @@ class WorkflowRuntimeRepository(Protocol):
 
         ...
 
+    def get_runtime_with_active_revision(
+        self, workflow_runtime_id: str
+    ) -> tuple[WorkflowAppRuntime, WorkflowRuntimeRevision | None] | None:
+        """同步准入在一条查询中读取实例和属于该实例的活动修订，不缓存状态。"""
+
+        ...
+
     def list_workflow_app_runtimes(
         self,
         project_id: str,
@@ -145,6 +152,11 @@ class WorkflowRuntimeRepository(Protocol):
 
     def list_recoverable_workflow_app_runtimes(self) -> tuple[WorkflowAppRuntime, ...]:
         """列出期望运行且 active revision 与 generation 一致的实例。"""
+
+        ...
+
+    def add_workflow_run(self, workflow_run: WorkflowRun) -> None:
+        """新增 WorkflowRun，重复 id 必须由数据库拒绝。"""
 
         ...
 

@@ -1,7 +1,7 @@
 """重采样页面和真实发布共用配方，不绕过 Catalog 或发布准入。"""
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
 from tests.metrology3d_transport_support import cloud_documents
 from tests.point_cloud_support import options
 

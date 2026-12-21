@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import normalize_bbox
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.common import (
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
+from ..geometry import normalize_bbox
+from .common import (
     fill_source_image_fields,
 )
 
@@ -14,24 +14,22 @@ def require_contours_payload(payload: object) -> dict[str, object]:
     """校验并规范化 contours.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("当前节点要求 contours payload 必须是对象")
+        raise NodeError("当前节点要求 contours payload 必须是对象")
     raw_items = payload.get("items")
     if not isinstance(raw_items, list):
-        raise InvalidRequestError("当前节点要求 contours.items 必须是数组")
+        raise NodeError("当前节点要求 contours.items 必须是数组")
 
     normalized_items: list[dict[str, object]] = []
     for index, item in enumerate(raw_items, start=1):
         if not isinstance(item, dict):
-            raise InvalidRequestError("当前节点要求每个 contour item 必须是对象")
+            raise NodeError("当前节点要求每个 contour item 必须是对象")
         raw_points = item.get("points")
         if not isinstance(raw_points, list) or len(raw_points) < 3:
-            raise InvalidRequestError("当前节点要求 contour.points 至少包含三个点")
+            raise NodeError("当前节点要求 contour.points 至少包含三个点")
         normalized_points: list[list[int]] = []
         for point in raw_points:
             if not isinstance(point, (list, tuple)) or len(point) < 2:
-                raise InvalidRequestError(
-                    "当前节点要求 contour.points 中的每个点必须包含 x 与 y"
-                )
+                raise NodeError("当前节点要求 contour.points 中的每个点必须包含 x 与 y")
             point_x, point_y = point[:2]
             normalized_points.append(
                 [int(round(float(point_x))), int(round(float(point_y)))]

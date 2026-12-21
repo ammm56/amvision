@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from tests.integration.metrology3d.test_boundary_published_full_sample import (
     sample_boundary_documents,

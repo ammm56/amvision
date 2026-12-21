@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_resize_interpolation,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.resize"
@@ -29,24 +29,32 @@ def _read_optional_dimension(raw_value: object, *, field_name: str) -> int | Non
     return require_positive_int(raw_value, field_name=field_name)
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按给定尺寸缩放输入图片，并输出新的图片引用。"""
 
     cv2_module, _ = require_opencv_imports()
     image_payload, _, image_matrix = load_image_matrix(request)
-    target_width = _read_optional_dimension(request.parameters.get("width"), field_name="width")
-    target_height = _read_optional_dimension(request.parameters.get("height"), field_name="height")
+    target_width = _read_optional_dimension(
+        request.vision.parameters.get("width"), field_name="width"
+    )
+    target_height = _read_optional_dimension(
+        request.vision.parameters.get("height"), field_name="height"
+    )
     if target_width is None and target_height is None:
-        raise InvalidRequestError("resize 节点要求 width 与 height 至少提供一个")
+        raise NodeError("resize 节点要求 width 与 height 至少提供一个")
 
     source_height, source_width = image_matrix.shape[:2]
     if target_width is None:
         assert target_height is not None
-        target_width = max(1, int(round(source_width * (target_height / float(source_height)))))
+        target_width = max(
+            1, int(round(source_width * (target_height / float(source_height))))
+        )
     elif target_height is None:
-        target_height = max(1, int(round(source_height * (target_width / float(source_width)))))
+        target_height = max(
+            1, int(round(source_height * (target_width / float(source_width))))
+        )
 
-    raw_interpolation = request.parameters.get("interpolation")
+    raw_interpolation = request.vision.parameters.get("interpolation")
     if is_empty_parameter(raw_interpolation):
         interpolation = (
             cv2_module.INTER_AREA
@@ -54,7 +62,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             else cv2_module.INTER_LINEAR
         )
     else:
-        interpolation = normalize_resize_interpolation(raw_interpolation, cv2_module=cv2_module)
+        interpolation = normalize_resize_interpolation(
+            raw_interpolation, cv2_module=cv2_module
+        )
 
     resized_image = cv2_module.resize(
         image_matrix,
@@ -70,7 +80,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="resize",
         output_extension=".png",
         width=int(target_width),

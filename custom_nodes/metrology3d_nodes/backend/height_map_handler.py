@@ -1,24 +1,24 @@
 """通用高度图沿现有节点执行器计算，结果数组不离开本次 CloudRuntime。"""
 
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.height_map_reference import HeightMapNodeParameters
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from custom_nodes.metrology3d_nodes.shared.node_runtime import (
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapNodeParameters
+from amvar_node_sdk.values import build_value_payload
+from ..shared.node_runtime import (
     require_node_runtime,
     cloud_input,
 )
-from custom_nodes.metrology3d_nodes.shared.height_map import cloud_to_height_map
-from custom_nodes.metrology3d_nodes.shared.height_map_reference import (
+from ..shared.height_map import cloud_to_height_map
+from ..shared.height_map_reference import (
     publish_height_map,
 )
 
 
 def cloud_to_height_map_node(request):
     """无效位姿保留原因；空格保留无数据，不生成 OK/NG 或隐藏补洞。"""
-    p = HeightMapNodeParameters.model_validate(request.parameters)
+    p = HeightMapNodeParameters.model_validate(request.cloud.parameters)
     env = require_node_runtime(request)
     cloud = cloud_input(request, env.runtime)
-    value = request.input_values.get("pose")
+    value = request.cloud.inputs.get("pose")
     pose = Pose3d.model_validate(value) if value is not None else None
     result = cloud_to_height_map(
         env.runtime, cloud, p.settings, pose=pose, cancel=env.cancel

@@ -1,6 +1,6 @@
 """Modbus 协议集成模块。"""
 
-from backend.service.infrastructure.integrations.modbus.modbus_tcp_client import (
+from amvar_node_sdk.modbus_tcp import (
     ModbusBitsReadResponse,
     ModbusRegistersReadResponse,
     ModbusTcpConnectionError,

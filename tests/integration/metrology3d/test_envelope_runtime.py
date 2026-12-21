@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d import ExtractBoundaryParameters
-from backend.contracts.workflows.envelope3d import PROFILE_SIDES
+from amvar_node_sdk.cloud.contracts.boundary3d import ExtractBoundaryParameters
+from amvar_node_sdk.cloud.contracts.envelope3d import PROFILE_SIDES
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
-from backend.service.application.workflows.point_cloud.lineage import validate_lineage
+from amvar_node_sdk.cloud.lineage import validate_lineage
 from custom_nodes.metrology3d_nodes.shared.boundary_assets import restore_boundary
 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import extract_boundary
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import save_cloud, read_asset
@@ -299,7 +299,7 @@ def test_corrupt_profile_lineage_rejected(field):
 def test_preview_uses_explicit_profile_kinds_and_no_runtime_reference():
     """显示完整剖面和断点，不带释放权或伪造实测行号。"""
     from custom_nodes.metrology3d_nodes.shared.boundary_preview import curve_display
-    from backend.contracts.workflows.boundary3d_preview import BoundaryDisplay
+    from amvar_node_sdk.cloud.contracts.boundary3d_preview import BoundaryDisplay
     from tests.test_metrology3d_preview import preview_policy
 
     values, p, measured = fixture()

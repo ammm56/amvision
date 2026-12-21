@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
 from backend.service.application.errors import InvalidRequestError
@@ -329,7 +329,7 @@ def test_unavailable_input_retains_windows_and_bilateral_evidence():
 
 def test_side_failure_uses_original_source_not_processing_order():
     """双侧摘要保留最小失败原始行号，重排不会改变归属或失败结论。"""
-    from backend.contracts.workflows.boundary3d import BoundaryTopology
+    from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology
     from tests.test_point_cloud_lineage import boundary_method
     from tests.test_point_cloud_runtime import own
 

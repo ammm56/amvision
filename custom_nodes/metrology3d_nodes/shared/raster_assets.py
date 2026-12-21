@@ -1,20 +1,20 @@
 """标量原件资产沿既有资源服务保存和恢复，不新增资源类型或存储系统。"""
 
-from backend.contracts.workflows.measurement_resources import MeasurementResourceContent
-from backend.contracts.workflows.point_cloud_assets import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import MeasurementResourceContent
+from amvar_node_sdk.cloud.contracts.point_cloud_assets import (
     AssetProvenance,
     CloudBlob,
     RasterCloudAsset,
 )
-from backend.contracts.workflows.raster3d import RasterSource
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.raster3d import RasterSource
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     cloud_blob_key,
 )
-from custom_nodes.metrology3d_nodes.shared.io.read_raster import read_raster_file
+from ..shared.io.read_raster import read_raster_file
 
 
 def freeze_raster_source(source):

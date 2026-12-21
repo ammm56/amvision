@@ -9,9 +9,10 @@ import torch
 
 from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
     merge_text_prompt_items as merge_sam3_text_prompt_items,
+)
+from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
     read_text_prompt_items as read_sam3_text_prompt_items,
 )
-from tests.sam3_workflow_session_test_support import build_real_semantic_session
 from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.access import (
     get_or_create_yoloe_text_prompt_runtime_session,
 )
@@ -22,22 +23,27 @@ from tests.integration.test_yoloe_sam3_soak_benchmark import (
     _run_cpu_soak_benchmark,
     _run_cuda_soak_benchmark,
 )
-
+from tests.sam3_workflow_session_test_support import build_real_semantic_session
+from tests.sdk_invocation import model_call as model_call
 
 EXTENDED_CPU_SOAK_ITERATIONS = 10
 EXTENDED_GPU_SOAK_ITERATIONS = 6
 
 
-def test_yoloe_text_prompt_cpu_extended_soak_benchmark() -> None:
+def test_yoloe_text_prompt_cpu_extended_soak_benchmark(
+    model_call,
+) -> None:
     """验证 YOLOE text-prompt 在更大图尺寸与更长迭代下的 CPU 稳定性。"""
 
     session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
         precision="fp32",
     )
     repeated_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
@@ -178,16 +184,20 @@ def test_sam3_semantic_cpu_extended_soak_benchmark() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="当前环境没有可用 CUDA")
-def test_yoloe_text_prompt_cuda_extended_soak_benchmark() -> None:
+def test_yoloe_text_prompt_cuda_extended_soak_benchmark(
+    model_call,
+) -> None:
     """验证 YOLOE text-prompt 在更大图尺寸与更长迭代下的 CUDA 稳定性。"""
 
     session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cuda",
         precision="fp16",
     )
     repeated_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cuda",

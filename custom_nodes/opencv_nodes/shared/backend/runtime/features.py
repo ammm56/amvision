@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import normalize_point_xy
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
+from .geometry import normalize_point_xy
+from .validators import (
     require_non_negative_float,
     require_non_negative_int,
     require_number,
@@ -62,15 +62,15 @@ def require_local_features_payload(payload: object) -> dict[str, object]:
     """校验并规范化 local-features.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("当前节点要求 local-features payload 必须是对象")
+        raise NodeError("当前节点要求 local-features payload 必须是对象")
     raw_items = payload.get("items")
     raw_descriptors = payload.get("descriptors")
     if not isinstance(raw_items, list):
-        raise InvalidRequestError("当前节点要求 local-features.items 必须是数组")
+        raise NodeError("当前节点要求 local-features.items 必须是数组")
     if not isinstance(raw_descriptors, list):
-        raise InvalidRequestError("当前节点要求 local-features.descriptors 必须是数组")
+        raise NodeError("当前节点要求 local-features.descriptors 必须是数组")
     if len(raw_items) != len(raw_descriptors):
-        raise InvalidRequestError("local-features.items 与 descriptors 数量必须一致")
+        raise NodeError("local-features.items 与 descriptors 数量必须一致")
 
     descriptor_length = require_positive_int(
         payload.get("descriptor_length", 1),
@@ -80,27 +80,27 @@ def require_local_features_payload(payload: object) -> dict[str, object]:
     normalized_descriptors: list[list[int | float]] = []
     descriptor_dtype = str(payload.get("descriptor_dtype", "uint8")).strip().lower()
     if descriptor_dtype not in {"uint8", "float32"}:
-        raise InvalidRequestError("descriptor_dtype 仅支持 uint8 或 float32")
+        raise NodeError("descriptor_dtype 仅支持 uint8 或 float32")
     for feature_index, raw_item in enumerate(raw_items):
         if not isinstance(raw_item, dict):
-            raise InvalidRequestError("当前节点要求每个 feature item 必须是对象")
+            raise NodeError("当前节点要求每个 feature item 必须是对象")
         raw_descriptor = raw_descriptors[feature_index]
         if (
             not isinstance(raw_descriptor, list)
             or len(raw_descriptor) != descriptor_length
         ):
-            raise InvalidRequestError(
+            raise NodeError(
                 "当前节点要求每个 descriptor 都必须与 descriptor_length 一致"
             )
         feature_id = raw_item.get("feature_id")
         if not isinstance(feature_id, str) or not feature_id.strip():
-            raise InvalidRequestError("当前节点要求 feature_id 必须是非空字符串")
+            raise NodeError("当前节点要求 feature_id 必须是非空字符串")
         feature_class_id = raw_item.get("class_id", -1)
         if isinstance(feature_class_id, bool) or not isinstance(feature_class_id, int):
-            raise InvalidRequestError("当前节点要求 feature.class_id 必须是整数")
+            raise NodeError("当前节点要求 feature.class_id 必须是整数")
         feature_octave = raw_item.get("octave", 0)
         if isinstance(feature_octave, bool) or not isinstance(feature_octave, int):
-            raise InvalidRequestError("当前节点要求 feature.octave 必须是整数")
+            raise NodeError("当前节点要求 feature.octave 必须是整数")
         normalized_items.append(
             {
                 "feature_id": feature_id.strip(),
@@ -191,24 +191,24 @@ def require_feature_matches_payload(payload: object) -> dict[str, object]:
     """校验并规范化 feature-matches.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("当前节点要求 feature-matches payload 必须是对象")
+        raise NodeError("当前节点要求 feature-matches payload 必须是对象")
     raw_items = payload.get("items")
     if not isinstance(raw_items, list):
-        raise InvalidRequestError("当前节点要求 feature-matches.items 必须是数组")
+        raise NodeError("当前节点要求 feature-matches.items 必须是数组")
 
     normalized_items: list[dict[str, object]] = []
     for match_index, raw_item in enumerate(raw_items, start=1):
         if not isinstance(raw_item, dict):
-            raise InvalidRequestError("当前节点要求每个 match item 必须是对象")
+            raise NodeError("当前节点要求每个 match item 必须是对象")
         match_id = raw_item.get("match_id")
         query_feature_id = raw_item.get("query_feature_id")
         train_feature_id = raw_item.get("train_feature_id")
         if not isinstance(match_id, str) or not match_id.strip():
-            raise InvalidRequestError("当前节点要求 match_id 必须是非空字符串")
+            raise NodeError("当前节点要求 match_id 必须是非空字符串")
         if not isinstance(query_feature_id, str) or not query_feature_id.strip():
-            raise InvalidRequestError("当前节点要求 query_feature_id 必须是非空字符串")
+            raise NodeError("当前节点要求 query_feature_id 必须是非空字符串")
         if not isinstance(train_feature_id, str) or not train_feature_id.strip():
-            raise InvalidRequestError("当前节点要求 train_feature_id 必须是非空字符串")
+            raise NodeError("当前节点要求 train_feature_id 必须是非空字符串")
         normalized_items.append(
             {
                 "match_id": match_id.strip(),

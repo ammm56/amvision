@@ -6,8 +6,8 @@ from hashlib import sha256
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge_evidence import EdgeEvidence
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.edge_evidence import EdgeEvidence
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
 from custom_nodes.metrology3d_nodes.shared.edge_preview import (
     attach_edge_diagnostic,
     edge_base_policy,

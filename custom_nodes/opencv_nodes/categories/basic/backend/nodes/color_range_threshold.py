@@ -2,27 +2,27 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     build_image_output,
     read_bool,
     read_choice,
     read_number_list,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 NODE_TYPE_ID = "custom.opencv.color-range-threshold"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按颜色空间各通道上下界生成二值 mask。"""
 
     cv2_module, np_module = require_opencv_imports()
     source_payload, _, image = load_image_matrix(request)
     color_space = read_choice(
-        request.parameters.get("color_space"),
+        request.vision.parameters.get("color_space"),
         field_name="color_space",
         choices={"bgr", "hsv", "hls", "lab", "ycrcb", "gray"},
         default="hsv",
@@ -40,25 +40,31 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         converted = cv2_module.cvtColor(image, getattr(cv2_module, conversion_name))
     channel_count = 1 if len(converted.shape) == 2 else int(converted.shape[2])
     lower = _read_bounds(
-        request.parameters.get("lower"),
+        request.vision.parameters.get("lower"),
         field_name="lower",
         channel_count=channel_count,
         default=[0.0] * channel_count,
     )
     upper = _read_bounds(
-        request.parameters.get("upper"),
+        request.vision.parameters.get("upper"),
         field_name="upper",
         channel_count=channel_count,
         default=[255.0] * channel_count,
     )
     if any(low > high for low, high in zip(lower, upper, strict=True)):
-        raise InvalidRequestError("lower 的每个通道值都不能大于 upper")
+        raise NodeError("lower 的每个通道值都不能大于 upper")
     mask = cv2_module.inRange(
         converted,
-        np_module.asarray(lower if channel_count > 1 else lower[0], dtype=np_module.uint8),
-        np_module.asarray(upper if channel_count > 1 else upper[0], dtype=np_module.uint8),
+        np_module.asarray(
+            lower if channel_count > 1 else lower[0], dtype=np_module.uint8
+        ),
+        np_module.asarray(
+            upper if channel_count > 1 else upper[0], dtype=np_module.uint8
+        ),
     )
-    if read_bool(request.parameters.get("invert"), field_name="invert", default=False):
+    if read_bool(
+        request.vision.parameters.get("invert"), field_name="invert", default=False
+    ):
         mask = cv2_module.bitwise_not(mask)
     return {
         "mask": build_image_output(
@@ -66,7 +72,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             source_payload=source_payload,
             image_matrix=mask,
             variant_name="color-range-mask",
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         )
     }
 
@@ -86,5 +92,5 @@ def _read_bounds(
     if channel_count == 1 and len(values) >= 1:
         return [values[0]]
     if len(values) != channel_count:
-        raise InvalidRequestError(f"{field_name} 必须包含 {channel_count} 个通道值")
+        raise NodeError(f"{field_name} 必须包含 {channel_count} 个通道值")
     return values

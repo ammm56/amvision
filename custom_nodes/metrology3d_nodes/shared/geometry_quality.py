@@ -1,9 +1,9 @@
 """几何质量仅组合既有数值和限值结果，不新增比较算法。"""
 
-from backend.contracts.workflows.geometry3d_quality import GeometryQuality
-from backend.contracts.workflows.metrology import NumericItem, NumericTable
-from backend.nodes.core_nodes.support.measurement import check_limit_items
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.geometry3d_quality import GeometryQuality
+from amvar_node_sdk.cloud.contracts.metrology import NumericItem, NumericTable
+from amvar_node_sdk.measurement import check_limit_items
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def require_quality_result(quality, policy) -> None:

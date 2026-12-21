@@ -6,8 +6,11 @@
 
 本目录保存经过自动化测试的 Workflow Template 和 Application 源文档。示例用于说明节点组合与契约，不保存某次运行结果、固定数据库 id 或客户现场数据。
 
+[海康 MVS 相机工作流](hikrobot-mvs.md)提供可直接导入的单拍、同机三次曝光和 Modbus TCP 三光源采集应用，附设备调试及灯控点位说明。
+
 ## 文件规则
 
+- `<name>.workflow.json` 在同一文件内保存应用和图，可从工作台「导入应用」加载。
 - `<name>.template.json`：图、节点、边、分组、参数和公开端口。
 - `<name>.application.json`：应用信息、template 引用、input/output bindings 和 runtime hints。
 - `<name>.sqlite.sql`：少数交付示例需要的结果表结构。

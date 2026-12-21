@@ -12,7 +12,7 @@ import pytest
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
-from backend.service.application.workflows.point_cloud.sampling_bytes import (
+from amvar_node_sdk.cloud.sampling_bytes import (
     SAMPLING_DTYPE,
 )
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import save_cloud, read_asset
@@ -304,7 +304,7 @@ def test_save_commit_cancel_removes_partial_blobs(tmp_path):
 @pytest.mark.parametrize("kind", ["source-subset", "voxel-aggregate"])
 def test_identity_and_generated_lineage_roundtrip(tmp_path, kind):
     """源子集保持最初行号，体素点保持成员关系，不能二次编号冒充原始点。"""
-    from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+    from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
     from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
     from custom_nodes.metrology3d_nodes.shared.estimate_normals import estimate_normals
     from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi

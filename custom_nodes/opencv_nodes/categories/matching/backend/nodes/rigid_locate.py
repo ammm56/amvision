@@ -4,25 +4,21 @@ import cv2
 from typing import Annotated
 from pydantic import Field
 
-from backend.contracts.workflows.metrology import (
+from amvar_node_sdk.metrology.contracts import (
     Contract,
     Finite,
     PoseObservation,
     ResourceReference,
 )
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.measurement_resources import require_prepared_measurement_resource
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.opencv_nodes.shared.backend.metrology import prepare_gray
-from custom_nodes.opencv_nodes.shared.backend.metrology.identity import image_identity
-from custom_nodes.opencv_nodes.shared.backend.metrology.localization import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk.metrology import prepare_gray
+from amvar_node_sdk.metrology.identity import image_identity
+from amvar_node_sdk.metrology.localization import (
     RigidLocateSettings,
     locate_rigid,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.images import load_image_matrix
 
 NODE_TYPE_ID = "custom.opencv.rigid-locate"
 
@@ -39,13 +35,13 @@ class Settings(Contract):
 
 def handle_node(request) -> dict:
     """借用本次图片和参考图，模板坐标始终对应完整参考图。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
+    control = request.control
+    control.checkpoint()
     payload, _, image = load_image_matrix(request, imdecode_flags=cv2.IMREAD_UNCHANGED)
     try:
-        parameters = Settings.model_validate(request.parameters)
-        prepared = require_prepared_measurement_resource(
-            request, "template_resource", "localization-template"
+        parameters = Settings.model_validate(request.vision.parameters)
+        prepared = request.vision.measurement(
+            "template_resource", "localization-template"
         )
         template = prepared["content"].template
         reference = prepared["image"]
@@ -61,7 +57,7 @@ def handle_node(request) -> dict:
             prepare_gray(image),
             prepare_gray(reference),
             settings,
-            check=control.raise_if_cancelled_or_expired,
+            check=control.checkpoint,
         )
         pose = PoseObservation(
             image=image_identity(request, payload, image),
@@ -72,7 +68,7 @@ def handle_node(request) -> dict:
             image_from_reference=result["matrix"],
         )
     except ValueError as exc:
-        raise InvalidRequestError(str(exc)) from exc
+        raise NodeError(str(exc)) from exc
     return {
         "pose": pose.model_dump(mode="json"),
         "summary": build_value_payload(

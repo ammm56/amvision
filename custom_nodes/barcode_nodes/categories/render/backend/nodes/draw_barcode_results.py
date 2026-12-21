@@ -2,45 +2,54 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.barcode_nodes.shared.backend.runtime.images import (
-    build_output_image_matrix_payload,
+from amvar_node_sdk import Invocation
+
+from .....shared.backend.runtime.images import (
     load_image_matrix,
 )
-from custom_nodes.barcode_nodes.shared.backend.runtime.imports import require_barcode_runtime_imports
-from custom_nodes.barcode_nodes.shared.backend.runtime.results import (
+from .....shared.backend.runtime.imports import require_barcode_runtime_imports
+from .....shared.backend.runtime.results import (
     build_barcode_label,
     iter_barcode_result_items,
 )
-from custom_nodes.barcode_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     read_bool_parameter,
     read_non_negative_float_parameter,
     read_positive_int_parameter,
 )
-from custom_nodes.barcode_nodes.specs import DRAW_BARCODE_RESULTS_NODE_TYPE_ID
-
+from .....specs import DRAW_BARCODE_RESULTS_NODE_TYPE_ID
 
 NODE_TYPE_ID = DRAW_BARCODE_RESULTS_NODE_TYPE_ID
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 barcode-results 中的 position 轮廓和文本叠加回原图。"""
 
     cv2_module, np_module, _ = require_barcode_runtime_imports()
-    image_payload, _, image_matrix = load_image_matrix(request)
+    _, image_matrix = load_image_matrix(request)
+    if image_matrix.ndim == 2:
+        image_matrix = cv2_module.cvtColor(image_matrix, cv2_module.COLOR_GRAY2BGR)
 
-    line_thickness = read_positive_int_parameter(request, field_name="line_thickness", default=2)
-    font_scale = read_non_negative_float_parameter(request, field_name="font_scale", default=0.5)
+    line_thickness = read_positive_int_parameter(
+        request, field_name="line_thickness", default=2
+    )
+    font_scale = read_non_negative_float_parameter(
+        request, field_name="font_scale", default=0.5
+    )
     draw_polygon = read_bool_parameter(request, field_name="draw_polygon", default=True)
     draw_text = read_bool_parameter(request, field_name="draw_text", default=True)
     draw_format = read_bool_parameter(request, field_name="draw_format", default=False)
     draw_index = read_bool_parameter(request, field_name="draw_index", default=False)
 
-    for item in iter_barcode_result_items(request.input_values.get("results")):
+    for item in iter_barcode_result_items(request.inputs.get("results")):
         polygon_xy = item["position"]["polygon_xy"]
         if draw_polygon:
-            polygon_points = np_module.array(polygon_xy, dtype=np_module.int32).reshape((-1, 1, 2))
-            cv2_module.polylines(image_matrix, [polygon_points], True, (0, 255, 0), line_thickness)
+            polygon_points = np_module.array(polygon_xy, dtype=np_module.int32).reshape(
+                (-1, 1, 2)
+            )
+            cv2_module.polylines(
+                image_matrix, [polygon_points], True, (0, 255, 0), line_thickness
+            )
 
         label_text = build_barcode_label(
             item=item,
@@ -58,14 +67,12 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 cv2_module=cv2_module,
             )
 
-    output_payload = build_output_image_matrix_payload(
-        request,
-        source_payload=image_payload,
-        save_location=request.parameters.get("save_location"),
-        variant_name="draw-barcode-results",
-        image_matrix=image_matrix,
-    )
-    return {"image": output_payload}
+    from amvar_node_sdk import ImageOutput
+
+    height, width = image_matrix.shape[:2]
+    return {
+        "image": ImageOutput(width, height, "BGR24", memoryview(image_matrix).cast("B"))
+    }
 
 
 def _draw_label(
@@ -93,7 +100,9 @@ def _draw_label(
     background_left = anchor_x
     background_top = max(0, anchor_y - text_height - baseline - padding * 2)
     background_right = min(image_width - 1, anchor_x + text_width + padding * 2)
-    background_bottom = min(image_height - 1, background_top + text_height + baseline + padding * 2)
+    background_bottom = min(
+        image_height - 1, background_top + text_height + baseline + padding * 2
+    )
     cv2_module.rectangle(
         image_matrix,
         (background_left, background_top),

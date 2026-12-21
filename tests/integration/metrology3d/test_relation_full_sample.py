@@ -12,7 +12,7 @@ from backend.service.application.workflows.point_cloud.runtime import get_cloud_
 from custom_nodes.metrology3d_nodes.shared.io.read_file import read_file_reference
 from custom_nodes.metrology3d_nodes.shared.relation_runtime import measure_relation
 from custom_nodes.metrology3d_nodes.shared.relation_result import relation_evidence
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from tests.integration.metrology3d.full_cloud_sample import ARRAY_SHA, FILE_SHA, POINTS
 from tests.point_cloud_support import create_resource_service, options, policy
 from tests.test_metrology3d_relations import parameters

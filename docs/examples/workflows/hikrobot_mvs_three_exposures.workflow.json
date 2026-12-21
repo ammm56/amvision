@@ -1,0 +1,451 @@
+{
+  "format_id": "amvision.workflow-app-document.v1",
+  "application": {
+    "format_id": "amvision.flow-application.v1",
+    "application_id": "hikrobot-mvs-three-exposures",
+    "display_name": "海康相机 · 三次曝光",
+    "description": "一次打开，使用三种曝光分别采集并预览。此图不控制外部光源。",
+    "template_ref": {
+      "template_id": "hikrobot-mvs-three-exposures",
+      "template_version": "1.0.0",
+      "source_kind": "embedded",
+      "source_uri": null,
+      "metadata": {}
+    },
+    "runtime_mode": "python-json-workflow",
+    "bindings": [
+      {
+        "binding_id": "front_image",
+        "direction": "output",
+        "template_port_id": "front_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "front_summary",
+        "direction": "output",
+        "template_port_id": "front_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "side_image",
+        "direction": "output",
+        "template_port_id": "side_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "side_summary",
+        "direction": "output",
+        "template_port_id": "side_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "back_image",
+        "direction": "output",
+        "template_port_id": "back_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "back_summary",
+        "direction": "output",
+        "template_port_id": "back_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "closed",
+        "direction": "output",
+        "template_port_id": "closed",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  },
+  "template": {
+    "format_id": "amvision.workflow-graph-template.v1",
+    "template_id": "hikrobot-mvs-three-exposures",
+    "template_version": "1.0.0",
+    "display_name": "海康相机 · 三次曝光",
+    "description": "一次打开，使用三种曝光分别采集并预览。此图不控制外部光源。",
+    "nodes": [
+      {
+        "node_id": "open",
+        "node_type_id": "custom.hikrobot.mvs-open-device",
+        "parameters": {
+          "serial_number": "SET_CAMERA_SN",
+          "transport": "all"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 40,
+          "y": 245,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "roi",
+        "node_type_id": "custom.hikrobot.mvs-set-roi",
+        "parameters": {
+          "roi_mode": "keep"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 398,
+          "y": 245,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "shot_front",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "step_1",
+          "ready_mode": "none",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 800,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 760,
+          "y": 245,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_front",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "曝光 1 · 800 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 760,
+          "y": 580,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "shot_side",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "step_2",
+          "ready_mode": "none",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 2500,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1175,
+          "y": 245,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_side",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "曝光 2 · 2500 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1175,
+          "y": 580,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "shot_back",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "step_3",
+          "ready_mode": "none",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 500,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1590,
+          "y": 245,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_back",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "曝光 3 · 500 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1590,
+          "y": 580,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "close",
+        "node_type_id": "custom.hikrobot.mvs-close-device",
+        "parameters": {},
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 2010,
+          "y": 245,
+          "width": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "edge_id": "edge_1",
+        "source_node_id": "open",
+        "source_port": "session",
+        "target_node_id": "roi",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_2",
+        "source_node_id": "roi",
+        "source_port": "session",
+        "target_node_id": "shot_front",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_3",
+        "source_node_id": "shot_front",
+        "source_port": "image",
+        "target_node_id": "view_front",
+        "target_port": "image",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_4",
+        "source_node_id": "shot_front",
+        "source_port": "session",
+        "target_node_id": "shot_side",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_5",
+        "source_node_id": "shot_side",
+        "source_port": "image",
+        "target_node_id": "view_side",
+        "target_port": "image",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_6",
+        "source_node_id": "shot_side",
+        "source_port": "session",
+        "target_node_id": "shot_back",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_7",
+        "source_node_id": "shot_back",
+        "source_port": "image",
+        "target_node_id": "view_back",
+        "target_port": "image",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_8",
+        "source_node_id": "shot_back",
+        "source_port": "session",
+        "target_node_id": "close",
+        "target_port": "session",
+        "metadata": {}
+      }
+    ],
+    "template_inputs": [],
+    "template_outputs": [
+      {
+        "output_id": "front_image",
+        "display_name": "曝光 1 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_front",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "front_summary",
+        "display_name": "曝光 1 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_front",
+        "source_port": "summary",
+        "metadata": {}
+      },
+      {
+        "output_id": "side_image",
+        "display_name": "曝光 2 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_side",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "side_summary",
+        "display_name": "曝光 2 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_side",
+        "source_port": "summary",
+        "metadata": {}
+      },
+      {
+        "output_id": "back_image",
+        "display_name": "曝光 3 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_back",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "back_summary",
+        "display_name": "曝光 3 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_back",
+        "source_port": "summary",
+        "metadata": {}
+      },
+      {
+        "output_id": "closed",
+        "display_name": "释放结果",
+        "payload_type_id": "value.v1",
+        "source_node_id": "close",
+        "source_port": "summary",
+        "metadata": {}
+      }
+    ],
+    "groups": [],
+    "notes": [
+      {
+        "note_id": "setup",
+        "title": "开始前",
+        "content": "在打开相机节点选择序列号。采集共享同一会话，每拍临时曝光，完成后恢复。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 40,
+          "y": 30,
+          "width": 640,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_front",
+        "title": "曝光 1 · 800 μs",
+        "content": "独立拍摄步骤 1，曝光只对本拍生效。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 760,
+          "y": 30,
+          "width": 342,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_side",
+        "title": "曝光 2 · 2500 μs",
+        "content": "独立拍摄步骤 2，曝光只对本拍生效。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 1175,
+          "y": 30,
+          "width": 342,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_back",
+        "title": "曝光 3 · 500 μs",
+        "content": "独立拍摄步骤 3，曝光只对本拍生效。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 1590,
+          "y": 30,
+          "width": 342,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  }
+}

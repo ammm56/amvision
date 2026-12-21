@@ -5,9 +5,9 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.dimension3d_parameters import MeasureExtentsParameters
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import MeasureExtentsParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality
 from tests.test_metrology3d_boundary_contracts import evaluation
 

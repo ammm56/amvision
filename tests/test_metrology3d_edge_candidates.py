@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.edge3d import (
+from amvar_node_sdk.cloud.contracts.edge3d import (
     HeightJumpCandidateSettings,
     EdgePairEvidence,
 )
-from backend.contracts.workflows.height_map3d import HeightMapParameters
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.edge_height_candidates import (
     grid_pairs,

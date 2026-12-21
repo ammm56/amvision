@@ -5,12 +5,12 @@ from __future__ import annotations
 import io
 
 import numpy as np
-from PIL import Image
 import torch
+from PIL import Image
 
-from backend.nodes.runtime_support import register_image_bytes
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.types import (
+from amvar_node_sdk import Invocation
+
+from .types import (
     YoloeDetectionPrediction,
     YoloePretrainedVariant,
     YoloePromptItem,
@@ -112,13 +112,19 @@ def build_region_items_from_runtime_result(
             or str(class_id)
         )
         polygon_xy = normalize_runtime_polygon_xy(
-            polygon_items[index] if isinstance(polygon_items, (list, tuple)) and index < len(polygon_items) else None,
+            polygon_items[index]
+            if isinstance(polygon_items, (list, tuple)) and index < len(polygon_items)
+            else None,
             fallback_bbox_xyxy=bbox_xyxy,
         )
         mask_tensor = None
-        if torch.is_tensor(mask_tensor_items) and index < int(mask_tensor_items.shape[0]):
+        if torch.is_tensor(mask_tensor_items) and index < int(
+            mask_tensor_items.shape[0]
+        ):
             mask_tensor = mask_tensor_items[index]
-        mask_png_bytes, mask_width, mask_height, mask_area = encode_runtime_mask_png(mask_tensor)
+        mask_png_bytes, mask_width, mask_height, mask_area = encode_runtime_mask_png(
+            mask_tensor
+        )
         item = {
             "region_id": f"region-{index + 1}",
             "bbox_xyxy": bbox_xyxy,
@@ -134,7 +140,11 @@ def build_region_items_from_runtime_result(
         source_prompt_text = (source_text_map or {}).get(class_id)
         if source_prompt_text is not None:
             item["source_prompt_text"] = source_prompt_text
-        if mask_png_bytes is not None and mask_width is not None and mask_height is not None:
+        if (
+            mask_png_bytes is not None
+            and mask_width is not None
+            and mask_height is not None
+        ):
             item["mask_png_bytes"] = mask_png_bytes
             item["mask_width"] = mask_width
             item["mask_height"] = mask_height
@@ -152,15 +162,27 @@ def read_runtime_result_class_name(result_names: object, class_id: int) -> str |
     return None
 
 
-def normalize_runtime_polygon_xy(raw_polygon: object, *, fallback_bbox_xyxy: list[float]) -> list[list[float]]:
+def normalize_runtime_polygon_xy(
+    raw_polygon: object, *, fallback_bbox_xyxy: list[float]
+) -> list[list[float]]:
     """把运行时 polygon 规整为 workflow 可消费的 polygon_xy。"""
 
-    if isinstance(raw_polygon, np.ndarray) and raw_polygon.ndim == 2 and raw_polygon.shape[1] >= 2:
+    if (
+        isinstance(raw_polygon, np.ndarray)
+        and raw_polygon.ndim == 2
+        and raw_polygon.shape[1] >= 2
+    ):
         return [[float(point[0]), float(point[1])] for point in raw_polygon.tolist()]
     if isinstance(raw_polygon, (list, tuple)) and raw_polygon:
         first_item = raw_polygon[0]
-        if isinstance(first_item, np.ndarray) and first_item.ndim == 2 and first_item.shape[1] >= 2:
-            return normalize_runtime_polygon_xy(first_item, fallback_bbox_xyxy=fallback_bbox_xyxy)
+        if (
+            isinstance(first_item, np.ndarray)
+            and first_item.ndim == 2
+            and first_item.shape[1] >= 2
+        ):
+            return normalize_runtime_polygon_xy(
+                first_item, fallback_bbox_xyxy=fallback_bbox_xyxy
+            )
         if (
             isinstance(first_item, (list, tuple))
             and len(first_item) >= 2
@@ -168,8 +190,14 @@ def normalize_runtime_polygon_xy(raw_polygon: object, *, fallback_bbox_xyxy: lis
             and isinstance(first_item[1], (int, float))
         ):
             return [[float(point[0]), float(point[1])] for point in raw_polygon]
-        if isinstance(first_item, (list, tuple)) and first_item and isinstance(first_item[0], (list, tuple, np.ndarray)):
-            return normalize_runtime_polygon_xy(first_item, fallback_bbox_xyxy=fallback_bbox_xyxy)
+        if (
+            isinstance(first_item, (list, tuple))
+            and first_item
+            and isinstance(first_item[0], (list, tuple, np.ndarray))
+        ):
+            return normalize_runtime_polygon_xy(
+                first_item, fallback_bbox_xyxy=fallback_bbox_xyxy
+            )
     return build_bbox_polygon_xy(fallback_bbox_xyxy)
 
 
@@ -185,12 +213,16 @@ def build_bbox_polygon_xy(bbox_xyxy: list[float]) -> list[list[float]]:
     ]
 
 
-def encode_runtime_mask_png(mask_tensor: object) -> tuple[bytes | None, int | None, int | None, int]:
+def encode_runtime_mask_png(
+    mask_tensor: object,
+) -> tuple[bytes | None, int | None, int | None, int]:
     """把运行时 mask tensor 编码成 PNG 字节。"""
 
     if not torch.is_tensor(mask_tensor):
         return None, None, None, 0
-    normalized_mask = (mask_tensor.detach().float().cpu() > 0.5).to(dtype=torch.uint8).numpy() * 255
+    normalized_mask = (mask_tensor.detach().float().cpu() > 0.5).to(
+        dtype=torch.uint8
+    ).numpy() * 255
     if normalized_mask.ndim != 2:
         return None, None, None, 0
     mask_height, mask_width = normalized_mask.shape
@@ -285,10 +317,7 @@ def build_visual_prompt_summary_payload(
 
     return {
         **prediction.summary,
-        "prompt_items": [
-            _build_visual_prompt_summary_item(item)
-            for item in prompts
-        ],
+        "prompt_items": [_build_visual_prompt_summary_item(item) for item in prompts],
         "source_image": build_source_image_summary_payload(image_payload),
         "prompt_image": build_source_image_summary_payload(prompt_image_payload),
     }
@@ -318,18 +347,27 @@ def _build_visual_prompt_summary_item(item: YoloeVisualPromptItem) -> dict[str, 
     return payload
 
 
-def build_source_image_summary_payload(image_payload: dict[str, object]) -> dict[str, object]:
+def build_source_image_summary_payload(
+    image_payload: dict[str, object],
+) -> dict[str, object]:
     """提取图片摘要里需要保留的 source image 字段。"""
 
     return {
         key: image_payload.get(key)
-        for key in ("transport_kind", "media_type", "width", "height", "object_key", "image_handle")
+        for key in (
+            "transport_kind",
+            "media_type",
+            "width",
+            "height",
+            "object_key",
+            "image_handle",
+        )
         if image_payload.get(key) is not None
     }
 
 
 def build_regions_payload(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     prediction: YoloeDetectionPrediction,
     image_payload: dict[str, object],
@@ -352,15 +390,22 @@ def build_regions_payload(
         if item.get("source_prompt_text") is not None:
             normalized_item["source_prompt_text"] = item["source_prompt_text"]
         if item.get("source_prompt_positive_texts") is not None:
-            normalized_item["source_prompt_positive_texts"] = list(item["source_prompt_positive_texts"])
+            normalized_item["source_prompt_positive_texts"] = list(
+                item["source_prompt_positive_texts"]
+            )
         if item.get("source_prompt_negative_texts") is not None:
-            normalized_item["source_prompt_negative_texts"] = list(item["source_prompt_negative_texts"])
+            normalized_item["source_prompt_negative_texts"] = list(
+                item["source_prompt_negative_texts"]
+            )
         mask_png_bytes = item.get("mask_png_bytes")
         mask_width = item.get("mask_width")
         mask_height = item.get("mask_height")
-        if isinstance(mask_png_bytes, bytes) and isinstance(mask_width, int) and isinstance(mask_height, int):
-            normalized_item["mask_image"] = register_image_bytes(
-                request,
+        if (
+            isinstance(mask_png_bytes, bytes)
+            and isinstance(mask_width, int)
+            and isinstance(mask_height, int)
+        ):
+            normalized_item["mask_image"] = request.vision.publish_encoded(
                 content=mask_png_bytes,
                 media_type="image/png",
                 width=mask_width,
@@ -372,8 +417,6 @@ def build_regions_payload(
         "count": len(region_items),
         "items": region_items,
     }
-
-
 
 
 __all__ = [

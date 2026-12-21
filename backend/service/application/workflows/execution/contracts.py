@@ -18,6 +18,7 @@ class WorkflowNodeExecutionRequest:
     - input_values：已经解析完成的输入端口值。
     - execution_metadata：整次图执行的附加元数据。
     - runtime_context：整次图执行绑定的显式运行时上下文。
+    - display_only：仅正式 Worker 未被业务消费的末端图片显示允许延后编码。
     """
 
     node_id: str
@@ -29,6 +30,7 @@ class WorkflowNodeExecutionRequest:
     node_cancellation_event: object | None = None
     node_deadline_monotonic: float | None = None
     node_invocation_id: str | None = None
+    display_only: bool = False
 
     def report_progress(self, *, completed=None, total=None, message=None) -> None:
         """可选的节点真实进度；没有编辑器观察者时不做序列化或通信。"""

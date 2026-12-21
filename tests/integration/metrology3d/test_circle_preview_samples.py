@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d_preview import CircleDisplay
+from amvar_node_sdk.cloud.contracts.boundary3d_preview import CircleDisplay
 from custom_nodes.metrology3d_nodes.shared.boundary_preview import curve_display
 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import extract_boundary
 from custom_nodes.metrology3d_nodes.shared.fit_boundary import fit_boundary

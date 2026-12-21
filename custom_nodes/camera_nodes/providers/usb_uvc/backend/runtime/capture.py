@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
 import math
+from typing import Any
 
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.validators import normalize_optional_text
+from amvar_node_sdk.values import NodeError
+
+from .validators import normalize_optional_text
 
 
 def require_opencv_imports() -> tuple[Any, Any]:
@@ -16,7 +17,7 @@ def require_opencv_imports() -> tuple[Any, Any]:
         import cv2
         import numpy as np
     except ImportError as error:  # pragma: no cover - 仅在运行环境缺依赖时触发
-        raise ServiceConfigurationError("当前运行环境缺少 opencv-python 或 numpy 依赖") from error
+        raise NodeError("当前运行环境缺少 opencv-python 或 numpy 依赖") from error
     return cv2, np
 
 
@@ -38,7 +39,7 @@ def open_video_capture_or_raise(
 
     video_capture = create_video_capture(source=source, api_preference=api_preference)
     if video_capture is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "当前节点无法创建相机采集句柄",
             details={"node_id": node_id, "backend_preference": backend_preference},
         )
@@ -46,13 +47,13 @@ def open_video_capture_or_raise(
         is_opened = bool(video_capture.isOpened())
     except Exception as error:  # pragma: no cover - 第三方运行时异常防御
         safe_release_capture(video_capture)
-        raise ServiceConfigurationError(
+        raise NodeError(
             "当前节点无法判断相机句柄是否已打开",
             details={"node_id": node_id, "backend_preference": backend_preference},
         ) from error
     if not is_opened:
         safe_release_capture(video_capture)
-        raise InvalidRequestError(
+        raise NodeError(
             "当前节点无法打开指定 USB / UVC 相机",
             details={
                 "node_id": node_id,
@@ -74,11 +75,21 @@ def configure_video_capture(
     """按需给 VideoCapture 设置宽高和帧率。"""
 
     if width is not None:
-        safe_capture_set(video_capture, property_id=int(cv2_module.CAP_PROP_FRAME_WIDTH), value=float(width))
+        safe_capture_set(
+            video_capture,
+            property_id=int(cv2_module.CAP_PROP_FRAME_WIDTH),
+            value=float(width),
+        )
     if height is not None:
-        safe_capture_set(video_capture, property_id=int(cv2_module.CAP_PROP_FRAME_HEIGHT), value=float(height))
+        safe_capture_set(
+            video_capture,
+            property_id=int(cv2_module.CAP_PROP_FRAME_HEIGHT),
+            value=float(height),
+        )
     if fps is not None:
-        safe_capture_set(video_capture, property_id=int(cv2_module.CAP_PROP_FPS), value=float(fps))
+        safe_capture_set(
+            video_capture, property_id=int(cv2_module.CAP_PROP_FPS), value=float(fps)
+        )
 
 
 def read_last_frame(
@@ -100,7 +111,7 @@ def read_last_frame(
             last_frame = frame
             successful_reads += 1
     if last_frame is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "当前节点无法从 USB / UVC 相机读取图像帧",
             details={"node_id": node_id, **source_details},
         )
@@ -111,10 +122,10 @@ def get_frame_dimensions(frame: object) -> tuple[int, int, int]:
     """从图像帧中提取宽、高和通道数。"""
 
     if not hasattr(frame, "shape"):
-        raise InvalidRequestError("当前节点读取到的图像帧缺少 shape 信息")
+        raise NodeError("当前节点读取到的图像帧缺少 shape 信息")
     shape = getattr(frame, "shape")
     if not isinstance(shape, tuple) or len(shape) < 2:
-        raise InvalidRequestError("当前节点读取到的图像帧 shape 非法")
+        raise NodeError("当前节点读取到的图像帧 shape 非法")
     height = int(shape[0])
     width = int(shape[1])
     channels = int(shape[2]) if len(shape) >= 3 else 1
@@ -141,7 +152,7 @@ def encode_frame_bytes(
         success, encoded = cv2_module.imencode(".png", frame)
         media_type = "image/png"
     if success is not True:
-        raise ServiceConfigurationError("当前节点无法编码相机图像帧")
+        raise NodeError("当前节点无法编码相机图像帧")
     return bytes(encoded.tobytes()), media_type
 
 

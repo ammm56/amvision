@@ -4,10 +4,10 @@ from contextlib import contextmanager
 
 import numpy as np
 
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
 
 
 @contextmanager

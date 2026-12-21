@@ -2,31 +2,29 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
-from custom_nodes.opencv_nodes.categories.basic.backend.nodes import (
+from amvar_node_sdk import Registrar
+from ..categories.basic.backend.nodes import (
     NODE_HANDLERS as BASIC_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes import (
+from ..categories.calibration.backend.nodes import (
     NODE_HANDLERS as CALIBRATION_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.defect.backend.nodes import (
+from ..categories.defect.backend.nodes import (
     NODE_HANDLERS as DEFECT_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.geometry.backend.nodes import (
+from ..categories.geometry.backend.nodes import (
     NODE_HANDLERS as GEOMETRY_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.matching.backend.nodes import (
+from ..categories.matching.backend.nodes import (
     NODE_HANDLERS as MATCHING_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.measurement.backend.nodes import (
+from ..categories.measurement.backend.nodes import (
     NODE_HANDLERS as MEASUREMENT_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.render.backend.nodes import (
+from ..categories.render.backend.nodes import (
     NODE_HANDLERS as RENDER_NODE_HANDLERS,
 )
-from custom_nodes.opencv_nodes.categories.shape.backend.nodes import (
+from ..categories.shape.backend.nodes import (
     NODE_HANDLERS as SHAPE_NODE_HANDLERS,
 )
 
@@ -43,7 +41,7 @@ _NODE_HANDLER_GROUPS = (
 )
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """注册 OpenCV 包内全部分类的节点处理函数。
 
     参数：
@@ -52,9 +50,7 @@ def register(context: NodePackEntrypointRegistrationContext) -> None:
 
     for handler_group in _NODE_HANDLER_GROUPS:
         handler_items = (
-            handler_group.items()
-            if isinstance(handler_group, dict)
-            else handler_group
+            handler_group.items() if isinstance(handler_group, dict) else handler_group
         )
         for node_type_id, handler in handler_items:
             context.register_python_callable(node_type_id, handler)

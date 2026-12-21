@@ -6,13 +6,13 @@ import pytest
 from pydantic import ValidationError
 from scipy.spatial.transform import Rotation
 
-from backend.contracts.workflows.registration3d import RegistrationSettings
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.measurement3d_query import (
+from amvar_node_sdk.cloud.contracts.registration3d import RegistrationSettings
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.measurement3d_query import (
     QueryPoseEvidence,
     pose_query_line,
 )
-from backend.contracts.workflows.point_cloud_runtime import CloudLocalSource
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudLocalSource
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.register_cloud import register_cloud
 from custom_nodes.metrology3d_nodes.shared.registration import register_arrays

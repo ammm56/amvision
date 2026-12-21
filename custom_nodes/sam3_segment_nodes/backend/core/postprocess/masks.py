@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import io
+from dataclasses import dataclass
 from typing import Protocol
 
 import cv2
 import numpy as np
-from PIL import Image
 import torch
 import torch.nn.functional as F
+from PIL import Image
 
 
 class Sam3InteractivePromptLike(Protocol):
@@ -66,7 +66,9 @@ def postprocess_sam3_interactive_masks(
     if mask_logits.ndim == 4 and mask_logits.shape[1] == 1:
         mask_logits = mask_logits[:, 0]
     if mask_logits.ndim != 3:
-        raise ValueError(f"mask_logits 期望形状为 (N,H,W) 或 (N,1,H,W)，实际得到 {tuple(mask_logits.shape)}")
+        raise ValueError(
+            f"mask_logits 期望形状为 (N,H,W) 或 (N,1,H,W)，实际得到 {tuple(mask_logits.shape)}"
+        )
 
     resized_masks = F.interpolate(
         mask_logits.unsqueeze(1).float(),
@@ -74,7 +76,11 @@ def postprocess_sam3_interactive_masks(
         mode="bilinear",
         align_corners=False,
     )[:, 0]
-    normalized_scores = scores.detach().float().cpu().view(-1).tolist() if torch.is_tensor(scores) else None
+    normalized_scores = (
+        scores.detach().float().cpu().view(-1).tolist()
+        if torch.is_tensor(scores)
+        else None
+    )
     resolved_min_component_area = _resolve_min_component_area(
         source_width=source_width,
         source_height=source_height,
@@ -92,7 +98,9 @@ def postprocess_sam3_interactive_masks(
         binary_mask = (logits_array > threshold).astype(np.uint8)
         if int(binary_mask.sum()) <= 0:
             continue
-        filtered_mask = _filter_small_components(binary_mask, min_component_area=resolved_min_component_area)
+        filtered_mask = _filter_small_components(
+            binary_mask, min_component_area=resolved_min_component_area
+        )
         filtered_area = int(np.count_nonzero(filtered_mask))
         if filtered_area < resolved_min_region_area:
             continue
@@ -120,8 +128,14 @@ def postprocess_sam3_interactive_masks(
         )
         mask_png_bytes = _encode_mask_png(filtered_mask)
         prompt_item = prompt_items[index] if index < len(prompt_items) else None
-        class_name = prompt_item.display_name if prompt_item is not None else f"prompt-{index + 1}"
-        prompt_id = prompt_item.prompt_id if prompt_item is not None else f"prompt-{index + 1}"
+        class_name = (
+            prompt_item.display_name
+            if prompt_item is not None
+            else f"prompt-{index + 1}"
+        )
+        prompt_id = (
+            prompt_item.prompt_id if prompt_item is not None else f"prompt-{index + 1}"
+        )
         region_items.append(
             Sam3RegionItem(
                 region_id=f"region-{index + 1}",
@@ -140,17 +154,28 @@ def postprocess_sam3_interactive_masks(
                 mask_height=source_height,
                 source_prompt_text=(
                     str(getattr(prompt_item, "source_prompt_text"))
-                    if prompt_item is not None and getattr(prompt_item, "source_prompt_text", None) is not None
+                    if prompt_item is not None
+                    and getattr(prompt_item, "source_prompt_text", None) is not None
                     else None
                 ),
                 source_prompt_positive_texts=(
-                    tuple(str(item) for item in getattr(prompt_item, "source_prompt_positive_texts"))
-                    if prompt_item is not None and getattr(prompt_item, "source_prompt_positive_texts", None) is not None
+                    tuple(
+                        str(item)
+                        for item in getattr(prompt_item, "source_prompt_positive_texts")
+                    )
+                    if prompt_item is not None
+                    and getattr(prompt_item, "source_prompt_positive_texts", None)
+                    is not None
                     else None
                 ),
                 source_prompt_negative_texts=(
-                    tuple(str(item) for item in getattr(prompt_item, "source_prompt_negative_texts"))
-                    if prompt_item is not None and getattr(prompt_item, "source_prompt_negative_texts", None) is not None
+                    tuple(
+                        str(item)
+                        for item in getattr(prompt_item, "source_prompt_negative_texts")
+                    )
+                    if prompt_item is not None
+                    and getattr(prompt_item, "source_prompt_negative_texts", None)
+                    is not None
                     else None
                 ),
             )
@@ -158,7 +183,9 @@ def postprocess_sam3_interactive_masks(
     return tuple(region_items)
 
 
-def _build_bbox_xyxy_from_mask(binary_mask: np.ndarray) -> tuple[float, float, float, float]:
+def _build_bbox_xyxy_from_mask(
+    binary_mask: np.ndarray,
+) -> tuple[float, float, float, float]:
     """从二值 mask 中提取 bbox。"""
 
     ys, xs = np.nonzero(binary_mask)
@@ -173,10 +200,16 @@ def _build_bbox_xyxy_from_mask(binary_mask: np.ndarray) -> tuple[float, float, f
 
 def _build_contour_rings(binary_mask, *, fallback_bbox_xyxy, simplify_ratio):
     """保留同一实例的外轮廓和孔洞，首个外轮廓继续供旧版 polygon_xy 消费。"""
-    contours, hierarchy = cv2.findContours(binary_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    contours, hierarchy = cv2.findContours(
+        binary_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
+    )
     outer, holes = [], []
     if hierarchy is not None:
-        for index in sorted(range(len(contours)), key=lambda i: cv2.contourArea(contours[i]), reverse=True):
+        for index in sorted(
+            range(len(contours)),
+            key=lambda i: cv2.contourArea(contours[i]),
+            reverse=True,
+        ):
             contour = contours[index]
             epsilon = max(0.0, simplify_ratio) * cv2.arcLength(contour, True)
             ring = cv2.approxPolyDP(contour, epsilon, True)
@@ -185,11 +218,17 @@ def _build_contour_rings(binary_mask, *, fallback_bbox_xyxy, simplify_ratio):
             group = outer if hierarchy[0][index][3] < 0 else holes
             group.append(tuple(float(v) for v in ring.reshape(-1)))
     if not outer:
-        outer.append(tuple(v for point in _build_bbox_polygon_xy(fallback_bbox_xyxy) for v in point))
+        outer.append(
+            tuple(
+                v for point in _build_bbox_polygon_xy(fallback_bbox_xyxy) for v in point
+            )
+        )
     return tuple(outer), tuple(holes)
 
 
-def _build_bbox_polygon_xy(bbox_xyxy: tuple[float, float, float, float]) -> tuple[tuple[float, float], ...]:
+def _build_bbox_polygon_xy(
+    bbox_xyxy: tuple[float, float, float, float],
+) -> tuple[tuple[float, float], ...]:
     """把 bbox 转换成四点 polygon。"""
 
     x1_value, y1_value, x2_value, y2_value = bbox_xyxy
@@ -234,7 +273,10 @@ def _resolve_min_region_area(
 
     if explicit_value is not None:
         return max(0, int(explicit_value))
-    return max(min_component_area, max(16, int(round(float(source_width * source_height) * 0.0002))))
+    return max(
+        min_component_area,
+        max(16, int(round(float(source_width * source_height) * 0.0002))),
+    )
 
 
 def _filter_small_components(
@@ -293,9 +335,11 @@ def _resolve_region_score(
         if positive_logits.size <= 0:
             base_score = 0.0
         else:
-            positive_confidence = torch.sigmoid(
-                torch.from_numpy(positive_logits.astype(np.float32))
-            ).mean().item()
+            positive_confidence = (
+                torch.sigmoid(torch.from_numpy(positive_logits.astype(np.float32)))
+                .mean()
+                .item()
+            )
             base_score = float(positive_confidence)
     normalized_score = 0.5 * float(base_score) + 0.5 * float(stability_score)
     return float(np.clip(normalized_score, 0.0, 1.0))

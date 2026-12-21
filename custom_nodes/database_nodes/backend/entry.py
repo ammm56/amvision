@@ -1,12 +1,11 @@
 """Database 节点包统一 backend entrypoint。"""
 
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
-from custom_nodes.database_nodes.providers.sql.backend.nodes import NODE_HANDLERS
+from amvar_node_sdk import Registrar
+
+from ..providers.sql.backend.nodes import NODE_HANDLERS
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """注册 SQL provider 节点。"""
 
     for node_type_id, handler in NODE_HANDLERS.items():

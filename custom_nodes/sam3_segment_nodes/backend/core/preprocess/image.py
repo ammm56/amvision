@@ -9,9 +9,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.images import decode_image_bytes_to_matrix
-
+from amvar_node_sdk.model_tools import decode_image_bytes_to_matrix
+from amvar_node_sdk.values import NodeError
 
 SAM3_TARGET_IMAGE_SIZE = 1008
 SAM3_PIXEL_MEAN = (127.5, 127.5, 127.5)
@@ -50,10 +49,10 @@ def preprocess_sam3_image(
         copy_raw=True,
     )
     if bgr_image is None or len(getattr(bgr_image, "shape", ())) != 3:
-        raise InvalidRequestError("SAM3 节点收到的图片不是有效三通道图像")
+        raise NodeError("SAM3 节点收到的图片不是有效三通道图像")
     original_height, original_width = int(bgr_image.shape[0]), int(bgr_image.shape[1])
     if original_width <= 0 or original_height <= 0:
-        raise InvalidRequestError("SAM3 节点收到的图片尺寸无效")
+        raise NodeError("SAM3 节点收到的图片尺寸无效")
 
     rgb_image = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
     image_array = np.asarray(rgb_image, dtype=np.float32)

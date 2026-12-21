@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Iterator
 
 from backend.contracts.buffers import BufferLease, BufferRef, FrameRef
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.local_buffers.broker_settings import (
     LocalBufferBrokerSettings,
+)
+from backend.service.application.local_buffers.output_checksum import (
+    OutputChecksum,
+    copy_with_crc32,
+    crc32_ieee,
 )
 from backend.service.infrastructure.local_buffers.mmap_buffer_arena import (
     LocalBufferArenaError,
@@ -144,9 +150,17 @@ class DirectMmapLocalBufferWriter:
         *,
         lease: BufferLease,
         content: bytes | bytearray | memoryview,
-    ) -> None:
-        """在 guard 与 descriptor 重验后写入结果图片有效前缀。"""
+        expected_checksum: int | None = None,
+        compute_checksum: bool = False,
+    ) -> OutputChecksum | None:
+        """在 lease 的 writer guard 内写入 content。
 
+        expected_checksum 指定已有源 CRC，compute_checksum 则在复制时计算并返回源 CRC。
+        两种校验写入都要求足额覆盖，且写完后必须在 guard 内独立回读整帧。
+        """
+
+        if compute_checksum and expected_checksum is not None:
+            raise ValueError("LocalBuffer 只能选择一种源 CRC 获取方式")
         normalized = memoryview(content)
         try:
             if normalized.nbytes <= 0:
@@ -165,9 +179,25 @@ class DirectMmapLocalBufferWriter:
                         "content_length": normalized.nbytes,
                     },
                 )
+            if (compute_checksum or expected_checksum is not None) and normalized.nbytes != lease.content_length:
+                raise InvalidRequestError("LocalBuffer 校验写入要求完整覆盖 lease")
             try:
                 with self._access.acquire_writer_view(lease) as target:
-                    target[: normalized.nbytes] = normalized
+                    result = None
+                    if compute_checksum:
+                        result = copy_with_crc32(normalized, target)
+                        expected_checksum = result.value
+                    else:
+                        target[: normalized.nbytes] = normalized
+                    if expected_checksum is not None:
+                        started = perf_counter()
+                        if crc32_ieee(target) != expected_checksum:
+                            raise InvalidRequestError("LocalBuffer 结果图片写入后 CRC 校验失败")
+                        if result is not None:
+                            result = OutputChecksum(
+                                result.value, result.seconds, perf_counter() - started
+                            )
+                    return result
             except LocalBufferArenaError as error:
                 raise InvalidRequestError(str(error)) from error
         finally:

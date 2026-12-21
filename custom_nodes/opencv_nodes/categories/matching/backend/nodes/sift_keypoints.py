@@ -1,27 +1,25 @@
 """提取 SIFT 关键点和 float32 描述子。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.features import (
+from .....shared.backend.runtime.features import (
     build_local_features_payload,
     require_local_features_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.sift-keypoints"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """运行 SIFT 检测和描述，并构造 local-features.v1。"""
 
     cv2, np = require_opencv_imports()
@@ -29,31 +27,31 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     gray = ensure_gray(image, cv2_module=cv2)
     detector = cv2.SIFT_create(
         nfeatures=read_int(
-            request.parameters.get("max_features"),
+            request.vision.parameters.get("max_features"),
             field_name="max_features",
             default=1000,
             minimum=1,
         ),
         nOctaveLayers=read_int(
-            request.parameters.get("octave_layers"),
+            request.vision.parameters.get("octave_layers"),
             field_name="octave_layers",
             default=3,
             minimum=1,
         ),
         contrastThreshold=read_float(
-            request.parameters.get("contrast_threshold"),
+            request.vision.parameters.get("contrast_threshold"),
             field_name="contrast_threshold",
             default=0.04,
             minimum=0.0,
         ),
         edgeThreshold=read_float(
-            request.parameters.get("edge_threshold"),
+            request.vision.parameters.get("edge_threshold"),
             field_name="edge_threshold",
             default=10.0,
             minimum=0.0,
         ),
         sigma=read_float(
-            request.parameters.get("sigma"),
+            request.vision.parameters.get("sigma"),
             field_name="sigma",
             default=1.6,
             minimum=0.01,

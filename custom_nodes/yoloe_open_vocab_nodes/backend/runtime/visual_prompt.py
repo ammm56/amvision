@@ -6,30 +6,31 @@ from typing import Any
 
 import torch
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.models import (
+from amvar_node_sdk.values import NodeError
+
+from ..core.nn.models import (
     YoloeTextPromptSegmentationModel,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.postprocess.segmentation import (
+from ..core.postprocess.segmentation import (
     postprocess_prompt_free_outputs as _postprocess_prompt_free_outputs,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.prompts.visual import (
+from ..core.prompts.visual import (
     build_visual_prompt_tensor as _build_visual_prompt_tensor,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.prompts.visual_embeddings import (
+from ..core.prompts.visual_embeddings import (
     extract_visual_prompt_embeddings,
     forward_with_class_embeddings,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.environment import (
+from .environment import (
     prepare_runtime_environment,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.model_loading import (
+from .model_loading import (
     load_text_prompt_model_from_checkpoint,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.preprocess import (
+from .preprocess import (
     prepare_image_tensor,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.types import (
+from .types import (
     ProjectNativeYoloePrediction,
 )
 
@@ -100,7 +101,7 @@ class YoloeVisualPromptRuntimeSession:
         """执行 visual-prompt 单图推理。"""
 
         if not prompts:
-            raise InvalidRequestError("YOLOE visual-prompt 节点要求 prompts 不能为空")
+            raise NodeError("YOLOE visual-prompt 节点要求 prompts 不能为空")
         runtime_input = prepare_image_tensor(
             imports=self.imports,
             image_bytes=image_bytes,

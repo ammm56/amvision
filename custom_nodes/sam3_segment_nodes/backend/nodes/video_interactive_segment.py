@@ -6,32 +6,29 @@ from typing import cast
 
 import torch
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.sam3_segment_nodes.backend.core.postprocess.masks import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from ..core.postprocess.masks import (
     postprocess_sam3_interactive_masks,
 )
-from custom_nodes.sam3_segment_nodes.backend.core.state.multiplex import (
+from ..core.state.multiplex import (
     build_sam3_multiplex_state,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
+from ..payloads.inputs import (
     read_frame_window_items,
     read_interactive_prompt_items,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.postprocess import (
+from ..payloads.postprocess import (
     resolve_sam3_postprocess_options,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.results import (
+from ..payloads.results import (
     build_tracks_payload,
     build_video_interactive_summary_payload,
 )
-from custom_nodes.sam3_segment_nodes.backend.runtime.workflow_session import (
+from ..runtime.workflow_session import (
     Sam3WorkflowModelSession,
-    resolve_sam3_session_lease,
 )
-
 
 NODE_TYPE_ID = "custom.sam3.video-interactive-segment"
 
@@ -42,46 +39,39 @@ def _resolve_refine_iterations(raw_value: object) -> int:
     try:
         resolved = int(raw_value or 2)
     except (TypeError, ValueError) as error:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 video-interactive 的 refine_iterations 必须是整数"
         ) from error
     if resolved < 1 or resolved > 3:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 video-interactive 的 refine_iterations 必须在 1 到 3 之间"
         )
     return resolved
 
 
 @torch.inference_mode()
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """用首帧交互结果初始化 Multiplex memory 并传播后续帧。"""
 
-    frame_window_payload = request.input_values.get("frames")
+    frame_window_payload = request.vision.inputs.get("frames")
     frame_items = read_frame_window_items(
         frame_window_payload,
         request=request,
     )
     first_frame = frame_items[0]
     prompt_items = read_interactive_prompt_items(
-        request.input_values.get("prompts"),
+        request.vision.inputs.get("prompts"),
         request=request,
         source_image_payload=first_frame.image_payload,
         source_image_bytes=first_frame.image_bytes,
     )
-    postprocess_options = resolve_sam3_postprocess_options(
-        request.parameters
-    )
+    postprocess_options = resolve_sam3_postprocess_options(request.vision.parameters)
     refine_iterations = _resolve_refine_iterations(
-        request.parameters.get("refine_iterations")
-    )
-    lease = resolve_sam3_session_lease(
-        request,
-        capability="video-interactive",
+        request.vision.parameters.get("refine_iterations")
     )
 
-    with lease.locked_session(
-        capability="video-interactive"
-    ) as workflow_session:
+    def predict(workflow_session):
+        """会话只能在模型锁内使用。"""
         session = cast(Sam3WorkflowModelSession, workflow_session)
         interactive = session.require_interactive()
         multiplex = session.require_multiplex()
@@ -131,9 +121,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             threshold=postprocess_options.mask_threshold,
             stability_offset=postprocess_options.stability_offset,
             min_component_area=postprocess_options.min_component_area,
-            polygon_simplify_ratio=(
-                postprocess_options.polygon_simplify_ratio
-            ),
+            polygon_simplify_ratio=(postprocess_options.polygon_simplify_ratio),
         )
         runtime_summary = {
             **multiplex.diagnostics(),
@@ -143,12 +131,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             "multiplex": multiplex_state.diagnostics(),
             "refine_iterations": refine_iterations,
             "timings_ms": {
-                "first_frame_preprocess": (
-                    first_multiplex_context.preprocess_ms
-                ),
-                "first_frame_backbone": (
-                    first_multiplex_context.backbone_ms
-                ),
+                "first_frame_preprocess": (first_multiplex_context.preprocess_ms),
+                "first_frame_backbone": (first_multiplex_context.backbone_ms),
             },
         }
         frame_predictions: list[dict[str, object]] = [
@@ -181,9 +165,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 threshold=postprocess_options.mask_threshold,
                 stability_offset=postprocess_options.stability_offset,
                 min_component_area=postprocess_options.min_component_area,
-                polygon_simplify_ratio=(
-                    postprocess_options.polygon_simplify_ratio
-                ),
+                polygon_simplify_ratio=(postprocess_options.polygon_simplify_ratio),
             )
             memory_entries.append(propagation.memory_entry)
             if len(memory_entries) > 16:
@@ -205,40 +187,42 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 }
             )
 
-    frame_predictions_tuple = tuple(frame_predictions)
-    source_video = (
-        frame_window_payload.get("source_video")
-        if isinstance(frame_window_payload, dict)
-        else {}
-    )
-    return {
-        "tracks": build_tracks_payload(
-            request,
-            source_video=source_video,
-            frame_predictions=frame_predictions_tuple,
-        ),
-        "summary": build_video_interactive_summary_payload(
-            source_video=source_video,
-            prompt_items=prompt_items,
-            frame_items=frame_items,
-            frame_predictions=frame_predictions_tuple,
-            tracking_mode="sam3.1-multiplex-propagation",
-            propagated_prompt_counts=tuple(
-                0 if index == 0 else len(prompt_items)
-                for index in range(len(frame_items))
+        frame_predictions_tuple = tuple(frame_predictions)
+        source_video = (
+            frame_window_payload.get("source_video")
+            if isinstance(frame_window_payload, dict)
+            else {}
+        )
+        return {
+            "tracks": build_tracks_payload(
+                request,
+                source_video=source_video,
+                frame_predictions=frame_predictions_tuple,
             ),
-            object_memory_history_lengths={
-                prompt_id: min(
-                    len(frame_items),
-                    multiplex.model.num_mask_memory,
-                )
-                for prompt_id in seed.prompt_ids
-            },
-            tracking_config={
-                "request_state_scope": "node-execution",
-                "session_serialized": True,
-                "bucketized_decoder": True,
-                "multiplex_count": multiplex.model.multiplex_count,
-            },
-        ),
-    }
+            "summary": build_video_interactive_summary_payload(
+                source_video=source_video,
+                prompt_items=prompt_items,
+                frame_items=frame_items,
+                frame_predictions=frame_predictions_tuple,
+                tracking_mode="sam3.1-multiplex-propagation",
+                propagated_prompt_counts=tuple(
+                    0 if index == 0 else len(prompt_items)
+                    for index in range(len(frame_items))
+                ),
+                object_memory_history_lengths={
+                    prompt_id: min(
+                        len(frame_items),
+                        multiplex.model.num_mask_memory,
+                    )
+                    for prompt_id in seed.prompt_ids
+                },
+                tracking_config={
+                    "request_state_scope": "node-execution",
+                    "session_serialized": True,
+                    "bucketized_decoder": True,
+                    "multiplex_count": multiplex.model.multiplex_count,
+                },
+            ),
+        }
+
+    return request.inputs["model"].apply(predict)

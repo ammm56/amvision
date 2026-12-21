@@ -6,19 +6,19 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import CloudField
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudReference,
     NormalizeCloudMethod,
     NormalizeCloudUnits,
 )
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.service.application.workflows.point_cloud.runtime import CloudRuntime
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud import CloudRuntime
 
 
 def normalize_units(

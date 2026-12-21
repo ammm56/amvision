@@ -1,0 +1,966 @@
+{
+  "format_id": "amvision.workflow-app-document.v1",
+  "application": {
+    "format_id": "amvision.flow-application.v1",
+    "application_id": "hikrobot-mvs-three-lights",
+    "display_name": "海康相机 · 三光源拍摄",
+    "description": "正面、侧面、背光依次写灯、等反馈和拍摄，正常完成后关灯。先配置相机与 Modbus TCP 点位，故障关灯须由控制器保证。",
+    "template_ref": {
+      "template_id": "hikrobot-mvs-three-lights",
+      "template_version": "1.0.0",
+      "source_kind": "embedded",
+      "source_uri": null,
+      "metadata": {}
+    },
+    "runtime_mode": "python-json-workflow",
+    "bindings": [
+      {
+        "binding_id": "front_image",
+        "direction": "output",
+        "template_port_id": "front_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "front_summary",
+        "direction": "output",
+        "template_port_id": "front_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "side_image",
+        "direction": "output",
+        "template_port_id": "side_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "side_summary",
+        "direction": "output",
+        "template_port_id": "side_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "back_image",
+        "direction": "output",
+        "template_port_id": "back_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "back_summary",
+        "direction": "output",
+        "template_port_id": "back_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "light_off",
+        "direction": "output",
+        "template_port_id": "light_off",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "closed",
+        "direction": "output",
+        "template_port_id": "closed",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  },
+  "template": {
+    "format_id": "amvision.workflow-graph-template.v1",
+    "template_id": "hikrobot-mvs-three-lights",
+    "template_version": "1.0.0",
+    "display_name": "海康相机 · 三光源拍摄",
+    "description": "正面、侧面、背光依次写灯、等反馈和拍摄，正常完成后关灯。先配置相机与 Modbus TCP 点位，故障关灯须由控制器保证。",
+    "nodes": [
+      {
+        "node_id": "open",
+        "node_type_id": "custom.hikrobot.mvs-open-device",
+        "parameters": {
+          "serial_number": "SET_CAMERA_SN",
+          "transport": "all"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 40,
+          "y": 1040,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "roi",
+        "node_type_id": "custom.hikrobot.mvs-set-roi",
+        "parameters": {
+          "roi_mode": "keep"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 398,
+          "y": 1040,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "before_front",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "serial_number"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 760,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "switch_front",
+        "node_type_id": "custom.plc.modbus.write-value",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400101",
+          "value": 1
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1060,
+          "y": 226,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "after_front",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "operation"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1418,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "wait_front",
+        "node_type_id": "custom.plc.modbus.wait-condition",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400102",
+          "operator": "eq",
+          "expected_value": 1,
+          "stable_match_count": 2,
+          "poll_interval_ms": 50,
+          "wait_timeout_seconds": 3
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1710,
+          "y": 226,
+          "width": 328
+        }
+      },
+      {
+        "node_id": "shot_front",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "front",
+          "ready_mode": "matched",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 800,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1710,
+          "y": 1040,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_front",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "正面 · 800 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 1710,
+          "y": 1375,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "before_side",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "capture_id"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 2120,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "switch_side",
+        "node_type_id": "custom.plc.modbus.write-value",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400101",
+          "value": 2
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 2420,
+          "y": 226,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "after_side",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "operation"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 2778,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "wait_side",
+        "node_type_id": "custom.plc.modbus.wait-condition",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400102",
+          "operator": "eq",
+          "expected_value": 2,
+          "stable_match_count": 2,
+          "poll_interval_ms": 50,
+          "wait_timeout_seconds": 3
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 3070,
+          "y": 226,
+          "width": 328
+        }
+      },
+      {
+        "node_id": "shot_side",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "side",
+          "ready_mode": "matched",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 2500,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 3070,
+          "y": 1040,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_side",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "侧面 · 2500 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 3070,
+          "y": 1375,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "before_back",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "capture_id"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 3480,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "switch_back",
+        "node_type_id": "custom.plc.modbus.write-value",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400101",
+          "value": 3
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 3780,
+          "y": 226,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "after_back",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "operation"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 4138,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "wait_back",
+        "node_type_id": "custom.plc.modbus.wait-condition",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400102",
+          "operator": "eq",
+          "expected_value": 3,
+          "stable_match_count": 2,
+          "poll_interval_ms": 50,
+          "wait_timeout_seconds": 3
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 4430,
+          "y": 226,
+          "width": 328
+        }
+      },
+      {
+        "node_id": "shot_back",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "session",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "back",
+          "ready_mode": "matched",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 500,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 4430,
+          "y": 1040,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_back",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "背光 · 500 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 4430,
+          "y": 1375,
+          "width": 348
+        }
+      },
+      {
+        "node_id": "before_off",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "capture_id"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 4840,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "switch_off",
+        "node_type_id": "custom.plc.modbus.write-value",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400101",
+          "value": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 5140,
+          "y": 226,
+          "width": 310
+        }
+      },
+      {
+        "node_id": "after_off",
+        "node_type_id": "core.logic.object-pick",
+        "parameters": {
+          "paths": [
+            "operation"
+          ]
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 5498,
+          "y": 226,
+          "width": 260
+        }
+      },
+      {
+        "node_id": "wait_off",
+        "node_type_id": "custom.plc.modbus.wait-condition",
+        "parameters": {
+          "host": "light-controller.invalid",
+          "port": 502,
+          "unit_id": 1,
+          "timeout_seconds": 1,
+          "retries": 0,
+          "data_type": "uint16",
+          "register_address": "400102",
+          "operator": "eq",
+          "expected_value": 0,
+          "stable_match_count": 2,
+          "poll_interval_ms": 50,
+          "wait_timeout_seconds": 3
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 5790,
+          "y": 226,
+          "width": 328
+        }
+      },
+      {
+        "node_id": "close",
+        "node_type_id": "custom.hikrobot.mvs-close-device",
+        "parameters": {},
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 4840,
+          "y": 1040,
+          "width": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "edge_id": "edge_1",
+        "source_node_id": "open",
+        "source_port": "session",
+        "target_node_id": "roi",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_2",
+        "source_node_id": "open",
+        "source_port": "summary",
+        "target_node_id": "before_front",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_3",
+        "source_node_id": "before_front",
+        "source_port": "value",
+        "target_node_id": "switch_front",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_4",
+        "source_node_id": "switch_front",
+        "source_port": "result",
+        "target_node_id": "after_front",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_5",
+        "source_node_id": "after_front",
+        "source_port": "value",
+        "target_node_id": "wait_front",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_6",
+        "source_node_id": "roi",
+        "source_port": "session",
+        "target_node_id": "shot_front",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_7",
+        "source_node_id": "wait_front",
+        "source_port": "result",
+        "target_node_id": "shot_front",
+        "target_port": "ready",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_8",
+        "source_node_id": "shot_front",
+        "source_port": "image",
+        "target_node_id": "view_front",
+        "target_port": "image",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_9",
+        "source_node_id": "shot_front",
+        "source_port": "summary",
+        "target_node_id": "before_side",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_10",
+        "source_node_id": "before_side",
+        "source_port": "value",
+        "target_node_id": "switch_side",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_11",
+        "source_node_id": "switch_side",
+        "source_port": "result",
+        "target_node_id": "after_side",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_12",
+        "source_node_id": "after_side",
+        "source_port": "value",
+        "target_node_id": "wait_side",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_13",
+        "source_node_id": "shot_front",
+        "source_port": "session",
+        "target_node_id": "shot_side",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_14",
+        "source_node_id": "wait_side",
+        "source_port": "result",
+        "target_node_id": "shot_side",
+        "target_port": "ready",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_15",
+        "source_node_id": "shot_side",
+        "source_port": "image",
+        "target_node_id": "view_side",
+        "target_port": "image",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_16",
+        "source_node_id": "shot_side",
+        "source_port": "summary",
+        "target_node_id": "before_back",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_17",
+        "source_node_id": "before_back",
+        "source_port": "value",
+        "target_node_id": "switch_back",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_18",
+        "source_node_id": "switch_back",
+        "source_port": "result",
+        "target_node_id": "after_back",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_19",
+        "source_node_id": "after_back",
+        "source_port": "value",
+        "target_node_id": "wait_back",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_20",
+        "source_node_id": "shot_side",
+        "source_port": "session",
+        "target_node_id": "shot_back",
+        "target_port": "session",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_21",
+        "source_node_id": "wait_back",
+        "source_port": "result",
+        "target_node_id": "shot_back",
+        "target_port": "ready",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_22",
+        "source_node_id": "shot_back",
+        "source_port": "image",
+        "target_node_id": "view_back",
+        "target_port": "image",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_23",
+        "source_node_id": "shot_back",
+        "source_port": "summary",
+        "target_node_id": "before_off",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_24",
+        "source_node_id": "before_off",
+        "source_port": "value",
+        "target_node_id": "switch_off",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_25",
+        "source_node_id": "switch_off",
+        "source_port": "result",
+        "target_node_id": "after_off",
+        "target_port": "object",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_26",
+        "source_node_id": "after_off",
+        "source_port": "value",
+        "target_node_id": "wait_off",
+        "target_port": "request",
+        "metadata": {}
+      },
+      {
+        "edge_id": "edge_27",
+        "source_node_id": "shot_back",
+        "source_port": "session",
+        "target_node_id": "close",
+        "target_port": "session",
+        "metadata": {}
+      }
+    ],
+    "template_inputs": [],
+    "template_outputs": [
+      {
+        "output_id": "front_image",
+        "display_name": "正面 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_front",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "front_summary",
+        "display_name": "正面 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_front",
+        "source_port": "summary",
+        "metadata": {}
+      },
+      {
+        "output_id": "side_image",
+        "display_name": "侧面 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_side",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "side_summary",
+        "display_name": "侧面 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_side",
+        "source_port": "summary",
+        "metadata": {}
+      },
+      {
+        "output_id": "back_image",
+        "display_name": "背光 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_back",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "back_summary",
+        "display_name": "背光 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_back",
+        "source_port": "summary",
+        "metadata": {}
+      },
+      {
+        "output_id": "light_off",
+        "display_name": "关灯反馈",
+        "payload_type_id": "value.v1",
+        "source_node_id": "wait_off",
+        "source_port": "result",
+        "metadata": {}
+      },
+      {
+        "output_id": "closed",
+        "display_name": "释放结果",
+        "payload_type_id": "value.v1",
+        "source_node_id": "close",
+        "source_port": "summary",
+        "metadata": {}
+      }
+    ],
+    "groups": [],
+    "notes": [
+      {
+        "note_id": "setup",
+        "title": "开始前",
+        "content": "在打开相机节点选择序列号。采集共享同一会话，每拍临时曝光，完成后恢复。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 40,
+          "y": 30,
+          "width": 640,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "light_config",
+        "title": "灯控联锁 · 运行前核对",
+        "content": "替换所有 light-controller.invalid 和示例点位。400101 写灯号，400102 返回已稳定的灯号。1 正面、2 侧面、3 背光、0 关灯。局部预览可能切灯和拍摄，且未必执行关灯。控制器必须具备独立超时关灯。",
+        "content_format": "markdown",
+        "tone": "warning",
+        "rect": {
+          "x": 40,
+          "y": 226,
+          "width": 640,
+          "height": 228
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_front",
+        "title": "正面 · 800 μs",
+        "content": "切换至 1 号灯，反馈连续匹配两次后进行单次软件触发。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 760,
+          "y": 30,
+          "width": 630,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_side",
+        "title": "侧面 · 2500 μs",
+        "content": "切换至 2 号灯，反馈连续匹配两次后进行单次软件触发。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 2120,
+          "y": 30,
+          "width": 630,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "step_back",
+        "title": "背光 · 500 μs",
+        "content": "切换至 3 号灯，反馈连续匹配两次后进行单次软件触发。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 3480,
+          "y": 30,
+          "width": 630,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "note_id": "finish",
+        "title": "结束与复位",
+        "content": "正常分支写入 0 并等待关灯反馈。失败时核实控制器、相机和工件状态，不自动重拍。",
+        "content_format": "markdown",
+        "tone": "warning",
+        "rect": {
+          "x": 4840,
+          "y": 30,
+          "width": 620,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  }
+}

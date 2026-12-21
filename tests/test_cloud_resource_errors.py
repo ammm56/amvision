@@ -3,7 +3,7 @@
 import json
 from hashlib import sha256
 import pytest
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
 from backend.service.application.errors import InvalidRequestError, ResourceInUseError
 from tests.test_point_cloud_assets import save
 from tests.point_cloud_support import create_resource_service

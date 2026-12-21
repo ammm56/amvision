@@ -1,66 +1,31 @@
-"""YOLOE open vocabulary 节点包的 backend entrypoint。"""
+"""按用户选择的检测模式加载处理器。"""
 
-from __future__ import annotations
-
-from importlib import import_module
-from threading import RLock
-from typing import Any, Callable
-
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
+from amvar_node_sdk import Registrar
 
 
-_NODE_HANDLER_MODULE = "custom_nodes.yoloe_open_vocab_nodes.backend.nodes"
-_LOAD_LOCK = RLock()
-_NODE_HANDLERS: dict[str, Callable[[Any], dict[str, object]]] = {}
+def register(context: Registrar) -> None:
+    """加载包时不创建模型。"""
 
+    def prompt_free(request):
+        """通过 SDK 运行检测。"""
+        from .nodes.prompt_free_detect import handle_node
 
-def _resolve_node_handler(
-    node_type_id: str,
-) -> Callable[[Any], dict[str, object]]:
-    """首次执行 YOLOE 节点时加载模型相关实现。"""
+        return handle_node(request)
 
-    with _LOAD_LOCK:
-        handler = _NODE_HANDLERS.get(node_type_id)
-        if handler is not None:
-            return handler
-        module = import_module(_NODE_HANDLER_MODULE)
-        discovered = getattr(module, "NODE_HANDLERS", None)
-        if not isinstance(discovered, dict):
-            raise RuntimeError("YOLOE 节点模块没有返回有效的 NODE_HANDLERS")
-        for discovered_node_type_id, discovered_handler in discovered.items():
-            if isinstance(discovered_node_type_id, str) and callable(
-                discovered_handler
-            ):
-                _NODE_HANDLERS[discovered_node_type_id] = discovered_handler
-        handler = _NODE_HANDLERS.get(node_type_id)
-        if handler is None:
-            raise RuntimeError(f"找不到 YOLOE 节点 handler: {node_type_id}")
-        return handler
+    context.register_python_callable("custom.yoloe.prompt-free-detect", prompt_free)
 
+    def text_prompt(request):
+        """通过 SDK 运行检测。"""
+        from .nodes.text_prompt_detect import handle_node
 
-def _build_lazy_node_handler(
-    node_type_id: str,
-) -> Callable[[Any], dict[str, object]]:
-    """为单个节点类型构造不提前导入 PyTorch 的稳定代理。"""
+        return handle_node(request)
 
-    def handle_node(request: Any) -> dict[str, object]:
-        return _resolve_node_handler(node_type_id)(request)
+    context.register_python_callable("custom.yoloe.text-prompt-detect", text_prompt)
 
-    return handle_node
+    def visual_prompt(request):
+        """通过 SDK 运行检测。"""
+        from .nodes.visual_prompt_detect import handle_node
 
+        return handle_node(request)
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
-    """注册 YOLOE open vocabulary 节点包中的全部 python-callable 节点。
-
-    参数：
-    - context：当前 node pack 的注册上下文。
-    """
-
-    for node_definition in context.list_node_definitions():
-        if node_definition.runtime_kind == "python-callable":
-            context.register_python_callable(
-                node_definition.node_type_id,
-                _build_lazy_node_handler(node_definition.node_type_id),
-            )
+    context.register_python_callable("custom.yoloe.visual-prompt-detect", visual_prompt)

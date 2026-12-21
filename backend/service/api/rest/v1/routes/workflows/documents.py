@@ -258,6 +258,7 @@ def _build_application_document_response(
                 application=document.application,
                 template=template_document.template,
                 project_id=document.project_id,
+                execution_snapshot=workflow_service.execution_snapshot,
             ),
             "template_summary": WorkflowTemplateReferenceSummaryResponse(
                 project_id=template_document.project_id,

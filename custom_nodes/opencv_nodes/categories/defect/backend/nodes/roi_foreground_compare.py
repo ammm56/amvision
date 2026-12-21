@@ -5,19 +5,16 @@ import math
 import cv2
 import numpy as np
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.region import build_regions_payload
-from backend.nodes.core_nodes.support.roi import require_roi_list_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import build_regions_payload
+from amvar_node_sdk.vision_geometry import require_roi_list_payload
+from amvar_node_sdk.values import NodeError
+from .....shared.backend.runtime.atomic_ops import (
     read_choice,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from .....shared.backend.runtime.images import (
     load_image_matrix,
     build_output_image_matrix_payload,
 )
@@ -127,8 +124,8 @@ def _foreground_pose(mask):
 
 def handle_node(request):
     """读取两张已配准图和显式 ROI，逐区域分配掩膜并保留稳定 roi_id。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
+    control = request.control
+    control.checkpoint()
     payload, _, image = load_image_matrix(request, imdecode_flags=cv2.IMREAD_GRAYSCALE)
     reference_payload, _, reference = load_image_matrix(
         request, input_name="reference_image", imdecode_flags=cv2.IMREAD_GRAYSCALE
@@ -138,10 +135,10 @@ def handle_node(request):
         or image.dtype != np.uint8
         or reference.dtype != np.uint8
     ):
-        raise InvalidRequestError(
+        raise NodeError(
             "ROI Foreground Compare 要求相同尺寸的 uint8 图像；先显式配准或缩放"
         )
-    p = request.parameters
+    p = request.vision.parameters
     threshold = read_float(
         p.get("threshold"), field_name="threshold", default=80, minimum=0, maximum=255
     )
@@ -171,7 +168,7 @@ def handle_node(request):
     check_pose = p.get("check_pose", False)
     emit_images = p.get("emit_comparison_images", False)
     if not isinstance(check_pose, bool) or not isinstance(emit_images, bool):
-        raise InvalidRequestError("check_pose / emit_comparison_images 必须是布尔值")
+        raise NodeError("check_pose / emit_comparison_images 必须是布尔值")
     shift_limit = read_float(
         p.get("max_centroid_shift_pixels"),
         field_name="max_centroid_shift_pixels",
@@ -187,7 +184,7 @@ def handle_node(request):
     )
     check_boundary = p.get("check_boundary", False)
     if not isinstance(check_boundary, bool):
-        raise InvalidRequestError("check_boundary 必须是布尔值")
+        raise NodeError("check_boundary 必须是布尔值")
     margin = read_int(
         p.get("search_margin_pixels"),
         field_name="search_margin_pixels",
@@ -203,22 +200,22 @@ def handle_node(request):
         maximum=1,
     )
     if check_boundary and margin <= tolerance:
-        raise InvalidRequestError("边界搜索余量必须大于边缘容差")
-    rois = require_roi_list_payload(request.input_values.get("rois"))["items"]
+        raise NodeError("边界搜索余量必须大于边缘容差")
+    rois = require_roi_list_payload(request.vision.inputs.get("rois"))["items"]
     if not rois or len(rois) > 1024 or len({r["roi_id"] for r in rois}) != len(rois):
-        raise InvalidRequestError("ROI 列表必须含 1–1024 个不重复的 roi_id")
+        raise NodeError("ROI 列表必须含 1–1024 个不重复的 roi_id")
     height, width = image.shape
     items, regions, comparison_images = [], [], []
     for roi in rois:
-        control.raise_if_cancelled_or_expired()
+        control.checkpoint()
         if roi["roi_kind"] not in {"bbox", "polygon"}:
-            raise InvalidRequestError("ROI Foreground Compare 支持 bbox / polygon ROI")
+            raise NodeError("ROI Foreground Compare 支持 bbox / polygon ROI")
         if not all(math.isfinite(v) for v in roi["bbox_xyxy"]):
-            raise InvalidRequestError("ROI bbox 必须是有限数值")
+            raise NodeError("ROI bbox 必须是有限数值")
         x1, y1 = (math.floor(v) for v in roi["bbox_xyxy"][:2])
         x2, y2 = (math.ceil(v) for v in roi["bbox_xyxy"][2:])
         if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
-            raise InvalidRequestError(
+            raise NodeError(
                 "ROI 超出图像，不能静默裁剪", details={"roi_id": roi["roi_id"]}
             )
         # 边界检查时，显式扩大观察范围；原 ROI 仍是允许区域，禁止先裁掉越界像素。
@@ -226,7 +223,7 @@ def handle_node(request):
         if check_boundary:
             x1, y1, x2, y2 = x1 - margin, y1 - margin, x2 + margin, y2 + margin
             if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
-                raise InvalidRequestError(
+                raise NodeError(
                     "边界检查的搜索余量超出图片", details={"roi_id": roi["roi_id"]}
                 )
             allowed_domain = np.zeros((y2 - y1, x2 - x1), np.uint8)
@@ -236,7 +233,7 @@ def handle_node(request):
                 or np.any(vertices < roi["bbox_xyxy"][:2])
                 or np.any(vertices > roi["bbox_xyxy"][2:])
             ):
-                raise InvalidRequestError("ROI 多边形顶点超出 bbox")
+                raise NodeError("ROI 多边形顶点超出 bbox")
             cv2.fillPoly(
                 allowed_domain, [np.rint(vertices - [x1, y1]).astype(np.int32)], 1
             )
@@ -252,7 +249,7 @@ def handle_node(request):
                 or np.any(vertices < [x1, y1])
                 or np.any(vertices > [x2, y2])
             ):
-                raise InvalidRequestError("ROI 多边形顶点超出 bbox")
+                raise NodeError("ROI 多边形顶点超出 bbox")
             domain = np.zeros((y2 - y1, x2 - x1), dtype=np.uint8)
             cv2.fillPoly(domain, [np.rint(vertices - [x1, y1]).astype(np.int32)], 1)
             domain = domain != 0

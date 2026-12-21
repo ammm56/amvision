@@ -6,33 +6,32 @@ from typing import Any
 
 import torch
 
-from backend.nodes.text_encoder_runtime_support import (
-    get_or_create_mobileclip_blt_text_encoder,
-)
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.models import (
+from amvar_node_sdk.text_encoder import get_or_create_mobileclip_blt_text_encoder
+from amvar_node_sdk.values import NodeError
+
+from ..core.nn.models import (
     YoloeTextPromptSegmentationModel,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.postprocess.segmentation import (
+from ..core.postprocess.segmentation import (
     postprocess_prompt_free_outputs as _postprocess_prompt_free_outputs,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.prompts.text import (
+from ..core.prompts.text import (
     build_group_source_prompt_text,
     build_grouped_text_features,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.inputs import (
+from ..payloads.inputs import (
     merge_text_prompt_items,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.environment import (
+from .environment import (
     prepare_runtime_environment,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.model_loading import (
+from .model_loading import (
     load_text_prompt_model_from_checkpoint,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.preprocess import (
+from .preprocess import (
     prepare_image_tensor,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.types import (
+from .types import (
     ProjectNativeYoloePrediction,
 )
 
@@ -106,7 +105,7 @@ class YoloeTextPromptRuntimeSession:
         """执行 text-prompt 单图推理。"""
 
         if not prompts:
-            raise InvalidRequestError("YOLOE text-prompt 节点要求 prompts 不能为空")
+            raise NodeError("YOLOE text-prompt 节点要求 prompts 不能为空")
         runtime_input = prepare_image_tensor(
             imports=self.imports,
             image_bytes=image_bytes,
@@ -142,9 +141,7 @@ class YoloeTextPromptRuntimeSession:
             )
 
         if not prompt_texts:
-            raise InvalidRequestError(
-                "YOLOE text-prompt 节点要求至少包含一条 positive 文本提示"
-            )
+            raise NodeError("YOLOE text-prompt 节点要求至少包含一条 positive 文本提示")
         tokens = self.text_encoder.tokenize(prompt_texts)
         text_features = self.text_encoder.encode_text(tokens).to(
             dtype=runtime_input.input_tensor.dtype
@@ -158,7 +155,7 @@ class YoloeTextPromptRuntimeSession:
             grouped_text_features.unsqueeze(0)
         )
         if class_embeddings is None:
-            raise InvalidRequestError("YOLOE text-prompt 无法生成类别 embedding")
+            raise NodeError("YOLOE text-prompt 无法生成类别 embedding")
 
         prediction_tensor, proto_tensor = self.model(
             runtime_input.input_tensor, class_embeddings

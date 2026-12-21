@@ -13,11 +13,11 @@ from types import MappingProxyType
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceContent,
     MeasurementResourceDocument,
 )
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.service.application.errors import (
     InvalidRequestError,
     PersistenceOperationError,
@@ -244,7 +244,7 @@ class MeasurementResourceService:
 
     def verify_cloud(self, document, *, policy, cancel) -> None:
         """读取数据面前按显式预算核验全部 blob。"""
-        from backend.service.application.workflows.documents.cloud_resource_blobs import (
+        from amvar_node_sdk.cloud.cloud_resource_blobs import (
             verify_cloud_blobs,
         )
 
@@ -316,7 +316,7 @@ class MeasurementResourceService:
             if document.image_object_key != expected:
                 raise ValueError("计量资源图片路径不匹配")
             if document.reference.kind == "point-cloud":
-                from backend.service.application.workflows.documents.cloud_resource_blobs import (
+                from amvar_node_sdk.cloud.cloud_resource_blobs import (
                     cloud_blob_key,
                 )
 

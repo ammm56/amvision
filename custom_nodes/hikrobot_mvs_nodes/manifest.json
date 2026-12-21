@@ -1,0 +1,206 @@
+{
+  "format_id": "amvision.node-pack-manifest.v1",
+  "id": "hikrobot.mvs.nodes",
+  "version": "0.1.10",
+  "displayName": "Hikrobot MVS",
+  "description": "海康机器人面阵相机独占会话、正式运行常连接、曝光与色彩、软硬触发、频闪输出和工作台实时预览。需要本机安装 x64 MVS 运行库、驱动及 MvImport。",
+  "category": "integration",
+  "categoryRoot": "hikrobot",
+  "implementationLayout": "flat",
+  "capabilities": [
+    "pipeline.node",
+    "integration.camera",
+    "integration.camera.hikrobot-mvs",
+    "vision.image-input",
+    "image.matrix",
+    "image.frame",
+    "run.resources",
+    "device.runtime",
+    "device.driver",
+    "device.preview"
+  ],
+  "entrypoints": {
+    "backend": "custom_nodes.hikrobot_mvs_nodes.backend.entry:register"
+  },
+  "compatibility": {
+    "api": ">=0.1 <1.0",
+    "runtime": ">=3.12",
+    "operatingSystems": [
+      "windows"
+    ],
+    "architectures": [
+      "x86_64",
+      "amd64"
+    ],
+    "pythonDistributions": [
+      "numpy==2.5.5",
+      "opencv-python>=4.11,<6",
+      "jsonschema>=4.22,<5"
+    ]
+  },
+  "timeout": {
+    "defaultSeconds": 30,
+    "maxSeconds": 1800,
+    "killGraceSeconds": 2
+  },
+  "enabledByDefault": false,
+  "customNodeCatalogPath": "workflow/catalog.json",
+  "metadata": {
+    "categoryRoot": "hikrobot",
+    "externalDependencies": [
+      "MVS x64",
+      "MvImport",
+      "GigE Vision / USB3 Vision driver"
+    ],
+    "recovery": "正式常连接空闲巡检，明确掉线后退避重连并核验设备和参数，不自动补拍。停止实例释放连接。拍摄、频闪或参数恢复未确认时需停机核对并复位",
+    "deviceMessages": [
+      "无法加载 MVS x64 运行库及配套 MvImport，请检查本机安装与环境变量",
+      "相机常连接仅允许在正式 Workflow Runtime Worker 中使用",
+      "相机型号不匹配",
+      "相机接口不匹配",
+      "海康相机正被其他会话占用",
+      "常连接所属 Worker 实例不匹配",
+      "会话拍摄不能指定设备身份、接口或连接方式",
+      "MVS 会话不属于本次运行或已关闭",
+      "同一台相机在一个工作流中不能混用两种连接方式",
+      "本运行实例的常连接相机数量已达上限",
+      "相机有未决拍摄，需现场核对并复位",
+      "相机频闪输出未确认恢复，需现场核对接线、输出和设备状态",
+      "相机参数未确认恢复，需现场核对配置和设备状态",
+      "海康相机已断开，当前会话不能继续",
+      "相机断开或正在重连，当前调用未发令",
+      "相机已释放给调试，须在运行实例诊断页重新连接后使用",
+      "设备已释放给调试，生产短连接不得占用",
+      "相机暂停使用，需现场核对并复位",
+      "Worker 资源操作超期或清理失败，禁止继续复用",
+      "当前 MVS 绑定不支持常连接状态检查",
+      "光源放行条件未满足，请核对 ready_mode、请求号和拍摄步骤",
+      "MVS 未决记录写入失败，已禁止触发",
+      "海康连续预览仅可在工作台预览中执行",
+      "海康相机已断开，本次操作失效",
+      "相机返回重复、回退或归属不明的帧，禁止补拍",
+      "设备操作超时",
+      "设备操作已取消",
+      "交互预览已断开",
+      "MVS 会话回收失败",
+      "海康相机正在使用或设备锁不可用",
+      "相机暂停使用，未决拍摄或参数未恢复，需现场核对并复位",
+      "相机基线异常，需现场核对",
+      "相机状态已变化，请刷新后核对"
+    ]
+  },
+  "module": "hikrobot_mvs_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "numpy": "numpy",
+    "cv2": "opencv-python",
+    "jsonschema": "jsonschema"
+  },
+  "files": [
+    {
+      "file": "__init__.py",
+      "sha256": "c08dbb624eb41be2084cddbad2833e19bca3cf6fb532e4c67fe73d282f2a58bc",
+      "size": 45
+    },
+    {
+      "file": "backend/__init__.py",
+      "sha256": "8096c03f8f75de3057ed909aba3443346fa9ef7559a0d921d71dba3d767d817f",
+      "size": 85
+    },
+    {
+      "file": "backend/baseline.py",
+      "sha256": "01e55a175edddeb47c8e715c599bce40c0b07b84be992ca544f9c8582dd48de8",
+      "size": 4821
+    },
+    {
+      "file": "backend/callbacks.py",
+      "sha256": "27e573a2b280ef71af84a6aff8805f8976d7e9ba35bf87ddf7487ba9de55b599",
+      "size": 2856
+    },
+    {
+      "file": "backend/capture.py",
+      "sha256": "16780afd22a4a0bf77041608ae0f6651d618f27f211dfd0fadc6586e76be6c70",
+      "size": 10719
+    },
+    {
+      "file": "backend/connections.py",
+      "sha256": "e236bca80bfe5eaa3bf07bc2732777a061f9dac1c677335fbae33332c0bb3f8b",
+      "size": 10818
+    },
+    {
+      "file": "backend/controls.py",
+      "sha256": "642c6f52ccd2d4a027ecee3520c74e4da3a515fdbb52d2c5d774f81aa45c07d9",
+      "size": 10190
+    },
+    {
+      "file": "backend/entry.py",
+      "sha256": "ae7a8d834aa9fc0434d927e14e32f7f45130707c0d6ec2551e41eb93ed661216",
+      "size": 9218
+    },
+    {
+      "file": "backend/features.py",
+      "sha256": "9a34a8cfc9dd8f3f8309efc459fefbce4d48e44a46eaf834b64c5ce2612faf44",
+      "size": 19706
+    },
+    {
+      "file": "backend/guard.py",
+      "sha256": "4a17bed2d5aedb725bac928e350eccd9649e0bd018923a6d67b0905d4bfbe0ef",
+      "size": 6247
+    },
+    {
+      "file": "backend/live.py",
+      "sha256": "31bacb8d837525696f7150cf1cccbb831b9c3431affab4d8dd3bd896a9eac5a3",
+      "size": 13394
+    },
+    {
+      "file": "backend/mvs.py",
+      "sha256": "b98cfa5c490b2e5d69690380ac2295d9b977e0d2b2bce832adf36bae073792a2",
+      "size": 20614
+    },
+    {
+      "file": "backend/physical.py",
+      "sha256": "f7eb8016c1f20e10228de1c6d99c2f45e92293a48625c7c92dff27a8a0550b19",
+      "size": 19569
+    },
+    {
+      "file": "backend/recovery.py",
+      "sha256": "d727ea829b2faceb7f315b005b2b756598eccb21b86a6b9dbf2ef8a1c11ae881",
+      "size": 7748
+    },
+    {
+      "file": "backend/sessions.py",
+      "sha256": "e9cc76fb49811f7f0ec6eb6386c3d7554628b294166c326a216c54ccaa611048",
+      "size": 13593
+    },
+    {
+      "file": "backend/startup.py",
+      "sha256": "f0ffb2594f89ee540cb56ed7ac8435ee49aaa9d534aaf6431f6393f9092374f4",
+      "size": 1848
+    },
+    {
+      "file": "backend/timing.py",
+      "sha256": "e19a54919f895199a6860e14efed6dc7be233b1d5693eefe3c14987f3bbcc599",
+      "size": 1680
+    },
+    {
+      "file": "spec.py",
+      "sha256": "ab3cb7bcf3c2f0151826ab9cfee8527ca1412a28778d998945ccfb23a479bfa0",
+      "size": 11998
+    },
+    {
+      "file": "workflow/__init__.py",
+      "sha256": "193e759f610846a0ad9ab34e2b0041d184baefaad9a3d872874b66050818eda0",
+      "size": 40
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "94903cdc171fa33be900c5495be9406660197ae10315047afb816ca6a9faf4c6",
+      "size": 55690
+    },
+    {
+      "file": "workflow/catalog_builder.py",
+      "sha256": "3bae4ab8fc953dc9a8af639073636af8c7ce1652f9be70f35f05d8b15ef3080e",
+      "size": 5285
+    }
+  ]
+}

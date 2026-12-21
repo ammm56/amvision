@@ -1,15 +1,20 @@
 """Workflow 调用前置条件头；保留顶层 JSON 公开输入兼容性。"""
 
 from typing import Annotated
+
 from fastapi import Header
-from backend.service.application.workflows.runtime.invokes import WorkflowRuntimeInvokeRequest, normalize_runtime_invoke_request
+
+from backend.service.application.workflows.runtime.invokes import (
+    WorkflowRuntimeInvokeRequest,
+    normalize_runtime_invoke_request,
+)
 
 
-def runtime_preconditions(
+async def runtime_preconditions(
     app_version: Annotated[str | None, Header(alias="X-Amvision-Expected-App-Version", min_length=1, max_length=128)] = None,
     generation: Annotated[int | None, Header(alias="X-Amvision-Expected-Runtime-Generation", ge=0)] = None,
 ) -> dict:
-    """在读取 multipart 文件前校验头，避免无效请求产生临时资源。"""
+    """在请求协程内校验已解析的版本和代次头，先于 multipart 文件读取，无需线程池。"""
     request = normalize_runtime_invoke_request(WorkflowRuntimeInvokeRequest(
         expected_app_version_id=app_version, expected_runtime_generation=generation,
     ))

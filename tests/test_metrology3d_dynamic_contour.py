@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d import ExtractBoundaryParameters
-from backend.contracts.workflows.boundary3d_observations import BoundaryEvidence
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.boundary3d import ExtractBoundaryParameters
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import BoundaryEvidence
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import extract_boundary
 from custom_nodes.metrology3d_nodes.shared.fit_boundary import fit_boundary

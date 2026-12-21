@@ -129,7 +129,7 @@ def test_complete_cloud_published_measurements_and_datum_display(tmp_path, reque
 
 def test_complete_cloud_published_debug_capture(tmp_path, request):
     """三对象同次捕获，正式发布/Trigger/显示传输；数值对照冻结 F4，不改质量。"""
-    from backend.contracts.workflows.boundary3d_debug import BoundaryDebugDisplay
+    from amvar_node_sdk.cloud.contracts.boundary3d_debug import BoundaryDebugDisplay
     from tests.test_metrology3d_debug_capture import arrays
 
     sample = request.config.getoption("--cloud-sample")

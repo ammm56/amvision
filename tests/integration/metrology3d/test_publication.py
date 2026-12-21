@@ -5,7 +5,7 @@ from io import BytesIO
 from backend.service.application.workflows.documents.measurement_resources import (
     MeasurementResourceService,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     cloud_blob_key,
 )
 from tests.api_test_support import create_api_test_context, build_test_headers

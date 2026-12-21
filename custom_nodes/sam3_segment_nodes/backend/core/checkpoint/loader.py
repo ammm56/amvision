@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,7 @@ def load_sam3_checkpoint_state_dict(checkpoint_path: Path) -> dict[str, torch.Te
             checkpoint_path, map_location="cpu", weights_only=True
         )
     except Exception as exc:  # pragma: no cover - 真实损坏 checkpoint 属于集成层错误
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 无法读取",
             details={"checkpoint_path": str(checkpoint_path)},
         ) from exc
@@ -38,7 +38,7 @@ def load_sam3_checkpoint_state_dict(checkpoint_path: Path) -> dict[str, torch.Te
     ):
         checkpoint_object = checkpoint_object["model"]
     if not isinstance(checkpoint_object, dict):
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 不是可识别的 state_dict",
             details={
                 "checkpoint_path": str(checkpoint_path),
@@ -51,7 +51,7 @@ def load_sam3_checkpoint_state_dict(checkpoint_path: Path) -> dict[str, torch.Te
         if isinstance(key, str) and torch.is_tensor(value):
             normalized_state_dict[key] = value
     if not normalized_state_dict:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 中没有可用的 tensor 参数",
             details={"checkpoint_path": str(checkpoint_path)},
         )
@@ -73,12 +73,12 @@ def load_sam3_checkpoint_branches(checkpoint_path: Path) -> Sam3CheckpointBranch
         if key.startswith("tracker.")
     }
     if not detector_state_dict:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 缺少 detector 分支",
             details={"checkpoint_path": str(checkpoint_path)},
         )
     if not tracker_state_dict:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 缺少 tracker 分支",
             details={"checkpoint_path": str(checkpoint_path)},
         )
@@ -108,9 +108,7 @@ def build_sam3_interactive_state_dict(
                 "image_encoder.vision_backbone.",
                 1,
             )
-        elif normalized_key.startswith(
-            "backbone.vision_backbone.interactive_convs."
-        ):
+        elif normalized_key.startswith("backbone.vision_backbone.interactive_convs."):
             normalized_key = normalized_key.replace(
                 "backbone.vision_backbone.",
                 "image_encoder.vision_backbone.",
@@ -198,9 +196,7 @@ def build_sam3_multiplex_propagation_state_dict(
                 "image_encoder.vision_backbone.",
                 1,
             )
-        elif normalized_key.startswith(
-            "backbone.vision_backbone.propagation_convs."
-        ):
+        elif normalized_key.startswith("backbone.vision_backbone.propagation_convs."):
             normalized_key = normalized_key.replace(
                 "backbone.vision_backbone.",
                 "image_encoder.vision_backbone.",
@@ -228,14 +224,10 @@ def build_sam3_multiplex_propagation_state_dict(
     }
     for key, value in branches.tracker_state_dict.items():
         if key in tracker_parameter_keys:
-            propagation_state_dict[
-                key.removeprefix("tracker.model.")
-            ] = value
+            propagation_state_dict[key.removeprefix("tracker.model.")] = value
             continue
         if key.startswith(tracker_prefixes):
-            propagation_state_dict[
-                key.removeprefix("tracker.model.")
-            ] = value
+            propagation_state_dict[key.removeprefix("tracker.model.")] = value
 
     normalized_items = tuple(propagation_state_dict.items())
     for key, value in normalized_items:

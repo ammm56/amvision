@@ -5,17 +5,17 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from backend.nodes.core_nodes.support.region import build_regions_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.vision_geometry import build_regions_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_choice,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import (
     require_contours_payload,
     require_points_payload,
 )
@@ -25,7 +25,7 @@ BEAD_INSPECT_NODE_TYPE_ID = "custom.opencv.bead-inspect"
 CONTOUR_DEVIATION_NODE_TYPE_ID = "custom.opencv.contour-deviation-inspect"
 
 
-def handle_blob_analysis(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_blob_analysis(request: Invocation) -> dict[str, object]:
     """对二值前景执行连通分析、形状和可选灰度统计。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -35,18 +35,18 @@ def handle_blob_analysis(request: WorkflowNodeExecutionRequest) -> dict[str, obj
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
     source = None
-    if request.input_values.get("image") is not None:
+    if request.vision.inputs.get("image") is not None:
         _, _, source = load_image_matrix(
             request,
             input_name="image",
             imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
         )
         if source.shape != mask.shape:
-            raise InvalidRequestError("blob-analysis 的 image 与 mask 尺寸必须一致")
+            raise NodeError("blob-analysis 的 image 与 mask 尺寸必须一致")
     binary = (
         mask
         > read_float(
-            request.parameters.get("threshold"),
+            request.vision.parameters.get("threshold"),
             field_name="threshold",
             default=0.0,
             minimum=0.0,
@@ -54,26 +54,26 @@ def handle_blob_analysis(request: WorkflowNodeExecutionRequest) -> dict[str, obj
         )
     ).astype(np_module.uint8)
     connectivity = read_int(
-        request.parameters.get("connectivity"),
+        request.vision.parameters.get("connectivity"),
         field_name="connectivity",
         default=8,
     )
     if connectivity not in {4, 8}:
-        raise InvalidRequestError("connectivity 只支持 4 或 8")
+        raise NodeError("connectivity 只支持 4 或 8")
     minimum_area = read_int(
-        request.parameters.get("minimum_area"),
+        request.vision.parameters.get("minimum_area"),
         field_name="minimum_area",
         default=1,
         minimum=1,
     )
     maximum_area = read_int(
-        request.parameters.get("maximum_area"),
+        request.vision.parameters.get("maximum_area"),
         field_name="maximum_area",
         default=int(binary.size),
         minimum=1,
     )
     if maximum_area < minimum_area:
-        raise InvalidRequestError("maximum_area 必须大于等于 minimum_area")
+        raise NodeError("maximum_area 必须大于等于 minimum_area")
     count, labels, stats, centroids = cv2_module.connectedComponentsWithStats(
         binary,
         connectivity=connectivity,
@@ -92,7 +92,9 @@ def handle_blob_analysis(request: WorkflowNodeExecutionRequest) -> dict[str, obj
         )
         contour = max(contours, key=cv2_module.contourArea)
         perimeter = float(cv2_module.arcLength(contour, True))
-        circularity = 4.0 * math.pi * area / (perimeter * perimeter) if perimeter > 0 else 0.0
+        circularity = (
+            4.0 * math.pi * area / (perimeter * perimeter) if perimeter > 0 else 0.0
+        )
         region_id = f"blob-{len(regions) + 1}"
         regions.append(
             {
@@ -139,7 +141,7 @@ def handle_blob_analysis(request: WorkflowNodeExecutionRequest) -> dict[str, obj
     }
 
 
-def handle_bead_inspect(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_bead_inspect(request: Invocation) -> dict[str, object]:
     """沿参考路径法向量测前景宽度、缺失、溢出和中心偏差。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -148,46 +150,46 @@ def handle_bead_inspect(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         input_name="image",
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
-    path = require_points_payload(request.input_values.get("reference_path"))
+    path = require_points_payload(request.vision.inputs.get("reference_path"))
     if path["coordinate_space"] != "source-image-pixels" or path["unit"] != "pixel":
-        raise InvalidRequestError("bead-inspect 要求 source-image-pixels/pixel 路径")
+        raise NodeError("bead-inspect 要求 source-image-pixels/pixel 路径")
     path_points = [item["xy"] for item in path["items"]]
     if len(path_points) < 2:
-        raise InvalidRequestError("reference_path 至少包含两个点")
+        raise NodeError("reference_path 至少包含两个点")
     threshold = read_float(
-        request.parameters.get("threshold"),
+        request.vision.parameters.get("threshold"),
         field_name="threshold",
         default=128.0,
         minimum=0.0,
         maximum=255.0,
     )
     polarity = read_choice(
-        request.parameters.get("foreground_polarity"),
+        request.vision.parameters.get("foreground_polarity"),
         field_name="foreground_polarity",
         choices={"bright", "dark"},
         default="bright",
     )
     binary = gray >= threshold if polarity == "bright" else gray <= threshold
     expected_width = read_float(
-        request.parameters.get("expected_width"),
+        request.vision.parameters.get("expected_width"),
         field_name="expected_width",
         default=10.0,
         minimum=0.1,
     )
     width_tolerance = read_float(
-        request.parameters.get("width_tolerance"),
+        request.vision.parameters.get("width_tolerance"),
         field_name="width_tolerance",
         default=3.0,
         minimum=0.0,
     )
     center_tolerance = read_float(
-        request.parameters.get("center_tolerance"),
+        request.vision.parameters.get("center_tolerance"),
         field_name="center_tolerance",
         default=width_tolerance,
         minimum=0.0,
     )
     search_half_width = read_float(
-        request.parameters.get("search_half_width"),
+        request.vision.parameters.get("search_half_width"),
         field_name="search_half_width",
         default=expected_width + width_tolerance,
         minimum=1.0,
@@ -197,7 +199,7 @@ def handle_bead_inspect(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         path_points=path_points,
         search_half_width=search_half_width,
         sample_spacing=read_float(
-            request.parameters.get("sample_spacing"),
+            request.vision.parameters.get("sample_spacing"),
             field_name="sample_spacing",
             default=2.0,
             minimum=0.1,
@@ -231,11 +233,18 @@ def handle_bead_inspect(request: WorkflowNodeExecutionRequest) -> dict[str, obje
             _error_region(
                 region_id=f"bead-error-{len(error_regions) + 1}",
                 error_kind=error_kind,
-                bbox=[center_x - radius, center_y - radius, center_x + radius, center_y + radius],
+                bbox=[
+                    center_x - radius,
+                    center_y - radius,
+                    center_x + radius,
+                    center_y + radius,
+                ],
                 score=min(1.0, abs(width - expected_width) / max(1.0, expected_width)),
             )
         )
-    valid_widths = [float(item["width"]) for item in samples if float(item["width"]) > 0]
+    valid_widths = [
+        float(item["width"]) for item in samples if float(item["width"]) > 0
+    ]
     values = {
         "sample_count": len(samples),
         "valid_sample_count": len(valid_widths),
@@ -264,33 +273,37 @@ def handle_bead_inspect(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     }
 
 
-def handle_contour_deviation(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_contour_deviation(request: Invocation) -> dict[str, object]:
     """计算实测轮廓点到参考轮廓的有符号距离和误差区域。"""
 
     cv2_module, np_module = require_opencv_imports()
-    reference = require_contours_payload(request.input_values.get("reference_contours"))
-    measured = require_contours_payload(request.input_values.get("measured_contours"))
+    reference = require_contours_payload(
+        request.vision.inputs.get("reference_contours")
+    )
+    measured = require_contours_payload(request.vision.inputs.get("measured_contours"))
     if len(reference["items"]) != 1 or len(measured["items"]) != 1:
-        raise InvalidRequestError("contour-deviation-inspect 要求参考和实测各一个轮廓")
+        raise NodeError("contour-deviation-inspect 要求参考和实测各一个轮廓")
     reference_array = np_module.asarray(
         reference["items"][0]["points"],
         dtype=np_module.float32,
     ).reshape(-1, 1, 2)
     measured_points = measured["items"][0]["points"]
     positive_tolerance = read_float(
-        request.parameters.get("positive_tolerance"),
+        request.vision.parameters.get("positive_tolerance"),
         field_name="positive_tolerance",
         default=2.0,
         minimum=0.0,
     )
     negative_tolerance = read_float(
-        request.parameters.get("negative_tolerance"),
+        request.vision.parameters.get("negative_tolerance"),
         field_name="negative_tolerance",
         default=2.0,
         minimum=0.0,
     )
     signed_distances = [
-        float(cv2_module.pointPolygonTest(reference_array, tuple(map(float, point)), True))
+        float(
+            cv2_module.pointPolygonTest(reference_array, tuple(map(float, point)), True)
+        )
         for point in measured_points
     ]
     error_flags = [
@@ -326,7 +339,9 @@ def handle_contour_deviation(request: WorkflowNodeExecutionRequest) -> dict[str,
         "negative_tolerance": negative_tolerance,
         "maximum_positive_deviation": max(signed_distances),
         "maximum_negative_deviation": min(signed_distances),
-        "mean_absolute_deviation": float(np_module.mean(np_module.abs(signed_distances))),
+        "mean_absolute_deviation": float(
+            np_module.mean(np_module.abs(signed_distances))
+        ),
         "signed_distances": signed_distances,
     }
     source_image = measured.get("source_image") or reference.get("source_image")
@@ -363,7 +378,9 @@ def _sample_path_widths(
         if length <= 1e-9:
             continue
         direction = (end - start) / length
-        normal = np_module.asarray([-direction[1], direction[0]], dtype=np_module.float64)
+        normal = np_module.asarray(
+            [-direction[1], direction[0]], dtype=np_module.float64
+        )
         count = max(2, int(math.ceil(length / sample_spacing)) + 1)
         is_last = segment_index == len(path_points) - 2
         for offset in np_module.linspace(0.0, length, count, endpoint=is_last):
@@ -374,14 +391,18 @@ def _sample_path_widths(
                 max(3, int(math.ceil(search_half_width * 2)) + 1),
             )
             coordinates = center[None, :] + cross[:, None] * normal[None, :]
-            values = cv2_module.remap(
-                binary.astype(np_module.uint8),
-                coordinates[:, 0].astype(np_module.float32).reshape(1, -1),
-                coordinates[:, 1].astype(np_module.float32).reshape(1, -1),
-                interpolation=cv2_module.INTER_NEAREST,
-                borderMode=cv2_module.BORDER_CONSTANT,
-                borderValue=0,
-            ).reshape(-1).astype(bool)
+            values = (
+                cv2_module.remap(
+                    binary.astype(np_module.uint8),
+                    coordinates[:, 0].astype(np_module.float32).reshape(1, -1),
+                    coordinates[:, 1].astype(np_module.float32).reshape(1, -1),
+                    interpolation=cv2_module.INTER_NEAREST,
+                    borderMode=cv2_module.BORDER_CONSTANT,
+                    borderValue=0,
+                )
+                .reshape(-1)
+                .astype(bool)
+            )
             center_index = len(values) // 2
             foreground_runs = _contiguous_runs(values.tolist())
             if foreground_runs:
@@ -391,7 +412,9 @@ def _sample_path_widths(
                 )
                 width = float(cross[right] - cross[left] + (cross[1] - cross[0]))
                 foreground_center = coordinates[int(round((left + right) / 2.0))]
-                center_deviation = float(np_module.linalg.norm(foreground_center - center))
+                center_deviation = float(
+                    np_module.linalg.norm(foreground_center - center)
+                )
             else:
                 width = 0.0
                 center_deviation = 0.0
@@ -405,7 +428,7 @@ def _sample_path_widths(
                 }
             )
     if not samples:
-        raise InvalidRequestError("reference_path 没有可采样线段")
+        raise NodeError("reference_path 没有可采样线段")
     return samples
 
 

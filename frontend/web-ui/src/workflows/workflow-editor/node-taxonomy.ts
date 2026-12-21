@@ -1,69 +1,36 @@
-const categoryOrders: Record<string, string[]> = {
-  'custom:connector.nodes': ['connector.inspection.array', 'connector.measurement.dimension'],
-  core: [
-    'core.io.image',
-    'core.io.file',
-    'core.io.input',
-    'core.io.response',
-    'core.io.video',
-    'core.ui.preview',
-    'core.logic.condition',
-    'core.logic.collection',
-    'core.logic.branch',
-    'core.logic.iteration',
-    'core.logic.parallel',
-    'core.logic.object',
-    'core.logic.transform',
-    'core.logic.variable',
-    'core.logic.rule',
-    'core.model.inference',
-    'core.model.lifecycle',
-    'core.dataset.import',
-    'core.dataset.export',
-    'core.deployment.runtime',
-    'core.task.observation',
-    'core.inspection.record',
-    'core.vision.roi',
-    'core.vision.region',
-    'core.vision.geometry',
-    'core.vision.position',
-    'core.vision.assembly',
-    'core.vision.continuity',
-    'core.vision.defect',
-    'core.vision.video',
-  ],
-  'custom:opencv.nodes': [
-    'opencv.image.color',
-    'opencv.image.enhancement',
-    'opencv.image.filter',
-    'opencv.image.edge',
-    'opencv.image.threshold',
-    'opencv.image.transform',
-    'opencv.mask.operation',
-    'opencv.mask.morphology',
-    'opencv.segmentation.image',
-    'opencv.segmentation.region',
-    'opencv.feature.detection',
-    'opencv.matching.feature',
-    'opencv.matching.template',
-    'opencv.matching.registration',
-    'opencv.geometry.detection',
-    'opencv.geometry.contour',
-    'opencv.geometry.shape',
-    'opencv.calibration.camera',
-    'opencv.calibration.pose',
-    'opencv.measurement.edge',
-    'opencv.measurement.circle',
-    'opencv.measurement.geometry',
-    'opencv.inspection.statistics',
-    'opencv.inspection.batch',
-    'opencv.inspection.difference',
-    'opencv.output.render',
-    'opencv.output.workflow',
-  ],
-}
-
-const categoryNamespaces = new Set(['core', 'opencv', 'connector'])
+// 内建分类沿用产品顺序。扩展分类从节点声明中读取顺序，宿主不登记包 ID。
+const coreOrder = [
+  'core.io.image',
+  'core.io.file',
+  'core.io.input',
+  'core.io.response',
+  'core.io.video',
+  'core.ui.preview',
+  'core.logic.condition',
+  'core.logic.collection',
+  'core.logic.branch',
+  'core.logic.iteration',
+  'core.logic.parallel',
+  'core.logic.object',
+  'core.logic.transform',
+  'core.logic.variable',
+  'core.logic.rule',
+  'core.model.inference',
+  'core.model.lifecycle',
+  'core.dataset.import',
+  'core.dataset.export',
+  'core.deployment.runtime',
+  'core.task.observation',
+  'core.inspection.record',
+  'core.vision.roi',
+  'core.vision.region',
+  'core.vision.geometry',
+  'core.vision.position',
+  'core.vision.assembly',
+  'core.vision.continuity',
+  'core.vision.defect',
+  'core.vision.video',
+]
 
 export interface NodeCategoryParts {
   rootId: string
@@ -85,7 +52,7 @@ const visualCategoryKeywords: Array<[WorkflowNodeVisualCategory, string[]]> = [
   ['model', ['.model.', '.inference', '.deployment', '.runtime']],
   ['logic', ['.logic.', '.condition', '.branch', '.iteration', '.parallel', '.rule', '.variable']],
   ['integration', ['.integration', '.protocol', '.http', '.api', '.plc', '.trigger', '.camera']],
-  ['vision', ['core.vision', 'opencv.', '.inspection', '.measurement', '.detection', '.matching', '.segmentation']],
+  ['vision', ['core.vision', '.vision.', '.image.', '.mask.', '.inspection', '.measurement', '.detection', '.matching', '.segmentation']],
   ['transform', ['.transform', '.filter', '.threshold', '.morphology', '.geometry', '.calibration']],
 ]
 
@@ -102,9 +69,8 @@ export function readNodeCategoryParts(category: string): NodeCategoryParts {
     .split(/[./]+/)
     .map((token) => token.trim())
     .filter(Boolean)
-  const tokens = rawTokens.length >= 3 && categoryNamespaces.has(rawTokens[0].toLowerCase())
-    ? rawTokens.slice(1)
-    : rawTokens
+  // 三层及以上路径的第一段为命名空间。两层名称完整保留。
+  const tokens = rawTokens.length >= 3 ? rawTokens.slice(1) : rawTokens
   const rootId = tokens[0] ?? category
   const childTokens = tokens.slice(1)
   return {
@@ -124,7 +90,7 @@ export function readNodeCategoryLabel(category: string): string {
 }
 
 export function compareNodeCategories(sourceId: string, left: string, right: string): number {
-  const order = categoryOrders[sourceId] ?? []
+  const order = sourceId === 'core' ? coreOrder : []
   const leftIndex = order.indexOf(left)
   const rightIndex = order.indexOf(right)
   if (leftIndex >= 0 || rightIndex >= 0) {
@@ -142,7 +108,6 @@ export function humanizeNodeCategoryToken(token: string): string {
     cv: 'CV',
     http: 'HTTP',
     io: 'IO',
-    metrology3d: '3D Metrology',
     opencv: 'OpenCV',
     plc: 'PLC',
     roi: 'ROI',
@@ -150,10 +115,12 @@ export function humanizeNodeCategoryToken(token: string): string {
     ui: 'UI',
     uvc: 'UVC',
   }
-  if (fixedLabels[normalizedToken]) return fixedLabels[normalizedToken]
+  if (Object.hasOwn(fixedLabels, normalizedToken)) return fixedLabels[normalizedToken]
+  const dimension = /^([a-z]+)([23])d$/i.exec(token)
+  if (dimension) return `${dimension[2]}D ${humanizeNodeCategoryToken(dimension[1])}`
   return token
     .split(/[-_]+/)
     .filter(Boolean)
-    .map((part) => fixedLabels[part.toLowerCase()] ?? part.replace(/^\w/, (character) => character.toUpperCase()))
+    .map((part) => Object.hasOwn(fixedLabels, part.toLowerCase()) ? fixedLabels[part.toLowerCase()] : part.replace(/^\w/, (character) => character.toUpperCase()))
     .join(' ')
 }

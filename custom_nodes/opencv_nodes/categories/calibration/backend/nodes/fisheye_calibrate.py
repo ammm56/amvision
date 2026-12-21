@@ -4,52 +4,49 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.runtime_support import load_image_matrix_from_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_float,
     read_int,
     read_points,
     require_value_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     require_image_refs_payload,
 )
 
 NODE_TYPE_ID = "custom.opencv.fisheye-calibrate"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行 fisheye 相机标定并输出可直接用于矫正的参数。"""
 
     cv2, np = require_opencv_imports()
     columns = read_int(
-        request.parameters.get("columns"),
+        request.vision.parameters.get("columns"),
         field_name="columns",
         default=9,
         minimum=2,
     )
     rows = read_int(
-        request.parameters.get("rows"),
+        request.vision.parameters.get("rows"),
         field_name="rows",
         default=6,
         minimum=2,
     )
     square_size = read_float(
-        request.parameters.get("square_size"),
+        request.vision.parameters.get("square_size"),
         field_name="square_size",
         default=1.0,
         minimum=1e-9,
     )
     min_views = read_int(
-        request.parameters.get("min_views"),
+        request.vision.parameters.get("min_views"),
         field_name="min_views",
         default=3,
         minimum=1,
@@ -68,7 +65,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     pattern_spacing = square_size
     input_kind = "images"
 
-    if request.input_values.get("observations") is not None:
+    if request.vision.inputs.get("observations") is not None:
         input_kind = "observations"
         observations_value = require_value_input(request, input_name="observations")
         raw_observations = (
@@ -77,12 +74,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             else observations_value
         )
         if not isinstance(raw_observations, list):
-            raise InvalidRequestError(
-                "observations.value 必须是观测对象数组或包含 items 数组"
-            )
+            raise NodeError("observations.value 必须是观测对象数组或包含 items 数组")
         for index, observation in enumerate(raw_observations, start=1):
             if not isinstance(observation, dict):
-                raise InvalidRequestError("observations 中的每个观测都必须是对象")
+                raise NodeError("observations 中的每个观测都必须是对象")
             raw_size = observation.get("image_size")
             if (
                 not isinstance(raw_size, list)
@@ -92,12 +87,12 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                     for value in raw_size
                 )
             ):
-                raise InvalidRequestError("每个 fisheye 标定观测都必须提供 image_size")
+                raise NodeError("每个 fisheye 标定观测都必须提供 image_size")
             size = (int(raw_size[0]), int(raw_size[1]))
             if image_size is None:
                 image_size = size
             elif image_size != size:
-                raise InvalidRequestError("fisheye-calibrate 的所有观测尺寸必须一致")
+                raise NodeError("fisheye-calibrate 的所有观测尺寸必须一致")
 
             raw_object_points = read_points(
                 observation.get("object_points"),
@@ -111,9 +106,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 minimum_count=4,
             )
             if len(raw_object_points) != len(raw_image_points):
-                raise InvalidRequestError(
-                    "观测中的 object_points 与 image_points 数量必须一致"
-                )
+                raise NodeError("观测中的 object_points 与 image_points 数量必须一致")
             object_points.append(
                 np.asarray(raw_object_points, dtype=np.float64).reshape(-1, 1, 3)
             )
@@ -140,20 +133,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 ):
                     pattern_spacing = float(raw_spacing)
     else:
-        images_payload = require_image_refs_payload(request.input_values.get("images"))
+        images_payload = require_image_refs_payload(request.vision.inputs.get("images"))
         for index, image_payload in enumerate(images_payload["items"], start=1):
-            _, gray = load_image_matrix_from_payload(
-                request,
+            _, gray = request.vision.decode(
                 image_payload=image_payload,
-                cv2_module=cv2,
-                np_module=np,
                 imdecode_flags=cv2.IMREAD_GRAYSCALE,
             )
             size = (int(gray.shape[1]), int(gray.shape[0]))
             if image_size is None:
                 image_size = size
             elif image_size != size:
-                raise InvalidRequestError("fisheye-calibrate 的所有图片尺寸必须一致")
+                raise NodeError("fisheye-calibrate 的所有图片尺寸必须一致")
             found, corners = cv2.findChessboardCorners(
                 gray,
                 (columns, rows),
@@ -178,7 +168,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             accepted_indices.append(index)
 
     if image_size is None or len(object_points) < min_views:
-        raise InvalidRequestError(
+        raise NodeError(
             "有效 fisheye 标定视图数量不足",
             details={"accepted_count": len(object_points), "min_views": min_views},
         )

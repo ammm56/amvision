@@ -76,6 +76,7 @@ class BackendServiceCorsConfig(BaseModel):
     expose_headers: list[str] = Field(
         default_factory=lambda: [
             "x-request-id",
+            "etag",
             "x-offset",
             "x-limit",
             "x-total-count",
@@ -498,10 +499,12 @@ class BackendServiceCustomNodesConfig(BaseModel):
     """描述 backend-service 使用的 custom_nodes 目录配置。
 
     字段：
-    - root_dir：自定义节点根目录。
+    - root_dir：仅由开发工具显式提供的源码目录。生产进程使用解析后的安装根。
+    - installation_root：整机共享的持久安装根，默认位于本机数据区。
     """
 
-    root_dir: str = "./custom_nodes"
+    root_dir: str = ""
+    installation_root: str | None = None
 
 
 # backend-service 对外使用的 deployment supervisor 配置别名。
@@ -664,6 +667,20 @@ class BackendServiceSettings(BaseSettings):
     training_telemetry: BackendServiceTrainingTelemetryConfig = Field(
         default_factory=BackendServiceTrainingTelemetryConfig
     )
+
+    @model_validator(mode="after")
+    def resolve_installation_root(self) -> BackendServiceSettings:
+        """一次解析安装根，子进程继承同一绝对路径，不依赖进程工作目录。"""
+        config = self.custom_nodes
+        if config.installation_root is not None or not config.root_dir:
+            if config.installation_root is not None and not config.installation_root.strip():
+                raise ValueError("custom_nodes.installation_root 不能为空")
+            root = (Path(config.installation_root) if config.installation_root is not None
+                    else Path(self.dataset_storage.root_dir).resolve().parent / "node-packs")
+            self.custom_nodes = config.model_copy(
+                update={"root_dir": str(root.resolve()), "installation_root": str(root.resolve())}
+            )
+        return self
 
     @model_validator(mode="after")
     def validate_main_local_buffer_arena(self) -> BackendServiceSettings:

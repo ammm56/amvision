@@ -1,0 +1,44 @@
+{
+  "provider": "Hikrobot MVS",
+  "states": {
+    "released": {
+      "label": "已释放 · 暂停使用",
+      "hint": "本实例已暂停使用该设备。确认无其他程序占用后再调试，调试结束后请手动重连。"
+    }
+  },
+  "actions": [
+    {
+      "id": "reconnect",
+      "states": [
+        "idle",
+        "backoff",
+        "released"
+      ],
+      "resultState": "idle",
+      "label": "手动重连",
+      "hint": "重新连接该设备并恢复工作流使用。不会触发拍摄或补拍。",
+      "confirmation": "已结束调试，确认可恢复工作流使用"
+    },
+    {
+      "id": "release",
+      "states": [
+        "idle"
+      ],
+      "resultState": "released",
+      "label": "释放给调试",
+      "hint": "本实例将暂停使用该设备，重启后仍保持暂停，直到手动重连。释放成功并确认无其他程序占用后才能调试。",
+      "confirmation": "已确认暂停使用该设备不会影响现场安全"
+    },
+    {
+      "id": "reset",
+      "states": [
+        "blocked"
+      ],
+      "resultState": "idle",
+      "label": "异常复位",
+      "hint": "复位仅重新校验设备，不会清除未决文件或补拍。校验通过后恢复工作流使用。",
+      "confirmation": "已复核工件、设备和未决记录，确认现场安全"
+    }
+  ],
+  "nodeType": "custom.hikrobot.mvs-open-device"
+}

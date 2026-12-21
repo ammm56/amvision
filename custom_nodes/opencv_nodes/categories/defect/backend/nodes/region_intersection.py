@@ -1,23 +1,21 @@
 """计算两个二值区域的交集。"""
 
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.categories.defect.backend.nodes.binary_region_runtime import (
+from amvar_node_sdk import Invocation
+from .binary_region_runtime import (
     build_mask_result,
     load_binary_image,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from .....shared.backend.runtime.atomic_ops import (
     require_same_shape,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.region-intersection"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 region_a 和 region_b 执行二值交集。"""
 
     cv2, np = require_opencv_imports()

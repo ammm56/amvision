@@ -10,21 +10,24 @@
   "capabilities": [
     "pipeline.node",
     "vision.connector",
-    "vision.measurement"
+    "vision.measurement",
+    "image.matrix",
+    "image.preview",
+    "image.save",
+    "measurement.read"
   ],
   "entrypoints": {
     "backend": "custom_nodes.connector_nodes.backend.entry:register"
   },
   "compatibility": {
     "api": ">=0.1.8 <0.2",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "opencv-python>=4.11,<6",
+      "numpy==2.5.5",
+      "pydantic==2.14.4"
+    ]
   },
-  "dependencies": [
-    {
-      "nodePackId": "opencv.nodes",
-      "versionRange": ">=0.1.8 <0.2"
-    }
-  ],
   "timeout": {
     "defaultSeconds": 30,
     "maxSeconds": 30,
@@ -38,5 +41,104 @@
     "categoryDepth": 2,
     "layout": "categories/<implementation-module>",
     "developmentOnly": true
-  }
+  },
+  "module": "connector_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "numpy": "numpy",
+    "cv2": "opencv-python",
+    "pydantic": "pydantic"
+  },
+  "files": [
+    {
+      "file": "__init__.py",
+      "sha256": "290f86396eb0ad33fd6bd5bb22e7abddb812bf79c7bc0d34fa7cce92e84a4af7",
+      "size": 66
+    },
+    {
+      "file": "backend/__init__.py",
+      "sha256": "66c8adebfe562e0fb8b2c1b0e83b750f803cfc17ae562963c5bf41e8c2780688",
+      "size": 40
+    },
+    {
+      "file": "backend/entry.py",
+      "sha256": "9bc07427c9010884fc154fe572a83b328e6bc9f5dae9dac8b373b533fadde8c7",
+      "size": 455
+    },
+    {
+      "file": "categories/__init__.py",
+      "sha256": "700de9db5be91c19f580c70ad34d31ff06b1edac57f29249f837dd7716edcdaf",
+      "size": 37
+    },
+    {
+      "file": "categories/array/__init__.py",
+      "sha256": "a10b3c074e83f2f09bf46b796865cb05c790e1d1a6e53e128a9f31c0bbe652f4",
+      "size": 26
+    },
+    {
+      "file": "categories/array/backend/__init__.py",
+      "sha256": "9edfc4b12188a5ad014a4e95f364da4861efb9710ec146458c3a103573680f59",
+      "size": 34
+    },
+    {
+      "file": "categories/array/backend/nodes/__init__.py",
+      "sha256": "a4c8be00ba749978e3b939bea8521e2a9aac05a8221e8e7635894a1489e25d08",
+      "size": 32
+    },
+    {
+      "file": "categories/array/backend/nodes/pin_array_locate.py",
+      "sha256": "abb7bff00d64edc9e2373603a4a80e70f0d407eec9a9d8e599459be53ab720fa",
+      "size": 15446
+    },
+    {
+      "file": "categories/measurement/__init__.py",
+      "sha256": "a1d3ecfcd06c6d2ae5898c338a12052cff36cefee60699d3e7ac810d553584be",
+      "size": 48
+    },
+    {
+      "file": "categories/measurement/backend/__init__.py",
+      "sha256": "358ffdbea5298e0ee276596f65834b8833c72b6bc0a6e72581dbd060fbf98ebc",
+      "size": 28
+    },
+    {
+      "file": "categories/measurement/backend/nodes/__init__.py",
+      "sha256": "2b96bfef44e16e0409076d32827322cdb4b76b320e2b53310c9a40a08958fee4",
+      "size": 28
+    },
+    {
+      "file": "categories/measurement/backend/nodes/measure.py",
+      "sha256": "d513c5ec919172a32b6baf1bf381ef9f2bb44dd25ba5dbe129c8abf5a5cff76c",
+      "size": 11305
+    },
+    {
+      "file": "shared/__init__.py",
+      "sha256": "c1eae270fb3c116d606f38a03ca664b0442bdce0a1d8779a70bdbbe5a9957e66",
+      "size": 35
+    },
+    {
+      "file": "shared/contracts.py",
+      "sha256": "89dedcdff76519420b2e95fb13ab9f50fb2c6a12431094b42077ca10dd825760",
+      "size": 10114
+    },
+    {
+      "file": "shared/runtime.py",
+      "sha256": "2f28c1da5c21402730de1fa769dbf975ee8404c4cbf497d84fd2d69b9d48333e",
+      "size": 542
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "d8ebe2a11afbc0033829b1238817f7c5af307f7ab5a7762c6ec946350bf81276",
+      "size": 32576
+    }
+  ],
+  "dependencies": [
+    {
+      "nodePackId": "opencv.nodes",
+      "versionRange": ">=0.1.10 <0.2",
+      "payloads": [
+        "image-pose.v1",
+        "geometric-features.v1"
+      ]
+    }
+  ]
 }

@@ -4,12 +4,12 @@ from contextlib import ExitStack
 from hashlib import sha256
 from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceContent,
 )
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.io.bounded_output import BoundedBinaryOutput
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.bounded_output import BoundedBinaryOutput
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )

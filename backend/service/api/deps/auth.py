@@ -9,13 +9,13 @@ from fastapi import Depends, Request, WebSocket
 
 from backend.service.application.auth.local_auth_service import LocalAuthService
 from backend.service.application.auth.permissions import scope_granted
-from backend.service.settings import BackendServiceSettings
 from backend.service.application.errors import (
     AuthenticationRequiredError,
     PermissionDeniedError,
     ServiceConfigurationError,
 )
 from backend.service.infrastructure.db.session import SessionFactory
+from backend.service.settings import BackendServiceSettings
 
 
 @dataclass(frozen=True)
@@ -116,10 +116,13 @@ def resolve_socket_principal(socket: WebSocket) -> AuthenticatedPrincipal | None
     return None
 
 
-def require_principal(
+async def require_principal(
     principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)],
 ) -> AuthenticatedPrincipal:
     """要求当前请求必须具备已鉴权主体。
+
+    凭据解析和数据库访问仍由同步依赖 get_optional_principal 在线程池完成。
+    此处仅判断已解析结果，直接在请求协程执行，避免再分配线程池任务。
 
     参数：
     - principal：当前请求解析得到的可选主体。
@@ -179,10 +182,10 @@ def require_scopes(*required_scopes: str):
 def require_any_scope_group(*groups: tuple[str, ...]):
     """允许满足任一完整 scope 组合，复用本请求主体，不重复查账号。"""
 
-    def dependency(
+    async def dependency(
         principal: Annotated[AuthenticatedPrincipal, Depends(require_principal)],
     ) -> AuthenticatedPrincipal:
-        """在请求入口检查组合权限，不进入执行器。"""
+        """仅在请求协程内检查已解析主体的组合权限，不涉及 I/O。"""
         if not any(
             all(scope_granted(principal.scopes, scope) for scope in group)
             for group in groups

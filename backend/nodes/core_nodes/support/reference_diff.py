@@ -18,7 +18,9 @@ from backend.nodes.core_nodes.support.roi import (
     resolve_roi_canvas_size,
 )
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 
 
 def require_optional_roi_payload(payload: object, *, node_id: str | None = None) -> dict[str, object] | None:
@@ -91,7 +93,7 @@ def compute_reference_diff_metrics(
                 "prompt_id": region_item.get("prompt_id"),
                 "track_id": region_item.get("track_id"),
                 "state": region_item.get("state"),
-                "score": float(region_item["score"]),
+                "score": region_item["score"],
                 "declared_area": int(region_item["area"]),
                 "mask_area": mask_area,
                 "effective_area": effective_area,

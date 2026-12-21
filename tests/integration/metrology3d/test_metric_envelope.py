@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.envelope3d import VisibleEnvelopeSettings
+from amvar_node_sdk.cloud.contracts.envelope3d import VisibleEnvelopeSettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.envelope_selection import (
     _graph_index_dtype,

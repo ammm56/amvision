@@ -2,7 +2,16 @@
 
 import base64
 from hashlib import sha256
+from pathlib import Path
+
 import numpy as np
+from jsonschema import Draft202012Validator
+
+from backend.contracts.nodes.node_pack_manifest import (
+    CustomNodeCatalogDocument,
+    NodePackManifest,
+)
+from backend.nodes.core_catalog import get_core_workflow_payload_contracts
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.errors import InvalidRequestError
@@ -22,10 +31,8 @@ from backend.service.application.workflows.runtime_preview import (
     RuntimePreviewCapture,
     PREVIEW_CAPTURE_KEY,
 )
-from custom_nodes.metrology3d_nodes.backend.entry import HANDLERS
-from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
-    build_custom_node_catalog_document,
-)
+from backend.service.application.workflows.node_sdk_adapter import register_sdk
+from custom_nodes.metrology3d_nodes.backend.entry import register
 
 
 def verify_node_graph(
@@ -40,12 +47,21 @@ def verify_node_graph(
 ):
     """全量计算后才采样显示；持久引用和导出独立新运行逐块核对。"""
     registry = WorkflowNodeRuntimeRegistry()
-    catalog = build_custom_node_catalog_document()
+    root = Path(__file__).resolve().parents[1] / "custom_nodes" / "metrology3d_nodes"
+    manifest = NodePackManifest.model_validate_json(
+        (root / "manifest.json").read_bytes()
+    )
+    catalog = CustomNodeCatalogDocument.model_validate_json(
+        (root / manifest.custom_node_catalog_path).read_bytes()
+    )
+    schemas = {
+        item.payload_type_id: Draft202012Validator(item.json_schema)
+        for item in (*get_core_workflow_payload_contracts(), *catalog.payload_contracts)
+    }
+    register_sdk(manifest, catalog.node_definitions, register, schemas, {}, registry)
     definitions = {
         d.node_type_id.rsplit(".", 1)[1]: d for d in catalog.node_definitions
     }
-    for key, definition in definitions.items():
-        registry.register_python_callable(definition, HANDLERS[key])
     parameters = {
         "read-cloud": dict(
             source=dict(kind="file"), file_options=options.model_dump(mode="json")
@@ -133,7 +149,7 @@ def verify_node_graph(
         if options.spatial.length_unit is not None:
             raise ValueError("本样本验收需要保留未知单位，不能猜测单位")
         try:
-            HANDLERS["normalize-units"](
+            registry.resolve_handler(node_definition=definitions["normalize-units"])(
                 WorkflowNodeExecutionRequest(
                     node_id="normalize",
                     node_definition=definitions["normalize-units"],
@@ -196,7 +212,9 @@ def verify_node_graph(
             )
         )
         try:
-            restored = HANDLERS["read-cloud"](
+            restored = registry.resolve_handler(
+                node_definition=definitions["read-cloud"]
+            )(
                 WorkflowNodeExecutionRequest(
                     node_id="read",
                     node_definition=definitions["read-cloud"],
@@ -208,7 +226,9 @@ def verify_node_graph(
                     runtime_context=context,
                 )
             )["cloud"]
-            from backend.contracts.workflows.point_cloud_runtime import CloudReference
+            from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
+                CloudReference,
+            )
 
             ref = CloudReference.model_validate(restored)
             digest = sha256()

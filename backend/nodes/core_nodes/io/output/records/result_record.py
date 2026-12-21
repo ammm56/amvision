@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from backend.contracts.workflows.inspection import LimitCheckSummary
+from amvar_node_sdk.cloud.contracts.inspection import LimitCheckSummary
 from backend.contracts.workflows.workflow_graph import (
     NODE_IMPLEMENTATION_CORE,
     NODE_RUNTIME_PYTHON_CALLABLE,

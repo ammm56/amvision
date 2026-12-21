@@ -305,6 +305,7 @@
     <ConfirmDialog v-if="importedPackageId" :title="t('workflowEditor.document.openPackage')" :confirm-label="t('workflowEditor.document.openPackage')" :cancel-label="t('common.cancel')" confirm-variant="primary" @cancel="importedPackageId = null" @confirm="openImportedPackage">
       <p>{{ t('workflowEditor.document.packageUnsaved') }}</p>
     </ConfirmDialog>
+    <WorkflowPreviewReview v-if="operationReview" v-bind="operationReview" @finish="finishOperationReview" />
     <WorkflowPreviewViewers
       v-if="activeImageViewer || activePreviewTable || activePreviewJson"
       :image="activeImageViewer"
@@ -359,10 +360,10 @@
 
 <script setup lang='ts'>
 import { arrayStepUpdates } from '@/shared/ui/image-viewer/arrayInteraction'
+import { confirmBusinessPage } from '@/platform/extensions/page-navigation'
 import { useWorkflowBoxSelection } from '../canvas/useWorkflowBoxSelection'
 import { computed, defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
 import {
-  parameterBatchUpdateKey,
   parameterCloudPreviewsKey,
   parameterDraftIssuesKey,
   parameterEditorSourcesKey,
@@ -374,8 +375,14 @@ import {
   parameterPreviewStateKey,
   type ParameterEditorSources,
 } from '../parameters/editor-context'
-import { trustedNumericItemProviders, trustedRecipeValidators } from '../parameters/trusted-recipe-providers'
-import { recipeIssues } from '../parameters/recipe-validation'
+import WorkflowPreviewReview from '../components/WorkflowPreviewReview.vue'
+import type { PreviewReview, PreviewSubmission } from '../services/preview-review'
+import { previewExtensionRevision } from '../nodes/extension-revisions'
+import { builtinRecipeIssues } from '../parameters/trusted-recipe-providers'
+import { useExtensionEditor } from '../parameters/useExtensionEditor'
+import { useExtensionPreview } from '../preview/useExtensionPreview'
+import { useExtensionCatalogRefresh } from '../nodes/useExtensionCatalogRefresh'
+import { createWidgetMeasurements, widgetMeasurementKey } from '../geometry/extension-widget-layout'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkflowCloudPackage, downloadCloudPackage } from '../documents/useWorkflowCloudPackage'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -472,7 +479,8 @@ import { useWorkflowSaveRunFeedback } from '../actions/useWorkflowSaveRunFeedbac
 import { useWorkflowSaveRunOrchestration } from '../actions/useWorkflowSaveRunOrchestration'
 import { useWorkflowSelectionState } from '../selection/useWorkflowSelectionState'
 import type { WorkflowAppDocument } from '../services/workflow-app.service'
-import { getWorkflowAppVersion, publishWorkflowAppVersion, updateWorkflowApplicationMetadata } from '../services/workflow-application.service'
+import { getWorkflowAppVersion, publishWorkflowAppVersion } from '../services/workflow-application.service'
+import { useWorkflowTitleUpdate } from '../documents/useWorkflowTitleUpdate'
 import { validateRequiredInputConnections } from '../validation/required-inputs'
 import { uploadWorkflowPromptMask } from '../services/workflow-runtime.service'
 import {
@@ -513,11 +521,12 @@ const {
   lastPreviewRun,
   saveWorkflowDocument,
   runWorkflowPreview,
+  isPreviewNode,
   clearActionMessages,
   setActionError,
   setActionStatus,
   resetPreviewRun,
-} = useWorkflowEditorActions()
+} = useWorkflowEditorActions({ confirm: confirmOperationReview })
 
 const currentLocale = computed<SupportedLocale>(() => {
   const value = typeof locale.value === 'string' ? locale.value : 'en-US'
@@ -536,15 +545,16 @@ const publishDialogError = ref<string | null>(null)
 const imageInteractionApplying = ref(false)
 const nodeCatalog = ref<WorkflowNodeCatalogResponse | null>(null)
 const workflowApp = ref<WorkflowAppDocument | null>(null)
+const editorDocumentId = ref<string>(crypto.randomUUID())
 const appModeConfig = ref<WorkflowAppModeConfig | null>(null)
 const importedUnsaved = ref(false)
 const appModeConfigEdited = ref(false)
 const appModeConfigDialogOpen = ref(false)
 const graphNodes = ref<GraphNodeView[]>([])
-provide(parameterNumericItemsKey,trustedNumericItemProviders)
+provide(parameterNumericItemsKey, {})
 provide(parameterDraftIssuesKey,(nodeId,parameter,value)=>{
   const nodes=graphNodes.value.map(({node})=>node.node_id===nodeId?{...node,parameters:{...node.parameters,[parameter]:value}}:node)
-  return recipeIssues(nodes,graphEdges.value,trustedNumericItemProviders,trustedRecipeValidators,locale.value==='zh-CN').map(issue=>`${issue.nodeId} / ${issue.message}`)
+  return builtinRecipeIssues(nodes, graphEdges.value, locale.value === 'zh-CN').map(issue=>`${issue.nodeId} / ${issue.message}`)
 })
 provide(parameterPreviewStateKey, () => ({runId:lastPreviewRun.value?.preview_run_id ?? '', inputRevision:inputRevision.value, succeeded:!previewing.value && !previewResultsExpired.value && lastPreviewRun.value?.state === 'succeeded',error:errorMessage.value,phase:previewing.value?'running':!lastPreviewRun.value?'idle':previewResultsExpired.value?'stale':lastPreviewRun.value.state==='succeeded'?'ready':'failed'}))
 provide(parameterEditorSourcesKey, (nodeId) => {
@@ -576,7 +586,6 @@ const templateOutputs = ref<WorkflowGraphOutput[]>([])
 const contextMenu = ref<ContextMenuState | null>(null)
 const complexParameterDrafts = ref<Record<string, string>>({})
 const editorTitleEditing = ref(false)
-const editorTitleSaving = ref(false)
 const editorTitleDraft = ref('')
 const canvasRef = ref<HTMLElement | null>(null)
 const toolbarRef = ref<{ $el: HTMLElement } | null>(null)
@@ -779,16 +788,21 @@ const {
 } = useWorkflowPreviewDisplays()
 provide(parameterCloudPreviewsKey, () => {
   if (previewing.value || lastPreviewRun.value?.state !== 'succeeded') return []
-  return graphNodes.value.flatMap(({node}) => {
+  return graphNodes.value.flatMap(({node, inputs, outputs}) => {
     const display = getPreviewNodeDisplay(node.node_id)
     return (display?.variants ?? (display ? [display] : [])).filter(d =>
       !d.stale && d.previewRunId === lastPreviewRun.value?.preview_run_id && d.cloudProjectId && d.payload.type === 'point-cloud-preview' && d.payload.state === 'ready',
     ).map(d => {
       const input=d.outputName.endsWith('.input-preview')
-      const output=node.node_type_id==='custom.metrology3d.raster-to-cloud'&&d.outputName==='cloud.editor-preview'
-      const edge=node.node_type_id==='custom.metrology3d.cloud-preview'||(node.node_type_id==='custom.metrology3d.fit-plane'&&d.outputName==='features.editor-preview')?graphEdges.value.find(edge=>edge.target_node_id===node.node_id&&edge.target_port==='cloud'):undefined
+      const portName = d.outputName.replace(/\.editor-preview$/, '')
+      const output = outputs.find(port => port.payload_type_id === 'point-cloud-ref.v1' && port.name === portName)
+      const cloudPorts = inputs.filter(port => port.payload_type_id === 'point-cloud-ref.v1')
+      const sources = graphEdges.value.filter(edge => edge.target_node_id === node.node_id &&
+        cloudPorts.some(port => port.name === edge.target_port))
+      // 多个输入可能来自不同坐标系。没有显式端口且输入来源不唯一时，不推测原始点云。
+      const edge = sources.length === 1 ? sources[0] : undefined
       return {id:`${d.nodeId}:${d.outputName}`,label:d.title,projectId:d.cloudProjectId!,payload:d.payload,
-        sourceNodeId:input||output?d.nodeId:edge?.source_node_id,sourcePort:input?d.outputName.slice(0,-14):output?'cloud':edge?.source_port}
+        sourceNodeId:input||output?d.nodeId:edge?.source_node_id,sourcePort:input?d.outputName.slice(0,-14):output?.name??edge?.source_port}
     })
   })
 })
@@ -804,12 +818,6 @@ provide(parameterInputDisplaysKey,(nodeId,inputPort)=>{
 provide(parameterInputPreviewKey,async(nodeId,inputPort,inspectionParameters,isCurrent,inputDisplay)=>{await runPreview({targetNodeId:nodeId,inputPort,inputInspectionParameters:inspectionParameters,isCurrent,inputDisplay})})
 provide(parameterNodePreviewKey,async(nodeId,parameters,isCurrent)=>{await runPreview({targetNodeId:nodeId,nodePreviewParameters:parameters,isCurrent})})
 provide(parameterPreviewResetKey,resetPreviewRun)
-provide(parameterBatchUpdateKey,(nodeId,expected,updates)=>{
-  const target=graphNodes.value.find(node=>node.node.node_id===nodeId)
-  if(!target||JSON.stringify(target.node.parameters)!==JSON.stringify(expected))return false
-  updateNodeParametersByName(target,updates)
-  return true
-})
 const {
   previewInputState,
   inputRevision,
@@ -1292,6 +1300,13 @@ const {
   translate: (key, params) => t(key, params ?? {}),
 })
 const routeApplicationId = computed(() => (typeof route.params.applicationId === 'string' ? route.params.applicationId : ''))
+watch([workflowApp, loading, errorMessage], () => {
+  if (loading.value || !routeApplicationId.value) return
+  const document = workflowApp.value?.applicationDocument
+  if (document || errorMessage.value) {
+    confirmBusinessPage(router, document?.project_id ?? selectedProjectId.value, document?.application_id ?? '')
+  }
+}, { flush: 'post' })
 const isNewApp = computed(() => route.path.endsWith('/new'))
 const {
   showNewAppDraftPanel,
@@ -1357,7 +1372,7 @@ const {
   graphEdges,
   nodeDefinitionsById,
   portsCanConnect,
-  validateRecipe:template=>recipeIssues(template.nodes,template.edges,trustedNumericItemProviders,trustedRecipeValidators,locale.value==='zh-CN')[0]??null,
+  validateRecipe: template => builtinRecipeIssues(template.nodes, template.edges, locale.value === 'zh-CN')[0] ?? null,
   focusGraphNode,
   setSelection,
   clearTransientUi,
@@ -1391,6 +1406,7 @@ const {
   commitNodeParameterJsonDraft,
   commitPendingNodeParameterDrafts,
   hasPendingNodeParameterDrafts,
+  applyExtensionParameters,
   resetNodeParameterJsonDrafts,
   nodeParameterJsonPlaceholder,
 } = useWorkflowNodeParameters<GraphNodeView>({
@@ -1406,6 +1422,12 @@ const {
 })
 const editorTitle = computed(() => isNewApp.value ? newWorkflowAppDraft.value.displayName || t('workflowEditor.editor.newTitle') : workflowApp.value?.applicationDocument.application.display_name || routeApplicationId.value)
 const editorTitleEditable = computed(() => !isNewApp.value && Boolean(workflowApp.value?.applicationDocument.application_id))
+const { saving: editorTitleSaving, save: saveEditorTitle } = useWorkflowTitleUpdate({
+  app: workflowApp, project: selectedProjectId, routeId: routeApplicationId,
+  close() { editorTitleDraft.value = ''; editorTitleEditing.value = false },
+  saved() { statusMessage.value = t('workflowEditor.feedback.appNameUpdated') },
+  failed(error) { errorMessage.value = error instanceof Error ? error.message : t('workflowEditor.feedback.appNameUpdateFailed') },
+})
 const previewOperationRunning = computed(() => previewing.value || imageInteractionApplying.value)
 watch([() => workflowApp.value?.applicationDocument.application_id, selectedProjectId], ([applicationId, projectId]) => {
   if (applicationId && projectId) void restorePreviewRun(projectId, applicationId)
@@ -1420,6 +1442,32 @@ function beginEditorTitleEdit(): void {
   editorTitleEditing.value = true
   clearActionMessages()
 }
+
+const operationReview = shallowRef<{ review: PreviewReview; run: PreviewSubmission } | null>(null)
+let resolveReview: ((approved: boolean) => void) | undefined
+async function confirmOperationReview(review: PreviewReview, run: PreviewSubmission, signal: AbortSignal) {
+  if (signal.aborted || resolveReview) return false
+  operationReview.value = { review, run }
+  const cancel = () => finishOperationReview(false)
+  const scope = run.execution_scope
+  const stop = watch(() => previewExtensionRevision(run.template, scope.target_node_id, scope.input_port),
+    cancel, { flush: 'sync' })
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    return await new Promise<boolean>(resolve => { resolveReview = resolve })
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    stop()
+  }
+}
+function finishOperationReview(approved: boolean) {
+  operationReview.value = null
+  resolveReview?.(approved)
+  resolveReview = undefined
+}
+onBeforeUnmount(() => finishOperationReview(false))
+watch([selectedProjectId, workflowApp, inputRevision], () => finishOperationReview(false), { flush: 'sync' })
+
 
 function updateEditorTitleDraft(value: string): void {
   editorTitleDraft.value = value
@@ -1443,29 +1491,9 @@ async function commitEditorTitleEdit(): Promise<void> {
     cancelEditorTitleEdit()
     return
   }
-  editorTitleSaving.value = true
   errorMessage.value = null
   statusMessage.value = null
-  try {
-    const updatedApplicationDocument = await updateWorkflowApplicationMetadata(
-      selectedProjectId.value,
-      app.applicationDocument.application_id,
-      { displayName: nextDisplayName },
-    )
-    workflowApp.value = {
-      ...app,
-      applicationDocument: { ...updatedApplicationDocument, application: {
-        ...app.applicationDocument.application, display_name: nextDisplayName,
-      } },
-    }
-    editorTitleDraft.value = ''
-    editorTitleEditing.value = false
-    statusMessage.value = t('workflowEditor.feedback.appNameUpdated')
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : t('workflowEditor.feedback.appNameUpdateFailed')
-  } finally {
-    editorTitleSaving.value = false
-  }
+  await saveEditorTitle(nextDisplayName)
 }
 
 function updateNodeEnabled(node: GraphNodeView, event: Event): void {
@@ -1473,6 +1501,8 @@ function updateNodeEnabled(node: GraphNodeView, event: Event): void {
   node.node.enabled = target instanceof HTMLInputElement ? target.checked : node.node.enabled !== false
 }
 
+const widgetMeasurements = createWidgetMeasurements()
+provide(widgetMeasurementKey, widgetMeasurements)
 const {
   graphLinks,
   draftLinkPath,
@@ -1495,6 +1525,7 @@ const {
   connectionDraft,
   readPreviewDisplay: getPreviewNodeDisplay,
   readParameterFields: nodeParameterFieldsForNode,
+  readWidgetLayout: widgetMeasurements.read,
   isJsonParameter,
   boundaryPortX,
   boundaryPortY,
@@ -1661,6 +1692,8 @@ const {
   onDocumentReplaced: (preserveExisting) => {
     importedUnsaved.value = false
     if (!preserveExisting) {
+      // 同一应用导入文件、重载或切换版本也可能复用节点 ID。普通保存回读保留表单和草稿。
+      editorDocumentId.value = crypto.randomUUID()
       boxSelection.cancel()
       nodeClipboard.clear()
       clipboardPointer.value = null
@@ -1791,6 +1824,9 @@ const {
 } = useWorkflowSaveRunOrchestration({
   isDocumentBusy: () => loading.value || documentReading.value || history.loading.value || imageInteractionApplying.value,
   commitParameterDrafts: () => commitPendingNodeParameterDrafts(graphNodes.value),
+  previewRevision: (template, target, port) => JSON.stringify([
+    editorRevision.value, previewExtensionRevision(template, target, port), inputRevision.value, selectedProjectId.value,
+  ]),
   workflowApp,
   isNewApp,
   selectedProjectId,
@@ -1952,6 +1988,37 @@ const cloudPackage = useWorkflowCloudPackage({
   capacityError: () => t('workflowEditor.document.packageCapacity'),
 })
 const documentBusy = computed(() => loading.value || saving.value || saveInProgress.value || publishingVersion.value || editorTitleSaving.value || documentReading.value || imageInteractionApplying.value || history.loading.value || cloudPackage.busy.value)
+const editorRevision = useExtensionEditor({
+  nodes: () => graphNodes.value,
+  document: () => workflowApp.value,
+  documentId: () => editorDocumentId.value,
+  graphRevision: () => [graphEdges.value, templateInputs.value, templateOutputs.value, applicationBindingsDraft.value, complexParameterDrafts.value],
+  projectId: () => selectedProjectId.value,
+  applicationId: () => workflowApp.value?.applicationDocument.application.application_id ?? '',
+  busy: () => previewOperationRunning.value || documentBusy.value,
+  hasDrafts: hasPendingNodeParameterDrafts,
+  connected: (id, port) => isPortConnected(id, port, 'input'),
+  update: applyExtensionParameters,
+  invalidate: resetPreviewRun,
+})
+watch(editorRevision, () => finishOperationReview(false), { flush: 'sync' })
+useExtensionPreview({
+  start: runPreview,
+  run: () => lastPreviewRun.value,
+  display: getPreviewNodeDisplay,
+  disabled: () => previewDisabled.value,
+  cancelling: () => previewCancelling.value,
+  cancel: cancelPreviewRun,
+  reset: resetPreviewRun,
+  revision: () => editorRevision.value,
+  report: setActionError,
+})
+useExtensionCatalogRefresh({
+  nodeCatalog, graphNodes, buildGraphNodeView,
+  isPreviewNode,
+  invalidate: resetPreviewRun,
+  report: setActionError,
+})
 
 function openCloudPackagePicker(): void {
   if (documentBusy.value) return

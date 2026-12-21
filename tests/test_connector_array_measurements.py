@@ -13,6 +13,11 @@ from custom_nodes.connector_nodes.categories.measurement.backend.nodes.measure i
 )
 from tests.test_connector_nodes import request, source
 
+from tests.sdk_invocation import vision_call
+
+measure = vision_call(measure)
+locate = vision_call(locate)
+
 
 @pytest.mark.parametrize("family", ["single10_front", "dual08_top"])
 @pytest.mark.parametrize(
@@ -203,7 +208,7 @@ def test_draw_measurement_labels_keep_units():
     from custom_nodes.opencv_nodes.categories.render.backend.nodes.draw_measurements import (
         _measurement_label,
     )
-    from backend.service.application.errors import InvalidRequestError
+    from amvar_node_sdk.values import NodeError
 
     assert (
         _measurement_label({"label": "W: 0.640 millimeter"}, "D", "distance_pixels")
@@ -213,5 +218,5 @@ def test_draw_measurement_labels_keep_units():
         _measurement_label({"distance_pixels": 12.3}, "D", "distance_pixels")
         == "D=12.30"
     )
-    with pytest.raises(InvalidRequestError):
+    with pytest.raises(NodeError):
         _measurement_label({"label": "a\nb"}, "D", "distance_pixels")

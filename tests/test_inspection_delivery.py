@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from backend.nodes.core_nodes.support.inspection_record import (
@@ -20,6 +20,7 @@ from custom_nodes.http_nodes.categories.request.backend.nodes import http_reques
 from custom_nodes.http_nodes.categories.request.backend.runtime import (
     execution as http_runtime,
 )
+from tests.sdk_invocation import invocation
 from tests.test_industrial_io_output_nodes import (
     _csv_append_local_handler,
     _json_save_local_handler,
@@ -28,6 +29,13 @@ from tests.test_industrial_io_output_nodes import (
 
 def _request(parameters, record, node_type_id="output"):
     """按现有输出节点共同请求结构构造一次调用。"""
+    if node_type_id in (sql_upsert.NODE_TYPE_ID, http_request.NODE_TYPE_ID):
+        return invocation(
+            node_id="delivery",
+            node_type_id=node_type_id,
+            parameters=parameters,
+            inputs={"result": record},
+        )
     return WorkflowNodeExecutionRequest(
         node_id="delivery",
         node_definition=SimpleNamespace(node_type_id=node_type_id),

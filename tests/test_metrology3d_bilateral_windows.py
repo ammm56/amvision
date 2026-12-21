@@ -5,7 +5,7 @@ from concurrent.futures import CancelledError
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
 from backend.service.application.errors import InvalidRequestError

@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.addresses import (
+from amvar_node_sdk import Invocation
+
+from ..addresses import (
     _parse_data_type_value,
     _parse_logical_address_value,
     _parse_string_length_value,
     _validate_write_type_for_address,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.config import (
+from ..config import (
     _build_connection_config,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from ..errors import NodeError
+from ..parameters import (
     _normalize_json_value,
     _read_boolean_mapping_value,
     _read_boolean_parameter,
@@ -29,7 +28,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters impo
     _read_signal_source_scope,
     _read_truth_mapping_values,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from ..types import (
     BytePosition,
     ModbusSignalMappingConfig,
     ModbusWriteResultSignalsConfig,
@@ -39,7 +38,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
 
 def build_write_result_signals_config(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
     overrides: dict[str, object],
 ) -> ModbusWriteResultSignalsConfig:
@@ -80,15 +79,17 @@ def build_write_result_signals_config(
         override_value=overrides.get("default_string_encoding"),
         default_value="utf-8",
     )
-    raw_mappings = request.parameters.get("signal_mappings")
+    from amvar_node_sdk.values import plain_json
+
+    raw_mappings = plain_json(request.parameters.get("signal_mappings"))
     if not isinstance(raw_mappings, list) or len(raw_mappings) == 0:
-        raise InvalidRequestError(f"{node_name} 的 signal_mappings 必须是非空数组")
+        raise NodeError(f"{node_name} 的 signal_mappings 必须是非空数组")
 
     mappings: list[ModbusSignalMappingConfig] = []
     seen_signal_names: set[str] = set()
     for mapping_index, raw_mapping in enumerate(raw_mappings, start=1):
         if not isinstance(raw_mapping, dict):
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 signal_mappings[{mapping_index}] 必须是对象"
             )
         mapping = build_signal_mapping_config(
@@ -100,7 +101,7 @@ def build_write_result_signals_config(
             node_name=node_name,
         )
         if mapping.signal_name in seen_signal_names:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 signal_mappings 中 signal_name 不能重复",
                 details={"signal_name": mapping.signal_name},
             )
@@ -158,7 +159,7 @@ def build_signal_mapping_config(
         field_name=f"{field_prefix}.source_path",
     )
     if source_scope != "literal" and source_path is None:
-        raise InvalidRequestError(f"{node_name} 的 {field_prefix}.source_path 不能为空")
+        raise NodeError(f"{node_name} 的 {field_prefix}.source_path 不能为空")
 
     logical_address = _parse_logical_address_value(
         raw_value=raw_mapping.get("register_address"),
@@ -184,9 +185,7 @@ def build_signal_mapping_config(
             node_name=node_name,
         )
     if source_scope == "literal" and "literal_value" not in raw_mapping:
-        raise InvalidRequestError(
-            f"{node_name} 的 {field_prefix}.literal_value 不能为空"
-        )
+        raise NodeError(f"{node_name} 的 {field_prefix}.literal_value 不能为空")
 
     true_value, false_value = _read_truth_mapping_values(
         raw_mapping=raw_mapping,
@@ -199,7 +198,7 @@ def build_signal_mapping_config(
         and source_path == "state"
         and ("true_value" in raw_mapping or "false_value" in raw_mapping)
     ):
-        raise InvalidRequestError("产品三态不能转换成布尔两码")
+        raise NodeError("产品三态不能转换成布尔两码")
     if state_values is not None:
         if (
             not isinstance(state_values, dict)
@@ -207,13 +206,13 @@ def build_signal_mapping_config(
             or any(type(value) is not int for value in state_values.values())
             or len(set(state_values.values())) != 3
         ):
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{field_prefix}.state_values 需要 ok/ng/invalid 三个不同整数码"
             )
         if source_scope != "result" or source_path != "state":
-            raise InvalidRequestError("state_values 仅用于 result.state")
+            raise NodeError("state_values 仅用于 result.state")
         if "true_value" in raw_mapping or "false_value" in raw_mapping:
-            raise InvalidRequestError("三态码不能与布尔转换同时配置")
+            raise NodeError("三态码不能与布尔转换同时配置")
         if data_type not in {
             "uint8",
             "int8",
@@ -224,18 +223,16 @@ def build_signal_mapping_config(
             "uint64",
             "int64",
         }:
-            raise InvalidRequestError("三态码需要整数寄存器类型")
+            raise NodeError("三态码需要整数寄存器类型")
         bits = int(data_type.lstrip("uint"))
         signed = data_type.startswith("int")
         lower = -(1 << (bits - 1)) if signed else 0
         upper = (1 << (bits - (1 if signed else 0))) - 1
         if any(not lower <= value <= upper for value in state_values.values()):
-            raise InvalidRequestError("三态码超过所选寄存器类型范围")
+            raise NodeError("三态码超过所选寄存器类型范围")
         state_values = dict(state_values)
     elif source_scope == "result" and source_path == "state" and data_type != "string":
-        raise InvalidRequestError(
-            "result.state 写入整数寄存器必须显式配置 state_values"
-        )
+        raise NodeError("result.state 写入整数寄存器必须显式配置 state_values")
     word_order = _read_named_word_order(
         raw_value=raw_mapping.get("word_order"),
         node_name=node_name,

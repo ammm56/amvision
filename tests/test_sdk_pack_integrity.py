@@ -1,0 +1,135 @@
+"""验证节点构建内容、分发归属、视觉资源边界。"""
+
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from importlib import metadata
+from pathlib import Path
+from shutil import copytree
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from amvar_node_sdk.build import build_directory
+from backend.nodes.node_sdk_validation import _validate_schema, _verified_provider
+from backend.nodes.runtime_support import ExecutionImageRegistry, register_image_matrix
+from backend.service.application.workflows.node_sdk_vision import VisionSession
+
+
+def test_build_refuses_changed_files_and_existing_destination(tmp_path):
+    """文件改变后不可继续沿用旧清单。"""
+    source = copytree(Path("custom_nodes/hello_world_nodes"), tmp_path / "hello")
+    archive = tmp_path / "hello.zip"
+    build_directory(source, archive, publisher="amvar")
+    with pytest.raises(FileExistsError):
+        build_directory(source, archive, publisher="amvar")
+    (source / "backend/entry.py").write_bytes(b"")
+    with pytest.raises(ValueError, match="摘要"):
+        build_directory(source, tmp_path / "new.zip", publisher="amvar")
+
+
+def test_duplicate_module_uses_unique_matching_binary(tmp_path, monkeypatch):
+    """同一模块的多个分发必须只有声明的分发完整匹配。"""
+    root = tmp_path / "cv2"
+    root.mkdir()
+    origin = root / "__init__.py"
+    origin.write_bytes(b"")
+    native = root / "cv2.pyd"
+    native.write_bytes(b"standard")
+    layouts = {"opencv-python": b"standard", "opencv-python-headless": b"headless"}
+
+    def distribution(name):
+        """模拟两个 wheel 的 RECORD。"""
+        files = []
+        for file, content in [(origin, b""), (native, layouts[name])]:
+            entry = metadata.PackagePath(file.relative_to(tmp_path).as_posix())
+            entry.hash = metadata.FileHash(
+                "sha256="
+                + urlsafe_b64encode(sha256(content).digest()).decode().rstrip("=")
+            )
+            files.append(entry)
+        return SimpleNamespace(files=files, locate_file=lambda item: tmp_path / item)
+
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    assert _verified_provider("cv2", layouts, "opencv-python", origin)
+    for value in (b"mixed", b"headless"):
+        native.write_bytes(value)
+        with pytest.raises(ValueError):
+            _verified_provider("cv2", layouts, "opencv-python", origin)
+    layouts["opencv-python"] = b"headless"
+    with pytest.raises(ValueError):
+        _verified_provider("cv2", layouts, "opencv-python", origin)
+
+
+def test_local_references_only():
+    """允许本地非递归定义，禁止远端和循环引用。"""
+    _validate_schema({"$defs": {"x": {"type": "string"}}, "$ref": "#/$defs/x"})
+    for schema in (
+        {"$ref": "https://example.org/unknown"},
+        {"$defs": {"x": {"$ref": "#/$defs/x"}}},
+    ):
+        with pytest.raises(ValueError):
+            _validate_schema(schema)
+
+
+def test_vision_only_uses_bound_references(tmp_path, monkeypatch):
+    """工作副本无法引入其他路径，标定映射键可正常解析。"""
+    request = SimpleNamespace(
+        node_id="n",
+        execution_metadata={"execution_image_registry": ExecutionImageRegistry()},
+    )
+    payload = register_image_matrix(
+        request, image_matrix=np.ones((4, 4, 3), dtype=np.uint8)
+    )
+    request.input_values = {
+        "image": payload,
+        "anything": {"value": {"object_key": "other.npy"}},
+        "maps": {"rectification": {"map_object_keys": {"left_map_x": "rect/left.npy"}}},
+    }
+    ports = [
+        SimpleNamespace(name=name, payload_type_id=kind)
+        for name, kind in zip(
+            request.input_values,
+            ("image-ref.v1", "value.v1", "stereo-calibration.v1"),
+            strict=True,
+        )
+    ]
+    vision = VisionSession(
+        request,
+        SimpleNamespace(checkpoint=lambda: None),
+        ("image.matrix", "measurement.read"),
+        request.input_values,
+        {},
+        ports,
+    )
+    monkeypatch.setattr(
+        "backend.service.application.workflows.node_sdk_vision.images.require_dataset_storage",
+        lambda _: SimpleNamespace(resolve=lambda key: tmp_path / key),
+    )
+    assert vision.artifact("rect/left.npy") == tmp_path / "rect/left.npy"
+    with pytest.raises(ValueError):
+        vision.artifact("other.npy")
+    vision.inputs["image"]["image_handle"] = "other"
+    with pytest.raises(ValueError, match="未绑定"):
+        vision.decode(image_payload=vision.inputs["image"])
+    assert not vision.read()[1].flags.writeable
+    vision.verify({"image": payload}, {"image": ports[0]})
+    with pytest.raises(ValueError):
+        vision.verify({"image": dict(payload, local_path="bad")}, {"image": ports[0]})
+
+
+def test_region_source_summary_does_not_grant_image_access():
+    """无原图句柄的几何摘要允许参与运算，不授予读图权限。"""
+    summary = {"width": 128, "height": 64}
+    inputs = {"regions": {"items": [], "source_image": summary}}
+    vision = VisionSession(
+        SimpleNamespace(execution_metadata={}, input_values=inputs),
+        SimpleNamespace(checkpoint=lambda: None),
+        ("image.matrix",),
+        inputs,
+        {},
+        [SimpleNamespace(name="regions", payload_type_id="regions.v1")],
+    )
+    assert vision.inputs["regions"]["source_image"] == summary
+    with pytest.raises(ValueError, match="未绑定"):
+        vision.decode(image_payload=summary)

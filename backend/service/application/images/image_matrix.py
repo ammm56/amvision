@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
-
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ServiceConfigurationError,
+)
 
 IMAGE_MEDIA_TYPE_RAW = "image/raw"
 IMAGE_DTYPE_UINT8 = "uint8"
@@ -252,9 +254,7 @@ def prepare_matrix_for_raw_bgr24(
     if image_matrix is None or not hasattr(image_matrix, "shape"):
         raise InvalidRequestError("图片矩阵不能为空")
     matrix = image_matrix
-    if len(matrix.shape) == 2:
-        matrix = cv2_module.cvtColor(matrix, cv2_module.COLOR_GRAY2BGR)
-    elif len(matrix.shape) == 3 and int(matrix.shape[2]) == 1:
+    if len(matrix.shape) == 2 or len(matrix.shape) == 3 and int(matrix.shape[2]) == 1:
         matrix = cv2_module.cvtColor(matrix, cv2_module.COLOR_GRAY2BGR)
     elif len(matrix.shape) != 3 or int(matrix.shape[2]) != 3:
         raise InvalidRequestError(
@@ -307,6 +307,23 @@ def encode_matrix_to_image_bytes(
 ) -> bytes:
     """把 OpenCV matrix 编码为 PNG/JPEG/BMP bytes。"""
 
+    return encode_matrix_to_image_buffer(
+        cv2_module=cv2_module,
+        image_matrix=image_matrix,
+        extension=extension,
+        error_message=error_message,
+    ).tobytes()
+
+
+def encode_matrix_to_image_buffer(
+    *,
+    cv2_module: Any,
+    image_matrix: Any,
+    extension: str,
+    error_message: str,
+) -> memoryview:
+    """按原编码参数返回 OpenCV 输出的只读视图，供 Base64 直接读取。"""
+
     normalized_extension = extension.strip().lower() if isinstance(extension, str) and extension.strip() else ".png"
     encode_params: list[int] = []
     if normalized_extension in {".jpg", ".jpeg"}:
@@ -316,7 +333,7 @@ def encode_matrix_to_image_bytes(
     success, encoded_image = cv2_module.imencode(normalized_extension, image_matrix, encode_params)
     if success is not True:
         raise ServiceConfigurationError(error_message)
-    return encoded_image.tobytes()
+    return memoryview(encoded_image).cast("B").toreadonly()
 
 
 def build_raw_bgr24_payload_fields(*, width: int, height: int) -> dict[str, object]:

@@ -8,19 +8,24 @@ from weakref import ref
 import pytest
 
 from backend.service.application.errors import InvalidRequestError, OperationCancelledError, OperationTimeoutError, WorkflowRuntimeBusyError
+from backend.service.application.workflows.runtime import shutdown_recovery
 from backend.service.application.workflows.runtime_service import WorkflowRuntimeService
 from backend.service.application.workflows.worker import manager as manager_module
 from backend.service.settings import BackendServiceSettings
 
 
 @pytest.fixture
-def manager():
+def manager(monkeypatch):
     """构造正式 manager，但不启动进程或访问数据库。"""
-    return manager_module.WorkflowRuntimeWorkerManager(
+    instance = manager_module.WorkflowRuntimeWorkerManager(
         settings=BackendServiceSettings(),
         session_factory=SimpleNamespace(service_event_bus=None),
         dataset_storage=None,
     )
+    # 此套件没有持久化实例。启动时无需复核异常停机，后台巡检也没有恢复目标。
+    monkeypatch.setattr(shutdown_recovery, "reconcile_stops", lambda manager: None)
+    monkeypatch.setattr(instance, "_load_recoverable_desired_runtimes", lambda: ())
+    return instance
 
 
 @pytest.mark.parametrize("blocked_kind", ["monitor", "recovery"])
@@ -248,6 +253,61 @@ def test_lifecycle_guard_releases_after_error_and_rejects_invalid_mode(manager):
     with pytest.raises(InvalidRequestError):
         with manager.runtime_lifecycle_guard("runtime-a", acquisition_mode="unknown"):
             pytest.fail("invalid mode entered")
+
+
+@pytest.mark.parametrize("deadline, wake", [(9.9, True), (10.5, True), (10.6, False)])
+def test_node_wakes_only_for_imminent_deadline(manager, monkeypatch, deadline, wake):
+    """已到期和本轮可能到期的节点立即唤醒。远期节点仍登记，结束不唤醒。"""
+    monkeypatch.setattr(manager_module, "monotonic", lambda: 10.0)
+    handle = manager_module._WorkflowRuntimeProcessHandle(
+        workflow_runtime_id="runtime", process=None, request_queue=None, response_queue=None,
+    )
+    handle.active_run_request_ids["run"] = "request"
+    invocation = {
+        "workflow_run_id": "run",
+        "node_invocation_id": "a" * 32,
+        "node_id": "capture",
+        "node_pack_id": "pack",
+        "deadline_monotonic": deadline,
+        "kill_grace_seconds": 0.1,
+    }
+    manager._handle_node_lifecycle_message(
+        handle=handle, message={**invocation, "message_type": "node-started"},
+    )
+    assert manager._monitor_wake_event.is_set() is wake
+    assert handle.active_node_invocations["a" * 32].deadline_monotonic == deadline
+    manager._monitor_wake_event.clear()
+    manager._handle_node_lifecycle_message(
+        handle=handle, message={**invocation, "message_type": "node-ended"},
+    )
+    assert not handle.active_node_invocations
+    assert not manager._monitor_wake_event.is_set()
+
+
+def test_monitor_wait_includes_time_spent_inspecting_workers(manager, monkeypatch):
+    """巡检耗时也计入半秒上限，避免新 Worker 错过第一次截止检查。"""
+    clock = [10.0]
+    waits = []
+
+    def inspect_process():
+        """进程句柄检查耗时 200 ms。"""
+        clock[0] += 0.2
+        return True
+
+    def wait(timeout):
+        """记录本轮剩余时间并退出，避免依赖实际系统调度。"""
+        waits.append(timeout)
+        manager._monitor_stop_event.set()
+
+    manager._handles["runtime"] = manager_module._WorkflowRuntimeProcessHandle(
+        workflow_runtime_id="runtime", process=SimpleNamespace(is_alive=inspect_process),
+        request_queue=None, response_queue=None,
+    )
+    monkeypatch.setattr(manager_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(manager._monitor_wake_event, "wait", wait)
+    monkeypatch.setattr(manager, "_schedule_desired_runtime_recoveries", lambda: None)
+    manager._run_monitor_loop()
+    assert waits == pytest.approx([0.3])
 
 
 def test_node_wakes_do_not_amplify_database_recovery_scan(manager, monkeypatch):

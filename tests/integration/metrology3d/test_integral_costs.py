@@ -12,7 +12,7 @@ import pytest
 import tifffile
 from threadpoolctl import threadpool_limits
 
-from backend.contracts.workflows.raster_sites import (
+from amvar_node_sdk.cloud.contracts.raster_sites import (
     LocalProtrusion,
     SiteLayout,
     SurfaceIntegral,

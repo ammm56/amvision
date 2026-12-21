@@ -4,17 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_interaction_tool,
     build_polygon_overlay,
 )
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from amvar_node_sdk import Invocation
 
 
 def build_contours_debug_preview_output(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     contours_payload: dict[str, object],
     contour_items: Iterable[dict[str, object]],
@@ -41,8 +40,7 @@ def build_contours_debug_preview_output(
     source_image = contours_payload.get("source_image")
     if not isinstance(source_image, dict):
         return {}
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=source_image,
         title=title,
         artifact_name=artifact_name,
@@ -77,12 +75,17 @@ def _build_contour_overlays(
         if not isinstance(raw_points, list) or len(raw_points) < 3:
             continue
         contour_index = int(contour_item.get("contour_index", item_index))
-        is_selected = selected_contour_index is not None and contour_index == selected_contour_index
+        is_selected = (
+            selected_contour_index is not None
+            and contour_index == selected_contour_index
+        )
         overlays.append(
             build_polygon_overlay(
                 kind="selected-contour" if is_selected else "contour",
                 overlay_id=f"contour-{contour_index}",
-                label=f"selected contour {contour_index}" if is_selected else f"contour {contour_index}",
+                label=f"selected contour {contour_index}"
+                if is_selected
+                else f"contour {contour_index}",
                 polygon_xy=_decimate_points(raw_points, max_points=160),
                 target_parameters=["selected_contour_index"],
                 parameters={"selected_contour_index": contour_index},

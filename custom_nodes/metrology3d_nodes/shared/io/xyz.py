@@ -7,8 +7,8 @@ from typing import BinaryIO, Callable, Iterator
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import CloudFileOptions
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudFileOptions
+from amvar_node_sdk.cloud.policy import PointCloudIoPolicy
 
 
 def line_blocks(

@@ -7,6 +7,11 @@
     </label>
     <p v-if="descriptor?.kind === 'unavailable'" role="status">{{ descriptor.error }}</p>
     <template v-else>
+      <ExtensionOutlet v-if="result" :key="result.nodeId + ':' + result.outputName"
+        :binding="result.binding" :snapshot="{
+          nodeId: result.nodeId, nodeType: result.nodeType, outputName: result.outputName,
+          projectId: run.project_id, runId: run.preview_run_id, payload: result.payload, readonly: true,
+        }" />
       <Button v-if="descriptor?.kind === 'json' && !page" type="button" variant="secondary" size="sm" :disabled="loading" @click="read(0)">
         {{ t(loading ? 'workflowEditor.editor.previewValueLoading' : 'workflowEditor.editor.previewValueRead') }}
       </Button>
@@ -30,6 +35,8 @@ import UiSelect from '@/shared/ui/components/Select.vue'
 import { computed, ref, watch } from 'vue'
 import { useTranslation } from '@/platform/i18n'
 import Button from '@/shared/ui/components/Button.vue'
+import ExtensionOutlet from '@/platform/extensions/ExtensionOutlet.vue'
+import { inlineOutput } from '../preview/extension-output'
 import type { WorkflowPreviewRun, WorkflowJsonObject } from '../types'
 import type { PreviewValuePage } from '../services/workflow-preview-session.service'
 
@@ -38,6 +45,7 @@ const { t } = useTranslation()
 const ports = computed(() => (props.run.values ?? []).filter(item => item.node_id === props.nodeId))
 const selectedPort = ref('')
 const selected = computed(() => ports.value.find(item => item.output_port === selectedPort.value))
+const result = computed(() => selected.value && inlineOutput(props.run, selected.value, false))
 const descriptor = computed(() => selected.value?.value as WorkflowJsonObject | undefined)
 const page = ref<PreviewValuePage | null>(null)
 const loading = ref(false)
@@ -45,7 +53,7 @@ const error = ref('')
 let generation = 0
 const text = computed(() => JSON.stringify(page.value ? page.value.value : descriptor.value?.value, null, 2))
 function resetPage() { generation++; page.value = null; error.value = ''; loading.value = false }
-watch(() => [props.run.preview_run_id, props.nodeId], () => { selectedPort.value = ''; resetPage() })
+watch([() => props.run.preview_run_id, () => props.nodeId], () => { selectedPort.value = ''; resetPage() })
 watch(ports, () => {
   if (!ports.value.some(item => item.output_port === selectedPort.value)) selectedPort.value = String(ports.value[0]?.output_port ?? '')
 }, { immediate: true })

@@ -1,38 +1,38 @@
 """OpenCV shared payload 构造和规范化入口。"""
 
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.circles import (
+from .circles import (
     build_circles_payload,
     require_circles_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.calibrations import (
+from .calibrations import (
     require_camera_calibration_payload,
     require_stereo_calibration_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.contours import (
+from .contours import (
     build_contours_payload,
     require_contours_payload,
     resolve_contours_source_image,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.detections import (
+from .detections import (
     build_detection_label,
     iter_detection_items,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.images import (
+from .images import (
     require_image_refs_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.ellipses import (
+from .ellipses import (
     build_ellipses_payload,
     require_ellipses_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.lines import (
+from .lines import (
     build_lines_payload,
     require_lines_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.localizations import (
+from .localizations import (
     build_localizations_payload,
     require_localizations_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.points import (
+from .points import (
     build_points_payload,
     require_points_payload,
 )

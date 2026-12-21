@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from backend.contracts.workflows.metrology import Contract, Identifier, ImageIdentity, Point, unique_ids
+from amvar_node_sdk.cloud.contracts.metrology import Contract, Identifier, ImageIdentity, Point, unique_ids
 from backend.service.application.errors import InvalidRequestError
 
 

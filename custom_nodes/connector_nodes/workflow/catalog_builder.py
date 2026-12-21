@@ -8,7 +8,7 @@ from backend.contracts.nodes.node_pack_manifest import (
     CustomNodeCatalogDocument,
 )
 from backend.contracts.workflows.schema_helpers import inline_model_schema as _schema
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.contracts.workflows.workflow_graph import (
     WorkflowPayloadContract,
     validate_node_definition_catalog,

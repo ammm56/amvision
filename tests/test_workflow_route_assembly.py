@@ -1,12 +1,58 @@
 """工作流路由直接注册后的公开契约与依赖等价性测试。"""
 
+from importlib.util import module_from_spec, spec_from_file_location
 from types import FunctionType
 
-from fastapi import APIRouter, FastAPI
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.testclient import TestClient
 
+from backend.service.api import app as app_module
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.rest.v1.router import _ROUTERS, register_rest_v1_routes
 from backend.service.api.rest.v1.routes.workflows.router import WORKFLOW_ROUTERS
+
+
+def test_default_application_is_created_only_on_first_access():
+    """独立导入工厂不能创建默认服务，读取 app 才启动一次分阶段装配。"""
+    spec = spec_from_file_location("isolated_app", app_module.__file__)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert "app" not in vars(module)
+    calls = []
+
+    def create(*, phased_startup):
+        """用轻量应用确认入口传入的启动模式和调用次数。"""
+        calls.append(phased_startup)
+        return FastAPI()
+
+    module.create_app = create
+    assert not hasattr(module, "unknown")
+    assert module.app is module.app
+    assert calls == [True]
+
+
+def test_model_routes_keep_dependencies_local_to_each_application():
+    """同一组声明在两个应用中各自构建请求处理器，不能共享鉴权覆盖。"""
+    group = ModelRoutes()
+
+    def identity():
+        """返回未覆盖的主体。"""
+        return "original"
+
+    @group.get("/probe")
+    def read_identity(user: str = Depends(identity)):
+        """返回经目标应用解析的依赖。"""
+        return user
+
+    first, second = FastAPI(), FastAPI()
+    for application in (first, second):
+        group.register(application.router, prefix="/api/v1")
+        assert isinstance(application.routes[-1], APIRoute)
+    first.dependency_overrides[identity] = lambda: "override"
+    with TestClient(first) as left, TestClient(second) as right:
+        assert left.get("/api/v1/models/probe").json() == "override"
+        assert right.get("/api/v1/models/probe").json() == "original"
 
 
 def _legacy_application() -> FastAPI:
@@ -18,7 +64,12 @@ def _legacy_application() -> FastAPI:
         workflows.include_router(router)
     registered = False
     for router in _ROUTERS:
-        if router in WORKFLOW_ROUTERS:
+        if isinstance(router, ModelRoutes):
+            # 旧工厂先为 /models 构造 APIRouter，再由父路由添加版本前缀。
+            group = APIRouter()
+            router.register(group, prefix="")
+            application.include_router(group, prefix="/api/v1")
+        elif router in WORKFLOW_ROUTERS:
             if not registered:
                 application.include_router(workflows, prefix="/api/v1")
                 registered = True
@@ -46,15 +97,17 @@ def _dependency_signature(dependency) -> tuple:
         _call_signature(dependency.call),
         dependency.name,
         dependency.use_cache,
-        dependency.oauth_scopes,
-        dependency.computed_scope,
+        # 比较构成作用域与缓存键的源字段，避免依赖框架私有计算函数。
+        dependency.own_oauth_scopes,
+        dependency.parent_oauth_scopes,
+        dependency.scope,
+        dependency.concurrency,
         dependency.security_scopes_param_name,
         dependency.request_param_name,
         dependency.response_param_name,
         dependency.background_tasks_param_name,
         dependency.websocket_param_name,
         dependency.http_connection_param_name,
-        (_call_signature(dependency.cache_key[0]), *dependency.cache_key[1:]),
         tuple(_dependency_signature(child) for child in dependency.dependencies),
     )
 
@@ -65,9 +118,12 @@ def test_direct_registration_preserves_all_routes_openapi_and_dependencies() -> 
     previous = _legacy_application()
     current = FastAPI()
     register_rest_v1_routes(current)
-    old_routes = [route for route in previous.routes if isinstance(route, APIRoute)]
-    new_routes = [route for route in current.routes if isinstance(route, APIRoute)]
+    # FastAPI 延迟展开 include_router，比较带前缀、标签及依赖的最终路由。
+    old_routes = [r for r in iter_route_contexts(previous.routes) if isinstance(r.original_route, APIRoute)]
+    new_routes = [r for r in iter_route_contexts(current.routes) if isinstance(r.original_route, APIRoute)]
     assert len(new_routes) == len(old_routes) > 200
+    # 五组部署与四组转换直接注册，不再为这 105 个端点构建额外的挂载上下文。
+    assert sum(isinstance(route, APIRoute) for route in current.routes) >= 105
     attributes = (
         "path", "path_format", "methods", "name", "endpoint", "status_code",
         "response_model", "response_model_include", "response_model_exclude",

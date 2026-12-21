@@ -9,9 +9,9 @@ from time import perf_counter
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
-from backend.contracts.workflows.point_cloud import CloudField
-from backend.contracts.workflows.point_cloud_runtime import CloudLocalSource
+from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudLocalSource
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
@@ -19,7 +19,7 @@ from custom_nodes.metrology3d_nodes.shared.cloud_assets import save_cloud, read_
 from tests.integration.metrology3d.test_published_runtime import sample_array
 from tests.point_cloud_support import policy, spatial, create_resource_service
 from tests.test_point_cloud_runtime import own
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CloudAssetPolicy,
 )
 

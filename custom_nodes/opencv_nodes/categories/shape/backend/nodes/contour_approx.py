@@ -2,26 +2,26 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.geometry import (
     build_contour_item_from_cv_contour,
     contour_points_to_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     build_contours_payload,
     require_contours_payload,
 )
-from custom_nodes.opencv_nodes.categories.shape.backend.nodes.debug_contours import build_contours_debug_preview_output
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .debug_contours import build_contours_debug_preview_output
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import read_find_result_limit
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import read_find_result_limit
 
 
 NODE_TYPE_ID = "custom.opencv.contour-approx"
@@ -33,10 +33,12 @@ def _read_epsilon_mode(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "perimeter-ratio"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("contour-approx 节点的 epsilon_mode 必须是字符串")
+        raise NodeError("contour-approx 节点的 epsilon_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"perimeter-ratio", "pixels"}:
-        raise InvalidRequestError("contour-approx 节点的 epsilon_mode 仅支持 perimeter-ratio 或 pixels")
+        raise NodeError(
+            "contour-approx 节点的 epsilon_mode 仅支持 perimeter-ratio 或 pixels"
+        )
     return normalized_value
 
 
@@ -55,7 +57,7 @@ def _read_closed(raw_value: object) -> bool:
     if is_empty_parameter(raw_value):
         return True
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError("contour-approx 节点的 closed 必须是布尔值")
+        raise NodeError("contour-approx 节点的 closed 必须是布尔值")
     return raw_value
 
 
@@ -75,29 +77,44 @@ def _read_optional_selected_contour_index(raw_value: object) -> int | None:
     return require_positive_int(raw_value, field_name="selected_contour_index")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 contour 集合执行多边形近似。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
-    epsilon_mode = _read_epsilon_mode(request.parameters.get("epsilon_mode"))
-    epsilon_value = _read_epsilon_value(request.parameters.get("epsilon_value"), epsilon_mode=epsilon_mode)
-    closed = _read_closed(request.parameters.get("closed"))
-    limit = read_find_result_limit(request.parameters.get("limit"))
-    selected_contour_index = _read_optional_selected_contour_index(request.parameters.get("selected_contour_index"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
+    epsilon_mode = _read_epsilon_mode(request.vision.parameters.get("epsilon_mode"))
+    epsilon_value = _read_epsilon_value(
+        request.vision.parameters.get("epsilon_value"), epsilon_mode=epsilon_mode
+    )
+    closed = _read_closed(request.vision.parameters.get("closed"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
+    selected_contour_index = _read_optional_selected_contour_index(
+        request.vision.parameters.get("selected_contour_index")
+    )
 
     approximated_items: list[dict[str, object]] = []
     reduced_point_ratios: list[float] = []
     for contour_item in contours_payload["items"]:
-        if selected_contour_index is not None and int(contour_item["contour_index"]) != selected_contour_index:
+        if (
+            selected_contour_index is not None
+            and int(contour_item["contour_index"]) != selected_contour_index
+        ):
             continue
         if limit is not None and len(approximated_items) >= limit:
             break
-        contour_matrix = contour_points_to_matrix(points=contour_item["points"], np_module=np_module)
+        contour_matrix = contour_points_to_matrix(
+            points=contour_item["points"], np_module=np_module
+        )
         source_point_count = int(contour_item["point_count"])
         source_perimeter = float(cv2_module.arcLength(contour_matrix, closed))
-        epsilon_pixels = float(epsilon_value if epsilon_mode == "pixels" else source_perimeter * epsilon_value)
-        approximated_contour = cv2_module.approxPolyDP(contour_matrix, epsilon_pixels, closed)
+        epsilon_pixels = float(
+            epsilon_value
+            if epsilon_mode == "pixels"
+            else source_perimeter * epsilon_value
+        )
+        approximated_contour = cv2_module.approxPolyDP(
+            contour_matrix, epsilon_pixels, closed
+        )
         approximated_item = build_contour_item_from_cv_contour(
             contour=approximated_contour,
             contour_index=int(contour_item["contour_index"]),
@@ -145,7 +162,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                     ),
                     6,
                 ),
-                "max_reduced_point_ratio": round(max(reduced_point_ratios, default=0.0), 6),
+                "max_reduced_point_ratio": round(
+                    max(reduced_point_ratios, default=0.0), 6
+                ),
             }
         ),
     }

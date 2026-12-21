@@ -1,13 +1,13 @@
 """交换文件沿既有 ObjectStore 发布，临时编码文件不成为长期资产。"""
 
 from tempfile import TemporaryFile
-from backend.nodes.core_nodes.support.file_payloads import require_file_ref_payload
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from custom_nodes.metrology3d_nodes.shared.io.export_file import (
+from amvar_node_sdk.file_payloads import require_file_ref_payload
+from amvar_node_sdk.values import build_value_payload
+from ..shared.io.export_file import (
     export_cloud_file,
     CloudExportOptions,
 )
-from custom_nodes.metrology3d_nodes.shared.node_runtime import write_identity
+from ..shared.node_runtime import write_identity
 
 
 def publish_export(request, env, cloud, parameters):

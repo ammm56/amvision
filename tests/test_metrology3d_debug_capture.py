@@ -6,7 +6,7 @@ from hashlib import sha256
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.boundary3d_observations import BoundaryEvidence
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import BoundaryEvidence
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.point_cloud.execution_policy import (
     CloudPreviewPolicy,
@@ -221,7 +221,7 @@ def test_cancel_during_capture_releases_file_and_quota(tmp_path):
 def test_missing_cells_closing_and_profile_gaps_are_captured_without_filling(tmp_path):
     """缺失整列的独立格阵：连接格有标签但没有观测，剖面跨缺口断开。"""
     from tests.test_metrology3d_envelope import points, settings, extract as kernel
-    from backend.contracts.workflows.evaluation3d import EvaluationPlane3d
+    from amvar_node_sdk.cloud.contracts.evaluation3d import EvaluationPlane3d
 
     values, p, _ = fixture()
     scope = values[0]

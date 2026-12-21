@@ -1,37 +1,35 @@
 """使用 FAST 检测角点。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_bool,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.fast-corners"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行 FAST 检测并按响应值截取角点。"""
 
     cv2, _ = require_opencv_imports()
     image_payload, source_key, image = load_image_matrix(request)
     gray = ensure_gray(image, cv2_module=cv2)
     threshold = read_int(
-        request.parameters.get("threshold"),
+        request.vision.parameters.get("threshold"),
         field_name="threshold",
         default=10,
         minimum=1,
         maximum=255,
     )
     nonmax = read_bool(
-        request.parameters.get("nonmax_suppression"),
+        request.vision.parameters.get("nonmax_suppression"),
         field_name="nonmax_suppression",
         default=True,
     )
@@ -45,7 +43,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         reverse=True,
     )
     max_features = read_int(
-        request.parameters.get("max_features"),
+        request.vision.parameters.get("max_features"),
         field_name="max_features",
         default=500,
         minimum=1,

@@ -4,8 +4,8 @@ import base64
 
 import numpy as np
 
-from backend.contracts.workflows.geometry3d_preview import PlaneSamples
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.geometry3d_preview import PlaneSamples
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def plane_samples(runtime, cloud, body, feature, *, policy, held_bytes, cancel):

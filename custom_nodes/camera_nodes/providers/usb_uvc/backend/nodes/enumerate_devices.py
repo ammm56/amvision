@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime import capture, config, payloads
-from custom_nodes.camera_nodes.providers.usb_uvc.specs import ENUMERATE_DEVICES_NODE_TYPE_ID
+from amvar_node_sdk import Invocation
 
+from ...specs import ENUMERATE_DEVICES_NODE_TYPE_ID
+from ..runtime import capture, config, payloads
 
 NODE_TYPE_ID = ENUMERATE_DEVICES_NODE_TYPE_ID
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """探测一段设备索引范围内可打开的 USB / UVC 相机。"""
 
     cv2_module, _ = capture.require_opencv_imports()
     enumerate_config = config.resolve_enumerate_config(request, cv2_module=cv2_module)
     device_items: list[dict[str, object]] = []
-    scanned_indices = list(range(enumerate_config.start_index, enumerate_config.start_index + enumerate_config.device_count))
+    scanned_indices = list(
+        range(
+            enumerate_config.start_index,
+            enumerate_config.start_index + enumerate_config.device_count,
+        )
+    )
 
     for device_index in scanned_indices:
         video_capture = None
@@ -67,7 +72,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                         node_id=request.node_id,
                         source_details={"device_index": device_index},
                     )
-                    frame_width, frame_height, channels = capture.get_frame_dimensions(frame)
+                    frame_width, frame_height, channels = capture.get_frame_dimensions(
+                        frame
+                    )
                     device_item["probe_frame_success"] = True
                     device_item["successful_reads"] = successful_reads
                     device_item["observed_width"] = frame_width
@@ -95,4 +102,3 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             }
         )
     }
-

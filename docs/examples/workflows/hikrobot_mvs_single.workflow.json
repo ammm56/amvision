@@ -1,0 +1,139 @@
+{
+  "format_id": "amvision.workflow-app-document.v1",
+  "application": {
+    "format_id": "amvision.flow-application.v1",
+    "application_id": "hikrobot-mvs-single",
+    "display_name": "海康相机 · 单次软件触发",
+    "description": "设置相机序列号后，独立触发一帧，输出图像预览和拍摄摘要。",
+    "template_ref": {
+      "template_id": "hikrobot-mvs-single",
+      "template_version": "1.0.0",
+      "source_kind": "embedded",
+      "source_uri": null,
+      "metadata": {}
+    },
+    "runtime_mode": "python-json-workflow",
+    "bindings": [
+      {
+        "binding_id": "single_image",
+        "direction": "output",
+        "template_port_id": "single_image",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "response-body.v1"
+        },
+        "metadata": {}
+      },
+      {
+        "binding_id": "single_summary",
+        "direction": "output",
+        "template_port_id": "single_summary",
+        "binding_kind": "workflow-execute-output",
+        "required": true,
+        "config": {
+          "payload_type_id": "value.v1"
+        },
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  },
+  "template": {
+    "format_id": "amvision.workflow-graph-template.v1",
+    "template_id": "hikrobot-mvs-single",
+    "template_version": "1.0.0",
+    "display_name": "海康相机 · 单次软件触发",
+    "description": "设置相机序列号后，独立触发一帧，输出图像预览和拍摄摘要。",
+    "nodes": [
+      {
+        "node_id": "shot_single",
+        "node_type_id": "custom.hikrobot.mvs-capture-frame",
+        "parameters": {
+          "device_mode": "standalone",
+          "serial_number": "SET_CAMERA_SN",
+          "transport": "all",
+          "trigger_source": "software",
+          "capture_mode": "trigger_and_wait",
+          "shot_key": "single",
+          "ready_mode": "none",
+          "frame_timeout_ms": 2000,
+          "exposure_mode": "manual",
+          "exposure_us": 1200,
+          "settle_ms": 0
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 40,
+          "y": 245,
+          "width": 330
+        }
+      },
+      {
+        "node_id": "view_single",
+        "node_type_id": "core.io.image-preview",
+        "parameters": {
+          "title": "单拍 · 1200 μs",
+          "response_transport_mode": "inline-base64"
+        },
+        "enabled": true,
+        "metadata": {},
+        "ui_state": {
+          "x": 450,
+          "y": 245,
+          "width": 348
+        }
+      }
+    ],
+    "edges": [
+      {
+        "edge_id": "edge_1",
+        "source_node_id": "shot_single",
+        "source_port": "image",
+        "target_node_id": "view_single",
+        "target_port": "image",
+        "metadata": {}
+      }
+    ],
+    "template_inputs": [],
+    "template_outputs": [
+      {
+        "output_id": "single_image",
+        "display_name": "单拍 · 预览",
+        "payload_type_id": "response-body.v1",
+        "source_node_id": "view_single",
+        "source_port": "body",
+        "metadata": {}
+      },
+      {
+        "output_id": "single_summary",
+        "display_name": "单拍 · 摘要",
+        "payload_type_id": "value.v1",
+        "source_node_id": "shot_single",
+        "source_port": "summary",
+        "metadata": {}
+      }
+    ],
+    "groups": [],
+    "notes": [
+      {
+        "note_id": "setup",
+        "title": "开始前",
+        "content": "选择设备并核对曝光。只执行一条采集，图像和摘要来自同一帧。",
+        "content_format": "markdown",
+        "tone": "info",
+        "rect": {
+          "x": 40,
+          "y": 30,
+          "width": 640,
+          "height": 155
+        },
+        "locked": false,
+        "collapsed": false,
+        "metadata": {}
+      }
+    ],
+    "metadata": {}
+  }
+}

@@ -6,10 +6,16 @@ from types import SimpleNamespace
 
 import pytest
 
+from amvar_node_sdk.values import NodeError
 from backend.nodes import ExecutionImageRegistry, build_memory_image_payload
-from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
+)
+from custom_nodes.sam3_segment_nodes.backend.core.models.interactive import (
+    _resolve_runtime_torch_dtype as resolve_interactive_runtime_torch_dtype,
+)
+from custom_nodes.sam3_segment_nodes.backend.core.models.semantic import (
+    _resolve_runtime_torch_dtype as resolve_semantic_runtime_torch_dtype,
 )
 from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
     merge_text_prompt_items,
@@ -20,12 +26,6 @@ from custom_nodes.sam3_segment_nodes.backend.payloads.pretrained import (
     normalize_device,
     normalize_precision,
     resolve_sam3_pretrained_variant,
-)
-from custom_nodes.sam3_segment_nodes.backend.core.models.interactive import (
-    _resolve_runtime_torch_dtype as resolve_interactive_runtime_torch_dtype,
-)
-from custom_nodes.sam3_segment_nodes.backend.core.models.semantic import (
-    _resolve_runtime_torch_dtype as resolve_semantic_runtime_torch_dtype,
 )
 
 
@@ -50,7 +50,7 @@ def test_normalize_device_rejects_unsupported_runtime_names(
 ) -> None:
     """验证节点不会接受当前 runtime 不能解释的硬件名称。"""
 
-    with pytest.raises(InvalidRequestError, match="device"):
+    with pytest.raises(NodeError, match="device"):
         normalize_device(invalid_device)
 
 
@@ -60,7 +60,7 @@ def test_normalize_precision_rejects_unsupported_values(
 ) -> None:
     """验证节点不会静默接受不支持的推理精度。"""
 
-    with pytest.raises(InvalidRequestError, match="precision"):
+    with pytest.raises(NodeError, match="precision"):
         normalize_precision(invalid_precision)
 
 
@@ -74,7 +74,7 @@ def test_normalize_precision_rejects_unsupported_values(
 def test_sam3_cpu_runtime_rejects_half_precision(resolver) -> None:
     """验证两类 SAM3 runtime 都会拒绝 CPU half precision。"""
 
-    with pytest.raises(InvalidRequestError, match="CPU runtime"):
+    with pytest.raises(NodeError, match="CPU runtime"):
         resolver(device_name="cpu", precision="fp16")
 
 
@@ -137,7 +137,7 @@ def test_read_interactive_prompt_items_groups_positive_and_negative_points() -> 
 def test_read_interactive_prompt_items_rejects_negative_only_object() -> None:
     """验证只含负点的对象不能进入模型。"""
 
-    with pytest.raises(InvalidRequestError, match="Positive"):
+    with pytest.raises(NodeError, match="Positive"):
         read_interactive_prompt_items(
             {
                 "items": [
@@ -230,7 +230,7 @@ def test_merge_text_prompt_items_supports_positive_and_negative_groups() -> None
 def test_read_text_prompt_items_rejects_empty_items() -> None:
     """验证 SAM3 semantic 文本提示会拒绝空 items。"""
 
-    with pytest.raises(InvalidRequestError, match="prompts.items"):
+    with pytest.raises(NodeError, match="prompts.items"):
         read_text_prompt_items({"items": []})
 
 
@@ -291,11 +291,16 @@ def test_read_interactive_prompt_items_accepts_mask() -> None:
         ]
     }
 
-    prompt_items = read_interactive_prompt_items(
-        payload,
-        request=request,
-        source_image_payload={"width": 32, "height": 24},
-    )
+    from tests.sdk_invocation import vision_call
+
+    request.input_values["prompts"] = payload
+    prompt_items = vision_call(
+        lambda call: read_interactive_prompt_items(
+            payload,
+            request=call,
+            source_image_payload={"width": 32, "height": 24},
+        )
+    )(request)
 
     assert len(prompt_items) == 1
     assert prompt_items[0].prompt_kind == "mask"

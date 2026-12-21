@@ -3,12 +3,12 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.edge_extraction import BoundaryExtractionNodeParameters
-from backend.contracts.workflows.boundary3d_debug import (
+from amvar_node_sdk.cloud.contracts.edge_extraction import BoundaryExtractionNodeParameters
+from amvar_node_sdk.cloud.contracts.boundary3d_debug import (
     DebugBinary,
     BoundaryDebugReference,
 )
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
 from tests.integration.metrology3d.test_boundary_extraction import extract_parameters
 
 

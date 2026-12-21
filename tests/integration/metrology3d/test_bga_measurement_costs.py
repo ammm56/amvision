@@ -15,8 +15,8 @@ import numpy as np
 import pytest
 from threadpoolctl import threadpool_limits
 
-from backend.contracts.workflows.raster3d import RasterFileInput
-from backend.contracts.workflows.raster_sites import (
+from amvar_node_sdk.cloud.contracts.raster3d import RasterFileInput
+from amvar_node_sdk.cloud.contracts.raster_sites import (
     ArrayOffsets,
     LocalProtrusion,
     SampledSurface,
@@ -42,7 +42,7 @@ from custom_nodes.metrology3d_nodes.shared import (
 from custom_nodes.metrology3d_nodes.shared.io.raster_blocks import TiffScalarBlocks
 from custom_nodes.metrology3d_nodes.shared.raster_site_rings import ObservedRings
 from custom_nodes.metrology3d_nodes.shared.io.raster_file import inspect_raster
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from custom_nodes.metrology3d_nodes.shared.io.read_raster import read_raster_reference
 from scripts.metrology_bga import recipe_parameters
 from tests.integration.metrology3d.test_glue_selected import workstation_policy

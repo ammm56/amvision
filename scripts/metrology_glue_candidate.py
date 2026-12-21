@@ -6,10 +6,10 @@ import argparse
 import json
 from pathlib import Path
 
-from backend.contracts.workflows.boundary3d import ExtractBoundaryParameters
-from backend.contracts.workflows.dimension3d_parameters import MeasureExtentsParameters
-from backend.contracts.workflows.raster3d import CalibratedRaster
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.boundary3d import ExtractBoundaryParameters
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import MeasureExtentsParameters
+from amvar_node_sdk.cloud.contracts.raster3d import CalibratedRaster
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
     WorkflowGraphTemplate,

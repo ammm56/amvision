@@ -2,14 +2,14 @@
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d import FitCircleParameters
-from backend.contracts.workflows.dimension3d_parameters import MeasureHoleParameters
-from backend.contracts.workflows.geometry3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import FitCircleParameters
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import MeasureHoleParameters
+from amvar_node_sdk.cloud.contracts.geometry3d import (
     BuildFrameParameters,
     CropCloudParameters,
     FitPlaneParameters,
 )
-from backend.contracts.workflows.measurement3d_parameters import MeasureStepParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import MeasureStepParameters
 from tests.integration.metrology3d.test_boundary_extraction import extract_parameters
 
 

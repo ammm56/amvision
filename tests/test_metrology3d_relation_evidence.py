@@ -5,7 +5,7 @@ import pytest
 from math import atan
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from custom_nodes.metrology3d_nodes.shared.relation_result import relation_evidence
 from tests.test_metrology3d_dimension_runtime import analytic_edges, analytic_circle
 from tests.test_metrology3d_preprocess import make_cloud
@@ -14,7 +14,7 @@ from tests.test_metrology3d_height_step import two_planes
 from custom_nodes.metrology3d_nodes.shared.measurement_preview import (
     attach_measurements,
 )
-from backend.service.application.workflows.point_cloud.preview import build_cloud_preview
+from amvar_node_sdk.cloud.preview import build_cloud_preview
 from tests.test_metrology3d_preview import preview_policy
 from backend.service.application.errors import InvalidRequestError
 from tests.test_metrology3d_dimension_runtime import ordered

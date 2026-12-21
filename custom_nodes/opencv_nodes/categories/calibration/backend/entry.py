@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes import NODE_HANDLERS
+from amvar_node_sdk import Registrar
+from .nodes import NODE_HANDLERS
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """注册 OpenCV 标定节点处理函数。"""
 
     for node_type_id, handler in NODE_HANDLERS:

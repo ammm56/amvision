@@ -2,11 +2,26 @@
 
 通过项目现有 Node Pack、Workflow、CloudRuntime 和 ResourceScope 提供点云处理与测量。正式包 ID 为 `metrology3d.nodes`，只有本目录一套实现，不依赖 `projectsrc` 或测试注册器。
 
+## 安装与更新
+
+在工作台的节点管理页导入联合 ZIP。三维后端使用 `amvar_node_sdk` 1.2，参数编辑器按后端内容摘要配对。单独安装界面时使用带 `-ui` 发布编号的包。独立安装只登记节点及界面，运行环境仍需具备下文的受控依赖。
+
+开发机已安装工作台构建依赖时，在仓库根目录执行以下命令。目标电脑使用同目录 Python 和打包的离线资源，无需安装 Node.js。
+
+```powershell
+conda activate amvision
+node custom_nodes/metrology3d_nodes/frontend/build.mjs .tmp/m3-ui
+python -m custom_nodes.metrology3d_nodes.frontend.package_ui .tmp/m3-ui metrology3d-bundle.zip
+```
+
+应用迁移时保留草稿和运行版本各自的图。重新发布运行版本，核对输入输出，再将已停止的实例切换到新版本。旧版本记录用于追溯，不能直接加载旧注册入口。
+
 ## 节点
 
 - 数据：Read Cloud、Raster to Cloud、Profiles to Cloud、Cloud to Height Map、Normalize Units、Filter Valid、Denoise Cloud、Resample Cloud、Estimate Normals、Crop ROI、Transform Cloud、Save Cloud、Export Cloud。
 - 定位与特征：Fit Plane、Build Frame、Invert Pose、Compose Poses、Register Cloud、Extract Boundary、Fit Line、Fit Circle。
 - 测量：Height Query、Measure Step、Measure Extents、Measure Edge Pair、Measure Hole、Measure Arc、Measure Relation、Measure Datum Deviation。
+- 阵列与表面测量包括阵列站位、局部凸起、阵列偏移、局部高度积分、采样平面度、端子共面度和表面截线。
 - 显示：Cloud Preview。
 
 既有严格截线与轴向跨度保持原定义。Extract Boundary 已接通显式 `visible-envelope` 栅格剖面，Measure Extents 已接通 `robust-profile-spans`；前端、来源与保存读取同步。F4 已接通多片段拟圆、实际距离分区及基准应用范围，当前工件 50 项均几何有效，S2 当前方法已获工程使用确认，不再以旧稳定性诊断阻塞交付。最终十秒节拍尚未验收通过。无效量值保持 null 并保留原因，几何有效不表示产品合格或实体精度认证；正式配方另经 Check Limits 输出 OK/NG/INVALID。
@@ -15,7 +30,7 @@ Fit Circle 明确区分等权、`angular-soft-l1` 角区均衡和 `arc-length-so
 
 ## 依赖与启动
 
-当前包 `0.1.36`，共三十节点。Fit Plane 支持内置 ROI，Measure Step 支持同线多基准，均复用现有算法及证据契约。Measure Datum Deviation（基准偏差）：Crop ROI.cloud 接 `cloud`，Fit Plane.features 接 `features`；参数显式提供基准 ID、空间/单位、支持半径、实测/有限延伸、原支持质量及五项量值 ID。`measurements` 接既有 Check Limits/结果记录，`evidence` 接 Cloud Preview；Preview.body 接 HTTP Response.body，其 response 接应用输出。五项为最小、最大、峰谷、均值、RMS，任一点支持失败则全部无效，诊断数值不作为有效值。
+当前包 `0.1.10`，共 37 个节点。Fit Plane 支持内置 ROI，Measure Step 支持同线多基准，均复用现有算法及证据契约。Measure Datum Deviation（基准偏差）：Crop ROI.cloud 接 `cloud`，Fit Plane.features 接 `features`；参数显式提供基准 ID、空间/单位、支持半径、实测/有限延伸、原支持质量及五项量值 ID。`measurements` 接既有 Check Limits/结果记录，`evidence` 接 Cloud Preview；Preview.body 接 HTTP Response.body，其 response 接应用输出。五项为最小、最大、峰谷、均值、RMS，任一点支持失败则全部无效，诊断数值不作为有效值。
 
 正常使用无需 Save Cloud。确需保留复算支持时，`cloud/features/evidence` 同接 derived 模式 Save Cloud，Read Cloud 恢复三端口。参数工作区、完整目标失败计数、原始极值行号和三维极值选择同批接通，不将峰谷叫作正式平面度。详见[B17 使用与验证](../../docs/development/3d-metrology-datum-deviation.md#11-公开节点与日常使用2026-11-13)。下文 0.1.33 及更早段落是前批能力说明。
 
@@ -55,7 +70,7 @@ B07 公开节点已接通：固定原采集行号步距/逐行编码器、严格
 conda activate amvision
 python -m pip install --find-links runtimes/third_party/python-io --find-links runtimes/third_party/python-geometry -r custom_nodes/metrology3d_nodes/requirements.txt
 python -m pip check
-python -m custom_nodes.metrology3d_nodes.workflow.generate_catalog
+python -m scripts.metrology3d_generate_catalog
 ```
 
 项目与节点包统一锁定 NumPy 2.5.5、SciPy 1.18.1 和 Pillow 13.0.0。节点包另锁定 Open3D 0.20.0+amvision.1、trimesh 5.1.1+amvision.2、pypcd4 1.5.1+amvision.2、python-neo-lzf 0.3.5、tifffile 2026.11.26 和 imagecodecs 2026.11.11。受控 Open3D 安装位置和离线复制见[开发环境说明](../../docs/development/README.md)。缺包或版本不符时包仍显示在节点管理中，但不注册可执行节点；安装不会由业务请求或节点自动触发。发行包的 bundled Python 必须安装同一组依赖及其传递依赖，不能只复制节点目录。

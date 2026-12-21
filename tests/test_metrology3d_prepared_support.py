@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.measurement3d_parameters import DirectionalEvaluation
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import DirectionalEvaluation
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.measurement_support import (
     plane_coverage,
@@ -233,8 +233,8 @@ def test_preparation_and_query_budgets_reject_without_leaks():
 def test_full_parent_layer_is_not_hidden_by_inlier_support():
     """以独立解析内点构造真实派生支持，父层异面仍必须计入残差。"""
     from hashlib import sha256
-    from backend.contracts.workflows.point_cloud import canonical_cloud_json
-    from backend.contracts.workflows.point_cloud_runtime import PlaneSupportMethod
+    from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import PlaneSupportMethod
     from tests.test_point_cloud_runtime import own
 
     xy = np.array([(x, y) for x in (-1, 0, 1) for y in (-1, 0, 1)])

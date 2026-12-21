@@ -11,7 +11,7 @@ from tests.integration.metrology3d.test_envelope_runtime import (
 from tests.integration.metrology3d.workpiece_recipe import envelope, profile_extents
 from custom_nodes.metrology3d_nodes.shared.boundary_preview import curve_display
 from tests.test_metrology3d_preview import preview_policy
-from backend.contracts.workflows.boundary3d_preview import BoundaryDisplay
+from amvar_node_sdk.cloud.contracts.boundary3d_preview import BoundaryDisplay
 
 
 def main():

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.prompt_free import (
+from .prompt_free import (
     YoloePromptFreeRuntimeSession,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.text_prompt import (
+from .text_prompt import (
     YoloeTextPromptRuntimeSession,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.visual_prompt import (
+from .visual_prompt import (
     YoloeVisualPromptRuntimeSession,
 )
 

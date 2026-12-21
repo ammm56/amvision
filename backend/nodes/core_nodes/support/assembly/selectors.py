@@ -8,9 +8,11 @@ from backend.nodes.core_nodes.support.assembly.parameters import (
     read_optional_non_negative_number,
     read_optional_text,
 )
-from backend.nodes.core_nodes.support.region import filter_region_items
+from backend.nodes.core_nodes.support.region import (
+    filter_region_items,
+    select_best_region_item,
+)
 from backend.service.application.errors import InvalidRequestError
-
 
 REGION_SELECTION_STRATEGY_ENUM = (
     "largest-area",
@@ -141,12 +143,8 @@ def select_single_region_item(
     normalized_items = list(items)
     if not normalized_items:
         return None
-    if strategy == "first":
-        return dict(normalized_items[0])
-    if strategy == "largest-area":
-        return dict(max(normalized_items, key=lambda item: (int(item["area"]), float(item["score"]))))
-    if strategy == "highest-score":
-        return dict(max(normalized_items, key=lambda item: (float(item["score"]), int(item["area"]))))
+    if strategy in {"first", "largest-area", "highest-score"}:
+        return select_best_region_item(normalized_items, strategy=strategy)
     if strategy == "leftmost":
         return dict(min(normalized_items, key=lambda item: (_compute_center_x(item), _compute_center_y(item))))
     if strategy == "rightmost":

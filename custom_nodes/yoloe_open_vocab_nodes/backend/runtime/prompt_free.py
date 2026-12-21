@@ -6,22 +6,22 @@ from typing import Any
 
 import torch
 
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.models import (
+from ..core.nn.models import (
     YoloePromptFreeSegmentationModel,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.postprocess.segmentation import (
+from ..core.postprocess.segmentation import (
     postprocess_prompt_free_outputs as _postprocess_prompt_free_outputs,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.environment import (
+from .environment import (
     prepare_runtime_environment,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.model_loading import (
+from .model_loading import (
     load_prompt_free_model_from_checkpoint,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.preprocess import (
+from .preprocess import (
     prepare_image_tensor,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.types import (
+from .types import (
     ProjectNativeYoloePrediction,
 )
 

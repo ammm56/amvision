@@ -10,7 +10,6 @@ from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
 )
 
-
 _STATELESS_CORE_CATEGORY_PREFIXES = (
     "core.input.",
     "core.inspection.",
@@ -47,7 +46,10 @@ def _is_verified_stateless_definition(definition: NodeDefinition) -> bool:
     category = definition.category.strip().lower()
     if definition.implementation_kind == NODE_IMPLEMENTATION_CORE:
         return category.startswith(_STATELESS_CORE_CATEGORY_PREFIXES)
-    if definition.implementation_kind != NODE_IMPLEMENTATION_CUSTOM:
+    if (
+        definition.implementation_kind != NODE_IMPLEMENTATION_CUSTOM
+        or definition.metadata.get("author_sdk")
+    ):
         return False
     return category in _STATELESS_CUSTOM_CATEGORIES or category.startswith(
         _STATELESS_CUSTOM_CATEGORY_PREFIXES

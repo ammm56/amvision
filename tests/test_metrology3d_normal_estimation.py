@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.cloud_normals import EstimateNormalsParameters
+from amvar_node_sdk.cloud.contracts.cloud_normals import EstimateNormalsParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.normal_estimation import (
     estimate_normal_arrays,

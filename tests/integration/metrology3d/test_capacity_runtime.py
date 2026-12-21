@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import psutil
 
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from runtimes.clients.point_cloud import PointCloudClient, PointCloudCallError
 from tests.point_cloud_support import spatial
 from tests.integration.metrology3d.capacity_support import (

@@ -27,14 +27,23 @@
     "opencv.image-decode",
     "opencv.roi-array",
     "opencv.foreground-boundary-check",
-    "opencv.mapped-roi-window"
+    "opencv.mapped-roi-window",
+    "image.matrix",
+    "image.preview",
+    "image.save",
+    "measurement.read"
   ],
   "entrypoints": {
     "backend": "custom_nodes.opencv_nodes.backend.entry:register"
   },
   "compatibility": {
     "api": ">=0.1 <1.0",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "opencv-python>=4.11,<6",
+      "numpy==2.5.5",
+      "pydantic==2.14.4"
+    ]
   },
   "timeout": {
     "defaultSeconds": 30,
@@ -47,6 +56,1157 @@
     "categoryRoot": "opencv",
     "categoryModel": "two-level",
     "categoryDepth": 2,
-    "layout": "categories/<implementation-module>"
-  }
+    "layout": "categories/<implementation-module>",
+    "inputErrors": {
+      "parallel": "Line Intersection 的两条直线平行或近似平行",
+      "corner_order": "quadrilateral-from-circle-centers 的左右角点顺序无效",
+      "vertical_order": "quadrilateral-from-circle-centers 的上下角点顺序无效",
+      "gray_required": "Hough Circles 要求灰度输入；请连接 Grayscale，或显式启用 ROI Grayscale",
+      "shape_mismatch": "分辨率与 transform 源图不一致"
+    }
+  },
+  "module": "opencv_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "numpy": "numpy",
+    "cv2": "opencv-python",
+    "pydantic": "pydantic"
+  },
+  "files": [
+    {
+      "file": "__init__.py",
+      "sha256": "23d9a2960f1a691ec67374ac96a035b62084bb297f3ccf59f75451528ea2cc48",
+      "size": 35
+    },
+    {
+      "file": "backend/__init__.py",
+      "sha256": "323fe5093b601cfdae55632d8a18a4cd6cb41c79e5df4830a87e372d927dcfb6",
+      "size": 34
+    },
+    {
+      "file": "backend/entry.py",
+      "sha256": "934faf2f5862baf4eea89ba454426643c0344943ffbd5257177dfe1b4887fe0b",
+      "size": 1627
+    },
+    {
+      "file": "categories/__init__.py",
+      "sha256": "38cd872763617267c41bf2a2bc4604d0aa6deacc98fc37a163c78277240540bb",
+      "size": 35
+    },
+    {
+      "file": "categories/basic/__init__.py",
+      "sha256": "e66db0612d9e0a38236c5ef1bcbbe072ce70ad839af150c821569de8e38c2902",
+      "size": 32
+    },
+    {
+      "file": "categories/basic/backend/__init__.py",
+      "sha256": "a0539c65ef78d91f375208adec0acb067a02f044f4aeb1a51d8e2395928f5e56",
+      "size": 44
+    },
+    {
+      "file": "categories/basic/backend/entry.py",
+      "sha256": "4d9b68de1cde818739dd0d3097e6162e5809d25329abfab91560a6533d77edc4",
+      "size": 476
+    },
+    {
+      "file": "categories/basic/backend/nodes/__init__.py",
+      "sha256": "8da1af46d8718a93ede05feafc8c7706a4ae9ff55efe574c2b54b9d78a2ab2d3",
+      "size": 7941
+    },
+    {
+      "file": "categories/basic/backend/nodes/adaptive_threshold.py",
+      "sha256": "e66f4271934cba77f92be6bdb5d86b05acbaaca0e8070467df310829fd6ccd5e",
+      "size": 2908
+    },
+    {
+      "file": "categories/basic/backend/nodes/apply_mask.py",
+      "sha256": "fd469ff3333e4be4c4451df0131c4d3d8cfffec98786b9266e04c5c5aec2d2a0",
+      "size": 1200
+    },
+    {
+      "file": "categories/basic/backend/nodes/bilateral_filter.py",
+      "sha256": "111d226ff3c70dc05a5b0c642590196d8043b1dd7e132efc4c3ccd731e8c2a9a",
+      "size": 4855
+    },
+    {
+      "file": "categories/basic/backend/nodes/binary_threshold.py",
+      "sha256": "df94a2bc5acb8d1f6eaccebba8c28c031661bf0c5c778f230af2675bf1717aa0",
+      "size": 1769
+    },
+    {
+      "file": "categories/basic/backend/nodes/box_blur.py",
+      "sha256": "e626b04919ef4a51ad3766deae815f129cc2a35b91e663873756ea0e8c1ac025",
+      "size": 1486
+    },
+    {
+      "file": "categories/basic/backend/nodes/brightness_contrast.py",
+      "sha256": "838599501c12a49789fc8c810928537e10cd6963133fdb3a317b55a221a150f1",
+      "size": 1361
+    },
+    {
+      "file": "categories/basic/backend/nodes/canny.py",
+      "sha256": "280e730698359927d9c3e77770ef3fae29d86fa437a1e572acb50f7705fd75da",
+      "size": 6116
+    },
+    {
+      "file": "categories/basic/backend/nodes/channel_merge.py",
+      "sha256": "f50f5f1b7c5c9b02ce529000fffa431d0373e5fde99455eb53cd8df8c49ea51d",
+      "size": 1743
+    },
+    {
+      "file": "categories/basic/backend/nodes/channel_select.py",
+      "sha256": "5982a67675e24741d26f366d58667804a5cc9269fd8f0deb972ec3fc7535bb66",
+      "size": 1488
+    },
+    {
+      "file": "categories/basic/backend/nodes/channel_split.py",
+      "sha256": "8a1c63ba7703e917f9c432aa32161253477ac25aff836ba537d99505fc987fe7",
+      "size": 1041
+    },
+    {
+      "file": "categories/basic/backend/nodes/clahe.py",
+      "sha256": "a8b08e012c4001306b3b6802fd71f5af00567b907bbe4223e250034fc2f5a931",
+      "size": 3477
+    },
+    {
+      "file": "categories/basic/backend/nodes/color_convert.py",
+      "sha256": "6cce5c8df85683949d31da9793d7f0c17846cca20114d07e371dc582a25002b2",
+      "size": 1887
+    },
+    {
+      "file": "categories/basic/backend/nodes/color_range_threshold.py",
+      "sha256": "dac6d26830972a1c39c9e719760baa8ad6708331cec3f59db9830f3425c93117",
+      "size": 3247
+    },
+    {
+      "file": "categories/basic/backend/nodes/crop.py",
+      "sha256": "99933e943e46285d920cf185ab64adf4d39e3f7266c73cdd0ff684dfe174832e",
+      "size": 6166
+    },
+    {
+      "file": "categories/basic/backend/nodes/crop_export.py",
+      "sha256": "21b61377853b1dad703fa2defca14a823a5a62dcb6e0099cf86262dc05421c73",
+      "size": 12868
+    },
+    {
+      "file": "categories/basic/backend/nodes/filter_2d.py",
+      "sha256": "5a6a19ae58297f5516f94f0c931868ac2f624702a7d2cdc573f3578aaa97d864",
+      "size": 1747
+    },
+    {
+      "file": "categories/basic/backend/nodes/gabor_filter.py",
+      "sha256": "a9e9dab16814f407887deb415dcf67679507fc7ddc0cf7a5a9cb7ca41ee7fcdb",
+      "size": 2399
+    },
+    {
+      "file": "categories/basic/backend/nodes/gallery_preview.py",
+      "sha256": "03f8aa70a8a3a67230e9995c1dcdd3a788f4aa2ccbdc002855278bb257f9b1a7",
+      "size": 5913
+    },
+    {
+      "file": "categories/basic/backend/nodes/gamma_correction.py",
+      "sha256": "c6cbbf2b77058deb5ac7bc0c0070159989f96c1b9d9257fd4b75852e80924095",
+      "size": 1222
+    },
+    {
+      "file": "categories/basic/backend/nodes/gaussian_blur.py",
+      "sha256": "bdf0d14b905434db715a450a37a93cdc54ce41875ae3458a31845cc5042d0725",
+      "size": 1932
+    },
+    {
+      "file": "categories/basic/backend/nodes/grayscale.py",
+      "sha256": "599ebf90ec84be24fcdbaf4163516ae787c40f5fe5d01c2181673106976d7d5b",
+      "size": 1962
+    },
+    {
+      "file": "categories/basic/backend/nodes/histogram.py",
+      "sha256": "45eb9569d2f18b1661e92516def36a4f2c6b41327ecaf6dec7aa625b0cec7e90",
+      "size": 2389
+    },
+    {
+      "file": "categories/basic/backend/nodes/histogram_equalize.py",
+      "sha256": "a71e156aaa87ddf77ef71a14ac7518eb303b1a3d8f2c9af4d55c2778727b5684",
+      "size": 1582
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_arithmetic.py",
+      "sha256": "4c578e01defed429fca41401cf42f8e8e78b691355e8f60512bd58330df39d95",
+      "size": 2072
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_decode.py",
+      "sha256": "e5ce037b6692eff8476287a3a5315e90a3d769508614d8bf0906ac8f177294ff",
+      "size": 2028
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_quality_metrics.py",
+      "sha256": "6a1fa51b62bceba72d3303b61f3876aa762e6aac8ef25ae504907c64c536cf52",
+      "size": 5002
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_refs_empty_check.py",
+      "sha256": "9cff6b97d607b57b35f5a22a0272b71b91c8966f692259a8841a5636642772a2",
+      "size": 15537
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_refs_occupied_check.py",
+      "sha256": "5caf9bed4f56a9cb4a990759b9653dbd7ed5a8e3ff0cbbbe99e1f68a223ea217",
+      "size": 14821
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_refs_slot_metrics.py",
+      "sha256": "7a8d828315a82b32e71d11461d33078ded4f56016faa5b657aca3b6d753e4d55",
+      "size": 24653
+    },
+    {
+      "file": "categories/basic/backend/nodes/image_refs_statistics.py",
+      "sha256": "17d4425b70d8e97ae4aa77d531fa92b7253ed9b9087dd4d4dce149e8a99d0e31",
+      "size": 9142
+    },
+    {
+      "file": "categories/basic/backend/nodes/industrial_image.py",
+      "sha256": "54c8db2a760dca17f6d3dc9f1dd8329cd8a77b54e5dcbff31b868988c9a75136",
+      "size": 23345
+    },
+    {
+      "file": "categories/basic/backend/nodes/invert.py",
+      "sha256": "58846e850561eb84f9ae1effbf4389dbcd5a20e00ff8ad0bcd994c143d7e5531",
+      "size": 1221
+    },
+    {
+      "file": "categories/basic/backend/nodes/laplacian.py",
+      "sha256": "d66db04b520fa393c0cce076b03ee2bea6e135328295c8a0a8ab4f951f35e079",
+      "size": 4790
+    },
+    {
+      "file": "categories/basic/backend/nodes/mask_logic.py",
+      "sha256": "5fdc0e02a58c0b409c185447d09385f41147cf5303b3405009cfdcd22fbf0348",
+      "size": 1654
+    },
+    {
+      "file": "categories/basic/backend/nodes/median_blur.py",
+      "sha256": "c739e6d57e30e6bc9cb4fe0bf563a86d0a7fb1b4a81290c49cc73b00ed2edd65",
+      "size": 1612
+    },
+    {
+      "file": "categories/basic/backend/nodes/morphology.py",
+      "sha256": "2d4a1b65d0180fff669823c2d08eb48134229b449736e3a89797a66435ccb941",
+      "size": 2976
+    },
+    {
+      "file": "categories/basic/backend/nodes/normalize.py",
+      "sha256": "905179d73e92ced301ac0ab6397d6cc8912056cc7ebb90d7c6ab4cb5ba343274",
+      "size": 3046
+    },
+    {
+      "file": "categories/basic/backend/nodes/otsu_threshold.py",
+      "sha256": "980a3d00d2081ff8f2687d2a91d21706d7d7830ae73ecbf0bbda21786316df8b",
+      "size": 2073
+    },
+    {
+      "file": "categories/basic/backend/nodes/payload_to_value.py",
+      "sha256": "edb351cfe4ae0e07cf425af8b2e16bae1aca9bcda5183c65c705b9a01623a6b8",
+      "size": 1976
+    },
+    {
+      "file": "categories/basic/backend/nodes/resize.py",
+      "sha256": "95eab3c4d676c4e8bb092226a23b1d7b16cc780094af2aca2d1c921e49756a10",
+      "size": 3019
+    },
+    {
+      "file": "categories/basic/backend/nodes/roi_intensity_statistics.py",
+      "sha256": "533aee5bfadc5083d3aed857bec0d6352fcd1536d7824014253ec86de548b448",
+      "size": 2309
+    },
+    {
+      "file": "categories/basic/backend/nodes/scharr.py",
+      "sha256": "c14e74cdfe844dfa2d6b19f47be66f4f6debe1802afb9f2ad03bdbdd07a33b15",
+      "size": 1932
+    },
+    {
+      "file": "categories/basic/backend/nodes/slot_batch_state.py",
+      "sha256": "1fa80b161dcef844f63b133eeb647c8638aeda1cb6415c5762b330bcb9f98988",
+      "size": 5578
+    },
+    {
+      "file": "categories/basic/backend/nodes/sobel.py",
+      "sha256": "5c000455728637952fe874c6f08c44287b46e92df709d910341e3cfc37bc8c4f",
+      "size": 6391
+    },
+    {
+      "file": "categories/calibration/__init__.py",
+      "sha256": "b4c7e7a6c3770bf79ec5809fb3bd647de45041a1725c0c253cf097f158a1076e",
+      "size": 35
+    },
+    {
+      "file": "categories/calibration/backend/__init__.py",
+      "sha256": "4985bb8268f003adb296f5ab3c720c97f01404c45249350f9e78509134985f7f",
+      "size": 37
+    },
+    {
+      "file": "categories/calibration/backend/entry.py",
+      "sha256": "760e80bd1bf3cb00c09db50a144a62a7fb988774cd3a446cb221ad32a316c610",
+      "size": 370
+    },
+    {
+      "file": "categories/calibration/backend/nodes/__init__.py",
+      "sha256": "526dbdb063f206c5a17dbb0373573599ea4a30eef15756f151ff5c2dbd792674",
+      "size": 2159
+    },
+    {
+      "file": "categories/calibration/backend/nodes/calibration_runtime.py",
+      "sha256": "e8a6e621530666096fe662ce041154debe957c0e5df8d59c2d2f012a02e74720",
+      "size": 3419
+    },
+    {
+      "file": "categories/calibration/backend/nodes/camera_calibrate.py",
+      "sha256": "50b2d15c6d84e13c04e938e386f1b9b8b7e1dc2f8ed34ea1264762c2db94e588",
+      "size": 12984
+    },
+    {
+      "file": "categories/calibration/backend/nodes/chessboard_corners.py",
+      "sha256": "441d7af23aacfa4ffb360078f11343167c3749eb4aa2e5e4d3d64e014104adeb",
+      "size": 3169
+    },
+    {
+      "file": "categories/calibration/backend/nodes/circle_grid_detect.py",
+      "sha256": "e5f98668dc03390ca0e3aad25926cd9af197106e6956d34a565ef711abb85489",
+      "size": 2988
+    },
+    {
+      "file": "categories/calibration/backend/nodes/corner_subpix.py",
+      "sha256": "9e9263870265859b642917d33bd58efd9ff9cb028b0a1946c6f47b8bb5f1a678",
+      "size": 2253
+    },
+    {
+      "file": "categories/calibration/backend/nodes/fisheye_calibrate.py",
+      "sha256": "f42d8b2102387e8d7ff83ff1fc10c040762c05a0e6767b267f0f568ce657b947",
+      "size": 8752
+    },
+    {
+      "file": "categories/calibration/backend/nodes/hand_eye_calibrate.py",
+      "sha256": "96d27d11145a405ff122f400e2994b43e29a2ddbfdcb2ff66b49de3069a25e32",
+      "size": 2855
+    },
+    {
+      "file": "categories/calibration/backend/nodes/industrial_calibration.py",
+      "sha256": "c496004dadfaf7197eac48a88a716bcefcea7a524089422628404f4ebbc54d67",
+      "size": 27046
+    },
+    {
+      "file": "categories/calibration/backend/nodes/planar_calibrate.py",
+      "sha256": "f3596b9cca2f3707edb9ffa18464d047b113b3f853d6160671eaaad950ea8020",
+      "size": 3196
+    },
+    {
+      "file": "categories/calibration/backend/nodes/project_points.py",
+      "sha256": "4a9634d1b5e0bdf40fdb562c57157f3f5a7b8aaaba396eb5d1530e9230af6669",
+      "size": 2229
+    },
+    {
+      "file": "categories/calibration/backend/nodes/solve_pnp.py",
+      "sha256": "c937537beb9b8ba6dc1eec44617b33d45eaa386578f5f57f4683b7c9253ff4f5",
+      "size": 4224
+    },
+    {
+      "file": "categories/calibration/backend/nodes/undistort_points.py",
+      "sha256": "f4a86fe54351d53897f87e51d9d76e2d7d71cf83bdf3a20c68478b2567e0c3f5",
+      "size": 2082
+    },
+    {
+      "file": "categories/defect/__init__.py",
+      "sha256": "0f20a2b165e206d8d848321f6aaf3e45f0af577d2981aa7e604c2c0a136705cc",
+      "size": 32
+    },
+    {
+      "file": "categories/defect/backend/__init__.py",
+      "sha256": "db71119cf111706df289b581531e1a859f3f5360bc9445a07bdb1275ffc1b8b1",
+      "size": 37
+    },
+    {
+      "file": "categories/defect/backend/entry.py",
+      "sha256": "ae9980d05b2a22cdffb7e94196b4ce829a7782e59e7757f7ef1a6661d885cd07",
+      "size": 401
+    },
+    {
+      "file": "categories/defect/backend/nodes/__init__.py",
+      "sha256": "e4838dd1155ff115f7917085da33acf4125652984df46cadf5ca995317808c2a",
+      "size": 4456
+    },
+    {
+      "file": "categories/defect/backend/nodes/absdiff_threshold.py",
+      "sha256": "351614e83f2e3ee9c2257883604bfbb775d8670f486ef279aefbc0bc0c5f47ca",
+      "size": 3152
+    },
+    {
+      "file": "categories/defect/backend/nodes/binary_region_runtime.py",
+      "sha256": "0bc1b75f45f8ea473e4cb175daa9028f610b15fc873595e4790dfbf4ff6ba25c",
+      "size": 1518
+    },
+    {
+      "file": "categories/defect/backend/nodes/clear_border.py",
+      "sha256": "5e6c17f2a85154afe2824504f88b1c620c7831fa2017b187449335375d4bf89c",
+      "size": 1279
+    },
+    {
+      "file": "categories/defect/backend/nodes/connected_components.py",
+      "sha256": "5008da832fa18100dad6511a3b1583ae4c58f0524399e92b019ddb078b9c08be",
+      "size": 8861
+    },
+    {
+      "file": "categories/defect/backend/nodes/distance_transform.py",
+      "sha256": "2bf17ed30ce13722896c9b31b4ae492a4f0b405ac1e6bee5cf595a736df1e9c0",
+      "size": 5781
+    },
+    {
+      "file": "categories/defect/backend/nodes/draw_inspection_items.py",
+      "sha256": "bc964189aa3db0ed8c48be41ce12b76c60df94c6cbaab79df26a2e983244a5d7",
+      "size": 4838
+    },
+    {
+      "file": "categories/defect/backend/nodes/fill_holes.py",
+      "sha256": "6e889898dba0f860291882a1fe49183463ae5eecc64b32cf4bd22e2eb2dd9491",
+      "size": 3161
+    },
+    {
+      "file": "categories/defect/backend/nodes/flood_fill.py",
+      "sha256": "8396fb08d204d428d38692de3d3bc88b207fe213d96bb4939a6850fe8006ac4a",
+      "size": 2995
+    },
+    {
+      "file": "categories/defect/backend/nodes/grabcut.py",
+      "sha256": "a774a1b898900732e5861001aa9ccddbdc77b95bbb327d333b9c25d758476b8f",
+      "size": 3587
+    },
+    {
+      "file": "categories/defect/backend/nodes/heatmap_preview.py",
+      "sha256": "3fd724b40fa4f39a0f32a381b711b0c201cfcae981e3fd41620e495a7633a8e0",
+      "size": 8522
+    },
+    {
+      "file": "categories/defect/backend/nodes/image_diff.py",
+      "sha256": "5d9eecab124d031bb7de20bcb7cda0f4f1d960621c7c9d61566346b94cd8822f",
+      "size": 3680
+    },
+    {
+      "file": "categories/defect/backend/nodes/industrial_inspection.py",
+      "sha256": "66c0b88f7610a69bea041b66af5a99da099d65b66dfb3e1267caed62a905100a",
+      "size": 18444
+    },
+    {
+      "file": "categories/defect/backend/nodes/inspection_items.py",
+      "sha256": "6b644774cbc0c99ca4d420b00735ed589a7d6fb0466b65cce8d16b4425087dc8",
+      "size": 7347
+    },
+    {
+      "file": "categories/defect/backend/nodes/inspection_items_merge.py",
+      "sha256": "7fe9d28f34c873204d00086981c251168b69267f4c12a1f97839ea8259acbd72",
+      "size": 3331
+    },
+    {
+      "file": "categories/defect/backend/nodes/kmeans_segment.py",
+      "sha256": "8c3d050cea9d5bb2e2020b62382488c3edf8d559ff84a05d927e28fb16f8a1af",
+      "size": 2503
+    },
+    {
+      "file": "categories/defect/backend/nodes/mask_items_difference.py",
+      "sha256": "607a353df08be5f2fb00ef4da44f042933f39a7d6bb397df8a636849f7967cdb",
+      "size": 2089
+    },
+    {
+      "file": "categories/defect/backend/nodes/mask_items_properties.py",
+      "sha256": "ad7196967ca02cda112ac9ca1da41b623c63f9a581415851ddcb155c49c18181",
+      "size": 1902
+    },
+    {
+      "file": "categories/defect/backend/nodes/measurement_items_check.py",
+      "sha256": "e571055586061ca01034e3ce87867267e25fa00175a57c9d1f47e0a43d88213a",
+      "size": 2240
+    },
+    {
+      "file": "categories/defect/backend/nodes/morphology_hitmiss.py",
+      "sha256": "8d822de4c0b4b2b409e993064e0e1294694f8988d8072b037b530dcddc536e86",
+      "size": 1851
+    },
+    {
+      "file": "categories/defect/backend/nodes/pose_items_difference.py",
+      "sha256": "2b4ed842c40aa0ab5b81217df1d79b37f6ac13e95a5f84a7fa3800e3f8cd7b6e",
+      "size": 2626
+    },
+    {
+      "file": "categories/defect/backend/nodes/region_difference.py",
+      "sha256": "4518cca7b0ba879cb166a8d14e125f068e763c5696806910cbb30c9c0c32cdab",
+      "size": 1171
+    },
+    {
+      "file": "categories/defect/backend/nodes/region_intersection.py",
+      "sha256": "08416525e685134ba12a77671c6688a16fb4b6e2958d8c748d818ed331375917",
+      "size": 1164
+    },
+    {
+      "file": "categories/defect/backend/nodes/region_union.py",
+      "sha256": "5a917e730a1b7bbb7587bcfd256d79ed68b8cf354d43aac143754338a3d9e660",
+      "size": 1142
+    },
+    {
+      "file": "categories/defect/backend/nodes/remove_small_components.py",
+      "sha256": "f33b9c1d7506fde3931a66b1345a3d1b202a3e61d9763b5b4ea7dcf47a817d99",
+      "size": 1718
+    },
+    {
+      "file": "categories/defect/backend/nodes/roi_foreground_compare.py",
+      "sha256": "54a1deb2eeae04729e08593478193d68616358ff305be38e4289b3420f0b1d77",
+      "size": 18088
+    },
+    {
+      "file": "categories/defect/backend/nodes/roi_mask_extract.py",
+      "sha256": "2423178b4229058bcfc2f06ad12c1c5ed3743465415f4ac8735629141390c12a",
+      "size": 3210
+    },
+    {
+      "file": "categories/defect/backend/nodes/skeletonize.py",
+      "sha256": "d3360285614bac3c95adc425d398b8c0784e7bd6bcb5e179564ce2be2a7fdb4d",
+      "size": 3925
+    },
+    {
+      "file": "categories/defect/backend/nodes/variation_model.py",
+      "sha256": "0690729595aac5b270cc403e70b93af487f80222861e7768caeec9060ce80a4b",
+      "size": 12744
+    },
+    {
+      "file": "categories/defect/backend/nodes/watershed.py",
+      "sha256": "66c31ad244f3a31b656373e4ea14fa52d721314277e55634abadcc2006589328",
+      "size": 9027
+    },
+    {
+      "file": "categories/defect/backend/nodes/watershed_markers.py",
+      "sha256": "d642ba2704e773b4162d558dd38a841fab2fa056d8d1188104a0ab83329f3663",
+      "size": 2105
+    },
+    {
+      "file": "categories/geometry/__init__.py",
+      "sha256": "559be4096f664e659176719cf013ec2b11ea8bccd83088b36d4d153a4da30a70",
+      "size": 32
+    },
+    {
+      "file": "categories/geometry/backend/__init__.py",
+      "sha256": "754dcc50f63a86e78b04455ac9c7765edeb515bb6ca33d54561ace509672d54f",
+      "size": 40
+    },
+    {
+      "file": "categories/geometry/backend/entry.py",
+      "sha256": "a6fb33fbd2b687370a6945a233eb972c6773c41bbf955ea03e819b034b529355",
+      "size": 476
+    },
+    {
+      "file": "categories/geometry/backend/nodes/__init__.py",
+      "sha256": "7e88afa2a8754070840ebc25ae6721da5eab0d3a47bd81d8fe818be17cbf4153",
+      "size": 3469
+    },
+    {
+      "file": "categories/geometry/backend/nodes/affine_transform.py",
+      "sha256": "86a7f00449e0b775a8b41ef00cccd65cc49fb7c915c6630988ef93aa0c385de2",
+      "size": 22253
+    },
+    {
+      "file": "categories/geometry/backend/nodes/flip.py",
+      "sha256": "0e95169fb92171dba3cc0f1ca18f2d45e350c8241567cd79bb9cc1cd9913e703",
+      "size": 1181
+    },
+    {
+      "file": "categories/geometry/backend/nodes/get_rect_subpix.py",
+      "sha256": "77cc1c1c9fce2d0dd8029842f2c3b02c2d3bb7ae41d81fff6554741139259eb3",
+      "size": 1654
+    },
+    {
+      "file": "categories/geometry/backend/nodes/industrial_geometry.py",
+      "sha256": "54c76c9c55d3e040987eea68529b5dafdddeb6ef96ca283bf10b82af0155b800",
+      "size": 41063
+    },
+    {
+      "file": "categories/geometry/backend/nodes/line_deduplicate.py",
+      "sha256": "25d10045ff91748a811d87ed421d915af4e4f22727e7c926cf36f0204bc24044",
+      "size": 2758
+    },
+    {
+      "file": "categories/geometry/backend/nodes/line_intersection.py",
+      "sha256": "22825bbca3f4ac866176adcddb7a01e7da96aa54d41cd85e88f70e132ffc61a9",
+      "size": 2726
+    },
+    {
+      "file": "categories/geometry/backend/nodes/mapped_roi_crop.py",
+      "sha256": "5a9dd385cadc5dcf087d848e52bcfac719f949b8618b890634dd57b167d71cd0",
+      "size": 11903
+    },
+    {
+      "file": "categories/geometry/backend/nodes/pad_border.py",
+      "sha256": "985dc6680861df487011a226310918ec77a0729a68811886d3d97c2e24220515",
+      "size": 2697
+    },
+    {
+      "file": "categories/geometry/backend/nodes/perspective_transform.py",
+      "sha256": "81beb93933887a9f26bf1a1cffd7f2b954cb7c7c74cc7529e296e2a2ce8115a2",
+      "size": 13001
+    },
+    {
+      "file": "categories/geometry/backend/nodes/planar_transform_bridge.py",
+      "sha256": "00ade37b05e856603ec20d7d88f840c194137d2d35dfbc62ec71f9195ec3df53",
+      "size": 21841
+    },
+    {
+      "file": "categories/geometry/backend/nodes/quadrilateral_from_circle_centers.py",
+      "sha256": "ea851d59ff68c3d39753a5d84552af8611813af31971b3a37cc39621a0882ab6",
+      "size": 12703
+    },
+    {
+      "file": "categories/geometry/backend/nodes/quadrilateral_from_lines.py",
+      "sha256": "0b3d8689de7c8f88a7ad7ef92974eb9b084fd62baee14998e5c8f4873259c7a0",
+      "size": 6813
+    },
+    {
+      "file": "categories/geometry/backend/nodes/remap.py",
+      "sha256": "27b41c914baa384a182c9021d7221b97ab41e2f23bc99d957f8981ffe06eee64",
+      "size": 11696
+    },
+    {
+      "file": "categories/geometry/backend/nodes/roi_array.py",
+      "sha256": "637db506894a34b21d50e87293c1569f35c5fb3e2b1e156e4af33d4eb951724b",
+      "size": 7445
+    },
+    {
+      "file": "categories/geometry/backend/nodes/rotation_correct.py",
+      "sha256": "9742347d810055b3e49aebc3cf9cef323d95a0621cebb472bba439c81f41be28",
+      "size": 11321
+    },
+    {
+      "file": "categories/geometry/backend/nodes/transpose.py",
+      "sha256": "ff629bae7a48e87fdc60911bcb88dc1ea1eda3add25cd47797caa0caa4091d68",
+      "size": 887
+    },
+    {
+      "file": "categories/geometry/backend/nodes/undistort.py",
+      "sha256": "e6559b3cb5b94017630c8752eb65faf82aebca11e251405106cb32ea5be6a30d",
+      "size": 17354
+    },
+    {
+      "file": "categories/geometry/backend/nodes/warp_polar.py",
+      "sha256": "26272233f24c33c891537d975dff2f6cc2c3fc033cc7fd2c576c8e47eadfa41a",
+      "size": 2682
+    },
+    {
+      "file": "categories/matching/__init__.py",
+      "sha256": "7a2a3ef1999f3345ac26224f6d79bef1683f1c0822fb8b5ad80b939d621ef9f0",
+      "size": 32
+    },
+    {
+      "file": "categories/matching/backend/__init__.py",
+      "sha256": "4755a879f9c4247822e0cf9bbb34d10f6176ce160701e665cca906583921ac35",
+      "size": 41
+    },
+    {
+      "file": "categories/matching/backend/entry.py",
+      "sha256": "a0bcd811be06828f8dd8387fdae9d9a817a7ff04b776f7bf563c607b4200055d",
+      "size": 401
+    },
+    {
+      "file": "categories/matching/backend/nodes/__init__.py",
+      "sha256": "7debf4aaa21ac77631cb5ab0ee288b2c810d7050a0be6aef34452b4806020bae",
+      "size": 3566
+    },
+    {
+      "file": "categories/matching/backend/nodes/akaze_keypoints.py",
+      "sha256": "8069b5eb6d5dcefe9e33b65c2733b7e1b41950bde6e0b06c42aa42044209858d",
+      "size": 3143
+    },
+    {
+      "file": "categories/matching/backend/nodes/brisk_keypoints.py",
+      "sha256": "16102ffc82d24ec0f1f7878c1ded1876e4c1a181de3d4d42819bc3b85047d8cb",
+      "size": 3131
+    },
+    {
+      "file": "categories/matching/backend/nodes/circle_pattern_locate.py",
+      "sha256": "d6d36d1bd05f42d6e415cc67b96fbc67b6905f97a82a31237502f7efc1f82ad9",
+      "size": 9884
+    },
+    {
+      "file": "categories/matching/backend/nodes/debug_pair_preview.py",
+      "sha256": "502b3e24550b67d2887a275453d65b16edde4107341a43a37bceee15690e2299",
+      "size": 13032
+    },
+    {
+      "file": "categories/matching/backend/nodes/ecc_align.py",
+      "sha256": "2e49d2c847c2833ca9f5bd78eed8805bdcbef4e51e84899dd363422bfb1c35ab",
+      "size": 4216
+    },
+    {
+      "file": "categories/matching/backend/nodes/fast_corners.py",
+      "sha256": "06a737ca921c05e7e0a73438ef29994f3cb206883a4bbbe946b34dac1af0e6e7",
+      "size": 1984
+    },
+    {
+      "file": "categories/matching/backend/nodes/flann_match.py",
+      "sha256": "46108eef90765221fa01719ebb1048aeeb05cc55421aaafd631b608c048a3f7e",
+      "size": 4476
+    },
+    {
+      "file": "categories/matching/backend/nodes/good_features_to_track.py",
+      "sha256": "3ca5d376951bc9b79975b262adab0ab091aafc763e232505b1ca5664506c8348",
+      "size": 2260
+    },
+    {
+      "file": "categories/matching/backend/nodes/homography_estimate.py",
+      "sha256": "cab7ac05f080162f100c035adbaae2f6016f01b4f200a60824b2bfe5e6aff7af",
+      "size": 18600
+    },
+    {
+      "file": "categories/matching/backend/nodes/industrial_localization.py",
+      "sha256": "197a1d4ec24fe81a8227d0d6199fc7b990c6a0de137e91bcac99142cf4d6a832",
+      "size": 16247
+    },
+    {
+      "file": "categories/matching/backend/nodes/line_segment_detect.py",
+      "sha256": "c6c7727022ee12d0599dae78fd3c29554f3d2f34a6f0864c22bd06bf1c6bf77b",
+      "size": 2604
+    },
+    {
+      "file": "categories/matching/backend/nodes/multi_scale_template_match.py",
+      "sha256": "49be6ac4a3c094cad0d8572e542145fc9760443888aa6e7984d204f5520a59a5",
+      "size": 446
+    },
+    {
+      "file": "categories/matching/backend/nodes/orb_keypoints.py",
+      "sha256": "1154026e6b3d47bdbd4143b0956de1333df4c0df085d6ef985b4517b475a8f17",
+      "size": 15530
+    },
+    {
+      "file": "categories/matching/backend/nodes/orb_match.py",
+      "sha256": "21bcf610a6aa6d37336c6c48212cacfbdc823c13fb9f1e774edcda006bf9b48b",
+      "size": 16000
+    },
+    {
+      "file": "categories/matching/backend/nodes/phase_correlation.py",
+      "sha256": "3584b344e802c2d28a608a8ff59c95d91fd604b5f3a7bc153201069fa5635b99",
+      "size": 2084
+    },
+    {
+      "file": "categories/matching/backend/nodes/rigid_locate.py",
+      "sha256": "7dcd63d0cbd243c657d0703fc9695ecd4a60578617f6f8dcc0b1491f25425ff3",
+      "size": 2835
+    },
+    {
+      "file": "categories/matching/backend/nodes/rotation_scale_template_match.py",
+      "sha256": "d594ccb720ddf97237884a964804de88466e782c633f853047247406c66bb541",
+      "size": 457
+    },
+    {
+      "file": "categories/matching/backend/nodes/scaled_template_runtime.py",
+      "sha256": "d9e6047ec34b3831bf3ac1471563846d9a5ddc2c755cb5923c8dc3445a36a047",
+      "size": 10627
+    },
+    {
+      "file": "categories/matching/backend/nodes/sift_keypoints.py",
+      "sha256": "f951578615ffa0a6741c4ad5601608145b9db28a3f3ba27c10009f484d23d756",
+      "size": 3534
+    },
+    {
+      "file": "categories/matching/backend/nodes/template_match.py",
+      "sha256": "5fb94ace023d9fabc82f710235bcab9799221d28d1bb8878a37396bc9514cef1",
+      "size": 20332
+    },
+    {
+      "file": "categories/measurement/__init__.py",
+      "sha256": "7ac16af3a58c515a99308ac4d5c8c7f416f658bdf7a3b1932f6b3d41ff515dc9",
+      "size": 38
+    },
+    {
+      "file": "categories/measurement/backend/__init__.py",
+      "sha256": "9065220740edef5f8d2368710ef246adb13fd942bd0ed37b195db8604d641ce3",
+      "size": 36
+    },
+    {
+      "file": "categories/measurement/backend/entry.py",
+      "sha256": "3498a300ecfd9658663294cf04c29e02d0ab6937a0b8a14d02aa38c1e0650cb0",
+      "size": 401
+    },
+    {
+      "file": "categories/measurement/backend/nodes/__init__.py",
+      "sha256": "d54842405ba68a058f1d9ee0285377c03fad4734d0bce0aae617522c123ef738",
+      "size": 1922
+    },
+    {
+      "file": "categories/measurement/backend/nodes/caliper_edge.py",
+      "sha256": "c0ac504af1dbe521deb1c6d98d80c7af17f09ee7a4c6c1db4c32c0266a2fd137",
+      "size": 20481
+    },
+    {
+      "file": "categories/measurement/backend/nodes/circle_diameter.py",
+      "sha256": "e7f444211cec627f8461b9f4679ef0b5d245e43c6f705f23c57d7d9a0cb1ba14",
+      "size": 3676
+    },
+    {
+      "file": "categories/measurement/backend/nodes/concentricity_metrics.py",
+      "sha256": "4fdfc53a2714b45fe8d7cb4fd47397445b66579c87cbbb417d86e2c7200fe2ff",
+      "size": 5751
+    },
+    {
+      "file": "categories/measurement/backend/nodes/industrial_measurement.py",
+      "sha256": "0263792e9ff57af5452ebca01163503bcd54750ababbd94e41b4bf38a66a1d37",
+      "size": 40706
+    },
+    {
+      "file": "categories/measurement/backend/nodes/line_angle.py",
+      "sha256": "f192c378f5c0764f521c52b59f6efdd1ab6bdb5747fbfe8696d53baa9eff8ab2",
+      "size": 4746
+    },
+    {
+      "file": "categories/measurement/backend/nodes/measure.py",
+      "sha256": "e1c0a78c277d4219e77c4a124e90546c4437c0f98abfa2c5c5564d299c928803",
+      "size": 4404
+    },
+    {
+      "file": "categories/measurement/backend/nodes/parallelism_metrics.py",
+      "sha256": "f1df468ce6f813dcfcb2a384507e128972e163e9787880fb3cfdb21c5d6549d2",
+      "size": 8301
+    },
+    {
+      "file": "categories/measurement/backend/nodes/point_distance.py",
+      "sha256": "b2d8cf9817665122bf5e68ddbff3aa39be28a13df16dd854be4ac02f8ddb9ff4",
+      "size": 2796
+    },
+    {
+      "file": "categories/measurement/backend/nodes/point_to_line_distance.py",
+      "sha256": "f592cc6d33419b02b1d9de5e8b628a292d6ad997d6776024229b735b105e7fee",
+      "size": 4144
+    },
+    {
+      "file": "categories/measurement/backend/nodes/slot_width.py",
+      "sha256": "f971779f2693a53d5061d56f7590cd38365d355d542ee069a33b5d490d4f6847",
+      "size": 7269
+    },
+    {
+      "file": "categories/render/__init__.py",
+      "sha256": "b4ff9f729bfcd3dda4be3472e3df4451f9f1cc3731af57825318447ac423063c",
+      "size": 32
+    },
+    {
+      "file": "categories/render/backend/__init__.py",
+      "sha256": "2172a36a996ca4c256a34c1da895e7aadd70376c0d756435fa81019418e8f833",
+      "size": 37
+    },
+    {
+      "file": "categories/render/backend/entry.py",
+      "sha256": "fe1face554d825dc4d1083735f2b241d2b3bdee191ba874cde01656352dc9ae3",
+      "size": 476
+    },
+    {
+      "file": "categories/render/backend/nodes/__init__.py",
+      "sha256": "1d74fdcfa5b4a81c13ad0ecd8606de76753ae0e68c40cce5a537504c7d06b4b4",
+      "size": 1624
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_circles.py",
+      "sha256": "d7da0dcd4088d3314b017be35b0df5ed9ba38fd4a24aaa0df11923eb5239fc96",
+      "size": 4384
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_contours.py",
+      "sha256": "87e7b1e83582c3c6de206cbe268a66c84d5b2690f1f174d81c10334e6b13169c",
+      "size": 3657
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_detections.py",
+      "sha256": "3d9239e857848ad3936baf8df19045167e3b9d77dac1b61e648962150f9e11f6",
+      "size": 2598
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_lines.py",
+      "sha256": "62dc9c8de2a599c7268b38fdf57808e086339f20489d408c3333a6f690404eee",
+      "size": 4836
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_measurements.py",
+      "sha256": "8bcabcdcd5f029ee8509147b65d17db2b31ca1f7c9d01f2cbd7cf12ec9d6acfe",
+      "size": 12040
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_regions.py",
+      "sha256": "9d916e0db7b147b408644460e9c8ec846eafc68de9cd9c336d6b370b63f7e442",
+      "size": 12111
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_roi.py",
+      "sha256": "59910c7d9a8b649474de49c53ef74c063b4eb1438040770794ef3663842edb4c",
+      "size": 4901
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_rois.py",
+      "sha256": "c012cab9184fb0406467da9b1799559b3ab51fe7ad461ba61f6baab3fe1181c3",
+      "size": 8179
+    },
+    {
+      "file": "categories/render/backend/nodes/industrial_render.py",
+      "sha256": "f726ffb8cf1cb9fe222d41947f77908c99780ade611974ae3256b15781125959",
+      "size": 12389
+    },
+    {
+      "file": "categories/shape/__init__.py",
+      "sha256": "beaa4f15980eb5be15406a6d540c6d4d68d40e8de81ba0d3037ed56452e8f4bc",
+      "size": 32
+    },
+    {
+      "file": "categories/shape/backend/__init__.py",
+      "sha256": "662b1180befc07b308228bf42ad2eab220de400b360936dc00c1203e58f12f9a",
+      "size": 37
+    },
+    {
+      "file": "categories/shape/backend/entry.py",
+      "sha256": "af47b68b876ef3042fa3516826bffed7380022cf1d1305c4cd63b326f5843635",
+      "size": 401
+    },
+    {
+      "file": "categories/shape/backend/nodes/__init__.py",
+      "sha256": "bf4d925a3fe2bc7e8f3e3665ce534703403e7505a41b795eabb62624518d1822",
+      "size": 3369
+    },
+    {
+      "file": "categories/shape/backend/nodes/circle_measure.py",
+      "sha256": "36d2edd4e709759ccfbba80816db06b456c8a3ee46f9b0d499a07ca4a4bbb962",
+      "size": 26821
+    },
+    {
+      "file": "categories/shape/backend/nodes/contour.py",
+      "sha256": "91c35cb9a2059219451fa3bbb7892cc7a8ccd9224c9d95a4715f506cfb00cbcc",
+      "size": 21317
+    },
+    {
+      "file": "categories/shape/backend/nodes/contour_approx.py",
+      "sha256": "2326a4fa325c968d605333eb0710d1cd9aae2275691e17e89c895581c7cc7d19",
+      "size": 6752
+    },
+    {
+      "file": "categories/shape/backend/nodes/contour_filter.py",
+      "sha256": "f124bf8eb0df6dab5514979f9df9afaff2b5086631603bdabc76df901f6bde30",
+      "size": 17594
+    },
+    {
+      "file": "categories/shape/backend/nodes/contours_to_regions.py",
+      "sha256": "da4e102dd0d1be7d913d66c2060902e156e8b3020a9a524edfa948ccb4819a3d",
+      "size": 4982
+    },
+    {
+      "file": "categories/shape/backend/nodes/convex_hull.py",
+      "sha256": "a133091a301774c49392d4c8665176472b44f432888946113c46dce63b7c1cce",
+      "size": 6048
+    },
+    {
+      "file": "categories/shape/backend/nodes/convexity_defects.py",
+      "sha256": "1a4f1cc5b945aae9e1df11aaa6bc23ae006563c35e35acda8eb76a48e853f665",
+      "size": 2581
+    },
+    {
+      "file": "categories/shape/backend/nodes/debug_contours.py",
+      "sha256": "5f68c24c16871ae2d0c8d699a7ad773bce502bf61380e54bf7585f199531e4d3",
+      "size": 3900
+    },
+    {
+      "file": "categories/shape/backend/nodes/fit_ellipse.py",
+      "sha256": "8878ab488d3795f5844a8fc2345a307fe70ffc69d72830df8bbd04b9ba874ba8",
+      "size": 12444
+    },
+    {
+      "file": "categories/shape/backend/nodes/fit_line.py",
+      "sha256": "0625c7268c8a373ab92a23478af75f777510c1749970fbef2b5ecd5c4e792c98",
+      "size": 10770
+    },
+    {
+      "file": "categories/shape/backend/nodes/hough_circle_contract.py",
+      "sha256": "447a04ff66891f518deda97d8b84566ac012ab948ac256d7b4a2e14f0c3fd214",
+      "size": 4360
+    },
+    {
+      "file": "categories/shape/backend/nodes/hough_circles.py",
+      "sha256": "29aeb64bc1f241b6f7ddb6fbdf099f282133db2e1de49a65bce2c7613077bcd7",
+      "size": 49325
+    },
+    {
+      "file": "categories/shape/backend/nodes/hough_lines.py",
+      "sha256": "677dfdc8bf7ba6317e48d6f48dfde3d515426b57552b8a1708d612399bc07639",
+      "size": 25502
+    },
+    {
+      "file": "categories/shape/backend/nodes/hu_moments.py",
+      "sha256": "b8520e2e6275fd859937032610753f0d9d79610dda9695cef9e3662437aa8646",
+      "size": 1784
+    },
+    {
+      "file": "categories/shape/backend/nodes/image_moments.py",
+      "sha256": "4f2edcca311d6035a459be357e880b25e3276363cb8a3077f82abb8bcdf24641",
+      "size": 1657
+    },
+    {
+      "file": "categories/shape/backend/nodes/min_area_rect.py",
+      "sha256": "4cb29b67390795e5891815e263ebba0e62e16db1046a5e1bd13be934d2ab95e4",
+      "size": 10909
+    },
+    {
+      "file": "categories/shape/backend/nodes/min_enclosing_circle.py",
+      "sha256": "75913f24d5955b2608c245ca833ae8fc203226cab66cc9a4e1d091d168e98d68",
+      "size": 8593
+    },
+    {
+      "file": "categories/shape/backend/nodes/point_polygon_test.py",
+      "sha256": "0034bdc048db88b01b94071f1906c994b651f61b7170e00d443245978ef105c3",
+      "size": 2587
+    },
+    {
+      "file": "categories/shape/backend/nodes/region_properties.py",
+      "sha256": "67eb4e7169da1f5dcb9ea73de3b949c8e57868ad771c82c8c14e3be245abdd9f",
+      "size": 3421
+    },
+    {
+      "file": "categories/shape/backend/nodes/shape_match.py",
+      "sha256": "f8bba146f211679486ca48b9b7805d0d1a4944ea81c34e30e5c2deece6cbd707",
+      "size": 2629
+    },
+    {
+      "file": "shared/__init__.py",
+      "sha256": "13895f112644fd1a83550de51e104c85257ec67a884013d8646f2ff2c2f363cb",
+      "size": 44
+    },
+    {
+      "file": "shared/backend/__init__.py",
+      "sha256": "4da0cce86544b1e798c8eddf66de7579315e9f3f97cc757b138c4ae51d8e15ec",
+      "size": 49
+    },
+    {
+      "file": "shared/backend/runtime/__init__.py",
+      "sha256": "8b183b187d73304be0f2881b2c73b04b552fc3cde88c61d6a078219cff0d7de0",
+      "size": 50
+    },
+    {
+      "file": "shared/backend/runtime/atomic_ops.py",
+      "sha256": "931f20f361b129b3edaacba5e8b8c592b58cc459c2eee3f1e6b89bdaee0c183f",
+      "size": 6320
+    },
+    {
+      "file": "shared/backend/runtime/bmp.py",
+      "sha256": "fa1de75af0d296efb4656a5827ad345700b60be8aa7e03cf1e18069004d089c2",
+      "size": 2751
+    },
+    {
+      "file": "shared/backend/runtime/circle_measurement.py",
+      "sha256": "491bf18f7d389fa04f2b5ba1c7064007153608f6f7bfdcbefe443d4472718007",
+      "size": 16174
+    },
+    {
+      "file": "shared/backend/runtime/features.py",
+      "sha256": "95b96db80afb6405a620da2da8a6bc6999bdf585e7718df5bba2527c118e5487",
+      "size": 12126
+    },
+    {
+      "file": "shared/backend/runtime/geometry.py",
+      "sha256": "47a9df1e1b76b1fa8b8bed8eec08042878a4bcc7fa80bbf26f5a8ccf65ad5cb6",
+      "size": 10837
+    },
+    {
+      "file": "shared/backend/runtime/images.py",
+      "sha256": "cd2563288060bf6fb5c720cc0065cca102cd7525ecc8032633bd1052c5cf4e4e",
+      "size": 10631
+    },
+    {
+      "file": "shared/backend/runtime/imports.py",
+      "sha256": "fb456d754bfb86d59c2f1b9c74739c8c3f1c23cc5a6b1db78c4f74d33170d1a3",
+      "size": 580
+    },
+    {
+      "file": "shared/backend/runtime/line_geometry.py",
+      "sha256": "ecdea65a15ea0ef3e5e9663390e9e2ec017a7a9210e97eff447e4cc80b1f746f",
+      "size": 6065
+    },
+    {
+      "file": "shared/backend/runtime/payloads/__init__.py",
+      "sha256": "9d33ad7dfbaef09d031f83cab75a515067df38a0343aa998ca567014d2ce6ed9",
+      "size": 1437
+    },
+    {
+      "file": "shared/backend/runtime/payloads/calibrations.py",
+      "sha256": "913e2b47f4152d15494d7ddfcbf83d7a6f6b112b00491ebaacd1bbec48c69750",
+      "size": 10724
+    },
+    {
+      "file": "shared/backend/runtime/payloads/circles.py",
+      "sha256": "c87dc1061f8fe3acd1dffd3e749eb8dfac96f0b5925e958f9c074ae91c5bb1ac",
+      "size": 3307
+    },
+    {
+      "file": "shared/backend/runtime/payloads/common.py",
+      "sha256": "a2135cd50ab16c4f70eb63f4fee245ef7b6958e8a43e247ec6a2a9fad3b1c94f",
+      "size": 926
+    },
+    {
+      "file": "shared/backend/runtime/payloads/contours.py",
+      "sha256": "42c38826c4dfe272c620e7002ee0b25d77fe4424edef736ef7df0532ecf3252c",
+      "size": 3274
+    },
+    {
+      "file": "shared/backend/runtime/payloads/detections.py",
+      "sha256": "c3cd796773e30a9d8e847dc74beb93fe0e17c637670419bf7bf4f88b4ea4bc22",
+      "size": 1342
+    },
+    {
+      "file": "shared/backend/runtime/payloads/ellipses.py",
+      "sha256": "1226d8bb39f1b32c783021820fddf1682be55f4931f8474438b0abc75f93ef97",
+      "size": 3714
+    },
+    {
+      "file": "shared/backend/runtime/payloads/images.py",
+      "sha256": "441eb580ec54cc22e372c31bfd71dcc9d89a65463b2a0bf922fba2a77dde96f2",
+      "size": 1509
+    },
+    {
+      "file": "shared/backend/runtime/payloads/lines.py",
+      "sha256": "4e536401f4af6ce1f72ecc5023561e44b0f2e2efd55da25103d2d817f24f7d73",
+      "size": 3521
+    },
+    {
+      "file": "shared/backend/runtime/payloads/localizations.py",
+      "sha256": "42353948fd0b1e24f685cdd7bb156f731ab64893775157e612754d63f9b6f379",
+      "size": 5044
+    },
+    {
+      "file": "shared/backend/runtime/payloads/matrices.py",
+      "sha256": "9146e1b4f6aaee6b8ab25a6131626ab3a65f968869e84043db9612ef217b4548",
+      "size": 1612
+    },
+    {
+      "file": "shared/backend/runtime/payloads/points.py",
+      "sha256": "c0372f65ac5e7bd4a12345a2630e09599798ba6179939c4a245f0f69f812ca18",
+      "size": 4753
+    },
+    {
+      "file": "shared/backend/runtime/performance.py",
+      "sha256": "aacd551a294dd25c479d61bc38259275f5db75fba479e73c5afbb4799b430c5b",
+      "size": 5358
+    },
+    {
+      "file": "shared/backend/runtime/search_roi.py",
+      "sha256": "6b135074dfc98bc76537d7052af712a73b983ffc6e3d00d288df8c01796b3202",
+      "size": 6436
+    },
+    {
+      "file": "shared/backend/runtime/transforms.py",
+      "sha256": "ee2dc401a4b64e8229ffba32879e50092a2ea88aaad338ec69f11546d6f7066a",
+      "size": 8012
+    },
+    {
+      "file": "shared/backend/runtime/validators.py",
+      "sha256": "26ce7829076e98e1338d413f2128b64b277f4ea4077b8464b7980b59cbf06256",
+      "size": 10253
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "58c6708aa8c9148ecb36adf75c3ee197056e4ebfb2921caf78694e6fcae6b8c8",
+      "size": 650779
+    }
+  ]
 }

@@ -5,10 +5,10 @@ from math import pi
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d import BoundaryTopology
-from backend.contracts.workflows.boundary3d_selection import BoundaryFragmentTarget
-from custom_nodes.metrology3d_nodes.shared.boundary_topology import selected_runs
-from custom_nodes.metrology3d_nodes.shared.roi_mask import roi_mask
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology
+from amvar_node_sdk.cloud.contracts.boundary3d_selection import BoundaryFragmentTarget
+from ..shared.boundary_topology import selected_runs
+from ..shared.roi_mask import roi_mask
 
 
 def select_targets(

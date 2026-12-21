@@ -9,8 +9,8 @@ from time import perf_counter
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from backend.contracts.workflows.point_cloud import CloudField
-from backend.contracts.workflows.point_cloud_runtime import CloudLocalSource
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudLocalSource
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.application.workflows.documents.measurement_resources import (

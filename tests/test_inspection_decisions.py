@@ -6,8 +6,8 @@ from itertools import product
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.inspection import LimitCheckSummary
-from backend.contracts.workflows.metrology import LimitRule, NumericItem, NumericTable
+from amvar_node_sdk.cloud.contracts.inspection import LimitCheckSummary
+from amvar_node_sdk.cloud.contracts.metrology import LimitRule, NumericItem, NumericTable
 from backend.nodes.core_nodes.io.output.records.result_record import (
     _result_record_handler,
 )
@@ -18,7 +18,7 @@ from backend.nodes.core_nodes.support.inspection_record import (
     build_result_record_payload,
     require_result_record_payload,
 )
-from backend.nodes.core_nodes.support.measurement import check_limit_items, check_limits
+from amvar_node_sdk.measurement import check_limit_items, check_limits
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,

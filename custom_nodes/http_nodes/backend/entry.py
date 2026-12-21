@@ -1,12 +1,11 @@
 """HTTP 节点包统一 backend entrypoint。"""
 
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
-from custom_nodes.http_nodes.categories.request.backend.nodes import NODE_HANDLERS
+from amvar_node_sdk import Registrar
+
+from ..categories.request.backend.nodes import NODE_HANDLERS
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """注册 HTTP 通用节点。"""
 
     for node_type_id, handler in NODE_HANDLERS.items():

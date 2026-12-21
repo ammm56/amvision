@@ -10,16 +10,16 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement_resources import MeasurementResourceContent
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
-from backend.contracts.workflows.profile3d import ProfileBufferDescriptor
+from amvar_node_sdk.cloud.contracts.measurement_resources import MeasurementResourceContent
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileBufferDescriptor
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
-from backend.service.application.workflows.point_cloud.profile_buffer import (
+from amvar_node_sdk.cloud.profile_buffer import (
     profile_descriptor_sha256,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )
@@ -197,7 +197,7 @@ def test_complete_row_table_survives_three_asset_generations(
 
 @pytest.mark.parametrize("kind", ["stride", "voxel-representative", "voxel-centroid"])
 def test_resample_and_empty_environment_package_keep_rows(context, tmp_path, kind):
-    from backend.contracts.workflows.cloud_preprocess import ResampleCloudParameters
+    from amvar_node_sdk.cloud.contracts.cloud_preprocess import ResampleCloudParameters
     from custom_nodes.metrology3d_nodes.shared.resample import resample_cloud
     from tests.test_metrology3d_resample import parameters
 

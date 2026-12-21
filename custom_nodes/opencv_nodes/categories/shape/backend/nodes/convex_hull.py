@@ -2,24 +2,24 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.geometry import (
     build_contour_item_from_cv_contour,
     compute_contour_metrics_from_points,
     contour_points_to_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     build_contours_payload,
     require_contours_payload,
 )
-from custom_nodes.opencv_nodes.categories.shape.backend.nodes.debug_contours import build_contours_debug_preview_output
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import read_find_result_limit
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_positive_int
+from .debug_contours import build_contours_debug_preview_output
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import read_find_result_limit
+from .....shared.backend.runtime.validators import require_positive_int
 
 
 NODE_TYPE_ID = "custom.opencv.convex-hull"
@@ -47,10 +47,16 @@ def _read_sort_by(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "contour_index"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("convex-hull 节点的 sort_by 必须是字符串")
+        raise NodeError("convex-hull 节点的 sort_by 必须是字符串")
     normalized_value = raw_value.strip().lower()
-    if normalized_value not in {"contour_index", "contour_area", "hull_area", "solidity", "point_count"}:
-        raise InvalidRequestError("convex-hull 节点的 sort_by 不在支持列表中")
+    if normalized_value not in {
+        "contour_index",
+        "contour_area",
+        "hull_area",
+        "solidity",
+        "point_count",
+    }:
+        raise NodeError("convex-hull 节点的 sort_by 不在支持列表中")
     return normalized_value
 
 
@@ -60,25 +66,32 @@ def _read_descending(raw_value: object) -> bool:
     if is_empty_parameter(raw_value):
         return False
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError("convex-hull 节点的 descending 必须是布尔值")
+        raise NodeError("convex-hull 节点的 descending 必须是布尔值")
     return raw_value
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 contour 集合计算凸包。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
-    sort_by = _read_sort_by(request.parameters.get("sort_by"))
-    descending = _read_descending(request.parameters.get("descending"))
-    limit = read_find_result_limit(request.parameters.get("limit"))
-    selected_contour_index = _read_optional_selected_contour_index(request.parameters.get("selected_contour_index"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
+    sort_by = _read_sort_by(request.vision.parameters.get("sort_by"))
+    descending = _read_descending(request.vision.parameters.get("descending"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
+    selected_contour_index = _read_optional_selected_contour_index(
+        request.vision.parameters.get("selected_contour_index")
+    )
 
     hull_items: list[dict[str, object]] = []
     for contour_item in contours_payload["items"]:
-        if selected_contour_index is not None and int(contour_item["contour_index"]) != selected_contour_index:
+        if (
+            selected_contour_index is not None
+            and int(contour_item["contour_index"]) != selected_contour_index
+        ):
             continue
-        contour_matrix = contour_points_to_matrix(points=contour_item["points"], np_module=np_module)
+        contour_matrix = contour_points_to_matrix(
+            points=contour_item["points"], np_module=np_module
+        )
         convex_hull = cv2_module.convexHull(contour_matrix)
         hull_item = build_contour_item_from_cv_contour(
             contour=convex_hull,
@@ -129,13 +142,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "selected_contour_index": selected_contour_index,
                 "mean_solidity": round(
                     (
-                        sum(float(item["solidity"]) for item in hull_items) / len(hull_items)
+                        sum(float(item["solidity"]) for item in hull_items)
+                        / len(hull_items)
                         if hull_items
                         else 0.0
                     ),
                     6,
                 ),
-                "max_hull_area": round(max((float(item["hull_area"]) for item in hull_items), default=0.0), 4),
+                "max_hull_area": round(
+                    max((float(item["hull_area"]) for item in hull_items), default=0.0),
+                    4,
+                ),
             }
         ),
     }

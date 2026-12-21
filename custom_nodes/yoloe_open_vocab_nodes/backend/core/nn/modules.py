@@ -7,11 +7,10 @@ import math
 
 import numpy as np
 import torch
-from torch import nn
 import torch.nn.functional as F
+from torch import nn
 
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
-
+from amvar_node_sdk.values import NodeError
 
 _YOLOE_CONV_USE_BATCH_NORM: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "yoloe_conv_use_batch_norm",
@@ -28,7 +27,7 @@ class YoloeConcat(nn.Module):
 
     def forward(self, x: list[torch.Tensor] | tuple[torch.Tensor, ...]) -> torch.Tensor:
         if not isinstance(x, list | tuple) or len(x) < 2:
-            raise InvalidRequestError("YOLOE Concat 至少需要两个输入张量")
+            raise NodeError("YOLOE Concat 至少需要两个输入张量")
         return torch.cat(tuple(x), dim=self.dimension)
 
 
@@ -76,8 +75,18 @@ class YoloeConv(nn.Module):
             dilation=d,
             bias=not self.use_batch_norm,
         )
-        self.bn = nn.BatchNorm2d(c2, eps=1e-3, momentum=0.03) if self.use_batch_norm else nn.Identity()
-        self.act = self.default_act if act is True else act if isinstance(act, nn.Module) else nn.Identity()
+        self.bn = (
+            nn.BatchNorm2d(c2, eps=1e-3, momentum=0.03)
+            if self.use_batch_norm
+            else nn.Identity()
+        )
+        self.act = (
+            self.default_act
+            if act is True
+            else act
+            if isinstance(act, nn.Module)
+            else nn.Identity()
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.act(self.bn(self.conv(x)))
@@ -293,7 +302,9 @@ class YoloeAttention(nn.Module):
         ).split([self.key_dim, self.key_dim, self.head_dim], dim=2)
         attention = (q.transpose(-2, -1) @ k) * self.scale
         attention = attention.softmax(dim=-1)
-        attended = (v @ attention.transpose(-2, -1)).view(batch_size, channels, height, width)
+        attended = (v @ attention.transpose(-2, -1)).view(
+            batch_size, channels, height, width
+        )
         position_encoded = self.pe(v.reshape(batch_size, channels, height, width))
         return self.proj(attended + position_encoded)
 
@@ -329,7 +340,7 @@ class YoloeC2PSA(nn.Module):
     def __init__(self, c1: int, c2: int, n: int = 1, e: float = 0.5) -> None:
         super().__init__()
         if c1 != c2:
-            raise ServiceConfigurationError(
+            raise NodeError(
                 "YOLOE C2PSA 要求输入输出通道一致",
                 details={"input_channels": c1, "output_channels": c2},
             )
@@ -355,7 +366,9 @@ class YoloeC2PSA(nn.Module):
 class YoloeSPPF(nn.Module):
     """YOLOE SPPF 模块。"""
 
-    def __init__(self, c1: int, c2: int, k: int = 5, n: int = 3, shortcut: bool = False) -> None:
+    def __init__(
+        self, c1: int, c2: int, k: int = 5, n: int = 3, shortcut: bool = False
+    ) -> None:
         super().__init__()
         hidden_channels = c1 // 2
         self.cv1 = YoloeConv(c1, hidden_channels, 1, 1, act=False)
@@ -383,7 +396,9 @@ class YoloeDistributionFocalLossDecoder(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         batch_size, _channels, anchors = x.shape
-        return self.conv(x.view(batch_size, 4, self.c1, anchors).transpose(2, 1).softmax(1)).view(batch_size, 4, anchors)
+        return self.conv(
+            x.view(batch_size, 4, self.c1, anchors).transpose(2, 1).softmax(1)
+        ).view(batch_size, 4, anchors)
 
 
 class YoloeProto(nn.Module):
@@ -403,9 +418,13 @@ class YoloeProto(nn.Module):
 class YoloeProto26(YoloeProto):
     """YOLOE 26 segmentation proto 头，融合多层特征生成 mask proto。"""
 
-    def __init__(self, ch: tuple[int, ...], c_: int = 256, c2: int = 32, nc: int = 80) -> None:
+    def __init__(
+        self, ch: tuple[int, ...], c_: int = 256, c2: int = 32, nc: int = 80
+    ) -> None:
         super().__init__(c_, c_, c2)
-        self.feat_refine = nn.ModuleList(YoloeConv(input_channels, ch[0], k=1) for input_channels in ch[1:])
+        self.feat_refine = nn.ModuleList(
+            YoloeConv(input_channels, ch[0], k=1) for input_channels in ch[1:]
+        )
         self.feat_fuse = YoloeConv(ch[0], c_, k=3)
         self.semseg = nn.Sequential(
             YoloeConv(ch[0], c_, k=3),
@@ -413,9 +432,13 @@ class YoloeProto26(YoloeProto):
             nn.Conv2d(c_, int(nc), 1),
         )
 
-    def forward(self, x: list[torch.Tensor] | tuple[torch.Tensor, ...], return_semseg: bool = False) -> torch.Tensor:
+    def forward(
+        self,
+        x: list[torch.Tensor] | tuple[torch.Tensor, ...],
+        return_semseg: bool = False,
+    ) -> torch.Tensor:
         if not isinstance(x, list | tuple) or not x:
-            raise InvalidRequestError("YOLOE 26 proto 要求输入多层特征")
+            raise NodeError("YOLOE 26 proto 要求输入多层特征")
         feature = x[0]
         for index, refine_layer in enumerate(self.feat_refine):
             refined = refine_layer(x[index + 1])
@@ -436,14 +459,18 @@ class YoloeSpatialAwareVisualPromptEmbedding(nn.Module):
             nn.Sequential(
                 YoloeConv(input_channels, c3, 3),
                 YoloeConv(c3, c3, 3),
-                nn.Upsample(scale_factor=index * 2) if index in {1, 2} else nn.Identity(),
+                nn.Upsample(scale_factor=index * 2)
+                if index in {1, 2}
+                else nn.Identity(),
             )
             for index, input_channels in enumerate(ch)
         )
         self.cv2 = nn.ModuleList(
             nn.Sequential(
                 YoloeConv(input_channels, c3, 1),
-                nn.Upsample(scale_factor=index * 2) if index in {1, 2} else nn.Identity(),
+                nn.Upsample(scale_factor=index * 2)
+                if index in {1, 2}
+                else nn.Identity(),
             )
             for index, input_channels in enumerate(ch)
         )
@@ -451,7 +478,9 @@ class YoloeSpatialAwareVisualPromptEmbedding(nn.Module):
         self.cv3 = nn.Conv2d(3 * c3, embed, 1)
         self.cv4 = nn.Conv2d(3 * c3, self.c, 3, padding=1)
         self.cv5 = nn.Conv2d(1, self.c, 3, padding=1)
-        self.cv6 = nn.Sequential(YoloeConv(2 * self.c, self.c, 3), nn.Conv2d(self.c, self.c, 3, padding=1))
+        self.cv6 = nn.Sequential(
+            YoloeConv(2 * self.c, self.c, 3), nn.Conv2d(self.c, self.c, 3, padding=1)
+        )
 
     def forward(self, x: list[torch.Tensor], vp: torch.Tensor) -> torch.Tensor:
         y = [self.cv2[index](feature) for index, feature in enumerate(x)]
@@ -464,21 +493,33 @@ class YoloeSpatialAwareVisualPromptEmbedding(nn.Module):
         prompt_count = int(vp.shape[1])
         refined = refined.view(batch_size, channels, -1)
 
-        y = y.reshape(batch_size, 1, self.c, height, width).expand(-1, prompt_count, -1, -1, -1).reshape(
-            batch_size * prompt_count,
-            self.c,
-            height,
-            width,
+        y = (
+            y.reshape(batch_size, 1, self.c, height, width)
+            .expand(-1, prompt_count, -1, -1, -1)
+            .reshape(
+                batch_size * prompt_count,
+                self.c,
+                height,
+                width,
+            )
         )
-        vp = vp.reshape(batch_size, prompt_count, 1, height, width).reshape(batch_size * prompt_count, 1, height, width)
+        vp = vp.reshape(batch_size, prompt_count, 1, height, width).reshape(
+            batch_size * prompt_count, 1, height, width
+        )
         y = self.cv6(torch.cat((y, self.cv5(vp)), dim=1))
 
         y = y.reshape(batch_size, prompt_count, self.c, -1)
         vp = vp.reshape(batch_size, prompt_count, 1, -1)
         score = y * vp + torch.logical_not(vp) * torch.finfo(y.dtype).min
         score = F.softmax(score, dim=-1).to(y.dtype)
-        aggregated = score.transpose(-2, -3) @ refined.reshape(batch_size, self.c, channels // self.c, -1).transpose(-1, -2)
-        return F.normalize(aggregated.transpose(-2, -3).reshape(batch_size, prompt_count, -1), dim=-1, p=2)
+        aggregated = score.transpose(-2, -3) @ refined.reshape(
+            batch_size, self.c, channels // self.c, -1
+        ).transpose(-1, -2)
+        return F.normalize(
+            aggregated.transpose(-2, -3).reshape(batch_size, prompt_count, -1),
+            dim=-1,
+            p=2,
+        )
 
 
 class YoloeBatchNormContrastiveHead(nn.Module):
@@ -510,7 +551,9 @@ class YoloeBatchNormContrastiveHead(nn.Module):
 class YoloeSwiGluFeedForward(nn.Module):
     """YOLOE reprta 使用的 SwiGLU FFN。"""
 
-    def __init__(self, guide_channels: int, embed_channels: int, expansion: int = 4) -> None:
+    def __init__(
+        self, guide_channels: int, embed_channels: int, expansion: int = 4
+    ) -> None:
         super().__init__()
         self.w12 = nn.Linear(guide_channels, expansion * embed_channels)
         self.w3 = nn.Linear(expansion * embed_channels // 2, embed_channels)

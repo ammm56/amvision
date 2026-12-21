@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge3d import EdgeChainSettings
+from amvar_node_sdk.cloud.contracts.edge3d import EdgeChainSettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.edge_chains import _build, build_edge_chains
 from custom_nodes.metrology3d_nodes.shared.edge_height_candidates import (

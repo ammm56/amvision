@@ -1,8 +1,8 @@
 """尺寸节点共享身份、有限支持快照和结果封装，不包含几何算法。"""
 
-from backend.contracts.workflows.boundary3d_observations import BoundaryEvidence
-from backend.contracts.workflows.arc3d_evidence import ArcEvidenceItem, ArcMethod
-from backend.contracts.workflows.dimension3d_evidence import (
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import BoundaryEvidence
+from amvar_node_sdk.cloud.contracts.arc3d_evidence import ArcEvidenceItem, ArcMethod
+from amvar_node_sdk.cloud.contracts.dimension3d_evidence import (
     CircleSnapshot,
     DimensionSupport,
     EdgePairEvidenceItem,
@@ -13,23 +13,23 @@ from backend.contracts.workflows.dimension3d_evidence import (
     HoleMethod,
     LineSnapshot,
 )
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.evaluation3d import FeatureEvaluation3d
-from backend.contracts.workflows.dimension3d_parameters import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.evaluation3d import FeatureEvaluation3d
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import (
     resolve_dimension_parameters,
 )
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from custom_nodes.metrology3d_nodes.shared.support_bounds import support_bounds
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from ..shared.cloud_assets import freeze_cloud_parent
+from ..shared.support_bounds import support_bounds
+from ..shared.geometry_quality import (
     geometry_quality,
     require_quality_result,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_support import require_cloud
+from ..shared.measurement_support import require_cloud
 
 
 def dimension_evaluation(parameters, feature):

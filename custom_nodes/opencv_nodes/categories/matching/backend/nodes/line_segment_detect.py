@@ -1,46 +1,46 @@
 """使用 LSD 检测亚像素直线段。"""
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     ensure_gray,
     read_float,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.line-segment-detect"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """检测线段并输出端点、长度和方向。"""
 
     cv2, np = require_opencv_imports()
     image_payload, source_key, image = load_image_matrix(request)
     gray = ensure_gray(image, cv2_module=cv2)
-    refine_name = str(request.parameters.get("refine", "standard")).strip().lower()
+    refine_name = (
+        str(request.vision.parameters.get("refine", "standard")).strip().lower()
+    )
     refine = {
         "none": cv2.LSD_REFINE_NONE,
         "standard": cv2.LSD_REFINE_STD,
         "advanced": cv2.LSD_REFINE_ADV,
     }.get(refine_name)
     if refine is None:
-        raise InvalidRequestError("refine 仅支持 none、standard 或 advanced")
+        raise NodeError("refine 仅支持 none、standard 或 advanced")
     detector = cv2.createLineSegmentDetector(
         refine,
         scale=read_float(
-            request.parameters.get("scale"),
+            request.vision.parameters.get("scale"),
             field_name="scale",
             default=0.8,
             minimum=0.1,
             maximum=1.0,
         ),
         sigma_scale=read_float(
-            request.parameters.get("sigma_scale"),
+            request.vision.parameters.get("sigma_scale"),
             field_name="sigma_scale",
             default=0.6,
             minimum=0.01,
@@ -49,7 +49,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     detected = detector.detect(gray)
     lines = detected[0] if detected else None
     min_length = read_float(
-        request.parameters.get("min_length"),
+        request.vision.parameters.get("min_length"),
         field_name="min_length",
         default=10.0,
         minimum=0.0,

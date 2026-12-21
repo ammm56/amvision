@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
 
 
 class ObservedRings:

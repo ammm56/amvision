@@ -14,7 +14,7 @@ from backend.contracts.workflows import (
     WorkflowTriggerAllocationV1,
     WorkflowTriggerRequestV1,
 )
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from backend.contracts.workflows.point_cloud_trigger import (
     WorkflowTriggerCloudPrepareV1,
 )
@@ -114,7 +114,7 @@ class CloudRuntimeProbe(_FakeRuntimeService):
             runtime = get_cloud_runtime(
                 scope, run_id=metadata["workflow_run_id"], policy=self.io
             )
-            from backend.contracts.workflows.point_cloud_runtime import CloudReference
+            from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
 
             cloud = CloudReference.model_validate(bindings["cloud"])
             with runtime.borrow(cloud) as view:

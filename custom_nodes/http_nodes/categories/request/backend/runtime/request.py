@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.http_nodes.categories.request.backend.runtime.parameters import (
+from amvar_node_sdk.values import NodeError, build_value_payload
+
+from .parameters import (
     _read_required_non_empty_string,
 )
-from custom_nodes.http_nodes.categories.request.backend.runtime.types import AuthKind
+from .types import AuthKind
 
 _REDACTED_HEADER_VALUE = "***REDACTED***"
 
@@ -26,10 +26,10 @@ def _read_headers(
     if raw_value is not None:
         normalized_value = build_value_payload(raw_value)["value"]
         if not isinstance(normalized_value, dict):
-            raise InvalidRequestError(f"{node_name} 的 headers 必须是对象")
+            raise NodeError(f"{node_name} 的 headers 必须是对象")
         for key, value in normalized_value.items():
             if not isinstance(value, (str, int, float, bool)):
-                raise InvalidRequestError(
+                raise NodeError(
                     f"{node_name} 的 headers 值必须可转换为字符串",
                     details={"header_name": key},
                 )
@@ -37,7 +37,7 @@ def _read_headers(
 
     if auth_kind == "none":
         if auth_token is not None or auth_header_name is not None:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 auth_kind=none 时不能同时提供 auth_token 或 auth_header_name"
             )
     elif auth_kind == "bearer_token":
@@ -47,9 +47,7 @@ def _read_headers(
             field_name="auth_token",
         )
         if auth_header_name is not None:
-            raise InvalidRequestError(
-                f"{node_name} 的 bearer_token 模式不支持 auth_header_name"
-            )
+            raise NodeError(f"{node_name} 的 bearer_token 模式不支持 auth_header_name")
         headers["Authorization"] = f"Bearer {token}"
     else:
         token = _read_required_non_empty_string(

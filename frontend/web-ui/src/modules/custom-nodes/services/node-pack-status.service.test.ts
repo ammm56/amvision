@@ -1,97 +1,65 @@
+import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-import { apiRequest, apiRequestWithHeaders } from '@/shared/api/http-client'
+import { apiV2Request } from '@/shared/api/http-client'
+import { inspectArchive } from './node-pack-change'
 import {
-  getNodePackAudit,
-  getNodePackAuditPage,
-  getNodePackOperation,
-  getNodePackVersions,
-  installNodePack,
-  previewNodePackChange,
-  previewNodePackInstall,
-  rollbackNodePack,
+  commitNodePackChange, getNodePackOperation, getNodePackStatus, getNodePackZip, listInstances,
+  previewNodePackChange, submitServiceCommand, type NodePackChange,
 } from './node-pack-status.service'
 
-vi.mock('@/shared/api/http-client', () => ({ apiRequest: vi.fn(), apiRequestWithHeaders: vi.fn() }))
+vi.mock('@/shared/api/http-client', () => ({ apiV2Request: vi.fn() }))
 
-describe('node pack lifecycle service', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(apiRequest).mockResolvedValue({} as never)
+describe('node pack v2 client', () => {
+  beforeEach(() => vi.clearAllMocks())
+  it('uses the same multipart payload and original file plus confirmation fields for commit', async () => {
+    const change: NodePackChange = { node_pack_id: 'gauge', action: 'install', parts: ['ui'], enabled: false }
+    const zip = new File(['zip'], 'pack.zip')
+    await previewNodePackChange(change, zip)
+    await commitNodePackChange(change, 'op', 'rev', zip)
+    const calls = vi.mocked(apiV2Request).mock.calls
+    expect(calls.map(call => call[0])).toEqual(['/workflows/node-packs/changes/preview', '/workflows/node-packs/changes'])
+    for (const [, options] of calls) {
+      const body = options!.body as FormData
+      expect(body.get('package')).toBe(zip)
+      expect(JSON.parse(String(body.get('change')))).toEqual(change)
+    }
+    const body = calls[1][1]!.body as FormData
+    expect(body.get('operation_id')).toBe('op')
+    expect(body.get('expected_revision')).toBe('rev')
+    expect(calls[1][1]?.retryOnUnauthorized).toBe(false)
+    await previewNodePackChange({ action: 'rollback', node_pack_id: 'gauge', parts: ['backend'], versions: { backend: '1' } })
+    expect((calls[2][1]!.body as FormData).has('package')).toBe(false)
   })
 
-  it('uploads the ZIP and explicit enabled state as multipart form data', async () => {
-    const packageFile = new File(['node-pack'], 'demo-nodes.zip', { type: 'application/zip' })
-
-    await installNodePack(packageFile, false)
-
-    const [path, options] = vi.mocked(apiRequest).mock.calls[0]
-    expect(path).toBe('/workflows/node-packs/install')
-    expect(options?.method).toBe('POST')
-    expect(options?.body).toBeInstanceOf(FormData)
-    const body = options?.body as FormData
-    expect(body.get('package')).toBe(packageFile)
-    expect(body.get('enabled')).toBe('false')
-  })
-
-  it('encodes node pack ids and versions in lifecycle paths', async () => {
-    await getNodePackVersions('vendor/demo.nodes')
-    await rollbackNodePack('vendor/demo.nodes', '2.0.0+cuda/12')
-
-    expect(vi.mocked(apiRequest).mock.calls[0][0]).toBe(
-      '/workflows/node-packs/vendor%2Fdemo.nodes/versions',
-    )
-    expect(vi.mocked(apiRequest).mock.calls[1][0]).toBe(
-      '/workflows/node-packs/vendor%2Fdemo.nodes/rollback/2.0.0%2Bcuda%2F12',
-    )
-    expect(vi.mocked(apiRequest).mock.calls[1][1]?.method).toBe('POST')
-  })
-
-  it('uses query parameters for filtered audit reads', async () => {
-    await getNodePackAudit('demo.nodes')
-
-    expect(vi.mocked(apiRequest)).toHaveBeenCalledWith('/workflows/node-packs/audit', {
-      query: { node_pack_id: 'demo.nodes', limit: 200 },
-    })
-  })
-
-  it('uses the filtered total from the server rather than the current page length', async () => {
-    vi.mocked(apiRequestWithHeaders).mockResolvedValue({
-      payload: [{ event_id: 'record-11' }],
-      headers: new Headers({ 'x-total-count': '23' }),
-    })
+  it('fetches fresh status, original release and private receipt', async () => {
     const signal = new AbortController().signal
-    const filters = { offset: 10, limit: 10, action: 'rollback', status: 'succeeded' }
-    await expect(getNodePackAuditPage('demo.nodes', filters, signal)).resolves.toEqual({
-      items: [{ event_id: 'record-11' }], total: 23,
-    })
-    expect(apiRequestWithHeaders).toHaveBeenCalledWith('/workflows/node-packs/audit', {
-      query: { node_pack_id: 'demo.nodes', ...filters }, signal,
-    })
+    await getNodePackStatus()
+    await getNodePackZip('example', 'release-1', signal)
+    await getNodePackOperation('abc')
+    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-packs/status', { cache: 'no-store' })
+    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-packs/example/releases/release-1/download',
+      { responseType: 'blob', signal, retryTransientRead: false })
+    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-packs/operations/abc', { cache: 'no-store' })
   })
 
-  it('previews the ZIP separately and submits its confirmation and operation id', async () => {
-    const file = new File(['pack'], 'demo.zip', { type: 'application/zip' })
-    await previewNodePackInstall(file)
-    const [path, options] = vi.mocked(apiRequest).mock.calls[0]
-    expect(path).toBe('/workflows/node-packs/install/preview')
-    expect((options?.body as FormData).get('package')).toBe(file)
-    expect((options?.body as FormData).has('trusted_source')).toBe(false)
-
-    const confirmation = { operation_id: 'attempt', expected_revision: 'review', archive_sha256: 'digest' }
-    await installNodePack(file, false, confirmation)
-    const [installPath, install] = vi.mocked(apiRequest).mock.calls[1]
-    expect(installPath).toBe('/workflows/node-packs/install')
-    expect(install?.query).toEqual(confirmation)
-    expect((install?.body as FormData).get('trusted_source')).toBe('true')
-    expect((install?.body as FormData).get('enabled')).toBe('false')
+  it('limits services to the project and never retries a write after authentication', async () => {
+    await listInstances('project')
+    await submitServiceCommand({ project_id: 'project', operation_id: 'x', action: 'stop', expected_version: 2, config_revision: 1 }, 'instance')
+    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-pack-services', { cache: 'no-store', query: { project_id: 'project' } })
+    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-pack-services/instance/operations',
+      expect.objectContaining({ method: 'POST', retryOnUnauthorized: false }))
   })
+})
 
-  it('uses a scoped preview and reads the operation without replaying the mutation', async () => {
-    const change = { action: 'rollback', node_pack_id: 'demo.nodes', target_version: '1.0.0' } as const
-    await previewNodePackChange(change)
-    await getNodePackOperation('attempt')
-    expect(vi.mocked(apiRequest)).toHaveBeenNthCalledWith(1, '/workflows/node-packs/change-preview', { method: 'POST', body: change })
-    expect(vi.mocked(apiRequest)).toHaveBeenNthCalledWith(2, '/workflows/node-packs/operations/attempt')
+describe('inspectArchive', () => {
+  it('reads only the v2 distribution identity and rejects legacy packages', async () => {
+    const data = { format_id: 'amvision.node-pack-distribution.v1', id: 'test', publisherId: 'me', releaseId: '2026', ui: { version: '2' } }
+    for (const name of ['distribution.json', 'manifest.json']) {
+      const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false })
+      await writer.add(name, new TextReader(JSON.stringify(data)), { level: 0 })
+      const file = new File([await writer.close()], 'test.zip')
+      if (name === 'distribution.json') await expect(inspectArchive(file)).resolves.toEqual(data)
+      else await expect(inspectArchive(file)).rejects.toThrow()
+    }
   })
 })

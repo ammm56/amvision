@@ -14,7 +14,9 @@ from backend.nodes.core_nodes.support.reference_diff import (
     compute_reference_diff_metrics,
     require_regions_with_optional_roi,
 )
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 
 
 def _defect_largest_cluster_ratio_handler(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
@@ -27,7 +29,7 @@ def _defect_largest_cluster_ratio_handler(request: WorkflowNodeExecutionRequest)
         roi_payload=roi_payload,
     )
     largest_cluster_item = (
-        max(metrics_payload["items"], key=lambda item: (int(item["effective_area"]), float(item["score"])))
+        max(metrics_payload["items"], key=lambda item: (int(item["effective_area"]), item["score"] is not None, item["score"]))
         if metrics_payload["items"]
         else None
     )

@@ -46,10 +46,10 @@ def filter_region_items(
 
     filtered_items: list[dict[str, object]] = []
     for item in items:
-        score = float(item["score"])
-        if min_score is not None and score < min_score:
+        score = item["score"]
+        if min_score is not None and (score is None or score < min_score):
             continue
-        if max_score is not None and score > max_score:
+        if max_score is not None and (score is None or score > max_score):
             continue
         area = int(item["area"])
         if min_area is not None and area < min_area:
@@ -91,10 +91,13 @@ def select_best_region_item(
         return dict(
             max(
                 normalized_items,
-                key=lambda item: (int(item["area"]), float(item["score"])),
+                key=lambda item: (int(item["area"]), item["score"] is not None, item["score"]),
             )
         )
     if strategy == "highest-score":
+        normalized_items = [item for item in normalized_items if item["score"] is not None]
+        if not normalized_items:
+            return None
         return dict(
             max(
                 normalized_items,
@@ -108,9 +111,9 @@ def select_best_region_item(
 
 
 def build_score_summary(items: Iterable[dict[str, object]]) -> dict[str, object]:
-    """统计 region score 摘要。"""
+    """仅统计具有数值分数的 region，count 表示参与计算的分数数量。"""
 
-    scores = [float(item["score"]) for item in items]
+    scores = [float(item["score"]) for item in items if item["score"] is not None]
     if not scores:
         return {
             "count": 0,

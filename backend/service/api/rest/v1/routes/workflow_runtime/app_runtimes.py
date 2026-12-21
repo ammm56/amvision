@@ -12,6 +12,10 @@ from backend.contracts.workflows import (
     WorkflowAppRuntimeInstanceContract,
     WorkflowRuntimeRevisionContract,
 )
+from backend.contracts.workflows.device_status import (
+    RuntimeDeviceAction,
+    RuntimeDeviceStatus,
+)
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.rest.v1.pagination import (
     DEFAULT_LIST_LIMIT,
@@ -453,6 +457,28 @@ def get_workflow_app_runtime_health(
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
+    )
+
+
+@workflow_app_runtimes_router.post(
+    "/app-runtimes/{workflow_runtime_id}/devices/actions",
+    response_model=RuntimeDeviceStatus,
+)
+def apply_workflow_app_runtime_device_action(
+    workflow_runtime_id: str,
+    body: RuntimeDeviceAction,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_scopes("workflows:write"))
+    ],
+) -> RuntimeDeviceStatus:
+    """按当前登录主体的项目范围向正式运行实例提交已确认的单台设备操作。"""
+
+    return _build_workflow_runtime_service(request).apply_device_action(
+        workflow_runtime_id,
+        action=body,
+        visible_project_ids=principal.project_ids,
+        principal_id=principal.principal_id,
     )
 
 

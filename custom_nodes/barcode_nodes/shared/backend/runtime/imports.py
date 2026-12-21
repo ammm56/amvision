@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.service.application.errors import ServiceConfigurationError
+from amvar_node_sdk.values import NodeError
 
 
 def require_barcode_runtime_imports() -> tuple[Any, Any, Any]:
@@ -19,5 +19,7 @@ def require_barcode_runtime_imports() -> tuple[Any, Any, Any]:
         import numpy as np
         import zxingcpp
     except ImportError as error:  # pragma: no cover - 仅在运行环境缺依赖时触发
-        raise ServiceConfigurationError("当前运行环境缺少 zxing-cpp、opencv-python 或 numpy 依赖") from error
+        raise NodeError(
+            "当前运行环境缺少 zxing-cpp、opencv-python 或 numpy 依赖"
+        ) from error
     return cv2, np, zxingcpp

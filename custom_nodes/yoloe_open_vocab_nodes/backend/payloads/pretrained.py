@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.types import YoloePretrainedVariant
+from amvar_node_sdk.model_tools import pretrained_root
+from amvar_node_sdk.values import NodeError
 
+from .types import YoloePretrainedVariant
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
-YOLOE_PRETRAINED_ROOT = REPOSITORY_ROOT / "data" / "files" / "models" / "pretrained" / "yoloe" / "segmentation"
+YOLOE_PRETRAINED_ROOT = pretrained_root() / "yoloe/segmentation"
 SUPPORTED_MODEL_SERIES = frozenset({"v8", "11", "26"})
 SUPPORTED_MODEL_SCALES = frozenset({"nano", "tiny", "s", "m", "l", "x", "xx"})
 SUPPORTED_PRECISIONS = frozenset({"fp32", "fp16", "bf16"})
@@ -35,7 +34,7 @@ def resolve_yoloe_pretrained_variant(
     variant_dir = YOLOE_PRETRAINED_ROOT / normalized_scale / variant_name
     manifest_path = variant_dir / "manifest.json"
     if not manifest_path.is_file():
-        raise InvalidRequestError(
+        raise NodeError(
             "找不到指定的 YOLOE 预训练 manifest",
             details={
                 "model_series": normalized_series,
@@ -47,19 +46,21 @@ def resolve_yoloe_pretrained_variant(
     try:
         manifest_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as exc:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE 预训练 manifest 不是合法 JSON",
             details={"manifest_path": str(manifest_path)},
         ) from exc
     checkpoint_path_value = manifest_payload.get("checkpoint_path")
     if not isinstance(checkpoint_path_value, str) or not checkpoint_path_value.strip():
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE 预训练 manifest 缺少 checkpoint_path",
             details={"manifest_path": str(manifest_path)},
         )
-    checkpoint_path = (variant_dir / checkpoint_path_value).resolve()
+    checkpoint_path = (variant_dir / checkpoint_path_value).with_suffix(".weights.pt").resolve()
+    if not checkpoint_path.is_relative_to(variant_dir.resolve()):
+        raise NodeError("YOLOE 权重不能跨越模型目录")
     if not checkpoint_path.is_file():
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE 预训练 checkpoint 文件不存在",
             details={
                 "manifest_path": str(manifest_path),
@@ -74,7 +75,9 @@ def resolve_yoloe_pretrained_variant(
         variant_name=variant_name,
         manifest_path=manifest_path,
         checkpoint_path=checkpoint_path,
-        model_name=str(manifest_payload.get("model_name") or f"yoloe-{normalized_series}"),
+        model_name=str(
+            manifest_payload.get("model_name") or f"yoloe-{normalized_series}"
+        ),
         task_type=str(manifest_payload.get("task_type") or "segmentation"),
         metadata=dict(metadata) if isinstance(metadata, dict) else {},
     )
@@ -85,9 +88,12 @@ def normalize_model_series(value: object) -> str:
 
     normalized_value = str(value or "").strip().lower()
     if normalized_value not in SUPPORTED_MODEL_SERIES:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE 节点要求 model_series 只能是 v8、11 或 26",
-            details={"model_series": value, "supported": sorted(SUPPORTED_MODEL_SERIES)},
+            details={
+                "model_series": value,
+                "supported": sorted(SUPPORTED_MODEL_SERIES),
+            },
         )
     return normalized_value
 
@@ -99,7 +105,7 @@ def normalize_model_scale(value: object) -> str:
     if not normalized_value:
         normalized_value = "s"
     if normalized_value not in SUPPORTED_MODEL_SCALES:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE 节点要求 model_scale 使用统一 scale 命名",
             details={"model_scale": value, "supported": sorted(SUPPORTED_MODEL_SCALES)},
         )
@@ -122,12 +128,12 @@ def normalize_precision(value: object) -> str:
     if not normalized_value:
         return DEFAULT_PRECISION
     if normalized_value not in SUPPORTED_PRECISIONS:
-        raise InvalidRequestError(
+        raise NodeError(
             "YOLOE 节点 precision 只能是 fp32、fp16 或 bf16",
             details={"precision": value, "supported": sorted(SUPPORTED_PRECISIONS)},
         )
     if normalized_value == "bf16":
-        raise InvalidRequestError("YOLOE 节点第一阶段暂不支持 bf16")
+        raise NodeError("YOLOE 节点第一阶段暂不支持 bf16")
     return normalized_value
 
 
@@ -138,7 +144,7 @@ def normalize_confidence_threshold(value: object) -> float:
         return DEFAULT_CONFIDENCE_THRESHOLD
     normalized_value = float(value)
     if normalized_value < 0 or normalized_value > 1:
-        raise InvalidRequestError("confidence_threshold 必须位于 0 到 1 之间")
+        raise NodeError("confidence_threshold 必须位于 0 到 1 之间")
     return normalized_value
 
 
@@ -149,7 +155,7 @@ def normalize_iou_threshold(value: object) -> float:
         return DEFAULT_IOU_THRESHOLD
     normalized_value = float(value)
     if normalized_value < 0 or normalized_value > 1:
-        raise InvalidRequestError("iou_threshold 必须位于 0 到 1 之间")
+        raise NodeError("iou_threshold 必须位于 0 到 1 之间")
     return normalized_value
 
 
@@ -160,10 +166,8 @@ def normalize_max_detections(value: object) -> int:
         return DEFAULT_MAX_DETECTIONS
     normalized_value = int(value)
     if normalized_value < 1:
-        raise InvalidRequestError("max_detections 必须大于等于 1")
+        raise NodeError("max_detections 必须大于等于 1")
     return normalized_value
-
-
 
 
 __all__ = [

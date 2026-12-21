@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement3d_multi_reference import (
+from amvar_node_sdk.cloud.contracts.measurement3d_multi_reference import (
     MultiReferenceStepParameters,
 )
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.measure_step import measure_step
 from custom_nodes.metrology3d_nodes.shared.measure_step_node import measure_step_node

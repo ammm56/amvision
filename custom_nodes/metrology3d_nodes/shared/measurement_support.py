@@ -5,18 +5,18 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import Delaunay
 
-from backend.contracts.workflows.measurement3d_directional import (
+from amvar_node_sdk.cloud.contracts.measurement3d_directional import (
     CoverageEvidence,
     MeasurementSupport,
     PlaneSupportEvidence,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.cloud_assets import freeze_cloud_parent
+from ..shared.fit_plane import _positions, _rows
+from ..shared.geometry_quality import (
     require_quality_result,
 )
-from custom_nodes.metrology3d_nodes.shared.support_bounds import support_bounds
+from ..shared.support_bounds import support_bounds
 
 
 @dataclass(frozen=True)

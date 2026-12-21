@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.bilateral_datum3d import BilateralDatumParameters
-from backend.contracts.workflows.deviation3d_rows import DeviationStatus
-from backend.contracts.workflows.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.bilateral_datum3d import BilateralDatumParameters
+from amvar_node_sdk.cloud.contracts.deviation3d_rows import DeviationStatus
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.bilateral_datum import (
     prepare_bilateral_datum,
@@ -86,7 +86,7 @@ def fixture(
         selected = selection(feature_id, [u, 2, 1], [2, 6, 6], rotation)
         geometry = selected["rois"][0]["geometry"]
         geometry["center"] = (np.array(geometry["center"]) + origin).tolist()
-        from backend.contracts.workflows.geometry3d import CropCloudParameters
+        from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
 
         support, _ = crop_roi(
             runtime,

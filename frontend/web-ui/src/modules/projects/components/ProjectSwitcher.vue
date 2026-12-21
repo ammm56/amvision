@@ -11,7 +11,7 @@ import { useI18n } from 'vue-i18n'
 import { useProjectStore } from '@/app/stores/project.store'
 import SelectField from '@/shared/ui/components/Select.vue'
 
-defineProps<{ ariaLabel?: string }>()
+const props = defineProps<{ ariaLabel?: string; beforeChange?: () => boolean }>()
 
 type SelectValue = string | number | boolean | null
 
@@ -31,7 +31,7 @@ const projectOptions = computed(() => {
 })
 
 function selectProject(value: SelectValue): void {
-  if (typeof value !== 'string') return
+  if (typeof value !== 'string' || value === projectStore.selectedProjectId || props.beforeChange?.() === false) return
   projectStore.selectProject(value)
 }
 </script>

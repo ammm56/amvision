@@ -9,14 +9,14 @@ from time import perf_counter
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge3d import (
+from amvar_node_sdk.cloud.contracts.edge3d import (
     HeightJumpCandidateSettings,
     HeightJumpPairingSettings,
     EdgeChainSettings,
     NormalCreaseSettings,
     NormalEdgeSettings,
 )
-from backend.contracts.workflows.height_map3d import HeightMapParameters
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
 from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
 from custom_nodes.metrology3d_nodes.shared.edge_height_candidates import (
     height_jump_candidates,
@@ -41,7 +41,7 @@ from custom_nodes.metrology3d_nodes.shared.edge_normal_candidates import (
 )
 from custom_nodes.metrology3d_nodes.shared.estimate_normals import estimate_normals
 from tests.integration.metrology3d.test_normals_full_sample import sample_parameters
-from backend.contracts.workflows.edge3d_selection import EdgeTargetSelection
+from amvar_node_sdk.cloud.contracts.edge3d_selection import EdgeTargetSelection
 from custom_nodes.metrology3d_nodes.shared.height_map_reference import (
     publish_height_map,
 )
@@ -59,7 +59,7 @@ def verify_edge_asset(runtime, cloud, result, height, directory):
     from backend.service.application.workflows.point_cloud.runtime import (
         get_cloud_runtime,
     )
-    from backend.service.application.workflows.documents.cloud_resource_blobs import (
+    from amvar_node_sdk.cloud.cloud_resource_blobs import (
         CloudAssetPolicy,
     )
     from custom_nodes.metrology3d_nodes.shared.cloud_assets import (
@@ -489,7 +489,7 @@ def test_full_input_and_complete_steel_support(tmp_path, request):
         for resource in (normal_targets, normal_chains, normal_pairs, crease):
             runtime.storage_scope.close_resource(resource.resource_key)
         record["normal_candidates"] = normal_record
-        from backend.contracts.workflows.edge3d import SamplingBoundarySettings
+        from amvar_node_sdk.cloud.contracts.edge3d import SamplingBoundarySettings
         from custom_nodes.metrology3d_nodes.shared.edge_sampling import (
             sampling_candidates,
         )
@@ -529,7 +529,7 @@ def test_full_input_and_complete_steel_support(tmp_path, request):
         from backend.service.application.workflows.point_cloud.runtime import (
             get_cloud_runtime,
         )
-        from backend.service.application.workflows.documents.cloud_resource_blobs import (
+        from amvar_node_sdk.cloud.cloud_resource_blobs import (
             CloudAssetPolicy,
         )
         from custom_nodes.metrology3d_nodes.shared.cloud_assets import (

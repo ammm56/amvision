@@ -5,21 +5,15 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
 from typing import Annotated, Literal
 
-from backend.nodes.core_nodes.support.logic import (
-    build_value_payload,
-    require_value_payload,
-)
-from backend.nodes.image_identity import build_image_identity
-from backend.nodes.core_nodes.support.roi import iter_roi_payloads, require_roi_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.vision_geometry import build_image_identity
+from amvar_node_sdk.vision_geometry import iter_roi_payloads, require_roi_payload
+from amvar_node_sdk.values import NodeError
+from .....shared.backend.runtime.images import (
     load_image_matrix,
     build_output_image_matrix_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.transforms import (
+from .....shared.backend.runtime.transforms import (
     require_planar_transform_payload,
 )
 
@@ -81,19 +75,19 @@ def crop_geometry(region, matrix, image_width, image_height):
 
 def handle_node(request):
     """批量局部反向采样，输出显式坐标链、槽位标识和跳过记录。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
-    transform = require_planar_transform_payload(request.input_values.get("transform"))
+    control = request.control
+    control.checkpoint()
+    transform = require_planar_transform_payload(request.vision.inputs.get("transform"))
     if (
         transform["source_coordinate_space"] != "template-image-pixels"
         or transform["target_coordinate_space"] != "source-image-pixels"
     ):
-        raise InvalidRequestError("Mapped ROI Crop 要求参考图到当前图的变换")
+        raise NodeError("Mapped ROI Crop 要求参考图到当前图的变换")
     try:
-        settings = Settings.model_validate(request.parameters)
-        raw_roi = request.input_values.get("roi")
-        raw_rois = request.input_values.get("rois")
-        raw_items = request.input_values.get("roi_items")
+        settings = Settings.model_validate(request.vision.parameters)
+        raw_roi = request.vision.inputs.get("roi")
+        raw_rois = request.vision.inputs.get("rois")
+        raw_items = request.vision.inputs.get("roi_items")
         if sum(v is not None for v in (raw_roi, raw_rois, raw_items)) != 1:
             raise ValueError("roi、rois 与 roi_items 必须连接且仅连接一个")
         if raw_rois is not None:
@@ -127,28 +121,28 @@ def handle_node(request):
             ]
             regions.append(Region.model_validate(region))
     except (ValidationError, ValueError, TypeError, KeyError) as exc:
-        raise InvalidRequestError("Mapped ROI Crop 参数或 ROI 列表无效") from exc
+        raise NodeError("Mapped ROI Crop 参数或 ROI 列表无效") from exc
     ids = {region.roi_id for region in regions}
     if len(ids) != len(regions):
-        raise InvalidRequestError("roi_id 不能重复")
+        raise NodeError("roi_id 不能重复")
     # 可选局部窗口直接合成到父区域，避免先生成整件图再二次裁剪。
     # window_roi 使用父裁图原像素坐标，不乘 roi_coordinate_scale。
     parent_regions = {region.roi_id: region for region in regions}
-    window = request.input_values.get("window_roi")
+    window = request.vision.inputs.get("window_roi")
     if window is not None:
         window = require_roi_payload(window)
         if window["roi_kind"] != "bbox":
-            raise InvalidRequestError("局部窗口仅支持矩形 ROI")
+            raise NodeError("局部窗口仅支持矩形 ROI")
         box = np.asarray(window["bbox_xyxy"], dtype=np.float64)
         if not np.isfinite(box).all():
-            raise InvalidRequestError("局部窗口坐标必须是有限数值")
+            raise NodeError("局部窗口坐标必须是有限数值")
         wx1, wy1 = [int(np.floor(v)) for v in box[:2]]
         wx2, wy2 = [int(np.ceil(v)) for v in box[2:]]
         cropped_regions = []
         for parent in regions:
             px1, py1, px2, py2 = parent.bbox_xyxy
             if not (0 <= wx1 < wx2 <= px2 - px1 and 0 <= wy1 < wy2 <= py2 - py1):
-                raise InvalidRequestError(
+                raise NodeError(
                     "局部窗口超出父 ROI，不能静默裁剪",
                     details={"roi_id": parent.roi_id},
                 )
@@ -160,9 +154,9 @@ def handle_node(request):
             )
         regions = cropped_regions
     selected = ids
-    if request.input_values.get("selected_ids") is not None:
+    if request.vision.inputs.get("selected_ids") is not None:
         value = require_value_payload(
-            request.input_values["selected_ids"], field_name="selected_ids"
+            request.vision.inputs["selected_ids"], field_name="selected_ids"
         )["value"]
         if (
             not isinstance(value, list)
@@ -170,7 +164,7 @@ def handle_node(request):
             or len(set(value)) != len(value)
             or not set(value).issubset(ids)
         ):
-            raise InvalidRequestError("selected_ids 必须是无重复的已定义 ROI 名称数组")
+            raise NodeError("selected_ids 必须是无重复的已定义 ROI 名称数组")
         selected = set(value)
     try:
         matrix = lift_transform(transform["matrix_3x3"], settings.coordinate_scale)
@@ -188,16 +182,14 @@ def handle_node(request):
         if pixels > settings.maximum_total_pixels:
             raise ValueError("裁剪输出像素总数超过显式上限")
     except ValueError as exc:
-        raise InvalidRequestError(str(exc)) from exc
+        raise NodeError(str(exc)) from exc
     crops, records = [], []
     if selected:
         payload, _, image = load_image_matrix(
             request, imdecode_flags=cv2.IMREAD_UNCHANGED
         )
         if image.dtype != np.uint8:
-            raise InvalidRequestError(
-                "Mapped ROI Crop 仅支持 uint8 图像；高位深图像须先显式转换"
-            )
+            raise NodeError("Mapped ROI Crop 仅支持 uint8 图像；高位深图像须先显式转换")
         height, width = image.shape[:2]
         source = transform.get("source_b_image", {})
         if (
@@ -206,7 +198,7 @@ def handle_node(request):
             or abs(source["width"] * settings.coordinate_scale - width) > 1e-6
             or abs(source["height"] * settings.coordinate_scale - height) > 1e-6
         ):
-            raise InvalidRequestError("coordinate_scale 与定位图/原图尺寸不一致")
+            raise NodeError("coordinate_scale 与定位图/原图尺寸不一致")
         identity = build_image_identity(payload, width=width, height=height)
         geometry = {}
         try:
@@ -216,9 +208,9 @@ def handle_node(request):
                         region, matrix, width, height
                     )
         except ValueError as exc:
-            raise InvalidRequestError(str(exc)) from exc
+            raise NodeError(str(exc)) from exc
     for region in regions:
-        control.raise_if_cancelled_or_expired()
+        control.checkpoint()
         record = {
             "item_id": region.roi_id,
             "reference_bbox_xyxy": list(region.bbox_xyxy),

@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.registration3d_search import check_candidate_matrix
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.registration3d_search import check_candidate_matrix
 
 
 def working_bytes(source_count, reference_count, chunk_rows):
@@ -13,7 +13,7 @@ def working_bytes(source_count, reference_count, chunk_rows):
 
 def _cloud(points, normals=None):
     """CPU double 工作数组共享给原生库；ICP 内部克隆源点。"""
-    from custom_nodes.metrology3d_nodes.shared.native_geometry import require_open3d
+    from ..shared.native_geometry import require_open3d
 
     o3d = require_open3d()
 
@@ -148,7 +148,7 @@ def register_arrays(
     initial_matrix=None,
 ):
     """同一局部 ICP，接受显式初值或经审计的粗定位候选，不隐藏粗定位。"""
-    from custom_nodes.metrology3d_nodes.shared.native_geometry import require_open3d
+    from ..shared.native_geometry import require_open3d
 
     o3d = require_open3d()
 

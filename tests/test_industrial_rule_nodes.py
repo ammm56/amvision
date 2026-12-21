@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from backend.contracts.workflows.metrology import LimitRule, NumericItem, NumericTable
-from backend.nodes.core_nodes.support.measurement import check_limits
+from amvar_node_sdk.cloud.contracts.metrology import LimitRule, NumericItem, NumericTable
+from amvar_node_sdk.measurement import check_limits
 from backend.nodes.core_catalog import get_core_workflow_payload_contracts
 from backend.nodes.core_nodes.io.output.records.alarm_record import _alarm_record_handler
 from backend.nodes.core_nodes.io.output.records.result_record import _result_record_handler

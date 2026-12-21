@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestWithHeaders } from '@/shared/api/http-client'
+import { apiRequest, apiRequestWithHeaders, apiV2Request } from '@/shared/api/http-client'
 import { translate } from '@/platform/i18n'
 import { parsePaginationHeaders, type PaginatedResult } from '@/shared/api/pagination'
 import type {
@@ -22,6 +22,39 @@ export interface WorkflowRuntimeListQuery {
 }
 
 export interface WorkflowPreviewInputDisplay { region: WorkflowJsonObject }
+
+export interface RuntimeDeviceTarget {
+  node_pack_id: string
+  activation: number
+  ui_digest: string
+  provider: string
+  serial_number: string
+  state_token: string
+  workflow_runtime_revision_id: string
+  runtime_generation: number
+  worker_instance_id: string
+}
+
+interface RuntimeDeviceActionResult {
+  format_id: 'amvar.runtime-device-status.v1'
+  provider: string
+  serial_number: string
+  state: string
+  last_error?: string | null
+}
+
+export function performRuntimeDeviceAction(
+  workflowRuntimeId: string,
+  input: RuntimeDeviceTarget & { action: string; reason: string; confirmed: true },
+): Promise<RuntimeDeviceActionResult> {
+  const { node_pack_id, activation, ui_digest, ...action } = input
+  return apiV2Request<RuntimeDeviceActionResult>(
+    `/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/devices/actions`,
+    { method: 'POST', body: {
+      node_pack_id, activation, ui_digest, action: { format_id: 'amvar.runtime-device-action.v1', ...action },
+    } },
+  )
+}
 
 export type WorkflowPreviewExecutionScope =
   | { kind: 'application' }

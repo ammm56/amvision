@@ -330,7 +330,7 @@ def envelope(name, *, grid_step=0.03, ratio=0.5):
 
 def profile_extents(name):
     """四侧独立分位数，U 对应 W、V 对应 L；不是原截线的极值跨度。"""
-    from backend.contracts.workflows.envelope3d import PROFILE_SIDES
+    from amvar_node_sdk.cloud.contracts.envelope3d import PROFILE_SIDES
 
     base = extents(name)
     data = base.model_dump(mode="json")

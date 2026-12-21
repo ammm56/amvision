@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_circles_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_positive_int
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import select_circle_item
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.payloads import require_circles_payload
+from .....shared.backend.runtime.validators import require_positive_int
+from .....shared.backend.runtime.geometry import select_circle_item
 
 
 NODE_TYPE_ID = "custom.opencv.circle-diameter"
@@ -21,10 +21,10 @@ def _read_circle_strategy(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "largest"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("circle_strategy 必须是字符串")
+        raise NodeError("circle_strategy 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"first", "largest", "smallest", "circle-index"}:
-        raise InvalidRequestError("circle_strategy 不在支持的列表中")
+        raise NodeError("circle_strategy 不在支持的列表中")
     return normalized_value
 
 
@@ -42,20 +42,24 @@ def _read_output_metric(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "diameter"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("output_metric 必须是字符串")
+        raise NodeError("output_metric 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"diameter", "radius", "area", "circumference"}:
-        raise InvalidRequestError("output_metric 仅支持 diameter、radius、area 或 circumference")
+        raise NodeError("output_metric 仅支持 diameter、radius、area 或 circumference")
     return normalized_value
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """读取选中圆的直径 / 半径 / 面积指标。"""
 
-    circles_payload = require_circles_payload(request.input_values.get("circles"))
-    circle_strategy = _read_circle_strategy(request.parameters.get("circle_strategy"))
-    circle_index = _read_optional_circle_index(request.parameters.get("circle_index"))
-    output_metric = _read_output_metric(request.parameters.get("output_metric"))
+    circles_payload = require_circles_payload(request.vision.inputs.get("circles"))
+    circle_strategy = _read_circle_strategy(
+        request.vision.parameters.get("circle_strategy")
+    )
+    circle_index = _read_optional_circle_index(
+        request.vision.parameters.get("circle_index")
+    )
+    output_metric = _read_output_metric(request.vision.parameters.get("output_metric"))
     selected_circle = select_circle_item(
         circles_payload["items"],
         strategy=circle_strategy,
@@ -78,7 +82,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "diameter": round(float(selected_circle["diameter"]), 4),
                 "radius": round(float(selected_circle["radius"]), 4),
                 "area": round(float(selected_circle["area"]), 4),
-                "circumference": round(float(selected_circle.get("circumference", 0.0)), 4),
+                "circumference": round(
+                    float(selected_circle.get("circumference", 0.0)), 4
+                ),
                 "center_xy": list(selected_circle["center_xy"]),
                 "fill_ratio": round(float(selected_circle.get("fill_ratio", 0.0)), 4)
                 if "fill_ratio" in selected_circle

@@ -2,7 +2,7 @@
 
 import cv2
 import numpy as np
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import read_int
+from .....shared.backend.runtime.atomic_ops import read_int
 from .inspection_items import (
     read_masks,
     pair_items,
@@ -18,10 +18,10 @@ NODE_TYPE_ID = "custom.opencv.mask-items-difference"
 
 def handle_node(request):
     """计算 A 减 dilate(B)，明确输出两种分母的比例，不作 OK/NG 判定。"""
-    a = read_masks(request.input_values.get("masks_a"))
-    b = read_masks(request.input_values.get("masks_b"))
+    a = read_masks(request.vision.inputs.get("masks_a"))
+    b = read_masks(request.vision.inputs.get("masks_b"))
     radius = read_int(
-        request.parameters.get("tolerance_pixels"),
+        request.vision.parameters.get("tolerance_pixels"),
         field_name="tolerance_pixels",
         default=0,
         minimum=0,
@@ -37,9 +37,9 @@ def handle_node(request):
         check_cancelled(request)
         ma, mb = binary_matrix(request, left), binary_matrix(request, right)
         if ma.shape != mb.shape:
-            from backend.service.application.errors import InvalidRequestError
+            from amvar_node_sdk.values import NodeError
 
-            raise InvalidRequestError("配对掩膜尺寸不同")
+            raise NodeError("配对掩膜尺寸不同")
         difference = cv2.bitwise_and(
             ma, cv2.bitwise_not(cv2.dilate(mb, kernel) if kernel is not None else mb)
         )

@@ -6,7 +6,7 @@ from math import ceil
 import numpy as np
 from scipy.linalg.lapack import dgelsd, dgelsd_lwork, dgeqrf, dormqr
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 @dataclass(frozen=True)

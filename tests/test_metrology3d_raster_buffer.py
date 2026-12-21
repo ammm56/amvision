@@ -7,11 +7,11 @@ import weakref
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.raster3d import RasterBufferDescriptor
+from amvar_node_sdk.cloud.contracts.raster3d import RasterBufferDescriptor
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
-from backend.service.application.workflows.point_cloud.raster_buffer import (
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.raster_buffer import (
     borrow_raster_buffer,
     raster_descriptor_sha256,
 )

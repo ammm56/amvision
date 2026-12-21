@@ -10,7 +10,7 @@ import sys
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.profile3d import ProfileBufferDescriptor
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileBufferDescriptor
 from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
     FlowApplication,

@@ -1,8 +1,8 @@
 """行业节点的本次图像身份、配置解析与通用计算适配。"""
 
 from pydantic import ValidationError
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.metrology.identity import image_identity
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk.metrology.identity import image_identity
 
 __all__ = ["parse", "image_identity"]
 
@@ -12,4 +12,4 @@ def parse(model, value):
     try:
         return model.model_validate(value)
     except ValidationError as exc:
-        raise InvalidRequestError(f"连接器节点输入或配置无效: {exc}") from exc
+        raise NodeError(f"连接器节点输入或配置无效: {exc}") from exc

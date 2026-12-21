@@ -7,7 +7,7 @@ import math
 import torch
 from torch import nn
 
-from .common import LayerNorm2d, MLP, MLPBlock
+from .common import MLP, LayerNorm2d, MLPBlock
 
 
 class PositionEmbeddingRandom(nn.Module):
@@ -17,7 +17,10 @@ class PositionEmbeddingRandom(nn.Module):
         super().__init__()
         if scale is None or scale <= 0.0:
             scale = 1.0
-        self.register_buffer("positional_encoding_gaussian_matrix", scale * torch.randn((2, num_pos_feats)))
+        self.register_buffer(
+            "positional_encoding_gaussian_matrix",
+            scale * torch.randn((2, num_pos_feats)),
+        )
 
     def _pe_encoding(self, coords: torch.Tensor) -> torch.Tensor:
         coords = coords.to(
@@ -43,7 +46,9 @@ class PositionEmbeddingRandom(nn.Module):
         pe = self._pe_encoding(torch.stack([x_embed, y_embed], dim=-1))
         return pe.permute(2, 0, 1)
 
-    def forward_with_coords(self, coords_input: torch.Tensor, image_size: tuple[int, int]) -> torch.Tensor:
+    def forward_with_coords(
+        self, coords_input: torch.Tensor, image_size: tuple[int, int]
+    ) -> torch.Tensor:
         coords = coords_input.clone()
         coords[:, :, 0] = coords[:, :, 0] / image_size[1]
         coords[:, :, 1] = coords[:, :, 1] / image_size[0]
@@ -68,10 +73,15 @@ class PromptEncoder(nn.Module):
         self.pe_layer = PositionEmbeddingRandom(embed_dim // 2)
 
         self.num_point_embeddings = 4
-        self.point_embeddings = nn.ModuleList(nn.Embedding(1, embed_dim) for _ in range(self.num_point_embeddings))
+        self.point_embeddings = nn.ModuleList(
+            nn.Embedding(1, embed_dim) for _ in range(self.num_point_embeddings)
+        )
         self.not_a_point_embed = nn.Embedding(1, embed_dim)
 
-        self.mask_input_size = (4 * image_embedding_size[0], 4 * image_embedding_size[1])
+        self.mask_input_size = (
+            4 * image_embedding_size[0],
+            4 * image_embedding_size[1],
+        )
         self.mask_downscaling = nn.Sequential(
             nn.Conv2d(1, mask_in_chans // 4, kernel_size=2, stride=2),
             LayerNorm2d(mask_in_chans // 4),
@@ -86,14 +96,22 @@ class PromptEncoder(nn.Module):
     def get_dense_pe(self) -> torch.Tensor:
         return self.pe_layer(self.image_embedding_size).unsqueeze(0)
 
-    def _embed_points(self, points: torch.Tensor, labels: torch.Tensor, pad: bool) -> torch.Tensor:
+    def _embed_points(
+        self, points: torch.Tensor, labels: torch.Tensor, pad: bool
+    ) -> torch.Tensor:
         points = points + 0.5
         if pad:
-            padding_point = torch.zeros((points.shape[0], 1, 2), dtype=points.dtype, device=points.device)
-            padding_label = -torch.ones((labels.shape[0], 1), dtype=labels.dtype, device=labels.device)
+            padding_point = torch.zeros(
+                (points.shape[0], 1, 2), dtype=points.dtype, device=points.device
+            )
+            padding_label = -torch.ones(
+                (labels.shape[0], 1), dtype=labels.dtype, device=labels.device
+            )
             points = torch.cat([points, padding_point], dim=1)
             labels = torch.cat([labels, padding_label], dim=1)
-        point_embedding = self.pe_layer.forward_with_coords(points, self.input_image_size)
+        point_embedding = self.pe_layer.forward_with_coords(
+            points, self.input_image_size
+        )
         point_embedding[labels == -1] = 0.0
         point_embedding[labels == -1] += self.not_a_point_embed.weight
         point_embedding[labels == 0] += self.point_embeddings[0].weight
@@ -105,7 +123,9 @@ class PromptEncoder(nn.Module):
     def _embed_boxes(self, boxes: torch.Tensor) -> torch.Tensor:
         boxes = boxes + 0.5
         coords = boxes.reshape(-1, 2, 2)
-        corner_embedding = self.pe_layer.forward_with_coords(coords, self.input_image_size)
+        corner_embedding = self.pe_layer.forward_with_coords(
+            coords, self.input_image_size
+        )
         corner_embedding[:, 0, :] += self.point_embeddings[2].weight
         corner_embedding[:, 1, :] += self.point_embeddings[3].weight
         return corner_embedding
@@ -194,7 +214,9 @@ class Attention(nn.Module):
         x = x.transpose(1, 2)
         return x.reshape(batch_size, token_count, num_heads * channels)
 
-    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor
+    ) -> torch.Tensor:
         q = self.q_proj(q)
         k = self.k_proj(k)
         v = self.v_proj(v)
@@ -229,14 +251,18 @@ class TwoWayAttentionBlock(nn.Module):
         self.self_attn = Attention(embedding_dim, num_heads)
         self.norm1 = nn.LayerNorm(embedding_dim)
 
-        self.cross_attn_token_to_image = Attention(embedding_dim, num_heads, downsample_rate=attention_downsample_rate)
+        self.cross_attn_token_to_image = Attention(
+            embedding_dim, num_heads, downsample_rate=attention_downsample_rate
+        )
         self.norm2 = nn.LayerNorm(embedding_dim)
 
         self.mlp = MLPBlock(embedding_dim, mlp_dim, activation)
         self.norm3 = nn.LayerNorm(embedding_dim)
 
         self.norm4 = nn.LayerNorm(embedding_dim)
-        self.cross_attn_image_to_token = Attention(embedding_dim, num_heads, downsample_rate=attention_downsample_rate)
+        self.cross_attn_image_to_token = Attention(
+            embedding_dim, num_heads, downsample_rate=attention_downsample_rate
+        )
         self.skip_first_layer_pe = bool(skip_first_layer_pe)
 
     def forward(
@@ -352,7 +378,9 @@ class SAM2TwoWayAttentionBlock(TwoWayAttentionBlock):
             attention_downsample_rate=attention_downsample_rate,
             skip_first_layer_pe=skip_first_layer_pe,
         )
-        self.mlp = MLP(embedding_dim, mlp_dim, embedding_dim, num_layers=2, act=activation)
+        self.mlp = MLP(
+            embedding_dim, mlp_dim, embedding_dim, num_layers=2, act=activation
+        )
 
 
 class SAM2TwoWayTransformer(TwoWayTransformer):
@@ -423,19 +451,28 @@ class SAM2MaskDecoder(nn.Module):
         self.use_multimask_token_for_obj_ptr = bool(use_multimask_token_for_obj_ptr)
 
         self.output_upscaling = nn.Sequential(
-            nn.ConvTranspose2d(transformer_dim, transformer_dim // 4, kernel_size=2, stride=2),
+            nn.ConvTranspose2d(
+                transformer_dim, transformer_dim // 4, kernel_size=2, stride=2
+            ),
             LayerNorm2d(transformer_dim // 4),
             activation(),
-            nn.ConvTranspose2d(transformer_dim // 4, transformer_dim // 8, kernel_size=2, stride=2),
+            nn.ConvTranspose2d(
+                transformer_dim // 4, transformer_dim // 8, kernel_size=2, stride=2
+            ),
             activation(),
         )
         self.use_high_res_features = bool(use_high_res_features)
         if self.use_high_res_features:
-            self.conv_s0 = nn.Conv2d(transformer_dim, transformer_dim // 8, kernel_size=1, stride=1)
-            self.conv_s1 = nn.Conv2d(transformer_dim, transformer_dim // 4, kernel_size=1, stride=1)
+            self.conv_s0 = nn.Conv2d(
+                transformer_dim, transformer_dim // 8, kernel_size=1, stride=1
+            )
+            self.conv_s1 = nn.Conv2d(
+                transformer_dim, transformer_dim // 4, kernel_size=1, stride=1
+            )
 
         self.output_hypernetworks_mlps = nn.ModuleList(
-            MLP(transformer_dim, transformer_dim, transformer_dim // 8, 3) for _ in range(self.num_mask_tokens)
+            MLP(transformer_dim, transformer_dim, transformer_dim // 8, 3)
+            for _ in range(self.num_mask_tokens)
         )
         self.iou_prediction_head = MLP(
             transformer_dim,
@@ -450,8 +487,12 @@ class SAM2MaskDecoder(nn.Module):
                 self.pred_obj_score_head = MLP(transformer_dim, transformer_dim, 1, 3)
 
         self.dynamic_multimask_via_stability = bool(dynamic_multimask_via_stability)
-        self.dynamic_multimask_stability_delta = float(dynamic_multimask_stability_delta)
-        self.dynamic_multimask_stability_thresh = float(dynamic_multimask_stability_thresh)
+        self.dynamic_multimask_stability_delta = float(
+            dynamic_multimask_stability_delta
+        )
+        self.dynamic_multimask_stability_thresh = float(
+            dynamic_multimask_stability_thresh
+        )
 
     def forward(
         self,
@@ -499,20 +540,30 @@ class SAM2MaskDecoder(nn.Module):
         extra_token_count = 0
         if self.pred_obj_scores:
             output_tokens = torch.cat(
-                [self.obj_score_token.weight, self.iou_token.weight, self.mask_tokens.weight],
+                [
+                    self.obj_score_token.weight,
+                    self.iou_token.weight,
+                    self.mask_tokens.weight,
+                ],
                 dim=0,
             )
             extra_token_count = 1
         else:
-            output_tokens = torch.cat([self.iou_token.weight, self.mask_tokens.weight], dim=0)
-        output_tokens = output_tokens.unsqueeze(0).expand(sparse_prompt_embeddings.shape[0], -1, -1)
+            output_tokens = torch.cat(
+                [self.iou_token.weight, self.mask_tokens.weight], dim=0
+            )
+        output_tokens = output_tokens.unsqueeze(0).expand(
+            sparse_prompt_embeddings.shape[0], -1, -1
+        )
         tokens = torch.cat((output_tokens, sparse_prompt_embeddings), dim=1)
 
         if repeat_image:
             src = torch.repeat_interleave(image_embeddings, tokens.shape[0], dim=0)
         else:
             if image_embeddings.shape[0] != tokens.shape[0]:
-                raise ValueError("repeat_image=False 时 image_embeddings batch 必须与 tokens 一致")
+                raise ValueError(
+                    "repeat_image=False 时 image_embeddings batch 必须与 tokens 一致"
+                )
             src = image_embeddings
         src = src + dense_prompt_embeddings
         if image_pe.shape[0] != 1:
@@ -522,23 +573,32 @@ class SAM2MaskDecoder(nn.Module):
 
         hidden_states, src = self.transformer(src, pos_src, tokens)
         iou_token_out = hidden_states[:, extra_token_count, :]
-        mask_tokens_out = hidden_states[:, extra_token_count + 1 : (extra_token_count + 1 + self.num_mask_tokens), :]
+        mask_tokens_out = hidden_states[
+            :, extra_token_count + 1 : (extra_token_count + 1 + self.num_mask_tokens), :
+        ]
 
         src = src.transpose(1, 2).view(batch_size, channels, height, width)
         if not self.use_high_res_features or high_res_features is None:
             upscaled_embedding = self.output_upscaling(src)
         else:
-            deconv1, layer_norm1, activation1, deconv2, activation2 = self.output_upscaling
+            deconv1, layer_norm1, activation1, deconv2, activation2 = (
+                self.output_upscaling
+            )
             feat_s0, feat_s1 = high_res_features
             upscaled_embedding = activation1(layer_norm1(deconv1(src) + feat_s1))
             upscaled_embedding = activation2(deconv2(upscaled_embedding) + feat_s0)
 
         hyper_inputs = torch.stack(
-            [self.output_hypernetworks_mlps[index](mask_tokens_out[:, index, :]) for index in range(self.num_mask_tokens)],
+            [
+                self.output_hypernetworks_mlps[index](mask_tokens_out[:, index, :])
+                for index in range(self.num_mask_tokens)
+            ],
             dim=1,
         )
         batch_size, channels, height, width = upscaled_embedding.shape
-        masks = (hyper_inputs @ upscaled_embedding.view(batch_size, channels, height * width)).view(
+        masks = (
+            hyper_inputs @ upscaled_embedding.view(batch_size, channels, height * width)
+        ).view(
             batch_size,
             -1,
             height,
@@ -554,8 +614,12 @@ class SAM2MaskDecoder(nn.Module):
 
     def _get_stability_scores(self, mask_logits: torch.Tensor) -> torch.Tensor:
         mask_logits = mask_logits.flatten(-2)
-        area_intersection = torch.sum(mask_logits > self.dynamic_multimask_stability_delta, dim=-1).float()
-        area_union = torch.sum(mask_logits > -self.dynamic_multimask_stability_delta, dim=-1).float()
+        area_intersection = torch.sum(
+            mask_logits > self.dynamic_multimask_stability_delta, dim=-1
+        ).float()
+        area_union = torch.sum(
+            mask_logits > -self.dynamic_multimask_stability_delta, dim=-1
+        ).float()
         return torch.where(area_union > 0, area_intersection / area_union, 1.0)
 
     def _dynamic_multimask_via_stability(
@@ -566,9 +630,15 @@ class SAM2MaskDecoder(nn.Module):
         multimask_logits = all_mask_logits[:, 1:, :, :]
         multimask_iou_scores = all_iou_scores[:, 1:]
         best_indices = torch.argmax(multimask_iou_scores, dim=-1)
-        batch_indices = torch.arange(multimask_iou_scores.shape[0], device=all_iou_scores.device)
-        best_multimask_logits = multimask_logits[batch_indices, best_indices].unsqueeze(1)
-        best_multimask_iou_scores = multimask_iou_scores[batch_indices, best_indices].unsqueeze(1)
+        batch_indices = torch.arange(
+            multimask_iou_scores.shape[0], device=all_iou_scores.device
+        )
+        best_multimask_logits = multimask_logits[batch_indices, best_indices].unsqueeze(
+            1
+        )
+        best_multimask_iou_scores = multimask_iou_scores[
+            batch_indices, best_indices
+        ].unsqueeze(1)
 
         singlemask_logits = all_mask_logits[:, 0:1, :, :]
         singlemask_iou_scores = all_iou_scores[:, 0:1]

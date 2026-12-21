@@ -4,16 +4,13 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
+from amvar_node_sdk.values import NodeError
 from custom_nodes.database_nodes.providers.sql.backend.nodes import sql_upsert
+from tests.sdk_invocation import invocation
 
 
 def test_sql_upsert_inserts_and_updates_sqlite_row(tmp_path: Path) -> None:
@@ -24,9 +21,9 @@ def test_sql_upsert_inserts_and_updates_sqlite_row(tmp_path: Path) -> None:
     _create_results_table(database_url=database_url)
 
     first_output = sql_upsert.handle_node(
-        WorkflowNodeExecutionRequest(
+        invocation(
             node_id="sql-upsert-insert",
-            node_definition=SimpleNamespace(node_type_id=sql_upsert.NODE_TYPE_ID),
+            node_type_id=sql_upsert.NODE_TYPE_ID,
             parameters={
                 "database_url": database_url,
                 "table_name": "inspection_results",
@@ -55,22 +52,22 @@ def test_sql_upsert_inserts_and_updates_sqlite_row(tmp_path: Path) -> None:
                     },
                 ],
             },
-            input_values={
-                "result": {"format_id": "amvision.result-record.v1",
-                    "state": 'ng',
+            inputs={
+                "result": {
+                    "format_id": "amvision.result-record.v1",
+                    "state": "ng",
                     "passed": False,
                     "metrics": {"coverage_ratio": 0.42},
                 },
                 "request": {"value": {"record_id": "record-001"}},
             },
-            execution_metadata={},
         )
     )
 
     second_output = sql_upsert.handle_node(
-        WorkflowNodeExecutionRequest(
+        invocation(
             node_id="sql-upsert-update",
-            node_definition=SimpleNamespace(node_type_id=sql_upsert.NODE_TYPE_ID),
+            node_type_id=sql_upsert.NODE_TYPE_ID,
             parameters={
                 "database_url": database_url,
                 "table_name": "inspection_results",
@@ -95,15 +92,15 @@ def test_sql_upsert_inserts_and_updates_sqlite_row(tmp_path: Path) -> None:
                     },
                 ],
             },
-            input_values={
-                "result": {"format_id": "amvision.result-record.v1",
-                    "state": 'ok',
+            inputs={
+                "result": {
+                    "format_id": "amvision.result-record.v1",
+                    "state": "ok",
                     "passed": True,
                     "metrics": {"coverage_ratio": 0.91},
                 },
                 "request": {"value": {"record_id": "record-001"}},
             },
-            execution_metadata={},
         )
     )
 
@@ -131,13 +128,11 @@ def test_sql_upsert_rejects_multiple_primary_inputs(tmp_path: Path) -> None:
 
     database_url = f"sqlite:///{(tmp_path / 'inspection.db').as_posix()}"
 
-    with pytest.raises(InvalidRequestError, match="只能同时提供一个"):
+    with pytest.raises(NodeError, match="只能同时提供一个"):
         sql_upsert.handle_node(
-            WorkflowNodeExecutionRequest(
+            invocation(
                 node_id="sql-upsert-invalid",
-                node_definition=SimpleNamespace(
-                    node_type_id=sql_upsert.NODE_TYPE_ID
-                ),
+                node_type_id=sql_upsert.NODE_TYPE_ID,
                 parameters={
                     "database_url": database_url,
                     "table_name": "inspection_results",
@@ -150,15 +145,18 @@ def test_sql_upsert_rejects_multiple_primary_inputs(tmp_path: Path) -> None:
                         }
                     ],
                 },
-                input_values={
-                    "result": {"format_id": "amvision.result-record.v1", "state": 'ok', "passed": True},
+                inputs={
+                    "result": {
+                        "format_id": "amvision.result-record.v1",
+                        "state": "ok",
+                        "passed": True,
+                    },
                     "workflow_result": {
                         "status": "succeeded",
                         "code": 0,
                         "message": "ok",
                     },
                 },
-                execution_metadata={},
             )
         )
 
@@ -187,13 +185,11 @@ def test_sql_upsert_requires_key_columns_to_match_unique_constraint(
     finally:
         engine.dispose()
 
-    with pytest.raises(InvalidRequestError, match="主键或唯一约束"):
+    with pytest.raises(NodeError, match="主键或唯一约束"):
         sql_upsert.handle_node(
-            WorkflowNodeExecutionRequest(
+            invocation(
                 node_id="sql-upsert-invalid-key",
-                node_definition=SimpleNamespace(
-                    node_type_id=sql_upsert.NODE_TYPE_ID
-                ),
+                node_type_id=sql_upsert.NODE_TYPE_ID,
                 parameters={
                     "database_url": database_url,
                     "table_name": "inspection_results",
@@ -212,10 +208,9 @@ def test_sql_upsert_requires_key_columns_to_match_unique_constraint(
                     ],
                     "skip_if_no_update_columns": True,
                 },
-                input_values={
+                inputs={
                     "summary": {"value": {"ok_count": 0, "ng_count": 1}},
                 },
-                execution_metadata={},
             )
         )
 

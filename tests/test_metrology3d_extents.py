@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.measure_extents import measure_extents
 from tests.point_cloud_support import policy

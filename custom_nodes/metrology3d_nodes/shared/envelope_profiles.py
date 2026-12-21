@@ -4,13 +4,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.contracts.workflows.envelope3d import PROFILE_SIDES
-from custom_nodes.metrology3d_nodes.shared.envelope_grid import (
+from amvar_node_sdk.cloud.contracts.envelope3d import PROFILE_SIDES
+from ..shared.envelope_grid import (
     build_envelope_grid,
     grid_working_bytes,
     profile_min_cells,
 )
-from custom_nodes.metrology3d_nodes.shared.roi_mask import roi_mask
+from ..shared.roi_mask import roi_mask
 
 
 @dataclass(frozen=True)
@@ -156,7 +156,7 @@ def extract_envelope_profiles(
     uv = np.asarray([r[0] for r in records])
     output = np.column_stack((uv, np.zeros(len(uv)))) @ rotation.T + origin
     if capture is not None and capture.reason is None:
-        from custom_nodes.metrology3d_nodes.shared.boundary_debug import (
+        from ..shared.boundary_debug import (
             capture_profiles,
         )
 

@@ -1,15 +1,15 @@
 <template>
-  <div v-if="open" class="model-picker-shell__backdrop" :style="{ zIndex: order, background: covered ? 'transparent' : undefined }" @click.self="close">
+  <div v-if="open" :class="inline ? 'model-picker-shell__inline' : 'model-picker-shell__backdrop'" :style="inline ? undefined : { zIndex: order, background: covered ? 'transparent' : undefined }" @click.self="!inline && close()">
     <div
       ref="dialog"
       class="model-picker-shell"
       :class="{ 'is-compact': compact, 'has-footer': $slots.footer }"
-      role="dialog"
-      aria-modal="true"
+      :role="inline ? 'group' : 'dialog'"
+      :aria-modal="inline ? undefined : true"
       :aria-label="title"
       tabindex="-1"
       @keydown.esc.stop.prevent="close"
-      @keydown.tab="trapFocus"
+      @keydown.tab="!inline && trapFocus($event)"
     >
       <header class="model-picker-shell__header">
         <div>
@@ -69,6 +69,7 @@ const props = defineProps<{
   open: boolean
   loading: boolean
   compact?: boolean
+  inline?: boolean
   title: string
   description?: string
   closeLabel: string
@@ -85,10 +86,10 @@ const dialog = ref<HTMLElement | null>(null)
 const { activate, deactivate, trapFocus, isTop, order, covered } = useModalLayer(dialog)
 
 function close(): void {
-  if (isTop()) emit('close')
+  if (props.inline || isTop()) emit('close')
 }
 
-watch(() => props.open, open => {
+watch(() => props.open && !props.inline, open => {
   if (open) void activate()
   else deactivate()
 }, { immediate: true })
@@ -145,4 +146,10 @@ watch(() => props.open, open => {
   }
 }
 @media (prefers-reduced-motion: reduce) { .model-picker-shell__spinner { animation: none; } }
+.model-picker-shell__inline { container-type: inline-size; }
+.model-picker-shell__inline .model-picker-shell { width: 100%; height: min(620px, 75vh); box-shadow: none; box-sizing: border-box; }
+@container (max-width: 720px) {
+  .model-picker-shell__body { grid-template-columns: 1fr; overflow: auto; }
+  .model-picker-shell__column { grid-template-rows: auto auto; overflow: visible; }
+}
 </style>

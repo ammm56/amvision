@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import compute_contour_metrics_from_points
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_contours_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_positive_int
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.geometry import compute_contour_metrics_from_points
+from .....shared.backend.runtime.payloads import require_contours_payload
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.validators import require_positive_int
 
 
 NODE_TYPE_ID = "custom.opencv.measure"
@@ -28,12 +28,20 @@ def _normalize_sort_by(value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         return "contour_index"
     normalized_value = value.strip().lower()
-    if normalized_value not in {"contour_index", "area", "perimeter", "width", "height"}:
-        raise InvalidRequestError("sort_by 不在支持的 measure 排序字段列表中")
+    if normalized_value not in {
+        "contour_index",
+        "area",
+        "perimeter",
+        "width",
+        "height",
+    }:
+        raise NodeError("sort_by 不在支持的 measure 排序字段列表中")
     return normalized_value
 
 
-def _build_measurement_item(*, contour_item: dict[str, object], cv2_module: Any, np_module: Any) -> dict[str, object]:
+def _build_measurement_item(
+    *, contour_item: dict[str, object], cv2_module: Any, np_module: Any
+) -> dict[str, object]:
     """根据单个 contour item 计算结构化度量结果。
 
     参数：
@@ -63,21 +71,27 @@ def _build_measurement_item(*, contour_item: dict[str, object], cv2_module: Any,
     }
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对输入 contour 集合执行度量汇总，并输出结构化 measurement 集合。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
     measurement_items = [
-        _build_measurement_item(contour_item=item, cv2_module=cv2_module, np_module=np_module)
+        _build_measurement_item(
+            contour_item=item, cv2_module=cv2_module, np_module=np_module
+        )
         for item in contours_payload["items"]
     ]
 
-    sort_by = _normalize_sort_by(request.parameters.get("sort_by", "contour_index"))
-    descending = bool(request.parameters.get("descending", False))
-    measurement_items.sort(key=lambda current_item: current_item[sort_by], reverse=descending)
+    sort_by = _normalize_sort_by(
+        request.vision.parameters.get("sort_by", "contour_index")
+    )
+    descending = bool(request.vision.parameters.get("descending", False))
+    measurement_items.sort(
+        key=lambda current_item: current_item[sort_by], reverse=descending
+    )
 
-    limit_raw = request.parameters.get("limit")
+    limit_raw = request.vision.parameters.get("limit")
     if limit_raw == "":
         limit_raw = None
     if limit_raw is not None:
@@ -87,9 +101,15 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     total_area = round(sum(float(item["area"]) for item in measurement_items), 4)
     summary = {
         "total_area": total_area,
-        "mean_area": round(total_area / len(measurement_items), 4) if measurement_items else 0.0,
-        "max_area": round(max((float(item["area"]) for item in measurement_items), default=0.0), 4),
-        "min_area": round(min((float(item["area"]) for item in measurement_items), default=0.0), 4),
+        "mean_area": round(total_area / len(measurement_items), 4)
+        if measurement_items
+        else 0.0,
+        "max_area": round(
+            max((float(item["area"]) for item in measurement_items), default=0.0), 4
+        ),
+        "min_area": round(
+            min((float(item["area"]) for item in measurement_items), default=0.0), 4
+        ),
     }
     return {
         "measurements": {

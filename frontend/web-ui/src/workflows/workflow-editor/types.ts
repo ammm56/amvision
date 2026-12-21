@@ -396,6 +396,7 @@ export interface WorkflowError {
 }
 
 export interface WorkflowPreviewRun {
+  package_digests?: Record<string, string>
   format_id: string
   preview_run_id: string
   session_id: string

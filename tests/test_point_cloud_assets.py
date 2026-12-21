@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 import pytest
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceContent,
 )
 from backend.service.application.errors import (
@@ -15,7 +15,7 @@ from backend.service.application.errors import (
     PersistenceOperationError,
     ResourceConflictError,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CloudAssetPolicy,
     cloud_blob_key,
 )
@@ -354,7 +354,7 @@ def test_runtime_save_filter_restore_exact_fields_and_indices(service):
     from backend.service.application.workflows.point_cloud.runtime import (
         get_cloud_runtime,
     )
-    from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
     from custom_nodes.metrology3d_nodes.shared.filter_valid import filter_valid
     from custom_nodes.metrology3d_nodes.shared.cloud_assets import (
         save_cloud,
@@ -441,7 +441,7 @@ def test_runtime_save_filter_restore_exact_fields_and_indices(service):
 
 def test_parent_delete_protection_and_original_recovery(service):
     """持久派生链保留真实父引用，删除保护与原件恢复复用同一版本服务。"""
-    from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
     from backend.service.application.errors import ResourceInUseError
     from tests.test_metrology3d_preprocess import make_cloud
     from custom_nodes.metrology3d_nodes.shared.cloud_assets import (

@@ -6,13 +6,13 @@ from math import ceil
 from pathlib import Path
 
 from sqlalchemy import MetaData, Table, create_engine, inspect, text
-from sqlalchemy.engine import Engine, URL, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.database_nodes.providers.sql.backend.runtime.types import DatabaseKind
+from amvar_node_sdk.values import NodeError, build_value_payload
+
+from .types import DatabaseKind
 
 
 def _read_database_kind(*, database_url: str, node_name: str) -> DatabaseKind:
@@ -21,7 +21,7 @@ def _read_database_kind(*, database_url: str, node_name: str) -> DatabaseKind:
     try:
         parsed_url = make_url(database_url)
     except Exception as exc:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 database_url 不是有效的 SQLAlchemy URL",
             details={"database_url": database_url},
         ) from exc
@@ -33,7 +33,7 @@ def _read_database_kind(*, database_url: str, node_name: str) -> DatabaseKind:
         return "postgresql"
     if normalized_driver_name == "mysql":
         return "mysql"
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 当前仅支持 SQLite / PostgreSQL / MySQL",
         details={"drivername": parsed_url.drivername},
     )
@@ -89,7 +89,7 @@ def _apply_statement_timeout(
     if statement_timeout_seconds is None:
         return
     if database_kind != "postgresql":
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 当前仅在 PostgreSQL 支持 statement_timeout_seconds",
             details={"database_kind": database_kind},
         )
@@ -114,7 +114,7 @@ def _reflect_target_table(
     bind = session.get_bind()
     inspector = inspect(bind)
     if not inspector.has_table(table_name, schema=schema_name):
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的目标表不存在",
             details={"table_name": table_name, "schema_name": schema_name},
         )
@@ -128,13 +128,13 @@ def _reflect_target_table(
     table_column_names = set(table.columns.keys())
     for key_column in key_columns:
         if key_column not in table_column_names:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 key_columns 包含不存在的列",
                 details={"column_name": key_column, "table_name": table_name},
             )
     for column_name in row_payload:
         if column_name not in table_column_names:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的行记录包含目标表中不存在的列",
                 details={"column_name": column_name, "table_name": table_name},
             )
@@ -178,7 +178,7 @@ def _validate_conflict_target_columns(
             expected_columns=key_columns,
         ):
             return
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 的 key_columns 必须对应目标表中的主键或唯一约束",
         details={
             "table_name": table_name,
@@ -223,17 +223,17 @@ def _resolve_update_columns(
     normalized_columns: list[str] = []
     for column_name in update_columns:
         if column_name not in allowed_column_names:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 update_columns 包含目标表中不存在的列",
                 details={"column_name": column_name},
             )
         if column_name not in row_payload:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 update_columns 包含当前行记录中不存在的列",
                 details={"column_name": column_name},
             )
         if column_name in key_column_names:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的 update_columns 不能包含 key_columns",
                 details={"column_name": column_name},
             )
@@ -244,7 +244,7 @@ def _resolve_update_columns(
         return tuple(normalized_columns)
     if skip_if_no_update_columns:
         return None
-    raise InvalidRequestError(f"{node_name} 缺少可更新列")
+    raise NodeError(f"{node_name} 缺少可更新列")
 
 
 def _build_upsert_statement(
@@ -290,7 +290,7 @@ def _build_upsert_statement(
                 for column_name in update_columns
             }
         )
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 当前不支持指定数据库类型",
         details={"database_kind": database_kind},
     )

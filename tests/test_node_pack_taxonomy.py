@@ -20,7 +20,9 @@ def test_common_node_packs_use_one_manifest_per_technical_domain() -> None:
         for manifest in loader.get_node_pack_manifests()
     }
 
-    assert set(manifest_index) == {
+    assert len(manifest_index) == len(loader.get_node_pack_manifests())
+    # 通用目录允许按工位增减独立扩展包，核心技术域仍须全部存在。
+    assert {
         "barcode.nodes",
         "camera.nodes",
         "connector.nodes",
@@ -33,7 +35,7 @@ def test_common_node_packs_use_one_manifest_per_technical_domain() -> None:
         "plc.nodes",
         "sam3.segment-nodes",
         "yoloe.open-vocab-nodes",
-    }
+    } <= set(manifest_index)
 
     assert manifest_index["barcode.nodes"].implementation_layout == "categories"
     assert manifest_index["opencv.nodes"].implementation_layout == "categories"

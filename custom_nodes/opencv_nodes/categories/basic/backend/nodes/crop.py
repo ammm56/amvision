@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.roi import require_roi_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import require_roi_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.validators import (
     require_non_negative_int,
 )
 
@@ -23,15 +23,17 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
 NODE_TYPE_ID = "custom.opencv.crop"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按输入 roi.v1 裁剪图片。"""
 
     image_payload, _, image_matrix = load_image_matrix(request)
     image_height, image_width = image_matrix.shape[:2]
-    roi_payload = require_roi_payload(request.input_values.get("roi"), node_id=request.node_id)
-    padding = _read_padding(request.parameters.get("padding"))
+    roi_payload = require_roi_payload(
+        request.vision.inputs.get("roi"), node_id=request.node_id
+    )
+    padding = _read_padding(request.vision.parameters.get("padding"))
     polygon_background_fill = _read_polygon_background_fill(
-        request.parameters.get("polygon_background_fill")
+        request.vision.parameters.get("polygon_background_fill")
     )
     crop_x1, crop_y1, crop_x2, crop_y2 = _resolve_crop_bbox(
         roi_payload=roi_payload,
@@ -53,7 +55,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         image_matrix=cropped_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="crop",
         output_extension=".png",
         media_type="image/png",
@@ -68,7 +70,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "roi_kind": roi_payload["roi_kind"],
                 "crop_bbox_xyxy": [crop_x1, crop_y1, crop_x2, crop_y2],
                 "polygon_mask_applied": polygon_mask_applied,
-                "polygon_background_fill": polygon_background_fill if polygon_mask_applied else None,
+                "polygon_background_fill": polygon_background_fill
+                if polygon_mask_applied
+                else None,
                 "output_width": int(cropped_image.shape[1]),
                 "output_height": int(cropped_image.shape[0]),
             }
@@ -95,7 +99,7 @@ def _resolve_crop_bbox(
     crop_x2 = max(0, min(image_width, int(math.ceil(x2_value)) + padding))
     crop_y2 = max(0, min(image_height, int(math.ceil(y2_value)) + padding))
     if crop_x2 <= crop_x1 or crop_y2 <= crop_y1:
-        raise InvalidRequestError(
+        raise NodeError(
             "crop 节点解析后的 ROI 裁剪区域为空",
             details={
                 "roi_id": roi_payload.get("roi_id"),
@@ -121,7 +125,10 @@ def _apply_polygon_mask(
     cv2_module, np_module = require_opencv_imports()
     shifted_points = np_module.asarray(
         [
-            [int(round(float(point[0]) - crop_x1)), int(round(float(point[1]) - crop_y1))]
+            [
+                int(round(float(point[0]) - crop_x1)),
+                int(round(float(point[1]) - crop_y1)),
+            ]
             for point in polygon_xy
         ],
         dtype=np_module.int32,
@@ -129,7 +136,9 @@ def _apply_polygon_mask(
     output_image = cropped_image.copy()
     mask = np_module.zeros(output_image.shape[:2], dtype=np_module.uint8)
     cv2_module.fillPoly(mask, [shifted_points], 255)
-    output_image[mask == 0] = _build_background_fill_value(output_image, background_fill)
+    output_image[mask == 0] = _build_background_fill_value(
+        output_image, background_fill
+    )
     return output_image
 
 
@@ -160,8 +169,8 @@ def _read_polygon_background_fill(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "black"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("polygon_background_fill 必须是字符串")
+        raise NodeError("polygon_background_fill 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"black", "white"}:
-        raise InvalidRequestError("polygon_background_fill 仅支持 black 或 white")
+        raise NodeError("polygon_background_fill 仅支持 black 或 white")
     return normalized_value

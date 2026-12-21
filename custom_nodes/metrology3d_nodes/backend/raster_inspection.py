@@ -1,42 +1,41 @@
 """Raster to Cloud 的只读文件检查，不生成假定标定或点云。"""
 
-import sys
+import struct
 
 from pydantic import ValidationError
 
-from backend.contracts.workflows.raster3d import RasterDisplayRange, RasterFileInspection
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
-from backend.nodes.runtime_support import register_image_matrix, require_execution_image_registry
-from custom_nodes.metrology3d_nodes.shared.io.file_snapshot import (
+from amvar_node_sdk.cloud.contracts.raster3d import RasterDisplayRange, RasterFileInspection
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.errors import InvalidRequestError, ServiceConfigurationError
+
+from ..shared.io.file_snapshot import (
     checked_input_snapshot,
 )
-from custom_nodes.metrology3d_nodes.shared.io.raster_file import inspect_raster
-from custom_nodes.metrology3d_nodes.shared.io.raster_overview import raster_overview
-from custom_nodes.metrology3d_nodes.shared.node_runtime import require_node_runtime
+from ..shared.io.raster_file import inspect_raster
+from ..shared.io.raster_overview import raster_overview
+from ..shared.node_runtime import require_node_runtime
 
 
 def inspect_file(request):
     """仅校验检查所需的格式选择，允许物理标定尚未填写完成。"""
-    settings = request.parameters.get("settings")
+    settings = request.cloud.parameters.get("settings")
     if not isinstance(settings, dict) or settings.get("kind") != "file":
         raise InvalidRequestError("文件检查需要显式选择文件输入模式")
     file_format = settings.get("file_format")
     if file_format not in ("npy", "png", "tiff"):
         raise InvalidRequestError("文件检查需要选择支持的标量格式")
     try:
-        raw_range = request.parameters.get("overview_range")
+        raw_range = request.cloud.parameters.get("overview_range")
         display_range = RasterDisplayRange.model_validate(raw_range) if raw_range is not None else None
     except ValidationError as error:
         raise InvalidRequestError("显示范围必须是有限数值，且下限小于上限") from error
-    image_sink = request.execution_metadata.get("_editor_preview_image_sink")
-    if not callable(image_sink):
+    if request.purpose != "preview":
         raise ServiceConfigurationError("文件概览缺少 Preview 图像传输")
     env = require_node_runtime(request)
     with checked_input_snapshot(
         object_store=env.service.storage,
         project_id=env.project_id,
-        file=request.input_values.get("file"),
+        file=request.cloud.inputs.get("file"),
         policy=env.runtime.policy,
         cancel=env.cancel,
     ) as (payload, stream):
@@ -53,18 +52,14 @@ def inspect_file(request):
             if order == "<"
             else "big"
             if order == ">"
-            else sys.byteorder
+            else ("little" if struct.pack("=H",1)[0] else "big")
         )
         with raster_overview(
             stream, info, policy=env.runtime.policy, display_policy=env.policy.preview,
             budget=env.runtime.budget, cancel=env.cancel, display_range=display_range,
         ) as (pixels, overview):
             try:
-                image = register_image_matrix(request, image_matrix=pixels)
-                try:
-                    response_image = image_sink(request, image_payload=image)
-                finally:
-                    require_execution_image_registry(request).release(image["image_handle"])
+                response_image = request.cloud.inspect_image(pixels)
             finally:
                 # 显示通道已复制到自己的预算；借用结束前清除调用方原数组引用。
                 pixels = None

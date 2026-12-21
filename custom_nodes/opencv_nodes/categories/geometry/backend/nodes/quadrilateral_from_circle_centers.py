@@ -2,29 +2,25 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.roi import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_roi_payload,
     polygon_area,
     polygon_bbox_xyxy,
 )
-from backend.nodes.debug_image_panel import (
-    build_circle_overlay,
-    build_debug_image_preview_output,
-    build_polygon_overlay,
-)
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_circles_payload
+from amvar_node_sdk.vision_geometry import build_circle_overlay, build_polygon_overlay
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.payloads import require_circles_payload
 
 
 NODE_TYPE_ID = "custom.opencv.quadrilateral-from-circle-centers"
 CORNER_PORTS = ("top_left", "top_right", "bottom_right", "bottom_left")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """从四个显式 circle 输入构建有序四边形 ROI。"""
 
     points: list[list[float]] = []
@@ -32,11 +28,11 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     source_images: list[dict[str, object]] = []
     source_object_keys: set[str] = set()
     for port_name in CORNER_PORTS:
-        circles_payload = require_circles_payload(request.input_values.get(port_name))
+        circles_payload = require_circles_payload(request.vision.inputs.get(port_name))
         selected_circle = _select_circle(
             circles_payload,
             selected_index=_read_selected_index(
-                request.parameters.get(f"{port_name}_index"),
+                request.vision.parameters.get(f"{port_name}_index"),
                 field_name=f"{port_name}_index",
             ),
             port_name=port_name,
@@ -52,17 +48,23 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             source_object_keys.add(source_object_key)
 
     if len(source_object_keys) > 1:
-        raise InvalidRequestError(
+        raise NodeError(
             "quadrilateral-from-circle-centers 的四个输入必须来自同一张图片",
             details={"source_object_keys": sorted(source_object_keys)},
         )
     points = _apply_outsets(
         points,
-        left=_read_non_negative_float(request.parameters.get("left_outset"), field_name="left_outset"),
-        right=_read_non_negative_float(request.parameters.get("right_outset"), field_name="right_outset"),
-        top=_read_non_negative_float(request.parameters.get("top_outset"), field_name="top_outset"),
+        left=_read_non_negative_float(
+            request.vision.parameters.get("left_outset"), field_name="left_outset"
+        ),
+        right=_read_non_negative_float(
+            request.vision.parameters.get("right_outset"), field_name="right_outset"
+        ),
+        top=_read_non_negative_float(
+            request.vision.parameters.get("top_outset"), field_name="top_outset"
+        ),
         bottom=_read_non_negative_float(
-            request.parameters.get("bottom_outset"), field_name="bottom_outset"
+            request.vision.parameters.get("bottom_outset"), field_name="bottom_outset"
         ),
     )
     _validate_corner_order(points)
@@ -76,13 +78,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         _point_distance(points[1], points[2]),
     )
     min_width = _read_positive_float(
-        request.parameters.get("min_width"), field_name="min_width", default_value=1.0
+        request.vision.parameters.get("min_width"),
+        field_name="min_width",
+        default_value=1.0,
     )
     min_height = _read_positive_float(
-        request.parameters.get("min_height"), field_name="min_height", default_value=1.0
+        request.vision.parameters.get("min_height"),
+        field_name="min_height",
+        default_value=1.0,
     )
     if quad_width < min_width or quad_height < min_height:
-        raise InvalidRequestError(
+        raise NodeError(
             "quadrilateral-from-circle-centers 的四边形尺寸小于配置下限",
             details={
                 "width": round(quad_width, 4),
@@ -93,13 +99,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         )
     area = polygon_area(points)
     if area <= 0:
-        raise InvalidRequestError("quadrilateral-from-circle-centers 生成了零面积四边形")
+        raise NodeError("quadrilateral-from-circle-centers 生成了零面积四边形")
 
     source_image = source_images[0] if source_images else None
     roi_payload = build_roi_payload(
-        roi_id=_read_text(request.parameters.get("roi_id"), default_value="circle-quadrilateral"),
+        roi_id=_read_text(
+            request.vision.parameters.get("roi_id"),
+            default_value="circle-quadrilateral",
+        ),
         display_name=_read_text(
-            request.parameters.get("display_name"), default_value="Circle Quadrilateral"
+            request.vision.parameters.get("display_name"),
+            default_value="Circle Quadrilateral",
         ),
         roi_kind="polygon",
         bbox_xyxy=bbox_xyxy,
@@ -119,15 +129,16 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "source_object_key": next(iter(source_object_keys), None),
                 "selected_circle_indices": {
                     port_name: int(circle["circle_index"])
-                    for port_name, circle in zip(CORNER_PORTS, selected_circles, strict=True)
+                    for port_name, circle in zip(
+                        CORNER_PORTS, selected_circles, strict=True
+                    )
                 },
             }
         ),
     }
     if source_image is not None:
         outputs.update(
-            build_debug_image_preview_output(
-                request,
+            request.vision.panel(
                 image_payload=source_image,
                 title="Quadrilateral From Circle Centers",
                 artifact_name="quadrilateral-from-circle-centers-debug-preview",
@@ -147,12 +158,12 @@ def _select_circle(
 
     items = payload["items"]
     if not items:
-        raise InvalidRequestError(
+        raise NodeError(
             f"quadrilateral-from-circle-centers 的 {port_name} 没有 circle 结果"
         )
     zero_based_index = selected_index - 1
     if zero_based_index >= len(items):
-        raise InvalidRequestError(
+        raise NodeError(
             f"quadrilateral-from-circle-centers 的 {port_name}_index 超出 circle 数量",
             details={"selected_index": selected_index, "count": len(items)},
         )
@@ -165,20 +176,22 @@ def _read_selected_index(raw_value: object, *, field_name: str) -> int:
     if is_empty_parameter(raw_value):
         return 1
     if isinstance(raw_value, bool) or not isinstance(raw_value, int) or raw_value < 1:
-        raise InvalidRequestError(f"{field_name} 必须是正整数")
+        raise NodeError(f"{field_name} 必须是正整数")
     return int(raw_value)
 
 
-def _read_positive_float(raw_value: object, *, field_name: str, default_value: float) -> float:
+def _read_positive_float(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取正浮点参数。"""
 
     if is_empty_parameter(raw_value):
         return float(default_value)
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise InvalidRequestError(f"{field_name} 必须是数字")
+        raise NodeError(f"{field_name} 必须是数字")
     normalized_value = float(raw_value)
     if normalized_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return normalized_value
 
 
@@ -188,10 +201,10 @@ def _read_non_negative_float(raw_value: object, *, field_name: str) -> float:
     if is_empty_parameter(raw_value):
         return 0.0
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise InvalidRequestError(f"{field_name} 必须是数字")
+        raise NodeError(f"{field_name} 必须是数字")
     normalized_value = float(raw_value)
     if normalized_value < 0:
-        raise InvalidRequestError(f"{field_name} 不能小于 0")
+        raise NodeError(f"{field_name} 不能小于 0")
     return normalized_value
 
 
@@ -208,9 +221,14 @@ def _validate_corner_order(points: list[list[float]]) -> None:
 
     top_left, top_right, bottom_right, bottom_left = points
     if top_left[0] >= top_right[0] or bottom_left[0] >= bottom_right[0]:
-        raise InvalidRequestError("quadrilateral-from-circle-centers 的左右角点顺序无效")
+        raise NodeError(
+            "quadrilateral-from-circle-centers 的左右角点顺序无效", code="corner_order"
+        )
     if top_left[1] >= bottom_left[1] or top_right[1] >= bottom_right[1]:
-        raise InvalidRequestError("quadrilateral-from-circle-centers 的上下角点顺序无效")
+        raise NodeError(
+            "quadrilateral-from-circle-centers 的上下角点顺序无效",
+            code="vertical_order",
+        )
     cross_products: list[float] = []
     for index in range(4):
         point_a = points[index]
@@ -224,7 +242,7 @@ def _validate_corner_order(points: list[list[float]]) -> None:
         all(value > 0 for value in cross_products)
         or all(value < 0 for value in cross_products)
     ):
-        raise InvalidRequestError("quadrilateral-from-circle-centers 的角点不能组成凸四边形")
+        raise NodeError("quadrilateral-from-circle-centers 的角点不能组成凸四边形")
 
 
 def _apply_outsets(
@@ -256,8 +274,12 @@ def _apply_outsets(
         (bottom_left[0] + bottom_right[0]) / 2.0,
         (bottom_left[1] + bottom_right[1]) / 2.0,
     ]
-    horizontal_unit = _unit_vector(left_midpoint, right_midpoint, field_name="horizontal axis")
-    vertical_unit = _unit_vector(top_midpoint, bottom_midpoint, field_name="vertical axis")
+    horizontal_unit = _unit_vector(
+        left_midpoint, right_midpoint, field_name="horizontal axis"
+    )
+    vertical_unit = _unit_vector(
+        top_midpoint, bottom_midpoint, field_name="vertical axis"
+    )
     return [
         _offset_point(top_left, horizontal_unit, -left, vertical_unit, -top),
         _offset_point(top_right, horizontal_unit, right, vertical_unit, -top),
@@ -273,7 +295,7 @@ def _unit_vector(
 
     distance = _point_distance(point_a, point_b)
     if distance <= 1e-6:
-        raise InvalidRequestError(f"quadrilateral-from-circle-centers 的 {field_name} 长度为 0")
+        raise NodeError(f"quadrilateral-from-circle-centers 的 {field_name} 长度为 0")
     return ((point_b[0] - point_a[0]) / distance, (point_b[1] - point_a[1]) / distance)
 
 

@@ -1,6 +1,8 @@
 """局部显示的范围准入、工作预算和异常回收，不替换裁剪/显示算法。"""
 
-from types import SimpleNamespace
+from dataclasses import replace
+from threading import Event
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -11,10 +13,10 @@ from backend.service.application.errors import (
     OperationCancelledError,
 )
 from custom_nodes.metrology3d_nodes.backend import cloud_inspection
-from tests.point_cloud_support import policy
+from tests.metrology3d_sdk import node_request, sdk_registry
+from tests.point_cloud_support import create_resource_service, policy
 from tests.test_metrology3d_plane_support import support
 from tests.test_metrology3d_preprocess import make_cloud
-from tests.test_metrology3d_preview import preview_policy
 
 
 def selection():
@@ -35,7 +37,9 @@ def test_local_display_cannot_be_used_as_execution_or_saved_parameters(kind):
 
 
 @pytest.mark.parametrize("fault", ["frame", "unit", "budget", "cancel", "malformed"])
-def test_local_display_failure_preserves_parent_and_reclaims_arrays(monkeypatch, fault):
+def test_local_display_failure_preserves_parent_and_reclaims_arrays(
+    tmp_path, monkeypatch, fault
+):
     """在真实 Runtime 上注入控制边界；父点云始终可借用，不登记持久资产。"""
     configured = (
         policy().model_copy(update={"max_working_bytes": 1})
@@ -55,6 +59,7 @@ def test_local_display_failure_preserves_parent_and_reclaims_arrays(monkeypatch,
         options["region"]["rois"][0]["length_unit"] = "um"
     if fault == "malformed":
         options["region"]["rois"][0]["geometry"]["size"][0] = 0
+    cancelled = Event()
     created = []
     original = cloud_inspection.crop_roi
 
@@ -62,40 +67,29 @@ def test_local_display_failure_preserves_parent_and_reclaims_arrays(monkeypatch,
         """真实生成索引后触发取消，覆盖部分工作已经分配的路径。"""
         result = original(*args, **kwargs)
         created.append(result[0])
+        if fault == "cancel":
+            cancelled.set()
         return result
 
-    def cancel():
-        """仅取消本次显示，不关闭父运行。"""
-        if fault == "cancel" and created:
-            raise OperationCancelledError("test cancellation")
-
     monkeypatch.setattr(cloud_inspection, "crop_roi", cropped)
-    monkeypatch.setattr(
-        cloud_inspection,
-        "require_node_runtime",
-        lambda _: SimpleNamespace(
-            runtime=runtime,
-            policy=SimpleNamespace(preview=preview_policy()),
-            cancel=cancel,
-        ),
-    )
-    request = SimpleNamespace(
+    request = node_request(
+        "fit-plane",
+        runtime,
+        scope,
+        create_resource_service(tmp_path).storage,
         input_values={"cloud": cloud.model_dump(mode="json")},
-        execution_metadata={
-            "_preview_execution": True,
-            "_input_display_options": options,
-        },
+        parameters={},
+        _preview_execution=True,
+        _input_display_options=options,
+    )
+    request = replace(request, node_cancellation_event=cancelled)
+    inspect = sdk_registry().get_input_inspector(
+        request.node_definition.node_type_id, "cloud"
     )
     try:
-        expected = (
-            ValidationError
-            if fault == "malformed"
-            else OperationCancelledError
-            if fault == "cancel"
-            else InvalidRequestError
-        )
+        expected = OperationCancelledError if fault == "cancel" else InvalidRequestError
         with pytest.raises(expected):
-            cloud_inspection.inspect_cloud_region(request)
+            inspect(request)
         assert runtime.budget.used == before
         with runtime.borrow(cloud) as view:
             if fault != "budget":

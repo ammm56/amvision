@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.matrices import (
+from amvar_node_sdk.values import NodeError
+from .matrices import (
     require_matrix,
     require_vector,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.points import (
+from .points import (
     require_coordinate_space,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from ..validators import (
     require_non_negative_float,
     require_positive_int,
 )
@@ -24,7 +24,7 @@ def require_camera_calibration_payload(payload: object) -> dict[str, object]:
     """校验并规范化 camera-calibration.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("camera-calibration payload 必须是对象")
+        raise NodeError("camera-calibration payload 必须是对象")
     camera_model = _require_choice(
         payload.get("camera_model"),
         field_name="camera_model",
@@ -84,12 +84,15 @@ def require_stereo_calibration_payload(payload: object) -> dict[str, object]:
     """校验并规范化 stereo-calibration.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("stereo-calibration payload 必须是对象")
+        raise NodeError("stereo-calibration payload 必须是对象")
     left_camera = require_camera_calibration_payload(payload.get("left_camera"))
     right_camera = require_camera_calibration_payload(payload.get("right_camera"))
     image_size = _require_image_size(payload.get("image_size"), field_name="image_size")
-    if image_size != left_camera["image_size"] or image_size != right_camera["image_size"]:
-        raise InvalidRequestError("stereo image_size 必须与左右相机标定一致")
+    if (
+        image_size != left_camera["image_size"]
+        or image_size != right_camera["image_size"]
+    ):
+        raise NodeError("stereo image_size 必须与左右相机标定一致")
 
     normalized_payload: dict[str, object] = {
         "stereo_calibration_id": _require_text(
@@ -153,7 +156,7 @@ def _require_rectification(raw_value: object) -> dict[str, object]:
     """校验双目校正参数与 ObjectStore map 引用。"""
 
     if not isinstance(raw_value, dict):
-        raise InvalidRequestError("rectification 必须是对象")
+        raise NodeError("rectification 必须是对象")
     normalized_value: dict[str, object] = {
         "left_rotation_3x3": require_matrix(
             raw_value.get("left_rotation_3x3"),
@@ -197,7 +200,7 @@ def _require_rectification(raw_value: object) -> dict[str, object]:
     raw_map_keys = raw_value.get("map_object_keys")
     if raw_map_keys is not None:
         if not isinstance(raw_map_keys, dict):
-            raise InvalidRequestError("rectification.map_object_keys 必须是对象")
+            raise NodeError("rectification.map_object_keys 必须是对象")
         required_keys = ("left_map_x", "left_map_y", "right_map_x", "right_map_y")
         normalized_value["map_object_keys"] = {
             key: _require_text(
@@ -214,7 +217,7 @@ def _require_image_size(raw_value: object, *, field_name: str) -> list[int]:
     """读取正整数宽高。"""
 
     if not isinstance(raw_value, list) or len(raw_value) != 2:
-        raise InvalidRequestError(f"{field_name} 必须是 [width, height]")
+        raise NodeError(f"{field_name} 必须是 [width, height]")
     return [
         require_positive_int(raw_value[0], field_name=f"{field_name}[0]"),
         require_positive_int(raw_value[1], field_name=f"{field_name}[1]"),
@@ -230,12 +233,13 @@ def _require_number_array(
 ) -> list[float]:
     """读取长度有界的有限数值数组。"""
 
-    from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_number
+    from ..validators import require_number
 
-    if not isinstance(raw_value, list) or not min_length <= len(raw_value) <= max_length:
-        raise InvalidRequestError(
-            f"{field_name} 长度必须在 {min_length} 到 {max_length} 之间"
-        )
+    if (
+        not isinstance(raw_value, list)
+        or not min_length <= len(raw_value) <= max_length
+    ):
+        raise NodeError(f"{field_name} 长度必须在 {min_length} 到 {max_length} 之间")
     return [
         require_number(raw_cell, field_name=f"{field_name}[{cell_index}]")
         for cell_index, raw_cell in enumerate(raw_value)
@@ -246,11 +250,11 @@ def _require_integer_roi(raw_value: object, *, field_name: str) -> list[int]:
     """读取非负整数 xywh。"""
 
     if not isinstance(raw_value, list) or len(raw_value) != 4:
-        raise InvalidRequestError(f"{field_name} 必须是长度为 4 的整数数组")
+        raise NodeError(f"{field_name} 必须是长度为 4 的整数数组")
     normalized_value: list[int] = []
     for item_index, raw_item in enumerate(raw_value):
         if isinstance(raw_item, bool) or not isinstance(raw_item, int) or raw_item < 0:
-            raise InvalidRequestError(f"{field_name}[{item_index}] 必须是非负整数")
+            raise NodeError(f"{field_name}[{item_index}] 必须是非负整数")
         normalized_value.append(raw_item)
     return normalized_value
 
@@ -264,11 +268,11 @@ def _require_choice(
     """读取受控小写枚举。"""
 
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in supported_values:
         supported_text = "、".join(sorted(supported_values))
-        raise InvalidRequestError(f"{field_name} 仅支持 {supported_text}")
+        raise NodeError(f"{field_name} 仅支持 {supported_text}")
     return normalized_value
 
 
@@ -281,10 +285,10 @@ def _require_text(
     """读取长度有界的非空文本。"""
 
     if not isinstance(raw_value, str) or not raw_value.strip():
-        raise InvalidRequestError(f"{field_name} 必须是非空字符串")
+        raise NodeError(f"{field_name} 必须是非空字符串")
     normalized_value = raw_value.strip()
     if len(normalized_value) > max_length:
-        raise InvalidRequestError(f"{field_name} 长度不能超过 {max_length}")
+        raise NodeError(f"{field_name} 长度不能超过 {max_length}")
     return normalized_value
 
 
@@ -292,7 +296,7 @@ def _require_object(raw_value: object, *, field_name: str) -> dict[str, object]:
     """读取 JSON 对象。"""
 
     if not isinstance(raw_value, dict):
-        raise InvalidRequestError(f"{field_name} 必须是对象")
+        raise NodeError(f"{field_name} 必须是对象")
     return dict(raw_value)
 
 

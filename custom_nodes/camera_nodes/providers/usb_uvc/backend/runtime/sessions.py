@@ -6,11 +6,11 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import Any
 from uuid import uuid4
-from weakref import WeakKeyDictionary
 
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.capture import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from .capture import (
     configure_video_capture,
     get_capture_backend_name,
     open_video_capture_or_raise,
@@ -18,26 +18,21 @@ from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.capture import 
     read_last_frame,
     safe_release_capture,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.payloads import (
+from .payloads import (
     build_camera_session_summary,
     build_value_payload,
     require_camera_session_payload,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.streaming import (
+from .streaming import (
     is_camera_session_stream_active,
     stop_camera_session_stream,
     update_camera_session_read_state,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.types import (
-    CAMERA_SESSION_REGISTRY_METADATA_KEY,
+from .types import (
     UsbCameraOpenConfig,
     UsbCameraSessionEntry,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.validators import now_isoformat, require_string
-
-
-_RUNTIME_CAMERA_SESSION_REGISTRIES: WeakKeyDictionary[object, UsbCameraSessionRegistry] = WeakKeyDictionary()
-_RUNTIME_CAMERA_SESSION_REGISTRIES_LOCK = Lock()
+from .validators import now_isoformat, require_string
 
 
 @dataclass
@@ -57,14 +52,18 @@ class UsbCameraSessionRegistry:
     def get_entry(self, session_handle: str) -> UsbCameraSessionEntry | None:
         """按句柄读取已打开会话。"""
 
-        normalized_session_handle = require_string(session_handle, field_name="session_handle")
+        normalized_session_handle = require_string(
+            session_handle, field_name="session_handle"
+        )
         with self._lock:
             return self._entries.get(normalized_session_handle)
 
     def pop_entry(self, session_handle: str) -> UsbCameraSessionEntry | None:
         """按句柄移除并返回一条会话。"""
 
-        normalized_session_handle = require_string(session_handle, field_name="session_handle")
+        normalized_session_handle = require_string(
+            session_handle, field_name="session_handle"
+        )
         with self._lock:
             return self._entries.pop(normalized_session_handle, None)
 
@@ -79,36 +78,16 @@ class UsbCameraSessionRegistry:
             safe_release_capture(entry.capture)
 
 
-def resolve_camera_session_registry(request: WorkflowNodeExecutionRequest) -> UsbCameraSessionRegistry:
+def resolve_camera_session_registry(request: Invocation) -> UsbCameraSessionRegistry:
     """按运行时范围返回当前 USB / UVC 相机会话 registry。"""
 
-    runtime_context = request.runtime_context
-    if runtime_context is not None:
-        try:
-            with _RUNTIME_CAMERA_SESSION_REGISTRIES_LOCK:
-                registry = _RUNTIME_CAMERA_SESSION_REGISTRIES.get(runtime_context)
-                if registry is None:
-                    registry = UsbCameraSessionRegistry()
-                    _RUNTIME_CAMERA_SESSION_REGISTRIES[runtime_context] = registry
-                return registry
-        except TypeError:
-            pass
-
-    execution_metadata = request.execution_metadata
-    registry = execution_metadata.get(CAMERA_SESSION_REGISTRY_METADATA_KEY)
-    if registry is None:
-        registry = UsbCameraSessionRegistry()
-        execution_metadata[CAMERA_SESSION_REGISTRY_METADATA_KEY] = registry
-    if not isinstance(registry, UsbCameraSessionRegistry):
-        raise ServiceConfigurationError(
-            "当前执行上下文中的 USB 相机会话 registry 非法",
-            details={"node_id": request.node_id},
-        )
-    return registry
+    return request.run_resource(
+        "usb-uvc", UsbCameraSessionRegistry, lambda registry: registry.close_all()
+    )
 
 
 def open_camera_session(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     config: UsbCameraOpenConfig,
     cv2_module: Any,
@@ -157,7 +136,9 @@ def open_camera_session(
                     "device_path": config.device_path,
                 },
             )
-            update_camera_session_read_state(entry, frame=frame, successful_reads=successful_reads)
+            update_camera_session_read_state(
+                entry, frame=frame, successful_reads=successful_reads
+            )
             summary.update(
                 {
                     "successful_reads": successful_reads,
@@ -175,17 +156,17 @@ def open_camera_session(
 
 
 def require_camera_session_entry(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     input_name: str = "session",
 ) -> tuple[dict[str, object], UsbCameraSessionEntry]:
     """从输入端口读取 camera-session.v1，并解析到底层会话。"""
 
-    payload = require_camera_session_payload(request.input_values.get(input_name))
+    payload = require_camera_session_payload(request.vision.inputs.get(input_name))
     session_handle = str(payload["session_handle"])
     entry = resolve_camera_session_registry(request).get_entry(session_handle)
     if entry is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "指定 USB / UVC 相机会话不存在或已关闭",
             details={"node_id": request.node_id, "session_handle": session_handle},
         )
@@ -193,13 +174,13 @@ def require_camera_session_entry(
 
 
 def close_camera_session(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     input_name: str = "session",
 ) -> dict[str, object]:
     """关闭一个已打开的 USB / UVC 相机会话，并返回关闭摘要。"""
 
-    payload = require_camera_session_payload(request.input_values.get(input_name))
+    payload = require_camera_session_payload(request.vision.inputs.get(input_name))
     session_handle = str(payload["session_handle"])
     entry = resolve_camera_session_registry(request).pop_entry(session_handle)
     if entry is None:
@@ -222,7 +203,9 @@ def close_camera_session(
     return build_value_payload(summary)
 
 
-def read_session_capture_observation(entry: UsbCameraSessionEntry, *, cv2_module: Any) -> dict[str, object]:
+def read_session_capture_observation(
+    entry: UsbCameraSessionEntry, *, cv2_module: Any
+) -> dict[str, object]:
     """读取当前相机会话可观测到的宽高和帧率。"""
 
     with entry.capture_lock:

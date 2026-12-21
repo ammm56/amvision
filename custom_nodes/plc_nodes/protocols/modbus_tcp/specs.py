@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 NODE_PACK_ID = "plc.nodes"
 NODE_PACK_VERSION = "0.1.10"
 

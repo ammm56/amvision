@@ -1,14 +1,14 @@
 """显式选择一项测量并执行闭区间检查。"""
 
 from .inspection_items import read_records, records, finite_number
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 NODE_TYPE_ID = "custom.opencv.measurement-items-check"
 
 
 def handle_node(request):
     """未知测量返回 unavailable，不以零代替；每项保留数值、单位、上下限。"""
-    p = request.parameters
+    p = request.vision.parameters
     metric = p.get("metric")
     check_id = p.get("check_id")
     if (
@@ -17,7 +17,7 @@ def handle_node(request):
         or not isinstance(check_id, str)
         or not check_id.strip()
     ):
-        raise InvalidRequestError("检查必须配置明确的 metric 和 check_id")
+        raise NodeError("检查必须配置明确的 metric 和 check_id")
     low, high = p.get("minimum"), p.get("maximum")
     if (
         low is None
@@ -27,11 +27,11 @@ def handle_node(request):
         and high is not None
         and low > high
     ):
-        raise InvalidRequestError("检查必须配置有效的数值上下限")
+        raise NodeError("检查必须配置有效的数值上下限")
     items = []
-    for key, item in read_records(request.input_values.get("metrics")).items():
+    for key, item in read_records(request.vision.inputs.get("metrics")).items():
         if metric not in item["result"]:
-            raise InvalidRequestError("检查字段不存在", details={"metric": metric})
+            raise NodeError("检查字段不存在", details={"metric": metric})
         value = item["result"][metric]
         available = finite_number(value)
         passed = (

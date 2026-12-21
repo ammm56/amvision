@@ -10,8 +10,8 @@ import pytest
 import tifffile
 from pydantic import ValidationError
 
-from backend.contracts.workflows.raster3d import CalibratedRaster
-from backend.contracts.workflows.raster_sites import (
+from amvar_node_sdk.cloud.contracts.raster3d import CalibratedRaster
+from amvar_node_sdk.cloud.contracts.raster_sites import (
     ArrayOffsets,
     LocalProtrusion,
     SiteLayout,
@@ -198,7 +198,7 @@ def test_residual_middle_matches_numpy_with_duplicates_and_missing_values(values
 
 
 def test_zone_support_and_sections_with_missing_bins():
-    from backend.contracts.workflows.raster_sites import SurfaceProfiles
+    from amvar_node_sdk.cloud.contracts.raster_sites import SurfaceProfiles
     from custom_nodes.metrology3d_nodes.shared.raster_surface import (
         minimum_zone,
         surface_sections,
@@ -234,7 +234,7 @@ def test_zone_support_and_sections_with_missing_bins():
 def test_zone_failure_preserves_observed_grid(monkeypatch):
     from base64 import b64decode
     from custom_nodes.metrology3d_nodes.shared import raster_surface
-    from backend.contracts.workflows.raster_sites import SampledSurface
+    from amvar_node_sdk.cloud.contracts.raster_sites import SampledSurface
 
     y, x = np.indices((220, 220))
     raw = (12000 + x + y).astype(np.uint16)
@@ -311,8 +311,8 @@ def test_sloped_patch_and_missing_center():
 
 @pytest.mark.parametrize("dtype", [np.uint16, np.float32, np.float64])
 def test_reused_ring_matches_source_even_without_disk_support(dtype):
-    from backend.contracts.workflows.raster_sites import SampledSurface
-    from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+    from amvar_node_sdk.cloud.contracts.raster_sites import SampledSurface
+    from amvar_node_sdk.cloud.budget import CloudArrayBudget
     from custom_nodes.metrology3d_nodes.shared.raster_site_rings import ObservedRings
     from custom_nodes.metrology3d_nodes.shared.raster_surface import grid_surface
 
@@ -388,7 +388,7 @@ def test_original_samples_against_reference():
             assert evidence["interpolated_fraction"] == pytest.approx(
                 r["volume_quality"]["interpolated_fraction"]
             )
-    from backend.contracts.workflows.raster_sites import (
+    from amvar_node_sdk.cloud.contracts.raster_sites import (
         SampledSurface,
         SurfaceProfiles,
         TerminalPlane,

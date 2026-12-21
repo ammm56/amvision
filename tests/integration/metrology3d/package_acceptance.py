@@ -7,7 +7,7 @@ from pathlib import Path
 import platform
 from threading import Event, Thread
 
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.service.application.workflows.documents.measurement_resources import (
     MeasurementResourceService,
 )

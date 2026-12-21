@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.barcode_nodes.shared.backend.runtime.results import build_barcode_results_summary
+from amvar_node_sdk import Invocation
 
+from .....shared.backend.runtime.results import build_barcode_results_summary
 
 NODE_TYPE_ID = "custom.barcode.results-summary"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """输出条码结果的精简摘要对象。
 
     参数：
@@ -19,4 +19,4 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     - dict[str, object]：包含 response-body.v1 摘要的节点输出。
     """
 
-    return {"body": build_barcode_results_summary(request.input_values.get("results"))}
+    return {"body": build_barcode_results_summary(request.inputs.get("results"))}

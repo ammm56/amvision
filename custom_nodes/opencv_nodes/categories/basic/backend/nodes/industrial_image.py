@@ -4,30 +4,24 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.runtime_support import load_image_matrix_from_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_bool,
     read_choice,
     read_float,
     read_int,
     read_number_list,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from .....shared.backend.runtime.images import (
     build_typed_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     require_image_refs_payload,
 )
 
@@ -42,39 +36,39 @@ _MAX_IMAGE_ELEMENTS = 1024 * 1024 * 1024
 _SUPPORTED_DTYPES = {"uint8", "uint16", "float32"}
 
 
-def handle_image_create(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_image_create(request: Invocation) -> dict[str, object]:
     """按尺寸、通道、dtype 和填充值创建图片。"""
 
     _, np_module = require_opencv_imports()
     width = read_int(
-        request.parameters.get("width"),
+        request.vision.parameters.get("width"),
         field_name="width",
         default=640,
         minimum=1,
         maximum=1_000_000,
     )
     height = read_int(
-        request.parameters.get("height"),
+        request.vision.parameters.get("height"),
         field_name="height",
         default=480,
         minimum=1,
         maximum=1_000_000,
     )
     channels = read_int(
-        request.parameters.get("channels"),
+        request.vision.parameters.get("channels"),
         field_name="channels",
         default=3,
     )
     if channels not in {1, 3, 4}:
-        raise InvalidRequestError("channels 只支持 1、3 或 4")
+        raise NodeError("channels 只支持 1、3 或 4")
     dtype = read_choice(
-        request.parameters.get("dtype"),
+        request.vision.parameters.get("dtype"),
         field_name="dtype",
         choices=_SUPPORTED_DTYPES,
         default="uint8",
     )
     if width * height * channels > _MAX_IMAGE_ELEMENTS:
-        raise InvalidRequestError(
+        raise NodeError(
             "创建图片超过单张图片元素上限",
             details={
                 "width": width,
@@ -84,7 +78,7 @@ def handle_image_create(request: WorkflowNodeExecutionRequest) -> dict[str, obje
             },
         )
     fill_values = _read_fill_values(
-        request.parameters.get("fill_value"),
+        request.vision.parameters.get("fill_value"),
         channels=channels,
     )
     _validate_fill_values(fill_values, dtype=dtype)
@@ -97,7 +91,7 @@ def handle_image_create(request: WorkflowNodeExecutionRequest) -> dict[str, obje
 
 
 def handle_image_type_convert(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """显式转换图片 dtype、通道布局和数值范围。"""
 
@@ -107,19 +101,19 @@ def handle_image_type_convert(
         imdecode_flags=cv2_module.IMREAD_UNCHANGED,
     )
     target_dtype = read_choice(
-        request.parameters.get("target_dtype"),
+        request.vision.parameters.get("target_dtype"),
         field_name="target_dtype",
         choices=_SUPPORTED_DTYPES,
         default="uint8",
     )
     channel_layout = read_choice(
-        request.parameters.get("channel_layout"),
+        request.vision.parameters.get("channel_layout"),
         field_name="channel_layout",
         choices={"keep", "gray", "bgr", "bgra"},
         default="keep",
     )
     range_mode = read_choice(
-        request.parameters.get("range_mode"),
+        request.vision.parameters.get("range_mode"),
         field_name="range_mode",
         choices={"preserve", "normalize", "scale-offset"},
         default="preserve",
@@ -134,12 +128,12 @@ def handle_image_type_convert(
         target_dtype=target_dtype,
         range_mode=range_mode,
         scale=read_float(
-            request.parameters.get("scale"),
+            request.vision.parameters.get("scale"),
             field_name="scale",
             default=1.0,
         ),
         offset=read_float(
-            request.parameters.get("offset"),
+            request.vision.parameters.get("offset"),
             field_name="offset",
             default=0.0,
         ),
@@ -148,7 +142,7 @@ def handle_image_type_convert(
     return {"image": _typed_output(request, converted)}
 
 
-def handle_image_translate(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_image_translate(request: Invocation) -> dict[str, object]:
     """按像素偏移平移图片并保留输入 dtype。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -157,30 +151,30 @@ def handle_image_translate(request: WorkflowNodeExecutionRequest) -> dict[str, o
         imdecode_flags=cv2_module.IMREAD_UNCHANGED,
     )
     offset_x = read_float(
-        request.parameters.get("offset_x"),
+        request.vision.parameters.get("offset_x"),
         field_name="offset_x",
         default=0.0,
     )
     offset_y = read_float(
-        request.parameters.get("offset_y"),
+        request.vision.parameters.get("offset_y"),
         field_name="offset_y",
         default=0.0,
     )
     interpolation = read_choice(
-        request.parameters.get("interpolation"),
+        request.vision.parameters.get("interpolation"),
         field_name="interpolation",
         choices={"nearest", "linear", "cubic", "lanczos"},
         default="linear",
     )
     border_mode = read_choice(
-        request.parameters.get("border_mode"),
+        request.vision.parameters.get("border_mode"),
         field_name="border_mode",
         choices={"constant", "replicate", "reflect", "reflect-101", "wrap"},
         default="constant",
     )
     channels = 1 if len(source.shape) == 2 else int(source.shape[2])
     border_values = _read_fill_values(
-        request.parameters.get("border_value"),
+        request.vision.parameters.get("border_value"),
         channels=channels,
     )
     transform = np_module.asarray(
@@ -209,7 +203,7 @@ def handle_image_translate(request: WorkflowNodeExecutionRequest) -> dict[str, o
     return {"image": _typed_output(request, output)}
 
 
-def handle_image_composite(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_image_composite(request: Invocation) -> dict[str, object]:
     """按位置、可选 mask 和 alpha 把 overlay 组合到 base 图片。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -225,26 +219,26 @@ def handle_image_composite(request: WorkflowNodeExecutionRequest) -> dict[str, o
     )
     _require_same_image_type(base, overlay, field_name="base_image/overlay_image")
     mask = None
-    if request.input_values.get("mask") is not None:
+    if request.vision.inputs.get("mask") is not None:
         _, _, mask = load_image_matrix(
             request,
             input_name="mask",
             imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
         )
         if tuple(mask.shape[:2]) != tuple(overlay.shape[:2]):
-            raise InvalidRequestError("mask 尺寸必须与 overlay_image 一致")
+            raise NodeError("mask 尺寸必须与 overlay_image 一致")
     offset_x = read_int(
-        request.parameters.get("offset_x"),
+        request.vision.parameters.get("offset_x"),
         field_name="offset_x",
         default=0,
     )
     offset_y = read_int(
-        request.parameters.get("offset_y"),
+        request.vision.parameters.get("offset_y"),
         field_name="offset_y",
         default=0,
     )
     alpha = read_float(
-        request.parameters.get("alpha"),
+        request.vision.parameters.get("alpha"),
         field_name="alpha",
         default=1.0,
         minimum=0.0,
@@ -259,11 +253,11 @@ def handle_image_composite(request: WorkflowNodeExecutionRequest) -> dict[str, o
     )
     if base_slice is None or overlay_slice is None:
         if read_bool(
-            request.parameters.get("require_overlap"),
+            request.vision.parameters.get("require_overlap"),
             field_name="require_overlap",
             default=True,
         ):
-            raise InvalidRequestError("overlay_image 与 base_image 没有重叠区域")
+            raise NodeError("overlay_image 与 base_image 没有重叠区域")
         return {"image": _typed_output(request, output)}
     base_region = output[base_slice]
     overlay_region = overlay[overlay_slice]
@@ -299,26 +293,26 @@ def handle_image_composite(request: WorkflowNodeExecutionRequest) -> dict[str, o
     return {"image": _typed_output(request, output)}
 
 
-def handle_image_concat(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_image_concat(request: Invocation) -> dict[str, object]:
     """按水平或垂直方向拼接 image-refs 集合。"""
 
     cv2_module, np_module = require_opencv_imports()
     images = _load_image_collection(request, cv2_module=cv2_module, np_module=np_module)
     _require_collection_compatible(images)
     axis = read_choice(
-        request.parameters.get("axis"),
+        request.vision.parameters.get("axis"),
         field_name="axis",
         choices={"horizontal", "vertical"},
         default="horizontal",
     )
     alignment = read_choice(
-        request.parameters.get("alignment"),
+        request.vision.parameters.get("alignment"),
         field_name="alignment",
         choices={"start", "center", "end"},
         default="center",
     )
     gap = read_int(
-        request.parameters.get("gap"),
+        request.vision.parameters.get("gap"),
         field_name="gap",
         default=0,
         minimum=0,
@@ -326,7 +320,7 @@ def handle_image_concat(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     )
     channels = 1 if len(images[0].shape) == 2 else int(images[0].shape[2])
     fill_values = _read_fill_values(
-        request.parameters.get("fill_value"),
+        request.vision.parameters.get("fill_value"),
         channels=channels,
     )
     _validate_fill_values(fill_values, dtype=str(images[0].dtype))
@@ -341,28 +335,28 @@ def handle_image_concat(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     return {"image": _typed_output(request, output)}
 
 
-def handle_image_stitch(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_image_stitch(request: Invocation) -> dict[str, object]:
     """使用 OpenCV Stitcher 完成特征配准拼接并返回诊断。"""
 
     cv2_module, np_module = require_opencv_imports()
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     images = _load_image_collection(request, cv2_module=cv2_module, np_module=np_module)
     if len(images) < 2:
-        raise InvalidRequestError("image-stitch 至少要求两张图片")
+        raise NodeError("image-stitch 至少要求两张图片")
     if len(images) > 32:
-        raise InvalidRequestError("image-stitch 单次最多支持 32 张图片")
+        raise NodeError("image-stitch 单次最多支持 32 张图片")
     normalized_images = []
     for image in images:
         if str(image.dtype) != "uint8":
-            raise InvalidRequestError("image-stitch 当前要求 uint8 图片")
+            raise NodeError("image-stitch 当前要求 uint8 图片")
         if len(image.shape) == 2:
             image = cv2_module.cvtColor(image, cv2_module.COLOR_GRAY2BGR)
         elif int(image.shape[2]) == 4:
             image = cv2_module.cvtColor(image, cv2_module.COLOR_BGRA2BGR)
         normalized_images.append(image)
     mode = read_choice(
-        request.parameters.get("mode"),
+        request.vision.parameters.get("mode"),
         field_name="mode",
         choices={"panorama", "scans"},
         default="panorama",
@@ -373,22 +367,26 @@ def handle_image_stitch(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         else cv2_module.Stitcher_SCANS
     )
     confidence_threshold = read_float(
-        request.parameters.get("confidence_threshold"),
+        request.vision.parameters.get("confidence_threshold"),
         field_name="confidence_threshold",
         default=1.0,
         minimum=0.0,
     )
     stitcher.setPanoConfidenceThresh(confidence_threshold)
     status, output = stitcher.stitch(normalized_images)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     status_names = {
         int(cv2_module.Stitcher_OK): "ok",
         int(cv2_module.Stitcher_ERR_NEED_MORE_IMGS): "need-more-images",
-        int(cv2_module.Stitcher_ERR_HOMOGRAPHY_EST_FAIL): "homography-estimation-failed",
-        int(cv2_module.Stitcher_ERR_CAMERA_PARAMS_ADJUST_FAIL): "camera-adjustment-failed",
+        int(
+            cv2_module.Stitcher_ERR_HOMOGRAPHY_EST_FAIL
+        ): "homography-estimation-failed",
+        int(
+            cv2_module.Stitcher_ERR_CAMERA_PARAMS_ADJUST_FAIL
+        ): "camera-adjustment-failed",
     }
     if int(status) != int(cv2_module.Stitcher_OK) or output is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "image-stitch 无法完成图片拼接",
             details={
                 "status": int(status),
@@ -411,7 +409,7 @@ def handle_image_stitch(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     }
 
 
-def _typed_output(request: WorkflowNodeExecutionRequest, matrix: Any) -> dict[str, object]:
+def _typed_output(request: Invocation, matrix: Any) -> dict[str, object]:
     """输出保留 dtype 的连续执行期图片。"""
 
     return build_typed_output_image_matrix_payload(
@@ -426,7 +424,7 @@ def _read_fill_values(value: object, *, channels: int) -> list[float]:
     if value is None:
         return [0.0] * channels
     if isinstance(value, bool):
-        raise InvalidRequestError("填充值必须是数字或数字数组")
+        raise NodeError("填充值必须是数字或数字数组")
     if isinstance(value, int | float):
         return [float(value)] * channels
     values = read_number_list(
@@ -441,9 +439,9 @@ def _validate_fill_values(values: list[float], *, dtype: str) -> None:
     """校验填充值是否能由目标 dtype 表示。"""
 
     if dtype == "uint8" and any(value < 0 or value > 255 for value in values):
-        raise InvalidRequestError("uint8 填充值必须位于 0..255")
+        raise NodeError("uint8 填充值必须位于 0..255")
     if dtype == "uint16" and any(value < 0 or value > 65535 for value in values):
-        raise InvalidRequestError("uint16 填充值必须位于 0..65535")
+        raise NodeError("uint16 填充值必须位于 0..65535")
 
 
 def _convert_channel_layout(image: Any, *, channel_layout: str, cv2_module: Any) -> Any:
@@ -492,7 +490,9 @@ def _convert_numeric_range(
             return image.astype(np_module.float32)
         if np_module.issubdtype(image.dtype, np_module.integer):
             maximum = 255 if target_dtype == "uint8" else 65535
-            return np_module.clip(image, 0, maximum).astype(np_module.dtype(target_dtype))
+            return np_module.clip(image, 0, maximum).astype(
+                np_module.dtype(target_dtype)
+            )
 
     working = image.astype(np_module.float32)
     if range_mode == "normalize":
@@ -532,7 +532,7 @@ def _require_same_image_type(first: Any, second: Any, *, field_name: str) -> Non
     first_channels = 1 if len(first.shape) == 2 else int(first.shape[2])
     second_channels = 1 if len(second.shape) == 2 else int(second.shape[2])
     if str(first.dtype) != str(second.dtype) or first_channels != second_channels:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 的 dtype 和通道数必须一致",
             details={
                 "first_dtype": str(first.dtype),
@@ -597,26 +597,23 @@ def _build_blend_weight(
 
 
 def _load_image_collection(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: Any,
     np_module: Any,
 ) -> list[Any]:
     """按 image-refs.v1 顺序读取图片集合。"""
 
-    payload = require_image_refs_payload(request.input_values.get("images"))
+    payload = require_image_refs_payload(request.vision.inputs.get("images"))
     items = payload["items"]
     if not items:
-        raise InvalidRequestError("images 至少包含一张图片")
-    execution_control = build_node_execution_control(request)
+        raise NodeError("images 至少包含一张图片")
+    execution_control = request.control
     matrices = []
     for item in items:
-        execution_control.raise_if_cancelled_or_expired()
-        _, matrix = load_image_matrix_from_payload(
-            request,
+        execution_control.checkpoint()
+        _, matrix = request.vision.decode(
             image_payload=item,
-            cv2_module=cv2_module,
-            np_module=np_module,
             imdecode_flags=cv2_module.IMREAD_UNCHANGED,
             copy_raw=False,
         )
@@ -674,10 +671,14 @@ def _concat_images(
             "end": cross_space,
         }[alignment]
         if horizontal:
-            output[cross_offset : cross_offset + height, cursor : cursor + width] = image
+            output[cross_offset : cross_offset + height, cursor : cursor + width] = (
+                image
+            )
             cursor += width + gap
         else:
-            output[cursor : cursor + height, cross_offset : cross_offset + width] = image
+            output[cursor : cursor + height, cross_offset : cross_offset + width] = (
+                image
+            )
             cursor += height + gap
     return output
 

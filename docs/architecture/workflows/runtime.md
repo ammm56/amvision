@@ -44,6 +44,12 @@ Preview 使用内存会话及 WebSocket 上传输入、提交冻结文档、接�
 
 Workflow Worker 启动后加载所选 App Version 的不可变快照和节点依赖。只有 startup state、revision id、generation、snapshot fingerprint 与 worker instance id 全部校验成功，进程句柄才会向调用面公开。
 
+正式 Worker 校验快照后构造不可变的 [WorkflowWorkerIdentity](../../../backend/service/application/workflows/service_runtime/worker_resources.py)。跨 Run 的受管对象登记在 `process_resource_scope`，每次调用只在工作流作用域登记本次借用和归还动作。编辑器预览和普通执行没有正式实例身份。节点输入、执行元数据和画面订阅均不能授予常驻权限。
+
+节点包可通过 `register_worker_startup(node_type_ids, handler)` 为本包明确声明的节点登记启动入口。正式实例校验完整快照后，注册表只向回调传入相应类型的启用节点和本实例上下文。节点参数和具体资源策略由扩展解释。载入目录、模型准备、编辑器预览、局部执行和普通 Run 不触发启动入口。需长期持有的资源使用进程作用域并登记回收动作。
+
+停止、切版和异常退出共用进程资源清理路径。正式停止回执在清理后发送，父进程校验实例、清理确认和正常退出。清理失败继续释放其他资源，超期或进程组未退出时不报告正常关闭。进程被强制终止无法保证执行清理函数，接管时仍须检查资源自身的持久状态。
+
 start、stop、restart、select-version 和 delete 共享每个 Runtime 的 lifecycle guard；数据库侧仍使用 generation/revision 条件写，覆盖多 API 进程并发。控制动作不引入请求队列、自动重试或轮询。
 
 ### 请求固定与 epoch fence
@@ -86,6 +92,9 @@ Workflow 节点统一消费 `image-ref.v1`：
 
 - health 是当前 DB snapshot 与 manager live state 的只读合并，不在同步调用热路径执行整行数据库更新。
 - heartbeat 和 observed state 由后台 monitor 通过 revision/generation/worker instance 条件写持久化。
+- `worker_resources` 汇总受管操作数、超期或不可恢复的后台故障。父进程按实例隔离失效 Worker。设备掉线和设备重连状态由节点包处理，可恢复的单台设备故障不会直接要求重启 Worker。
+- [运行实例的设备状态](../../api/workflow-app-runtimes.md#运行实例的设备状态)及可用操作由资源提供方发布。运行实例只负责项目权限、命令互斥、身份和时限核验、转发与审计。操作经已注册的受信任入口分发。状态快照不能创建新设备或修改节点参数。 节点包按提供方和包内键发布与撤回状态。父进程只向已报告唯一目标、允许的操作和匹配令牌的 Worker 转发指令，子进程在执行前再次核对。
+- [设备健康快照](../../api/workflow-app-runtimes.md#运行实例的设备状态)由受信任的节点包发布到当前实例的 `WorkerResourceWatch`。每个设备仅保留经过版本和字段校验的最新标量，无设备时省略列表。心跳只复制内存摘要，不获取设备锁、不发起探测。工作台在运行实例诊断中按设备展示，与进程状态分开。
 - startup recovery 先恢复 desired Runtime 并等待可用，再恢复 enabled Trigger Source。
 - worker 崩溃、超时取消和旧异步回调都使用 epoch fence；旧进程不能停止或标坏新进程。
 - 日志按 `YYYYMMDD` 写入当日日志文件，长期运行不会让单个文件无限增长。

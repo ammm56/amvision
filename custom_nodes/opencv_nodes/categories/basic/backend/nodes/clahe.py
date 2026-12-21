@@ -2,38 +2,42 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.clahe"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对输入图片执行 CLAHE 局部对比度增强。"""
 
     cv2_module, _ = require_opencv_imports()
     image_payload, _, image_matrix = load_image_matrix(request)
-    clip_limit = _read_clip_limit(request.parameters.get("clip_limit"))
-    tile_grid_size = _read_tile_grid_size(request.parameters.get("tile_grid_size"))
+    clip_limit = _read_clip_limit(request.vision.parameters.get("clip_limit"))
+    tile_grid_size = _read_tile_grid_size(
+        request.vision.parameters.get("tile_grid_size")
+    )
     apply_to_luminance = _read_bool(
-        request.parameters.get("apply_to_luminance"),
+        request.vision.parameters.get("apply_to_luminance"),
         field_name="apply_to_luminance",
         default_value=True,
     )
-    clahe_filter = cv2_module.createCLAHE(clipLimit=clip_limit, tileGridSize=(tile_grid_size, tile_grid_size))
+    clahe_filter = cv2_module.createCLAHE(
+        clipLimit=clip_limit, tileGridSize=(tile_grid_size, tile_grid_size)
+    )
 
     if len(image_matrix.shape) == 2:
         output_image = clahe_filter.apply(image_matrix)
@@ -46,7 +50,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             cv2_module.COLOR_LAB2BGR,
         )
     else:
-        output_channels = [clahe_filter.apply(channel_matrix) for channel_matrix in cv2_module.split(image_matrix)]
+        output_channels = [
+            clahe_filter.apply(channel_matrix)
+            for channel_matrix in cv2_module.split(image_matrix)
+        ]
         output_image = cv2_module.merge(output_channels)
 
     encoded_image = encode_png_image_bytes(
@@ -58,7 +65,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="clahe",
         output_extension=".png",
         width=int(output_image.shape[1]),
@@ -75,7 +82,7 @@ def _read_clip_limit(raw_value: object) -> float:
         return 2.0
     normalized_value = require_non_negative_float(raw_value, field_name="clip_limit")
     if normalized_value <= 0:
-        raise InvalidRequestError("clip_limit 必须大于 0")
+        raise NodeError("clip_limit 必须大于 0")
     return normalized_value
 
 
@@ -93,5 +100,5 @@ def _read_bool(raw_value: object, *, field_name: str, default_value: bool) -> bo
     if is_empty_parameter(raw_value):
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value

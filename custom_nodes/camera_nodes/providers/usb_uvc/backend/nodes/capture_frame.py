@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime import capture, config, payloads
-from custom_nodes.camera_nodes.providers.usb_uvc.specs import CAPTURE_FRAME_NODE_TYPE_ID
+from amvar_node_sdk import Invocation
 
+from ...specs import CAPTURE_FRAME_NODE_TYPE_ID
+from ..runtime import capture, config, payloads
 
 NODE_TYPE_ID = CAPTURE_FRAME_NODE_TYPE_ID
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """从指定 USB / UVC 相机采集单帧，并输出 image-ref。"""
 
     cv2_module, _ = capture.require_opencv_imports()
@@ -117,7 +117,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             summary["observed_fps"] = observed_fps
         saved_output = image_payload.get("saved_output")
         if isinstance(saved_output, dict):
-            summary["save_location"] = saved_output.get("object_key") or saved_output.get("local_path")
+            summary["save_location"] = saved_output.get(
+                "object_key"
+            ) or saved_output.get("local_path")
         image_handle = image_payload.get("image_handle")
         if isinstance(image_handle, str) and image_handle:
             summary["image_handle"] = image_handle

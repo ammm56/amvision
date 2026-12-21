@@ -3,20 +3,20 @@
 from contextlib import ExitStack
 from uuid import uuid4
 
-from backend.contracts.workflows.edge_reference import EdgeDiagnosticReference
-from backend.contracts.workflows.edge_evidence import EdgeEvidence
-from backend.contracts.workflows.edge_sampling_evidence import SamplingEvidence
-from backend.contracts.workflows.edge3d import SamplingBoundarySettings
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.edge_assets import (
+from amvar_node_sdk.cloud.contracts.edge_reference import EdgeDiagnosticReference
+from amvar_node_sdk.cloud.contracts.edge_evidence import EdgeEvidence
+from amvar_node_sdk.cloud.contracts.edge_sampling_evidence import SamplingEvidence
+from amvar_node_sdk.cloud.contracts.edge3d import SamplingBoundarySettings
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.edge_assets import (
     StoredEdgeResult,
     _metadata,
 )
-from custom_nodes.metrology3d_nodes.shared.edge_sampling_context import (
+from ..shared.edge_sampling_context import (
     SamplingDiagnostic,
 )
-from custom_nodes.metrology3d_nodes.shared.height_map_reference import (
+from ..shared.height_map_reference import (
     resolve_height_map,
 )
 
@@ -77,7 +77,7 @@ def publish_edge_diagnostic(
                 if result.height_evidence_json != height_map.evidence.model_dump_json():
                     raise InvalidRequestError("恢复边诊断与指定高度图证据不一致")
             else:
-                from backend.contracts.workflows.height_map_reference import (
+                from amvar_node_sdk.cloud.contracts.height_map_reference import (
                     HeightMapReference,
                 )
 

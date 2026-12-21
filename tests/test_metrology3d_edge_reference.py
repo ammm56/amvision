@@ -1,21 +1,19 @@
 """诊断端口使用真实结果和资源事务；跨运行、篡改及释放后不可重用。"""
 
-from types import SimpleNamespace
-
 import pytest
 
-from backend.contracts.workflows.height_map_reference import HeightMapReference
-from backend.contracts.workflows.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapReference
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
-from custom_nodes.metrology3d_nodes.backend import handlers
 from custom_nodes.metrology3d_nodes.shared.edge_reference import (
     publish_edge_diagnostic,
     resolve_edge_diagnostic,
 )
+from tests.metrology3d_sdk import invoke_node, node_request
 from tests.point_cloud_support import create_resource_service
-from tests.test_metrology3d_edge_assets import fixture, POLICY
+from tests.test_metrology3d_edge_assets import POLICY, fixture
 
 
 def publish(runtime, cloud, result):
@@ -53,7 +51,7 @@ def test_reference_identity_and_lifecycle(kind):
 
 @pytest.mark.parametrize("kind", ["height-jump", "a", "b"])
 @pytest.mark.parametrize("invalid", [False, True])
-def test_save_read_node_preserves_diagnostics(tmp_path, monkeypatch, kind, invalid):
+def test_save_read_node_preserves_diagnostics(tmp_path, kind, invalid):
     scope, runtime, cloud, _, result = fixture(kind, invalid=invalid)
     other_scope = ResourceScope(kind="edge-node-read")
     other = get_cloud_runtime(
@@ -62,20 +60,11 @@ def test_save_read_node_preserves_diagnostics(tmp_path, monkeypatch, kind, inval
         policy=runtime.policy.model_copy(update={"max_decoded_bytes": 2_000_000}),
     )
     service = create_resource_service(tmp_path)
-    env = SimpleNamespace(
-        runtime=runtime,
-        service=service,
-        project_id="test",
-        policy=SimpleNamespace(assets=lambda: POLICY),
-        cancel=lambda: None,
-    )
-    monkeypatch.setattr(handlers, "require_node_runtime", lambda _: env)
-    monkeypatch.setattr(handlers, "write_identity", lambda *_: "d" * 64)
     try:
-        from tests.test_metrology3d_edge_extraction import parameters
         from custom_nodes.metrology3d_nodes.shared.edge_extraction import (
             extract_measured_edge,
         )
+        from tests.test_metrology3d_edge_extraction import parameters
 
         height = (
             HeightMapReference.model_validate_json(
@@ -87,18 +76,27 @@ def test_save_read_node_preserves_diagnostics(tmp_path, monkeypatch, kind, inval
         features, ref = extract_measured_edge(
             runtime, cloud, parameters(result), height_map=height, cancel=lambda: None
         )
-        request = SimpleNamespace(
+        request = node_request(
+            "save-cloud",
+            runtime,
+            scope,
+            service.storage,
+            assets=POLICY,
             parameters={"mode": "derived", "target": {"kind": "new", "name": "edge"}},
             input_values={
                 "cloud": cloud.model_dump(mode="json"),
                 "diagnostics": ref.model_dump(mode="json"),
             },
         )
-        saved = handlers.save(request)
+        saved = invoke_node(request)
         assert scope.close() == () and runtime.budget.used == 0
-        env.runtime = other
-        read = handlers.read(
-            SimpleNamespace(
+        read = invoke_node(
+            node_request(
+                "read-cloud",
+                other,
+                other_scope,
+                service.storage,
+                assets=POLICY,
                 parameters={
                     "source": {"kind": "asset", "reference": saved["resource"]}
                 },
@@ -116,12 +114,19 @@ def test_save_read_node_preserves_diagnostics(tmp_path, monkeypatch, kind, inval
             r.reason for r in ref.edge.reports
         ]
         assert (restored.edge.reports[0].reason is not None) == invalid
-        monkeypatch.setattr(handlers, "write_identity", lambda *_: "e" * 64)
         inputs = {
             k: read[k] for k in ("cloud", "diagnostics", "height_map") if k in read
         }
-        again = handlers.save(
-            SimpleNamespace(parameters=request.parameters, input_values=inputs)
+        again = invoke_node(
+            node_request(
+                "save-cloud",
+                other,
+                other_scope,
+                service.storage,
+                assets=POLICY,
+                parameters=request.parameters,
+                input_values=inputs,
+            )
         )
         assert (
             ResourceReference.model_validate(again["resource"]).sha256

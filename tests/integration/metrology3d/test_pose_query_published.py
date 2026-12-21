@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from tests.integration.metrology3d.published_support import published_system
 from tests.integration.metrology3d.test_published_runtime import invoke_cloud

@@ -1,27 +1,27 @@
 """在源 Scope 内冻结有限几何显示附件，浏览器不借用原云。"""
 
 import numpy as np
-from backend.contracts.workflows.geometry3d import roi_dependency_order
-from backend.contracts.workflows.geometry3d_observations import Features3d, Pose3d
-from backend.contracts.workflows.geometry3d_preview import GeometryPreview
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from amvar_node_sdk.cloud.contracts.geometry3d import roi_dependency_order
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d, Pose3d
+from amvar_node_sdk.cloud.contracts.geometry3d_preview import GeometryPreview
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.geometry_quality import (
     require_quality_result,
 )
-from backend.service.application.workflows.point_cloud.preview import unavailable_body
-from custom_nodes.metrology3d_nodes.shared.geometry_samples import plane_samples
-from custom_nodes.metrology3d_nodes.shared.boundary_preview import curve_display
-from custom_nodes.metrology3d_nodes.shared.pose_source import require_pose
+from amvar_node_sdk.cloud.preview import unavailable_body
+from ..shared.geometry_samples import plane_samples
+from ..shared.boundary_preview import curve_display
+from ..shared.pose_source import require_pose
 
 
 def capture_plane_editor_preview(request, env, cloud, features):
     """当前拟面节点的完整输入概览与同次拟面证据；生产执行不调用此路径。"""
-    from backend.service.application.workflows.preview.display import PreviewDisplayCapture
-    from backend.service.application.workflows.point_cloud.preview import build_cloud_preview
+    
+    from amvar_node_sdk.cloud.preview import build_cloud_preview
 
-    capture = request.execution_metadata.get("_runtime_preview_capture")
-    if not isinstance(capture, PreviewDisplayCapture):
+    capture = env.display
+    if capture is None:
         return
     policy = env.policy.preview
     values = {"features": [features.model_dump(mode="json")]}
@@ -47,7 +47,7 @@ def capture_plane_editor_preview(request, env, cloud, features):
         body = attach_geometry(
             env.runtime, cloud, body, values, policy=policy, cancel=env.cancel,
         )
-    capture.node_display(request, "features.editor-preview", body)
+    capture("features.editor-preview", body)
 
 
 def attach_geometry(runtime, cloud, body, values, *, policy, cancel):

@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.fill-holes"
@@ -28,7 +28,7 @@ def _read_foreground_threshold(raw_value: object) -> int:
     return require_uint8_int(raw_value, field_name="foreground_threshold")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """填充白色前景内部孔洞。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -36,8 +36,12 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
-    foreground_threshold = _read_foreground_threshold(request.parameters.get("foreground_threshold"))
-    binary_image = np_module.where(image_matrix > foreground_threshold, 255, 0).astype(np_module.uint8)
+    foreground_threshold = _read_foreground_threshold(
+        request.vision.parameters.get("foreground_threshold")
+    )
+    binary_image = np_module.where(image_matrix > foreground_threshold, 255, 0).astype(
+        np_module.uint8
+    )
     padded_binary_image = cv2_module.copyMakeBorder(
         binary_image,
         1,
@@ -54,7 +58,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     cv2_module.floodFill(floodfilled_image, floodfill_mask, (0, 0), 255)
     hole_mask_image = cv2_module.bitwise_not(floodfilled_image)
-    filled_image = cv2_module.bitwise_or(padded_binary_image, hole_mask_image)[1:-1, 1:-1]
+    filled_image = cv2_module.bitwise_or(padded_binary_image, hole_mask_image)[
+        1:-1, 1:-1
+    ]
 
     encoded_image = encode_png_image_bytes(
         request,
@@ -65,7 +71,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="fill-holes",
         output_extension=".png",
         width=int(filled_image.shape[1]),
@@ -81,7 +87,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "foreground_threshold": int(foreground_threshold),
                 "input_foreground_pixel_count": input_foreground_pixel_count,
                 "output_foreground_pixel_count": output_foreground_pixel_count,
-                "filled_hole_pixel_count": int(output_foreground_pixel_count - input_foreground_pixel_count),
+                "filled_hole_pixel_count": int(
+                    output_foreground_pixel_count - input_foreground_pixel_count
+                ),
             }
         ),
     }

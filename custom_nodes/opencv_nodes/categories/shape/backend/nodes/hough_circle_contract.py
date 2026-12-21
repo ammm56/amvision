@@ -4,26 +4,30 @@ from __future__ import annotations
 
 import math
 
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_non_negative_int,
 )
 
 
-def read_positive_float(raw_value: object, *, field_name: str, default_value: float) -> float:
+def read_positive_float(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取正浮点参数。"""
 
     if is_empty_parameter(raw_value):
         return float(default_value)
     normalized_value = require_non_negative_float(raw_value, field_name=field_name)
     if normalized_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return float(normalized_value)
 
 
-def read_non_negative_int(raw_value: object, *, field_name: str, default_value: int) -> int:
+def read_non_negative_int(
+    raw_value: object, *, field_name: str, default_value: int
+) -> int:
     """读取非负整数参数。"""
 
     if is_empty_parameter(raw_value):
@@ -48,20 +52,22 @@ def normalize_sort_by(value: object) -> str:
         "reference_radius_deviation",
         "quality_score",
     }:
-        raise InvalidRequestError("sort_by 不在支持的 Hough Circles 排序字段列表中")
+        raise NodeError("sort_by 不在支持的 Hough Circles 排序字段列表中")
     return normalized_value
 
 
-def read_choice(raw_value: object, *, field_name: str, default_value: str, choices: set[str]) -> str:
+def read_choice(
+    raw_value: object, *, field_name: str, default_value: str, choices: set[str]
+) -> str:
     """读取字符串枚举参数。"""
 
     if is_empty_parameter(raw_value):
         return default_value
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in choices:
-        raise InvalidRequestError(f"{field_name} 仅支持 {', '.join(sorted(choices))}")
+        raise NodeError(f"{field_name} 仅支持 {', '.join(sorted(choices))}")
     return normalized_value
 
 

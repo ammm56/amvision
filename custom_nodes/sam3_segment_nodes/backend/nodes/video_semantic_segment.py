@@ -7,65 +7,53 @@ from typing import cast
 import torch
 import torch.nn.functional as F
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.sam3_segment_nodes.backend.core.postprocess.masks import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from ..core.postprocess.masks import (
     postprocess_sam3_interactive_masks,
 )
-from custom_nodes.sam3_segment_nodes.backend.core.state.multiplex import (
+from ..core.state.multiplex import (
     build_sam3_multiplex_state,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
+from ..payloads.inputs import (
     merge_text_prompt_items,
     read_frame_window_items,
     read_text_prompt_items,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.postprocess import (
+from ..payloads.postprocess import (
     resolve_sam3_postprocess_options,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.results import (
+from ..payloads.results import (
     build_tracks_payload,
     build_video_semantic_summary_payload,
 )
-from custom_nodes.sam3_segment_nodes.backend.payloads.types import (
+from ..payloads.types import (
     Sam3InteractivePromptItem,
 )
-from custom_nodes.sam3_segment_nodes.backend.runtime.workflow_session import (
+from ..runtime.workflow_session import (
     Sam3WorkflowModelSession,
-    resolve_sam3_session_lease,
 )
-
 
 NODE_TYPE_ID = "custom.sam3.video-semantic-segment"
 
 
 @torch.inference_mode()
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """用首帧文本检测 Mask 初始化 Multiplex propagation。"""
 
-    frame_window_payload = request.input_values.get("frames")
+    frame_window_payload = request.vision.inputs.get("frames")
     frame_items = read_frame_window_items(
         frame_window_payload,
         request=request,
     )
     first_frame = frame_items[0]
-    prompt_items = read_text_prompt_items(
-        request.input_values.get("prompts")
-    )
+    prompt_items = read_text_prompt_items(request.vision.inputs.get("prompts"))
     prompt_groups = merge_text_prompt_items(prompt_items)
-    postprocess_options = resolve_sam3_postprocess_options(
-        request.parameters
-    )
-    lease = resolve_sam3_session_lease(
-        request,
-        capability="video-semantic",
-    )
+    postprocess_options = resolve_sam3_postprocess_options(request.vision.parameters)
 
-    with lease.locked_session(
-        capability="video-semantic"
-    ) as workflow_session:
+    def predict(workflow_session):
+        """会话只能在模型锁内使用。"""
         session = cast(Sam3WorkflowModelSession, workflow_session)
         semantic = session.require_semantic()
         interactive = session.require_interactive()
@@ -77,17 +65,11 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             mask_threshold=postprocess_options.mask_threshold,
             stability_offset=postprocess_options.stability_offset,
             min_component_area=postprocess_options.min_component_area,
-            polygon_simplify_ratio=(
-                postprocess_options.polygon_simplify_ratio
-            ),
+            polygon_simplify_ratio=(postprocess_options.polygon_simplify_ratio),
         )
         if not first_prediction.regions:
-            raise InvalidRequestError(
-                "SAM3 video-semantic 首帧没有检测到可传播对象"
-            )
-        prompt_group_by_id = {
-            group.prompt_id: group for group in prompt_groups
-        }
+            raise NodeError("SAM3 video-semantic 首帧没有检测到可传播对象")
+        prompt_group_by_id = {group.prompt_id: group for group in prompt_groups}
         active_prompt_groups = tuple(
             prompt_group_by_id[region.prompt_id]
             for region in first_prediction.regions
@@ -182,8 +164,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "timestamp_ms": first_frame.timestamp_ms,
                 "regions": first_prediction.regions,
                 "summary": runtime_summary,
-                "region_states": ["semantic-seed"]
-                * len(first_prediction.regions),
+                "region_states": ["semantic-seed"] * len(first_prediction.regions),
             }
         ]
         for frame_item in frame_items[1:]:
@@ -207,9 +188,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 threshold=postprocess_options.mask_threshold,
                 stability_offset=postprocess_options.stability_offset,
                 min_component_area=postprocess_options.min_component_area,
-                polygon_simplify_ratio=(
-                    postprocess_options.polygon_simplify_ratio
-                ),
+                polygon_simplify_ratio=(postprocess_options.polygon_simplify_ratio),
             )
             memory_entries.append(propagation.memory_entry)
             if len(memory_entries) > 16:
@@ -227,23 +206,25 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 }
             )
 
-    frame_predictions_tuple = tuple(frame_predictions)
-    source_video = (
-        frame_window_payload.get("source_video")
-        if isinstance(frame_window_payload, dict)
-        else {}
-    )
-    return {
-        "tracks": build_tracks_payload(
-            request,
-            source_video=source_video,
-            frame_predictions=frame_predictions_tuple,
-        ),
-        "summary": build_video_semantic_summary_payload(
-            source_video=source_video,
-            prompt_items=prompt_items,
-            prompt_groups=prompt_groups,
-            frame_items=frame_items,
-            frame_predictions=frame_predictions_tuple,
-        ),
-    }
+        frame_predictions_tuple = tuple(frame_predictions)
+        source_video = (
+            frame_window_payload.get("source_video")
+            if isinstance(frame_window_payload, dict)
+            else {}
+        )
+        return {
+            "tracks": build_tracks_payload(
+                request,
+                source_video=source_video,
+                frame_predictions=frame_predictions_tuple,
+            ),
+            "summary": build_video_semantic_summary_payload(
+                source_video=source_video,
+                prompt_items=prompt_items,
+                prompt_groups=prompt_groups,
+                frame_items=frame_items,
+                frame_predictions=frame_predictions_tuple,
+            ),
+        }
+
+    return request.inputs["model"].apply(predict)

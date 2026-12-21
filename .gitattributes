@@ -1,2 +1,32 @@
 # 保持 PolyForm 官方英文原文的换行和文件摘要。
 /LICENSE text eol=lf
+
+# 受管安装清单按文件字节校验，固定受管源码与目录的换行方式。
+/custom_nodes/*/manifest.json text eol=lf
+/custom_nodes/barcode_nodes/**/*.py text eol=lf
+/custom_nodes/barcode_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/database_nodes/**/*.py text eol=lf
+/custom_nodes/database_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/hello_world_nodes/**/*.py text eol=lf
+# 以下两份已发布的目录含混合行尾，必须按清单保留原始字节。
+/custom_nodes/hello_world_nodes/workflow/catalog.json -text whitespace=cr-at-eol
+/custom_nodes/yoloe_open_vocab_nodes/workflow/catalog.json -text whitespace=cr-at-eol
+/custom_nodes/http_nodes/**/*.py text eol=lf
+/custom_nodes/http_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/plc_nodes/**/*.py text eol=lf
+/custom_nodes/plc_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/opencv_nodes/**/*.py text eol=lf
+/custom_nodes/opencv_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/connector_nodes/**/*.py text eol=lf
+/custom_nodes/connector_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/camera_nodes/**/*.py text eol=lf
+/custom_nodes/camera_nodes/workflow/catalog.json text eol=crlf
+/custom_nodes/sam3_segment_nodes/**/*.py text eol=lf
+/custom_nodes/sam3_segment_nodes/workflow/catalog.json text eol=lf
+/custom_nodes/yoloe_open_vocab_nodes/**/*.py text eol=lf
+/custom_nodes/locateanything_nodes/**/*.py text eol=lf
+/custom_nodes/locateanything_nodes/workflow/catalog.json text eol=lf
+/custom_nodes/metrology3d_nodes/**/*.py text eol=lf
+/custom_nodes/metrology3d_nodes/workflow/catalog.json text eol=lf
+/custom_nodes/hikrobot_mvs_nodes/**/*.py text eol=lf
+/custom_nodes/hikrobot_mvs_nodes/workflow/catalog.json text eol=lf

@@ -52,7 +52,11 @@ class WorkflowRuntimeLifecycle:
     ) -> WorkflowAppRuntime:
         """在已持有本地生命周期锁时启动 Runtime worker。"""
 
-        workflow_app_runtime = self.get_runtime(workflow_runtime_id)
+        from .shutdown_recovery import require_shutdown_resolved
+
+        workflow_app_runtime = require_shutdown_resolved(
+            self.worker_manager, self.get_runtime(workflow_runtime_id), self.get_runtime
+        )
         if workflow_app_runtime.desired_revision_id is None:
             raise ResourceConflictError(
                 "WorkflowAppRuntime 尚未选择可启动的版本",
@@ -148,10 +152,15 @@ class WorkflowRuntimeLifecycle:
                     },
                 )
         except Exception as error:
+            review = bool((getattr(error, "details", None) or {}).get("requires_republish"))
             failed_runtime = replace(
                 starting_runtime,
                 desired_state="stopped",
-                observed_state="failed",
+                observed_state="stopped" if review else "failed",
+                health_summary=(
+                    {**workflow_app_runtime.health_summary, "requires_republish": True}
+                    if review else starting_runtime.health_summary
+                ),
                 updated_at=_now_isoformat(),
                 worker_instance_id=None,
                 worker_process_id=None,
@@ -168,7 +177,7 @@ class WorkflowRuntimeLifecycle:
                     expected_desired_state="running",
                     expected_observed_state="starting",
                 )
-                if failed_updated and desired_revision.state == "staged":
+                if failed_updated and not review and desired_revision.state == "staged":
                     unit_of_work.workflow_runtime.update_workflow_runtime_revision_state(
                         desired_revision.workflow_runtime_revision_id,
                         state="failed",
@@ -293,6 +302,15 @@ class WorkflowRuntimeLifecycle:
                 )
             unit_of_work.commit()
         runtime_state = self.worker_manager.stop_runtime(workflow_runtime_id)
+        # 已启动的进程缺失回执时，重复请求停止不能把空响应当成释放证明。
+        previous = workflow_app_runtime.health_summary.get("shutdown")
+        if not runtime_state.health_summary.get("shutdown"):
+            if workflow_app_runtime.worker_instance_id is not None or workflow_app_runtime.worker_process_id is not None:
+                previous = {"confirmed": False, "reason": "missing_receipt"}
+            if previous is not None:
+                runtime_state = replace(runtime_state, health_summary={
+                    **runtime_state.health_summary, "shutdown": previous,
+                })
         updated_runtime = apply_worker_state(
             replace(
                 stopping_runtime,
@@ -327,4 +345,10 @@ class WorkflowRuntimeLifecycle:
             event_type="runtime.stopped",
             message="workflow app runtime 已停止",
         )
+        shutdown = updated_runtime.health_summary.get("shutdown")
+        if isinstance(shutdown, dict) and shutdown.get("confirmed") is False:
+            from .shutdown_recovery import reconcile_stops
+
+            reconcile_stops(self.worker_manager, workflow_runtime_id)
+            return self.get_runtime(workflow_runtime_id)
         return updated_runtime

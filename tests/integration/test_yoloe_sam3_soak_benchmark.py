@@ -8,29 +8,31 @@ import io
 import json
 import statistics
 import time
-from types import SimpleNamespace
 from ctypes import wintypes
+from types import SimpleNamespace
 
-from PIL import Image
 import pytest
 import torch
+from PIL import Image
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
     merge_text_prompt_items as merge_sam3_text_prompt_items,
+)
+from custom_nodes.sam3_segment_nodes.backend.payloads.inputs import (
     read_text_prompt_items as read_sam3_text_prompt_items,
 )
 from custom_nodes.sam3_segment_nodes.backend.payloads.pretrained import (
     resolve_sam3_pretrained_variant,
 )
-from tests.sam3_workflow_session_test_support import build_real_semantic_session
 from custom_nodes.yoloe_open_vocab_nodes.backend.payloads.pretrained import (
     resolve_yoloe_pretrained_variant,
 )
 from custom_nodes.yoloe_open_vocab_nodes.backend.runtime.access import (
     get_or_create_yoloe_text_prompt_runtime_session,
 )
-
+from tests.sam3_workflow_session_test_support import build_real_semantic_session
+from tests.sdk_invocation import model_call as model_call
 
 CPU_SOAK_ITERATIONS = 6
 GPU_SOAK_ITERATIONS = 4
@@ -38,16 +40,20 @@ CPU_MEMORY_DRIFT_LIMIT_BYTES = 512 * 1024 * 1024
 GPU_MEMORY_DRIFT_LIMIT_BYTES = 768 * 1024 * 1024
 
 
-def test_yoloe_text_prompt_cpu_soak_benchmark() -> None:
+def test_yoloe_text_prompt_cpu_soak_benchmark(
+    model_call,
+) -> None:
     """验证 YOLOE text-prompt 在 CPU 上的长时重复推理、缓存驻留和内存漂移。"""
 
     session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
         precision="fp32",
     )
     repeated_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",
@@ -150,16 +156,20 @@ def test_sam3_semantic_cpu_soak_benchmark() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="当前环境没有可用 CUDA")
-def test_yoloe_text_prompt_cuda_soak_benchmark() -> None:
+def test_yoloe_text_prompt_cuda_soak_benchmark(
+    model_call,
+) -> None:
     """验证 YOLOE text-prompt 在 CUDA 上的会话驻留、重复推理和显存漂移。"""
 
     session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cuda",
         precision="fp16",
     )
     repeated_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cuda",
@@ -250,17 +260,20 @@ def test_sam3_semantic_cuda_soak_benchmark() -> None:
     assert benchmark["memory_drift_bytes"] <= GPU_MEMORY_DRIFT_LIMIT_BYTES
 
 
-def test_yoloe_sam3_asset_failure_recovery_smoke() -> None:
+def test_yoloe_sam3_asset_failure_recovery_smoke(
+    model_call,
+) -> None:
     """验证异常预训练目录失败后，恢复到真实本地资产仍可继续推理。"""
 
-    with pytest.raises(InvalidRequestError, match="manifest"):
+    with pytest.raises(NodeError, match="manifest"):
         resolve_yoloe_pretrained_variant(
             model_series="v8", model_scale="xx", prompt_free=False
         )
-    with pytest.raises(InvalidRequestError, match="模型资产"):
+    with pytest.raises(NodeError, match="模型资产"):
         resolve_sam3_pretrained_variant(model_asset_id="sam3/missing")
 
     yoloe_session = get_or_create_yoloe_text_prompt_runtime_session(
+        request=model_call,
         model_series="v8",
         model_scale="s",
         device="cpu",

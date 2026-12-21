@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_interaction_tool,
     build_number_control,
@@ -14,26 +13,26 @@ from backend.nodes.debug_image_panel import (
     build_polygon_overlay,
     build_select_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import build_contour_item_from_cv_contour
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import build_contours_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.search_roi import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.geometry import build_contour_item_from_cv_contour
+from .....shared.backend.runtime.payloads import build_contours_payload
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.search_roi import (
     ResolvedSearchRoi,
     build_search_roi_overlay,
     build_search_roi_summary,
     resolve_search_roi,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_contour_approximation,
     normalize_contour_retrieval_mode,
     require_non_negative_float,
     require_positive_int,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import (
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import (
     build_processing_image,
     build_processing_summary,
     read_find_result_limit,
@@ -50,14 +49,18 @@ def _normalize_threshold_mode(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "binary"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("threshold_mode 必须是字符串")
+        raise NodeError("threshold_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"binary", "binary-inverse", "otsu", "otsu-inverse"}:
-        raise InvalidRequestError("threshold_mode 仅支持 binary、binary-inverse、otsu、otsu-inverse")
+        raise NodeError(
+            "threshold_mode 仅支持 binary、binary-inverse、otsu、otsu-inverse"
+        )
     return normalized_value
 
 
-def _read_optional_non_negative_float(raw_value: object, *, field_name: str) -> float | None:
+def _read_optional_non_negative_float(
+    raw_value: object, *, field_name: str
+) -> float | None:
     """读取可选非负浮点过滤参数。"""
 
     if is_empty_parameter(raw_value):
@@ -75,10 +78,10 @@ def _validate_optional_range(
     """验证一组可选最小值和最大值。"""
 
     if minimum is not None and maximum is not None and minimum > maximum:
-        raise InvalidRequestError(f"{minimum_name} 不能大于 {maximum_name}")
+        raise NodeError(f"{minimum_name} 不能大于 {maximum_name}")
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对输入图片执行 contour 提取，并输出结构化 contour 集合。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -88,38 +91,65 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     search_roi = resolve_search_roi(request, image_matrix=image_matrix)
 
-    raw_threshold = request.parameters.get("threshold")
-    threshold_value = 127 if is_empty_parameter(raw_threshold) else require_uint8_int(raw_threshold, field_name="threshold")
-    threshold_mode = _normalize_threshold_mode(request.parameters.get("threshold_mode"))
-    raw_min_area = request.parameters.get("min_area")
-    min_area = 0 if is_empty_parameter(raw_min_area) else require_non_negative_float(raw_min_area, field_name="min_area")
-    max_area = _read_optional_non_negative_float(request.parameters.get("max_area"), field_name="max_area")
-    min_width = _read_optional_non_negative_float(request.parameters.get("min_width"), field_name="min_width")
-    max_width = _read_optional_non_negative_float(request.parameters.get("max_width"), field_name="max_width")
-    min_height = _read_optional_non_negative_float(request.parameters.get("min_height"), field_name="min_height")
-    max_height = _read_optional_non_negative_float(request.parameters.get("max_height"), field_name="max_height")
+    raw_threshold = request.vision.parameters.get("threshold")
+    threshold_value = (
+        127
+        if is_empty_parameter(raw_threshold)
+        else require_uint8_int(raw_threshold, field_name="threshold")
+    )
+    threshold_mode = _normalize_threshold_mode(
+        request.vision.parameters.get("threshold_mode")
+    )
+    raw_min_area = request.vision.parameters.get("min_area")
+    min_area = (
+        0
+        if is_empty_parameter(raw_min_area)
+        else require_non_negative_float(raw_min_area, field_name="min_area")
+    )
+    max_area = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_area"), field_name="max_area"
+    )
+    min_width = _read_optional_non_negative_float(
+        request.vision.parameters.get("min_width"), field_name="min_width"
+    )
+    max_width = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_width"), field_name="max_width"
+    )
+    min_height = _read_optional_non_negative_float(
+        request.vision.parameters.get("min_height"), field_name="min_height"
+    )
+    max_height = _read_optional_non_negative_float(
+        request.vision.parameters.get("max_height"), field_name="max_height"
+    )
     min_aspect_ratio = _read_optional_non_negative_float(
-        request.parameters.get("min_aspect_ratio"), field_name="min_aspect_ratio"
+        request.vision.parameters.get("min_aspect_ratio"), field_name="min_aspect_ratio"
     )
     max_aspect_ratio = _read_optional_non_negative_float(
-        request.parameters.get("max_aspect_ratio"), field_name="max_aspect_ratio"
+        request.vision.parameters.get("max_aspect_ratio"), field_name="max_aspect_ratio"
     )
     min_rectangularity = _read_optional_non_negative_float(
-        request.parameters.get("min_rectangularity"), field_name="min_rectangularity"
+        request.vision.parameters.get("min_rectangularity"),
+        field_name="min_rectangularity",
     )
     max_rectangularity = _read_optional_non_negative_float(
-        request.parameters.get("max_rectangularity"), field_name="max_rectangularity"
+        request.vision.parameters.get("max_rectangularity"),
+        field_name="max_rectangularity",
     )
     if min_rectangularity is not None and min_rectangularity > 1.0:
-        raise InvalidRequestError("min_rectangularity 不能大于 1")
+        raise NodeError("min_rectangularity 不能大于 1")
     if max_rectangularity is not None and max_rectangularity > 1.0:
-        raise InvalidRequestError("max_rectangularity 不能大于 1")
+        raise NodeError("max_rectangularity 不能大于 1")
     for minimum, maximum, minimum_name, maximum_name in (
         (float(min_area), max_area, "min_area", "max_area"),
         (min_width, max_width, "min_width", "max_width"),
         (min_height, max_height, "min_height", "max_height"),
         (min_aspect_ratio, max_aspect_ratio, "min_aspect_ratio", "max_aspect_ratio"),
-        (min_rectangularity, max_rectangularity, "min_rectangularity", "max_rectangularity"),
+        (
+            min_rectangularity,
+            max_rectangularity,
+            "min_rectangularity",
+            "max_rectangularity",
+        ),
     ):
         _validate_optional_range(
             minimum,
@@ -128,24 +158,26 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             maximum_name=maximum_name,
         )
     max_contours = read_find_result_limit(
-        request.parameters.get("max_contours"),
+        request.vision.parameters.get("max_contours"),
         field_name="max_contours",
     )
     processing_max_long_edge = read_processing_max_long_edge(
-        request.parameters.get("processing_max_long_edge")
+        request.vision.parameters.get("processing_max_long_edge")
     )
-    selected_contour_index_raw = request.parameters.get("selected_contour_index")
+    selected_contour_index_raw = request.vision.parameters.get("selected_contour_index")
     selected_contour_index = (
-        require_positive_int(selected_contour_index_raw, field_name="selected_contour_index")
+        require_positive_int(
+            selected_contour_index_raw, field_name="selected_contour_index"
+        )
         if not is_empty_parameter(selected_contour_index_raw)
         else None
     )
-    raw_retrieval_mode = request.parameters.get("retrieval_mode")
+    raw_retrieval_mode = request.vision.parameters.get("retrieval_mode")
     retrieval_mode = normalize_contour_retrieval_mode(
         "external" if is_empty_parameter(raw_retrieval_mode) else raw_retrieval_mode,
         cv2_module=cv2_module,
     )
-    raw_approximation = request.parameters.get("approximation")
+    raw_approximation = request.vision.parameters.get("approximation")
     approximation = normalize_contour_approximation(
         "simple" if is_empty_parameter(raw_approximation) else raw_approximation,
         cv2_module=cv2_module,
@@ -169,7 +201,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         255,
         threshold_flags,
     )
-    find_contours_result = cv2_module.findContours(binary_image, retrieval_mode, approximation)
+    find_contours_result = cv2_module.findContours(
+        binary_image, retrieval_mode, approximation
+    )
     if len(find_contours_result) == 2:
         raw_contours, _ = find_contours_result
     else:
@@ -221,7 +255,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         contour_items.append(contour_item)
     # findContours 返回顺序不稳定；按面积和原始序号排序后再执行输出上限。
     contour_items.sort(
-        key=lambda item: (-float(item.get("area", 0.0)), int(item.get("contour_index", 0)))
+        key=lambda item: (
+            -float(item.get("area", 0.0)),
+            int(item.get("contour_index", 0)),
+        )
     )
     contour_items = contour_items[:max_contours]
     if selected_contour_index is not None:
@@ -259,7 +296,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "processing_max_long_edge": processing_max_long_edge,
                 "selected_contour_index": selected_contour_index,
                 "result_max_area": round(
-                    max((float(item.get("area", 0.0)) for item in contour_items), default=0.0),
+                    max(
+                        (float(item.get("area", 0.0)) for item in contour_items),
+                        default=0.0,
+                    ),
                     4,
                 ),
                 **build_search_roi_summary(search_roi),
@@ -268,8 +308,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         ),
     }
     outputs.update(
-        build_debug_image_preview_output(
-            request,
+        request.vision.panel(
             image_payload=image_payload,
             title="Contour",
             artifact_name="contour-debug-preview",
@@ -322,7 +361,9 @@ def _build_contour_interaction(
 ) -> dict[str, object]:
     """声明 Contour 在图片面板中的取参和调参能力。"""
 
-    area_max, area_step = _build_area_control_range(image_width=image_width, image_height=image_height)
+    area_max, area_step = _build_area_control_range(
+        image_width=image_width, image_height=image_height
+    )
     return build_debug_panel_interaction(
         tools=[
             build_interaction_tool("rect", "Search ROI", ["search_bbox_xyxy"]),
@@ -334,7 +375,14 @@ def _build_contour_interaction(
             ),
         ],
         controls=[
-            build_numeric_control("threshold", "Threshold", threshold_value, min_value=0.0, max_value=255.0, step=1.0),
+            build_numeric_control(
+                "threshold",
+                "Threshold",
+                threshold_value,
+                min_value=0.0,
+                max_value=255.0,
+                step=1.0,
+            ),
             build_select_control(
                 "threshold_mode",
                 "Threshold Mode",
@@ -368,17 +416,94 @@ def _build_contour_interaction(
                     ("tc89-kcos", "TC89 KCOS"),
                 ],
             ),
-            build_numeric_control("min_area", "Min Area", min_area, min_value=0.0, max_value=area_max, step=area_step),
-            build_number_control("max_area", "Max Area", max_area, min_value=0.0, max_value=area_max, step=area_step),
-            build_number_control("min_width", "Min Width", min_width, min_value=0.0, max_value=float(image_width), step=1.0),
-            build_number_control("max_width", "Max Width", max_width, min_value=0.0, max_value=float(image_width), step=1.0),
-            build_number_control("min_height", "Min Height", min_height, min_value=0.0, max_value=float(image_height), step=1.0),
-            build_number_control("max_height", "Max Height", max_height, min_value=0.0, max_value=float(image_height), step=1.0),
-            build_number_control("min_aspect_ratio", "Min Aspect Ratio", min_aspect_ratio, min_value=0.0, max_value=20.0, step=0.05),
-            build_number_control("max_aspect_ratio", "Max Aspect Ratio", max_aspect_ratio, min_value=0.0, max_value=20.0, step=0.05),
-            build_number_control("min_rectangularity", "Min Rectangularity", min_rectangularity, min_value=0.0, max_value=1.0, step=0.01),
-            build_number_control("max_rectangularity", "Max Rectangularity", max_rectangularity, min_value=0.0, max_value=1.0, step=0.01),
-            build_number_control("max_contours", "Max Contours", max_contours, min_value=1.0, max_value=1000.0, step=1.0),
+            build_numeric_control(
+                "min_area",
+                "Min Area",
+                min_area,
+                min_value=0.0,
+                max_value=area_max,
+                step=area_step,
+            ),
+            build_number_control(
+                "max_area",
+                "Max Area",
+                max_area,
+                min_value=0.0,
+                max_value=area_max,
+                step=area_step,
+            ),
+            build_number_control(
+                "min_width",
+                "Min Width",
+                min_width,
+                min_value=0.0,
+                max_value=float(image_width),
+                step=1.0,
+            ),
+            build_number_control(
+                "max_width",
+                "Max Width",
+                max_width,
+                min_value=0.0,
+                max_value=float(image_width),
+                step=1.0,
+            ),
+            build_number_control(
+                "min_height",
+                "Min Height",
+                min_height,
+                min_value=0.0,
+                max_value=float(image_height),
+                step=1.0,
+            ),
+            build_number_control(
+                "max_height",
+                "Max Height",
+                max_height,
+                min_value=0.0,
+                max_value=float(image_height),
+                step=1.0,
+            ),
+            build_number_control(
+                "min_aspect_ratio",
+                "Min Aspect Ratio",
+                min_aspect_ratio,
+                min_value=0.0,
+                max_value=20.0,
+                step=0.05,
+            ),
+            build_number_control(
+                "max_aspect_ratio",
+                "Max Aspect Ratio",
+                max_aspect_ratio,
+                min_value=0.0,
+                max_value=20.0,
+                step=0.05,
+            ),
+            build_number_control(
+                "min_rectangularity",
+                "Min Rectangularity",
+                min_rectangularity,
+                min_value=0.0,
+                max_value=1.0,
+                step=0.01,
+            ),
+            build_number_control(
+                "max_rectangularity",
+                "Max Rectangularity",
+                max_rectangularity,
+                min_value=0.0,
+                max_value=1.0,
+                step=0.01,
+            ),
+            build_number_control(
+                "max_contours",
+                "Max Contours",
+                max_contours,
+                min_value=1.0,
+                max_value=1000.0,
+                step=1.0,
+            ),
             build_numeric_control(
                 "processing_max_long_edge",
                 "Processing Max Long Edge",
@@ -402,16 +527,18 @@ def _restore_contour_to_source(
     """把处理图中的 contour 坐标还原到原图坐标系。"""
 
     restored = np_module.asarray(contour, dtype=np_module.float64).copy()
-    restored[:, 0, 0] = (
-        restored[:, 0, 0] * float(processing_image.scale_x_to_source) + float(offset_x)
-    )
-    restored[:, 0, 1] = (
-        restored[:, 0, 1] * float(processing_image.scale_y_to_source) + float(offset_y)
-    )
+    restored[:, 0, 0] = restored[:, 0, 0] * float(
+        processing_image.scale_x_to_source
+    ) + float(offset_x)
+    restored[:, 0, 1] = restored[:, 0, 1] * float(
+        processing_image.scale_y_to_source
+    ) + float(offset_y)
     return np_module.rint(restored).astype(np_module.int32)
 
 
-def _build_area_control_range(*, image_width: int, image_height: int) -> tuple[float, float]:
+def _build_area_control_range(
+    *, image_width: int, image_height: int
+) -> tuple[float, float]:
     """根据当前原图尺寸生成面积调参范围，适配 20MP/8K 工业图像。"""
 
     image_area = max(1, int(image_width) * int(image_height))

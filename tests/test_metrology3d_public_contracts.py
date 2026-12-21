@@ -7,12 +7,12 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.geometry3d_methods import RigidTransform3d
-from backend.contracts.workflows.geometry3d_observations import Features3d, Pose3d
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import RigidTransform3d
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d, Pose3d
 from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.point_cloud_runtime import PlaneSupportMethod
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import PlaneSupportMethod
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
 from custom_nodes.metrology3d_nodes.shared.build_frame import build_frame
 from custom_nodes.metrology3d_nodes.shared.transform_cloud import transform_cloud

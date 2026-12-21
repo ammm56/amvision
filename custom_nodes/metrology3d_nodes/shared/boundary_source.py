@@ -1,31 +1,31 @@
 """等高来源沿现有 Scope 准入，历史测量快照不能单独驱动新输入。"""
 
-from backend.contracts.workflows.boundary3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import (
     PoseContourBoundary,
     SectionBoundary,
     VisibleEnvelopeBoundary,
 )
-from backend.contracts.workflows.boundary3d_resolution import (
+from amvar_node_sdk.cloud.contracts.boundary3d_resolution import (
     BoundaryResolution,
     ContourDatum,
     resolve_contour,
 )
-from backend.contracts.workflows.measurement3d_directional import PlaneSupportEvidence
-from backend.contracts.workflows.measurement3d_parameters import (
+from amvar_node_sdk.cloud.contracts.measurement3d_directional import PlaneSupportEvidence
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import (
     directional_quality_policy,
 )
-from backend.contracts.workflows.measurement3d_query import QueryPoseEvidence
-from backend.contracts.workflows.measurement3d_reference import reference_uses_extension
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from amvar_node_sdk.cloud.contracts.measurement3d_query import QueryPoseEvidence
+from amvar_node_sdk.cloud.contracts.measurement3d_reference import reference_uses_extension
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.cloud_assets import freeze_cloud_parent
+from ..shared.geometry_quality import (
     require_quality_result,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_support import (
+from ..shared.measurement_support import (
     require_cloud,
     support_snapshot,
 )
-from custom_nodes.metrology3d_nodes.shared.pose_source import require_pose
+from ..shared.pose_source import require_pose
 
 
 def resolve_boundary_source(
@@ -50,7 +50,7 @@ def resolve_boundary_source(
             or measurement_planes
         ):
             raise InvalidRequestError("局部半高只接受同次厚度和局部基准")
-        from custom_nodes.metrology3d_nodes.shared.thickness_seams import (
+        from ..shared.thickness_seams import (
             check_thickness_seams,
         )
 

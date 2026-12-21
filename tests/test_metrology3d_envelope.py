@@ -4,18 +4,18 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.envelope3d import (
+from amvar_node_sdk.cloud.contracts.envelope3d import (
     VisibleEnvelopeSettings,
     ProfileQuantileContact,
 )
-from backend.contracts.workflows.evaluation3d import EvaluationPlane3d
-from backend.contracts.workflows.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.evaluation3d import EvaluationPlane3d
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.envelope_profiles import (
     extract_envelope_profiles,
 )
 from custom_nodes.metrology3d_nodes.shared.envelope_statistics import profile_spans
-from backend.contracts.workflows.envelope3d import RobustProfileSpans
+from amvar_node_sdk.cloud.contracts.envelope3d import RobustProfileSpans
 from tests.integration.metrology3d.test_boundary_extraction import region
 
 

@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, require_value_payload
-from backend.nodes.debug_image_panel import build_checkbox_control, build_number_control, build_numeric_control, is_debug_image_panel_enabled
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.nodes.runtime_support import load_image_matrix_from_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_image_refs_payload
-from custom_nodes.opencv_nodes.categories.basic.backend.nodes.image_refs_slot_metrics import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.vision_geometry import (
+    build_checkbox_control,
+    build_number_control,
+    build_numeric_control,
+)
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import require_image_refs_payload
+from .image_refs_slot_metrics import (
     build_max_check,
     build_min_check,
     build_slot_metric_debug_preview_output,
@@ -41,13 +44,17 @@ class EmptyCheckConfig:
     empty_when_all_rules_pass: bool
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 slot metrics 中每个槽位执行多指标 empty / non-empty 判断。"""
 
     cv2_module, np_module = require_opencv_imports()
     config = _read_config(request)
-    image_refs_payload = _read_optional_image_refs_payload(request.input_values.get("images"))
-    metrics_payload = _read_required_slot_metrics_payload(request.input_values.get("metrics"))
+    image_refs_payload = _read_optional_image_refs_payload(
+        request.vision.inputs.get("images")
+    )
+    metrics_payload = _read_required_slot_metrics_payload(
+        request.vision.inputs.get("metrics")
+    )
     metric_items, total_count, debug_records = _resolve_metric_items(
         request,
         cv2_module=cv2_module,
@@ -55,7 +62,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         image_refs_payload=image_refs_payload,
         metrics_payload=metrics_payload,
     )
-    check_items = [_build_check_item(metric_item, config=config) for metric_item in metric_items]
+    check_items = [
+        _build_check_item(metric_item, config=config) for metric_item in metric_items
+    ]
 
     empty_count = sum(1 for item in check_items if item.get("is_empty") is True)
     non_empty_count = sum(1 for item in check_items if item.get("is_empty") is False)
@@ -96,7 +105,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             request,
             cv2_module=cv2_module,
             np_module=np_module,
-            image_records=_attach_check_items_to_debug_records(debug_records, check_items),
+            image_records=_attach_check_items_to_debug_records(
+                debug_records, check_items
+            ),
             title="Image Refs Empty Check",
             controls=_build_empty_check_controls(config),
             artifact_name="empty-check-debug-preview",
@@ -107,7 +118,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def _resolve_metric_items(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: object,
     np_module: object,
@@ -125,11 +136,15 @@ def _resolve_metric_items(
         limit=len(metric_items),
         metric_items=metric_items,
     )
-    return metric_items, int(metrics_payload.get("total_count", len(metric_items))), debug_records
+    return (
+        metric_items,
+        int(metrics_payload.get("total_count", len(metric_items))),
+        debug_records,
+    )
 
 
 def _load_debug_records_from_images(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: object,
     np_module: object,
@@ -139,18 +154,23 @@ def _load_debug_records_from_images(
 ) -> list[dict[str, object]]:
     """metrics 链路下按需读取 images，用于编辑态 contact sheet。"""
 
-    if image_refs_payload is None or not is_debug_image_panel_enabled(request):
+    if image_refs_payload is None or not request.vision.debug:
         return []
     debug_records: list[dict[str, object]] = []
-    for image_item, metric_item in zip(list(image_refs_payload["items"])[:limit], metric_items, strict=False):
-        image_payload, image_matrix = load_image_matrix_from_payload(
-            request,
+    for image_item, metric_item in zip(
+        list(image_refs_payload["items"])[:limit], metric_items, strict=False
+    ):
+        image_payload, image_matrix = request.vision.decode(
             image_payload=image_item,
-            cv2_module=cv2_module,
-            np_module=np_module,
             copy_raw=False,
         )
-        debug_records.append({"image_payload": image_payload, "image_matrix": image_matrix, "item": metric_item})
+        debug_records.append(
+            {
+                "image_payload": image_payload,
+                "image_matrix": image_matrix,
+                "item": metric_item,
+            }
+        )
     return debug_records
 
 
@@ -170,7 +190,9 @@ def _attach_check_items_to_debug_records(
     return merged_records
 
 
-def _build_check_item(metric_item: dict[str, object], *, config: EmptyCheckConfig) -> dict[str, object]:
+def _build_check_item(
+    metric_item: dict[str, object], *, config: EmptyCheckConfig
+) -> dict[str, object]:
     """按 empty 规则补充单槽判断。"""
 
     metrics = metric_item["metrics"]
@@ -181,7 +203,11 @@ def _build_check_item(metric_item: dict[str, object], *, config: EmptyCheckConfi
         **metric_item,
         "checks": checks,
         "is_empty": is_empty,
-        "decision": "empty" if is_empty is True else "non-empty" if is_empty is False else "unknown",
+        "decision": "empty"
+        if is_empty is True
+        else "non-empty"
+        if is_empty is False
+        else "unknown",
         "failed_rules": [
             rule_name
             for rule_name, check in checks.items()
@@ -190,14 +216,24 @@ def _build_check_item(metric_item: dict[str, object], *, config: EmptyCheckConfi
     }
 
 
-def _evaluate_checks(metrics: dict[str, object], *, config: EmptyCheckConfig) -> dict[str, dict[str, object]]:
+def _evaluate_checks(
+    metrics: dict[str, object], *, config: EmptyCheckConfig
+) -> dict[str, dict[str, object]]:
     """按启用阈值生成每条 empty 规则的判断结果。"""
 
     return {
-        "std_gray_empty_max": build_max_check(metrics["std_gray"], config.std_gray_empty_max),
-        "dark_ratio_empty_max": build_max_check(metrics["dark_ratio"], config.dark_ratio_empty_max),
-        "bright_ratio_empty_min": build_min_check(metrics["bright_ratio"], config.bright_ratio_empty_min),
-        "edge_density_empty_max": build_max_check(metrics["edge_density"], config.edge_density_empty_max),
+        "std_gray_empty_max": build_max_check(
+            metrics["std_gray"], config.std_gray_empty_max
+        ),
+        "dark_ratio_empty_max": build_max_check(
+            metrics["dark_ratio"], config.dark_ratio_empty_max
+        ),
+        "bright_ratio_empty_min": build_min_check(
+            metrics["bright_ratio"], config.bright_ratio_empty_min
+        ),
+        "edge_density_empty_max": build_max_check(
+            metrics["edge_density"], config.edge_density_empty_max
+        ),
         "dark_component_area_ratio_empty_max": build_max_check(
             metrics["dark_component_area_ratio"],
             config.dark_component_area_ratio_empty_max,
@@ -257,42 +293,46 @@ def _build_rule_summary(config: EmptyCheckConfig) -> dict[str, object]:
     }
 
 
-def _read_config(request: WorkflowNodeExecutionRequest) -> EmptyCheckConfig:
+def _read_config(request: Invocation) -> EmptyCheckConfig:
     """读取节点参数。"""
 
     return EmptyCheckConfig(
-        expected_count=read_optional_positive_int(request.parameters.get("expected_count"), field_name="expected_count"),
+        expected_count=read_optional_positive_int(
+            request.vision.parameters.get("expected_count"), field_name="expected_count"
+        ),
         std_gray_empty_max=read_optional_ratio_or_number(
-            request.parameters.get("std_gray_empty_max"),
+            request.vision.parameters.get("std_gray_empty_max"),
             field_name="std_gray_empty_max",
             default_value=56,
         ),
         dark_ratio_empty_max=read_optional_ratio(
-            request.parameters.get("dark_ratio_empty_max"),
+            request.vision.parameters.get("dark_ratio_empty_max"),
             field_name="dark_ratio_empty_max",
             default_value=0.02,
         ),
         bright_ratio_empty_min=read_optional_ratio(
-            request.parameters.get("bright_ratio_empty_min"),
+            request.vision.parameters.get("bright_ratio_empty_min"),
             field_name="bright_ratio_empty_min",
         ),
         edge_density_empty_max=read_optional_ratio(
-            request.parameters.get("edge_density_empty_max"),
+            request.vision.parameters.get("edge_density_empty_max"),
             field_name="edge_density_empty_max",
             default_value=0.18,
         ),
         dark_component_area_ratio_empty_max=read_optional_ratio(
-            request.parameters.get("dark_component_area_ratio_empty_max"),
+            request.vision.parameters.get("dark_component_area_ratio_empty_max"),
             field_name="dark_component_area_ratio_empty_max",
             default_value=0.02,
         ),
         largest_dark_component_area_ratio_empty_max=read_optional_ratio(
-            request.parameters.get("largest_dark_component_area_ratio_empty_max"),
+            request.vision.parameters.get(
+                "largest_dark_component_area_ratio_empty_max"
+            ),
             field_name="largest_dark_component_area_ratio_empty_max",
             default_value=0.012,
         ),
         empty_when_all_rules_pass=read_bool_with_default(
-            request.parameters.get("empty_when_all_rules_pass"),
+            request.vision.parameters.get("empty_when_all_rules_pass"),
             default_value=True,
             field_name="empty_when_all_rules_pass",
         ),
@@ -303,12 +343,26 @@ def _build_empty_check_controls(config: EmptyCheckConfig) -> list[dict[str, obje
     """构造 ImageViewer 中用于空槽检查的算法调参控件。"""
 
     return [
-        build_number_control("expected_count", "Expected Count", config.expected_count, min_value=1, step=1),
-        build_number_control("std_gray_empty_max", "Std Gray Empty Max", config.std_gray_empty_max, min_value=0, step=1),
+        build_number_control(
+            "expected_count",
+            "Expected Count",
+            config.expected_count,
+            min_value=1,
+            step=1,
+        ),
+        build_number_control(
+            "std_gray_empty_max",
+            "Std Gray Empty Max",
+            config.std_gray_empty_max,
+            min_value=0,
+            step=1,
+        ),
         build_numeric_control(
             "dark_ratio_empty_max",
             "Dark Ratio Empty Max",
-            config.dark_ratio_empty_max if config.dark_ratio_empty_max is not None else 0,
+            config.dark_ratio_empty_max
+            if config.dark_ratio_empty_max is not None
+            else 0,
             min_value=0,
             max_value=1,
             step=0.001,
@@ -324,7 +378,9 @@ def _build_empty_check_controls(config: EmptyCheckConfig) -> list[dict[str, obje
         build_numeric_control(
             "edge_density_empty_max",
             "Edge Density Empty Max",
-            config.edge_density_empty_max if config.edge_density_empty_max is not None else 0,
+            config.edge_density_empty_max
+            if config.edge_density_empty_max is not None
+            else 0,
             min_value=0,
             max_value=1,
             step=0.001,
@@ -332,7 +388,9 @@ def _build_empty_check_controls(config: EmptyCheckConfig) -> list[dict[str, obje
         build_numeric_control(
             "dark_component_area_ratio_empty_max",
             "Dark Component Area Ratio Empty Max",
-            config.dark_component_area_ratio_empty_max if config.dark_component_area_ratio_empty_max is not None else 0,
+            config.dark_component_area_ratio_empty_max
+            if config.dark_component_area_ratio_empty_max is not None
+            else 0,
             min_value=0,
             max_value=1,
             step=0.001,
@@ -347,7 +405,11 @@ def _build_empty_check_controls(config: EmptyCheckConfig) -> list[dict[str, obje
             max_value=1,
             step=0.001,
         ),
-        build_checkbox_control("empty_when_all_rules_pass", "All Rules Required", config.empty_when_all_rules_pass),
+        build_checkbox_control(
+            "empty_when_all_rules_pass",
+            "All Rules Required",
+            config.empty_when_all_rules_pass,
+        ),
     ]
 
 
@@ -363,16 +425,18 @@ def _read_required_slot_metrics_payload(raw_payload: object) -> dict[str, object
     """读取必填槽位指标 value 输入。"""
 
     if is_empty_parameter(raw_payload):
-        raise InvalidRequestError(f"{NODE_DISPLAY_NAME} 节点需要连接 Image Refs Slot Metrics.summary 到 metrics 输入")
+        raise NodeError(
+            f"{NODE_DISPLAY_NAME} 节点需要连接 Image Refs Slot Metrics.summary 到 metrics 输入"
+        )
     value_payload = require_value_payload(raw_payload, field_name="metrics")
     value = value_payload["value"]
     if not isinstance(value, dict):
-        raise InvalidRequestError("metrics 输入必须是 Image Refs Slot Metrics.summary 输出")
+        raise NodeError("metrics 输入必须是 Image Refs Slot Metrics.summary 输出")
     if value.get("format_id") != "amvision.image-refs-slot-metrics.v1":
-        raise InvalidRequestError("metrics 输入必须来自 Image Refs Slot Metrics 节点")
+        raise NodeError("metrics 输入必须来自 Image Refs Slot Metrics 节点")
     items = value.get("items")
     if not isinstance(items, list):
-        raise InvalidRequestError("metrics 输入缺少 items 列表")
+        raise NodeError("metrics 输入缺少 items 列表")
     return value
 
 
@@ -387,4 +451,6 @@ def read_optional_ratio_or_number(
     `std_gray` 这类指标不是 0-1 比例，单独保留该 helper，避免误用 ratio 校验。
     """
 
-    return read_optional_non_negative_float(raw_value, field_name=field_name, default_value=default_value)
+    return read_optional_non_negative_float(
+        raw_value, field_name=field_name, default_value=default_value
+    )

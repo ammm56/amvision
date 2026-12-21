@@ -2,10 +2,10 @@
 
 from uuid import uuid4
 
-from backend.contracts.workflows.height_map_reference import HeightMapReference
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.height_map_assets import result_evidence
+from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapReference
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.height_map_assets import result_evidence
 
 
 def publish_height_map(runtime, result):

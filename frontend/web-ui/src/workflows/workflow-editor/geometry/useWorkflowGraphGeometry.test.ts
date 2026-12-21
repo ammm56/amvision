@@ -119,6 +119,26 @@ function createGeometry(overrides: Partial<WorkflowGraphGeometryOptions<typeof n
 }
 
 describe('图节点与连接索引', () => {
+  it('异步扩展改变大小只影响对应节点高度和参数端口，拖动保留原始偏移', () => {
+    const measured = ref<{ height: number; portCenters: Map<string, number> }>()
+    const { geometry, options } = createGeometry({
+      readWidgetLayout: item => item.node.node_id === 'target' ? measured.value : undefined,
+    })
+    const [source, target] = options.graphNodes.value
+    options.graphEdges.value[0].target_port = 'save_directory'
+    expect(geometry.nodeVisualHeight(target)).toBe(162)
+    measured.value = { height: 184, portCenters: new Map([['save_directory', 155]]) }
+    expect(geometry.nodeVisualHeight(target)).toBe(296)
+    expect(geometry.nodeVisualHeight(source)).toBe(162)
+    expect(geometry.graphLinks.value[0].targetY).toBe(255)
+    target.y += 30
+    expect(geometry.graphLinks.value[0].targetY).toBe(285)
+    expect(geometry.portY(target, 'image', 'input')).toBe(205)
+    measured.value = undefined
+    expect(geometry.graphLinks.value[0].targetY).toBe(243)
+    expect(geometry.nodeVisualHeight(target)).toBe(162)
+  })
+
   it('拖动、重连、删除与替换图节点后连线坐标保持实时更新', () => {
     const { options, geometry } = createGeometry()
     expect(geometry.graphLinks.value[0]).toMatchObject({ sourceX: 438, targetX: 518 })

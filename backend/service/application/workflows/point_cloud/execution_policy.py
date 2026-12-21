@@ -1,10 +1,10 @@
 """三维节点显式资源策略；None 表示未启用，不生成生产默认数值。"""
 
 from typing import Annotated
-from backend.contracts.workflows.metrology import Contract, Finite
-from backend.contracts.workflows.point_cloud import PositiveCount
+from amvar_node_sdk.cloud.contracts.metrology import Contract, Finite
+from amvar_node_sdk.cloud.contracts.point_cloud import PositiveCount
 from pydantic import Field, model_validator
-from backend.service.application.workflows.point_cloud.policy import (
+from amvar_node_sdk.cloud.policy import (
     CloudAssetPolicy,
     PointCloudIoPolicy,
 )

@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest'
 import {reactive} from 'vue'
 import {recipeIssues} from './recipe-validation'
-import {trustedNumericItemProviders,trustedRecipeValidators} from './trusted-recipe-providers'
+import {trustedNumericItemProviders,trustedRecipeValidators} from '../../../../../../tests/frontend/workflows/fixture-recipe-providers'
 import {createPinLayout,generatePins} from '../../../../../../custom_nodes/connector_nodes/frontend/pin-layout'
 import {buildMeasurementBatch} from '../../../../../../custom_nodes/connector_nodes/frontend/measurement-items'
 import type {WorkflowGraphNode,WorkflowGraphEdge} from '../types'

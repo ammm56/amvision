@@ -461,6 +461,13 @@ def _copy_application_sources(
         dirs_exist_ok=True,
         ignore=_ignore_python_cache_copy,
     )
+    # 节点作者接口随宿主解释器加载，独立安装时不再修改发行目录。
+    shutil.copytree(
+        REPOSITORY_ROOT / "amvar_node_sdk",
+        release_dir / "app" / "amvar_node_sdk",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", "build", "dist", "examples"),
+    )
     shutil.copytree(SOURCE_CONFIG_DIR, release_dir / "config", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("*.local.json", "__pycache__", "*.pyc"))
     requirements_source_file = _resolve_requirements_source_file(artifacts_section)
@@ -484,14 +491,20 @@ def _copy_runtime_assets(
     - artifacts_section：当前 release profile 的 artifacts 配置。
 
     说明：
-    - custom_nodes 作为 workflow app 运行期代码资产随包发布。
+    - custom_nodes 只保留随发行包提供的参考源码，不写入或初始化本机生效记录。
     - 其他数据库、workflow JSON、预训练模型和开发数据不在这里复制。
     """
+
+    def ignore_node_pack_state(directory: str, names: list[str]) -> set[str]:
+        """仅分发当前源码，保留在开发机上的版本库、暂存包、锁及审计不能进入发行包。"""
+        skipped = _ignore_python_cache_copy(directory, names)
+        skipped.add(".amvision-node-packs")
+        return skipped
 
     _copy_directory_tree(
         SOURCE_CUSTOM_NODES_DIR,
         release_dir / "custom_nodes",
-        ignore=_ignore_python_cache_copy,
+        ignore=ignore_node_pack_state,
     )
     ffmpeg_platform = str(
         artifacts_section.get("ffmpeg_platform") or platform_tag
@@ -741,6 +754,7 @@ def _validate_release_has_no_python_cache(release_dir: Path) -> None:
     invalid_paths: list[str] = []
     for root_dir in (
         release_dir / "app" / "backend",
+        release_dir / "app" / "amvar_node_sdk",
         release_dir / "custom_nodes",
     ):
         if not root_dir.is_dir():
@@ -1007,6 +1021,20 @@ def _check_initial_release_dir(release_dir: Path) -> None:
         )
 
 
+def _protect_installed_node_packs(release_dir: Path) -> None:
+    """拒绝清空已有现场安装库的发行目录，覆盖无桌面启动器和自定义数据根。"""
+    # 客户可通过配置改变安装根。只检查现场目录标记，不读取或加载包代码。
+    for directory, children, files in release_dir.walk():
+        if ".amvision-node-packs" in children or ".amvision-node-packs" in files:
+            raise ValueError(
+                f"发行目录包含节点包安装库 {directory}，不能整包重建。"
+                "请组装到新目录并保留原有数据与安装库。"
+            )
+        if directory == release_dir and "python" in children:
+            # 重建时独立保留的解释器目录不参与删除。
+            children.remove("python")
+
+
 def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
     """按指定 release profile 组装发行目录。"""
     requested_profile_id = request.profile_id.strip()
@@ -1046,6 +1074,7 @@ def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
     preserved_launcher_settings = launcher_settings_file.read_bytes() if launcher_settings_file.is_file() else None
     # 首次装配不清空目录，预放的 Python 保持原位。
     if request.overwrite and release_dir.exists():
+        _protect_installed_node_packs(release_dir)
         preserved_python_temp_dir = _stash_existing_python_dir(release_dir)
         try:
             # 保留发行根本身，避免 Windows 资源管理器或终端占用目录句柄导致组装失败。

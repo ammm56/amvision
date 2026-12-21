@@ -1,11 +1,12 @@
 <template>
   <ModelPickerDialogShell
     :open="open"
+    :inline="inline"
     :loading="loading"
-    :title="t('workflowEditor.deploymentPicker.title')"
-    :description="t('workflowEditor.deploymentPicker.description', { taskType: taskTypeLabel })"
-    :close-label="t('workflowEditor.deploymentPicker.close')"
-    :task-type-label="t('workflowEditor.deploymentPicker.nodeTaskType')"
+    :title="t(picker + '.title')"
+    :description="t(picker + '.description', { taskType: taskTypeLabel })"
+    :close-label="t(inline ? 'common.close' : 'workflowEditor.deploymentPicker.close')"
+    :task-type-label="t(picker + '.nodeTaskType')"
     :task-type-options="[{ label: taskTypeLabel, value: taskType }]"
     :selected-task-type="taskType"
     :list-title="t('workflowEditor.deploymentPicker.deployedInstances')"
@@ -54,7 +55,7 @@
     <template #detail>
       <div class="workflow-deployment-picker__detail-pane">
         <div v-if="configuredDeploymentMissing" class="workflow-deployment-picker__warning" role="status">
-          {{ t('workflowEditor.deploymentPicker.configuredMissing', { deploymentInstanceId: configuredDeploymentId }) }}
+          {{ t(picker + '.configuredMissing', { deploymentInstanceId: configuredDeploymentId }) }}
         </div>
         <div v-if="selectedDeployment" class="workflow-deployment-picker__detail">
           <header class="workflow-deployment-picker__detail-heading">
@@ -83,18 +84,18 @@
           </div>
 
           <div class="workflow-deployment-picker__apply">
-            <span v-if="selectedDeployment.deployment_instance_id === configuredDeploymentId">{{ t('workflowEditor.deploymentPicker.currentInstance') }}</span>
-            <span v-else>{{ t('workflowEditor.deploymentPicker.applyHint') }}</span>
+            <span v-if="!inline && selectedDeployment.deployment_instance_id === configuredDeploymentId">{{ t('workflowEditor.deploymentPicker.currentInstance') }}</span>
+            <span v-else>{{ t(picker + '.applyHint') }}</span>
             <Button variant="primary" @click="emit('apply')">
               <Check :size="15" />
-              {{ t('workflowEditor.deploymentPicker.useInstance') }}
+              {{ t(picker + '.useInstance') }}
             </Button>
           </div>
         </div>
         <EmptyState
           v-else
           :title="t('workflowEditor.deploymentPicker.detailEmptyTitle')"
-          :description="t('workflowEditor.deploymentPicker.detailEmptyDescription')"
+          :description="t(picker + '.detailEmptyDescription')"
         />
       </div>
     </template>
@@ -116,6 +117,7 @@ import EmptyState from '@/shared/ui/feedback/EmptyState.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 
 const props = defineProps<{
+  inline?: boolean
   open: boolean
   loading: boolean
   errorMessage: string | null
@@ -128,6 +130,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const picker = computed(() => props.inline ? 'workflowEditor.deploymentPicker.inline' : 'workflowEditor.deploymentPicker')
 const taskTypeLabel = computed(() => t(`workflowEditor.deploymentPicker.taskTypes.${props.taskType}`))
 
 const emit = defineEmits<{

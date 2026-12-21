@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import require_image_payload
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import (
+from amvar_node_sdk.vision_geometry import require_image_payload
+from amvar_node_sdk.values import NodeError
+from ..geometry import (
     normalize_bbox_number,
     normalize_point_xy,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.common import (
+from .common import (
     fill_source_image_fields,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.points import (
+from .points import (
     require_coordinate_space,
     require_point_unit,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_number
+from ..validators import require_number
 
 
 def build_circles_payload(
@@ -45,18 +45,18 @@ def require_circles_payload(payload: object) -> dict[str, object]:
     """校验并规范化 circles.v1 payload。"""
 
     if not isinstance(payload, dict):
-        raise InvalidRequestError("当前节点要求 circles payload 必须是对象")
+        raise NodeError("当前节点要求 circles payload 必须是对象")
     raw_items = payload.get("items")
     if not isinstance(raw_items, list):
-        raise InvalidRequestError("当前节点要求 circles.items 必须是数组")
+        raise NodeError("当前节点要求 circles.items 必须是数组")
 
     normalized_items: list[dict[str, object]] = []
     for index, item in enumerate(raw_items, start=1):
         if not isinstance(item, dict):
-            raise InvalidRequestError("当前节点要求每个 circle item 必须是对象")
+            raise NodeError("当前节点要求每个 circle item 必须是对象")
         circle_index = item.get("circle_index", index)
         if isinstance(circle_index, bool) or not isinstance(circle_index, int):
-            raise InvalidRequestError("当前节点要求 circle_index 必须是整数")
+            raise NodeError("当前节点要求 circle_index 必须是整数")
         normalized_item = dict(item)
         normalized_item["circle_index"] = int(circle_index)
         normalized_item["center_xy"] = list(

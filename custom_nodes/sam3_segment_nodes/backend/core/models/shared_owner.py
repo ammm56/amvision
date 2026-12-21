@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from backend.service.application.runtime.support.detection import (
+from amvar_node_sdk.model_tools import (
     enable_pytorch_cuda_inference_fast_path,
     resolve_execution_device_name,
 )
@@ -24,18 +24,16 @@ from ..nn.vision_backbone import (
 )
 from .interactive import (
     Sam3InteractiveImageModel,
-    _load_compatible_state_dict as _load_interactive_state_dict,
     _resolve_requested_device_name,
     _resolve_runtime_torch_dtype,
 )
-from .semantic import (
-    Sam3SemanticImageModel,
-    _load_compatible_state_dict as _load_semantic_state_dict,
-)
+from .interactive import _load_compatible_state_dict as _load_interactive_state_dict
 from .multiplex_video import (
     Sam3MultiplexPropagationModel,
     load_sam3_multiplex_propagation_weights,
 )
+from .semantic import Sam3SemanticImageModel
+from .semantic import _load_compatible_state_dict as _load_semantic_state_dict
 
 
 @dataclass(frozen=True)
@@ -67,10 +65,7 @@ class Sam3SharedTrunkFeatureCache:
     ) -> torch.Tensor:
         """命中时返回同一 tensor；新图片立即替换旧特征。"""
 
-        if (
-            self._image_identity == image_identity
-            and self._trunk_feature is not None
-        ):
+        if self._image_identity == image_identity and self._trunk_feature is not None:
             self.hits += 1
             return self._trunk_feature
         trunk_outputs = trunk(image_tensor)
@@ -116,9 +111,7 @@ class Sam3SharedModelOwner(nn.Module):
         )
         if len(models) < 2:
             raise ValueError("SAM3 共享 owner 至少需要两个能力视图")
-        trunks = tuple(
-            model.image_encoder.vision_backbone.trunk for model in models
-        )
+        trunks = tuple(model.image_encoder.vision_backbone.trunk for model in models)
         if any(trunk is not trunks[0] for trunk in trunks[1:]):
             raise ValueError("SAM3 共享 owner 必须引用同一个 ViT trunk")
         self.interactive_model = interactive_model
@@ -217,9 +210,7 @@ def build_sam3_shared_model_owner(
         else None
     )
     semantic_model = (
-        Sam3SemanticImageModel(shared_trunk=shared_trunk)
-        if include_semantic
-        else None
+        Sam3SemanticImageModel(shared_trunk=shared_trunk) if include_semantic else None
     )
     multiplex_model = (
         Sam3MultiplexPropagationModel(shared_trunk=shared_trunk)
@@ -240,12 +231,10 @@ def build_sam3_shared_model_owner(
             checkpoint_path=checkpoint_path,
         )
     if multiplex_model is not None:
-        compatibility_summary["multiplex"] = (
-            load_sam3_multiplex_propagation_weights(
-                model=multiplex_model,
-                checkpoint_path=checkpoint_path,
-                checkpoint_branches=checkpoint_branches,
-            )
+        compatibility_summary["multiplex"] = load_sam3_multiplex_propagation_weights(
+            model=multiplex_model,
+            checkpoint_path=checkpoint_path,
+            checkpoint_branches=checkpoint_branches,
         )
 
     owner = Sam3SharedModelOwner(

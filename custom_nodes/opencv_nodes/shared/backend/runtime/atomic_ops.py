@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import require_value_payload
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import require_value_payload
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from .images import (
     build_output_image_matrix_payload,
 )
 
@@ -19,7 +19,7 @@ def read_bool(value: object, *, field_name: str, default: bool) -> bool:
     if is_empty_parameter(value):
         return default
     if not isinstance(value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return value
 
 
@@ -35,7 +35,7 @@ def read_choice(
     normalized_choices = {str(item).strip().lower() for item in choices}
     normalized = default if is_empty_parameter(value) else str(value).strip().lower()
     if normalized not in normalized_choices:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 不支持当前值",
             details={"value": normalized, "choices": sorted(normalized_choices)},
         )
@@ -54,14 +54,14 @@ def read_float(
 
     raw_value = default if is_empty_parameter(value) else value
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise InvalidRequestError(f"{field_name} 必须是数字")
+        raise NodeError(f"{field_name} 必须是数字")
     normalized = float(raw_value)
     if normalized != normalized or normalized in {float("inf"), float("-inf")}:
-        raise InvalidRequestError(f"{field_name} 必须是有限数字")
+        raise NodeError(f"{field_name} 必须是有限数字")
     if minimum is not None and normalized < minimum:
-        raise InvalidRequestError(f"{field_name} 不能小于 {minimum}")
+        raise NodeError(f"{field_name} 不能小于 {minimum}")
     if maximum is not None and normalized > maximum:
-        raise InvalidRequestError(f"{field_name} 不能大于 {maximum}")
+        raise NodeError(f"{field_name} 不能大于 {maximum}")
     return normalized
 
 
@@ -77,12 +77,12 @@ def read_int(
 
     raw_value = default if is_empty_parameter(value) else value
     if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise InvalidRequestError(f"{field_name} 必须是整数")
+        raise NodeError(f"{field_name} 必须是整数")
     normalized = int(raw_value)
     if minimum is not None and normalized < minimum:
-        raise InvalidRequestError(f"{field_name} 不能小于 {minimum}")
+        raise NodeError(f"{field_name} 不能小于 {minimum}")
     if maximum is not None and normalized > maximum:
-        raise InvalidRequestError(f"{field_name} 不能大于 {maximum}")
+        raise NodeError(f"{field_name} 不能大于 {maximum}")
     return normalized
 
 
@@ -96,16 +96,16 @@ def read_number_list(
     """读取一维数字数组。"""
 
     if not isinstance(value, (list, tuple)):
-        raise InvalidRequestError(f"{field_name} 必须是数字数组")
+        raise NodeError(f"{field_name} 必须是数字数组")
     result: list[float] = []
     for item in value:
         if isinstance(item, bool) or not isinstance(item, (int, float)):
-            raise InvalidRequestError(f"{field_name} 必须只包含数字")
+            raise NodeError(f"{field_name} 必须只包含数字")
         result.append(float(item))
     if exact_length is not None and len(result) != exact_length:
-        raise InvalidRequestError(f"{field_name} 必须包含 {exact_length} 个数字")
+        raise NodeError(f"{field_name} 必须包含 {exact_length} 个数字")
     if len(result) < minimum_length:
-        raise InvalidRequestError(f"{field_name} 至少包含 {minimum_length} 个数字")
+        raise NodeError(f"{field_name} 至少包含 {minimum_length} 个数字")
     return result
 
 
@@ -119,7 +119,7 @@ def read_points(
     """读取二维或三维点数组。"""
 
     if not isinstance(value, (list, tuple)) or len(value) < minimum_count:
-        raise InvalidRequestError(f"{field_name} 至少包含 {minimum_count} 个点")
+        raise NodeError(f"{field_name} 至少包含 {minimum_count} 个点")
     points: list[list[float]] = []
     for point in value:
         points.append(
@@ -135,8 +135,10 @@ def read_points(
 def require_value_input(request: object, *, input_name: str) -> object:
     """读取 value.v1 输入的 value 字段。"""
 
-    input_values = getattr(request, "input_values", {})
-    return require_value_payload(input_values.get(input_name), field_name=input_name)["value"]
+    input_values = request.vision.inputs
+    return require_value_payload(input_values.get(input_name), field_name=input_name)[
+        "value"
+    ]
 
 
 def ensure_gray(image_matrix: Any, *, cv2_module: Any) -> Any:
@@ -164,7 +166,7 @@ def require_same_shape(*matrices: Any, field_name: str = "images") -> None:
 
     shapes = [tuple(matrix.shape) for matrix in matrices]
     if not shapes or any(shape != shapes[0] for shape in shapes[1:]):
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 的尺寸和通道必须一致",
             details={"shapes": [list(shape) for shape in shapes]},
         )

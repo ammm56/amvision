@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.geometry3d import CropCloudParameters
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     FilterCloudValid,
     NormalizeCloudUnits,
 )

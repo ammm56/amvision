@@ -3,27 +3,30 @@ import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { i18n } from '@/platform/i18n'
+import { configureHttpClient } from '@/shared/api/http-client'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import { getWorkflowNodeCatalog } from '@/workflows/workflow-editor/services/node-catalog.service'
 import * as localization from '@/workflows/workflow-editor/node-definition-localization'
 import type { NodeDefinition } from '@/workflows/workflow-editor/types'
-import { getNodePackStatus, validateNodePack, type NodePackStatusItem } from '../services/node-pack-status.service'
+import { getNodePackStatus, type NodePackStatusResponse } from '../services/node-pack-status.service'
+import { status } from '../services/node-pack-fixtures.spec-helper'
+import { extensionCatalog, extensionStatus, retryExtension } from '@/platform/extensions/runtime'
 import CustomNodeCatalogPage from './CustomNodeCatalogPage.vue'
 
-vi.mock('@/app/stores/session.store', () => ({ useSessionStore: () => ({ hasScopes: () => true }) }))
+const scope = vi.hoisted(() => ({ manage: true }))
+vi.mock('@/app/stores/session.store', () => ({ useSessionStore: () => ({ hasScopes: (scopes: string[]) => scope.manage || !scopes.includes('node-packs:manage') }) }))
+vi.mock('@/platform/extensions/runtime', async () => {
+  const { shallowRef, ref } = await import('vue')
+  return {
+    extensionCatalog: shallowRef({ generation: 7, extensions: { 'fixture.nodes': { ui_digest: 'digest', backend_digest: 'digest' } } }),
+    extensionStatus: shallowRef({}), extensionError: ref(''), refreshExtensions: vi.fn(), retryExtension: vi.fn(),
+  }
+})
 vi.mock('@/workflows/workflow-editor/services/node-catalog.service')
 vi.mock('../services/node-pack-status.service')
 
-const pack: NodePackStatusItem = {
-  node_pack_id: 'fixture.nodes', display_name: 'Fixture Nodes', version: '1.0.0',
-  state: 'loaded', enabled: true, source_dir: 'fixture', manifest_path: null,
-  custom_node_catalog_path: null, loaded_at: null, node_count: 0, capabilities: [],
-  dependencies: [], issues: [], logs: [], manifest: null,
-}
-const status = (items: NodePackStatusItem[]) => ({ items, generated_at: '', custom_nodes_root_dir: '', logs: [] })
-
-async function openPacks(items: NodePackStatusItem[]) {
-  vi.mocked(getNodePackStatus).mockResolvedValue(status(items))
+async function openPacks(response: NodePackStatusResponse) {
+  vi.mocked(getNodePackStatus).mockResolvedValue(response)
   const wrapper = mount(CustomNodeCatalogPage, {
     global: { plugins: [i18n, createPinia()], stubs: { Teleport: true, RouterLink: true, NodePackChangeDrawer: true } },
   })
@@ -35,6 +38,9 @@ async function openPacks(items: NodePackStatusItem[]) {
 
 describe('CustomNodeCatalogPage', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
+    extensionStatus.value = {}
+    scope.manage = true
     vi.mocked(getWorkflowNodeCatalog).mockResolvedValue({
       node_pack_manifests: [], payload_contracts: [], node_definitions: [], palette_groups: [],
     })
@@ -51,7 +57,7 @@ describe('CustomNodeCatalogPage', () => {
     }))
     const response = { node_pack_manifests: [], payload_contracts: [], node_definitions: nodes, palette_groups: [] }
     vi.mocked(getWorkflowNodeCatalog).mockResolvedValue(response)
-    vi.mocked(getNodePackStatus).mockResolvedValue(status([]))
+    vi.mocked(getNodePackStatus).mockResolvedValue(status())
     const description = vi.spyOn(localization, 'resolveNodeDefinitionDescription')
     const originalLocale = i18n.global.locale.value
     i18n.global.locale.value = 'en-US'
@@ -96,54 +102,118 @@ describe('CustomNodeCatalogPage', () => {
   })
 
   it('shows one install entry when there are no node packs', async () => {
-    const wrapper = await openPacks([])
+    const wrapper = await openPacks({ ...status(), packages: {} })
     const installButtons = wrapper.findAll('button').filter((button) => button.text() === i18n.global.t('customNodes.actions.install'))
     expect(installButtons).toHaveLength(1)
     expect(installButtons[0].attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 
-  it('shows the validation result from the check even when the list refresh reports a different state', async () => {
-    const issue = { severity: 'error', code: 'dependency', message: 'Required package is missing', details: {} }
-    vi.mocked(validateNodePack).mockResolvedValue(status([{ ...pack, state: 'failed', issues: [issue] }]))
-    const wrapper = await openPacks([pack])
-    await wrapper.get('.node-pack-row-actions > button').trigger('click')
-    const dialog = wrapper.get('[role="dialog"]')
-    const validate = dialog.findAll('footer button').find((button) => button.text() === i18n.global.t('customNodes.actions.validate'))
-    expect(validate).toBeDefined()
-    await validate?.trigger('click')
+  it('releases navigation and install at the catalog deadline while login renewal is still pending', async () => {
+    const actual = await vi.importActual<typeof import('@/workflows/workflow-editor/services/node-catalog.service')>(
+      '@/workflows/workflow-editor/services/node-catalog.service',
+    )
+    vi.mocked(getWorkflowNodeCatalog).mockImplementationOnce(actual.getWorkflowNodeCatalog)
+    const clock = new AbortController()
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal)
+    let finish!: (ok: boolean) => void
+    const renew = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve }))
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    configureHttpClient({ getAccessToken: () => 'test', refreshAccessToken: renew, onUnauthorized: vi.fn() })
+    const wrapper = await openPacks(status())
+    try {
+      expect(deadline).toHaveBeenCalledWith(20_000)
+      expect(renew).toHaveBeenCalledOnce()
+      const refresh = '.custom-node-catalog__nav-actions button'
+      expect(wrapper.get<HTMLButtonElement>(refresh).element.disabled).toBe(true)
+      clock.abort(new DOMException('Timeout', 'TimeoutError'))
+      await flushPromises()
+      expect(wrapper.get<HTMLButtonElement>(refresh).element.disabled).toBe(false)
+      expect(wrapper.get<HTMLButtonElement>('[data-testid="pack-install"]').element.disabled).toBe(false)
+      finish(true)
+      await flushPromises()
+      expect(fetchMock).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+      deadline.mockRestore()
+      vi.unstubAllGlobals()
+      configureHttpClient({ getAccessToken: () => null, refreshAccessToken: async () => false, onUnauthorized: vi.fn() })
+    }
+  })
+
+  it.each([
+    ['integrity_error', 'error'], ['backend_mismatch', 'waiting'], ['backend_unavailable', 'waiting'],
+  ])('classifies an unpaired UI using the server reason %s', async (reason, label) => {
+    const response = status()
+    response.packages['fixture.nodes'].bound = false
+    response.ui_errors['fixture.nodes'] = 'diagnostic'
+    response.ui_error_codes = { 'fixture.nodes': reason }
+    const wrapper = await openPacks(response)
+    expect(wrapper.get('[data-pack-id="fixture.nodes"]').text()).toContain(i18n.global.t('customNodes.managed.' + label))
+    wrapper.unmount()
+  })
+
+  it('does not request management data with workflows:read only', async () => {
+    scope.manage = false
+    const wrapper = mount(CustomNodeCatalogPage, {
+      global: { plugins: [i18n, createPinia()], stubs: { Teleport: true, RouterLink: true } },
+    })
     await flushPromises()
-    expect(dialog.get('[role="alert"]').text()).toContain(i18n.global.t('customNodes.ui.validationFailed'))
-    expect(dialog.get('[role="alert"]').text()).toContain(issue.message)
+    expect(getNodePackStatus).not.toHaveBeenCalled()
+    expect(wrapper.getComponent(TabList).props('tabs').map(item => item.id)).toEqual(['nodes', 'services'])
+    wrapper.unmount()
+  })
+  it('ignores an in-flight status read if another tab switches generations', async () => {
+    const wrapper = await openPacks(status())
+    let resolve!: (value: NodePackStatusResponse) => void
+    const next = status()
+    next.generation = 8
+    next.packages['fixture.nodes'].ui.version = '3.0'
+    vi.mocked(getNodePackStatus).mockReturnValueOnce(new Promise(done => { resolve = done })).mockResolvedValue(next)
+    await wrapper.get('.custom-node-catalog__nav-actions button').trigger('click')
+    const old = extensionCatalog.value!
+    extensionCatalog.value = { ...old, generation: 8 }
+    await flushPromises()
+    resolve(status())
+    await flushPromises()
+    expect(wrapper.get('[data-pack-id="fixture.nodes"]').text()).toContain('3.0')
+    wrapper.unmount()
+    extensionCatalog.value = old
+  })
+
+  it('shows separate states, retries only the affected extension and lists release actions', async () => {
+    extensionStatus.value = { 'fixture.nodes': { state: 'error', message: 'asset denied', elapsedMs: 2 } }
+    const wrapper = await openPacks(status())
+    await wrapper.get('[data-testid="pack-retry"]').trigger('click')
+    expect(retryExtension).toHaveBeenCalledWith('fixture.nodes')
+    await wrapper.get('.node-pack-row-actions > button').trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('asset denied')
+    expect(wrapper.find('[data-testid="pack-action-rollback"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="pack-action-uninstall"]').exists()).toBe(true)
+    expect(wrapper.get('[role="dialog"]').text()).toContain('original')
     wrapper.unmount()
   })
 
   it('distinguishes a clean diagnostics result from a failed refresh or an empty search', async () => {
-    const wrapper = await openPacks([pack])
+    const wrapper = await openPacks(status())
     wrapper.getComponent(TabList).vm.$emit('update:modelValue', 'diagnostics')
     await flushPromises()
-
     const table = wrapper.get('.node-diagnostics-workbench__table')
-    const cleanTitle = i18n.global.t('customNodes.messages.noIssuesTitle')
-    expect(table.get('tbody').text()).toContain(cleanTitle)
     expect(table.get('tfoot').text()).toBe(i18n.global.t('customNodes.messages.zeroIssues'))
-
     const refresh = wrapper.get('.custom-node-catalog__nav-actions button')
-    vi.mocked(getNodePackStatus).mockRejectedValueOnce(new Error('The service is unavailable'))
+    vi.mocked(getNodePackStatus).mockRejectedValueOnce(new Error('unavailable'))
     await refresh.trigger('click')
     await flushPromises()
     expect(table.get('tbody').text()).toContain(i18n.global.t('customNodes.ui.loadFailed'))
     expect(table.find('tfoot').exists()).toBe(false)
-
-    const issue = { severity: 'warning', code: 'dependency_unsatisfied', message: 'Missing optional package', details: {} }
-    vi.mocked(getNodePackStatus).mockResolvedValueOnce(status([{ ...pack, issues: [issue] }]))
+    vi.mocked(getNodePackStatus).mockResolvedValueOnce({ ...status(), backend_errors: { 'fixture.nodes': 'Unavailable dependency' } })
     await refresh.trigger('click')
     await flushPromises()
     await wrapper.get('.node-diagnostics-workbench input').setValue('unmatched')
     expect(table.get('tbody').text()).toContain(i18n.global.t('customNodes.ui.noMatches'))
-    expect(table.get('tbody').text()).not.toContain(cleanTitle)
     await table.get('.node-diagnostics-empty button').trigger('click')
-    expect(table.get('tbody').text()).toContain(issue.message)
+    expect(table.get('tbody').text()).toContain('Unavailable dependency')
     wrapper.unmount()
   })
 })

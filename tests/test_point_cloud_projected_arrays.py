@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
-from backend.service.application.workflows.point_cloud.projected_arrays import (
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.projected_arrays import (
     ProjectedCloudArrays,
 )
 from tests.point_cloud_support import policy

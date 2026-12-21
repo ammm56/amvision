@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.measurement_resources import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import (
     MeasurementResourceContent,
 )
-from backend.contracts.workflows.metrology import ResourceReference
-from backend.contracts.workflows.point_cloud import FIELD_WIDTHS
-from backend.contracts.workflows.point_cloud_assets import (
+from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
+from amvar_node_sdk.cloud.contracts.point_cloud import FIELD_WIDTHS
+from amvar_node_sdk.cloud.contracts.point_cloud_assets import (
     ArrayCloudAsset,
     AssetFileSource,
     AssetLocalSource,
@@ -24,44 +24,44 @@ from backend.contracts.workflows.point_cloud_assets import (
     RasterCloudAsset,
     ProfileCloudAsset,
 )
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.io.read_file import read_cloud_file
-from custom_nodes.metrology3d_nodes.shared.cloud_lineage_assets import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.io.read_file import read_cloud_file
+from ..shared.cloud_lineage_assets import (
     lineage_chunks,
     count_lineage_members,
 )
-from backend.service.application.workflows.point_cloud.lineage import lineage_shapes
-from backend.contracts.workflows.point_cloud_assets import (
+from amvar_node_sdk.cloud.lineage import lineage_shapes
+from amvar_node_sdk.cloud.contracts.point_cloud_assets import (
     AssetGeneratedLineage,
     AssetProfileLineage,
     AssetVoxelLineage,
 )
-from backend.service.application.workflows.point_cloud.voxel_lineage import (
+from amvar_node_sdk.cloud.voxel_lineage import (
     voxel_lineage_shapes,
 )
-from backend.service.application.workflows.point_cloud.profile_lineage import (
+from amvar_node_sdk.cloud.profile_lineage import (
     profile_lineage_shapes,
 )
-from custom_nodes.metrology3d_nodes.shared.raster_assets import (
+from ..shared.raster_assets import (
     freeze_raster_source,
     original_raster_content,
     restore_raster_asset,
 )
-from custom_nodes.metrology3d_nodes.shared.profile_assets import (
+from ..shared.profile_assets import (
     freeze_profile_source,
     original_profile_content,
     restore_profile_asset,
 )
-from backend.service.application.workflows.point_cloud.profile_rows import row_chunks
+from amvar_node_sdk.cloud.profile_rows import row_chunks
 
 
 class _Chunks:
@@ -215,14 +215,14 @@ def _blob(role, name, chunks):
 
 def save_cloud(runtime, reference, **kwargs):
     """关系完整支持共用单资产提交；其他现有资产保持原保存路径。"""
-    from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+    from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 
     raw = kwargs.get("evidence")
     evidence = MeasurementEvidence3d.model_validate(raw) if raw is not None else None
     if evidence is not None and any(
         i.kind in {"measure-relation", "measure-deviation"} for i in evidence.items
     ):
-        from custom_nodes.metrology3d_nodes.shared.relation_assets import (
+        from ..shared.relation_assets import (
             save_relation_asset,
         )
 
@@ -253,12 +253,12 @@ def _save_cloud(
     """保存原件或全部派生字段；已提交版本由服务拥有，不归运行 Scope 删除。"""
     if mode not in ("original", "derived"):
         raise InvalidRequestError("点云保存模式无效")
-    from custom_nodes.metrology3d_nodes.shared.boundary_assets import freeze_boundary
+    from ..shared.boundary_assets import freeze_boundary
 
     boundary = freeze_boundary(reference, features, mode)
     arc_evidence = None
     if evidence is not None:
-        from custom_nodes.metrology3d_nodes.shared.arc_assets import freeze_arc_evidence
+        from ..shared.arc_assets import freeze_arc_evidence
 
         arc_evidence = freeze_arc_evidence(
             runtime, reference, boundary, evidence, cancel=cancel
@@ -530,7 +530,7 @@ def _save_cloud(
             ]
             content = MeasurementResourceContent.model_validate(payload)
         if height_map is not None:
-            from custom_nodes.metrology3d_nodes.shared.height_map_assets import (
+            from ..shared.height_map_assets import (
                 prepare_height_map,
             )
 
@@ -552,7 +552,7 @@ def _save_cloud(
             content = MeasurementResourceContent.model_validate(payload)
             streams[blob.name] = stream
         if sampling is not None:
-            from custom_nodes.metrology3d_nodes.shared.edge_sampling_assets import (
+            from ..shared.edge_sampling_assets import (
                 prepare_sampling,
             )
 
@@ -574,7 +574,7 @@ def _save_cloud(
             content = MeasurementResourceContent.model_validate(payload)
             streams[blob.name] = stream
         if edge is not None:
-            from custom_nodes.metrology3d_nodes.shared.edge_assets import prepare_edge
+            from ..shared.edge_assets import prepare_edge
 
             evidence, blob, stream = stack.enter_context(
                 prepare_edge(
@@ -681,7 +681,7 @@ def read_asset_bundle(runtime, reference, *, service, project_id, policy, cancel
         document = service.read(reference, project_id=project_id)
         if document.content.point_cloud.relation is None:
             return cloud, None, None
-        from custom_nodes.metrology3d_nodes.shared.relation_assets import (
+        from ..shared.relation_assets import (
             restore_relation_asset,
         )
 

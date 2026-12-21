@@ -3,15 +3,15 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.geometry3d import CropCloudParameters
-from backend.contracts.workflows.geometry3d_preview import GeometryPreview
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_preview import GeometryPreview
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.runtime.resource_scope import (
     ResourceScope,
     get_or_create_workflow_resource_scope,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CloudAssetPolicy,
 )
 from backend.service.application.workflows.graph_executor import WorkflowGraphExecutor

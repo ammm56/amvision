@@ -5,11 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from backend.service.application.models.yolo_core_common.geometry import (
-    YoloLetterboxTransform,
-)
-from backend.service.application.runtime.support.detection import preprocess_image
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.postprocess.segmentation import (
+from amvar_node_sdk.detection import YoloLetterboxTransform, preprocess_image
+
+from ..core.postprocess.segmentation import (
     decode_runtime_image,
 )
 

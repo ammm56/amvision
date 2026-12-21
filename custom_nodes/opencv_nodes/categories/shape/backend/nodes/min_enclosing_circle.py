@@ -2,28 +2,27 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_circle_overlay,
-    build_debug_image_preview_output,
     build_debug_panel_interaction,
     build_interaction_tool,
     build_numeric_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.payloads import (
     build_circles_payload,
     require_contours_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import compute_contour_metrics_from_points
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import read_find_result_limit
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_boolean, require_positive_int
+from .....shared.backend.runtime.geometry import compute_contour_metrics_from_points
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import read_find_result_limit
+from .....shared.backend.runtime.validators import require_boolean, require_positive_int
 
 
 NODE_TYPE_ID = "custom.opencv.min-enclosing-circle"
@@ -61,27 +60,32 @@ def _normalize_sort_by(value: object) -> str:
         "center_x",
         "center_y",
     }:
-        raise InvalidRequestError("sort_by 不在支持的 min-enclosing-circle 排序字段列表中")
+        raise NodeError("sort_by 不在支持的 min-enclosing-circle 排序字段列表中")
     return normalized_value
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 contour 集合计算最小外接圆。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
-    sort_by = _normalize_sort_by(request.parameters.get("sort_by"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
+    sort_by = _normalize_sort_by(request.vision.parameters.get("sort_by"))
     descending = require_boolean(
-        request.parameters.get("descending", True),
+        request.vision.parameters.get("descending", True),
         field_name="descending",
     )
-    limit = read_find_result_limit(request.parameters.get("limit"))
-    selected_contour_index = _read_optional_selected_contour_index(request.parameters.get("selected_contour_index"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
+    selected_contour_index = _read_optional_selected_contour_index(
+        request.vision.parameters.get("selected_contour_index")
+    )
 
     circle_items: list[dict[str, object]] = []
     for contour_item in contours_payload["items"]:
         contour_index = int(contour_item["contour_index"])
-        if selected_contour_index is not None and contour_index != selected_contour_index:
+        if (
+            selected_contour_index is not None
+            and contour_index != selected_contour_index
+        ):
             continue
         point_array = np_module.array(contour_item["points"], dtype=np_module.float32)
         if point_array.shape[0] < 2:
@@ -122,7 +126,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             }
         )
 
-    circle_items.sort(key=lambda current_item: current_item[sort_by], reverse=descending)
+    circle_items.sort(
+        key=lambda current_item: current_item[sort_by], reverse=descending
+    )
     if limit is not None:
         circle_items = circle_items[:limit]
     for circle_index, circle_item in enumerate(circle_items, start=1):
@@ -153,7 +159,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 ),
                 "mean_radius": round(
                     (
-                        sum(float(item["radius"]) for item in circle_items) / len(circle_items)
+                        sum(float(item["radius"]) for item in circle_items)
+                        / len(circle_items)
                         if circle_items
                         else 0.0
                     ),
@@ -161,7 +168,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 ),
                 "mean_fill_ratio": round(
                     (
-                        sum(float(item["fill_ratio"]) for item in circle_items) / len(circle_items)
+                        sum(float(item["fill_ratio"]) for item in circle_items)
+                        / len(circle_items)
                         if circle_items
                         else 0.0
                     ),
@@ -172,8 +180,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     }
     if isinstance(source_image, dict):
         outputs.update(
-            build_debug_image_preview_output(
-                request,
+            request.vision.panel(
                 image_payload=source_image,
                 title="Min Enclosing Circle",
                 artifact_name="min-enclosing-circle-debug-preview",
@@ -192,19 +199,27 @@ def _build_min_enclosing_circle_interaction(*, limit: int | None) -> dict[str, o
             build_interaction_tool("circle", "圆点选", ["selected_contour_index"]),
         ],
         controls=[
-            build_numeric_control("limit", "Limit", limit or 20, min_value=1.0, max_value=200.0, step=1.0),
+            build_numeric_control(
+                "limit", "Limit", limit or 20, min_value=1.0, max_value=200.0, step=1.0
+            ),
         ],
     )
 
 
-def _build_circle_overlays(circle_items: list[dict[str, object]]) -> list[dict[str, object]]:
+def _build_circle_overlays(
+    circle_items: list[dict[str, object]],
+) -> list[dict[str, object]]:
     """把最小外接圆结果转换为图片面板 overlay。"""
 
     overlays: list[dict[str, object]] = []
     for circle_item in circle_items[:120]:
         center_xy = circle_item.get("center_xy")
         radius = circle_item.get("radius")
-        if not isinstance(center_xy, list) or len(center_xy) < 2 or not isinstance(radius, (int, float)):
+        if (
+            not isinstance(center_xy, list)
+            or len(center_xy) < 2
+            or not isinstance(radius, (int, float))
+        ):
             continue
         circle_index = int(circle_item.get("circle_index", len(overlays) + 1))
         contour_index = int(circle_item.get("contour_index", circle_index))

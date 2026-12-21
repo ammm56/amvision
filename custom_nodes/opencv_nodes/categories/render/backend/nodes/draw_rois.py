@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
-from backend.nodes.opencv_label_text import (
+from amvar_node_sdk.vision_geometry import (
     build_ascii_overlay_label,
     choose_ascii_overlay_name,
 )
-from backend.nodes.core_nodes.support.roi import iter_roi_payloads
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.vision_geometry import iter_roi_payloads
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
@@ -33,44 +31,46 @@ COLOR_PALETTE = (
 )
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 ROI 列表批量绘制到图片上。"""
 
     cv2_module, np_module = require_opencv_imports()
     image_payload, _, image_matrix = load_image_matrix(request)
     image_matrix = image_matrix.copy()
     roi_items = iter_roi_payloads(
-        request.input_values.get("rois"),
+        request.vision.inputs.get("rois"),
         node_id=request.node_id,
         field_name="rois",
     )
     if not roi_items:
-        raise InvalidRequestError(
+        raise NodeError(
             "draw-rois 节点至少需要一个 ROI",
             details={"node_id": request.node_id},
         )
 
-    line_thickness = _read_line_thickness(request.parameters.get("line_thickness"))
-    font_scale = _read_font_scale(request.parameters.get("font_scale"))
+    line_thickness = _read_line_thickness(
+        request.vision.parameters.get("line_thickness")
+    )
+    font_scale = _read_font_scale(request.vision.parameters.get("font_scale"))
     fill_alpha = _read_ratio(
-        request.parameters.get("fill_alpha"),
+        request.vision.parameters.get("fill_alpha"),
         field_name="fill_alpha",
         default=0.12,
     )
     draw_label = (
         True
-        if request.parameters.get("draw_label") is None
-        else bool(request.parameters.get("draw_label"))
+        if request.vision.parameters.get("draw_label") is None
+        else bool(request.vision.parameters.get("draw_label"))
     )
     draw_bbox = (
         False
-        if request.parameters.get("draw_bbox") is None
-        else bool(request.parameters.get("draw_bbox"))
+        if request.vision.parameters.get("draw_bbox") is None
+        else bool(request.vision.parameters.get("draw_bbox"))
     )
     draw_index = (
         True
-        if request.parameters.get("draw_index") is None
-        else bool(request.parameters.get("draw_index"))
+        if request.vision.parameters.get("draw_index") is None
+        else bool(request.vision.parameters.get("draw_index"))
     )
 
     for roi_index, roi_payload in enumerate(roi_items, start=1):
@@ -123,7 +123,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             request,
             source_payload=image_payload,
             image_matrix=image_matrix,
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
             variant_name="draw-rois",
             output_extension=".png",
             media_type="image/png",
@@ -272,5 +272,5 @@ def _read_ratio(raw_value: object, *, field_name: str, default: float) -> float:
         return default
     ratio_value = require_non_negative_float(raw_value, field_name=field_name)
     if ratio_value > 1.0:
-        raise InvalidRequestError(f"{field_name} 必须位于 0 到 1 之间")
+        raise NodeError(f"{field_name} 必须位于 0 到 1 之间")
     return float(ratio_value)

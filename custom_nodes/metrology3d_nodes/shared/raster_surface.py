@@ -6,8 +6,8 @@ from base64 import b64encode
 import numpy as np
 from scipy.optimize import linprog
 
-from backend.contracts.workflows.height_map3d import HeightMapParameters
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
+from amvar_node_sdk.errors import InvalidRequestError
 from .height_grid import aggregate_grid, grid_working_bytes
 from .raster_sites import fit_background, read_patch
 

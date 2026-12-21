@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.search_roi import resolve_search_roi
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.search_roi import resolve_search_roi
 
 NODE_TYPE_ID = "custom.opencv.roi-intensity-statistics"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """计算整图或 ROI 各通道强度统计。"""
 
     cv2_module, np_module = require_opencv_imports()
-    image_payload, _, image = load_image_matrix(request, imdecode_flags=cv2_module.IMREAD_UNCHANGED)
+    image_payload, _, image = load_image_matrix(
+        request, imdecode_flags=cv2_module.IMREAD_UNCHANGED
+    )
     search_roi = resolve_search_roi(request, image_matrix=image)
     selected = search_roi.image_matrix
-    channels = [selected] if len(selected.shape) == 2 else list(cv2_module.split(selected))
+    channels = (
+        [selected] if len(selected.shape) == 2 else list(cv2_module.split(selected))
+    )
     channel_items: list[dict[str, object]] = []
     for channel_index, channel in enumerate(channels):
         percentiles = np_module.percentile(channel, [1, 5, 25, 50, 75, 95, 99])

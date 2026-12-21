@@ -401,6 +401,31 @@ def register_local_buffer_lease_cleanup(
     )
 
 
+def forget_transferred_lease_cleanup(
+    execution_metadata: dict[str, object],
+    *,
+    previous: LeaseOwnershipReceipt,
+    current: LeaseOwnershipReceipt,
+) -> None:
+    """转交成功后只撤销 execution_metadata 中已失效的 previous 清理项。
+
+    current 必须是同一 lease 换过 owner token 的凭据。保留并发更新的登记项，
+    新 owner 的 ACK、超时和进程退出回收仍由原有处理器负责。
+    """
+    if previous.owner_token == current.owner_token:
+        return
+    owner_fields = {"owner_token", "owner_kind", "owner_id", "deadline_ns"}
+    if previous.model_dump(exclude=owner_fields) != current.model_dump(exclude=owner_fields):
+        return
+    stale = build_local_buffer_lease_cleanup_item(
+        lease_id=previous.lease_id, ownership_receipt=previous
+    )
+    cleanup_lock, raw_items = prepare_execution_cleanup_state(execution_metadata)
+    with cleanup_lock:
+        if stale in raw_items:
+            raw_items.remove(stale)
+
+
 def build_local_buffer_lease_cleanup_item(
     *,
     lease_id: str,

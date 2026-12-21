@@ -5,9 +5,9 @@ from typing import Literal
 from pydantic import model_validator
 
 from backend.contracts.buffers import BufferRef
-from backend.contracts.workflows.metrology import Contract, Identifier
-from backend.contracts.workflows.point_cloud import Sha256
-from backend.contracts.workflows.profile3d import ProfileBufferDescriptor
+from amvar_node_sdk.cloud.contracts.metrology import Contract, Identifier
+from amvar_node_sdk.cloud.contracts.point_cloud import Sha256
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileBufferDescriptor
 
 PROFILE_PREPARE_FORMAT = "amvision.workflow-trigger-profile-prepare.v1"
 PROFILE_INPUT_FORMAT = "amvision.workflow-trigger-profile-input.v1"

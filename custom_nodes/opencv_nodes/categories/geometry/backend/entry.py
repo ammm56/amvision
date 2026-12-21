@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.runtime_registry_loader import (
-    NodePackEntrypointRegistrationContext,
-)
-from custom_nodes.opencv_nodes.categories.geometry.backend.nodes import NODE_HANDLERS
+from amvar_node_sdk import Registrar
+from .nodes import NODE_HANDLERS
 
 
-def register(context: NodePackEntrypointRegistrationContext) -> None:
+def register(context: Registrar) -> None:
     """把 OpenCV 几何节点 handler 注册到 workflow 运行时注册表。
 
     参数：

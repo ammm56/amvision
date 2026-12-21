@@ -5,7 +5,7 @@ from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def _graph_index_dtype(vertex_count, edge_count):

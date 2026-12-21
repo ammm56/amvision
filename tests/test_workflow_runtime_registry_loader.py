@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -22,6 +23,7 @@ from backend.nodes import ExecutionImageRegistry, build_memory_image_payload
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.datasets.exports.delivery import DatasetExportPackage
+from backend.service.application.deployments import PublishedInferenceResult
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.models.evaluation.yolox_detection_task_service import (
     YoloXEvaluationTaskPackage,
@@ -29,7 +31,6 @@ from backend.service.application.models.evaluation.yolox_detection_task_service 
 from backend.service.application.models.inference.detection_inference_task_service import (
     DetectionInferenceExecutionResult,
 )
-from backend.service.application.deployments import PublishedInferenceResult
 from backend.service.application.models.training.yolox_detection_task_service import (
     YoloXTrainingTaskSubmission,
 )
@@ -38,11 +39,11 @@ from backend.service.application.workflows.execution_cleanup import (
     list_registered_execution_cleanups,
 )
 from backend.service.application.workflows.graph_executor import WorkflowGraphExecutor
-from backend.service.application.workflows.service_runtime.context import (
-    WorkflowServiceNodeRuntimeContext,
-)
 from backend.service.application.workflows.runtime_registry_loader import (
     WorkflowNodeRuntimeRegistryLoader,
+)
+from backend.service.application.workflows.service_runtime.context import (
+    WorkflowServiceNodeRuntimeContext,
 )
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
@@ -99,10 +100,10 @@ def _assert_inline_jpeg_image(payload: dict[str, object]) -> None:
     assert base64.b64decode(str(payload["image_base64"])).startswith(b"\xff\xd8\xff")
 
 
-def test_runtime_registry_loader_registers_python_and_worker_handlers_from_entrypoint(
+def test_runtime_registry_loader_registers_sdk_handlers_from_entrypoint(
     tmp_path: Path,
 ) -> None:
-    """验证 node pack backend entrypoint 会把 python-callable 与 worker-task handler 注册到执行器。"""
+    """两个 SDK 节点通过入口分别登记，执行时使用只读输入并传递上游结果。"""
 
     custom_nodes_root_dir = _create_executable_node_pack_fixture(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
@@ -126,7 +127,7 @@ def test_runtime_registry_loader_registers_python_and_worker_handlers_from_entry
                 node_id="normalize", node_type_id="custom.text.normalize"
             ),
             WorkflowGraphNode(
-                node_id="uppercase", node_type_id="custom.text.uppercase-worker"
+                node_id="uppercase", node_type_id="custom.text.uppercase"
             ),
         ),
         edges=(
@@ -166,7 +167,7 @@ def test_runtime_registry_loader_registers_python_and_worker_handlers_from_entry
     assert execution_result.outputs["final_text"]["value"] == "HELLO NODE PACK"
     assert [record.runtime_kind for record in execution_result.node_records] == [
         "python-callable",
-        "worker-task",
+        "python-callable",
     ]
 
 
@@ -208,47 +209,53 @@ def test_required_node_failure_keeps_pack_diagnostics(tmp_path, failure):
     ).refresh()
 
 
-def test_runtime_registry_loader_requires_backend_entrypoint_for_executable_custom_nodes(
+@pytest.mark.parametrize(
+    ("entrypoints", "message"),
+    [
+        ({}, "只接受一个 backend 注册入口"),
+        ({"backend": "backend.version:BACKEND_VERSION"}, "入口不属于本包"),
+    ],
+)
+def test_runtime_registry_loader_requires_local_backend_entrypoint(
     tmp_path: Path,
+    entrypoints: dict[str, str],
+    message: str,
 ) -> None:
-    """验证可执行 custom node 缺少 backend entrypoint 时会在注册阶段直接失败。"""
-
-    custom_nodes_root_dir = _create_missing_entrypoint_node_pack_fixture(tmp_path)
-    node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
-    node_pack_loader.refresh()
-    node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
-    runtime_registry_loader = WorkflowNodeRuntimeRegistryLoader(
-        node_catalog_registry=node_catalog_registry,
-        node_pack_loader=node_pack_loader,
+    """缺失或越界的入口在目录校验阶段拒绝，并阻止依赖此包的工作流执行。"""
+    root = _create_executable_node_pack_fixture(tmp_path)
+    path = root / "text_basic_nodes" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["entrypoints"] = entrypoints
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    packs = LocalNodePackLoader(root)
+    packs.refresh()
+    runtime = WorkflowNodeRuntimeRegistryLoader(
+        node_catalog_registry=NodeCatalogRegistry(node_pack_loader=packs),
+        node_pack_loader=packs,
+        required_node_type_ids={"custom.text.normalize"},
     )
+    with pytest.raises(ServiceConfigurationError, match="所需节点未加载") as caught:
+        runtime.refresh()
+    issue = caught.value.details["node_pack_issues"][0]["issues"][0]
+    assert issue["code"] == "catalog_invalid"
+    assert message in issue["details"]["error"]
 
-    with pytest.raises(ServiceConfigurationError, match="backend entrypoint"):
-        runtime_registry_loader.refresh()
 
-
-def test_runtime_registry_loader_rejects_entrypoint_outside_node_pack_module(
-    tmp_path: Path,
-) -> None:
-    """验证节点包不能把 backend entrypoint 指向其他包或平台模块。"""
-
-    custom_nodes_root_dir = _create_executable_node_pack_fixture(tmp_path)
-    manifest_path = custom_nodes_root_dir / "text_basic_nodes" / "manifest.json"
-    manifest_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest_payload["entrypoints"]["backend"] = "backend.version:BACKEND_VERSION"
-    manifest_path.write_text(
-        json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
-    node_pack_loader.refresh()
-    node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
-    runtime_registry_loader = WorkflowNodeRuntimeRegistryLoader(
-        node_catalog_registry=node_catalog_registry,
-        node_pack_loader=node_pack_loader,
-    )
-
-    with pytest.raises(ServiceConfigurationError, match="module 边界"):
-        runtime_registry_loader.refresh()
+def test_runtime_registry_loader_rejects_worker_task_in_sdk(tmp_path: Path) -> None:
+    """旧执行类型会使整个包失效，不能产生只登记部分节点的注册表。"""
+    root = _create_executable_node_pack_fixture(tmp_path)
+    directory = root / "text_basic_nodes"
+    path = directory / "workflow" / "catalog.json"
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    catalog["node_definitions"][1]["runtime_kind"] = "worker-task"
+    path.write_text(json.dumps(catalog), encoding="utf-8")
+    _update_fixture_manifest(directory)
+    packs = LocalNodePackLoader(root)
+    packs.refresh()
+    assert not packs.get_workflow_node_definitions()
+    issue = packs.get_node_pack_status_snapshot().items[0].issues[0]
+    assert issue.code == "sdk_contract_invalid"
+    assert "python-callable" in issue.message
 
 
 def test_runtime_registry_loader_can_keep_custom_code_out_of_control_process(
@@ -268,6 +275,7 @@ def test_runtime_registry_loader_can_keep_custom_code_out_of_control_process(
         f"{original_entrypoint}",
         encoding="utf-8",
     )
+    _update_fixture_manifest(entrypoint_path.parent.parent)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -309,6 +317,7 @@ def test_runtime_registry_loader_imports_only_custom_packs_used_by_snapshot(
         f"{original_entrypoint}",
         encoding="utf-8",
     )
+    _update_fixture_manifest(entrypoint_path.parent.parent)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -506,7 +515,7 @@ def test_runtime_registry_loader_clears_custom_nodes_namespace_between_roots(
 ) -> None:
     """验证切换 custom_nodes 根目录后不会继续复用旧命名空间模块。"""
 
-    temporary_custom_nodes_root_dir = _create_shadow_opencv_node_pack_fixture(tmp_path)
+    temporary_custom_nodes_root_dir = _create_shadow_barcode_node_pack_fixture(tmp_path)
     temporary_node_pack_loader = LocalNodePackLoader(temporary_custom_nodes_root_dir)
     temporary_node_pack_loader.refresh()
     temporary_runtime_registry_loader = WorkflowNodeRuntimeRegistryLoader(
@@ -517,6 +526,10 @@ def test_runtime_registry_loader_clears_custom_nodes_namespace_between_roots(
     )
 
     temporary_runtime_registry_loader.refresh()
+    temporary_registry = temporary_runtime_registry_loader.get_runtime_registry()
+    assert temporary_registry.has_registered_handler(
+        node_definition=temporary_registry.get_node_definition("custom.shadow.barcode")
+    )
 
     repository_custom_nodes_root_dir = _get_repository_custom_nodes_root()
     repository_node_pack_loader = LocalNodePackLoader(repository_custom_nodes_root_dir)
@@ -2791,10 +2804,10 @@ def test_repository_opencv_draw_detections_node_defaults_to_memory_output_with_m
     )
 
 
-def test_repository_opencv_draw_detections_node_uses_defaults_when_parameters_are_null(
+def test_repository_opencv_draw_detections_node_distinguishes_defaults_from_null(
     tmp_path: Path,
 ) -> None:
-    """验证 draw-detections 在旧图参数为 null 时仍会回退到默认值。"""
+    """未指定绘图参数时使用默认值，显式 null 违反 SDK 参数类型约束。"""
 
     custom_nodes_root_dir = _get_repository_custom_nodes_root()
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
@@ -2822,11 +2835,6 @@ def test_repository_opencv_draw_detections_node_uses_defaults_when_parameters_ar
             WorkflowGraphNode(
                 node_id="draw",
                 node_type_id="custom.opencv.draw-detections",
-                parameters={
-                    "line_thickness": None,
-                    "font_scale": None,
-                    "draw_scores": None,
-                },
             ),
             WorkflowGraphNode(node_id="preview", node_type_id="core.io.image-preview"),
             WorkflowGraphNode(
@@ -2883,35 +2891,49 @@ def test_repository_opencv_draw_detections_node_uses_defaults_when_parameters_ar
         ),
     )
 
+    inputs = {
+        "request_image_base64": {
+            "object_key": "inputs/source.jpg",
+            "width": 64,
+            "height": 64,
+            "media_type": "image/jpeg",
+        },
+        "request_detections": {
+            "items": [
+                {
+                    "bbox_xyxy": [5, 5, 40, 40],
+                    "score": 0.95,
+                    "class_name": "defect",
+                }
+            ]
+        },
+    }
+    metadata = {
+        "dataset_storage": dataset_storage,
+        "workflow_run_id": "opencv-draw-null-parameter",
+    }
     execution_result = executor.execute(
-        template=template,
-        input_values={
-            "request_image_base64": {
-                "object_key": "inputs/source.jpg",
-                "width": 64,
-                "height": 64,
-                "media_type": "image/jpeg",
-            },
-            "request_detections": {
-                "items": [
-                    {
-                        "bbox_xyxy": [5, 5, 40, 40],
-                        "score": 0.95,
-                        "class_name": "defect",
-                    }
-                ]
-            },
-        },
-        execution_metadata={
-            "dataset_storage": dataset_storage,
-            "workflow_run_id": "opencv-draw-null-parameter",
-        },
+        template=template, input_values=inputs, execution_metadata=metadata
     )
-
     response_payload = execution_result.outputs["inspection_response"]
     assert response_payload["status_code"] == 200
     assert response_payload["body"]["type"] == "image-preview"
     assert response_payload["body"]["image"]["image_base64"]
+
+    image, draw, preview, response = template.nodes
+    for field in ("line_thickness", "font_scale", "draw_scores"):
+        invalid = draw.model_copy(update={"parameters": {field: None}})
+        graph = template.model_copy(
+            update={"nodes": (image, invalid, preview, response)}
+        )
+        with pytest.raises(
+            ServiceConfigurationError, match="受管节点调用失败"
+        ) as caught:
+            executor.execute(
+                template=graph, input_values=inputs, execution_metadata=metadata
+            )
+        assert caught.value.details["node_type_id"] == draw.node_type_id
+        assert caught.value.details["stage"] == "inputs"
 
 
 def test_repository_opencv_node_pack_executes_morphology_and_canny_nodes(
@@ -3422,10 +3444,10 @@ def test_repository_opencv_crop_export_node_defaults_to_memory_crops_with_memory
         assert crop_item["crop_index"] >= 1
 
 
-def test_repository_opencv_crop_export_node_uses_defaults_when_parameters_are_null(
+def test_repository_opencv_crop_export_node_distinguishes_defaults_from_null(
     tmp_path: Path,
 ) -> None:
-    """验证 crop-export 在旧图参数为 null 时仍会回退到默认值。"""
+    """未指定裁剪参数时使用默认值，显式 null 违反 SDK 参数类型约束。"""
 
     custom_nodes_root_dir = _get_repository_custom_nodes_root()
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
@@ -3456,11 +3478,6 @@ def test_repository_opencv_crop_export_node_uses_defaults_when_parameters_are_nu
             WorkflowGraphNode(
                 node_id="crop",
                 node_type_id="custom.opencv.crop-export",
-                parameters={
-                    "box_padding": None,
-                    "max_crops": None,
-                    "save_location": None,
-                },
             ),
         ),
         template_inputs=(
@@ -3490,31 +3507,30 @@ def test_repository_opencv_crop_export_node_uses_defaults_when_parameters_are_nu
         ),
     )
 
+    inputs = {
+        "request_image_base64": build_memory_image_payload(
+            image_handle=source_image.image_handle,
+            media_type="image/jpeg",
+            width=64,
+            height=64,
+        ),
+        "request_detections": {
+            "items": [
+                {
+                    "bbox_xyxy": [6, 6, 40, 40],
+                    "score": 0.9,
+                    "class_name": "part-a",
+                }
+            ]
+        },
+    }
+    metadata = {
+        "execution_image_registry": image_registry,
+        "workflow_run_id": "opencv-crop-null-parameter",
+    }
     execution_result = executor.execute(
-        template=template,
-        input_values={
-            "request_image_base64": build_memory_image_payload(
-                image_handle=source_image.image_handle,
-                media_type="image/jpeg",
-                width=64,
-                height=64,
-            ),
-            "request_detections": {
-                "items": [
-                    {
-                        "bbox_xyxy": [6, 6, 40, 40],
-                        "score": 0.9,
-                        "class_name": "part-a",
-                    }
-                ]
-            },
-        },
-        execution_metadata={
-            "execution_image_registry": image_registry,
-            "workflow_run_id": "opencv-crop-null-parameter",
-        },
+        template=template, input_values=inputs, execution_metadata=metadata
     )
-
     crops_payload = execution_result.outputs["exported_crops"]
     assert crops_payload["count"] == 1
     crop_item = crops_payload["items"][0]
@@ -3522,6 +3538,19 @@ def test_repository_opencv_crop_export_node_uses_defaults_when_parameters_are_nu
         crop_item,
         image_registry=image_registry,
     )
+
+    crop = template.nodes[0]
+    for field in ("box_padding", "max_crops", "save_location"):
+        invalid = crop.model_copy(update={"parameters": {field: None}})
+        graph = template.model_copy(update={"nodes": (invalid,)})
+        with pytest.raises(
+            ServiceConfigurationError, match="受管节点调用失败"
+        ) as caught:
+            executor.execute(
+                template=graph, input_values=inputs, execution_metadata=metadata
+            )
+        assert caught.value.details["node_type_id"] == crop.node_type_id
+        assert caught.value.details["stage"] == "inputs"
 
 
 def test_repository_opencv_node_pack_executes_contour_and_measure_nodes(
@@ -4064,10 +4093,37 @@ def test_repository_opencv_node_pack_executes_gallery_preview_node(
     assert len(gallery_timestamps) == 1
 
 
-def _create_executable_node_pack_fixture(tmp_path: Path) -> Path:
-    """创建带 backend entrypoint 的最小可执行 node pack 目录。"""
+def _update_fixture_manifest(directory: Path) -> None:
+    """按测试目录中的实际字节登记 SDK 模块和文件摘要，排除运行时生成的缓存。"""
+    path = directory / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    files = []
+    for name in (
+        "__init__.py",
+        "backend/__init__.py",
+        "backend/entry.py",
+        "workflow/catalog.json",
+    ):
+        data = (directory / name).read_bytes()
+        files.append(
+            {
+                "file": name,
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        )
+    manifest.update(module=directory.name, sdk=">=1.2,<2", files=files)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    node_pack_dir = tmp_path / "custom_nodes" / "text-basic-nodes"
+
+def _create_executable_node_pack_fixture(
+    tmp_path: Path,
+    *,
+    startup_nodes: tuple[str, ...] = (),
+) -> Path:
+    """创建独立 SDK 文本包。startup_nodes 按顺序指定每次启动登记的节点类型。"""
+
+    node_pack_dir = tmp_path / "custom_nodes" / "text_basic_nodes"
     backend_dir = node_pack_dir / "backend"
     workflow_dir = node_pack_dir / "workflow"
     backend_dir.mkdir(parents=True, exist_ok=True)
@@ -4077,23 +4133,32 @@ def _create_executable_node_pack_fixture(tmp_path: Path) -> Path:
     (backend_dir / "__init__.py").write_text("", encoding="utf-8")
     (backend_dir / "entry.py").write_text(
         """
-def _normalize_handler(request):
-    raw_payload = request.input_values[\"text\"]
-    raw_text = str(raw_payload.get(\"value\") or \"\") if isinstance(raw_payload, dict) else str(raw_payload)
-    return {\"text\": {\"value\": raw_text.strip()}}
+from amvar_node_sdk import Invocation, Registrar
+
+seen = []
 
 
-def _uppercase_worker(request):
-    raw_payload = request.input_values[\"text\"]
-    raw_text = str(raw_payload.get(\"value\") or \"\") if isinstance(raw_payload, dict) else str(raw_payload)
-    return {\"result\": {\"value\": raw_text.upper()}}
+def startup(nodes, worker):
+    seen.append((nodes, worker.owner))
 
 
-def register(context):
-    context.register_python_callable(\"custom.text.normalize\", _normalize_handler)
-    context.register_worker_task(\"custom.text.uppercase-worker\", _uppercase_worker)
+def normalize(request: Invocation):
+    return {"text": {"value": request.inputs["text"]["value"].strip()}}
+
+
+def uppercase(request: Invocation):
+    return {"result": {"value": request.inputs["text"]["value"].upper()}}
+
+
+def register(context: Registrar):
+    context.register_python_callable("custom.text.normalize", normalize)
+    context.register_python_callable("custom.text.uppercase", uppercase)
 """.strip()
-        + "\n",
+        + "\n"
+        + "".join(
+            f"    context.register_worker_startup(({key!r},), startup)\n"
+            for key in startup_nodes
+        ),
         encoding="utf-8",
     )
 
@@ -4162,13 +4227,13 @@ def register(context):
             },
             {
                 "format_id": "amvision.node-definition.v1",
-                "node_type_id": "custom.text.uppercase-worker",
+                "node_type_id": "custom.text.uppercase",
                 "version": "0.1.0",
-                "display_name": "Uppercase Worker",
-                "category": "worker.text",
+                "display_name": "Uppercase Text",
+                "category": "utility.text",
                 "description": "把文本转换成大写。",
                 "implementation_kind": "custom-node",
-                "runtime_kind": "worker-task",
+                "runtime_kind": "python-callable",
                 "input_ports": [
                     {
                         "name": "text",
@@ -4191,6 +4256,11 @@ def register(context):
             },
         ],
     }
+    if startup_nodes:
+        manifest_payload["capabilities"].append("device.runtime")
+        workflow_catalog_payload["node_definitions"][0]["metadata"] = {
+            "worker_startup": True
+        }
     (node_pack_dir / "manifest.json").write_text(
         json.dumps(manifest_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -4200,93 +4270,12 @@ def register(context):
         encoding="utf-8",
     )
 
-    renamed_node_pack_dir = node_pack_dir.parent / "text_basic_nodes"
-    node_pack_dir.rename(renamed_node_pack_dir)
+    _update_fixture_manifest(node_pack_dir)
     return tmp_path / "custom_nodes"
 
 
-def _create_missing_entrypoint_node_pack_fixture(tmp_path: Path) -> Path:
-    """创建缺少 backend entrypoint 的最小可执行 node pack 目录。"""
-
-    node_pack_dir = tmp_path / "custom_nodes" / "missing-entrypoint-nodes"
-    workflow_dir = node_pack_dir / "workflow"
-    workflow_dir.mkdir(parents=True, exist_ok=True)
-    manifest_payload = {
-        "format_id": "amvision.node-pack-manifest.v1",
-        "id": "missing.entrypoint-nodes",
-        "version": "0.1.0",
-        "displayName": "Missing Entrypoint Nodes",
-        "description": "测试用缺少 backend entrypoint 的节点包。",
-        "category": "custom-node-pack",
-        "capabilities": ["pipeline.node"],
-        "entrypoints": {},
-        "compatibility": {"api": ">=0.1 <1.0", "runtime": ">=3.12"},
-        "timeout": {"defaultSeconds": 30, "maxSeconds": 30, "killGraceSeconds": 2},
-        "enabledByDefault": True,
-        "customNodeCatalogPath": "workflow/catalog.json",
-    }
-    workflow_catalog_payload = {
-        "format_id": "amvision.custom-node-catalog.v1",
-        "payload_contracts": [
-            {
-                "format_id": "amvision.workflow-payload-contract.v1",
-                "payload_type_id": "test-text.v1",
-                "display_name": "Text",
-                "transport_kind": "inline-json",
-                "json_schema": {
-                    "type": "object",
-                    "properties": {"value": {"type": "string"}},
-                    "required": ["value"],
-                },
-                "artifact_kinds": [],
-                "metadata": {},
-            }
-        ],
-        "node_definitions": [
-            {
-                "format_id": "amvision.node-definition.v1",
-                "node_type_id": "custom.text.no-entrypoint",
-                "version": "0.1.0",
-                "display_name": "No Entrypoint",
-                "category": "utility.text",
-                "description": "测试缺少 backend entrypoint 的错误路径。",
-                "implementation_kind": "custom-node",
-                "runtime_kind": "python-callable",
-                "input_ports": [
-                    {
-                        "name": "text",
-                        "display_name": "Text",
-                        "payload_type_id": "test-text.v1",
-                    }
-                ],
-                "output_ports": [
-                    {
-                        "name": "text",
-                        "display_name": "Text",
-                        "payload_type_id": "test-text.v1",
-                    }
-                ],
-                "parameter_schema": {"type": "object", "properties": {}},
-                "capability_tags": ["text.no-entrypoint"],
-                "runtime_requirements": {},
-                "node_pack_id": "missing.entrypoint-nodes",
-                "node_pack_version": "0.1.0",
-            }
-        ],
-    }
-    (node_pack_dir / "manifest.json").write_text(
-        json.dumps(manifest_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (workflow_dir / "catalog.json").write_text(
-        json.dumps(workflow_catalog_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return tmp_path / "custom_nodes"
-
-
-def _create_shadow_opencv_node_pack_fixture(tmp_path: Path) -> Path:
-    """创建与仓库 opencv_basic_nodes 同名的最小测试节点包。
+def _create_shadow_barcode_node_pack_fixture(tmp_path: Path) -> Path:
+    """创建与仓库 barcode_nodes 同名的最小测试节点包。
 
     参数：
     - tmp_path：pytest 提供的临时目录。
@@ -4295,7 +4284,7 @@ def _create_shadow_opencv_node_pack_fixture(tmp_path: Path) -> Path:
     - Path：临时 custom_nodes 根目录。
     """
 
-    node_pack_dir = tmp_path / "custom_nodes" / "opencv_basic_nodes"
+    node_pack_dir = tmp_path / "custom_nodes" / "barcode_nodes"
     backend_dir = node_pack_dir / "backend"
     workflow_dir = node_pack_dir / "workflow"
     backend_dir.mkdir(parents=True, exist_ok=True)
@@ -4309,22 +4298,20 @@ def _shadow_handler(request):
 
 
 def register(context):
-    context.register_python_callable("custom.shadow.opencv-basic", _shadow_handler)
+    context.register_python_callable("custom.shadow.barcode", _shadow_handler)
 """.strip()
         + "\n",
         encoding="utf-8",
     )
     manifest_payload = {
         "format_id": "amvision.node-pack-manifest.v1",
-        "id": "shadow.opencv-basic-nodes",
+        "id": "shadow.barcode-nodes",
         "version": "0.1.0",
-        "displayName": "Shadow OpenCV Basic Nodes",
+        "displayName": "Shadow Barcode Nodes",
         "description": "测试 custom_nodes 命名空间隔离的同名节点包。",
         "category": "custom-node-pack",
         "capabilities": ["pipeline.node"],
-        "entrypoints": {
-            "backend": "custom_nodes.opencv_basic_nodes.backend.entry:register"
-        },
+        "entrypoints": {"backend": "custom_nodes.barcode_nodes.backend.entry:register"},
         "compatibility": {"api": ">=0.1 <1.0", "runtime": ">=3.12"},
         "timeout": {"defaultSeconds": 30, "maxSeconds": 30, "killGraceSeconds": 2},
         "enabledByDefault": True,
@@ -4350,9 +4337,9 @@ def register(context):
         "node_definitions": [
             {
                 "format_id": "amvision.node-definition.v1",
-                "node_type_id": "custom.shadow.opencv-basic",
+                "node_type_id": "custom.shadow.barcode",
                 "version": "0.1.0",
-                "display_name": "Shadow OpenCV Basic",
+                "display_name": "Shadow Barcode",
                 "category": "test.shadow",
                 "description": "测试 custom_nodes 同名 pack 切换后的缓存隔离。",
                 "implementation_kind": "custom-node",
@@ -4368,7 +4355,7 @@ def register(context):
                 "parameter_schema": {"type": "object", "properties": {}},
                 "capability_tags": ["test.shadow"],
                 "runtime_requirements": {},
-                "node_pack_id": "shadow.opencv-basic-nodes",
+                "node_pack_id": "shadow.barcode-nodes",
                 "node_pack_version": "0.1.0",
             }
         ],
@@ -4381,6 +4368,7 @@ def register(context):
         json.dumps(workflow_catalog_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    _update_fixture_manifest(node_pack_dir)
     return tmp_path / "custom_nodes"
 
 

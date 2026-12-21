@@ -1,11 +1,11 @@
 """最小包络复用受控 trimesh，仅补物理尺度和完整并列集合解释。"""
 
-from importlib.metadata import version
+from amvar_node_sdk.controlled_dependencies import version
 
 import numpy as np
 
-from backend.contracts.workflows.dimension3d_evidence import RectangleCandidates
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.dimension3d_evidence import RectangleCandidates
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def rectangle_axes(projected, mode, *, max_working_bytes, cancel):

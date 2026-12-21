@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.file_payloads import require_file_ref_payload
+from amvar_node_sdk.file_payloads import require_file_ref_payload
 from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,

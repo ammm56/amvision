@@ -104,7 +104,7 @@ LocalMessageChannel 只传 JSON、UTF-8 文本、控制元数据、结构化结�
 
 ### Node Pack
 
-核心节点位于 `backend/nodes/`，行业规则、协议、硬件桥接、YOLOE、SAM3 等扩展位于 `custom_nodes/`。每个包必须有 manifest、version、capabilities、schema、timeout 和启用边界。
+核心节点位于 `backend/nodes/`，行业规则、协议、硬件桥接、YOLOE、SAM3、LocateAnything 等扩展位于 `custom_nodes/`。每个包必须有 manifest、version、capabilities、schema、timeout 和启用边界。
 
 ## 端到端链路
 
@@ -176,10 +176,11 @@ Workflow 节点可调用已发布 Deployment，也可执行 OpenCV、逻辑、�
 | --- | --- |
 | 模型 | [支持矩阵](../reference/models/support-matrix.md)列出 15 个模型家族、6 类任务和 28 个模型与任务组合。其中 YOLOX、YOLOv8/11/26、RF-DETR 共 18 组，异常检测 10 组。预训练档位另计。 |
 | 异常检测 | 两批离线模型均已接入标注、训练或标定、评估、部署、推理和工作流。9 个家族支持静态转换，AnomalyVFM 仅支持 PyTorch。部署时固定整图和像素阈值，见[运行时配置](models/deployment-runtime.md#异常检测纯前向运行时与外部滑窗边界)。 |
+| 工业测量 | [二维连接器检查](../development/connector-implementation-validation.md)和[三维工件主流程](../development/3d-metrology-remaining.md)已接通。实样对照仅覆盖记录中的配方，现场精度和节拍仍需按工况验证。 |
+| 应用运行 | 已支持工作流预览、版本发布与回滚、运行监视和应用模式。16 个客户端持续接收大图时，资源稳定性检查通过，调用 P95/P99 延迟未达标，见[运行结果显示](workflows/runtime-display.md)。 |
+| 发行验证 | [开发服务 30 分钟混合调用](../operations/release-0.1.10-20261214.md)与已有 NVIDIA 发行包的启动恢复检查分别完成。[目标发行环境的 30 分钟混合运行](../development/local-message-channel-implementation.md)仍待验证。 |
 
 CoreML、ARM NPU 与在线服务属于长期规划。
-
-Task 可靠性、App Entry、节点参数输入、说明节点、二维工业节点、Runtime 显示与 App Mode 已实现。LocalMessage 代码迁移、本机故障/压力与发行装配已经完成，真实目标发行环境 30 分钟混合运行仍待验收。已完成设计进入正式专题，持续门禁进入 development；不保留相互矛盾的旧实施计划。
 
 ## 文档入口
 

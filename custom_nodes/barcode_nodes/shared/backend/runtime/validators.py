@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
-
 import base64
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
 
 
 def read_bool_parameter(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     field_name: str,
     default: bool,
@@ -29,7 +27,7 @@ def read_bool_parameter(
             return False
     if raw_value is None:
         return default
-    raise InvalidRequestError(
+    raise NodeError(
         f"{field_name} 参数必须是布尔值",
         details={"node_id": request.node_id, "field_name": field_name},
     )
@@ -48,11 +46,11 @@ def read_optional_bool(value: object, *, default: bool) -> bool:
             return True
         if normalized_value in {"0", "false", "no", "off"}:
             return False
-    raise InvalidRequestError("布尔参数格式无效")
+    raise NodeError("布尔参数格式无效")
 
 
 def read_positive_int_parameter(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     field_name: str,
     default: int,
@@ -60,13 +58,13 @@ def read_positive_int_parameter(
     """读取正整数参数，并在 null 或空字符串时回退默认值。"""
 
     raw_value = request.parameters.get(field_name)
-    if is_empty_parameter(raw_value):
+    if raw_value is None or raw_value == "":
         return default
     return require_positive_int(raw_value, field_name=field_name)
 
 
 def read_non_negative_float_parameter(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     field_name: str,
     default: float,
@@ -74,10 +72,9 @@ def read_non_negative_float_parameter(
     """读取非负浮点参数，并在 null 或空字符串时回退默认值。"""
 
     raw_value = request.parameters.get(field_name)
-    if is_empty_parameter(raw_value):
+    if raw_value is None or raw_value == "":
         return default
     return require_non_negative_float(raw_value, field_name=field_name)
-
 
 
 def require_positive_int(value: object, *, field_name: str) -> int:
@@ -85,7 +82,7 @@ def require_positive_int(value: object, *, field_name: str) -> int:
 
     normalized_value = int(value)
     if normalized_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return normalized_value
 
 
@@ -94,7 +91,7 @@ def require_non_negative_float(value: object, *, field_name: str) -> float:
 
     normalized_value = float(value)
     if normalized_value < 0:
-        raise InvalidRequestError(f"{field_name} 不能小于 0")
+        raise NodeError(f"{field_name} 不能小于 0")
     return normalized_value
 
 

@@ -2,28 +2,27 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_interaction_tool,
     build_numeric_control,
     build_polygon_overlay,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import compute_contour_metrics_from_points
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.geometry import compute_contour_metrics_from_points
+from .....shared.backend.runtime.payloads import (
     build_ellipses_payload,
     require_contours_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import read_find_result_limit
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_positive_int
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import read_find_result_limit
+from .....shared.backend.runtime.validators import require_positive_int
 
 
 NODE_TYPE_ID = "custom.opencv.fit-ellipse"
@@ -51,7 +50,7 @@ def _read_sort_by(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "major_axis"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("fit-ellipse 节点的 sort_by 必须是字符串")
+        raise NodeError("fit-ellipse 节点的 sort_by 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {
         "ellipse_index",
@@ -64,7 +63,7 @@ def _read_sort_by(raw_value: object) -> str:
         "center_x",
         "center_y",
     }:
-        raise InvalidRequestError("fit-ellipse 节点的 sort_by 不在支持列表中")
+        raise NodeError("fit-ellipse 节点的 sort_by 不在支持列表中")
     return normalized_value
 
 
@@ -74,14 +73,18 @@ def _read_descending(raw_value: object) -> bool:
     if is_empty_parameter(raw_value):
         return True
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError("fit-ellipse 节点的 descending 必须是布尔值")
+        raise NodeError("fit-ellipse 节点的 descending 必须是布尔值")
     return raw_value
 
 
-def _normalize_angle_deg(*, width_value: float, height_value: float, angle_value: float) -> float:
+def _normalize_angle_deg(
+    *, width_value: float, height_value: float, angle_value: float
+) -> float:
     """把 OpenCV ellipse 角度规整到主轴方向。"""
 
-    normalized_angle = float(angle_value if width_value >= height_value else angle_value + 90.0)
+    normalized_angle = float(
+        angle_value if width_value >= height_value else angle_value + 90.0
+    )
     normalized_angle = float(normalized_angle % 180.0)
     if normalized_angle >= 90.0:
         normalized_angle -= 180.0
@@ -97,26 +100,33 @@ def _estimate_ellipse_perimeter(*, major_axis: float, minor_axis: float) -> floa
         math.pi
         * (
             3.0 * (semi_major + semi_minor)
-            - math.sqrt((3.0 * semi_major + semi_minor) * (semi_major + 3.0 * semi_minor))
+            - math.sqrt(
+                (3.0 * semi_major + semi_minor) * (semi_major + 3.0 * semi_minor)
+            )
         )
     )
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 contour 集合执行椭圆拟合。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
-    sort_by = _read_sort_by(request.parameters.get("sort_by"))
-    descending = _read_descending(request.parameters.get("descending"))
-    limit = read_find_result_limit(request.parameters.get("limit"))
-    selected_contour_index = _read_optional_selected_contour_index(request.parameters.get("selected_contour_index"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
+    sort_by = _read_sort_by(request.vision.parameters.get("sort_by"))
+    descending = _read_descending(request.vision.parameters.get("descending"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
+    selected_contour_index = _read_optional_selected_contour_index(
+        request.vision.parameters.get("selected_contour_index")
+    )
 
     ellipse_items: list[dict[str, object]] = []
     skipped_contour_indices: list[int] = []
     for contour_item in contours_payload["items"]:
         contour_index = int(contour_item["contour_index"])
-        if selected_contour_index is not None and contour_index != selected_contour_index:
+        if (
+            selected_contour_index is not None
+            and contour_index != selected_contour_index
+        ):
             continue
         point_count = int(contour_item["point_count"])
         if point_count < 5:
@@ -171,7 +181,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 ],
                 "area": area,
                 "perimeter": round(
-                    _estimate_ellipse_perimeter(major_axis=major_axis, minor_axis=minor_axis),
+                    _estimate_ellipse_perimeter(
+                        major_axis=major_axis, minor_axis=minor_axis
+                    ),
                     4,
                 ),
                 "contour_area": contour_area,
@@ -179,7 +191,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             }
         )
 
-    ellipse_items.sort(key=lambda current_item: current_item[sort_by], reverse=descending)
+    ellipse_items.sort(
+        key=lambda current_item: current_item[sort_by], reverse=descending
+    )
     if limit is not None:
         ellipse_items = ellipse_items[:limit]
     for ellipse_index, ellipse_item in enumerate(ellipse_items, start=1):
@@ -210,10 +224,17 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "selected_contour_index": selected_contour_index,
                 "skipped_count": len(skipped_contour_indices),
                 "skipped_contour_indices": skipped_contour_indices,
-                "max_major_axis": round(max((float(item["major_axis"]) for item in ellipse_items), default=0.0), 4),
+                "max_major_axis": round(
+                    max(
+                        (float(item["major_axis"]) for item in ellipse_items),
+                        default=0.0,
+                    ),
+                    4,
+                ),
                 "mean_fill_ratio": round(
                     (
-                        sum(float(item["fill_ratio"]) for item in ellipse_items) / len(ellipse_items)
+                        sum(float(item["fill_ratio"]) for item in ellipse_items)
+                        / len(ellipse_items)
                         if ellipse_items
                         else 0.0
                     ),
@@ -224,8 +245,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     }
     if isinstance(source_image, dict):
         outputs.update(
-            build_debug_image_preview_output(
-                request,
+            request.vision.panel(
                 image_payload=source_image,
                 title="Fit Ellipse",
                 artifact_name="fit-ellipse-debug-preview",
@@ -249,12 +269,16 @@ def _build_fit_ellipse_interaction(*, limit: int | None) -> dict[str, object]:
             ),
         ],
         controls=[
-            build_numeric_control("limit", "Limit", limit or 20, min_value=1.0, max_value=200.0, step=1.0),
+            build_numeric_control(
+                "limit", "Limit", limit or 20, min_value=1.0, max_value=200.0, step=1.0
+            ),
         ],
     )
 
 
-def _build_ellipse_overlays(ellipse_items: list[dict[str, object]]) -> list[dict[str, object]]:
+def _build_ellipse_overlays(
+    ellipse_items: list[dict[str, object]],
+) -> list[dict[str, object]]:
     """把拟合椭圆结果转换为图片面板 polygon overlay。"""
 
     overlays: list[dict[str, object]] = []

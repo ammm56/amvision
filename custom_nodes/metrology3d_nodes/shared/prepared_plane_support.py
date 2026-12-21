@@ -7,16 +7,16 @@ from uuid import uuid4
 import numpy as np
 from scipy.spatial import cKDTree
 
-from backend.contracts.workflows.measurement3d_parameters import (
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import (
     DirectionalEvaluation,
     ExtendedReference,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
-from custom_nodes.metrology3d_nodes.shared.measurement_support import (
+from ..shared.fit_plane import _positions, _rows
+from ..shared.measurement_support import (
     NearestSupport,
     PlaneCoverageScan,
     _tangent,

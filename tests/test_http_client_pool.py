@@ -5,24 +5,35 @@ from __future__ import annotations
 from threading import Event, Thread
 from time import monotonic
 
-import httpx
+import httpx2 as httpx
 import pytest
 
-from backend.service.application.errors import InvalidRequestError, OperationCancelledError
-from backend.service.application.workflows.execution.execution_control import ExecutionControl
+from amvar_node_sdk import Control
+from amvar_node_sdk.values import NodeError
+from backend.service.application.errors import OperationCancelledError
+from backend.service.application.workflows.execution.execution_control import (
+    ExecutionControl,
+)
 from custom_nodes.http_nodes.categories.request.backend.runtime.transport import (
     HttpClientPool,
     HttpClientPoolSettings,
 )
 
 
-def _control(*, cancellation_event: Event | None = None) -> ExecutionControl:
+def _control(*, cancellation_event: Event | None = None) -> Control:
     """构造 HTTP pool 测试控制对象。"""
 
-    return ExecutionControl(
+    control = ExecutionControl(
         node_id="http-node",
         cancellation_event=cancellation_event,
         deadline_monotonic=monotonic() + 5.0,
+    )
+    return Control(
+        control.raise_if_cancelled_or_expired,
+        control.remaining_seconds,
+        lambda: False,
+        lambda cb: None,
+        lambda *args: None,
     )
 
 
@@ -39,10 +50,16 @@ def test_http_client_pool_reuses_single_client_for_multiple_requests() -> None:
     pool = HttpClientPool(transport=httpx.MockTransport(handler))
     try:
         first = pool.request(
-            control=_control(), method="GET", url="https://example.test/first", timeout=2.0
+            control=_control(),
+            method="GET",
+            url="https://example.test/first",
+            timeout=2.0,
         )
         second = pool.request(
-            control=_control(), method="GET", url="https://example.test/second", timeout=2.0
+            control=_control(),
+            method="GET",
+            url="https://example.test/second",
+            timeout=2.0,
         )
     finally:
         pool.close()
@@ -68,9 +85,12 @@ def test_http_client_pool_rejects_content_length_over_limit() -> None:
         transport=httpx.MockTransport(handler),
     )
     try:
-        with pytest.raises(InvalidRequestError) as exc_info:
+        with pytest.raises(NodeError) as exc_info:
             pool.request(
-                control=_control(), method="GET", url="https://example.test/large", timeout=2.0
+                control=_control(),
+                method="GET",
+                url="https://example.test/large",
+                timeout=2.0,
             )
     finally:
         pool.close()

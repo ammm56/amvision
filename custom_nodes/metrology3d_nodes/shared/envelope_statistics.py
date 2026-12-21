@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.contracts.workflows.envelope3d import PROFILE_SIDES, ProfileQuantileContact
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.envelope3d import PROFILE_SIDES, ProfileQuantileContact
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def profile_spans(positions, profiles, evaluation, mode, *, max_working_bytes, cancel):

@@ -6,10 +6,10 @@ import pytest
 from pydantic import ValidationError
 from scipy.spatial.transform import Rotation
 
-from backend.contracts.workflows.geometry3d import CropCloudParameters
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.point_cloud_runtime import CloudLocalSource
-from backend.contracts.workflows.registration3d import DatumRegistrationSettings
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudLocalSource
+from amvar_node_sdk.cloud.contracts.registration3d import DatumRegistrationSettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.build_frame import build_frame
 from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
@@ -287,7 +287,7 @@ def test_planar_rank_and_forbidden_height(scene):
     from custom_nodes.metrology3d_nodes.shared.datum_registration import (
         register_datum_arrays,
     )
-    from backend.contracts.workflows.frame3d_evidence import FramePoseEvidence
+    from amvar_node_sdk.cloud.contracts.frame3d_evidence import FramePoseEvidence
 
     _, _, _, first, second, _ = scene
     frames = tuple(

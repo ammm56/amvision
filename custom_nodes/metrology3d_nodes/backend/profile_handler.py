@@ -1,29 +1,26 @@
 """扫描轮廓节点：显式入口复用已验证的全精度转换与行表所有权。"""
 
-from backend.contracts.workflows.profile3d import ProfilesToCloudParameters
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import (
+from amvar_node_sdk.cloud.contracts.profile3d import ProfilesToCloudParameters
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.errors import (
     InvalidRequestError,
-    ServiceConfigurationError,
 )
-from backend.service.application.workflows.point_cloud.trigger_input import (
-    require_profile_handoff,
-)
-from custom_nodes.metrology3d_nodes.shared.io.read_profiles import (
+
+from ..shared.io.read_profiles import (
     read_profile_local,
     read_profile_reference,
 )
-from custom_nodes.metrology3d_nodes.shared.node_runtime import require_node_runtime
+from ..shared.node_runtime import require_node_runtime
 
 
 def profiles_to_cloud(request):
     """文件使用节点标定，同机数组仅使用本次可信载荷的标定。"""
-    settings = ProfilesToCloudParameters.model_validate(request.parameters).settings
+    settings = ProfilesToCloudParameters.model_validate(request.cloud.parameters).settings
     env = require_node_runtime(request)
     env.cancel()
     file, profiles = (
-        request.input_values.get("file"),
-        request.input_values.get("profiles"),
+        request.cloud.inputs.get("file"),
+        request.cloud.inputs.get("profiles"),
     )
     if settings.kind == "file":
         if file is None or profiles is not None:
@@ -40,15 +37,12 @@ def profiles_to_cloud(request):
     else:
         if profiles is None or file is not None:
             raise InvalidRequestError("同机数组模式需要 profiles，且不能同时传入 file")
-        payload = require_profile_handoff(request.execution_metadata, profiles)
-        reader = request.runtime_context.local_buffer_reader
-        if reader is None:
-            raise ServiceConfigurationError("同机轮廓输入缺少 LocalBuffer reader")
+        payload,acquire = env.handoff("profiles")
         cloud, counts = read_profile_local(
             runtime=env.runtime,
             descriptor=payload.descriptor,
             expected_descriptor_sha256=payload.descriptor_sha256,
-            acquire_view=lambda: reader.acquire_buffer_ref_view(payload.buffer_ref),
+            acquire_view=acquire,
             cancel=env.cancel,
         )
     spec = cloud.source.profiles

@@ -95,8 +95,20 @@ def test_idle_node_pack_refresh_replaces_catalog_and_handlers_together(tmp_path)
     major, minor, patch = (int(part) for part in original_version.split("."))
     updated_version = f"{major}.{minor}.{patch + 1}"
     assert refresh_node_resources(loader, catalog, registry_loader, models, cache, signature) == signature
-    models.close_all.assert_not_called()
     path = root / "hello_world_nodes/manifest.json"
+    # 在其他工作流保留模型时增删一个未启用的包，无需回收模型或重新加载处理函数。
+    inactive = root / "optional_nodes"
+    inactive.mkdir()
+    disabled = json.loads(path.read_text(encoding="utf8"))
+    disabled.update(id="optional.nodes", enabledByDefault=False)
+    (inactive / "manifest.json").write_text(json.dumps(disabled), encoding="utf8")
+    assert refresh_node_resources(loader, catalog, registry_loader, models, cache, signature) == signature
+    assert "optional.nodes" in {item.node_pack_id for item in catalog.get_node_pack_manifests()}
+    inactive.rename(tmp_path / "offline")
+    assert refresh_node_resources(loader, catalog, registry_loader, models, cache, signature) == signature
+    assert "optional.nodes" not in {item.node_pack_id for item in catalog.get_node_pack_manifests()}
+    models.close_all.assert_not_called()
+    cache.clear.assert_not_called()
     manifest = json.loads(path.read_text(encoding="utf8"))
     manifest["version"] = updated_version
     path.write_text(json.dumps(manifest), encoding="utf8")

@@ -24,9 +24,10 @@ function encodePathPart(value: string): string {
   return encodeURIComponent(value)
 }
 
-export async function validateWorkflowTemplate(template: WorkflowGraphTemplate): Promise<WorkflowTemplateValidationResponse> {
+export async function validateWorkflowTemplate(template: WorkflowGraphTemplate, signal?: AbortSignal): Promise<WorkflowTemplateValidationResponse> {
   return apiRequest<WorkflowTemplateValidationResponse>('/workflows/templates/validate', {
     method: 'POST',
+    ...(signal ? { signal } : {}),
     body: { template },
   })
 }

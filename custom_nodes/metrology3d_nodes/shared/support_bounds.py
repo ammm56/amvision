@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from backend.contracts.workflows.geometry3d import SupportBounds
-from custom_nodes.metrology3d_nodes.shared.fit_plane import _positions, _rows
+from amvar_node_sdk.cloud.contracts.geometry3d import SupportBounds
+from ..shared.fit_plane import _positions, _rows
 
 
 def support_bounds(runtime, cloud, *, cancel):

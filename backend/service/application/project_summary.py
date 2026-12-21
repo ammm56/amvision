@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
-from backend.service.application.errors import InvalidRequestError
 from backend.service.application.events import InMemoryServiceEventBus, ServiceEvent
+from backend.service.application.workflows.documents.storage import (
+    build_applications_dir_key,
+    build_templates_dir_key,
+    normalize_identifier,
+)
 from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
 )
@@ -20,7 +24,9 @@ from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
-
+from backend.service.infrastructure.persistence.project_summary_repository import (
+    SqlAlchemyProjectSummaryRepository,
+)
 
 PROJECT_SUMMARY_EVENT_TYPE = "projects.summary.updated"
 PROJECT_SUMMARY_SNAPSHOT_EVENT_TYPE = "projects.summary.snapshot"
@@ -379,27 +385,15 @@ class ProjectSummaryService:
         - ProjectSummarySnapshot：当前项目级聚合快照。
         """
 
-        normalized_project_id = project_id.strip()
-        if not normalized_project_id:
-            raise InvalidRequestError("project_id 不能为空")
-
-        workflow_service = LocalWorkflowJsonService(
-            dataset_storage=self.dataset_storage,
-            node_catalog_registry=self.node_catalog_registry,
-        )
-        templates = workflow_service.list_templates(project_id=normalized_project_id)
-        applications = workflow_service.list_applications(
-            project_id=normalized_project_id
+        normalized_project_id = normalize_identifier(project_id, "project_id")
+        template_total, application_total = _count_workflow_documents(
+            self.dataset_storage, normalized_project_id
         )
 
-        unit_of_work = SqlAlchemyUnitOfWork(self.session_factory.create_session())
-        try:
-            database_summary = unit_of_work.project_summaries.get_database_summary(
-                normalized_project_id
-            )
-            dataset_total = unit_of_work.dataset_catalog.count(normalized_project_id)
-        finally:
-            unit_of_work.close()
+        # 订阅更新只需只读聚合仓储，不必每次都构造完整的写事务仓储集合。
+        with self.session_factory.create_session() as session:
+            repository = SqlAlchemyProjectSummaryRepository(session)
+            database_summary = repository.get_database_summary(normalized_project_id)
 
         validation_statuses = _list_validation_session_statuses(
             dataset_storage=self.dataset_storage,
@@ -409,7 +403,9 @@ class ProjectSummaryService:
         return ProjectSummarySnapshot(
             project_id=normalized_project_id,
             generated_at=_now_isoformat(),
-            datasets=ProjectDatasetInventorySnapshot(dataset_total=dataset_total),
+            datasets=ProjectDatasetInventorySnapshot(
+                dataset_total=database_summary.dataset_total
+            ),
             imports=ProjectStatusSummarySnapshot(
                 total=sum(database_summary.import_status_counts.values()),
                 status_counts=database_summary.import_status_counts,
@@ -439,8 +435,8 @@ class ProjectSummaryService:
                 _DETECTION_INFERENCE_TASK_KIND,
             ),
             workflows=ProjectWorkflowSummarySnapshot(
-                template_total=len(templates),
-                application_total=len(applications),
+                template_total=template_total,
+                application_total=application_total,
                 workflow_run_total=sum(
                     database_summary.workflow_run_state_counts.values()
                 ),
@@ -459,6 +455,26 @@ class ProjectSummaryService:
                 deployment_status_counts=database_summary.deployment_status_counts,
             ),
         )
+
+
+def _count_workflow_documents(
+    dataset_storage: LocalDatasetStorage, project_id: str
+) -> tuple[int, int]:
+    """统计已校验项目路径下有主文档的模板和应用，不解析正文或构造节点目录。"""
+    templates = dataset_storage.resolve(build_templates_dir_key(project_id=project_id))
+    applications = dataset_storage.resolve(
+        build_applications_dir_key(project_id=project_id)
+    )
+    # 模板有多个版本也只占一项。空目录和只剩 sidecar 的目录均不计数。
+    template_total = sum(
+        any(item.is_file() for item in directory.glob("versions/*/template.json"))
+        for directory in templates.glob("*")
+        if directory.is_dir()
+    )
+    application_total = sum(
+        item.is_file() for item in applications.glob("*/application.json")
+    )
+    return template_total, application_total
 
 
 def get_supported_project_summary_topics() -> tuple[str, ...]:
@@ -594,6 +610,15 @@ def publish_project_summary_event(
 
     if service_event_bus is None:
         return
+    # 内存总线无历史回放。WebSocket 先注册再读取快照，因此在这次检查后
+    # 才接入的订阅者也能读取已提交的变更。其他总线可能承担转发或审计。
+    if (
+        type(service_event_bus) is InMemoryServiceEventBus
+        and not service_event_bus.has_subscribers(
+            stream="projects.events", resource_id=project_id.strip(), topic=topic
+        )
+    ):
+        return
     summary = ProjectSummaryService(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
@@ -632,6 +657,9 @@ def _build_task_status_summary(
     task_kinds: str | tuple[str, ...],
 ) -> ProjectStatusSummarySnapshot:
     """按一个或多个 task_kind 聚合任务总数和状态分布。"""
+
+    if not task_state_counts_by_kind:
+        return ProjectStatusSummarySnapshot()
 
     normalized_task_kinds = (
         (task_kinds,)
@@ -689,4 +717,4 @@ def _list_validation_session_statuses(
 def _now_isoformat() -> str:
     """返回当前 UTC 时间的 ISO8601 字符串。"""
 
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")

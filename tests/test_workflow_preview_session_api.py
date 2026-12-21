@@ -10,6 +10,41 @@ from tests.api_test_support import build_test_headers
 from tests.test_workflow_runtime_invoke_api import _create_runtime_api_client
 
 
+def test_interactive_node_control_is_bound_and_latest_only(tmp_path):
+    """仅接受当前订阅、运行和节点的有界配置快照，不能靠 REST 启动执行。"""
+    client, sessions, _ = _create_runtime_api_client(tmp_path, database_name="control.db", enable_local_buffer_broker=False)
+    manager = client.app.state.workflow_preview_sessions
+    headers = build_test_headers(scopes="workflows:read,workflows:write")
+    try:
+        with client:
+            path = "/api/v1/workflows/preview-sessions"
+            sid = client.post(path, headers=headers, json={
+                "project_id": "project-1", "application_id": "app", "editor_session_id": "editor"
+            }).json()["session_id"]
+            owner = manager.authorize(sid, None).principal_id
+            sub, _ = manager.subscribe(sid, owner)
+            request = {"request_id": str(uuid4()), "document_revision": "r1", "template":{"nodes":[{"node_id":"n"}]}}
+            rid = manager.submit(sid, owner, request, lambda *_: None)["run_id"]
+            manager.accept(sid, rid, "run.started", {})
+            url = f"{path}/{sid}/runs/{rid}/controls"
+            data = {"format_id":"amvision.preview-node-control.v1", "revision":1, "node_id":"n", "parameters":{"v":1}}
+            assert client.post(url, headers=headers, json=data).status_code == 409
+            assert manager.poll_control(sid, rid, "n", "call", 0) == {}
+            assert client.post(url, headers=headers, json={**data,"parameters":{"v":[2]}}).status_code == 422
+            assert client.post(url, headers=headers, json={**data,"node_id":"other"}).status_code == 409
+            assert client.post(url, headers=headers, json=data).status_code == 202
+            assert client.post(url, headers=headers, json={**data,"revision":3,"parameters":{"v":3}}).status_code == 202
+            assert client.post(url, headers=headers, json=data).status_code == 409
+            assert manager.poll_control(sid, rid, "n", "call", 1) == {"revision":3,"parameters":{"v":3}}
+            assert manager.poll_control(sid, rid, "n", "call", 3) == {}
+            manager.accept(sid, rid, "run.finished", {"status":"succeeded"})
+            assert client.post(url, headers=headers, json={**data,"revision":4}).status_code == 409
+            manager.unsubscribe(sid, sub)
+    finally:
+        manager.close()
+        sessions.engine.dispose()
+
+
 def test_websocket_upload_roundtrip_and_atomic_snapshot(tmp_path):
     """WS 输入不使用 multipart，返回相同字节；错误不能污染已提交输入。"""
     client, sessions, _ = _create_runtime_api_client(tmp_path, database_name="session-api.db", enable_local_buffer_broker=False)

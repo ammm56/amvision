@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 import re
 
-from backend.service.application.errors import WorkflowInputError
+from amvar_node_sdk.errors import WorkflowInputError
 
 
 @contextmanager

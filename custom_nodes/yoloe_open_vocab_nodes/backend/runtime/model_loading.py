@@ -7,14 +7,15 @@ from typing import Any
 
 import torch
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.nn.models import (
+from amvar_node_sdk.values import NodeError
+
+from ..core.nn.models import (
     YoloePromptFreeSegmentationModel,
     YoloeTextPromptSegmentationModel,
     build_yoloe_prompt_free_segmentation_model,
     build_yoloe_text_prompt_segmentation_model,
 )
-from custom_nodes.yoloe_open_vocab_nodes.backend.core.weights.checkpoint import (
+from ..core.weights.checkpoint import (
     is_ignored_text_prompt_checkpoint_key,
     load_prompt_free_checkpoint_artifacts,
 )
@@ -28,7 +29,9 @@ def load_prompt_free_model_from_checkpoint(
 ) -> tuple[YoloePromptFreeSegmentationModel, Any]:
     """加载 prompt-free checkpoint 并返回可推理模型和 artifact。"""
 
-    artifacts = load_prompt_free_checkpoint_artifacts(checkpoint_path=variant.checkpoint_path)
+    artifacts = load_prompt_free_checkpoint_artifacts(
+        checkpoint_path=variant.checkpoint_path
+    )
     model = build_yoloe_prompt_free_segmentation_model(
         model_name=variant.model_name,
         model_scale=artifacts.model_scale,
@@ -61,7 +64,9 @@ def load_text_prompt_model_from_checkpoint(
 ) -> tuple[YoloeTextPromptSegmentationModel, Any]:
     """加载 text/visual prompt checkpoint 并返回可推理模型和 artifact。"""
 
-    artifacts = load_prompt_free_checkpoint_artifacts(checkpoint_path=variant.checkpoint_path)
+    artifacts = load_prompt_free_checkpoint_artifacts(
+        checkpoint_path=variant.checkpoint_path
+    )
     model = build_yoloe_text_prompt_segmentation_model(
         model_name=variant.model_name,
         model_scale=artifacts.model_scale,
@@ -100,10 +105,12 @@ def _raise_for_incompatible_state_dict(
         if ignored_key_predicate is None or not ignored_key_predicate(key)
     )
     missing_keys = tuple(
-        key for key in incompatible.missing_keys if ignored_key_predicate is None or not ignored_key_predicate(key)
+        key
+        for key in incompatible.missing_keys
+        if ignored_key_predicate is None or not ignored_key_predicate(key)
     )
     if unexpected_keys or missing_keys:
-        raise InvalidRequestError(
+        raise NodeError(
             f"YOLOE {mode_name} checkpoint 与 project-native 模型结构不兼容",
             details={
                 "checkpoint_path": str(checkpoint_path),

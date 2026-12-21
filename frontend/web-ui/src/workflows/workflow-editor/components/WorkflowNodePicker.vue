@@ -66,11 +66,11 @@
       </nav>
 
       <section class="workflow-node-picker__nodes" :aria-label="t('workflowEditor.nodePicker.resultAria')">
-        <div v-if="barcodeDecodeDefinitions.length > 0" class="workflow-node-picker__barcode-family">
-          <strong>{{ readNodeCategoryLabel('barcode.decode') }}</strong>
-          <span>Format preset</span>
-          <UiSelect v-model="selectedBarcodeNodeTypeId" @keydown.enter.stop :options="[...(barcodeDecodeDefinitions ?? []).flatMap((definition) => [{ value: definition.node_type_id, label: String(readDefinitionDisplayName(definition)), disabled: false }])]" floating />
-          <button type="button" @click="selectBarcodeDefinition">
+        <div v-if="presetLabel" class="workflow-node-picker__preset">
+          <strong>{{ selectedCategory?.label }}</strong>
+          <span>{{ presetLabel }}</span>
+          <UiSelect v-model="selectedPreset" :aria-label="presetLabel" :options="presetOptions" floating @keydown.enter.stop />
+          <button type="button" @click="selectFirstVisibleNode">
             {{ t('workflowEditor.nodePicker.addNode') }}
           </button>
         </div>
@@ -86,7 +86,7 @@
           <p v-if="readDefinitionDescription(definition)">{{ readDefinitionDescription(definition) }}</p>
           <small>{{ definition.node_type_id }}</small>
         </button>
-        <div v-if="visibleNodes.length === 0 && barcodeDecodeDefinitions.length === 0" class="workflow-node-picker__empty">
+        <div v-if="!visibleNodes.length && !presetLabel" class="workflow-node-picker__empty">
           {{ t('workflowEditor.nodePicker.empty') }}
         </div>
       </section>
@@ -159,7 +159,7 @@ const searchInputRef = ref<HTMLInputElement | null>(null)
 const searchQuery = ref('')
 const activeSourceId = ref('')
 const activeCategoryId = ref('')
-const selectedBarcodeNodeTypeId = ref('')
+const selectedPreset = ref('')
 const { t, locale } = useI18n()
 const currentLocale = computed(() => (typeof locale.value === 'string' ? locale.value : 'en-US') as SupportedLocale)
 const nodePickerWidth = 860
@@ -225,13 +225,18 @@ const categoryGroups = computed<CategoryGroup[]>(() => {
     items.push(definition)
     groupsByCategory.set(definition.category, items)
   }
+  const source = selectedSource.value?.id ?? ''
   return [...groupsByCategory.entries()]
-    .sort(([left], [right]) => compareNodeCategories(selectedSource.value?.id ?? '', left, right))
     .map(([category, definitions]) => ({
       id: category,
       label: readNodeCategoryLabel(category),
       definitions: sortDefinitions(definitions),
+      order: source === 'core' ? 0 : definitions.reduce((rank, item) => {
+        const value = item.metadata.catalogOrder
+        return typeof value === 'number' && Number.isSafeInteger(value) ? Math.min(rank, value) : rank
+      }, Number.MAX_SAFE_INTEGER),
     }))
+    .sort((left, right) => left.order - right.order || compareNodeCategories(source, left.id, right.id))
 })
 
 const categoryRows = computed<CategoryRow[]>(() => {
@@ -271,15 +276,22 @@ const categoryRows = computed<CategoryRow[]>(() => {
 
 const selectedCategory = computed(() => categoryGroups.value.find((category) => category.id === activeCategoryId.value) ?? categoryGroups.value[0] ?? null)
 
-const barcodeDecodeDefinitions = computed(() => {
-  if (searchQuery.value || selectedCategory.value?.id !== 'barcode.decode') return []
-  return selectedCategory.value.definitions
+// 只有同一分类的节点共同声明预设名称时才合并为选择器。搜索始终列出各节点。
+const presetLabel = computed(() => {
+  const definitions = selectedCategory.value?.definitions
+  if (searchQuery.value.trim() || !definitions?.length || selectedSource.value?.id === 'core') return ''
+  const label = definitions[0].metadata.catalogPreset
+  return typeof label === 'string' && label.trim() && label.length <= 128
+    && definitions.every(node => node.metadata.catalogPreset === label) ? label.trim() : ''
 })
+const presetOptions = computed(() => !presetLabel.value ? [] : selectedCategory.value!.definitions.map(node => ({
+  value: node.node_type_id, label: readDefinitionDisplayName(node),
+})))
 
 const visibleNodes = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const baseDefinitions = query ? (selectedSource.value?.definitions ?? []) : (selectedCategory.value?.definitions ?? [])
-  if (!query && selectedCategory.value?.id === 'barcode.decode') return []
+  if (presetLabel.value) return []
   if (!query) return baseDefinitions
   return baseDefinitions.filter((definition) => buildSearchText(definition).includes(query))
 })
@@ -296,9 +308,9 @@ watch(categoryGroups, (groups) => {
   }
 }, { immediate: true })
 
-watch(barcodeDecodeDefinitions, (definitions) => {
-  if (!definitions.some((definition) => definition.node_type_id === selectedBarcodeNodeTypeId.value)) {
-    selectedBarcodeNodeTypeId.value = definitions[0]?.node_type_id ?? ''
+watch(presetOptions, (options) => {
+  if (!options.some(item => item.value === selectedPreset.value)) {
+    selectedPreset.value = options[0]?.value ?? ''
   }
 }, { immediate: true })
 
@@ -318,11 +330,9 @@ function selectSource(sourceId: string): void {
 }
 
 function selectFirstVisibleNode(): void {
-  if (barcodeDecodeDefinitions.value.length > 0) {
-    selectBarcodeDefinition()
-    return
-  }
-  const definition = visibleNodes.value[0]
+  const definition = presetLabel.value
+    ? selectedCategory.value?.definitions.find(item => item.node_type_id === selectedPreset.value)
+    : visibleNodes.value[0]
   if (definition) emit('select', definition)
 }
 
@@ -357,13 +367,6 @@ function readDefinitionDisplayName(definition: NodeDefinition): string {
 
 function readDefinitionDescription(definition: NodeDefinition): string {
   return resolveNodeDefinitionDescription(definition, currentLocale.value)
-}
-
-function selectBarcodeDefinition(): void {
-  const definition = barcodeDecodeDefinitions.value.find(
-    (item) => item.node_type_id === selectedBarcodeNodeTypeId.value,
-  )
-  if (definition) emit('select', definition)
 }
 
 function formatNodePackLabel(packId: string): string {

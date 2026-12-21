@@ -22,6 +22,9 @@ from backend.service.application.workflows.runtime_registry_loader import (
 class _StagedNodePackLoader:
     """只暴露一个 staging 节点包的最小只读 loader。"""
 
+    # 校验结束后恢复原先加载的模块，避免暂存版本影响其他工作流。
+    isolated_registration = True
+
     staged_custom_nodes_root: Path
     active_custom_nodes_root: Path
     active_directory: str

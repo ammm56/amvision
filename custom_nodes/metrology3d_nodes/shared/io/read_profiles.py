@@ -1,23 +1,23 @@
 """文件/同机轮廓输入接入已有 CloudRuntime，原行表不依赖调用方租约。"""
 
-from backend.contracts.workflows.point_cloud_runtime import CloudProfileSource
-from backend.contracts.workflows.point_cloud import FIELD_WIDTHS
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudProfileSource
+from amvar_node_sdk.cloud.contracts.point_cloud import FIELD_WIDTHS
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.profile_buffer import (
+from amvar_node_sdk.cloud.profile_buffer import (
     borrow_profile_buffer,
 )
-from backend.service.application.workflows.point_cloud.profile_rows import (
+from amvar_node_sdk.cloud.profile_rows import (
     retain_profile_rows,
     row_digest,
 )
-from custom_nodes.metrology3d_nodes.shared.io.file_snapshot import (
+from ...shared.io.file_snapshot import (
     checked_input_snapshot,
 )
-from custom_nodes.metrology3d_nodes.shared.io.profile_file import borrow_profile_file
-from custom_nodes.metrology3d_nodes.shared.profile_conversion import convert_profiles
+from ...shared.io.profile_file import borrow_profile_file
+from ...shared.profile_conversion import convert_profiles
 
 
 def _convert(runtime, arrays, spec, has_validity, cancel):

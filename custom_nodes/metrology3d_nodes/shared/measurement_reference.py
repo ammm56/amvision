@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from backend.contracts.workflows.measurement3d_parameters import ExtendedReference
-from backend.contracts.workflows.measurement3d_reference import ReferenceExtension
-from custom_nodes.metrology3d_nodes.shared.measurement_support import (
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import ExtendedReference
+from amvar_node_sdk.cloud.contracts.measurement3d_reference import ReferenceExtension
+from ..shared.measurement_support import (
     plane_coverage,
 )
 

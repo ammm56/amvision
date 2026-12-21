@@ -4,34 +4,33 @@ from __future__ import annotations
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
+    build_checkbox_control,
     build_debug_panel_interaction,
     build_interaction_tool,
-    build_checkbox_control,
     build_line_overlay,
     build_numeric_control,
     build_select_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import (
     build_processing_image,
     build_processing_summary,
     read_find_result_limit,
     read_processing_max_long_edge,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import build_lines_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.search_roi import (
+from .....shared.backend.runtime.payloads import build_lines_payload
+from .....shared.backend.runtime.search_roi import (
     ResolvedSearchRoi,
     build_search_roi_overlay,
     build_search_roi_summary,
     resolve_search_roi,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
 )
@@ -40,18 +39,22 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
 NODE_TYPE_ID = "custom.opencv.hough-lines"
 
 
-def _read_positive_float(raw_value: object, *, field_name: str, default_value: float) -> float:
+def _read_positive_float(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取正浮点参数。"""
 
     if raw_value is None or raw_value == "":
         return float(default_value)
     normalized_value = require_non_negative_float(raw_value, field_name=field_name)
     if normalized_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return float(normalized_value)
 
 
-def _read_non_negative_float(raw_value: object, *, field_name: str, default_value: float) -> float:
+def _read_non_negative_float(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取非负浮点参数。"""
 
     if raw_value is None or raw_value == "":
@@ -73,19 +76,23 @@ def _read_input_mode(raw_value: object) -> str:
     if raw_value is None or raw_value == "":
         return "auto-canny"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("input_mode 必须是字符串")
+        raise NodeError("input_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"auto-canny", "binary-edge"}:
-        raise InvalidRequestError("input_mode 仅支持 auto-canny 或 binary-edge")
+        raise NodeError("input_mode 仅支持 auto-canny 或 binary-edge")
     return normalized_value
 
 
-def _read_canny_threshold(raw_value: object, *, field_name: str, default_value: float) -> float:
+def _read_canny_threshold(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取 Hough Lines 内置 Canny 阈值。"""
 
-    value = _read_non_negative_float(raw_value, field_name=field_name, default_value=default_value)
+    value = _read_non_negative_float(
+        raw_value, field_name=field_name, default_value=default_value
+    )
     if value > 255:
-        raise InvalidRequestError(f"{field_name} 不能大于 255")
+        raise NodeError(f"{field_name} 不能大于 255")
     return value
 
 
@@ -95,7 +102,7 @@ def _read_boolean(raw_value: object, *, field_name: str, default_value: bool) ->
     if raw_value is None or raw_value == "":
         return default_value
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是 boolean")
+        raise NodeError(f"{field_name} 必须是 boolean")
     return raw_value
 
 
@@ -111,7 +118,9 @@ def _build_edge_image(
 
     if input_mode == "auto-canny":
         return cv2_module.Canny(image_matrix, canny_threshold1, canny_threshold2)
-    _minimum, maximum, _minimum_location, _maximum_location = cv2_module.minMaxLoc(image_matrix)
+    _minimum, maximum, _minimum_location, _maximum_location = cv2_module.minMaxLoc(
+        image_matrix
+    )
     if maximum <= 0:
         return image_matrix
     return cv2_module.threshold(image_matrix, 0, 255, cv2_module.THRESH_BINARY)[1]
@@ -124,9 +133,9 @@ def _read_optional_angle_deg(raw_value: object, *, field_name: str) -> float | N
         return None
     normalized_value = float(raw_value)
     if not math.isfinite(normalized_value):
-        raise InvalidRequestError(f"{field_name} 必须是有效角度")
+        raise NodeError(f"{field_name} 必须是有效角度")
     if normalized_value < -90.0 or normalized_value > 90.0:
-        raise InvalidRequestError(f"{field_name} 必须在 -90 到 90 度之间")
+        raise NodeError(f"{field_name} 必须在 -90 到 90 度之间")
     return normalized_value
 
 
@@ -143,7 +152,7 @@ def _normalize_sort_by(value: object) -> str:
         "midpoint_x",
         "midpoint_y",
     }:
-        raise InvalidRequestError("sort_by 不在支持的 hough-lines 排序字段列表中")
+        raise NodeError("sort_by 不在支持的 hough-lines 排序字段列表中")
     return normalized_value
 
 
@@ -157,7 +166,9 @@ def _normalize_angle_deg(*, dx_pixels: float, dy_pixels: float) -> float:
     return round(angle_deg, 4)
 
 
-def _angle_passes_filter(angle_deg: float, *, angle_min_deg: float | None, angle_max_deg: float | None) -> bool:
+def _angle_passes_filter(
+    angle_deg: float, *, angle_min_deg: float | None, angle_max_deg: float | None
+) -> bool:
     """判断线段角度是否落在可选过滤范围内。"""
 
     if angle_min_deg is not None and angle_deg < angle_min_deg:
@@ -174,7 +185,9 @@ def _angle_distance_deg(first_angle: float, second_angle: float) -> float:
     return min(raw_distance, 180.0 - raw_distance)
 
 
-def _projection_interval(line_item: dict[str, object], *, unit_x: float, unit_y: float) -> tuple[float, float]:
+def _projection_interval(
+    line_item: dict[str, object], *, unit_x: float, unit_y: float
+) -> tuple[float, float]:
     """把线段投影到指定方向并返回有序区间。"""
 
     start_xy = line_item["start_xy"]
@@ -195,7 +208,10 @@ def _lines_are_duplicates(
     """判断两条 Hough 线段是否描述同一条物理直线。"""
 
     candidate_angle = float(candidate["angle_deg"])
-    if _angle_distance_deg(candidate_angle, float(existing["angle_deg"])) > angle_tolerance_deg:
+    if (
+        _angle_distance_deg(candidate_angle, float(existing["angle_deg"]))
+        > angle_tolerance_deg
+    ):
         return False
     angle_radians = math.radians(candidate_angle)
     unit_x = math.cos(angle_radians)
@@ -211,9 +227,15 @@ def _lines_are_duplicates(
     )
     if normal_distance > distance_tolerance_pixels:
         return False
-    candidate_start, candidate_end = _projection_interval(candidate, unit_x=unit_x, unit_y=unit_y)
-    existing_start, existing_end = _projection_interval(existing, unit_x=unit_x, unit_y=unit_y)
-    interval_gap = max(candidate_start, existing_start) - min(candidate_end, existing_end)
+    candidate_start, candidate_end = _projection_interval(
+        candidate, unit_x=unit_x, unit_y=unit_y
+    )
+    existing_start, existing_end = _projection_interval(
+        existing, unit_x=unit_x, unit_y=unit_y
+    )
+    interval_gap = max(candidate_start, existing_start) - min(
+        candidate_end, existing_end
+    )
     return interval_gap <= distance_tolerance_pixels
 
 
@@ -243,7 +265,7 @@ def _deduplicate_lines(
     return deduplicated_items
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对输入图片执行概率 Hough 直线检测。"""
 
     cv2_module, _ = require_opencv_imports()
@@ -256,69 +278,77 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     search_roi = resolve_search_roi(request, image_matrix=image_matrix)
     search_image_matrix = search_roi.image_matrix
     rho_resolution = _read_positive_float(
-        request.parameters.get("rho_resolution"),
+        request.vision.parameters.get("rho_resolution"),
         field_name="rho_resolution",
         default_value=1.0,
     )
     theta_step_deg = _read_positive_float(
-        request.parameters.get("theta_step_deg"),
+        request.vision.parameters.get("theta_step_deg"),
         field_name="theta_step_deg",
         default_value=1.0,
     )
-    threshold = _read_threshold(request.parameters.get("threshold"))
+    threshold = _read_threshold(request.vision.parameters.get("threshold"))
     min_line_length = _read_non_negative_float(
-        request.parameters.get("min_line_length"),
+        request.vision.parameters.get("min_line_length"),
         field_name="min_line_length",
         default_value=20.0,
     )
     max_line_gap = _read_non_negative_float(
-        request.parameters.get("max_line_gap"),
+        request.vision.parameters.get("max_line_gap"),
         field_name="max_line_gap",
         default_value=5.0,
     )
-    angle_min_deg = _read_optional_angle_deg(request.parameters.get("angle_min_deg"), field_name="angle_min_deg")
-    angle_max_deg = _read_optional_angle_deg(request.parameters.get("angle_max_deg"), field_name="angle_max_deg")
-    if angle_min_deg is not None and angle_max_deg is not None and angle_min_deg > angle_max_deg:
-        raise InvalidRequestError("angle_min_deg 不能大于 angle_max_deg")
-    input_mode = _read_input_mode(request.parameters.get("input_mode"))
+    angle_min_deg = _read_optional_angle_deg(
+        request.vision.parameters.get("angle_min_deg"), field_name="angle_min_deg"
+    )
+    angle_max_deg = _read_optional_angle_deg(
+        request.vision.parameters.get("angle_max_deg"), field_name="angle_max_deg"
+    )
+    if (
+        angle_min_deg is not None
+        and angle_max_deg is not None
+        and angle_min_deg > angle_max_deg
+    ):
+        raise NodeError("angle_min_deg 不能大于 angle_max_deg")
+    input_mode = _read_input_mode(request.vision.parameters.get("input_mode"))
     canny_threshold1 = _read_canny_threshold(
-        request.parameters.get("canny_threshold1"),
+        request.vision.parameters.get("canny_threshold1"),
         field_name="canny_threshold1",
         default_value=50.0,
     )
     canny_threshold2 = _read_canny_threshold(
-        request.parameters.get("canny_threshold2"),
+        request.vision.parameters.get("canny_threshold2"),
         field_name="canny_threshold2",
         default_value=150.0,
     )
     if canny_threshold2 <= canny_threshold1:
-        raise InvalidRequestError("canny_threshold2 必须大于 canny_threshold1")
-    sort_by = _normalize_sort_by(request.parameters.get("sort_by"))
+        raise NodeError("canny_threshold2 必须大于 canny_threshold1")
+    sort_by = _normalize_sort_by(request.vision.parameters.get("sort_by"))
     descending = _read_boolean(
-        request.parameters.get("descending"),
+        request.vision.parameters.get("descending"),
         field_name="descending",
         default_value=True,
     )
-    limit = read_find_result_limit(request.parameters.get("limit"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
     deduplicate = _read_boolean(
-        request.parameters.get("deduplicate"),
+        request.vision.parameters.get("deduplicate"),
         field_name="deduplicate",
         default_value=True,
     )
     deduplicate_angle_tolerance_deg = _read_non_negative_float(
-        request.parameters.get("deduplicate_angle_tolerance_deg"),
+        request.vision.parameters.get("deduplicate_angle_tolerance_deg"),
         field_name="deduplicate_angle_tolerance_deg",
         default_value=2.0,
     )
     if deduplicate_angle_tolerance_deg > 45.0:
-        raise InvalidRequestError("deduplicate_angle_tolerance_deg 不能大于 45")
+        raise NodeError("deduplicate_angle_tolerance_deg 不能大于 45")
     deduplicate_distance_pixels = _read_non_negative_float(
-        request.parameters.get("deduplicate_distance_pixels"),
+        request.vision.parameters.get("deduplicate_distance_pixels"),
         field_name="deduplicate_distance_pixels",
         default_value=8.0,
     )
     processing_max_long_edge = read_processing_max_long_edge(
-        request.parameters.get("processing_max_long_edge")
+        request.vision.parameters.get("processing_max_long_edge")
     )
     processing_image = build_processing_image(
         search_image_matrix,
@@ -327,7 +357,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     )
     processing_scale = min(
         float(processing_image.processing_width) / float(processing_image.source_width),
-        float(processing_image.processing_height) / float(processing_image.source_height),
+        float(processing_image.processing_height)
+        / float(processing_image.source_height),
     )
     edge_image_matrix = _build_edge_image(
         processing_image.image_matrix,
@@ -348,16 +379,28 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     line_items: list[dict[str, object]] = []
     if raw_lines is not None:
         for line_index, raw_line in enumerate(raw_lines, start=1):
-            raw_x1, raw_y1, raw_x2, raw_y2 = [float(raw_value) for raw_value in raw_line.reshape(-1).tolist()[:4]]
-            x1_value = round(raw_x1 * processing_image.scale_x_to_source + search_roi.offset_x, 4)
-            x2_value = round(raw_x2 * processing_image.scale_x_to_source + search_roi.offset_x, 4)
-            y1_value = round(raw_y1 * processing_image.scale_y_to_source + search_roi.offset_y, 4)
-            y2_value = round(raw_y2 * processing_image.scale_y_to_source + search_roi.offset_y, 4)
+            raw_x1, raw_y1, raw_x2, raw_y2 = [
+                float(raw_value) for raw_value in raw_line.reshape(-1).tolist()[:4]
+            ]
+            x1_value = round(
+                raw_x1 * processing_image.scale_x_to_source + search_roi.offset_x, 4
+            )
+            x2_value = round(
+                raw_x2 * processing_image.scale_x_to_source + search_roi.offset_x, 4
+            )
+            y1_value = round(
+                raw_y1 * processing_image.scale_y_to_source + search_roi.offset_y, 4
+            )
+            y2_value = round(
+                raw_y2 * processing_image.scale_y_to_source + search_roi.offset_y, 4
+            )
             dx_pixels = float(x2_value - x1_value)
             dy_pixels = float(y2_value - y1_value)
             length_pixels = round(float(math.hypot(dx_pixels, dy_pixels)), 4)
             angle_deg = _normalize_angle_deg(dx_pixels=dx_pixels, dy_pixels=dy_pixels)
-            if not _angle_passes_filter(angle_deg, angle_min_deg=angle_min_deg, angle_max_deg=angle_max_deg):
+            if not _angle_passes_filter(
+                angle_deg, angle_min_deg=angle_min_deg, angle_max_deg=angle_max_deg
+            ):
                 continue
             midpoint_x = round((float(x1_value) + float(x2_value)) / 2.0, 4)
             midpoint_y = round((float(y1_value) + float(y2_value)) / 2.0, 4)
@@ -422,12 +465,16 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "angle_min_deg": angle_min_deg,
                 "angle_max_deg": angle_max_deg,
                 "max_length_pixels": round(
-                    max((float(item["length_pixels"]) for item in line_items), default=0.0),
+                    max(
+                        (float(item["length_pixels"]) for item in line_items),
+                        default=0.0,
+                    ),
                     4,
                 ),
                 "mean_length_pixels": round(
                     (
-                        sum(float(item["length_pixels"]) for item in line_items) / len(line_items)
+                        sum(float(item["length_pixels"]) for item in line_items)
+                        / len(line_items)
                         if line_items
                         else 0.0
                     ),
@@ -439,8 +486,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         ),
     }
     outputs.update(
-        build_debug_image_preview_output(
-            request,
+        request.vision.panel(
             image_payload=image_payload,
             title="Hough Lines",
             artifact_name="hough-lines-debug-preview",
@@ -489,13 +535,20 @@ def _build_line_interaction(
 ) -> dict[str, object]:
     """声明 Hough Lines 在图片面板中的取参和调参能力。"""
 
-    long_edge, diagonal_length = _build_line_control_ranges(image_width=image_width, image_height=image_height)
+    long_edge, diagonal_length = _build_line_control_ranges(
+        image_width=image_width, image_height=image_height
+    )
     return build_debug_panel_interaction(
         tools=[
             build_interaction_tool(
                 "line",
                 "Direction Line",
-                ["search_bbox_xyxy", "min_line_length", "angle_min_deg", "angle_max_deg"],
+                [
+                    "search_bbox_xyxy",
+                    "min_line_length",
+                    "angle_min_deg",
+                    "angle_max_deg",
+                ],
                 extra={
                     "angle_tolerance_deg": 8.0,
                     "search_padding_ratio": 0.08,
@@ -543,7 +596,14 @@ def _build_line_interaction(
                 max_value=10.0,
                 step=0.1,
             ),
-            build_numeric_control("threshold", "Threshold", threshold, min_value=1.0, max_value=long_edge, step=1.0),
+            build_numeric_control(
+                "threshold",
+                "Threshold",
+                threshold,
+                min_value=1.0,
+                max_value=long_edge,
+                step=1.0,
+            ),
             build_numeric_control(
                 "min_line_length",
                 "Min Line Length",
@@ -605,13 +665,17 @@ def _build_line_interaction(
     )
 
 
-def _build_line_control_ranges(*, image_width: int, image_height: int) -> tuple[float, float]:
+def _build_line_control_ranges(
+    *, image_width: int, image_height: int
+) -> tuple[float, float]:
     """按原图尺寸生成 Hough Lines 调参范围，适配 20MP/8K 工业图像。"""
 
     normalized_width = max(1, int(image_width))
     normalized_height = max(1, int(image_height))
     long_edge = float(max(300, normalized_width, normalized_height))
-    diagonal_length = float(max(1200, math.ceil(math.hypot(normalized_width, normalized_height))))
+    diagonal_length = float(
+        max(1200, math.ceil(math.hypot(normalized_width, normalized_height)))
+    )
     return long_edge, diagonal_length
 
 
@@ -629,7 +693,12 @@ def _build_line_overlays(
     for line_item in line_items:
         start_xy = line_item.get("start_xy")
         end_xy = line_item.get("end_xy")
-        if not isinstance(start_xy, list) or len(start_xy) < 2 or not isinstance(end_xy, list) or len(end_xy) < 2:
+        if (
+            not isinstance(start_xy, list)
+            or len(start_xy) < 2
+            or not isinstance(end_xy, list)
+            or len(end_xy) < 2
+        ):
             continue
         line_index = line_item.get("line_index", len(overlays) + 1)
         overlays.append(

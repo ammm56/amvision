@@ -4,7 +4,7 @@ from math import ceil
 from base64 import b64encode
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 from .raster_sites import read_patch
 from .raster_surface import principal_plane
 

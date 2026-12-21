@@ -145,6 +145,9 @@ def resolve_node_inputs(
                     "当前节点缺少必需输入端口",
                     details={"node_id": node_id, "port_name": port.name},
                 )
+            # SDK 契约将未连接的可选端口与显式 null 区分，后者仍按 nullable 校验。
+            if node_definition.node_pack_id and not port.multiple:
+                continue
             resolved_inputs[port.name] = () if port.multiple else None
             continue
 

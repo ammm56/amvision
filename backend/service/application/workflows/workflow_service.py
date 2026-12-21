@@ -16,6 +16,7 @@ from backend.contracts.workflows.workflow_graph import (
     validate_node_definition_catalog,
 )
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.application_bundle_journal import (
     WorkflowApplicationBundleJournalService,
 )
@@ -32,7 +33,6 @@ from backend.service.application.workflows.documents.contracts import (
     WorkflowTemplateValidationSummary,
     WorkflowTemplateVersionSummary,
 )
-from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.documents.storage import (
     normalize_application_identifier,
     normalize_identifier,
@@ -43,7 +43,6 @@ from backend.service.application.workflows.documents.templates import (
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
-
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +63,11 @@ class LocalWorkflowJsonService:
 
         self.dataset_storage = dataset_storage
         registry = node_catalog_registry or NodeCatalogRegistry()
-        self.payload_contracts = (
-            payload_contracts or registry.get_workflow_payload_contracts()
-        )
-        self.node_definitions = (
-            node_definitions or registry.get_workflow_node_definitions()
-        )
+        # 文件校验、读回草稿和发布确认必须引用同一个目录版本。
+        self.execution_snapshot = registry.execution_snapshot()
+        catalog, _ = self.execution_snapshot
+        self.payload_contracts = payload_contracts or catalog.payload_contracts
+        self.node_definitions = node_definitions or catalog.node_definitions
         validate_node_definition_catalog(
             node_definitions=self.node_definitions,
             payload_contracts=self.payload_contracts,
@@ -273,7 +271,9 @@ class LocalWorkflowJsonService:
                 operation_id=operation_id, actor_id=actor_id,
             )
         from backend.service.application.errors import ResourceConflictError
-        from backend.service.application.workflows.documents.measurement_resources import MeasurementResourceService
+        from backend.service.application.workflows.documents.measurement_resources import (
+            MeasurementResourceService,
+        )
 
         resources = MeasurementResourceService(self.dataset_storage, cloud_policy=resource_import.policy)
         with resources.mutation(project_id):
@@ -335,7 +335,9 @@ class LocalWorkflowJsonService:
         )
         try:
             if resource_import is not None:
-                from backend.service.application.workflows.documents.measurement_resources import MeasurementResourceService
+                from backend.service.application.workflows.documents.measurement_resources import (
+                    MeasurementResourceService,
+                )
 
                 template = resource_import.stage(
                     journal, self.dataset_storage, project_id=normalized_project_id,

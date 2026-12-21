@@ -8,8 +8,8 @@ from time import monotonic
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.geometry3d_observations import Features3d, Pose3d
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d, Pose3d
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudReference,
     FilterCloudValid,
 )

@@ -48,7 +48,8 @@
       "name": "debug_preview",
       "display_name": "Debug Preview",
       "payload_type_id": "response-body.v1",
-      "description": "仅编辑 Preview Run 使用的空槽检查 contact sheet 和交互式调参面板。"
+      "description": "仅编辑 Preview Run 使用的空槽检查 contact sheet 和交互式调参面板。",
+      "required": false
     }
   ],
   "parameter_schema": {

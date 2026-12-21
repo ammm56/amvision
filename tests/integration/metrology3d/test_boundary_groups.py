@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d import BoundarySelection
-from backend.contracts.workflows.boundary3d_observations import BoundaryEvidence
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundarySelection
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import BoundaryEvidence
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
@@ -288,7 +288,7 @@ def test_group_real_runtime_save_restore_fit_and_release(tmp_path, robust):
         ).items[0]
         assert fitted.valid and fitted.geometry.radius == pytest.approx(4, abs=1e-10)
         assert fitted.solver == circle.solver and fitted.intervals == circle.intervals
-        from backend.contracts.workflows.dimension3d_evidence import CircleSnapshot
+        from amvar_node_sdk.cloud.contracts.dimension3d_evidence import CircleSnapshot
 
         snapshot = CircleSnapshot.model_validate(fitted.model_dump(exclude={"support"}))
         assert (

@@ -112,6 +112,10 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 - `resolve_parameter_ui=false` 的响应带 `ETag`、`Cache-Control: private, no-cache` 和 `Vary: Authorization`。客户端可用 `If-None-Match` 校验；目录版本及全部筛选参数、分组表示一致时返回 `304`，无响应体，客户端复用原响应。每次请求仍执行认证和 `workflows:read` 权限校验。
 - 节点包重载、启用、禁用或服务重启后旧校验值失效；不同筛选和分组表示不共用校验值。默认的动态参数 UI 响应使用 `no-store`，不应用此条件缓存。响应字段及不带条件头时的 `200` 行为不变。
 
+### 受管节点包
+
+默认服务通过 [v2 安装库](node-pack-installation.md)管理节点包，通过 [v2 后台服务](node-pack-services.md)管理项目实例。v1 节点目录仍用于读图和工作流校验。下方 v1 的 `node-pack-status` 与 `node-packs/*` 管理接口只在显式指定源码目录的开发环境注册。
+
 ### GET /api/v1/workflows/node-pack-status
 
 节点管理页面的刷新读取目录和状态快照。节点包重载通过显式的管理操作执行。
@@ -129,6 +133,7 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 
 - 需要 workflows:write
 - 重新扫描 custom_nodes 目录并刷新 workflow node runtime registry
+- 全局重载检查所有包和活跃实例。仅启用或禁用单包可使用对应接口，按该包及反向依赖检查影响。
 - 成功状态码：200 OK
 - 返回字段同 node-pack-status
 
@@ -152,6 +157,7 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 - 需要 workflows:write
 - 只支持修改 JSON manifest 的 enabledByDefault 字段
 - 禁用前会检查是否仍有已启用节点包依赖当前节点包
+- 成功后撤下该包节点、预览判断和启动回调。禁用不删除文件或修改存量工作流。当前没有在线删除接口，移出活动目录应在禁用并确认所有占用已结束后进行。
 - 成功状态码：200 OK
 - 返回字段同 node-pack-status
 
@@ -177,6 +183,7 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 - `POST /api/v1/workflows/node-packs/install/preview` 接收 multipart 字段 `package`。返回包名称、待安装版本、当前版本、节点数、依赖、兼容条件、ZIP 摘要和变更影响。校验只读取 ZIP 和本地状态，不导入节点入口。相同版本同内容通过 `unchanged` 表示。格式无效、版本内容冲突、环境不兼容、依赖或节点标识冲突在 `error.details.reason` 和对应字段中说明。
 - `POST /api/v1/workflows/node-packs/change-preview` 接收 `action`、按操作需要提供的 `node_pack_id` 和 `target_version`。支持 `enable`、`disable`、`rollback`、`reload`。返回确认版本 `revision`、反向依赖涉及的包、关联应用及实例、是否阻止变更。影响检查覆盖全部项目，明细按调用者的项目权限展示。启用条件未满足时，`blocker` 返回原因及可用的诊断字段。
 - 管理页面提交现有安装、启用、禁用、重载和回滚接口时，带 UUID `operation_id`、预检得到的 `expected_revision`。安装同时带查询参数 `archive_sha256`、multipart 字段 `trusted_source` 和 `enabled`。页面默认禁用安装后的启用选项。状态或影响变化返回 `409`。已确认禁用时保留反向依赖包的原启用配置，依赖不满足会出现在诊断中。
+- 禁用安装校验静态内容，启用后才执行注册。启用安装会先在暂存目录校验入口。注册失败保留先前的运行时注册表。活动目录已由其他包使用时拒绝替换。
 - `GET /api/v1/workflows/node-packs/operations/{operation_id}` 需要 `workflows:read`，供发起者回查实际结果。同编号重复提交返回已持久化的响应，或提示查询结果。断线后查询成功、失败、已恢复或需诊断状态。成功结果在能从该操作的响应或审计确认时返回 `current_version`。若服务尚未收到提交，可用 `POST /api/v1/workflows/node-packs/operations/{operation_id}/close-unreceived?action=...` 关掉该编号，迟到的同编号请求会被拒绝。
 - 两类预检和写操作需要 `workflows:write`。旧调用仍可使用现有请求形态，服务端统一阻止影响活动实例或状态不明实例的变更。操作记录复用本地节点包管理目录，首次操作自动创建，无数据库迁移。
 
@@ -365,6 +372,7 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 ## workflow runtime 当前公开路径
 
 - POST /api/v1/workflows/preview-sessions：创建编辑器内存会话；订阅后通过 sessions/{session_id}/runs 提交快照。
+- POST /api/v1/workflows/preview-sessions/{session_id}/runs/{run_id}/controls 提交当前交互节点的最新参数快照，需要 workflows:write，详见[交互参数](workflow-preview-sessions.md#交互参数)。
 - DELETE /api/v1/workflows/preview-sessions/{session_id}：释放会话，停止本次 Preview 后回收内存。
 - POST /api/v1/workflows/execution-policies：创建一条 WorkflowExecutionPolicy
 - GET /api/v1/workflows/execution-policies：按 Project 列出 WorkflowExecutionPolicy

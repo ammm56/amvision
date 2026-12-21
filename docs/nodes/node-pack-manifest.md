@@ -1,5 +1,7 @@
 # Node Pack Manifest 和 Capability 说明
 
+本文描述待迁移源码目录和内部 manifest。新包按[作者 SDK](author-sdk-v1.md)和[单包 ZIP](../api/node-pack-installation.md)交付，默认受管安装库不接收下方的源码模板。
+
 ## 文档目的
 
 本文档用于细化 node pack manifest 的结构、字段含义和 capability 模型，作为节点包注册、启用、兼容性检查和管理的基本规则。
@@ -136,7 +138,7 @@ python -m custom_nodes.barcode_nodes.workflow.generate_catalog
 - timeout：默认超时策略
 - enabledByDefault：静态启用开关。当前阶段不再叠加独立启停状态；loader 读取 manifest 后如果该值为 false，就直接跳过 custom node catalog 加载和后续 handler 注册。
 
-manifest 的 `version` 是整包版本，对应 NodeDefinition 的 `node_pack_version`。NodeDefinition 的 `version` 记录节点实现版本，可以独立演进。本仓库随平台发布的 12 个节点包及其节点实现统一使用 `0.1.10`。
+manifest 的 `version` 是整包版本，对应 NodeDefinition 的 `node_pack_version`。NodeDefinition 的 `version` 记录节点实现版本，可以独立演进。仓库的 13 个节点包及其节点实现统一使用 `0.1.10`，其中 `hikrobot.mvs.nodes` 默认禁用。
 
 已发布的 Workflow App 保留冻结的节点依赖。引用需审核节点的旧发布，其执行身份与当前节点不一致时，须审核草稿并重新发布。
 
@@ -225,14 +227,16 @@ manifest 的 `version` 是整包版本，对应 NodeDefinition 的 `node_pack_ve
 
 - manifest 必须提供 `defaultSeconds`、`maxSeconds` 和 `killGraceSeconds`
 - `defaultSeconds` 是该 pack 每次实际 handler 调用的默认执行预算，必须小于等于 `maxSeconds`
-- 当前不支持节点实例 override，`maxSeconds` 只作为 manifest 校验上限保留
+- 交互预览节点须声明 `metadata.interactive_preview=true`，并通过 `register_interactive_preview(node_type_id, selector)` 登记包内判断函数。仅在带预览通道且判断为真的正常预览调用中使用 `maxSeconds`，同时按 `defaultSeconds` 监督控制轮询。普通节点、输入检查和正式执行不延长时限。
 - `killGraceSeconds` 是正式 Workflow Runtime 设置协作取消信号后，等待本次 Run 返回的宽限时间；到期后终止整个 worker generation
-- 有效 deadline 为 Workflow 剩余预算与 `defaultSeconds` 的较小值，不会延长 Workflow 总预算
-- Preview 在 backend-service 内直接调用可信 handler，只提供协作式 deadline/cancellation；不可协作的 handler 会在返回后被报告为超时
+- 有效 deadline 取 Workflow 剩余预算与本次 handler 适用预算的较小值，不延长 Workflow 总预算。
+- [独立 Preview Worker](../architecture/workflows/preview-execution.md) 执行预览，先协作取消，超过退出期限时终止对应 Worker，确认退出后再释放资源和容量。
 - 正式 Runtime 使用 generation 级共享 Event 和现有 response queue 的 started/ended 控制消息，不创建每节点进程、线程、队列或数据 Mailbox
 - timeout 后不自动重放原 Run；manager 持久化 `timed_out` 后按 Runtime 期望状态恢复新 generation
 - HTTP、数据库、相机等节点参数中的 timeout 属于业务 I/O timeout，不能覆盖本执行器策略
 - node pack 必须支持 enable、disable、upgrade、rollback 这些基本管理动作
+- 旧源码目录仅用于开发对照。受管安装库单独保存包的原件、选择和审计。禁用安装不导入入口。发行宿主不预装本机安装历史，独立交付格式及迁移边界见[受管节点包后端](node-pack-backend.md)。
+- 工作台按当前用户和项目加载已启用且配对的界面，可按需加载独立脚本或直接复用宿主页面与面板。无需重建工作台。接口和例子见[工作台扩展 SDK](node-pack-workbench.md)。
 - 对关键 node pack 建议提供 healthCheck 入口
 
 具体运行时状态机见 [节点系统](../architecture/workflows/node-system.md)。

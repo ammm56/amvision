@@ -4,18 +4,18 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.cloud_normal_info import (
+from amvar_node_sdk.cloud.contracts.cloud_normal_info import (
     CloudNormalInfo,
     EstimateNormalsMethod,
     NORMAL_FIELDS,
 )
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.normal_estimation import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.normal_estimation import (
     estimate_normal_arrays,
 )
 

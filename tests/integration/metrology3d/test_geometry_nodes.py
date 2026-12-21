@@ -12,18 +12,18 @@ from backend.service.application.runtime.resource_scope import (
 )
 from backend.service.application.workflows.graph_executor import (
     WorkflowGraphExecutor,
-    WorkflowNodeExecutionRequest,
 )
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.application.workflows.service_runtime.context import (
     WorkflowServiceNodeRuntimeContext,
 )
-from custom_nodes.metrology3d_nodes.backend.entry import HANDLERS
-from tests.integration.metrology3d.test_nodes import build_chain, execution_policy
 from tests.integration.metrology3d.test_file_read import ply, publish
+from tests.integration.metrology3d.test_nodes import build_chain, execution_policy
+from tests.metrology3d_sdk import invoke_node, node_request
 from tests.point_cloud_support import create_resource_service, options
-from tests.test_metrology3d_plane import plane_parameters
 from tests.test_metrology3d_frame import frame_parameters
+from tests.test_metrology3d_plane import plane_parameters
+from tests.test_metrology3d_preprocess import make_cloud
 
 
 def box():
@@ -181,7 +181,9 @@ def test_four_nodes_success_failure_success_and_cleanup(tmp_path, source):
                 runtime_context=context,
             )
             assert len(result.node_records) == 6
-            from backend.contracts.workflows.geometry3d_preview import GeometryPreview
+            from amvar_node_sdk.cloud.contracts.geometry3d_preview import (
+                GeometryPreview,
+            )
 
             display = GeometryPreview.model_validate(result.outputs["body"]["geometry"])
             assert display.planes[0].valid == good
@@ -198,7 +200,7 @@ def test_four_nodes_success_failure_success_and_cleanup(tmp_path, source):
             assert cloud["observation_id"] != previous
             previous = cloud["observation_id"]
             if good:
-                from backend.contracts.workflows.point_cloud_runtime import (
+                from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
                     CloudReference,
                 )
 
@@ -225,28 +227,22 @@ def test_four_nodes_success_failure_success_and_cleanup(tmp_path, source):
 def test_roi_conflicting_missing_and_invalid_dependencies(tmp_path):
     """来源冲突不能覆盖参数，输入缺失或越坐标依赖都明确拒绝。"""
     service = create_resource_service(tmp_path)
-    metadata = dict(project_id="test", workflow_run_id="source-check")
-    request = WorkflowNodeExecutionRequest(
-        node_id="crop",
-        node_definition=object(),
+    scope, runtime, cloud = make_cloud(unit="mm")
+    inputs = {"cloud": cloud.model_dump(mode="json")}
+    request = node_request(
+        "crop-roi", runtime, scope, service.storage,
         parameters=dict(source=dict(kind="parameters", roi=box())),
-        input_values={"roi": box()},
-        execution_metadata=metadata,
-        runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=None,
-            dataset_storage=service.storage,
-            point_cloud_policy=execution_policy(),
-        ),
+        input_values={**inputs, "roi": box()},
     )
     try:
-        with pytest.raises(InvalidRequestError, match="参数来源"):
-            HANDLERS["crop-roi"](request)
-        with pytest.raises(ValueError):
-            HANDLERS["crop-roi"](
-                replace(
-                    request, parameters=dict(source=dict(kind="input")), input_values={}
-                )
-            )
+        with pytest.raises(InvalidRequestError) as conflict:
+            invoke_node(request)
+        assert conflict.value.details["stage"] == "execute"
+        with pytest.raises(InvalidRequestError) as missing:
+            invoke_node(replace(
+                request, parameters=dict(source=dict(kind="input")), input_values=inputs,
+            ))
+        assert missing.value.details["stage"] == "execute"
         from custom_nodes.metrology3d_nodes.shared.geometry_parameters import (
             CropNodeParameters,
         )
@@ -266,7 +262,7 @@ def test_roi_conflicting_missing_and_invalid_dependencies(tmp_path):
         with pytest.raises(ValueError):
             CropNodeParameters(source=dict(kind="input", bounds=[band]))
     finally:
-        assert not get_or_create_workflow_resource_scope(metadata).close()
+        assert not scope.close() and runtime.budget.used == 0
 
 
 def three_datum_graph(*, preview=False):

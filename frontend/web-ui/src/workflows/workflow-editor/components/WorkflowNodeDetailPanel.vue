@@ -16,12 +16,18 @@
       </label>
     </div>
   </section>
+  <WorkflowNodeExtension v-if="node.definition" :node="node" />
+  <section v-else class="workflow-graph-inspector-card">
+    <p role="alert">节点定义不可用，请检查节点包是否已启用。已保留原始参数和连线。</p>
+    <pre class="json-view">{{ JSON.stringify(node.node.parameters, null, 2) }}</pre>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { useTranslation } from '@/platform/i18n'
 
 import type { WorkflowGraphNodeView } from '../nodes/useWorkflowGraphNodeViews'
+import WorkflowNodeExtension from './WorkflowNodeExtension.vue'
 import WorkflowGraphCheckbox from './WorkflowGraphCheckbox.vue'
 
 const { t } = useTranslation()

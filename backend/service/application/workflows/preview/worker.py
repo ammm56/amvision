@@ -20,12 +20,24 @@ from backend.service.application.workflows.preview.inputs import PreviewInputSto
 from backend.service.application.workflows.preview.lifetime import PreviewLifetimes
 
 
+def _enabled_pack_signature(loader):
+    """按有效节点来源刷新，避免增删禁用包回收其他预览工作流的模型和图像缓存。"""
+    active = {
+        (node.node_pack_id, node.node_pack_version)
+        for node in loader.get_workflow_node_definitions()
+    }
+    return tuple(
+        item.model_dump_json()
+        for item in loader.get_node_pack_manifests()
+        if item.enabled_by_default
+        and ((item.node_pack_id, item.version) in active or not item.custom_node_catalog_path)
+    )
+
+
 def refresh_node_resources(loader, catalog, registry_loader, models, cache, signature):
     """只在空闲边界一致刷新，沿用上一轮已经验证的目录失效逻辑。"""
     loader.refresh()
-    next_signature = tuple(
-        item.model_dump_json() for item in loader.get_node_pack_manifests()
-    )
+    next_signature = _enabled_pack_signature(loader)
     if next_signature != signature:
         models.close_all()
         cache.clear()
@@ -95,17 +107,22 @@ def run_preview_worker(
         storage = runtime_process.LocalDatasetStorage(
             settings.to_dataset_storage_settings()
         )
+        import sys
+        from pathlib import Path
+
+        root = settings.custom_nodes.installation_root
+        if root:
+            sys.dont_write_bytecode = True
         loader = runtime_process.LocalNodePackLoader(settings.custom_nodes.root_dir)
         loader.refresh()
         catalog = runtime_process.NodeCatalogRegistry(node_pack_loader=loader)
         registry_loader = runtime_process.WorkflowNodeRuntimeRegistryLoader(
-            node_catalog_registry=catalog, node_pack_loader=loader
+            node_catalog_registry=catalog, node_pack_loader=loader,
+            required_node_type_ids=set() if root else None,
         )
         registry_loader.refresh()
         registry = registry_loader.get_runtime_registry()
-        signature = tuple(
-            item.model_dump_json() for item in loader.get_node_pack_manifests()
-        )
+        signature = None if root else _enabled_pack_signature(loader)
         models = runtime_process.WorkflowModelSessionManager(
             runtime_registry=registry,
             max_parallel_loads=settings.workflow_runtime.model_startup_parallelism,
@@ -123,6 +140,7 @@ def run_preview_worker(
             resources.callback(local_buffers.close)
         context = runtime_process.WorkflowServiceNodeRuntimeContext(
             session_factory=sessions,
+            node_pack_root=Path(root) if root else None,
             dataset_storage=storage,
             published_inference_gateway=gateway,
             local_buffer_reader=local_buffers,
@@ -152,10 +170,20 @@ def run_preview_worker(
             input_store = PreviewInputStore(
                 storage, message["project_id"], message["session_id"]
             )
+            package_scope = ExitStack()
             try:
-                signature = refresh_node_resources(
-                    loader, catalog, registry_loader, models, cache, signature
-                )
+                if root:
+                    from backend.service.application.workflows.preview.package_access import (
+                        prepare_worker,
+                    )
+
+                    signature = prepare_worker(
+                        message, Path(root), catalog, loader, registry_loader, models, cache, signature, package_scope,
+                    )
+                else:
+                    signature = refresh_node_resources(
+                        loader, catalog, registry_loader, models, cache, signature
+                    )
                 models.enforce_scope_limit(
                     scope_prefix="preview-session:",
                     current_scope_id=f"preview-session:{message['session_id']}",
@@ -379,9 +407,10 @@ def run_preview_worker(
                 if worker_reusable:
                     images.clear()
                     input_store.clear()
+                package_scope.close()
                 # 只有本次借用真正释放后，父进程才能归还 Worker 槽位和预算。
                 if completion is not None:
-                    completion["worker_reusable"] = worker_reusable and not (
+                    completion["worker_reusable"] = worker_reusable and not refreshing and not (
                         bridge is not None and bridge.failed
                     )
                     responses.put(("finished", completion), timeout=2)

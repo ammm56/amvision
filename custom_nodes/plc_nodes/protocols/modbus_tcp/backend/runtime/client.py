@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import OperationTimeoutError, ServiceError
-from backend.service.infrastructure.integrations.modbus import (
+from amvar_node_sdk.modbus_tcp import (
     ModbusBitsReadResponse,
     ModbusRegistersReadResponse,
     ModbusTcpConnectionError,
@@ -14,7 +13,9 @@ from backend.service.infrastructure.integrations.modbus import (
     ModbusWriteResponse,
     ProjectModbusTcpClient,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+
+from .errors import DeviceError, ModbusTimeout
+from .types import (
     ModbusConnectionConfig,
 )
 
@@ -34,10 +35,9 @@ def _open_modbus_client(
     )
     try:
         if not client.connect():
-            raise ServiceError(
+            raise DeviceError(
                 "Modbus TCP 连接失败",
                 code="modbus_connection_failed",
-                status_code=502,
                 details={
                     "node_name": node_name,
                     "host": connection.host,
@@ -79,7 +79,7 @@ def _raise_as_service_error(
 
     message = str(exc).strip() or exc.__class__.__name__
     if isinstance(exc, ModbusTcpTimeoutError):
-        raise OperationTimeoutError(
+        raise ModbusTimeout(
             "Modbus TCP 设备响应超时",
             details={
                 "node_name": node_name,
@@ -90,10 +90,9 @@ def _raise_as_service_error(
             },
         ) from exc
     if isinstance(exc, ModbusTcpConnectionError):
-        raise ServiceError(
+        raise DeviceError(
             "Modbus TCP 连接失败",
             code="modbus_connection_failed",
-            status_code=502,
             details={
                 "node_name": node_name,
                 "host": connection.host,
@@ -103,10 +102,9 @@ def _raise_as_service_error(
             },
         ) from exc
     if isinstance(exc, ModbusTcpDeviceError):
-        raise ServiceError(
+        raise DeviceError(
             "Modbus TCP 设备返回异常响应",
             code="modbus_device_exception",
-            status_code=502,
             details={
                 "node_name": node_name,
                 "host": connection.host,
@@ -118,10 +116,9 @@ def _raise_as_service_error(
             },
         ) from exc
     if isinstance(exc, ModbusTcpProtocolError):
-        raise ServiceError(
+        raise DeviceError(
             "Modbus TCP 响应报文非法",
             code="modbus_protocol_error",
-            status_code=502,
             details={
                 "node_name": node_name,
                 "host": connection.host,
@@ -131,10 +128,9 @@ def _raise_as_service_error(
             },
         ) from exc
     if isinstance(exc, ModbusTcpError):
-        raise ServiceError(
+        raise DeviceError(
             "Modbus TCP 请求失败",
             code="modbus_request_failed",
-            status_code=502,
             details={
                 "node_name": node_name,
                 "host": connection.host,
@@ -144,10 +140,9 @@ def _raise_as_service_error(
             },
         ) from exc
     if isinstance(exc, OSError):
-        raise ServiceError(
+        raise DeviceError(
             "Modbus TCP 套接字访问失败",
             code="modbus_socket_error",
-            status_code=502,
             details={
                 "node_name": node_name,
                 "host": connection.host,
@@ -156,10 +151,9 @@ def _raise_as_service_error(
                 "error_message": message,
             },
         ) from exc
-    raise ServiceError(
+    raise DeviceError(
         "Modbus TCP 节点执行失败",
         code="modbus_runtime_failed",
-        status_code=500,
         details={
             "node_name": node_name,
             "host": connection.host,

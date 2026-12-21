@@ -14,14 +14,22 @@
     "barcode.logic",
     "barcode.render",
     "barcode.display",
-    "response.body"
+    "response.body",
+    "image.read",
+    "image.save",
+    "image.preview"
   ],
   "entrypoints": {
     "backend": "custom_nodes.barcode_nodes.backend.entry:register"
   },
   "compatibility": {
     "api": ">=0.1 <1.0",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "opencv-python>=4.11,<6",
+      "numpy==2.5.5",
+      "zxing-cpp>=3.2.2,<4"
+    ]
   },
   "timeout": {
     "defaultSeconds": 30,
@@ -41,5 +49,109 @@
       "transform",
       "display"
     ]
-  }
+  },
+  "module": "barcode_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "cv2": "opencv-python",
+    "numpy": "numpy",
+    "zxingcpp": "zxing-cpp"
+  },
+  "files": [
+    {
+      "file": "backend/entry.py",
+      "sha256": "078d9c11c47886ae422c70b4768ba5fe723348751be38a67431ddb767bda2d1f",
+      "size": 1343
+    },
+    {
+      "file": "categories/compose/backend/nodes/crop_decode.py",
+      "sha256": "d529b4653928a4f16df61fea543ce665742e8342723a178896dd3a7eb79be5e4",
+      "size": 4840
+    },
+    {
+      "file": "categories/compose/backend/nodes/qr_crop_decode_remap.py",
+      "sha256": "9ece842ad50ff2dd6ad5064bfc6033b48502c8af26adfa3e44dd705b4d2a7645",
+      "size": 6060
+    },
+    {
+      "file": "categories/display/backend/nodes/display_response.py",
+      "sha256": "17b18fd047c4cd2bc8bdde9ec26d1de9c84264c82d883b44b766b6c3ba9f3612",
+      "size": 6799
+    },
+    {
+      "file": "categories/logic/backend/nodes/barcode_match_exists.py",
+      "sha256": "d5626912daa11b99da34a7c39e785cb7a79c8ef576df706875973a709570f4ed",
+      "size": 850
+    },
+    {
+      "file": "categories/logic/backend/nodes/filter_barcode_results.py",
+      "sha256": "29bb92006dc5eb4c6dcc6475e28f46120a4eece8d9e44f9bc4daa12d8aa881e9",
+      "size": 689
+    },
+    {
+      "file": "categories/logic/backend/nodes/summarize_barcode_results.py",
+      "sha256": "5e089353188010dcd712747dda4a018308d3c190ba3a63bb4af24c228f136cda",
+      "size": 606
+    },
+    {
+      "file": "categories/render/backend/nodes/draw_barcode_results.py",
+      "sha256": "846a2efd648c287b1c9bcfdd06cdc4a9c3ceec20cd88d01197ea5fb37074eaf9",
+      "size": 4111
+    },
+    {
+      "file": "categories/transform/backend/nodes/results_to_value.py",
+      "sha256": "74e9cfebd8d76801b231c61e47bdac5d9e25a0c68660811c0ce109c487529dd6",
+      "size": 872
+    },
+    {
+      "file": "shared/backend/runtime/__init__.py",
+      "sha256": "2e973fdb271e419b8470049a44469d3caf6354c37c8abc9ba67457b69a5c7fdc",
+      "size": 45
+    },
+    {
+      "file": "shared/backend/runtime/decode.py",
+      "sha256": "37812067195c6bc983cf907ee91a857a436105c7942ca075179569b9649aa6a9",
+      "size": 11120
+    },
+    {
+      "file": "shared/backend/runtime/filters.py",
+      "sha256": "f05b0e67852a3c522e305f3b15c05c82a278ebbf6cd9a25eadd523e6fe2ae1e6",
+      "size": 8258
+    },
+    {
+      "file": "shared/backend/runtime/images.py",
+      "sha256": "15c5e438b3ccf4986a8cd8427f3963b83414d91d3dec089b20c41ac5f1f5b37a",
+      "size": 812
+    },
+    {
+      "file": "shared/backend/runtime/imports.py",
+      "sha256": "447379d07e4cc5a4fab9336ec9b0446759404378d7b7edae10050a6dfe2ac40a",
+      "size": 688
+    },
+    {
+      "file": "shared/backend/runtime/presets.py",
+      "sha256": "83f43082ae00842b9945cc5de9049429f28c2e5c9a9130230dea82f67311b629",
+      "size": 936
+    },
+    {
+      "file": "shared/backend/runtime/results.py",
+      "sha256": "3ff3e508df8b0b53c72c9e7a7d3e9f9df867807e76721b8adb5379bf12562c3a",
+      "size": 10210
+    },
+    {
+      "file": "shared/backend/runtime/validators.py",
+      "sha256": "9ab8c99510d794d42c45e1049a49172c33b2a6a7f98c40aca5542234ededcc7f",
+      "size": 3792
+    },
+    {
+      "file": "specs.py",
+      "sha256": "fb8df0dd31ced596eaf83a54b662859fced897c224e1e3312cd95507419ab7bf",
+      "size": 16051
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "7e8957f6f6ee2c8f59f2908c6b1971274a75755e92284377ba19ca9834842e01",
+      "size": 186669
+    }
+  ]
 }

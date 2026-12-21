@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 import weakref
 
-from backend.contracts.workflows.boundary3d import BoundarySelection, BoundaryTopology
-from backend.contracts.workflows.boundary3d_observations import (
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundarySelection, BoundaryTopology
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import (
     CircleFeature,
     CircleMethod,
     LineFeature,
@@ -13,11 +13,11 @@ from backend.contracts.workflows.boundary3d_observations import (
     BoundaryEvidence,
     BoundaryMethod,
 )
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.dimension3d_parameters import MeasureHoleParameters
-from backend.contracts.workflows.point_cloud_runtime import BoundarySelectionMethod
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import MeasureHoleParameters
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import BoundarySelectionMethod
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.boundary_runtime import own_output
 from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality

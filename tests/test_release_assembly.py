@@ -222,6 +222,7 @@ def test_assemble_release_materializes_windows_x64_nvidia_layout(
     ).is_file()
     assert (release_dir / "custom_nodes" / "_scaffold" / "README.md").is_file()
     assert not (release_dir / "custom_nodes" / "__pycache__").exists()
+    assert not (release_dir / "custom_nodes" / ".amvision-node-packs").exists()
     assert (release_dir / "tools" / "ffmpeg" / "windows-x64" / "ffmpeg.exe").is_file()
     assert not (release_dir / "tools" / "ffmpeg" / "linux-x64").exists()
     assert (release_dir / "tools" / "tensorrt" / "bin" / "trtexec.exe").is_file()
@@ -1409,6 +1410,9 @@ def _patch_release_runtime_asset_sources(
     )
     (source_custom_nodes_dir / "__pycache__").mkdir(parents=True, exist_ok=True)
     (source_custom_nodes_dir / "__pycache__" / "cached.pyc").write_bytes(b"cache")
+    retired = source_custom_nodes_dir / ".amvision-node-packs" / "versions" / "removed"
+    retired.mkdir(parents=True)
+    (retired / "manifest.json").write_text("{}", encoding="utf-8")
 
     monkeypatch.setattr(
         release_assembly, "SOURCE_CUSTOM_NODES_DIR", source_custom_nodes_dir

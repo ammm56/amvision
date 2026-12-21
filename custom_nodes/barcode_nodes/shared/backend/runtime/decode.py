@@ -5,24 +5,19 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from backend.service.application.errors import (
-    InvalidRequestError,
-    ServiceConfigurationError,
-)
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.barcode_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.barcode_nodes.shared.backend.runtime.imports import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from .images import load_image_matrix
+from .imports import (
     require_barcode_runtime_imports,
 )
-from custom_nodes.barcode_nodes.shared.backend.runtime.results import build_bounds_xyxy
-from custom_nodes.barcode_nodes.shared.backend.runtime.validators import (
+from .results import build_bounds_xyxy
+from .validators import (
     normalize_json_safe_value,
     read_bool_parameter,
     stringify_enum_like,
 )
-
 
 _TEXT_MODE_MEMBER_NAMES = {
     "plain": "Plain",
@@ -48,7 +43,7 @@ _EAN_ADD_ON_SYMBOL_MEMBER_NAMES = {
 
 
 def decode_barcodes(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     barcode_format: object,
     requested_format: str,
@@ -67,13 +62,13 @@ def decode_barcodes(
     """
 
     cv2_module, _, zxing_module = require_barcode_runtime_imports()
-    source_payload, source_object_key, image_matrix = load_image_matrix(request)
+    source_payload, image_matrix = load_image_matrix(request)
     # 仅显式请求时局部插值；输出继续使用原输入坐标，不改变 source_image。
     if type(decode_scale) is not int or not 1 <= decode_scale <= 4:
-        raise InvalidRequestError("decode_scale 必须是 1–4 的整数")
+        raise NodeError("decode_scale 必须是 1–4 的整数")
     if decode_scale != 1:
         if image_matrix.shape[0] * image_matrix.shape[1] * decode_scale**2 > 16_000_000:
-            raise InvalidRequestError("插值后条码解码图像超过 1600 万像素")
+            raise NodeError("插值后条码解码图像超过 1600 万像素")
         image_matrix = cv2_module.resize(
             image_matrix,
             None,
@@ -106,7 +101,7 @@ def decode_barcodes(
     ]
     payload: dict[str, object] = {
         "requested_format": requested_format,
-        "source_image": dict(source_payload),
+        "source_image": source_payload,
         "count": len(items),
         "matched_formats": list(
             dict.fromkeys(
@@ -115,8 +110,6 @@ def decode_barcodes(
         ),
         "items": items,
     }
-    if source_object_key is not None:
-        payload["source_object_key"] = source_object_key
     return payload
 
 
@@ -128,10 +121,10 @@ def build_decode_handler(*, format_member_name: str, requested_format: str):
     - requested_format：workflow 输出中的目标格式标签。
 
     返回：
-    - Callable[[WorkflowNodeExecutionRequest], dict[str, object]]：对应节点 handler。
+    - Callable[[Invocation], dict[str, object]]：对应节点 handler。
     """
 
-    def _handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+    def _handle_node(request: Invocation) -> dict[str, object]:
         """执行单个 Barcode 节点的条码解码。"""
 
         _, _, zxing_module = require_barcode_runtime_imports()
@@ -149,7 +142,7 @@ def build_decode_handler(*, format_member_name: str, requested_format: str):
 def build_registered_decode_handler(*, node_type_id: str):
     """从唯一 preset registry 构造指定公开节点 ID 的 decode handler。"""
 
-    from custom_nodes.barcode_nodes.shared.backend.runtime.presets import (
+    from .presets import (
         get_barcode_decode_preset,
     )
 
@@ -187,7 +180,7 @@ def _build_barcode_item(
         "text": str(getattr(barcode, "text", "")),
         "raw_bytes_base64": base64.b64encode(raw_bytes).decode("ascii"),
         "content_type": stringify_enum_like(getattr(barcode, "content_type", "")),
-        "orientation": int(getattr(barcode, "orientation", 0)),
+        "orientation": int(barcode.rotation),
         "valid": bool(getattr(barcode, "valid", False)),
         "position": position_payload,
     }
@@ -247,74 +240,68 @@ def _build_point_xy(point: object, *, coordinate_scale: int = 1) -> list[int]:
     point_x = getattr(point, "x", None)
     point_y = getattr(point, "y", None)
     if not isinstance(point_x, (int, float)) or not isinstance(point_y, (int, float)):
-        raise ServiceConfigurationError("Barcode 结果中的点坐标格式无效")
+        raise NodeError("Barcode 结果中的点坐标格式无效")
     return [
         int(round((float(value) + 0.5) / coordinate_scale - 0.5))
         for value in (point_x, point_y)
     ]
 
 
-def _resolve_ean_add_on_symbol(
-    request: WorkflowNodeExecutionRequest, *, zxing_module: Any
-) -> object:
+def _resolve_ean_add_on_symbol(request: Invocation, *, zxing_module: Any) -> object:
     """把 workflow 参数中的 ean_add_on_symbol 映射到 zxingcpp EanAddOnSymbol。"""
 
     raw_value = request.parameters.get("ean_add_on_symbol")
     if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
         raw_value = "ignore"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(
+        raise NodeError(
             "ean_add_on_symbol 参数必须是字符串",
             details={"node_id": request.node_id},
         )
     normalized_value = raw_value.strip().lower()
     member_name = _EAN_ADD_ON_SYMBOL_MEMBER_NAMES.get(normalized_value)
     if member_name is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "ean_add_on_symbol 参数不受支持",
             details={"node_id": request.node_id, "ean_add_on_symbol": raw_value},
         )
     return getattr(zxing_module.EanAddOnSymbol, member_name)
 
 
-def _resolve_text_mode(
-    request: WorkflowNodeExecutionRequest, *, zxing_module: Any
-) -> object:
+def _resolve_text_mode(request: Invocation, *, zxing_module: Any) -> object:
     """把 workflow 参数中的 text_mode 映射到 zxingcpp TextMode。"""
 
     raw_value = request.parameters.get("text_mode")
     if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
         raw_value = "hri"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(
+        raise NodeError(
             "text_mode 参数必须是字符串", details={"node_id": request.node_id}
         )
     normalized_value = raw_value.strip().lower()
     member_name = _TEXT_MODE_MEMBER_NAMES.get(normalized_value)
     if member_name is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "text_mode 参数不受支持",
             details={"node_id": request.node_id, "text_mode": raw_value},
         )
     return getattr(zxing_module.TextMode, member_name)
 
 
-def _resolve_binarizer(
-    request: WorkflowNodeExecutionRequest, *, zxing_module: Any
-) -> object:
+def _resolve_binarizer(request: Invocation, *, zxing_module: Any) -> object:
     """把 workflow 参数中的 binarizer 映射到 zxingcpp Binarizer。"""
 
     raw_value = request.parameters.get("binarizer")
     if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
         raw_value = "local-average"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(
+        raise NodeError(
             "binarizer 参数必须是字符串", details={"node_id": request.node_id}
         )
     normalized_value = raw_value.strip().lower()
     member_name = _BINARIZER_MEMBER_NAMES.get(normalized_value)
     if member_name is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "binarizer 参数不受支持",
             details={"node_id": request.node_id, "binarizer": raw_value},
         )

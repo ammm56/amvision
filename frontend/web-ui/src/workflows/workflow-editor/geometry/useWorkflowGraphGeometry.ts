@@ -4,6 +4,7 @@ import type { WorkflowBoundaryNodeView } from '../bindings/useWorkflowBoundaryNo
 import type { WorkflowConnectionDraftState, WorkflowPortDirection } from '../canvas/useWorkflowPortConnections'
 import { findNodeParameterInputBindingByPort, readRegularNodeInputPorts } from '../parameters/parameter-input-bindings'
 import { cloudResourceFieldHeight } from '../parameters/cloud-resource-fields'
+import type { WidgetLayout } from './extension-widget-layout'
 import type { FlowApplicationBinding, NodeDefinition, NodeParameterUiField, NodePortDefinition, WorkflowGraphEdge, WorkflowGraphInput, WorkflowGraphNode, WorkflowGraphOutput } from '../types'
 
 export interface WorkflowGraphGeometryNodeView {
@@ -63,6 +64,7 @@ export interface WorkflowGraphGeometryOptions<NodeView extends WorkflowGraphGeom
   connectionDraft: Ref<WorkflowConnectionDraftState | null>
   readPreviewDisplay: (nodeId: string) => WorkflowGraphPreviewDisplay | null
   readParameterFields: (node: NodeView) => NodeParameterUiField[]
+  readWidgetLayout?: (node: NodeView, fields: NodeParameterUiField[]) => WidgetLayout | undefined
   isJsonParameter: (field: NodeParameterUiField) => boolean
   boundaryPortX: (boundary: WorkflowBoundaryNodeView) => number
   boundaryPortY: (boundary: WorkflowBoundaryNodeView, bindingId: string) => number
@@ -127,6 +129,8 @@ export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryN
       ? fields.findIndex((field) => field.parameter_name === parameterBinding.parameter_name)
       : -1
     if (parameterIndex >= 0) {
+      const center = options.readWidgetLayout?.(node, fields)?.portCenters.get(portName)
+      if (center !== undefined) return node.y + center
       const regularInputs = readRegularNodeInputPorts(node.definition, node.inputs, fields)
       const portRowCount = Math.max(regularInputs.length, node.outputs.length)
       const priorFieldHeight = fields.slice(0, parameterIndex).reduce(
@@ -196,6 +200,8 @@ export function useWorkflowGraphGeometry<NodeView extends WorkflowGraphGeometryN
   function readNodeWidgetHeight(node: NodeView): number {
     const fields = options.readParameterFields(node)
     if (fields.length === 0) return 0
+    const measured = options.readWidgetLayout?.(node, fields)
+    if (measured) return measured.height
     const editorsHeight = fields.reduce((total, field) => total + readParameterFieldHeight(field), 0)
     return options.layout.nodeWidgetPaddingTop
       + editorsHeight

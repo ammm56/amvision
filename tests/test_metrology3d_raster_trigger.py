@@ -1,8 +1,8 @@
 """B06 的正式 mailbox 与 owner 交接；不把探针当发布进程验收。"""
 
+import pickle
 from dataclasses import replace
 from time import sleep
-import pickle
 
 import numpy as np
 import pytest
@@ -13,9 +13,16 @@ from backend.contracts.workflows import (
 )
 from backend.contracts.workflows.raster_trigger import WorkflowTriggerRasterPrepareV1
 from backend.service.application.errors import InvalidRequestError
+from backend.service.application.runtime.resource_scope import (
+    get_or_create_workflow_resource_scope,
+)
 from backend.service.application.workflows.execution_cleanup import (
     build_process_safe_execution_metadata,
 )
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
+from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.application.workflows.point_cloud.trigger_input import (
     CLOUD_HANDOFF_KEY,
     require_raster_handoff,
@@ -24,18 +31,14 @@ from backend.service.application.workflows.point_cloud.trigger_input import (
 from backend.service.application.workflows.service_runtime.context import (
     WorkflowServiceNodeRuntimeContext,
 )
-from backend.service.application.runtime.resource_scope import (
-    get_or_create_workflow_resource_scope,
-)
-from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
 from backend.service.infrastructure.ipc.workflow_trigger_mailbox import (
     WorkflowTriggerMailboxClient,
 )
 from backend.service.infrastructure.local_buffers import MmapBufferArenaExternalAccess
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.metrology3d_nodes.backend.raster_handler import raster_to_cloud
+from tests.integration.metrology3d.test_nodes import execution_policy
+from tests.metrology3d_sdk import definition_for, invoke_node
+from tests.point_cloud_support import create_resource_service, policy
+from tests.test_metrology3d_raster_buffer import descriptor, payload
 from tests.test_point_cloud_trigger import CloudRuntimeProbe, cloud_source
 from tests.test_workflow_trigger_mailbox_supervisor import (
     _build_pool,
@@ -43,21 +46,19 @@ from tests.test_workflow_trigger_mailbox_supervisor import (
     _wait_response,
     _write_allocation,
 )
-from tests.test_metrology3d_raster_buffer import descriptor, payload
-from tests.integration.metrology3d.test_nodes import execution_policy
-from tests.point_cloud_support import policy
 
 
 class RasterRuntimeProbe(CloudRuntimeProbe):
     """在真实交接后执行生产 handler，复制结果仅供测试断言。"""
 
-    def __init__(self, pool):
+    def __init__(self, pool, storage):
+        self.storage = storage
         super().__init__(pool)
         self.io = policy(chunk_rows=12)
         self.settings.workflow_runtime.point_cloud.io = self.io
 
     def invoke_admitted_sync_workflow_run(self, admission):
-        from backend.contracts.workflows.point_cloud_runtime import CloudReference
+        from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
         from tests.test_workflow_trigger_mailbox_supervisor import _FakeRuntimeService
 
         metadata = pickle.loads(
@@ -75,7 +76,7 @@ class RasterRuntimeProbe(CloudRuntimeProbe):
 
         context = WorkflowServiceNodeRuntimeContext(
             session_factory=None,
-            dataset_storage=None,
+            dataset_storage=self.storage,
             point_cloud_policy=execution_policy().model_copy(update={"io": self.io}),
             local_buffer_reader=SimpleNamespace(
                 acquire_buffer_ref_view=access.acquire_reader_view
@@ -85,10 +86,10 @@ class RasterRuntimeProbe(CloudRuntimeProbe):
             scope, run_id=metadata["workflow_run_id"], policy=self.io
         )
         try:
-            result = raster_to_cloud(
+            result = invoke_node(
                 WorkflowNodeExecutionRequest(
                     node_id="raster",
-                    node_definition=object(),
+                    node_definition=definition_for("raster-to-cloud"),
                     parameters={"settings": {"kind": "local-array"}},
                     input_values={"raster": admission.input_bindings["cloud"]},
                     execution_metadata=metadata,
@@ -121,7 +122,7 @@ class RasterRuntimeProbe(CloudRuntimeProbe):
 )
 def test_raster_handoff_node_and_reclaim(tmp_path, failure, monkeypatch):
     with _build_pool(tmp_path) as pool:
-        runtime = RasterRuntimeProbe(pool)
+        runtime = RasterRuntimeProbe(pool, create_resource_service(tmp_path).storage)
         supervisor = _build_supervisor(tmp_path, pool, runtime)
         errors = []
         publish_failure = supervisor._publish_failure
@@ -238,6 +239,7 @@ def test_published_sdk_raster_schema_matches_contract():
     """SDK schema 从同一契约生成，不维护另一套字段或宽松校验。"""
     import json
     from pathlib import Path
+
     from backend.contracts.workflows.raster_trigger import (
         WorkflowTriggerRasterPrepareV1,
     )
@@ -263,8 +265,8 @@ def test_client_cli_selects_typed_input(
     from types import SimpleNamespace
 
     from runtimes.clients.point_cloud import __main__ as cli
-    from tests.test_point_cloud_trigger import descriptor as cloud_descriptor
     from tests.test_metrology3d_profile_buffer import descriptor as profile_descriptor
+    from tests.test_point_cloud_trigger import descriptor as cloud_descriptor
 
     model = {
         "raster": descriptor,

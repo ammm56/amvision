@@ -2,15 +2,32 @@
 
 本目录保存 Node Pack、Custom Node、runtime hook 和节点示例。系统分层见 [节点系统](../architecture/workflows/node-system.md)，Node Catalog 与 Workflow JSON 见 [Workflow JSON](../architecture/workflows/json-contracts.md)。
 
+[工作流节点实现与海康接入核对](../development/workflow-node-code-map.md)沿源码说明核心节点扫描、节点包注册、端口与参数解析、预览、正式执行和资源释放，附无硬件验证结果。
+
 ## 文档
 
-- [Node Pack manifest](node-pack-manifest.md)：manifest、版本、依赖、capability、timeout、启用和兼容范围。
+- [受管节点包后端与验收](node-pack-backend.md)汇总现行边界、切版、复核和模拟测试。接口见[作者 SDK](author-sdk-v1.md)、[本机安装库](../api/node-pack-installation.md)与[项目后台服务](../api/node-pack-services.md)。
+- [工作台运行时扩展与作者 SDK](node-pack-workbench.md)说明独立交付、页面和面板、编辑器、预览与故障处理。可用[无硬件验收](node-pack-acceptance.md#工作台无硬件验收)验证完整流程。
+- [源码目录的 Node Pack manifest](node-pack-manifest.md)供查询待迁移包的格式和运行能力。
+- [节点包设计评审记录](node-pack-review.md)保留立项时的产品边界和后续工作。
+- [管理、离线交付与官方市场](node-pack-marketplace.md)说明两种来源和整机生命周期。详见[宿主依赖和单包 ZIP](node-pack-offline-runtime.md)。
+- [作者 SDK 与执行](node-pack-sdk-design.md)、[项目后台服务和平台能力](node-pack-services.md)、[工作台页面与面板](node-pack-workbench.md)分别说明开发接口、运行范围和交互约束。
+- [性能、结果与长期运行验收设计](node-pack-acceptance.md)说明对照、故障模拟和工位指标。[D 阶段无硬件验收](node-pack-stage-d.md)记录复现命令、修复结果和待验证范围。
+- [多工作流取图与调度](node-pack-cadence.md)区分未发送、明确拒绝、结果未知和返回超期，记录 100 ms 同步与错峰调用对照。
+- [四路同步取图复核](node-pack-controlled.md)按背景负载、工作台订阅和显式双图返回对照启动时间、超期和 GC。
+- [四路原图 mmap 验收](node-pack-mmap-cadence.md)覆盖正式本机 Trigger、原图校验、ACK、生产宿主与预览订阅。
+- [双进程与原图传输对照](node-pack-split-cadence.md)记录工作台独立运行、生产 GC、显示连线及分块写入的开发机复测。
+- [取帧复制、预览与调度复测](node-pack-frame-cadence.md)记录 25 MP 灰度原图工作区、预览争用、触发前刷盘和四路 100 ms 对照。
+- [触发保护与预览调度复测](node-pack-trigger-cadence.md)记录单拍合并刷盘、异常退出保护、预览线程 CPU 限制与四路同步派发的前后对照。
+- [四路原图与预览开关交叉复测](node-pack-crossover-cadence.md)记录 SDK 迁移后的正反订阅实验、线程与磁盘计数、内存复制和父进程租约回收对照。
+- [独立安装与运行时加载设计](independent-node-packs.md)核对现有源码和迁移范围。[扩展契约草案](node-pack-extension-contracts.md)给出协议与处理流程示例。实施状态以受管节点包后端及工作台 SDK 文档为准。
 - [Runtime hook 与回调](runtime-hooks-callbacks.md)：Trigger、hook、结果上报和外部调用边界。
 - [OpenCV 圆节点](opencv-circle-nodes.md)：Hough Circles、Circle Measure 与四圆角点组合。
 - [圆心定位、ROI 前景比较与裁剪读码](roi-comparison-and-crop-decode.md)：图案配准、可编辑ROI阵列、边界比较与条码坐标关联；[正面实图验证](../operations/linescan-front-array-validation-20261029.md)。
 - [按区域测量、判定与证据绘图](inspection-measurement-items.md)：独立测量、显式阈值、按 ID 汇总和逐项证据预览。
 - [文件记录、汇总与字段显示](file-record-display.md)：通用规则计数、JSONL、增量汇总及图片角标。
 - [节点分类](../architecture/workflows/node-taxonomy.md)：Core/Custom 分类、命名和职责。
+- [海康 MVS 独立节点包](../../custom_nodes/hikrobot_mvs_nodes/README.md)为待迁移的参考源码，原源码环境默认禁用，提供 15 个节点，支持软件与外部硬件触发、会话内多次采集、曝光同步频闪、自动曝光与增益、白平衡、Gamma、黑电平、实时预览和全幅框选 ROI。参见[多光源编排](../development/hikrobot-mvs-camera.md)和[参数与 ROI](../development/hikrobot-mvs-parameters.md)。已完成模拟验证，真实设备待验收。现有 `camera.nodes` 继续提供 USB/UVC 节点。
 
 ## 示例
 

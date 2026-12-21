@@ -7,23 +7,16 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from backend.contracts.workflows.metrology import (
+from amvar_node_sdk.metrology.contracts import (
     FeatureObservations,
     GeometricFeature,
     NumericItem,
     NumericTable,
     PoseObservation,
 )
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
-    is_debug_image_panel_enabled,
-)
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.opencv_nodes.shared.backend.metrology import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk.metrology import (
     EdgePairSettings,
     extract_band_pairs,
     extract_edge_pair,
@@ -31,43 +24,43 @@ from custom_nodes.opencv_nodes.shared.backend.metrology import (
     measure_section,
     prepare_gray,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.connector_nodes.shared.contracts import (
+
+from .....shared.contracts import (
     PinLayout,
     PinObservation,
     PinObservations,
 )
-from custom_nodes.connector_nodes.shared.runtime import image_identity, parse
+from .....shared.runtime import image_identity, parse
 
 NODE_TYPE_ID = "custom.connector.pin-array-locate"
 
 
 def handle_node(request) -> dict:
     """按显式布局与位姿扫描；原图只借用一次，未发现不更改 PIN 身份。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
-    layout = parse(PinLayout, request.parameters.get("layout"))
-    mode = request.parameters.get("pose_mode", "input")
+    control = request.control
+    control.checkpoint()
+    layout = parse(PinLayout, request.vision.parameters.get("layout"))
+    mode = request.vision.parameters.get("pose_mode", "input")
     if mode not in {"fixed", "input"}:
-        raise InvalidRequestError("Pose Mode 必须为 fixed 或 input")
-    payload, _, image = load_image_matrix(request, imdecode_flags=cv2.IMREAD_UNCHANGED)
+        raise NodeError("Pose Mode 必须为 fixed 或 input")
+    payload, image = request.vision.read(imdecode_flags=cv2.IMREAD_UNCHANGED)
     identity = image_identity(request, payload, image)
     matrix = np.eye(3)
     pose_reason = None
     if mode == "input":
-        pose = parse(PoseObservation, request.input_values.get("pose"))
+        pose = parse(PoseObservation, request.vision.inputs.get("pose"))
         if (
             pose.image != identity
             or pose.reference_id != layout.reference_id
             or pose.reference_sha256 != layout.reference_sha256
         ):
-            raise InvalidRequestError("Pose 与原图/参考布局身份不一致")
+            raise NodeError("Pose 与原图/参考布局身份不一致")
         pose_reason = pose.reason
         if pose.state == "found":
             matrix = np.asarray(pose.image_from_reference)
     observation_id = uuid4().hex
     try:
-        encoding = request.parameters.get("image_encoding", "native")
+        encoding = request.vision.parameters.get("image_encoding", "native")
         if not isinstance(encoding, str) or encoding not in {"native", "srgb"}:
             raise ValueError("Image Encoding 必须为 native 或 srgb")
         gray = (
@@ -76,13 +69,13 @@ def handle_node(request) -> dict:
             else None
         )
     except ValueError as exc:
-        raise InvalidRequestError(str(exc)) from exc
+        raise NodeError(str(exc)) from exc
     types = {t.type_id: t for t in layout.types}
     positions = map_points([p.center for p in layout.pins], matrix)
     features, pins, checks, regions = [], [], [], []
     claims = []
     samples_used = 0
-    debug_enabled = is_debug_image_panel_enabled(request)
+    debug_enabled = request.vision.debug
     selected_diagnostic = {} if debug_enabled and layout.diagnostic_pin_id else None
 
     def consume_samples(count):
@@ -90,7 +83,7 @@ def handle_node(request) -> dict:
         nonlocal samples_used
         samples_used += count
         if samples_used > 4_000_000:
-            raise InvalidRequestError("本次扫描总量超过 4000000，请缩小候选范围")
+            raise NodeError("本次扫描总量超过 4000000，请缩小候选范围")
 
     def settings_for(scan):
         """行业采样类型转换为通用算法配置。"""
@@ -114,14 +107,14 @@ def handle_node(request) -> dict:
                 center,
                 direction_for(scan),
                 settings_for(scan),
-                check=control.raise_if_cancelled_or_expired,
+                check=control.checkpoint,
                 diagnostics=diagnostics,
             )
         except ValueError as exc:
-            raise InvalidRequestError(str(exc)) from exc
+            raise NodeError(str(exc)) from exc
 
     for pin, center in zip(layout.pins, positions):
-        control.raise_if_cancelled_or_expired()
+        control.checkpoint()
         scan = types[pin.pin_type]
         if pose_reason is None:
             result = scan_pair(
@@ -271,7 +264,7 @@ def handle_node(request) -> dict:
         return True
 
     for band in layout.candidate_bands:
-        control.raise_if_cancelled_or_expired()
+        control.checkpoint()
         if pose_reason is not None:
             band_result = {
                 "state": "not_evaluated",
@@ -290,11 +283,11 @@ def handle_node(request) -> dict:
                     direction_for(scan),
                     band.length,
                     settings_for(scan),
-                    check=control.raise_if_cancelled_or_expired,
+                    check=control.checkpoint,
                     consume_samples=consume_samples,
                 )
             except ValueError as exc:
-                raise InvalidRequestError(str(exc)) from exc
+                raise NodeError(str(exc)) from exc
         extras = []
         for candidate in band_result["candidates"]:
             point = np.asarray(candidate["center"])
@@ -317,7 +310,7 @@ def handle_node(request) -> dict:
                 ):
                     unassigned.append(point.tolist())
         if len(unassigned) > 2048:
-            raise InvalidRequestError("未归属候选超过 2048")
+            raise NodeError("未归属候选超过 2048")
         valid = band_result["state"] == "found"
         checks.append(
             NumericItem(
@@ -390,15 +383,14 @@ def handle_node(request) -> dict:
             if feature.kind == "edge"
         )
         outputs.update(
-            build_debug_image_preview_output(
-                request,
+            request.vision.panel(
                 image_payload=payload,
                 title="Pin Array Locate",
                 overlays=overlays,
             )
         )
         body = outputs["debug_preview"]
-        body["layout_snapshot"] = request.parameters["layout"]
+        body["layout_snapshot"] = request.vision.parameters["layout"]
         if selected_diagnostic is not None:
             selected = next(
                 pin for pin in pins if pin.pin_id == layout.diagnostic_pin_id

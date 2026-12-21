@@ -1,4 +1,6 @@
 import { apiRequest } from '@/shared/api/http-client'
+import { ApiError } from '@/shared/api/error'
+import { PreviewSubmissionUncertainError, reviewSubmission, type PreviewReviewContext, type PreviewSubmission } from './preview-review'
 import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
 
 export const PREVIEW_FORMAT = 'amvision.workflow-preview-session.v1'
@@ -40,21 +42,49 @@ type Download = { chunks: ArrayBuffer[]; bytes: number; size: number; next: numb
 
 export function createPreviewSession(projectId: string, applicationId: string, editorSessionId: string) {
   return apiRequest<PreviewSessionIdentity>('/workflows/preview-sessions', {
+    signal: AbortSignal.timeout(15_000), retryOnUnauthorized: false, redirect: 'error',
     method: 'POST', body: { project_id: projectId, application_id: applicationId, editor_session_id: editorSessionId },
   })
 }
 
-export function submitPreviewSession(sessionId: string, body: object) {
-  return apiRequest<{ session_id: string; run_id: string; state: string; epoch: string }>(
-    `/workflows/preview-sessions/${sessionId}/runs`, { method: 'POST', body })
+export async function submitPreviewSession(sessionId: string, input: PreviewSubmission, context: PreviewReviewContext) {
+  // 只取一次可序列化快照，避免用户确认期间的响应式变更混入第二次请求。
+  const body: PreviewSubmission = JSON.parse(JSON.stringify(input))
+  const approved = await reviewSubmission(sessionId, body, context)
+  if (!approved || context.signal.aborted || !context.isCurrent()) return null
+  try {
+    const accepted = await apiRequest<{ session_id: string; run_id: string; state: string; epoch: string }>(
+      `/workflows/preview-sessions/${sessionId}/runs`, {
+        method: 'POST', body, retryOnUnauthorized: false, redirect: 'error',
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+        headers: approved.token ? { 'X-Preview-Review': approved.token } : undefined,
+      })
+    if (accepted?.session_id !== sessionId || !accepted.run_id) throw new PreviewSubmissionUncertainError(body.request_id)
+    return accepted
+  } catch (error) {
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) throw error
+    throw new PreviewSubmissionUncertainError(body.request_id)
+  }
+}
+
+/** 仅返回收件版本。节点实际生效的版本跟随显示帧回传。 */
+export function controlPreviewNode(sessionId: string, runId: string, nodeId: string, revision: number, parameters: object, signal?: AbortSignal) {
+  return apiRequest<{ revision: number }>(`/workflows/preview-sessions/${sessionId}/runs/${runId}/controls`, {
+    method: 'POST', signal, retryOnUnauthorized: false, redirect: 'error',
+    body: { format_id: 'amvision.preview-node-control.v1', node_id: nodeId, revision, parameters },
+  })
 }
 
 export function cancelPreviewSession(sessionId: string, runId: string) {
-  return apiRequest(`/workflows/preview-sessions/${sessionId}/runs/${runId}/cancel`, { method: 'POST' })
+  return apiRequest(`/workflows/preview-sessions/${sessionId}/runs/${runId}/cancel`, {
+    method: 'POST', signal: AbortSignal.timeout(10_000), retryOnUnauthorized: false, redirect: 'error',
+  })
 }
 
 export function releasePreviewSession(sessionId: string) {
-  return apiRequest<void>(`/workflows/preview-sessions/${sessionId}`, { method: 'DELETE', responseType: 'void' })
+  return apiRequest<void>(`/workflows/preview-sessions/${sessionId}`, {
+    method: 'DELETE', responseType: 'void', signal: AbortSignal.timeout(10_000), retryOnUnauthorized: false, redirect: 'error',
+  })
 }
 
 /** 一个连接负责控制与二进制流。断线只恢复快照，绝不重发运行请求。 */

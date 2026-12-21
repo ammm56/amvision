@@ -2,29 +2,28 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.client import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import build_value_payload
+
+from .client import (
     ProjectModbusTcpClient,
     _build_response_meta,
     _open_modbus_client,
     _raise_as_service_error,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.codec import (
+from .codec import (
     _decode_observed_value,
     _encode_register_values,
     _resolve_register_count,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.config import (
+from .config import (
     _build_read_config,
     _build_write_config,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from .parameters import (
     _coerce_bool_value,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from .types import (
     ModbusReadConfig,
     ModbusWriteConfig,
 )
@@ -32,7 +31,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
 
 def execute_read_value_node(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> dict[str, object]:
     """执行一次通用读值节点。"""
@@ -47,7 +46,7 @@ def execute_read_value_node(
 
 def execute_write_value_node(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> dict[str, object]:
     """执行一次通用写值节点。"""

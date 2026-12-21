@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.barcode_nodes.shared.backend.runtime.filters import filter_barcode_results_payload
+from amvar_node_sdk import Invocation
 
+from .....shared.backend.runtime.filters import filter_barcode_results_payload
 
 NODE_TYPE_ID = "custom.barcode.match-exists"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """判断条码结果中是否存在符合条件的匹配项。
 
     参数：
@@ -20,7 +20,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     """
 
     filtered_results = filter_barcode_results_payload(
-        request.input_values.get("results"),
+        request.inputs.get("results"),
         parameters=request.parameters,
     )
     matched_count = int(filtered_results.get("count", 0))

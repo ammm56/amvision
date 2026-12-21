@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from backend.contracts.workflows.inspection import InspectionRecord
+from amvar_node_sdk.cloud.contracts.inspection import InspectionRecord
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowPayloadContract,
@@ -14,7 +14,7 @@ from backend.nodes.core_nodes import get_core_node_specs
 
 def _numeric_table_schema() -> dict[str, object]:
     """独立的数值表契约，不改变既有 measurements.v1 结构。"""
-    from backend.contracts.workflows.metrology import NumericTable
+    from amvar_node_sdk.cloud.contracts.metrology import NumericTable
 
     return NumericTable.model_json_schema()
 
@@ -711,7 +711,7 @@ def get_core_workflow_payload_contracts() -> tuple[WorkflowPayloadContract, ...]
                             "type": "object",
                             "properties": {
                                 "region_id": {"type": "string"},
-                                "score": {"type": "number"},
+                                "score": {"type": ["number", "null"]},
                                 "class_id": {"type": "integer"},
                                 "class_name": {"type": "string"},
                                 "bbox_xyxy": {

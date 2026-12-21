@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
-from time import monotonic, sleep
+from time import monotonic, monotonic_ns, sleep
 from types import SimpleNamespace
 from uuid import uuid4
 import json
@@ -19,7 +19,7 @@ from backend.contracts.workflows import (
     WorkflowTriggerAllocationV1,
     WorkflowTriggerRequestV1,
 )
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from backend.contracts.workflows.point_cloud_trigger import (
     WorkflowTriggerCloudPrepareV1,
 )
@@ -53,11 +53,13 @@ from tests.metrology3d_transport_support import (
 from tests.integration.metrology3d.full_cloud_sample import FILE_SHA, ARRAY_SHA, POINTS
 
 
-def test_small_array_spawn_contract(tmp_path):
+def test_small_array_spawn_contract(tmp_path, monkeypatch):
     """先验证测试注册、真实 Snapshot 交接和响应，不依赖大样本。"""
     import numpy as np
     from tests.test_point_cloud_trigger import prepare_cloud
     from tests.test_workflow_trigger_mailbox_supervisor import _build_pool, _write_allocation
+    content = np.arange(9, dtype="<f4").tobytes()
+    monkeypatch.setenv("AMVISION_M1_ARRAY_SHA256", sha256(content).hexdigest())
     with _build_pool(tmp_path) as arena:
         runtime = SpawnRuntime(arena, full_policy(), tmp_path / "child")
         supervisor = _build_supervisor(tmp_path, arena, runtime)
@@ -65,12 +67,12 @@ def test_small_array_spawn_contract(tmp_path):
             route = supervisor.register_trigger_source(cloud_source(reply_timeout_seconds=120))
             with WorkflowTriggerMailboxClient(buffers_root=tmp_path) as client:
                 identity, allocation = prepare_cloud(supervisor, client, route.route_generation, timeout_ms=120000)
-                _write_allocation(arena, allocation, np.arange(9, dtype="<f4").tobytes(), identity.deadline_ns)
+                _write_allocation(arena, allocation, content, identity.deadline_ns)
                 client.publish_request(identity=identity, payload=WorkflowTriggerRequestV1(
                     trigger_source_id="source-1", event_id="event-1", payload={}).model_dump_json().encode())
-                deadline = monotonic() + 30
+                # 冷启动会完成包校验和正式 SDK 注册，沿用本次请求的 120 秒到期时间。
                 response = None
-                while response is None and monotonic() < deadline:
+                while response is None and monotonic_ns() < identity.deadline_ns:
                     supervisor.process_once()
                     response = client.read_response(identity=identity)
                     sleep(0.01)

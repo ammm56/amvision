@@ -7,19 +7,19 @@ from enum import IntEnum
 import numpy as np
 from scipy.spatial import cKDTree
 
-from backend.contracts.workflows.edge3d import NormalCreaseSettings
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.edge3d import NormalCreaseSettings
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.service.application.workflows.point_cloud.normal_fields import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.normal_fields import (
     validate_normal_arrays,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import own_output
-from custom_nodes.metrology3d_nodes.shared.edge_support import verify_edge_support
-from custom_nodes.metrology3d_nodes.shared.roi_mask import RoiMaskPlan
+from ..shared.boundary_runtime import own_output
+from ..shared.edge_support import verify_edge_support
+from ..shared.roi_mask import RoiMaskPlan
 
 
 class NormalNeighborhoodStatus(IntEnum):

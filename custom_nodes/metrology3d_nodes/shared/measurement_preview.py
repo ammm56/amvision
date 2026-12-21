@@ -1,27 +1,27 @@
 """测量显示只附加有限持久证据，不建立历史原云会话。"""
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.measurement3d_parameters import (
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import (
     MeasureStepParameters,
     StatisticalStep,
     directional_quality_policy,
 )
-from backend.contracts.workflows.measurement3d_reference import reference_uses_extension
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.contracts.workflows.relation3d_evidence import relation_coverage_policy
-from backend.contracts.workflows.deviation3d_evidence import deviation_result_policy
-from backend.contracts.workflows.thickness3d_evidence import thickness_result_policy
-from backend.contracts.workflows.bilateral_thickness_evidence import (
+from amvar_node_sdk.cloud.contracts.measurement3d_reference import reference_uses_extension
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.cloud.contracts.relation3d_evidence import relation_coverage_policy
+from amvar_node_sdk.cloud.contracts.deviation3d_evidence import deviation_result_policy
+from amvar_node_sdk.cloud.contracts.thickness3d_evidence import thickness_result_policy
+from amvar_node_sdk.cloud.contracts.bilateral_thickness_evidence import (
     BilateralThicknessWindowEvidence,
 )
-from custom_nodes.metrology3d_nodes.shared.deviation_quality import deviation_quality
-from custom_nodes.metrology3d_nodes.shared.bilateral_datum import _AnchorPolicy
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from ..shared.deviation_quality import deviation_quality
+from ..shared.bilateral_datum import _AnchorPolicy
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.geometry_quality import (
     require_quality_result,
 )
-from backend.service.application.workflows.point_cloud.preview import unavailable_body
-from custom_nodes.metrology3d_nodes.shared.pose_source import require_pose_quality
+from amvar_node_sdk.cloud.preview import unavailable_body
+from ..shared.pose_source import require_pose_quality
 
 
 def attach_measurements(cloud, body, values, *, policy, cancel):

@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 from scipy.optimize import minimize
 
-from backend.contracts.workflows.boundary3d import BoundaryTopology, FitCircleParameters
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology, FitCircleParameters
 from custom_nodes.metrology3d_nodes.shared.boundary_fitting import evaluate_fit_quality
 from custom_nodes.metrology3d_nodes.shared.circle_weighting import (
     weighted_soft_l1,

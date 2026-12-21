@@ -4,7 +4,7 @@ import pytest
 from dataclasses import replace
 from pydantic import ValidationError
 
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from custom_nodes.metrology3d_nodes.shared.deviation_result import deviation_evidence
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import (
     save_cloud,

@@ -2,31 +2,30 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_interaction_tool,
     build_line_overlay,
     build_numeric_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.payloads import (
     build_lines_payload,
     require_contours_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_boolean,
     require_non_negative_float,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.performance import read_find_result_limit
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.performance import read_find_result_limit
 
 
 NODE_TYPE_ID = "custom.opencv.fit-line"
@@ -40,14 +39,16 @@ def _read_optional_limit(raw_value: object) -> int | None:
     return require_positive_int(raw_value, field_name="limit")
 
 
-def _read_positive_float(raw_value: object, *, field_name: str, default_value: float) -> float:
+def _read_positive_float(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取正浮点参数。"""
 
     if is_empty_parameter(raw_value):
         return float(default_value)
     normalized_value = require_non_negative_float(raw_value, field_name=field_name)
     if normalized_value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     return float(normalized_value)
 
 
@@ -65,7 +66,7 @@ def _normalize_sort_by(value: object) -> str:
         "midpoint_x",
         "midpoint_y",
     }:
-        raise InvalidRequestError("sort_by 不在支持的 fit-line 排序字段列表中")
+        raise NodeError("sort_by 不在支持的 fit-line 排序字段列表中")
     return normalized_value
 
 
@@ -85,7 +86,7 @@ def _normalize_distance_type(value: object, *, cv2_module: object) -> int:
     }
     resolved_value = distance_mapping.get(normalized_value)
     if resolved_value is None:
-        raise InvalidRequestError("distance_type 不在支持的 fit-line 距离类型列表中")
+        raise NodeError("distance_type 不在支持的 fit-line 距离类型列表中")
     return int(resolved_value)
 
 
@@ -99,33 +100,45 @@ def _normalize_angle_deg(*, dx_pixels: float, dy_pixels: float) -> float:
     return round(angle_deg, 4)
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """对 contour 集合执行最小二乘拟合直线。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_payload = require_contours_payload(request.input_values.get("contours"))
-    distance_type = _normalize_distance_type(request.parameters.get("distance_type"), cv2_module=cv2_module)
-    reps = _read_positive_float(request.parameters.get("reps"), field_name="reps", default_value=0.01)
-    aeps = _read_positive_float(request.parameters.get("aeps"), field_name="aeps", default_value=0.01)
-    sort_by = _normalize_sort_by(request.parameters.get("sort_by"))
+    contours_payload = require_contours_payload(request.vision.inputs.get("contours"))
+    distance_type = _normalize_distance_type(
+        request.vision.parameters.get("distance_type"), cv2_module=cv2_module
+    )
+    reps = _read_positive_float(
+        request.vision.parameters.get("reps"), field_name="reps", default_value=0.01
+    )
+    aeps = _read_positive_float(
+        request.vision.parameters.get("aeps"), field_name="aeps", default_value=0.01
+    )
+    sort_by = _normalize_sort_by(request.vision.parameters.get("sort_by"))
     descending = require_boolean(
-        request.parameters.get("descending", True),
+        request.vision.parameters.get("descending", True),
         field_name="descending",
     )
-    limit = read_find_result_limit(request.parameters.get("limit"))
+    limit = read_find_result_limit(request.vision.parameters.get("limit"))
 
     line_items: list[dict[str, object]] = []
     for line_index, contour_item in enumerate(contours_payload["items"], start=1):
         point_array = np_module.array(contour_item["points"], dtype=np_module.float32)
         if point_array.shape[0] < 2:
             continue
-        fit_result = cv2_module.fitLine(point_array, distType=distance_type, param=0, reps=reps, aeps=aeps)
+        fit_result = cv2_module.fitLine(
+            point_array, distType=distance_type, param=0, reps=reps, aeps=aeps
+        )
         vx_value = float(fit_result[0][0])
         vy_value = float(fit_result[1][0])
         origin_x = float(fit_result[2][0])
         origin_y = float(fit_result[3][0])
-        point_vectors = point_array - np_module.array([origin_x, origin_y], dtype=np_module.float32)
-        direction_vector = np_module.array([vx_value, vy_value], dtype=np_module.float32)
+        point_vectors = point_array - np_module.array(
+            [origin_x, origin_y], dtype=np_module.float32
+        )
+        direction_vector = np_module.array(
+            [vx_value, vy_value], dtype=np_module.float32
+        )
         projection_values = point_vectors @ direction_vector
         min_projection = float(np_module.min(projection_values))
         max_projection = float(np_module.max(projection_values))
@@ -149,7 +162,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "dx_pixels": round(dx_pixels, 4),
                 "dy_pixels": round(dy_pixels, 4),
                 "length_pixels": round(float(math.hypot(dx_pixels, dy_pixels)), 4),
-                "angle_deg": _normalize_angle_deg(dx_pixels=dx_pixels, dy_pixels=dy_pixels),
+                "angle_deg": _normalize_angle_deg(
+                    dx_pixels=dx_pixels, dy_pixels=dy_pixels
+                ),
                 "midpoint_xy": [midpoint_x, midpoint_y],
                 "midpoint_x": midpoint_x,
                 "midpoint_y": midpoint_y,
@@ -184,18 +199,26 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "sort_by": sort_by,
                 "descending": descending,
                 "limit": limit,
-                "distance_type": str(request.parameters.get("distance_type") or "l2").strip().lower()
-                if isinstance(request.parameters.get("distance_type"), str)
+                "distance_type": str(
+                    request.vision.parameters.get("distance_type") or "l2"
+                )
+                .strip()
+                .lower()
+                if isinstance(request.vision.parameters.get("distance_type"), str)
                 else "l2",
                 "reps": reps,
                 "aeps": aeps,
                 "max_length_pixels": round(
-                    max((float(item["length_pixels"]) for item in line_items), default=0.0),
+                    max(
+                        (float(item["length_pixels"]) for item in line_items),
+                        default=0.0,
+                    ),
                     4,
                 ),
                 "mean_length_pixels": round(
                     (
-                        sum(float(item["length_pixels"]) for item in line_items) / len(line_items)
+                        sum(float(item["length_pixels"]) for item in line_items)
+                        / len(line_items)
                         if line_items
                         else 0.0
                     ),
@@ -206,8 +229,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     }
     if isinstance(source_image, dict):
         outputs.update(
-            build_debug_image_preview_output(
-                request,
+            request.vision.panel(
                 image_payload=source_image,
                 title="Fit Line",
                 artifact_name="fit-line-debug-preview",
@@ -235,21 +257,34 @@ def _build_line_interaction(
             build_interaction_tool("line", "参考线段", []),
         ],
         controls=[
-            build_numeric_control("reps", "REPS", reps, min_value=0.001, max_value=2.0, step=0.001),
-            build_numeric_control("aeps", "AEPS", aeps, min_value=0.001, max_value=2.0, step=0.001),
-            build_numeric_control("limit", "Limit", limit or 20, min_value=1.0, max_value=200.0, step=1.0),
+            build_numeric_control(
+                "reps", "REPS", reps, min_value=0.001, max_value=2.0, step=0.001
+            ),
+            build_numeric_control(
+                "aeps", "AEPS", aeps, min_value=0.001, max_value=2.0, step=0.001
+            ),
+            build_numeric_control(
+                "limit", "Limit", limit or 20, min_value=1.0, max_value=200.0, step=1.0
+            ),
         ],
     )
 
 
-def _build_line_overlays(line_items: list[dict[str, object]]) -> list[dict[str, object]]:
+def _build_line_overlays(
+    line_items: list[dict[str, object]],
+) -> list[dict[str, object]]:
     """把拟合直线结果转换为图片面板 overlay。"""
 
     overlays: list[dict[str, object]] = []
     for line_item in line_items:
         start_xy = line_item.get("start_xy")
         end_xy = line_item.get("end_xy")
-        if not isinstance(start_xy, list) or len(start_xy) < 2 or not isinstance(end_xy, list) or len(end_xy) < 2:
+        if (
+            not isinstance(start_xy, list)
+            or len(start_xy) < 2
+            or not isinstance(end_xy, list)
+            or len(end_xy) < 2
+        ):
             continue
         line_index = int(line_item.get("line_index", len(overlays) + 1))
         overlays.append(

@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d_observations import (
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import (
     LineGeometry,
     LineInterval,
 )
-from backend.contracts.workflows.geometry3d import PlaneGeometry
-from backend.contracts.workflows.relation3d_parameters import RelationParameters
+from amvar_node_sdk.cloud.contracts.geometry3d import PlaneGeometry
+from amvar_node_sdk.cloud.contracts.relation3d_parameters import RelationParameters
 from custom_nodes.metrology3d_nodes.shared.relation_geometry import relation_geometry
 from tests.test_metrology3d_boundary_contracts import evaluation
 

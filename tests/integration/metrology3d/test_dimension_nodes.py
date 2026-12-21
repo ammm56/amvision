@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.application.runtime.resource_scope import (
     get_or_create_workflow_resource_scope,
 )

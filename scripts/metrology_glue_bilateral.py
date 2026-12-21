@@ -2,10 +2,10 @@
 
 from copy import deepcopy
 
-from backend.contracts.workflows.bilateral_thickness3d import (
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import (
     BilateralThicknessParameters,
 )
-from backend.contracts.workflows.boundary3d import ExtractBoundaryParameters
+from amvar_node_sdk.cloud.contracts.boundary3d import ExtractBoundaryParameters
 from scripts.metrology_glue_candidate import (
     DATUM_SUPPORT_Y,
     FRAME,

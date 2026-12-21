@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from fastapi import FastAPI
+
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.rest.v1.routes.annotations import router as annotations_router
 from backend.service.api.rest.v1.routes.auto_annotations import router as auto_annotations_router
 from backend.service.api.rest.v1.routes.model_submissions import model_submissions_router
@@ -114,15 +116,17 @@ from backend.service.api.rest.v1.routes.workflow_runtime.preview_sessions import
 from backend.service.api.rest.v1.routes.workflow_trigger_sources.router import (
     workflow_trigger_sources_router,
 )
+from backend.service.api.rest.v1.routes.workflows.node_pack_admin import workflow_node_pack_admin_router
 from backend.service.api.rest.v1.routes.workflows.router import WORKFLOW_ROUTERS
 
 
 _ROUTERS = (
+    # 冷启动先匹配健康探测、登录和项目入口，避免先展开无关的标注路由。
+    system_router,
+    auth_router,
+    projects_router,
     annotations_router,
     auto_annotations_router,
-    auth_router,
-    system_router,
-    projects_router,
     *WORKFLOW_ROUTERS,
     workflow_runtime_router,
     preview_sessions_router,
@@ -180,11 +184,17 @@ _ROUTERS = (
 )
 
 
-def register_rest_v1_routes(application: FastAPI) -> None:
-    """将 v1 模块路由按原顺序直接注册到应用，避免重复构造依赖和响应字段。"""
+def register_rest_v1_routes(application: FastAPI, *, exclude: tuple = ()) -> None:
+    """将 v1 路由按原顺序注册到 application，双进程工作台用 exclude 跳过主管路由。"""
 
     for router in _ROUTERS:
-        if router in WORKFLOW_ROUTERS:
+        if router in exclude:
+            continue
+        if router is workflow_node_pack_admin_router and getattr(application.state, "node_pack_root", None) is not None:
+            continue
+        if isinstance(router, ModelRoutes):
+            router.register(application.router, prefix="/api/v1")
+        elif router in WORKFLOW_ROUTERS:
             application.include_router(router, prefix="/api/v1/workflows", tags=["workflows"])
         else:
             application.include_router(router, prefix="/api/v1")

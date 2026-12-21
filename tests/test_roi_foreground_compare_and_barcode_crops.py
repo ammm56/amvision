@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from amvar_node_sdk.values import NodeError
 
 from backend.contracts.workflows.workflow_graph import NodeDefinition
 from backend.service.application.errors import InvalidRequestError
@@ -17,8 +18,22 @@ from custom_nodes.opencv_nodes.categories.defect.backend.nodes.roi_foreground_co
     handle_node as compare,
 )
 from custom_nodes.barcode_nodes.categories.compose.backend.nodes.crop_decode import (
-    handle_node as decode,
+    handle_node as decode_crops,
 )
+
+
+def decode(req):
+    """保留真实引用，使用 SDK 的受管输入及作用域测试纯解码处理器。"""
+    from contextlib import ExitStack
+    from backend.service.application.workflows.node_sdk_images import BoundImages
+    from tests.sdk_invocation import invocation
+
+    call = invocation(node_id=req.node_id,node_type_id=req.node_definition.node_type_id,
+                      parameters=req.parameters,inputs={})
+    with ExitStack() as stack:
+        images = BoundImages(req,call.control,stack,("image.read",))
+        value = images.bind(req.input_values["crops"],req.node_definition.input_ports[0])
+        return images.resolve_sources(decode_crops(replace(call,inputs={"crops":value})))
 
 
 def image_ref(tmp_path, name, matrix):
@@ -169,14 +184,14 @@ def test_barcode_empty_and_unreadable_retained(tmp_path):
     assert output["count"] == 1 and output["items"][0]["item_id"] == "target"
     assert output["items"][0]["result"]["state"] == "unreadable"
     for scale in [0, 5, True, 1.5]:
-        with pytest.raises(InvalidRequestError):
+        with pytest.raises(NodeError):
             decode(replace(req, parameters={"decode_scale": scale}))
     for invalid in (
         [crop, crop],
         [crop | {"bbox_xyxy": [0, 0, 90, 100]}],
         [crop | {"crop_index": True}],
     ):
-        with pytest.raises(InvalidRequestError):
+        with pytest.raises(NodeError):
             decode(replace(req, input_values={"crops": base | {"items": invalid}}))
 
 

@@ -8,11 +8,15 @@ from dataclasses import dataclass, field
 from backend.contracts.nodes.node_pack_manifest import NodePackManifest
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.errors import ServiceError
-from backend.service.application.workflows.workflow_service import LocalWorkflowJsonService
+from backend.service.application.workflows.workflow_service import (
+    LocalWorkflowJsonService,
+)
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppVersion
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 
 @dataclass
@@ -50,6 +54,9 @@ def inspect_node_pack_impact(
     affected: set[str],
     project_ids: Iterable[str],
     visible_project_ids: tuple[str, ...],
+    historical_node_types: Iterable[str] = (),
+    worker_manager=None,
+    trigger_supervisor=None,
 ) -> NodePackImpact:
     """用不可变发布清单判定引用，按主体可见项目返回明细。"""
 
@@ -68,10 +75,17 @@ def inspect_node_pack_impact(
                 if isinstance(packs, list) and all(
                     isinstance(item, dict) and isinstance(item.get("node_pack_id"), str) for item in packs
                 ):
-                    manifests_by_version[version.workflow_app_version_id] = {item["node_pack_id"] for item in packs}
+                    ids = {item["node_pack_id"] for item in packs}
+                    lock = snapshot.get("execution_lock")
+                    if lock is not None:
+                        from backend.service.application.workflows.node_pack_execution import (
+                            locked_digests,
+                        )
+                        ids.update(locked_digests(snapshot))
+                    manifests_by_version[version.workflow_app_version_id] = ids
                 else:
                     manifests_by_version[version.workflow_app_version_id] = None
-            except (ServiceError, OSError, ValueError):
+            except (ServiceError, OSError, ValueError, KeyError, TypeError):
                 manifests_by_version[version.workflow_app_version_id] = None
         return manifests_by_version[version.workflow_app_version_id]
 
@@ -82,17 +96,25 @@ def inspect_node_pack_impact(
     unit = SqlAlchemyUnitOfWork(session_factory.create_session())
     try:
         repository = unit.workflow_runtime
-        for version in repository.list_workflow_app_versions_by_state("published"):
+        versions = repository.list_workflow_app_versions_by_state("published")
+        for version in versions:
             packs = version_packs(version)
             if packs is not None and affected.intersection(packs) and visible(version.project_id):
                 result.published.append({
                     "project_id": version.project_id, "application_id": version.application_id,
+                    "workflow_app_version_id": version.workflow_app_version_id,
                     "version": version.display_version,
                 })
         for runtime in repository.list_all_workflow_app_runtimes():
             revisions = {runtime.active_revision_id, runtime.desired_revision_id} - {None}
             active_runs = repository.list_active_workflow_runs_for_runtime(runtime.workflow_runtime_id)
-            busy = runtime.desired_state != "stopped" or runtime.observed_state != "stopped" or bool(active_runs)
+            shutdown = runtime.health_summary.get("shutdown")
+            busy = (
+                runtime.desired_state != "stopped" or runtime.observed_state != "stopped"
+                or bool(active_runs)
+                or runtime.worker_instance_id is not None or runtime.worker_process_id is not None
+                or (shutdown is not None and (not isinstance(shutdown, dict) or shutdown.get("confirmed") is not True))
+            )
             related = False
             unknown = not revisions
             for revision_id in revisions:
@@ -103,20 +125,37 @@ def inspect_node_pack_impact(
                     unknown = True
                 elif affected.intersection(packs):
                     related = True
-            if not related and not (unknown and busy):
+            if not related and not unknown:
                 continue
-            blocked = busy and (related or unknown)
+            if worker_manager is not None:
+                busy |= bool(
+                    worker_manager.list_execution_token_run_ids(runtime.workflow_runtime_id)
+                    or worker_manager.list_async_run_ids(runtime.workflow_runtime_id)
+                    or worker_manager.is_runtime_available(runtime.workflow_runtime_id)
+                )
+            for source in unit.workflow_trigger_sources.list_trigger_sources_by_runtime(runtime.workflow_runtime_id):
+                if (
+                    source.enabled or source.desired_state != "stopped" or source.observed_state != "stopped"
+                    or (trigger_supervisor is not None and
+                        trigger_supervisor.get_health(source.trigger_source_id).get("managed") is not False)
+                ):
+                    busy = True
+                    break
+            if not related and not busy:
+                continue
+            blocked = busy
             result.blocked |= blocked
             if visible(runtime.project_id):
                 result.runtimes.append({
                     "runtime_id": runtime.workflow_runtime_id, "project_id": runtime.project_id,
                     "application_id": runtime.application_id, "name": runtime.display_name,
                     "state": "unknown" if unknown else runtime.observed_state,
+                    "release": "busy_or_unconfirmed" if blocked else "stopped",
                 })
     finally:
         unit.close()
 
-    node_types = {
+    node_types = set(historical_node_types) | {
         item.node_type_id for item in registry.get_catalog_snapshot().node_definitions
         if item.node_pack_id in affected
     }

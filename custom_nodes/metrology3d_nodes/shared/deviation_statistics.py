@@ -4,11 +4,11 @@ from math import fsum, sqrt
 
 import numpy as np
 
-from backend.contracts.workflows.deviation3d import (
+from amvar_node_sdk.cloud.contracts.deviation3d import (
     DeviationExtreme,
     DeviationStatistics,
 )
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 class DeviationStatisticsAccumulator:

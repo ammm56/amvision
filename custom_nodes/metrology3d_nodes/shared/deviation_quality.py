@@ -1,14 +1,14 @@
 """偏差计算与证据读回共用原限值比较器及终态规则。"""
 
-from backend.contracts.workflows.deviation3d_rows import (
+from amvar_node_sdk.cloud.contracts.deviation3d_rows import (
     QUALITY_METRICS,
     DeviationStatus,
 )
-from backend.contracts.workflows.measurement3d_parameters import (
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import (
     directional_quality_policy,
 )
-from backend.contracts.workflows.metrology import NumericItem, NumericTable
-from backend.nodes.core_nodes.support.measurement import check_limit_items
+from amvar_node_sdk.cloud.contracts.metrology import NumericItem, NumericTable
+from amvar_node_sdk.measurement import check_limit_items
 
 
 def deviation_quality(coverage, extension, parameters, observation_id):

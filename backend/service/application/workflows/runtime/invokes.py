@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from backend.service.application.errors import InvalidRequestError, ResourceConflictError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceConflictError,
+)
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowRun
 
 
@@ -34,6 +37,7 @@ class WorkflowRuntimeInvokeRequest:
     """描述一次 runtime 调用请求；可选预期身份在真实准入处检查。
 
     expected_app_version_id 固定应用版本，expected_runtime_generation 固定运行代次。
+    public_response_only 仅由明确不返回内部模板和节点数据的同步适配器设置。
     两者为空时保留既有调用行为，不影响公开输入字段。
     """
 
@@ -43,6 +47,7 @@ class WorkflowRuntimeInvokeRequest:
     expected_app_version_id: str | None = None
     expected_runtime_generation: int | None = None
     expected_worker_instance_id: str | None = None
+    public_response_only: bool = False
 
 
 def normalize_runtime_invoke_request(
@@ -70,6 +75,7 @@ def normalize_runtime_invoke_request(
         expected_app_version_id=request.expected_app_version_id,
         expected_runtime_generation=request.expected_runtime_generation,
         expected_worker_instance_id=request.expected_worker_instance_id,
+        public_response_only=request.public_response_only,
     )
 
 

@@ -4,29 +4,20 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from backend.nodes.save_locations import (
-    WorkflowSaveLocation,
-    resolve_optional_save_location,
-)
-from backend.nodes.runtime_support import (
-    build_preview_response_image_payload,
-    load_image_matrix_from_payload,
-)
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.vision import Destination
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_image_crop_batch_timestamp,
     build_image_crop_output_name,
     build_persisted_output_image_matrix_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     require_image_refs_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     require_positive_int,
 )
 
@@ -35,11 +26,11 @@ NODE_TYPE_ID = "custom.opencv.gallery-preview"
 
 
 def _build_gallery_item(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     image_item: dict[str, object],
     response_transport_mode: str,
-    save_location: WorkflowSaveLocation | None,
+    save_location: Destination | None,
     item_index: int,
     batch_timestamp: str | None,
 ) -> dict[str, object]:
@@ -60,11 +51,8 @@ def _build_gallery_item(
     response_source = image_item
     if save_location is not None and batch_timestamp is not None:
         cv2_module, np_module = require_opencv_imports()
-        normalized_payload, image_matrix = load_image_matrix_from_payload(
-            request,
+        normalized_payload, image_matrix = request.vision.decode(
             image_payload=image_item,
-            cv2_module=cv2_module,
-            np_module=np_module,
         )
         output_name = build_image_crop_output_name(
             batch_timestamp=batch_timestamp,
@@ -80,8 +68,7 @@ def _build_gallery_item(
             media_type="image/png",
             error_message="Gallery Preview 无法编码输出图片",
         )
-    response_image = build_preview_response_image_payload(
-        request,
+    response_image = request.vision.preview(
         image_payload=response_source,
         response_transport_mode=response_transport_mode,
         variant_name=f"gallery-preview-{item_index:03d}",
@@ -123,7 +110,7 @@ def _build_gallery_item(
     return gallery_item
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 image-refs payload 转换为可直接进入 HTTP 响应的 gallery body。
 
     参数：
@@ -133,19 +120,18 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     - dict[str, object]：包含 gallery-preview body 的节点输出。
     """
 
-    image_refs_payload = require_image_refs_payload(request.input_values.get("images"))
+    image_refs_payload = require_image_refs_payload(request.vision.inputs.get("images"))
     response_transport_mode = str(
-        request.parameters.get("response_transport_mode", "inline-base64")
+        request.vision.parameters.get("response_transport_mode", "inline-base64")
     )
-    save_location = resolve_optional_save_location(
-        request.parameters.get("save_location"),
+    save_location = request.vision.destination(
         scope="directory",
     )
     output_batch_timestamp = (
         build_image_crop_batch_timestamp() if save_location is not None else None
     )
     image_items = image_refs_payload["items"]
-    max_items_raw = request.parameters.get("max_items")
+    max_items_raw = request.vision.parameters.get("max_items")
     if max_items_raw is not None:
         max_items = require_positive_int(max_items_raw, field_name="max_items")
         image_items = image_items[:max_items]
@@ -171,7 +157,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     source_object_key = image_refs_payload.get("source_object_key")
     if isinstance(source_object_key, str) and source_object_key:
         response_body["source_object_key"] = source_object_key
-    title = request.parameters.get("title")
+    title = request.vision.parameters.get("title")
     if isinstance(title, str) and title.strip():
         response_body["title"] = title.strip()
     return {"body": response_body}

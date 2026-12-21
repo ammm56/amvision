@@ -1,16 +1,18 @@
 """Barcode/QR 结果筛选与匹配工具。"""
 
 from __future__ import annotations
+from amvar_node_sdk.values import plain_json
 
 import re
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.barcode_nodes.shared.backend.runtime.results import (
+from amvar_node_sdk.values import NodeError
+
+from .results import (
     rebuild_barcode_results_payload,
     require_barcode_position_payload,
     require_barcode_results_payload,
 )
-from custom_nodes.barcode_nodes.shared.backend.runtime.validators import read_optional_bool
+from .validators import read_optional_bool
 
 
 def filter_barcode_results_payload(
@@ -29,14 +31,18 @@ def filter_barcode_results_payload(
     """
 
     normalized_payload = require_barcode_results_payload(results_payload)
-    normalized_parameters = parameters if isinstance(parameters, dict) else {}
+    normalized_parameters = plain_json(parameters) if parameters is not None else {}
     filtered_items = [
-        item for item in normalized_payload["items"] if _barcode_item_matches_parameters(item, normalized_parameters)
+        item
+        for item in normalized_payload["items"]
+        if _barcode_item_matches_parameters(item, normalized_parameters)
     ]
     return rebuild_barcode_results_payload(normalized_payload, filtered_items)
 
 
-def _barcode_item_matches_parameters(item: dict[str, object], parameters: dict[str, object]) -> bool:
+def _barcode_item_matches_parameters(
+    item: dict[str, object], parameters: dict[str, object]
+) -> bool:
     """判断单个条码结果项是否满足筛选条件。"""
 
     ignore_case = read_optional_bool(parameters.get("ignore_case"), default=True)
@@ -51,7 +57,9 @@ def _barcode_item_matches_parameters(item: dict[str, object], parameters: dict[s
     return True
 
 
-def _match_formats(item: dict[str, object], raw_formats: object, *, ignore_case: bool) -> bool:
+def _match_formats(
+    item: dict[str, object], raw_formats: object, *, ignore_case: bool
+) -> bool:
     """按 format 条件判断是否匹配。"""
 
     formats = _normalize_string_list(raw_formats, field_name="formats")
@@ -63,25 +71,36 @@ def _match_formats(item: dict[str, object], raw_formats: object, *, ignore_case:
         for candidate in item_candidates
         if isinstance(candidate, str) and candidate.strip()
     }
-    normalized_formats = {_normalize_match_text(value, ignore_case=ignore_case) for value in formats}
+    normalized_formats = {
+        _normalize_match_text(value, ignore_case=ignore_case) for value in formats
+    }
     return bool(normalized_candidates.intersection(normalized_formats))
 
 
-def _match_text(item: dict[str, object], parameters: dict[str, object], *, ignore_case: bool) -> bool:
+def _match_text(
+    item: dict[str, object], parameters: dict[str, object], *, ignore_case: bool
+) -> bool:
     """按 text 条件判断是否匹配。"""
 
     item_text = item.get("text")
     normalized_item_text = item_text if isinstance(item_text, str) else ""
-    comparable_text = _normalize_match_text(normalized_item_text, ignore_case=ignore_case)
+    comparable_text = _normalize_match_text(
+        normalized_item_text, ignore_case=ignore_case
+    )
 
     text_equals = parameters.get("text_equals")
     if isinstance(text_equals, str) and text_equals.strip():
-        if comparable_text != _normalize_match_text(text_equals, ignore_case=ignore_case):
+        if comparable_text != _normalize_match_text(
+            text_equals, ignore_case=ignore_case
+        ):
             return False
 
     text_contains = parameters.get("text_contains")
     if isinstance(text_contains, str) and text_contains.strip():
-        if _normalize_match_text(text_contains, ignore_case=ignore_case) not in comparable_text:
+        if (
+            _normalize_match_text(text_contains, ignore_case=ignore_case)
+            not in comparable_text
+        ):
             return False
 
     text_regex = parameters.get("text_regex")
@@ -124,7 +143,7 @@ def _match_region(item: dict[str, object], parameters: dict[str, object]) -> boo
 
     region_match_mode = parameters.get("region_match_mode", "intersects")
     if not isinstance(region_match_mode, str):
-        raise InvalidRequestError("region_match_mode 必须是字符串")
+        raise NodeError("region_match_mode 必须是字符串")
     normalized_mode = region_match_mode.strip().lower()
     if normalized_mode == "intersects":
         return _bounds_intersect(item_bounds, region_bounds)
@@ -135,7 +154,7 @@ def _match_region(item: dict[str, object], parameters: dict[str, object]) -> boo
         return _point_in_bounds(float(center_xy[0]), float(center_xy[1]), region_bounds)
     if normalized_mode == "bounds-in":
         return _bounds_in_bounds(item_bounds, region_bounds)
-    raise InvalidRequestError("region_match_mode 不受支持")
+    raise NodeError("region_match_mode 不受支持")
 
 
 def _normalize_match_text(value: str, *, ignore_case: bool) -> str:
@@ -153,11 +172,11 @@ def _normalize_string_list(value: object, *, field_name: str) -> list[str]:
     if isinstance(value, str):
         return [item.strip() for item in value.split(",") if item.strip()]
     if not isinstance(value, list):
-        raise InvalidRequestError(f"{field_name} 必须是数组或字符串")
+        raise NodeError(f"{field_name} 必须是数组或字符串")
     normalized_values: list[str] = []
     for item in value:
         if not isinstance(item, str):
-            raise InvalidRequestError(f"{field_name} 中的每一项都必须是字符串")
+            raise NodeError(f"{field_name} 中的每一项都必须是字符串")
         if item.strip():
             normalized_values.append(item.strip())
     return normalized_values
@@ -172,7 +191,7 @@ def _normalize_int_list(value: object, *, field_name: str) -> list[int]:
         raw_items = [item.strip() for item in value.split(",") if item.strip()]
         return [int(item) for item in raw_items]
     if not isinstance(value, list):
-        raise InvalidRequestError(f"{field_name} 必须是数组或字符串")
+        raise NodeError(f"{field_name} 必须是数组或字符串")
     return [int(item) for item in value]
 
 
@@ -182,7 +201,7 @@ def _normalize_region_bounds(value: object) -> list[int] | None:
     if value is None:
         return None
     if not isinstance(value, (list, tuple)) or len(value) < 4:
-        raise InvalidRequestError("region_bounds_xyxy 必须是长度为 4 的数组")
+        raise NodeError("region_bounds_xyxy 必须是长度为 4 的数组")
     x1, y1, x2, y2 = [int(round(float(item))) for item in value[:4]]
     return [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
 

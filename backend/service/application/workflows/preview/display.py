@@ -7,7 +7,7 @@ from threading import BoundedSemaphore, RLock
 from uuid import uuid4
 from itertools import islice
 
-from backend.contracts.workflows.point_cloud_preview import (
+from amvar_node_sdk.cloud.contracts.point_cloud_preview import (
     CLOUD_PREVIEW_FAILURE_REASONS,
 )
 from backend.service.application.workflows.runtime_preview import (

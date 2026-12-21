@@ -1,14 +1,14 @@
 """同次位姿的组合/求逆，只变小型证据，不复制点云或增加资源 owner。"""
 
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.pose3d_operations import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.pose3d_operations import (
     MAX_POSE_STEPS,
     PoseOperationMethod,
     PoseStep,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.pose_source import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.pose_source import (
     require_pose,
     pose_support_steps,
 )

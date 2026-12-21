@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.edge3d import NormalCreaseSettings
+from amvar_node_sdk.cloud.contracts.edge3d import NormalCreaseSettings
 from custom_nodes.metrology3d_nodes.shared.edge_support import verify_edge_support
 from tests.test_metrology3d_edge_candidates import settings
 

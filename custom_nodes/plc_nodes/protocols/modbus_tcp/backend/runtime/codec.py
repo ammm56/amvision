@@ -5,12 +5,12 @@ from __future__ import annotations
 import math
 import struct
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from .errors import NodeError
+from .parameters import (
     _coerce_float_value,
     _coerce_int_value,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from .types import (
     BytePosition,
     ModbusReadConfig,
     ModbusWriteConfig,
@@ -42,12 +42,10 @@ def _decode_observed_value(
 
     if config.data_type == "bool":
         if len(raw_values) != 1 or not isinstance(raw_values[0], bool):
-            raise InvalidRequestError(f"{node_name} 读取 bool 时得到非法 bit 响应")
+            raise NodeError(f"{node_name} 读取 bool 时得到非法 bit 响应")
         return raw_values[0]
     if any(isinstance(item, bool) for item in raw_values):
-        raise InvalidRequestError(
-            f"{node_name} 当前地址类型不支持按 {config.data_type} 解码"
-        )
+        raise NodeError(f"{node_name} 当前地址类型不支持按 {config.data_type} 解码")
     registers = [int(item) for item in raw_values]
     if config.data_type == "uint8":
         return _decode_uint8(registers[0], byte_position=config.byte_position)
@@ -92,7 +90,7 @@ def _decode_observed_value(
         try:
             return payload_bytes.rstrip(b"\x00").decode(config.string_encoding)
         except Exception as exc:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 无法按指定 string_encoding 解码字符串",
                 details={
                     "string_encoding": config.string_encoding,
@@ -100,7 +98,7 @@ def _decode_observed_value(
                     "error_message": str(exc),
                 },
             ) from exc
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 不支持当前 data_type", details={"data_type": config.data_type}
     )
 
@@ -118,7 +116,7 @@ def _resolve_register_count(
     else:
         register_count = _FIXED_REGISTER_COUNTS.get(config.data_type, 1)
     if register_count <= 0 or register_count > 125:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的 data_type 推导出非法寄存器数量",
             details={"data_type": config.data_type, "register_count": register_count},
         )
@@ -237,11 +235,11 @@ def _encode_register_values(
         )
     if data_type == "string":
         if not isinstance(raw_value, str):
-            raise InvalidRequestError(f"{node_name} 的 value 必须是字符串")
+            raise NodeError(f"{node_name} 的 value 必须是字符串")
         try:
             encoded_bytes = raw_value.encode(config.string_encoding)
         except Exception as exc:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 无法按指定 string_encoding 编码字符串",
                 details={
                     "string_encoding": config.string_encoding,
@@ -250,9 +248,9 @@ def _encode_register_values(
             ) from exc
         target_length = config.string_length or len(encoded_bytes)
         if target_length <= 0:
-            raise InvalidRequestError(f"{node_name} 的 string_length 必须大于 0")
+            raise NodeError(f"{node_name} 的 string_length 必须大于 0")
         if len(encoded_bytes) > target_length:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 的字符串长度超过 string_length",
                 details={
                     "string_length": target_length,
@@ -263,7 +261,7 @@ def _encode_register_values(
         if len(padded_bytes) % 2 != 0:
             padded_bytes += b"\x00"
         return _bytes_to_registers(payload=padded_bytes, word_order=config.word_order)
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 不支持当前 data_type", details={"data_type": data_type}
     )
 
@@ -283,7 +281,7 @@ def _bytes_to_registers(*, payload: bytes, word_order: WordOrder) -> list[int]:
     """把字节序列转成寄存器列表。"""
 
     if len(payload) % 2 != 0:
-        raise InvalidRequestError("寄存器编码字节长度必须是偶数")
+        raise NodeError("寄存器编码字节长度必须是偶数")
     register_count = len(payload) // 2
     registers = list(struct.unpack(f">{register_count}H", payload))
     if word_order == "little":

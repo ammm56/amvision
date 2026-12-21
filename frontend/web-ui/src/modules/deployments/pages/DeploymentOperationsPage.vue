@@ -474,6 +474,7 @@
 
 <script setup lang='ts'>
 import { anomalyVersionThresholds, isAnomalyThreshold } from '@/shared/formatters/anomaly'
+import { confirmBusinessPage } from '@/platform/extensions/page-navigation'
 import { revalidateWorkbenchList } from '@/shared/api/workbench-snapshot'
 import { useCatalogVersionLabel } from '@/modules/models/composables/useCatalogVersionLabel'
 import { modelDisplayName, modelVersionDisplayName } from '@/modules/models/model-display-name'
@@ -1823,18 +1824,27 @@ async function refreshPage(): Promise<void> {
     deployments.value = items
     versionLabelsById.value = seedVersionLabelsFromDeployments(items, {})
     if (projectId) void fillMissingVersionLabels(items, projectId, sequence)
-    if (!items.some(item => item.deployment_instance_id === selectedDeploymentId.value)) {
+    const requested = typeof route?.query?.deployment === 'string' ? route.query.deployment : ''
+    if (requested) {
+      if (items.some(item => item.deployment_instance_id === requested && item.project_id === projectId)) {
+        openDeploymentStatusDrawer(requested)
+      } else {
+        selectedDeploymentId.value = ''
+        closeDeploymentStatusDrawer()
+        errorMessage.value = zh.value ? '当前项目中找不到指定部署实例。' : 'Deployment not found in this project.'
+      }
+      confirmBusinessPage(router, projectId, selectedDeployment.value?.deployment_instance_id ?? '')
+    } else if (!items.some(item => item.deployment_instance_id === selectedDeploymentId.value)) {
       selectedDeploymentId.value = items[0]?.deployment_instance_id ?? ''
       closeDeploymentStatusDrawer()
-    }
-    const requested = typeof route?.query?.deployment === 'string' ? route.query.deployment : ''
-    if (requested && items.some(item => item.deployment_instance_id === requested)) {
-      openDeploymentStatusDrawer(requested)
     } else if (statusDrawerOpen.value) {
       void selectDeployment(selectedDeploymentId.value)
     }
   } catch (error) {
-    if (isCurrent()) errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.loadFailed')
+    if (isCurrent()) {
+      errorMessage.value = error instanceof Error ? error.message : t('deploymentOps.messages.loadFailed')
+      confirmBusinessPage(router, projectId, '')
+    }
   } finally {
     if (isCurrent()) loading.value = false
   }

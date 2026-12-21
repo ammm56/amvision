@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-from pathlib import PurePosixPath
+from amvar_node_sdk.file_payloads import object_key_belongs_to_project,validate_file_ref
 from typing import Final
 
 from jsonschema import Draft202012Validator
@@ -17,11 +17,12 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
     WorkflowPayloadContract,
 )
-from backend.nodes.core_nodes.support.file_payloads import (
+from amvar_node_sdk.file_payloads import (
     require_file_ref_payload,
     require_file_refs_payload,
 )
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.nodes.node_pack_loader import NodeCatalogSnapshot
 from backend.service.application.errors import (
     ServiceConfigurationError,
     WorkflowInputError,
@@ -212,7 +213,7 @@ class WorkflowInputValidator:
         if not isinstance(object_key, str) or not object_key.strip():
             return
         object_key = object_key.strip()
-        if project_id is not None and not _object_key_belongs_to_project(
+        if project_id is not None and not object_key_belongs_to_project(
             object_key=object_key,
             project_id=project_id,
         ):
@@ -395,63 +396,23 @@ class WorkflowInputValidator:
     ) -> None:
         """校验文件大小、Project scope 和 ObjectStore 不可变 identity。"""
 
-        max_file_bytes = _read_positive_int(contract_item.get("max_file_bytes"))
-        content_length = int(file_ref["content_length"])
-        if max_file_bytes is not None and content_length > max_file_bytes:
-            raise WorkflowInputError(
-                "上传文件超过公开输入契约限制",
-                code="workflow_input_file_size_exceeded",
-                details={
-                    "binding_id": binding_id,
-                    "content_length": content_length,
-                    "max_file_bytes": max_file_bytes,
-                },
-            )
-        object_key = str(file_ref["object_key"])
-        if project_id is not None and not _object_key_belongs_to_project(
-            object_key=object_key,
-            project_id=project_id,
-        ):
-            raise WorkflowInputError(
-                "文件 ObjectStore 引用不属于当前 Project",
-                code="workflow_input_object_reference_invalid",
-                details={"binding_id": binding_id, "object_key": object_key},
-            )
-        if self.object_store is None:
-            return
-        try:
-            metadata = self.object_store.stat_object(object_key)
-        except Exception as exc:
-            raise WorkflowInputError(
-                "文件 ObjectStore 引用不存在或不可读取",
-                code="workflow_input_object_reference_invalid",
-                details={"binding_id": binding_id, "object_key": object_key},
-            ) from exc
-        if (
-            not metadata.is_immutable
-            or metadata.content_length != content_length
-            or metadata.checksum_algorithm != file_ref["checksum_algorithm"]
-            or metadata.checksum != file_ref["checksum"]
-            or metadata.immutable_version != file_ref["immutable_version"]
-        ):
-            raise WorkflowInputError(
-                "文件 ObjectStore 不可变 identity 与 payload 不一致",
-                code="workflow_input_object_reference_invalid",
-                details={"binding_id": binding_id, "object_key": object_key},
-            )
+        validate_file_ref(object_store=self.object_store, binding_id=binding_id, file_ref=file_ref,
+            max_file_bytes=_read_positive_int(contract_item.get("max_file_bytes")), project_id=project_id)
 
 
 def build_workflow_app_public_contract(
     *,
     application: FlowApplication,
     template: WorkflowGraphTemplate,
-    node_catalog_registry: NodeCatalogRegistry,
+    node_catalog_registry: NodeCatalogRegistry | NodeCatalogSnapshot,
 ) -> dict[str, object]:
     """冻结 payload schema、transport 和显式限制，生成 App Contract v1。"""
 
+    payloads = (node_catalog_registry.payload_contracts if isinstance(node_catalog_registry, NodeCatalogSnapshot)
+                else node_catalog_registry.get_workflow_payload_contracts())
     payload_index = {
         item.payload_type_id: item
-        for item in node_catalog_registry.get_workflow_payload_contracts()
+        for item in payloads
     }
     input_index = {item.input_id: item for item in template.template_inputs}
     output_index = {item.output_id: item for item in template.template_outputs}
@@ -625,13 +586,13 @@ def _build_input_contract_item(
         from backend.contracts.workflows.point_cloud_trigger import (
             WorkflowTriggerCloudInputV1,
         )
-        from backend.contracts.workflows.schema_helpers import inline_model_schema
-        from backend.contracts.workflows.raster_trigger import (
-            WorkflowTriggerRasterInputV1,
-        )
         from backend.contracts.workflows.profile_trigger import (
             WorkflowTriggerProfileInputV1,
         )
+        from backend.contracts.workflows.raster_trigger import (
+            WorkflowTriggerRasterInputV1,
+        )
+        from backend.contracts.workflows.schema_helpers import inline_model_schema
 
         if "transports" in config and config["transports"] != ["local-shared-memory"]:
             raise ServiceConfigurationError(
@@ -804,19 +765,6 @@ def _media_type_matches(media_type: str, pattern: str) -> bool:
     return media_type == normalized_pattern
 
 
-def _object_key_belongs_to_project(*, object_key: str, project_id: str) -> bool:
-    """验证通用文件引用位于当前 Project 的受控 ObjectStore 前缀。"""
-
-    path = PurePosixPath(object_key)
-    if path.is_absolute() or ".." in path.parts:
-        return False
-    normalized_project_id = project_id.strip()
-    allowed_prefixes = (
-        ("projects", normalized_project_id),
-        ("workflows", "projects", normalized_project_id),
-        ("workflows", "runtime-inputs", normalized_project_id),
-    )
-    return any(path.parts[: len(prefix)] == prefix for prefix in allowed_prefixes)
 
 
 def _normalize_binary_schema_instance(value: object, schema: object) -> object:

@@ -184,6 +184,7 @@ def test_repository_barcode_nodes_decode_expected_symbol(
         template=template,
         input_values={
             "request_image_base64": {
+                "transport_kind": "storage",
                 "object_key": f"inputs/{barcode_format_name}.png",
                 "media_type": "image/png",
             }
@@ -263,6 +264,7 @@ def test_repository_barcode_all_readable_node_returns_multiple_items_with_positi
         template=template,
         input_values={
             "request_image_base64": {
+                "transport_kind": "storage",
                 "object_key": "inputs/mixed-readable.png",
                 "media_type": "image/png",
             }
@@ -698,10 +700,12 @@ def test_repository_barcode_draw_results_node_renders_position_overlay(tmp_path:
         template=template,
         input_values={
             "request_image_base64": {
+                "transport_kind": "storage",
                 "object_key": "inputs/mixed-readable.png",
                 "media_type": "image/png",
             },
             "decode_image": {
+                "transport_kind": "storage",
                 "object_key": "inputs/mixed-readable.png",
                 "media_type": "image/png",
             },
@@ -723,8 +727,8 @@ def test_repository_barcode_draw_results_node_renders_position_overlay(tmp_path:
     assert any(record.node_type_id == DRAW_BARCODE_RESULTS_NODE_TYPE_ID for record in execution_result.node_records)
 
 
-def test_repository_barcode_draw_results_node_uses_defaults_when_parameters_are_null(tmp_path: Path) -> None:
-    """验证 barcode draw-results 在旧图参数为 null 时仍会回退到默认值。"""
+def test_repository_barcode_draw_results_node_checks_schema_and_uses_defaults(tmp_path: Path) -> None:
+    """仅未设置的参数使用默认值，显式 null 必须通过契约校验。"""
 
     node_pack_loader = LocalNodePackLoader(_get_repository_custom_nodes_root())
     node_pack_loader.refresh()
@@ -799,20 +803,28 @@ def test_repository_barcode_draw_results_node_uses_defaults_when_parameters_are_
         "workflow_run_id": "barcode-draw-results-null-parameter",
         "execution_image_registry": ExecutionImageRegistry(),
     }
-    execution_result = executor.execute(
-        template=template,
-        input_values={
+    inputs = {
             "request_image_base64": {
+                "transport_kind": "storage",
                 "object_key": "inputs/mixed-readable.png",
                 "media_type": "image/png",
             },
             "decode_image": {
+                "transport_kind": "storage",
                 "object_key": "inputs/mixed-readable.png",
                 "media_type": "image/png",
             },
-        },
-        execution_metadata=execution_metadata,
-    )
+        }
+
+    from backend.service.application.errors import ServiceConfigurationError
+
+    with pytest.raises(ServiceConfigurationError) as failure:
+        executor.execute(template=template, input_values=inputs, execution_metadata=execution_metadata)
+    assert failure.value.details["stage"] == "inputs"
+    assert failure.value.details["node_id"] == "draw"
+    draw = template.nodes[1].model_copy(update={"parameters": {}})
+    clean = template.model_copy(update={"nodes": (template.nodes[0], draw)})
+    execution_result = executor.execute(template=clean, input_values=inputs, execution_metadata=execution_metadata)
 
     output_payload = execution_result.outputs["drawn_image"]
     assert output_payload["transport_kind"] == "memory"

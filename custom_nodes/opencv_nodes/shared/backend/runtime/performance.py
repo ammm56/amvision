@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
 
 
 DEFAULT_FIND_RESULT_LIMIT = 10
@@ -44,15 +44,15 @@ def read_find_result_limit(
     if is_empty_parameter(raw_value):
         return min(default, maximum)
     if isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是正整数")
+        raise NodeError(f"{field_name} 必须是正整数")
     try:
         value = int(raw_value)
     except (TypeError, ValueError) as exc:
-        raise InvalidRequestError(f"{field_name} 必须是正整数") from exc
+        raise NodeError(f"{field_name} 必须是正整数") from exc
     if value <= 0:
-        raise InvalidRequestError(f"{field_name} 必须大于 0")
+        raise NodeError(f"{field_name} 必须大于 0")
     if value > maximum:
-        raise InvalidRequestError(f"{field_name} 不能大于 {maximum}")
+        raise NodeError(f"{field_name} 不能大于 {maximum}")
     return value
 
 
@@ -66,17 +66,15 @@ def read_processing_max_long_edge(
     if is_empty_parameter(raw_value):
         return default
     if isinstance(raw_value, bool):
-        raise InvalidRequestError("processing_max_long_edge 必须是正整数")
+        raise NodeError("processing_max_long_edge 必须是正整数")
     try:
         value = int(raw_value)
     except (TypeError, ValueError) as exc:
-        raise InvalidRequestError("processing_max_long_edge 必须是正整数") from exc
+        raise NodeError("processing_max_long_edge 必须是正整数") from exc
     if value < 256:
-        raise InvalidRequestError("processing_max_long_edge 不能小于 256")
+        raise NodeError("processing_max_long_edge 不能小于 256")
     if value > MAX_PROCESSING_LONG_EDGE:
-        raise InvalidRequestError(
-            f"processing_max_long_edge 不能大于 {MAX_PROCESSING_LONG_EDGE}"
-        )
+        raise NodeError(f"processing_max_long_edge 不能大于 {MAX_PROCESSING_LONG_EDGE}")
     return value
 
 
@@ -90,7 +88,7 @@ def build_processing_image(
 
     source_height, source_width = [int(value) for value in image_matrix.shape[:2]]
     if source_width <= 0 or source_height <= 0:
-        raise InvalidRequestError("OpenCV 搜索区域尺寸无效")
+        raise NodeError("OpenCV 搜索区域尺寸无效")
     source_long_edge = max(source_width, source_height)
     if source_long_edge <= max_long_edge:
         return ProcessingImage(
@@ -151,7 +149,7 @@ def require_bounded_circle_search(
         and min_radius == 0
         and max_radius == 0
     ):
-        raise InvalidRequestError(
+        raise NodeError(
             "高分辨率 Hough Circles 必须设置 Search ROI 或 Min/Max Radius，"
             "不能在大图上执行完全不受限的半径搜索",
             details={

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from custom_nodes.metrology3d_nodes.shared.plane_support import orthogonal_fit_blocks
+from ..shared.plane_support import orthogonal_fit_blocks
 
 
 def verify_edge_support(points, masks, settings, chunk, cancel):

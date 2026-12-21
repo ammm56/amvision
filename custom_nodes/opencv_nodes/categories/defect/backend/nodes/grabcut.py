@@ -1,24 +1,22 @@
 """基于矩形或可选初始 mask 执行 GrabCut 前景分割。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     build_image_output,
     ensure_bgr,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.grabcut"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """执行 GrabCut 并输出前景图、二值 mask 和统计信息。"""
 
     cv2, np = require_opencv_imports()
@@ -26,27 +24,27 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     bgr = ensure_bgr(image, cv2_module=cv2)
     height, width = bgr.shape[:2]
     x = read_int(
-        request.parameters.get("x"),
+        request.vision.parameters.get("x"),
         field_name="x",
         default=max(0, width // 10),
         minimum=0,
         maximum=width - 1,
     )
     y = read_int(
-        request.parameters.get("y"),
+        request.vision.parameters.get("y"),
         field_name="y",
         default=max(0, height // 10),
         minimum=0,
         maximum=height - 1,
     )
     rect_width = read_int(
-        request.parameters.get("width"),
+        request.vision.parameters.get("width"),
         field_name="width",
         default=max(1, width - 2 * x),
         minimum=1,
     )
     rect_height = read_int(
-        request.parameters.get("height"),
+        request.vision.parameters.get("height"),
         field_name="height",
         default=max(1, height - 2 * y),
         minimum=1,
@@ -54,21 +52,21 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     rect_width = min(rect_width, width - x)
     rect_height = min(rect_height, height - y)
     iterations = read_int(
-        request.parameters.get("iterations"),
+        request.vision.parameters.get("iterations"),
         field_name="iterations",
         default=5,
         minimum=1,
     )
     mask = np.zeros((height, width), dtype=np.uint8)
     mode = cv2.GC_INIT_WITH_RECT
-    if request.input_values.get("mask") is not None:
+    if request.vision.inputs.get("mask") is not None:
         _, _, initial = load_image_matrix(
             request,
             input_name="mask",
             imdecode_flags=cv2.IMREAD_GRAYSCALE,
         )
         if initial.shape != mask.shape:
-            raise InvalidRequestError("grabcut 的 mask 与 image 尺寸必须一致")
+            raise NodeError("grabcut 的 mask 与 image 尺寸必须一致")
         mask[initial == 0] = cv2.GC_BGD
         mask[initial > 0] = cv2.GC_PR_FGD
         mode = cv2.GC_INIT_WITH_MASK
@@ -95,7 +93,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             source_payload=image_payload,
             image_matrix=segmented,
             variant_name="grabcut-image",
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         ),
         "mask": build_image_output(
             request,

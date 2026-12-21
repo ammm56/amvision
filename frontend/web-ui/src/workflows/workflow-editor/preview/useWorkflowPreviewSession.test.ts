@@ -2,10 +2,15 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { useWorkflowPreviewSession } from './useWorkflowPreviewSession'
+import { PreviewSubmissionUncertainError } from '../services/preview-review'
 import { useSessionStore } from '@/app/stores/session.store'
 import type { WorkflowPreviewRunActionInput } from '../actions/useWorkflowEditorActions'
 
 const io = vi.hoisted(() => ({ options: null as any, create: vi.fn(), submit: vi.fn(), release: vi.fn(), cancel: vi.fn(), upload: vi.fn(), close: vi.fn(), revision: '', pendingResources: 0, snapshot: null as any, connectError: '' }))
+vi.mock('@/platform/extensions/runtime', () => ({
+  extensionCatalog: { value: { nodes: [{ node_type_id: 'measure', node_pack_id: 'gauge', output_ports: [{ name: 'reading' }] }] } },
+  resolveContribution: () => ({ packId: 'gauge', backendDigest: 'active' }),
+}))
 vi.mock('../services/workflow-preview-session.service', () => ({
   PREVIEW_FORMAT: 'amvision.workflow-preview-session.v1',
   createPreviewSession: io.create, submitPreviewSession: io.submit, releasePreviewSession: io.release, cancelPreviewSession: io.cancel,
@@ -41,6 +46,79 @@ beforeEach(() => {
     io.options.onEvent(event('run.accepted', { run_id: 'run', document_revision: io.revision, state: 'accepted' }, 1))
     return { ...identity, run_id: 'run', state: 'accepted' }
   })
+})
+
+it('clears old values and marks old displays stale on HTTP acceptance before WebSocket delivery', async () => {
+  const session = useWorkflowPreviewSession(), feedback = vi.fn()
+  const begin = () => session.begin({ projectId: 'p', applicationId: 'a' })
+  session.setFeedback(feedback)
+  await session.execute(input, begin())
+  const old = { run_id: 'run', document_revision: io.revision, state: 'succeeded' }
+  const snapshot = {
+    watermark: 2, run: old, nodes: [{ invocation_id: 'n', node_id: 'n' }],
+    values: [{ node_id: 'n', output_port: 'reading', value: { kind: 'inline', value: 10 } }],
+    displays: [{ node_id: 'n', output_port: 'body', payload: { type: 'value-preview', value: 10 } }],
+  }
+  io.options.onEvent(event('session.snapshot', snapshot, 2))
+  await flushPromises()
+  expect(session.lastPreviewRun.value?.values).toHaveLength(1)
+  feedback.mockClear()
+  io.submit.mockImplementationOnce(async (_sid, body) => {
+    io.revision = body.document_revision
+    return { ...identity, run_id: 'second', state: 'accepted' }
+  })
+  const result = await session.execute(input, begin())
+  expect(result).toMatchObject({ preview_run_id: 'second', state: 'accepted', node_records: [], values: [] })
+  expect(feedback).toHaveBeenCalledExactlyOnceWith(result, expect.objectContaining({ markStale: true }))
+  expect(sessionStorage.length).toBe(1)
+  io.options.onEvent({ ...event('session.snapshot', snapshot, 2), document_revision: null })
+  expect(session.lastPreviewRun.value?.preview_run_id).toBe('second')
+  await session.retry()
+  expect(feedback.mock.calls.at(-1)![0].node_records[0].stale).toBe(true)
+  const accepted = { run_id: 'second', document_revision: io.revision, state: 'accepted', package_digests: { gauge: 'active' } }
+  io.options.onEvent({ ...event('run.accepted', accepted, 3), run_id: 'second' })
+  expect(session.lastPreviewRun.value?.package_digests).toEqual({ gauge: 'active' })
+  expect(feedback.mock.calls.filter(([, options]) => options.markStale)).toHaveLength(1)
+  const finished = { ...event('run.finished', { status: 'succeeded' }, 4), run_id: 'second' }
+  io.options.onEvent(finished)
+  expect(session.lastPreviewRun.value?.state).toBe('succeeded')
+  session.reset()
+})
+
+it('uses matching terminal events after a lost HTTP response and never reuses an earlier run', async () => {
+  const session = useWorkflowPreviewSession()
+  const begin = () => session.begin({ projectId: 'p', applicationId: 'a' })
+  const lost = new PreviewSubmissionUncertainError('request')
+  io.submit.mockImplementationOnce(async (_sid, body) => {
+    io.revision = body.document_revision
+    io.options.onEvent(event('run.accepted', { run_id: 'run', document_revision: io.revision, state: 'accepted' }, 1))
+    io.options.onEvent(event('run.finished', { status: 'succeeded' }, 2))
+    throw lost
+  }).mockRejectedValueOnce(lost)
+  expect((await session.execute(input, begin()))?.state).toBe('succeeded')
+  await expect(session.execute(input, begin())).rejects.toBe(lost)
+  expect(io.submit).toHaveBeenCalledTimes(2)
+  session.reset()
+})
+
+it('delivers regular inline outputs after completion only for the package that ran', async () => {
+  const session = useWorkflowPreviewSession(), feedback = vi.fn()
+  session.setFeedback(feedback)
+  const reading = { mm: 21.25, bias_mm: 1.25 }
+  const item = { node_id: 'n', node_type_id: 'measure', output_port: 'reading', value: { kind: 'inline', value: reading } }
+  await session.execute(input, session.begin({ projectId: 'p', applicationId: 'a' }))
+  feedback.mockClear()
+  io.options.onEvent(event('value.updated', item, 2))
+  expect(feedback).not.toHaveBeenCalled()
+  const run = { run_id: 'run', document_revision: io.revision, state: 'succeeded', package_digests: { gauge: 'active' } }
+  io.options.onEvent(event('session.snapshot', { watermark: 3, run, nodes: [], values: [item], displays: [] }, 3))
+  await flushPromises()
+  expect(feedback).toHaveBeenCalledOnce()
+  io.options.onEvent(event('value.updated', item, 4))
+  await flushPromises()
+  expect(feedback).toHaveBeenCalledTimes(2)
+  expect(feedback.mock.calls[1]![0].node_records[0].outputs.reading).toEqual({ type: 'value-preview', value: reading })
+  session.reset()
 })
 
 it('shows node display before the graph finishes and ignores duplicate events', async () => {
@@ -126,6 +204,20 @@ it('records full delivery only after current-run resources complete', async () =
   // 上轮 Blob 的迟到回调不得把尚未上传的新运行标记为完整交付。
   expect(session.lastPreviewRun.value).toBe(previousView)
   session.reset()
+})
+
+it('keeps an existing application preview intact while a transient tool runs and closes', async () => {
+  const key = 'amvision.preview-session.v1:["u","p","a"]'
+  const saved = JSON.stringify({ ...identity, session_id: 'application' })
+  sessionStorage.setItem(key, saved)
+  const tool = useWorkflowPreviewSession({ transient: true })
+  await tool.restore('p', 'a')
+  expect(tool.lastPreviewRun.value).toBeNull()
+  await tool.execute(input, tool.begin({ projectId: 'p', applicationId: 'a' }))
+  expect(sessionStorage.getItem(key)).toBe(saved)
+  tool.reset()
+  expect(io.release).toHaveBeenCalledWith(identity.session_id)
+  expect(sessionStorage.getItem(key)).toBe(saved)
 })
 
 it('restores partial history once without treating released resources as execution errors', async () => {

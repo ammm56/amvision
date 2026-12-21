@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import math
 
-from backend.nodes.core_nodes.support.roi import iter_roi_payloads
-from backend.nodes.core_nodes.support.logic import require_value_payload
-from backend.nodes.core_nodes.support.region import require_regions_payload
-from backend.nodes.save_locations import resolve_optional_save_location
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.nodes.image_identity import build_image_identity
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.vision_geometry import iter_roi_payloads
+from amvar_node_sdk.values import require_value_payload
+from amvar_node_sdk.vision_geometry import require_regions_payload
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.vision_geometry import build_image_identity
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_image_crop_batch_timestamp,
     build_image_crop_output_name,
     build_output_image_matrix_payload,
@@ -22,15 +19,15 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
     clip_bbox,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     iter_detection_items,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import normalize_bbox
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.geometry import normalize_bbox
+from .....shared.backend.runtime.validators import (
     require_non_negative_int,
     require_positive_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
@@ -38,7 +35,7 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
 NODE_TYPE_ID = "custom.opencv.crop-export"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """根据 detection bbox 或 ROI list 导出裁剪图集合。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -50,13 +47,13 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         width=int(image_width),
         height=int(image_height),
     )
-    raw_box_padding = request.parameters.get("box_padding")
+    raw_box_padding = request.vision.parameters.get("box_padding")
     box_padding = (
         0
         if is_empty_parameter(raw_box_padding)
         else require_non_negative_int(raw_box_padding, field_name="box_padding")
     )
-    max_crops_raw = request.parameters.get("max_crops")
+    max_crops_raw = request.vision.parameters.get("max_crops")
     if max_crops_raw == "":
         max_crops_raw = None
     max_crops = (
@@ -64,15 +61,14 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         if max_crops_raw is not None
         else None
     )
-    save_location = resolve_optional_save_location(
-        request.parameters.get("save_location"),
+    save_location = request.vision.destination(
         scope="directory",
     )
     output_batch_timestamp = (
         build_image_crop_batch_timestamp() if save_location is not None else None
     )
     polygon_background_fill = _read_polygon_background_fill(
-        request.parameters.get("polygon_background_fill")
+        request.vision.parameters.get("polygon_background_fill")
     )
     crop_specs = _resolve_crop_specs(request)
     exported_crops: list[dict[str, object]] = []
@@ -159,7 +155,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 parent_matrix.shape != (3, 3)
                 or not np_module.isfinite(parent_matrix).all()
             ):
-                raise InvalidRequestError("Crop Export 的 mapped_source 变换矩阵无效")
+                raise NodeError("Crop Export 的 mapped_source 变换矩阵无效")
             matrix = parent_matrix @ np_module.array(
                 [[1, 0, crop_x1], [0, 1, crop_y1], [0, 0, 1]]
             )
@@ -177,7 +173,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             if abs(np_module.linalg.det(matrix)) <= 1e-12 or np_module.any(
                 abs(corners[:, 2]) <= 1e-12
             ):
-                raise InvalidRequestError("Crop Export 的 mapped_source 变换不可逆")
+                raise NodeError("Crop Export 的 mapped_source 变换不可逆")
             crop_payload["mapped_source"] = {
                 **mapped_source,
                 "source_from_crop": matrix.tolist(),
@@ -200,33 +196,31 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def _resolve_crop_specs(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> list[dict[str, object]]:
     """按优先级解析 ROI list 或 detections 裁剪来源。"""
 
     alternatives = [
         name
         for name in ("roi_items", "regions")
-        if request.input_values.get(name) is not None
+        if request.vision.inputs.get(name) is not None
     ]
     if (
         alternatives
         and sum(
-            request.input_values.get(name) is not None
+            request.vision.inputs.get(name) is not None
             for name in ("roi_items", "regions", "rois", "detections")
         )
         > 1
     ):
-        raise InvalidRequestError(
-            "Crop Export 的 roi_items / regions 必须作为唯一裁剪来源"
-        )
-    raw_items = request.input_values.get("roi_items")
+        raise NodeError("Crop Export 的 roi_items / regions 必须作为唯一裁剪来源")
+    raw_items = request.vision.inputs.get("roi_items")
     if raw_items is not None:
         items = require_value_payload(raw_items, field_name="roi_items")["value"]
         if not isinstance(items, list):
-            raise InvalidRequestError("Crop Export 的 roi_items 必须是 ROI 记录数组")
+            raise NodeError("Crop Export 的 roi_items 必须是 ROI 记录数组")
         return _build_roi_crop_specs(items, node_id=request.node_id)
-    raw_regions = request.input_values.get("regions")
+    raw_regions = request.vision.inputs.get("regions")
     if raw_regions is not None:
         regions = require_regions_payload(raw_regions, node_id=request.node_id)
         # regions 使用外接矩形裁剪；不把 polygon 当作掩膜，保持条码安静区。
@@ -235,12 +229,12 @@ def _resolve_crop_specs(
             spec["source_kind"] = "region"
             spec["region_id"] = region.get("region_id")
         return specs
-    raw_rois = request.input_values.get("rois")
+    raw_rois = request.vision.inputs.get("rois")
     if raw_rois is not None:
         return _build_roi_crop_specs(raw_rois, node_id=request.node_id)
-    raw_detections = request.input_values.get("detections")
+    raw_detections = request.vision.inputs.get("detections")
     if raw_detections is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "crop-export 节点需要 detections 或 rois 输入",
             details={"node_id": request.node_id},
         )
@@ -335,8 +329,8 @@ def _read_polygon_background_fill(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "black"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("polygon_background_fill 必须是字符串")
+        raise NodeError("polygon_background_fill 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"black", "white"}:
-        raise InvalidRequestError("polygon_background_fill 仅支持 black 或 white")
+        raise NodeError("polygon_background_fill 仅支持 black 或 white")
     return normalized_value

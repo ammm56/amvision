@@ -7,7 +7,7 @@ import DimensionSettingsEditor from '../../../custom_nodes/metrology3d_nodes/fro
 import published from '../../../docs/development/assets/r5-f4/workpiece-published-workflow.json'
 import type {WorkflowGraphTemplate,WorkflowGraphNode} from '@/workflows/workflow-editor/types'
 import {recipeIssues,recipeSources} from '@/workflows/workflow-editor/parameters/recipe-validation'
-import {trustedNumericItemProviders,trustedRecipeValidators} from '@/workflows/workflow-editor/parameters/trusted-recipe-providers'
+import {trustedNumericItemProviders,trustedRecipeValidators} from './fixture-recipe-providers'
 
 vi.mock('@/workflows/workflow-editor/point-cloud/CloudViewer.vue',()=>({default:{template:'<div />'}}))
 afterEach(()=>{document.body.innerHTML='';vi.clearAllMocks()})

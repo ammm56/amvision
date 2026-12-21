@@ -1,16 +1,16 @@
 """同次厚度转为现有测量证据；摘要生成不重算拟面或中位数。"""
 
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.bilateral_thickness_evidence import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.bilateral_thickness_evidence import (
     BilateralThicknessWindowEvidence,
     BilateralChecksEvidence,
 )
-from custom_nodes.metrology3d_nodes.shared.thickness_planes import WindowBilateral
-from backend.contracts.workflows.deviation3d import DeviationCounts
-from backend.contracts.workflows.deviation3d_rows import STATUS_NAMES
-from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.thickness3d_evidence import (
+from ..shared.thickness_planes import WindowBilateral
+from amvar_node_sdk.cloud.contracts.deviation3d import DeviationCounts
+from amvar_node_sdk.cloud.contracts.deviation3d_rows import STATUS_NAMES
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.thickness3d_evidence import (
     ThicknessEvidenceItem,
     ThicknessGeometry,
     ThicknessMethod,
@@ -19,10 +19,10 @@ from backend.contracts.workflows.thickness3d_evidence import (
     ThicknessPopulationEvidence,
     thickness_result_policy,
 )
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality
-from custom_nodes.metrology3d_nodes.shared.local_thickness import local_thickness
-from custom_nodes.metrology3d_nodes.shared.measurement_support import support_snapshot
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
+from ..shared.geometry_quality import geometry_quality
+from ..shared.local_thickness import local_thickness
+from ..shared.measurement_support import support_snapshot
+from ..shared.cloud_assets import freeze_cloud_parent
 
 
 def thickness_evidence(runtime, cloud, parameters, *, cancel):

@@ -4818,7 +4818,7 @@ textarea:focus-visible {
   padding: 6px;
 }
 
-.workflow-node-picker__barcode-family {
+.workflow-node-picker__preset {
   display: grid;
   gap: 8px;
   padding: 14px;
@@ -4827,13 +4827,13 @@ textarea:focus-visible {
   background: var(--graph-panel-strong);
 }
 
-.workflow-node-picker__barcode-family > span {
+.workflow-node-picker__preset > span {
   color: var(--graph-muted);
   font-size: 12px;
 }
 
-.workflow-node-picker__barcode-family select,
-.workflow-node-picker__barcode-family button {
+.workflow-node-picker__preset select,
+.workflow-node-picker__preset button {
   min-height: 34px;
   border: 1px solid var(--graph-line);
   border-radius: 7px;
@@ -4841,12 +4841,12 @@ textarea:focus-visible {
   color: inherit;
 }
 
-.workflow-node-picker__barcode-family select {
+.workflow-node-picker__preset select {
   width: 100%;
   padding: 0 10px;
 }
 
-.workflow-node-picker__barcode-family button {
+.workflow-node-picker__preset button {
   cursor: pointer;
   font-weight: 700;
 }

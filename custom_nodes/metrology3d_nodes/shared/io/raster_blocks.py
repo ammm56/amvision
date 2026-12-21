@@ -7,11 +7,11 @@ import mmap
 import imagecodecs
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.io.tiff_scalar import decode_segment
+from ...shared.io.tiff_scalar import decode_segment
 
 
 class TiffScalarBlocks:

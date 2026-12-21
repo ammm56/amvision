@@ -18,6 +18,17 @@ export function emptyPreviewState(sessionId: string, epoch: string): PreviewSess
   return { sessionId, epoch, watermark: -1, run: null, nodes: {}, displays: {}, values: {} }
 }
 
+/** HTTP 先到时同样切断上轮结果，但不能推进 WebSocket 的真实序号。 */
+export function acceptPreviewRun(state: PreviewSessionState, run: Record<string, any>) {
+  state.run = { ...run }
+  state.nodes = {}
+  state.values = {}
+  const retained = Array.isArray(run.node_ids) ? new Set(run.node_ids) : null
+  state.displays = Object.fromEntries(Object.entries(state.displays)
+    .filter(([, value]) => !retained || retained.has(value.node_id))
+    .map(([key, value]) => [key, { ...value, stale: true }]))
+}
+
 /** 纯状态归并：只接收本会话的快照和之后的事件，不因合并进度出现序号间隙而重查。 */
 export function reducePreviewEvent(state: PreviewSessionState, event: PreviewEvent): boolean {
   if (event.format_id !== PREVIEW_FORMAT || event.session_id !== state.sessionId || event.epoch !== state.epoch
@@ -35,11 +46,7 @@ export function reducePreviewEvent(state: PreviewSessionState, event: PreviewEve
   if (event.seq <= state.watermark) return false
   if (event.type === 'run.accepted') {
     if (payload.run_id !== event.run_id || payload.document_revision !== event.document_revision) return false
-    state.run = { ...payload }
-    state.nodes = {}
-    const retained = Array.isArray(payload.node_ids) ? new Set(payload.node_ids) : null
-    state.displays = Object.fromEntries(Object.entries(state.displays).filter(([, value]) => !retained || retained.has(value.node_id)).map(([key, value]) => [key, { ...value, stale: true }]))
-    state.values = {}
+    acceptPreviewRun(state, payload)
   } else {
     if (!state.run || event.run_id !== state.run.run_id || event.document_revision !== state.run.document_revision) return false
     const terminal = PREVIEW_TERMINAL.has(state.run.state)

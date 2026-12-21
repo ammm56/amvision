@@ -1,0 +1,349 @@
+"""受管节点包的静态准入。读取文件和元数据，不执行候选代码。"""
+
+from __future__ import annotations
+
+import ast
+import platform
+import re
+import struct
+import sys
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from importlib import metadata
+from importlib.machinery import PathFinder
+from pathlib import Path
+
+from jsonschema import Draft202012Validator, SchemaError
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
+from amvar_node_sdk import __version__ as SDK_VERSION
+from backend.contracts.nodes.node_pack_manifest import (
+    CustomNodeCatalogDocument,
+    NodePackManifest,
+    _normalize_version_range,
+)
+from backend.contracts.nodes.node_pack_service import validate_resource_template
+from backend.nodes.core_catalog import get_core_workflow_payload_contracts
+from backend.version import BACKEND_VERSION
+
+
+def _verified_provider(name, candidates, requested, origin):
+    """同名模块必须有且仅有一份分发的完整可执行文件记录与现场逐字节一致。"""
+    names = list(map(canonicalize_name, candidates))
+    if names == [requested]:
+        return None
+    if requested not in names or len(set(names)) != len(names) or origin.name != "__init__.py":
+        raise ValueError(f"导入模块没有唯一的受管提供者 {name}")
+
+    # 两个 wheel 可能共享同一入口，但包含不同的二进制扩展。缺文件、混装、同摘要均拒绝。
+    records = {}
+    for candidate in names:
+        dist = metadata.distribution(candidate)
+        expected = {}
+        for entry in dist.files or ():
+            if entry.parts[0] != name or entry.suffix.lower() not in (".py", ".pyd", ".so", ".dll", ".dylib"):
+                continue
+            path = Path(dist.locate_file(entry)).resolve()
+            if (not path.is_relative_to(origin.parent) or path in expected
+                    or not entry.hash or entry.hash.mode != "sha256"):
+                raise ValueError(f"模块文件来源无效 {name}")
+            expected[path] = entry.hash.value
+        if origin not in expected:
+            raise ValueError(f"模块入口不属于声明分发 {name}")
+        records[candidate] = expected
+    actual = {}
+    fingerprint = sha256()
+    for path in sorted(set().union(*records.values())):
+        if path.is_file():
+            with path.open("rb") as stream:
+                digest = sha256()
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            actual[path] = urlsafe_b64encode(digest.digest()).decode().rstrip("=")
+            fingerprint.update(path.relative_to(origin.parent).as_posix().encode())
+            fingerprint.update(digest.digest())
+    if [owner for owner, expected in records.items() if expected == actual] != [requested]:
+        raise ValueError(f"模块文件混用或没有唯一的受管提供者 {name}")
+    return fingerprint.hexdigest()
+
+
+def _platform_imports(manifest, system, owners):
+    """同一模块在不同系统由不同 wheel 提供时，只接受当前系统清单内的唯一所有者。"""
+    variants = manifest.compatibility.platform_python_distributions
+    current = {canonicalize_name(Requirement(item).name) for item in variants.get(system, ())}
+    alternate = {canonicalize_name(Requirement(item).name) for entries in variants.values() for item in entries} - current
+    imports = dict(manifest.imports)
+    for module, name in imports.items():
+        if canonicalize_name(name) not in alternate:
+            continue
+        providers = {canonicalize_name(candidate) for candidate in owners.get(module, ())} & current
+        if len(providers) != 1:
+            raise ValueError(f"当前系统缺少唯一的已声明依赖 {module}")
+        imports[module] = providers.pop()
+    return imports
+
+
+def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None) -> dict[str, object]:
+    """同一轮目录检查共享分发索引和已核验模块。跨轮次重新检查磁盘内容。"""
+    if manifest.compatibility.current_incompatibilities():
+        raise ValueError(f"{manifest.node_pack_id} 宿主依赖不匹配")
+    if manifest.sdk and Version(SDK_VERSION) not in SpecifierSet(
+        _normalize_version_range(manifest.sdk)
+    ):
+        raise ValueError(f"{manifest.node_pack_id} SDK 不兼容，宿主为 {SDK_VERSION}")
+    system = platform.system().lower()
+    requirements = manifest.compatibility.distributions_for(system)
+    versions = {
+        canonicalize_name(Requirement(item).name): metadata.version(
+            Requirement(item).name
+        )
+        for item in requirements
+    }
+    modules = {}
+    if scan is None:
+        scan = {}
+    if manifest.imports and "owners" not in scan:
+        scan["owners"] = metadata.packages_distributions()
+    imports = _platform_imports(manifest, system, scan.get("owners", {}))
+    if set(versions) != {canonicalize_name(name) for name in imports.values()}:
+        raise ValueError("imports 必须覆盖当前平台声明的所有分发且不可超出范围")
+    for name, distribution in imports.items():
+        provider = canonicalize_name(distribution)
+        if (
+            not name.isidentifier()
+            or name in sys.stdlib_module_names
+            or name
+            in (
+                "backend",
+                "custom_nodes",
+                "amvar_node_sdk",
+            )
+        ):
+            raise ValueError(f"导入模块没有唯一的受管提供者 {name}")
+        if (name, provider) in scan:
+            modules[name] = scan[name, provider]
+            continue
+        spec = PathFinder.find_spec(name)
+        if not spec or not spec.origin:
+            raise ValueError(f"依赖模块不可用 {name}")
+        origin = Path(spec.origin).resolve()
+        dist = metadata.distribution(distribution)
+        loaded = sys.modules.get(name)
+        if (
+            not origin.is_relative_to(Path(sys.prefix).resolve())
+            or (
+                loaded
+                and Path(getattr(loaded, "__file__", "") or "").resolve() != origin
+            )
+            or not any(
+                Path(dist.locate_file(file)).resolve() == origin
+                for file in dist.files or ()
+                if file.name == origin.name
+            )
+        ):
+            raise ValueError(f"依赖模块来源不匹配 {name}")
+        content = _verified_provider(name, scan["owners"].get(name, ()), provider, origin)
+        modules[name] = {
+            "provider": provider,
+            **({"content_sha256": content} if content else {}),
+            "sha256": sha256(origin.read_bytes()).hexdigest(),
+        }
+        scan[name, provider] = modules[name]
+    return {
+        "api": BACKEND_VERSION,
+        "sdk": SDK_VERSION if manifest.sdk else None,
+        "python": platform.python_version(),
+        "abi": sys.implementation.cache_tag,
+        "bits": struct.calcsize("P") * 8,
+        "system": system,
+        "machine": platform.machine().lower(),
+        "distributions": versions,
+        "imports": modules,
+    }
+
+
+def _validate_schema(schema: dict) -> None:
+    """校验 JSON Schema 并禁止解析外部或递归引用。"""
+    definitions = schema.get("$defs", {})
+    if not isinstance(definitions, dict):
+        raise ValueError("无效的 schema 定义")
+    # 只允许根部的定义。按对象记忆引用图大小，拒绝循环、外部和展开过大的引用。
+    sizes = {}
+    active = set()
+
+    def measure(value, depth=0):
+        """返回完整展开后的节点数和层数，不分配展开后的 schema 副本。"""
+        if depth > 128 or id(value) in active:
+            raise ValueError("schema 引用递归或嵌套过深")
+        if id(value) in sizes:
+            return sizes[id(value)]
+        if isinstance(value, dict):
+            if {"$id", "$dynamicRef", "$recursiveRef", "$anchor", "$dynamicAnchor"}.intersection(value):
+                raise ValueError("节点包不允许外部或动态 schema 引用")
+            children = list(value.values())
+            if "$ref" in value:
+                ref = value["$ref"]
+                if not isinstance(ref, str) or not re.fullmatch(r"#/\$defs/[a-zA-Z0-9_.-]+", ref):
+                    raise ValueError("节点包仅允许当前 schema 的本地定义引用")
+                key = ref.rsplit("/", 1)[1]
+                if key not in definitions:
+                    raise ValueError("schema 引用的定义不存在")
+                children.append(definitions[key])
+        elif isinstance(value, list):
+            children = value
+        else:
+            return 1, 1
+        active.add(id(value))
+        count = height = 1
+        for child in children:
+            size, levels = measure(child, depth + 1)
+            count += size
+            height = max(height, levels + 1)
+            if count > 8_000_000 or height > 128:
+                raise ValueError("schema 引用展开规模过大")
+        active.remove(id(value))
+        sizes[id(value)] = count, height
+        return count, height
+
+    measure(schema)
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as error:
+        raise ValueError("节点包 schema 无效") from error
+
+
+def validate_sources(manifest: NodePackManifest, directory: Path) -> None:
+    """核对所有源文件的显式导入，只允许本包相对引用、标准库、SDK 和声明的分发。"""
+    for record in manifest.files:
+        if not record.file.endswith(".py"):
+            continue
+        path = directory / record.file
+        try:
+            tree = ast.parse(path.read_bytes(), filename=record.file)
+        except (SyntaxError, ValueError) as error:
+            raise ValueError(f"Python 源文件无法解析 {record.file}") from error
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level:
+                    if node.level > len(Path(record.file).parts):
+                        raise ValueError("不允许跨包相对导入")
+                    continue
+                names = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                names = [item.name for item in node.names]
+            elif isinstance(node, ast.Name) and node.id in (
+                "__import__",
+                "exec",
+                "eval",
+            ):
+                raise ValueError("不允许动态导入或执行代码")
+            elif isinstance(node, ast.Attribute) and node.attr in (
+                "__import__",
+                "import_module",
+            ):
+                raise ValueError("不允许动态导入")
+            else:
+                continue
+            for name in names:
+                root = name.partition(".")[0]
+                if root in {
+                    "backend",
+                    "custom_nodes",
+                    "importlib",
+                    "builtins",
+                    "sys",
+                } or (
+                    root not in sys.stdlib_module_names
+                    and root != "amvar_node_sdk"
+                    and root not in manifest.imports
+                ):
+                    raise ValueError(f"未授权或跨包私有导入 {name}")
+
+
+def validate_sdk_catalog(
+    manifest: NodePackManifest,
+    catalog: CustomNodeCatalogDocument,
+    manifests: dict[str, NodePackManifest],
+    catalogs: dict[str, CustomNodeCatalogDocument],
+) -> None:
+    """按当前候选集合校验本包定义、公开类型的唯一归属及跨包算法授权。"""
+    if not catalog.node_definitions:
+        raise ValueError("SDK v1 后端需要节点定义")
+    if (
+        sum(
+            m.module.casefold() == manifest.module.casefold()
+            for k, m in manifests.items()
+            if k in catalogs and m.module
+        )
+        != 1
+    ):
+        raise ValueError("后端模块名重复")
+    # 这些端口仅传递引用，资产和本地缓冲区须经当次运行的受控接口读取。
+    handles = {"image-ref.v1", "point-cloud-ref.v1"}
+    if "cloud.process" in manifest.capabilities:
+        handles.update({"file-ref.v1","calibrated-profiles.v1","calibrated-raster.v1",
+            "height-map-ref.v1","edge-diagnostic-ref.v1","measurement-resource-ref.v1"})
+    data = {
+        p.payload_type_id
+        for p in get_core_workflow_payload_contracts()
+        if p.transport_kind == "inline-json" or p.payload_type_id in handles
+    }
+    for contract in catalog.payload_contracts:
+        name = contract.payload_type_id
+        if (
+            not re.fullmatch(r"[\w.-]+\.v[1-9][0-9]*", name)
+            or contract.transport_kind != "inline-json"
+            or name in data
+            or sum(
+                p.payload_type_id == name
+                for other in catalogs.values()
+                for p in other.payload_contracts
+            )
+            != 1
+        ):
+            raise ValueError(f"数据类型缺少版本、传输方式不支持或归属冲突 {name}")
+        _validate_schema(contract.json_schema)
+        data.add(name)
+    for item in manifest.algorithms:
+        _validate_schema(item.input_schema)
+        _validate_schema(item.output_schema)
+    for dep in manifest.dependencies:
+        provider = manifests.get(dep.node_pack_id)
+        other = catalogs.get(dep.node_pack_id)
+        if (
+            not provider
+            or not other
+            or not provider.sdk
+            or not dep.matches_version(provider.version)
+        ):
+            raise ValueError(f"缺少受管提供包 {dep.node_pack_id}")
+        published = {p.payload_type_id for p in other.payload_contracts}
+        for name in dep.payloads:
+            if name not in published:
+                raise ValueError(f"{dep.node_pack_id} 未公开数据类型 {name}")
+            data.add(name)
+        algorithms = {i.id: Version(i.version) for i in provider.algorithms}
+        for name, spec in dep.algorithms.items():
+            if name not in algorithms or algorithms[name] not in SpecifierSet(
+                _normalize_version_range(spec)
+            ):
+                raise ValueError(f"{dep.node_pack_id} 公开算法 {name} 不满足 {spec}")
+    for node in catalog.node_definitions:
+        if node.runtime_kind != "python-callable":
+            raise ValueError("受管节点仅支持 python-callable")
+        _validate_schema(node.parameter_schema)
+        templates = node.metadata.get("resources", [])
+        if not isinstance(templates, list) or not all(
+            isinstance(t, str) for t in templates
+        ):
+            raise ValueError("资源声明必须为字符串数组")
+        for template in templates:
+            validate_resource_template(template)
+        for port in (*node.input_ports, *node.output_ports):
+            if port.payload_type_id not in data:
+                raise ValueError(f"端口类型未声明或未授权 {port.payload_type_id}")
+            if type(port.metadata.get("nullable", False)) is not bool:
+                raise ValueError("端口 nullable 必须为布尔值")

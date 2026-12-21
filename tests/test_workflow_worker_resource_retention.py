@@ -1,6 +1,7 @@
 """资源关闭失败后，整组回收与父进程重复清理的所有权回归。"""
 
 from threading import Event
+from time import perf_counter
 from types import SimpleNamespace
 
 import pytest
@@ -72,6 +73,48 @@ def test_fatal_response_stops_group_before_input_release():
     assert handle.cleanup_completed and not handle.pending_resource_cleanups
     assert not manager._retained_resource_handles
     assert not manager._handles and not manager._execution_tokens
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_worker_ipc_measurement_is_opt_in(enabled):
+    """命令和响应的计时起点只在内部传递，公开诊断只保留耗时。"""
+    manager, runtime, handle, _, metadata = make_manager()
+    metadata["return_timing_metadata_enabled"] = enabled
+    command = {}
+    handle.request_queue.put = command.update
+
+    def receive(*, timeout):
+        """返回一次同代响应，随后退出响应循环。"""
+        handle.response_stop_event.set()
+        message = {
+            **fatal_response(handle),
+            "message_type": "run-result",
+            "request_id": command["message_id"],
+            "workflow_run_id": "run-1",
+            "state": "succeeded",
+            "worker_reusable": True,
+            "timings": {},
+        }
+        if enabled:
+            message["_response_put_at"] = perf_counter()
+        return message
+
+    handle.response_queue.get = receive
+    result = manager.invoke_runtime(
+        workflow_app_runtime=runtime,
+        workflow_run_id="run-1",
+        input_bindings={},
+        execution_metadata=metadata,
+        timeout_seconds=5,
+        on_dispatched=lambda: manager._run_response_loop(handle),
+    )
+    assert isinstance(command.get("_request_put_at"), float) is enabled
+    assert "_request_put_at" not in command["execution_metadata"]
+    assert "_response_put_at" not in result.timings
+    for field in ("worker_response_ipc_ms", "worker_owner_cleanup_ms"):
+        assert (field in result.timings) is enabled
+        if enabled:
+            assert result.timings[field] >= 0
 
 
 @pytest.mark.parametrize("failure", ["stop", "delete"])

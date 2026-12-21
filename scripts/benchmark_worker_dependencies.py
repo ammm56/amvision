@@ -35,7 +35,7 @@ def child(profile_id: str) -> None:
         elapsed_ms, cpu_ms = (perf_counter() - started) * 1000, (process_time() - cpu_started) * 1000
         rss = psutil.Process().memory_info().rss
         imported_torch = "torch" in sys.modules
-        imported_cloud_assets = "backend.contracts.workflows.point_cloud_assets" in sys.modules
+        imported_cloud_assets = "amvar_node_sdk.cloud.contracts.point_cloud_assets" in sys.modules
         from backend.service.infrastructure.db.schema import initialize_database_schema
 
         initialize_database_schema(runtime.session_factory)
@@ -52,7 +52,7 @@ def child(profile_id: str) -> None:
             "rss_mib": round(rss / 2**20, 3), "first_empty_poll_ms": round(poll_ms, 3),
             "claimed": claimed, "torch_imported_at_ready": imported_torch,
             "cloud_assets_imported_at_ready": imported_cloud_assets,
-            "cloud_assets_imported_after_poll": "backend.contracts.workflows.point_cloud_assets" in sys.modules,
+            "cloud_assets_imported_after_poll": "amvar_node_sdk.cloud.contracts.point_cloud_assets" in sys.modules,
             "consumer_kinds": list(profile.enabled_consumer_kinds),
             "consumer_classes": [type(c).__module__ + "." + type(c).__qualname__ for c in manager.consumers],
             "pydantic": pydantic.__version__, "pydantic_core": pydantic_core.__version__,

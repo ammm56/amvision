@@ -21,6 +21,7 @@ const TOKEN_EXPIRES_AT_KEY = 'amvision.web-ui.token-expires-at'
 const REFRESH_EXPIRES_AT_KEY = 'amvision.web-ui.refresh-expires-at'
 const USER_TOKEN_KEY = 'amvision.web-ui.user-token'
 const PERMISSIONS_REFRESH_INTERVAL_MS = 10_000
+const SESSION_REFRESH_TIMEOUT_MS = 30_000
 
 function samePermissions(left: readonly string[] | null | undefined, right: readonly string[] | null | undefined): boolean {
   if (left == null || right == null) return left == null && right == null
@@ -355,10 +356,16 @@ export const useSessionStore = defineStore('session', {
     async performRefresh(): Promise<boolean> {
       const refreshToken = this.refreshToken
       const previousUser = this.currentUser
+      // 续期会轮换凭据，单个等待者离开时仍应让其他请求取得新凭据。
+      const controller = new AbortController()
+      const timer = setTimeout(() => {
+        controller.abort(new DOMException(translate('errors.connectionFailed'), 'TimeoutError'))
+      }, SESSION_REFRESH_TIMEOUT_MS)
       try {
         const response = await apiRequest<AuthLoginResponse>('/auth/refresh', {
           method: 'POST',
           skipAuth: true,
+          signal: controller.signal,
           body: { refresh_token: refreshToken },
         })
         if (this.refreshToken !== refreshToken) return false
@@ -372,9 +379,13 @@ export const useSessionStore = defineStore('session', {
             .catch(() => undefined)
         }
         return true
-      } catch {
+      } catch (error) {
+        // false 会触发调用方清理身份。断网、超时与服务故障应保留会话供下次请求续期。
+        if (!(error instanceof ApiError) || error.status !== 401) throw error
         if (this.refreshToken === refreshToken) this.clearForAuthFailure()
         return false
+      } finally {
+        clearTimeout(timer)
       }
     },
     async logout(): Promise<void> {

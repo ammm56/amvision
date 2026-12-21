@@ -5,16 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.vision_geometry import (
     build_circle_overlay,
-    build_debug_image_preview_output,
     build_line_overlay,
     build_polygon_overlay,
-    is_debug_image_panel_enabled,
 )
-from backend.nodes.runtime_support import load_image_matrix_from_payload, register_image_matrix
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
 
 
 @dataclass(frozen=True)
@@ -35,7 +32,7 @@ class PairDebugPreviewContext:
 
 
 def build_pair_match_debug_preview_output(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: Any,
     np_module: Any,
@@ -82,7 +79,7 @@ def build_pair_match_debug_preview_output(
     - dict[str, object]：关闭调试图时返回空 dict。
     """
 
-    if not is_debug_image_panel_enabled(request):
+    if not request.vision.debug:
         return {}
 
     context, pair_image_payload = _build_pair_image_payload(
@@ -106,8 +103,12 @@ def build_pair_match_debug_preview_output(
         if show_match_lines
         else []
     )
-    for pair_index, manual_pair_line_xyxy in enumerate(manual_pair_lines_xyxy or (), start=1):
-        overlays.append(_build_manual_pair_overlay(manual_pair_line_xyxy, pair_index=pair_index))
+    for pair_index, manual_pair_line_xyxy in enumerate(
+        manual_pair_lines_xyxy or (), start=1
+    ):
+        overlays.append(
+            _build_manual_pair_overlay(manual_pair_line_xyxy, pair_index=pair_index)
+        )
     if homography_matrix is not None and show_homography_projection:
         projected_overlay = _build_homography_projection_overlay(
             context,
@@ -119,8 +120,7 @@ def build_pair_match_debug_preview_output(
         if projected_overlay is not None:
             overlays.append(projected_overlay)
 
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=pair_image_payload,
         title=title,
         artifact_name=artifact_name,
@@ -130,7 +130,7 @@ def build_pair_match_debug_preview_output(
 
 
 def _build_pair_image_payload(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: Any,
     np_module: Any,
@@ -140,20 +140,14 @@ def _build_pair_image_payload(
     """读取两路源图并注册拼接后的 raw BGR24 调试图。"""
 
     if not isinstance(source_a_image, dict) or not isinstance(source_b_image, dict):
-        raise InvalidRequestError("匹配调试图要求 features payload 中包含两路 source_image")
+        raise NodeError("匹配调试图要求 features payload 中包含两路 source_image")
 
-    _payload_a, image_matrix_a = load_image_matrix_from_payload(
-        request,
+    _payload_a, image_matrix_a = request.vision.decode(
         image_payload=source_a_image,
-        cv2_module=cv2_module,
-        np_module=np_module,
         imdecode_flags=cv2_module.IMREAD_COLOR,
     )
-    _payload_b, image_matrix_b = load_image_matrix_from_payload(
-        request,
+    _payload_b, image_matrix_b = request.vision.decode(
         image_payload=source_b_image,
-        cv2_module=cv2_module,
-        np_module=np_module,
         imdecode_flags=cv2_module.IMREAD_COLOR,
     )
     image_matrix_a = _ensure_bgr_matrix(cv2_module, image_matrix_a)
@@ -169,8 +163,10 @@ def _build_pair_image_payload(
         fill_value=24,
         dtype=np_module.uint8,
     )
-    canvas[0:int(height_a), 0:int(width_a)] = image_matrix_a
-    canvas[0:int(height_b), int(width_a + gap):int(width_a + gap + width_b)] = image_matrix_b
+    canvas[0 : int(height_a), 0 : int(width_a)] = image_matrix_a
+    canvas[0 : int(height_b), int(width_a + gap) : int(width_a + gap + width_b)] = (
+        image_matrix_b
+    )
     context = PairDebugPreviewContext(
         width_a=int(width_a),
         height_a=int(height_a),
@@ -178,7 +174,7 @@ def _build_pair_image_payload(
         height_b=int(height_b),
         gap=gap,
     )
-    return context, register_image_matrix(request, image_matrix=canvas)
+    return context, request.vision.publish(image_matrix=canvas)
 
 
 def _ensure_bgr_matrix(cv2_module: Any, image_matrix: Any) -> Any:
@@ -210,7 +206,11 @@ def _build_pair_match_overlays(
         match_id = str(match_item.get("match_id") or f"match-{match_line_count + 1}")
         if inlier_match_ids is not None and match_id not in inlier_match_ids:
             continue
-        if selected_match_only and selected_match_ids and match_id not in selected_match_ids:
+        if (
+            selected_match_only
+            and selected_match_ids
+            and match_id not in selected_match_ids
+        ):
             continue
         query_xy = match_item.get("query_xy")
         train_xy = match_item.get("train_xy")
@@ -219,7 +219,11 @@ def _build_pair_match_overlays(
         if not isinstance(train_xy, list) or len(train_xy) < 2:
             continue
         is_selected = match_id in selected_match_ids
-        label_prefix = "selected" if is_selected else ("inlier" if inlier_match_ids is not None else "match")
+        label_prefix = (
+            "selected"
+            if is_selected
+            else ("inlier" if inlier_match_ids is not None else "match")
+        )
         overlays.append(
             build_line_overlay(
                 kind="match-line",
@@ -237,8 +241,14 @@ def _build_pair_match_overlays(
                     "selected_match_ids": [match_id],
                     "selection_mode": "toggle",
                     "match_role": label_prefix,
-                    "query_xy": [round(float(query_xy[0]), 4), round(float(query_xy[1]), 4)],
-                    "train_xy": [round(float(train_xy[0]), 4), round(float(train_xy[1]), 4)],
+                    "query_xy": [
+                        round(float(query_xy[0]), 4),
+                        round(float(query_xy[1]), 4),
+                    ],
+                    "train_xy": [
+                        round(float(train_xy[0]), 4),
+                        round(float(train_xy[1]), 4),
+                    ],
                 },
             )
         )
@@ -296,7 +306,9 @@ def _build_pair_endpoint_overlay(
     )
 
 
-def _build_manual_pair_overlay(manual_pair_line_xyxy: list[float], *, pair_index: int) -> dict[str, object]:
+def _build_manual_pair_overlay(
+    manual_pair_line_xyxy: list[float], *, pair_index: int
+) -> dict[str, object]:
     """构建用户在双图上手动画出的点对线。"""
 
     normalized_line = [round(float(item), 4) for item in manual_pair_line_xyxy[:4]]
@@ -332,7 +344,9 @@ def _build_homography_projection_overlay(
         dtype=np_module.float32,
     )
     try:
-        projected_corners = cv2_module.perspectiveTransform(source_corners, homography_matrix).reshape(-1, 2)
+        projected_corners = cv2_module.perspectiveTransform(
+            source_corners, homography_matrix
+        ).reshape(-1, 2)
     except cv2_module.error:
         return None
     polygon_xy: list[list[float]] = []
@@ -348,7 +362,9 @@ def _build_homography_projection_overlay(
     return build_polygon_overlay(
         kind="homography-overlay",
         overlay_id=projection_id,
-        label="selected homography projection" if is_selected else "homography projection",
+        label="selected homography projection"
+        if is_selected
+        else "homography projection",
         polygon_xy=polygon_xy,
         target_parameters=["debug_selected_projection_id"],
         parameters={

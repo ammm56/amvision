@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.contracts.workflows.thickness3d import LocalThicknessParameters
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.thickness3d import LocalThicknessParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from tests.integration.metrology3d.published_support import published_system
 from tests.integration.metrology3d.test_raster_published import raster_documents
 from tests.test_metrology3d_raster_conversion import specification

@@ -238,7 +238,7 @@ def test_import_rejects_corruption_with_recomputed_digest(tmp_path, fault):
         with ZipFile(archive) as z:
             files = {name: z.read(name) for name in z.namelist()}
         raw = json.loads(files["resource.json"])
-        from backend.contracts.workflows.edge_evidence import EdgeEvidence
+        from amvar_node_sdk.cloud.contracts.edge_evidence import EdgeEvidence
 
         evidence = EdgeEvidence.model_validate(raw["point_cloud"]["edge"])
         data = bytearray(files["edge.bin"])

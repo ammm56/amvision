@@ -18,12 +18,9 @@ ADR 记录已经接受的关键取舍及未采用方案。ADR 可以处于待实
 - [ADR-0012：资源删除与存储清理](ADR-0012-resource-deletion.md)：统一删除、依赖阻塞、事务恢复与存储清理边界。
 
 - [ADR-0013：Workflow 多节点选择与复制](ADR-0013-workflow-multi-node-copy.md)：已实现，验证范围见关联验收文档。
-- [ADR-0015：3D Metrology 节点包与三维测量边界](ADR-0015-3d-metrology.md)：M0 已收口，M1 受控 I/O 已验证、六节点尚未接入；通用三维计量、测量证据与既有 Workflow 的边界。
+- [ADR-0014：二维连接器检查与测量扩展](ADR-0014-connector-inspection-2d.md)记录节点包与通用能力的分工。已实现 PIN 阵列定位、测量资源和工作台编辑，见[工程验证](../development/connector-implementation-validation.md)。
+- [ADR-0015：3D Metrology 节点包与三维测量边界](ADR-0015-3d-metrology.md)记录点云、测量与结果交付的边界。工件主流程已接通，见[当前范围与剩余清单](../development/3d-metrology-remaining.md)。
 - [ADR-0016：工业异常与瑕疵检测架构与算法栈](ADR-0016-anomaly-detection-architecture.md)记录离线模型、训练标定、导出和部署阈值的设计。两批模型已接入，见[模型支持矩阵](../reference/models/support-matrix.md)。
-
-## 设计提案
-
-- [ADR-0014：二维连接器检查与测量扩展](ADR-0014-connector-inspection-2d.md)：节点包、专属编辑器、测量资源和现有执行链路的边界；尚未实现，详细步骤见关联实施基线。
 
 ## 记录规则
 

@@ -2,37 +2,49 @@
   <section class="pack-impact">
     <h3>{{ t('customNodes.ui.changeImpact') }}</h3>
     <p v-if="impact.blocked" class="pack-impact__warning" role="alert">{{ t('customNodes.ui.runtimeBlocked') }}</p>
-    <p v-if="impact.blocker" class="pack-impact__warning" role="alert">{{ impact.blocker.message }}</p>
-    <NodePackProblemFacts v-if="impact.blocker" :details="impact.blocker.details" :pack-names="packNames" />
+    <p v-for="(blocker, index) in preview.blockers" :key="'blocker' + index" class="pack-impact__warning" role="alert">
+      {{ t('customNodes.managed.blocked') }} · {{ describe(blocker) }}
+    </p>
+    <p v-for="(warning, index) in preview.warnings" :key="'warning' + index" class="pack-impact__warning">
+      {{ t('customNodes.ui.warning') }} · {{ describe(warning) }}
+    </p>
+    <section v-if="impact.services?.length">
+      <h4>{{ t('customNodes.managed.services') }}</h4>
+      <ul><li v-for="service in impact.services" :key="service.instance_id">
+        {{ service.project_id }} · {{ service.name }} · {{ service.service_id }}
+        <span v-if="service.state">{{ t('customNodes.managed.' + service.state) }}</span>
+      </li></ul>
+    </section>
     <dl class="pack-impact__summary">
       <div v-for="group in groups" :key="group.id">
         <dt>{{ group.label }}</dt>
         <dd>{{ group.count }}</dd>
       </div>
     </dl>
-    <section v-if="impact.runtimes.length">
+    <section v-if="impact.runtimes?.length">
       <h4>{{ t('customNodes.ui.relatedRuntimes') }}</h4>
       <ul>
         <li v-for="runtime in impact.runtimes" :key="runtime.runtime_id">
-          <RouterLink :to="{ path: '/workflows/apps/' + encodeURIComponent(runtime.application_id), query: { runtime_id: runtime.runtime_id } }">{{ runtime.name }}</RouterLink>
+          <span>{{ runtime.project_id }} · {{ runtime.name }}</span>
+          <span v-if="runtime.release === 'busy_or_unconfirmed'">{{ t('customNodes.managed.unconfirmed') }}</span>
           <StatusBadge :tone="runtime.state === 'running' ? 'success' : 'neutral'">{{ runtimeState(runtime.state) }}</StatusBadge>
         </li>
       </ul>
     </section>
-    <details v-if="impact.published.length || impact.drafts.length || affected.length" class="pack-impact__details">
+    <details v-if="impact.published?.length || impact.drafts?.length || affected.length" class="pack-impact__details">
       <summary>{{ t('customNodes.ui.references') }}<ChevronDown :size="15" aria-hidden="true" /></summary>
       <div>
         <section v-if="affected.length">
           <h4>{{ t('customNodes.ui.affectedPacks') }}</h4>
-          <ul><li v-for="id in affected" :key="id">{{ packNames[id] ?? id }}</li></ul>
+          <ul><li v-for="id in affected" :key="id">{{ id }}</li></ul>
         </section>
-        <section v-if="impact.published.length">
+        <section v-if="impact.published?.length">
           <h4>{{ t('customNodes.ui.publishedApps') }}</h4>
-          <ul><li v-for="app in impact.published" :key="app.project_id + app.application_id + app.version">{{ app.name || app.application_id }} · {{ app.version }}</li></ul>
+          <ul><li v-for="app in impact.published" :key="app.project_id + app.application_id + app.version">{{ app.project_id }} · {{ app.name || app.application_id }} · {{ app.version }}</li></ul>
         </section>
-        <section v-if="impact.drafts.length">
+        <section v-if="impact.drafts?.length">
           <h4>{{ t('customNodes.ui.draftApps') }}</h4>
-          <ul><li v-for="app in impact.drafts" :key="app.project_id + app.application_id">{{ app.name }}</li></ul>
+          <ul><li v-for="app in impact.drafts" :key="app.project_id + app.application_id">{{ app.project_id }} · {{ app.name }}</li></ul>
         </section>
       </div>
     </details>
@@ -43,19 +55,24 @@
 import { ChevronDown } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
-import type { NodePackImpact } from '../services/node-pack-status.service'
-import NodePackProblemFacts from './NodePackProblemFacts.vue'
+import type { Blocker, Preview } from '../services/node-pack-status.service'
 
-const props = defineProps<{ impact: NodePackImpact; packNames: Record<string, string>; targetId?: string }>()
+const props = defineProps<{ preview: Preview }>()
 const { t, te } = useI18n()
-const affected = computed(() => props.impact.affected_pack_ids.filter((id) => id !== props.targetId))
+const impact = computed(() => props.preview.impact)
+const affected = computed(() => props.preview.affected_pack_ids)
+function describe(item: Blocker): string {
+  const reason = typeof item === 'string' ? item : item.reason
+  const key = 'customNodes.managed.' + reason
+  const detail = typeof item === 'string' ? '' : Object.entries(item).filter(([key]) => key !== 'reason').map(([, value]) => String(value)).join(' · ')
+  return [te(key) ? t(key) : reason, detail].filter(Boolean).join(' · ')
+}
 const groups = computed(() => [
-  { id: 'published', label: t('customNodes.ui.publishedApps'), count: props.impact.published.length },
-  { id: 'drafts', label: t('customNodes.ui.draftApps'), count: props.impact.drafts.length },
-  { id: 'runtimes', label: t('customNodes.ui.relatedRuntimes'), count: props.impact.runtimes.length },
+  { id: 'published', label: t('customNodes.ui.publishedApps'), count: impact.value.published?.length ?? 0 },
+  { id: 'drafts', label: t('customNodes.ui.draftApps'), count: impact.value.drafts?.length ?? 0 },
+  { id: 'runtimes', label: t('customNodes.ui.relatedRuntimes'), count: impact.value.runtimes?.length ?? 0 },
 ])
 
 function runtimeState(state: string): string {

@@ -24,6 +24,7 @@ from backend.service.application.errors import (
     OperationTimeoutError,
     ServiceConfigurationError,
 )
+from backend.service.application.local_buffers.output_checksum import OutputChecksum
 from backend.service.application.runtime.support.safe_counter import (
     SafeCounterState,
     increment_safe_counter,
@@ -370,6 +371,32 @@ class LocalBufferBrokerClient:
                 content=normalized,
                 content_length=lease.content_length,
             )
+
+    def write_verified_output(
+        self, *, lease: BufferLease, content: LocalBufferContent, checksum: int
+    ) -> bool:
+        """可信 Worker 在自己的映射中写入并核对原图。仅在没有可用映射、尚未写入时返回 False。"""
+        writer = self._get_direct_writer()
+        if writer is None or not writer.accepts_lease(lease):
+            return False
+        writer.write_lease_bytes(
+            lease=lease, content=_normalize_write_content(content), expected_checksum=checksum
+        )
+        return True
+
+    def write_output_with_crc(
+        self, *, lease: BufferLease, content: LocalBufferContent
+    ) -> OutputChecksum | None:
+        """把 content 分块写入 lease 并整帧回读。仅未取得映射、尚未写入时返回 None。"""
+        writer = self._get_direct_writer()
+        if writer is None or not writer.accepts_lease(lease):
+            return None
+        result = writer.write_lease_bytes(
+            lease=lease, content=_normalize_write_content(content), compute_checksum=True
+        )
+        if result is None:
+            raise InvalidRequestError("LocalBuffer 写入缺少整帧 CRC")
+        return result
 
     def commit_buffer(
         self,

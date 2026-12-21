@@ -2,38 +2,38 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, extract_value_by_path, require_value_payload
-from backend.nodes.debug_image_panel import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.vision_geometry import extract_value_by_path
+from amvar_node_sdk.vision_geometry import (
     build_bbox_overlay,
     build_checkbox_control,
-    build_debug_image_preview_output,
     build_debug_panel_interaction,
     build_numeric_control,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_resize_interpolation,
     require_number,
     require_positive_int,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.undistort"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按标定参数执行镜头畸变矫正。"""
 
     cv2_module, np_module = require_opencv_imports()
@@ -45,7 +45,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         _resolve_config_field_value(
             config_object=config_object,
             field_name="camera_matrix",
-            parameter_value=request.parameters.get("camera_matrix"),
+            parameter_value=request.vision.parameters.get("camera_matrix"),
         ),
         np_module=np_module,
         field_name="camera_matrix",
@@ -54,17 +54,19 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         _resolve_config_field_value(
             config_object=config_object,
             field_name="distortion_coefficients",
-            parameter_value=request.parameters.get("distortion_coefficients"),
+            parameter_value=request.vision.parameters.get("distortion_coefficients"),
         ),
         np_module=np_module,
     )
     rectify_matrix_value = _resolve_config_field_value(
         config_object=config_object,
         field_name="rectify_matrix",
-        parameter_value=request.parameters.get("rectify_matrix"),
+        parameter_value=request.vision.parameters.get("rectify_matrix"),
     )
     rectify_matrix = (
-        _normalize_matrix3x3(rectify_matrix_value, np_module=np_module, field_name="rectify_matrix")
+        _normalize_matrix3x3(
+            rectify_matrix_value, np_module=np_module, field_name="rectify_matrix"
+        )
         if rectify_matrix_value is not None and rectify_matrix_value != ""
         else None
     )
@@ -77,26 +79,26 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     use_optimal_new_camera_matrix = _read_bool_config_field(
         config_object=config_object,
         field_name="use_optimal_new_camera_matrix",
-        parameter_value=request.parameters.get("use_optimal_new_camera_matrix"),
+        parameter_value=request.vision.parameters.get("use_optimal_new_camera_matrix"),
         default_value=True,
     )
     alpha_value = _read_alpha(
         _resolve_config_field_value(
             config_object=config_object,
             field_name="alpha",
-            parameter_value=request.parameters.get("alpha"),
+            parameter_value=request.vision.parameters.get("alpha"),
         )
     )
     crop_to_valid_roi = _read_bool_config_field(
         config_object=config_object,
         field_name="crop_to_valid_roi",
-        parameter_value=request.parameters.get("crop_to_valid_roi"),
+        parameter_value=request.vision.parameters.get("crop_to_valid_roi"),
         default_value=False,
     )
     raw_new_camera_matrix = _resolve_config_field_value(
         config_object=config_object,
         field_name="new_camera_matrix",
-        parameter_value=request.parameters.get("new_camera_matrix"),
+        parameter_value=request.vision.parameters.get("new_camera_matrix"),
     )
 
     valid_roi_xywh = [0, 0, int(output_width), int(output_height)]
@@ -116,22 +118,35 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             alpha_value,
             (output_width, output_height),
         )
-        new_camera_matrix = optimal_new_camera_matrix.astype(np_module.float32, copy=False)
-        valid_roi_xywh = [int(valid_roi[0]), int(valid_roi[1]), int(valid_roi[2]), int(valid_roi[3])]
+        new_camera_matrix = optimal_new_camera_matrix.astype(
+            np_module.float32, copy=False
+        )
+        valid_roi_xywh = [
+            int(valid_roi[0]),
+            int(valid_roi[1]),
+            int(valid_roi[2]),
+            int(valid_roi[3]),
+        ]
         new_camera_matrix_source = "optimal"
     else:
         new_camera_matrix = camera_matrix.copy()
 
-    raw_interpolation = request.parameters.get("interpolation")
+    raw_interpolation = request.vision.parameters.get("interpolation")
     interpolation = (
         cv2_module.INTER_LINEAR
         if is_empty_parameter(raw_interpolation)
         else normalize_resize_interpolation(raw_interpolation, cv2_module=cv2_module)
     )
-    border_mode = _resolve_border_mode(request.parameters.get("border_mode"), cv2_module=cv2_module)
-    border_value = _read_optional_border_value(request.parameters.get("border_value"))
+    border_mode = _resolve_border_mode(
+        request.vision.parameters.get("border_mode"), cv2_module=cv2_module
+    )
+    border_value = _read_optional_border_value(
+        request.vision.parameters.get("border_value")
+    )
     border_value_argument = (
-        (border_value, border_value, border_value) if len(image_matrix.shape) == 3 else border_value
+        (border_value, border_value, border_value)
+        if len(image_matrix.shape) == 3
+        else border_value
     )
 
     map_x, map_y = cv2_module.initUndistortRectifyMap(
@@ -154,7 +169,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     if crop_to_valid_roi:
         roi_x, roi_y, roi_width, roi_height = valid_roi_xywh
         if roi_width > 0 and roi_height > 0:
-            undistorted_image = undistorted_image[roi_y : roi_y + roi_height, roi_x : roi_x + roi_width]
+            undistorted_image = undistorted_image[
+                roi_y : roi_y + roi_height, roi_x : roi_x + roi_width
+            ]
             cropped_output = True
         else:
             cropped_output = False
@@ -168,7 +185,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         request,
         source_payload=image_payload,
         content=encoded_image,
-        save_location=request.parameters.get("save_location"),
+        save_location=request.vision.parameters.get("save_location"),
         variant_name="undistort",
         output_extension=".png",
         width=int(undistorted_image.shape[1]),
@@ -212,7 +229,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def _build_undistort_debug_preview(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     output_payload: object,
     valid_roi_xywh: list[int],
@@ -241,8 +258,7 @@ def _build_undistort_debug_preview(
                 },
             )
         )
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=output_payload,
         title="Undistort Result",
         artifact_name="undistort-debug-preview",
@@ -273,21 +289,23 @@ def _build_undistort_debug_preview(
     )
 
 
-def _resolve_config_object(request: WorkflowNodeExecutionRequest) -> tuple[dict[str, object] | None, str]:
+def _resolve_config_object(request: Invocation) -> tuple[dict[str, object] | None, str]:
     """读取可选动态标定配置对象。"""
 
-    raw_config_payload = request.input_values.get("config")
+    raw_config_payload = request.vision.inputs.get("config")
     if raw_config_payload is None:
         return None, "parameters"
     config_payload = require_value_payload(raw_config_payload, field_name="config")
-    config_path = _read_optional_text(request.parameters.get("config_path"), field_name="config_path")
+    config_path = _read_optional_text(
+        request.vision.parameters.get("config_path"), field_name="config_path"
+    )
     resolved_value = (
         extract_value_by_path(root=config_payload["value"], path=config_path)
         if config_path is not None
         else config_payload["value"]
     )
     if not isinstance(resolved_value, dict):
-        raise InvalidRequestError("undistort 节点的 config 输入必须解析为对象")
+        raise NodeError("undistort 节点的 config 输入必须解析为对象")
     return dict(resolved_value), "input"
 
 
@@ -305,7 +323,7 @@ def _resolve_config_field_value(
 
 
 def _resolve_output_size(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     config_object: dict[str, object] | None,
     image_width: int,
@@ -316,19 +334,27 @@ def _resolve_output_size(
     raw_output_width = _resolve_config_field_value(
         config_object=config_object,
         field_name="output_width",
-        parameter_value=request.parameters.get("output_width"),
+        parameter_value=request.vision.parameters.get("output_width"),
     )
     raw_output_height = _resolve_config_field_value(
         config_object=config_object,
         field_name="output_height",
-        parameter_value=request.parameters.get("output_height"),
+        parameter_value=request.vision.parameters.get("output_height"),
     )
     if is_empty_parameter(raw_output_width) and is_empty_parameter(raw_output_height):
         return int(image_width), int(image_height), "source-image"
     if is_empty_parameter(raw_output_width):
-        return int(image_width), require_positive_int(raw_output_height, field_name="output_height"), "mixed"
+        return (
+            int(image_width),
+            require_positive_int(raw_output_height, field_name="output_height"),
+            "mixed",
+        )
     if is_empty_parameter(raw_output_height):
-        return require_positive_int(raw_output_width, field_name="output_width"), int(image_height), "mixed"
+        return (
+            require_positive_int(raw_output_width, field_name="output_width"),
+            int(image_height),
+            "mixed",
+        )
     return (
         require_positive_int(raw_output_width, field_name="output_width"),
         require_positive_int(raw_output_height, field_name="output_height"),
@@ -340,14 +366,16 @@ def _normalize_matrix3x3(raw_value: object, *, np_module: Any, field_name: str):
     """把 3x3 数值矩阵规范化为 float32 ndarray。"""
 
     if not isinstance(raw_value, list) or len(raw_value) != 3:
-        raise InvalidRequestError(f"{field_name} 必须是 3x3 数值矩阵")
+        raise NodeError(f"{field_name} 必须是 3x3 数值矩阵")
     normalized_rows: list[list[float]] = []
     for row_index, row_value in enumerate(raw_value):
         if not isinstance(row_value, list) or len(row_value) != 3:
-            raise InvalidRequestError(f"{field_name}[{row_index}] 必须是长度为 3 的数组")
+            raise NodeError(f"{field_name}[{row_index}] 必须是长度为 3 的数组")
         normalized_rows.append(
             [
-                require_number(cell_value, field_name=f"{field_name}[{row_index}][{column_index}]")
+                require_number(
+                    cell_value, field_name=f"{field_name}[{row_index}][{column_index}]"
+                )
                 for column_index, cell_value in enumerate(row_value)
             ]
         )
@@ -357,9 +385,11 @@ def _normalize_matrix3x3(raw_value: object, *, np_module: Any, field_name: str):
 def _normalize_distortion_coefficients(raw_value: object, *, np_module: Any):
     """规范化畸变系数数组。"""
 
-    flattened_values = _flatten_numeric_values(raw_value, field_name="distortion_coefficients")
+    flattened_values = _flatten_numeric_values(
+        raw_value, field_name="distortion_coefficients"
+    )
     if len(flattened_values) < 4:
-        raise InvalidRequestError("distortion_coefficients 至少需要 4 个数值")
+        raise NodeError("distortion_coefficients 至少需要 4 个数值")
     return np_module.array(flattened_values, dtype=np_module.float32)
 
 
@@ -367,12 +397,12 @@ def _flatten_numeric_values(raw_value: object, *, field_name: str) -> list[float
     """把一维或浅层二维数值数组压平。"""
 
     if not isinstance(raw_value, list) or not raw_value:
-        raise InvalidRequestError(f"{field_name} 必须是非空数值数组")
+        raise NodeError(f"{field_name} 必须是非空数值数组")
     flattened_values: list[float] = []
     for item_index, item_value in enumerate(raw_value):
         if isinstance(item_value, list):
             if not item_value:
-                raise InvalidRequestError(f"{field_name}[{item_index}] 不能为空数组")
+                raise NodeError(f"{field_name}[{item_index}] 不能为空数组")
             for nested_index, nested_value in enumerate(item_value):
                 flattened_values.append(
                     require_number(
@@ -381,7 +411,9 @@ def _flatten_numeric_values(raw_value: object, *, field_name: str) -> list[float
                     )
                 )
         else:
-            flattened_values.append(require_number(item_value, field_name=f"{field_name}[{item_index}]"))
+            flattened_values.append(
+                require_number(item_value, field_name=f"{field_name}[{item_index}]")
+            )
     return flattened_values
 
 
@@ -402,7 +434,7 @@ def _read_bool_config_field(
     if is_empty_parameter(raw_value):
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return raw_value
 
 
@@ -413,7 +445,7 @@ def _read_alpha(raw_value: object) -> float:
         return 0.0
     alpha_value = require_number(raw_value, field_name="alpha")
     if alpha_value < 0.0 or alpha_value > 1.0:
-        raise InvalidRequestError("alpha 必须在 0 到 1 之间")
+        raise NodeError("alpha 必须在 0 到 1 之间")
     return float(alpha_value)
 
 
@@ -423,7 +455,7 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
     if is_empty_parameter(raw_value):
         return cv2_module.BORDER_CONSTANT
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("border_mode 必须是字符串")
+        raise NodeError("border_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value == "constant":
         return cv2_module.BORDER_CONSTANT
@@ -435,7 +467,9 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
         return cv2_module.BORDER_REFLECT_101
     if normalized_value == "wrap":
         return cv2_module.BORDER_WRAP
-    raise InvalidRequestError("border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap")
+    raise NodeError(
+        "border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap"
+    )
 
 
 def _read_optional_border_value(raw_value: object) -> int:
@@ -452,6 +486,6 @@ def _read_optional_text(raw_value: object, *, field_name: str) -> str | None:
     if is_empty_parameter(raw_value):
         return None
     if not isinstance(raw_value, str):
-        raise InvalidRequestError(f"{field_name} 必须是字符串")
+        raise NodeError(f"{field_name} 必须是字符串")
     normalized_value = raw_value.strip()
     return normalized_value or None

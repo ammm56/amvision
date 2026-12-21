@@ -15,7 +15,7 @@ from tests.integration.metrology3d.full_cloud_sample import sample_array
 from tests.point_cloud_support import policy
 from tests.test_metrology3d_height_map import parameters
 from tests.test_metrology3d_preprocess import make_cloud
-from backend.contracts.workflows.height_map3d import HeightMapParameters
+from amvar_node_sdk.cloud.contracts.height_map3d import HeightMapParameters
 
 
 def test_complete_height_map_input_and_sources(tmp_path, request):
@@ -127,7 +127,7 @@ def saved_result(tmp_path, runtime, source, result):
     from backend.service.application.workflows.point_cloud.runtime import (
         get_cloud_runtime,
     )
-    from backend.service.application.workflows.documents.cloud_resource_blobs import (
+    from amvar_node_sdk.cloud.cloud_resource_blobs import (
         CloudAssetPolicy,
     )
     from custom_nodes.metrology3d_nodes.shared.cloud_assets import (

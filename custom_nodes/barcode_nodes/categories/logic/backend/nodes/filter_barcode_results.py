@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.barcode_nodes.shared.backend.runtime.filters import filter_barcode_results_payload
+from amvar_node_sdk import Invocation
 
+from .....shared.backend.runtime.filters import filter_barcode_results_payload
 
 NODE_TYPE_ID = "custom.barcode.filter-results"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """按指定条件过滤条码结果。
 
     参数：
@@ -21,7 +21,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
     return {
         "results": filter_barcode_results_payload(
-            request.input_values.get("results"),
+            request.inputs.get("results"),
             parameters=request.parameters,
         )
     }

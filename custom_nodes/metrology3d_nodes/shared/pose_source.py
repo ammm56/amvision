@@ -1,15 +1,15 @@
 """已有本次位姿的统一准入；测量与整云变换共用支持核验。"""
 
-from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.geometry3d_methods import FrameBuildMethod
-from backend.contracts.workflows.pose3d_operations import PoseStep
-from backend.contracts.workflows.frame3d_evidence import FramePoseEvidence
-from backend.contracts.workflows.registration3d import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import FrameBuildMethod
+from amvar_node_sdk.cloud.contracts.pose3d_operations import PoseStep
+from amvar_node_sdk.cloud.contracts.frame3d_evidence import FramePoseEvidence
+from amvar_node_sdk.cloud.contracts.registration3d import (
     RegistrationMethod,
     RegistrationPoseEvidence,
 )
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from ..shared.cloud_assets import freeze_cloud_parent
+from ..shared.geometry_quality import (
     require_quality_result,
 )
 

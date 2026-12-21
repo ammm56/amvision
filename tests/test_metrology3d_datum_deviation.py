@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.deviation3d import (
+from amvar_node_sdk.cloud.contracts.deviation3d import (
     COMPONENTS,
     DeviationParameters,
     DeviationSummary,
@@ -323,7 +323,7 @@ def test_nonfinite_and_explicit_invalid_observations_are_not_silently_filtered()
     from tests.test_metrology3d_height_step import roi
     from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
     from custom_nodes.metrology3d_nodes.shared.filter_valid import filter_valid
-    from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 
     xyz = np.array(
         [(x, y, 0) for x in (-1, 0, 1) for y in (-1, 0, 1)]
@@ -529,7 +529,7 @@ def test_cancel_after_evidence_registration_returns_budget(monkeypatch):
     "damage", ["missing", "extra", "truncated", "dtype", "count", "quality", "mean"]
 )
 def test_evidence_shape_summary_and_quality_are_recomputed(damage):
-    from backend.contracts.workflows.geometry3d_methods import parameter_digest
+    from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
 
     scope, runtime, _, _, target, groups = two_planes()
     try:

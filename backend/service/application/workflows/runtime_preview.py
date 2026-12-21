@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import math
 import socket
 import struct
+from collections.abc import Callable
 from threading import Event, Lock, Thread
 from typing import Any
 
+from pydantic_core import to_json
+
 from backend.contracts.errors import ErrorContract
-from backend.contracts.workflows.workflow_graph import NodeDefinition
-from backend.contracts.workflows.point_cloud_preview import (
+from amvar_node_sdk.cloud.contracts.point_cloud_preview import (
     CLOUD_PREVIEW_FAILURE_REASONS,
 )
+from backend.contracts.workflows.workflow_graph import NodeDefinition
 from backend.service.application.public_errors import build_error_contract
+from backend.service.application.workflows.preview_priority import (
+    preview_thread_priority,
+)
 
 PREVIEW_CAPTURE_KEY = "_runtime_preview_capture"
+RUNTIME_PREVIEW_IDLE = object()
 PREVIEW_FORMAT = "amvision.workflow-runtime-preview.v1"
 MAX_PREVIEW_BYTES = 64 * 1024 * 1024
 MAX_PREVIEW_VALUES = 100_000
@@ -185,10 +191,7 @@ def _copy_json(value: object, budget: list[int], depth: int = 0) -> object:
         size = len(value) if value.isascii() else len(value.encode("utf-8"))
         budget[0] -= size + 8
         result: object = value
-    elif value is None or isinstance(value, bool | int):
-        budget[0] -= 32
-        result = value
-    elif isinstance(value, float) and math.isfinite(value):
+    elif value is None or isinstance(value, bool | int) or isinstance(value, float) and math.isfinite(value):
         budget[0] -= 32
         result = value
     elif isinstance(value, dict):
@@ -213,7 +216,7 @@ def _copy_preview(payload: dict, budget: list[int]) -> dict:
     evidence = preview_measurements(payload)
     if evidence is None:
         return _copy_json(payload, budget)
-    from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+    from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 
     copied = _copy_json(
         {k: v for k, v in payload.items() if k != "measurements"}, budget
@@ -254,6 +257,28 @@ class RuntimePreviewCapture:
         self.budget = [MAX_PREVIEW_BYTES - 16_384, MAX_PREVIEW_VALUES]
         self.error: ErrorContract | None = None
         self.lock = Lock()
+        # 单次交接的原始矩阵单独限额，不能把 request、注册表或设备引用传给发送线程。
+        self.image_bytes_left = MAX_PREVIEW_BYTES
+        self.images: dict[str, tuple[Any, Callable]] = {}
+
+    def defer_image(self, node_id: str, snapshot: Callable, encode: Callable) -> bool:
+        """为末端显示保留独立快照。snapshot 接收剩余字节，encode 仅在发送线程调用。"""
+        with self.lock:
+            if self.error:
+                return True
+            try:
+                matrix = snapshot(self.image_bytes_left)
+                if matrix is None:
+                    return False
+                if matrix.nbytes > self.image_bytes_left:
+                    raise OverflowError
+                self.image_bytes_left -= matrix.nbytes
+                self.images[node_id] = (matrix, encode)
+            except (OverflowError, MemoryError):
+                self.error = _build_display_error("preview_size_limit")
+                self.records.clear()
+                self.images.clear()
+            return True
 
     def capture(
         self,
@@ -305,8 +330,9 @@ class RuntimePreviewCapture:
                         "duration_ms": duration_ms,
                         "payload": copied,
                     }
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - 单帧显示错误不能改变生产执行结果。
                 self.records.clear()
+                self.images.clear()
                 code = (
                     str(exc)
                     if isinstance(exc, _DisplayLimit)
@@ -316,6 +342,28 @@ class RuntimePreviewCapture:
                     code,
                     details=exc.details if isinstance(exc, _DisplayLimit) else None,
                 )
+
+
+def _render_displays(payload: dict[str, Any]) -> bytes:
+    """仅在显示线程生成内联图像，错误、超限均不触发业务调用或关闭后续预览。"""
+    images = payload.pop("_images", {})
+    try:
+        for record in payload["displays"]:
+            image = images.pop(record["node_id"], None)
+            if image is not None:
+                matrix, encode = image
+                record["payload"]["image"] = encode(matrix)
+                # 编码结束就归还快照，不让最后一张原图跨过 JSON 序列化。
+                del image, matrix
+        data = to_json(payload)
+        if len(data) <= MAX_PREVIEW_BYTES:
+            return data
+        reason = "preview_size_limit"
+    except Exception:  # noqa: BLE001 - 编码器故障只隔离当前显示帧。
+        reason = "preview_copy_failed"
+    payload["displays"] = []
+    payload["display_error"] = _build_display_error(reason).model_dump(mode="json")
+    return to_json(payload)
 
 
 class RuntimePreviewSender:
@@ -359,6 +407,8 @@ class RuntimePreviewSender:
     ) -> None:
         """业务响应已交接后移交本次副本，不进行 JSON 编码或网络等待。"""
         with self.lock:
+            # 独占交接，取消订阅或中途编码失败时也不在采集对象中保留原图。
+            images, capture.images = capture.images, {}
             if not self.observed.is_set() or self.stopped.is_set():
                 self.busy = False
                 return
@@ -366,6 +416,7 @@ class RuntimePreviewSender:
                 "format_id": PREVIEW_FORMAT,
                 **identity,
                 "displays": list(capture.records.values()),
+                "_images": images,
                 "display_error": (
                     capture.error.model_dump(mode="json")
                     if capture.error is not None
@@ -374,6 +425,7 @@ class RuntimePreviewSender:
             }
             self.wake.set()
 
+    @preview_thread_priority()
     def _run(self) -> None:
         """在独立通道串行发送当前帧；失败只终止显示通道。"""
         try:
@@ -386,20 +438,7 @@ class RuntimePreviewSender:
                     continue
                 try:
                     if self.observed.is_set():
-                        data = json.dumps(
-                            payload,
-                            ensure_ascii=False,
-                            separators=(",", ":"),
-                            allow_nan=False,
-                        ).encode("utf-8")
-                        if len(data) > MAX_PREVIEW_BYTES:
-                            payload["displays"] = []
-                            payload["display_error"] = _build_display_error(
-                                "preview_size_limit"
-                            ).model_dump(mode="json")
-                            data = json.dumps(payload, separators=(",", ":")).encode(
-                                "utf-8"
-                            )
+                        data = _render_displays(payload)
                         self.channel.sendall(struct.pack("!I", len(data)))
                         self.channel.sendall(data)
                         del data
@@ -430,13 +469,19 @@ class RuntimePreviewSender:
 class RuntimePreviewSubscription:
     """单个 WebSocket 的在途交接；发送期间的新帧直接略过。"""
 
-    def __init__(self) -> None:
-        """记录所属事件循环及当前接收方，不保留历史消息。"""
+    def __init__(self, on_change: Callable[[], None] | None = None) -> None:
+        """on_change 在订阅锁外通知通道更新 Worker 的显示需求。"""
+        self.on_change = on_change
         self.loop = asyncio.get_running_loop()
         self.lock = Lock()
         self.waiter: asyncio.Future[str | None] | None = None
         self.busy = False
         self.closed = False
+
+    def ready(self) -> bool:
+        """首次订阅可捕获，交付后须等下次接收才恢复。"""
+        with self.lock:
+            return not self.closed and not self.busy
 
     async def receive(self) -> str | None:
         """等待下一帧；上次发送完成后才重新允许交接。"""
@@ -446,15 +491,32 @@ class RuntimePreviewSubscription:
             self.busy = False
             self.waiter = self.loop.create_future()
             waiter = self.waiter
-        return await waiter
+            notify = self.on_change
+        if notify is not None:
+            notify()
+        try:
+            return await waiter
+        finally:
+            # 超时或取消不应让已无接收方的 Worker 一直编码。
+            with self.lock:
+                if self.waiter is waiter:
+                    self.waiter = None
+                    self.busy = True
+                    notify = self.on_change
+                else:
+                    notify = None
+            if notify is not None:
+                notify()
 
     def offer(self, text: str) -> None:
         """接收线程直接尝试交给一个就绪的 WebSocket，不排队。"""
         with self.lock:
-            if self.closed or self.busy or self.waiter is None:
+            if self.closed or self.busy:
                 return
             self.busy = True
             waiter, self.waiter = self.waiter, None
+        if waiter is None:
+            return
         try:
             self.loop.call_soon_threadsafe(self._deliver, waiter, text)
         except RuntimeError:
@@ -469,6 +531,7 @@ class RuntimePreviewSubscription:
         """断开时释放等待者；幂等且可由接收线程调用。"""
         with self.lock:
             self.closed = True
+            self.on_change = None
             waiter, self.waiter = self.waiter, None
         if waiter is not None:
             try:
@@ -504,7 +567,7 @@ class RuntimePreviewChannel:
                 raise RuntimePreviewUnavailableError("runtime_preview_unavailable")
             if len(self.subscriptions) >= 16:
                 raise RuntimePreviewCapacityError("runtime_preview_capacity_exceeded")
-            subscription = RuntimePreviewSubscription()
+            subscription = RuntimePreviewSubscription(self._refresh_demand)
             self.subscriptions.add(subscription)
             self.observed.set()
             return subscription
@@ -514,7 +577,14 @@ class RuntimePreviewChannel:
         subscription.close()
         with self.lock:
             self.subscriptions.discard(subscription)
-            if not self.subscriptions:
+        self._refresh_demand()
+
+    def _refresh_demand(self) -> None:
+        """所有页面都在发送或等待确认时，直接略过后续 Run 的显示快照与编码。"""
+        with self.lock:
+            if not self.closed and any(s.ready() for s in self.subscriptions):
+                self.observed.set()
+            else:
                 self.observed.clear()
 
     def _read(self, count: int) -> bytearray:
@@ -541,6 +611,7 @@ class RuntimePreviewChannel:
                     subscriptions = tuple(self.subscriptions)
                 for subscription in subscriptions:
                     subscription.offer(text)
+                self._refresh_demand()
                 del text
                 subscriptions = ()
         except (OSError, EOFError, ValueError):

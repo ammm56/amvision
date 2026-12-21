@@ -7,7 +7,7 @@ import pytest
 
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from backend.service.application.workflows.point_cloud.execution_policy import (
     PointCloudExecutionPolicy,
 )

@@ -5,7 +5,7 @@ from io import BytesIO
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud_runtime import FilterCloudValid
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import FilterCloudValid
 from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
     FlowApplication,

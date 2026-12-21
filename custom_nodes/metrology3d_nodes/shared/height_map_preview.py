@@ -3,12 +3,12 @@
 import base64
 from hashlib import sha256
 
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from custom_nodes.metrology3d_nodes.shared.height_map_reference import (
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from ..shared.height_map_reference import (
     resolve_height_map,
 )
-from custom_nodes.metrology3d_nodes.shared.height_map_assets import result_evidence
-from backend.service.application.errors import InvalidRequestError
+from ..shared.height_map_assets import result_evidence
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def height_map_base_policy(runtime, cloud, value, policy):

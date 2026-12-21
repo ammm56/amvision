@@ -38,6 +38,7 @@ def test_runtime_preview_spawn_sync_async_none_and_failure(
             assert snapshot_response.status_code == 200, snapshot_response.text
             snapshot = snapshot_response.json()
             assert snapshot["active"] is True
+            assert snapshot["package_digests"] == {}
             assert snapshot["template"]["template_id"] == "barcode-result-display-template"
             assert snapshot["contract"]["format_id"] == "amvision.workflow-app-contract.v1"
             assert snapshot["app_mode"] is None

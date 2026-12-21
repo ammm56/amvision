@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge3d import NormalCreaseSettings
+from amvar_node_sdk.cloud.contracts.edge3d import NormalCreaseSettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.edge_normal_candidates import (
     normal_crease_candidates,

@@ -22,7 +22,7 @@
 
 - 使用同一基础库并共享大部分 payload、runtime helper 和本地依赖，例如 OpenCV。
 - 使用同一协议，但包含多种常用操作，例如 HTTP request、response 解析和鉴权。
-- 属于同一设备域，但需要适配多个 provider，例如 USB/UVC、Hikvision MVS 相机。
+- 属于同一设备域且能够共享依赖、版本与启停边界的多个 provider。
 - 属于同一数据访问域，但需要适配多个 backend，例如 SQL 和 Redis。
 
 以下情况才拆成不同 pack：
@@ -73,12 +73,11 @@ custom_nodes/barcode_nodes/
 
 ### 按实现后端分类
 
-Camera 和 Database 采用 `providers`：
+现有 Camera 包将 USB/UVC 实现放在 `providers` 下。海康机器人 MVS 需要独立管理厂商 SDK、设备占用与版本，通过默认禁用的[独立节点包](../../../custom_nodes/hikrobot_mvs_nodes/README.md)接入。`camera.nodes` 清单中 `plannedProviders` 的旧记录仅表示曾预留该方向。以下目录展示现有相机实现及数据库 provider 布局。
 
 ```text
 custom_nodes/camera_nodes/providers/
-├─ usb_uvc/
-└─ hikvision_mvs/
+└─ usb_uvc/
 
 custom_nodes/database_nodes/providers/
 ├─ sql/

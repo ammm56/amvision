@@ -8,6 +8,20 @@ function setup() {
   return { result, options, actions: useWorkflowSaveRunOrchestration(options) }
 }
 describe('save and preview orchestration', () => {
+  it('reviews the actual upstream scope and does not dispatch on cancellation or document change', async () => {
+    const { options } = setup()
+    const template = { nodes: [{ node_id: 'shot' }, { node_id: 'view' }], template_inputs: [],
+      edges: [{ source_node_id: 'shot', target_node_id: 'view', target_port: 'image' }] }
+    const reviewPreview = vi.fn().mockResolvedValue(false)
+    const actions = useWorkflowSaveRunOrchestration({ ...options, reviewPreview,
+      buildCurrentTemplate: () => template as never, buildCurrentApplication: () => ({ bindings: [] }) as never })
+    await actions.runPreview({ targetNodeId: 'view', inputPort: 'image' })
+    expect(reviewPreview).toHaveBeenCalledWith(template, 'shot')
+    expect(options.runWorkflowPreview).not.toHaveBeenCalled()
+    reviewPreview.mockImplementation(async () => { options.workflowApp.value = { id: 'another' }; return true })
+    await actions.runPreview()
+    expect(options.runWorkflowPreview).not.toHaveBeenCalled()
+  })
   it('executes an isolated node parameter snapshot and validates that snapshot without committing drafts',async()=>{
     const {options}=setup()
     const template={nodes:[{node_id:'raster',parameters:{settings:{kind:'file',file_format:'npy'}}}],edges:[],template_inputs:[{input_id:'file',target_node_id:'raster',target_port:'file'}]}

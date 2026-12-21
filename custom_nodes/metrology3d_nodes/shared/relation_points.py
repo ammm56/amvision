@@ -4,12 +4,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.dimension_runtime import select_features
-from custom_nodes.metrology3d_nodes.shared.measurement_support import require_cloud
+from ..shared.dimension_runtime import select_features
+from ..shared.measurement_support import require_cloud
 
 
 @dataclass(frozen=True)

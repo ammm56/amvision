@@ -1,20 +1,20 @@
 """轮廓原件沿现有点云资产保存；行表与点数据同属一个资源版本。"""
 
-from backend.contracts.workflows.measurement_resources import MeasurementResourceContent
-from backend.contracts.workflows.point_cloud_assets import (
+from amvar_node_sdk.cloud.contracts.measurement_resources import MeasurementResourceContent
+from amvar_node_sdk.cloud.contracts.point_cloud_assets import (
     AssetProvenance,
     CloudBlob,
     ProfileCloudAsset,
 )
-from backend.contracts.workflows.profile3d import ProfileSource
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.profile3d import ProfileSource
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     cloud_blob_key,
 )
-from custom_nodes.metrology3d_nodes.shared.io.read_profiles import read_profile_file
+from ..shared.io.read_profiles import read_profile_file
 
 
 def freeze_profile_source(source):

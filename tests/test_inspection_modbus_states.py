@@ -1,15 +1,10 @@
 """三态码与布尔放行位分开，不连接真实 PLC。"""
 
-from types import SimpleNamespace
-
 import pytest
 
+from amvar_node_sdk.values import NodeError
 from backend.nodes.core_nodes.support.inspection_record import (
     build_result_record_payload,
-)
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
 )
 from backend.service.infrastructure.integrations.modbus import ModbusWriteResponse
 from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.nodes import (
@@ -18,6 +13,7 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.nodes import (
 from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime import (
     client as client_module,
 )
+from tests.sdk_invocation import invocation as sdk_request
 
 
 def request(state, mapping=None, overrides=None):
@@ -29,9 +25,9 @@ def request(state, mapping=None, overrides=None):
     }
     if overrides:
         values["request"] = {"value": overrides}
-    return WorkflowNodeExecutionRequest(
+    return sdk_request(
         node_id="signals",
-        node_definition=SimpleNamespace(node_type_id=write_result_signals.NODE_TYPE_ID),
+        node_type_id=write_result_signals.NODE_TYPE_ID,
         parameters={
             "host": "127.0.0.1",
             "signal_mappings": [
@@ -46,8 +42,7 @@ def request(state, mapping=None, overrides=None):
                 }
             ],
         },
-        input_values=values,
-        execution_metadata={},
+        inputs=values,
     )
 
 
@@ -110,7 +105,7 @@ def test_bad_codes_or_request_override_fail_before_connection(
         pytest.fail("invalid mapping must not connect")
 
     monkeypatch.setattr(client_module, "ProjectModbusTcpClient", no_client)
-    with pytest.raises(InvalidRequestError):
+    with pytest.raises(NodeError):
         write_result_signals.handle_node(request("invalid", mapping, overrides))
 
 
@@ -126,6 +121,15 @@ def test_later_bad_measurement_is_rejected_before_any_signal_write(
 
     monkeypatch.setattr(client_module, "ProjectModbusTcpClient", no_client)
     invocation = request("invalid")
+    from dataclasses import replace
+
+    from amvar_node_sdk.values import plain_json
+
+    invocation = replace(
+        invocation,
+        parameters=plain_json(invocation.parameters),
+        inputs=plain_json(invocation.inputs),
+    )
     invocation.parameters["continue_on_error"] = continue_on_error
     invocation.parameters["signal_mappings"].append(
         {
@@ -136,6 +140,6 @@ def test_later_bad_measurement_is_rejected_before_any_signal_write(
             "register_address": "400002",
         }
     )
-    invocation.input_values["result"]["metrics"] = {"height": value}
-    with pytest.raises(InvalidRequestError):
+    invocation.inputs["result"]["metrics"] = {"height": value}
+    with pytest.raises(NodeError):
         write_result_signals.handle_node(invocation)

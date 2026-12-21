@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.cloud_normal_info import NORMAL_FIELDS
-from backend.contracts.workflows.point_cloud_runtime import NormalizeCloudUnits
+from amvar_node_sdk.cloud.contracts.cloud_normal_info import NORMAL_FIELDS
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import NormalizeCloudUnits
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.normal_fields import (
+from amvar_node_sdk.cloud.normal_fields import (
     validate_normal_arrays,
 )
 from custom_nodes.metrology3d_nodes.shared.estimate_normals import estimate_normals
@@ -226,7 +226,7 @@ def test_normal_state_corruption_rejected(bad):
 
 def test_normal_preview_and_detail_keep_status(tmp_path):
     """预览和已保存叶块都携带逐点状态，计算失败不删除位置。"""
-    from backend.service.application.workflows.point_cloud.preview import build_cloud_preview
+    from amvar_node_sdk.cloud.preview import build_cloud_preview
     from backend.service.application.workflows.point_cloud.detail_index import (
         prepare_index,
     )

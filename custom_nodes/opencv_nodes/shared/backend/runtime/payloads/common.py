@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from backend.nodes.runtime_support import require_image_payload
+from amvar_node_sdk.vision_geometry import require_image_payload
 
 
 def fill_source_image_fields(payload: dict[str, object]) -> None:

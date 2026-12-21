@@ -1,32 +1,31 @@
 """圆及实测支持保存后释放原 Scope，再测弧不需要重新拟圆。"""
 
-from math import pi
 from dataclasses import replace
 from io import BytesIO
-from types import SimpleNamespace
+from math import pi
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.point_cloud_assets import ArrayCloudAsset
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.point_cloud_assets import ArrayCloudAsset
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
+from custom_nodes.metrology3d_nodes.shared.arc_assets import restore_arc_evidence
 from custom_nodes.metrology3d_nodes.shared.boundary_assets import (
     restore_boundary,
     restore_circle,
 )
-from custom_nodes.metrology3d_nodes.backend import boundary_handlers
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from tests.test_metrology3d_boundary_contracts import circle_parameters
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import read_asset, save_cloud
 from custom_nodes.metrology3d_nodes.shared.measure_arc import measure_arc
-from custom_nodes.metrology3d_nodes.shared.arc_assets import restore_arc_evidence
+from tests.metrology3d_sdk import invoke_node, node_request
 from tests.point_cloud_support import create_resource_service, policy
 from tests.test_metrology3d_arc_measurement import arc_parameters, points
+from tests.test_metrology3d_boundary_contracts import circle_parameters
 from tests.test_metrology3d_dimension_runtime import analytic_circle
 from tests.test_metrology3d_preprocess import make_cloud
 from tests.test_point_cloud_assets import POLICY
@@ -36,7 +35,7 @@ ASSET_POLICY = replace(POLICY, chunk_bytes=128, max_archive_bytes=1024 * 1024)
 
 @pytest.mark.parametrize("quality_passes", [True, False])
 def test_circle_handler_preserves_ready_support_for_saved_quality_failure(
-    tmp_path, monkeypatch, quality_passes
+    tmp_path, quality_passes
 ):
     """真实拟圆 handler 的模型失败不销毁支持，保存重读仍传递失败原因。"""
     scope, runtime, root = make_cloud(
@@ -51,13 +50,10 @@ def test_circle_handler_preserves_ready_support_for_saved_quality_failure(
         for rule in parameters["quality_policy"]["rules"]:
             if rule["item_id"] == "angular_coverage":
                 rule["lower"] = 1 if quality_passes else 4
-        monkeypatch.setattr(
-            boundary_handlers,
-            "require_node_runtime",
-            lambda request: SimpleNamespace(runtime=runtime, cancel=lambda: None),
-        )
-        output = boundary_handlers.circle(
-            SimpleNamespace(
+        service = create_resource_service(tmp_path)
+        output = invoke_node(
+            node_request(
+                "fit-circle", runtime, scope, service.storage,
                 parameters={"settings": parameters},
                 input_values={"features": boundary.model_dump(mode="json")},
             )
@@ -73,7 +69,6 @@ def test_circle_handler_preserves_ready_support_for_saved_quality_failure(
         if not quality_passes:
             assert feature.reason == "insufficient_quality"
             assert all(not item.valid and item.value is None for item in evidence.items)
-        service = create_resource_service(tmp_path)
         asset = save_cloud(
             runtime,
             cloud,

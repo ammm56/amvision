@@ -9,7 +9,7 @@ import pytest
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
 from backend.service.application.workflows.point_cloud.runtime import get_cloud_runtime
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CloudAssetPolicy,
 )
 from custom_nodes.metrology3d_nodes.shared.cloud_assets import save_cloud, read_asset
@@ -22,8 +22,8 @@ from custom_nodes.metrology3d_nodes.shared.io.formats import inspect_cloud_file
 from tests.point_cloud_support import options, policy, create_resource_service
 from tests.test_metrology3d_preprocess import make_cloud
 from tests.integration.metrology3d.test_file_read import publish, ply
-from backend.contracts.workflows.point_cloud import CloudField
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudField
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudLocalSource,
     FilterCloudValid,
 )

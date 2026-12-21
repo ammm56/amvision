@@ -73,11 +73,11 @@ from backend.service.infrastructure.integrations.directory.directory_poll_progre
 )
 
 if TYPE_CHECKING:
-    from backend.service.application.workflows.worker.manager import (
-        WorkflowRuntimeWorkerManager,
-    )
     from backend.service.application.workflows.trigger_sources.trigger_source_supervisor import (
         TriggerSourceSupervisor,
+    )
+    from backend.service.application.workflows.worker.manager import (
+        WorkflowRuntimeWorkerManager,
     )
     from backend.service.infrastructure.object_store.local_dataset_storage import (
         LocalDatasetStorage,
@@ -1282,9 +1282,15 @@ class WorkflowTriggerSourceService:
                                 "observed_state": workflow_runtime.observed_state,
                             },
                         )
-                    if workflow_runtime.observed_state == "failed":
+                    manager = self.workflow_runtime_worker_manager
+                    managed = getattr(getattr(getattr(manager, "settings", None), "custom_nodes", None),
+                                      "installation_root", None)
+                    if workflow_runtime.observed_state == "failed" or (
+                        managed and (workflow_runtime.observed_state != "running"
+                                     or not manager.is_runtime_available(workflow_runtime.workflow_runtime_id))
+                    ):
                         raise ResourceConflictError(
-                            "恢复 TriggerSource 前绑定的 WorkflowAppRuntime 不能处于失败状态",
+                            "恢复 TriggerSource 前绑定的 WorkflowAppRuntime 必须已就绪",
                             details={
                                 "trigger_source_id": current.trigger_source_id,
                                 "workflow_runtime_id": (
@@ -1811,6 +1817,21 @@ class WorkflowTriggerSourceService:
                     "version_state": version.state if version else None,
                 },
             )
+        if require_active:
+            settings = getattr(self.workflow_runtime_worker_manager, "settings", None)
+            root = getattr(getattr(settings, "custom_nodes", None), "installation_root", None)
+            if root is not None:
+                from pathlib import Path
+
+                from backend.service.application.workflows.node_pack_execution import (
+                    locked_digests,
+                    require_selected,
+                )
+
+                dependencies = dataset_storage.read_json(version.dependency_manifest_object_key)
+                require_selected(Path(root), locked_digests(dependencies))
+                if not self.workflow_runtime_worker_manager.is_runtime_available(workflow_runtime.workflow_runtime_id):
+                    raise ResourceConflictError("WorkflowAppRuntime 工作进程尚未就绪")
         contract = dataset_storage.read_json(version.contract_snapshot_object_key)
         if (
             not isinstance(contract, dict)

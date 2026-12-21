@@ -1,26 +1,24 @@
 """由机器人末端位姿和标定板位姿估计相机到夹具的外参。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.categories.calibration.backend.nodes.calibration_runtime import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .calibration_runtime import (
     build_pose_matrices,
     parse_pose_items,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from .....shared.backend.runtime.atomic_ops import (
     read_choice,
     require_value_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.hand-eye-calibrate"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """计算 camera-to-gripper 手眼变换。"""
 
     cv2, np = require_opencv_imports()
@@ -29,11 +27,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     robot_items = parse_pose_items(robot_value, field_name="robot_poses")
     target_items = parse_pose_items(target_value, field_name="target_poses")
     if len(robot_items) != len(target_items) or len(robot_items) < 3:
-        raise InvalidRequestError(
-            "robot_poses 与 target_poses 数量必须一致且至少包含 3 组"
-        )
+        raise NodeError("robot_poses 与 target_poses 数量必须一致且至少包含 3 组")
     method_name = read_choice(
-        request.parameters.get("method"),
+        request.vision.parameters.get("method"),
         field_name="method",
         choices={"tsai", "park", "horaud", "andreff", "daniilidis"},
         default="tsai",

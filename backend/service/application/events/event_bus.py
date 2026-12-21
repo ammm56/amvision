@@ -42,6 +42,7 @@ class ServiceEventSubscription:
         stream: str,
         resource_id: str,
         queue_size: int,
+        topic: str | None = None,
     ) -> None:
         """初始化服务内事件订阅。
 
@@ -50,18 +51,22 @@ class ServiceEventSubscription:
         - stream：订阅的事件流名称。
         - resource_id：订阅的资源 id。
         - queue_size：单订阅缓冲大小。
+        - topic：仅接收 payload 中匹配的主题，默认接收全部主题。
         """
 
         self.event_bus = event_bus
         self.stream = stream
         self.resource_id = resource_id
         self.queue_size = queue_size
+        self.topic = topic
         self._loop = asyncio.get_running_loop()
         self._queue: asyncio.Queue[ServiceEvent] = asyncio.Queue(maxsize=queue_size)
         self._overflowed = False
         self._closed = False
 
-    async def receive(self, timeout_seconds: float | None = None) -> ServiceEvent | None:
+    async def receive(
+        self, timeout_seconds: float | None = None
+    ) -> ServiceEvent | None:
         """等待接收一条事件。
 
         参数：
@@ -75,7 +80,7 @@ class ServiceEventSubscription:
             return await self._queue.get()
         try:
             return await asyncio.wait_for(self._queue.get(), timeout_seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
 
     def consume_overflowed(self) -> bool:
@@ -107,7 +112,11 @@ class ServiceEventSubscription:
         - 命中订阅范围时返回 True。
         """
 
-        return event.stream == self.stream and event.resource_id == self.resource_id
+        return (
+            event.stream == self.stream
+            and event.resource_id == self.resource_id
+            and (self.topic is None or self.topic == event.payload.get("topic"))
+        )
 
     def deliver(self, event: ServiceEvent) -> None:
         """向当前订阅投递一条事件。
@@ -142,7 +151,8 @@ class InMemoryServiceEventBus:
         """初始化服务内事件总线。"""
 
         self._lock = threading.Lock()
-        self._subscriptions: set[ServiceEventSubscription] = set()
+        # 仅在同一资源内匹配主题，避免每次发布遍历其他项目和运行的连接。
+        self._subscriptions: dict[tuple[str, str], set[ServiceEventSubscription]] = {}
 
     def subscribe(
         self,
@@ -150,6 +160,7 @@ class InMemoryServiceEventBus:
         stream: str,
         resource_id: str,
         queue_size: int = 256,
+        topic: str | None = None,
     ) -> ServiceEventSubscription:
         """注册一条事件订阅。
 
@@ -157,6 +168,7 @@ class InMemoryServiceEventBus:
         - stream：要订阅的事件流名称。
         - resource_id：要订阅的资源 id。
         - queue_size：单订阅缓冲大小。
+        - topic：可选主题，筛选发生在写入订阅缓冲之前。
 
         返回：
         - 创建好的订阅对象。
@@ -167,9 +179,12 @@ class InMemoryServiceEventBus:
             stream=stream,
             resource_id=resource_id,
             queue_size=queue_size,
+            topic=topic,
         )
         with self._lock:
-            self._subscriptions.add(subscription)
+            self._subscriptions.setdefault((stream, resource_id), set()).add(
+                subscription
+            )
         return subscription
 
     def unsubscribe(self, subscription: ServiceEventSubscription) -> None:
@@ -180,7 +195,24 @@ class InMemoryServiceEventBus:
         """
 
         with self._lock:
-            self._subscriptions.discard(subscription)
+            key = (subscription.stream, subscription.resource_id)
+            subscriptions = self._subscriptions.get(key)
+            if subscriptions is not None:
+                subscriptions.discard(subscription)
+                if not subscriptions:
+                    del self._subscriptions[key]
+
+    def has_subscribers(
+        self, *, stream: str, resource_id: str, topic: str | None = None
+    ) -> bool:
+        """按流和资源查询订阅，指定 topic 时也匹配订阅所有主题的连接。"""
+        with self._lock:
+            subscriptions = self._subscriptions.get((stream, resource_id))
+            if not subscriptions or topic is None:
+                return bool(subscriptions)
+            return any(
+                item.topic is None or item.topic == topic for item in subscriptions
+            )
 
     def publish(self, event: ServiceEvent) -> None:
         """发布一条服务内事件。
@@ -190,10 +222,11 @@ class InMemoryServiceEventBus:
         """
 
         with self._lock:
+            targets = self._subscriptions.get((event.stream, event.resource_id))
+            if not targets:
+                return
             subscriptions = tuple(
-                subscription
-                for subscription in self._subscriptions
-                if subscription.matches(event)
+                subscription for subscription in targets if subscription.matches(event)
             )
 
         for subscription in subscriptions:

@@ -609,7 +609,7 @@ S01 同时提交节点清单、端口契约、包依赖图、复用/新增理由
 
 尺寸配置的方向/截面使用 reference 像素坐标，先消除工件刚性姿态再取有限边缘截面。Width/Gap 不外推；Pitch/Total Pitch 使用指定身份端点；Offset 保留有符号方向；Angle 当前定义为两条无向边的锐夹角 0–90 degrees；Length 必须指定所属 PIN 的两个已观测点特征，缺少针尖/根部证据时无效。物理单位必须使用准备好的同规格、同单位平面标定资源；先映射实测端点再量测，不能将像素值冒充毫米。投影距离使用参考方向经局部 Jacobian 映射后的有符号投影；Euclidean 使用映射后端点欧氏距离。
 
-公共数组级函数仅从 `custom_nodes.opencv_nodes.shared.backend.metrology` 使用。行业包不导入 OpenCV 节点处理器。`connector.nodes 0.1.10` 依赖 `opencv.nodes >=0.1.8,<0.2`。两节点沿用默认串行并发声明。关闭行业包不影响 Core/OpenCV 原有节点，也不修改 Runtime/Trigger 的队列、重试、推理或通信路径。
+公共数组级函数仅从 `amvar_node_sdk.metrology` 使用。行业包不导入 OpenCV 节点处理器。`connector.nodes 0.1.10` 依赖 `opencv.nodes >=0.1.10,<0.2`。两节点沿用默认串行并发声明。关闭行业包不影响 Core/OpenCV 原有节点，也不修改 Runtime/Trigger 的队列、重试、推理或通信路径。
 
 ### 11.2 预算及异常
 

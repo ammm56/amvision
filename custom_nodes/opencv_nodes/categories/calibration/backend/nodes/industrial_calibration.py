@@ -8,32 +8,21 @@ import json
 import math
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, require_value_payload
-from backend.nodes.runtime_support import require_dataset_storage
-from backend.nodes.save_locations import (
-    SAVE_LOCATION_OBJECT_STORE,
-    resolve_required_save_location_from_request,
-    save_bytes,
-)
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload, require_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from .....shared.backend.runtime.images import (
     build_typed_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     require_camera_calibration_payload,
     require_stereo_calibration_payload,
 )
@@ -47,35 +36,35 @@ IMAGE_RECTIFY_STEREO_NODE_TYPE_ID = "custom.opencv.image-rectify-stereo"
 
 
 def handle_observation_filter(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """按点数、覆盖率、中心分布和可选重投影误差筛选标定观察。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     observations = _require_observations(request, input_name="observations")
     minimum_points = read_int(
-        request.parameters.get("minimum_points"),
+        request.vision.parameters.get("minimum_points"),
         field_name="minimum_points",
         default=12,
         minimum=4,
         maximum=100000,
     )
     minimum_coverage = read_float(
-        request.parameters.get("minimum_coverage_ratio"),
+        request.vision.parameters.get("minimum_coverage_ratio"),
         field_name="minimum_coverage_ratio",
         default=0.02,
         minimum=0.0,
         maximum=1.0,
     )
     maximum_error = read_float(
-        request.parameters.get("maximum_reprojection_error"),
+        request.vision.parameters.get("maximum_reprojection_error"),
         field_name="maximum_reprojection_error",
         default=5.0,
         minimum=0.0,
     )
     minimum_center_distance = read_float(
-        request.parameters.get("minimum_center_distance_ratio"),
+        request.vision.parameters.get("minimum_center_distance_ratio"),
         field_name="minimum_center_distance_ratio",
         default=0.02,
         minimum=0.0,
@@ -85,13 +74,17 @@ def handle_observation_filter(
     rejected: list[dict[str, object]] = []
     accepted_centers: list[tuple[float, float]] = []
     for observation_index, observation in enumerate(observations, start=1):
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         image_points = _require_image_points(observation)
         image_size = _require_image_size(observation)
         point_array = _as_float_points(image_points)
         width, height = image_size
-        bbox_width = max(item[0] for item in point_array) - min(item[0] for item in point_array)
-        bbox_height = max(item[1] for item in point_array) - min(item[1] for item in point_array)
+        bbox_width = max(item[0] for item in point_array) - min(
+            item[0] for item in point_array
+        )
+        bbox_height = max(item[1] for item in point_array) - min(
+            item[1] for item in point_array
+        )
         coverage = max(0.0, bbox_width * bbox_height / (width * height))
         center = (
             sum(item[0] for item in point_array) / len(point_array) / width,
@@ -106,10 +99,14 @@ def handle_observation_filter(
         if isinstance(raw_error, int | float) and not isinstance(raw_error, bool):
             if float(raw_error) > maximum_error:
                 reasons.append("reprojection-error-exceeded")
-        if accepted_centers and min(
-            math.hypot(center[0] - item[0], center[1] - item[1])
-            for item in accepted_centers
-        ) < minimum_center_distance:
+        if (
+            accepted_centers
+            and min(
+                math.hypot(center[0] - item[0], center[1] - item[1])
+                for item in accepted_centers
+            )
+            < minimum_center_distance
+        ):
             reasons.append("duplicate-image-position")
         diagnostics = {
             "index": observation_index,
@@ -144,24 +141,26 @@ def handle_observation_filter(
 
 
 def handle_calibration_diagnose(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """重新计算逐观察重投影误差、覆盖率和异常观察。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     calibration = require_camera_calibration_payload(
-        request.input_values.get("camera_calibration")
+        request.vision.inputs.get("camera_calibration")
     )
     observations = _require_observations(request, input_name="observations")
-    camera_matrix = np_module.asarray(calibration["camera_matrix"], dtype=np_module.float64)
+    camera_matrix = np_module.asarray(
+        calibration["camera_matrix"], dtype=np_module.float64
+    )
     distortion = np_module.asarray(
         calibration["distortion_coefficients"],
         dtype=np_module.float64,
     )
     maximum_error = read_float(
-        request.parameters.get("maximum_reprojection_error"),
+        request.vision.parameters.get("maximum_reprojection_error"),
         field_name="maximum_reprojection_error",
         default=2.0,
         minimum=0.0,
@@ -169,7 +168,7 @@ def handle_calibration_diagnose(
     items = []
     squared_errors: list[float] = []
     for index, observation in enumerate(observations, start=1):
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         object_points = np_module.asarray(
             _require_object_points(observation),
             dtype=np_module.float32,
@@ -185,9 +184,7 @@ def handle_calibration_diagnose(
             distortion,
         )
         if not success:
-            items.append(
-                {"index": index, "valid": False, "reason": "solve-pnp-failed"}
-            )
+            items.append({"index": index, "valid": False, "reason": "solve-pnp-failed"})
             continue
         projected, _ = cv2_module.projectPoints(
             object_points,
@@ -220,7 +217,9 @@ def handle_calibration_diagnose(
                 .tolist(),
             }
         )
-    overall_rms = math.sqrt(sum(squared_errors) / len(squared_errors)) if squared_errors else None
+    overall_rms = (
+        math.sqrt(sum(squared_errors) / len(squared_errors)) if squared_errors else None
+    )
     diagnostics = {
         "format_id": "amvision.calibration-diagnostics.v1",
         "calibration_id": calibration["calibration_id"],
@@ -237,32 +236,34 @@ def handle_calibration_diagnose(
     return {"diagnostics": build_value_payload(diagnostics)}
 
 
-def handle_stereo_calibrate(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_stereo_calibrate(request: Invocation) -> dict[str, object]:
     """使用固定左右内参和配对观察计算双目外参、E、F 与极线误差。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
-    left = require_camera_calibration_payload(request.input_values.get("left_camera"))
-    right = require_camera_calibration_payload(request.input_values.get("right_camera"))
+    left = require_camera_calibration_payload(request.vision.inputs.get("left_camera"))
+    right = require_camera_calibration_payload(
+        request.vision.inputs.get("right_camera")
+    )
     if left["image_size"] != right["image_size"]:
-        raise InvalidRequestError("左右 camera_calibration 的 image_size 必须一致")
+        raise NodeError("左右 camera_calibration 的 image_size 必须一致")
     if left["object_point_unit"] != right["object_point_unit"]:
-        raise InvalidRequestError("左右 camera_calibration 的 object_point_unit 必须一致")
+        raise NodeError("左右 camera_calibration 的 object_point_unit 必须一致")
     observations = _require_observations(request, input_name="observations")
     minimum_views = read_int(
-        request.parameters.get("minimum_views"),
+        request.vision.parameters.get("minimum_views"),
         field_name="minimum_views",
         default=3,
         minimum=2,
     )
     if len(observations) < minimum_views:
-        raise InvalidRequestError("双目标定配对观察数量不足")
+        raise NodeError("双目标定配对观察数量不足")
     object_points = []
     left_points = []
     right_points = []
     for observation in observations:
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         object_item = np_module.asarray(
             _require_object_points(observation), dtype=np_module.float32
         )
@@ -275,14 +276,18 @@ def handle_stereo_calibrate(request: WorkflowNodeExecutionRequest) -> dict[str, 
             dtype=np_module.float32,
         ).reshape(-1, 1, 2)
         if len(object_item) != len(left_item) or len(object_item) != len(right_item):
-            raise InvalidRequestError("双目标定每组 object/left/right 点数必须一致")
+            raise NodeError("双目标定每组 object/left/right 点数必须一致")
         object_points.append(object_item)
         left_points.append(left_item)
         right_points.append(right_item)
     left_matrix = np_module.asarray(left["camera_matrix"], dtype=np_module.float64)
     right_matrix = np_module.asarray(right["camera_matrix"], dtype=np_module.float64)
-    left_distortion = np_module.asarray(left["distortion_coefficients"], dtype=np_module.float64)
-    right_distortion = np_module.asarray(right["distortion_coefficients"], dtype=np_module.float64)
+    left_distortion = np_module.asarray(
+        left["distortion_coefficients"], dtype=np_module.float64
+    )
+    right_distortion = np_module.asarray(
+        right["distortion_coefficients"], dtype=np_module.float64
+    )
     result = cv2_module.stereoCalibrate(
         object_points,
         left_points,
@@ -299,7 +304,7 @@ def handle_stereo_calibrate(request: WorkflowNodeExecutionRequest) -> dict[str, 
         ),
         flags=cv2_module.CALIB_FIX_INTRINSIC,
     )
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     rms, _, _, _, _, rotation, translation, essential, fundamental = result
     epipolar_errors = _epipolar_errors(
         left_points,
@@ -327,7 +332,9 @@ def handle_stereo_calibrate(request: WorkflowNodeExecutionRequest) -> dict[str, 
             "translation_3": translation.reshape(-1).astype(float).tolist(),
             "essential_matrix_3x3": essential.astype(float).tolist(),
             "fundamental_matrix_3x3": fundamental.astype(float).tolist(),
-            "rms_epipolar_error": float(np_module.sqrt(np_module.mean(np_module.square(epipolar_errors)))),
+            "rms_epipolar_error": float(
+                np_module.sqrt(np_module.mean(np_module.square(epipolar_errors)))
+            ),
             "source_fingerprint": fingerprint,
             "diagnostics": {
                 "stereo_calibration_rms": float(rms),
@@ -340,38 +347,44 @@ def handle_stereo_calibrate(request: WorkflowNodeExecutionRequest) -> dict[str, 
     return {"stereo_calibration": stereo}
 
 
-def handle_stereo_rectify(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_stereo_rectify(request: Invocation) -> dict[str, object]:
     """计算左右校正旋转、投影矩阵、Q 和有效区域。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     stereo = require_stereo_calibration_payload(
-        request.input_values.get("stereo_calibration")
+        request.vision.inputs.get("stereo_calibration")
     )
     left = stereo["left_camera"]
     right = stereo["right_camera"]
     alpha = read_float(
-        request.parameters.get("alpha"),
+        request.vision.parameters.get("alpha"),
         field_name="alpha",
         default=-1.0,
         minimum=-1.0,
         maximum=1.0,
     )
-    left_rotation, right_rotation, left_projection, right_projection, disparity_to_depth, left_roi, right_roi = (
-        cv2_module.stereoRectify(
-            np_module.asarray(left["camera_matrix"], dtype=np_module.float64),
-            np_module.asarray(left["distortion_coefficients"], dtype=np_module.float64),
-            np_module.asarray(right["camera_matrix"], dtype=np_module.float64),
-            np_module.asarray(right["distortion_coefficients"], dtype=np_module.float64),
-            tuple(stereo["image_size"]),
-            np_module.asarray(stereo["rotation_3x3"], dtype=np_module.float64),
-            np_module.asarray(stereo["translation_3"], dtype=np_module.float64),
-            flags=cv2_module.CALIB_ZERO_DISPARITY,
-            alpha=alpha,
-        )
+    (
+        left_rotation,
+        right_rotation,
+        left_projection,
+        right_projection,
+        disparity_to_depth,
+        left_roi,
+        right_roi,
+    ) = cv2_module.stereoRectify(
+        np_module.asarray(left["camera_matrix"], dtype=np_module.float64),
+        np_module.asarray(left["distortion_coefficients"], dtype=np_module.float64),
+        np_module.asarray(right["camera_matrix"], dtype=np_module.float64),
+        np_module.asarray(right["distortion_coefficients"], dtype=np_module.float64),
+        tuple(stereo["image_size"]),
+        np_module.asarray(stereo["rotation_3x3"], dtype=np_module.float64),
+        np_module.asarray(stereo["translation_3"], dtype=np_module.float64),
+        flags=cv2_module.CALIB_ZERO_DISPARITY,
+        alpha=alpha,
     )
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     updated = dict(stereo)
     updated["rectification"] = {
         "left_rotation_3x3": left_rotation.astype(float).tolist(),
@@ -390,25 +403,25 @@ def handle_stereo_rectify(request: WorkflowNodeExecutionRequest) -> dict[str, ob
 
 
 def handle_rectification_map(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """生成左右校正 map，原子写入 ObjectStore 并返回可追溯 key。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     stereo = require_stereo_calibration_payload(
-        request.input_values.get("stereo_calibration")
+        request.vision.inputs.get("stereo_calibration")
     )
     rectification = stereo.get("rectification")
     if not isinstance(rectification, dict):
-        raise InvalidRequestError("rectification-map 要求先执行 stereo-rectify")
-    save_location = resolve_required_save_location_from_request(
-        request,
+        raise NodeError("rectification-map 要求先执行 stereo-rectify")
+    save_location = request.vision.destination(
+        required=True,
         scope="directory",
     )
-    if save_location.kind != SAVE_LOCATION_OBJECT_STORE:
-        raise InvalidRequestError("rectification map 必须保存到 ObjectStore 相对位置")
+    if save_location.kind != "object-store":
+        raise NodeError("rectification map 必须保存到 ObjectStore 相对位置")
     width, height = [int(item) for item in stereo["image_size"]]
     left = stereo["left_camera"]
     right = stereo["right_camera"]
@@ -416,7 +429,9 @@ def handle_rectification_map(
         np_module.asarray(left["camera_matrix"], dtype=np_module.float64),
         np_module.asarray(left["distortion_coefficients"], dtype=np_module.float64),
         np_module.asarray(rectification["left_rotation_3x3"], dtype=np_module.float64),
-        np_module.asarray(rectification["left_projection_3x4"], dtype=np_module.float64),
+        np_module.asarray(
+            rectification["left_projection_3x4"], dtype=np_module.float64
+        ),
         (width, height),
         cv2_module.CV_32FC1,
     )
@@ -424,11 +439,13 @@ def handle_rectification_map(
         np_module.asarray(right["camera_matrix"], dtype=np_module.float64),
         np_module.asarray(right["distortion_coefficients"], dtype=np_module.float64),
         np_module.asarray(rectification["right_rotation_3x3"], dtype=np_module.float64),
-        np_module.asarray(rectification["right_projection_3x4"], dtype=np_module.float64),
+        np_module.asarray(
+            rectification["right_projection_3x4"], dtype=np_module.float64
+        ),
         (width, height),
         cv2_module.CV_32FC1,
     )
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     maps = {
         "left_map_x": left_map_x,
         "left_map_y": left_map_y,
@@ -438,10 +455,9 @@ def handle_rectification_map(
     object_keys: dict[str, str] = {}
     map_metadata: dict[str, object] = {}
     for name, matrix in maps.items():
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         content = _serialize_numpy(matrix, np_module=np_module)
-        saved = save_bytes(
-            request,
+        saved = request.vision.save(
             save_location=save_location,
             file_name=f"{name}.npy",
             content=content,
@@ -472,22 +488,22 @@ def handle_rectification_map(
 
 
 def handle_image_rectify_stereo(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """读取已生成 map 校正左右图片，不在帧路径重复计算 map。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     stereo = require_stereo_calibration_payload(
-        request.input_values.get("stereo_calibration")
+        request.vision.inputs.get("stereo_calibration")
     )
     rectification = stereo.get("rectification")
     if not isinstance(rectification, dict) or not isinstance(
         rectification.get("map_object_keys"),
         dict,
     ):
-        raise InvalidRequestError("image-rectify-stereo 要求已生成 map_object_keys")
+        raise NodeError("image-rectify-stereo 要求已生成 map_object_keys")
     left_payload, _, left_image = load_image_matrix(
         request,
         input_name="left_image",
@@ -503,11 +519,13 @@ def handle_image_rectify_stereo(
         right_image.shape[1],
         right_image.shape[0],
     ) != expected_size:
-        raise InvalidRequestError("左右图片尺寸必须与 stereo_calibration.image_size 一致")
-    storage = require_dataset_storage(request)
+        raise NodeError("左右图片尺寸必须与 stereo_calibration.image_size 一致")
+
     keys = rectification["map_object_keys"]
     loaded_maps = {
-        name: np_module.load(storage.resolve(str(keys[name])), mmap_mode="r", allow_pickle=False)
+        name: np_module.load(
+            request.vision.artifact(str(keys[name])), mmap_mode="r", allow_pickle=False
+        )
         for name in ("left_map_x", "left_map_y", "right_map_x", "right_map_y")
     }
     left_rectified = cv2_module.remap(
@@ -517,7 +535,7 @@ def handle_image_rectify_stereo(
         interpolation=cv2_module.INTER_LINEAR,
         borderMode=cv2_module.BORDER_CONSTANT,
     )
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     right_rectified = cv2_module.remap(
         right_image,
         loaded_maps["right_map_x"],
@@ -525,7 +543,7 @@ def handle_image_rectify_stereo(
         interpolation=cv2_module.INTER_LINEAR,
         borderMode=cv2_module.BORDER_CONSTANT,
     )
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control.checkpoint()
     return {
         "left_image": build_typed_output_image_matrix_payload(
             request,
@@ -548,21 +566,21 @@ def handle_image_rectify_stereo(
 
 
 def _require_observations(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     input_name: str,
 ) -> list[dict[str, object]]:
     """读取 value.v1 中的观察数组。"""
 
     value = require_value_payload(
-        request.input_values.get(input_name),
+        request.vision.inputs.get(input_name),
         field_name=input_name,
     )["value"]
     raw_items = value.get("items") if isinstance(value, dict) else value
     if not isinstance(raw_items, list) or not raw_items:
-        raise InvalidRequestError(f"{input_name}.value 必须包含非空 items 数组")
+        raise NodeError(f"{input_name}.value 必须包含非空 items 数组")
     if not all(isinstance(item, dict) for item in raw_items):
-        raise InvalidRequestError(f"{input_name}.items 每项必须是对象")
+        raise NodeError(f"{input_name}.items 每项必须是对象")
     return [dict(item) for item in raw_items]
 
 
@@ -580,7 +598,7 @@ def _require_named_image_points(
 
     value = observation.get(field_name)
     if not isinstance(value, list) or len(value) < 4:
-        raise InvalidRequestError(f"{field_name} 至少包含四个点")
+        raise NodeError(f"{field_name} 至少包含四个点")
     return _as_float_points(value)
 
 
@@ -589,14 +607,14 @@ def _require_object_points(observation: dict[str, object]) -> list[list[float]]:
 
     value = observation.get("object_points")
     if not isinstance(value, list) or len(value) < 4:
-        raise InvalidRequestError("object_points 至少包含四个点")
+        raise NodeError("object_points 至少包含四个点")
     points = []
     for item in value:
         if not isinstance(item, list) or len(item) != 3:
-            raise InvalidRequestError("object_points 每项必须是 [x,y,z]")
+            raise NodeError("object_points 每项必须是 [x,y,z]")
         point = [float(cell) for cell in item]
         if not all(math.isfinite(cell) for cell in point):
-            raise InvalidRequestError("object_points 只能包含有限数值")
+            raise NodeError("object_points 只能包含有限数值")
         points.append(point)
     return points
 
@@ -607,10 +625,10 @@ def _as_float_points(value: list[object]) -> list[list[float]]:
     points: list[list[float]] = []
     for item in value:
         if not isinstance(item, list) or len(item) != 2:
-            raise InvalidRequestError("image_points 每项必须是 [x,y]")
+            raise NodeError("image_points 每项必须是 [x,y]")
         point = [float(cell) for cell in item]
         if not all(math.isfinite(cell) for cell in point):
-            raise InvalidRequestError("image_points 只能包含有限数值")
+            raise NodeError("image_points 只能包含有限数值")
         points.append(point)
     return points
 
@@ -622,9 +640,12 @@ def _require_image_size(observation: dict[str, object]) -> tuple[int, int]:
     if (
         not isinstance(value, list)
         or len(value) != 2
-        or any(isinstance(item, bool) or not isinstance(item, int) or item <= 0 for item in value)
+        or any(
+            isinstance(item, bool) or not isinstance(item, int) or item <= 0
+            for item in value
+        )
     ):
-        raise InvalidRequestError("observation.image_size 必须是正整数 [width,height]")
+        raise NodeError("observation.image_size 必须是正整数 [width,height]")
     return int(value[0]), int(value[1])
 
 

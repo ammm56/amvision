@@ -1,4 +1,4 @@
-"""读取不可变 ObjectStore 文件，成功后才向当前执行作用域交接数组。"""
+"""读取不可变 CloudFiles 文件，成功后才向当前执行作用域交接数组。"""
 
 from __future__ import annotations
 
@@ -8,32 +8,32 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import (
+from amvar_node_sdk.cloud.contracts.point_cloud import (
     CloudField,
     CloudFileOptions,
     CloudSpatial,
     PcdSourceMetadata,
 )
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudFileSource,
     CloudReference,
 )
-from backend.service.application.errors import InvalidRequestError, WorkflowInputError
-from backend.service.application.ports.object_store import ObjectStore
-from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError, WorkflowInputError
+from amvar_node_sdk.cloud import CloudFiles
+from amvar_node_sdk.cloud import ResourceScope
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
-from backend.service.application.workflows.point_cloud.runtime import CloudRuntime
-from custom_nodes.metrology3d_nodes.shared.io.formats import inspect_cloud_file
-from custom_nodes.metrology3d_nodes.shared.io.input_errors import parsing_input
-from custom_nodes.metrology3d_nodes.shared.io.file_snapshot import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.policy import PointCloudIoPolicy
+from amvar_node_sdk.cloud import CloudRuntime
+from ...shared.io.formats import inspect_cloud_file
+from ...shared.io.input_errors import parsing_input
+from ...shared.io.file_snapshot import (
     checked_input_snapshot,
 )
-from custom_nodes.metrology3d_nodes.shared.io.normalization import (
+from ...shared.io.normalization import (
     can_view_field,
     field_view,
     readonly_records,
@@ -57,7 +57,7 @@ class ReadCloudResult:
 def read_file_reference(
     *,
     runtime: CloudRuntime,
-    object_store: ObjectStore,
+    object_store: CloudFiles,
     project_id: str,
     file: object,
     options: CloudFileOptions,
@@ -91,7 +91,7 @@ def read_file_reference(
 
 def read_cloud_file(
     *,
-    object_store: ObjectStore,
+    object_store: CloudFiles,
     project_id: str,
     file: object,
     options: CloudFileOptions,

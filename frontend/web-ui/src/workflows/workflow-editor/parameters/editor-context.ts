@@ -1,6 +1,6 @@
 /** 专属编辑器只读查看显式上游连接；不改变连线或执行语义。 */
 import type { InjectionKey } from 'vue'
-import type { WorkflowJsonObject } from '../types'
+import type { WorkflowGraphTemplate, WorkflowJsonObject } from '../types'
 import type { NumericItemProviders } from './static-numeric-items'
 import type { PreviewViewerImage } from '../preview/useWorkflowPreviewDisplays'
 import type { WorkflowPreviewInputDisplay } from '../services/workflow-runtime.service'
@@ -41,6 +41,15 @@ export const parameterNodePreviewKey: InjectionKey<(nodeId:string,parameters?:Wo
 export const parameterPreviewResetKey: InjectionKey<()=>void> = Symbol('workflow-parameter-preview-reset')
 /** 联合编辑沿用一次参数批量更新；仅在原参数未被其他操作修改时提交。 */
 export const parameterBatchUpdateKey: InjectionKey<(nodeId:string,expected:WorkflowJsonObject,updates:WorkflowJsonObject)=>boolean> = Symbol('workflow-parameter-batch-update')
+
+/** 可信编辑器可读取图和当前项目身份，用独立的临时图做设备诊断。 */
+export interface ParameterWorkbench {
+  projectId: string
+  applicationId: string
+  busy: boolean
+  graph: Pick<WorkflowGraphTemplate, 'nodes' | 'edges' | 'template_inputs'>
+}
+export const parameterWorkbenchKey: InjectionKey<() => ParameterWorkbench> = Symbol('workflow-parameter-workbench')
 
 export const parameterNumericItemsKey: InjectionKey<NumericItemProviders> = Symbol('workflow-numeric-item-providers')
 /** 编辑时提示下游引用影响，保存/发布时统一拦截已知错误。 */

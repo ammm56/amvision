@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, StrictBool, model_validator
 
-from backend.contracts.workflows.metrology import (
+from amvar_node_sdk.metrology.contracts import (
     Contract,
     FeatureObservations,
     Finite,

@@ -44,9 +44,13 @@ export function configureHttpClient(nextHooks: HttpClientHooks): void {
   hooks = nextHooks
 }
 
-function buildUrl(path: string, query?: ApiRequestOptions['query']): string {
-  const runtimeConfig = getRuntimeConfig()
-  const baseUrl = runtimeConfig.apiBaseUrl.replace(/\/$/, '')
+function buildUrl(path: string, query?: ApiRequestOptions['query'], version: 1 | 2 = 1): string {
+  let baseUrl = getRuntimeConfig().apiBaseUrl.replace(/\/$/, '')
+  if (version === 2) {
+    // 保留反向代理前缀，避免在 v1 基址之后拼接第二段 /api/v2。
+    if (!/\/v1$/.test(baseUrl) || !/^\/(?!\/)/.test(path)) throw new Error('工作台 API 地址无效')
+    baseUrl = baseUrl.replace(/\/v1$/, '/v2')
+  }
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const url = new URL(`${baseUrl}${normalizedPath}`)
   if (query) {
@@ -104,7 +108,7 @@ async function handleResponse<T>(response: Response, responseType: ResponseType,
     })
   }
 
-  if (responseType === 'void' || response.status === 204) {
+  if (responseType === 'void' || response.status === 204 || response.status === 304) {
     return undefined as T
   }
   if (responseType === 'blob') {
@@ -114,6 +118,22 @@ async function handleResponse<T>(response: Response, responseType: ResponseType,
     return (await response.text()) as T
   }
   return (await response.json()) as T
+}
+
+/** 取消只结束当前调用的等待。共享续期有独立的期限，其他请求仍然可以复用。 */
+async function waitForRequest<T>(signal: AbortSignal | null | undefined, request: () => Promise<T>): Promise<T> {
+  if (!signal) return request()
+  signal.throwIfAborted()
+  let cancel!: () => void
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason)
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+  try {
+    return await Promise.race([request(), aborted])
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
 }
 
 /** multipart 上传需要浏览器提供字节进度，同时沿用普通接口的身份与错误处理。 */
@@ -144,7 +164,9 @@ export async function uploadForm<T>(
     request.send(form)
   })
   if (response.status === 401 && retryAuth && token === hooks.getAccessToken()) {
-    if (await hooks.refreshAccessToken()) return uploadForm<T>(path, form, signal, onProgress, false)
+    const refreshed = await waitForRequest(signal, () => hooks.refreshAccessToken())
+    signal.throwIfAborted()
+    if (refreshed) return uploadForm<T>(path, form, signal, onProgress, false)
     if (token === hooks.getAccessToken()) hooks.onUnauthorized()
   }
   recheckForbidden(response, path, token)
@@ -152,7 +174,7 @@ export async function uploadForm<T>(
   return handleResponse<T>(response, 'json')
 }
 
-export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+async function sendRequest(path: string, options: ApiRequestOptions, version: 1 | 2): Promise<Response> {
   const {
     body,
     query,
@@ -161,7 +183,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     retryTransientRead,
     transientRetryCount,
     transientRetryBaseDelayMs,
-    responseType = 'json',
+    responseType: _responseType,
     acceptStatus,
     ...requestInit
   } = options
@@ -184,7 +206,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
 
   const response = await fetchWithTransientReadRetry(
-    buildUrl(path, query),
+    buildUrl(path, query, version),
     {
       ...requestInit,
       headers,
@@ -193,65 +215,59 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     { retryTransientRead, transientRetryCount, transientRetryBaseDelayMs },
   )
 
+  requestInit.signal?.throwIfAborted()
   if (response.status === 401 && !skipAuth && retryOnUnauthorized && token === hooks.getAccessToken()) {
-    const refreshed = await hooks.refreshAccessToken()
+    const refreshed = await waitForRequest(requestInit.signal, () => hooks.refreshAccessToken())
+    requestInit.signal?.throwIfAborted()
     if (refreshed) {
-      return apiRequest<T>(path, { ...options, retryOnUnauthorized: false })
+      return sendRequest(path, { ...options, retryOnUnauthorized: false }, version)
     }
     if (token === hooks.getAccessToken()) hooks.onUnauthorized()
   }
 
   recheckForbidden(response, path, token)
   if (response.ok && !isReadMethod(requestInit.method) && !skipAuth) invalidateWorkbenchSnapshots()
-  return handleResponse<T>(response, responseType, acceptStatus)
+  if (!response.ok && !acceptStatus?.includes(response.status)) await handleResponse<void>(response, 'void')
+  return response
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  return waitForRequest(options.signal, async () =>
+    handleResponse<T>(await sendRequest(path, options, 1), options.responseType ?? 'json', options.acceptStatus))
+}
+
+/** v2 禁止重定向。带副作用的请求即使在身份续期后也只能通过操作号对账。 */
+export function apiV2Response(path: string, options: ApiRequestOptions = {}): Promise<Response> {
+  return sendRequest(path, {
+    ...options,
+    redirect: 'error',
+    retryOnUnauthorized: isReadMethod(options.method) && options.retryOnUnauthorized !== false,
+  }, 2)
+}
+
+/** 将等待上限覆盖到登录续期和响应正文。超时只中断浏览器等待，写操作仍按操作编号核对。 */
+export async function apiV2Request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const transfer = options.body instanceof FormData || options.responseType === 'blob'
+  const timeout = transfer ? 300_000 : isReadMethod(options.method) ? 20_000 : 120_000
+  const controller = new AbortController()
+  const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException(translate('errors.connectionFailed'), 'TimeoutError'))
+  }, timeout)
+  try {
+    return await waitForRequest(signal, async () =>
+      handleResponse<T>(await apiV2Response(path, { ...options, signal }), options.responseType ?? 'json', options.acceptStatus))
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export async function apiRequestWithHeaders<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<{ payload: T; headers: Headers }> {
-  const {
-    body,
-    query,
-    skipAuth,
-    retryTransientRead,
-    transientRetryCount,
-    transientRetryBaseDelayMs,
-    responseType = 'json',
-    acceptStatus,
-    ...requestInit
-  } = options
-  const headers = new Headers(requestInit.headers)
-  const token = skipAuth ? null : hooks.getAccessToken()
-  if (!skipAuth) {
-    for (const [key, value] of Object.entries(buildBearerAuthHeader(token))) {
-      headers.set(key, value)
-    }
-  }
-
-  let requestBody: BodyInit | undefined
-  if (body !== null && body !== undefined) {
-    if (isPlainJsonBody(body)) {
-      headers.set('Content-Type', 'application/json')
-      requestBody = JSON.stringify(body)
-    } else {
-      requestBody = body as BodyInit
-    }
-  }
-
-  const response = await fetchWithTransientReadRetry(
-    buildUrl(path, query),
-    {
-      ...requestInit,
-      method: requestInit.method ?? 'GET',
-      headers,
-      body: requestBody,
-    },
-    { retryTransientRead, transientRetryCount, transientRetryBaseDelayMs },
-  )
-  recheckForbidden(response, path, token)
-  if (response.ok && !isReadMethod(requestInit.method) && !skipAuth) invalidateWorkbenchSnapshots()
-  const payload = await handleResponse<T>(response, responseType, acceptStatus)
+  const response = await sendRequest(path, { method: 'GET', retryOnUnauthorized: false, ...options }, 1)
+  const payload = await handleResponse<T>(response, options.responseType ?? 'json', options.acceptStatus)
   return { payload, headers: response.headers }
 }
 

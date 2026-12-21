@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 
 import torch
-from torch import nn
 import torch.nn.functional as F
+from torch import nn
 
 from .common import DropPath, LayerNorm2d, clone_module_list
 from .vision_backbone import PositionEmbeddingSine
@@ -96,12 +96,8 @@ class Sam3MultiplexCXBlock(nn.Module):
         self.pwconv1 = nn.Linear(dim, 4 * dim)
         self.act = nn.GELU()
         self.pwconv2 = nn.Linear(4 * dim, dim)
-        self.gamma = nn.Parameter(
-            layer_scale_init_value * torch.ones(dim)
-        )
-        self.drop_path = (
-            DropPath(drop_path) if drop_path > 0 else nn.Identity()
-        )
+        self.gamma = nn.Parameter(layer_scale_init_value * torch.ones(dim))
+        self.drop_path = DropPath(drop_path) if drop_path > 0 else nn.Identity()
 
     def forward(self, value: torch.Tensor) -> torch.Tensor:
         residual = value

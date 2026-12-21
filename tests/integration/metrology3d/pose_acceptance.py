@@ -7,7 +7,7 @@ from time import perf_counter
 import numpy as np
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
 from backend.service.application.runtime.resource_scope import (
     get_or_create_workflow_resource_scope,
 )

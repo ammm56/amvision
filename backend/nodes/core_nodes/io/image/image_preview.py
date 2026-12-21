@@ -9,14 +9,25 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
-from backend.nodes.core_nodes.support.display_body import validate_display_body, validate_presentation_context
+from backend.nodes.core_nodes.support.display_body import (
+    validate_display_body,
+    validate_presentation_context,
+)
 from backend.nodes.core_nodes.support.logic import require_value_payload
 from backend.nodes.core_nodes.support.preview_results import validate_result_image
 from backend.nodes.runtime_support import (
+    build_inline_preview_from_matrix,
     build_preview_response_image_payload,
+    copy_raw_preview_matrix,
+    validate_raw_preview_matrix,
 )
 from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
+)
+from backend.service.application.workflows.runtime_preview import (
+    PREVIEW_CAPTURE_KEY,
+    RUNTIME_PREVIEW_IDLE,
+    RuntimePreviewCapture,
 )
 
 
@@ -38,7 +49,19 @@ def _image_preview_handler(request: WorkflowNodeExecutionRequest) -> dict[str, o
     response_transport_mode = str(
         request.parameters.get("response_transport_mode", "inline-base64")
     ).strip()
-    response_image = build_preview_response_image_payload(
+    deferred = False
+    if request.display_only and response_transport_mode == "inline-base64" and not save_location:
+        # 仍校验输入和展示数据。显式落盘或作为业务输出的图像始终在本次调用中完成。
+        capture = request.execution_metadata.get(PREVIEW_CAPTURE_KEY)
+        deferred = (capture is RUNTIME_PREVIEW_IDLE and validate_raw_preview_matrix(request) is not None) or (
+            isinstance(capture, RuntimePreviewCapture)
+            and capture.defer_image(
+                request.node_id,
+                lambda remaining: copy_raw_preview_matrix(request, max_bytes=remaining),
+                build_inline_preview_from_matrix,
+            )
+        )
+    response_image = {} if deferred else build_preview_response_image_payload(
         request,
         image_payload=request.input_values.get("image"),
         response_transport_mode=response_transport_mode,

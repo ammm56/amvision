@@ -3,29 +3,82 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
-from datetime import UTC, datetime
 import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Mapping
 from uuid import uuid4
 
-from backend.contracts.nodes.node_pack_manifest import CustomNodeCatalogDocument, NodePackManifest
+from backend.contracts.nodes.node_pack_manifest import (
+    CustomNodeCatalogDocument,
+    NodePackManifest,
+)
 from backend.contracts.workflows.workflow_graph import (
     NODE_IMPLEMENTATION_CUSTOM,
     NodeDefinition,
     WorkflowPayloadContract,
 )
-from backend.nodes.core_catalog import get_core_workflow_node_definitions
-from backend.nodes.node_pack_loader import NodeCatalogSnapshot
+from backend.nodes.core_catalog import (
+    get_core_workflow_node_definitions,
+    get_core_workflow_payload_contracts,
+)
 from backend.nodes.node_pack_loader import (
+    NodeCatalogSnapshot,
     NodePackDependencyStatus,
     NodePackStatusIssue,
     NodePackStatusItem,
     NodePackStatusLog,
     NodePackStatusSnapshot,
 )
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
+from backend.nodes.node_pack_snapshot import Pointer, Snapshot
+from backend.nodes.node_sdk_validation import (
+    dependency_identity,
+    validate_sdk_catalog,
+    validate_sources,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ServiceConfigurationError,
+)
+from backend.service.infrastructure.filesystem.atomic_files import (
+    replace_path_with_retry,
+)
+
+
+@dataclass
+class _CatalogSelection:
+    """单次扫描的包索引、可用依赖、目录路径、有效目录及校验问题。"""
+
+    manifests: dict[str, NodePackManifest]
+    duplicates: set[str]
+    enabled: dict[str, NodePackManifest]
+    available: set[str]
+    paths: dict[str, Path]
+    catalogs: dict[str, CustomNodeCatalogDocument]
+    issues: dict[str, list[NodePackStatusIssue]]
+
+
+def _available_packages(enabled: Mapping[str, NodePackManifest]) -> set[str]:
+    """按拓扑顺序解析本次扫描的启用包，缺失、版本不符和环上的依赖始终未满足。"""
+    remaining = {key: len(package.dependencies) for key, package in enabled.items()}
+    dependents: dict[str, list[str]] = {}
+    for key, package in enabled.items():
+        for dependency in package.dependencies:
+            target = enabled.get(dependency.node_pack_id)
+            if target is not None and dependency.matches_version(target.version):
+                dependents.setdefault(dependency.node_pack_id, []).append(key)
+
+    ready = [key for key, count in remaining.items() if count == 0]
+    available = set()
+    while ready:
+        key = ready.pop()
+        available.add(key)
+        for dependent in dependents.get(key, ()):
+            remaining[dependent] -= 1
+            if remaining[dependent] == 0:
+                ready.append(dependent)
+    return available
 
 
 class LocalNodePackLoader:
@@ -42,10 +95,71 @@ class LocalNodePackLoader:
         self._catalog_snapshot = NodeCatalogSnapshot()
         self._runtime_module_prefixes: dict[tuple[str, str], str] = {}
         self._last_refresh_at: str | None = None
+        self._pointer: Pointer | None = None
+        self._directories: dict[str, Path] | None = None
+        self.runtime_digests: dict[str, str] = {}
+        self.load_errors: dict[str, str] = {}
+
+    @property
+    def generation(self) -> int | None:
+        """已加载的组合代次。开发工具直接校验源码目录时没有代次。"""
+        return self._pointer.generation if self._pointer else None
+
+    def sync(self) -> bool:
+        """仅在后端组合变化时重建，界面更新不使执行目录失效。"""
+        pointer = Pointer.read(self.custom_nodes_root_dir)
+        if pointer is None:
+            if self._pointer or (self.custom_nodes_root_dir / ".amvision-node-packs" / "generations").exists():
+                raise ServiceConfigurationError("受管节点包缺失生效指针")
+            return False
+        if self._pointer and pointer.runtime == self._pointer.runtime:
+            self._pointer = pointer
+            return False
+        self.load_snapshot(pointer.load(self.custom_nodes_root_dir))
+        self._pointer = pointer
+        return True
+
+    def load_snapshot(self, snapshot: Snapshot, overrides: Mapping[str, Path] | None = None) -> None:
+        """装载不可变后端。暂存校验使用显式候选目录，坏包及其依赖不进入执行集。"""
+        from backend.nodes.node_pack_archive import content_digest
+
+        discovered = []
+        directories: dict[str, Path] = {}
+        errors = {}
+        for key, package in snapshot.packages.items():
+            artifact = package.runtime
+            if artifact is None:
+                continue
+            try:
+                directory = (overrides or {}).get(key) or artifact.directory(self.custom_nodes_root_dir, "backend")
+                if content_digest(directory) != artifact.digest:
+                    raise ServiceConfigurationError("节点包内容与授权摘要不一致")
+                manifest = self._load_manifest(directory / "manifest.json")
+                manifest.require_sdk()
+                if (manifest.module != artifact.module or directory.name != manifest.module
+                        or sorted(dep.node_pack_id for dep in manifest.dependencies) != sorted(artifact.dependencies)):
+                    raise ValueError("节点包模块或依赖索引与清单不匹配")
+                if manifest.node_pack_id != key or manifest.version != package.backend.version:
+                    raise ServiceConfigurationError("节点包版本与授权记录不一致")
+                discovered.append((directory, manifest.model_copy(update={"enabled_by_default": True})))
+                directories[key] = directory
+            except (OSError, ValueError, ServiceConfigurationError) as exc:
+                errors[key] = str(exc)
+        selection = self._adopt(discovered)
+        for key, issues in selection.issues.items():
+            errors[key] = "; ".join(item.message for item in issues)
+        active = {node.node_pack_id for node in self._catalog_snapshot.node_definitions}
+        self._directories = {key: path for key, path in directories.items() if key in active}
+        self.runtime_digests = {key: digest for key, digest in snapshot.digests().items() if key in active}
+        for key in snapshot.digests().keys() - self.runtime_digests.keys():
+            errors.setdefault(key, "目录、兼容性或依赖校验失败")
+        self.load_errors = errors
 
     def refresh(self) -> None:
         """刷新当前 custom_nodes 根目录中的节点包缓存。"""
 
+        if self.sync() or self._pointer:
+            return
         if not self.custom_nodes_root_dir.exists():
             self._catalog_snapshot = NodeCatalogSnapshot()
             self._runtime_module_prefixes = {}
@@ -57,73 +171,36 @@ class LocalNodePackLoader:
                 details={"custom_nodes_root_dir": str(self.custom_nodes_root_dir)},
             )
 
-        node_pack_manifests: list[NodePackManifest] = []
-        payload_contracts: list[WorkflowPayloadContract] = []
-        node_definitions: list[NodeDefinition] = []
-        discovered_node_packs: list[tuple[Path, NodePackManifest]] = []
-        runtime_module_prefixes: dict[tuple[str, str], str] = {}
-
-        for node_pack_dir in self._discover_node_pack_directories():
-            manifest_path = self._resolve_manifest_path(node_pack_dir)
+        discovered: list[tuple[Path, NodePackManifest]] = []
+        for directory in self._discover_node_pack_directories():
+            manifest_path = self._resolve_manifest_path(directory)
             if manifest_path is None:
                 continue
             try:
-                manifest = self._load_manifest(manifest_path)
+                discovered.append((directory, self._load_manifest(manifest_path)))
             except ServiceConfigurationError:
                 continue
-            discovered_node_packs.append((node_pack_dir, manifest))
-            node_pack_manifests.append(manifest)
-            if manifest.entrypoints.get("backend") is not None:
-                runtime_module_prefixes[(manifest.node_pack_id, manifest.version)] = (
-                    self._build_runtime_module_prefix(node_pack_dir)
-                )
 
-        manifest_index, duplicated_manifest_ids = self._build_non_throwing_manifest_index(node_pack_manifests)
-        enabled_manifest_index = {
-            manifest.node_pack_id: manifest
-            for manifest in node_pack_manifests
-            if (
-                manifest.enabled_by_default
-                and manifest.node_pack_id not in duplicated_manifest_ids
-                and not manifest.compatibility.current_incompatibilities()
-            )
+        self._adopt(discovered)
+
+    def _adopt(self, discovered: list[tuple[Path, NodePackManifest]]) -> _CatalogSelection:
+        """完成目录选择，注册表仅使用通过校验的节点。"""
+        selection = self._select_catalogs(discovered)
+        catalogs = selection.catalogs.values()
+        self._runtime_module_prefixes = {
+            (manifest.node_pack_id, manifest.version): self._build_runtime_module_prefix(directory)
+            for directory, manifest in discovered
+            if manifest.node_pack_id in selection.catalogs and manifest.entrypoints.get("backend")
         }
-
-        for node_pack_dir, manifest in discovered_node_packs:
-            if not manifest.enabled_by_default or manifest.node_pack_id in duplicated_manifest_ids:
-                continue
-            if manifest.compatibility.current_incompatibilities():
-                continue
-            dependency_statuses = self._build_dependency_statuses(
-                manifest=manifest,
-                manifest_index=manifest_index,
-                enabled_manifest_index=enabled_manifest_index,
-            )
-            if any(not dependency.satisfied for dependency in dependency_statuses):
-                continue
-            try:
-                custom_node_catalog_path = self._resolve_custom_node_catalog_path(
-                    node_pack_dir=node_pack_dir,
-                    manifest=manifest,
-                )
-                if custom_node_catalog_path is None:
-                    continue
-                custom_node_catalog = self._load_custom_node_catalog(
-                    manifest=manifest,
-                    custom_node_catalog_path=custom_node_catalog_path,
-                )
-            except ServiceConfigurationError:
-                continue
-            payload_contracts.extend(custom_node_catalog.payload_contracts)
-            node_definitions.extend(custom_node_catalog.node_definitions)
-
         self._catalog_snapshot = NodeCatalogSnapshot(
-            node_pack_manifests=tuple(node_pack_manifests),
-            payload_contracts=_merge_payload_contracts(payload_contracts),
-            node_definitions=tuple(node_definitions),
+            node_pack_manifests=tuple(manifest for _, manifest in discovered),
+            payload_contracts=_merge_payload_contracts(
+                [contract for catalog in catalogs for contract in catalog.payload_contracts]
+            ),
+            node_definitions=tuple(node for catalog in catalogs for node in catalog.node_definitions),
         )
-        self._runtime_module_prefixes = runtime_module_prefixes
         self._last_refresh_at = _utc_now()
+        return selection
 
     def reload(self) -> NodePackStatusSnapshot:
         """重新加载本地 node pack，并返回最新状态快照。"""
@@ -183,12 +260,17 @@ class LocalNodePackLoader:
         """
 
         snapshot = self.inspect_node_pack_status()
-        target = next((item for item in snapshot.items if item.node_pack_id == node_pack_id), None)
+        matches = [item for item in snapshot.items if item.node_pack_id == node_pack_id and item.manifest is not None]
+        if len(matches) > 1:
+            raise InvalidRequestError("节点包 id 重复，无法修改启用状态", details={"node_pack_id": node_pack_id})
+        target = matches[0] if matches else None
         if target is None:
             raise InvalidRequestError("节点包不存在", details={"node_pack_id": node_pack_id})
         if target.manifest_path is None:
             raise InvalidRequestError("节点包缺少 manifest，无法修改启用状态", details={"node_pack_id": node_pack_id})
         manifest_path = Path(target.manifest_path)
+        if manifest_path.resolve() != manifest_path:
+            raise InvalidRequestError("节点包 manifest 路径不能重定向", details={"node_pack_id": node_pack_id})
         if manifest_path.suffix.lower() != ".json":
             raise InvalidRequestError(
                 "当前只支持修改 JSON manifest 的启用状态",
@@ -239,7 +321,15 @@ class LocalNodePackLoader:
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         )
         try:
-            return self.reload()
+            updated = self.reload()
+            if enabled:
+                item = next(item for item in updated.items if item.node_pack_id == node_pack_id)
+                if item.state != "loaded":
+                    raise InvalidRequestError(
+                        "节点包启用校验失败",
+                        details={"node_pack_id": node_pack_id, "issues": [issue.code for issue in item.issues]},
+                    )
+            return updated
         except Exception:
             _write_text_atomic(manifest_path, original_text)
             self.refresh()
@@ -268,7 +358,13 @@ class LocalNodePackLoader:
     def get_runtime_module_search_paths(self) -> tuple[str, ...]:
         """返回导入本地 node pack entrypoint 所需的模块搜索路径。"""
 
+        if self._directories is not None:
+            return tuple(str(path.parent.parent) for path in self._directories.values())
         return (str(self.custom_nodes_root_dir.parent),)
+
+    def runtime_package_directory(self, node_pack_id: str) -> Path | None:
+        """按所属包绑定精确入口，不能借用搜索路径中其他版本的模块。"""
+        return self._directories.get(node_pack_id) if self._directories is not None else None
 
     def get_node_pack_runtime_module_prefix(
         self,
@@ -307,6 +403,8 @@ class LocalNodePackLoader:
                 details={"node_pack_dir": str(resolved_node_pack_dir)},
             )
         manifest = self._load_manifest(manifest_path)
+        manifest.require_sdk()
+        validate_sources(manifest, resolved_node_pack_dir)
         if manifest.entrypoints.get("backend") is not None:
             self._build_runtime_module_prefix(resolved_node_pack_dir)
         custom_node_catalog_path = self._resolve_custom_node_catalog_path(
@@ -360,7 +458,9 @@ class LocalNodePackLoader:
                 continue
             try:
                 manifest = self._load_manifest(manifest_path)
-            except Exception as error:
+                if self._directories is not None:
+                    manifest = manifest.model_copy(update={"enabled_by_default": True})
+            except ServiceConfigurationError as error:
                 raw_items.append(
                     (
                         node_pack_dir,
@@ -377,59 +477,19 @@ class LocalNodePackLoader:
                 continue
             raw_items.append((node_pack_dir, manifest_path, manifest, None))
 
-        valid_manifests = [manifest for _, _, manifest, _ in raw_items if manifest is not None]
-        manifest_index: dict[str, NodePackManifest] = {}
-        duplicated_manifest_ids: set[str] = set()
-        for manifest in valid_manifests:
-            if manifest.node_pack_id in manifest_index:
-                duplicated_manifest_ids.add(manifest.node_pack_id)
-            else:
-                manifest_index[manifest.node_pack_id] = manifest
-        enabled_manifest_index = {
-            manifest.node_pack_id: manifest
-            for manifest in valid_manifests
-            if (
-                manifest.enabled_by_default
-                and manifest.node_pack_id not in duplicated_manifest_ids
-                and not manifest.compatibility.current_incompatibilities()
-            )
-        }
-        node_sources: dict[str, list[str | None]] = {
-            node.node_type_id: [None] for node in get_core_workflow_node_definitions()
-        }
+        selection = self._select_catalogs([
+            (directory, manifest) for directory, _, manifest, _ in raw_items if manifest is not None
+        ])
         items = tuple(
             self._build_node_pack_status_item(
                 node_pack_dir=node_pack_dir,
                 manifest_path=manifest_path,
                 manifest=manifest,
                 manifest_issue=manifest_issue,
-                manifest_index=manifest_index,
-                enabled_manifest_index=enabled_manifest_index,
-                duplicated_manifest_ids=duplicated_manifest_ids,
+                selection=selection,
                 generated_at=generated_at,
-                node_sources=node_sources,
             )
             for node_pack_dir, manifest_path, manifest, manifest_issue in raw_items
-        )
-        conflicts: dict[str, list[NodePackStatusIssue]] = {}
-        for node_type_id, sources in node_sources.items():
-            unique_sources = tuple(dict.fromkeys(sources))
-            if len(unique_sources) < 2:
-                continue
-            issue = NodePackStatusIssue(
-                severity="error", code="node_registration_conflict", message="多个来源注册了相同的节点标识",
-                details={"node_type_id": node_type_id, "source_node_pack_ids": list(unique_sources)},
-            )
-            for source in unique_sources:
-                if source is not None:
-                    conflicts.setdefault(source, []).append(issue)
-        items = tuple(
-            replace(
-                item, state="failed", issues=(*item.issues, *conflicts[item.node_pack_id]),
-                logs=(*item.logs, *(self._build_log_from_issue(issue=issue, created_at=generated_at)
-                                   for issue in conflicts[item.node_pack_id])),
-            ) if item.node_pack_id in conflicts else item
-            for item in items
         )
         logs = tuple(log for item in items for log in item.logs)
         return NodePackStatusSnapshot(
@@ -439,6 +499,59 @@ class LocalNodePackLoader:
             logs=logs,
         )
 
+    def _select_catalogs(self, discovered: list[tuple[Path, NodePackManifest]]) -> _CatalogSelection:
+        """刷新和诊断使用相同的准入规则，单包故障只影响自身及声明依赖的包。"""
+
+        manifests, duplicates = self._build_non_throwing_manifest_index([item for _, item in discovered])
+        enabled = {
+            key: manifest for key, manifest in manifests.items()
+            if key not in duplicates and manifest.enabled_by_default
+            and not manifest.compatibility.current_incompatibilities()
+        }
+        paths: dict[str, Path] = {}
+        catalogs: dict[str, CustomNodeCatalogDocument] = {}
+        issues: dict[str, list[NodePackStatusIssue]] = {}
+        available = _available_packages(enabled)
+        scan = {}
+        for directory, manifest in discovered:
+            key = manifest.node_pack_id
+            if key not in available:
+                continue
+            try:
+                manifest.require_sdk()
+                dependency_identity(manifest, scan=scan)
+                validate_sources(manifest, directory)
+                if manifest.entrypoints.get("backend"):
+                    self._build_runtime_module_prefix(directory)
+                path = self._resolve_custom_node_catalog_path(node_pack_dir=directory, manifest=manifest)
+                if path is not None:
+                    paths[key] = path
+                    catalogs[key] = self._load_custom_node_catalog(
+                        manifest=manifest, custom_node_catalog_path=path,
+                    )
+            except (ServiceConfigurationError, OSError, RuntimeError, ValueError) as error:
+                issues[key] = [self._build_issue_from_error(
+                    error=error, code="catalog_invalid", fallback_message="节点包目录文件校验失败",
+                    details={"node_pack_id": key},
+                )]
+
+        issues.update(_catalog_conflicts(catalogs))
+        for key, catalog in catalogs.items():
+            try:
+                validate_sdk_catalog(manifests[key], catalog, manifests, catalogs)
+            except ValueError as error:
+                issues.setdefault(key, []).append(NodePackStatusIssue(
+                    severity="error", code="sdk_contract_invalid", message=str(error),
+                    details={"node_pack_id": key},
+                ))
+        if issues:
+            # 依赖包可能比使用方更晚扫描到，统一剔除不可用来源后再校验整条依赖链。
+            for key in issues:
+                enabled.pop(key, None)
+            available = _available_packages(enabled)
+            catalogs = {key: catalog for key, catalog in catalogs.items() if key in available}
+        return _CatalogSelection(manifests, duplicates, enabled, available, paths, catalogs, issues)
+
     def _build_node_pack_status_item(
         self,
         *,
@@ -446,11 +559,8 @@ class LocalNodePackLoader:
         manifest_path: Path | None,
         manifest: NodePackManifest | None,
         manifest_issue: NodePackStatusIssue | None,
-        manifest_index: Mapping[str, NodePackManifest],
-        enabled_manifest_index: Mapping[str, NodePackManifest],
-        duplicated_manifest_ids: set[str],
+        selection: _CatalogSelection,
         generated_at: str,
-        node_sources: dict[str, list[str | None]],
     ) -> NodePackStatusItem:
         """构造单个 node pack 的状态项。"""
 
@@ -477,15 +587,16 @@ class LocalNodePackLoader:
 
         dependencies = self._build_dependency_statuses(
             manifest=manifest,
-            manifest_index=manifest_index,
-            enabled_manifest_index=enabled_manifest_index,
+            manifest_index=selection.manifests,
+            enabled_manifest_index=selection.enabled,
+            available=selection.available,
         )
         issues: list[NodePackStatusIssue] = []
-        custom_node_catalog_path: Path | None = None
+        custom_node_catalog_path = selection.paths.get(manifest.node_pack_id)
         node_count = 0
         state = "loaded"
         incompatibilities = manifest.compatibility.current_incompatibilities()
-        if manifest.node_pack_id in duplicated_manifest_ids:
+        if manifest.node_pack_id in selection.duplicates:
             issues.append(
                 NodePackStatusIssue(
                     severity="error",
@@ -510,6 +621,9 @@ class LocalNodePackLoader:
             state = "failed"
         elif not manifest.enabled_by_default:
             state = "disabled"
+        elif manifest.node_pack_id in selection.issues:
+            issues.extend(selection.issues[manifest.node_pack_id])
+            state = "failed"
         else:
             missing_dependency = next((dependency for dependency in dependencies if not dependency.satisfied), None)
             if missing_dependency is not None:
@@ -529,47 +643,17 @@ class LocalNodePackLoader:
                 )
                 state = "failed"
             else:
-                try:
-                    custom_node_catalog_path = self._resolve_custom_node_catalog_path(
-                        node_pack_dir=node_pack_dir,
-                        manifest=manifest,
-                    )
-                    if custom_node_catalog_path is None:
-                        issues.append(
-                            NodePackStatusIssue(
-                                severity="warning",
-                                code="catalog_missing",
-                                message="节点包未提供自定义节点目录文件",
-                                details={"node_pack_id": manifest.node_pack_id},
-                            )
-                        )
-                    else:
-                        custom_node_catalog = self._load_custom_node_catalog(
-                            manifest=manifest,
-                            custom_node_catalog_path=custom_node_catalog_path,
-                        )
-                        node_count = len(custom_node_catalog.node_definitions)
-                        for definition in custom_node_catalog.node_definitions:
-                            node_sources.setdefault(definition.node_type_id, []).append(manifest.node_pack_id)
-                        if node_count == 0:
-                            issues.append(
-                                NodePackStatusIssue(
-                                    severity="warning",
-                                    code="no_node_definitions",
-                                    message="节点包没有节点定义",
-                                    details={"node_pack_id": manifest.node_pack_id},
-                                )
-                            )
-                except Exception as error:
+                catalog = selection.catalogs.get(manifest.node_pack_id)
+                node_count = len(catalog.node_definitions) if catalog is not None else 0
+                if node_count == 0:
                     issues.append(
-                        self._build_issue_from_error(
-                            error=error,
-                            code="catalog_invalid",
-                            fallback_message="节点包目录文件校验失败",
+                        NodePackStatusIssue(
+                            severity="warning",
+                            code="catalog_missing" if catalog is None else "no_node_definitions",
+                            message="节点包未提供自定义节点目录文件" if catalog is None else "节点包没有节点定义",
                             details={"node_pack_id": manifest.node_pack_id},
                         )
                     )
-                    state = "failed"
 
         logs = tuple(self._build_log_from_issue(issue=issue, created_at=generated_at) for issue in issues)
         if not logs:
@@ -655,22 +739,9 @@ class LocalNodePackLoader:
         manifest: NodePackManifest,
         manifest_index: Mapping[str, NodePackManifest],
         enabled_manifest_index: Mapping[str, NodePackManifest],
+        available: set[str],
     ) -> tuple[NodePackDependencyStatus, ...]:
         """构造当前 node pack 的依赖状态列表。"""
-
-        def available(pack_id: str, checked: frozenset[str]) -> bool:
-            """同时检查每一级已启用的版本，循环引用视为不可用。"""
-            if pack_id in checked:
-                return False
-            package = enabled_manifest_index.get(pack_id)
-            if package is None:
-                return False
-            return all(
-                (required := enabled_manifest_index.get(dependency.node_pack_id)) is not None
-                and dependency.matches_version(required.version)
-                and available(dependency.node_pack_id, checked | {pack_id})
-                for dependency in package.dependencies
-            )
 
         dependency_statuses: list[NodePackDependencyStatus] = []
         for dependency in manifest.dependencies:
@@ -687,7 +758,7 @@ class LocalNodePackLoader:
                     satisfied=(
                         dependency_manifest is not None
                         and dependency.matches_version(dependency_manifest.version)
-                        and available(dependency.node_pack_id, frozenset({manifest.node_pack_id}))
+                        and dependency.node_pack_id in available
                     ),
                 )
             )
@@ -784,6 +855,8 @@ class LocalNodePackLoader:
     def _discover_node_pack_directories(self) -> tuple[Path, ...]:
         """返回 custom_nodes 根目录下的一级节点包目录列表。"""
 
+        if self._directories is not None:
+            return tuple(self._directories.values())
         return tuple(
             sorted(
                 (path for path in self.custom_nodes_root_dir.iterdir() if path.is_dir() and self._is_node_pack_candidate_dir(path)),
@@ -801,26 +874,27 @@ class LocalNodePackLoader:
         - bool：是否作为 node pack 候选目录。
         """
 
-        directory_name = path.name
-        if (
-            directory_name == "__pycache__"
-            or directory_name.startswith(".")
-            or directory_name.startswith("_")
-        ):
+        if path.name.startswith((".", "_")):
             return False
         if self._resolve_manifest_path(path) is not None:
             return True
+        return not self.is_orphan_cache_directory(path)
+
+    @staticmethod
+    def is_orphan_cache_directory(path: Path) -> bool:
+        """判断移除包后是否仅有残留字节码，供发现和重新安装使用。"""
+
         # Git 移除旧包源码后可能保留忽略的 __pycache__；字节码不是可安装节点包。
         # 空目录、真实源码、资源或符号链接仍交给 manifest 校验，不能隐藏损坏的包。
         found_cache = False
         for descendant in path.rglob("*"):
-            if descendant.is_symlink():
-                return True
+            if descendant.is_symlink() or descendant.is_junction():
+                return False
             if descendant.is_file():
                 if descendant.suffix != ".pyc" or "__pycache__" not in descendant.relative_to(path).parts[:-1]:
-                    return True
+                    return False
                 found_cache = True
-        return not found_cache
+        return found_cache
 
     def _resolve_manifest_path(self, node_pack_dir: Path) -> Path | None:
         """解析单个节点包目录下的 manifest 文件路径。"""
@@ -837,7 +911,7 @@ class LocalNodePackLoader:
     def _build_runtime_module_prefix(self, node_pack_dir: Path) -> str:
         """根据受信任的根目录和一级包目录生成 import 边界。"""
 
-        module_segments = (self.custom_nodes_root_dir.name, node_pack_dir.name)
+        module_segments = (node_pack_dir.parent.name, node_pack_dir.name)
         if any(not segment.isidentifier() for segment in module_segments):
             raise ServiceConfigurationError(
                 "node pack 目录名不能作为 Python module 导入",
@@ -978,7 +1052,13 @@ class LocalNodePackLoader:
                         "category_root": manifest.category_root,
                     },
                 )
-        return custom_node_catalog
+        # 受管来源由宿主标记，避免按分类推断并发安全。
+        return custom_node_catalog.model_copy(update={
+            "node_definitions": tuple(
+                node.model_copy(update={"metadata": {**node.metadata, "author_sdk": True}})
+                for node in custom_node_catalog.node_definitions
+            )
+        })
 
     def _load_structured_document(self, file_path: Path) -> object:
         """读取 JSON 或 YAML 结构化文档。"""
@@ -1016,9 +1096,49 @@ def _write_text_atomic(target_path: Path, content: str) -> None:
             temporary_file.write(content)
             temporary_file.flush()
             os.fsync(temporary_file.fileno())
-        os.replace(temporary_path, target_path)
+        replace_path_with_retry(temporary_path, target_path)
     finally:
         temporary_path.unlink(missing_ok=True)
+
+
+def _catalog_conflicts(
+    catalogs: Mapping[str, CustomNodeCatalogDocument],
+) -> dict[str, list[NodePackStatusIssue]]:
+    """检查节点和 payload 冲突，保留内建定义及与内建规则完全相同的声明。"""
+
+    conflicts: dict[str, list[NodePackStatusIssue]] = {}
+    node_sources: dict[str, list[str | None]] = {
+        node.node_type_id: [None] for node in get_core_workflow_node_definitions()
+    }
+    core_payloads = {item.payload_type_id: item for item in get_core_workflow_payload_contracts()}
+    payload_sources: dict[str, list[tuple[str, WorkflowPayloadContract]]] = {}
+    for key, catalog in catalogs.items():
+        for definition in catalog.node_definitions:
+            node_sources.setdefault(definition.node_type_id, []).append(key)
+        for contract in catalog.payload_contracts:
+            payload_sources.setdefault(contract.payload_type_id, []).append((key, contract))
+
+    for node_type_id, sources in node_sources.items():
+        if len(sources) < 2:
+            continue
+        issue = NodePackStatusIssue(
+            severity="error", code="node_registration_conflict", message="多个来源注册了相同的节点标识",
+            details={"node_type_id": node_type_id, "source_node_pack_ids": list(dict.fromkeys(sources))},
+        )
+        for source in dict.fromkeys(sources):
+            if source is not None:
+                conflicts.setdefault(source, []).append(issue)
+    for payload_type_id, declarations in payload_sources.items():
+        core = core_payloads.get(payload_type_id)
+        expected = core or declarations[0][1]
+        if all(contract == expected for _, contract in declarations):
+            continue
+        for key in {key for key, contract in declarations if core is None or contract != core}:
+            conflicts.setdefault(key, []).append(NodePackStatusIssue(
+                severity="error", code="payload_registration_conflict", message="payload 规则存在重复且定义不一致",
+                details={"payload_type_id": payload_type_id},
+            ))
+    return conflicts
 
 
 def _merge_payload_contracts(

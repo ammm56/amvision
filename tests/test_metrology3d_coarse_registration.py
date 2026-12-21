@@ -7,13 +7,13 @@ import pytest
 from pydantic import ValidationError
 from scipy.spatial.transform import Rotation
 
-from backend.contracts.workflows.geometry3d_observations import Pose3d
-from backend.contracts.workflows.point_cloud_runtime import CloudLocalSource
-from backend.contracts.workflows.registration3d import (
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Pose3d
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudLocalSource
+from amvar_node_sdk.cloud.contracts.registration3d import (
     CoarseRegistrationSettings,
     RegistrationMethod,
 )
-from backend.contracts.workflows.registration3d_search import (
+from amvar_node_sdk.cloud.contracts.registration3d_search import (
     RegistrationCandidate,
     RegistrationSearchEvidence,
 )

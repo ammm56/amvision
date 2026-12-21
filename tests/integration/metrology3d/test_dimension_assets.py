@@ -5,12 +5,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.boundary3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import (
     ExtractBoundaryParameters,
     FitCircleParameters,
     FitLineParameters,
 )
-from backend.contracts.workflows.dimension3d_parameters import (
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import (
     MeasureEdgePairParameters,
     MeasureHoleParameters,
 )

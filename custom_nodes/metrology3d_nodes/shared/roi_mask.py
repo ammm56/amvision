@@ -4,14 +4,14 @@ from collections import Counter
 
 import numpy as np
 
-from backend.contracts.workflows.geometry3d import (
+from amvar_node_sdk.cloud.contracts.geometry3d import (
     BoxRoi,
     CylinderRoi,
     SectionRoi,
     roi_dependencies,
     roi_dependency_order,
 )
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 class RoiMaskPlan:

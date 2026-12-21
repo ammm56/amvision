@@ -805,6 +805,13 @@ def test_local_shared_memory_diagnostics_expose_stage_timings_and_health(
                 client.acknowledge(identity=identity)
                 supervisor.process_once()
                 status = supervisor.build_status()
+                # ACK 仅通知释放，后台回收完成才写入计时。只观察本次请求的终态。
+                deadline = monotonic_ns() + 2_000_000_000
+                while status["pending_request_count"] and monotonic_ns() < deadline:
+                    sleep(0.001)
+                    supervisor.process_once()
+                    status = supervisor.build_status()
+                assert status["pending_request_count"] == 0
                 assert status["completed_request_count"] == 1
                 assert status["failed_request_count"] == 0
                 assert status["latest_timings"]["lease_reclaim_ms"] >= 0

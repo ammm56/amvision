@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from backend.contracts.workflows.geometry3d import CropCloudParameters
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters
 from tests.integration.metrology3d.representative_recipe import supports, plane, frame
 from tests.test_metrology3d_plane import plane_parameters
 from tests.test_metrology3d_frame import frame_parameters

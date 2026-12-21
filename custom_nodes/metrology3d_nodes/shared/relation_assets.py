@@ -4,29 +4,29 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
-from backend.contracts.workflows.relation3d_assets import (
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.relation3d_assets import (
     RelationAsset,
     RelationAssetItem,
     StoredCloudArray,
     StoredCloudState,
     StoredCloudStep,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.arc_assets import _same_recomputed
-from custom_nodes.metrology3d_nodes.shared.dimension_runtime import select_features
-from custom_nodes.metrology3d_nodes.shared.measurement_support import select_planes
-from custom_nodes.metrology3d_nodes.shared.relation_result import relation_evidence
-from custom_nodes.metrology3d_nodes.shared.deviation_result import deviation_evidence
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.arc_assets import _same_recomputed
+from ..shared.dimension_runtime import select_features
+from ..shared.measurement_support import select_planes
+from ..shared.relation_result import relation_evidence
+from ..shared.deviation_result import deviation_evidence
 
 
 def _measure(runtime, cloud, groups, item, cancel):
@@ -183,7 +183,7 @@ def _chunks(runtime, references, saved, chunk_bytes, cancel):
 
 def save_relation_asset(runtime, cloud, **kwargs):
     """完整关系走已有版本原子提交，写失败不会出现半个 A/B 资产。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import (
+    from ..shared.cloud_assets import (
         _save_cloud,
         _blob,
         _Chunks,
@@ -230,7 +230,7 @@ def save_relation_asset(runtime, cloud, **kwargs):
 
 def _read_step(runtime, step, stream, chunk_bytes, cancel):
     """先联合准入再分组交接，所有数组都在现有 Scope 中拥有明确归属。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _fill
+    from ..shared.cloud_assets import _fill
 
     size = sum(a.byte_length() for a in step.arrays)
     if size > runtime.policy.max_decoded_bytes:

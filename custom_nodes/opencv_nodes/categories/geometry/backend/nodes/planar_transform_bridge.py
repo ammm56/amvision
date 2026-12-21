@@ -2,58 +2,64 @@
 
 from __future__ import annotations
 
-from backend.nodes.parameter_utils import is_empty_parameter
+from amvar_node_sdk.vision_geometry import is_empty_parameter
 
 import math
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.roi import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_roi_payload,
     polygon_area,
     polygon_bbox_xyxy,
     require_roi_payload,
 )
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_payload,
     encode_png_image_bytes,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from .....shared.backend.runtime.validators import (
     normalize_resize_interpolation,
     require_positive_int,
     require_uint8_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.transforms import require_planar_transform_payload
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.transforms import require_planar_transform_payload
 
 
 NODE_TYPE_ID = "custom.opencv.planar-transform-bridge"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把 planar-transform.v1 显式桥接为图片 warp 和 ROI 投影输出。"""
 
     cv2_module, np_module = require_opencv_imports()
-    transform_payload = require_planar_transform_payload(request.input_values.get("transform"))
-    raw_image_payload = request.input_values.get("image")
-    raw_roi_payload = request.input_values.get("roi")
+    transform_payload = require_planar_transform_payload(
+        request.vision.inputs.get("transform")
+    )
+    raw_image_payload = request.vision.inputs.get("image")
+    raw_roi_payload = request.vision.inputs.get("roi")
     if raw_image_payload is None and raw_roi_payload is None:
-        raise InvalidRequestError(
+        raise NodeError(
             "planar-transform-bridge 节点至少要求 image 或 roi 输入之一",
         )
 
-    direction = _read_direction(request.parameters.get("direction"))
+    direction = _read_direction(request.vision.parameters.get("direction"))
     source_role, target_role = _resolve_direction_roles(direction)
     transform_matrix, matrix_source = _resolve_transform_matrix(
         transform_payload,
         direction=direction,
         np_module=np_module,
     )
-    source_image_metadata = _read_optional_image_metadata(transform_payload.get(source_role))
-    target_image_metadata = _read_optional_image_metadata(transform_payload.get(target_role))
+    source_image_metadata = _read_optional_image_metadata(
+        transform_payload.get(source_role)
+    )
+    target_image_metadata = _read_optional_image_metadata(
+        transform_payload.get(target_role)
+    )
 
     response_payload: dict[str, object] = {}
     summary_value: dict[str, object] = {
@@ -65,7 +71,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         "match_count": int(transform_payload["match_count"]),
         "inlier_count": int(transform_payload["inlier_count"]),
         "inlier_ratio": round(
-            int(transform_payload["inlier_count"]) / int(transform_payload["match_count"]),
+            int(transform_payload["inlier_count"])
+            / int(transform_payload["match_count"]),
             6,
         )
         if int(transform_payload["match_count"]) > 0
@@ -77,9 +84,18 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     }
 
     if raw_image_payload is not None:
+        # 输入声明和实际像素都必须与变换的源坐标系相符。
+        _validate_image_dimensions(
+            image_payload=raw_image_payload,
+            expected_image=source_image_metadata,
+            input_name="image",
+        )
         image_payload, _source_object_key, image_matrix = load_image_matrix(request)
         _validate_image_dimensions(
-            image_payload=image_payload,
+            image_payload={
+                "width": image_matrix.shape[1],
+                "height": image_matrix.shape[0],
+            },
             expected_image=source_image_metadata,
             input_name="image",
         )
@@ -98,14 +114,20 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             cv2_module=cv2_module,
             np_module=np_module,
         )
-        raw_interpolation = request.parameters.get("interpolation")
+        raw_interpolation = request.vision.parameters.get("interpolation")
         interpolation = (
             cv2_module.INTER_LINEAR
             if is_empty_parameter(raw_interpolation)
-            else normalize_resize_interpolation(raw_interpolation, cv2_module=cv2_module)
+            else normalize_resize_interpolation(
+                raw_interpolation, cv2_module=cv2_module
+            )
         )
-        border_mode = _resolve_border_mode(request.parameters.get("border_mode"), cv2_module=cv2_module)
-        border_value = _read_optional_border_value(request.parameters.get("border_value"))
+        border_mode = _resolve_border_mode(
+            request.vision.parameters.get("border_mode"), cv2_module=cv2_module
+        )
+        border_value = _read_optional_border_value(
+            request.vision.parameters.get("border_value")
+        )
         border_value_argument = (
             (border_value, border_value, border_value)
             if len(image_matrix.shape) == 3
@@ -128,7 +150,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             request,
             source_payload=image_payload,
             content=encoded_image,
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
             variant_name="planar-transform-bridge",
             output_extension=".png",
             width=int(output_width),
@@ -142,7 +164,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "output_width": int(output_width),
                 "output_height": int(output_height),
                 "output_size_source": output_size_source,
-                "fit_output_bounds": bool(request.parameters.get("fit_output_bounds", False)),
+                "fit_output_bounds": bool(
+                    request.vision.parameters.get("fit_output_bounds", False)
+                ),
                 "applied_matrix_3x3": _serialize_matrix_3x3(applied_matrix),
                 **bounds_summary,
             }
@@ -161,8 +185,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             direction=direction,
             cv2_module=cv2_module,
             np_module=np_module,
-            output_roi_id=request.parameters.get("output_roi_id"),
-            output_display_name=request.parameters.get("output_display_name"),
+            output_roi_id=request.vision.parameters.get("output_roi_id"),
+            output_display_name=request.vision.parameters.get("output_display_name"),
         )
         response_payload["roi"] = projected_roi_payload
         summary_value.update(
@@ -170,7 +194,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 "output_roi_id": projected_roi_payload["roi_id"],
                 "output_roi_kind": projected_roi_payload["roi_kind"],
                 "output_roi_area": int(projected_roi_payload["area"]),
-                "output_roi_bbox_xyxy": [round(float(value), 4) for value in projected_roi_payload["bbox_xyxy"]],
+                "output_roi_bbox_xyxy": [
+                    round(float(value), 4)
+                    for value in projected_roi_payload["bbox_xyxy"]
+                ],
             }
         )
 
@@ -184,10 +211,10 @@ def _read_direction(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "source-a-to-source-b"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("direction 必须是字符串")
+        raise NodeError("direction 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in {"source-a-to-source-b", "source-b-to-source-a"}:
-        raise InvalidRequestError("direction 仅支持 source-a-to-source-b 或 source-b-to-source-a")
+        raise NodeError("direction 仅支持 source-a-to-source-b 或 source-b-to-source-a")
     return normalized_value
 
 
@@ -215,20 +242,24 @@ def _resolve_transform_matrix(
 
     inverse_matrix_3x3 = transform_payload.get("inverse_matrix_3x3")
     if isinstance(inverse_matrix_3x3, list):
-        return np_module.array(inverse_matrix_3x3, dtype=np_module.float32), "inverse_matrix_3x3"
+        return np_module.array(
+            inverse_matrix_3x3, dtype=np_module.float32
+        ), "inverse_matrix_3x3"
 
     try:
         computed_inverse = np_module.linalg.inv(
             np_module.array(transform_payload["matrix_3x3"], dtype=np_module.float64)
         )
     except np_module.linalg.LinAlgError as error:
-        raise InvalidRequestError(
+        raise NodeError(
             "当前 planar-transform 不可逆，无法执行 source-b-to-source-a 桥接",
         ) from error
     return computed_inverse.astype(np_module.float32), "computed-inverse"
 
 
-def _read_optional_image_metadata(raw_image_payload: object) -> dict[str, object] | None:
+def _read_optional_image_metadata(
+    raw_image_payload: object,
+) -> dict[str, object] | None:
     """读取 transform payload 中的可选图片元数据。"""
 
     if not isinstance(raw_image_payload, dict):
@@ -255,8 +286,9 @@ def _validate_image_dimensions(
     if not isinstance(actual_width, int) or not isinstance(actual_height, int):
         return
     if actual_width != expected_width or actual_height != expected_height:
-        raise InvalidRequestError(
+        raise NodeError(
             f"planar-transform-bridge 的 {input_name} 分辨率与 transform 源图不一致",
+            code="shape_mismatch",
             details={
                 "expected_width": expected_width,
                 "expected_height": expected_height,
@@ -286,7 +318,7 @@ def _validate_roi_dimensions(
 
 
 def _resolve_image_output_shape(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     source_image_width: int,
     source_image_height: int,
@@ -297,17 +329,21 @@ def _resolve_image_output_shape(
 ) -> tuple[int, int, str, Any, dict[str, object]]:
     """解析桥接后图片的输出尺寸和实际应用矩阵。"""
 
-    fit_output_bounds = _read_optional_bool(request.parameters.get("fit_output_bounds"), default_value=False)
-    raw_output_width = request.parameters.get("output_width")
-    raw_output_height = request.parameters.get("output_height")
+    fit_output_bounds = _read_optional_bool(
+        request.vision.parameters.get("fit_output_bounds"), default_value=False
+    )
+    raw_output_width = request.vision.parameters.get("output_width")
+    raw_output_height = request.vision.parameters.get("output_height")
     target_width = (
         int(target_image_metadata["width"])
-        if isinstance(target_image_metadata, dict) and isinstance(target_image_metadata.get("width"), int)
+        if isinstance(target_image_metadata, dict)
+        and isinstance(target_image_metadata.get("width"), int)
         else None
     )
     target_height = (
         int(target_image_metadata["height"])
-        if isinstance(target_image_metadata, dict) and isinstance(target_image_metadata.get("height"), int)
+        if isinstance(target_image_metadata, dict)
+        and isinstance(target_image_metadata.get("height"), int)
         else None
     )
 
@@ -345,13 +381,33 @@ def _resolve_image_output_shape(
 
     if is_empty_parameter(raw_output_width) and is_empty_parameter(raw_output_height):
         if fit_output_bounds and fit_width is not None and fit_height is not None:
-            return fit_width, fit_height, "fit-bounds", translated_matrix, fit_bounds_summary
+            return (
+                fit_width,
+                fit_height,
+                "fit-bounds",
+                translated_matrix,
+                fit_bounds_summary,
+            )
         if target_width is not None and target_height is not None:
-            return target_width, target_height, "transform-target-image", translated_matrix, fit_bounds_summary
-        return source_image_width, source_image_height, "source-image", translated_matrix, fit_bounds_summary
+            return (
+                target_width,
+                target_height,
+                "transform-target-image",
+                translated_matrix,
+                fit_bounds_summary,
+            )
+        return (
+            source_image_width,
+            source_image_height,
+            "source-image",
+            translated_matrix,
+            fit_bounds_summary,
+        )
 
     if is_empty_parameter(raw_output_width):
-        fallback_width = fit_width if fit_output_bounds and fit_width is not None else target_width
+        fallback_width = (
+            fit_width if fit_output_bounds and fit_width is not None else target_width
+        )
         if fallback_width is None:
             fallback_width = source_image_width
         return (
@@ -363,7 +419,11 @@ def _resolve_image_output_shape(
         )
 
     if is_empty_parameter(raw_output_height):
-        fallback_height = fit_height if fit_output_bounds and fit_height is not None else target_height
+        fallback_height = (
+            fit_height
+            if fit_output_bounds and fit_height is not None
+            else target_height
+        )
         if fallback_height is None:
             fallback_height = source_image_height
         return (
@@ -394,10 +454,17 @@ def _compute_perspective_bounds(
     """计算图片四角经过透视变换后的外接范围。"""
 
     corner_matrix = np_module.array(
-        [[[0.0, 0.0]], [[float(image_width - 1), 0.0]], [[float(image_width - 1), float(image_height - 1)]], [[0.0, float(image_height - 1)]]],
+        [
+            [[0.0, 0.0]],
+            [[float(image_width - 1), 0.0]],
+            [[float(image_width - 1), float(image_height - 1)]],
+            [[0.0, float(image_height - 1)]],
+        ],
         dtype=np_module.float32,
     )
-    transformed_corners = cv2_module.perspectiveTransform(corner_matrix, transform_matrix).reshape(-1, 2)
+    transformed_corners = cv2_module.perspectiveTransform(
+        corner_matrix, transform_matrix
+    ).reshape(-1, 2)
     x_values = transformed_corners[:, 0].tolist()
     y_values = transformed_corners[:, 1].tolist()
     return (
@@ -426,16 +493,20 @@ def _project_roi_payload(
         [[[float(point[0]), float(point[1])]] for point in polygon_xy],
         dtype=np_module.float32,
     )
-    projected_points = cv2_module.perspectiveTransform(polygon_matrix, transform_matrix).reshape(-1, 2)
+    projected_points = cv2_module.perspectiveTransform(
+        polygon_matrix, transform_matrix
+    ).reshape(-1, 2)
     projected_polygon_xy: list[list[float]] = []
     for point_x, point_y in projected_points.tolist():
         if not math.isfinite(float(point_x)) or not math.isfinite(float(point_y)):
-            raise InvalidRequestError("planar-transform-bridge 输出 ROI 含有无效坐标")
-        projected_polygon_xy.append([round(float(point_x), 4), round(float(point_y), 4)])
+            raise NodeError("planar-transform-bridge 输出 ROI 含有无效坐标")
+        projected_polygon_xy.append(
+            [round(float(point_x), 4), round(float(point_y), 4)]
+        )
 
     projected_area = polygon_area(projected_polygon_xy)
     if projected_area <= 0:
-        raise InvalidRequestError("planar-transform-bridge 输出 ROI 面积必须大于 0")
+        raise NodeError("planar-transform-bridge 输出 ROI 面积必须大于 0")
 
     resolved_roi_id = _resolve_output_roi_id(
         input_roi_id=str(roi_payload["roi_id"]),
@@ -459,17 +530,19 @@ def _project_roi_payload(
     )
 
 
-def _resolve_output_roi_id(*, input_roi_id: str, output_roi_id: object, direction: str) -> str:
+def _resolve_output_roi_id(
+    *, input_roi_id: str, output_roi_id: object, direction: str
+) -> str:
     """解析输出 ROI ID。"""
 
     if is_empty_parameter(output_roi_id):
         suffix = "a2b" if direction == "source-a-to-source-b" else "b2a"
         return f"{input_roi_id}-{suffix}"
     if not isinstance(output_roi_id, str):
-        raise InvalidRequestError("output_roi_id 必须是字符串")
+        raise NodeError("output_roi_id 必须是字符串")
     normalized_value = output_roi_id.strip()
     if not normalized_value:
-        raise InvalidRequestError("output_roi_id 不能为空字符串")
+        raise NodeError("output_roi_id 不能为空字符串")
     return normalized_value
 
 
@@ -484,13 +557,17 @@ def _resolve_output_display_name(
 
     if not is_empty_parameter(output_display_name):
         if not isinstance(output_display_name, str):
-            raise InvalidRequestError("output_display_name 必须是字符串")
+            raise NodeError("output_display_name 必须是字符串")
         normalized_value = output_display_name.strip()
         if not normalized_value:
-            raise InvalidRequestError("output_display_name 不能为空字符串")
+            raise NodeError("output_display_name 不能为空字符串")
         return normalized_value
 
-    base_name = input_display_name.strip() if isinstance(input_display_name, str) and input_display_name.strip() else input_roi_id
+    base_name = (
+        input_display_name.strip()
+        if isinstance(input_display_name, str) and input_display_name.strip()
+        else input_roi_id
+    )
     suffix = "A->B" if direction == "source-a-to-source-b" else "B->A"
     return f"{base_name} {suffix}"
 
@@ -510,7 +587,7 @@ def _read_optional_bool(raw_value: object, *, default_value: bool) -> bool:
     if raw_value is None:
         return bool(default_value)
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError("fit_output_bounds 必须是布尔值")
+        raise NodeError("fit_output_bounds 必须是布尔值")
     return raw_value
 
 
@@ -520,7 +597,7 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
     if is_empty_parameter(raw_value):
         return cv2_module.BORDER_CONSTANT
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("border_mode 必须是字符串")
+        raise NodeError("border_mode 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value == "constant":
         return cv2_module.BORDER_CONSTANT
@@ -532,7 +609,9 @@ def _resolve_border_mode(raw_value: object, *, cv2_module) -> int:
         return cv2_module.BORDER_REFLECT_101
     if normalized_value == "wrap":
         return cv2_module.BORDER_WRAP
-    raise InvalidRequestError("border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap")
+    raise NodeError(
+        "border_mode 仅支持 constant、replicate、reflect、reflect101 或 wrap"
+    )
 
 
 def _read_optional_border_value(raw_value: object) -> int:

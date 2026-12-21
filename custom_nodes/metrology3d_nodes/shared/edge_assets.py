@@ -6,33 +6,33 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.edge3d import (
+from amvar_node_sdk.cloud.contracts.edge3d import (
     EdgeChainSettings,
     HeightJumpCandidateSettings,
     HeightJumpPairingSettings,
     NormalCreaseSettings,
     NormalEdgeSettings,
 )
-from backend.contracts.workflows.edge3d_selection import (
+from amvar_node_sdk.cloud.contracts.edge3d_selection import (
     EdgeTargetReport,
     EdgeTargetSelection,
 )
-from backend.contracts.workflows.edge_evidence import EdgeEvidence
-from backend.contracts.workflows.edge_extraction import MeasuredEdgeParameters
-from backend.contracts.workflows.evaluation3d import EvaluationPlane3d
-from backend.contracts.workflows.height_map_reference import HeightMapReference
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.edge_evidence import EdgeEvidence
+from amvar_node_sdk.cloud.contracts.edge_extraction import MeasuredEdgeParameters
+from amvar_node_sdk.cloud.contracts.evaluation3d import EvaluationPlane3d
+from amvar_node_sdk.cloud.contracts.height_map_reference import HeightMapReference
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.documents.cloud_resource_blobs import (
+from amvar_node_sdk.cloud.cloud_resource_blobs import (
     CheckedBlobStream,
     cloud_blob_key,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.edge_normal_runtime import NormalEdgePairs
-from custom_nodes.metrology3d_nodes.shared.edge_pairing import PairStatus
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.edge_normal_runtime import NormalEdgePairs
+from ..shared.edge_pairing import PairStatus
 
 
 @dataclass(frozen=True)
@@ -198,7 +198,7 @@ def validate_edge(runtime, reference, evidence, groups, cancel, height_evidence=
     if evidence.method.kind == "height-jump" and height_evidence is None:
         raise InvalidRequestError("高度实测边缺少同次高度图证据")
     if evidence.method.kind == "height-jump":
-        from custom_nodes.metrology3d_nodes.shared.edge_targets import (
+        from ..shared.edge_targets import (
             height_evaluation_from_evidence,
         )
 
@@ -228,7 +228,7 @@ def validate_edge(runtime, reference, evidence, groups, cancel, height_evidence=
                 ):
                     raise InvalidRequestError("法向候选原始行号不一致")
             else:
-                from custom_nodes.metrology3d_nodes.shared.height_grid import (
+                from ..shared.height_grid import (
                     grid_local_points,
                 )
 
@@ -325,7 +325,7 @@ def prepare_edge(
     runtime, reference, result, *, mode, chunk_bytes, cancel, height_evidence=None
 ):
     """同次只读证据逐字段流式保存到既有事务，不丢失败记录。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _Chunks, _blob
+    from ..shared.cloud_assets import _Chunks, _blob
 
     if mode != "derived":
         raise InvalidRequestError("实测边需要派生模式保存完整参与云")
@@ -375,7 +375,7 @@ def prepare_edge(
 
 def read_edge(runtime, reference, *, document, service, project_id, policy, cancel):
     """恢复同一次全部证据并绑定新 Scope；失败不升级为成功，不调用算法。"""
-    from custom_nodes.metrology3d_nodes.shared.cloud_assets import _fill
+    from ..shared.cloud_assets import _fill
 
     if (
         service.read(document.reference, project_id=project_id) != document

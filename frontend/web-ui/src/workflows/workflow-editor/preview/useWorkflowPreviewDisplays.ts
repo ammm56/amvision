@@ -2,14 +2,15 @@ import { computed, ref, toRaw } from 'vue'
 import { ApiError } from '@/shared/api/error'
 import {readResultTable,type ResultTable} from '@/shared/ui/image-viewer/result-geometry'
 import {resultColumnFormats,type ResultColumn,type ResultColumnFormat} from '@/shared/ui/image-viewer/result-format'
-import {siteDisplayColumns} from '../../../../../../custom_nodes/metrology3d_nodes/frontend/site-display'
+import { resolveOutputBinding, type OutputSource } from './extension-output'
 
 import { translate } from '@/platform/i18n'
 import { readProjectObjectContentBlob } from '../services/workflow-runtime.service'
 import type { WorkflowJsonObject, WorkflowPreviewRun } from '../types'
 
-export interface PreviewDisplayContext {
+export interface PreviewDisplayContext extends OutputSource {
   project_id: string
+  workflow_run_id?: string
   preview_run_id?: string
   signal?: AbortSignal
   readonly?: boolean
@@ -156,6 +157,7 @@ export interface PreviewJsonViewerState {
 }
 
 interface PreviewNodeOutput {
+  stale?: boolean
   nodeId: string
   nodeTypeId: string
   outputName: string
@@ -178,6 +180,9 @@ interface PreviewImageObjectUrlRevokeOptions {
 type PreviewNodeDisplayKind = 'image' | 'table' | 'gallery' | 'value' | 'cloud'
 
 export interface PreviewNodeDisplay {
+  extensionSource?: OutputSource
+  extensionProjectId?: string
+  workflowRunId?: string
   cloudProjectId?: string
   previewRunId?: string
   variants?: PreviewNodeDisplay[]
@@ -569,6 +574,7 @@ function readPreviewDisplayOutputs(previewRun: WorkflowPreviewRun): PreviewNodeO
       nodeTypeId,
       outputName,
       payload: displayOutput.payload,
+      stale: displayOutput.stale,
     })
   }
   for (const record of previewRun.node_records) {
@@ -581,6 +587,7 @@ function readPreviewDisplayOutputs(previewRun: WorkflowPreviewRun): PreviewNodeO
       const previewType = readDisplayText(payload.type)
       if (!previewType.endsWith('-preview') && previewType !== 'value-display') continue
       registerDisplayOutput({
+        stale: record.stale === true,
         nodeId,
         nodeTypeId,
         outputName,
@@ -614,18 +621,26 @@ async function buildPreviewNodeDisplay(
     displayOutput = { ...displayOutput, payload: complete }
   }
   const payload = displayOutput.payload
+  const contribution = !displayOutput.stale && resolveOutputBinding(
+    previewRun, displayOutput.nodeTypeId, displayOutput.outputName, !!previewRun.preview_run_id,
+  )
+  const source = {
+    extensionProjectId: previewRun.project_id,
+    previewRunId: previewRun.preview_run_id, workflowRunId: previewRun.workflow_run_id, stale: displayOutput.stale,
+    extensionSource: contribution ? { package_digests: previewRun.package_digests } : undefined,
+  }
   const previewType = readDisplayText(payload.type)
   if (previewType === 'point-cloud-preview') {
     return { nodeId: displayOutput.nodeId, nodeTypeId: displayOutput.nodeTypeId, outputName: displayOutput.outputName,
       title: displayOutput.nodeId, kind: 'cloud', payload, statusText: String(payload.state), formattedValue: '',
       image: null, galleryItems: [], columns: [], rows: [], rowCount: null, emptyText: null,
-      cloudProjectId: previewRun.project_id, previewRunId: previewRun.preview_run_id }
+      cloudProjectId: previewRun.project_id, ...source }
   }
   const display = previewType === 'image-preview' ? await buildImagePreviewNodeDisplay(previewRun, displayOutput, registerObjectUrl)
     : previewType === 'table-preview' ? buildTablePreviewNodeDisplay(displayOutput)
     : previewType === 'gallery-preview' ? await buildGalleryPreviewNodeDisplay(previewRun, displayOutput, registerObjectUrl)
     : ['value-preview','value-display'].includes(previewType) ? buildValuePreviewNodeDisplay(displayOutput) : null
-  return display ? {...display,previewRunId:previewRun.preview_run_id} : null
+  return display ? { ...display, ...source } : null
 }
 
 async function buildImagePreviewNodeDisplay(
@@ -684,7 +699,7 @@ function buildTablePreviewNodeDisplay(displayOutput: PreviewNodeOutput): Preview
     formattedValue: '',
     image: null,
     galleryItems: [],
-    columns: siteDisplayColumns(columns,rows),
+    columns,
     rows,
     rowCount,
     emptyText,

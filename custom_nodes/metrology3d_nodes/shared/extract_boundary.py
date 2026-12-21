@@ -4,22 +4,22 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d import (
+from amvar_node_sdk.cloud.contracts.boundary3d import (
     BoundaryTopology,
     ExtractBoundaryParameters,
 )
-from backend.contracts.workflows.geometry3d import PlaneGeometry
-from backend.service.application.errors import InvalidRequestError
-from backend.contracts.workflows.thickness_half_evidence import (
+from amvar_node_sdk.cloud.contracts.geometry3d import PlaneGeometry
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.thickness_half_evidence import (
     HalfHeightIntersectionEvidence,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_section import intersect_surface
-from custom_nodes.metrology3d_nodes.shared.boundary_surface import build_surface
-from custom_nodes.metrology3d_nodes.shared.boundary_topology import (
+from ..shared.boundary_section import intersect_surface
+from ..shared.boundary_surface import build_surface
+from ..shared.boundary_topology import (
     order_segments,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_targets import select_targets
-from custom_nodes.metrology3d_nodes.shared.roi_mask import roi_mask
+from ..shared.boundary_targets import select_targets
+from ..shared.roi_mask import roi_mask
 
 
 @dataclass(frozen=True)
@@ -150,7 +150,7 @@ def extract_boundary_array(
     metrics["face_count"] = len(surface.faces)
     section = None
     if thickness_contour is not None:
-        from custom_nodes.metrology3d_nodes.shared.thickness_section import (
+        from ..shared.thickness_section import (
             intersect_thickness_surface,
         )
 
@@ -207,7 +207,7 @@ def extract_boundary_array(
         return missing(reason)
     metrics["candidate_count"] = len(candidates)
     if capture is not None:
-        from custom_nodes.metrology3d_nodes.shared.boundary_debug import (
+        from ..shared.boundary_debug import (
             capture_candidates,
         )
 

@@ -2,13 +2,13 @@
 
 import numpy as np
 
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.point_cloud_runtime import ResampleCloudMethod
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import ResampleCloudMethod
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import (
+from ..shared.boundary_runtime import (
     materialize_positions,
     own_output,
 )
@@ -18,7 +18,7 @@ def voxel_resample(
     points, identities, settings, *, max_working_bytes, chunk_rows, cancel
 ):
     """完整格分区只限制原生工作集；trace 是实际分组来源，不平均分块质心。"""
-    from custom_nodes.metrology3d_nodes.shared.native_geometry import require_open3d
+    from ..shared.native_geometry import require_open3d
 
     o3d = require_open3d()
 

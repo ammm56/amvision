@@ -4,13 +4,13 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.raster3d import (
+from amvar_node_sdk.cloud.contracts.raster3d import (
     CalibratedRaster,
     RasterBufferDescriptor,
 )
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from custom_nodes.metrology3d_nodes.shared.raster_conversion import convert_raster
 from tests.point_cloud_support import policy, spatial
 
@@ -207,7 +207,7 @@ def test_bad_grid_axes_and_buffer_layout():
 
 def test_file_decoded_size_is_not_the_array_payload_ceiling():
     """仅校验声明，不分配大数组；文件 1 GB 限额不冒充运行内存预算。"""
-    from backend.contracts.workflows.raster3d import RasterToCloudParameters
+    from amvar_node_sdk.cloud.contracts.raster3d import RasterToCloudParameters
 
     spec = specification(width=250_000_001, height=1)
     RasterToCloudParameters.model_validate(

@@ -1,68 +1,66 @@
 """从种子点执行固定或浮动范围 flood fill。"""
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     build_image_output,
     read_bool,
     read_float,
     read_int,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
 
 NODE_TYPE_ID = "custom.opencv.flood-fill"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """以指定种子点生成 flood fill 区域 mask。"""
 
     cv2, np = require_opencv_imports()
     image_payload, _, image = load_image_matrix(request)
     x = read_int(
-        request.parameters.get("seed_x"),
+        request.vision.parameters.get("seed_x"),
         field_name="seed_x",
         default=0,
         minimum=0,
         maximum=int(image.shape[1]) - 1,
     )
     y = read_int(
-        request.parameters.get("seed_y"),
+        request.vision.parameters.get("seed_y"),
         field_name="seed_y",
         default=0,
         minimum=0,
         maximum=int(image.shape[0]) - 1,
     )
     lo_diff = read_float(
-        request.parameters.get("lo_diff"),
+        request.vision.parameters.get("lo_diff"),
         field_name="lo_diff",
         default=10.0,
         minimum=0.0,
         maximum=255.0,
     )
     up_diff = read_float(
-        request.parameters.get("up_diff"),
+        request.vision.parameters.get("up_diff"),
         field_name="up_diff",
         default=10.0,
         minimum=0.0,
         maximum=255.0,
     )
     connectivity = read_int(
-        request.parameters.get("connectivity"),
+        request.vision.parameters.get("connectivity"),
         field_name="connectivity",
         default=4,
         minimum=4,
         maximum=8,
     )
     if connectivity not in {4, 8}:
-        raise InvalidRequestError("connectivity 仅支持 4 或 8")
+        raise NodeError("connectivity 仅支持 4 或 8")
     fixed_range = read_bool(
-        request.parameters.get("fixed_range"),
+        request.vision.parameters.get("fixed_range"),
         field_name="fixed_range",
         default=False,
     )
@@ -87,7 +85,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             source_payload=image_payload,
             image_matrix=result,
             variant_name="flood-fill",
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         ),
         "summary": build_value_payload(
             {

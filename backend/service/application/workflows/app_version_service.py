@@ -17,6 +17,7 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
 )
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.service.application.workflows.node_pack_execution import execution_lock, verify_lock
 from backend.service.application.errors import (
     InvalidRequestError,
     PersistenceOperationError,
@@ -147,7 +148,13 @@ class WorkflowAppVersionService:
     ) -> WorkflowAppDraftSnapshot:
         """解析当前草稿，生成发布所需的稳定快照和指纹。"""
 
-        application_document = self.workflow_json_service.get_application(
+        documents = self.workflow_json_service
+        if documents.execution_snapshot[0] is not self.node_catalog_registry.get_catalog_snapshot():
+            documents = LocalWorkflowJsonService(
+                dataset_storage=self.dataset_storage, node_catalog_registry=self.node_catalog_registry,
+                point_cloud_policy=self.point_cloud_policy,
+            )
+        application_document = documents.get_application(
             project_id=project_id,
             application_id=application_id,
         )
@@ -156,7 +163,7 @@ class WorkflowAppVersionService:
         application = application_document.application.model_copy(
             update={"metadata": application_metadata}
         )
-        template_document = self.workflow_json_service.get_template(
+        template_document = documents.get_template(
             project_id=project_id,
             template_id=application.template_ref.template_id,
             template_version=application.template_ref.template_version,
@@ -171,20 +178,20 @@ class WorkflowAppVersionService:
             template, project_id=project_id
         )
         # 再次执行完整校验，确保发布不依赖读取路径的隐式假设。
-        self.workflow_json_service.validate_application(
+        documents.validate_application(
             project_id=project_id,
             application=application,
             template_override=template,
         )
-        contract = _build_public_contract(
+        contract = build_workflow_app_public_contract(
             application=application,
             template=template,
-            node_catalog_registry=self.node_catalog_registry,
+            node_catalog_registry=documents.execution_snapshot[0],
         )
         dependencies = _build_dependency_manifest(
             application=application,
             template=template,
-            node_catalog_registry=self.node_catalog_registry,
+            execution_snapshot=documents.execution_snapshot,
         )
         application_payload = application.model_dump(mode="json")
         template_payload = template.model_dump(mode="json")
@@ -192,6 +199,8 @@ class WorkflowAppVersionService:
             "application": application_payload,
             "template": template_payload,
         }
+        if "execution_lock" in dependencies:
+            draft_payload["execution_lock"] = dependencies["execution_lock"]
         content_payload = _build_content_fingerprint_payload(
             application=application_payload,
             template=template_payload,
@@ -402,14 +411,23 @@ class WorkflowAppVersionService:
     ):
         """有计量资源时持有管理锁直至发布落盘，防止校验与删除竞争。"""
         from contextlib import nullcontext
-        from backend.service.application.workflows.execution.inputs import (
-            validate_required_input_connections,
-        )
+
         from backend.service.application.workflows.documents.measurement_resources import (
             MeasurementResourceService,
             collect_measurement_references,
         )
+        from backend.service.application.workflows.execution.inputs import (
+            validate_required_input_connections,
+        )
+        from backend.service.application.workflows.node_pack_execution import (
+            publication_usage,
+        )
 
+        guard = nullcontext()
+        if snapshot.dependencies.get("execution_lock"):
+            guard = publication_usage(
+                self.node_catalog_registry.node_pack_loader.custom_nodes_root_dir, snapshot.dependencies,
+            )
         validate_required_input_connections(
             template=snapshot.template,
             node_definitions=self.node_catalog_registry.get_workflow_node_definitions(),
@@ -417,7 +435,7 @@ class WorkflowAppVersionService:
         resources = MeasurementResourceService(self.dataset_storage,
             cloud_policy=self.point_cloud_policy.assets() if self.point_cloud_policy is not None else None)
         references = collect_measurement_references(snapshot.template)
-        with resources.mutation(project_id) if references else nullcontext():
+        with guard, (resources.mutation(project_id) if references else nullcontext()):
             if references:
                 resources.validate_template(snapshot.template, project_id=project_id)
             return self._publish_snapshot_document(
@@ -538,15 +556,16 @@ class WorkflowAppVersionService:
     ) -> WorkflowAppDraftSnapshot:
         """从明确的 Application 与 Template 内容构建稳定发布快照。"""
 
-        contract = _build_public_contract(
+        execution_snapshot = self.node_catalog_registry.execution_snapshot()
+        contract = build_workflow_app_public_contract(
             application=application,
             template=template,
-            node_catalog_registry=self.node_catalog_registry,
+            node_catalog_registry=execution_snapshot[0],
         )
         dependencies = _build_dependency_manifest(
             application=application,
             template=template,
-            node_catalog_registry=self.node_catalog_registry,
+            execution_snapshot=execution_snapshot,
         )
         application_payload = application.model_dump(mode="json")
         template_payload = template.model_dump(mode="json")
@@ -554,6 +573,8 @@ class WorkflowAppVersionService:
             "application": application_payload,
             "template": template_payload,
         }
+        if "execution_lock" in dependencies:
+            draft_payload["execution_lock"] = dependencies["execution_lock"]
         return WorkflowAppDraftSnapshot(
             application=application,
             template=template,
@@ -1435,6 +1456,7 @@ def compute_workflow_app_draft_fingerprint(
     application: FlowApplication,
     template: WorkflowGraphTemplate,
     project_id: str | None = None,
+    execution_snapshot: tuple | None = None,
 ) -> str:
     """计算前端发布 CAS 使用的草稿指纹。"""
 
@@ -1443,12 +1465,15 @@ def compute_workflow_app_draft_fingerprint(
         metadata = dict(application.metadata)
         metadata["project_id"] = project_id
         normalized_application = application.model_copy(update={"metadata": metadata})
-    return _fingerprint(
-        {
-            "application": normalized_application.model_dump(mode="json"),
-            "template": template.model_dump(mode="json"),
-        }
-    )
+    payload = {
+        "application": normalized_application.model_dump(mode="json"),
+        "template": template.model_dump(mode="json"),
+    }
+    if execution_snapshot is not None:
+        lock = execution_lock(*execution_snapshot, {node.node_type_id for node in template.nodes})
+        if lock:
+            payload["execution_lock"] = lock
+    return _fingerprint(payload)
 
 
 def compute_workflow_app_content_fingerprint(
@@ -1459,15 +1484,16 @@ def compute_workflow_app_content_fingerprint(
 ) -> str:
     """计算 worker 实际加载内容的完整指纹。"""
 
-    contract = _build_public_contract(
+    execution_snapshot = node_catalog_registry.execution_snapshot()
+    contract = build_workflow_app_public_contract(
         application=application,
         template=template,
-        node_catalog_registry=node_catalog_registry,
+        node_catalog_registry=execution_snapshot[0],
     )
     dependencies = _build_dependency_manifest(
         application=application,
         template=template,
-        node_catalog_registry=node_catalog_registry,
+        execution_snapshot=execution_snapshot,
     )
     return compute_workflow_app_content_fingerprint_from_artifacts(
         application=application.model_dump(mode="json"),
@@ -1546,33 +1572,18 @@ def _dependency_fingerprint_payload(dependencies: object) -> object:
     return payload
 
 
-def _build_public_contract(
-    *,
-    application: FlowApplication,
-    template: WorkflowGraphTemplate,
-    node_catalog_registry: NodeCatalogRegistry,
-) -> dict[str, object]:
-    """从统一节点目录冻结 App Contract v1。"""
-
-    return build_workflow_app_public_contract(
-        application=application,
-        template=template,
-        node_catalog_registry=node_catalog_registry,
-    )
 
 
 def _build_dependency_manifest(
     *,
     application: FlowApplication,
     template: WorkflowGraphTemplate,
-    node_catalog_registry: NodeCatalogRegistry,
+    execution_snapshot: tuple,
 ) -> dict[str, object]:
     """冻结节点定义、节点包和直接稳定资源引用。"""
 
-    definitions = {
-        item.node_type_id: item
-        for item in node_catalog_registry.get_workflow_node_definitions()
-    }
+    snapshot, digests = execution_snapshot
+    definitions = {item.node_type_id: item for item in snapshot.node_definitions}
     referenced_type_ids = sorted({node.node_type_id for node in template.nodes})
     missing = [
         node_type_id
@@ -1589,10 +1600,7 @@ def _build_dependency_manifest(
         for node_type_id in referenced_type_ids
         if definitions[node_type_id].node_pack_id is not None
     }
-    pack_index = {
-        manifest.node_pack_id: manifest
-        for manifest in node_catalog_registry.get_node_pack_manifests()
-    }
+    pack_index = {manifest.node_pack_id: manifest for manifest in snapshot.node_pack_manifests}
     # 传递包依赖也属于发布身份；行业包不能只冻结自身而漏掉算法包。
     pending = list(referenced_pack_ids)
     while pending:
@@ -1667,7 +1675,9 @@ def _build_dependency_manifest(
         path="application.bindings",
         output=resource_references,
     )
+    lock = execution_lock(snapshot, digests, set(referenced_type_ids))
     return {
+        **({"execution_lock": lock} if lock is not None else {}),
         "format_id": WORKFLOW_APP_DEPENDENCY_MANIFEST_FORMAT,
         "application_id": application.application_id,
         "nodes": node_dependencies,
@@ -1737,8 +1747,10 @@ def require_current_execution_identity(
         if item["node_type_id"] in frozen:
             raise InvalidRequestError("Workflow App 冻结节点依赖重复")
         frozen[item["node_type_id"]] = item
-    definitions = {item.node_type_id: item for item in node_catalog_registry.get_workflow_node_definitions()}
-    packs = {item.node_pack_id: item for item in node_catalog_registry.get_node_pack_manifests()}
+    snapshot, digests = node_catalog_registry.execution_snapshot()
+    verify_lock(dependencies, snapshot, digests, {node.node_type_id for node in template.nodes})
+    definitions = {item.node_type_id: item for item in snapshot.node_definitions}
+    packs = {item.node_pack_id: item for item in snapshot.node_pack_manifests}
     changed = []
     for node_type_id in sorted({node.node_type_id for node in template.nodes}):
         current = definitions.get(node_type_id)

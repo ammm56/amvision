@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useWorkflowEditorActions, type WorkflowPreviewRunActionInput } from './useWorkflowEditorActions'
+import { PreviewSubmissionUncertainError } from '../services/preview-review'
 const io = vi.hoisted(() => ({ options: null as any, revision: '', seq: 0, create: vi.fn(), submit: vi.fn(), release: vi.fn(), cancel: vi.fn(), validate: vi.fn() }))
 vi.mock('../services/workflow-preview-session.service', () => ({
  PREVIEW_FORMAT: 'amvision.workflow-preview-session.v1', createPreviewSession: io.create, submitPreviewSession: io.submit, releasePreviewSession: io.release, cancelPreviewSession: io.cancel,
@@ -31,9 +32,19 @@ it('guards duplicate execution during validation and until the actual terminal e
  finish();await pending;expect(io.submit).toHaveBeenCalledTimes(1);expect(actions.previewing.value).toBe(true)
  send('run.finished',{status:'succeeded'});expect(actions.previewing.value).toBe(false);actions.resetPreviewRun()
 })
+it('tells a temporary preview owner that a run was not acknowledged', async () => {
+  const actions = useWorkflowEditorActions()
+  const error = new PreviewSubmissionUncertainError('pending')
+  io.submit.mockRejectedValueOnce(error)
+  await expect(actions.runWorkflowPreview({ ...input, requiredReviewNodeId: 'node' })).rejects.toBe(error)
+  expect(actions.errorMessage.value).toContain('pending')
+  expect(actions.previewing.value).toBe(false)
+  expect(io.submit).toHaveBeenCalledOnce()
+  actions.resetPreviewRun()
+})
 it('submits explicit node scope to the v1 memory session',async()=>{
  const actions=useWorkflowEditorActions();await actions.runWorkflowPreview({...input,executionScope:{kind:'node',targetNodeId:'mask-editor-1'}})
- expect(io.submit).toHaveBeenCalledWith('session',expect.objectContaining({execution_scope:{kind:'node',target_node_id:'mask-editor-1'}}))
+ expect(io.submit).toHaveBeenCalledWith('session',expect.objectContaining({execution_scope:{kind:'node',target_node_id:'mask-editor-1'}}),expect.objectContaining({isCurrent:expect.any(Function)}))
  expect(io.submit.mock.calls[0]![1]).not.toHaveProperty('execution_metadata');actions.resetPreviewRun()
 })
 it('cancellation remains busy until confirmed and only sends one request',async()=>{

@@ -1,0 +1,109 @@
+/** amvar 工作台 API v1。作者项目只依赖这份声明，不从工作台导入代码。 */
+export type ContributionKind = 'parameterEditor' | 'inspector' | 'previewReview' | 'previewDisplay' | 'resultView'
+export type PageCapability = 'models.deployments.open' | 'workflows.editor.open' | 'tasks.detail.open'
+export type PanelCapability = 'deployments.select' | 'resources.select' | 'images.view' | 'roi.edit' | 'tasks.progress'
+export type PreviewAction = 'preview.start' | 'preview.cancel' | 'preview.control'
+export type HostCapability = PageCapability | PanelCapability | PreviewAction
+export type Snapshot = Readonly<Record<string, unknown>>
+export type ViewPatch = { set?: Record<string, unknown>; unset?: string[] }
+
+/** 参数控件和节点检查器共用的只读数据。expected 只能用于本次视图的参数版本核对。 */
+export type EditorSnapshot = Snapshot & {
+  /** 当前成功预览中与节点端口关联的显示摘要，不含点云数据。 */
+  readonly cloudDisplays?: readonly CloudDisplay[]
+  readonly cloudInputs?: readonly string[]
+  readonly cloudRunId?: string
+  readonly expected: string
+  readonly projectId: string
+  readonly applicationId: string
+  /** 仅在本编辑页内有效，重新导入或替换文档时改变，同一次编辑中热更界面时保持。 */
+  readonly documentId: string
+  readonly nodeId: string
+  readonly nodeType: string
+  readonly parameter?: string
+  readonly parameters: Snapshot
+  readonly schema?: Snapshot
+  readonly readonly: boolean
+  readonly upstream: Readonly<Record<string, readonly Snapshot[]>>
+  readonly previewControlFields: readonly string[]
+  readonly preview: (Snapshot & { readonly runId: string; readonly state: string; readonly imageSrc?: string; readonly frame?: Snapshot }) | null
+}
+export interface CloudDisplay {
+  readonly id: string
+  readonly label: string
+  readonly projectId: string
+  readonly payload: Snapshot
+  readonly sourceNodeId?: string
+  readonly sourcePort?: string
+}
+export interface CloudPanel {
+  update(options: Snapshot): void
+  dispose(): void
+}
+export type CloudSelection = 'candidate' | 'roi-change' | 'feature-selection' | 'arc-change'
+export type CommitResult =
+  | { status: 'applied' | 'unchanged'; expected: string; changed: readonly string[] }
+  | { status: 'conflict'; expected?: string }
+  | { status: 'invalid'; message: string }
+  | { status: 'readonly' }
+
+/** 未收到回执时不重发。accepted 只表示受理，实际参数以预览回读为准。 */
+export type PreviewResult =
+  | { status: 'accepted'; runId: string }
+  | { status: 'accepted'; revision: number }
+  | { status: 'unknown'; requestId: string }
+  | { status: 'busy' | 'cancelling' | 'cancelled' | 'invalid' | 'conflict' | 'forbidden' }
+export type PreviewStart = ViewPatch & { expected: string }
+export type PreviewControl = { runId: string; revision: number; parameters: Record<string, boolean | number | string> }
+export type PreviewCancel = { runId: string }
+
+export type PageResult = {
+  status: 'opened' | 'cancelled' | 'forbidden' | 'missing' | 'conflict' | 'unsupported' | 'invalid'
+}
+
+/** 面板的 DOM、事件和取消流程由宿主管理。关闭视图时宿主还会统一撤销。 */
+export interface PanelHandle {
+  update(options: Record<string, unknown>): Promise<void>
+  cancel(): void
+  dispose(): void
+  readonly result: Promise<Record<string, unknown>>
+}
+
+export interface Host {
+  /** 仅在点云编辑器中提供，宿主按本次显示 ID 解析点云。 */
+  mountCloudPreview?(slot: HTMLElement, displayId: string, event: (name: CloudSelection, data: Snapshot) => void): CloudPanel
+  openPage(capability: PageCapability, options: Record<string, unknown>): Promise<PageResult>
+  mountPanel(capability: PanelCapability, slot: HTMLElement, options: Record<string, unknown>): Promise<PanelHandle>
+  /** 仅提交一次参数编辑，不保存工作流、不执行预览。 */
+  commit(expected: string, patch: ViewPatch): Promise<CommitResult>
+  /** 只调用当前扩展点显式提供的动作。 */
+  action(name: PreviewAction, payload?: unknown): Promise<PreviewResult>
+  /** 用于离开独立页面时提示未保存的本地输入。 */
+  setDirty(value: boolean): void
+  /** 同一项目、应用、视图和后端内容可以恢复同一格式的未提交输入。 */
+  readDraft(schema: string): Snapshot | null
+  /** 仅保留在本标签页内存。传 null 删除，不提交参数，不写磁盘。 */
+  writeDraft(schema: string, value: Snapshot | null): boolean
+}
+
+export interface Context {
+  readonly packId: string
+  readonly projectId: string
+  readonly exportId: string
+  readonly kind: ContributionKind | 'page'
+  readonly capabilities: readonly HostCapability[]
+  readonly signal: AbortSignal
+  readonly snapshot: Snapshot
+  readonly host: Readonly<Host>
+}
+
+/** 首次挂载后宿主调用一次 update，后续串行更新，撤销时先中止 signal 再执行 dispose。 */
+export interface View {
+  update(snapshot: Snapshot): void | Promise<void>
+  dispose(): void | Promise<void>
+}
+export type ViewFactory = (root: HTMLElement, context: Context) => View | Promise<View>
+export interface ExtensionModule {
+  readonly apiMajor: 1
+  readonly views: Readonly<Record<string, ViewFactory>>
+}

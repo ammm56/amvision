@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import bindparam, delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,19 @@ from backend.service.infrastructure.persistence.workflow_runtime_orm import (
     WorkflowExecutionPolicyRecord,
     WorkflowRunRecord,
     WorkflowRuntimeRevisionRecord,
+)
+
+
+# 复用固定的 SQL 表达式，避免每拍构造带 Comparator 反向引用的连接条件。
+# 这里只保存参数化语句，不保存会话、实例 ID、查询结果或 Worker 状态。
+_ACTIVE_RUNTIME_QUERY = (
+    select(WorkflowAppRuntimeRecord, WorkflowRuntimeRevisionRecord)
+    .outerjoin(
+        WorkflowRuntimeRevisionRecord,
+        (WorkflowAppRuntimeRecord.active_revision_id == WorkflowRuntimeRevisionRecord.workflow_runtime_revision_id)
+        & (WorkflowAppRuntimeRecord.workflow_runtime_id == WorkflowRuntimeRevisionRecord.workflow_runtime_id),
+    )
+    .where(WorkflowAppRuntimeRecord.workflow_runtime_id == bindparam("admission_runtime_id"))
 )
 
 
@@ -1140,6 +1153,26 @@ class SqlAlchemyWorkflowRuntimeRepository:
             return None
         return self._runtime_to_domain(record)
 
+    def get_runtime_with_active_revision(
+        self, workflow_runtime_id: str
+    ) -> tuple[WorkflowAppRuntime, WorkflowRuntimeRevision | None] | None:
+        """在同一读快照中获取实例和活动修订，保留修订缺失时的冲突语义。"""
+        try:
+            row = self.session.execute(
+                _ACTIVE_RUNTIME_QUERY, {"admission_runtime_id": workflow_runtime_id}
+            ).one_or_none()
+        except SQLAlchemyError as error:
+            raise PersistenceOperationError(
+                "读取 WorkflowAppRuntime 及活动修订失败",
+                details={"error_type": error.__class__.__name__},
+            ) from error
+        if row is None:
+            return None
+        record, active = row
+        return self._runtime_to_domain(record), (
+            self._revision_to_domain(active) if active is not None else None
+        )
+
     def get_visible_workflow_app_runtime(
         self,
         workflow_runtime_id: str,
@@ -1432,6 +1465,7 @@ class SqlAlchemyWorkflowRuntimeRepository:
         expected_worker_instance_id: str | None,
         expected_desired_state: str | None = None,
         expected_observed_state: str | None = None,
+        expected_updated_at: str | None = None,
     ) -> bool:
         """按版本与 worker epoch fence 更新可变运行状态，不触碰版本指针。"""
 
@@ -1442,6 +1476,8 @@ class SqlAlchemyWorkflowRuntimeRepository:
             WorkflowAppRuntimeRecord.desired_revision_id == expected_revision_id,
             WorkflowAppRuntimeRecord.worker_instance_id == expected_worker_instance_id,
         ]
+        if expected_updated_at is not None:
+            conditions.append(WorkflowAppRuntimeRecord.updated_at == expected_updated_at)
         if expected_desired_state is not None:
             conditions.append(
                 WorkflowAppRuntimeRecord.desired_state == expected_desired_state
@@ -1580,6 +1616,10 @@ class SqlAlchemyWorkflowRuntimeRepository:
             ) from error
         return bool(result.rowcount == 1)
 
+    def add_workflow_run(self, workflow_run: WorkflowRun) -> None:
+        """将新 WorkflowRun 加入当前事务，不查询或覆盖同 id 的历史记录。"""
+        self.session.add(self._run_to_record(workflow_run))
+
     def save_workflow_run(self, workflow_run: WorkflowRun) -> None:
         """保存一个 WorkflowRun。"""
 
@@ -1588,7 +1628,7 @@ class SqlAlchemyWorkflowRuntimeRepository:
                 WorkflowRunRecord, workflow_run.workflow_run_id
             )
             if existing_record is None:
-                self.session.add(self._run_to_record(workflow_run))
+                self.add_workflow_run(workflow_run)
                 return
             if existing_record.worker_instance_id != workflow_run.worker_instance_id:
                 raise PersistenceOperationError(

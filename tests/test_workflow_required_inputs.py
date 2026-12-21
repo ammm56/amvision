@@ -6,7 +6,7 @@ from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.execution.inputs import (
     validate_required_input_connections,
 )
-from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
+from scripts.metrology3d_catalog_builder import (
     build_custom_node_catalog_document,
 )
 from tests.metrology3d_transport_support import cloud_documents

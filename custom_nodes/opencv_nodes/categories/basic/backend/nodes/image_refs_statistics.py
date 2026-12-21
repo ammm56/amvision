@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.nodes.runtime_support import load_image_matrix_from_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_image_refs_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_positive_int, require_uint8_int
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import require_image_refs_payload
+from .....shared.backend.runtime.validators import (
+    require_positive_int,
+    require_uint8_int,
+)
 
 
 NODE_TYPE_ID = "custom.opencv.image-refs-statistics"
@@ -24,50 +26,57 @@ SUPPORTED_DECISION_METRICS = {
 }
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """统计 image-refs.v1 中每张图片的 OpenCV 灰度指标，并按可选阈值判定。"""
 
     cv2_module, np_module = require_opencv_imports()
-    image_refs_payload = require_image_refs_payload(request.input_values.get("images"))
-    max_items = _read_optional_positive_int(request.parameters.get("max_items"), field_name="max_items")
+    image_refs_payload = require_image_refs_payload(request.vision.inputs.get("images"))
+    max_items = _read_optional_positive_int(
+        request.vision.parameters.get("max_items"), field_name="max_items"
+    )
     dark_threshold = _read_uint8_with_default(
-        request.parameters.get("dark_threshold"),
+        request.vision.parameters.get("dark_threshold"),
         field_name="dark_threshold",
         default_value=64,
     )
     bright_threshold = _read_uint8_with_default(
-        request.parameters.get("bright_threshold"),
+        request.vision.parameters.get("bright_threshold"),
         field_name="bright_threshold",
         default_value=192,
     )
     canny_low_threshold = _read_uint8_with_default(
-        request.parameters.get("canny_low_threshold"),
+        request.vision.parameters.get("canny_low_threshold"),
         field_name="canny_low_threshold",
         default_value=50,
     )
     canny_high_threshold = _read_uint8_with_default(
-        request.parameters.get("canny_high_threshold"),
+        request.vision.parameters.get("canny_high_threshold"),
         field_name="canny_high_threshold",
         default_value=150,
     )
     if canny_high_threshold < canny_low_threshold:
-        raise InvalidRequestError("image-refs-statistics 节点的 canny_high_threshold 必须大于等于 canny_low_threshold")
-    decision_metric = _read_decision_metric(request.parameters.get("decision_metric"))
-    empty_min = _read_optional_float(request.parameters.get("empty_min"), field_name="empty_min")
-    empty_max = _read_optional_float(request.parameters.get("empty_max"), field_name="empty_max")
+        raise NodeError(
+            "image-refs-statistics 节点的 canny_high_threshold 必须大于等于 canny_low_threshold"
+        )
+    decision_metric = _read_decision_metric(
+        request.vision.parameters.get("decision_metric")
+    )
+    empty_min = _read_optional_float(
+        request.vision.parameters.get("empty_min"), field_name="empty_min"
+    )
+    empty_max = _read_optional_float(
+        request.vision.parameters.get("empty_max"), field_name="empty_max"
+    )
     if empty_min is not None and empty_max is not None and empty_max < empty_min:
-        raise InvalidRequestError("image-refs-statistics 节点的 empty_max 必须大于等于 empty_min")
+        raise NodeError("image-refs-statistics 节点的 empty_max 必须大于等于 empty_min")
 
     stats_items: list[dict[str, object]] = []
     source_items = image_refs_payload["items"]
     if max_items is not None:
         source_items = source_items[:max_items]
     for item_index, image_item in enumerate(source_items, start=1):
-        image_payload, image_matrix = load_image_matrix_from_payload(
-            request,
+        image_payload, image_matrix = request.vision.decode(
             image_payload=image_item,
-            cv2_module=cv2_module,
-            np_module=np_module,
             copy_raw=False,
         )
         stats_item = _build_stats_item(
@@ -92,9 +101,12 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     payload = {
         "format_id": "amvision.image-refs-statistics.v1",
         "count": len(stats_items),
-        "total_count": int(image_refs_payload.get("count", len(image_refs_payload["items"]))),
+        "total_count": int(
+            image_refs_payload.get("count", len(image_refs_payload["items"]))
+        ),
         "decision_metric": decision_metric,
-        "decision_enabled": decision_metric != "none" and (empty_min is not None or empty_max is not None),
+        "decision_enabled": decision_metric != "none"
+        and (empty_min is not None or empty_max is not None),
         "empty_min": empty_min,
         "empty_max": empty_max,
         "empty_count": empty_count,
@@ -133,14 +145,18 @@ def _build_stats_item(
         gray_image = cv2_module.cvtColor(image_matrix, cv2_module.COLOR_BGR2GRAY)
     pixel_count = int(gray_image.size)
     if pixel_count <= 0:
-        raise InvalidRequestError("image-refs-statistics 节点读取到空图片")
+        raise NodeError("image-refs-statistics 节点读取到空图片")
     edge_image = cv2_module.Canny(gray_image, canny_low_threshold, canny_high_threshold)
     mean_gray = float(np_module.mean(gray_image))
     std_gray = float(np_module.std(gray_image))
     min_gray = int(np_module.min(gray_image))
     max_gray = int(np_module.max(gray_image))
-    dark_ratio = float(np_module.count_nonzero(gray_image <= dark_threshold) / pixel_count)
-    bright_ratio = float(np_module.count_nonzero(gray_image >= bright_threshold) / pixel_count)
+    dark_ratio = float(
+        np_module.count_nonzero(gray_image <= dark_threshold) / pixel_count
+    )
+    bright_ratio = float(
+        np_module.count_nonzero(gray_image >= bright_threshold) / pixel_count
+    )
     edge_density = float(np_module.count_nonzero(edge_image) / pixel_count)
     metric_values = {
         "mean_gray": mean_gray,
@@ -150,7 +166,9 @@ def _build_stats_item(
         "edge_density": edge_density,
     }
     decision_value = metric_values.get(decision_metric)
-    is_empty = _evaluate_empty_decision(decision_value, empty_min=empty_min, empty_max=empty_max)
+    is_empty = _evaluate_empty_decision(
+        decision_value, empty_min=empty_min, empty_max=empty_max
+    )
     result = {
         "index": item_index,
         "width": int(image_payload.get("width") or image_matrix.shape[1]),
@@ -163,7 +181,9 @@ def _build_stats_item(
         "dark_ratio": round(dark_ratio, 8),
         "bright_ratio": round(bright_ratio, 8),
         "edge_density": round(edge_density, 8),
-        "decision_value": round(float(decision_value), 8) if decision_value is not None else None,
+        "decision_value": round(float(decision_value), 8)
+        if decision_value is not None
+        else None,
         "is_empty": is_empty,
     }
     for passthrough_key in ("crop_index", "roi_id", "roi_kind", "bbox_xyxy"):
@@ -189,7 +209,9 @@ def _evaluate_empty_decision(
     return True
 
 
-def _read_uint8_with_default(raw_value: object, *, field_name: str, default_value: int) -> int:
+def _read_uint8_with_default(
+    raw_value: object, *, field_name: str, default_value: int
+) -> int:
     """读取 0-255 阈值，空值使用默认值。"""
 
     if is_empty_parameter(raw_value):
@@ -211,7 +233,7 @@ def _read_optional_float(raw_value: object, *, field_name: str) -> float | None:
     if is_empty_parameter(raw_value):
         return None
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        raise InvalidRequestError(f"image-refs-statistics 节点的 {field_name} 必须是数值")
+        raise NodeError(f"image-refs-statistics 节点的 {field_name} 必须是数值")
     return float(raw_value)
 
 
@@ -221,10 +243,10 @@ def _read_decision_metric(raw_value: object) -> str:
     if is_empty_parameter(raw_value):
         return "none"
     if not isinstance(raw_value, str):
-        raise InvalidRequestError("image-refs-statistics 节点的 decision_metric 必须是字符串")
+        raise NodeError("image-refs-statistics 节点的 decision_metric 必须是字符串")
     normalized_value = raw_value.strip().lower()
     if normalized_value not in SUPPORTED_DECISION_METRICS:
-        raise InvalidRequestError(
+        raise NodeError(
             "image-refs-statistics 节点的 decision_metric 仅支持 none、mean_gray、std_gray、dark_ratio、bright_ratio 或 edge_density"
         )
     return normalized_value

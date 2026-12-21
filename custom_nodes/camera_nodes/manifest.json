@@ -11,14 +11,22 @@
     "pipeline.node",
     "integration.camera",
     "integration.camera.usb-uvc",
-    "vision.image-input"
+    "vision.image-input",
+    "image.matrix",
+    "image.save",
+    "image.save.request",
+    "run.resources"
   ],
   "entrypoints": {
     "backend": "custom_nodes.camera_nodes.backend.entry:register"
   },
   "compatibility": {
     "api": ">=0.1 <1.0",
-    "runtime": ">=3.12"
+    "runtime": ">=3.12",
+    "pythonDistributions": [
+      "numpy==2.5.5",
+      "opencv-python>=4.11,<6"
+    ]
   },
   "timeout": {
     "defaultSeconds": 30,
@@ -30,7 +38,159 @@
   "metadata": {
     "categoryRoot": "camera",
     "providerLayout": "providers/<provider>",
-    "implementedProviders": ["usb-uvc"],
-    "plannedProviders": ["hikvision-mvs"]
-  }
+    "implementedProviders": [
+      "usb-uvc"
+    ],
+    "plannedProviders": [
+      "hikvision-mvs"
+    ]
+  },
+  "module": "camera_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "numpy": "numpy",
+    "cv2": "opencv-python"
+  },
+  "files": [
+    {
+      "file": "__init__.py",
+      "sha256": "b4f9cfb2ec5e6b7714fc3ad5dfa5060d71b55bc7dc5c07eaba0e7c820c2ac974",
+      "size": 35
+    },
+    {
+      "file": "backend/__init__.py",
+      "sha256": "be816f6feb254c3479017add7d7eb7630b09ec802f89965800c6ae0dac2899e2",
+      "size": 34
+    },
+    {
+      "file": "backend/entry.py",
+      "sha256": "8f5805297501c109f01b8a55e8ee06901ef98989e818a2d3ba7c6670da466cf7",
+      "size": 376
+    },
+    {
+      "file": "providers/__init__.py",
+      "sha256": "8c09da72677b5c6bc1ad71c3f065a55fff795b5e794f92ff6824aab60b257ced",
+      "size": 32
+    },
+    {
+      "file": "providers/usb_uvc/__init__.py",
+      "sha256": "7195fa9c850ee8c5728fab708b2bd851337dc88fe1a4a297b023c36c65b257c7",
+      "size": 44
+    },
+    {
+      "file": "providers/usb_uvc/backend/__init__.py",
+      "sha256": "9fdc9b9142da1f1222adc1e8d7533573306b1576536896629de1fc0fcd083c77",
+      "size": 43
+    },
+    {
+      "file": "providers/usb_uvc/backend/entry.py",
+      "sha256": "3881b14f4d9e2f76af02a804c575a6091da4ad177929e557dfded6ce983cb42a",
+      "size": 413
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/__init__.py",
+      "sha256": "203e3d8c4fd8d8f71679320e60aca3992c5e66023d263e0e1bb1c9a877710e50",
+      "size": 1845
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/capture_frame.py",
+      "sha256": "1918f3c3ba745eb807e5c07c7733435e1cc86c736333386b0038638ac16724f3",
+      "size": 5366
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/close_device.py",
+      "sha256": "f4cb6a4893f08c6f7cb524801dccf783cc74abc02e45b29d2a409888b1cbeb62",
+      "size": 445
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/enumerate_devices.py",
+      "sha256": "d02103d1914bd46f1eaf0c8061fa7f65c38818b538c49904ce09005f1025d5b7",
+      "size": 4281
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/get_parameter.py",
+      "sha256": "7770e1ef7b4bf4b843c6a6ab94214d2e445bff565388a6154b96ff434f60e777",
+      "size": 1224
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/open_device.py",
+      "sha256": "ec407b0e301d16f1ccbe476ef274947c435836966c6ef37895f0737f6c5b8831",
+      "size": 850
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/read_latest_frame.py",
+      "sha256": "0f90dadaf11e23d57096c549c92d4fb596dcc14db6915940a42d686e4c167262",
+      "size": 3324
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/read_window.py",
+      "sha256": "7e1bb3671ce841442fb67ce46a1c407a497589c188999c78d08afe87896adc32",
+      "size": 978
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/set_parameter.py",
+      "sha256": "d33b663de6c9916625c5973a63139d4948ad0955b912bad2d51a6b16d4ca631a",
+      "size": 1355
+    },
+    {
+      "file": "providers/usb_uvc/backend/nodes/start_stream.py",
+      "sha256": "dfc0cee976511516b4ab9c4892154a392fdf2d3355a47128578868b4522fdafb",
+      "size": 803
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/__init__.py",
+      "sha256": "f0d05805c9aab31f90d57235a04e89d4f4431cf2b19e53e9dd2b094475b9253e",
+      "size": 44
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/capture.py",
+      "sha256": "3a448f35838178a1317d227a6f8184f298b0697461a27209bb385f64f9bf961c",
+      "size": 6642
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/config.py",
+      "sha256": "81397a5fe65d6fb265ee221b1103467d4ba6bb285d348c3f92aef9f06b353032",
+      "size": 16127
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/parameters.py",
+      "sha256": "92dcfa21b17ad8e115dc3fae3a63becd513dcccf4490d04d99ceb3ac24775faa",
+      "size": 9815
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/payloads.py",
+      "sha256": "16e3b2d9bb5b15ab6055f1f448111e8926dd76811dc908cc89716e456ba9a26e",
+      "size": 8049
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/sessions.py",
+      "sha256": "a9104011af5d36a3711fb3c740fbdc607e754a51e2d2a7ffc58f37711474751e",
+      "size": 8081
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/streaming.py",
+      "sha256": "0134e67b93bcfdb36a62e5f7505cbae25c66b3da7fef2c41408eb6e0806f0f2b",
+      "size": 14847
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/types.py",
+      "sha256": "a6af1ad16f25d75348aac9a68fb76caa8a7b89ae0a884ea0b60260de05a118b0",
+      "size": 7651
+    },
+    {
+      "file": "providers/usb_uvc/backend/runtime/validators.py",
+      "sha256": "939266eaf5c24ee40bf988ba2a8da4c1273ec214339a87023b96a2b74dabc685",
+      "size": 6527
+    },
+    {
+      "file": "providers/usb_uvc/specs.py",
+      "sha256": "6a520069b5f8cfadf1d82f3dd939db31fc96675b937528213fc4d1d707c8265e",
+      "size": 1100
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "4e91e569e2d281b22fc2ac71dfd6ce93a8d9419364e123239b4e03cc46495c7e",
+      "size": 30887
+    }
+  ]
 }

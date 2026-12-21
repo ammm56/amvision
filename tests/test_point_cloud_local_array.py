@@ -8,9 +8,9 @@ import weakref
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.point_cloud import CloudBufferDescriptor
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudBufferDescriptor
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from backend.service.application.workflows.point_cloud.local_array import (
     borrow_cloud_buffer,
     cloud_descriptor_sha256,

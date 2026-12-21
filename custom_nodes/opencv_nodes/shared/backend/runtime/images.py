@@ -3,45 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-from backend.nodes.save_locations import (
-    SAVE_LOCATION_OBJECT_STORE,
-    WorkflowSaveLocation,
-    resolve_optional_save_location,
-    save_bytes,
-)
-from backend.nodes.runtime_support import (
-    build_storage_image_payload,
-    load_image_matrix as load_runtime_image_matrix,
-    register_image_matrix,
-    register_image_bytes,
-    register_typed_image_matrix,
-    resolve_image_reference,
-    require_dataset_storage,
-)
-from backend.service.application.errors import (
-    InvalidRequestError,
-    ServiceConfigurationError,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from amvar_node_sdk.vision import Destination
+from amvar_node_sdk.values import NodeError
+from .imports import (
     require_opencv_imports,
 )
-
-
-def resolve_image_file_path(request: object) -> tuple[dict[str, object], Path]:
-    """按标准 image-ref 解析本地/ObjectStore 文件，不将内存输入隐式落盘。"""
-    resolved = resolve_image_reference(request)
-    if resolved.transport_kind == "local-path":
-        path = Path(resolved.local_path)
-    elif resolved.transport_kind == "storage":
-        path = require_dataset_storage(request).resolve(resolved.object_key)
-    else:
-        raise InvalidRequestError("文件解码方式仅支持 local-path 或 storage 图片引用")
-    if not path.is_file():
-        raise InvalidRequestError("图片节点引用的文件不存在")
-    return dict(resolved.payload), path
 
 
 class EncodedImageBytes:
@@ -81,7 +49,7 @@ class EncodedImageBytes:
                 encode_params,
             )
             if success is not True:
-                raise ServiceConfigurationError(
+                raise NodeError(
                     self.error_message,
                     details={"node_id": getattr(self.request, "node_id", "")},
                 )
@@ -107,11 +75,8 @@ def load_image_matrix(
     """
 
     cv2_module, np_module = require_opencv_imports()
-    image_payload, image_matrix = load_runtime_image_matrix(
-        request,
+    image_payload, image_matrix = request.vision.read(
         input_name=input_name,
-        cv2_module=cv2_module,
-        np_module=np_module,
         imdecode_flags=imdecode_flags,
         copy_raw=False,
     )
@@ -154,16 +119,15 @@ def build_output_image_payload(
     - dict[str, object]：输出图片 payload。
     """
 
-    resolved_save_location = resolve_optional_save_location(save_location, scope="file")
+    resolved_save_location = request.vision.destination(scope="file")
     if resolved_save_location is not None:
         encoded_content = bytes(content)
-        saved_file = save_bytes(
-            request,
+        saved_file = request.vision.save(
             save_location=resolved_save_location,
             content=encoded_content,
         )
-        if saved_file.kind == SAVE_LOCATION_OBJECT_STORE:
-            image_payload = build_storage_image_payload(
+        if saved_file.kind == "object-store":
+            image_payload = request.vision.stored_image(
                 object_key=str(saved_file.object_key or ""),
                 source_payload=source_payload,
                 width=width,
@@ -173,10 +137,9 @@ def build_output_image_payload(
         else:
             image_matrix = getattr(content, "image_matrix", None)
             image_payload = (
-                register_image_matrix(request, image_matrix=image_matrix)
+                request.vision.publish(image_matrix=image_matrix)
                 if image_matrix is not None
-                else register_image_bytes(
-                    request,
+                else request.vision.publish_encoded(
                     content=encoded_content,
                     media_type=media_type,
                     width=width,
@@ -187,9 +150,8 @@ def build_output_image_payload(
         return image_payload
     image_matrix = getattr(content, "image_matrix", None)
     if image_matrix is not None:
-        return register_image_matrix(request, image_matrix=image_matrix)
-    return register_image_bytes(
-        request,
+        return request.vision.publish(image_matrix=image_matrix)
+    return request.vision.publish_encoded(
         content=bytes(content),
         media_type=media_type,
         width=width,
@@ -211,7 +173,7 @@ def build_output_image_matrix_payload(
     """按输出模式返回绘制后的图片，memory/raw 模式不做 PNG 编码。"""
 
     if not isinstance(save_location, str) or not save_location.strip():
-        return register_image_matrix(request, image_matrix=image_matrix)
+        return request.vision.publish(image_matrix=image_matrix)
     encoded_image = encode_png_image_bytes(
         request,
         image_matrix=image_matrix,
@@ -237,7 +199,7 @@ def build_typed_output_image_matrix_payload(
 ) -> dict[str, object]:
     """注册保留 dtype 的执行期图片，不把 typed matrix 隐式降为 uint8。"""
 
-    return register_typed_image_matrix(request, image_matrix=image_matrix)
+    return request.vision.publish(typed=True, image_matrix=image_matrix)
 
 
 def encode_png_image_bytes(
@@ -256,22 +218,6 @@ def encode_png_image_bytes(
     )
 
 
-def require_dataset_path(request: object, object_key: str):
-    """把 object key 解析为本地绝对路径。
-
-    参数：
-    - request：当前节点执行请求。
-    - object_key：图片 object key。
-
-    返回：
-    - Path：对应的本地绝对路径。
-    """
-
-    from backend.nodes.runtime_support import require_dataset_storage
-
-    return require_dataset_storage(request).resolve(object_key)
-
-
 def build_image_crop_batch_timestamp() -> str:
     """生成一次图片批量输出共用的本地时间戳。"""
 
@@ -282,9 +228,9 @@ def build_image_crop_output_name(*, batch_timestamp: str, item_index: int) -> st
     """生成统一的批量图片文件名。"""
 
     if len(batch_timestamp) != 14 or not batch_timestamp.isdigit():
-        raise InvalidRequestError("图片批量输出时间戳格式无效")
+        raise NodeError("图片批量输出时间戳格式无效")
     if item_index < 1:
-        raise InvalidRequestError("图片批量输出序号必须大于 0")
+        raise NodeError("图片批量输出序号必须大于 0")
     return f"image-crop-{batch_timestamp}-{item_index:03d}.png"
 
 
@@ -327,7 +273,7 @@ def build_persisted_output_image_matrix_payload(
     *,
     source_payload: dict[str, object],
     image_matrix: Any,
-    save_location: WorkflowSaveLocation,
+    save_location: Destination,
     output_name: str,
     keep_raw_memory: bool,
     media_type: str = "image/png",
@@ -354,14 +300,13 @@ def build_persisted_output_image_matrix_payload(
             error_message=error_message,
         )
     )
-    output_file = save_bytes(
-        request,
+    output_file = request.vision.save(
         save_location=save_location,
         file_name=output_name,
         content=encoded_image,
     )
-    if output_file.kind == SAVE_LOCATION_OBJECT_STORE and not keep_raw_memory:
-        image_payload = build_storage_image_payload(
+    if output_file.kind == "object-store" and not keep_raw_memory:
+        image_payload = request.vision.stored_image(
             object_key=str(output_file.object_key or ""),
             source_payload=source_payload,
             width=int(image_matrix.shape[1]),
@@ -369,13 +314,11 @@ def build_persisted_output_image_matrix_payload(
             media_type=media_type,
         )
     elif keep_raw_memory:
-        image_payload = register_image_matrix(
-            request,
+        image_payload = request.vision.publish(
             image_matrix=image_matrix,
         )
     else:
-        image_payload = register_image_bytes(
-            request,
+        image_payload = request.vision.publish_encoded(
             content=encoded_image,
             media_type=media_type,
             width=int(image_matrix.shape[1]),

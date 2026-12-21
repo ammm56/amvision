@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { translate } from '@/platform/i18n'
 import { ApiError } from '@/shared/api/error'
+import { PreviewSubmissionUncertainError } from '../services/preview-review'
 import { validateWorkflowApplication } from '../services/workflow-application.service'
 import { saveWorkflowApp, type WorkflowAppSaveResult } from '../services/workflow-app.service'
 import { useWorkflowPreviewSession, isTerminalPreviewRun } from '../preview/useWorkflowPreviewSession'
@@ -18,6 +19,8 @@ export interface WorkflowSaveActionInput {
 }
 
 export interface WorkflowPreviewRunActionInput extends WorkflowSaveActionInput {
+  requiredReviewNodeId?: string
+  canSubmit?: () => boolean
   inputBindings: WorkflowJsonObject
   fileUploads?: WorkflowPreviewFileUpload[]
   executionScope?: WorkflowPreviewExecutionScope
@@ -35,8 +38,8 @@ function readErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
 
-export function useWorkflowEditorActions() {
-  const previewSession = useWorkflowPreviewSession()
+export function useWorkflowEditorActions(options: Parameters<typeof useWorkflowPreviewSession>[0] = {}) {
+  const previewSession = useWorkflowPreviewSession(options)
   const { previewing, previewCancelling, lastPreviewRun } = previewSession
   const saving = ref(false)
   const errorMessage = ref<string | null>(null)
@@ -72,8 +75,9 @@ export function useWorkflowEditorActions() {
     try {
       // 输入查看由后端校验真实上游闭包；未填写的当前节点不能阻止取参。
       if(input.executionScope?.kind!=='node-input'){
-        await validateWorkflowTemplate(input.template)
-        await validateWorkflowApplication(input.projectId, input.application, input.template)
+        await validateWorkflowTemplate(input.template, AbortSignal.timeout(15_000))
+        if (!previewSession.isCurrent(generation)) return null
+        await validateWorkflowApplication(input.projectId, input.application, input.template, AbortSignal.timeout(15_000))
       }
       if (!previewSession.isCurrent(generation)) return null
       const previewRun = await previewSession.execute(input, generation)
@@ -81,6 +85,7 @@ export function useWorkflowEditorActions() {
       return previewRun
     } catch (error) {
       if (previewSession.isCurrent(generation)) errorMessage.value = readErrorMessage(error, translate('workflowEditor.feedback.previewRunFailed'))
+      if (input.requiredReviewNodeId && error instanceof PreviewSubmissionUncertainError) throw error
       return null
     } finally {
       if (previewSession.isCurrent(generation)) {
@@ -137,5 +142,6 @@ export function useWorkflowEditorActions() {
     setActionError,
     setActionStatus,
     resetPreviewRun: previewSession.reset,
+    isPreviewNode: previewSession.inScope,
   }
 }

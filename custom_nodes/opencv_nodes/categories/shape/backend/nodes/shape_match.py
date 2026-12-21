@@ -2,29 +2,39 @@
 
 from __future__ import annotations
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import read_choice, read_int
-from custom_nodes.opencv_nodes.shared.backend.runtime.geometry import contour_points_to_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_contours_payload
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import read_choice, read_int
+from .....shared.backend.runtime.geometry import contour_points_to_matrix
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import require_contours_payload
 
 NODE_TYPE_ID = "custom.opencv.shape-match"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """使用 Hu 矩比较两个 contour 集合中的指定轮廓。"""
 
     cv2_module, np_module = require_opencv_imports()
-    contours_a = require_contours_payload(request.input_values.get("contours_a"))
-    contours_b = require_contours_payload(request.input_values.get("contours_b"))
-    index_a = read_int(request.parameters.get("contour_index_a"), field_name="contour_index_a", default=1, minimum=1)
-    index_b = read_int(request.parameters.get("contour_index_b"), field_name="contour_index_b", default=1, minimum=1)
+    contours_a = require_contours_payload(request.vision.inputs.get("contours_a"))
+    contours_b = require_contours_payload(request.vision.inputs.get("contours_b"))
+    index_a = read_int(
+        request.vision.parameters.get("contour_index_a"),
+        field_name="contour_index_a",
+        default=1,
+        minimum=1,
+    )
+    index_b = read_int(
+        request.vision.parameters.get("contour_index_b"),
+        field_name="contour_index_b",
+        default=1,
+        minimum=1,
+    )
     item_a = _find_contour(contours_a["items"], index_a)
     item_b = _find_contour(contours_b["items"], index_b)
     method_name = read_choice(
-        request.parameters.get("method"),
+        request.vision.parameters.get("method"),
         field_name="method",
         choices={"i1", "i2", "i3"},
         default="i1",
@@ -51,10 +61,14 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     }
 
 
-def _find_contour(items: list[dict[str, object]], contour_index: int) -> dict[str, object]:
+def _find_contour(
+    items: list[dict[str, object]], contour_index: int
+) -> dict[str, object]:
     """按 contour_index 查找轮廓。"""
 
     for item in items:
         if int(item["contour_index"]) == contour_index:
             return item
-    raise InvalidRequestError("指定 contour_index 不存在", details={"contour_index": contour_index})
+    raise NodeError(
+        "指定 contour_index 不存在", details={"contour_index": contour_index}
+    )

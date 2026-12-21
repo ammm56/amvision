@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timezone
+from datetime import UTC, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime
+from pydantic_core import to_json
 from starlette.concurrency import run_in_threadpool
 
 from backend.contracts.workflows import WorkflowRunContract, WorkflowRunEventContract
@@ -21,9 +22,16 @@ from backend.service.api.rest.v1.pagination import (
     MAX_LIST_LIMIT,
     set_pagination_headers,
 )
+from backend.service.api.rest.v1.routes.workflow_runtime_support.preconditions import (
+    runtime_preconditions,
+)
 from backend.service.api.rest.v1.routes.workflow_runtime_support.responses import (
     build_workflow_app_invoke_result_payload as _build_workflow_app_invoke_result_payload,
+)
+from backend.service.api.rest.v1.routes.workflow_runtime_support.responses import (
     build_workflow_run_contract as _build_workflow_run_contract,
+)
+from backend.service.api.rest.v1.routes.workflow_runtime_support.responses import (
     build_workflow_run_event_contract as _build_workflow_run_event_contract,
 )
 from backend.service.api.rest.v1.routes.workflow_runtime_support.schemas import (
@@ -31,7 +39,11 @@ from backend.service.api.rest.v1.routes.workflow_runtime_support.schemas import 
 )
 from backend.service.api.rest.v1.routes.workflow_runtime_support.services import (
     build_workflow_runtime_service as _build_workflow_runtime_service,
+)
+from backend.service.api.rest.v1.routes.workflow_runtime_support.services import (
     ensure_project_visible as _ensure_project_visible,
+)
+from backend.service.api.rest.v1.routes.workflow_runtime_support.services import (
     with_created_by as _with_created_by,
 )
 from backend.service.api.rest.v1.routes.workflow_runtime_support.uploads import (
@@ -43,9 +55,6 @@ from backend.service.application.workflows.runtime.invokes import (
     WorkflowRuntimeSyncInvokeResult,
 )
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowRun
-
-
-from backend.service.api.rest.v1.routes.workflow_runtime_support.preconditions import runtime_preconditions
 
 workflow_runtime_runs_router = APIRouter()
 
@@ -73,10 +82,13 @@ def _build_sync_invoke_response(invoke_result: WorkflowRuntimeSyncInvokeResult, 
 
     normalized_mode = _normalize_response_mode(response_mode)
     if normalized_mode in {"app-result", "result"}:
-        return _build_workflow_app_invoke_result_payload(
+        payload = _build_workflow_app_invoke_result_payload(
             invoke_result.workflow_run,
             outputs=invoke_result.raw_outputs,
         )
+        # 直接将校验后的公开契约写为 UTF-8，避免 FastAPI 再遍历整张图的
+        # Base64 字段并分配中间 JSON 字符串。Response 仍由原有中间件发送。
+        return Response(content=to_json(payload, by_alias=True), media_type="application/json")
     if normalized_mode == "run":
         return _build_workflow_run_contract(
             invoke_result.workflow_run,
@@ -206,15 +218,15 @@ def invoke_workflow_app_runtime(
     """通过已启动的 runtime 发起一次同步调用。"""
 
     response_mode = _normalize_response_mode(response_mode)
-    _build_workflow_runtime_service(request).get_visible_workflow_app_runtime(
+    service = _build_workflow_runtime_service(request)
+    service.get_visible_workflow_app_runtime(
         workflow_runtime_id,
         visible_project_ids=principal.project_ids,
     )
-    invoke_result = _build_workflow_runtime_service(
-        request
-    ).invoke_workflow_app_runtime_with_response(
+    invoke_result = service.invoke_workflow_app_runtime_with_response(
         workflow_runtime_id,
         WorkflowRuntimeInvokeRequest(
+            public_response_only=response_mode != "debug",
             input_bindings=_resolve_input_bindings(body),
             execution_metadata=_with_created_by(
                 body.execution_metadata, principal.principal_id
@@ -261,7 +273,7 @@ async def invoke_workflow_app_runtime_upload(
     invoke_result = await run_in_threadpool(
         service.invoke_workflow_app_runtime_with_response,
         workflow_runtime_id,
-        replace(invoke_request, **preconditions),
+        replace(invoke_request, public_response_only=response_mode != "debug", **preconditions),
         created_by=principal.principal_id,
     )
     return _build_sync_invoke_response(invoke_result, response_mode=response_mode)
@@ -296,7 +308,7 @@ def list_workflow_runs(
         workflow_app_version_id=workflow_app_version_id,
         run_id_query=q,
         started_from=(
-            started_from.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+            started_from.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
             if started_from is not None else None
         ),
         offset=offset,

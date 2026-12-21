@@ -6,17 +6,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.contracts.workflows.bilateral_thickness3d import BilateralThicknessWindow
-from backend.contracts.workflows.geometry3d import CropCloudParameters, UnionRoi
-from backend.contracts.workflows.geometry3d_observations import PlaneFeature
-from backend.contracts.workflows.geometry3d_quality import GeometryQuality
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.contracts.workflows.measurement3d_parameters import StatisticalStep
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.crop_roi import crop_roi
-from custom_nodes.metrology3d_nodes.shared.fit_plane import fit_plane
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import geometry_quality
-from custom_nodes.metrology3d_nodes.shared.measurement_statistics import (
+from amvar_node_sdk.cloud.contracts.bilateral_thickness3d import BilateralThicknessWindow
+from amvar_node_sdk.cloud.contracts.geometry3d import CropCloudParameters, UnionRoi
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import PlaneFeature
+from amvar_node_sdk.cloud.contracts.geometry3d_quality import GeometryQuality
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import StatisticalStep
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.crop_roi import crop_roi
+from ..shared.fit_plane import fit_plane
+from ..shared.geometry_quality import geometry_quality
+from ..shared.measurement_statistics import (
     projection_statistics,
 )
 

@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.metrology import (
+from amvar_node_sdk.cloud.contracts.metrology import (
     FeatureObservations,
     GeometricFeature,
     ImageIdentity,
@@ -17,7 +17,7 @@ from backend.contracts.workflows.metrology import (
     PoseObservation,
     ResourceReference,
 )
-from backend.nodes.core_nodes.support.measurement import (
+from amvar_node_sdk.measurement import (
     check_limits,
     numeric_table_to_value,
 )

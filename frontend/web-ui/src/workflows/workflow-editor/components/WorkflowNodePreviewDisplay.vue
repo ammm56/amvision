@@ -1,7 +1,9 @@
 <template>
   <div
     class="workflow-graph-node-preview"
-    :class="{ 'workflow-graph-node-preview--fields': display.payload.type === 'value-display', 'workflow-graph-node-preview--results':Boolean(display.image?.results) }"
+    :class="{ 'workflow-graph-node-preview--fields': display.payload.type === 'value-display',
+      'workflow-graph-node-preview--extension': binding && display.kind === 'value',
+      'workflow-graph-node-preview--results':Boolean(display.image?.results) }"
     :title="tooltip"
     @mousedown.stop
     @dblclick.stop="emit('open-display', display)"
@@ -9,6 +11,13 @@
     <UiSelect v-if="props.display.variants && props.display.variants.length > 1" v-model="selectedOutput" :aria-label="t('workflowEditor.editor.previewOutputPort')" @click.stop :options="[...(props.display.variants ?? []).flatMap((item) => [{ value: item.outputName, label: String(item.outputName), disabled: false }])]" floating />
     <small v-if="display.payload.paged" class="workflow-graph-node-preview__empty">{{ t('workflowEditor.editor.previewValuePaged') }}</small>
     <small v-if="display.stale" class="workflow-graph-node-preview__empty">{{ t('workflowEditor.editor.previousPreviewResult') }}</small>
+    <ExtensionOutlet v-if="binding" :key="display.nodeId + ':' + display.outputName"
+      :binding="binding" :snapshot="snapshot" @wheel.stop>
+      <template v-if="display.kind === 'value'" #fallback>
+        <pre class="json-view workflow-graph-node-preview__json">{{ display.formattedValue }}</pre>
+      </template>
+    </ExtensionOutlet>
+    <template v-if="!binding || display.kind !== 'value'">
     <div
       v-if="display.kind === 'image' && display.image?.src"
       class="workflow-graph-node-preview__image-frame"
@@ -105,13 +114,13 @@
       :max-rows="4"
       compact
     />
-    <SurfaceResultView v-else-if="display.kind==='value' && !display.payload.paged && isSurfaceReport" :value="display.payload.value"/>
     <WorkflowValueDisplay v-else-if="display.payload.type === 'value-display'" :payload="display.payload" @wheel.stop />
     <pre
       v-else-if="display.kind === 'value'"
       class="json-view workflow-graph-node-preview__json"
     >{{ display.formattedValue }}</pre>
     <div v-else class="workflow-graph-node-preview__empty">{{ display.statusText }}</div>
+    </template>
     <WorkflowResultTable v-if="display.image?.results" v-model="display.image.selectedResultId" class="workflow-image-results" :table="display.image.results" />
   </div>
 </template>
@@ -124,7 +133,8 @@ import WorkflowPreviewTable from './WorkflowPreviewTable.vue'
 import CloudPreviewPanel from '../point-cloud/CloudPreviewPanel.vue'
 import WorkflowValueDisplay from './WorkflowValueDisplay.vue'
 import WorkflowResultTable from './WorkflowResultTable.vue'
-import SurfaceResultView from '../../../../../../custom_nodes/metrology3d_nodes/frontend/SurfaceResultView.vue'
+import ExtensionOutlet from '@/platform/extensions/ExtensionOutlet.vue'
+import { resolveOutputBinding } from '../preview/extension-output'
 import ImageResultGeometry from '@/shared/ui/image-viewer/ImageResultGeometry.vue'
 import {selectedResultShape} from '@/shared/ui/image-viewer/result-geometry'
 import type { PreviewImageOverlay, PreviewNodeDisplay, PreviewViewerImage } from '../preview/useWorkflowPreviewDisplays'
@@ -142,7 +152,21 @@ watch(() => props.display.variants, (items) => {
   if (!items?.some(item => item.outputName === selectedOutput.value)) selectedOutput.value = props.display.outputName
 })
 const display = computed(() => props.display.variants?.find(item => item.outputName === selectedOutput.value) ?? props.display)
-const isSurfaceReport=computed(()=>['sampled-flatness','terminal-coplanarity','measured-surface-sections'].includes(String((display.value.payload.value as {kind?:string}|null)?.kind)))
+const binding = computed(() => {
+  const item = display.value
+  if (item.stale || !item.extensionSource) return null
+  return resolveOutputBinding(item.extensionSource, item.nodeTypeId, item.outputName, !!item.previewRunId)
+})
+const snapshot = computed(() => {
+  const item = display.value
+  // 图片与点云仍由宿主按原协议管理和释放，不将原始字节传给独立应用。
+  const payload = item.kind === 'cloud' || item.kind === 'image' || item.kind === 'gallery'
+    ? { type: item.payload.type, state: item.payload.state, pointCount: item.payload.point_count }
+    : item.kind === 'table' ? { type: item.payload.type, rows: item.rows.slice(0, 100), columns: item.columns, rowCount: item.rowCount }
+    : item.payload
+  return { nodeId: item.nodeId, nodeType: item.nodeTypeId, outputName: item.outputName,
+    projectId: item.extensionProjectId, runId: item.previewRunId ?? item.workflowRunId, payload, readonly: true }
+})
 const selectedShape=computed(()=>selectedResultShape(display.value.image?.results,display.value.image?.selectedResultId))
 
 const emit = defineEmits<{
@@ -188,6 +212,13 @@ function bboxHeight(overlay: PreviewImageOverlay): number {
 </script>
 
 <style scoped>
+.workflow-graph-node-preview--extension {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-height: 160px;
+  overflow: auto;
+  box-sizing: border-box;
+}
 .workflow-graph-node-preview--fields { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; overflow: hidden; }
 .workflow-graph-node-preview--fields > .value-display { min-height: 0; min-width: 0; overflow: auto; border: 0; padding: 4px; background: transparent; }
 .workflow-graph-node-preview__image-frame { position: relative; }

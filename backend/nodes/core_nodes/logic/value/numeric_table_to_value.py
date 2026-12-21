@@ -2,14 +2,14 @@
 
 from pydantic import ValidationError
 
-from backend.contracts.workflows.metrology import NumericTable
+from amvar_node_sdk.cloud.contracts.metrology import NumericTable
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
 from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.core_nodes.support.measurement import numeric_table_to_value
+from amvar_node_sdk.measurement import numeric_table_to_value
 from backend.service.application.errors import InvalidRequestError
 
 

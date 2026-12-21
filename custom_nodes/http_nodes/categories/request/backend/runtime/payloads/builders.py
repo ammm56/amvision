@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.http_nodes.categories.request.backend.runtime.payloads.values import (
-    _clone_json_object,
-    _deep_merge_into,
-    _resolve_mapping_value,
-    _write_object_path_value,
-)
-from custom_nodes.http_nodes.categories.request.backend.runtime.types import (
+from amvar_node_sdk.values import NodeError
+
+from ..types import (
     FieldMappingConfig,
     OnMissingPolicy,
     QueryMappingConfig,
     SourceKind,
+)
+from .values import (
+    _clone_json_object,
+    _deep_merge_into,
+    _resolve_mapping_value,
+    _write_object_path_value,
 )
 
 
@@ -121,7 +122,7 @@ def _normalize_query_parameter_value(
             )
             for item in raw_value
         ]
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 的 {field_name} 只能是标量、null 或标量数组",
         details={"value_type": raw_value.__class__.__name__},
     )

@@ -6,24 +6,821 @@
   "description": "点云读写、预处理、定位、特征拟合与尺寸测量。容量由 Workflow 点云策略显式配置。",
   "category": "vision",
   "categoryRoot": "metrology3d",
-  "capabilities": ["pipeline.node", "vision.metrology3d"],
-  "entrypoints": {"backend": "custom_nodes.metrology3d_nodes.backend.entry:register"},
+  "capabilities": [
+    "pipeline.node",
+    "vision.metrology3d",
+    "cloud.process",
+    "cloud.preview",
+    "cloud.export",
+    "cloud.save"
+  ],
+  "entrypoints": {
+    "backend": "custom_nodes.metrology3d_nodes.backend.entry:register"
+  },
   "compatibility": {
     "api": ">=0.1 <1.0",
     "runtime": ">=3.12",
-    "operatingSystems": ["windows", "linux"],
-    "architectures": ["amd64", "x86_64"],
+    "operatingSystems": [
+      "windows",
+      "linux"
+    ],
+    "architectures": [
+      "amd64",
+      "x86_64"
+    ],
     "pythonDistributions": [
-      "numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0",
-      "tifffile==2026.11.26", "imagecodecs==2026.11.11",
-      "trimesh==5.1.1+amvision.2", "pypcd4==1.5.1+amvision.2", "python-neo-lzf==0.3.5"
+      "numpy==2.5.5",
+      "scipy==1.18.1",
+      "Pillow==13.0.0",
+      "tifffile==2026.11.26",
+      "imagecodecs==2026.11.11",
+      "trimesh==5.1.1+amvision.2",
+      "pypcd4==1.5.1+amvision.2",
+      "python-neo-lzf==0.3.5",
+      "pydantic==2.14.4",
+      "opencv-python>=4.11,<6"
     ],
     "platformPythonDistributions": {
-      "windows": ["open3d==0.20.0+amvision.1"],
-      "linux": ["open3d-cpu==0.20.0+amvision.1"]
+      "windows": [
+        "open3d==0.20.0+amvision.1"
+      ],
+      "linux": [
+        "open3d-cpu==0.20.0+amvision.1"
+      ]
     }
   },
-  "timeout": {"defaultSeconds": 180, "maxSeconds": 180, "killGraceSeconds": 2},
+  "timeout": {
+    "defaultSeconds": 180,
+    "maxSeconds": 180,
+    "killGraceSeconds": 2
+  },
   "enabledByDefault": true,
-  "customNodeCatalogPath": "workflow/catalog.json"
+  "customNodeCatalogPath": "workflow/catalog.json",
+  "module": "metrology3d_nodes",
+  "sdk": ">=1.2,<2",
+  "imports": {
+    "numpy": "numpy",
+    "cv2": "opencv-python",
+    "scipy": "scipy",
+    "open3d": "open3d",
+    "PIL": "Pillow",
+    "pydantic": "pydantic",
+    "lzf": "python-neo-lzf",
+    "imagecodecs": "imagecodecs",
+    "tifffile": "tifffile",
+    "trimesh": "trimesh",
+    "pypcd4": "pypcd4"
+  },
+  "files": [
+    {
+      "file": "__init__.py",
+      "sha256": "4e634d49eeb181b1a6e8af23d2ac52d20222fb41c1dbf839c7eb5821568c1ba0",
+      "size": 106
+    },
+    {
+      "file": "backend/__init__.py",
+      "sha256": "e5dda39e5393afdf394f5fa2be7de2208f563bdea8c0823a7d25fe8988432bc6",
+      "size": 83
+    },
+    {
+      "file": "backend/boundary_handlers.py",
+      "sha256": "bb5ef63785927d3fada2e49346a89577076a12973b2943445ef20d2ba47bc5a6",
+      "size": 8997
+    },
+    {
+      "file": "backend/cloud_inspection.py",
+      "sha256": "b15bed4327b8ae2518a9f3aa78c9fcf85d82d49242cb55e5bd6b375c6bdfbae0",
+      "size": 1303
+    },
+    {
+      "file": "backend/dimension_handlers.py",
+      "sha256": "0c302f3cff542f6f570f457d9608043ffa41cf2f6494fa55377f07ab77c93609",
+      "size": 4192
+    },
+    {
+      "file": "backend/entry.py",
+      "sha256": "6632028c94bb964de20a8a82cd27c9eade8017c75c49addde1cc748282b3f244",
+      "size": 2777
+    },
+    {
+      "file": "backend/geometry_handlers.py",
+      "sha256": "9109fd8fe3ee92e10a1130479ee4f316bf1f88b7e7e1d6b23b0e3a4dc2946a03",
+      "size": 3420
+    },
+    {
+      "file": "backend/handlers.py",
+      "sha256": "2896bb0470d5e88b18de194ad9ae9f70dad1e3c1ee2ac50982f136a326fffc65",
+      "size": 13891
+    },
+    {
+      "file": "backend/height_map_handler.py",
+      "sha256": "fdf518da1f1b9f9aa89fcde7af75291a0b34b1c4c6bb6e9f6cf4d3ddd6d936d7",
+      "size": 1583
+    },
+    {
+      "file": "backend/measurement_handlers.py",
+      "sha256": "78ba6d1828c0019cc7fe07ad2e13368b211d159d985299a25e2269181aebb0bd",
+      "size": 3703
+    },
+    {
+      "file": "backend/pose_handlers.py",
+      "sha256": "b8214b7edeaf80b8a46a4d54e468071c91e2ba1552513e76063b1b3bee3a5a6f",
+      "size": 2508
+    },
+    {
+      "file": "backend/profile_handler.py",
+      "sha256": "f89e13862caa2874634071714597275a2f619fdf4b44ebaa97e5ccab3be9bf03",
+      "size": 2295
+    },
+    {
+      "file": "backend/raster_handler.py",
+      "sha256": "321153261a0c567c8323863d4ce8db54053e9c00388ce1eedf97c5a69e4d3e5a",
+      "size": 2869
+    },
+    {
+      "file": "backend/raster_inspection.py",
+      "sha256": "328702b8d051e67802dfa934b900af838d365c8f37e1023d316fc3ec428e194d",
+      "size": 4377
+    },
+    {
+      "file": "backend/site_handlers.py",
+      "sha256": "286ca050fa16a64123c3348e949fe1ffe0d6d9a7431f0fcffcb88f8126efd297",
+      "size": 16176
+    },
+    {
+      "file": "shared/__init__.py",
+      "sha256": "81910de9ae2891b6b8e693f6f8c34e0bdf27e996b2afe3e1452b008db701ea69",
+      "size": 64
+    },
+    {
+      "file": "shared/arc_assets.py",
+      "sha256": "e3fb37a622693710ff2a6297739118decfe31aab242dba75d180d6ec029defdd",
+      "size": 3739
+    },
+    {
+      "file": "shared/arc_measurement.py",
+      "sha256": "6b26f12d8fe4f6166df01cd45098ed949fd53c5201b60fcb3f67036e0372e696",
+      "size": 5408
+    },
+    {
+      "file": "shared/bilateral_contour_evidence.py",
+      "sha256": "798dafe6f4d03df42e3932acb1170072a917553bda02e34016d9e3b1fd94ec53",
+      "size": 3498
+    },
+    {
+      "file": "shared/bilateral_datum.py",
+      "sha256": "d8e689acb33307e023cc844c0116799c72f2f5d00948678decfad08e41207602",
+      "size": 14743
+    },
+    {
+      "file": "shared/bilateral_thickness.py",
+      "sha256": "686f2177f6eac955f3d9d57af92cb094ec9f856f68662c7d2a9a3692fad2e184",
+      "size": 7576
+    },
+    {
+      "file": "shared/bilateral_thickness_seams.py",
+      "sha256": "866ab33872f6d88e30be02bdb8951911dff9837d725bb60cd1e288b01eeff7e2",
+      "size": 8417
+    },
+    {
+      "file": "shared/bilateral_thickness_section.py",
+      "sha256": "67ea07c10e89d9cbf4d8beddf52701c962b3337f697201704cf9812e685a8a12",
+      "size": 8648
+    },
+    {
+      "file": "shared/bilateral_thickness_windows.py",
+      "sha256": "168caf2f3bf3563db8923fee4adee676538d57a674e99123a54ad23eed718b14",
+      "size": 6519
+    },
+    {
+      "file": "shared/boundary_assets.py",
+      "sha256": "afb82a1df7c1ed7693c1e4bd82c036de2653f0ead5dc6e583f11cae2a7493a43",
+      "size": 3349
+    },
+    {
+      "file": "shared/boundary_debug.py",
+      "sha256": "a55d9e5ad324be8a6e3e4f52a77d310f6ea727706840b350f4e745d0a3cea0f2",
+      "size": 20550
+    },
+    {
+      "file": "shared/boundary_fitting.py",
+      "sha256": "0152c5df48fd49f69b040e43c87ea634d1322d7ef4bfd0b3e40cfb27e840d137",
+      "size": 16625
+    },
+    {
+      "file": "shared/boundary_preview.py",
+      "sha256": "a84441b552bb6d0403c732db6c93b90256b67409ab5b7ea5dd120d0f2b59d940",
+      "size": 5193
+    },
+    {
+      "file": "shared/boundary_runtime.py",
+      "sha256": "db24da7d513a08696ae43f146288c805cf2b0b2714873cf356e6f07493732dd0",
+      "size": 21723
+    },
+    {
+      "file": "shared/boundary_section.py",
+      "sha256": "dd06e1c33e4752fad3616b2cc20d34e561689784af83c6a256f20da1f180dc2b",
+      "size": 9250
+    },
+    {
+      "file": "shared/boundary_source.py",
+      "sha256": "e63d131a7f59cd79d7af4ce85e5c3607f77915225cdb9704d53c3e8ebf7eba2f",
+      "size": 7206
+    },
+    {
+      "file": "shared/boundary_surface.py",
+      "sha256": "3835de9533576a89e588e41937e91bc106edcf0df16e88c91430f0b32b199e5d",
+      "size": 7367
+    },
+    {
+      "file": "shared/boundary_targets.py",
+      "sha256": "28ea1cbfd7bdf7fa17e69d0e7829b2e011ea1b28a9fed06b59b9cde839cf40f9",
+      "size": 7466
+    },
+    {
+      "file": "shared/boundary_topology.py",
+      "sha256": "0cab4e013599d4f9285785af06a5179dbf0d019af7c13628978f812d248a9243",
+      "size": 4626
+    },
+    {
+      "file": "shared/build_frame.py",
+      "sha256": "f8765455ba6f3832bbaee52314405493cb8464fdb456a37ac8d9ef04d588d5c7",
+      "size": 8022
+    },
+    {
+      "file": "shared/circle_weighting.py",
+      "sha256": "72edd9e5f0df393513507898b6d39adaa9a0155198e6cc748b5c011dd691c1b0",
+      "size": 6512
+    },
+    {
+      "file": "shared/cloud_assets.py",
+      "sha256": "4c80e8963ceba1fbcd469c4814c290825a1b97f6da484a786f083696ce0f00bf",
+      "size": 38914
+    },
+    {
+      "file": "shared/cloud_lineage_assets.py",
+      "sha256": "46f0253908958a28771187677c549d3d216b0e13e0d43ca24d7e9d03460910d9",
+      "size": 1610
+    },
+    {
+      "file": "shared/coarse_registration.py",
+      "sha256": "714dbff3588360952b93713898ba3372c5e15281f303b2f812c7586ee59e589b",
+      "size": 6513
+    },
+    {
+      "file": "shared/crop_roi.py",
+      "sha256": "b326aad89ff1fe7e6ac875667229d93274b7df5a2d508741ebc4bf8f1b42d34c",
+      "size": 6762
+    },
+    {
+      "file": "shared/datum_deviation.py",
+      "sha256": "4d797fbe4bddb3c5d269a94643eb390b189e8a22025c766ab21e7baf4df33718",
+      "size": 13897
+    },
+    {
+      "file": "shared/datum_registration.py",
+      "sha256": "7924dab123c29ba3e1b8dca754150979fab5cd9852688efe55086955fdcb34d0",
+      "size": 7054
+    },
+    {
+      "file": "shared/denoise.py",
+      "sha256": "d508ca929ed4cc4e9e7f668c2daf54205dca36afaa003d72e1221d63765e22c9",
+      "size": 5397
+    },
+    {
+      "file": "shared/deviation_quality.py",
+      "sha256": "739de1a704d28a76d83a7db4d5658a85ce0e768ac6e6d85239feb08b96a40385",
+      "size": 2346
+    },
+    {
+      "file": "shared/deviation_result.py",
+      "sha256": "7148b171450dc3da834cb23bbd7956e22492e1f0a5c77e4e1b6d3caa0f8c4d2d",
+      "size": 2848
+    },
+    {
+      "file": "shared/deviation_rows.py",
+      "sha256": "97162e64536734fc6c56161df6bce17c85789fe4be076b3255fb9bea20af90ef",
+      "size": 7994
+    },
+    {
+      "file": "shared/deviation_statistics.py",
+      "sha256": "c92c1be568f6742b8648bfa9bfb269ef39b9b419f3a122c8605bc7679ad1f394",
+      "size": 4678
+    },
+    {
+      "file": "shared/dimension_runtime.py",
+      "sha256": "8182dba5544a6b0e04789a05d815c67792694200c505cefe26cce8a2ecd22f90",
+      "size": 7578
+    },
+    {
+      "file": "shared/edge_assets.py",
+      "sha256": "e1911acc934173c194c88411e90e1ed14d409264e3f92cd0e1741d0dd1201cc5",
+      "size": 20213
+    },
+    {
+      "file": "shared/edge_chains.py",
+      "sha256": "b98650862d21bcee21239dfe32a212e3b68f629801e2587fd579aabaae6a1bf1",
+      "size": 14038
+    },
+    {
+      "file": "shared/edge_extraction.py",
+      "sha256": "0d161fd245340257a223d0f1fcb24492df1d32779025cdd2a31e776ac7434b77",
+      "size": 9075
+    },
+    {
+      "file": "shared/edge_height_candidates.py",
+      "sha256": "539ddf764153392f295fd3cce3d08bbd10e00c7f3dc41f5b3ffc8e20406b1fb5",
+      "size": 13229
+    },
+    {
+      "file": "shared/edge_normal_candidates.py",
+      "sha256": "9c11333fd467d448d12911d9d8425e027dfcc4e9f5fdfaf59311146903f3b510",
+      "size": 11931
+    },
+    {
+      "file": "shared/edge_normal_runtime.py",
+      "sha256": "94a4967f11b3bdd57baf921edbc3fd0690c575b430c22f8fd284e397f488b122",
+      "size": 13238
+    },
+    {
+      "file": "shared/edge_pair_runtime.py",
+      "sha256": "bc26236425ff25b735b0a70a8bd2ac63b0a7bab6f2d915a91e6f3d365130c68e",
+      "size": 7178
+    },
+    {
+      "file": "shared/edge_pairing.py",
+      "sha256": "9c5041e23a7555dc14f5362ff3f5826f1a18d33e9ede2ecbb797c36764696555",
+      "size": 6759
+    },
+    {
+      "file": "shared/edge_preview.py",
+      "sha256": "8e7a61cac1d22b44231df1eb419cb1dea45f7d1fcaf9e2f1cdc11c21b5d9f842",
+      "size": 5894
+    },
+    {
+      "file": "shared/edge_reference.py",
+      "sha256": "ea78ac84262cbf6e610e40b8b4759382b739d6326dadbc16d9d7d4facc9248b5",
+      "size": 5527
+    },
+    {
+      "file": "shared/edge_sampling.py",
+      "sha256": "db7269f22f1ecd1926ee4bc178fcba2fedf38d2a8843dde87e4ab6aa1cf534ae",
+      "size": 10614
+    },
+    {
+      "file": "shared/edge_sampling_assets.py",
+      "sha256": "5f33f7a6176403ba4aea1de5a1f03640cc35ad226ce5b9bde4abf47f6a8714d2",
+      "size": 7591
+    },
+    {
+      "file": "shared/edge_sampling_context.py",
+      "sha256": "72493c08560786ee9b3c793fa3668216d9d2a9051e068c3e96f506693abf9a44",
+      "size": 10106
+    },
+    {
+      "file": "shared/edge_support.py",
+      "sha256": "c0d0a519268a03d9e8eedadac96f51fd4b4381c25acde839d4d1ef2877821b5c",
+      "size": 2530
+    },
+    {
+      "file": "shared/edge_targets.py",
+      "sha256": "ecdeafb0efdd16f2d3a9b159fae53164612fa2e583f7483228bd43b6757fca6a",
+      "size": 15605
+    },
+    {
+      "file": "shared/envelope_grid.py",
+      "sha256": "fda9cfa7779cee0fd8373792480ee1a5dac0d40db5ec7a3e315eb1f9613ed3fc",
+      "size": 8035
+    },
+    {
+      "file": "shared/envelope_profiles.py",
+      "sha256": "30106b7415c82a4c1c93f03f71dfed53d7d8efd1d2133a0581f8c2330b28db75",
+      "size": 9052
+    },
+    {
+      "file": "shared/envelope_selection.py",
+      "sha256": "0869fe13be4a3eb3d63c4b1501e1c2ce3ba95d4e8d660f7ad80c42dca441c8b4",
+      "size": 2867
+    },
+    {
+      "file": "shared/envelope_statistics.py",
+      "sha256": "b2406d723eadb8f63ddac9a836be99166af8b89f23bae0c6d6a870b45c331ae2",
+      "size": 2834
+    },
+    {
+      "file": "shared/estimate_normals.py",
+      "sha256": "0528de8d1a957e77b773699e64a1b6745b8186d078ceb6f8f5aad920fd7d8ffb",
+      "size": 5827
+    },
+    {
+      "file": "shared/export_output.py",
+      "sha256": "d483c70f7c518e2f9f54b1fbee5889baaf1421369bfc8c52f6f7e879b8e1fa2a",
+      "size": 2376
+    },
+    {
+      "file": "shared/extents_rectangle.py",
+      "sha256": "8d586a7b5010107e38541972a15ca18d0c79f29e32881b9a076e22d21ccabf43",
+      "size": 3237
+    },
+    {
+      "file": "shared/extract_boundary.py",
+      "sha256": "7bb30bb5eab8f77de07bbd1cbe605c32c8597bdd5035ef53139738efefb2ebc9",
+      "size": 9809
+    },
+    {
+      "file": "shared/filter_valid.py",
+      "sha256": "c6f7dda2f969d1d6ac9b500429614b8f3e9a64d0538ca267167c1541cecc191c",
+      "size": 7439
+    },
+    {
+      "file": "shared/fit_boundary.py",
+      "sha256": "4e35bbc4b670b102f5378c4263b230c862a2c69bbb51fdd690e283940de0c498",
+      "size": 4890
+    },
+    {
+      "file": "shared/fit_plane.py",
+      "sha256": "2999094f083bb25fc608a55858f4749de44608d85a672b251896e10c264feb62",
+      "size": 9864
+    },
+    {
+      "file": "shared/geometry_parameters.py",
+      "sha256": "2067eae7e4ae58a07b89387a9bc0340d3c975bcd63cce2af33dba8c17204cfd1",
+      "size": 2542
+    },
+    {
+      "file": "shared/geometry_preview.py",
+      "sha256": "c209b89f1120892a7a2bb8881947ff2b42cbba82e70af82bcb72126a588a45a6",
+      "size": 8433
+    },
+    {
+      "file": "shared/geometry_quality.py",
+      "sha256": "b1634519bd48144a0a79c4b057efa340e7135d83ba1d76a98c5629d9fdd5a3da",
+      "size": 1571
+    },
+    {
+      "file": "shared/geometry_samples.py",
+      "sha256": "51bb2aa75e7667ec3899e68ae574c54b2bca0a33147a332e334995e997db57d6",
+      "size": 4201
+    },
+    {
+      "file": "shared/height_grid.py",
+      "sha256": "1d1f5949089988f0ffbcb21eba263088c6f35caf9948de2ce2213435b7a3d9b1",
+      "size": 7277
+    },
+    {
+      "file": "shared/height_map.py",
+      "sha256": "c356832a5e6acb3f97dd704111cc41f1ee8f6e1a80af8886148a6e5984a97ea0",
+      "size": 7426
+    },
+    {
+      "file": "shared/height_map_assets.py",
+      "sha256": "9fd9fc41f88d59372b06266d540851c92ae334c5076dd239cf1599e136acc1e1",
+      "size": 9134
+    },
+    {
+      "file": "shared/height_map_preview.py",
+      "sha256": "3a251d86da49096259b1db9d8c69d508af7d434448e40aafb1d89c7bf1f4c928",
+      "size": 3524
+    },
+    {
+      "file": "shared/height_map_reference.py",
+      "sha256": "7b8cf036ce4b0d2de704446ac290483182ac0d6bdddd59b12b9e2c5bf144258c",
+      "size": 1942
+    },
+    {
+      "file": "shared/height_query.py",
+      "sha256": "1d9ddc84f554e6811231a42209ce0f17dab2ecec8d13a45e2db0f04e4109de9c",
+      "size": 2911
+    },
+    {
+      "file": "shared/io/__init__.py",
+      "sha256": "17a3281d378285ea9216b53bae133362ca9a05b8d411579c32b84ed9d4bd6398",
+      "size": 91
+    },
+    {
+      "file": "shared/io/export_file.py",
+      "sha256": "a3b14989004f0419f65d6dd3d1155a466c0c1bee0d8c9c5e565fa8e147d2062a",
+      "size": 9735
+    },
+    {
+      "file": "shared/io/file_snapshot.py",
+      "sha256": "7432636e54b761911c0ea487cef5e9930f19fa3ccb392cc48c4a915f932701d9",
+      "size": 2079
+    },
+    {
+      "file": "shared/io/formats.py",
+      "sha256": "6cb05d4d3b1ce118ffbf3c3f5fe84b1f1c698322eb08ad07baab8aa168685b53",
+      "size": 5333
+    },
+    {
+      "file": "shared/io/input_errors.py",
+      "sha256": "95b513f36765720178f625e6ab991515bc6eb05d58a1c6b2bd385e8bfadffb7b",
+      "size": 1725
+    },
+    {
+      "file": "shared/io/normalization.py",
+      "sha256": "592d6e4c45fad32f516a11601e1b8a31e5ad6cb88075817ef98e56903a290af7",
+      "size": 1689
+    },
+    {
+      "file": "shared/io/profile_file.py",
+      "sha256": "3b8d9ec246a65b7f87732e5c1caa92798d9ce3b67ee79f9be4f3086fd8acd7d4",
+      "size": 8614
+    },
+    {
+      "file": "shared/io/raster_blocks.py",
+      "sha256": "97ff154033b4cf28dd518846472d8df600abad51213ff8567f6e61f7e7f27b90",
+      "size": 8967
+    },
+    {
+      "file": "shared/io/raster_file.py",
+      "sha256": "e70a6a7ce32469b0c6c9d1b5e594527d0e461dd43b57e287f2bd74122011df54",
+      "size": 9777
+    },
+    {
+      "file": "shared/io/raster_overview.py",
+      "sha256": "e52d74a91edb9ae8c49054b99bac5dd2a8057c3f8b95b89660ab268fd39c98dc",
+      "size": 5294
+    },
+    {
+      "file": "shared/io/read_file.py",
+      "sha256": "bc139315edc988a2e01d68c952fc35d4426a24efd39cd9d96f16a24ae6d48154",
+      "size": 9990
+    },
+    {
+      "file": "shared/io/read_profiles.py",
+      "sha256": "2f74bfa154ad3d8884f97f3975bf183f660fafbf253f681c6e30241e1092b457",
+      "size": 6474
+    },
+    {
+      "file": "shared/io/read_raster.py",
+      "sha256": "69ed4243dd7124044307341569f16484dab7f44762d6a066f5681881dc6bfb35",
+      "size": 6739
+    },
+    {
+      "file": "shared/io/tiff_scalar.py",
+      "sha256": "6e574448126dd17bc3d935be497e948470f637b4e73ddce55b59a9bae37df9ad",
+      "size": 9719
+    },
+    {
+      "file": "shared/io/xyz.py",
+      "sha256": "1b7c30e70f4df44f071bee0bc291e1cff15020d5f64f48451e51e3babab37693",
+      "size": 5137
+    },
+    {
+      "file": "shared/local_thickness.py",
+      "sha256": "4842e6c33856a363f904f215be9690b60a762d0be69cd17cd2139ac809bde4e2",
+      "size": 20025
+    },
+    {
+      "file": "shared/measure_arc.py",
+      "sha256": "93e404e22bd55fb1dee4fa5e15f55dec229397dfb2a8a45e2770f015f0fe1b75",
+      "size": 4531
+    },
+    {
+      "file": "shared/measure_edge_pair.py",
+      "sha256": "ad1699a34f8ac62cc403a098606fbea4066643228e7c6c3952443e3e57ef19f0",
+      "size": 6106
+    },
+    {
+      "file": "shared/measure_extents.py",
+      "sha256": "704b8931a7da392b9020f9c1660811ac7d970464fd422a8dd12a050a723f5f2b",
+      "size": 11836
+    },
+    {
+      "file": "shared/measure_hole.py",
+      "sha256": "043127c6889bc83cbf9287fc322eacc44d2f4afc796242f924a7bf597f0b2dbc",
+      "size": 2739
+    },
+    {
+      "file": "shared/measure_step.py",
+      "sha256": "7fb4ca10cd2c48d37de8e0335f3a9315ce86d3160ae5f3ff729e08d9a6f998a1",
+      "size": 2917
+    },
+    {
+      "file": "shared/measure_step_node.py",
+      "sha256": "91929d6cf2daaca919747c72039a95e032e13ae151e955861333e4890575877e",
+      "size": 1995
+    },
+    {
+      "file": "shared/measurement_preview.py",
+      "sha256": "48b405d5848c8d92bbc8c655e5e70e416f58b00ef535e574342765af9e4064be",
+      "size": 7531
+    },
+    {
+      "file": "shared/measurement_query.py",
+      "sha256": "6ae1e14dbbfe924a118093d556308167efcca543261d819341c9550243c85b8d",
+      "size": 1867
+    },
+    {
+      "file": "shared/measurement_reference.py",
+      "sha256": "c436c6fc7568b7eda16cddcca0063391aa06795c22fd7bdb6af2497aa6023bd2",
+      "size": 2519
+    },
+    {
+      "file": "shared/measurement_result.py",
+      "sha256": "ab32e27350407485ff24a4f5a58024b28845de825cd427cf3edb30b20b778c10",
+      "size": 7069
+    },
+    {
+      "file": "shared/measurement_statistics.py",
+      "sha256": "2762ca1a1d217f8bfdbf510c24e1c1b28085616f357b1a76868a53cda0e1418c",
+      "size": 3607
+    },
+    {
+      "file": "shared/measurement_support.py",
+      "sha256": "0e9c45d286ed51e1bffa92e22b8fa43691c158b5b5e869b306448342b6f1b98e",
+      "size": 13938
+    },
+    {
+      "file": "shared/native_geometry.py",
+      "sha256": "a3a252d4aa8eb1b9f3f862aa91adf63b59120a39f6feafffb718f92a59fcae5a",
+      "size": 861
+    },
+    {
+      "file": "shared/node_runtime.py",
+      "sha256": "47232f68eda6ed35e208564a438cd102ff760120a1491b043d9509acfc247e19",
+      "size": 1723
+    },
+    {
+      "file": "shared/normal_estimation.py",
+      "sha256": "0fdb9571de59cb34ebdf8f2805e096b5a3c58daf48087ce3fb523c9c5e204f63",
+      "size": 11148
+    },
+    {
+      "file": "shared/normalize_units.py",
+      "sha256": "f018634cc30fff05415317d64f970080d7cbc10f13ced11b61aab81bb6badd43",
+      "size": 6398
+    },
+    {
+      "file": "shared/parameters.py",
+      "sha256": "2685b55cfca6584bfa2fa5097d1e08db30147fdb978607d4fa977f46b467065b",
+      "size": 2726
+    },
+    {
+      "file": "shared/plane_node_support.py",
+      "sha256": "b95b3cd87c96e0e52e345e5f7a2de297592fa6f30268f010fc9545b16be2319a",
+      "size": 1003
+    },
+    {
+      "file": "shared/plane_support.py",
+      "sha256": "a5910b140160485e420cc72c5fce8b6b068d982280b79d8f3accf41b99b9bcf1",
+      "size": 2447
+    },
+    {
+      "file": "shared/pose_operations.py",
+      "sha256": "37b9dff89ea0a88ecb667cefbc74c3f2ae74e15a22293aa1b48ef88a8913d95f",
+      "size": 3055
+    },
+    {
+      "file": "shared/pose_source.py",
+      "sha256": "7282156e008ea43f4c57df42da0fd49240d4a0449cec6771b591a572d64d8c1f",
+      "size": 3834
+    },
+    {
+      "file": "shared/prepared_plane_support.py",
+      "sha256": "b6dea5b76e07573035ce1a891e6bc98d7aac0565bccf07072cba5c6b50c41545",
+      "size": 16039
+    },
+    {
+      "file": "shared/profile_assets.py",
+      "sha256": "90c89a3d8289e4165e21321c121ca9ab022491fafc07bc1396f7426f8ab4da94",
+      "size": 3344
+    },
+    {
+      "file": "shared/profile_conversion.py",
+      "sha256": "6b7aa9621d88c53961f9bbf20b73943f92792a1bb60ac29f7b4a429aa342c4f4",
+      "size": 7285
+    },
+    {
+      "file": "shared/raster_assets.py",
+      "sha256": "cfdb925c39e4c7f6c23f16611fd9d84dd20d1a5d1ce4ea115ef1cd0ab9730c2a",
+      "size": 3234
+    },
+    {
+      "file": "shared/raster_conversion.py",
+      "sha256": "a3834bbc754c7f87bfad066397ad0acd7517f939eaef430a44054ae8b57402f9",
+      "size": 9664
+    },
+    {
+      "file": "shared/raster_site_integral.py",
+      "sha256": "322953c2f9aebc33cf338a8a58c0cda968e85b3f46ca8183435697b2c24776cc",
+      "size": 11570
+    },
+    {
+      "file": "shared/raster_site_rings.py",
+      "sha256": "753afd21172a1f8a0483139e912eb1c741bc84f7f2ebd385aca7cf71859fa064",
+      "size": 1831
+    },
+    {
+      "file": "shared/raster_sites.py",
+      "sha256": "a75aee7b18b12cce484d07a446f6dbef17a2df3c6fb29b9d5171173185504dcc",
+      "size": 11859
+    },
+    {
+      "file": "shared/raster_surface.py",
+      "sha256": "908e219222f697717dd3637195fdbc1b311bcdce1fedcc7e193d4844f01bbaf8",
+      "size": 11253
+    },
+    {
+      "file": "shared/register_cloud.py",
+      "sha256": "7723178646f8756a416c9d782d5f863607572e6468e1364b0c74829dc52c486a",
+      "size": 11320
+    },
+    {
+      "file": "shared/registration.py",
+      "sha256": "c2b3411fe37e73b937ddd1c1f10ee10a89faa1ac4ea67056573effd7060aced5",
+      "size": 10125
+    },
+    {
+      "file": "shared/relation_assets.py",
+      "sha256": "27e64c5aeb540b10690c23e8457f222d66eefebdc4845991b102f2a2830fea26",
+      "size": 16096
+    },
+    {
+      "file": "shared/relation_geometry.py",
+      "sha256": "071d978720a733e8add18018bfbc72dc386dda8f42620d239a91b3f0aa27f625",
+      "size": 9219
+    },
+    {
+      "file": "shared/relation_points.py",
+      "sha256": "7f5f6c787274dcef7992f19b90fd3298006f4f6a6accb4500218146a767b945a",
+      "size": 4112
+    },
+    {
+      "file": "shared/relation_result.py",
+      "sha256": "273361aae7aa2f18e96b2be97a78dec1d481c31ac10b33a0497463b7b9ad6f68",
+      "size": 3742
+    },
+    {
+      "file": "shared/relation_runtime.py",
+      "sha256": "9c0feb2632116cfb24b62bbee4f851f5ea8d618c12d3be919e82f5fa216705b4",
+      "size": 7613
+    },
+    {
+      "file": "shared/resample.py",
+      "sha256": "892e977ca335902f009eeabe4ef7ac53ed17c66cb7e33a6ba267a81dda166d45",
+      "size": 13291
+    },
+    {
+      "file": "shared/roi_blocks.py",
+      "sha256": "74e69bff7faeefbf01e3cccbb249246e8a6151057625d03969e9b8cb2eaf6441",
+      "size": 1643
+    },
+    {
+      "file": "shared/roi_mask.py",
+      "sha256": "cadc92b28400b8eb4fb17d22ad997bc229d87b95b374c6176cc5d778f2efe0a0",
+      "size": 5657
+    },
+    {
+      "file": "shared/step_node_parameters.py",
+      "sha256": "c5d394d0b15dd7b34e24a6ab99344321aba4347ea32b09c718d6723ce5ecf3f6",
+      "size": 786
+    },
+    {
+      "file": "shared/support_bounds.py",
+      "sha256": "237c3dce7a322f3596e8a12244a6f823d4230b54813df1979f47d825cf2af222",
+      "size": 1454
+    },
+    {
+      "file": "shared/terminal_plane.py",
+      "sha256": "d481264d1968c27a041b03d4ef81d0e18bceb299b8985ca51a941f5ea2460553",
+      "size": 4008
+    },
+    {
+      "file": "shared/thickness_planes.py",
+      "sha256": "304e39e57e2b90dba4172c346cf8414df661034ba8febfbe23c18a70cf5c934e",
+      "size": 5398
+    },
+    {
+      "file": "shared/thickness_result.py",
+      "sha256": "35ffd12625312f9ae9f47301609b77cba70b8fb466f0162ff1880d792eee9320",
+      "size": 7764
+    },
+    {
+      "file": "shared/thickness_seams.py",
+      "sha256": "91a05fd3e26a36bb42aab768c6458de6a5abb0f81edf81641d2655951445f9c9",
+      "size": 14281
+    },
+    {
+      "file": "shared/thickness_section.py",
+      "sha256": "1a77360f4723c55dea749ef34b1859e104341011c7322922d8847cc7f37cceb7",
+      "size": 10614
+    },
+    {
+      "file": "shared/thickness_windows.py",
+      "sha256": "8a869005c0fbfe5b934e0e800ac1d7dc875067969b97bb1f5033f5bea19f90e4",
+      "size": 6269
+    },
+    {
+      "file": "shared/transform_cloud.py",
+      "sha256": "c993c50f9d51a6e4a63c63709f9329e80b1ebc4969d536ee9e4b696f4d9c4a01",
+      "size": 5658
+    },
+    {
+      "file": "workflow/catalog.json",
+      "sha256": "496738f10d1fc825dc7ce56474d4097b42209c490c5693ffbd4c119313b5e6ae",
+      "size": 3559330
+    }
+  ]
 }

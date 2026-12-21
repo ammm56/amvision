@@ -6,15 +6,12 @@ from typing import Annotated
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads.circles import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from .....shared.backend.runtime.payloads.circles import (
     require_circles_payload,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.transforms import (
+from .....shared.backend.runtime.transforms import (
     build_planar_transform_payload,
 )
 
@@ -176,33 +173,33 @@ def locate_pattern(reference, observed, settings, *, check=lambda: None):
 
 def handle_node(request):
     """输出参考到当前图像的标准变换和带明确参考点名称的匹配记录。"""
-    control = build_node_execution_control(request)
-    control.raise_if_cancelled_or_expired()
+    control = request.control
+    control.checkpoint()
     try:
-        settings = Settings.model_validate(request.parameters)
+        settings = Settings.model_validate(request.vision.parameters)
     except ValidationError as exc:
-        raise InvalidRequestError("Circle Pattern Locate 参数无效") from exc
+        raise NodeError("Circle Pattern Locate 参数无效") from exc
     points = sorted(settings.reference_points, key=lambda point: point.point_id)
     if len({point.point_id for point in points}) != len(points):
-        raise InvalidRequestError("参考圆心 point_id 不能重复")
-    circles = require_circles_payload(request.input_values.get("circles"))
+        raise NodeError("参考圆心 point_id 不能重复")
+    circles = require_circles_payload(request.vision.inputs.get("circles"))
     if (
         circles["unit"] != "pixel"
         or circles["coordinate_space"] != "source-image-pixels"
     ):
-        raise InvalidRequestError("圆心配准要求 source-image-pixels 像素坐标")
+        raise NodeError("圆心配准要求 source-image-pixels 像素坐标")
     if len(circles["items"]) > 200:
-        raise InvalidRequestError("圆心配准最多接受 200 个候选圆")
+        raise NodeError("圆心配准最多接受 200 个候选圆")
     observed = sorted(circles["items"], key=lambda item: tuple(item["center_xy"]))
     try:
         matrix, ri, ci, rmse, hypotheses = locate_pattern(
             [point.center_xy for point in points],
             [item["center_xy"] for item in observed],
             settings,
-            check=control.raise_if_cancelled_or_expired,
+            check=control.checkpoint,
         )
     except ValueError as exc:
-        raise InvalidRequestError(
+        raise NodeError(
             str(exc), details={"error_code": "circle_pattern_localization_failed"}
         ) from exc
     matches = [

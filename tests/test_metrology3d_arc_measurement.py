@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.boundary3d import BoundarySelection, BoundaryTopology
-from backend.contracts.workflows.boundary3d_observations import CircleGeometry
-from backend.contracts.workflows.dimension3d_parameters import MeasureArcParameters
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundarySelection, BoundaryTopology
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import CircleGeometry
+from amvar_node_sdk.cloud.contracts.dimension3d_parameters import MeasureArcParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from custom_nodes.metrology3d_nodes.shared.arc_measurement import analyze_arc
 from custom_nodes.metrology3d_nodes.shared.measure_arc import measure_arc
 from tests.test_metrology3d_boundary_contracts import evaluation, topology

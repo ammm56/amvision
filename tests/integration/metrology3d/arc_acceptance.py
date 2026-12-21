@@ -8,7 +8,7 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
     FlowApplication,
 )
-from backend.contracts.workflows.measurement3d_evidence import MeasurementEvidence3d
+from amvar_node_sdk.cloud.contracts.measurement3d_evidence import MeasurementEvidence3d
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
     DatasetStorageSettings,

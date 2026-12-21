@@ -1,7 +1,7 @@
 """三维节点测试用显式配置；数值不用于生产默认。"""
 
-from backend.contracts.workflows.point_cloud import CloudFileOptions, CloudSpatial
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
+from amvar_node_sdk.cloud.contracts.point_cloud import CloudFileOptions, CloudSpatial
+from amvar_node_sdk.cloud.policy import PointCloudIoPolicy
 
 
 def spatial():

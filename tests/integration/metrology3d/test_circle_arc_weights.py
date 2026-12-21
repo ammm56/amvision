@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-from backend.contracts.workflows.boundary3d import BoundaryTopology, FitCircleParameters
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology, FitCircleParameters
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.circle_weighting import circle_weights
 from custom_nodes.metrology3d_nodes.shared.boundary_fitting import evaluate_fit_quality

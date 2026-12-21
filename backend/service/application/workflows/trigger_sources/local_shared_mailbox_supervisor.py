@@ -86,6 +86,7 @@ from backend.service.application.workflows.trigger_sources.trigger_message_chann
     PREPARE_SCHEMA_ID,
     EVENT_REQUEST_SCHEMA_ID,
     WorkflowTriggerDescriptorIdentity,
+    WorkflowTriggerMailboxPrepare,
     WorkflowTriggerMailboxRequest,
     WorkflowTriggerMailboxServerPort,
 )
@@ -225,6 +226,7 @@ class WorkflowTriggerMailboxSupervisor:
         self._registered_source_ids: set[str] = set()
         self._idle_poll_sleep_count = 0
         self._orphan_sweep_cursor = 0
+        self._source_wakeup = Event()
         self._stop_event = Event()
         self._thread: Thread | None = None
 
@@ -282,6 +284,7 @@ class WorkflowTriggerMailboxSupervisor:
         route = self.routes.register(trigger_source)
         with self._pending_lock:
             self._registered_source_ids.add(trigger_source.trigger_source_id)
+            self._source_wakeup.set()
             self._source_health.setdefault(
                 trigger_source.trigger_source_id,
                 _SourceMailboxHealth(),
@@ -322,22 +325,21 @@ class WorkflowTriggerMailboxSupervisor:
         self._thread.start()
 
     def process_once(self) -> bool:
-        """处理至多一个 PREPARE、一个 REQUEST 和一轮 terminal sweep。"""
+        """立即处理公平游标命中的一条消息，每轮仍检查取消、期限和 ACK。"""
 
         progressed = self._complete_preparations()
-        prepare = self.mailbox.poll_prepare()
-        if prepare is not None:
+        request_poll_started_at = perf_counter()
+        request = self.mailbox.poll_next()
+        if isinstance(request, WorkflowTriggerMailboxPrepare):
             progressed = True
             self._handle_prepare(
-                prepare.identity,
-                prepare.payload,
-                prepare.route_generation,
-                prepare.accepted_timeout_ms,
-                prepare.prepare_schema_id,
+                request.identity,
+                request.payload,
+                request.route_generation,
+                request.accepted_timeout_ms,
+                request.prepare_schema_id,
             )
-        request_poll_started_at = perf_counter()
-        request = self.mailbox.poll_request()
-        if request is not None:
+        elif request is not None:
             progressed = True
             if request.request_schema_id == EVENT_REQUEST_SCHEMA_ID:
                 self._handle_event_request(
@@ -357,12 +359,24 @@ class WorkflowTriggerMailboxSupervisor:
         self._orphan_sweep_cursor = (
             self._orphan_sweep_cursor + 1
         ) % mailbox_contract.DESCRIPTOR_COUNT
-        sweep_result = self.mailbox.sweep(
-            descriptor_indexes=(
-                *active_descriptor_indexes,
-                orphan_descriptor_index,
+        swept = self._sweep_descriptors((*active_descriptor_indexes, orphan_descriptor_index))
+        return progressed or swept
+
+    def _retire_acknowledged_source(self, source_id: str) -> None:
+        """新一拍已到时先检查该来源的旧 ACK，不等待未确认的响应，也不重复准入。"""
+        with self._pending_lock:
+            prior = tuple(
+                pending.identity.descriptor_index
+                for pending in self._pending.values()
+                if pending.trigger_source_id == source_id and not pending.cleanup_started
             )
-        )
+        if prior:
+            self._sweep_descriptors(prior)
+
+    def _sweep_descriptors(self, indexes: tuple[int, ...]) -> bool:
+        """按完整协议身份处理终态。正在使用的资源仍由任务退出时回收。"""
+        progressed = False
+        sweep_result = self.mailbox.sweep(descriptor_indexes=indexes)
         for key, protocol_terminal in (
             ("cancelled_identities", True),
             ("deadline_exceeded_identities", False),
@@ -475,6 +489,7 @@ class WorkflowTriggerMailboxSupervisor:
         """结束 poller、执行器和当前 owner，并按模式保留可重启依赖。"""
 
         self._stop_event.set()
+        self._source_wakeup.set()
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=5.0)
@@ -510,6 +525,11 @@ class WorkflowTriggerMailboxSupervisor:
                 if not self.process_once():
                     with self._pending_lock:
                         self._idle_poll_sleep_count += 1
+                        # 没有共享内存入口时仍需清理过期描述符、拒绝旧 SDK 的请求。
+                        # 注册入口后立即唤醒；在途请求和 ACK 仍按原间隔处理。
+                        dormant = not self._registered_source_ids and not self._pending
+                        if dormant:
+                            self._source_wakeup.clear()
                         # PREPARE/ACK 等待需要较短的观察间隔；模型正在执行时
                         # 沿用原间隔，避免轮询与模型争抢 CPU。两者都阻塞等待。
                         exchanging = any(
@@ -521,7 +541,11 @@ class WorkflowTriggerMailboxSupervisor:
                             if exchanging
                             else self.poll_interval_seconds
                         )
-                    sleep(interval)
+                    if dormant:
+                        if not self._stop_event.is_set():
+                            self._source_wakeup.wait(max(interval, 0.02))
+                    else:
+                        sleep(interval)
             except Exception as error:
                 logger.exception("Workflow Trigger mailbox poller 发生异常")
                 with self._pending_lock:
@@ -576,6 +600,7 @@ class WorkflowTriggerMailboxSupervisor:
                 )
             source_id = prepare.trigger_source_id
             self._record_source_request(source_id)
+            self._retire_acknowledged_source(source_id)
             identity = self.mailbox.tighten_accepted_timeout(
                 identity=identity,
                 timeout_ms=min(
@@ -879,7 +904,7 @@ class WorkflowTriggerMailboxSupervisor:
         *,
         request_detect_ms: float,
     ) -> None:
-        """执行无图片事件请求，并明确跳过 PREPARE、allocation 和 input lease。"""
+        """轮询线程只固定路由、单在途许可与截止时间，准入不得阻塞其他来源。"""
 
         pending: _PendingMailboxRequest | None = None
         source_id: str | None = None
@@ -894,13 +919,15 @@ class WorkflowTriggerMailboxSupervisor:
                 expected_generation=request.route_generation,
             )
             self._record_source_request(source_id)
-            identity = self.mailbox.tighten_accepted_timeout(
-                identity=request.identity,
-                timeout_ms=min(
-                    request.accepted_timeout_ms,
-                    int(route.trigger_source.reply_timeout_seconds * 1_000),
-                ),
-            )
+            self._retire_acknowledged_source(source_id)
+            # poll_request 已写入事件的绝对期限和扩展。只有来源上限更短才
+            # 重新加锁收紧，避免用相同期限覆盖客户端刚写入的取消原因。
+            identity = request.identity
+            route_timeout_ms = int(route.trigger_source.reply_timeout_seconds * 1_000)
+            if route_timeout_ms < request.accepted_timeout_ms:
+                identity = self.mailbox.tighten_accepted_timeout(
+                    identity=identity, timeout_ms=route_timeout_ms,
+                )
             source_permit = self.routes.acquire_source_permit(
                 route=route,
                 request_id=str(identity.request_id),
@@ -915,6 +942,43 @@ class WorkflowTriggerMailboxSupervisor:
             pending.timings["mailbox_request_detect_ms"] = request_detect_ms
             with self._pending_lock:
                 self._pending[identity] = pending
+            self._raise_if_request_terminal(pending)
+            reserve_started = perf_counter()
+            permit = self.executor.reserve()
+            pending.timings["executor_reserve_ms"] = _elapsed_ms(reserve_started)
+            pending.task_active = True
+            pending.executor_submitted_at = perf_counter()
+            # submit_reserved 在提交失败或回调退出时归还唯一槽位，取消不提前释放。
+            self.executor.submit_reserved(
+                permit,
+                lambda: self._admit_event_request(pending, event_request, request_started_at),
+            )
+        except Exception as error:
+            try:
+                self._publish_failure(
+                    pending.identity if pending is not None else request.identity,
+                    error,
+                    pending=pending,
+                    source_id=source_id,
+                )
+            finally:
+                if pending is not None:
+                    self._finish_pending_task(pending)
+
+    def _admit_event_request(
+        self,
+        pending: _PendingMailboxRequest,
+        event_request: WorkflowTriggerEventRequestV1,
+        request_started_at: float,
+    ) -> None:
+        """沿用原请求的绝对期限，在已取得的同一执行槽完成映射、准入及一次调用。"""
+        identity = pending.identity
+        source_id = pending.trigger_source_id
+        route = pending.route
+        try:
+            if pending.executor_submitted_at is not None:
+                pending.timings["executor_start_wait_ms"] = _elapsed_ms(pending.executor_submitted_at)
+            self._raise_if_request_terminal(pending)
             trigger_event = TriggerEventContract(
                 trigger_source_id=source_id,
                 trigger_kind="local-shared-memory",
@@ -961,13 +1025,6 @@ class WorkflowTriggerMailboxSupervisor:
             pending.admission = admission
             pending.cancel_event = admission.cancel_event
             self._raise_if_request_terminal(pending)
-            executor_reserve_started_at = perf_counter()
-            executor_permit = self.executor.reserve()
-            pending.timings["executor_reserve_ms"] = _elapsed_ms(
-                executor_reserve_started_at
-            )
-            pending.executor_permit = executor_permit
-            self._raise_if_request_terminal(pending)
             execution_metadata = dict(admission.execution_metadata)
             response_plan = require_trigger_response_plan(route.trigger_source.metadata)
             execution_metadata[WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY] = (
@@ -982,30 +1039,19 @@ class WorkflowTriggerMailboxSupervisor:
                 admission,
                 execution_metadata=execution_metadata,
             )
-            pending.task_active = True
             self._raise_if_request_terminal(pending)
             pending.timings["request_admission_submit_ms"] = _elapsed_ms(
                 request_started_at
             )
-            executor_submit_started_at = perf_counter()
-            pending.executor_submitted_at = executor_submit_started_at
-            self.executor.submit_reserved(
-                executor_permit,
-                lambda: self._execute_pending(identity),
-            )
-            pending.timings["executor_submit_ms"] = _elapsed_ms(
-                executor_submit_started_at
-            )
         except Exception as error:
-            if pending is not None:
-                pending.task_active = False
+            try:
                 self._compensate_before_worker_submit(pending, error)
-            self._publish_failure(
-                pending.identity if pending is not None else request.identity,
-                error,
-                pending=pending,
-                source_id=source_id,
-            )
+                self._publish_failure(identity, error, pending=pending, source_id=source_id)
+            finally:
+                self._finish_pending_task(pending)
+            return
+        # 从这里开始由 Runtime 唯一归还 token，失败也不重复补偿或执行。
+        self._execute_pending(identity)
 
     def _execute_pending(self, identity: WorkflowTriggerDescriptorIdentity) -> None:
         """在有界 worker 中执行 Workflow；完成后只发布结果，不在 poller 等待。"""

@@ -4,16 +4,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backend.contracts.workflows.thickness_contour_evidence import (
+from amvar_node_sdk.cloud.contracts.thickness_contour_evidence import (
     ThicknessContourEvidence,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.boundary_section import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.boundary_section import (
     SectionResult,
     _empty,
     intersect_surface,
 )
-from custom_nodes.metrology3d_nodes.shared.thickness_windows import classify_windows
+from ..shared.thickness_windows import classify_windows
 
 
 @dataclass(frozen=True)

@@ -6,19 +6,19 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
-from backend.contracts.workflows.edge3d import NormalCreaseSettings, NormalEdgeSettings
-from backend.contracts.workflows.point_cloud_runtime import CloudReference
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.edge3d import NormalCreaseSettings, NormalEdgeSettings
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import own_output
-from custom_nodes.metrology3d_nodes.shared.edge_normal_candidates import (
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from ..shared.boundary_runtime import own_output
+from ..shared.edge_normal_candidates import (
     NormalCreaseCandidates,
     NormalNeighborhoodStatus,
 )
-from custom_nodes.metrology3d_nodes.shared.edge_pairing import (
+from ..shared.edge_pairing import (
     PairStatus,
     pair_normal_points,
 )
@@ -264,7 +264,7 @@ def pair_normal_candidates(runtime, candidates, settings, *, cancel):
 
 def build_normal_edge_chains(runtime, pairs, *, cancel):
     """仅消费同窗口实测连接；窗口之间不另做最近邻补线。"""
-    from custom_nodes.metrology3d_nodes.shared.edge_chains import finish_edge_chains
+    from ..shared.edge_chains import finish_edge_chains
 
     settings = NormalEdgeSettings.model_validate_json(pairs.settings_json)
     keys = []

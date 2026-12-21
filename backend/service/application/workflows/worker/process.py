@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import multiprocessing
 import os
 import socket
+from collections.abc import Callable
+from contextlib import ExitStack
+from pathlib import Path
 from multiprocessing.queues import Queue
 from queue import Empty
 from threading import Event, Lock, Thread
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
@@ -17,17 +21,21 @@ from backend.contracts.workflows.workflow_graph import (
 )
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.service.application.workflows.node_pack_execution import publication_usage, require_selected
 from backend.nodes.runtime_support import ExecutionImageRegistry
 from backend.runtime.processes import configure_managed_child_signals
-from backend.service.application.errors import InvalidRequestError, ServiceError
-from backend.service.application.workflows.resource_finalization import WorkflowResourceCleanupError
-from backend.service.application.public_errors import (
-    build_error_contract,
-    build_service_error_contract,
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ServiceConfigurationError,
+    ServiceError,
 )
 from backend.service.application.local_buffers import (
     LocalBufferBrokerClient,
     LocalBufferBrokerEventChannel,
+)
+from backend.service.application.public_errors import (
+    build_error_contract,
+    build_service_error_contract,
 )
 from backend.service.application.workflows.app_version_service import (
     compute_workflow_app_content_fingerprint,
@@ -41,8 +49,12 @@ from backend.service.application.workflows.model_sessions import (
 from backend.service.application.workflows.process_threads import (
     configure_workflow_process_threads,
 )
+from backend.service.application.workflows.resource_finalization import (
+    WorkflowResourceCleanupError,
+)
 from backend.service.application.workflows.runtime_preview import (
     PREVIEW_CAPTURE_KEY,
+    RUNTIME_PREVIEW_IDLE,
     RuntimePreviewSender,
 )
 from backend.service.application.workflows.runtime_registry_loader import (
@@ -54,9 +66,15 @@ from backend.service.application.workflows.service_runtime.context import (
 from backend.service.application.workflows.service_runtime.lazy_supervisor import (
     LazyDeploymentProcessSupervisor,
 )
+from backend.service.application.workflows.service_runtime.worker_resources import (
+    WorkflowWorkerIdentity,
+)
 from backend.service.application.workflows.snapshot_execution import (
     SnapshotExecutionService,
     WorkflowSnapshotExecutionRequest,
+)
+from backend.service.application.workflows.worker.device_actions import (
+    execute_device_command,
 )
 from backend.service.application.workflows.worker.health import (
     build_runtime_health_summary,
@@ -93,8 +111,27 @@ if TYPE_CHECKING:
     )
 
 
+LOGGER = logging.getLogger(__name__)
 _SUPERVISOR_POLL_SECONDS = 0.5
 _SUPERVISOR_FORCE_EXIT_GRACE_SECONDS = 5.0
+
+
+def _close_worker_resources(
+    actions: list[tuple[str, Callable[[], object]]],
+) -> list[dict[str, str]]:
+    """依次执行退出动作，单项失败仍归还其余资源，回执只携带阶段和错误类型。"""
+    failures = []
+    for stage, close in actions:
+        try:
+            result = close()
+            if stage == "process_scope" and result:
+                for item in result:
+                    LOGGER.error("Workflow 进程资源未释放 %s", item.to_dict())
+                    failures.append({"stage": stage, "error_type": item.error_type})
+        except Exception as error:
+            LOGGER.exception("Workflow 进程清理失败 %s", stage)
+            failures.append({"stage": stage, "error_type": type(error).__name__})
+    return failures
 
 
 def run_workflow_runtime_worker_process(
@@ -113,30 +150,52 @@ def run_workflow_runtime_worker_process(
     """workflow runtime worker 子进程入口。"""
 
     configure_managed_child_signals()
+    runtime_context: WorkflowServiceNodeRuntimeContext | None = None
+    stop_request_id: str | None = None
+    startup_failure = None
+    local_buffer_reader = None
+    heartbeat_stop_event = Event()
+    watchdog_stop_event = Event()
+    heartbeat_thread = supervisor_watchdog_thread = None
     session_factory: SessionFactory | None = None
     sync_supervisor: LazyDeploymentProcessSupervisor | None = None
     async_supervisor: LazyDeploymentProcessSupervisor | None = None
     published_inference_gateway: PublishedInferenceGatewayClient | None = None
     model_session_manager: WorkflowModelSessionManager | None = None
     storage_image_cache: ExecutionImageRegistry | None = None
-    preview_sender = (
-        RuntimePreviewSender(preview_socket, preview_observed)
-        if preview_socket is not None
-        else None
-    )
+    preview_sender = None
     preview_sequence = 0
     startup_completed = False
+    package_scope = ExitStack()
+    package_digests: dict[str, str] = {}
     try:
         supervisor_process = multiprocessing.parent_process()
+        # 覆盖启动期的快照校验和模型预热，异常退出时持续监督到资源清理完成。
+        workflow_runtime_id = require_payload_str(
+            runtime_payload, "workflow_runtime_id"
+        )
+        supervisor_lost_event = Event()
+
+        supervisor_watchdog_thread = Thread(
+            target=_run_supervisor_watchdog,
+            kwargs={
+                "supervisor_process": supervisor_process,
+                "stop_event": watchdog_stop_event,
+                "supervisor_lost_event": supervisor_lost_event,
+                "run_cancellation_event": run_cancellation_event,
+            },
+            name=f"workflow-runtime-parent-watchdog-{workflow_runtime_id}",
+            daemon=True,
+        )
+        supervisor_watchdog_thread.start()
+        if preview_socket is not None:
+            preview_sender = RuntimePreviewSender(preview_socket, preview_observed)
         settings = BackendServiceSettings.model_validate(settings_payload)
         configure_workflow_process_threads(
             settings.workflow_runtime.operator_thread_count
         )
         session_factory = SessionFactory(settings.to_database_settings())
         dataset_storage = LocalDatasetStorage(settings.to_dataset_storage_settings())
-        workflow_runtime_id = require_payload_str(
-            runtime_payload, "workflow_runtime_id"
-        )
         workflow_runtime_revision_id = require_payload_str(
             runtime_payload,
             "workflow_runtime_revision_id",
@@ -226,15 +285,84 @@ def run_workflow_runtime_worker_process(
         required_node_type_ids = {
             node.node_type_id for node in snapshot_template.nodes if node.enabled
         }
+        managed_root = settings.custom_nodes.installation_root
+        frozen_dependencies = None
+        if dependency_manifest_object_key is not None:
+            frozen_dependencies = dataset_storage.read_json(dependency_manifest_object_key)
+        if managed_root:
+            # 先按完整发布闭包取得使用权，覆盖子进程所有资源退出动作。
+            import sys
+
+            sys.dont_write_bytecode = True
+            if frozen_dependencies is not None:
+                package_digests = package_scope.enter_context(
+                    publication_usage(Path(managed_root), frozen_dependencies)
+                )
+        node_pack_loader = LocalNodePackLoader(settings.custom_nodes.root_dir)
+        node_pack_loader.refresh()
+        node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
+        if (
+            contract_snapshot_object_key is not None
+            and dependency_manifest_object_key is not None
+        ):
+            # 冻结文件指纹不随 Catalog 改写；已改义节点另验当前执行身份。
+            assert frozen_dependencies is not None
+            snapshot_fingerprint = (
+                compute_workflow_app_content_fingerprint_from_artifacts(
+                    application=snapshot_application_payload,
+                    template=snapshot_template_payload,
+                    contract=dataset_storage.read_json(contract_snapshot_object_key),
+                    dependencies=frozen_dependencies,
+                )
+            )
+            require_current_execution_identity(
+                template=snapshot_template,
+                dependencies=frozen_dependencies,
+                node_catalog_registry=node_catalog_registry,
+            )
+        else:
+            # 仅兼容没有 WorkflowAppVersion 身份的早期 Runtime；当前发布路径
+            # 必须同时提供 contract 与 dependencies，缺少任一文件时不能静默降级。
+            if workflow_app_version_id is not None:
+                raise InvalidRequestError(
+                    "workflow runtime worker 缺少冻结版本文件引用",
+                    details={
+                        "workflow_app_version_id": workflow_app_version_id,
+                        "contract_snapshot_object_key": (contract_snapshot_object_key),
+                        "dependency_manifest_object_key": (
+                            dependency_manifest_object_key
+                        ),
+                    },
+                )
+            if managed_root and any(
+                node.node_pack_id and node.node_type_id in required_node_type_ids
+                for node in node_catalog_registry.get_workflow_node_definitions()
+            ):
+                raise InvalidRequestError("受管节点必须使用已冻结的工作流发布")
+            snapshot_fingerprint = compute_workflow_app_content_fingerprint(
+                application=snapshot_application,
+                template=snapshot_template,
+                node_catalog_registry=node_catalog_registry,
+            )
+        if (
+            expected_snapshot_fingerprint is not None
+            and snapshot_fingerprint != expected_snapshot_fingerprint
+        ):
+            raise InvalidRequestError(
+                "workflow runtime worker 加载的 snapshot 指纹不匹配",
+                details={
+                    "expected": expected_snapshot_fingerprint,
+                    "actual": snapshot_fingerprint,
+                },
+            )
+        expected_snapshot_fingerprint = snapshot_fingerprint
+        # 先验发布文件和当前执行身份，再允许加载自定义处理器或申请设备。
         local_buffer_reader = build_local_buffer_reader(
             local_buffer_broker_event_channel
         )
         published_inference_gateway = build_published_inference_gateway(
             published_inference_gateway_event_channel
         )
-        node_pack_loader = LocalNodePackLoader(settings.custom_nodes.root_dir)
-        node_pack_loader.refresh()
-        node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
         runtime_registry_loader = WorkflowNodeRuntimeRegistryLoader(
             node_catalog_registry=node_catalog_registry,
             node_pack_loader=node_pack_loader,
@@ -269,7 +397,16 @@ def run_workflow_runtime_worker_process(
             if local_buffer_reader is not None
             else None,
         )
+        worker_identity = WorkflowWorkerIdentity(
+            workflow_runtime_id=workflow_runtime_id,
+            workflow_runtime_revision_id=workflow_runtime_revision_id,
+            runtime_generation=runtime_generation,
+            snapshot_fingerprint=snapshot_fingerprint,
+            worker_instance_id=runtime_instance_id,
+        )
         runtime_context = WorkflowServiceNodeRuntimeContext(
+            worker_identity=worker_identity,
+            node_pack_root=Path(managed_root) if managed_root else None,
             session_factory=session_factory,
             dataset_storage=dataset_storage,
             detection_sync_deployment_process_supervisor=sync_supervisor,
@@ -289,56 +426,6 @@ def run_workflow_runtime_worker_process(
             workflow_storage_image_cache=storage_image_cache,
             point_cloud_policy=settings.workflow_runtime.point_cloud,
         )
-        if (
-            contract_snapshot_object_key is not None
-            and dependency_manifest_object_key is not None
-        ):
-            # 冻结文件指纹不随 Catalog 改写；已改义节点另验当前执行身份。
-            frozen_dependencies = dataset_storage.read_json(dependency_manifest_object_key)
-            snapshot_fingerprint = (
-                compute_workflow_app_content_fingerprint_from_artifacts(
-                    application=snapshot_application_payload,
-                    template=snapshot_template_payload,
-                    contract=dataset_storage.read_json(contract_snapshot_object_key),
-                    dependencies=frozen_dependencies,
-                )
-            )
-            require_current_execution_identity(
-                template=snapshot_template,
-                dependencies=frozen_dependencies,
-                node_catalog_registry=node_catalog_registry,
-            )
-        else:
-            # 仅兼容没有 WorkflowAppVersion 身份的早期 Runtime；当前发布路径
-            # 必须同时提供 contract 与 dependencies，缺少任一文件时不能静默降级。
-            if workflow_app_version_id is not None:
-                raise InvalidRequestError(
-                    "workflow runtime worker 缺少冻结版本文件引用",
-                    details={
-                        "workflow_app_version_id": workflow_app_version_id,
-                        "contract_snapshot_object_key": (contract_snapshot_object_key),
-                        "dependency_manifest_object_key": (
-                            dependency_manifest_object_key
-                        ),
-                    },
-                )
-            snapshot_fingerprint = compute_workflow_app_content_fingerprint(
-                application=snapshot_application,
-                template=snapshot_template,
-                node_catalog_registry=node_catalog_registry,
-            )
-        if (
-            expected_snapshot_fingerprint is not None
-            and snapshot_fingerprint != expected_snapshot_fingerprint
-        ):
-            raise InvalidRequestError(
-                "workflow runtime worker 加载的 snapshot 指纹不匹配",
-                details={
-                    "expected": expected_snapshot_fingerprint,
-                    "actual": snapshot_fingerprint,
-                },
-            )
-        expected_snapshot_fingerprint = snapshot_fingerprint
         from backend.runtime.processes.cpu_cores import bind_workflow_cpu_cores
 
         core_type = snapshot_template.cpu_core_policy().core_type
@@ -388,7 +475,7 @@ def run_workflow_runtime_worker_process(
             WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY: model_session_scope_id,
             "workflow_runtime_id": workflow_runtime_id,
         }
-        snapshot_execution_service.prepare_model_sessions(
+        snapshot_execution_service.prepare_worker_resources(
             WorkflowSnapshotExecutionRequest(
                 project_id=snapshot_project_id,
                 application_id=application_id,
@@ -398,29 +485,25 @@ def run_workflow_runtime_worker_process(
                 execution_metadata=startup_execution_metadata,
             )
         )
+        if managed_root:
+            require_selected(Path(managed_root), package_digests)
         worker_started_at = now_isoformat()
         current_observed_state = "running"
         current_last_error: str | None = None
         current_run_id: str | None = None
         state_lock = Lock()
-        heartbeat_stop_event = Event()
-        supervisor_lost_event = Event()
 
-        supervisor_watchdog_thread = Thread(
-            target=_run_supervisor_watchdog,
-            kwargs={
-                "supervisor_process": supervisor_process,
-                "stop_event": heartbeat_stop_event,
-                "supervisor_lost_event": supervisor_lost_event,
-                "run_cancellation_event": run_cancellation_event,
-            },
-            name=f"workflow-runtime-parent-watchdog-{workflow_runtime_id}",
-            daemon=True,
-        )
-        supervisor_watchdog_thread.start()
+        def require_healthy_resources() -> None:
+            """拦截两次心跳之间返回的超期结果，禁止该实例交付或接收后续请求。"""
+            try:
+                runtime_context.resource_watch.check_available()
+            except ServiceConfigurationError as error:
+                raise WorkflowResourceCleanupError(
+                    details={"worker_resources": runtime_context.resource_watch.snapshot()}
+                ) from error
 
         def build_current_health_summary() -> dict[str, object]:
-            """返回当前 runtime 的 broker 与模型 session 健康摘要。"""
+            """返回当前 runtime 的进程资源、broker 与模型 session 健康摘要。"""
 
             summary = build_runtime_health_summary(
                 local_buffer_reader,
@@ -429,20 +512,27 @@ def run_workflow_runtime_worker_process(
                 ),
                 storage_image_cache.build_decoded_cache_summary(),
             )
+            summary["worker_resources"] = runtime_context.resource_watch.snapshot()
             if selected_cpus:
                 summary["cpu_core_policy"] = {"core_type": core_type, "logical_cpus": list(selected_cpus)}
             return summary
 
-        def attach_worker_identity(payload: dict[str, object]) -> dict[str, object]:
-            """给执行响应附加不可变的 worker revision 与 epoch 身份。"""
+        def attach_worker_identity(
+            payload: dict[str, object], *, request_ipc_ms: float | None = None
+        ) -> dict[str, object]:
+            """给响应附加 Worker 身份，仅计时调用携带回程起点。"""
 
-            return {
+            response = {
                 **payload,
                 "workflow_runtime_revision_id": workflow_runtime_revision_id,
                 "runtime_generation": runtime_generation,
                 "snapshot_fingerprint": snapshot_fingerprint,
                 "worker_instance_id": runtime_instance_id,
             }
+            if request_ipc_ms is not None:
+                response["timings"]["worker_request_ipc_ms"] = request_ipc_ms
+                response["_response_put_at"] = perf_counter()
+            return response
 
         def build_state_message(
             *, message_type: str, request_id: str | None = None
@@ -486,6 +576,13 @@ def run_workflow_runtime_worker_process(
                 command = request_queue.get(timeout=_SUPERVISOR_POLL_SECONDS)
             except Empty:
                 continue
+            # Python 3.12+ 同机进程共享 perf_counter 时基，Windows 使用 QPC。
+            request_put_at = command.get("_request_put_at") if isinstance(command, dict) else None
+            request_ipc_ms = (
+                _elapsed_ms(request_put_at) if isinstance(request_put_at, float) else None
+            )
+            if supervisor_lost_event.is_set():
+                break
             message_type = read_message_type(command)
             message_id = read_optional_str(command, "message_id")
             if message_type == "health-check":
@@ -496,15 +593,18 @@ def run_workflow_runtime_worker_process(
                 )
                 continue
             if message_type == "stop-runtime":
-                with state_lock:
-                    current_observed_state = "stopped"
-                    current_run_id = None
-                response_queue.put(
-                    build_state_message(
-                        message_type="runtime-state", request_id=message_id
-                    )
-                )
+                # 所有退出动作完成后才应答，不能在 finally 前向父进程报告已停止。
+                stop_request_id = require_payload_str(command, "message_id")
                 break
+            if message_type == "device-action":
+                result = execute_device_command(
+                    command, worker_identity, runtime_context.resource_watch
+                )
+                response = build_state_message(
+                    message_type="runtime-state", request_id=message_id
+                )
+                response_queue.put({**response, **result})
+                continue
             if message_type != "invoke-run":
                 response_queue.put(
                     attach_worker_identity(
@@ -565,6 +665,8 @@ def run_workflow_runtime_worker_process(
                 )
                 continue
             requested_timeout_seconds = read_timeout_seconds(command)
+            # 该标志位于内部命令层。仅公开响应且无需完整持久化时不回传模板内部图像。
+            public_response_only = command.get("public_response_only") is True
             input_bindings = require_payload_dict(command, "input_bindings")
             execution_metadata = require_payload_dict(command, "execution_metadata")
             execution_metadata.setdefault("workflow_run_id", workflow_run_id)
@@ -578,11 +680,12 @@ def run_workflow_runtime_worker_process(
             preview_capture = (
                 preview_sender.begin() if preview_sender is not None else None
             )
-            if preview_capture is not None:
-                execution_metadata[PREVIEW_CAPTURE_KEY] = preview_capture
+            # 进程内身份标记只由正式 Worker 写入，不接受外部 metadata 指定。
+            execution_metadata[PREVIEW_CAPTURE_KEY] = preview_capture or RUNTIME_PREVIEW_IDLE
             preview_state = "failed"
             preview_error: dict[str, object] | None = None
             try:
+                require_healthy_resources()
                 worker_execute_started_at = perf_counter()
                 execution_result = snapshot_execution_service.execute(
                     WorkflowSnapshotExecutionRequest(
@@ -595,6 +698,7 @@ def run_workflow_runtime_worker_process(
                         execution_metadata=execution_metadata,
                     )
                 )
+                require_healthy_resources()
                 worker_execute_ms = _elapsed_ms(worker_execute_started_at)
                 preview_state = "succeeded"
                 with state_lock:
@@ -610,14 +714,13 @@ def run_workflow_runtime_worker_process(
                             "workflow_run_id": workflow_run_id,
                             "state": "succeeded",
                             "outputs": dict(execution_result.outputs),
-                            "template_outputs": dict(execution_result.template_outputs),
+                            "template_outputs": {} if public_response_only else dict(execution_result.template_outputs),
                             "node_records": [
                                 dict(item)
                                 for item in serialize_node_records(
                                     execution_result.node_records,
-                                    retain_payloads=_should_return_full_node_records(
-                                        execution_metadata
-                                    ),
+                                    retain_payloads=not public_response_only
+                                    and _should_return_full_node_records(execution_metadata),
                                 )
                             ],
                             "prepared_trigger_result": (
@@ -646,7 +749,8 @@ def run_workflow_runtime_worker_process(
                                     "last_requested_timeout_seconds": requested_timeout_seconds,
                                 },
                             },
-                        }
+                        },
+                        request_ipc_ms=request_ipc_ms,
                     )
                 )
             except WorkflowResourceCleanupError as exc:
@@ -781,33 +885,65 @@ def run_workflow_runtime_worker_process(
                 preview_capture = None
     except Exception as error:
         if not startup_completed:
-            response_queue.put(build_startup_failure(error, runtime_payload))
+            startup_failure = build_startup_failure(error, runtime_payload)
         raise
     finally:
+        # 先停心跳，父进程失联看门狗仍覆盖整个释放窗口。
+        heartbeat_stop_event.set()
+        actions = []
+        if heartbeat_thread is not None and heartbeat_thread.ident is not None:
+            actions.append(("heartbeat", heartbeat_thread.join))
         if preview_sender is not None:
-            preview_sender.close()
-        if "heartbeat_stop_event" in locals():
-            heartbeat_stop_event.set()
-        if "heartbeat_thread" in locals():
-            heartbeat_thread.join(timeout=1.0)
-        if "supervisor_watchdog_thread" in locals():
-            supervisor_watchdog_thread.join(timeout=1.0)
-        try:
-            if model_session_manager is not None:
-                model_session_manager.close_all()
-        finally:
-            if storage_image_cache is not None:
-                storage_image_cache.clear()
+            actions.append(("preview", preview_sender.close))
+        elif preview_socket is not None:
+            actions.append(("preview_socket", preview_socket.close))
+        if runtime_context is not None:
+            actions.append(("process_scope", runtime_context.close))
+        if model_session_manager is not None:
+            actions.append(("model_sessions", model_session_manager.close_all))
+        if storage_image_cache is not None:
+            actions.append(("storage_cache", storage_image_cache.clear))
         if sync_supervisor is not None:
-            sync_supervisor.stop()
+            actions.append(("sync_supervisor", sync_supervisor.stop))
         if async_supervisor is not None:
-            async_supervisor.stop()
-        if "local_buffer_reader" in locals() and local_buffer_reader is not None:
-            local_buffer_reader.close()
+            actions.append(("async_supervisor", async_supervisor.stop))
+        if local_buffer_reader is not None:
+            actions.append(("local_buffers", local_buffer_reader.close))
         if published_inference_gateway is not None:
-            published_inference_gateway.close()
+            actions.append(("gateway", published_inference_gateway.close))
         if session_factory is not None:
-            session_factory.engine.dispose()
+            actions.append(("database", session_factory.engine.dispose))
+        try:
+            failures = _close_worker_resources(actions)
+            if startup_failure is not None:
+                response_queue.put(startup_failure)
+            if stop_request_id is not None:
+                # 已关闭的模型池和数据通道不能再用于构造健康摘要。
+                stopped = build_runtime_state_message(
+                    workflow_runtime_id=workflow_runtime_id,
+                    observed_state="failed" if failures else "stopped",
+                    instance_id=runtime_instance_id,
+                    process_id=multiprocessing.current_process().pid,
+                    current_run_id=None,
+                    started_at=worker_started_at,
+                    heartbeat_at=now_isoformat(),
+                    loaded_snapshot_fingerprint=snapshot_fingerprint,
+                    last_error="Workflow Worker 资源未完整释放" if failures else None,
+                    health_summary={
+                        "shutdown": {
+                            "confirmed": not failures,
+                            "failures": failures[:16],
+                            "failure_count": len(failures),
+                        }
+                    },
+                    request_id=stop_request_id,
+                )
+                response_queue.put(attach_worker_identity(stopped))
+        finally:
+            package_scope.close()
+            watchdog_stop_event.set()
+            if supervisor_watchdog_thread is not None and supervisor_watchdog_thread.ident is not None:
+                supervisor_watchdog_thread.join(timeout=1.0)
 
 
 def build_local_buffer_reader(
@@ -867,7 +1003,7 @@ def _run_supervisor_watchdog(
     """父服务异常消失时取消当前 Run，并阻止孤儿 worker 永久存活。
 
     正常 shutdown 由 ``stop_event`` 结束 watchdog。父进程被强制终止时，先给
-    当前节点一个有界的协作取消窗口；若 worker 主线程仍未进入 finally，则强制
+    当前节点一个有界的协作取消窗口；若 worker 主线程仍未完成资源清理，则强制
     退出当前进程。OS 随后释放 mmap guard，Broker 按 identity/deadline 回收 lease。
     """
 

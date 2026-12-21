@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import (
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.images import (
     build_output_image_matrix_payload,
     load_image_matrix,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.imports import require_opencv_imports
 
 
 NODE_TYPE_ID = "custom.opencv.grayscale"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """把输入图片转为灰度图，并输出新的图片引用。"""
 
     cv2_module, _ = require_opencv_imports()
@@ -31,14 +31,13 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     elif len(image_matrix.shape) == 3 and int(image_matrix.shape[2]) == 4:
         grayscale_matrix = cv2_module.cvtColor(image_matrix, cv2_module.COLOR_BGRA2GRAY)
     else:
-        raise InvalidRequestError(
+        raise NodeError(
             "Grayscale 不支持当前输入图片布局",
             details={"shape": [int(item) for item in image_matrix.shape]},
         )
-    save_location = request.parameters.get("save_location")
-    if (
-        grayscale_matrix is image_matrix
-        and (not isinstance(save_location, str) or not save_location.strip())
+    save_location = request.vision.parameters.get("save_location")
+    if grayscale_matrix is image_matrix and (
+        not isinstance(save_location, str) or not save_location.strip()
     ):
         return {"image": image_payload}
     output_payload = build_output_image_matrix_payload(

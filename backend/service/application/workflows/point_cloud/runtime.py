@@ -11,13 +11,13 @@ from uuid import uuid4
 
 import numpy as np
 
-from backend.contracts.workflows.point_cloud import (
+from amvar_node_sdk.cloud.contracts.point_cloud import (
     CloudField,
     CloudFileOptions,
     CloudSpatial,
     PcdSourceMetadata,
 )
-from backend.contracts.workflows.point_cloud_runtime import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import (
     CloudReference,
     CloudSource,
     CloudProvenance,
@@ -30,28 +30,28 @@ from backend.contracts.workflows.point_cloud_runtime import (
     BoundarySelectionMethod,
     ResampleCloudMethod,
 )
-from backend.contracts.workflows.boundary3d import BoundaryTopology
-from backend.service.application.workflows.point_cloud.lineage import (
+from amvar_node_sdk.cloud.contracts.boundary3d import BoundaryTopology
+from amvar_node_sdk.cloud.lineage import (
     lineage_chunk,
     validate_lineage,
 )
-from backend.contracts.workflows.point_cloud import canonical_cloud_json
-from backend.nodes.core_nodes.support.file_payloads import require_file_ref_payload
+from amvar_node_sdk.cloud.contracts.point_cloud import canonical_cloud_json
+from amvar_node_sdk.file_payloads import require_file_ref_payload
 from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
 )
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.arrays import OwnedCloudArrays
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.arrays import OwnedCloudArrays
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from backend.service.application.workflows.point_cloud.mapped_arrays import (
     MappedCloudArrays,
 )
-from backend.service.application.workflows.point_cloud.projected_arrays import (
+from amvar_node_sdk.cloud.projected_arrays import (
     ProjectedCloudArrays,
     ProjectedCloudReader,
 )
-from backend.service.application.workflows.point_cloud.policy import PointCloudIoPolicy
+from amvar_node_sdk.cloud.policy import PointCloudIoPolicy
 
 
 @dataclass(frozen=True)
@@ -302,7 +302,7 @@ class CloudRuntime:
     def __init__(self, *, run_id: str, policy: PointCloudIoPolicy) -> None:
         """所有生产容量来自显式策略，不填默认值。"""
         from pydantic import TypeAdapter
-        from backend.contracts.workflows.metrology import Identifier
+        from amvar_node_sdk.cloud.contracts.metrology import Identifier
 
         self.run_id = TypeAdapter(Identifier).validate_python(run_id)
         self.policy = policy
@@ -426,7 +426,7 @@ class CloudRuntime:
 
     def raster_source(self, reference: CloudReference):
         """从可信父链返回标定快照；资产重读后不丢失原始像素身份。"""
-        from backend.contracts.workflows.raster3d import CalibratedRaster
+        from amvar_node_sdk.cloud.contracts.raster3d import CalibratedRaster
 
         with self._lock:
             record = self._resolve(reference)
@@ -452,7 +452,7 @@ class CloudRuntime:
 
     def profile_source(self, reference: CloudReference):
         """返回当前可信父链的原始标定，不暴露外部资产读取权限。"""
-        from backend.contracts.workflows.profile3d import ProfileSource
+        from amvar_node_sdk.cloud.contracts.profile3d import ProfileSource
 
         with self._lock:
             record = self._resolve(reference)
@@ -482,7 +482,7 @@ class CloudRuntime:
         self, source, rows, owner, count, indices, vertex_kind, cancel
     ):
         """发布前统一验证来源、行表摘要及原记录身份，不信任调用方模型副本。"""
-        from backend.service.application.workflows.point_cloud.profile_rows import (
+        from amvar_node_sdk.cloud.profile_rows import (
             row_digest,
             validate_profile_rows,
             validate_profile_points,
@@ -525,7 +525,7 @@ class CloudRuntime:
         self, *, owner, document, indices, cancel, lineage=None, profile_rows=None
     ) -> CloudReference:
         """已验证资产恢复新的运行身份，历史行号与数组所有权仍归当前 Scope。"""
-        from backend.contracts.workflows.point_cloud_assets import (
+        from amvar_node_sdk.cloud.contracts.point_cloud_assets import (
             ArrayCloudAsset,
         )
 
@@ -671,7 +671,7 @@ class CloudRuntime:
             try:
                 yield
             except BaseException as error:
-                from backend.service.application.runtime.exception_cleanup import (
+                from amvar_node_sdk.exception_cleanup import (
                     release_exception_frames,
                 )
 
@@ -1092,7 +1092,7 @@ class CloudRuntime:
 
     def _validate_normals(self, owner, reference, cancel):
         """新计算和资产重读共用同一逐点状态校验；普通外部法向不伪造质量。"""
-        from backend.service.application.workflows.point_cloud.normal_fields import (
+        from amvar_node_sdk.cloud.normal_fields import (
             validate_normal_arrays,
         )
 
@@ -1113,7 +1113,7 @@ class CloudRuntime:
 
     def _derived_reference(self, parent, method, **changes):
         """父身份固定且不形成环，内容变化使用新的 cloud_id。"""
-        from backend.service.application.workflows.point_cloud.normal_fields import (
+        from amvar_node_sdk.cloud.normal_fields import (
             derived_normal_info,
         )
 

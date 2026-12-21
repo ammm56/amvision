@@ -5,26 +5,21 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.execution.execution_control import (
-    ExecutionControl,
-    build_node_execution_control,
-)
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Control
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_choice,
     read_float,
     read_int,
     read_number_list,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     build_circles_payload,
     build_ellipses_payload,
     build_lines_payload,
@@ -41,12 +36,12 @@ RADIAL_LINE_SEARCH_NODE_TYPE_ID = "custom.opencv.radial-line-search"
 
 
 def handle_gray_profile_measure(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """沿线或带状区域输出灰度剖面、梯度和峰谷位置。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     source_payload, _, gray = load_image_matrix(
         request,
@@ -54,14 +49,14 @@ def handle_gray_profile_measure(
     )
     start_xy, end_xy = _read_line_parameters(request)
     sample_count = read_int(
-        request.parameters.get("sample_count"),
+        request.vision.parameters.get("sample_count"),
         field_name="sample_count",
         default=max(2, int(round(_distance(start_xy, end_xy))) + 1),
         minimum=2,
         maximum=65536,
     )
     band_width = read_float(
-        request.parameters.get("band_width"),
+        request.vision.parameters.get("band_width"),
         field_name="band_width",
         default=1.0,
         minimum=1.0,
@@ -77,7 +72,7 @@ def handle_gray_profile_measure(
         np_module=np_module,
     )
     smooth_sigma = read_float(
-        request.parameters.get("smooth_sigma"),
+        request.vision.parameters.get("smooth_sigma"),
         field_name="smooth_sigma",
         default=0.0,
         minimum=0.0,
@@ -91,15 +86,17 @@ def handle_gray_profile_measure(
         ).reshape(-1)
     gradient = np_module.gradient(profile.astype(np_module.float64))
     peak_count = read_int(
-        request.parameters.get("peak_count"),
+        request.vision.parameters.get("peak_count"),
         field_name="peak_count",
         default=5,
         minimum=1,
         maximum=128,
     )
     maxima = _rank_extrema(profile, count=peak_count, maximum=True, np_module=np_module)
-    minima = _rank_extrema(profile, count=peak_count, maximum=False, np_module=np_module)
-    execution_control.raise_if_cancelled_or_expired()
+    minima = _rank_extrema(
+        profile, count=peak_count, maximum=False, np_module=np_module
+    )
+    execution_control.checkpoint()
     payload = {
         "format_id": "amvision.gray-profile.v1",
         "source_image": source_payload,
@@ -120,12 +117,12 @@ def handle_gray_profile_measure(
 
 
 def handle_edge_pair_measure(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """沿灰度剖面查找最强的同极性或异极性边缘对。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     source_payload, _, gray = load_image_matrix(
         request,
@@ -133,7 +130,7 @@ def handle_edge_pair_measure(
     )
     start_xy, end_xy = _read_line_parameters(request)
     sample_count = read_int(
-        request.parameters.get("sample_count"),
+        request.vision.parameters.get("sample_count"),
         field_name="sample_count",
         default=max(3, int(round(_distance(start_xy, end_xy))) + 1),
         minimum=3,
@@ -145,7 +142,7 @@ def handle_edge_pair_measure(
         end_xy=end_xy,
         sample_count=sample_count,
         band_width=read_float(
-            request.parameters.get("band_width"),
+            request.vision.parameters.get("band_width"),
             field_name="band_width",
             default=3.0,
             minimum=1.0,
@@ -156,31 +153,31 @@ def handle_edge_pair_measure(
     )
     gradient = np_module.gradient(profile.astype(np_module.float64))
     threshold = read_float(
-        request.parameters.get("gradient_threshold"),
+        request.vision.parameters.get("gradient_threshold"),
         field_name="gradient_threshold",
         default=5.0,
         minimum=0.0,
     )
     polarity = read_choice(
-        request.parameters.get("pair_polarity"),
+        request.vision.parameters.get("pair_polarity"),
         field_name="pair_polarity",
         choices={"opposite", "same", "any"},
         default="opposite",
     )
     minimum_spacing = read_float(
-        request.parameters.get("minimum_spacing"),
+        request.vision.parameters.get("minimum_spacing"),
         field_name="minimum_spacing",
         default=1.0,
         minimum=0.0,
     )
     maximum_spacing = read_float(
-        request.parameters.get("maximum_spacing"),
+        request.vision.parameters.get("maximum_spacing"),
         field_name="maximum_spacing",
         default=_distance(start_xy, end_xy),
         minimum=0.0,
     )
     if maximum_spacing < minimum_spacing:
-        raise InvalidRequestError("maximum_spacing 必须大于等于 minimum_spacing")
+        raise NodeError("maximum_spacing 必须大于等于 minimum_spacing")
     pair = _select_edge_pair(
         gradient,
         sample_xy=sample_xy,
@@ -243,11 +240,11 @@ def handle_edge_pair_measure(
     }
 
 
-def handle_line_measure(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_line_measure(request: Invocation) -> dict[str, object]:
     """沿名义线布置卡尺并拟合亚像素边缘直线。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     source_payload, source_key, gray = load_image_matrix(
         request,
@@ -259,27 +256,27 @@ def handle_line_measure(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         start_xy=start_xy,
         end_xy=end_xy,
         caliper_length=read_float(
-            request.parameters.get("caliper_length"),
+            request.vision.parameters.get("caliper_length"),
             field_name="caliper_length",
             default=20.0,
             minimum=2.0,
             maximum=8192.0,
         ),
         caliper_count=read_int(
-            request.parameters.get("caliper_count"),
+            request.vision.parameters.get("caliper_count"),
             field_name="caliper_count",
             default=20,
             minimum=2,
             maximum=4096,
         ),
         threshold=read_float(
-            request.parameters.get("gradient_threshold"),
+            request.vision.parameters.get("gradient_threshold"),
             field_name="gradient_threshold",
             default=5.0,
             minimum=0.0,
         ),
         polarity=read_choice(
-            request.parameters.get("edge_polarity"),
+            request.vision.parameters.get("edge_polarity"),
             field_name="edge_polarity",
             choices={"any", "dark-to-bright", "bright-to-dark"},
             default="any",
@@ -289,7 +286,7 @@ def handle_line_measure(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         execution_control=execution_control,
     )
     if len(edge_points) < 2:
-        raise InvalidRequestError(
+        raise NodeError(
             "line-measure 有效边缘点不足",
             details={"valid_count": len(edge_points)},
         )
@@ -323,7 +320,7 @@ def handle_line_measure(request: WorkflowNodeExecutionRequest) -> dict[str, obje
     values = {
         "valid_count": len(edge_points),
         "requested_count": read_int(
-            request.parameters.get("caliper_count"),
+            request.vision.parameters.get("caliper_count"),
             field_name="caliper_count",
             default=20,
             minimum=2,
@@ -331,7 +328,7 @@ def handle_line_measure(request: WorkflowNodeExecutionRequest) -> dict[str, obje
         ),
         "valid_ratio": len(edge_points)
         / read_int(
-            request.parameters.get("caliper_count"),
+            request.vision.parameters.get("caliper_count"),
             field_name="caliper_count",
             default=20,
             minimum=2,
@@ -362,51 +359,51 @@ def handle_line_measure(request: WorkflowNodeExecutionRequest) -> dict[str, obje
 
 
 def handle_radial_line_search(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """沿多条径向搜索边缘并可拟合圆或椭圆。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     source_payload, source_key, gray = load_image_matrix(
         request,
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
     center = read_number_list(
-        request.parameters.get("center_xy"),
+        request.vision.parameters.get("center_xy"),
         field_name="center_xy",
         exact_length=2,
     )
     inner_radius = read_float(
-        request.parameters.get("inner_radius"),
+        request.vision.parameters.get("inner_radius"),
         field_name="inner_radius",
         default=0.0,
         minimum=0.0,
     )
     outer_radius = read_float(
-        request.parameters.get("outer_radius"),
+        request.vision.parameters.get("outer_radius"),
         field_name="outer_radius",
         default=100.0,
         minimum=0.0,
     )
     if outer_radius <= inner_radius:
-        raise InvalidRequestError("outer_radius 必须大于 inner_radius")
+        raise NodeError("outer_radius 必须大于 inner_radius")
     ray_count = read_int(
-        request.parameters.get("ray_count"),
+        request.vision.parameters.get("ray_count"),
         field_name="ray_count",
         default=72,
         minimum=5,
         maximum=4096,
     )
     threshold = read_float(
-        request.parameters.get("gradient_threshold"),
+        request.vision.parameters.get("gradient_threshold"),
         field_name="gradient_threshold",
         default=5.0,
         minimum=0.0,
     )
     polarity = read_choice(
-        request.parameters.get("edge_polarity"),
+        request.vision.parameters.get("edge_polarity"),
         field_name="edge_polarity",
         choices={"any", "dark-to-bright", "bright-to-dark"},
         default="any",
@@ -415,7 +412,7 @@ def handle_radial_line_search(
     points: list[list[float]] = []
     strengths: list[float] = []
     for angle in angles:
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         direction = [math.cos(float(angle)), math.sin(float(angle))]
         start = [
             center[0] + inner_radius * direction[0],
@@ -434,7 +431,9 @@ def handle_radial_line_search(
             cv2_module=cv2_module,
             np_module=np_module,
         )
-        edge = _select_edge(profile, polarity=polarity, threshold=threshold, np_module=np_module)
+        edge = _select_edge(
+            profile, polarity=polarity, threshold=threshold, np_module=np_module
+        )
         if edge is not None:
             edge_index, strength = edge
             points.append(coordinates[edge_index].tolist())
@@ -449,7 +448,7 @@ def handle_radial_line_search(
         for index, point in enumerate(points)
     ]
     fit_kind = read_choice(
-        request.parameters.get("fit_kind"),
+        request.vision.parameters.get("fit_kind"),
         field_name="fit_kind",
         choices={"none", "circle", "ellipse"},
         default="circle",
@@ -484,7 +483,9 @@ def handle_radial_line_search(
         )
         values.update(circle_item)
     elif fit_kind == "ellipse" and len(points) >= 5:
-        ellipse_item, residuals = _fit_ellipse(points, cv2_module=cv2_module, np_module=np_module)
+        ellipse_item, residuals = _fit_ellipse(
+            points, cv2_module=cv2_module, np_module=np_module
+        )
         outputs["ellipses"] = build_ellipses_payload(
             items=[ellipse_item],
             coordinate_space="source-image-pixels",
@@ -508,37 +509,37 @@ def handle_radial_line_search(
 
 
 def handle_ellipse_measure(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """沿名义椭圆法向搜索边缘并重新拟合椭圆。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     source_payload, source_key, gray = load_image_matrix(
         request,
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
-    nominal = require_ellipses_payload(request.input_values.get("ellipse"))
+    nominal = require_ellipses_payload(request.vision.inputs.get("ellipse"))
     if len(nominal["items"]) != 1:
-        raise InvalidRequestError("ellipse-measure 要求 ellipse 恰好包含一个项目")
+        raise NodeError("ellipse-measure 要求 ellipse 恰好包含一个项目")
     item = nominal["items"][0]
     sample_count = read_int(
-        request.parameters.get("sample_count"),
+        request.vision.parameters.get("sample_count"),
         field_name="sample_count",
         default=72,
         minimum=5,
         maximum=4096,
     )
     search_length = read_float(
-        request.parameters.get("search_length"),
+        request.vision.parameters.get("search_length"),
         field_name="search_length",
         default=20.0,
         minimum=2.0,
         maximum=8192.0,
     )
     threshold = read_float(
-        request.parameters.get("gradient_threshold"),
+        request.vision.parameters.get("gradient_threshold"),
         field_name="gradient_threshold",
         default=5.0,
         minimum=0.0,
@@ -550,7 +551,7 @@ def handle_ellipse_measure(
         search_length=search_length,
         threshold=threshold,
         polarity=read_choice(
-            request.parameters.get("edge_polarity"),
+            request.vision.parameters.get("edge_polarity"),
             field_name="edge_polarity",
             choices={"any", "dark-to-bright", "bright-to-dark"},
             default="any",
@@ -560,7 +561,7 @@ def handle_ellipse_measure(
         execution_control=execution_control,
     )
     if len(points) < 5:
-        raise InvalidRequestError(
+        raise NodeError(
             "ellipse-measure 有效边缘点不足",
             details={"valid_count": len(points)},
         )
@@ -610,36 +611,36 @@ def handle_ellipse_measure(
 
 
 def handle_rectangle_measure(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> dict[str, object]:
     """沿名义旋转矩形四边量测并输出宽高、角度和平行度。"""
 
-    execution_control = build_node_execution_control(request)
-    execution_control.raise_if_cancelled_or_expired()
+    execution_control = request.control
+    execution_control.checkpoint()
     cv2_module, np_module = require_opencv_imports()
     source_payload, source_key, gray = load_image_matrix(
         request,
         imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
     )
     center = read_number_list(
-        request.parameters.get("center_xy"),
+        request.vision.parameters.get("center_xy"),
         field_name="center_xy",
         exact_length=2,
     )
     width = read_float(
-        request.parameters.get("width"),
+        request.vision.parameters.get("width"),
         field_name="width",
         default=100.0,
         minimum=1.0,
     )
     height = read_float(
-        request.parameters.get("height"),
+        request.vision.parameters.get("height"),
         field_name="height",
         default=100.0,
         minimum=1.0,
     )
     angle = read_float(
-        request.parameters.get("angle_degrees"),
+        request.vision.parameters.get("angle_degrees"),
         field_name="angle_degrees",
         default=0.0,
     )
@@ -647,7 +648,7 @@ def handle_rectangle_measure(
     fitted_lines: list[tuple[list[float], list[float]]] = []
     all_points: list[list[float]] = []
     for side_index in range(4):
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         start = box[side_index].tolist()
         end = box[(side_index + 1) % 4].tolist()
         edge_points, _ = _measure_edge_points_along_line(
@@ -655,20 +656,20 @@ def handle_rectangle_measure(
             start_xy=start,
             end_xy=end,
             caliper_length=read_float(
-                request.parameters.get("caliper_length"),
+                request.vision.parameters.get("caliper_length"),
                 field_name="caliper_length",
                 default=20.0,
                 minimum=2.0,
             ),
             caliper_count=read_int(
-                request.parameters.get("calipers_per_side"),
+                request.vision.parameters.get("calipers_per_side"),
                 field_name="calipers_per_side",
                 default=12,
                 minimum=2,
                 maximum=1024,
             ),
             threshold=read_float(
-                request.parameters.get("gradient_threshold"),
+                request.vision.parameters.get("gradient_threshold"),
                 field_name="gradient_threshold",
                 default=5.0,
                 minimum=0.0,
@@ -679,7 +680,7 @@ def handle_rectangle_measure(
             execution_control=execution_control,
         )
         if len(edge_points) < 2:
-            raise InvalidRequestError(
+            raise NodeError(
                 "rectangle-measure 某一边有效点不足",
                 details={"side_index": side_index, "valid_count": len(edge_points)},
             )
@@ -691,15 +692,15 @@ def handle_rectangle_measure(
         fitted_lines.append((fitted_start, fitted_end))
         all_points.extend(point.tolist() for point in edge_points)
     corners = [
-        _line_intersection(fitted_lines[index - 1], fitted_lines[index], np_module=np_module)
+        _line_intersection(
+            fitted_lines[index - 1], fitted_lines[index], np_module=np_module
+        )
         for index in range(4)
     ]
     side_lengths = [
         _distance(corners[index], corners[(index + 1) % 4]) for index in range(4)
     ]
-    side_angles = [
-        _line_angle(line[0], line[1]) for line in fitted_lines
-    ]
+    side_angles = [_line_angle(line[0], line[1]) for line in fitted_lines]
     width_measured = (side_lengths[0] + side_lengths[2]) / 2.0
     height_measured = (side_lengths[1] + side_lengths[3]) / 2.0
     parallelism = max(
@@ -707,7 +708,10 @@ def handle_rectangle_measure(
         _parallel_angle_error(side_angles[1], side_angles[3]),
     )
     perpendicularity = max(
-        abs(90.0 - _acute_angle_difference(side_angles[index], side_angles[(index + 1) % 4]))
+        abs(
+            90.0
+            - _acute_angle_difference(side_angles[index], side_angles[(index + 1) % 4])
+        )
         for index in range(4)
     )
     line_items = [
@@ -750,22 +754,22 @@ def handle_rectangle_measure(
 
 
 def _read_line_parameters(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
 ) -> tuple[list[float], list[float]]:
     """读取不退化的起止点。"""
 
     start = read_number_list(
-        request.parameters.get("start_xy"),
+        request.vision.parameters.get("start_xy"),
         field_name="start_xy",
         exact_length=2,
     )
     end = read_number_list(
-        request.parameters.get("end_xy"),
+        request.vision.parameters.get("end_xy"),
         field_name="end_xy",
         exact_length=2,
     )
     if _distance(start, end) <= 1e-9:
-        raise InvalidRequestError("start_xy 与 end_xy 不能相同")
+        raise NodeError("start_xy 与 end_xy 不能相同")
     return start, end
 
 
@@ -846,7 +850,7 @@ def _measure_edge_points_along_line(
     polarity: str,
     cv2_module: Any,
     np_module: Any,
-    execution_control: ExecutionControl,
+    execution_control: Control,
 ) -> tuple[list[Any], list[float]]:
     """沿名义线均匀布置法向卡尺并返回边缘点。"""
 
@@ -855,13 +859,14 @@ def _measure_edge_points_along_line(
     direction = end - start
     direction /= np_module.linalg.norm(direction)
     normal = np_module.asarray([-direction[1], direction[0]], dtype=np_module.float64)
-    centers = start[None, :] + np_module.linspace(0.0, 1.0, caliper_count)[:, None] * (
-        end - start
-    )[None, :]
+    centers = (
+        start[None, :]
+        + np_module.linspace(0.0, 1.0, caliper_count)[:, None] * (end - start)[None, :]
+    )
     points: list[Any] = []
     strengths: list[float] = []
     for center in centers:
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         scan_start = center - normal * (caliper_length / 2.0)
         scan_end = center + normal * (caliper_length / 2.0)
         profile, coordinates = _sample_profile(
@@ -926,7 +931,7 @@ def _measure_ellipse_points(
     polarity: str,
     cv2_module: Any,
     np_module: Any,
-    execution_control: ExecutionControl,
+    execution_control: Control,
 ) -> tuple[list[list[float]], list[float]]:
     """沿名义椭圆法向采样边缘点。"""
 
@@ -940,8 +945,10 @@ def _measure_ellipse_points(
     )
     points: list[list[float]] = []
     strengths: list[float] = []
-    for parameter in np_module.linspace(0.0, 2.0 * math.pi, sample_count, endpoint=False):
-        execution_control.raise_if_cancelled_or_expired()
+    for parameter in np_module.linspace(
+        0.0, 2.0 * math.pi, sample_count, endpoint=False
+    ):
+        execution_control.checkpoint()
         local = np_module.asarray(
             [semi_major * math.cos(parameter), semi_minor * math.sin(parameter)],
             dtype=np_module.float64,
@@ -977,19 +984,23 @@ def _measure_ellipse_points(
     return points, strengths
 
 
-def _fit_circle(points: list[list[float]], *, np_module: Any) -> tuple[list[float], float, Any]:
+def _fit_circle(
+    points: list[list[float]], *, np_module: Any
+) -> tuple[list[float], float, Any]:
     """使用线性最小二乘拟合圆并返回径向残差。"""
 
     array = np_module.asarray(points, dtype=np_module.float64)
-    design = np_module.column_stack((2.0 * array[:, 0], 2.0 * array[:, 1], np_module.ones(len(array))))
+    design = np_module.column_stack(
+        (2.0 * array[:, 0], 2.0 * array[:, 1], np_module.ones(len(array)))
+    )
     target = array[:, 0] ** 2 + array[:, 1] ** 2
     solution, _, rank, _ = np_module.linalg.lstsq(design, target, rcond=None)
     if int(rank) < 3:
-        raise InvalidRequestError("圆拟合点集退化")
+        raise NodeError("圆拟合点集退化")
     center = solution[:2]
     radius_squared = float(solution[2] + center @ center)
     if radius_squared <= 0:
-        raise InvalidRequestError("圆拟合得到无效半径")
+        raise NodeError("圆拟合得到无效半径")
     radius = math.sqrt(radius_squared)
     residuals = np_module.abs(np_module.linalg.norm(array - center, axis=1) - radius)
     return center.tolist(), radius, residuals
@@ -1012,7 +1023,9 @@ def _fit_ellipse(
     centered = array.astype(np_module.float64) - np_module.asarray([center_x, center_y])
     local_x = centered[:, 0] * math.cos(rotation) + centered[:, 1] * math.sin(rotation)
     local_y = -centered[:, 0] * math.sin(rotation) + centered[:, 1] * math.cos(rotation)
-    radial = np_module.sqrt((local_x / (major / 2.0)) ** 2 + (local_y / (minor / 2.0)) ** 2)
+    radial = np_module.sqrt(
+        (local_x / (major / 2.0)) ** 2 + (local_y / (minor / 2.0)) ** 2
+    )
     residuals = np_module.abs(radial - 1.0) * ((major + minor) / 4.0)
     return (
         {
@@ -1035,7 +1048,7 @@ def _select_edge_pair(
     minimum_spacing: float,
     maximum_spacing: float,
     np_module: Any,
-    execution_control: ExecutionControl,
+    execution_control: Control,
 ) -> tuple[int, int] | None:
     """按强度乘积选择满足间距和极性规则的边缘对。"""
 
@@ -1045,7 +1058,7 @@ def _select_edge_pair(
     ]
     best: tuple[float, int, int] | None = None
     for offset, first in enumerate(candidates):
-        execution_control.raise_if_cancelled_or_expired()
+        execution_control.checkpoint()
         for second in candidates[offset + 1 :]:
             spacing = float(np_module.linalg.norm(sample_xy[second] - sample_xy[first]))
             if spacing < minimum_spacing or spacing > maximum_spacing:
@@ -1061,21 +1074,35 @@ def _select_edge_pair(
     return None if best is None else (best[1], best[2])
 
 
-def _rank_extrema(values: Any, *, count: int, maximum: bool, np_module: Any) -> list[int]:
+def _rank_extrema(
+    values: Any, *, count: int, maximum: bool, np_module: Any
+) -> list[int]:
     """返回局部峰或谷的稳定强度排序索引。"""
 
     if len(values) < 3:
         return []
     candidate = []
     for index in range(1, len(values) - 1):
-        if maximum and values[index] >= values[index - 1] and values[index] >= values[index + 1]:
+        if (
+            maximum
+            and values[index] >= values[index - 1]
+            and values[index] >= values[index + 1]
+        ):
             candidate.append(index)
-        elif not maximum and values[index] <= values[index - 1] and values[index] <= values[index + 1]:
+        elif (
+            not maximum
+            and values[index] <= values[index - 1]
+            and values[index] <= values[index + 1]
+        ):
             candidate.append(index)
-    return sorted(candidate, key=lambda index: float(values[index]), reverse=maximum)[:count]
+    return sorted(candidate, key=lambda index: float(values[index]), reverse=maximum)[
+        :count
+    ]
 
 
-def _build_extrema_items(indices: list[int], values: Any, sample_xy: Any) -> list[dict[str, object]]:
+def _build_extrema_items(
+    indices: list[int], values: Any, sample_xy: Any
+) -> list[dict[str, object]]:
     """构建峰谷 JSON 项。"""
 
     return [
@@ -1119,7 +1146,9 @@ def _measurement_payload(
 def _distance(first: list[float], second: list[float]) -> float:
     """返回两点欧氏距离。"""
 
-    return math.hypot(float(second[0]) - float(first[0]), float(second[1]) - float(first[1]))
+    return math.hypot(
+        float(second[0]) - float(first[0]), float(second[1]) - float(first[1])
+    )
 
 
 def _line_intersection(
@@ -1133,11 +1162,13 @@ def _line_intersection(
     first_start = np_module.asarray(first[0], dtype=np_module.float64)
     first_direction = np_module.asarray(first[1], dtype=np_module.float64) - first_start
     second_start = np_module.asarray(second[0], dtype=np_module.float64)
-    second_direction = np_module.asarray(second[1], dtype=np_module.float64) - second_start
+    second_direction = (
+        np_module.asarray(second[1], dtype=np_module.float64) - second_start
+    )
     system = np_module.column_stack((first_direction, -second_direction))
     determinant = float(np_module.linalg.det(system))
     if abs(determinant) <= 1e-9:
-        raise InvalidRequestError("rectangle-measure 拟合边相互平行，无法求角点")
+        raise NodeError("rectangle-measure 拟合边相互平行，无法求角点")
     parameters = np_module.linalg.solve(system, second_start - first_start)
     return (first_start + parameters[0] * first_direction).tolist()
 

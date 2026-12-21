@@ -4,18 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     build_image_output,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
+from .....shared.backend.runtime.images import load_image_matrix
 
 
 def load_binary_image(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: Any,
     np_module: Any,
@@ -32,7 +30,7 @@ def load_binary_image(
 
 
 def build_mask_result(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     source_payload: dict[str, object],
     mask: Any,
@@ -47,7 +45,7 @@ def build_mask_result(
             source_payload=source_payload,
             image_matrix=mask,
             variant_name=variant_name,
-            save_location=request.parameters.get("save_location"),
+            save_location=request.vision.parameters.get("save_location"),
         ),
         "summary": build_value_payload(
             {**summary, "foreground_pixel_count": int((mask > 0).sum())}

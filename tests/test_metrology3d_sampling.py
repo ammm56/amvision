@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge3d import SamplingBoundarySettings
+from amvar_node_sdk.cloud.contracts.edge3d import SamplingBoundarySettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.edge_sampling import (
     sampling_candidates,

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from backend.contracts.workflows.edge3d_selection import (
+from amvar_node_sdk.cloud.contracts.edge3d_selection import (
     EdgeTargetSelection,
     EdgeTargetReport,
 )

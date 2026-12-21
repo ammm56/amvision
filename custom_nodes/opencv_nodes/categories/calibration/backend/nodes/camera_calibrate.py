@@ -5,13 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.runtime_support import load_image_matrix_from_payload
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.atomic_ops import (
     read_bool,
     read_choice,
     read_float,
@@ -19,10 +16,10 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.atomic_ops import (
     read_points,
     require_value_input,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import (
+from .....shared.backend.runtime.imports import (
     require_opencv_imports,
 )
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
+from .....shared.backend.runtime.payloads import (
     require_camera_calibration_payload,
     require_image_refs_payload,
 )
@@ -30,39 +27,42 @@ from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import (
 NODE_TYPE_ID = "custom.opencv.camera-calibrate"
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """从多张棋盘格图片估计针孔相机内参与畸变系数。"""
 
     cv2_module, np_module = require_opencv_imports()
     columns = read_int(
-        request.parameters.get("columns"), field_name="columns", default=9, minimum=2
+        request.vision.parameters.get("columns"),
+        field_name="columns",
+        default=9,
+        minimum=2,
     )
     rows = read_int(
-        request.parameters.get("rows"), field_name="rows", default=6, minimum=2
+        request.vision.parameters.get("rows"), field_name="rows", default=6, minimum=2
     )
     square_size = read_float(
-        request.parameters.get("square_size"),
+        request.vision.parameters.get("square_size"),
         field_name="square_size",
         default=1.0,
         minimum=1e-9,
     )
     object_point_unit = read_choice(
-        request.parameters.get("object_point_unit"),
+        request.vision.parameters.get("object_point_unit"),
         field_name="object_point_unit",
         choices={"millimeter", "meter", "unitless"},
         default="millimeter",
     )
     min_views = read_int(
-        request.parameters.get("min_views"),
+        request.vision.parameters.get("min_views"),
         field_name="min_views",
         default=3,
         minimum=1,
     )
     use_sb = read_bool(
-        request.parameters.get("use_sb"), field_name="use_sb", default=True
+        request.vision.parameters.get("use_sb"), field_name="use_sb", default=True
     )
     fix_aspect_ratio = read_bool(
-        request.parameters.get("fix_aspect_ratio"),
+        request.vision.parameters.get("fix_aspect_ratio"),
         field_name="fix_aspect_ratio",
         default=False,
     )
@@ -79,7 +79,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     pattern_size: list[int] | None = [columns, rows]
     pattern_spacing = square_size
     input_kind = "images"
-    if request.input_values.get("observations") is not None:
+    if request.vision.inputs.get("observations") is not None:
         input_kind = "observations"
         observations_value = require_value_input(request, input_name="observations")
         raw_observations = (
@@ -88,12 +88,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             else observations_value
         )
         if not isinstance(raw_observations, list):
-            raise InvalidRequestError(
-                "observations.value 必须是观测对象数组或包含 items 数组"
-            )
+            raise NodeError("observations.value 必须是观测对象数组或包含 items 数组")
         for index, raw_observation in enumerate(raw_observations, start=1):
             if not isinstance(raw_observation, dict):
-                raise InvalidRequestError("observations 中的每个观测都必须是对象")
+                raise NodeError("observations 中的每个观测都必须是对象")
             current_size = _read_image_size(
                 raw_observation.get("image_size"), index=index
             )
@@ -115,9 +113,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 minimum_count=4,
             )
             if len(raw_object_points) != len(raw_image_points):
-                raise InvalidRequestError(
-                    "观测中的 object_points 与 image_points 数量必须一致"
-                )
+                raise NodeError("观测中的 object_points 与 image_points 数量必须一致")
             object_points.append(
                 np_module.asarray(raw_object_points, dtype=np_module.float32)
             )
@@ -146,13 +142,10 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
                 ):
                     pattern_spacing = float(raw_spacing)
     else:
-        images_payload = require_image_refs_payload(request.input_values.get("images"))
+        images_payload = require_image_refs_payload(request.vision.inputs.get("images"))
         for index, image_payload in enumerate(images_payload["items"], start=1):
-            _, image = load_image_matrix_from_payload(
-                request,
+            _, image = request.vision.decode(
                 image_payload=image_payload,
-                cv2_module=cv2_module,
-                np_module=np_module,
                 imdecode_flags=cv2_module.IMREAD_GRAYSCALE,
             )
             current_size = (int(image.shape[1]), int(image.shape[0]))
@@ -176,7 +169,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
             image_points.append(corners.astype(np_module.float32))
             accepted_indices.append(index)
     if image_size is None or len(object_points) < min_views:
-        raise InvalidRequestError(
+        raise NodeError(
             "有效标定视图数量不足",
             details={"accepted_count": len(object_points), "min_views": min_views},
         )
@@ -214,33 +207,29 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
         )
         per_view_errors.append(float(error))
     legacy_calibration = {
-                "model": "pinhole",
-                "pattern_kind": pattern_kind,
-                "pattern_size": pattern_size,
-                "square_size": pattern_spacing,
-                "pattern_spacing": pattern_spacing,
-                "image_size": list(image_size),
-                "camera_matrix": camera_matrix.astype(float).tolist(),
-                "distortion_coefficients": distortion.reshape(-1)
-                .astype(float)
-                .tolist(),
-                "rms_reprojection_error": float(rms),
-                "per_view_errors": per_view_errors,
-                "rotation_vectors": [
-                    value.reshape(-1).astype(float).tolist()
-                    for value in rotation_vectors
-                ],
-                "translation_vectors": [
-                    value.reshape(-1).astype(float).tolist()
-                    for value in translation_vectors
-                ],
-                "accepted_indices": accepted_indices,
-                "rejected_indices": rejected_indices,
-                "view_count": len(accepted_indices),
-                "use_sb": use_sb,
-                "fix_aspect_ratio": fix_aspect_ratio,
-                "input_kind": input_kind,
-            }
+        "model": "pinhole",
+        "pattern_kind": pattern_kind,
+        "pattern_size": pattern_size,
+        "square_size": pattern_spacing,
+        "pattern_spacing": pattern_spacing,
+        "image_size": list(image_size),
+        "camera_matrix": camera_matrix.astype(float).tolist(),
+        "distortion_coefficients": distortion.reshape(-1).astype(float).tolist(),
+        "rms_reprojection_error": float(rms),
+        "per_view_errors": per_view_errors,
+        "rotation_vectors": [
+            value.reshape(-1).astype(float).tolist() for value in rotation_vectors
+        ],
+        "translation_vectors": [
+            value.reshape(-1).astype(float).tolist() for value in translation_vectors
+        ],
+        "accepted_indices": accepted_indices,
+        "rejected_indices": rejected_indices,
+        "view_count": len(accepted_indices),
+        "use_sb": use_sb,
+        "fix_aspect_ratio": fix_aspect_ratio,
+        "input_kind": input_kind,
+    }
     source_fingerprint = _build_source_fingerprint(
         object_points=object_points,
         image_points=image_points,
@@ -315,7 +304,7 @@ def _read_image_size(raw_value: object, *, index: int) -> tuple[int, int]:
             for value in raw_value
         )
     ):
-        raise InvalidRequestError(
+        raise NodeError(
             "每个标定观测都必须提供正整数 image_size=[width, height]",
             details={"index": index},
         )
@@ -334,7 +323,7 @@ def _merge_image_size(
     if current is None:
         return incoming
     if current != incoming:
-        raise InvalidRequestError(
+        raise NodeError(
             f"{node_name} 的所有视图尺寸必须一致",
             details={
                 "expected": list(current),

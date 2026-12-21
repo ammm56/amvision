@@ -3,9 +3,8 @@
 import math
 import cv2
 import numpy as np
-from backend.nodes.runtime_support import register_typed_image_matrix
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.images import load_image_matrix
+from amvar_node_sdk.values import NodeError
+from .....shared.backend.runtime.images import load_image_matrix
 from .inspection_items import (
     read_records,
     read_masks,
@@ -21,32 +20,32 @@ NODE_TYPE_ID = "custom.opencv.draw-inspection-items"
 def handle_node(request):
     """输出逐区域原图、证据掩膜、质心/轴线及测量值，独立接 Gallery Preview。"""
     checks = read_records(
-        request.input_values.get("checks"),
+        request.vision.inputs.get("checks"),
         expected_format="amvision.inspection-check-items.v1",
     )
     masks = (
-        read_masks(request.input_values["masks"])
-        if request.input_values.get("masks") is not None
+        read_masks(request.vision.inputs["masks"])
+        if request.vision.inputs.get("masks") is not None
         else None
     )
     if masks is not None and masks.keys() != checks.keys():
-        raise InvalidRequestError("绘图掩膜与检查结果的标识集合不一致")
+        raise NodeError("绘图掩膜与检查结果的标识集合不一致")
     _, _, image = load_image_matrix(request)
     images = []
     for key, item in checks.items():
         check_cancelled(request)
         source = item["source"]
         if source["image_size"] != [image.shape[1], image.shape[0]]:
-            raise InvalidRequestError("绘制图像与测量坐标系尺寸不一致")
+            raise NodeError("绘制图像与测量坐标系尺寸不一致")
         x1, y1, x2, y2 = source["observation_bbox_xyxy"]
         if not 0 <= x1 < x2 <= image.shape[1] or not 0 <= y1 < y2 <= image.shape[0]:
-            raise InvalidRequestError("绘制观察区域超出图片")
+            raise NodeError("绘制观察区域超出图片")
         canvas = image[y1:y2, x1:x2].copy()
         if masks is not None:
             same_source(source, masks[key]["measurement_source"])
             mask = binary_matrix(request, masks[key])
             if mask.shape != canvas.shape[:2]:
-                raise InvalidRequestError("证据掩膜与观察区域尺寸不一致")
+                raise NodeError("证据掩膜与观察区域尺寸不一致")
             selected = mask != 0
             canvas[selected] = (
                 canvas[selected] * 0.35 + np.array([0, 100, 255]) * 0.65
@@ -112,7 +111,7 @@ def handle_node(request):
                 1,
                 cv2.LINE_AA,
             )
-        output = register_typed_image_matrix(request, image_matrix=rendered)
+        output = request.vision.publish(typed=True, image_matrix=rendered)
         # 可视图有标题边，不得冒充与原图同坐标的算法输入。
         output.update(
             roi_id=key,

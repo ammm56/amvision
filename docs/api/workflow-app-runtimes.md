@@ -10,6 +10,8 @@
 
 Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVersion`。修改或发布 Workflow App 不会自动改变已有 Runtime；运维侧停止 Runtime、停用绑定 Trigger、使用 generation CAS 选择版本并重新启动后，Runtime id、TriggerSource id、调用地址和 SDK Runtime key 保持不变。
 
+受管节点包的当前可执行性独立查询 `GET /api/v2/workflows/app-versions/{workflow_app_version_id}/execution-status?project_id=...`，需要 `workflows:read`。若 `review_required=true`，原发布和实例绑定保持不变。更换界面不会改变执行身份。依赖失配、停止确认和恢复流程见[切换与复核](../nodes/node-pack-backend.md)。
+
 新调用应使用 `workflow_app_version_id` 创建 Runtime。v1 兼容期仍接受 `application_id`，但两个字段必须且只能提供一个；旧路径会固定当时快照并立即迁移到版本/revision 结构，不会让 Runtime 追随草稿。
 
 ## 当前公开范围
@@ -23,6 +25,7 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 - POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/stop
 - POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/restart
 - GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/health
+- POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/devices/actions
 - GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/instances
 - GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/revisions
 - GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/revisions/{workflow_runtime_revision_id}
@@ -50,7 +53,7 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 
 ## 鉴权规则
 
-- create、start、stop、restart、delete、select-version 需要 workflows:write
+- create、start、stop、restart、delete、select-version、devices/actions 需要 workflows:write
 - list、get、events、health、instances、revisions 需要 workflows:read
 - /ws/v1/workflows/app-runtimes/events 需要 workflows:read
 
@@ -331,6 +334,45 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 - 返回刷新后的 WorkflowAppRuntime 规则
 - 当前重点字段：observed_state、heartbeat_at、worker_process_id、loaded_snapshot_fingerprint、last_error、health_summary
 
+### 运行实例的设备状态
+
+`GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/health` 的 `health_summary.worker_resources` 沿用当前 Worker 心跳。实例处于 `running` 只表示进程状态。设备故障不必然引起进程重启，空闲时没有新图像也不代表断线。
+
+- `active_count` 统计受监督的在途资源操作，`expired_operation` 为首个超期或不可恢复的操作名。出现 `failure_kind=resource_failure` 时表示后台回收或监督失败。两种情况均禁止继续复用该 Worker。
+- `devices` 为可选数组。未上报、无设备时省略，旧客户端可继续忽略。新客户端仅解析识别的 `format_id`。每个实例最多保留 32 条记录，设备注销后移除。
+- 每条记录使用 [`amvar.runtime-device-status.v1`](../../backend/contracts/workflows/device_status.py)。记录在本实例内按设备提供方及序列号识别。比对两个实例时还需核对 Runtime ID、修订代次和 Worker 身份。
+
+| 字段 | 含义 |
+| --- | --- |
+| `provider`、`serial_number`、`model`、`transport`、`connection_id` | 提供方、设备序列号、型号、接口和连接标识（离线时可能保留上次连接标识）。连接标识不可用作会话凭据 |
+| `state` | `connecting` 连接中，`idle` 空闲，`leased` 使用中，`checking` 检查中，`backoff` 退避，`blocked` 待人工复位，`released` 已手动释放，`stopping` 停止中，`closed` 已关闭 |
+| `state_token`、`actions` | 本次状态的标识、当前允许的操作列表。缺少标识、列表缺失或为空时只读。标识不提供权限 |
+| `available`、`waiting_external` | 快照生成时是否可借用、是否在等待外部事件 |
+| `detection` | `poll` 轮询，`callback+poll` 异常回调与轮询 |
+| `last_probe_at`、`last_frame_at`、`next_retry_at` | 最近探测、最近成功帧、计划下次尝试的带时区 ISO 时间，暂无记录时为 `null` |
+| `reconnect_attempts`、`reconnect_count`、`consecutive_failures` | 重连累计尝试次数、成功次数、当前连续失败次数 |
+| `last_stage`、`last_error`、`sdk_code` | 最近故障阶段、原因及驱动错误码。恢复后可保留历史诊断 |
+
+工作台从「运行实例详情 → 诊断」查看设备状态。打开详情后，状态订阅跟随该实例，关闭后回到当前选中行。实例已停止、被隔离或心跳超期时，设备快照只作历史参考。Worker 主机时间与浏览器时间应保持同步，浏览器无法确认时间有效时不显示可借用。健康接口不发起设备探测，快照不能作为实时布防许可、外部触发就绪信号或重拍依据。
+
+## POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/devices/actions
+
+仅用于当前项目可见的正式运行实例。调用方须具备 `workflows:write`，从同一次 `GET /health` 响应选取设备和实例身份，并在人工确认后提交。每次请求只操作一台已登记设备。无法借此登记新设备、修改发布配置或运行工作流。
+
+| 必填字段 | 规则 |
+| --- | --- |
+| `format_id` | 固定为 `amvar.runtime-device-action.v1` |
+| `workflow_runtime_revision_id`、`runtime_generation`、`worker_instance_id` | 依次取健康响应顶层的 `active_revision_id`、`revision_generation`、`worker_instance_id`。两个 ID 各 1 至 256 字符，代次为正整数 |
+| `provider`、`serial_number`、`state_token` | 取自同一条 `health_summary.worker_resources.devices[]`，各 1 至 128 字符 |
+| `action` | 必须取自该设备当前的 `actions`，符合 `^[a-z][a-z0-9_-]{0,31}$`。Worker 校验设备当前声明的操作列表 |
+| `reason`、`confirmed` | 原因去除首尾空白后 1 至 256 字符，确认值必须为布尔值 `true`。操作原因写入事件，不应包含密钥等敏感信息 |
+
+具体操作、允许状态和恢复条件由提供设备的节点包定义，示例见[海康 MVS 节点包](../../custom_nodes/hikrobot_mvs_nodes/README.md)。服务核对活动修订、快照指纹、代次和 Worker 身份，Worker 在空闲时再次检查设备状态。旧状态标识不能用于重放请求。成功返回 200 和单条 `amvar.runtime-device-status.v1`。
+
+- 缺少身份返回 401，权限不足返回 403，实例不存在或项目不可见返回 404。缺少确认、原因无效或包含额外字段返回 422。
+- 实例忙、身份或状态已变化、设备未登记或操作条件不满足时返回 409。Worker 回执异常可能返回 500，超时返回 504。失败后先刷新健康状态并核对设备，禁止自动重试。
+- 进入实例控制流程的操作通过 `GET /events` 和实例事件订阅查询。事件类型为 `runtime.device_action_succeeded` 或 `runtime.device_action_failed`。载荷记录鉴权主体 `principal_id`、请求的实例身份、设备、操作和原因，成功记录 `device_state` 与 `available`，失败记录 `error_code`。超时只说明未收到有效回执，设备现场状态仍须核对。
+
 ## GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/instances
 
 - 成功状态码：200 OK
@@ -374,6 +416,7 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 
 - WorkflowAppRuntime 是 [docs/api/workflow-runs.md](workflow-runs.md) 的宿主资源。
 - 当前同步调用入口仍挂在 runtime 下：POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/invoke。
+- 同步调用不进入工作流任务队列。目标实例处于生命周期操作或已有调用持有执行权时，返回 HTTP 409，错误码为 `workflow_runtime_busy`，`error.details.busy_phase` 为 `runtime_lifecycle` 或 `execution`。服务端不会等到空闲后补发。调用方收到明确拒绝后，可根据下一次业务触发重新调用。网络中断或超时可能发生在设备动作之后，必须先核对执行与设备状态，不能按未执行处理。不同实例分别准入，共享设备仍受设备占用规则约束。
 - 同步调用和异步 run 可以分别通过 `POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/invoke/upload` 与 `POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/runs/upload` 提交 multipart。除兼容的 `dataset-package.v1` 外，当前入口支持 `image-ref.v1`、`file-ref.v1` 和 `file-refs.v1` 流式上传，并可通过 `input_bindings_json` 同时提交 JSON、文本、Base64 图片或已有 ObjectStore 引用。
 - WorkflowAppRuntime create 当前可以引用 [docs/api/workflow-execution-policies.md](workflow-execution-policies.md) 中的 execution_policy_id，并返回 execution_policy_snapshot_object_key。
 - 编辑态试跑见 [docs/api/workflow-preview-sessions.md](workflow-preview-sessions.md)。

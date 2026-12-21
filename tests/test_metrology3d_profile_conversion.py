@@ -4,14 +4,14 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.profile3d import (
+from amvar_node_sdk.cloud.contracts.profile3d import (
     CalibratedProfiles,
     ProfileBufferDescriptor,
     ProfilesToCloudParameters,
 )
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from backend.service.application.workflows.point_cloud.budget import CloudArrayBudget
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from custom_nodes.metrology3d_nodes.shared.profile_conversion import convert_profiles
 from tests.point_cloud_support import policy, spatial
 

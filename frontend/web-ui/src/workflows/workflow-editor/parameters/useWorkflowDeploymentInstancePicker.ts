@@ -171,7 +171,7 @@ function readConfiguredDeploymentId(node: WorkflowDeploymentPickerNodeView | nul
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function sortDeployments(deployments: TaskDeploymentInstance[]): TaskDeploymentInstance[] {
+export function sortDeployments(deployments: TaskDeploymentInstance[]): TaskDeploymentInstance[] {
   return [...deployments].sort((left, right) => {
     const statusOrder = deploymentStatusOrder(left.status) - deploymentStatusOrder(right.status)
     if (statusOrder !== 0) return statusOrder

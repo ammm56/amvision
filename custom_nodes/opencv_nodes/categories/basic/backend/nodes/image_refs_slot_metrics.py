@@ -6,23 +6,23 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from backend.nodes.core_nodes.support.logic import build_value_payload
-from backend.nodes.debug_image_panel import (
-    build_debug_image_preview_output,
+from amvar_node_sdk.values import build_value_payload
+from amvar_node_sdk.vision_geometry import (
     build_debug_panel_interaction,
     build_number_control,
     build_numeric_control,
     build_select_control,
-    is_debug_image_panel_enabled,
 )
-from backend.nodes.opencv_label_text import build_ascii_overlay_label, choose_ascii_overlay_name
-from backend.nodes.parameter_utils import is_empty_parameter
-from backend.nodes.runtime_support import load_image_matrix_from_payload, register_image_matrix
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.opencv_nodes.shared.backend.runtime.imports import require_opencv_imports
-from custom_nodes.opencv_nodes.shared.backend.runtime.payloads import require_image_refs_payload
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import (
+from amvar_node_sdk.vision_geometry import (
+    build_ascii_overlay_label,
+    choose_ascii_overlay_name,
+)
+from amvar_node_sdk.vision_geometry import is_empty_parameter
+from amvar_node_sdk.values import NodeError
+from amvar_node_sdk import Invocation
+from .....shared.backend.runtime.imports import require_opencv_imports
+from .....shared.backend.runtime.payloads import require_image_refs_payload
+from .....shared.backend.runtime.validators import (
     require_non_negative_float,
     require_positive_int,
     require_uint8_int,
@@ -46,7 +46,7 @@ class ImageRefsSlotMetricConfig:
     dark_component_min_area: float | None
 
 
-def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
+def handle_node(request: Invocation) -> dict[str, object]:
     """计算 image-refs.v1 图片集合的槽位指标。
 
     该节点只负责输出稳定的 per-slot metrics，不直接做 empty / occupied 判断。
@@ -54,7 +54,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     """
 
     cv2_module, np_module = require_opencv_imports()
-    image_refs_payload = require_image_refs_payload(request.input_values.get("images"))
+    image_refs_payload = require_image_refs_payload(request.vision.inputs.get("images"))
     config = read_slot_metric_config(request, node_display_name=NODE_DISPLAY_NAME)
     source_items = list(image_refs_payload["items"])
     if config.max_items is not None:
@@ -63,11 +63,8 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     metric_items: list[dict[str, object]] = []
     debug_records: list[dict[str, object]] = []
     for item_index, image_item in enumerate(source_items, start=1):
-        image_payload, image_matrix = load_image_matrix_from_payload(
-            request,
+        image_payload, image_matrix = request.vision.decode(
             image_payload=image_item,
-            cv2_module=cv2_module,
-            np_module=np_module,
             copy_raw=False,
         )
         metric_item = build_slot_metric_item(
@@ -91,7 +88,9 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     payload = {
         "format_id": "amvision.image-refs-slot-metrics.v1",
         "count": len(metric_items),
-        "total_count": int(image_refs_payload.get("count", len(image_refs_payload["items"]))),
+        "total_count": int(
+            image_refs_payload.get("count", len(image_refs_payload["items"]))
+        ),
         "rules": build_slot_metric_rule_summary(config),
         "items": metric_items,
     }
@@ -114,7 +113,7 @@ def handle_node(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 
 def read_slot_metric_config(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     node_display_name: str,
 ) -> ImageRefsSlotMetricConfig:
@@ -129,45 +128,51 @@ def read_slot_metric_config(
     """
 
     canny_low_threshold = read_uint8_with_default(
-        request.parameters.get("canny_low_threshold"),
+        request.vision.parameters.get("canny_low_threshold"),
         field_name="canny_low_threshold",
         default_value=50,
     )
     canny_high_threshold = read_uint8_with_default(
-        request.parameters.get("canny_high_threshold"),
+        request.vision.parameters.get("canny_high_threshold"),
         field_name="canny_high_threshold",
         default_value=150,
     )
     if canny_high_threshold < canny_low_threshold:
-        raise InvalidRequestError(f"{node_display_name} 节点的 canny_high_threshold 必须大于等于 canny_low_threshold")
+        raise NodeError(
+            f"{node_display_name} 节点的 canny_high_threshold 必须大于等于 canny_low_threshold"
+        )
     return ImageRefsSlotMetricConfig(
-        max_items=read_optional_positive_int(request.parameters.get("max_items"), field_name="max_items"),
+        max_items=read_optional_positive_int(
+            request.vision.parameters.get("max_items"), field_name="max_items"
+        ),
         dark_threshold=read_uint8_with_default(
-            request.parameters.get("dark_threshold"),
+            request.vision.parameters.get("dark_threshold"),
             field_name="dark_threshold",
             default_value=64,
         ),
         bright_threshold=read_uint8_with_default(
-            request.parameters.get("bright_threshold"),
+            request.vision.parameters.get("bright_threshold"),
             field_name="bright_threshold",
             default_value=192,
         ),
         canny_low_threshold=canny_low_threshold,
         canny_high_threshold=canny_high_threshold,
         dark_morph_kernel_size=read_odd_kernel_with_default(
-            request.parameters.get("dark_morph_kernel_size"),
+            request.vision.parameters.get("dark_morph_kernel_size"),
             field_name="dark_morph_kernel_size",
             default_value=3,
         ),
         dark_component_min_area=read_optional_non_negative_float(
-            request.parameters.get("dark_component_min_area"),
+            request.vision.parameters.get("dark_component_min_area"),
             field_name="dark_component_min_area",
             default_value=20,
         ),
     )
 
 
-def build_slot_metric_rule_summary(config: ImageRefsSlotMetricConfig) -> dict[str, object]:
+def build_slot_metric_rule_summary(
+    config: ImageRefsSlotMetricConfig,
+) -> dict[str, object]:
     """返回槽位指标计算规则。"""
 
     return {
@@ -181,12 +186,23 @@ def build_slot_metric_rule_summary(config: ImageRefsSlotMetricConfig) -> dict[st
     }
 
 
-def build_slot_metric_controls(config: ImageRefsSlotMetricConfig) -> list[dict[str, object]]:
+def build_slot_metric_controls(
+    config: ImageRefsSlotMetricConfig,
+) -> list[dict[str, object]]:
     """构造槽位指标节点和规则节点共用的 ImageViewer 调参控件。"""
 
     return [
-        build_number_control("max_items", "Max Items", config.max_items, min_value=1, step=1),
-        build_numeric_control("dark_threshold", "Dark Threshold", config.dark_threshold, min_value=0, max_value=255, step=1),
+        build_number_control(
+            "max_items", "Max Items", config.max_items, min_value=1, step=1
+        ),
+        build_numeric_control(
+            "dark_threshold",
+            "Dark Threshold",
+            config.dark_threshold,
+            min_value=0,
+            max_value=255,
+            step=1,
+        ),
         build_numeric_control(
             "bright_threshold",
             "Bright Threshold",
@@ -215,7 +231,14 @@ def build_slot_metric_controls(config: ImageRefsSlotMetricConfig) -> list[dict[s
             "dark_morph_kernel_size",
             "Dark Morph Kernel",
             config.dark_morph_kernel_size,
-            options=((1, "1 / off"), (3, "3"), (5, "5"), (7, "7"), (9, "9"), (11, "11")),
+            options=(
+                (1, "1 / off"),
+                (3, "3"),
+                (5, "5"),
+                (7, "7"),
+                (9, "9"),
+                (11, "11"),
+            ),
         ),
         build_number_control(
             "dark_component_min_area",
@@ -228,7 +251,7 @@ def build_slot_metric_controls(config: ImageRefsSlotMetricConfig) -> list[dict[s
 
 
 def build_slot_metric_debug_preview_output(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     cv2_module: Any,
     np_module: Any,
@@ -245,7 +268,7 @@ def build_slot_metric_debug_preview_output(
     生产 runtime 不会进入这里，避免批量裁剪图被再次编码。
     """
 
-    if not is_debug_image_panel_enabled(request) or not image_records:
+    if not request.vision.debug or not image_records:
         return {}
     contact_sheet = _build_slot_metric_contact_sheet(
         cv2_module=cv2_module,
@@ -254,13 +277,10 @@ def build_slot_metric_debug_preview_output(
         ok_decisions=ok_decisions,
         bad_decisions=bad_decisions,
     )
-    preview_image_payload = register_image_matrix(
-        request,
+    preview_image_payload = request.vision.publish(
         image_matrix=contact_sheet,
-        created_by_node_id=request.node_id,
     )
-    return build_debug_image_preview_output(
-        request,
+    return request.vision.panel(
         image_payload=preview_image_payload,
         title=title,
         interaction=build_debug_panel_interaction(tools=(), controls=controls),
@@ -299,7 +319,7 @@ def build_slot_metric_item(
         gray_image = cv2_module.cvtColor(image_matrix, cv2_module.COLOR_BGR2GRAY)
     pixel_count = int(gray_image.size)
     if pixel_count <= 0:
-        raise InvalidRequestError(f"{node_display_name} 节点读取到空图片")
+        raise NodeError(f"{node_display_name} 节点读取到空图片")
 
     edge_image = cv2_module.Canny(
         gray_image,
@@ -319,8 +339,12 @@ def build_slot_metric_item(
         "std_gray": float(np_module.std(gray_image)),
         "min_gray": int(np_module.min(gray_image)),
         "max_gray": int(np_module.max(gray_image)),
-        "dark_ratio": float(np_module.count_nonzero(gray_image <= config.dark_threshold) / pixel_count),
-        "bright_ratio": float(np_module.count_nonzero(gray_image >= config.bright_threshold) / pixel_count),
+        "dark_ratio": float(
+            np_module.count_nonzero(gray_image <= config.dark_threshold) / pixel_count
+        ),
+        "bright_ratio": float(
+            np_module.count_nonzero(gray_image >= config.bright_threshold) / pixel_count
+        ),
         "edge_density": float(np_module.count_nonzero(edge_image) / pixel_count),
         **measure_dark_components(
             cv2_module=cv2_module,
@@ -368,7 +392,9 @@ def _build_slot_metric_contact_sheet(
         column = record_index % columns
         origin_x = gap + column * (tile_width + gap)
         origin_y = gap + row * (tile_height + label_height + gap)
-        image_matrix = _normalize_preview_matrix(cv2_module=cv2_module, image_matrix=record["image_matrix"])
+        image_matrix = _normalize_preview_matrix(
+            cv2_module=cv2_module, image_matrix=record["image_matrix"]
+        )
         resized_image = _fit_image_to_tile(
             cv2_module=cv2_module,
             np_module=np_module,
@@ -378,9 +404,15 @@ def _build_slot_metric_contact_sheet(
         )
         image_y = origin_y
         image_x = origin_x
-        canvas[image_y : image_y + tile_height, image_x : image_x + tile_width] = resized_image
+        canvas[image_y : image_y + tile_height, image_x : image_x + tile_width] = (
+            resized_image
+        )
         item = record["item"]
-        border_color = _decision_color(str(item.get("decision") or ""), ok_decisions=ok_decisions, bad_decisions=bad_decisions)
+        border_color = _decision_color(
+            str(item.get("decision") or ""),
+            ok_decisions=ok_decisions,
+            bad_decisions=bad_decisions,
+        )
         cv2_module.rectangle(
             canvas,
             (origin_x, origin_y),
@@ -424,11 +456,17 @@ def _fit_image_to_tile(
     scale = min(tile_width / max(width, 1), tile_height / max(height, 1))
     resized_width = max(1, int(round(width * scale)))
     resized_height = max(1, int(round(height * scale)))
-    resized = cv2_module.resize(image_matrix, (resized_width, resized_height), interpolation=cv2_module.INTER_AREA)
+    resized = cv2_module.resize(
+        image_matrix,
+        (resized_width, resized_height),
+        interpolation=cv2_module.INTER_AREA,
+    )
     tile = np_module.full((tile_height, tile_width, 3), 18, dtype=np_module.uint8)
     offset_x = (tile_width - resized_width) // 2
     offset_y = (tile_height - resized_height) // 2
-    tile[offset_y : offset_y + resized_height, offset_x : offset_x + resized_width] = resized
+    tile[offset_y : offset_y + resized_height, offset_x : offset_x + resized_width] = (
+        resized
+    )
     return tile
 
 
@@ -468,7 +506,9 @@ def _draw_slot_metric_labels(
         fallback=f"slot-{int(item.get('index') or 0):02d}",
     )
     decision = str(item.get("decision") or "metrics")
-    failed_rules = item.get("failed_rules") if isinstance(item.get("failed_rules"), list) else []
+    failed_rules = (
+        item.get("failed_rules") if isinstance(item.get("failed_rules"), list) else []
+    )
     title = build_ascii_overlay_label(f"{int(item.get('index') or 0):02d}", roi_id)
     if decision and decision != "metrics":
         title = build_ascii_overlay_label(title, decision)
@@ -527,13 +567,17 @@ def _truncate_text_to_pixel_width(
         return text
 
     suffix = "..."
-    suffix_width = cv2_module.getTextSize(suffix, font_face, font_scale, thickness)[0][0]
+    suffix_width = cv2_module.getTextSize(suffix, font_face, font_scale, thickness)[0][
+        0
+    ]
     if suffix_width >= max_width:
         return ""
     result = text
     while result:
         candidate = result + suffix
-        candidate_width = cv2_module.getTextSize(candidate, font_face, font_scale, thickness)[0][0]
+        candidate_width = cv2_module.getTextSize(
+            candidate, font_face, font_scale, thickness
+        )[0][0]
         if candidate_width <= max_width:
             return candidate
         result = result[:-1]
@@ -575,7 +619,13 @@ def build_max_check(value: object, threshold: float | None) -> dict[str, object]
     """构建 value <= threshold 规则结果。"""
 
     if threshold is None:
-        return {"enabled": False, "operator": "<=", "threshold": None, "value": round_float(value), "passed": None}
+        return {
+            "enabled": False,
+            "operator": "<=",
+            "threshold": None,
+            "value": round_float(value),
+            "passed": None,
+        }
     numeric_value = float(value)
     return {
         "enabled": True,
@@ -590,7 +640,13 @@ def build_min_check(value: object, threshold: float | None) -> dict[str, object]
     """构建 value >= threshold 规则结果。"""
 
     if threshold is None:
-        return {"enabled": False, "operator": ">=", "threshold": None, "value": round_float(value), "passed": None}
+        return {
+            "enabled": False,
+            "operator": ">=",
+            "threshold": None,
+            "value": round_float(value),
+            "passed": None,
+        }
     numeric_value = float(value)
     return {
         "enabled": True,
@@ -615,7 +671,9 @@ def round_float(value: object) -> object:
     return value
 
 
-def read_uint8_with_default(raw_value: object, *, field_name: str, default_value: int) -> int:
+def read_uint8_with_default(
+    raw_value: object, *, field_name: str, default_value: int
+) -> int:
     """读取 0-255 阈值，空值使用默认值。"""
 
     if is_empty_parameter(raw_value):
@@ -623,16 +681,18 @@ def read_uint8_with_default(raw_value: object, *, field_name: str, default_value
     return require_uint8_int(raw_value, field_name=field_name)
 
 
-def read_odd_kernel_with_default(raw_value: object, *, field_name: str, default_value: int) -> int:
+def read_odd_kernel_with_default(
+    raw_value: object, *, field_name: str, default_value: int
+) -> int:
     """读取可关闭的奇数 kernel size。"""
 
     if is_empty_parameter(raw_value):
         return default_value
     normalized_value = int(raw_value)
     if normalized_value < 1:
-        raise InvalidRequestError(f"{field_name} 必须大于等于 1")
+        raise NodeError(f"{field_name} 必须大于等于 1")
     if normalized_value % 2 == 0:
-        raise InvalidRequestError(f"{field_name} 必须是奇数")
+        raise NodeError(f"{field_name} 必须是奇数")
     return normalized_value
 
 
@@ -644,7 +704,9 @@ def read_optional_positive_int(raw_value: object, *, field_name: str) -> int | N
     return require_positive_int(raw_value, field_name=field_name)
 
 
-def read_positive_int_with_default(raw_value: object, *, field_name: str, default_value: int) -> int:
+def read_positive_int_with_default(
+    raw_value: object, *, field_name: str, default_value: int
+) -> int:
     """读取正整数，空值使用默认值。"""
 
     if is_empty_parameter(raw_value):
@@ -677,24 +739,30 @@ def read_optional_ratio(
         return default_value
     normalized_value = require_non_negative_float(raw_value, field_name=field_name)
     if normalized_value > 1:
-        raise InvalidRequestError(f"{field_name} 不能大于 1")
+        raise NodeError(f"{field_name} 不能大于 1")
     return normalized_value
 
 
-def read_ratio_with_default(raw_value: object, *, field_name: str, default_value: float) -> float:
+def read_ratio_with_default(
+    raw_value: object, *, field_name: str, default_value: float
+) -> float:
     """读取 0-1 比例，空值使用默认值。"""
 
-    normalized_value = read_optional_ratio(raw_value, field_name=field_name, default_value=default_value)
+    normalized_value = read_optional_ratio(
+        raw_value, field_name=field_name, default_value=default_value
+    )
     if normalized_value is None:
         return default_value
     return normalized_value
 
 
-def read_bool_with_default(raw_value: object, *, default_value: bool, field_name: str) -> bool:
+def read_bool_with_default(
+    raw_value: object, *, default_value: bool, field_name: str
+) -> bool:
     """读取 bool 参数，空值使用默认值。"""
 
     if is_empty_parameter(raw_value):
         return default_value
     if not isinstance(raw_value, bool):
-        raise InvalidRequestError(f"{field_name} 必须是布尔值")
+        raise NodeError(f"{field_name} 必须是布尔值")
     return bool(raw_value)

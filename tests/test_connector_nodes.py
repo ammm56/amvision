@@ -12,7 +12,7 @@ from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.nodes import ExecutionImageRegistry
 from backend.nodes.runtime_support import register_image_matrix
 from backend.nodes.core_nodes.logic.rules.check_limits import CORE_NODE_SPEC as LIMITS
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 from backend.service.application.workflows.graph_executor import (
     WorkflowGraphExecutor,
     WorkflowNodeExecutionRequest,
@@ -31,6 +31,13 @@ from custom_nodes.connector_nodes.workflow.catalog_builder import (
 from custom_nodes.opencv_nodes.categories.matching.backend.nodes.rigid_locate import (
     handle_node as rigid_locate,
 )
+
+from tests.sdk_invocation import vision_call
+
+measure = vision_call(measure)
+locate = vision_call(locate)
+rigid_locate = vision_call(rigid_locate)
+image_identity = vision_call(image_identity)
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "data/development/connector-inspection/synthetic-v1"
@@ -219,7 +226,7 @@ def test_mixed_frame_and_unobserved_length_rejected():
         request(registry, dict(layout=layout, pose_mode="fixed"), {"image": payload})
     )
     wrong = output["features"] | {"observation_id": "other-frame"}
-    with pytest.raises(InvalidRequestError):
+    with pytest.raises(NodeError):
         measure(
             request(
                 registry,
@@ -417,7 +424,7 @@ def test_preview_memory_and_runtime_snapshot_same_result(tmp_path, physical):
         DatasetStorageSettings(root_dir=str(tmp_path / "store"))
     )
     if physical:
-        from backend.contracts.workflows.measurement_resources import (
+        from amvar_node_sdk.cloud.contracts.measurement_resources import (
             MeasurementResourceContent,
         )
         from backend.service.application.workflows.documents.measurement_resources import (
@@ -580,7 +587,7 @@ def test_real_pose_to_pin_to_measurement(family, condition, tmp_path):
     registry = ExecutionImageRegistry()
     payload = register_image_matrix(request(registry), image_matrix=image)
     import hashlib
-    from backend.contracts.workflows.measurement_resources import (
+    from amvar_node_sdk.cloud.contracts.measurement_resources import (
         MeasurementResourceContent,
     )
     from backend.service.application.workflows.documents.measurement_resources import (

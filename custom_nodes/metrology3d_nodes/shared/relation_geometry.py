@@ -5,8 +5,8 @@ from math import atan2, pi
 
 import numpy as np
 
-from backend.contracts.workflows.boundary3d_observations import LineGeometry
-from backend.contracts.workflows.geometry3d import PlaneGeometry
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import LineGeometry
+from amvar_node_sdk.cloud.contracts.geometry3d import PlaneGeometry
 
 
 @dataclass(frozen=True)

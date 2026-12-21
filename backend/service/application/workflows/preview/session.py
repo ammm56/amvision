@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
-import hashlib
-import json
 from threading import Event, RLock, Thread
 from time import monotonic
-from typing import Callable
 from uuid import uuid4
 
-from backend.contracts.workflows.preview_session import PREVIEW_SESSION_FORMAT, PREVIEW_TERMINAL_STATES
-from backend.service.application.workflows.preview.buffers import PreviewBuffers, PreviewMemoryError
+from backend.contracts.workflows.preview_session import (
+    PREVIEW_SESSION_FORMAT,
+    PREVIEW_TERMINAL_STATES,
+)
+from backend.service.application.workflows.preview.buffers import (
+    PreviewBuffers,
+    PreviewMemoryError,
+)
 
 
 class PreviewSessionError(ValueError):
@@ -59,6 +65,9 @@ class PreviewSession:
     state_bytes: int = 0
     received: dict = field(default_factory=dict)
     receipts: dict = field(default_factory=dict)
+    # 每次运行仅保留当前交互节点的调用身份和最新快照。
+    control_target: tuple[str, str] | None = None
+    control: dict | None = None
 
 
 def _encoded_size(value: object) -> int:
@@ -243,6 +252,8 @@ class PreviewSessionManager:
                 session.subscriptions.remove(sub)
                 if not session.subscriptions:
                     session.disconnected_at = monotonic()
+                    if session.control_target and session.run and self.pool is not None:
+                        self.pool.cancel(session.run["run_id"])
                 else:
                     active = {item.subscription_id for item in session.subscriptions}
                     for blob_id, received in session.received.items():
@@ -250,6 +261,51 @@ class PreviewSessionManager:
                         if active <= received:
                             self.buffers.release(session_id, blob_id)
                 self.buffers.reserve(session.session_id, "state:queues", sum(item.bytes for item in session.subscriptions))
+
+    def poll_control(self, session_id: str, run_id: str, node_id: str,
+                     invocation_id: str, after_revision: int) -> dict:
+        """由 Worker 首次轮询绑定本次调用，订阅丢失时停止交互。"""
+        with self._lock:
+            session = self._get(session_id)
+            run = session.run
+            if (not run or run["run_id"] != run_id or run["state"] != "running"
+                    or node_id not in run["node_ids"] or not session.subscriptions):
+                return {"stop": True}
+            target = (node_id, invocation_id)
+            if session.control_target not in (None, target):
+                raise PreviewSessionError("preview_control_target_conflict")
+            session.control_target = target
+            if session.control and session.control["revision"] > after_revision:
+                return deepcopy(session.control)
+            return {}
+
+    def update_control(self, session_id: str, principal_id: str, run_id: str,
+                       node_id: str, revision: int, parameters: dict) -> dict:
+        """只受理所属运行中已绑定的交互节点，保留最新版本，实际结果由节点回报。"""
+        with self._lock:
+            session = self._get(session_id, principal_id)
+            run = session.run
+            if (not run or run["run_id"] != run_id or run["state"] != "running"
+                    or not session.subscriptions or not session.control_target
+                    or session.control_target[0] != node_id):
+                raise PreviewSessionError("preview_control_not_active")
+            if session.control and revision <= session.control["revision"]:
+                raise PreviewSessionError("preview_control_revision_conflict")
+            session.control = {"revision": revision, "parameters": dict(parameters)}
+            return {"revision": revision}
+
+    def bind_package_digests(self, session: PreviewSession, digests: dict[str, str]) -> None:
+        """在受理锁内登记本次已锁定的后端内容。先核算容量，再允许 Worker 接收请求。"""
+        with self._lock:
+            if (self._get(session.session_id) is not session or not session.run
+                    or session.run["state"] != "accepted" or "package_digests" in session.run):
+                raise PreviewSessionError("preview_state_invalid")
+            # 保持 submit 中的 run 引用不变，确保受理事件与重连快照采用同一身份。
+            values = dict(digests)
+            self.buffers.reserve(
+                session.session_id, "state:run", _encoded_size({**session.run, "package_digests": values})
+            )
+            session.run["package_digests"] = values
 
     def submit(self, session_id: str, principal_id: str, request: dict, start: Callable) -> dict:
         """受理和 request_id 去重；容量拒绝时不产生伪 accepted 事件。"""
@@ -295,6 +351,7 @@ class PreviewSessionManager:
                 self.buffers.reserve(session_id, "state:run", _encoded_size(old_run) if old_run else 0)
                 self.buffers.reserve(session_id, "state:current", old_size)
                 raise
+            session.control_target = session.control = None
             retained_blobs = _blob_ids(list(retained.values()))
             for blob_id in _blob_ids(old_run) - retained_blobs:
                 self.buffers.release(session_id, blob_id)
@@ -339,6 +396,7 @@ class PreviewSessionManager:
                           **{key: payload[key] for key in ("timings", "delivery_state") if key in payload}}
                 self.buffers.reserve(session_id, "state:run", _encoded_size(merged))
                 session.run = merged
+                session.control_target = session.control = None
             elif kind == "run.outputs":
                 if not terminal:
                     return False

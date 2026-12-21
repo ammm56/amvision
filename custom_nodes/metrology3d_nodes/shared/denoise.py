@@ -3,13 +3,13 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from backend.contracts.workflows.point_cloud_runtime import DenoiseCloudMethod
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.point_cloud_runtime import DenoiseCloudMethod
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import (
+from ..shared.boundary_runtime import (
     materialize_positions,
     own_output,
 )

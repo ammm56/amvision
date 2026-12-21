@@ -4,30 +4,27 @@ from __future__ import annotations
 
 import time
 
-from backend.nodes.core_nodes.support.logic import build_value_payload, compare_values
-from backend.service.application.errors import (
-    InvalidRequestError,
-    OperationTimeoutError,
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import build_value_payload
+
+from .client import _open_modbus_client
+from .comparison import compare_values
+from .config import _build_read_config
+from .errors import (
+    ModbusTimeout,
+    NodeError,
 )
-from backend.service.application.workflows.graph_executor import (
-    WorkflowNodeExecutionRequest,
-)
-from backend.service.application.workflows.execution.execution_control import (
-    build_node_execution_control,
-)
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.client import _open_modbus_client
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.config import _build_read_config
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.parameters import (
+from .parameters import (
     _normalize_json_value,
     _read_optional_positive_float_parameter,
     _read_positive_int_parameter,
     _read_request_overrides,
     _read_wait_operator,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.read_write import (
+from .read_write import (
     _perform_read_operation,
 )
-from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
+from .types import (
     ModbusWaitConditionConfig,
     WaitOperator,
 )
@@ -35,25 +32,22 @@ from custom_nodes.plc_nodes.protocols.modbus_tcp.backend.runtime.types import (
 
 def execute_wait_condition_node(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> dict[str, object]:
     """执行 wait-condition 节点。"""
 
     config = _build_wait_condition_config(request=request, node_name=node_name)
-    execution_control = build_node_execution_control(
-        request,
-        operation_timeout_seconds=config.timeout_seconds,
-    )
+
     started_at = time.perf_counter()
     attempts = 0
     consecutive_match_count = 0
     last_result_value: dict[str, object] | None = None
 
-    execution_control.raise_if_cancelled_or_expired()
+    request.control.checkpoint()
     with _open_modbus_client(config.read.connection, node_name=node_name) as client:
         while True:
-            execution_control.raise_if_cancelled_or_expired()
+            request.control.checkpoint()
             attempts += 1
             last_result_value = _perform_read_operation(
                 client=client,
@@ -103,7 +97,7 @@ def execute_wait_condition_node(
                 config.timeout_seconds is not None
                 and elapsed_seconds >= config.timeout_seconds
             ):
-                raise OperationTimeoutError(
+                raise ModbusTimeout(
                     "Modbus wait-condition 等待超时",
                     details={
                         "node_id": request.node_id,
@@ -121,12 +115,19 @@ def execute_wait_condition_node(
                         "last_observed": last_result_value,
                     },
                 )
-            execution_control.wait_interruptibly(config.poll_interval_ms / 1000.0)
+            remaining = config.poll_interval_ms / 1000.0
+            if config.timeout_seconds is not None:
+                remaining = min(remaining, config.timeout_seconds - elapsed_seconds)
+            while remaining > 0:
+                request.control.checkpoint()
+                delay = min(0.05, remaining)
+                time.sleep(delay)
+                remaining -= delay
 
 
 def _build_wait_condition_config(
     *,
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     node_name: str,
 ) -> ModbusWaitConditionConfig:
     """构造 wait-condition 配置。"""
@@ -153,7 +154,7 @@ def _build_wait_condition_config(
         "bitmask_all_set",
     }:
         if expected_value is None:
-            raise InvalidRequestError(
+            raise NodeError(
                 f"{node_name} 在当前 operator 下要求 expected_value 不能为空",
                 details={"operator": operator},
             )
@@ -216,27 +217,19 @@ def _evaluate_wait_condition(
     if operator == "contains":
         assert expected_value is not None
         if not isinstance(observed_value, str):
-            raise InvalidRequestError(
-                f"{node_name} 的 contains 只支持字符串 observed_value"
-            )
+            raise NodeError(f"{node_name} 的 contains 只支持字符串 observed_value")
         if not isinstance(expected_value, str):
-            raise InvalidRequestError(
-                f"{node_name} 的 contains 要求 expected_value 也是字符串"
-            )
+            raise NodeError(f"{node_name} 的 contains 要求 expected_value 也是字符串")
         return expected_value in observed_value
     if operator in {"bitmask_any_set", "bitmask_all_set"}:
         assert expected_value is not None
         if isinstance(observed_value, bool) or not isinstance(observed_value, int):
-            raise InvalidRequestError(
-                f"{node_name} 的 {operator} 要求 observed_value 必须是整数"
-            )
+            raise NodeError(f"{node_name} 的 {operator} 要求 observed_value 必须是整数")
         if isinstance(expected_value, bool) or not isinstance(expected_value, int):
-            raise InvalidRequestError(
-                f"{node_name} 的 {operator} 要求 expected_value 必须是整数"
-            )
+            raise NodeError(f"{node_name} 的 {operator} 要求 expected_value 必须是整数")
         if operator == "bitmask_any_set":
             return (observed_value & expected_value) != 0
         return (observed_value & expected_value) == expected_value
-    raise InvalidRequestError(
+    raise NodeError(
         f"{node_name} 不支持当前 wait operator", details={"operator": operator}
     )

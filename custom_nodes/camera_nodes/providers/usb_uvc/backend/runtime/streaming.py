@@ -7,23 +7,23 @@ from threading import Event, Thread
 from time import monotonic
 from typing import Any
 
-from backend.nodes.runtime_support import register_image_bytes, register_image_matrix
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.capture import (
+from amvar_node_sdk import Invocation
+from amvar_node_sdk.values import NodeError
+
+from .capture import (
     encode_frame_bytes,
     get_frame_dimensions,
     read_last_frame,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.payloads import build_camera_session_summary
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.types import (
+from .payloads import build_camera_session_summary
+from .types import (
     UsbCameraBufferedFrame,
     UsbCameraReadWindowConfig,
     UsbCameraSessionEntry,
     UsbCameraSessionReadConfig,
     UsbCameraStartStreamConfig,
 )
-from custom_nodes.camera_nodes.providers.usb_uvc.backend.runtime.validators import now_isoformat
+from .validators import now_isoformat
 
 
 def start_camera_session_stream(
@@ -127,7 +127,7 @@ def is_camera_session_stream_active(entry: UsbCameraSessionEntry) -> bool:
 
 
 def read_camera_session_latest_frame(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     entry: UsbCameraSessionEntry,
     config: UsbCameraSessionReadConfig,
@@ -150,7 +150,7 @@ def read_camera_session_latest_frame(
 
 
 def read_camera_session_window(
-    request: WorkflowNodeExecutionRequest,
+    request: Invocation,
     *,
     entry: UsbCameraSessionEntry,
     config: UsbCameraReadWindowConfig,
@@ -159,9 +159,12 @@ def read_camera_session_window(
     """从当前采流缓冲中读取一段 frame-window.v1。"""
 
     if not is_camera_session_stream_active(entry):
-        raise InvalidRequestError(
+        raise NodeError(
             "read-window 需要先启动 start-stream",
-            details={"node_id": request.node_id, "session_handle": entry.session_handle},
+            details={
+                "node_id": request.node_id,
+                "session_handle": entry.session_handle,
+            },
         )
 
     buffered_frames = wait_for_camera_session_frames(
@@ -175,16 +178,18 @@ def read_camera_session_window(
         sample_mode=config.sample_mode,
     )
     if not selected_frames:
-        raise InvalidRequestError(
+        raise NodeError(
             "当前相机会话缓冲中没有可读取的视频帧",
-            details={"node_id": request.node_id, "session_handle": entry.session_handle},
+            details={
+                "node_id": request.node_id,
+                "session_handle": entry.session_handle,
+            },
         )
 
     frame_items: list[dict[str, object]] = []
     for buffered_frame in selected_frames:
         if config.output_format == "raw":
-            image_payload = register_image_matrix(
-                request,
+            image_payload = request.vision.publish(
                 image_matrix=buffered_frame.frame,
             )
         else:
@@ -194,8 +199,7 @@ def read_camera_session_window(
                 jpeg_quality=config.jpeg_quality,
                 cv2_module=cv2_module,
             )
-            image_payload = register_image_bytes(
-                request,
+            image_payload = request.vision.publish_encoded(
                 content=encoded_frame,
                 media_type=media_type,
                 width=buffered_frame.width,
@@ -272,7 +276,7 @@ def wait_for_camera_session_frames(
         buffered_frames = [_copy_buffered_frame(item) for item in entry.stream_buffer]
 
     if len(buffered_frames) < min_frames:
-        raise InvalidRequestError(
+        raise NodeError(
             "等待相机采流缓冲超时，未能拿到足够帧数",
             details={
                 "session_handle": entry.session_handle,
@@ -357,7 +361,11 @@ def _camera_session_stream_worker(
                 )
                 with entry.stream_condition:
                     started_monotonic = entry.stream_started_monotonic or read_started
-                    frame_index = 0 if entry.stream_last_frame_index is None else entry.stream_last_frame_index + 1
+                    frame_index = (
+                        0
+                        if entry.stream_last_frame_index is None
+                        else entry.stream_last_frame_index + 1
+                    )
                     timestamp_ms = max(0.0, (read_started - started_monotonic) * 1000.0)
                     entry.stream_last_frame_index = frame_index
                     entry.stream_last_timestamp_ms = timestamp_ms
@@ -393,7 +401,9 @@ def _camera_session_stream_worker(
             entry.stream_condition.notify_all()
 
 
-def _copy_buffered_frame(buffered_frame: UsbCameraBufferedFrame) -> UsbCameraBufferedFrame:
+def _copy_buffered_frame(
+    buffered_frame: UsbCameraBufferedFrame,
+) -> UsbCameraBufferedFrame:
     """复制缓冲帧，避免把内部可变对象直接暴露到外部调用方。"""
 
     return UsbCameraBufferedFrame(

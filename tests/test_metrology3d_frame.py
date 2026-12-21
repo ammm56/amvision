@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from backend.contracts.workflows.geometry3d import (
+from amvar_node_sdk.cloud.contracts.geometry3d import (
     BuildFrameParameters,
     CropCloudParameters,
     RigidMatrix3d,

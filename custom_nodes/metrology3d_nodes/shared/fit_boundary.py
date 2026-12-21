@@ -1,7 +1,7 @@
 """直线/圆节点的真实边界消费，数值内核不读取显示证据。"""
 
-from backend.contracts.workflows.boundary3d import FitLineParameters
-from backend.contracts.workflows.boundary3d_observations import (
+from amvar_node_sdk.cloud.contracts.boundary3d import FitLineParameters
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import (
     BoundaryFeature,
     BoundaryEvidence,
     LineFeature,
@@ -9,27 +9,27 @@ from backend.contracts.workflows.boundary3d_observations import (
     LineMethod,
     CircleMethod,
 )
-from backend.contracts.workflows.geometry3d_methods import parameter_digest
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.contracts.workflows.evaluation3d import FeatureEvaluation3d
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.geometry3d_methods import parameter_digest
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.cloud.contracts.evaluation3d import FeatureEvaluation3d
+from ..shared.cloud_assets import freeze_cloud_parent
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_runtime import (
+from ..shared.boundary_runtime import (
     require_space,
     select_boundary,
     materialize_positions,
 )
-from custom_nodes.metrology3d_nodes.shared.boundary_fitting import (
+from ..shared.boundary_fitting import (
     BoundaryFit,
     fit_boundary_line,
     fit_boundary_circle,
     evaluate_fit_quality,
     fit_metric_units,
 )
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from ..shared.geometry_quality import (
     require_quality_result,
 )
 

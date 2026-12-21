@@ -17,7 +17,7 @@ from backend.service.application.workflows.runtime_service import WorkflowRuntim
 def test_version_change_inside_lifecycle_guard_rejects_before_execution(sync):
     """查询之后切版，准入锁中的最终检查必须阻止执行及运行记录创建。"""
     service = object.__new__(WorkflowRuntimeService)
-    runtime = SimpleNamespace(observed_state="running")
+    runtime = SimpleNamespace(observed_state="running", worker_instance_id="worker-1")
     actual = SimpleNamespace(workflow_app_version_id="v1", generation=1)
 
     @contextmanager
@@ -33,6 +33,7 @@ def test_version_change_inside_lifecycle_guard_rejects_before_execution(sync):
     service.get_workflow_app_runtime = Mock(return_value=runtime)
     service.get_workflow_app_runtime_health = Mock(return_value=runtime)
     service._require_active_runtime_revision = Mock(return_value=actual)
+    service._sync_admission_state = Mock(return_value=(runtime, actual))
     service._load_runtime_execution_policy = Mock(return_value=None)
     service._open_unit_of_work = Mock()
     request = WorkflowRuntimeInvokeRequest(expected_app_version_id="v1", expected_runtime_generation=1)

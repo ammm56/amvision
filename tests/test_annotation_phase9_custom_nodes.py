@@ -7,8 +7,7 @@ import gc
 import json
 import threading
 import tracemalloc
-from collections.abc import Iterator
-from contextlib import contextmanager
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from amvar_node_sdk import LoadedModel
 from backend.contracts.workflows.workflow_graph import (
     FlowApplication,
     WorkflowGraphTemplate,
@@ -33,10 +33,6 @@ from backend.service.application.local_buffers import LocalBufferBrokerSettings
 from backend.service.application.workflows.execution.contracts import (
     WorkflowNodeExecutionRequest,
 )
-from backend.service.application.workflows.model_sessions import (
-    WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY,
-    WorkflowModelSessionManager,
-)
 from backend.service.application.workflows.runtime_registry_loader import (
     WorkflowNodeRuntimeRegistryLoader,
 )
@@ -44,17 +40,10 @@ from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
 )
 from backend.service.settings import (
-    BackendServiceCustomNodesConfig,
     BackendServiceDatabaseConfig,
     BackendServiceDatasetStorageConfig,
     BackendServiceQueueConfig,
     BackendServiceSettings,
-)
-from custom_nodes.locateanything_nodes.backend.nodes import (
-    NODE_HANDLERS,
-    handle_regions_to_prompts,
-    handle_text_locate,
-    handle_text_to_prompts,
 )
 from custom_nodes.locateanything_nodes.backend.parser import (
     LocateAnythingPromptItem,
@@ -62,9 +51,10 @@ from custom_nodes.locateanything_nodes.backend.parser import (
     restore_box_to_pixels,
 )
 from custom_nodes.locateanything_nodes.backend.runtime.workflow_session import (
-    LocateAnythingWorkflowModelSessionProvider,
+    LocateAnythingSession,
 )
 from tests.api_test_support import build_test_headers, create_test_runtime
+from tests.locateanything_sdk import registry_from_zip, run_pipeline
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _CUSTOM_NODES_ROOT = _REPO_ROOT / "custom_nodes"
@@ -80,53 +70,26 @@ def _png_bytes(width: int, height: int) -> bytes:
     return buf.getvalue()
 
 
-@contextmanager
-def _temp_session_manager(
-    provider: LocateAnythingWorkflowModelSessionProvider,
-    node_type_ids: tuple[str, ...],
-) -> Iterator[tuple[WorkflowModelSessionManager, str]]:
-    """构造并托管临时 WorkflowModelSessionManager，用于无 AppRuntime 的节点单测。"""
+def _registry_with_answer(tmp_path, answer, sessions):
+    """只替换权重加载，保留 SDK 各个生命周期回调、模型租约与端口校验。"""
+    registry = registry_from_zip(tmp_path)
+    model = registry.get_model_session_provider("custom.locateanything.load-checkpoint")
 
-    from backend.service.application.workflows.execution.registry import (
-        WorkflowNodeRuntimeRegistry,
-    )
-
-    loader = LocalNodePackLoader(_CUSTOM_NODES_ROOT)
-    loader.refresh()
-    catalog = NodeCatalogRegistry(node_pack_loader=loader)
-    defns = {
-        item.node_type_id: item
-        for item in catalog.get_workflow_node_definitions()
-    }
-
-    registry = WorkflowNodeRuntimeRegistry()
-    for node_id in (
-        "custom.locateanything.load-checkpoint",
-        "custom.locateanything.text-locate",
-        "custom.locateanything.text-to-prompts",
-    ):
-        registry.register_node_definition(defns[node_id])
-    registry.register_model_session_provider(
-        "custom.locateanything.load-checkpoint", provider
-    )
-    manager = WorkflowModelSessionManager(runtime_registry=registry)
-    template = WorkflowGraphTemplate.model_validate(
-        json.loads(
-            (
-                _WORKFLOW_EXAMPLES_DIR
-                / "annotation_locateanything_text_locate.template.json"
-            ).read_text(encoding="utf-8")
+    def load(options):
+        """为每轮测试构造独立会话。"""
+        assert options.consumers == ("custom.locateanything.text-locate",)
+        assert options.loader_count == 1
+        model = SimpleNamespace(generate=lambda *_: answer)
+        session = LocateAnythingSession(
+            model, "locateanything/default", "cpu", "bf16", "hybrid", "none"
         )
-    )
-    manager.prepare_template(
-        scope_id="scope-phase9-unit",
-        template=template,
-        runtime_context=None,
-    )
-    try:
-        yield manager, "load_locateanything"
-    finally:
-        manager.close_all()
+        sessions.append(session)
+        return LoadedModel(
+            session, session.model_asset_id, "cpu", "bf16", ("text-locate",)
+        )
+
+    model.provider = replace(model.provider, load=load)
+    return registry
 
 
 def test_sam3_and_locateanything_node_packs_discovery_and_no_projectsrc_dep() -> None:
@@ -142,8 +105,7 @@ def test_sam3_and_locateanything_node_packs_discovery_and_no_projectsrc_dep() ->
     assert "sam3.segment-nodes" in manifests
     assert "locateanything.nodes" in manifests
     defns_by_id = {
-        item.node_type_id: item
-        for item in catalog.get_workflow_node_definitions()
+        item.node_type_id: item for item in catalog.get_workflow_node_definitions()
     }
     node_ids = set(defns_by_id)
     assert {
@@ -162,7 +124,9 @@ def test_sam3_and_locateanything_node_packs_discovery_and_no_projectsrc_dep() ->
     )
     runtime_loader.refresh()
     runtime_registry = runtime_loader.get_runtime_registry()
-    for node_id in NODE_HANDLERS:
+    for node_id in node_ids:
+        if not node_id.startswith("custom.locateanything."):
+            continue
         defn = defns_by_id[node_id]
         assert runtime_registry.has_registered_handler(node_definition=defn)
     assert (
@@ -230,7 +194,9 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
 
     # 同类连续多框继承、局部 <box>none</box> 混杂与唯一子串标签匹配。
     multi_prompts = (
-        LocateAnythingPromptItem(prompt_id="rectangle", text="rectangle", display_name="rectangle"),
+        LocateAnythingPromptItem(
+            prompt_id="rectangle", text="rectangle", display_name="rectangle"
+        ),
         LocateAnythingPromptItem(
             prompt_id="orange circle",
             text="orange circle",
@@ -276,65 +242,14 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
     assert dedup_parsed[1].bbox_xyxy == (100.0, 100.0, 200.0, 200.0)
 
     # 端到端连接 text-to-prompts -> text-locate -> normalize_workflow_candidates 与 regions-to-prompts。
-    text_out = handle_text_to_prompts(
-        WorkflowNodeExecutionRequest(
-            node_id="t2p",
-            node_definition=SimpleNamespace(
-                node_type_id="custom.locateanything.text-to-prompts"
-            ),
-            parameters={},
-            input_values={
-                "text": {
-                    "text": "bolt</c>nut",
-                    "media_type": "text/plain",
-                    "charset": "utf-8",
-                }
-            },
-        )
+    sessions = []
+    registry = _registry_with_answer(
+        tmp_path, "<ref>bolt</ref><box><100><250><500><750></box>", sessions
     )
-    assert [item["text"] for item in text_out["prompts"]["items"]] == ["bolt", "nut"]
-
-    provider = LocateAnythingWorkflowModelSessionProvider(
-        infer_factory=lambda _variant, _node: (
-            lambda _img, _query: "<ref>bolt</ref><box><100><250><500><750></box>"
-        )
-    )
-    img_path = tmp_path / "unit-800x400.png"
-    img_path.write_bytes(_png_bytes(800, 400))
-    with _temp_session_manager(
-        provider, ("custom.locateanything.text-locate",)
-    ) as (manager, loader_node_id):
-        model_ref = manager.build_reference_payload(
-            scope_id="scope-phase9-unit",
-            loader_node_id=loader_node_id,
-        )
-        runtime_ctx = SimpleNamespace(
-            require_workflow_model_session_manager=lambda: manager
-        )
-        node_out = handle_text_locate(
-            WorkflowNodeExecutionRequest(
-                node_id="text_locate",
-                node_definition=SimpleNamespace(
-                    node_type_id="custom.locateanything.text-locate"
-                ),
-                parameters={"max_detections": 200, "min_box_area": 1.0},
-                input_values={
-                    "model": model_ref,
-                    "image": {
-                        "transport_kind": "local-path",
-                        "local_path": str(img_path),
-                        "media_type": "image/png",
-                        "width": 800,
-                        "height": 400,
-                    },
-                    "prompts": text_out["prompts"],
-                },
-                execution_metadata={
-                    WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY: "scope-phase9-unit"
-                },
-                runtime_context=runtime_ctx,
-            )
-        )
+    image = tmp_path / "unit-800x400.png"
+    image.write_bytes(_png_bytes(800, 400))
+    node_out, prompts = run_pipeline(registry, image, "bolt</c>nut", scope="phase9")
+    assert sessions[0].closed
 
     assert node_out["regions"]["count"] == 1
     assert node_out["regions"]["items"][0]["score"] is None
@@ -367,18 +282,8 @@ def test_locateanything_coordinate_restoration_and_nullable_score_pipeline(
     assert candidates[0]["object"]["bbox"] == [80.0, 100.0, 320.0, 200.0]
 
     # 验证 regions-to-prompts 桥接为 SAM3 interactive 可消费的 prompt-regions.v1。
-    prompt_out = handle_regions_to_prompts(
-        WorkflowNodeExecutionRequest(
-            node_id="r2p",
-            node_definition=SimpleNamespace(
-                node_type_id="custom.locateanything.regions-to-prompts"
-            ),
-            parameters={"max_prompts": 50},
-            input_values={"regions": node_out["regions"]},
-        )
-    )
-    assert prompt_out["prompts"]["source_image"] == node_out["regions"]["source_image"]
-    assert prompt_out["prompts"]["items"] == [
+    assert prompts["source_image"] == node_out["regions"]["source_image"]
+    assert prompts["items"] == [
         {
             "prompt_id": "loc-1-bolt",
             "prompt_kind": "box",
@@ -517,50 +422,12 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
         WorkflowGraphNode,
         WorkflowGraphOutput,
     )
-    from backend.service.application.workflows.execution.registry import (
-        WorkflowNodeRuntimeRegistry,
-    )
+    from tests.test_node_pack_workflow_execution import _change
+    from tests.test_workflow_app_version_runtime import _publish_current_draft
 
-    # Part A：20 轮 LocateAnything ModelSession 加载、推理（[0,1000]还原与score=null）与关闭隔离校验。
-    closed_sessions: list[str] = []
-
-    class _TrackedLocateAnythingProvider(LocateAnythingWorkflowModelSessionProvider):
-        def __init__(self) -> None:
-            def _make_infer(_variant, _node):
-                return lambda _img, _q: "<ref>bolt</ref><box><100><200><600><800></box>"
-
-            super().__init__(infer_factory=_make_infer)
-
-        def close(self, session: object) -> None:
-            closed_sessions.append(getattr(session, "model_asset_id", "unknown"))
-            super().close(session)
-
-    loader = LocalNodePackLoader(_CUSTOM_NODES_ROOT)
-    loader.refresh()
-    catalog = NodeCatalogRegistry(node_pack_loader=loader)
-    defns = {
-        item.node_type_id: item
-        for item in catalog.get_workflow_node_definitions()
-    }
-    session_registry = WorkflowNodeRuntimeRegistry()
-    for node_id in (
-        "custom.locateanything.load-checkpoint",
-        "custom.locateanything.text-locate",
-        "custom.locateanything.text-to-prompts",
-    ):
-        session_registry.register_node_definition(defns[node_id])
-    session_registry.register_model_session_provider(
-        "custom.locateanything.load-checkpoint",
-        _TrackedLocateAnythingProvider(),
-    )
-    session_manager = WorkflowModelSessionManager(runtime_registry=session_registry)
-    full_template = WorkflowGraphTemplate.model_validate(
-        json.loads(
-            (
-                _WORKFLOW_EXAMPLES_DIR
-                / "annotation_locateanything_text_locate.template.json"
-            ).read_text(encoding="utf-8")
-        )
+    sessions = []
+    registry = _registry_with_answer(
+        tmp_path, "<ref>bolt</ref><box><100><200><600><800></box>", sessions
     )
     cycle_img_path = tmp_path / "cycle-500x400.png"
     cycle_img_path.write_bytes(_png_bytes(500, 400))
@@ -570,58 +437,16 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
     snapshot_before = tracemalloc.take_snapshot()
     try:
         for cycle in range(1, 21):
-            scope_id = f"rt-scope-{cycle}"
-            refs = session_manager.prepare_template(
-                scope_id=scope_id,
-                template=full_template,
-                runtime_context=None,
+            out, _ = run_pipeline(
+                registry, cycle_img_path, "bolt", scope=f"rt-scope-{cycle}"
             )
-            assert len(refs) == 1
-            model_ref = session_manager.build_reference_payload(
-                scope_id=scope_id,
-                loader_node_id="load_locateanything",
-            )
-            runtime_ctx = SimpleNamespace(
-                require_workflow_model_session_manager=lambda: session_manager
-            )
-            out = handle_text_locate(
-                WorkflowNodeExecutionRequest(
-                    node_id="text_locate",
-                    node_definition=defns["custom.locateanything.text-locate"],
-                    parameters={"max_detections": 200, "min_box_area": 1.0},
-                    input_values={
-                        "model": model_ref,
-                        "image": {
-                            "transport_kind": "local-path",
-                            "local_path": str(cycle_img_path),
-                            "media_type": "image/png",
-                            "width": 500,
-                            "height": 400,
-                        },
-                        "prompts": {
-                            "items": [
-                                {
-                                    "prompt_id": "bolt",
-                                    "text": "bolt",
-                                    "display_name": "bolt",
-                                }
-                            ]
-                        },
-                    },
-                    execution_metadata={
-                        WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY: scope_id
-                    },
-                    runtime_context=runtime_ctx,
-                )
-            )
+            assert len(sessions) == cycle and sessions[-1].closed
             regions = out["regions"]
             assert regions["count"] == 1
             item = regions["items"][0]
             assert item["class_name"] == "bolt"
             assert item["score"] is None
             assert item["bbox_xyxy"] == [50.0, 80.0, 300.0, 320.0]
-            session_manager.close_scope(scope_id, wait=True)
-            assert len(closed_sessions) == cycle
 
         gc.collect()
         snapshot_after = tracemalloc.take_snapshot()
@@ -630,7 +455,6 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
         assert net_growth_bytes <= 8 * 1024 * 1024
         assert threading.active_count() <= baseline_threads + 2
     finally:
-        session_manager.close_all()
         tracemalloc.stop()
 
     # Part B：20 轮真实子进程 WorkflowAppRuntime start -> invoke -> stop（验证禁止自动拉起与启停无泄漏）。
@@ -644,9 +468,6 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
                 root_dir=str(dataset_storage.root_dir)
             ),
             queue=BackendServiceQueueConfig(root_dir=str(queue_backend.root_dir)),
-            custom_nodes=BackendServiceCustomNodesConfig(
-                root_dir=str(_CUSTOM_NODES_ROOT)
-            ),
             local_buffer_broker=LocalBufferBrokerSettings(enabled=False),
         ),
         session_factory=session_factory,
@@ -731,6 +552,17 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
 
     try:
         with TestClient(app) as client:
+            client.headers.update(
+                build_test_headers(
+                    scopes="node-packs:manage,workflows:read,workflows:write"
+                )
+            )
+            _change(
+                client,
+                "locateanything.nodes",
+                (tmp_path / "original.zip").read_bytes(),
+                enabled=True,
+            )
             workflow_service = LocalWorkflowJsonService(
                 dataset_storage=dataset_storage,
                 node_catalog_registry=client.app.state.node_catalog_registry,
@@ -741,12 +573,18 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
             workflow_service.save_application(
                 project_id="project-1", application=lite_application
             )
+            version = _publish_current_draft(
+                client=client,
+                headers=headers,
+                application_id=lite_application.application_id,
+                release_notes="LocateAnything SDK",
+            )
             create_res = client.post(
                 "/api/v1/workflows/app-runtimes",
                 headers=headers,
                 json={
                     "project_id": "project-1",
-                    "application_id": lite_application.application_id,
+                    "workflow_app_version_id": version,
                     "display_name": "LocateAnything 20-Cycle Worker Stability",
                     "request_timeout_seconds": 60,
                 },
@@ -833,10 +671,7 @@ def test_locateanything_app_runtime_20_cycle_manual_start_invoke_stop_stability(
 def test_locateanything_vram_tiering_and_nf4_selection() -> None:
     """验证 LocateAnything 四级显存自动选型、quantize_vision 覆盖与双 loader 显存防竞争。"""
 
-    from backend.service.application.errors import (
-        InvalidRequestError,
-        ServiceConfigurationError,
-    )
+    from amvar_node_sdk.values import NodeError
     from custom_nodes.locateanything_nodes.backend.runtime.workflow_session import (
         _resolve_device_and_precision,
         normalize_precision,
@@ -859,7 +694,11 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
         bf16_supported=True,
         bnb_available=True,
     )
-    assert (s1.device_name, s1.precision, s1.quantization_mode) == ("cuda:0", "bf16", "none")
+    assert (s1.device_name, s1.precision, s1.quantization_mode) == (
+        "cuda:0",
+        "bf16",
+        "none",
+    )
 
     # 档位 2：4.5 <= free < 8.5 GiB（例如 8 GB 显卡）-> NF4 仅量化 LLM，保留 MoonViT 满精度。
     s2 = _resolve_device_and_precision(
@@ -871,7 +710,12 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
         bf16_supported=True,
         bnb_available=True,
     )
-    assert (s2.device_name, s2.precision, s2.quantize_vision_layers, s2.quantization_mode) == (
+    assert (
+        s2.device_name,
+        s2.precision,
+        s2.quantize_vision_layers,
+        s2.quantization_mode,
+    ) == (
         "cuda:0",
         "nf4",
         False,
@@ -888,7 +732,12 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
         bf16_supported=True,
         bnb_available=True,
     )
-    assert (s3.device_name, s3.precision, s3.quantize_vision_layers, s3.quantization_mode) == (
+    assert (
+        s3.device_name,
+        s3.precision,
+        s3.quantize_vision_layers,
+        s3.quantization_mode,
+    ) == (
         "cuda:0",
         "nf4",
         True,
@@ -928,7 +777,11 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
         bf16_supported=True,
         bnb_available=True,
     )
-    assert (s4_low_vram.device_name, s4_low_vram.precision, s4_low_vram.quantization_mode) == (
+    assert (
+        s4_low_vram.device_name,
+        s4_low_vram.precision,
+        s4_low_vram.quantization_mode,
+    ) == (
         "cpu",
         "bf16",
         "none",
@@ -976,12 +829,18 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
     )
 
     # 量化串联配置在 12 GB GPU 的可用预算内仍使用 NF4，给 SAM3 留显存。
-    for free_gib, available, expected in ((10.5, True, ("cuda:0", "nf4-full")),
-                                           (0, False, ("cpu", "none"))):
+    for free_gib, available, expected in (
+        (10.5, True, ("cuda:0", "nf4-full")),
+        (0, False, ("cpu", "none")),
+    ):
         shared = _resolve_device_and_precision(
-            requested_device="auto", requested_precision="auto-nf4",
-            quantize_vision="always", cuda_available=available,
-            cuda_free_bytes=int(free_gib * gib), bf16_supported=True, bnb_available=True,
+            requested_device="auto",
+            requested_precision="auto-nf4",
+            quantize_vision="always",
+            cuda_available=available,
+            cuda_free_bytes=int(free_gib * gib),
+            bf16_supported=True,
+            bnb_available=True,
             gpu_vram_reserve_bytes=0,
         )
         assert (shared.device_name, shared.quantization_mode) == expected
@@ -996,14 +855,18 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
         bnb_available=True,
         sibling_loader_count=2,
     )
-    assert (s_dual_8g.device_name, s_dual_8g.precision, s_dual_8g.quantization_mode) == (
+    assert (
+        s_dual_8g.device_name,
+        s_dual_8g.precision,
+        s_dual_8g.quantization_mode,
+    ) == (
         "cuda:0",
         "nf4",
         "nf4-llm-only",
     )
 
     # 显式 nf4 校验拦截。
-    with pytest.raises(InvalidRequestError, match="CUDA GPU"):
+    with pytest.raises(NodeError, match="CUDA GPU"):
         _resolve_device_and_precision(
             requested_device="cpu",
             requested_precision="nf4",
@@ -1014,7 +877,7 @@ def test_locateanything_vram_tiering_and_nf4_selection() -> None:
             bnb_available=True,
         )
 
-    with pytest.raises(ServiceConfigurationError, match="bitsandbytes"):
+    with pytest.raises(NodeError, match="bitsandbytes"):
         _resolve_device_and_precision(
             requested_device="cuda:0",
             requested_precision="nf4",

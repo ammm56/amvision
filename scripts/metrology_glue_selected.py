@@ -1,7 +1,7 @@
 """胶条选位配方参数；计算和显示全部使用已公开的通用节点。"""
 
-from backend.contracts.workflows.boundary3d import ExtractBoundaryParameters
-from backend.contracts.workflows.measurement3d_parameters import MeasureStepParameters
+from amvar_node_sdk.cloud.contracts.boundary3d import ExtractBoundaryParameters
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import MeasureStepParameters
 from scripts.metrology_glue_candidate import FRAME, IDENTITY, OBJECTS, policy, roi
 
 

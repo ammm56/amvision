@@ -50,7 +50,7 @@ class PreviewSessionPool:
         self._active = {}
         self._stopping = False
 
-    def submit(self, session, request, *, core_type="auto"):
+    def submit(self, session, request, *, core_type="auto", package_scope=None, execution=None):
         """只登记容量和内存快照；拒绝时 manager 不发布 accepted。"""
         with self._lock:
             idle = [s for s in self._slots if not s.busy]
@@ -78,6 +78,9 @@ class PreviewSessionPool:
                         self.manager.buffers.unpin(session.session_id, descriptor["blob_id"])
                 raise PreviewSessionError(str(error), 413) from error
             message["inputs"] = descriptors
+            if execution is not None:
+                message["execution_lock"] = execution
+                message["_parent_package_scope"] = package_scope
             slot.busy = True
             slot.cancellation.clear()
             try:
@@ -127,7 +130,8 @@ class PreviewSessionPool:
         channels = {}
         if self.published_inference_gateway is not None:
             from backend.service.application.deployments import (
-                PublishedInferenceGatewayEventChannel, PublishedInferenceGatewayDispatcher,
+                PublishedInferenceGatewayDispatcher,
+                PublishedInferenceGatewayEventChannel,
             )
             slot.gateway_channel = PublishedInferenceGatewayEventChannel(
                 request_queue=self._context.Queue(maxsize=64),
@@ -167,6 +171,8 @@ class PreviewSessionPool:
     def _execute(self, slot, message):
         """控制线程独立等待 Worker，不借用 HTTP loop；节点 timeout 与连接无关。"""
         sid, rid = message["session_id"], message["run_id"]
+        # ExitStack 只驻留本进程，传入工作进程的消息只包含可序列化的执行身份。
+        package_scope = message.pop("_parent_package_scope", None)
         timed_out = False
         input_pins = [item["blob_id"] for items in message["inputs"].values() for item in items]
         input_sizes = {item["blob_id"]: item["byte_length"] for items in message["inputs"].values() for item in items}
@@ -196,6 +202,8 @@ class PreviewSessionPool:
             slot.requests.put(message, timeout=2)
             cancel_started = None
             node_deadlines = {}
+            # 交互节点有固定总时限，每次轮询另刷新一次无响应时限。
+            interactive = {}
             while True:
                 try:
                     kind, payload = slot.responses.get(timeout=.1)
@@ -227,6 +235,16 @@ class PreviewSessionPool:
                             self.manager.buffers.reserve(sid, f"worker:{rid}:request",
                                 len(json.dumps(message["request"]).encode()) + input_owned_bytes + sum(input_memory_sizes.get(key, 0) * 3 for key in input_pins))
                             reply["result"] = {}
+                        elif payload["action"] == "preview-control":
+                            invocation = payload["invocation_id"]
+                            if invocation not in interactive:
+                                raise ValueError("preview_control_unavailable")
+                            node_id, limit, idle, grace = interactive[invocation]
+                            reply["result"] = self.manager.poll_control(
+                                sid, rid, node_id, invocation, payload["after_revision"]
+                            )
+                            if monotonic() < node_deadlines[invocation][0]:
+                                node_deadlines[invocation] = (min(limit, monotonic() + idle), grace)
                         elif payload["action"] == "allocate":
                             # 释放中的会话不能继续分配结果。
                             self.manager.authorize(sid, None)
@@ -269,11 +287,16 @@ class PreviewSessionPool:
                     invocation = payload.get("node_invocation_id")
                     if payload.get("message_type") == "node-ended":
                         node_deadlines.pop(invocation, None)
+                        interactive.pop(invocation, None)
                     elif payload.get("message_type") == "node-started":
                         value = payload.get("deadline_monotonic")
                         grace = payload.get("kill_grace_seconds")
                         if isinstance(value, (float, int)) and math.isfinite(value) and isinstance(grace, (float, int)) and math.isfinite(grace) and grace >= 0:
                             node_deadlines[invocation] = (value, grace)
+                            idle = payload.get("idle_timeout_seconds")
+                            if isinstance(idle, (float, int)) and math.isfinite(idle) and idle > 0:
+                                interactive[invocation] = (payload["node_id"], value, idle, grace)
+                                node_deadlines[invocation] = (min(value, monotonic() + idle), grace)
                 elif kind is not None:
                     raise RuntimeError("preview_worker_protocol_invalid")
                 if not slot.process.is_alive():
@@ -317,6 +340,8 @@ class PreviewSessionPool:
                 for blob in published - self.manager.referenced_blobs(sid):
                     self.manager.buffers.release(sid, blob)
                 self.manager.buffers.release_reservations(sid, f"worker:{rid}:")
+                if package_scope is not None:
+                    package_scope.close()
             if borrowing_finished:
                 cleanup()
             else:
@@ -355,7 +380,9 @@ class PreviewSessionPool:
             slot.gateway_channel = None
         if slot.local_buffer_channel is not None:
             # 强制退出时子进程无法注销通道，父进程在确认死亡后补偿关闭。
-            from backend.service.application.local_buffers.local_buffer_client import LocalBufferBrokerClient
+            from backend.service.application.local_buffers.local_buffer_client import (
+                LocalBufferBrokerClient,
+            )
             LocalBufferBrokerClient(slot.local_buffer_channel).close()
             slot.local_buffer_channel = None
         for queue in (slot.requests, slot.responses, slot.replies):

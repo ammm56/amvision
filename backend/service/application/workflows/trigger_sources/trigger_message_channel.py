@@ -58,6 +58,9 @@ class WorkflowTriggerMailboxPrepare:
 class WorkflowTriggerMailboxServerPort(Protocol):
     """Workflow Trigger supervisor 所需的窄 mailbox port。"""
 
+    def poll_next(self) -> WorkflowTriggerMailboxPrepare | WorkflowTriggerMailboxRequest | None:
+        """按公平扫描顺序非阻塞取得一条 PREPARE 或 REQUEST。"""
+
     def poll_prepare(self) -> WorkflowTriggerMailboxPrepare | None:
         """非阻塞取得一条 PREPARE。"""
 

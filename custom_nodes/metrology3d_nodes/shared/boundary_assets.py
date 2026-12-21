@@ -1,13 +1,13 @@
 """边界证据沿既有点云资产保存，恢复时重新绑定本次运行身份。"""
 
-from backend.contracts.workflows.boundary3d_observations import (
+from amvar_node_sdk.cloud.contracts.boundary3d_observations import (
     BoundaryEvidence,
     BoundaryFeature,
     CircleFeature,
 )
-from backend.contracts.workflows.dimension3d_evidence import CircleSnapshot
-from backend.contracts.workflows.geometry3d_observations import Features3d
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.cloud.contracts.dimension3d_evidence import CircleSnapshot
+from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+from amvar_node_sdk.errors import InvalidRequestError
 
 
 def freeze_boundary(reference, features, mode):

@@ -245,6 +245,18 @@ describe('JSON 参数草稿生命周期', () => {
     expect(parameters.hasPendingNodeParameterDrafts()).toBe(false)
   })
 
+  it('缺少定义时保留 JSON 草稿，恢复字段后才能写入', () => {
+    const { node, parameters } = subject()
+    const draft = eventWithValue('{"kept":true}')
+    parameters.updateNodeParameterJsonDraft(node, jsonObjectField, draft)
+    node.definition = null
+    expect(parameters.commitPendingNodeParameterDrafts([node])).toBe(false)
+    expect(parameters.hasPendingNodeParameterDrafts()).toBe(true)
+    node.definition = { parameter_ui_schema: { groups: [], fields: [jsonObjectField] } } as unknown as NodeDefinition
+    expect(parameters.commitPendingNodeParameterDrafts([node])).toBe(true)
+    expect(node.node.parameters.config).toEqual({ kept: true })
+  })
+
   it('直接保存时必填空 JSON 仍阻止提交，可选空 JSON 正常取消设置', () => {
     const requiredSubject = subject()
     const empty = eventWithValue('')

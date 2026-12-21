@@ -1,23 +1,23 @@
 """显式区分同线两面距离和两个 ROI 的投影统计差。"""
 
-from backend.contracts.workflows.measurement3d_parameters import StatisticalStep
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.exception_cleanup import (
+from amvar_node_sdk.cloud.contracts.measurement3d_parameters import StatisticalStep
+from amvar_node_sdk.errors import InvalidRequestError
+from amvar_node_sdk.exception_cleanup import (
     release_exception_frames,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_result import (
+from ..shared.measurement_result import (
     directional_measurement,
     measurement_result,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_statistics import (
+from ..shared.measurement_statistics import (
     projection_statistics,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_support import (
+from ..shared.measurement_support import (
     require_cloud,
     select_planes,
     support_snapshot,
 )
-from custom_nodes.metrology3d_nodes.shared.measurement_query import resolve_query
+from ..shared.measurement_query import resolve_query
 
 
 def measure_step(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from backend.service.application.errors import InvalidRequestError
+from amvar_node_sdk.values import NodeError
 
 
 def line_intersection(
@@ -24,9 +24,9 @@ def line_intersection(
     denominator = first_dx * second_dy - first_dy * second_dx
     length_product = math.hypot(first_dx, first_dy) * math.hypot(second_dx, second_dy)
     if length_product <= parallel_epsilon:
-        raise InvalidRequestError("Line Intersection 不能处理长度为 0 的直线")
+        raise NodeError("Line Intersection 不能处理长度为 0 的直线")
     if abs(denominator) / length_product <= parallel_epsilon:
-        raise InvalidRequestError("Line Intersection 的两条直线平行或近似平行")
+        raise NodeError("Line Intersection 的两条直线平行或近似平行", code="parallel")
     delta_x = second_start[0] - first_start[0]
     delta_y = second_start[1] - first_start[1]
     first_parameter = (delta_x * second_dy - delta_y * second_dx) / denominator
@@ -45,9 +45,9 @@ def deduplicate_lines(
     """按输入顺序保留代表线段，过滤同一物理直线的重复片段。"""
 
     if angle_tolerance_deg < 0 or angle_tolerance_deg > 90:
-        raise InvalidRequestError("angle_tolerance_deg 必须在 0 到 90 之间")
+        raise NodeError("angle_tolerance_deg 必须在 0 到 90 之间")
     if distance_tolerance_pixels < 0:
-        raise InvalidRequestError("distance_tolerance_pixels 不能小于 0")
+        raise NodeError("distance_tolerance_pixels 不能小于 0")
     result: list[dict[str, object]] = []
     for line_item in line_items:
         if any(
@@ -66,13 +66,15 @@ def deduplicate_lines(
     return result
 
 
-def select_line(lines: list[dict[str, object]], *, one_based_index: int, field_name: str) -> dict[str, object]:
+def select_line(
+    lines: list[dict[str, object]], *, one_based_index: int, field_name: str
+) -> dict[str, object]:
     """按一基序号选择直线，禁止隐式使用第一条结果。"""
 
     if one_based_index < 1:
-        raise InvalidRequestError(f"{field_name} 必须是正整数")
+        raise NodeError(f"{field_name} 必须是正整数")
     if one_based_index > len(lines):
-        raise InvalidRequestError(
+        raise NodeError(
             f"{field_name} 超出 line 数量",
             details={"selected_index": one_based_index, "count": len(lines)},
         )
@@ -89,7 +91,10 @@ def _lines_are_duplicates(
     """判断两条线段是否描述同一条物理直线。"""
 
     candidate_angle = float(candidate["angle_deg"])
-    if _angle_distance_deg(candidate_angle, float(existing["angle_deg"])) > angle_tolerance_deg:
+    if (
+        _angle_distance_deg(candidate_angle, float(existing["angle_deg"]))
+        > angle_tolerance_deg
+    ):
         return False
     angle_radians = math.radians(candidate_angle)
     unit_x = math.cos(angle_radians)
@@ -104,9 +109,15 @@ def _lines_are_duplicates(
     )
     if normal_distance > distance_tolerance_pixels:
         return False
-    candidate_start, candidate_end = _projection_interval(candidate, unit_x=unit_x, unit_y=unit_y)
-    existing_start, existing_end = _projection_interval(existing, unit_x=unit_x, unit_y=unit_y)
-    interval_gap = max(candidate_start, existing_start) - min(candidate_end, existing_end)
+    candidate_start, candidate_end = _projection_interval(
+        candidate, unit_x=unit_x, unit_y=unit_y
+    )
+    existing_start, existing_end = _projection_interval(
+        existing, unit_x=unit_x, unit_y=unit_y
+    )
+    interval_gap = max(candidate_start, existing_start) - min(
+        candidate_end, existing_end
+    )
     return interval_gap <= distance_tolerance_pixels
 
 
@@ -116,10 +127,13 @@ def _line_points(line_item: dict[str, object]) -> tuple[list[float], list[float]
     start_xy = line_item.get("start_xy")
     end_xy = line_item.get("end_xy")
     if not isinstance(start_xy, list) or len(start_xy) != 2:
-        raise InvalidRequestError("line.start_xy 必须包含两个坐标")
+        raise NodeError("line.start_xy 必须包含两个坐标")
     if not isinstance(end_xy, list) or len(end_xy) != 2:
-        raise InvalidRequestError("line.end_xy 必须包含两个坐标")
-    return [float(start_xy[0]), float(start_xy[1])], [float(end_xy[0]), float(end_xy[1])]
+        raise NodeError("line.end_xy 必须包含两个坐标")
+    return [float(start_xy[0]), float(start_xy[1])], [
+        float(end_xy[0]),
+        float(end_xy[1]),
+    ]
 
 
 def _line_midpoint(line_item: dict[str, object]) -> list[float]:

@@ -5,8 +5,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.opencv_nodes.shared.backend.runtime.validators import require_number
+from amvar_node_sdk.values import NodeError
+from .validators import require_number
+
 
 def select_line_item(
     items: list[dict[str, object]],
@@ -17,7 +18,7 @@ def select_line_item(
     """按策略选择一条 line item。"""
 
     if not items:
-        raise InvalidRequestError("lines payload 不能为空")
+        raise NodeError("lines payload 不能为空")
     if strategy == "first":
         return dict(items[0])
     if strategy == "longest":
@@ -26,12 +27,13 @@ def select_line_item(
         return dict(min(items, key=lambda item: float(item["length_pixels"])))
     if strategy == "line-index":
         if line_index is None:
-            raise InvalidRequestError("line_strategy 为 line-index 时必须提供 line_index")
+            raise NodeError("line_strategy 为 line-index 时必须提供 line_index")
         for item in items:
             if int(item["line_index"]) == line_index:
                 return dict(item)
-        raise InvalidRequestError("指定的 line_index 不存在", details={"line_index": line_index})
-    raise InvalidRequestError("line_strategy 不在支持的列表中")
+        raise NodeError("指定的 line_index 不存在", details={"line_index": line_index})
+    raise NodeError("line_strategy 不在支持的列表中")
+
 
 def select_circle_item(
     items: list[dict[str, object]],
@@ -42,7 +44,7 @@ def select_circle_item(
     """按策略选择一条 circle item。"""
 
     if not items:
-        raise InvalidRequestError("circles payload 不能为空")
+        raise NodeError("circles payload 不能为空")
     if strategy == "first":
         return dict(items[0])
     if strategy == "largest":
@@ -51,12 +53,15 @@ def select_circle_item(
         return dict(min(items, key=lambda item: float(item["radius"])))
     if strategy == "circle-index":
         if circle_index is None:
-            raise InvalidRequestError("circle_strategy 为 circle-index 时必须提供 circle_index")
+            raise NodeError("circle_strategy 为 circle-index 时必须提供 circle_index")
         for item in items:
             if int(item["circle_index"]) == circle_index:
                 return dict(item)
-        raise InvalidRequestError("指定的 circle_index 不存在", details={"circle_index": circle_index})
-    raise InvalidRequestError("circle_strategy 不在支持的列表中")
+        raise NodeError(
+            "指定的 circle_index 不存在", details={"circle_index": circle_index}
+        )
+    raise NodeError("circle_strategy 不在支持的列表中")
+
 
 def normalize_line_angle_deg(angle_deg: object) -> float:
     """把直线方向角规整到 [-90, 90) 区间。"""
@@ -66,6 +71,7 @@ def normalize_line_angle_deg(angle_deg: object) -> float:
     if normalized_value >= 90.0:
         normalized_value -= 180.0
     return normalized_value
+
 
 def compute_line_angle_delta_deg(*, angle_a_deg: object, angle_b_deg: object) -> float:
     """计算两条无方向直线之间的最小夹角差。"""
@@ -79,7 +85,10 @@ def compute_line_angle_delta_deg(*, angle_a_deg: object, angle_b_deg: object) ->
         delta_value -= 180.0
     return delta_value
 
-def measure_point_distance(*, point_a_xy: tuple[float, float], point_b_xy: tuple[float, float]) -> dict[str, float]:
+
+def measure_point_distance(
+    *, point_a_xy: tuple[float, float], point_b_xy: tuple[float, float]
+) -> dict[str, float]:
     """计算两点之间的欧氏距离和坐标差。"""
 
     point_a_x, point_a_y = point_a_xy
@@ -99,22 +108,32 @@ def measure_point_distance(*, point_a_xy: tuple[float, float], point_b_xy: tuple
         "midpoint_y": midpoint_y,
     }
 
-def measure_point_to_line(*, point_xy: tuple[float, float], line_item: dict[str, object]) -> dict[str, float]:
+
+def measure_point_to_line(
+    *, point_xy: tuple[float, float], line_item: dict[str, object]
+) -> dict[str, float]:
     """计算单点到无限延长直线的投影和距离。"""
 
     point_x, point_y = point_xy
-    start_x, start_y = normalize_point_xy(line_item.get("start_xy"), field_name="start_xy")
+    start_x, start_y = normalize_point_xy(
+        line_item.get("start_xy"), field_name="start_xy"
+    )
     end_x, end_y = normalize_point_xy(line_item.get("end_xy"), field_name="end_xy")
     line_dx = float(end_x - start_x)
     line_dy = float(end_y - start_y)
     line_length_pixels = float(math.hypot(line_dx, line_dy))
     if line_length_pixels <= 0:
-        raise InvalidRequestError("选中的 line 长度必须大于 0")
+        raise NodeError("选中的 line 长度必须大于 0")
     relative_dx = float(point_x - start_x)
     relative_dy = float(point_y - start_y)
-    signed_distance_pixels = float((relative_dx * line_dy - relative_dy * line_dx) / line_length_pixels)
+    signed_distance_pixels = float(
+        (relative_dx * line_dy - relative_dy * line_dx) / line_length_pixels
+    )
     distance_pixels = float(abs(signed_distance_pixels))
-    projection_ratio = float((relative_dx * line_dx + relative_dy * line_dy) / (line_length_pixels * line_length_pixels))
+    projection_ratio = float(
+        (relative_dx * line_dx + relative_dy * line_dy)
+        / (line_length_pixels * line_length_pixels)
+    )
     projection_x = float(start_x + projection_ratio * line_dx)
     projection_y = float(start_y + projection_ratio * line_dy)
     return {
@@ -128,25 +147,35 @@ def measure_point_to_line(*, point_xy: tuple[float, float], line_item: dict[str,
         "line_dy": line_dy,
     }
 
-def extract_point_from_value(raw_value: object, *, field_name: str) -> tuple[float, float]:
+
+def extract_point_from_value(
+    raw_value: object, *, field_name: str
+) -> tuple[float, float]:
     """从常见 value.v1 形状中解析单个点坐标。"""
 
     if isinstance(raw_value, (list, tuple)):
         return normalize_point_xy(raw_value, field_name=field_name)
     if isinstance(raw_value, dict):
         if "point_xy" in raw_value:
-            return normalize_point_xy(raw_value.get("point_xy"), field_name=f"{field_name}.point_xy")
+            return normalize_point_xy(
+                raw_value.get("point_xy"), field_name=f"{field_name}.point_xy"
+            )
         if "center_xy" in raw_value:
-            return normalize_point_xy(raw_value.get("center_xy"), field_name=f"{field_name}.center_xy")
+            return normalize_point_xy(
+                raw_value.get("center_xy"), field_name=f"{field_name}.center_xy"
+            )
         if "midpoint_xy" in raw_value:
-            return normalize_point_xy(raw_value.get("midpoint_xy"), field_name=f"{field_name}.midpoint_xy")
+            return normalize_point_xy(
+                raw_value.get("midpoint_xy"), field_name=f"{field_name}.midpoint_xy"
+            )
         if "x" in raw_value and "y" in raw_value:
             point_x = require_number(raw_value.get("x"), field_name=f"{field_name}.x")
             point_y = require_number(raw_value.get("y"), field_name=f"{field_name}.y")
             return point_x, point_y
-    raise InvalidRequestError(
+    raise NodeError(
         f"{field_name} 输入必须是 [x, y]、{{point_xy:[x,y]}}、{{center_xy:[x,y]}}、{{midpoint_xy:[x,y]}} 或 {{x, y}}"
     )
+
 
 def normalize_bbox(raw_bbox: object) -> tuple[int, int, int, int]:
     """把 detection bbox 规范化为 OpenCV 可用的整数坐标。
@@ -159,36 +188,47 @@ def normalize_bbox(raw_bbox: object) -> tuple[int, int, int, int]:
     """
 
     if not isinstance(raw_bbox, (list, tuple)) or len(raw_bbox) < 4:
-        raise InvalidRequestError("bbox_xyxy 至少包含四个坐标")
+        raise NodeError("bbox_xyxy 至少包含四个坐标")
     x1, y1, x2, y2 = raw_bbox[:4]
-    return int(round(float(x1))), int(round(float(y1))), int(round(float(x2))), int(round(float(y2)))
+    return (
+        int(round(float(x1))),
+        int(round(float(y1))),
+        int(round(float(x2))),
+        int(round(float(y2))),
+    )
 
-def normalize_bbox_number(raw_bbox: object, *, field_name: str) -> tuple[float, float, float, float]:
+
+def normalize_bbox_number(
+    raw_bbox: object, *, field_name: str
+) -> tuple[float, float, float, float]:
     """把 bbox 规范化为数值 xyxy 坐标。"""
 
     if not isinstance(raw_bbox, (list, tuple)) or len(raw_bbox) < 4:
-        raise InvalidRequestError(f"{field_name} 至少包含四个坐标")
+        raise NodeError(f"{field_name} 至少包含四个坐标")
     x1_value = require_number(raw_bbox[0], field_name=f"{field_name}[0]")
     y1_value = require_number(raw_bbox[1], field_name=f"{field_name}[1]")
     x2_value = require_number(raw_bbox[2], field_name=f"{field_name}[2]")
     y2_value = require_number(raw_bbox[3], field_name=f"{field_name}[3]")
     return x1_value, y1_value, x2_value, y2_value
 
+
 def normalize_point_xy(raw_value: object, *, field_name: str) -> tuple[float, float]:
     """把点坐标规范化为数值 x/y。"""
 
     if not isinstance(raw_value, (list, tuple)) or len(raw_value) < 2:
-        raise InvalidRequestError(f"{field_name} 必须包含两个坐标")
+        raise NodeError(f"{field_name} 必须包含两个坐标")
     point_x = require_number(raw_value[0], field_name=f"{field_name}[0]")
     point_y = require_number(raw_value[1], field_name=f"{field_name}[1]")
     return point_x, point_y
+
 
 def contour_points_to_matrix(*, points: list[list[int]], np_module: Any):
     """把 contour 点集转换为 OpenCV contour matrix。"""
 
     if not points:
-        raise InvalidRequestError("contour.points 不能为空")
+        raise NodeError("contour.points 不能为空")
     return np_module.array(points, dtype=np_module.int32).reshape((-1, 1, 2))
+
 
 def compute_contour_metrics_from_points(
     *,
@@ -221,6 +261,7 @@ def compute_contour_metrics_from_points(
         "aspect_ratio": aspect_ratio,
     }
 
+
 def build_contour_item_from_cv_contour(
     *,
     contour: Any,
@@ -231,7 +272,9 @@ def build_contour_item_from_cv_contour(
     """把 OpenCV contour 转为结构化 contour item。"""
 
     point_pairs = contour.reshape(-1, 2)
-    contour_points = [[int(point_x), int(point_y)] for point_x, point_y in point_pairs.tolist()]
+    contour_points = [
+        [int(point_x), int(point_y)] for point_x, point_y in point_pairs.tolist()
+    ]
     if len(contour_points) < 3:
         return None
     contour_metrics = compute_contour_metrics_from_points(

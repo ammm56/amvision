@@ -11,28 +11,16 @@ from uuid import uuid4
 import torch
 from torch import nn
 
-from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.support.detection import (
+from amvar_node_sdk.model_tools import (
     enable_pytorch_cuda_inference_fast_path,
     resolve_execution_device_name,
 )
+from amvar_node_sdk.values import NodeError
 
 from ..checkpoint.loader import (
     Sam3CheckpointBranches,
     build_sam3_interactive_state_dict,
     load_sam3_checkpoint_branches,
-)
-from ..postprocess.masks import (
-    DEFAULT_MASK_THRESHOLD,
-    DEFAULT_POLYGON_SIMPLIFY_RATIO,
-    DEFAULT_STABILITY_OFFSET,
-    Sam3RegionItem,
-    postprocess_sam3_interactive_masks,
-)
-from ..preprocess.image import PreparedSam3Image, preprocess_sam3_image
-from ..prompts.encoding import (
-    PreparedSam3InteractivePrompts,
-    build_sam3_interactive_prompt_tensors,
 )
 from ..nn.prompt_mask_modules import (
     PromptEncoder,
@@ -46,6 +34,18 @@ from ..nn.vision_backbone import (
     ViT,
     build_sam3_vit_trunk,
     release_rotary_device_caches,
+)
+from ..postprocess.masks import (
+    DEFAULT_MASK_THRESHOLD,
+    DEFAULT_POLYGON_SIMPLIFY_RATIO,
+    DEFAULT_STABILITY_OFFSET,
+    Sam3RegionItem,
+    postprocess_sam3_interactive_masks,
+)
+from ..preprocess.image import PreparedSam3Image, preprocess_sam3_image
+from ..prompts.encoding import (
+    PreparedSam3InteractivePrompts,
+    build_sam3_interactive_prompt_tensors,
 )
 
 
@@ -83,7 +83,7 @@ def _resolve_runtime_torch_dtype(*, device_name: str, precision: str) -> torch.d
     normalized_precision = str(precision or "auto").strip().lower()
     if not device_name.startswith("cuda"):
         if normalized_precision not in {"auto", "fp32"}:
-            raise InvalidRequestError(
+            raise NodeError(
                 "SAM3 CPU runtime 只支持 fp32",
                 details={"device": device_name, "precision": normalized_precision},
             )
@@ -95,7 +95,7 @@ def _resolve_runtime_torch_dtype(*, device_name: str, precision: str) -> torch.d
     if normalized_precision == "bf16":
         is_bf16_supported = getattr(torch.cuda, "is_bf16_supported", None)
         if not callable(is_bf16_supported) or not bool(is_bf16_supported()):
-            raise InvalidRequestError(
+            raise NodeError(
                 "当前 CUDA device 不支持 bf16",
                 details={"device": device_name, "precision": normalized_precision},
             )
@@ -130,7 +130,7 @@ def _load_compatible_state_dict(
         and tuple(model_state_dict[key].shape) != tuple(value.shape)
     }
     if shape_mismatches:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 与 interactive architecture 的 tensor shape 不兼容",
             details={
                 "checkpoint_path": str(checkpoint_path),
@@ -150,7 +150,7 @@ def _load_compatible_state_dict(
         if key in dict(model.named_parameters())
     )
     if missing_parameter_keys:
-        raise InvalidRequestError(
+        raise NodeError(
             "SAM3 checkpoint 缺少 interactive architecture 必需参数",
             details={
                 "checkpoint_path": str(checkpoint_path),
@@ -866,19 +866,13 @@ class Sam3InteractiveRuntimeSession:
         """生成首帧 mask logits 与 object token，不执行区域后处理。"""
 
         if not prompt_items:
-            raise InvalidRequestError("SAM3 视频 propagation 至少需要一个 prompt")
+            raise NodeError("SAM3 视频 propagation 至少需要一个 prompt")
         normalized_refine_iterations = max(1, int(refine_iterations))
         prepared_image = frame_context.prepared_image
-        prompt_kinds = {
-            str(getattr(item, "prompt_kind", "")) for item in prompt_items
-        }
-        can_batch = len(prompt_kinds) == 1 and prompt_kinds.issubset(
-            {"point", "box"}
-        )
+        prompt_kinds = {str(getattr(item, "prompt_kind", "")) for item in prompt_items}
+        can_batch = len(prompt_kinds) == 1 and prompt_kinds.issubset({"point", "box"})
         prompt_batches = (
-            (prompt_items,)
-            if can_batch
-            else tuple((item,) for item in prompt_items)
+            (prompt_items,) if can_batch else tuple((item,) for item in prompt_items)
         )
         mask_logits_items: list[torch.Tensor] = []
         object_token_items: list[torch.Tensor] = []
@@ -920,9 +914,7 @@ class Sam3InteractiveRuntimeSession:
                     boxes=None,
                     prompt_masks=refine_mask,
                     prompt_ids=prompts.prompt_ids,
-                    prompt_kinds=tuple(
-                        "mask" for _ in prompts.prompt_kinds
-                    ),
+                    prompt_kinds=tuple("mask" for _ in prompts.prompt_kinds),
                 )
                 (
                     current_mask_logits,

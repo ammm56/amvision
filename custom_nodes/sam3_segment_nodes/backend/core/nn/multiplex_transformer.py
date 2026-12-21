@@ -6,8 +6,8 @@ import copy
 import math
 
 import torch
-from torch import nn
 import torch.nn.functional as F
+from torch import nn
 
 from .vision_backbone import apply_rotary_enc, compute_axial_cis
 
@@ -49,9 +49,7 @@ class Sam3SimpleRoPEAttention(nn.Module):
     ) -> torch.Tensor:
         side = math.isqrt(token_count)
         if side * side != token_count:
-            raise ValueError(
-                "SAM3 memory attention 的 image token 必须构成正方形"
-            )
+            raise ValueError("SAM3 memory attention 的 image token 必须构成正方形")
         if self._initial_freqs.shape[0] == token_count:
             if self._initial_freqs.device != device:
                 self._initial_freqs = self._initial_freqs.to(device)
@@ -203,9 +201,8 @@ class Sam3MultiplexMemoryLayer(nn.Module):
         )
 
         normalized_target = self.norm2(target)
-        cross_query = (
-            self.image_cross_attn_q_proj(image)
-            + self.cross_attn_q_proj(normalized_target)
+        cross_query = self.image_cross_attn_q_proj(image) + self.cross_attn_q_proj(
+            normalized_target
         )
         cross_key = (
             self.image_cross_attn_k_proj(memory_image)
@@ -241,9 +238,7 @@ class Sam3MultiplexMemoryTransformer(nn.Module):
     ) -> None:
         super().__init__()
         layer = Sam3MultiplexMemoryLayer(model_dim=model_dim)
-        self.layers = nn.ModuleList(
-            copy.deepcopy(layer) for _ in range(layer_count)
-        )
+        self.layers = nn.ModuleList(copy.deepcopy(layer) for _ in range(layer_count))
         self.norm = nn.LayerNorm(model_dim)
 
     def forward(
@@ -264,9 +259,7 @@ class Sam3MultiplexMemoryTransformer(nn.Module):
         if memory_image.shape[1] != memory.shape[1]:
             difference = memory.shape[1] - memory_image.shape[1]
             if difference != object_pointer_token_count:
-                raise ValueError(
-                    "SAM3 memory image 与 object pointer token 数量不一致"
-                )
+                raise ValueError("SAM3 memory image 与 object pointer token 数量不一致")
             memory_image = torch.cat(
                 (
                     memory_image,

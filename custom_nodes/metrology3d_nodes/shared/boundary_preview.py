@@ -3,9 +3,9 @@
 from hashlib import sha256
 
 import numpy as np
-from custom_nodes.metrology3d_nodes.shared.circle_weighting import circle_weights
-from custom_nodes.metrology3d_nodes.shared.cloud_assets import freeze_cloud_parent
-from custom_nodes.metrology3d_nodes.shared.geometry_quality import (
+from ..shared.circle_weighting import circle_weights
+from ..shared.cloud_assets import freeze_cloud_parent
+from ..shared.geometry_quality import (
     require_quality_result,
 )
 

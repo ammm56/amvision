@@ -2,17 +2,17 @@
 
 import numpy as np
 
-from backend.contracts.workflows.thickness_contour_evidence import (
+from amvar_node_sdk.cloud.contracts.thickness_contour_evidence import (
     ThicknessContourEvidence,
 )
-from backend.contracts.workflows.thickness_half_evidence import (
+from amvar_node_sdk.cloud.contracts.thickness_half_evidence import (
     BilateralHalfSurface,
     HalfHeightEdgeEvidence,
     HalfHeightWindowCheck,
     HalfHeightIntersectionEvidence,
 )
-from backend.service.application.errors import InvalidRequestError
-from custom_nodes.metrology3d_nodes.shared.bilateral_thickness_seams import (
+from amvar_node_sdk.errors import InvalidRequestError
+from ..shared.bilateral_thickness_seams import (
     check_bilateral_thickness_seams,
 )
 
