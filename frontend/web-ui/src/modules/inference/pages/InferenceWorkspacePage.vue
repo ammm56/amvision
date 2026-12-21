@@ -110,6 +110,8 @@
           :top-k="topK"
           :mask-threshold="maskThreshold"
           :keypoint-confidence-threshold="keypointConfidenceThreshold"
+          :gray-zone-margin="grayZoneMargin"
+          @update:gray-zone-margin="grayZoneMargin = $event"
           :anomaly-decision-threshold="resolvedAnomalyDecisionThreshold"
           :anomaly-pixel-threshold="resolvedAnomalyPixelThreshold"
           :save-result="saveResult"
@@ -510,6 +512,7 @@
                     </span>
                     <span>异常分数 {{ anomalyScoreText }}</span>
                     <span>阈值 {{ anomalyThresholdText }}</span>
+                    <span v-if="anomalyResult.gray_zone" class="inf-anomaly-gray-pill">灰区</span>
                   </template>
                   <template v-else>
                     <span v-for="cls in classCountPills" :key="cls.className" class="inf-dot-value">
@@ -697,6 +700,8 @@ const externalImageUrl = ref<string | null>(null)
 const loadedImageDims = ref<{ width: number; height: number } | null>(null)
 
 const scoreThreshold = ref(0.3)
+const grayZoneMargin = ref(0)
+const submittedGrayZoneMargin = ref(0)
 const topK = ref(5)
 const maskThreshold = ref(0.5)
 const keypointConfidenceThreshold = ref(0.3)
@@ -1313,6 +1318,7 @@ async function submitAsyncInference(): Promise<void> {
 
   try {
     await createTaskInferenceTask({
+      grayZoneMargin: grayZoneMargin.value,
       taskType: activeTaskType.value,
       projectId: selectedProjectId.value,
       deploymentInstanceId: dep.deployment_instance_id,
@@ -1370,7 +1376,9 @@ async function runSyncInference(): Promise<void> {
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
 
   try {
+    submittedGrayZoneMargin.value = grayZoneMargin.value
     const payload = await inferTaskDeployment({
+      grayZoneMargin: submittedGrayZoneMargin.value,
       taskType: activeTaskType.value,
       projectId: selectedProjectId.value,
       deploymentInstanceId: dep.deployment_instance_id,
@@ -1443,6 +1451,7 @@ async function persistCurrentResult(): Promise<void> {
         ? {
           decision_threshold: resolvedAnomalyDecisionThreshold.value,
           pixel_threshold: resolvedAnomalyPixelThreshold.value,
+          gray_zone_margin: submittedGrayZoneMargin.value,
         }
         : {
           score_threshold: scoreThreshold.value,

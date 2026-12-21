@@ -48,6 +48,14 @@ async function submittedFormData(overrides: Partial<TaskInferenceDebugInput>): P
 describe('inference service task-native parameters', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('sends the review margin only for anomaly without overriding deployment thresholds', async () => {
+    const form = await submittedFormData({ taskType: 'anomaly', grayZoneMargin: 0.05 })
+    expect(form.get('gray_zone_margin')).toBe('0.05')
+    expect(form.has('score_threshold')).toBe(false)
+    expect(form.has('pixel_threshold')).toBe(false)
+    expect((await submittedFormData({ taskType: 'detection', grayZoneMargin: 0.05 })).has('gray_zone_margin')).toBe(false)
+  })
+
   it('forwards abort signals for batch detail, samples, results and image reads', async () => {
     vi.mocked(apiRequest).mockResolvedValue({})
     const signal = new AbortController().signal

@@ -470,6 +470,7 @@ class SqlAlchemyAnomalyTrainingService:
                 "threshold_source": outcome.metadata.raw_calibration.threshold_source,
                 "active_thresholds": outcome.metadata.active_thresholds.model_dump(mode="json"),
                 "raw_calibration": outcome.metadata.raw_calibration.model_dump(mode="json"),
+                "calibration_summary": outcome.metrics.get("fit_metrics", {}).get("calibration_summary"),
                 "warnings": list(outcome.warnings),
                 "duration_seconds": round(outcome.duration_seconds, 4),
             }

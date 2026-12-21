@@ -60,6 +60,7 @@ from backend.service.application.models.anomaly.dataset_loader import (
 )
 from backend.service.application.models.anomaly.postprocessor import (
     calibrate_anomaly_outputs,
+    summarize_calibration,
 )
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_CATALOG_ROOT,
@@ -2205,6 +2206,14 @@ def run_anomaly_training(
                     validation_split_used=preflight.validation_split_used,
                     normal_quantile=config.normal_quantile,
                 )
+
+                summary = summarize_calibration(raw_scores, val_labels, raw_calibration)
+                fit_metrics["calibration_summary"] = summary
+                if summary["false_negatives"] or summary["false_positives"]:
+                    warnings.append(
+                        f"标定集整图判定漏检 {summary['false_negatives']} 张、误报 {summary['false_positives']} 张。"
+                        "请核对异常类型和正常样本覆盖范围，使用独立测试集验收。"
+                    )
 
             # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json
             output_dir.mkdir(parents=True, exist_ok=True)

@@ -136,7 +136,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         self.anomaly_map_generator = AnomalyMapGenerator()
         self.memory_bank: torch.Tensor
         self.register_buffer("memory_bank", torch.empty(0))
-        self.embedding_store: list[torch.tensor] = []
+        self.embedding_store: list[torch.Tensor] = []
 
     def forward(self, input_tensor: torch.Tensor) -> torch.Tensor | InferenceBatch:
         """Process input tensor through the model.
@@ -188,7 +188,8 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         embedding = self.reshape_embedding(embedding)
 
         if self.training:
-            self.embedding_store.append(embedding)
+            # 完整训练特征只用于建库，避免显存同时保留全部批次和拼接副本。
+            self.embedding_store.append(embedding.cpu() if embedding.is_cuda else embedding)
             return embedding
 
         # Ensure memory bank is not empty
@@ -292,11 +293,15 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             raise ValueError(msg)
 
         # Coreset Subsampling
-        self.memory_bank = torch.vstack(self.embedding_store)
+        device = self.memory_bank.device
+        features = torch.vstack(self.embedding_store)
         self.embedding_store.clear()
-
-        sampler = KCenterGreedy(embedding=self.memory_bank, sampling_ratio=sampling_ratio)
-        self.memory_bank = sampler.sample_coreset()
+        sampler = KCenterGreedy(embedding=features, sampling_ratio=sampling_ratio, projection_device=device)
+        if device.type == "cuda":
+            with patchcore_precision():
+                self.memory_bank = sampler.sample_coreset().to(device)
+        else:
+            self.memory_bank = sampler.sample_coreset()
 
     @staticmethod
     def euclidean_dist(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:

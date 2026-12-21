@@ -438,6 +438,9 @@ def test_anomaly_conversion_api_worker_and_strict_readonly_threshold_inference(
                 train_task = uow.tasks.get_task(train_task_id)
                 assert train_task is not None and train_task.state == "succeeded"
                 model_version_id = str(train_task.result["model_version_id"])
+                summary = train_task.result["calibration_summary"]
+                assert (summary["normal_count"], summary["anomaly_count"]) == (2, 2)
+                assert summary["recall_candidate_threshold"] is None  # 本例回退到 test 标定。
             finally:
                 uow.close()
 
@@ -837,3 +840,27 @@ def test_patchcore_precision_restores_settings_on_error() -> None:
         assert (conv.fp32_precision, matmul.fp32_precision) == ("ieee", "ieee")
         raise RuntimeError("模拟前向异常")
     assert (conv.fp32_precision, matmul.fp32_precision) == original
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="需要 CUDA 验证跨设备核心集采样")
+def test_patchcore_chunked_projection_matches_resident_bank() -> None:
+    """对相同特征和随机种子，分块投影与整库驻留应选中相同原始行。"""
+    from backend.service.application.models.anomalib_core.models.components import KCenterGreedy
+    from backend.service.application.models.anomalib_core.models.image.patchcore_precision import patchcore_precision
+
+    embedding = torch.randn(8301, 32, generator=torch.Generator().manual_seed(7))
+    state = np.random.get_state()
+    try:
+        with torch.random.fork_rng(), patchcore_precision():
+            def sample(source: torch.Tensor) -> torch.Tensor:
+                """固定投影与首中心的随机种子。"""
+                torch.manual_seed(42)
+                np.random.seed(42)
+                sampler = KCenterGreedy(source, sampling_ratio=0.002, projection_device=torch.device("cuda:0"))
+                selected = sampler.sample_coreset()
+                assert selected.device == source.device
+                return selected.cpu()
+
+            assert torch.equal(sample(embedding), sample(embedding.to("cuda:0")))
+    finally:
+        np.random.set_state(state)

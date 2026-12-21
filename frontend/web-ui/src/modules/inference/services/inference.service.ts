@@ -187,6 +187,7 @@ export interface TaskInferenceTaskResult {
 }
 
 export interface TaskInferenceDebugInput {
+  grayZoneMargin?: number
   taskType: ModelTaskType
   projectId: string
   deploymentInstanceId: string
@@ -357,7 +358,8 @@ function buildInferenceFormData(input: TaskInferenceDebugInput, includeTaskField
   if (input.taskType === 'classification') {
     if (typeof input.topK === 'number') formData.set('top_k', String(input.topK))
   } else if (input.taskType === 'anomaly') {
-    // 异常检测推理严格禁止临时阈值覆写，后端 extra='forbid' 会在传入任意阈值键时返回 422。
+    // 灰区仅用于复检提示，保持部署的整图和像素阈值只读。
+    if (input.grayZoneMargin != null) formData.set('gray_zone_margin', String(input.grayZoneMargin))
   } else {
     if (typeof input.scoreThreshold === 'number') formData.set('score_threshold', String(input.scoreThreshold))
     if (input.taskType === 'segmentation' && typeof input.maskThreshold === 'number') {

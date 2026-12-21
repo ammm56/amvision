@@ -263,6 +263,17 @@
             />
           </label>
 
+          <label v-if="taskType === 'anomaly'" class="inf-field">
+            <span class="inf-field__label">复检灰区半宽</span>
+            <input
+              type="number" class="inf-text-input inf-num-input"
+              min="0" max="0.5" step="0.01" aria-label="复检灰区半宽"
+              :value="grayZoneMargin ?? 0" :disabled="disabled"
+              @change="updateGrayZoneMargin"
+            />
+            <small class="inf-field__hint">0 关闭。仅标记阈值附近的结果，不改变判定。</small>
+          </label>
+
           <div v-if="taskType === 'anomaly' && formattedAnomalyPixelThreshold !== '—'" class="inf-field">
             <span class="inf-field__label">像素阈值</span>
             <input
@@ -448,6 +459,7 @@ const props = withDefaults(
     topK: number
     maskThreshold: number
     keypointConfidenceThreshold: number
+    grayZoneMargin?: number
     anomalyDecisionThreshold?: number | null
     anomalyPixelThreshold?: number | null
     saveResult: boolean
@@ -478,6 +490,7 @@ const emit = defineEmits<{
   'update:existingSelection': [payload: ExistingFileSelectionResult | null]
   'update:inputUri': [value: string]
   'update:imageBase64': [value: string]
+  'update:grayZoneMargin': [value: number]
   'update:scoreThreshold': [value: number]
   'update:topK': [value: number]
   'update:maskThreshold': [value: number]
@@ -582,6 +595,13 @@ function handleExistingConfirmed(payload: ExistingFileSelectionResult): void {
 
 function switchToUpload(): void {
   emit('update:sourceMode', 'upload')
+}
+
+function updateGrayZoneMargin(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const margin = Math.max(0, Math.min(0.5, Number(input.value) || 0))
+  input.value = String(margin)
+  emit('update:grayZoneMargin', margin)
 }
 
 function emitNumber(

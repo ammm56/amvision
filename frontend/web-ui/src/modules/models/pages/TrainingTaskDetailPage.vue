@@ -866,6 +866,10 @@ const anomalyFacts = computed(() => {
   const p = progressSnapshot.value
   const result = task.value.result
   const thresholds = readRecord(result?.active_thresholds)
+  const summary = readRecord(result?.calibration_summary)
+  const misses = readNumber(summary.false_negatives)
+  const falseAlarms = readNumber(summary.false_positives)
+  const candidate = readNumber(summary.recall_candidate_threshold)
   const train = readNumber(p.train_sample_count)
   const val = readNumber(p.val_sample_count)
   const split = String(result?.validation_split_used ?? p.validation_split_used ?? '')
@@ -875,6 +879,8 @@ const anomalyFacts = computed(() => {
     { label: zh.value ? '训练样本' : 'Training samples', value: train?.toLocaleString(locale.value) },
     { label: zh.value ? '标定样本' : 'Calibration samples', value: val === null ? '' : [split, val].filter(x => x !== '').join(' · ') },
     { label: zh.value ? '标定集正常 / 异常' : 'Normal / anomalous', value: normal === null || abnormal === null ? '' : normal + ' / ' + abnormal },
+    { label: zh.value ? '标定集漏检 / 误报' : 'Calibration misses / false alarms', value: misses === null || falseAlarms === null ? '' : misses + ' / ' + falseAlarms },
+    { label: zh.value ? '优先召回候选阈值（未应用）' : 'Recall candidate (not applied)', value: candidate?.toFixed(4) },
     { label: zh.value ? '训练阈值（整图 / 像素）' : 'Training thresholds (image / pixel)', value: thresholds.image_threshold == null ? ''
       : formatAnomalyThreshold(thresholds.image_threshold) + ' / ' + formatAnomalyThreshold(thresholds.pixel_threshold) },
   ].filter(field => field.value)

@@ -201,6 +201,37 @@ def _compute_normal_quantile_stats(
     return min_val, protected_max, threshold
 
 
+def summarize_calibration(
+    raw_scores: Sequence[float], labels: Sequence[int], calibration: AnomalyRawCalibration,
+) -> dict[str, float | int | None]:
+    """按整图标定阈值统计验证集两侧的边界和错误，不引用测试集。"""
+
+    scores = np.asarray(raw_scores, dtype=np.float64).reshape(-1)
+    truth = np.asarray(labels).reshape(-1)
+    normal, abnormal = scores[truth == 0], scores[truth == 1]
+    threshold = calibration.raw_image_threshold
+    normal_max = float(normal.max())
+    anomaly_min = float(abnormal.min()) if abnormal.size else None
+    # 仅在两类完全分离时给出复测候选，保留四分之一间隔作为正常侧余量。
+    # 使用部署的归一化坐标，舍入后必须仍在正常上界和原阈值之间。
+    candidate = None
+    if calibration.validation_split_used == "val" and anomaly_min is not None and normal_max < threshold < anomaly_min:
+        normal_limit = 0.5 + (normal_max - threshold) / max(calibration.image_max - calibration.image_min, _EPSILON)
+        rounded = round((normal_limit + 0.5) / 2, 4)
+        if normal_limit < rounded < 0.5:
+            candidate = rounded
+    return {
+        "normal_count": int(normal.size),
+        "anomaly_count": int(abnormal.size),
+        "recall_candidate_threshold": candidate,
+        "normal_max": normal_max,
+        "anomaly_min": anomaly_min,
+        "separation": anomaly_min - normal_max if anomaly_min is not None else None,
+        "false_positives": int(np.count_nonzero(normal >= threshold)),
+        "false_negatives": int(np.count_nonzero(abnormal < threshold)),
+    }
+
+
 def calibrate_anomaly_outputs(
     *,
     raw_scores: Sequence[float] | np.ndarray,

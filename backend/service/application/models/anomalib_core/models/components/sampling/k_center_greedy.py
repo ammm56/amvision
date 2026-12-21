@@ -44,7 +44,11 @@ class KCenterGreedy:
         torch.Size([219, 1536])
     """
 
-    def __init__(self, embedding: torch.Tensor, sampling_ratio: float) -> None:
+    def __init__(
+        self, embedding: torch.Tensor, sampling_ratio: float, *, projection_device: torch.device | None = None
+    ) -> None:
+        """在 projection_device 执行投影和选点，原始 embedding 保留在输入设备。"""
+        self.projection_device = projection_device or embedding.device
         self.embedding = embedding
         n = embedding.shape[0]
         coreset_size = int(n * sampling_ratio)
@@ -120,7 +124,16 @@ class KCenterGreedy:
         """
         if self.embedding.ndim == 2:
             self.model.fit(self.embedding)
-            self.features = self.model.transform(self.embedding)
+            if self.projection_device == self.embedding.device:
+                self.features = self.model.transform(self.embedding)
+            else:
+                # 仅传输一个原始特征块，常驻显存的只有降维结果和中心距离。
+                self.model.sparse_random_matrix = self.model.sparse_random_matrix.to(self.projection_device)
+                self.features = self.embedding.new_empty(
+                    (self.n_observations, int(self.model.n_components)), device=self.projection_device
+                )
+                for source, target in zip(self.embedding.split(8192), self.features.split(8192), strict=True):
+                    target.copy_(self.model.transform(source.to(self.projection_device)))
             self.reset_distances()
         else:
             self.features = self.embedding.reshape(self.embedding.shape[0], -1)

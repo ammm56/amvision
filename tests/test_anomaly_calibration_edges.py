@@ -25,6 +25,7 @@ from backend.service.application.models.anomaly.dataset_loader import (
 from backend.service.application.models.anomaly.postprocessor import (
     AnomalyPostProcessor,
     calibrate_anomaly_outputs,
+    summarize_calibration,
 )
 from backend.service.domain.models.model_input_spec import (
     SpatialSize,
@@ -191,3 +192,32 @@ def test_export_reports_actual_fallback_opset(tmp_path: Path, monkeypatch: pytes
         opset_version=17,
     )
     assert info["opset_version"] == 18
+
+
+@pytest.mark.parametrize(
+    ("scores", "labels", "candidate"),
+    [
+        ([1, 2, 4, 6], [0, 0, 1, 1], 0.4),
+        ([1, 3, 3, 5], [0, 0, 1, 1], None),
+        ([1, 3, 2, 5], [0, 0, 1, 1], None),
+        ([1, 2, 2.00001, 5], [0, 0, 1, 1], None),
+        ([1, 2], [0, 0], None),
+    ],
+)
+def test_calibration_summary_only_recommends_separated_scores(scores, labels, candidate) -> None:
+    """验证集重叠、缺少异常或舍入后没有余量时不给出候选阈值。"""
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=scores, raw_maps=[np.ones((2, 2)) for _ in scores], labels=labels,
+    )
+    threshold = calibration.raw_image_threshold
+    summary = summarize_calibration(scores, labels, calibration)
+    assert summary["recall_candidate_threshold"] == candidate
+    assert summary["false_positives"] == sum(
+        y == 0 and s >= threshold for s, y in zip(scores, labels, strict=True)
+    )
+    assert summary["false_negatives"] == sum(
+        y == 1 and s < threshold for s, y in zip(scores, labels, strict=True)
+    )
+    assert calibration.raw_image_threshold == threshold
+    fallback = calibration.model_copy(update={"validation_split_used": "test"})
+    assert summarize_calibration(scores, labels, fallback)["recall_candidate_threshold"] is None

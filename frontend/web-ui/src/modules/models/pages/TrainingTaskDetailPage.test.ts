@@ -773,8 +773,9 @@ describe('TrainingTaskDetailPage', () => {
       current_attempt_no: 1,
       dataset_version_id: 'version-metal',
       progress: { percent: 100, train_sample_count: 12, val_sample_count: 14, val_normal_count: 6, val_anomaly_count: 8 },
-      result: { model_id: 'model-1', model_version_id: 'ver-1', validation_split_used: 'test',
-        active_thresholds: { image_threshold: 0.51243, pixel_threshold: 0 }, warnings: ['使用 test 标定'] },
+      result: { model_id: 'model-1', model_version_id: 'ver-1', validation_split_used: 'val',
+        calibration_summary: { false_negatives: 0, false_positives: 0, recall_candidate_threshold: 0.4054 },
+        active_thresholds: { image_threshold: 0.51243, pixel_threshold: 0 }, warnings: ['请独立验收'] },
       metadata: {},
       training_summary: {},
       available_actions: [],
@@ -800,10 +801,12 @@ describe('TrainingTaskDetailPage', () => {
     expect(wrapper.text()).toContain('Metal Nut · v3')
     expect(wrapper.text()).toContain('train 12 / test 14')
     const facts = wrapper.get('[data-anomaly-training-summary]').text()
-    expect(facts).toContain('test · 14')
+    expect(facts).toContain('val · 14')
     expect(facts).toContain('6 / 8')
     expect(facts).toContain('0.51243 / 0.00')
-    expect(wrapper.text()).toContain('使用 test 标定')
+    expect(facts).toContain('标定集漏检 / 误报0 / 0')
+    expect(facts).toContain('优先召回候选阈值（未应用）0.4054')
+    expect(wrapper.text()).toContain('请独立验收')
     expect(wrapper.text()).not.toContain('— / 1')
     expect(wrapper.text()).not.toContain('task_type 不能为空')
   })

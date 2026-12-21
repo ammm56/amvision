@@ -253,6 +253,8 @@ describe('Anomaly Inference Workbench', () => {
     expect((opacitySlider.element as HTMLInputElement).value).toBe('0.4')
     expect(wrapper.find('.inf-anomaly-opacity__val').text()).toBe('40%')
 
+    await wrapper.get('.inf-advanced__trigger').trigger('click')
+    await wrapper.get('input[aria-label="复检灰区半宽"]').setValue('0.05')
     // Execute anomaly inference via Base64 image input (populates canvas imageSrc)
     await selectInputFieldDropdown(wrapper, '输入来源', 'Base64')
     await wrapper.find('textarea').setValue('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=')
@@ -260,7 +262,7 @@ describe('Anomaly Inference Workbench', () => {
     await flushPromises()
 
     expect(inferTaskDeployment).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(inferTaskDeployment).mock.calls[0][0].taskType).toBe('anomaly')
+    expect(vi.mocked(inferTaskDeployment).mock.calls[0][0]).toMatchObject({ taskType: 'anomaly', grayZoneMargin: 0.05 })
 
     // Inside-image right colorbar explicitly labeled 异常分数
     const colorbar = wrapper.find('[data-anomaly-colorbar]')
