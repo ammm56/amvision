@@ -832,29 +832,10 @@ namespace Amvar.Vision.SharedMemory
                 mappingCache.ReaderGuardOffset(descriptorIndex),
                 mappingCache.ReaderGuardSlots,
                 localDeadline);
-            mappingCache.ValidateActiveBufferRef(
-                arenaId,
-                brokerEpoch,
-                descriptorIndex,
-                descriptorGeneration,
-                offset,
-                size,
-                capacity);
-            var reader = new PhysicalPayloadReader(
-                payload.PayloadId,
-                payload.MediaType,
-                mappingCache.ArenaPath,
-                offset,
-                size,
-                payload.Width,
-                payload.Height,
-                payload.Shape,
-                payload.DType,
-                payload.Layout,
-                payload.PixelFormat,
-                guard);
             try
             {
+                mappingCache.ValidateActiveBufferRef(
+                    arenaId, brokerEpoch, descriptorIndex, descriptorGeneration, offset, size, capacity);
                 if (!string.Equals(payload.ChecksumAlgorithm, "crc32", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new SharedMemoryTriggerException("protocol_error", "LocalBuffer result checksum algorithm is not supported.");
@@ -866,33 +847,28 @@ namespace Amvar.Vision.SharedMemory
                     throw new SharedMemoryTriggerException("protocol_error", "LocalBuffer result checksum is invalid.");
                 }
 
-                var checksum = new Crc32Ieee();
                 var checksumStartedAt = StartTiming(timings);
-                using (var read = reader.OpenRead())
-                {
-                    var buffer = new byte[1024 * 1024];
-                    int count;
-                    while ((count = read.Read(buffer, 0, buffer.Length)) > 0)
-                    {
-                        checksum.Append(buffer, 0, count);
-                    }
-                }
+                var checksum = mappingCache.ComputePayloadChecksum(offset, size);
 
                 if (timings != null)
                 {
                     timings.SdkChecksumMs += ElapsedMilliseconds(checksumStartedAt);
                 }
 
-                if (checksum.Value != expected)
+                if (checksum != expected)
                 {
                     throw new SharedMemoryTriggerException("checksum_mismatch", "LocalBuffer result checksum mismatch.");
                 }
 
-                return reader;
+                // 直到校验完成后才转交 guard。描述符过期或校验异常均在本层释放。
+                return new PhysicalPayloadReader(
+                    payload.PayloadId, payload.MediaType, mappingCache.ArenaPath, offset, size,
+                    payload.Width, payload.Height, payload.Shape, payload.DType, payload.Layout,
+                    payload.PixelFormat, guard);
             }
             catch
             {
-                reader.Dispose();
+                guard.Dispose();
                 throw;
             }
         }

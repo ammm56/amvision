@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -307,8 +308,33 @@ namespace Amvar.Vision.ContractTests
             Assert(timings.DisposeAckMs == firstDispose, "Repeated Dispose changed ACK timing");
         }
 
+        private static void VerifyMappedChecksum()
+        {
+            // 视图起点、原图偏移和尾块均不对齐，前后哨兵不能计入原图。
+            var bytes = new byte[5 * 1024 * 1024 + 39];
+            new Random(5120).NextBytes(bytes);
+            using var arena = MemoryMappedFile.CreateNew(null, bytes.Length);
+            using var view = arena.CreateViewAccessor(7, bytes.Length - 7);
+            view.WriteArray(0, bytes, 7, bytes.Length - 7);
+            int length = bytes.Length - 23;
+            var reference = new Crc32Ieee();
+            reference.Append(bytes, 18, length);
+            if (LocalBufferMappingCache.ComputeMappedChecksum(view, 11, length) != reference.Value)
+                throw new InvalidOperationException("Mapped image checksum mismatch.");
+            try
+            {
+                LocalBufferMappingCache.ComputeMappedChecksum(view, 11, long.MaxValue);
+                throw new InvalidOperationException("Accepted invalid mapped image range.");
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // 先拒绝越界，再允许获取指针。
+            }
+        }
+
         private static void VerifySharedMemoryTriggerResultMaterialization()
         {
+            VerifyMappedChecksum();
             var root = Path.Combine(
                 Path.GetTempPath(),
                 "amvision-shared-result-" + Guid.NewGuid().ToString("N"));

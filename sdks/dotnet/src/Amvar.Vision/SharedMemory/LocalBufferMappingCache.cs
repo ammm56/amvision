@@ -197,6 +197,56 @@ namespace Amvar.Vision.SharedMemory
             }
         }
 
+        // 调用方持有结果 reader guard。只借用已经映射的主 arena，不创建临时流或整块复制。
+        internal uint ComputePayloadChecksum(long offset, long length)
+        {
+            LocalBufferMappingLease lease;
+            lock (syncRoot)
+            {
+                ThrowIfDisposed();
+                lease = new LocalBufferMappingLease(arenaView, offset, length, ReleaseLease);
+                activeLeaseCount++;
+            }
+            using (lease)
+            {
+                return ComputeMappedChecksum(lease.View, lease.Offset, lease.Size);
+            }
+        }
+
+        // 核对视图内的相对范围，按有界只读片段累计同一份 IEEE CRC32。
+        internal static unsafe uint ComputeMappedChecksum(MemoryMappedViewAccessor view, long offset, long length)
+        {
+            if (offset < 0 || length <= 0 || offset > view.Capacity - length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(length));
+            }
+
+            var checksum = new Crc32Ieee();
+            var handle = view.SafeMemoryMappedViewHandle;
+            byte* pointer = null;
+            handle.AcquirePointer(ref pointer);
+            try
+            {
+                if (pointer == null)
+                {
+                    throw new InvalidOperationException("LocalBuffer mmap view pointer is unavailable.");
+                }
+                var position = pointer + view.PointerOffset + offset;
+                while (length > 0)
+                {
+                    int size = (int)Math.Min(1024 * 1024L, length);
+                    checksum.Append(new ReadOnlySpan<byte>(position, size));
+                    position += size;
+                    length -= size;
+                }
+                return checksum.Value;
+            }
+            finally
+            {
+                handle.ReleasePointer();
+            }
+        }
+
         internal void ValidateActiveBufferRef(
             string arenaId,
             string brokerEpoch,
