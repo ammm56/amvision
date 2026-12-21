@@ -422,8 +422,11 @@
           </g>
         </svg>
       </div>
+      <div v-if="showAnomalyCanvas && (!anomalySource || anomalyDecodeFailed)" class="inf-anomaly-colorbar" role="status">
+        {{ anomalyLayer === 'mask' ? '掩膜' : '热图' }}{{ anomalyLoading && !anomalyDecodeFailed ? '加载中…' : '不可用' }}
+      </div>
       <div
-        v-if="showAnomalyColorbar"
+        v-else-if="showAnomalyColorbar"
         class="inf-anomaly-colorbar"
         data-anomaly-colorbar
         aria-label="异常分数色标 0.0 至 1.0"
@@ -506,6 +509,7 @@ const props = withDefaults(
     anomalyLayer?: AnomalyOverlayLayer
     anomalyOpacity?: number
     anomalyHeatmapUrl?: string | null
+    anomalyLoading?: boolean
     anomalyMaskUrl?: string | null
     minDisplayScore: number
     selectedClasses: string[]
@@ -577,13 +581,9 @@ const showAnomalyCanvas = computed(
     Boolean(props.imageSrc) &&
     (props.anomalyLayer === 'heatmap' || props.anomalyLayer === 'mask'),
 )
-const showAnomalyColorbar = computed(
-  () =>
-    props.taskType === 'anomaly' &&
-    props.hasResult &&
-    Boolean(props.imageSrc) &&
-    props.anomalyLayer !== 'original',
-)
+const anomalySource = computed(() => props.anomalyLayer === 'mask' ? props.anomalyMaskUrl : props.anomalyHeatmapUrl)
+const anomalyDecodeFailed = ref(false)
+const showAnomalyColorbar = computed(() => showAnomalyCanvas.value && props.anomalyLayer === 'heatmap')
 const showSvgOverlay = computed(() => {
   if (!showPredictions.value || props.visibleItems.length === 0) return false
   if (props.taskType === 'classification') return false
@@ -615,6 +615,8 @@ function mapAnomalyIntensityToRgba(intensity: number, opacity: number): [number,
 }
 
 function renderAnomalyOverlay(): void {
+  const serial = ++anomalyRenderSerial
+  anomalyDecodeFailed.value = false
   if (!showAnomalyCanvas.value) return
   const canvas = anomalyCanvasRef.value
   if (!canvas) return
@@ -623,10 +625,12 @@ function renderAnomalyOverlay(): void {
   const width = resolvedWidth.value
   const height = resolvedHeight.value
   ctx.clearRect(0, 0, width, height)
-  const sourceUrl = props.anomalyLayer === 'mask' ? props.anomalyMaskUrl : props.anomalyHeatmapUrl
+  const sourceUrl = anomalySource.value
   if (!sourceUrl) return
-  const serial = ++anomalyRenderSerial
   const img = new Image()
+  img.onerror = () => {
+    if (serial === anomalyRenderSerial) anomalyDecodeFailed.value = true
+  }
   img.onload = () => {
     if (serial !== anomalyRenderSerial) return
     const targetCanvas = anomalyCanvasRef.value
@@ -672,8 +676,7 @@ watch(
     showAnomalyCanvas.value,
     props.anomalyLayer,
     props.anomalyOpacity,
-    props.anomalyHeatmapUrl,
-    props.anomalyMaskUrl,
+    anomalySource.value,
     resolvedWidth.value,
     resolvedHeight.value,
   ],

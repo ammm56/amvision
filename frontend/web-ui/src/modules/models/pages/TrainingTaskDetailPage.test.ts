@@ -772,9 +772,11 @@ describe('TrainingTaskDetailPage', () => {
       state: 'succeeded',
       current_attempt_no: 1,
       dataset_version_id: 'version-metal',
-      progress: { percent: 100, train_sample_count: 12, val_sample_count: 14, val_normal_count: 6, val_anomaly_count: 8 },
+      progress: { percent: 100, train_sample_count: 12, val_sample_count: 14, val_normal_count: 6, val_anomaly_count: 8,
+        coreset_selected: 320, coreset_total: 320 },
       result: { model_id: 'model-1', model_version_id: 'ver-1', validation_split_used: 'val',
-        calibration_summary: { false_negatives: 0, false_positives: 0, recall_candidate_threshold: 0.4054 },
+        calibration_summary: { false_negatives: 0, false_positives: 0, recall_candidate_threshold: 0.4054,
+          score_fraction: 0, image_metric: 'euclidean', localization: 'conditional', contrast_fallback: true },
         active_thresholds: { image_threshold: 0.51243, pixel_threshold: 0 }, warnings: ['请独立验收'] },
       metadata: {},
       training_summary: {},
@@ -801,10 +803,14 @@ describe('TrainingTaskDetailPage', () => {
     expect(wrapper.text()).toContain('Metal Nut · v3')
     expect(wrapper.text()).toContain('train 12 / test 14')
     const facts = wrapper.get('[data-anomaly-training-summary]').text()
+    expect(facts).toContain('320 / 320')
+    expect(facts).toContain('多层欧氏距离')
     expect(facts).toContain('val · 14')
     expect(facts).toContain('6 / 8')
     expect(facts).toContain('0.51243 / 0.00')
     expect(facts).toContain('标定集漏检 / 误报0 / 0')
+    expect(facts).toContain('整图评分峰值')
+    expect(facts).toContain('空掩膜时按对比度定位')
     expect(facts).toContain('优先召回候选阈值（未应用）0.4054')
     expect(wrapper.text()).toContain('请独立验收')
     expect(wrapper.text()).not.toContain('— / 1')

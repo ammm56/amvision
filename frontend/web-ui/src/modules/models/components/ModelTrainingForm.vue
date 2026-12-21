@@ -217,6 +217,28 @@
                 @input="fixedAnomalyEpochs === null && emitNumber('update:maxEpochs', $event)"
               />
             </label>
+            <template v-if="isAnomalyTask">
+              <label class="field" data-anomaly-input-mode>
+                <span>{{ zh ? '图像处理方式' : 'Image processing' }}</span>
+                <SelectField
+                  :model-value="tiled ? 'true' : 'false'"
+                  :options="[
+                    { value: 'false', label: zh ? '整图缩放' : 'Resize whole image' },
+                    { value: 'true', label: zh ? '滑窗切片' : 'Sliding windows' },
+                  ]"
+                  @update:model-value="setTiling($event)"
+                />
+              </label>
+              <label class="field" data-anomaly-size-preset>
+                <span>{{ zh ? '尺寸预设' : 'Size preset' }}</span>
+                <SelectField :placeholder="zh ? '自定义尺寸' : 'Custom size'" :model-value="activePreset" :options="sizeOptions" @update:model-value="applySize" />
+              </label>
+              <label v-if="tiled" class="field" data-anomaly-overlap>
+                <span>{{ zh ? '切片重叠比例' : 'Tile overlap' }}</span>
+                <SelectField :placeholder="zh ? '自定义步长' : 'Custom stride'" :model-value="activeOverlap" :options="overlapOptions" @update:model-value="applyOverlap($event)" />
+                <small>{{ tileSummary }}</small>
+              </label>
+            </template>
             <div class="field training-size">
               <span>{{ locale.startsWith('zh') ? '输入尺寸' : 'Input size' }}</span>
               <div>
@@ -646,6 +668,57 @@ const inputSizeStep = computed(() => {
   if (props.selectedTaskType === 'anomaly') return 1
   return 32
 })
+const tiled = computed(() => String(props.trainingModelParameterValues.tiling_enabled) === 'true')
+const sizeOptions = computed(() => {
+  const sizes = inputSizeStep.value === 14 ? [392, 518, 784, 1036] : [256, 512, 768, 1024]
+  const labels = zh.value ? ['快速', '均衡', '精细', '高精度'] : ['Fast', 'Balanced', 'Fine', 'High resolution']
+  return sizes.map((size, i) => ({ value: String(size), label: `${labels[i]} · ${size} × ${size}` }))
+})
+const activePreset = computed(() => props.inputWidth === props.inputHeight
+  && sizeOptions.value.some(item => item.value === String(props.inputWidth)) ? String(props.inputWidth) : '')
+const overlapOptions = [0, 15, 20, 25, 50].map(percent => ({ value: String(percent), label: percent + '%' }))
+const tileDimensions = computed(() => {
+  const params = props.trainingModelParameterValues
+  const width = Number(params.tiling_tile_width || props.inputWidth)
+  const height = Number(params.tiling_tile_height || props.inputHeight)
+  const strideX = Number(params.tiling_stride_width || Math.max(32, Math.floor(width / 2)))
+  const strideY = Number(params.tiling_stride_height || Math.max(32, Math.floor(height / 2)))
+  return { width, height, strideX, strideY }
+})
+const tileSummary = computed(() => {
+  const { width, height, strideX, strideY } = tileDimensions.value
+  return `${width} × ${height} · ${zh.value ? '步长' : 'Stride'} ${strideX} × ${strideY}`
+})
+function strideFor(size: number, overlap: number) {
+  return Math.max(32, Math.floor(size * (100 - overlap) / 100))
+}
+const activeOverlap = computed(() => {
+  const { width, height, strideX, strideY } = tileDimensions.value
+  return overlapOptions.find(({ value }) => strideFor(width, Number(value)) === strideX
+    && strideFor(height, Number(value)) === strideY)?.value ?? ''
+})
+function applyOverlap(value: SelectValue, size?: number) {
+  if (value == null || value === '') return
+  const { width, height } = tileDimensions.value
+  const params = props.trainingModelParameterValues
+  const percent = Number(value)
+  emit('update:trainingModelParameterValue', 'tiling_stride_width', String(strideFor(Number(params.tiling_tile_width || size || width), percent)))
+  emit('update:trainingModelParameterValue', 'tiling_stride_height', String(strideFor(Number(params.tiling_tile_height || size || height), percent)))
+}
+function setTiling(value: SelectValue) {
+  const params = props.trainingModelParameterValues
+  if (String(value) === 'true' && !params.tiling_stride_width && !params.tiling_stride_height) {
+    applyOverlap('20')
+  }
+  emit('update:trainingModelParameterValue', 'tiling_enabled', normalizeSelectValue(value))
+}
+function applySize(value: SelectValue) {
+  if (!value) return
+  const size = Number(value)
+  if (activeOverlap.value && (tiled.value || props.trainingModelParameterValues.tiling_stride_width)) applyOverlap(activeOverlap.value, size)
+  emit('update:inputWidth', size)
+  emit('update:inputHeight', size)
+}
 const inputSizeMin = computed(() => {
   const modelType = selectedAnomalyModelType.value
   if (modelType === 'efficient-ad') return 256
@@ -670,23 +743,23 @@ const anomalyModelNotice = computed(() => {
   }
   if (modelType === 'efficient-ad') {
     return zh.value
-      ? 'EfficientAD 要求固定批大小 batch_size = 1 且输入最小边 ≥ 256（推荐 256×256）。'
-      : 'EfficientAD requires fixed batch_size = 1 and minimum image side >= 256 (recommended 256x256).'
+      ? 'EfficientAD 要求固定批大小 batch_size = 1 且输入最小边 ≥ 256（推荐 512×512）。'
+      : 'EfficientAD requires fixed batch_size = 1 and minimum image side >= 256 (recommended 512x512).'
   }
   if (modelType === 'dinomaly') {
     return zh.value
-      ? 'Dinomaly 要求输入宽高均为 14 的倍数（推荐 392×392），支持多 SKU 统一训练与上下文中心化选项。'
-      : 'Dinomaly requires width and height divisible by 14 (recommended 392x392) and supports multi-SKU unified training.'
+      ? 'Dinomaly 要求输入宽高均为 14 的倍数（推荐 518×518），支持多 SKU 统一训练与上下文中心化选项。'
+      : 'Dinomaly requires width and height divisible by 14 (recommended 518x518) and supports multi-SKU unified training.'
   }
   if (modelType === 'inp-former') {
     return zh.value
-      ? 'INP-Former 要求输入宽高均为 14 的倍数（推荐 392×392），通过单图动态内生正常原型抵抗强光照波动与跨批次色差漂移。'
-      : 'INP-Former requires width and height divisible by 14 (recommended 392x392) and uses intrinsic normal prototypes to resist lighting drift.'
+      ? 'INP-Former 要求输入宽高均为 14 的倍数（推荐 518×518），通过单图动态内生正常原型抵抗强光照波动与跨批次色差漂移。'
+      : 'INP-Former requires width and height divisible by 14 (recommended 518x518) and uses intrinsic normal prototypes to resist lighting drift.'
   }
   if (modelType === 'fre') {
     return zh.value
-      ? 'FRE（浅层绑定线性自编码器）适合无独立 GPU 的纯 CPU 工控机极速训练与推理，要求输入最小边 ≥ 64（推荐 256×256）。'
-      : 'FRE (shallow tied linear autoencoder) is optimized for fast pure-CPU workstation training and inference (minimum side >= 64, recommended 256x256).'
+      ? 'FRE（浅层绑定线性自编码器）适合无独立 GPU 的纯 CPU 工控机极速训练与推理，要求输入最小边 ≥ 64（推荐 512×512）。'
+      : 'FRE (shallow tied linear autoencoder) is optimized for fast pure-CPU workstation training and inference (minimum side >= 64, recommended 512x512).'
   }
   if (modelType === 'foundad') {
     if (selectedAnomalyModelScale.value === 'dinov3-base') {
@@ -705,8 +778,8 @@ const anomalyModelNotice = computed(() => {
   }
   if (modelType === 'glass') {
     return zh.value
-      ? 'GLASS 结合全局梯度上升（GAS）与本地 DTD 纹理合成（LAS）输出精细缺陷边界，要求输入宽高均为 16 的倍数（推荐 288×288）。'
-      : 'GLASS combines GAS and local DTD texture synthesis (LAS) for sharp defect boundaries; width/height must be divisible by 16 (recommended 288x288).'
+      ? 'GLASS 结合全局梯度上升（GAS）与本地 DTD 纹理合成（LAS）输出精细缺陷边界，要求输入宽高均为 16 的倍数（推荐 512×512）。'
+      : 'GLASS combines GAS and local DTD texture synthesis (LAS) for sharp defect boundaries; width/height must be divisible by 16 (recommended 512x512).'
   }
   if (modelType === 'patchcore' || modelType === 'mh-patchcore') {
     return zh.value
@@ -742,6 +815,7 @@ const advancedModelFields = computed(() => {
     if (field === taskRuleField.value) return false
     if (field === hoistedTrainingModeField.value) return false
     if (field === hoistedCalibrationModeField.value) return false
+    if (isAnomalyTask.value && field.key === 'tiling_enabled') return false
     if (isAnomalyTask.value && !tilingEnabled && ANOMALY_TILING_SUBFIELD_KEYS.has(field.key)) return false
     return true
   })
@@ -933,7 +1007,7 @@ const reviewGroups = computed(() => {
             ? [[text('首轮 OOM 重试', 'First-epoch OOM retries'), props.batchMaxOomRetries]]
             : []),
           ...(String(props.trainingModelParameterValues.tiling_enabled ?? 'false') === 'true'
-            ? [[text('滑窗切片', 'Tiled inference'), text('启用', 'Enabled')]]
+            ? [[text('滑窗切片', 'Sliding windows'), tileSummary.value]]
             : []),
         ]
       : [

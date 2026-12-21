@@ -11,7 +11,9 @@ export function formatAnomalyThreshold(value: unknown): string {
 // 临界分数不能因四舍五入看似等于阈值或翻转判定。常规分数仍按页面精度显示。
 export function formatAnomalyScore(value: unknown, threshold: unknown, digits = 2): string {
   if (!isAnomalyThreshold(value)) return '—'
-  const rounded = value.toFixed(digits)
+  const nearBoundary = isAnomalyThreshold(threshold) && Math.abs(value - threshold) < 0.01
+  const rounded = nearBoundary && Number(value.toFixed(digits)) !== value
+    ? String(Number(value.toFixed(Math.max(4, digits)))) : value.toFixed(digits)
   return isAnomalyThreshold(threshold) && Math.sign(Number(rounded) - threshold) !== Math.sign(value - threshold)
     ? String(value) : rounded
 }

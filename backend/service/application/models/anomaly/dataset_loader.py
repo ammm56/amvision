@@ -496,8 +496,10 @@ class AnomalyTorchDataset(Dataset[dict[str, Any]]):
                 assert plan is not None
                 windows = list(plan.iter_windows())
                 if max_tiles_per_image is not None and len(windows) > max_tiles_per_image:
-                    step = max(1, len(windows) // max(1, int(max_tiles_per_image)))
-                    windows = windows[::step][: int(max_tiles_per_image)]
+                    # 分层取样覆盖全图，避免固定间隔反复选中同一列或遗漏底部。
+                    limit = max(1, int(max_tiles_per_image))
+                    indices = np.linspace(0, len(windows) - 1, limit, dtype=int)
+                    windows = [windows[i] for i in indices]
                 for win in windows:
                     entries.append((sample_idx, win.y0, win.x0, orig_h, orig_w))
             self._tile_entries = entries

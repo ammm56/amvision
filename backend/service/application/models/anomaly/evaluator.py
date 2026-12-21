@@ -490,10 +490,13 @@ def evaluate_anomaly_samples(
     y_true = np.asarray(y_true_list, dtype=np.int32)
     y_score = np.asarray(y_score_list, dtype=np.float64)
     y_pred = np.asarray(y_pred_list, dtype=np.int32)
+    # 归一化会把超出标定范围的分数截到 0/1，产生虚假并列。排名只使用原始分数，
+    # 工作点、分布和判定继续使用与部署一致的归一化分数。
+    rank_scores = np.asarray([row["raw_score"] for row in rows], dtype=np.float64)
 
     img_cls = _binary_classification_metrics(y_true, y_pred)
-    image_auroc = _safe_auroc(y_true, y_score)
-    image_aupr = _safe_aupr(y_true, y_score)
+    image_auroc = _safe_auroc(y_true, rank_scores)
+    image_aupr = _safe_aupr(y_true, rank_scores)
     operating_points = _compute_operating_points(y_true, y_score)
 
     # 像素级指标（仅当存在真实缺陷掩膜前景时报告）
@@ -526,7 +529,7 @@ def evaluate_anomaly_samples(
     for category_name in sorted(by_category):
         idxs = by_category[category_name]
         c_true = y_true[idxs]
-        c_score = y_score[idxs]
+        c_score = rank_scores[idxs]
         c_pred = y_pred[idxs]
         c_cls = _binary_classification_metrics(c_true, c_pred)
         per_category_metrics.append(
@@ -556,7 +559,7 @@ def evaluate_anomaly_samples(
         d_idxs = by_defect[(category_name, defect_name)]
         cat_normal_idxs = [i for i in by_category[category_name] if y_true[i] == 0]
         combined_idxs = cat_normal_idxs + d_idxs
-        d_auroc = _safe_auroc(y_true[combined_idxs], y_score[combined_idxs]) if cat_normal_idxs else None
+        d_auroc = _safe_auroc(y_true[combined_idxs], rank_scores[combined_idxs]) if cat_normal_idxs else None
         detected = int(np.sum(y_pred[d_idxs] == 1))
         missed = int(len(d_idxs) - detected)
         per_defect_metrics.append(

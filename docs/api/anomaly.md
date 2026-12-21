@@ -4,6 +4,28 @@
 
 ## 训练与标定
 
+PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分别表示已选代表特征数和目标数。建库阶段按批更新进度并响应取消。
+
+新训练的 PatchCore 在未切片且有独立验证集时，按缺陷掩膜面积占比中位数的一半，向下选择 2%、1%、0.5% 或 0.25% 的高响应区域。若有缺陷小于图像面积的 0.5%，优先保留峰值，避免大缺陷掩盖小缺陷。切片和借用测试集标定时固定使用原峰值策略。
+
+独立验证集至少含 3 张正常图和 3 张异常图时，区域评分模型或峰值分数重叠的模型可以比较浅层细节和单位向量距离。只在两类完全分离且相对间隔增大时采用新距离。峰值模型的备选距离取最高 0.25% 响应均值。训练结果的 `calibration_summary` 记录 `image_metric`、`score_fraction`、`localization` 和 `contrast_fallback`。特征选择写入 checkpoint，转换和部署沿用该选择。原部署不会自动更新。
+
+有独立掩膜标定的非切片 PatchCore 单独比较绝对响应和图内对比度的定位效果，整图采用峰值时也可定位。结果写入制品的 `raw_calibration.localization`。条件定位下正常图保留热图，掩膜和区域列表为空。使用默认像素阈值时，若异常图无超阈像素且标定记录了 `contrast_threshold`，则按图内对比度定位。改变部署像素阈值会关闭这一步。旧制品沿用原定位配置。
+
+整图 AUROC、AUPR 和分类别 AUROC 使用未截断的原始分数，避免多个极端值归一化后并列。阈值、混淆矩阵和工作点使用部署归一化分数。公开基准对比需要单独使用完整官方测试集和未用其标签选取的评分策略。现场验收应另报独立测试集漏检、误报和掩膜重叠度。
+
+### 核对 MVTec AD 基准
+
+在仓库根目录激活 `amvision`，使用仅以该类别 `train/good` 建库的整图 PatchCore 训练产物。类别目录下应包含完整的 `test` 和 `ground_truth`，产物目录下应包含 `model_checkpoint.pt` 和 `metadata.json`。
+
+```powershell
+python -m scripts.benchmark_patchcore_mvtec --category .\datasets\mvtec\toothbrush --artifact .\artifacts\toothbrush --device cuda:0 --output .\toothbrush.json
+```
+
+命令固定使用多层欧氏距离、单近邻和峰值，忽略部署阈值和验证集选择的评分方式。输出逐图原始分数、整图 AUROC 和原图尺寸下按浮点直方图估算的像素 AUROC。对照[公开数据与评测工具](https://www.mvtec.com/research-teaching/datasets/mvtec-ad)及 [PatchCore 参考实现](https://github.com/amazon-science/patchcore-inspection)时，应注明骨干网络、缩放裁剪、核心集比例和近邻数。单类别结果只能与相同类别比较。
+
+细划痕、小面积污点可先以 512 × 512 或更高分辨率建库。验证、转换和部署沿用训练输入规格。原图较小时放大不会增加细节，原图很大时可对照切片方案。应同时检查小缺陷漏检、正常样本误报、定位重叠度、显存和延迟。
+
 | 方法和路径 | 用途 |
 | --- | --- |
 | `GET /training-parameter-schemas` | 按 `task_type` 和 `model_type` 查询参数、默认值与约束 |

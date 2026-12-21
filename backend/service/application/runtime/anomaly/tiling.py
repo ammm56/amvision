@@ -372,7 +372,10 @@ class AnomalyTiledProcessor:
 
         orig_h, orig_w = image_rgb.shape[:2]
         plan = self.plan_for_image(orig_h, orig_w)
-        batch_limit = max(1, int(tile_batch_size))
+        # 按单片像素预算限制前向批量，避免大尺寸沿用 256 级输入的八片并发。
+        size = input_spec.spatial_size
+        pixel_budget = DEFAULT_TILE_INFERENCE_BATCH_SIZE * 256 * 256
+        batch_limit = max(1, min(int(tile_batch_size), pixel_budget // (size.width * size.height)))
 
         accum_map = np.zeros((plan.canvas_height, plan.canvas_width), dtype=np.float32)
         accum_weight = np.zeros((plan.canvas_height, plan.canvas_width), dtype=np.float32)

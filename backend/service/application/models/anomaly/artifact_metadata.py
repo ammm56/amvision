@@ -92,6 +92,14 @@ class AnomalyRawCalibration(BaseModel):
     pixel_max: float = Field(description="验证集原始像素异常图最大值")
     raw_image_threshold: float = Field(description="原始标定整图异常阈值")
     raw_pixel_threshold: float = Field(description="原始标定像素异常阈值")
+    localization: Literal["absolute", "conditional", "conditional-contrast"] = Field(
+        default="absolute", description="缺陷定位方式，条件定位只在整图判异常时生成缺陷区域",
+        exclude_if=lambda v: v == "absolute",
+    )
+    contrast_threshold: float | None = Field(
+        default=None, gt=0, le=1, exclude_if=lambda v: v is None,
+        description="标定集上拟合的弱缺陷定位对比度，仅用于已判异常且绝对定位为空的图",
+    )
     threshold_source: AnomalyThresholdSourceLiteral = Field(
         description="标定阈值来源：f1_adaptive 或 normal_quantile_fallback"
     )

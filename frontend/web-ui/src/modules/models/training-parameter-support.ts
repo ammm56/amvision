@@ -678,7 +678,7 @@ export function validateAnomalySpatialSize(
   if (normalizedType === 'dinomaly' || normalizedType === 'inp-former') {
     if (width % 14 !== 0 || height % 14 !== 0) {
       const displayName = normalizedType === 'dinomaly' ? 'Dinomaly' : 'INP-Former'
-      return `${displayName} 要求输入宽高均为 14 的倍数（推荐 392×392），当前为 ${width}×${height}`
+      return `${displayName} 要求输入宽高均为 14 的倍数（推荐 518×518），当前为 ${width}×${height}`
     }
     return null
   }
@@ -693,7 +693,7 @@ export function validateAnomalySpatialSize(
   if (normalizedType === 'anomalyvfm' || normalizedType === 'glass') {
     if (width % 16 !== 0 || height % 16 !== 0) {
       const displayName = normalizedType === 'anomalyvfm' ? 'AnomalyVFM' : 'GLASS'
-      const recommended = normalizedType === 'anomalyvfm' ? '768×768' : '288×288'
+      const recommended = normalizedType === 'anomalyvfm' ? '768×768' : '512×512'
       return `${displayName} 要求输入宽高均为 16 的倍数（推荐 ${recommended}），当前为 ${width}×${height}`
     }
     return null

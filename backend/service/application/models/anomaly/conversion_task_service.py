@@ -530,6 +530,8 @@ class SqlAlchemyAnomalyConversionTaskService:
         max_samples: int = 32,
     ) -> list[np.ndarray]:
         """由转换 worker 使用模型训练时的尺寸、归一化和裁剪方式准备校准样本。"""
+        import cv2
+
         from backend.service.application.models.anomaly.artifact_metadata import (
             read_anomaly_artifact_metadata,
         )
@@ -538,6 +540,10 @@ class SqlAlchemyAnomalyConversionTaskService:
         )
         from backend.service.application.models.anomaly.postprocessor import (
             preprocess_image_rgb,
+        )
+        from backend.service.application.runtime.anomaly.tiling import (
+            extract_padded_tile_crop,
+            validate_anomaly_image_bounds,
         )
 
         metadata = read_anomaly_artifact_metadata(metadata_path)
@@ -549,7 +555,29 @@ class SqlAlchemyAnomalyConversionTaskService:
             uow.close()
 
         batches: list[np.ndarray] = []
-        for path in paths:
-            chw = preprocess_image_rgb(load_rgb_image(path), input_spec, metadata.center_crop)
-            batches.append(np.ascontiguousarray(chw[None, ...], dtype=np.float32))
+
+        # 对每张正常图均匀抽取窗口，保持校准批次上限，避免只取首张图左上角。
+        for index, path in enumerate(paths):
+            rgb = load_rgb_image(path)
+            plan = validate_anomaly_image_bounds(rgb.shape[1], rgb.shape[0], tiling=metadata.tiling)
+            if plan is None:
+                regions = [rgb]
+            else:
+                quota = max(1, (max_samples - len(batches)) // (len(paths) - index))
+                windows = list(plan.iter_windows())
+                count = min(len(windows), quota)
+                # 每个分层内的位置随图像变化，单图只取一个窗口时也能覆盖不同区域。
+                phase = (index + 0.5) / len(paths)
+                indices = [int((i + phase) * len(windows) / count) for i in range(count)]
+                regions = (
+                    extract_padded_tile_crop(
+                        rgb, y0=window.y0, x0=window.x0,
+                        tile_height=window.height, tile_width=window.width,
+                        border_mode=cv2.BORDER_REPLICATE,
+                    )
+                    for window in (windows[i] for i in indices)
+                )
+            for region in regions:
+                chw = preprocess_image_rgb(region, input_spec, metadata.center_crop)
+                batches.append(np.ascontiguousarray(chw[None, ...], dtype=np.float32))
         return batches

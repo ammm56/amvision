@@ -8,7 +8,7 @@ import type {
 export function deploymentInferenceRoute(deployment: TaskDeploymentInstance, mode: DeploymentRuntimeMode) {
   return {
     path: '/inference',
-    query: { deployment_instance_id: deployment.deployment_instance_id, runtime_mode: mode },
+    query: { project_id: deployment.project_id, deployment_instance_id: deployment.deployment_instance_id, runtime_mode: mode },
   }
 }
 

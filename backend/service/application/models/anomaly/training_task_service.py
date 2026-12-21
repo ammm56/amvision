@@ -350,6 +350,17 @@ class SqlAlchemyAnomalyTrainingService:
                     int(input_size_payload["height"]),
                 )
             resolved_extra_options = dict(spec.get("extra_options") or {})
+            # 执行已排队任务时沿用提交时解析的尺寸与步长，避免随默认值漂移。
+            if spec.get("tiling") is not None:
+                saved_tiling = AnomalyTilingConfig.model_validate(spec["tiling"])
+                resolved_extra_options.update(
+                    tiling_enabled=True,
+                    tiling_tile_width=saved_tiling.tile_size.width,
+                    tiling_tile_height=saved_tiling.tile_size.height,
+                    tiling_stride_width=saved_tiling.stride.width,
+                    tiling_stride_height=saved_tiling.stride.height,
+                    tiling_image_score_aggregation=saved_tiling.image_score_aggregation,
+                )
             center_crop_payload = spec.get("center_crop")
             if isinstance(center_crop_payload, dict):
                 resize_payload = center_crop_payload.get("resize_size")

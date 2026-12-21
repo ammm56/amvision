@@ -240,6 +240,7 @@ describe('training wizard', () => {
       trainingModelParameterFields: [
         { key: 'training_mode', label: '训练模式', inputKind: 'select', options: [{ value: 'unsupervised', label: '无监督' }, { value: 'supervised', label: '监督' }] },
         { key: 'tiling_enabled', label: '启用滑窗切片', inputKind: 'select', options: [{ value: 'false', label: '关闭' }, { value: 'true', label: '开启' }] },
+        { key: 'normal_quantile', label: '正常分位数', inputKind: 'number' },
         { key: 'tiling_tile_width', label: '切片宽度', inputKind: 'number' },
       ] as never,
       trainingModelParameterValues: {
@@ -266,6 +267,13 @@ describe('training wizard', () => {
     expect(wrapper.text()).not.toContain('保存设置')
     expect(wrapper.text()).toContain('高级参数（验证标定、滑窗切片与模型参数）')
     expect(wrapper.text()).not.toContain('切片宽度')
+    expect(wrapper.find('[data-anomaly-input-mode]').exists()).toBe(true)
+    expect(wrapper.find('[data-anomaly-size-preset]').exists()).toBe(true)
+    expect(wrapper.find('[data-anomaly-overlap]').exists()).toBe(false)
+    await wrapper.setProps({
+      trainingModelParameterValues: { tiling_enabled: 'true', tiling_tile_width: '512', tiling_tile_height: '512' },
+    })
+    expect(wrapper.get('[data-anomaly-overlap]').text()).toContain('512 × 512 · 步长 256 × 256')
 
     // Step 5 (Review)
     await wrapper.find('form').trigger('submit')

@@ -69,19 +69,19 @@ function resolveAnomalyDefaults(
   const normalizedScale = normalizeText(modelScaleValue)
   switch (normalizeText(modelTypeValue)) {
     case 'patchcore':
-      return { width: 256, height: 256, epochs: 1, batchSize: 8 }
+      return { width: 512, height: 512, epochs: 1, batchSize: 8 }
     case 'mh-patchcore':
-      return { width: 256, height: 256, epochs: 3, batchSize: 8 }
+      return { width: 512, height: 512, epochs: 3, batchSize: 8 }
     case 'efficient-ad':
-      return { width: 256, height: 256, epochs: 50, batchSize: 1 }
+      return { width: 512, height: 512, epochs: 50, batchSize: 1 }
     case 'supersimplenet':
-      return { width: 256, height: 256, epochs: 40, batchSize: 8 }
+      return { width: 512, height: 512, epochs: 40, batchSize: 8 }
     case 'dinomaly':
-      return { width: 392, height: 392, epochs: 20, batchSize: 4 }
+      return { width: 518, height: 518, epochs: 20, batchSize: 4 }
     case 'inp-former':
-      return { width: 392, height: 392, epochs: 20, batchSize: 4 }
+      return { width: 518, height: 518, epochs: 20, batchSize: 4 }
     case 'fre':
-      return { width: 256, height: 256, epochs: 50, batchSize: 16 }
+      return { width: 512, height: 512, epochs: 50, batchSize: 16 }
     case 'foundad':
       return normalizedScale === 'dinov3-base'
         ? { width: 512, height: 512, epochs: 50, batchSize: 4 }
@@ -89,7 +89,7 @@ function resolveAnomalyDefaults(
     case 'anomalyvfm':
       return { width: 768, height: 768, epochs: 1, batchSize: 2 }
     case 'glass':
-      return { width: 288, height: 288, epochs: 50, batchSize: 4 }
+      return { width: 512, height: 512, epochs: 50, batchSize: 4 }
     default:
       return null
   }
@@ -138,7 +138,9 @@ export function useTrainingParameters(options: {
     }
     const spec = task.task_spec
     const extra = spec.extra_options as Record<string, unknown> | undefined ?? {}
-    const input = spec.input_size as { width?: number; height?: number } | null | undefined
+    // 中心裁剪任务的 input_size 是裁剪后尺寸，恢复时需要保留缩放前置参数。
+    const crop = spec.center_crop as { resize_size?: { width: number; height: number } } | undefined
+    const input = (crop?.resize_size ?? spec.input_size) as { width?: number; height?: number } | null | undefined
     const originalParameters = { ...trainingModelParameterValues }
     restore.push(() => Object.assign(trainingModelParameterValues, originalParameters))
     apply(outputModelName, savedTrainingText(spec.output_model_name) || task.output_model_name || '')
@@ -166,6 +168,21 @@ export function useTrainingParameters(options: {
     apply(trainingAugmentationEnabled, extra.disable_augmentation !== true)
 
     const parameters = { ...extra }
+    if (options.selectedTaskType.value === 'anomaly') {
+      const saved = spec.tiling as {
+        tile_size: { width: number; height: number }
+        stride: { width: number; height: number }
+        image_score_aggregation: string
+      } | null | undefined
+      // 重试时隔离上次编辑残留值，优先复用任务已解析的滑窗参数。
+      parameters.tiling_enabled = Boolean(saved ?? extra.tiling_enabled)
+      for (const axis of ['width', 'height'] as const) {
+        parameters[`tiling_tile_${axis}`] = saved?.tile_size?.[axis] ?? extra[`tiling_tile_${axis}`] ?? ''
+        parameters[`tiling_stride_${axis}`] = saved?.stride?.[axis] ?? extra[`tiling_stride_${axis}`] ?? ''
+        parameters[`center_crop_${axis}`] = extra[`center_crop_${axis}`] ?? ''
+      }
+      parameters.tiling_image_score_aggregation = saved?.image_score_aggregation ?? extra.tiling_image_score_aggregation ?? 'max'
+    }
     for (const key of ['mosaic_scale', 'mixup_scale']) {
       const range = extra[key]
       if (!Array.isArray(range) || range.length !== 2) continue

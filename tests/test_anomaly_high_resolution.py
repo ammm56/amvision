@@ -1,0 +1,135 @@
+"""验证高分辨率 PatchCore 的特征选择、微小缺陷保护和独立排名。"""
+
+from itertools import pairwise
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+
+def test_score_gap_requires_both_classes_and_is_scale_invariant():
+    """距离单位不能影响评分方式选择，小标定集不做选择。"""
+    from backend.service.application.models.anomaly.trainer import _relative_score_gap
+
+    labels = [0, 0, 0, 1, 1, 1]
+    scores = [1, 2, 3, 4, 5, 6]
+    assert _relative_score_gap(scores, labels) == pytest.approx(_relative_score_gap(
+        [v / 100 for v in scores], labels,
+    ))
+    assert _relative_score_gap(scores[:-1], labels[:-1]) == -np.inf
+    assert _relative_score_gap(scores[::-1], labels) < 0
+
+
+@pytest.mark.parametrize("metric", ["detail", "unit"])
+def test_patchcore_image_metric_uses_matching_bank_and_full_heatmap(metric):
+    """浅层检索和单位向量检索使用同空间特征，定位仍用多层特征。"""
+    import torch
+    from torch import nn
+
+    from backend.service.application.models.anomalib_core.models.image.patchcore.torch_model import (
+        PatchcoreModel,
+    )
+
+    class Features(nn.Module):
+        """两路特征便于独立核对检索距离。"""
+
+        out_dims = (2, 1)
+
+        def forward(self, tensor):
+            return {"layer2": tensor[:, :2], "layer3": tensor[:, 2:]}
+
+    model = PatchcoreModel.__new__(PatchcoreModel)
+    nn.Module.__init__(model)
+    model.feature_extractor = Features()
+    model.feature_pooler = nn.Identity()
+    model.anomaly_map_generator = lambda scores, size: scores
+    model.layers = ("layer2", "layer3")
+    model.tiler = None
+    model.num_neighbors = 1
+    model.score_fraction = 0
+    model.image_metric = metric
+    model.memory_bank = torch.tensor([[3., 0., 4.], [0., 4., 3.]])
+    model.eval()
+    x = torch.tensor([[3., 0., 1.]])
+    result = model(x.reshape(1, 3, 1, 1))
+    transform = (lambda a: a[:, :2]) if metric == "detail" else nn.functional.normalize
+    expected = torch.cdist(transform(x), transform(model.memory_bank)).min()
+    assert result.pred_score.item() == pytest.approx(expected.item(), abs=1e-6)
+    assert result.anomaly_map.item() == pytest.approx(3.)
+
+
+def test_mixed_defect_sizes_keep_peak(tmp_path):
+    """多数大面积缺陷不能淹没独立标定集中的小缺陷。"""
+    from backend.service.application.models.anomaly.trainer import (
+        _patchcore_score_fraction,
+    )
+
+    samples = []
+    for i, count in enumerate((40, 1200, 1400, 5000)):
+        mask = np.zeros((100, 100), dtype=np.uint8)
+        mask.flat[:count] = 255
+        path = tmp_path / f"{i}.png"
+        Image.fromarray(mask).save(path)
+        samples.append(SimpleNamespace(mask_path=path, is_anomaly=True))
+    assert _patchcore_score_fraction(tuple(samples)) == 0
+    assert _patchcore_score_fraction(tuple(samples[1:])) == 0.02
+
+
+def test_projected_coreset_matches_direct_distances():
+    """相同随机起点下，用直接欧氏距离核对大矩阵选点顺序。"""
+    import torch
+
+    from backend.service.application.models.anomalib_core.models.components import (
+        KCenterGreedy,
+    )
+
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(32)
+        sampler = KCenterGreedy(torch.randn(8192, 12), sampling_ratio=8 / 8192)
+        updates = []
+        selected = sampler.select_coreset_idxs(progress=lambda n, total: updates.append((n, total)))
+        assert updates == [(count, 8) for count in range(2, 9)]
+        features = sampler.features
+        distance = torch.full((len(features),), torch.inf)
+        for current, following in pairwise(selected):
+            distance = torch.minimum(distance, torch.linalg.vector_norm(features - features[current], dim=1))
+            distance[current] = -torch.inf
+            assert int(distance.argmax()) == following
+
+
+def test_image_ranking_preserves_raw_tails(tmp_path):
+    """归一化均饱和为 1 时仍能区分原始排序，工作点继续报告误报。"""
+    from backend.service.application.models.anomaly.dataset_loader import (
+        AnomalySampleItem,
+    )
+    from backend.service.application.models.anomaly.evaluator import (
+        evaluate_anomaly_samples,
+    )
+    from backend.service.application.models.anomaly.postprocessor import (
+        calibrate_anomaly_outputs,
+    )
+
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=[1, 2], raw_maps=[np.zeros((8, 8)), np.ones((8, 8))], labels=[0, 1],
+    )
+    metadata = SimpleNamespace(
+        raw_calibration=calibration, model_type="patchcore", model_scale="default",
+        training_mode="unsupervised", to_model_input_spec=lambda: SimpleNamespace(preprocess="resize"),
+        active_thresholds=SimpleNamespace(image_threshold=.5, pixel_threshold=.5, model_dump=lambda **_: {}),
+        postprocess_defaults=SimpleNamespace(min_region_area_pixels=1, max_regions=10),
+    )
+    samples = []
+    for index, label in enumerate(("normal", "anomaly")):
+        path = tmp_path / f"{index}.png"
+        Image.new("RGB", (8, 8), (index, 0, 0)).save(path)
+        samples.append(AnomalySampleItem(str(index), "test", path, label))
+    report, rows = evaluate_anomaly_samples(
+        samples=tuple(samples), metadata=metadata,
+        predictor=lambda image: (4 + int(image[0, 0, 0]), np.zeros((8, 8), dtype=np.float32)),
+    )
+    assert [row["score"] for row in rows] == [1, 1]
+    assert report["image_auroc"] == report["image_aupr"] == 1
+    assert report["per_defect_metrics"][0]["image_auroc"] == 1
+    assert report["per_category_metrics"][0]["image_auroc"] == 1
+    assert report["confusion_matrix"]["fp"] == 1

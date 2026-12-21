@@ -14,6 +14,7 @@ import gc
 import hashlib
 import json
 import logging
+import math
 import random
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -322,7 +323,11 @@ def build_anomaly_torch_model(
             "layers": list(kwargs.get("layers", ("layer2", "layer3"))),
             "num_neighbors": int(kwargs.get("num_neighbors", 9)),
         }
+        init_cfg["score_fraction"] = float(kwargs.get("score_fraction", 0.0))
+        init_cfg["image_metric"] = str(kwargs.get("image_metric", "euclidean"))
         model = PatchcoreModel(
+            score_fraction=init_cfg["score_fraction"],
+            image_metric=init_cfg["image_metric"],
             backbone=init_cfg["backbone"],
             layers=init_cfg["layers"],
             pre_trained=pre_trained,
@@ -912,6 +917,36 @@ def _predict_tiled_samples_raw(
     return raw_scores, raw_maps, labels, masks
 
 
+def _patchcore_score_fraction(samples: tuple[AnomalySampleItem, ...]) -> float:
+    """按标定缺陷的典型面积选取高响应区域，给边界和不规则形状预留一半面积。"""
+    areas = []
+    for sample in samples:
+        if sample.is_anomaly and sample.mask_path is not None and sample.mask_path.is_file():
+            mask = load_binary_mask(sample.mask_path)
+            area = float(np.count_nonzero(mask)) / mask.size
+            if area > 0:
+                areas.append(area)
+    if not areas:
+        return 0.0
+    # 常见的大面积异常可能掩盖少数细小缺陷。若标定集包含小于最小
+    # 评分窗口两倍的异常，保留峰值，避免空间均值把小缺陷与周围背景混合。
+    if min(areas) < 0.005:
+        return 0.0
+    fraction = float(np.median(areas)) * 0.5
+    return next((scale for scale in (0.02, 0.01, 0.005, 0.0025) if fraction >= scale), 0.0)
+
+
+def _relative_score_gap(scores: list[float], labels: list[int]) -> float:
+    """按两侧边界的中点归一化间隔，比较不同特征空间的分离程度。"""
+    values = np.asarray(scores, dtype=np.float64)
+    truth = np.asarray(labels, dtype=bool)
+    if not np.isfinite(values).all() or min(truth.sum(), (~truth).sum()) < 3:
+        return -math.inf
+    low = float(values[truth].min())
+    high = float(values[~truth].max())
+    return (low - high) / max((low + high) / 2, 1e-12)
+
+
 def _fit_patchcore(
     model: nn.Module,
     train_loader: DataLoader[dict[str, Any]],
@@ -943,12 +978,25 @@ def _fit_patchcore(
 
         if progress_cb:
             progress_cb("subsampling_coreset", 70.0, {"coreset_sampling_ratio": coreset_sampling_ratio})
-        model.subsample_embedding(sampling_ratio=float(coreset_sampling_ratio))
+        def on_selection(completed: int, total: int) -> None:
+            """大图建库可能耗时数分钟，按批检查取消并上报实际选点进度。"""
+            if cancel_check and cancel_check():
+                raise InterruptedError("训练任务已被用户终止")
+            if progress_cb:
+                progress_cb("subsampling_coreset", 70 + 10 * completed / total, {
+                    "coreset_selected": completed, "coreset_total": total,
+                })
+
+        model.subsample_embedding(
+            sampling_ratio=float(coreset_sampling_ratio),
+            progress=on_selection if progress_cb or cancel_check else None,
+        )
 
     memory_bank_rows = int(model.memory_bank.shape[0])
     return {
         "epochs_completed": 1,
         "memory_bank_size": memory_bank_rows,
+        "score_fraction": model.score_fraction,
         "coreset_sampling_ratio": float(coreset_sampling_ratio),
     }
 
@@ -1968,6 +2016,13 @@ def run_anomaly_training(
         tiling=config.tiling,
         max_tiles_per_image=config.max_tiles_per_train_image,
     )
+    if config.model_type == PATCHCORE_MODEL_TYPE:
+        # 切片下整图面积与单片面积不等价，不在测试集回退上拟合额外模型参数。
+        model_kwargs["score_fraction"] = (
+            _patchcore_score_fraction(preflight.val_samples)
+            if config.tiling is None and preflight.validation_split_used == "val"
+            else 0.0
+        )
     val_dataset = AnomalyTorchDataset(
         preflight.val_samples,
         input_spec=input_spec,
@@ -2198,6 +2253,30 @@ def run_anomaly_training(
                         device=device,
                         batch_size=eval_batch_size,
                     )
+                if (config.model_type == PATCHCORE_MODEL_TYPE and config.tiling is None
+                        and preflight.validation_split_used == "val"):
+                    gap = _relative_score_gap(raw_scores, val_labels)
+                    # 在独立标定集上比较细节特征和单位向量距离。样本不足、不能分离或
+                    # 峰值已分离时保持原模型，避免额外检索成本和测试集泄漏。
+                    if math.isfinite(gap) and (model.score_fraction or gap <= 0):
+                        original_fraction = model.score_fraction
+                        best_metric = model.image_metric
+                        best_fraction = original_fraction
+                        for metric in ("detail", "unit"):
+                            if cancel_check and cancel_check():
+                                raise InterruptedError("训练任务已被用户终止")
+                            model.image_metric = metric
+                            model.score_fraction = original_fraction or 0.0025
+                            scores, maps, _, _ = _predict_dataset_raw(
+                                model, val_dataset, device=device, batch_size=eval_batch_size,
+                            )
+                            candidate_gap = _relative_score_gap(scores, val_labels)
+                            if candidate_gap > max(gap, 0.0):
+                                best_metric, best_fraction = metric, model.score_fraction
+                                raw_scores, raw_maps, gap = scores, maps, candidate_gap
+                        model.image_metric = init_cfg["image_metric"] = best_metric
+                        model.score_fraction = init_cfg["score_fraction"] = best_fraction
+                        fit_metrics.update(image_metric=best_metric, score_fraction=best_fraction)
                 raw_calibration = calibrate_anomaly_outputs(
                     raw_scores=raw_scores,
                     raw_maps=raw_maps,
@@ -2205,9 +2284,21 @@ def run_anomaly_training(
                     pixel_masks=val_masks,
                     validation_split_used=preflight.validation_split_used,
                     normal_quantile=config.normal_quantile,
+                    # 细划痕保留峰值评分，仍可用独立标定掩膜学习图内对比度定位。
+                    conditional_localization=(
+                        config.model_type == PATCHCORE_MODEL_TYPE
+                        and config.tiling is None
+                        and preflight.validation_split_used == "val"
+                        and any(mask is not None and np.any(mask) for mask in val_masks)
+                    ),
                 )
 
                 summary = summarize_calibration(raw_scores, val_labels, raw_calibration)
+                if config.model_type == PATCHCORE_MODEL_TYPE:
+                    summary["score_fraction"] = model.score_fraction
+                    summary["image_metric"] = model.image_metric
+                    summary["localization"] = raw_calibration.localization
+                    summary["contrast_fallback"] = raw_calibration.contrast_threshold is not None
                 fit_metrics["calibration_summary"] = summary
                 if summary["false_negatives"] or summary["false_positives"]:
                     warnings.append(

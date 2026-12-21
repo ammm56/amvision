@@ -97,7 +97,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="default",
         display_name="patchcore-default",
         backbone="wide_resnet50_2",
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
         weight_relative_path="assets/timm-wide-resnet50-2-racm-in1k/weights/wide_resnet50_racm-8234f177.pth",
     ),
@@ -106,7 +106,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="default",
         display_name="mh-patchcore-default",
         backbone="wide_resnet50_2.tv2_in1k",
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/torchvision-wide-resnet50-2-v2/wide_resnet50_2-9ba9bcbe.pth",
     ),
@@ -115,7 +115,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="small",
         display_name="efficient-ad-small",
         backbone="pdn_small",
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="zero-to-one",
         weight_relative_path="assets/efficient-ad-teacher-small/weights/pretrained_teacher_small.pth",
         auxiliary_relative_paths={"imagenette_archive": EFFICIENT_AD_IMAGENETTE_ARCHIVE_REL},
@@ -125,7 +125,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="medium",
         display_name="efficient-ad-medium",
         backbone="pdn_medium",
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="zero-to-one",
         weight_relative_path="assets/efficient-ad-teacher-medium/weights/pretrained_teacher_medium.pth",
         auxiliary_relative_paths={"imagenette_archive": EFFICIENT_AD_IMAGENETTE_ARCHIVE_REL},
@@ -135,7 +135,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="default",
         display_name="supersimplenet-default",
         backbone="wide_resnet50_2.tv_in1k",
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/torchvision-wide-resnet50-2-v1/wide_resnet50_2-95faca4d.pth",
     ),
@@ -144,7 +144,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="small",
         display_name="dinomaly-small",
         backbone="vit_small_patch14_reg4_dinov2",
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/dinov2-vits14-reg4/dinov2_vits14_reg4_pretrain.pth",
     ),
@@ -153,7 +153,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="base",
         display_name="dinomaly-base",
         backbone="vit_base_patch14_reg4_dinov2",
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/dinov2-vitb14-reg4/dinov2_vitb14_reg4_pretrain.pth",
     ),
@@ -162,7 +162,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="large",
         display_name="dinomaly-large",
         backbone="vit_large_patch14_reg4_dinov2",
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/dinov2-vitl14-reg4/model.safetensors",
     ),
@@ -171,7 +171,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="small",
         display_name="inp-former-small",
         backbone="vit_small_patch14_reg4_dinov2",
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/dinov2-vits14-reg4/dinov2_vits14_reg4_pretrain.pth",
     ),
@@ -180,7 +180,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="base",
         display_name="inp-former-base",
         backbone="vit_base_patch14_reg4_dinov2",
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/dinov2-vitb14-reg4/dinov2_vitb14_reg4_pretrain.pth",
     ),
@@ -189,7 +189,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="large",
         display_name="inp-former-large",
         backbone="vit_large_patch14_reg4_dinov2",
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/dinov2-vitl14-reg4/model.safetensors",
     ),
@@ -198,7 +198,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="default",
         display_name="fre-default",
         backbone="resnet50.a1_in1k",
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
         weight_relative_path="reserve/backbones/timm-resnet50-a1/resnet50_a1_0-14fe96d1.pth",
     ),
@@ -252,7 +252,7 @@ ANOMALY_PRETRAINED_ASSET_SPECS: Final[tuple[AnomalyPretrainedAssetSpec, ...]] = 
         model_scale="default",
         display_name="glass-default",
         backbone="wide_resnet50_2",
-        default_spatial_size=SpatialSize(width=288, height=288),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
         weight_relative_path="assets/timm-wide-resnet50-2-racm-in1k/weights/wide_resnet50_racm-8234f177.pth",
         auxiliary_relative_paths={"dtd_archive": GLASS_DTD_ARCHIVE_REL},
@@ -272,7 +272,7 @@ class AnomalyModelSpec:
     supported_tasks: tuple[ModelTaskType, ...] = ANOMALY_SUPPORTED_TASKS
     supported_scales: tuple[str, ...] = ("default",)
     supported_build_formats: tuple[str, ...] = ANOMALY_SUPPORTED_BUILD_FORMATS
-    default_spatial_size: SpatialSize = field(default_factory=lambda: SpatialSize(width=256, height=256))
+    default_spatial_size: SpatialSize = field(default_factory=lambda: SpatialSize(width=512, height=512))
     default_normalization: InputNormalizationKind = "imagenet"
     supports_supervised_mode: bool = False
     is_zero_shot: bool = False
@@ -309,44 +309,44 @@ ANOMALY_MODEL_SPECS: Final[dict[str, AnomalyModelSpec]] = {
     PATCHCORE_MODEL_TYPE: AnomalyModelSpec(
         model_name=PATCHCORE_MODEL_TYPE,
         supported_scales=("default",),
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
     ),
     MH_PATCHCORE_MODEL_TYPE: AnomalyModelSpec(
         model_name=MH_PATCHCORE_MODEL_TYPE,
         supported_scales=("default",),
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
     ),
     EFFICIENT_AD_MODEL_TYPE: AnomalyModelSpec(
         model_name=EFFICIENT_AD_MODEL_TYPE,
         supported_scales=("small", "medium"),
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="zero-to-one",
     ),
     SUPERSIMPLENET_MODEL_TYPE: AnomalyModelSpec(
         model_name=SUPERSIMPLENET_MODEL_TYPE,
         supported_scales=("default",),
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
         supports_supervised_mode=True,
     ),
     DINOMALY_MODEL_TYPE: AnomalyModelSpec(
         model_name=DINOMALY_MODEL_TYPE,
         supported_scales=("small", "base", "large"),
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
     ),
     INP_FORMER_MODEL_TYPE: AnomalyModelSpec(
         model_name=INP_FORMER_MODEL_TYPE,
         supported_scales=("small", "base", "large"),
-        default_spatial_size=SpatialSize(width=392, height=392),
+        default_spatial_size=SpatialSize(width=518, height=518),
         default_normalization="imagenet",
     ),
     FRE_MODEL_TYPE: AnomalyModelSpec(
         model_name=FRE_MODEL_TYPE,
         supported_scales=("default",),
-        default_spatial_size=SpatialSize(width=256, height=256),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
     ),
     FOUNDAD_MODEL_TYPE: AnomalyModelSpec(
@@ -366,7 +366,7 @@ ANOMALY_MODEL_SPECS: Final[dict[str, AnomalyModelSpec]] = {
     GLASS_MODEL_TYPE: AnomalyModelSpec(
         model_name=GLASS_MODEL_TYPE,
         supported_scales=("default",),
-        default_spatial_size=SpatialSize(width=288, height=288),
+        default_spatial_size=SpatialSize(width=512, height=512),
         default_normalization="imagenet",
     ),
 }
@@ -478,11 +478,8 @@ def validate_anomaly_spatial_size(
             )
         return
 
-    if normalized_type == FRE_MODEL_TYPE:
-        if min(width, height) < 64:
-            raise ValueError(
-                f"fre 要求输入最小边不小于 64，当前为 {width}x{height}"
-            )
+    if normalized_type == FRE_MODEL_TYPE and min(width, height) < 64:
+        raise ValueError(f"fre 要求输入最小边不小于 64，当前为 {width}x{height}")
 
 
 def validate_foundad_projector_embed_dim(

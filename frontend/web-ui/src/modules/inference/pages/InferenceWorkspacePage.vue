@@ -43,6 +43,9 @@
 
         <div class="inf-target-bar__right">
           <template v-if="selectedDeployment">
+            <span v-if="selectedDeployment.task_type === 'anomaly'" class="inf-target-field__label">
+              {{ selectedDeployment.input_size.width }} × {{ selectedDeployment.input_size.height }}
+            </span>
             <span class="inf-status-dot-label">
               <span
                 class="inf-status-dot"
@@ -51,7 +54,7 @@
               <span>{{ versionChangedNotice ? '版本已更新' : activeChannelStatusLabel }}</span>
             </span>
             <Button v-if="!activeChannelReady && !versionChangedNotice" size="sm" variant="secondary"
-              :disabled="statusLoading" aria-label="刷新部署状态" title="刷新部署状态" @click="inspectSelectedDeploymentStatus">
+              :disabled="statusLoading" aria-label="刷新部署状态" title="刷新部署状态" @click="inspectSelectedDeploymentStatus()">
               <RefreshCw :size="14" />
             </Button>
             <RouterLink :to="`/deployments`" class="inf-deploy-link-btn">
@@ -165,6 +168,7 @@
             :anomaly-opacity="anomalyOpacity"
             :anomaly-heatmap-url="anomalyHeatmapUrl"
             :anomaly-mask-url="anomalyMaskUrl"
+            :anomaly-loading="anomalyLoading"
             :min-display-score="minDisplayScore"
             :selected-classes="selectedClasses"
             :fullscreen="false"
@@ -459,6 +463,7 @@
           :anomaly-opacity="anomalyOpacity"
           :anomaly-heatmap-url="anomalyHeatmapUrl"
           :anomaly-mask-url="anomalyMaskUrl"
+          :anomaly-loading="anomalyLoading"
           :min-display-score="minDisplayScore"
           :selected-classes="selectedClasses"
           :fullscreen="true"
@@ -731,6 +736,7 @@ const anomalyLayer = ref<AnomalyOverlayLayer>('heatmap')
 const anomalyOpacity = ref(0.4)
 const anomalyHeatmapUrl = ref<string | null>(null)
 const anomalyMaskUrl = ref<string | null>(null)
+const anomalyLoading = ref(false)
 let anomalyArtifactAbort: AbortController | null = null
 const layers = ref<InferenceLayerVisibility>({
   boxes: true,
@@ -785,6 +791,7 @@ const anomalyScoreText = computed(() =>
 const anomalyThresholdText = computed(() => formatAnomalyThreshold(resolvedAnomalyDecisionThreshold.value))
 
 function clearAnomalyArtifactUrls(): void {
+  anomalyLoading.value = false
   anomalyArtifactAbort?.abort()
   anomalyArtifactAbort = null
   if (anomalyHeatmapUrl.value) {
@@ -804,17 +811,17 @@ watch(
     if (!projectId || (!heatmapKey && !maskKey)) return
     const controller = new AbortController()
     anomalyArtifactAbort = controller
-    const [hm, mk] = await Promise.all([
-      heatmapKey
-        ? fetchAnomalyInferenceArtifactBlob(projectId, heatmapKey, controller.signal).catch(() => null)
-        : Promise.resolve(null),
-      maskKey
-        ? fetchAnomalyInferenceArtifactBlob(projectId, maskKey, controller.signal).catch(() => null)
-        : Promise.resolve(null),
+    anomalyLoading.value = true
+    // 热图和掩膜分别就绪，避免其中一项较慢时已完成的图层也无法显示。
+    const loadLayer = async (key: string, target: typeof anomalyHeatmapUrl) => {
+      const blob = await fetchAnomalyInferenceArtifactBlob(projectId, key, controller.signal).catch(() => null)
+      if (blob && !controller.signal.aborted) target.value = URL.createObjectURL(blob)
+    }
+    await Promise.all([
+      heatmapKey && loadLayer(heatmapKey, anomalyHeatmapUrl),
+      maskKey && loadLayer(maskKey, anomalyMaskUrl),
     ])
-    if (controller.signal.aborted) return
-    if (hm) anomalyHeatmapUrl.value = URL.createObjectURL(hm)
-    if (mk) anomalyMaskUrl.value = URL.createObjectURL(mk)
+    if (!controller.signal.aborted) anomalyLoading.value = false
   },
 )
 
@@ -955,6 +962,16 @@ onMounted(async () => {
   try {
     if (projectStore.projects.length === 0) {
       await projectStore.loadProjects()
+    }
+    // 刷新部署链接时，先恢复账号可见的所属项目，再读取部署，避免误用默认项目。
+    const projectId = route.query.project_id
+    if (requestedDeploymentId && typeof projectId === 'string' && projectId !== selectedProjectId.value) {
+      if (!projectStore.projects.some(item => item.project_id === projectId)) {
+        clearDeploymentSelection()
+        errorMessage.value = '当前账号无法访问该部署所属项目，请重新选择项目。'
+        return
+      }
+      projectStore.selectProject(projectId)
     }
     contextProjectId = selectedProjectId.value
     if (needsDeploymentOptions.value) await refreshContext()
@@ -1135,8 +1152,9 @@ async function refreshContext(): Promise<void> {
     if (!isCurrent()) return
     const firstGroup = groups[0]
     if (firstGroup?.status === 'rejected' && groups.every(group => group.status === 'rejected')) throw firstGroup.reason
+    const autoSelect = !requestedDeploymentId && !pinnedDeploymentVersion.value && !historyTaskType.value
     apply(groups.flatMap(group => group.status === 'fulfilled' ? group.value : []), true)
-    if (activeTab.value === 'workbench') void inspectSelectedDeploymentStatus()
+    if (activeTab.value === 'workbench') void inspectSelectedDeploymentStatus(autoSelect)
   } catch (err) {
     if (!request.signal.aborted) errorMessage.value = getErrorMessage(err)
   } finally {
@@ -1172,7 +1190,7 @@ function resetPredictionState(): void {
   completedAtText.value = '—'
 }
 
-async function inspectSelectedDeploymentStatus(): Promise<void> {
+async function inspectSelectedDeploymentStatus(autoSelect = false): Promise<void> {
   statusRequest?.abort()
   const dep = selectedDeployment.value
   const projectId = selectedProjectId.value
@@ -1206,6 +1224,27 @@ async function inspectSelectedDeploymentStatus(): Promise<void> {
   statusLoading.value = false
   syncStatus.value = nextSync
   asyncStatus.value = nextAsync
+  // active 仅表示部署记录有效。首次进入按实际通道挑选，显式选择、历史记录和刷新保持原实例。
+  if (!autoSelect || activeChannelReady.value || requestedDeploymentId || historyTaskType.value) return
+  const mode = invocationMode.value
+  const candidates = deployments.value.filter(item => item !== dep)
+  for (let start = 0; start < candidates.length; start += 4) {
+    const group = candidates.slice(start, start + 4)
+    const states = await Promise.all(group.map(item => runTaskDeploymentStatusAction(
+      item.task_type as ModelTaskType, item.deployment_instance_id, mode, 'status', request.signal,
+    ).catch(() => null)))
+    if (request.signal.aborted || requestedDeploymentId || historyTaskType.value || hasActiveInput.value
+      || mode !== invocationMode.value || activeTab.value !== 'workbench'
+      || dep !== selectedDeployment.value || projectId !== selectedProjectId.value) return
+    const ready = group.find((item, i) => states[i]?.process_state === 'running'
+      && states[i]?.deployment_instance_id === item.deployment_instance_id)
+    if (ready) {
+      selectedDeploymentId.value = ready.deployment_instance_id
+      pinDeploymentVersion(ready)
+      await inspectSelectedDeploymentStatus()
+      return
+    }
+  }
 }
 
 function handleInvocationModeChange(mode: InferenceInvocationMode): void {

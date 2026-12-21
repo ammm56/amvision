@@ -232,6 +232,23 @@ def summarize_calibration(
     }
 
 
+def _local_contrast(response: np.ndarray) -> np.ndarray:
+    """用图内背景和峰值消除不同材质及缺陷强度的幅度差，平坦图不生成响应。"""
+    background = float(response.mean(dtype=np.float64))
+    span = float(response.max()) - background
+    if span <= max(1.0, abs(background)) * 1e-6:
+        return np.zeros_like(response)
+    return np.clip((response - background) / span, 0.0, 1.0)
+
+
+def _pixel_f1(truth: np.ndarray, values: np.ndarray, threshold: float) -> float:
+    """在同一份标定像素上比较绝对响应与图内对比度。"""
+    selected = values >= threshold
+    return 2 * np.count_nonzero(selected & (truth > 0)) / max(
+        1, np.count_nonzero(selected) + np.count_nonzero(truth)
+    )
+
+
 def calibrate_anomaly_outputs(
     *,
     raw_scores: Sequence[float] | np.ndarray,
@@ -240,6 +257,7 @@ def calibrate_anomaly_outputs(
     pixel_masks: Sequence[np.ndarray | None] | None = None,
     validation_split_used: AnomalyValidationSplitLiteral = "val",
     normal_quantile: float = 0.99,
+    conditional_localization: bool = False,
 ) -> AnomalyRawCalibration:
     """基于验证集原始输出计算永久标定参数 ``AnomalyRawCalibration``。
 
@@ -287,6 +305,8 @@ def calibrate_anomaly_outputs(
     normal_map_chunks: list[np.ndarray] = []
     gt_chunks: list[np.ndarray] = []
     pred_chunks: list[np.ndarray] = []
+    localization = "conditional" if conditional_localization else "absolute"
+    contrast_threshold = None
 
     masks_seq: Sequence[np.ndarray | None] = (
         pixel_masks if pixel_masks is not None else [None] * len(raw_maps)
@@ -307,6 +327,9 @@ def calibrate_anomaly_outputs(
         if labels_arr[idx] == 0:
             normal_map_chunks.append(arr.reshape(-1))
 
+        # 条件定位仅拟合会进入定位阶段的验证图，正常图仍参与整图标定及无掩膜回退。
+        if conditional_localization and scores_arr[idx] < raw_image_threshold:
+            continue
         mask = masks_seq[idx]
         if mask is not None:
             mask_arr = np.asarray(mask)
@@ -328,14 +351,29 @@ def calibrate_anomaly_outputs(
         all_gt = np.concatenate(gt_chunks)
         all_pred = np.concatenate(pred_chunks)
         if np.any(all_gt == 1) and np.any(all_gt == 0):
+            contrast = None
+            if conditional_localization:
+                contrast = np.concatenate([_local_contrast(chunk) for chunk in pred_chunks])
             if all_gt.size > _MAX_PIXEL_CALIBRATION_SAMPLES:
                 # 按真值类别分别等距抽样，避免固定全图步长漏掉孤立的缺陷像素。
                 step = math.ceil(all_gt.size / _MAX_PIXEL_CALIBRATION_SAMPLES)
+                if contrast is not None:
+                    contrast = np.concatenate((contrast[all_gt == 1][::step], contrast[all_gt == 0][::step]))
                 positives = all_pred[all_gt == 1][::step].copy()
                 negatives = all_pred[all_gt == 0][::step].copy()
                 all_gt = np.repeat(np.array([1, 0], dtype=np.uint8), [positives.size, negatives.size])
                 all_pred = np.concatenate((positives, negatives))
             raw_pixel_threshold = _compute_f1_adaptive_threshold(all_gt, all_pred)
+            if contrast is not None and np.any(contrast):
+                candidate = _compute_f1_adaptive_threshold(all_gt, contrast)
+                if candidate > 0 and _pixel_f1(all_gt, contrast, candidate) > _pixel_f1(
+                    all_gt, all_pred, raw_pixel_threshold
+                ):
+                    localization = "conditional-contrast"
+                    pixel_min, pixel_max, raw_pixel_threshold = 0.0, 1.0, candidate
+                elif 0 < candidate <= 1:
+                    # 大面积低幅响应可能整图阳性却无超阈像素。保存有真值支持的第二定位尺度。
+                    contrast_threshold = candidate
             pixel_threshold_from_f1 = True
 
     if not pixel_threshold_from_f1:
@@ -358,6 +396,8 @@ def calibrate_anomaly_outputs(
         pixel_max=float(max(pixel_max, pixel_min)),
         raw_image_threshold=float(raw_image_threshold),
         raw_pixel_threshold=float(raw_pixel_threshold),
+        localization=localization,
+        contrast_threshold=contrast_threshold,
         threshold_source=threshold_source,
         normal_quantile=used_quantile,
         validation_split_used=validation_split_used,
@@ -441,6 +481,8 @@ class AnomalyPostProcessor:
             arr = arr[0]
         if arr.ndim != 2:
             raise ValueError(f"raw_map 期望 2D 或 [1, H, W]，实际为 {raw_map.shape}")
+        if self.raw_calibration.localization == "conditional-contrast":
+            arr = _local_contrast(arr)
         centered = (arr - np.float32(self.raw_calibration.raw_pixel_threshold)) / np.float32(
             self._pixel_span
         ) + np.float32(0.5)
@@ -582,6 +624,15 @@ class AnomalyPostProcessor:
 
         score_norm = self.normalize_score(raw_score)
         pixel_norm = self.normalize_map(raw_map)
+        contrast_threshold = self.raw_calibration.contrast_threshold
+        if (
+            contrast_threshold is not None
+            and score_norm >= self.effective_image_threshold
+            and float(pixel_norm.max()) < self.effective_pixel_threshold
+            and self.effective_pixel_threshold == 0.5
+        ):
+            contrast = _local_contrast(np.asarray(raw_map, dtype=np.float32)).reshape(pixel_norm.shape)
+            pixel_norm = np.clip(contrast - contrast_threshold + 0.5, 0, 1)
         pixel_norm_orig = self.unmap_pixel_map(
             pixel_norm,
             original_height=original_height,
@@ -589,6 +640,8 @@ class AnomalyPostProcessor:
         )
         is_anomalous = score_norm >= self.effective_image_threshold
         binary_mask_orig = (pixel_norm_orig >= self.effective_pixel_threshold).astype(np.uint8) * 255
+        if not is_anomalous and self.raw_calibration.localization != "absolute":
+            binary_mask_orig.fill(0)
         regions = self.extract_defect_regions(pixel_norm_orig, binary_mask_orig)
 
         margin = max(0.0, float(gray_zone_margin))

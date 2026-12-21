@@ -9,10 +9,14 @@ Reference:
     - https://arxiv.org/abs/1708.00489
 """
 
+from collections.abc import Callable
+
 import torch
 from tqdm import tqdm
 
-from backend.service.application.models.anomalib_core.models.components.dimensionality_reduction import SparseRandomProjection
+from backend.service.application.models.anomalib_core.models.components.dimensionality_reduction import (
+    SparseRandomProjection,
+)
 
 
 class KCenterGreedy:
@@ -113,7 +117,7 @@ class KCenterGreedy:
             raise TypeError(msg)
         return idx
 
-    def select_coreset_idxs(self) -> list[int]:
+    def select_coreset_idxs(self, *, progress: Callable[[int, int], None] | None = None) -> list[int]:
         """Greedily select coreset indices to minimize maximum distance to centers.
 
         The algorithm iteratively selects points that are farthest from the already
@@ -144,18 +148,42 @@ class KCenterGreedy:
         # from the final memory bank (see gh-3459).
         idx = torch.randint(high=self.n_observations, size=(1,), device=self.features.device).squeeze()
 
+        # 大图可产生数十万行特征。缓存行范数，避免每轮分配整个 N×D 差值矩阵。
+        # 平方距离与欧氏距离的排序相同，选中项仍由下方的负无穷哨兵排除。
+        norms = None
+        if self.features.dtype == torch.float32 and self.features.shape[0] >= 8192:
+            norms = torch.linalg.vector_norm(self.features, dim=1).square_()
         selected_coreset_idxs: list[torch.Tensor] = [idx]
-        for _ in tqdm(range(self.coreset_size - 1), desc="Selecting Coreset Indices."):
-            self.update_distances(cluster_center=idx)
+        # 进度回调接收已完成数和目标数。按批确认 CUDA 计算已完成，避免逐点同步。
+        interval = max(1, min(128, self.coreset_size // 50))
+        for count in tqdm(range(2, self.coreset_size + 1), desc="Selecting Coreset Indices.", disable=progress is not None):
+            if norms is None:
+                self.update_distances(cluster_center=idx)
+            else:
+                # index_select 在设备端取中心，避免 CUDA 标量索引逐次同步。
+                center = self.features.index_select(0, idx.view(1)).squeeze(0)
+                distances = torch.addmv(norms, self.features, center, alpha=-2)
+                distances.add_(norms.index_select(0, idx.view(1))).clamp_min_(0)
+                distances = distances.unsqueeze(1)
+                self.min_distances = (
+                    distances if self.min_distances is None else torch.minimum(self.min_distances, distances)
+                )
             # Exclude selected centers even when all remaining distances are zero.
             # Subsequent minimum updates preserve this sentinel.
             self.min_distances.scatter_(0, idx.unsqueeze(0).unsqueeze(1), -torch.inf)
             idx = self.get_new_idx()
             selected_coreset_idxs.append(idx)
+            if progress and count < self.coreset_size and count % interval == 0:
+                if idx.is_cuda:
+                    torch.cuda.current_stream(idx.device).synchronize()
+                progress(count, self.coreset_size)
 
-        return torch.stack(selected_coreset_idxs).cpu().tolist()
+        indices = torch.stack(selected_coreset_idxs).cpu().tolist()
+        if progress:
+            progress(len(indices), self.coreset_size)
+        return indices
 
-    def sample_coreset(self) -> torch.Tensor:
+    def sample_coreset(self, *, progress: Callable[[int, int], None] | None = None) -> torch.Tensor:
         """Select coreset from the embedding.
 
         Returns:
@@ -169,5 +197,5 @@ class KCenterGreedy:
             >>> coreset.shape
             torch.Size([219, 1536])
         """
-        idxs = self.select_coreset_idxs()
+        idxs = self.select_coreset_idxs(progress=progress)
         return self.embedding[idxs]

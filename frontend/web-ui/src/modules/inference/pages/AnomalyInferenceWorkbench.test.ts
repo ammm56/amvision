@@ -199,12 +199,12 @@ describe('Anomaly Inference Workbench', () => {
     }
   })
 
-  async function mountPage() {
+  async function mountPage(query = '') {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/inference', component: InferenceWorkspacePage }],
     })
-    await router.push('/inference')
+    await router.push('/inference' + query)
     await router.isReady()
     const wrapper = mount(InferenceWorkspacePage, {
       global: { plugins: [pinia, router, i18n] },
@@ -213,7 +213,38 @@ describe('Anomaly Inference Workbench', () => {
     return wrapper
   }
 
+  it('restores a deployment link within a visible project after refresh', async () => {
+    const projects = useProjectStore(pinia)
+    projects.projects.push({ project_id: 'other', display_name: 'Other', description: '' })
+    projects.selectedProjectId = 'other'
+    const wrapper = await mountPage('?project_id=project-1&deployment_instance_id=deploy-anom-1')
+    expect(projects.selectedProjectId).toBe('project-1')
+    expect(wrapper.get('.inf-target-bar').text()).toContain('256 × 256')
+    wrapper.unmount()
+  })
+
+  it('does not switch to an inaccessible project or another model', async () => {
+    const wrapper = await mountPage('?project_id=hidden&deployment_instance_id=missing')
+    expect(useProjectStore(pinia).selectedProjectId).toBe('project-1')
+    expect(wrapper.text()).toContain('当前账号无法访问')
+    expect(listTaskDeployments).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('prefers a running channel when the first active deployment is stopped', async () => {
+    const live = { ...anomalyDeployment, deployment_instance_id: 'ready', display_name: '运行中的高分辨率模型',
+      input_size: { width: 512, height: 512 } }
+    vi.mocked(listTaskDeployments).mockImplementation(async task => task === 'anomaly' ? [anomalyDeployment, live] : [])
+    vi.mocked(runTaskDeploymentStatusAction).mockImplementation(async (_, id) => ({
+      ...runningStatus, deployment_instance_id: id, process_state: id === 'ready' ? 'running' : 'stopped',
+    }))
+    const wrapper = await mountPage()
+    expect(wrapper.get('.inf-target-bar').text()).toContain('512 × 512')
+    wrapper.unmount()
+  })
+
   it('explains a local response below the image threshold without rounding it to the boundary', async () => {
+    vi.mocked(fetchAnomalyInferenceArtifactBlob).mockRejectedValueOnce(new Error('missing heatmap'))
     vi.mocked(inferTaskDeployment).mockResolvedValue({
       ...makeAnomalyResult(), verdict: 'normal', is_anomalous: false, anomaly_score: 0.4999996, decision_threshold: 0.5,
     })
@@ -223,6 +254,8 @@ describe('Anomaly Inference Workbench', () => {
     await wrapper.find('[data-run-inference]').trigger('click')
     await flushPromises()
 
+    expect(wrapper.text()).toContain('热图不可用')
+    expect(wrapper.find('[data-anomaly-colorbar]').exists()).toBe(false)
     await wrapper.get('[data-toggle-inspector]').trigger('click')
     await flushPromises()
     const details = wrapper.get('[data-inspector-panel]').text()

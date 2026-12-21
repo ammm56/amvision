@@ -867,6 +867,17 @@ const anomalyFacts = computed(() => {
   const result = task.value.result
   const thresholds = readRecord(result?.active_thresholds)
   const summary = readRecord(result?.calibration_summary)
+  const calibration = readRecord(result?.raw_calibration)
+  const fraction = readNumber(summary.score_fraction)
+  const metric = summary.image_metric === 'detail' ? (zh.value ? '浅层细节' : 'Detail features')
+    : summary.image_metric === 'unit' ? (zh.value ? '单位向量距离' : 'Unit-vector distance')
+      : summary.image_metric === 'euclidean' ? (zh.value ? '多层欧氏距离' : 'Multiscale Euclidean') : ''
+  const location = summary.localization ?? calibration.localization
+  const localization = location === 'conditional-contrast' ? (zh.value ? '图内对比度' : 'Local contrast')
+    : location === 'conditional' && (summary.contrast_fallback || calibration.contrast_threshold != null)
+      ? (zh.value ? '绝对响应，空掩膜时按对比度定位' : 'Absolute with contrast fallback')
+      : location === 'conditional' ? (zh.value ? '异常图绝对响应' : 'Absolute on anomalies')
+        : location === 'absolute' ? (zh.value ? '绝对响应' : 'Absolute') : ''
   const misses = readNumber(summary.false_negatives)
   const falseAlarms = readNumber(summary.false_positives)
   const candidate = readNumber(summary.recall_candidate_threshold)
@@ -875,11 +886,21 @@ const anomalyFacts = computed(() => {
   const split = String(result?.validation_split_used ?? p.validation_split_used ?? '')
   const normal = readNumber(p.val_normal_count)
   const abnormal = readNumber(p.val_anomaly_count)
+  const selected = readNumber(p.coreset_selected)
+  const total = readNumber(p.coreset_total)
   return [
     { label: zh.value ? '训练样本' : 'Training samples', value: train?.toLocaleString(locale.value) },
+    { label: zh.value ? '已选代表特征' : 'Selected features', value: selected == null || total == null
+      ? '' : selected.toLocaleString(locale.value) + ' / ' + total.toLocaleString(locale.value) },
     { label: zh.value ? '标定样本' : 'Calibration samples', value: val === null ? '' : [split, val].filter(x => x !== '').join(' · ') },
     { label: zh.value ? '标定集正常 / 异常' : 'Normal / anomalous', value: normal === null || abnormal === null ? '' : normal + ' / ' + abnormal },
     { label: zh.value ? '标定集漏检 / 误报' : 'Calibration misses / false alarms', value: misses === null || falseAlarms === null ? '' : misses + ' / ' + falseAlarms },
+    { label: zh.value ? '整图评分' : 'Image scoring', value: fraction == null ? '' : fraction === 0
+      ? (zh.value ? '峰值' : 'Peak') : (zh.value ? `最高 ${fraction * 100}% 响应均值` : `Top ${fraction * 100}% mean`) },
+    { label: zh.value ? '区域定位' : 'Localization', value: localization },
+    { label: zh.value ? '整图特征' : 'Image features', value: metric },
+    { label: zh.value ? '标定分数分布' : 'Calibration scores', value: (readNumber(summary.separation) ?? 1) <= 0
+      ? (zh.value ? '正常与异常分数重叠，建议复核样本' : 'Scores overlap. Review samples.') : '' },
     { label: zh.value ? '优先召回候选阈值（未应用）' : 'Recall candidate (not applied)', value: candidate?.toFixed(4) },
     { label: zh.value ? '训练阈值（整图 / 像素）' : 'Training thresholds (image / pixel)', value: thresholds.image_threshold == null ? ''
       : formatAnomalyThreshold(thresholds.image_threshold) + ' / ' + formatAnomalyThreshold(thresholds.pixel_threshold) },

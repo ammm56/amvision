@@ -150,8 +150,19 @@ export function useModelTrainingState(options: {
           }
         }
       }
+      const params = options.trainingModelParameterValues
+      if (String(params.tiling_enabled) === 'true') {
+        if (Number(params.tiling_stride_width) > Number(params.tiling_tile_width || width)
+          || Number(params.tiling_stride_height) > Number(params.tiling_tile_height || height)) {
+          return '滑窗步长不能大于对应切片尺寸，请调整重叠比例或高级参数'
+        }
+      }
       const cropW = Number(String(options.trainingModelParameterValues.center_crop_width ?? '').trim())
       const cropH = Number(String(options.trainingModelParameterValues.center_crop_height ?? '').trim())
+      if (cropW || cropH) {
+        const cropError = validateAnomalySpatialSize(modelType, modelScale, cropW || width, cropH || height)
+        if (cropError) return cropError
+      }
       if (Number.isFinite(cropW) && cropW > 0 && cropW > width) {
         return '中心裁剪宽度不能大于输入宽度'
       }
