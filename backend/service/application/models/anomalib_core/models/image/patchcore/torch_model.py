@@ -132,7 +132,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             raise ValueError("score_fraction 必须在 0 到 1 之间")
         self.score_fraction = score_fraction
         # 仅改变整图打分使用的特征。定位保留完整多层特征，避免丢失空间信息。
-        if image_metric not in {"euclidean", "detail", "unit"}:
+        if image_metric not in {"euclidean", "detail", "local_detail", "unit"}:
             raise ValueError("未知的 PatchCore 整图距离类型")
         self.image_metric = image_metric
 
@@ -215,18 +215,24 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         if self.image_metric == "euclidean":
             pred_score = self.compute_anomaly_score(patch_scores, locations, embedding)
         else:
-            if self.image_metric == "detail":
+            if self.image_metric in {"detail", "local_detail"}:
                 channels = self.feature_extractor.out_dims[0]
                 query, bank = embedding[:, :channels], self.memory_bank[:, :channels]
             else:
                 query, bank = F.normalize(embedding), F.normalize(self.memory_bank)
             distances, indices = self.nearest_neighbors(query, 1, bank=bank)
+            if self.image_metric == "local_detail":
+                # 在每张图自己的特征网格内聚合，边缘按实际邻域大小归一化。
+                distances = F.avg_pool2d(
+                    distances.reshape(batch_size, 1, width, height),
+                    3, stride=1, padding=1, count_include_pad=False,
+                )
             pred_score = self.compute_anomaly_score(
                 distances.reshape(batch_size, -1), indices.reshape(batch_size, -1), query, bank=bank,
             )
         # reshape to w, h
         patch_scores = patch_scores.reshape((batch_size, 1, width, height))
-        if self.score_fraction and self.image_metric != "unit":
+        if self.score_fraction and self.image_metric not in {"unit", "local_detail"}:
             # 保留细节，同时让连续缺陷获得邻域支持。标定和导出共享这张响应图。
             local = F.avg_pool2d(patch_scores, 5, stride=1, padding=2, count_include_pad=False)
             patch_scores = (patch_scores + local) * 0.5
@@ -321,7 +327,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
 
         # Coreset Subsampling
         device = self.memory_bank.device
-        features = torch.vstack(self.embedding_store)
+        features = self.embedding_store[0] if len(self.embedding_store) == 1 else torch.vstack(self.embedding_store)
         self.embedding_store.clear()
         sampler = KCenterGreedy(embedding=features, sampling_ratio=sampling_ratio, projection_device=device)
         if device.type == "cuda":
@@ -357,13 +363,18 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             This implementation avoids using ``torch.cdist()`` for better
             compatibility with ONNX export and OpenVINO conversion.
         """
+        return PatchcoreModel._squared_dist(x, y).sqrt_()
+
+    @staticmethod
+    def _squared_dist(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        """计算查询 x 与特征库 y 的距离平方，在近邻筛选前省去全矩阵开方。"""
         x_norm = x.pow(2).sum(dim=-1, keepdim=True)
         y_norm = y.pow(2).sum(dim=-1, keepdim=True)
         res = torch.matmul(x, y.transpose(-2, -1))
         res.mul_(-2)
         res.add_(x_norm)
         res.add_(y_norm.transpose(-2, -1))
-        return res.clamp_min_(0).sqrt_()
+        return res.clamp_min_(0)
 
     def nearest_neighbors(
         self, embedding: torch.Tensor, n_neighbors: int, *, bank: torch.Tensor | None = None,
@@ -404,7 +415,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
 
         if is_export or n <= chunk_size:
             # Small embedding set: process all at once
-            distances = self.euclidean_dist(embedding, bank)
+            distances = self._squared_dist(embedding, bank)
             if n_neighbors == 1:
                 # when n_neighbors is 1, speed up computation by using min instead of topk
                 patch_scores, locations = distances.min(1)
@@ -420,7 +431,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
                 embedding_chunk = embedding[start_idx:end_idx]
 
                 # Compute distances for this chunk against full memory bank
-                distances = self.euclidean_dist(embedding_chunk, bank)
+                distances = self._squared_dist(embedding_chunk, bank)
 
                 # Find top-k neighbors immediately and discard full distance matrix
                 if n_neighbors == 1:
@@ -436,7 +447,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             patch_scores = torch.cat(all_scores, dim=0)
             locations = torch.cat(all_locations, dim=0)
 
-        return patch_scores, locations
+        return patch_scores.sqrt(), locations
 
     def compute_anomaly_score(
         self,

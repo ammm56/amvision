@@ -166,7 +166,6 @@ def _wrap_deprecated_init(
     @wraps(original_init)
     def new_init(self: Any, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
         bound_args = sig.bind_partial(self, *args, **kwargs)
-        bound_args.apply_defaults()
 
         if args_map:
             _warn_deprecated_arguments(args_map, bound_args, since, remove, warning_category)
@@ -210,9 +209,7 @@ def _wrap_deprecated_function(
     @wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
         bound_args = sig.bind_partial(*args, **kwargs)
-        bound_args.apply_defaults()
-
-        # Check for deprecated arguments and warn (but don't replace)
+        # 只检查显式传入的参数，填入默认值会误报未使用的旧参数。
         if args_map:
             _warn_deprecated_arguments(args_map, bound_args, since, remove, warning_category)
 

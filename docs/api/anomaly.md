@@ -6,11 +6,21 @@
 
 PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分别表示已选代表特征数和目标数。建库阶段按批更新进度并响应取消。
 
-新训练的 PatchCore 在未切片且有独立验证集时，按缺陷掩膜面积占比中位数的一半，向下选择 2%、1%、0.5% 或 0.25% 的高响应区域。若有缺陷小于图像面积的 0.5%，优先保留峰值，避免大缺陷掩盖小缺陷。切片和借用测试集标定时固定使用原峰值策略。
+新建 PatchCore 训练任务可在工作台选择整图评分，对应 `parameters.model.image_scoring`。不设置时使用 `auto`。已有检查点沿用原评分方式，切换策略需要重新标定和转换。
 
-独立验证集至少含 3 张正常图和 3 张异常图时，区域评分模型或峰值分数重叠的模型可以比较浅层细节和单位向量距离。只在两类完全分离且相对间隔增大时采用新距离。峰值模型的备选距离取最高 0.25% 响应均值。训练结果的 `calibration_summary` 记录 `image_metric`、`score_fraction`、`localization` 和 `contrast_fallback`。特征选择写入 checkpoint，转换和部署沿用该选择。原部署不会自动更新。
+| 取值 | 训练和推理行为 |
+| --- | --- |
+| `auto` | 按独立验证集的掩膜面积和分数间隔选择。没有独立验证集时采用多层峰值。 |
+| `peak` | 固定多层特征的最大近邻距离，保留孤立响应。 |
+| `local_detail` | 对浅层近邻距离求 3×3 局部均值，再对最高 0.25% 的位置取平均。边缘按有效邻域计算，定位热图保留多层响应。可减少孤立背景干扰，也可能削弱微小缺陷或全局结构异常。 |
 
-有独立掩膜标定的非切片 PatchCore 单独比较绝对响应和图内对比度的定位效果，整图采用峰值时也可定位。结果写入制品的 `raw_calibration.localization`。条件定位下正常图保留热图，掩膜和区域列表为空。使用默认像素阈值时，若异常图无超阈像素且标定记录了 `contrast_threshold`，则按图内对比度定位。改变部署像素阈值会关闭这一步。旧制品沿用原定位配置。
+三种方式均保留 `num_neighbors` 控制的近邻加权。对照实验使用 1，避免加权改变评分。只有正常图时，若分位数对应的尾部不足一个样本，标定阈值取略高于正常最大值的浮点上界，避免线性插值导致固定误报。小样本标定不能保证现场误报率。
+
+自动评分的 PatchCore 在未切片且有独立验证集时，按缺陷掩膜面积占比中位数的一半，向下选择 2%、1%、0.5% 或 0.25% 的高响应区域。若有缺陷小于图像面积的 0.5%，优先保留峰值，避免大缺陷掩盖小缺陷。切片和借用测试集标定时固定使用原峰值策略。
+
+自动模式下，独立验证集至少含 3 张正常图和 3 张异常图时，区域评分模型或峰值分数重叠的模型可以比较浅层细节和单位向量距离。仅当已有方法仍不能分开两类样本时才尝试局部细节。只在两类完全分离且相对间隔增大时采用新距离。峰值模型的备选距离取最高 0.25% 响应均值。训练结果的 `calibration_summary` 记录 `image_metric`、`score_fraction`、`localization` 和 `contrast_fallback`。特征选择写入 checkpoint，转换和部署沿用该选择。原部署不会自动更新。
+
+非切片 PatchCore 使用纯正常样本标定时，按整图判定输出缺陷区域。有独立掩膜标定时还会单独比较绝对响应和图内对比度的定位效果。结果写入制品的 `raw_calibration.localization`。条件定位下正常图保留热图，掩膜和区域列表为空。使用默认像素阈值时，若异常图无超阈像素且标定记录了 `contrast_threshold`，则按图内对比度定位。改变部署像素阈值会关闭这一步。旧制品沿用原定位配置。
 
 整图 AUROC、AUPR 和分类别 AUROC 使用未截断的原始分数，避免多个极端值归一化后并列。阈值、混淆矩阵和工作点使用部署归一化分数。公开基准对比需要单独使用完整官方测试集和未用其标签选取的评分策略。现场验收应另报独立测试集漏检、误报和掩膜重叠度。
 
@@ -22,7 +32,7 @@ PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分
 python -m scripts.benchmark_patchcore_mvtec --category .\datasets\mvtec\toothbrush --artifact .\artifacts\toothbrush --device cuda:0 --output .\toothbrush.json
 ```
 
-命令固定使用多层欧氏距离、单近邻和峰值，忽略部署阈值和验证集选择的评分方式。输出逐图原始分数、整图 AUROC 和原图尺寸下按浮点直方图估算的像素 AUROC。对照[公开数据与评测工具](https://www.mvtec.com/research-teaching/datasets/mvtec-ad)及 [PatchCore 参考实现](https://github.com/amazon-science/patchcore-inspection)时，应注明骨干网络、缩放裁剪、核心集比例和近邻数。单类别结果只能与相同类别比较。
+命令默认使用多层欧氏距离、单近邻和峰值。另加 `--scoring local_detail` 可在同一特征库上复核固定局部细节评分。两种方式均忽略部署阈值和验证集选择的评分方式。输出逐图原始分数、整图 AUROC 和原图尺寸下按浮点直方图估算的像素 AUROC。对照[公开数据与评测工具](https://www.mvtec.com/research-teaching/datasets/mvtec-ad)及 [PatchCore 参考实现](https://github.com/amazon-science/patchcore-inspection)时，应注明骨干网络、缩放裁剪、核心集比例和近邻数。没有独立验证集时选择 `parameters.runtime.val_fallback_strategy=train_split` 保留完整测试集。使用[公开分项结果表 4](https://openaccess.thecvf.com/content/ICCV2023/papers/Shin_Anomaly_Detection_using_Score-based_Perturbation_Resilience_ICCV_2023_paper.pdf#page=8)时只比较相同类别。不得根据测试集逐类挑选最优评分方式，也不能将原峰值阈值直接用于局部细节分数。
 
 细划痕、小面积污点可先以 512 × 512 或更高分辨率建库。验证、转换和部署沿用训练输入规格。原图较小时放大不会增加细节，原图很大时可对照切片方案。应同时检查小缺陷漏检、正常样本误报、定位重叠度、显存和延迟。
 

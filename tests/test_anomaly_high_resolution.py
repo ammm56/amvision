@@ -1,5 +1,6 @@
 """验证高分辨率 PatchCore 的特征选择、微小缺陷保护和独立排名。"""
 
+import warnings
 from itertools import pairwise
 from types import SimpleNamespace
 
@@ -21,7 +22,22 @@ def test_score_gap_requires_both_classes_and_is_scale_invariant():
     assert _relative_score_gap(scores[::-1], labels) < 0
 
 
-@pytest.mark.parametrize("metric", ["detail", "unit"])
+def test_deprecated_parameter_warns_only_when_supplied():
+    """建库时省略旧的 embeddings 不应告警，显式传入时仍提示。"""
+    from backend.service.application.models.anomalib_core.utils import deprecate
+
+    @deprecate(args={"embeddings": None}, since="2.1.0")
+    def subsample(ratio, embeddings=None):
+        return ratio, embeddings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        assert subsample(0.1) == (0.1, None)
+    with pytest.warns(DeprecationWarning, match="embeddings"):
+        subsample(0.1, embeddings=None)
+
+
+@pytest.mark.parametrize("metric", ["detail", "unit", "local_detail"])
 def test_patchcore_image_metric_uses_matching_bank_and_full_heatmap(metric):
     """浅层检索和单位向量检索使用同空间特征，定位仍用多层特征。"""
     import torch
@@ -53,10 +69,56 @@ def test_patchcore_image_metric_uses_matching_bank_and_full_heatmap(metric):
     model.eval()
     x = torch.tensor([[3., 0., 1.]])
     result = model(x.reshape(1, 3, 1, 1))
-    transform = (lambda a: a[:, :2]) if metric == "detail" else nn.functional.normalize
+    transform = (lambda a: a[:, :2]) if metric != "unit" else nn.functional.normalize
     expected = torch.cdist(transform(x), transform(model.memory_bank)).min()
     assert result.pred_score.item() == pytest.approx(expected.item(), abs=1e-6)
     assert result.anomaly_map.item() == pytest.approx(3.)
+    if metric == "local_detail":
+        # 单点干扰和连续异常分别位于两张图片，平滑只作用于整图分。
+        model.score_fraction = 0.0025
+        batch = torch.tensor([3., 0., 4.]).view(1, 3, 1, 1).repeat(2, 1, 5, 5)
+        batch[0, 0, 2, 2] += 3
+        batch[1, 0] += 2
+        result = model(batch)
+        assert result.pred_score.tolist() == pytest.approx([1 / 3, 2.0])
+        assert result.anomaly_map[0, 0, 2, 2].item() == pytest.approx(3.0)
+
+
+def test_patchcore_fixed_scoring_contract():
+    """确认固定整图评分经参数分组传递，拒绝未实现的类型。"""
+    from pydantic import ValidationError
+
+    from backend.service.api.rest.v1.routes.training_parameter_schemas import (
+        PatchcoreModelParameters,
+    )
+
+    assert PatchcoreModelParameters().image_scoring == "auto"
+    assert PatchcoreModelParameters(image_scoring="local_detail").model_dump()["image_scoring"] == "local_detail"
+    with pytest.raises(ValidationError):
+        PatchcoreModelParameters(image_scoring="invalid")
+
+
+@pytest.mark.parametrize("neighbors", [1, 3])
+def test_chunked_nearest_neighbors_keep_euclidean_scores(neighbors):
+    """跨越分块边界时，延后开方仍应得到相同的欧氏距离与近邻编号。"""
+    import torch
+    from torch import nn
+
+    from backend.service.application.models.anomalib_core.models.image.patchcore.torch_model import (
+        DEFAULT_CHUNK_SIZE,
+        PatchcoreModel,
+    )
+
+    model = PatchcoreModel.__new__(PatchcoreModel)
+    nn.Module.__init__(model)
+    generator = torch.Generator().manual_seed(72)
+    model.memory_bank = torch.randn(8, 16, generator=generator)
+    query = torch.randn(DEFAULT_CHUNK_SIZE + 5, 16, generator=generator)
+    actual, indices = model.nearest_neighbors(query, neighbors)
+    distances = model.euclidean_dist(query, model.memory_bank)
+    expected, positions = distances.topk(neighbors, dim=1, largest=False)
+    torch.testing.assert_close(actual, expected.squeeze(1))
+    torch.testing.assert_close(indices, positions.squeeze(1))
 
 
 def test_mixed_defect_sizes_keep_peak(tmp_path):

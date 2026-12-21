@@ -502,9 +502,9 @@ const obbFields: TrainingParameterField[] = [
 ]
 
 const anomalyValFallbackOptions: TrainingParameterFieldOption[] = [
-  { label: '自动（优先 test，否则从 train 切分）', value: 'auto' },
-  { label: '使用 test 划分作为验证集', value: 'test' },
-  { label: '从 train 正常样本切分验证集', value: 'train_split' },
+  { label: '自动（优先使用测试集标定）', value: 'auto' },
+  { label: '使用测试集标定（失去独立性）', value: 'test' },
+  { label: '从训练集留出正常图（保留测试集）', value: 'train_split' },
 ]
 
 const supersimplenetModeOptions: TrainingParameterFieldOption[] = [
@@ -571,6 +571,11 @@ const anomalyCommonFields: TrainingParameterField[] = [
 
 const anomalyPatchcoreFields: TrainingParameterField[] = [
   ...anomalyCommonFields,
+  selectField('image_scoring', '整图评分', [
+    { value: 'auto', label: '自动（根据独立验证集选择）' },
+    { value: 'peak', label: '多层峰值（保留孤立响应）' },
+    { value: 'local_detail', label: '局部细节（抑制孤立响应）' },
+  ], { defaultValue: 'auto' }),
   numberField('coreset_sampling_ratio', 'Coreset 采样比例', { min: 0.01, max: 1, step: 0.01, defaultValue: '0.1' }),
   numberField('num_neighbors', '最近邻数量 (k)', { integer: true, min: 1, max: 64, step: 1, defaultValue: '9' }),
 ]
@@ -1231,6 +1236,7 @@ function buildFlatTrainingParameterValues(
       'tiling_stride_height',
       'tiling_image_score_aggregation',
       'coreset_sampling_ratio',
+      'image_scoring',
       'num_neighbors',
       'pca_variance_ratio',
       'covariance_shrinkage',
@@ -1353,6 +1359,7 @@ export function buildTrainingParameters(
     if (normalizedModelType === 'patchcore') {
       model = compactTrainingGroup({
         coreset_sampling_ratio: flat.coreset_sampling_ratio,
+        image_scoring: flat.image_scoring,
         num_neighbors: flat.num_neighbors,
       })
     } else if (normalizedModelType === 'mh-patchcore') {

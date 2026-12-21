@@ -1,4 +1,4 @@
-"""用未按验证标签选取的 PatchCore 峰值，在单个 MVTec AD 类别完整 test 上复核排名。"""
+"""在单个 MVTec AD 类别完整 test 上复核预设的 PatchCore 整图评分。"""
 
 from __future__ import annotations
 
@@ -27,15 +27,17 @@ from backend.service.application.models.anomaly.trainer import (
 
 
 @torch.inference_mode()
-def benchmark(category: Path, artifact: Path, device: str) -> dict:
-    """读取类别目录和本地训练产物，用指定设备推理，标签只用于最终统计。"""
+def benchmark(category: Path, artifact: Path, device: str, scoring: str = "peak") -> dict:
+    """在同一个特征库上固定单近邻与评分方式，标签只用于最终统计。"""
     metadata = read_anomaly_artifact_metadata(artifact / "metadata.json")
     if metadata.model_type != "patchcore" or metadata.tiling or metadata.center_crop:
         raise ValueError("本基准仅支持整图缩放的 PatchCore 训练产物")
     model, _ = load_anomaly_torch_checkpoint(artifact / "model_checkpoint.pt", device=device)
     # 特征库由 train/good 建立，恢复固定整图评分，排除从官方 test 划出的 val 对评分的影响。
-    model.score_fraction = 0.0
-    model.image_metric = "euclidean"
+    if scoring not in {"peak", "local_detail"}:
+        raise ValueError("基准仅支持固定峰值或局部细节评分")
+    model.score_fraction = 0.0025 if scoring == "local_detail" else 0.0
+    model.image_metric = "local_detail" if scoring == "local_detail" else "euclidean"
     model.num_neighbors = 1
     spec = metadata.to_model_input_spec()
     records = []
@@ -67,6 +69,10 @@ def benchmark(category: Path, artifact: Path, device: str) -> dict:
     ranks = negatives.cumsum() - negatives * 0.5
     return {
         "category": category.name,
+        "scoring": scoring,
+        "num_neighbors": model.num_neighbors,
+        "memory_bank_size": int(model.memory_bank.shape[0]),
+        "calibration_split": metadata.raw_calibration.validation_split_used,
         "input_size": list(spec.spatial_size.hw),
         "image_auroc": float(roc_auc_score([r["label"] for r in records], [r["raw"] for r in records])),
         "pixel_auroc_approx": float(positives @ ranks / negatives.sum() / positives.sum()),
@@ -80,9 +86,10 @@ def main() -> None:
     parser.add_argument("--category", type=Path, required=True)
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--scoring", choices=("peak", "local_detail"), default="peak")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    report = benchmark(args.category, args.artifact, args.device)
+    report = benchmark(args.category, args.artifact, args.device, args.scoring)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print({key: value for key, value in report.items() if key != "samples"})
 

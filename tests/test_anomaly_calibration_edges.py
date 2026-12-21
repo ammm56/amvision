@@ -70,6 +70,37 @@ def test_unmasked_defect_does_not_round_normal_pixels_up_to_threshold() -> None:
     assert np.all(processor.normalize_map(defect) >= 0.5)
 
 
+def test_train_split_preserves_the_official_test_set(tmp_path: Path) -> None:
+    """即使提供 test，显式切分仍只能在正常训练图上标定。"""
+    from backend.service.application.models.anomaly.dataset_loader import (
+        load_anomaly_samples_from_mvtec_directory,
+    )
+
+    for split, count in (("train", 6), ("test", 2)):
+        folder = tmp_path / split / "good"
+        folder.mkdir(parents=True)
+        for i in range(count):
+            Image.new("RGB", (16, 16), (i, 0, 0)).save(folder / f"{i}.png")
+    bundle = load_anomaly_samples_from_mvtec_directory(tmp_path)
+    preflight = inspect_anomaly_training_dataset(
+        bundle, model_type="patchcore", val_fallback_strategy="train_split",
+    )
+    assert preflight.validation_split_used == "train_split"
+    assert len(preflight.train_samples) + len(preflight.val_samples) == 6
+    assert all(sample.split == "train" for sample in preflight.val_samples)
+    assert any("未使用 test" in message for message in preflight.warnings)
+
+
+def test_small_normal_sample_does_not_force_a_false_alarm() -> None:
+    """九张独立正常图的 99% 分位数不应固定误报其中一张。"""
+    scores = np.arange(1, 10, dtype=np.float32)
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=scores, raw_maps=[np.zeros((16, 16))] * 9, labels=[0] * 9,
+    )
+    assert 9 < calibration.raw_image_threshold < 9.001
+    assert summarize_calibration(scores, [0] * 9, calibration)["false_positives"] == 0
+
+
 def test_anomaly_only_split_cannot_define_normal_quantiles(tmp_path: Path) -> None:
     """缺少正常标定样本时训练预检和直接标定都应拒绝，零样本默认模式除外。"""
 

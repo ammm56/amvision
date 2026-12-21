@@ -772,6 +772,7 @@ class SqlAlchemyAnomalyTrainingService:
             val_fallback_strategy=str(extra_options.get("val_fallback_strategy") or "auto"),  # type: ignore[arg-type]
             val_split_ratio=float(extra_options.get("val_split_ratio", 0.15)),
             normal_quantile=float(extra_options.get("normal_quantile", 0.99)),
+            image_scoring=str(extra_options.get("image_scoring", "auto")),
             coreset_sampling_ratio=float(extra_options.get("coreset_sampling_ratio", 0.1)),
             num_neighbors=int(extra_options.get("num_neighbors", 9)),
             pca_variance_ratio=float(extra_options.get("pca_variance_ratio", 0.99)),

@@ -420,13 +420,14 @@ def inspect_anomaly_training_dataset(
             val_samples = [item for item in effective_train if item.sample_id in val_ids]
             effective_train = [item for item in effective_train if item.sample_id not in val_ids]
             warnings.append(
-                f"数据集缺少 val/test 划分，已按固定种子从 train 正常样本切分 {len(val_samples)} 张作为纯正常验证集。"
+                f"未提供 val，已按固定种子从 train 正常样本切分 {len(val_samples)} 张作为纯正常验证集，"
+                "未使用 test 进行标定。"
             )
         else:
             validation_split_used = "train_self"
             val_samples = list(normal_pool)
             warnings.append(
-                "数据集缺少 val/test 划分且 train 正常样本数 <= 2，已保留全部正常样本用于训练并在训练集自身执行纯正常标定（train_self）；"
+                "未提供 val 且 train 正常样本数 <= 2，已保留全部正常样本用于训练并在训练集自身执行纯正常标定（train_self）；"
                 "建议后续补充异常验证样本复核阈值。"
             )
 

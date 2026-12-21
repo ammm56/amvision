@@ -423,6 +423,8 @@ def test_pure_normal_validation_triggers_q99_fallback(
     )
     cal = outcome.metadata.raw_calibration
     assert cal.threshold_source == "normal_quantile_fallback"
+    assert cal.localization == "conditional"
+    assert cal.contrast_threshold is None
     assert cal.normal_quantile == pytest.approx(0.99)
     assert cal.image_max > cal.raw_image_threshold
     assert cal.pixel_max > cal.raw_pixel_threshold

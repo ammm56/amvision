@@ -191,9 +191,12 @@ def _compute_normal_quantile_stats(
         raise ValueError("标定样本分值不能为空")
     min_val = float(np.min(flat))
     raw_max = float(np.max(flat))
-    threshold = float(np.quantile(flat, quantile))
+    # 正常标定样本少于目标尾部概率的倒数时，线性插值总会把最大值
+    # 判成异常（例如 9 张的 99% 分位数）。采用上界并排除同分。
+    small_tail = quantile > (flat.size - 1) / flat.size
+    threshold = raw_max if small_tail else float(np.quantile(flat, quantile))
     std_val = float(np.std(flat))
-    if threshold == min_val:
+    if small_tail or threshold == min_val:
         # 单样本或大量同分时，>= 会把所有正常响应判成异常。偏移量需经得住 float32 归一化。
         scale = max(abs(threshold), raw_max - min_val, normalization_span, 3.0 * std_val, 1e-6)
         threshold += scale * float(np.finfo(np.float32).eps)

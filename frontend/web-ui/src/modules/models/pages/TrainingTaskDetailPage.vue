@@ -870,6 +870,7 @@ const anomalyFacts = computed(() => {
   const calibration = readRecord(result?.raw_calibration)
   const fraction = readNumber(summary.score_fraction)
   const metric = summary.image_metric === 'detail' ? (zh.value ? '浅层细节' : 'Detail features')
+    : summary.image_metric === 'local_detail' ? (zh.value ? '局部细节' : 'Local detail')
     : summary.image_metric === 'unit' ? (zh.value ? '单位向量距离' : 'Unit-vector distance')
       : summary.image_metric === 'euclidean' ? (zh.value ? '多层欧氏距离' : 'Multiscale Euclidean') : ''
   const location = summary.localization ?? calibration.localization
