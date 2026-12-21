@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from io import BytesIO
 from typing import BinaryIO
 
 import numpy as np
@@ -15,6 +17,106 @@ from amvar_node_sdk.controlled_dependencies import (
 )
 from ...shared.io.input_errors import format_mismatch
 from ...shared.io.xyz import inspect_xyz, read_xyz
+
+
+def _xyz_block_decoder(dtype):
+    """三个浮点字段用原生列式解码。只接收严格空格分列，其他布局沿用 NumPy。"""
+    import pyarrow as pa
+    from pyarrow import csv
+
+    options = csv.ConvertOptions(
+        column_types={key: pa.float64() for key in dtype.names}, null_values=[]
+    )
+    layout = csv.ParseOptions(delimiter=" ", quote_char=False, ignore_empty_lines=False)
+
+    def decode(payload, output):
+        """按双精度解码后转换到 PLY 声明的存储精度，避免单精度提前舍入。"""
+        # Arrow 容许 BOM、独立回车及特殊空值，此处仅接收普通十进制文本。
+        if payload.translate(None, b"0123456789. +-Ee\n"):
+            return False
+        try:
+            table = csv.read_csv(
+                pa.BufferReader(payload),
+                read_options=csv.ReadOptions(
+                    column_names=list(dtype.names), use_threads=True,
+                    block_size=max(65536, (len(payload) + 3) // 4),
+                ),
+                parse_options=layout, convert_options=options,
+            )
+        except pa.ArrowInvalid:
+            return False
+        if table.num_rows != len(output):
+            return False
+        with np.errstate(over="ignore", under="ignore"):
+            for name in dtype.names:
+                output[name] = table[name].to_numpy()
+        return True
+
+    return decode
+
+
+def _read_ascii_xyz(stream, count, dtype, policy, cancel):
+    """受控头已确定三个浮点字段，分块解码并核对物理行数和数值范围。"""
+    if count * dtype.itemsize > policy.max_decoded_bytes:
+        raise ValueError("PLY decoded size exceeds budget")
+    output = np.empty(count, dtype=dtype)
+    decode = _xyz_block_decoder(dtype) if count >= 8192 else None
+    start = 0
+    pending = b""
+    while start < count:
+        cancel()
+        limit = min(policy.chunk_rows, count - start)
+        # 每块最多保留一段未消费的尾部，Windows 上不逐行跨越文件接口。
+        size = min(policy.chunk_bytes, max(len(pending) * 2, limit * 32))
+        part = stream.read(size - len(pending))
+        block = pending + part
+        eof = len(block) < size
+        rows = block.count(b"\n")
+        if rows > limit:
+            pending = block.split(b"\n", limit)[-1]
+            rows = limit
+        else:
+            pending = block[block.rfind(b"\n") + 1:]
+        if eof and pending and rows < limit:
+            rows += 1
+            pending = b""
+        if not rows:
+            if eof:
+                raise ValueError(f"body: unexpected EOF at row {start + 1}")
+            if size < policy.chunk_bytes:
+                continue
+            if stream.read(1):
+                raise ValueError(f"body row {start + 1}: byte budget exceeded")
+            rows, pending = 1, b""
+        payload = block[:len(block) - len(pending)]
+        # LF 正文无需逐行分配。混合行尾沿用受控读取器按 LF 划分物理行的规则。
+        lines = payload.split(b"\n")[:rows] if b"\r" in payload else None
+        result = output[start : start + rows]
+        if decode is None or not decode(payload, result):
+            parsed = np.loadtxt(
+                lines if lines is not None else BytesIO(payload),
+                dtype=dtype, comments=None, ndmin=1,
+            )
+            if len(parsed) != rows:
+                raise ValueError(f"body row count mismatch at row {start + 1}")
+            result[:] = parsed
+        # 与受控读取器一致，保留非有限输入，但拒绝有限十进制数溢出或下溢。
+        for column, name in enumerate(dtype.names):
+            values = result[name]
+            for index in np.flatnonzero(~np.isfinite(values) | (values == 0)):
+                if lines is None:
+                    lines = payload.split(b"\n")
+                try:
+                    token = lines[index].split()[column].decode("ascii")
+                    number = Decimal(token)
+                except (InvalidOperation, IndexError, UnicodeError) as exc:
+                    raise ValueError(f"body row {start + index + 1}: invalid float") from exc
+                if number.is_finite() and (not np.isfinite(values[index]) or number != 0):
+                    raise ValueError(f"body row {start + index + 1}: float range exceeded")
+        start += rows
+    if pending or stream.read(1):
+        raise ValueError("body: trailing data")
+    return output
 
 
 class _AsciiBodyStream:
@@ -83,6 +185,13 @@ def inspect_cloud_file(
         if any(prop.count_dtype is not None for prop in vertex.properties):
             raise ValueError("PLY point profile does not accept list fields")
         dtype = np.dtype([(prop.name, prop.dtype) for prop in vertex.properties])
+        if encoding == "ascii" and dtype.names == ("x", "y", "z") and all(
+            dtype[name].kind == "f" for name in dtype.names
+        ):
+            return InspectedCloudFile(
+                vertex.count, dtype, None,
+                lambda: _read_ascii_xyz(stream, vertex.count, dtype, policy, cancel),
+            )
         return InspectedCloudFile(
             vertex.count,
             dtype,

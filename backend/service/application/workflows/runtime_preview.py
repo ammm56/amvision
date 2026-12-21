@@ -203,6 +203,20 @@ def _copy_json(value: object, budget: list[int], depth: int = 0) -> object:
                 item, budget, depth + 1
             )
     elif isinstance(value, list | tuple):
+        # 大量采样标量逐个递归会阻塞生产调用。先固定快照，再按原规则校验和扣费。
+        if (
+            type(value) in (list, tuple) and depth < 32
+            and 256 <= len(value) <= min(budget[1], budget[0] // 32)
+        ):
+            samples = list(value)
+            if len(samples) <= min(budget[1], budget[0] // 32) and all(
+                item is None or type(item) is int
+                or (type(item) is float and math.isfinite(item))
+                for item in samples
+            ):
+                budget[0] -= len(samples) * 32
+                budget[1] -= len(samples)
+                return samples
         result = [_copy_json(item, budget, depth + 1) for item in value]
     else:
         raise _DisplayLimit("preview_not_json")

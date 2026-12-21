@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from custom_nodes.metrology3d_nodes.workflow.catalog_builder import (
+from scripts.metrology3d_catalog_builder import (
     build_custom_node_catalog_document,
 )
 

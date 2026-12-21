@@ -16,6 +16,14 @@ python -m custom_nodes.metrology3d_nodes.frontend.package_ui .tmp/m3-ui metrolog
 
 应用迁移时保留草稿和运行版本各自的图。重新发布运行版本，核对输入输出，再将已停止的实例切换到新版本。旧版本记录用于追溯，不能直接加载旧注册入口。
 
+## 测量与预览
+
+- 开发环境及 CPU、NVIDIA 发行包的同目录 Python 均需安装 PyArrow 23.0.1。受控 trimesh 解析 PLY 头部后，对仅含 x、y、z 三个浮点字段、以单个空格分列的大型 ASCII PLY 使用 PyArrow 并行解码。小文件和混合空白等布局使用 NumPy。两条路径都检查文件摘要、容量、记录数、数值范围和尾随内容。
+- Extract Boundary 和 Measure Step 声明线程安全及 `execution.parallel-siblings`。在无需节点明细的生产工作流中，连续、同类型且互不依赖的节点最多四路并行计算，结果和监视数据仍按拓扑顺序交付。显式分支、循环和编辑器调试沿用原来的调度方式。
+- 实际距离分区按完整邻域边数检查预算。密集点集能证明全部连通时可省去稀疏图构造，其他情况仍按完整邻域求连通分量。测量始终使用原始精度的支持点。
+- Cloud Preview 只用于末端显示时，生产实例无人订阅且无需节点详情即可省去显示计算。编辑器预览、运行监视、接入下游节点或模板输出、显式准备明细时仍生成并校验预览。预览点数不影响测量精度。
+- 更新后端和 SDK 后重启对应工作流进程。现场验收使用同一实样分别测试首次调用、连续调用及开启监视的调用，核对量值、判定与保存文件。端到端耗时从上传开始计算。
+
 ## 节点
 
 - 数据：Read Cloud、Raster to Cloud、Profiles to Cloud、Cloud to Height Map、Normalize Units、Filter Valid、Denoise Cloud、Resample Cloud、Estimate Normals、Crop ROI、Transform Cloud、Save Cloud、Export Cloud。
@@ -30,7 +38,7 @@ Fit Circle 明确区分等权、`angular-soft-l1` 角区均衡和 `arc-length-so
 
 ## 依赖与启动
 
-当前包 `0.1.10`，共 37 个节点。Fit Plane 支持内置 ROI，Measure Step 支持同线多基准，均复用现有算法及证据契约。Measure Datum Deviation（基准偏差）：Crop ROI.cloud 接 `cloud`，Fit Plane.features 接 `features`；参数显式提供基准 ID、空间/单位、支持半径、实测/有限延伸、原支持质量及五项量值 ID。`measurements` 接既有 Check Limits/结果记录，`evidence` 接 Cloud Preview；Preview.body 接 HTTP Response.body，其 response 接应用输出。五项为最小、最大、峰谷、均值、RMS，任一点支持失败则全部无效，诊断数值不作为有效值。
+当前包 `0.1.14`，共 37 个节点。Fit Plane 支持内置 ROI，Measure Step 支持同线多基准，均复用现有算法及证据契约。Measure Datum Deviation（基准偏差）：Crop ROI.cloud 接 `cloud`，Fit Plane.features 接 `features`；参数显式提供基准 ID、空间/单位、支持半径、实测/有限延伸、原支持质量及五项量值 ID。`measurements` 接既有 Check Limits/结果记录，`evidence` 接 Cloud Preview；Preview.body 接 HTTP Response.body，其 response 接应用输出。五项为最小、最大、峰谷、均值、RMS，任一点支持失败则全部无效，诊断数值不作为有效值。
 
 正常使用无需 Save Cloud。确需保留复算支持时，`cloud/features/evidence` 同接 derived 模式 Save Cloud，Read Cloud 恢复三端口。参数工作区、完整目标失败计数、原始极值行号和三维极值选择同批接通，不将峰谷叫作正式平面度。详见[B17 使用与验证](../../docs/development/3d-metrology-datum-deviation.md#11-公开节点与日常使用2026-11-13)。下文 0.1.33 及更早段落是前批能力说明。
 

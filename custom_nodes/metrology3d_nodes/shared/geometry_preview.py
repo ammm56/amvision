@@ -136,8 +136,9 @@ def _attach_geometry(runtime, cloud, body, values, *, policy, cancel):
                         )["positions"]
                         if not np.isfinite(xyz).all():
                             raise InvalidRequestError("平面支持含非法显示坐标")
-                        low = np.minimum(low, xyz.min(axis=0))
-                        high = np.maximum(high, xyz.max(axis=0))
+                        for axis in range(3):
+                            low[axis] = np.minimum(low[axis], xyz[:, axis].min())
+                            high[axis] = np.maximum(high[axis], xyz[:, axis].max())
                     if item.support.point_count:
                         bounds = dict(min=low.tolist(), max=high.tolist())
             planes.append(

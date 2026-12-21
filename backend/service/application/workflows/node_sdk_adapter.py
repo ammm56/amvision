@@ -111,6 +111,17 @@ class _JsonCopier:
         ):
             return {key: self.copy(child, depth + 1) for key, child in item.items()}
         if type(item) in (list, tuple):
+            # 预览的分类和残差数组可含数十万项。只对纯不可变标量批量计费和复制。
+            if len(item) > self.remaining:
+                raise ValueError("JSON 过深或过大")
+            if len(item) >= 256 and depth < 32:
+                item = list(item)
+                if len(item) <= self.remaining and all(
+                    child is None or type(child) is int or type(child) is float
+                    for child in item
+                ):
+                    self.remaining -= len(item)
+                    return item
             return [self.copy(child, depth + 1) for child in item]
         if item is None or type(item) in (str, bool, float, int):
             return item

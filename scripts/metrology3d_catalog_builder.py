@@ -482,22 +482,26 @@ def build_custom_node_catalog_document():
             [port("file", "file-ref.v1"), port("summary", "value.v1")],
         ),
     ):
+        # 仅这两种只读支持点、按调用分配独立输出的测量节点允许同层并发。
+        parallel = key in {"extract-boundary", "measure-step"}
         definitions.append(
             dict(
                 node_type_id="custom.metrology3d." + key,
-                version="0.1.10",
+                version=PACK_VERSION,
                 display_name=title,
                 category=category,
                 description=title,
                 implementation_kind="custom-node",
                 runtime_kind="python-callable",
+                concurrency_policy="thread-safe" if parallel else "serialized",
                 node_pack_id="metrology3d.nodes",
                 node_pack_version=PACK_VERSION,
                 input_ports=inputs,
                 output_ports=outputs,
                 parameter_schema=inline_model_schema(model),
                 capability_tags=["vision.metrology3d"]
-                + (["ui.preview"] if key == "cloud-preview" else []),
+                + (["execution.parallel-siblings"] if parallel else [])
+                + (["ui.preview", "execution.display-only"] if key == "cloud-preview" else []),
             )
         )
     document = CustomNodeCatalogDocument(

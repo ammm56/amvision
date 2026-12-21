@@ -11,10 +11,51 @@ from pydantic import ValidationError
 from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
 from backend.nodes.node_sdk_validation import _platform_imports
 from backend.service.application.workflows.node_sdk_adapter import _ports
+from backend.service.application.workflows.graph_executor import _sibling_batches, _unused_display
 from backend.service.application.workflows.node_sdk_metrology import cloud_validators
 from backend.service.application.workflows.runtime_registry_loader import (
     WorkflowNodeRuntimeRegistryLoader,
 )
+
+
+def test_sibling_batches_respect_dependencies_and_opt_in():
+    """按拓扑依赖、节点声明和队列上限划分批次，未选择节点不得被提前执行。"""
+    from tests.metrology3d_sdk import definition_for
+
+    order = "abcdefghijklm"
+    definition = definition_for("extract-boundary")
+    definitions = dict.fromkeys(order, definition)
+    definitions["h"] = definition_for("measure-step")
+    definitions["i"] = definition_for("cloud-preview")
+    template = SimpleNamespace(edges=[SimpleNamespace(source_node_id="a", target_node_id="c")])
+    assert _sibling_batches(template, order, definitions, set(order) - {"k"}) == {
+        "a": ("a", "b"),
+        "c": ("c", "d", "e", "f", "g"),
+        "l": ("l", "m"),
+    }
+    keys = tuple(map(str, range(19)))
+    assert _sibling_batches(template, keys, dict.fromkeys(keys, definition), set(keys)) == {
+        "0": keys[:16], "16": keys[16:],
+    }
+
+
+def test_display_only_requires_explicit_capability_and_no_consumers():
+    """没有显式声明、保存明细、接入后续节点或作为应用输出时都要正常计算。"""
+    from tests.metrology3d_sdk import definition_for
+
+    definition = definition_for("cloud-preview")
+    node = SimpleNamespace(node_id="view", parameters={})
+    template = SimpleNamespace(edges=[], template_outputs=[])
+    assert _unused_display(node, definition, template)
+    ordinary = SimpleNamespace(capability_tags=("ui.preview",))
+    assert not _unused_display(node, ordinary, template)
+    source = SimpleNamespace(source_node_id="view")
+    for collection in (template.edges, template.template_outputs):
+        collection.append(source)
+        assert not _unused_display(node, definition, template)
+        collection.clear()
+    node.parameters["prepare_details"] = True
+    assert not _unused_display(node, definition, template)
 
 
 def test_preview_uses_display_budget_only_when_supplied():

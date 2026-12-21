@@ -164,7 +164,9 @@ def _valid_mask(block, finite_fields, sentinels):
     )
     non_finite = np.zeros(count, dtype=bool)
     for name in finite_fields:
-        non_finite |= ~np.isfinite(block[name]).all(axis=1)
+        values = block[name]
+        for column in range(values.shape[1]):
+            non_finite |= ~np.isfinite(values[:, column])
     sentinel_mask = np.zeros(count, dtype=bool)
     for name, values, match in sentinels:
         equal = block[name] == values

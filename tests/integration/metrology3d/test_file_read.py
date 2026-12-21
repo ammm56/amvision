@@ -113,6 +113,41 @@ def test_ascii_ply_rewinds_at_byte_boundary(context):
         np.testing.assert_array_equal(arrays["positions"], np.arange(1, 10).reshape(3, 3))
 
 
+def test_native_xyz_preserves_precision_and_rejects_incomplete_rows():
+    """分列读取的单、双精度结果含符号零都要逐位一致，不能合并前后两行。"""
+    from custom_nodes.metrology3d_nodes.shared.io.formats import _xyz_block_decoder
+
+    dtype = np.dtype([("x", "f4"), ("y", "f8"), ("z", "f4")])
+    decode = _xyz_block_decoder(dtype)
+    data = b"-0.000000 1.0000000000000002 -16.468000\n1e-12 -1.25 3.5\n" * 8192
+    expected = np.loadtxt(BytesIO(data), dtype=dtype)
+    actual = np.empty_like(expected)
+    assert decode(data, actual)
+    assert actual.tobytes() == expected.tobytes()
+    assert not decode(b"1 2\n3 4 5 6\n", actual[:2])
+    assert not decode(b"1 2 3\n\n", actual[:2])
+    assert not decode(b"1 2 3\x00\n", actual[:1])
+
+
+@pytest.mark.parametrize("size", [24, 32, 45, 120])
+def test_ascii_xyz_matches_controlled_reader_at_chunk_boundaries(context, size):
+    """物理行跨块时，含符号零、科学计数及末尾无换行的坐标逐位相同。"""
+    from trimesh.exchange.ply import read_ply_data, read_ply_header
+
+    storage, _, budget, scope = context
+    limits = policy(chunk_bytes=size, chunk_rows=2)
+    content = ply(b"-0 1.2e-9 3\r\n4 5 6\n7 8 9\n0 1 -0", count=4)
+    stream = BytesIO(content)
+    header = read_ply_header(stream, max_header_bytes=limits.max_header_bytes)
+    expected = read_ply_data(
+        stream, header, max_decoded_bytes=limits.max_decoded_bytes,
+        chunk_rows=2, chunk_bytes=size, cancel=lambda: None,
+    )
+    value = run((storage, limits, budget, scope), content, options("ply-ascii"))
+    with value.arrays.borrow() as arrays:
+        assert arrays["positions"].tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -122,6 +157,9 @@ def test_ascii_ply_rewinds_at_byte_boundary(context):
         b"1 bad 3\n4 5 6\n",
         b"1 2 3\n4 5 6\n7 8 9\n",
         b"1e999 2 3\n4 5 6\n",
+        b"1e-999 2 3\n4 5 6\n",
+        b"1 2 3\n4 5 6\n\n",
+        b"1 2 3\n\n4 5 6\n",
     ],
 )
 def test_bad_files_never_publish_arrays(context, body):

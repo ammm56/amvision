@@ -8,9 +8,21 @@ from amvar_node_sdk.cloud.contracts.envelope3d import VisibleEnvelopeSettings
 from backend.service.application.errors import InvalidRequestError
 from custom_nodes.metrology3d_nodes.shared.envelope_selection import (
     _graph_index_dtype,
+    _single_component,
     metric_membership,
 )
 from tests.test_metrology3d_envelope import settings, points, extract
+
+
+def test_dense_component_certificate_preserves_real_gaps():
+    """相邻格内点、需要实测短边的孤格、临界距离以及真实断开。"""
+    xy = np.indices((32, 32)).reshape(2, -1).T.astype(float) / 10
+    assert _single_component(xy, 1.0, cancel=lambda: None)
+    for offset, expected in [(0.8, True), (1.0, False), (1.01, False)]:
+        cluster = np.vstack((xy, [3.1 + offset, 0]))
+        assert _single_component(cluster, 1.0, cancel=lambda: None) == expected
+    with pytest.raises(InvalidRequestError):
+        membership(np.column_stack((xy, np.ones(len(xy)))), metric_settings(1))
 
 
 def metric_settings(distance=1.01, **changes):

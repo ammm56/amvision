@@ -12,6 +12,24 @@ from backend.service.application.workflows.runtime_preview import (
 )
 
 
+def test_large_numeric_samples_preserve_copy_limits():
+    """批量复制和递归复制使用相同的深度、结构、字节及有限值限制。"""
+    samples = [None, 2, 1.5] * 100
+    budget = [32 * len(samples), len(samples) + 1]
+    copied = _copy_json(samples, budget)
+    assert copied == samples and copied is not samples
+    assert budget == [0, 0]
+    with pytest.raises(_DisplayLimit, match="preview_structure_limit"):
+        _copy_json(samples, [9600, 300])
+    with pytest.raises(_DisplayLimit, match="preview_structure_limit"):
+        _copy_json(samples, [9600, 301], depth=32)
+    with pytest.raises(_DisplayLimit, match="preview_size_limit"):
+        _copy_json(samples, [9599, 301])
+    samples[-1] = float("nan")
+    with pytest.raises(_DisplayLimit, match="preview_not_json"):
+        _copy_json(samples, [9600, 301])
+
+
 def payload(count=30_000):
     """构造完整曲线的显示形状，不依赖算法生成大量几何。"""
     return dict(

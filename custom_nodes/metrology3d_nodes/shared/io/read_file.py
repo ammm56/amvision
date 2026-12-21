@@ -217,11 +217,11 @@ def read_cloud_file(
                     ):
                         raise InvalidRequestError("validity 只能包含 0/1")
                     if mapping.target_name == "positions":
-                        invalid += int(
-                            np.count_nonzero(
-                                ~np.isfinite(value[start:stop]).all(axis=1)
-                            )
-                        )
+                        xyz = value[start:stop]
+                        invalid += len(xyz) - int(np.count_nonzero(
+                            np.isfinite(xyz[:, 0]) & np.isfinite(xyz[:, 1])
+                            & np.isfinite(xyz[:, 2])
+                        ))
             value = None
             data = None
             reservation.shrink(retained_bytes)

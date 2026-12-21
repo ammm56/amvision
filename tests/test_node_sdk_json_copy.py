@@ -15,9 +15,9 @@ def test_copy_releases_per_call_state_and_detaches_shared_children(monkeypatch):
     class TrackedCopier(adapter._JsonCopier):
         """仅在测试中允许弱引用，避免探针延长计数器寿命。"""
 
-        def __init__(self):
+        def __init__(self, max_items):
             """记录本次复制状态的弱引用。"""
-            super().__init__()
+            super().__init__(max_items)
             references.append(ref(self))
 
     monkeypatch.setattr(adapter, "_JsonCopier", TrackedCopier)
@@ -55,8 +55,24 @@ def test_copy_checks_encoded_size_and_rejects_unsupported_values():
     """按 UTF-8 字节和 JSON 引号计算上限，拒绝私有类型、非字符串键和非有限数。"""
     at_limit = "测" * 349524 + "ab"
     assert adapter._json_value(at_limit) == at_limit
-    with pytest.raises(ValueError, match="1 MiB"):
+    with pytest.raises(ValueError, match="大小限制"):
         adapter._json_value(at_limit + "c")
     for value in (object(), {1: True}, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             adapter._json_value(value)
+
+
+def test_numeric_preview_batches_keep_json_guards():
+    """大数组仍需校验深度、非有限数和可变子项。"""
+    values = [None, 1, 2.5] * 200
+    result = adapter._json_value(values)
+    assert result == values and result is not values
+    with pytest.raises(ValueError):
+        adapter._json_value([*values, float("inf")])
+    nested = values
+    for _ in range(32):
+        nested = [nested]
+    with pytest.raises(ValueError, match="过深"):
+        adapter._json_value(nested)
+    child = [3]
+    assert adapter._json_value([*values, child])[-1] is not child

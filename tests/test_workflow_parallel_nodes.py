@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from threading import Lock
+from threading import Barrier, Lock
 from time import sleep
 from typing import Callable
 
@@ -165,6 +165,8 @@ def test_parallel_boundary_uses_actual_visible_branch_count(
 ) -> None:
     """验证可见分支数，以及双分支处理 24 个 item 的有序 concat。"""
 
+    # 等所有分支的首个任务都进入处理器，避免依赖主机在 10 ms 内调度完所有线程。
+    first_wave = Barrier(branch_count, timeout=5)
     state_lock = Lock()
     active_count = 0
     max_active_count = 0
@@ -174,10 +176,12 @@ def test_parallel_boundary_uses_actual_visible_branch_count(
     ) -> dict[str, object]:
         nonlocal active_count, max_active_count
         with state_lock:
+            wait_for_peers = max_active_count < branch_count
             active_count += 1
             max_active_count = max(max_active_count, active_count)
         try:
-            sleep(0.01)
+            if wait_for_peers:
+                first_wave.wait()
             item_exists, item_value = read_workflow_variable_snapshot(
                 execution_metadata=request.execution_metadata,
                 name="item",

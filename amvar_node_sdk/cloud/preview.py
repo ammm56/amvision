@@ -252,12 +252,17 @@ def _build_cloud_preview(
             )
             for d in descriptors
         }
-        # 用 Python 整数计算乘积，避免 K/M 合法但 uint64 中间乘积溢出。
-        targets = np.fromiter(
-            (j * (count - 1) // (shown - 1) if shown > 1 else 0 for j in range(shown)),
-            dtype=np.uint64,
-            count=shown,
-        )
+        # 只有乘积可表示时才向量化，超大点云仍以任意精度整数定位。
+        if (shown - 1) * (count - 1) <= np.iinfo(np.uint64).max:
+            targets = np.arange(shown, dtype=np.uint64)
+            if shown > 1:
+                targets *= count - 1
+                targets //= shown - 1
+        else:
+            targets = np.fromiter(
+                (j * (count - 1) // (shown - 1) for j in range(shown)),
+                dtype=np.uint64, count=shown,
+            )
         seen = written = 0
         for start in range(0, reference.point_count, rows):
             cancel()
@@ -265,7 +270,8 @@ def _build_cloud_preview(
             block = view.chunk(start, stop)
             valid, _ = _valid(block)
             candidates = np.flatnonzero(valid)
-            end = int(np.searchsorted(targets, seen + len(candidates), side="left"))
+            # 有符号标量与 uint64 混用会在每个块上复制整张索引并转为浮点。
+            end = int(np.searchsorted(targets, np.uint64(seen + len(candidates))))
             selected = candidates[(targets[written:end] - seen).astype(np.intp)]
             if len(selected):
                 arrays["positions"][written:end] = block["positions"][selected]
@@ -355,7 +361,8 @@ def _empty_profile_count(runtime, reference, source, rows, cancel):
 
 def _valid(block):
     """显示仅选择有效且 XYZ 有限的点，不把无效位置映射为零。"""
-    finite = np.isfinite(block["positions"]).all(axis=1)
+    xyz = block["positions"]
+    finite = np.isfinite(xyz[:, 0]) & np.isfinite(xyz[:, 1]) & np.isfinite(xyz[:, 2])
     valid = (
         finite if "validity" not in block else finite & (block["validity"][:, 0] != 0)
     )

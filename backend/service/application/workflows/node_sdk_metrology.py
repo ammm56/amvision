@@ -39,13 +39,16 @@ class _CloudValidator:
 
 def cloud_validators(schemas):
     """仅在包内声明与 SDK 契约完全一致时使用已编译的模型校验器。"""
-    from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d
+    from amvar_node_sdk.cloud.contracts.geometry3d_observations import Features3d, Pose3d
+    from amvar_node_sdk.cloud.contracts.point_cloud_runtime import CloudReference
     from amvar_node_sdk.cloud.contracts.measurement3d_evidence import (
         MeasurementEvidence3d,
     )
 
     validators = dict(schemas)
     for key, model in (
+        ("point-cloud-ref.v1", CloudReference),
+        ("pose3d.v1", Pose3d),
         ("features3d.v1", Features3d),
         ("measurement-evidence3d.v1", MeasurementEvidence3d),
     ):

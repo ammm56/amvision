@@ -324,6 +324,18 @@ class WorkflowGraphExecutor:
         edge_bindings = build_edge_bindings(template=template)
         node_output_values: dict[tuple[str, str], object] = {}
         node_records: list[WorkflowNodeExecutionRecord] = []
+        metadata = execution_metadata if execution_metadata is not None else {}
+        # 正式 Worker 允许独立计算并行，监视帧仍在主线程按拓扑顺序收集。
+        capture = metadata.get(PREVIEW_CAPTURE_KEY)
+        runtime_execution = (
+            (capture is RUNTIME_PREVIEW_IDLE or type(capture) is RuntimePreviewCapture)
+            and not target_node_ids
+            and event_callback is None
+            and metadata.get("_preview_execution") is not True
+            and metadata.get("_preview_lifetime") is None
+            and not _should_retain_node_record_payloads(metadata)
+        )
+        idle_display = runtime_execution and capture is RUNTIME_PREVIEW_IDLE
         topological_order = build_topological_node_order(template=template)
         node_definitions_by_node_id = {
             node_id: self.registry.get_node_definition(
@@ -374,9 +386,7 @@ class WorkflowGraphExecutor:
             for plan in selection_plans.values()
             for node_id in plan.body_node_ids
         }
-        execution_metadata_payload = (
-            execution_metadata if execution_metadata is not None else {}
-        )
+        execution_metadata_payload = metadata
 
         preview_lifetime = execution_metadata_payload.get("_preview_lifetime")
         preview_scope = None
@@ -401,6 +411,20 @@ class WorkflowGraphExecutor:
                 )
             node_output_values = preview_scope
 
+        # 仅对原本连续、无依赖、声明可并行的同类计算作有界批处理。
+        # 控制流、交互预览、事件观察及完整记录沿用同步执行顺序。
+        batches = {}
+        if runtime_execution and not (
+            parallel_plans or for_each_plans or selection_plans
+            or metadata.get(PARALLEL_BRANCH_ACTIVE_KEY)
+        ):
+            batches = _sibling_batches(
+                template, topological_order, node_definitions_by_node_id, required_node_ids
+            )
+            if batches:
+                prepare_execution_cleanup_state(metadata)
+                prepare_parallel_execution_state(metadata)
+        computed = {}
         for node_id in topological_order:
             _raise_if_workflow_deadline_expired(
                 execution_metadata_payload,
@@ -418,6 +442,8 @@ class WorkflowGraphExecutor:
             if node_id in managed_selection_internal_node_ids:
                 continue
             node_definition = node_definitions_by_node_id[node_id]
+            if idle_display and _unused_display(node, node_definition, template):
+                continue
             if node_id in parallel_plans or node_id in selection_plans:
                 resolved_inputs: dict[str, object] = {}
             elif node_id in for_each_plans:
@@ -455,6 +481,7 @@ class WorkflowGraphExecutor:
                 inputs=resolved_inputs,
             )
             node_started_at = perf_counter()
+            measured_ms = None
             if node_id in selection_plans:
                 try:
                     raw_outputs, resolved_inputs, selection_node_records = (
@@ -616,15 +643,45 @@ class WorkflowGraphExecutor:
                         and event_callback is None
                         and is_terminal_image_display(node, template, execution_metadata_payload)
                     )
-                    raw_outputs = self._invoke_node_handler(
-                        node_id=node_id,
-                        node_definition=node_definition,
-                        parameters=dict(node.parameters),
-                        input_values=resolved_inputs,
-                        execution_metadata=execution_metadata_payload,
-                        runtime_context=runtime_context,
-                        display_only=display_only,
-                    )
+                    if node_id in batches:
+                        siblings = batches[node_id]
+
+                        def compute(key):
+                            """仅借用已完成的上游值，主线程负责按拓扑顺序发布。"""
+                            _raise_if_workflow_deadline_expired(execution_metadata_payload, node_id=key)
+                            started = perf_counter()
+                            inputs = resolve_node_inputs(
+                                node_id=key, node_definition=node_definition,
+                                input_values=input_values,
+                                template_input_bindings=template_input_bindings,
+                                edge_bindings=edge_bindings,
+                                node_output_values=node_output_values,
+                            )
+                            branch = dict(execution_metadata_payload)
+                            branch[PARALLEL_BRANCH_ACTIVE_KEY] = True
+                            result = self._invoke_node_handler(
+                                node_id=key, node_definition=node_definition,
+                                parameters=dict(node_instances[key].parameters),
+                                input_values=inputs, execution_metadata=branch,
+                                runtime_context=runtime_context,
+                            )
+                            return result, _elapsed_ms(started)
+
+                        # 长短任务混排时，空闲线程可直接领取后续工作，无需每四项等待最慢的一项。
+                        with ThreadPoolExecutor(max_workers=min(4, len(siblings))) as pool:
+                            computed = {key: pool.submit(compute, key) for key in siblings}
+                    if node_id in computed:
+                        raw_outputs, measured_ms = computed.pop(node_id).result()
+                    else:
+                        raw_outputs = self._invoke_node_handler(
+                            node_id=node_id,
+                            node_definition=node_definition,
+                            parameters=dict(node.parameters),
+                            input_values=resolved_inputs,
+                            execution_metadata=execution_metadata_payload,
+                            runtime_context=runtime_context,
+                            display_only=display_only,
+                        )
                 except ServiceError as exc:
                     duration_ms = _elapsed_ms(node_started_at)
                     augment_service_error_with_node_context(
@@ -674,7 +731,7 @@ class WorkflowGraphExecutor:
                 execution_metadata_payload,
                 node_id=node_id,
             )
-            duration_ms = _elapsed_ms(node_started_at)
+            duration_ms = measured_ms if measured_ms is not None else _elapsed_ms(node_started_at)
             declared_output_names = {port.name for port in node_definition.output_ports}
             for output_name, output_value in raw_outputs.items():
                 if output_name not in declared_output_names:
@@ -1755,6 +1812,46 @@ def is_terminal_image_display(
         node.node_type_id == "core.io.image-preview"
         and not _should_retain_node_record_payloads(metadata)
         and (capture is RUNTIME_PREVIEW_IDLE or type(capture) is RuntimePreviewCapture)
+        and all(edge.source_node_id != node.node_id for edge in template.edges)
+        and all(port.source_node_id != node.node_id for port in template.template_outputs)
+    )
+
+
+def _sibling_batches(template, order, definitions, required):
+    """同批节点不能有相互引用。每批最多提交 16 项，实际同时计算至多四项。"""
+    upstream = {}
+    for edge in template.edges:
+        upstream.setdefault(edge.target_node_id, set()).add(edge.source_node_id)
+    batches = {}
+    group = []
+    for key in order:
+        definition = definitions.get(key)
+        eligible = (
+            key in required and definition is not None
+            and definition.concurrency_policy == "thread-safe"
+            and "execution.parallel-siblings" in definition.capability_tags
+        )
+        if group and (
+            not eligible or len(group) == 16
+            or definitions[group[0]] != definition
+            or not upstream.get(key, set()).isdisjoint(group)
+        ):
+            if len(group) > 1:
+                batches[group[0]] = tuple(group)
+            group = []
+        if eligible:
+            group.append(key)
+    if len(group) > 1:
+        batches[group[0]] = tuple(group)
+    return batches
+
+
+def _unused_display(node, definition, template):
+    """节点须显式声明无显示以外的作用，且图内、图外都没有消费者。"""
+    return (
+        "execution.display-only" in definition.capability_tags
+        and "ui.preview" in definition.capability_tags
+        and not node.parameters.get("prepare_details")
         and all(edge.source_node_id != node.node_id for edge in template.edges)
         and all(port.source_node_id != node.node_id for port in template.template_outputs)
     )

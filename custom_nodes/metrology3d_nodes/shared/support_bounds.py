@@ -23,10 +23,9 @@ def support_bounds(runtime, cloud, *, cancel):
             for start in range(0, cloud.point_count, rows):
                 cancel()
                 points = _positions(view, start, min(start + rows, cloud.point_count))
-                low, high = (
-                    np.minimum(low, points.min(axis=0)),
-                    np.maximum(high, points.max(axis=0)),
-                )
+                for axis in range(3):
+                    low[axis] = np.minimum(low[axis], points[:, axis].min())
+                    high[axis] = np.maximum(high[axis], points[:, axis].max())
             cancel()
             return SupportBounds(min=tuple(low), max=tuple(high))
 

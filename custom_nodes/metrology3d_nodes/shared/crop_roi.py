@@ -89,6 +89,9 @@ def crop_roi(runtime, reference, parameters, *, cancel):
                         for axis in range(3):
                             bounds[index, 0, axis] = positions[:, axis].min()
                             bounds[index, 1, axis] = positions[:, axis].max()
+                        if not plan.may_intersect(*bounds[index], cancel=cancel):
+                            keep_mask[start:stop] = False
+                            continue
                     mask = plan.mask(positions, cancel=cancel)
                     keep_mask[start:stop] = mask
                     kept += int(np.count_nonzero(mask))

@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-pack-manifest.v1",
   "id": "metrology3d.nodes",
-  "version": "0.1.10",
+  "version": "0.1.14",
   "displayName": "3D Metrology",
   "description": "点云读写、预处理、定位、特征拟合与尺寸测量。容量由 Workflow 点云策略显式配置。",
   "category": "vision",
@@ -30,6 +30,7 @@
     ],
     "pythonDistributions": [
       "numpy==2.5.5",
+      "pyarrow==23.0.1",
       "scipy==1.18.1",
       "Pillow==13.0.0",
       "tifffile==2026.11.26",
@@ -60,6 +61,7 @@
   "sdk": ">=1.2,<2",
   "imports": {
     "numpy": "numpy",
+    "pyarrow": "pyarrow",
     "cv2": "opencv-python",
     "scipy": "scipy",
     "open3d": "open3d",
@@ -74,7 +76,7 @@
   "files": [
     {
       "file": "__init__.py",
-      "sha256": "4e634d49eeb181b1a6e8af23d2ac52d20222fb41c1dbf839c7eb5821568c1ba0",
+      "sha256": "5e72a423dd8671f0a25fbae798abfb73a204cff275a90866f6f496705834d9f2",
       "size": 106
     },
     {
@@ -269,8 +271,8 @@
     },
     {
       "file": "shared/crop_roi.py",
-      "sha256": "b326aad89ff1fe7e6ac875667229d93274b7df5a2d508741ebc4bf8f1b42d34c",
-      "size": 6762
+      "sha256": "de1d2a4130bb3f485d8309c0d632e90363144b7be123aa817947e793f38d0f8c",
+      "size": 6939
     },
     {
       "file": "shared/datum_deviation.py",
@@ -399,8 +401,8 @@
     },
     {
       "file": "shared/envelope_selection.py",
-      "sha256": "0869fe13be4a3eb3d63c4b1501e1c2ce3ba95d4e8d660f7ad80c42dca441c8b4",
-      "size": 2867
+      "sha256": "22fa01a22ddededa9f5ba793ec120145a94c9a91f8ec647b5127a231dd5bafb2",
+      "size": 4539
     },
     {
       "file": "shared/envelope_statistics.py",
@@ -429,8 +431,8 @@
     },
     {
       "file": "shared/filter_valid.py",
-      "sha256": "c6f7dda2f969d1d6ac9b500429614b8f3e9a64d0538ca267167c1541cecc191c",
-      "size": 7439
+      "sha256": "e4cac9debe95aec9cd16e182f5360a2f5cea3aa4d18829187201db86ba6827be",
+      "size": 7512
     },
     {
       "file": "shared/fit_boundary.py",
@@ -449,8 +451,8 @@
     },
     {
       "file": "shared/geometry_preview.py",
-      "sha256": "c209b89f1120892a7a2bb8881947ff2b42cbba82e70af82bcb72126a588a45a6",
-      "size": 8433
+      "sha256": "af5123337f7869cc73145026d8e4ab2eafbfa95c561cfc2fe1f14f5c0c9d53b0",
+      "size": 8517
     },
     {
       "file": "shared/geometry_quality.py",
@@ -459,8 +461,8 @@
     },
     {
       "file": "shared/geometry_samples.py",
-      "sha256": "51bb2aa75e7667ec3899e68ae574c54b2bca0a33147a332e334995e997db57d6",
-      "size": 4201
+      "sha256": "9bd3d22b1eb457df704f650ee710ddbf3e49b4324920c230afd1c7af6b2ae213",
+      "size": 4556
     },
     {
       "file": "shared/height_grid.py",
@@ -509,8 +511,8 @@
     },
     {
       "file": "shared/io/formats.py",
-      "sha256": "6cb05d4d3b1ce118ffbf3c3f5fe84b1f1c698322eb08ad07baab8aa168685b53",
-      "size": 5333
+      "sha256": "734c5737324244f06f7a833b3d0b8d2186d1fa4960f5699c3996cc506ef9cf3e",
+      "size": 10181
     },
     {
       "file": "shared/io/input_errors.py",
@@ -544,8 +546,8 @@
     },
     {
       "file": "shared/io/read_file.py",
-      "sha256": "bc139315edc988a2e01d68c952fc35d4426a24efd39cd9d96f16a24ae6d48154",
-      "size": 9990
+      "sha256": "1b5808c1bfc26fb07d65d6d394a8130a736fad1952b75cec0c31bfccc090855c",
+      "size": 10044
     },
     {
       "file": "shared/io/read_profiles.py",
@@ -629,8 +631,8 @@
     },
     {
       "file": "shared/measurement_support.py",
-      "sha256": "0e9c45d286ed51e1bffa92e22b8fa43691c158b5b5e869b306448342b6f1b98e",
-      "size": 13938
+      "sha256": "87342c7edd64ad9fa47038fdeda6533bfd980a17cd304d6f17c6704d529443e4",
+      "size": 14578
     },
     {
       "file": "shared/native_geometry.py",
@@ -779,8 +781,8 @@
     },
     {
       "file": "shared/support_bounds.py",
-      "sha256": "237c3dce7a322f3596e8a12244a6f823d4230b54813df1979f47d825cf2af222",
-      "size": 1454
+      "sha256": "2e5e2c42d4eeb5ba51003736724286f87b0269a77bb61c9f21cd99aaef213d41",
+      "size": 1485
     },
     {
       "file": "shared/terminal_plane.py",
@@ -819,8 +821,8 @@
     },
     {
       "file": "workflow/catalog.json",
-      "sha256": "496738f10d1fc825dc7ce56474d4097b42209c490c5693ffbd4c119313b5e6ae",
-      "size": 3559330
+      "sha256": "5b1c5944b419cb8fa4faac70011d39198bfd85966b50f667799127761e996244",
+      "size": 3559444
     }
   ]
 }

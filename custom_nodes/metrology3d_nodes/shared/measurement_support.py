@@ -142,11 +142,16 @@ def normal_residuals(positions, point, normal):
     return np.abs(np.einsum("ij,j->i", positions - point, normal, optimize=False))
 
 
-def _neighborhood(view, start, stop, point, basis, radius):
+def _neighborhood(view, start, stop, point, basis, radius, *, nearest_limit=0.0):
     """有限切向圆域，仍读取原精度全点而不是显示样本。"""
     xyz = _positions(view, start, stop)
     local = tangent_coordinates(xyz, point, basis)
-    distances = np.hypot(local[:, 0], local[:, 1])
+    # 任一切向分量的绝对值都是距离的下界。只对可能命中或刷新最近点的行求模。
+    # 等号必须保留，保证闭圆域、等距时按原始行号决胜的规则不变。
+    limit = max(radius, nearest_limit)
+    candidates = (np.abs(local[:, 0]) <= limit) & (np.abs(local[:, 1]) <= limit)
+    distances = np.full(len(local), np.inf)
+    np.hypot(local[:, 0], local[:, 1], out=distances, where=candidates)
     return xyz, distances, distances <= radius
 
 
@@ -263,9 +268,13 @@ def plane_coverage(
                     point,
                     basis,
                     settings.support_radius,
+                    nearest_limit=(
+                        nearest_support.distance if nearest_support is not None
+                        else np.inf if capture_nearest else 0.0
+                    ),
                 )
                 selected[start:stop] = mask
-                count += int(mask.sum())
+                count += int(np.count_nonzero(mask))
                 if capture_nearest and len(distances):
                     local_min = float(distances.min())
                     if nearest_support is None or local_min <= nearest_support.distance:
@@ -305,7 +314,7 @@ def plane_coverage(
                 cancel()
                 stop = min(start + rows, cloud.point_count)
                 mask = selected[start:stop]
-                size = int(mask.sum())
+                size = int(np.count_nonzero(mask))
                 if not size:
                     continue
                 xyz = _positions(view, start, stop)

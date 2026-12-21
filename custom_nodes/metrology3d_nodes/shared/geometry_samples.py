@@ -61,9 +61,14 @@ def plane_samples(runtime, cloud, body, feature, *, policy, held_bytes, cancel):
                 # 两侧均可为有序边界，不能再假设原始行号递增。
                 source_order = np.argsort(source, kind="stable")
                 sorted_source = source[source_order]
-                locations = np.searchsorted(sorted_source, sorted_indices)
+                # 每块只在可能重叠的显示行号区间内搜索，重复行号仍全部参与。
+                left = np.searchsorted(sorted_indices, sorted_source[0])
+                right = np.searchsorted(sorted_indices, sorted_source[-1], side="right")
+                if left == right:
+                    continue
+                locations = np.searchsorted(sorted_source, sorted_indices[left:right])
                 inside = locations < len(source)
-                display_rows = display_order[inside]
+                display_rows = display_order[left:right][inside]
                 locations = source_order[locations[inside]]
                 matched = source[locations] == indices[display_rows]
                 display_rows, locations = display_rows[matched], locations[matched]
