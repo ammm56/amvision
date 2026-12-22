@@ -29,7 +29,8 @@ def package(directory: Path, destination: Path, publisher: str) -> Path:
         if node["metadata"].get("requires_preview_review"):
             contributions.append({"kind": "previewReview", "nodeType": key, "exportId": "review"})
     return build_distribution(
-        destination, publisher=publisher, release=manifest["version"],
+        # 同版后端单包已经以版本号作为发布编号，联合包需单独保存原件。
+        destination, publisher=publisher, release=f"{manifest['version']}-bundle",
         manifest=manifest, files=files,
         extension={
             "format_id": "amvision.node-pack-ui.v1",

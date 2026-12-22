@@ -76,6 +76,9 @@
       "当前 MVS 绑定不支持常连接状态检查",
       "光源放行条件未满足，请核对 ready_mode、请求号和拍摄步骤",
       "MVS 未决记录写入失败，已禁止触发",
+      "无法核对相机保护记录",
+      "相机保护记录已变化，需现场核对",
+      "无法确认相机保护记录的文件身份",
       "海康连续预览仅可在工作台预览中执行",
       "海康相机已断开，本次操作失效",
       "相机返回重复、回退或归属不明的帧，禁止补拍",
@@ -119,8 +122,8 @@
     },
     {
       "file": "backend/capture.py",
-      "sha256": "16780afd22a4a0bf77041608ae0f6651d618f27f211dfd0fadc6586e76be6c70",
-      "size": 10719
+      "sha256": "76afea009d137afbc844423e5a0509c21c06afa71f1e63b61a04fcbef70b5ffc",
+      "size": 10746
     },
     {
       "file": "backend/connections.py",
@@ -144,8 +147,8 @@
     },
     {
       "file": "backend/guard.py",
-      "sha256": "4a17bed2d5aedb725bac928e350eccd9649e0bd018923a6d67b0905d4bfbe0ef",
-      "size": 6247
+      "sha256": "9683974eba1c2b1308414a98ccf7020ee4713d84930e6858a386a48302a78751",
+      "size": 7472
     },
     {
       "file": "backend/live.py",
@@ -169,8 +172,8 @@
     },
     {
       "file": "backend/sessions.py",
-      "sha256": "e9cc76fb49811f7f0ec6eb6386c3d7554628b294166c326a216c54ccaa611048",
-      "size": 13593
+      "sha256": "e10cf99511d8b62ea708c1458018ef396aaaa08408e9779dabee8198cbfa6347",
+      "size": 15219
     },
     {
       "file": "backend/startup.py",

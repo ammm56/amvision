@@ -13,7 +13,7 @@ from amvar_node_sdk.devices import (
 )
 from amvar_node_sdk.values import build_value_payload
 
-from .guard import cleanup, mark_pending
+from .guard import cleanup
 
 # 长时间等待硬件边沿或曝光时，由当前设备线程补查链路，不并发访问正在取流的相机。
 WAIT_PROBE_INTERVAL = 1.0
@@ -97,10 +97,10 @@ def trigger_frame(
     external = actual["TriggerSource"] != "Software"
     record["trigger_source"] = actual["TriggerSource"]
     if not external:
-        if s.pending_linked:
-            s.check_link()
+        if s.pending_reserved:
+            s.check_guards()
         else:
-            mark_pending(s.marker, record["capture_id"], s.generation)
+            s.reserve_pending(record["capture_id"])
     try:
         if not external and s.slot is not None:
             s.device.require_empty_queue()
@@ -110,8 +110,8 @@ def trigger_frame(
         s.check_connection()
     except DeviceError:
         # 软件命令尚未调用，外部触发已布防则仍须保留未决记录。
-        if not external and not s.pending_linked:
-            s.marker.unlink()
+        if not external and not s.pending_reserved:
+            clear_pending(s)
         raise
     s.shots += 1
     record["shot_index"] = s.shots
@@ -158,8 +158,11 @@ def trigger_frame(
 
 def clear_pending(s):
     """仅在已收回完整帧且操作成功后移除未决标记。"""
+    if s.guard_files:
+        s.check_guards()
     try:
         s.marker.unlink()
+        s.forget_pending()
     except OSError as exc:
         raise DeviceFault("拍摄完成但未决记录无法清除，请现场核对") from exc
 
@@ -236,7 +239,7 @@ def _acquire(request, s, p, control, record):
             record.update(
                 trigger_source=actual["TriggerSource"], trigger_status="arming_external"
             )
-            mark_pending(s.marker, record["capture_id"], s.generation)
+            s.reserve_pending(record["capture_id"])
         with s.device.stream(
             external=external, before_arm=before_arm if s.slot is not None else None
         ):

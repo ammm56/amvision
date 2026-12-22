@@ -1,5 +1,6 @@
 """每次执行借用独占相机，跨节点只传递本次执行有效的一次性引用。"""
 
+import os
 from contextlib import ExitStack, contextmanager
 from threading import Lock
 from uuid import uuid4
@@ -15,9 +16,12 @@ from amvar_node_sdk.devices import (
 from ..spec import SESSION
 from .connections import RuntimeConnections
 from .features import Settings
-from .guard import cleanup, mark_pending, write_guard
+from .guard import GuardFile, cleanup, mark_pending, write_guard
 from .physical import open_physical
 from .recovery import utc_now
+
+# 仅由现场明确选择。独立文件需要两次 fsync，磁盘同步慢时保留单次刷盘。
+SEPARATE_GUARDS = os.environ.get("AMVAR_MVS_SEPARATE_GUARDS") == "1"
 
 
 class Session:
@@ -36,7 +40,8 @@ class Session:
         self.settings_reserved = False
         # 仅在单次软件拍摄准备期间允许合并首次改参和本拍的保护记录。
         self.preparing_capture = None
-        self.pending_linked = False
+        self.pending_reserved = False
+        self.guard_files: list[GuardFile] = []
         self.lock = Lock()
         self.active = True
         self.session_id = uuid4().hex
@@ -140,19 +145,43 @@ class Session:
         def finish():
             """仅撤销已成功登记且确定未发令的拍摄名，保留原始故障。"""
             self.preparing_capture = None
-            linked, self.pending_linked = self.pending_linked, False
-            if linked and record["trigger_status"] == "not_issued":
-                self.check_link()
+            reserved, self.pending_reserved = self.pending_reserved, False
+            if reserved and record["trigger_status"] == "not_issued":
+                self.check_guards()
                 try:
                     self.marker.unlink()
+                    self.forget_pending()
                 except OSError as error:
                     raise DeviceFault("无法撤销未发令的拍摄记录") from error
 
         with cleanup(finish, "capture_guard"):
             yield
 
-    def check_link(self):
-        """软件命令前和撤销前确认同一条记录仍同时保护参数和拍摄。"""
+    def forget_pending(self):
+        """删除本拍记录后仅保留参数文件的核对依据。"""
+        del self.guard_files[1:]
+
+    def reserve_pending(self, capture_id: str) -> None:
+        """已有独立参数记录时，每次后续拍摄均重新登记并核对本拍文件。"""
+        if not self.guard_files:
+            mark_pending(self.marker, capture_id, self.generation)
+            return
+        self.check_guards()
+        files = []
+        write_guard(
+            self.marker,
+            {"capture_id": capture_id, "generation": self.generation},
+            evidence=files,
+        )
+        self.guard_files.extend(files)
+        self.check_guards()
+
+    def check_guards(self):
+        """软件命令前和撤销前核对独立文件或同一文件的两个名称。"""
+        if self.guard_files:
+            for guard in self.guard_files:
+                guard.verify()
+            return
         try:
             if self.marker.samefile(self.settings_marker):
                 return
@@ -172,11 +201,18 @@ class Session:
             }
             if self.preparing_capture is not None:
                 payload["capture_id"] = self.preparing_capture
-            self.pending_linked = write_guard(
-                self.settings_marker,
-                payload,
-                pending=self.marker if self.preparing_capture is not None else None,
-            )
+            pending = self.marker if self.preparing_capture is not None else None
+            if pending is not None and SEPARATE_GUARDS:
+                # Windows 每拍建立硬链接有长尾。两份记录均刷盘后才允许首次改参。
+                files = []
+                write_guard(self.settings_marker, payload, evidence=files)
+                write_guard(pending, payload, evidence=files)
+                self.guard_files = files
+                self.pending_reserved = True
+            else:
+                self.pending_reserved = write_guard(
+                    self.settings_marker, payload, pending=pending
+                )
             self.settings_reserved = True
 
     @property
@@ -230,6 +266,8 @@ class Session:
                         raise
                     self.slot.record_failure("release", error)
             if self.settings_reserved:
+                for guard in self.guard_files:
+                    guard.verify()
                 try:
                     self.settings_marker.unlink()
                 except OSError as exc:

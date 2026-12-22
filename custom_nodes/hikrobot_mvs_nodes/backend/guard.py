@@ -4,6 +4,7 @@ import errno
 import json
 import os
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
@@ -131,15 +132,49 @@ def _link_pending(path: Path, pending: Path) -> bool:
     return True
 
 
-def write_guard(path: Path, payload: dict, *, pending: Path | None = None) -> bool:
-    """两个名称均建立后才写入并刷盘，返回是否合并保护。失败时保留所有残片。"""
+@dataclass(frozen=True)
+class GuardFile:
+    """独立保护文件的创建路径、原始文件身份和含拍摄编号的完整内容。"""
+
+    path: Path
+    identity: os.stat_result
+    content: bytes
+
+    def verify(self) -> None:
+        """在同一打开句柄核对身份与完整内容，拒绝替换、截断和追加。"""
+        try:
+            with self.path.open("rb") as file:
+                if (
+                    os.path.samestat(self.identity, os.fstat(file.fileno()))
+                    and file.read(len(self.content) + 1) == self.content
+                ):
+                    return
+        except OSError as error:
+            raise DeviceFault("无法核对相机保护记录") from error
+        raise DeviceFault("相机保护记录已变化，需现场核对")
+
+
+def write_guard(
+    path: Path,
+    payload: dict,
+    *,
+    pending: Path | None = None,
+    evidence: list[GuardFile] | None = None,
+) -> bool:
+    """独占写入并刷盘，返回是否建立硬链接。evidence 可收集独立文件的核对依据。"""
     linked = False
     try:
         with path.open("x", encoding="utf-8") as file:
             if pending is not None:
                 linked = _link_pending(path, pending)
-            file.write(json.dumps(payload))
+            content = json.dumps(payload)
+            file.write(content)
             file.flush()
+            if evidence is not None:
+                identity = os.fstat(file.fileno())
+                if not identity.st_ino:
+                    raise DeviceFault("无法确认相机保护记录的文件身份")
+                evidence.append(GuardFile(path, identity, content.encode("utf-8")))
             os.fsync(file.fileno())
     except OSError as exc:
         raise DeviceFault("MVS 未决记录写入失败，已禁止触发") from exc
