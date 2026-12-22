@@ -251,9 +251,11 @@ def test_model_repository_round_trip_persists_model_lineage() -> None:
         listed_model_builds = unit_of_work.models.list_model_builds("model-1")
 
     assert loaded_model == model
-    assert loaded_model_version == model_version
+    # 首次保存时由仓储分配模型内序号，确认单条和列表读回的是同一个持久化版本。
+    expected_version = replace(model_version, version_number=1)
+    assert loaded_model_version == expected_version
     assert loaded_model_build == model_build
-    assert listed_model_versions == (model_version,)
+    assert listed_model_versions == (expected_version,)
     assert listed_model_builds == (model_build,)
 
 
