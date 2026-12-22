@@ -193,6 +193,7 @@ class SqlAlchemyAnomalyTrainingService:
             model_type=asset.model_type,
             spatial_size=final_size,
             center_crop=center_crop is not None,
+            resize_mode=str(options.get("resize_mode", "linear")),
         )
         effective_max_epochs = (
             1 if asset.model_type == ANOMALYVFM_MODEL_TYPE else max(1, int(request.max_epochs))
@@ -773,6 +774,7 @@ class SqlAlchemyAnomalyTrainingService:
             val_split_ratio=float(extra_options.get("val_split_ratio", 0.15)),
             normal_quantile=float(extra_options.get("normal_quantile", 0.99)),
             image_scoring=str(extra_options.get("image_scoring", "auto")),
+            resize_mode=str(extra_options.get("resize_mode", "linear")),
             coreset_sampling_ratio=float(extra_options.get("coreset_sampling_ratio", 0.1)),
             num_neighbors=int(extra_options.get("num_neighbors", 9)),
             pca_variance_ratio=float(extra_options.get("pca_variance_ratio", 0.99)),

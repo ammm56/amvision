@@ -95,6 +95,19 @@ class AnomalyPostprocessResult:
         }
 
 
+def _resize_antialiased(image_rgb: np.ndarray, width: int, height: int) -> np.ndarray:
+    """按浮点 RGB 先缩放到 [0, 1] 再抗锯齿采样，保留缩放后的亚灰度级差异。"""
+
+    import torch
+
+    image = torch.from_numpy(np.array(image_rgb, copy=True, order="C")).permute(2, 0, 1)
+    image = image.contiguous().to(torch.float32).mul_(1.0 / 255.0)
+    resized = torch.nn.functional.interpolate(
+        image.unsqueeze(0), size=(height, width), mode="bilinear", align_corners=False, antialias=True,
+    )
+    return resized[0].permute(1, 2, 0).numpy()
+
+
 def preprocess_image_rgb(
     image_rgb: np.ndarray,
     input_spec: ModelInputSpec,
@@ -111,41 +124,30 @@ def preprocess_image_rgb(
     if image_rgb.ndim != 3 or image_rgb.shape[2] != 3:
         raise ValueError(f"期望 RGB 3 通道图像 [H, W, 3]，实际形状为 {image_rgb.shape}")
 
-    target_w = input_spec.spatial_size.width
-    target_h = input_spec.spatial_size.height
-
-    if input_spec.preprocess == "resize":
-        resized = cv2.resize(
-            image_rgb,
-            (target_w, target_h),
-            interpolation=cv2.INTER_LINEAR,
-        )
-    elif input_spec.preprocess == "resize-center-crop":
-        if center_crop is None:
-            raise ValueError("preprocess=resize-center-crop 需要提供 center_crop 参数")
-        resize_w = center_crop.resize_size.width
-        resize_h = center_crop.resize_size.height
-        crop_w = center_crop.crop_size.width
-        crop_h = center_crop.crop_size.height
-        canvas = cv2.resize(
-            image_rgb,
-            (resize_w, resize_h),
-            interpolation=cv2.INTER_LINEAR,
-        )
-        y0 = (resize_h - crop_h) // 2
-        x0 = (resize_w - crop_w) // 2
-        resized = canvas[y0 : y0 + crop_h, x0 : x0 + crop_w]
-    else:
+    if input_spec.preprocess not in {"resize", "resize-center-crop"}:
         raise ValueError(f"异常检测预处理不支持 preprocess={input_spec.preprocess!r}")
-
-    tensor = resized.astype(np.float32)
-    if input_spec.normalization == "zero-to-one":
-        tensor = tensor / 255.0
-    elif input_spec.normalization == "imagenet":
-        tensor = (tensor / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
-    elif input_spec.normalization == "none":
-        pass
+    crop = center_crop if input_spec.preprocess == "resize-center-crop" else None
+    if input_spec.preprocess == "resize-center-crop" and crop is None:
+        raise ValueError("preprocess=resize-center-crop 需要提供 center_crop 参数")
+    size = crop.resize_size if crop else input_spec.spatial_size
+    height, width = size.height, size.width
+    antialias = input_spec.preprocess_contract_version == 2
+    if antialias:
+        tensor = _resize_antialiased(image_rgb, width, height)
     else:
+        tensor = cv2.resize(image_rgb, (width, height), interpolation=cv2.INTER_LINEAR)
+    if crop:
+        crop_h, crop_w = crop.crop_size.height, crop.crop_size.width
+        y0 = (height - crop_h) // 2
+        x0 = (width - crop_w) // 2
+        tensor = tensor[y0 : y0 + crop_h, x0 : x0 + crop_w]
+
+    tensor = tensor.astype(np.float32, copy=False)
+    if not antialias and input_spec.normalization in {"zero-to-one", "imagenet"}:
+        tensor = tensor / 255.0
+    if input_spec.normalization == "imagenet":
+        tensor = (tensor - IMAGENET_MEAN) / IMAGENET_STD
+    elif input_spec.normalization not in {"none", "zero-to-one"}:
         raise ValueError(f"不支持的归一化方式: {input_spec.normalization!r}")
 
     return np.ascontiguousarray(np.transpose(tensor, (2, 0, 1)), dtype=np.float32)
@@ -207,7 +209,7 @@ def _compute_normal_quantile_stats(
 
 def summarize_calibration(
     raw_scores: Sequence[float], labels: Sequence[int], calibration: AnomalyRawCalibration,
-) -> dict[str, float | int | None]:
+) -> dict[str, float | int | str | bool | None]:
     """按整图标定阈值统计验证集两侧的边界和错误，不引用测试集。"""
 
     scores = np.asarray(raw_scores, dtype=np.float64).reshape(-1)
@@ -226,6 +228,11 @@ def summarize_calibration(
             candidate = rounded
     return {
         "normal_count": int(normal.size),
+        "normal_quantile": calibration.normal_quantile,
+        "normal_upper_bound": bool(
+            calibration.normal_quantile is not None
+            and calibration.normal_quantile > (normal.size - 1) / normal.size
+        ),
         "anomaly_count": int(abnormal.size),
         "recall_candidate_threshold": candidate,
         "normal_max": normal_max,

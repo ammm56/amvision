@@ -174,6 +174,7 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
       total: 1, items: [{
         index: 0, name: 'part.png', has_truth: true, has_prediction: true, label: 'anomaly',
         predicted_label: 'anomaly', score: 0.8, raw_score: 3.25,
+        response_pixels: 125, response_iou: 0.25, peak_in_truth: false,
         defect_regions: [{ region_id: 1, polygon: [[10, 20], [40, 20], [10, 50]] }],
       }],
     })
@@ -182,6 +183,8 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     await flushPromises()
     expect(fetchDenseLayer).toHaveBeenCalledWith('anomaly', task.task_id, 0, 'truth', expect.anything())
     expect(wrapper.get('[data-raw-score]').text()).toContain('3.25')
+    expect(wrapper.text()).toContain('25.00%')
+    expect(wrapper.text()).toContain('标注外')
     const load = async () => {
       const image = wrapper.get('.dense-images figure:first-child img')
       Object.defineProperties(image.element, { naturalWidth: { value: 640 }, naturalHeight: { value: 320 } })

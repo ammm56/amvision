@@ -134,6 +134,10 @@
             <span v-if="semantic">{{ zh ? '差异像素' : 'Different pixels' }} {{ sample.different_pixels?.toLocaleString() }}</span>
             <template v-else><span>{{ zh ? '标注' : 'Actual' }} · {{ outcome(sample.label) }}</span><span>{{ zh ? '预测' : 'Predicted' }} · {{ outcome(sample.predicted_label) }}</span><span>{{ zh ? '分数' : 'Score' }} · {{ formatAnomalyScore(sample.score, report.threshold ?? report.active_thresholds?.image_threshold, 3) }}</span></template>
             <span v-if="!semantic && sample.raw_score != null" data-raw-score>{{ zh ? '原始分数' : 'Raw score' }} · {{ formatRawNumber(sample.raw_score) }}</span>
+            <span v-if="!semantic && sample.response_pixels != null">{{ zh ? '过阈像素' : 'Pixels above threshold' }} · {{ sample.response_pixels.toLocaleString() }}</span>
+            <span v-if="!semantic && sample.response_iou != null">{{ zh ? '过阈区域与标注 IoU' : 'Response IoU' }} · {{ (sample.response_iou * 100).toFixed(2) }}%</span>
+            <span v-if="!semantic && sample.peak_in_truth != null">{{ zh ? '响应峰值' : 'Peak' }} · {{ sample.peak_in_truth ? (zh ? '标注内' : 'Inside mask') : (zh ? '标注外' : 'Outside mask') }}</span>
+            <span v-if="!semantic && sample.response_suppressed">{{ zh ? '整图判为正常，未输出缺陷区域' : 'Normal image verdict suppressed the regions' }}</span>
           </div>
           <div :class="['dense-images', { 'dense-images--two': !semantic }]">
             <figure v-for="layer in previewLayers" :key="layer.id">

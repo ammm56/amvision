@@ -410,6 +410,7 @@ def test_pure_normal_validation_triggers_q99_fallback(
     config = AnomalyTrainingConfig(
         model_type="patchcore",
         model_scale="default",
+        resize_mode="antialias",
         input_width=128,
         input_height=128,
         coreset_sampling_ratio=0.25,
@@ -422,6 +423,15 @@ def test_pure_normal_validation_triggers_q99_fallback(
         pretrained_root=PRETRAINED_ROOT,
     )
     cal = outcome.metadata.raw_calibration
+    summary = outcome.metrics["fit_metrics"]["calibration_summary"]
+    assert outcome.metadata.to_model_input_spec().preprocess_contract_version == 2
+    assert summary["resize_mode"] == "antialias"
+    assert summary["normal_upper_bound"] is True
+    assert summary["normal_max"] >= summary["normal_second_max"]
+    assert summary["normal_max"] < cal.raw_image_threshold
+    assert (summary["normal_max_sample_id"], summary["normal_max_file"]) in {
+        (item.sample_id, item.image_path.name) for item in bundle.val
+    }
     assert cal.threshold_source == "normal_quantile_fallback"
     assert cal.localization == "conditional"
     assert cal.contrast_threshold is None

@@ -571,6 +571,10 @@ const anomalyCommonFields: TrainingParameterField[] = [
 
 const anomalyPatchcoreFields: TrainingParameterField[] = [
   ...anomalyCommonFields,
+  selectField('resize_mode', '图像缩放', [
+    { value: 'linear', label: '双线性（原始像素）' },
+    { value: 'antialias', label: '浮点抗锯齿（与上游预处理一致）' },
+  ], { defaultValue: 'linear' }),
   selectField('image_scoring', '整图评分', [
     { value: 'auto', label: '自动（根据独立验证集选择）' },
     { value: 'peak', label: '多层峰值（保留孤立响应）' },
@@ -1237,6 +1241,7 @@ function buildFlatTrainingParameterValues(
       'tiling_image_score_aggregation',
       'coreset_sampling_ratio',
       'image_scoring',
+      'resize_mode',
       'num_neighbors',
       'pca_variance_ratio',
       'covariance_shrinkage',
@@ -1360,6 +1365,7 @@ export function buildTrainingParameters(
       model = compactTrainingGroup({
         coreset_sampling_ratio: flat.coreset_sampling_ratio,
         image_scoring: flat.image_scoring,
+        resize_mode: flat.resize_mode,
         num_neighbors: flat.num_neighbors,
       })
     } else if (normalizedModelType === 'mh-patchcore') {

@@ -165,8 +165,13 @@ class ModelInputSpec:
             raise ValueError("stride 必须大于 0")
         if not self.postprocess_contract.strip():
             raise ValueError("postprocess_contract 不能为空")
-        if int(self.preprocess_contract_version) != 1:
-            raise ValueError("当前预处理契约只支持 version 1")
+        if self.preprocess_contract_version == 2:
+            if (self.postprocess_contract != "anomalib-anomaly-v1"
+                    or self.normalization != "imagenet"
+                    or self.preprocess not in {"resize", "resize-center-crop"}):
+                raise ValueError("预处理 v2 仅支持 ImageNet 归一化的异常检测缩放")
+        elif self.preprocess_contract_version != 1:
+            raise ValueError("不支持的预处理契约版本")
         if int(self.postprocess_contract_version) != 1:
             raise ValueError("当前后处理契约只支持 version 1")
         if int(self.contract_version) != 2:
@@ -384,10 +389,15 @@ def build_anomaly_model_input_spec(
     model_type: str,
     spatial_size: SpatialSize,
     center_crop: bool = False,
+    resize_mode: str = "linear",
 ) -> ModelInputSpec:
     """按异常检测模型族构造运行时输入、预处理与后处理契约。"""
 
     normalized_model_type = model_type.strip().lower()
+    if resize_mode not in {"linear", "antialias"} or (
+        resize_mode == "antialias" and normalized_model_type != "patchcore"
+    ):
+        raise ValueError(f"{model_type} 不支持缩放方式 {resize_mode}")
     if normalized_model_type not in {
         "patchcore",
         "mh-patchcore",
@@ -416,6 +426,7 @@ def build_anomaly_model_input_spec(
         auto=False,
         stride=None,
         postprocess_contract="anomalib-anomaly-v1",
+        preprocess_contract_version=2 if resize_mode == "antialias" else 1,
     )
 
 

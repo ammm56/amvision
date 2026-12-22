@@ -622,7 +622,9 @@ describe('training parameter augmentation support', () => {
     // Phase 5: 可选外部滑窗切片参数（默认关闭不落库，开启后校验步长与中心裁剪互斥）
     const tiledValues = defaultValues('anomaly', 'patchcore')
     expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).runtime).toMatchObject({ val_fallback_strategy: 'train_split' })
-    expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).model).toMatchObject({ image_scoring: 'auto' })
+    expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).model).toMatchObject({ image_scoring: 'auto', resize_mode: 'linear' })
+    tiledValues.resize_mode = 'antialias'
+    expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).model).toMatchObject({ resize_mode: 'antialias' })
     tiledValues.image_scoring = 'local_detail'
     expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).model).toMatchObject({ image_scoring: 'local_detail' })
     expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues)).not.toHaveProperty('tiling')

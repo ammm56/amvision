@@ -126,6 +126,7 @@ class AnomalyTrainingConfig:
     coreset_sampling_ratio: float = 0.1
     # 固定评分模式在建库前选定，不根据验证图的标签或掩膜切换特征。
     image_scoring: Literal["auto", "peak", "local_detail"] = "auto"
+    resize_mode: Literal["linear", "antialias"] = "linear"
     num_neighbors: int = 9
     pca_variance_ratio: float = 0.99
     covariance_shrinkage: float = 0.07
@@ -270,6 +271,7 @@ def resolve_anomaly_input_contract(
         model_type=config.model_type,
         spatial_size=final_size,
         center_crop=center_crop is not None,
+        resize_mode=config.resize_mode,
     )
     return input_spec, center_crop
 
@@ -2404,7 +2406,16 @@ def run_anomaly_training(
                 )
 
                 summary = summarize_calibration(raw_scores, val_labels, raw_calibration)
+                # 标定按原图顺序返回；只记录用于复核的样本标识，不保存本机绝对路径。
+                if summary["normal_upper_bound"]:
+                    order = np.argsort(-np.asarray(raw_scores), kind="stable")
+                    highest = preflight.val_samples[int(order[0])]
+                    summary["normal_max_sample_id"] = highest.sample_id
+                    summary["normal_max_file"] = highest.image_path.name
+                    if len(order) > 1:
+                        summary["normal_second_max"] = float(raw_scores[int(order[1])])
                 if config.model_type == PATCHCORE_MODEL_TYPE:
+                    summary["resize_mode"] = config.resize_mode
                     summary["score_fraction"] = model.score_fraction
                     summary["image_metric"] = model.image_metric
                     summary["relative_detail"] = model.relative_detail

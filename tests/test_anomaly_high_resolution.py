@@ -93,6 +93,9 @@ def test_patchcore_fixed_scoring_contract():
     )
 
     assert PatchcoreModelParameters().image_scoring == "auto"
+    assert PatchcoreModelParameters().resize_mode == "linear"
+    with pytest.raises(ValidationError):
+        PatchcoreModelParameters(resize_mode="unknown")
     assert PatchcoreModelParameters(image_scoring="local_detail").model_dump()["image_scoring"] == "local_detail"
     with pytest.raises(ValidationError):
         PatchcoreModelParameters(image_scoring="invalid")
@@ -158,6 +161,81 @@ def test_projected_coreset_matches_direct_distances():
             distance = torch.minimum(distance, torch.linalg.vector_norm(features - features[current], dim=1))
             distance[current] = -torch.inf
             assert int(distance.argmax()) == following
+
+
+def test_patchcore_resize_contract_preserves_old_models_and_matches_float_resize():
+    """同一 RGB 图按模型契约走原始或浮点缩放，转换后反序列化不改变结果。"""
+    import cv2
+    import torch
+    from torchvision.transforms import v2
+
+    from backend.service.application.models.anomaly.postprocessor import preprocess_image_rgb
+    from backend.service.domain.models.model_input_spec import (
+        ModelInputSpec,
+        SpatialSize,
+        build_anomaly_model_input_spec,
+    )
+
+    rgb = np.random.default_rng(9).integers(0, 256, size=(298, 519, 3), dtype=np.uint8)
+    size = SpatialSize(width=256, height=128)
+    legacy = build_anomaly_model_input_spec(model_type="patchcore", spatial_size=size)
+    current = build_anomaly_model_input_spec(model_type="patchcore", spatial_size=size, resize_mode="antialias")
+    assert legacy.preprocess_contract_version == 1 and current.preprocess_contract_version == 2
+    mean, std = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
+    transform = v2.Compose([
+        v2.ToImage(), v2.ToDtype(torch.float32, scale=True),
+        v2.Resize((128, 256), antialias=True), v2.Normalize(mean, std),
+    ])
+    actual = preprocess_image_rgb(rgb, ModelInputSpec.from_payload(current.to_payload()))
+    np.testing.assert_allclose(actual, transform(rgb).numpy(), atol=1e-6, rtol=0)
+    cropped = build_anomaly_model_input_spec(
+        model_type="patchcore", spatial_size=SpatialSize(width=128, height=64),
+        center_crop=True, resize_mode="antialias",
+    )
+    crop = SimpleNamespace(resize_size=size, crop_size=cropped.spatial_size)
+    np.testing.assert_array_equal(preprocess_image_rgb(rgb, cropped, crop), actual[:, 32:96, 64:192])
+    expected = (cv2.resize(rgb, (256, 128)) / 255.0 - mean) / std
+    np.testing.assert_allclose(preprocess_image_rgb(rgb, legacy), expected.transpose(2, 0, 1), atol=1e-6)
+    with pytest.raises(ValueError):
+        ModelInputSpec.from_payload({**current.to_payload(), "postprocess_contract": "other"})
+
+
+def test_response_diagnostics_do_not_publish_suppressed_regions(tmp_path):
+    """正常留出上界可追溯。整图漏检时仍能单独核查过阈区域和峰值。"""
+    from backend.service.application.models.anomaly.dataset_loader import AnomalySampleItem
+    from backend.service.application.models.anomaly.evaluator import evaluate_anomaly_samples
+    from backend.service.application.models.anomaly.postprocessor import (
+        calibrate_anomaly_outputs,
+        summarize_calibration,
+    )
+
+    scores = [1.0, 2.0]
+    labels = [0, 0]
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=scores, raw_maps=[np.zeros((8, 8)), np.ones((8, 8))], labels=labels,
+        conditional_localization=True,
+    )
+    assert summarize_calibration(scores, labels, calibration)["normal_upper_bound"]
+    metadata = SimpleNamespace(
+        raw_calibration=calibration, model_type="patchcore", model_scale="default",
+        training_mode="unsupervised", to_model_input_spec=lambda: SimpleNamespace(preprocess="resize"),
+        active_thresholds=SimpleNamespace(image_threshold=.5, pixel_threshold=.5, model_dump=lambda **_: {}),
+        postprocess_defaults=SimpleNamespace(min_region_area_pixels=1, max_regions=10),
+    )
+    image, mask = tmp_path / "part.png", tmp_path / "mask.png"
+    Image.new("RGB", (8, 8)).save(image)
+    response = np.zeros((8, 8), dtype=np.float32)
+    response[2:6, 2:6] = 3
+    Image.fromarray((response > 0).astype(np.uint8) * 255).save(mask)
+    _, rows = evaluate_anomaly_samples(
+        samples=(AnomalySampleItem("1", "test", image, "anomaly", mask_path=mask),
+                 AnomalySampleItem("2", "test", image, "normal")),
+        metadata=metadata, predictor=lambda _: (1.5, response),
+    )
+    assert rows[0]["error_type"] == "FN" and rows[0]["response_suppressed"]
+    assert rows[0]["response_pixels"] == 16 and rows[0]["response_iou"] == 1
+    assert rows[0]["peak_in_truth"] and rows[0]["region_count"] == 0
+    assert rows[1]["response_iou"] is None and rows[1]["peak_in_truth"] is None
 
 
 def test_image_ranking_preserves_raw_tails(tmp_path):

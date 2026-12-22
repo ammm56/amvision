@@ -406,6 +406,10 @@ export interface DenseEvaluationSample {
   different_pixels?: number
   valid_pixels?: number
   pixel_annotated?: boolean
+  response_pixels?: number
+  response_iou?: number | null
+  peak_in_truth?: boolean | null
+  response_suppressed?: boolean
   raw_score?: number
   defect_regions?: { region_id: number; polygon: [number, number][] }[]
 }

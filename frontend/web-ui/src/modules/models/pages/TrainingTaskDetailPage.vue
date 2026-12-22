@@ -885,6 +885,8 @@ const anomalyFacts = computed(() => {
   const misses = readNumber(summary.false_negatives)
   const falseAlarms = readNumber(summary.false_positives)
   const candidate = readNumber(summary.recall_candidate_threshold)
+  const maximum = readNumber(summary.normal_max)
+  const second = readNumber(summary.normal_second_max)
   const train = readNumber(p.train_sample_count)
   const normal = readNumber(summary.normal_count) ?? readNumber(p.val_normal_count)
   const abnormal = readNumber(summary.anomaly_count) ?? readNumber(p.val_anomaly_count)
@@ -901,6 +903,12 @@ const anomalyFacts = computed(() => {
       ? '' : selected.toLocaleString(locale.value) + ' / ' + total.toLocaleString(locale.value) },
     { label: zh.value ? '标定样本' : 'Calibration samples', value: val === null ? '' : [splitLabel, val].filter(x => x !== '').join(' · ') },
     { label: zh.value ? '标定集正常 / 异常' : 'Normal / anomalous', value: normal === null || abnormal === null ? '' : normal + ' / ' + abnormal },
+    { label: zh.value ? '标定依据' : 'Calibration basis', value: summary.normal_upper_bound === true
+      ? (zh.value ? '正常样本不足以估计尾部分位数，采用正常最高分上界，需另验召回率' : 'Too few samples for the tail quantile. Using the normal upper bound. Check recall independently.') : '' },
+    { label: zh.value ? '正常最高分样本' : 'Highest scoring normal sample', value: summary.normal_upper_bound && maximum != null
+      ? [summary.normal_max_file, maximum.toFixed(4), second != null ? (zh.value ? '次高 ' : 'Second ') + second.toFixed(4) : ''].filter(Boolean).join(' · ') : '' },
+    { label: zh.value ? '图像缩放' : 'Image resizing', value: summary.resize_mode === 'antialias'
+      ? (zh.value ? '浮点抗锯齿' : 'Float antialiasing') : summary.resize_mode === 'linear' ? (zh.value ? '双线性' : 'Bilinear') : '' },
     { label: zh.value ? '标定集漏检 / 误报' : 'Calibration misses / false alarms', value: misses === null || falseAlarms === null ? '' : (abnormal === 0 ? '—' : misses) + ' / ' + (normal === 0 ? '—' : falseAlarms) },
     { label: zh.value ? '整图评分' : 'Image scoring', value: fraction == null ? '' : fraction === 0
       ? (zh.value ? '峰值' : 'Peak') : (zh.value ? `最高 ${fraction * 100}% 响应均值` : `Top ${fraction * 100}% mean`) },

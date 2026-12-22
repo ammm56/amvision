@@ -816,7 +816,8 @@ describe('TrainingTaskDetailPage', () => {
     const holdout = {
       ...anomalyTask,
       result: { ...anomalyTask.result, validation_split_used: 'train_split',
-        calibration_summary: { normal_count: 9, anomaly_count: 0, false_negatives: 0, false_positives: 1,
+        calibration_summary: { normal_count: 9, anomaly_count: 0, normal_upper_bound: true, false_negatives: 0, false_positives: 1,
+          normal_max: 5.6, normal_max_file: 'part.png', normal_second_max: 4.2, resize_mode: 'antialias',
           area_gain: 4.125, background_fraction: 0.3125 } },
     }
     vi.mocked(getModelTrainingTaskDetail).mockResolvedValue(holdout)
@@ -827,6 +828,9 @@ describe('TrainingTaskDetailPage', () => {
     expect(calibration).toContain('稳定背景占比31.3%')
     expect(calibration).toContain('连续区域评分与局部评分取较大值 · 系数 4.13')
     expect(calibration).toContain('标定集漏检 / 误报— / 1')
+    expect(calibration).toContain('正常最高分上界')
+    expect(calibration).toContain('part.png · 5.6000 · 次高 4.2000')
+    expect(calibration).toContain('浮点抗锯齿')
     expect(wrapper.text()).not.toContain('— / 1')
     expect(wrapper.text()).not.toContain('task_type 不能为空')
   })

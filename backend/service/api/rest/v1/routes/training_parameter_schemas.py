@@ -923,6 +923,7 @@ class PatchcoreModelParameters(TrainingParameterGroup):
     """PatchCore 记忆库与近邻检索参数。"""
 
     image_scoring: Literal["auto", "peak", "local_detail"] = "auto"
+    resize_mode: Literal["linear", "antialias"] = "linear"
     coreset_sampling_ratio: float = Field(default=0.1, ge=0.01, le=1.0, multiple_of=0.01)
     num_neighbors: int = Field(default=9, ge=1, le=64)
 

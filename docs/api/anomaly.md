@@ -8,6 +8,17 @@ PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分
 
 工作台新建异常检测任务时，缺少 `val` 默认从训练集留出正常图标定（`train_split`），完整保留 `test`。旧任务和直接调用 API 省略 `parameters.runtime.val_fallback_strategy` 时仍按 `auto` 处理。使用过测试集标定的模型在评估页会提示核对数据独立性。纯正常标定无法测量漏检，训练页用“—”表示，实际漏检需在含异常样本的独立评估中查看。
 
+新建 PatchCore 任务时，工作台的“图像缩放”对应 `parameters.model.resize_mode`。训练、标定、评估、转换校准和部署按制品的 `input_spec.preprocess_contract_version` 读取 RGB 图像。
+
+| 参数 | 预处理版本 | 采样顺序 |
+| --- | --- | --- |
+| `linear`（默认） | 1 | 对 8 位图做双线性缩放，转换到 [0, 1] 后归一化 |
+| `antialias` | 2 | 先转为 [0, 1] 浮点图，再按 PyTorch 双线性抗锯齿缩放并归一化 |
+
+缩放会改变特征库和分数分布。切换后需重新建库、标定和转换。旧制品继续使用原契约。部署 v2 制品时，宿主环境需支持 v2，且预处理需要 PyTorch，包括使用 ONNX Runtime 推理时。独立调用导出模型时应在图外执行相同的预处理。
+
+纯正常标定时，若正常图数为 N 且分位数 q 大于 (N−1)/N，整图标定采用正常最高分上界并排除同分。训练结果 `calibration_summary` 中的 `normal_quantile` 和 `normal_upper_bound` 分别记录 q 和是否使用此规则。采用上界时通过 `normal_max_sample_id`、`normal_max_file` 复核最高分样本，可与 `normal_second_max`（有第二张图时）比较。此时不能据 q 推断实际误报率或漏检率。
+
 新建 PatchCore 训练任务可在工作台选择整图评分，对应 `parameters.model.image_scoring`。不设置时使用 `auto`。已有检查点沿用原评分方式，切换策略需要重新标定和转换。
 
 | 取值 | 训练和推理行为 |
@@ -29,6 +40,8 @@ PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分
 自动模式下，独立验证集至少含 3 张正常图和 3 张异常图时，区域评分模型或峰值分数重叠的模型可以比较浅层细节和单位向量距离。仅当已有方法仍不能分开两类样本时才尝试局部细节。只在两类完全分离且相对间隔增大时采用新距离。峰值模型的备选距离取最高 0.25% 响应均值。训练结果的 `calibration_summary` 记录 `image_metric`、`score_fraction`、`localization` 和 `contrast_fallback`。特征选择写入 checkpoint，转换和部署沿用该选择。原部署不会自动更新。
 
 非切片 PatchCore 使用纯正常样本标定时，按整图判定输出缺陷区域。有独立掩膜标定时还会单独比较绝对响应和图内对比度的定位效果。结果写入制品的 `raw_calibration.localization`。条件定位下正常图保留热图，掩膜和区域列表为空。使用默认像素阈值时，若异常图无超阈像素且标定记录了 `contrast_threshold`，则按图内对比度定位。改变部署像素阈值会关闭这一步。旧制品沿用原定位配置。
+
+评估样本接口新增四个可选诊断字段。原图坐标下，`response_pixels` 表示整图判定清空掩膜前达到像素阈值的像素数，`response_iou` 表示该区域与非空标注的交并比，`peak_in_truth` 表示原始热图最大值位置是否落在标注内，`response_suppressed` 表示整图判正常后清除了过阈区域。缺少非空标注时 IoU 和峰值命中均为 null，平坦热图的峰值命中也为 null。诊断结果不参与业务判定，像素 F1 仍按实际输出掩膜计算。
 
 整图 AUROC、AUPR 和分类别 AUROC 使用未截断的原始分数，避免多个极端值归一化后并列。阈值、混淆矩阵和工作点使用部署归一化分数。公开基准对比需要单独使用完整官方测试集和未用其标签选取的评分策略。现场验收应另报独立测试集漏检、误报和掩膜重叠度。
 

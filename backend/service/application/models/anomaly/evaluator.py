@@ -365,6 +365,11 @@ def evaluate_anomaly_samples(
         if has_truth_mask:
             assert sample.mask_path is not None
             gt_mask_orig = load_binary_mask(sample.mask_path, target_hw=(orig_h, orig_w))
+        # 仅供评估复核，不能把被整图判定抑制的响应当成业务缺陷。
+        response = post.pixel_norm_orig >= post.pixel_threshold
+        response_pixels = int(np.count_nonzero(response))
+        response_iou = None
+        peak_in_truth = None
         if gt_mask_orig is not None or is_gt_anomaly == 0:
             eval_mask = gt_mask_orig if gt_mask_orig is not None else np.zeros((orig_h, orig_w), dtype=np.uint8)
             # 排名不能依赖部署阈值、条件定位和用于显示的截断热图。F1 仍核对实际输出掩膜。
@@ -373,6 +378,10 @@ def evaluate_anomaly_samples(
             )
             ranking.update(raw_orig, eval_mask)
             fg = eval_mask > 0
+            if fg.any():
+                intersection = int(np.count_nonzero(response & fg))
+                response_iou = intersection / (response_pixels + int(np.count_nonzero(fg)) - intersection)
+                peak_in_truth = bool(fg.flat[np.argmax(raw_orig)]) if np.ptp(raw_orig) > 0 else None
             if pimo_size is not None:
                 small = cv2.resize(raw_orig, pimo_size, interpolation=cv2.INTER_LINEAR)
                 if is_gt_anomaly == 0:
@@ -408,6 +417,12 @@ def evaluate_anomaly_samples(
             "defect": sample.defect,
             "pixel_annotated": bool(has_truth_mask),
             "region_count": len(post.defect_regions),
+            "response_pixels": response_pixels,
+            "response_iou": response_iou,
+            "peak_in_truth": peak_in_truth,
+            "response_suppressed": bool(
+                response_pixels and is_pred_anomaly == 0 and metadata.raw_calibration.localization != "absolute"
+            ),
             "defect_regions": [region.to_payload() for region in post.defect_regions],
             "error_type": error_type,
         }
