@@ -84,6 +84,21 @@ def test_repeated_delete_does_not_accumulate_records_or_output_bytes(deletion_ru
     )
 
 
+def _download_receiver():
+    """模拟无请求体且保持连接的下载客户端，允许响应任务结束后取消监听。"""
+    delivered = False
+
+    async def receive():
+        """请求仅交付一次，后续读取等待连接事件，不在断连监听中空转。"""
+        nonlocal delivered
+        if delivered:
+            await anyio.sleep_forever()
+        delivered = True
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    return receive
+
+
 def test_download_keeps_deletion_blocked_until_body_is_sent(deletion_runtime):
     """ASGI 响应发送中无法删除，发送后删除可立即执行。"""
     service, factory, storage, _queue = deletion_runtime
@@ -103,14 +118,10 @@ def test_download_keeps_deletion_blocked_until_body_is_sent(deletion_runtime):
             )
         messages.append(message)
 
-    async def receive():
-        """提供最小 HTTP 请求事件。"""
-        return {"type": "http.request"}
-
     asyncio.run(
         response(
             {"type": "http", "method": "GET", "headers": [], "extensions": {}},
-            receive,
+            _download_receiver(),
             send,
         )
     )
@@ -135,11 +146,8 @@ def test_cancelled_download_releases_deletion_guard(deletion_runtime):
                 cancellation.cancel()
                 await anyio.sleep(0)
 
-            async def receive():
-                return {"type": "http.request"}
-
             await response(
-                {"type": "http", "method": "GET", "headers": []}, receive, send
+                {"type": "http", "method": "GET", "headers": []}, _download_receiver(), send
             )
 
     anyio.run(cancelled_transfer)
