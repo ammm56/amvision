@@ -43,7 +43,7 @@ Alembic 从实际 head 接续，旧用户赋 null；不能静默 downgrade 丢�
 | SettingsStartupPagePanel / startup-route / preferences store | 原选择/保存、目标过滤、账号隔离和回退 |
 | 原 AppModePage / InputPanel | 查看与运行分离、管理跳转按权限显示 |
 | 原 Runtime REST / 结果与文件接口 | 最小授权调整，原执行和显示合同复用 |
-| session.store / 匿名 bootstrap | 其他用户存在时禁止默认自动登录 |
+| session.store / 匿名 bootstrap | 仅在本机按默认管理员的出厂凭据和自动登录设置放行 |
 
 不创建专用应用页、角色服务、App Mode 执行器/显示协议/资源授权表；不重写全部对话框、Preview controller 或高性能通信。
 
@@ -63,7 +63,7 @@ invoke、invoke/upload、runs、runs/upload 授权为原 write 或 read+invoke�
 
 localStorage JSON 按 principal_id 隔离，旧全局偏好仅在目标有权时迁移。恢复默认指有权落点，不固定 /projects；目标删除/失权提示重新选，短暂故障保留选择。保存个人偏好不需要 workflows:write，不改服务端 Runtime。
 
-匿名 bootstrap 增加默认自动登录许可布尔值：有 amvar 外用户记录时关闭，禁用其他账号不重新开启，其他账号全删除后按原配置决定。初始化、默认快捷入口、缓存默认 Token 共用判断，查询失败不猜测允许；不公开用户列表。正常手动 Session/refresh 不变。
+匿名 bootstrap 返回默认自动登录许可。仅本机直连且默认管理员仍保有出厂凭据时允许，其他账号数量不影响判断。初始化和缓存默认 Token 共用判断，查询失败时不自动登录。正常手动 Session/refresh 不变。
 
 amvar 默认全权限永久 Token 的值、权限、有效期、初始化保持原样；第三方/.NET SDK 原调用不变。创建用户不强制注销管理员，不撤销或轮换 Token。
 
@@ -86,7 +86,7 @@ amvar 默认全权限永久 Token 的值、权限、有效期、初始化保持�
 | 3 | 通用 Runtime 执行和必要读取权限 | 无 write 能检测；管理拒绝；原 SDK 不变；非法请求无执行副作用 |
 | 4 | 账号表单、导航、路由、设置子页、按钮 | 创建/编辑准确，直达与导航一致，无权限闪现 |
 | 5 | 原启动页和 App Mode | 自选启动目标、账号隔离、正确回退，原输入/显示可用 |
-| 6 | 默认登录条件 | 有其他用户不自动登录，默认永久 Token 仍全权限可用 |
+| 6 | 默认登录条件 | 本机按默认管理员凭据判断，默认永久 Token 仍全权限可用 |
 | 7 | 真实全链路、CPU/NVIDIA 发行、性能与长稳 | 本轮执行 30 分钟长稳，逐项记录功能及性能门禁，正式文档同步；24 小时为后续项目 |
 
 新测试统一根目录 tests、test_ 前缀，例如 `tests/test_user_page_access.py`、`tests/test_workflow_invoke_access.py`、`tests/frontend/auth/test_user_permissions.ts`、`tests/frontend/auth/test_startup_access.ts`。已有测试就地补充。新浏览器用例配置隔离测试项目，不能切换真实管理员会话冒充验收账号。
@@ -176,13 +176,13 @@ amvar 默认全权限永久 Token 的值、权限、有效期、初始化保持�
 
 ### 8.6 阶段 6：默认自动登录条件
 
-`system/bootstrap.py` 已支持匿名读取和 include_devices=false，直接补布尔字段 `default_auto_login_allowed`。后端通过 LocalAuthService/Repository 的 exists 查询判断其他本地账号，使用默认账号种子身份标记识别默认账号，不在请求中列出全部用户；不额外做硬件探测。
+`system/bootstrap.py` 支持匿名读取和 include_devices=false。字段 `default_auto_login_allowed` 由请求来源、默认种子账号状态、管理员权限、出厂密码和预置 Token 有效性决定。后端按密码摘要缓存一次校验结果，无需列出全部用户或探测硬件。
 
 `session.store.initializeSession` 已先读匿名 bootstrap，再恢复 Session，最后选择缓存/default Token。保持手动 Session 恢复顺序，只让默认 Token 的自动使用受布尔值控制。defaultAutoLoginAvailable、默认快捷入口、缓存同一 Token 同样受控，不影响用户显式输入的其他凭据。
 
 老后端缺少新许可字段时不猜测允许默认自动登录，显示正常登录入口；已有合法手动会话仍恢复。开发/发行配套升级后验证原只有 amvar 的便捷行为。查询结果不放入每次推理，不更改 Token、密码、scope、过期时间或 seeder。
 
-完成条件：有新账号不自动进入 amvar，禁用该账号不重新开启，删除所有其他账号后遵循原配置；默认永久 Token 的 REST/.NET SDK 调用前后保持一致。
+新增、禁用或删除其他账号不影响本机默认登录。改密、撤销预置 Token、显式退出或关闭自动登录后显示登录页。默认永久 Token 的 REST/.NET SDK 鉴权规则保持一致。
 
 ### 8.7 阶段 7：真实验收、构建与交付
 

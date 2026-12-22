@@ -83,7 +83,7 @@ CPU、NVIDIA 均通过真实 full 服务启动、SQLite、基础 API、失效状
 之后 RF-DETR segmentation 空结果图修正也已通过标准命令重新组装到两个隔离 profile；核对源文件与发行副本 SHA-256 一致。该最后一次复制未重复整套启停测试，使用针对该预测器的回归与全链路复测验证行为。
 
 - 每种发行版分别用默认管理员与受限账号执行正式 .NET SDK multipart 同步及异步调用，均得到 succeeded；受限账号停止 Runtime 返回 403。
-- 创建普通账号后禁止默认自动登录；默认 amvar Token 仍返回 scopes=["*"]。
+- 创建普通账号后，本机仍可按出厂凭据自动登录。改密、撤销预置 Token、远程访问、关闭自动登录或显式退出后均需手动登录。未撤销的默认 amvar Token 仍返回 scopes=["*"]。
 - 每种发行版正式 .NET SDK ZeroMQ 和共享内存各测量 20 次，全部成功，原传输 benchmark 门禁也通过。
 - 开发环境正式 .NET SDK 另以原默认 Token 完成真实托盘分类模型 Workflow 的同步与异步检测。
 - CPU/NVIDIA 的真实托盘分类模型包导入、OpenVINO 同步/异步推理、Workflow 执行、stop/reset 均通过，完整服务用例分别耗时 269.21、269.74 秒。该模型是 OpenVINO CPU 产物；不将 NVIDIA profile 上的此项结果写成 TensorRT 模型实测。

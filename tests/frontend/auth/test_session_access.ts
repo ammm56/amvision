@@ -4,12 +4,47 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { usePreferencesStore } from '@/app/stores/preferences.store'
 import { useProjectStore } from '@/app/stores/project.store'
 import { apiRequest } from '@/shared/api/http-client'
+import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
 
 vi.mock('@/shared/api/http-client', () => ({ apiRequest: vi.fn() }))
 const admin = { principal_id: 'admin', scopes: ['*'], project_ids: [], allowed_pages: null }
 describe('默认登录与权限刷新', () => {
   beforeEach(() => {
     localStorage.clear(); sessionStorage.clear(); vi.resetAllMocks(); setActivePinia(createPinia())
+  })
+  it('本机默认管理员自动登录，显式退出后刷新仍需手动登录', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ default_auto_login_allowed: true })
+      .mockResolvedValueOnce({ default_auto_login_allowed: true })
+      .mockResolvedValueOnce({ default_auto_login_allowed: true, current_user: admin })
+    const session = useSessionStore()
+    await session.initializeSession()
+    expect(session.loginState).toBe('auto-authenticated')
+    expect(session.credentialKind).toBe('user-token')
+    expect(session.isAuthenticated).toBe(true)
+    await session.logout()
+    await session.initializeSession()
+    expect(session.loginState).toBe('manual-login-required')
+    expect(session.isAuthenticated).toBe(false)
+    expect(session.defaultAutoLoginAvailable).toBe(false)
+  })
+  it.each([
+    [false, 'http://127.0.0.1:5600/api/v1'],
+    [true, 'https://remote.example/api/v1'],
+  ] as const)('显式关闭或远程 API 不使用默认凭据 %s %s', async (enabled, api) => {
+    const config = getRuntimeConfig()
+    const previous = { enabled: config.auth.autoLoginEnabled, api: config.apiBaseUrl }
+    try {
+      config.auth.autoLoginEnabled = enabled
+      config.apiBaseUrl = api
+      vi.mocked(apiRequest).mockResolvedValue({ default_auto_login_allowed: true })
+      const session = useSessionStore()
+      await session.initializeSession()
+      expect(session.loginState).toBe('manual-login-required')
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    } finally {
+      config.auth.autoLoginEnabled = previous.enabled
+      config.apiBaseUrl = previous.api
+    }
   })
   it.each([false, undefined])('许可为 %s 时不能自动使用缓存的默认 Token', async (allowed) => {
     localStorage.setItem('amvision.web-ui.user-token', 'amvision-default-user-token')

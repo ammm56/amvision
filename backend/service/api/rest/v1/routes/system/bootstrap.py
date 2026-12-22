@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -57,6 +58,20 @@ from backend.service.domain.models.platform_model_support import (
 system_bootstrap_router = APIRouter()
 
 
+def _is_local_workbench(request: Request) -> bool:
+    """只允许本机直连的工作台和本机开发页面请求默认登录许可。"""
+    if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+        return False
+    if any(name in request.headers for name in ("forwarded", "x-forwarded-for", "x-real-ip")):
+        return False
+    local_host = r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?"
+    origin = request.headers.get("origin")
+    return bool(
+        re.fullmatch(local_host, request.headers.get("host", ""), re.IGNORECASE)
+        and (origin is None or re.fullmatch(r"https?://" + local_host, origin, re.IGNORECASE))
+    )
+
+
 @system_bootstrap_router.get("/bootstrap", response_model=SystemBootstrapResponse)
 def get_system_bootstrap(
     request: Request,
@@ -94,7 +109,7 @@ def get_system_bootstrap(
         ]
 
     return SystemBootstrapResponse(
-        default_auto_login_allowed=LocalAuthService(
+        default_auto_login_allowed=_is_local_workbench(request) and LocalAuthService(
             settings=settings, session_factory=require_session_factory(request)
         ).default_auto_login_allowed(),
         auth_mode=settings.auth.mode,

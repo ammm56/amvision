@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import hashlib
 import hmac
 import re
@@ -479,28 +480,32 @@ class LocalAuthService:
             raise PermissionDeniedError("至少保留一个有效管理员")
 
     def default_auto_login_allowed(self) -> bool:
-        """仅启动页面初始化查询其他账号，不改变默认永久 Token 鉴权。"""
+        """只允许仍保有出厂密码和预置长期凭据的本地默认管理员自动登录。"""
+        from backend.service.application.auth.default_local_auth_seeder import (
+            DEFAULT_LOCAL_AUTH_TOKEN,
+            DEFAULT_LOCAL_AUTH_USERNAME,
+        )
+
         if not self.settings.auth.local_session_auth_enabled():
             return False
         with self.session_factory.create_session() as session:
-            default_id = session.scalar(
-                select(LocalAuthUserRecord.user_id)
+            user = session.scalar(
+                select(LocalAuthUserRecord)
+                .join(LocalAuthUserTokenRecord, LocalAuthUserTokenRecord.user_id == LocalAuthUserRecord.user_id)
                 .where(
-                    LocalAuthUserRecord.metadata_json["system_default_user"]
-                    .as_boolean()
-                    .is_(True)
+                    LocalAuthUserRecord.provider_kind == _LOCAL_PROVIDER_ID,
+                    LocalAuthUserRecord.username == DEFAULT_LOCAL_AUTH_USERNAME,
+                    LocalAuthUserRecord.is_active.is_(True),
+                    LocalAuthUserRecord.metadata_json["system_default_user"].as_boolean().is_(True),
+                    LocalAuthUserTokenRecord.token_hash == _hash_token(DEFAULT_LOCAL_AUTH_TOKEN),
+                    LocalAuthUserTokenRecord.revoked_at.is_(None),
+                    LocalAuthUserTokenRecord.expires_at.is_(None),
                 )
-                .limit(1)
             )
-            if default_id is None:
-                return False
             return (
-                session.scalar(
-                    select(LocalAuthUserRecord.user_id)
-                    .where(LocalAuthUserRecord.user_id != default_id)
-                    .limit(1)
-                )
-                is None
+                user is not None
+                and is_account_administrator(user.scopes_json, user.allowed_pages_json)
+                and _has_default_password(user.password_hash)
             )
 
     def list_users(self) -> tuple[LocalAuthUser, ...]:
@@ -1544,6 +1549,16 @@ def _hash_password(password: str) -> str:
         _PASSWORD_HASH_ITERATIONS,
     ).hex()
     return f"{_PASSWORD_HASH_ALGORITHM}${_PASSWORD_HASH_ITERATIONS}${salt_hex}${digest_hex}"
+
+
+@lru_cache(maxsize=1)
+def _has_default_password(password_hash: str) -> bool:
+    """按数据库中的密码摘要复用校验结果，改密后新的摘要会立即触发重新校验。"""
+    from backend.service.application.auth.default_local_auth_seeder import (
+        DEFAULT_LOCAL_AUTH_PASSWORD,
+    )
+
+    return _verify_password(DEFAULT_LOCAL_AUTH_PASSWORD, password_hash)
 
 
 def _verify_password(password: str, password_hash: str) -> bool:

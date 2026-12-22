@@ -46,6 +46,17 @@ function getManualLoginRequired(): boolean {
   return readStorageValue(runtimeConfig.auth.manualLoginRequiredKey, runtimeConfig.storage.manualLoginStorage) === 'true'
 }
 
+function isLocalWorkbench(apiBaseUrl: string): boolean {
+  const local = (url: URL) => ['http:', 'https:'].includes(url.protocol)
+    && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  try {
+    const page = new URL(window.location.href)
+    return local(page) && local(new URL(apiBaseUrl, page))
+  } catch {
+    return false
+  }
+}
+
 function setManualLoginRequired(required: boolean): void {
   const runtimeConfig = getRuntimeConfig()
   if (required) {
@@ -109,7 +120,7 @@ export const useSessionStore = defineStore('session', {
   }),
   getters: {
     isAuthenticated: (state) => Boolean(state.currentUser && state.accessToken),
-    displayName: (state) => state.currentUser?.display_name || state.currentUser?.username || '',
+    displayName: (state) => state.currentUser?.display_name || state.currentUser?.username || state.currentUser?.principal_id || '',
   },
   actions: {
     async refreshPermissions(options: { background?: boolean; afterMutation?: boolean } = {}): Promise<void> {
@@ -219,6 +230,7 @@ export const useSessionStore = defineStore('session', {
     async initializeSession(): Promise<void> {
       this.loginState = 'checking'
       this.lastAuthError = null
+      this.defaultAutoLoginAvailable = false
       this.manualLoginRequired = getManualLoginRequired()
 
       const storage = getRuntimeConfig().storage.sessionTokenStorage
@@ -252,11 +264,13 @@ export const useSessionStore = defineStore('session', {
       }
 
       const storedUserToken = readStorageValue(USER_TOKEN_KEY, 'localStorage')
-      const defaultUserToken = getRuntimeConfig().auth.defaultUserToken
+      const { auth, apiBaseUrl } = getRuntimeConfig()
+      const defaultUserToken = auth.defaultUserToken
       const candidateUserToken = storedUserToken || defaultUserToken
-      this.defaultAutoLoginAvailable = Boolean(defaultUserToken && getRuntimeConfig().auth.autoLoginEnabled && this.bootstrap?.default_auto_login_allowed === true)
+      this.defaultAutoLoginAvailable = Boolean(defaultUserToken && auth.autoLoginEnabled === true
+        && isLocalWorkbench(apiBaseUrl) && this.bootstrap?.default_auto_login_allowed === true)
 
-      if (getRuntimeConfig().auth.autoLoginEnabled && candidateUserToken && (candidateUserToken !== defaultUserToken || this.defaultAutoLoginAvailable)) {
+      if (auth.autoLoginEnabled === true && candidateUserToken && (candidateUserToken !== defaultUserToken || this.defaultAutoLoginAvailable)) {
         this.accessToken = candidateUserToken
         this.refreshToken = null
         this.credentialKind = 'user-token'
@@ -419,6 +433,7 @@ export const useSessionStore = defineStore('session', {
     },
     clearCredentials(): void {
       invalidateWorkbenchSnapshots()
+      this.defaultAutoLoginAvailable = false
       useTaskStore().$reset()
       this.accessRevision++
       this.permissionsToken = null

@@ -56,7 +56,8 @@
 - 这组 seed 只会在本地用户表为空时写入；数据库已有用户数据时不会覆盖。
 - docs/api/postman 下的根 collection 默认变量已经预置这组 seed 值，用于空库首次启动后的最小联调。
 - 如果数据库已经存在用户数据，或当前环境手动改过默认账号，应改用当前环境实际 Bearer token。
-- `system/bootstrap.default_auto_login_allowed` 仅当本地默认种子账号存在且没有其他账号记录时为 true（禁用账号也计入其他账号）。浏览器同时遵循原 autoLoginEnabled 设置；字段缺失或请求失败不自动使用默认 Token。
+- `system/bootstrap.default_auto_login_allowed` 仅允许本机回环地址直连，Host 和浏览器 Origin（如有）必须指向本机。默认管理员须已启用，保留管理权限、出厂用户名和密码以及有效的预置永久 Token。其他账号数量不影响该判断。
+- 工作台页面与 API 都指向本机、`autoLoginEnabled` 已开启且未显式退出时，浏览器才按许可使用默认 Token。许可缺失或查询失败时显示登录页。更改密码会关闭默认自动登录，已发放 Token 的撤销仍遵循密码重置选项。
 - 已有合法手动会话仍恢复，创建账号不强制退出当前管理员。此规则不轮换、不撤销默认 amvar 的全权限永久 Token，不影响第三方或 .NET SDK 显式调用。
 
 ## 当前公开 scope
