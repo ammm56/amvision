@@ -225,6 +225,10 @@ curl -X POST "http://127.0.0.1:5600/api/v1/datasets/imports" \
 
 如果 stop 返回非零退出码，状态文件会保留。此时不能直接删除状态文件或重复启动，应先根据输出中的 pid 排查仍存活的进程树。
 
+## 持续运行与交付记录
+
+记录源码修订、装配时间、发行配置、运行时和目标设备。使用目标发行包自带的 Python，按[本机消息通道验收](../development/local-message-channel-implementation.md)完成 30 分钟混合调用与资源检查，留存失败分类、延迟和资源变化记录。涉及三维测量的交付还需按现场工件核对测量值、有效性、单位和节拍。历史对照见[0.1.10 发布前验证](../operations/release-0.1.10-20261214.md)。
+
 ## 后续文档入口
 
 - service 启动细节：`backend-service-startup.md`
