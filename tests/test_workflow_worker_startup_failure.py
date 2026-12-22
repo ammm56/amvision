@@ -1,6 +1,6 @@
 """启动故障必须传递首因、有界恢复，不能误伤执行态或跨版本状态。"""
 
-from queue import Queue
+from queue import Empty, Queue
 from threading import Event, Thread
 from types import SimpleNamespace
 
@@ -70,8 +70,10 @@ def test_exited_process_queued_failure_is_consumed_before_exitcode_fallback():
         workflow_runtime_revision_id="revision", runtime_generation=3,
         expected_snapshot_fingerprint="sha256:expected", worker_instance_id="worker",
     )
-    identity = dict(workflow_runtime_id="runtime", workflow_runtime_revision_id="revision",
-                    runtime_generation=3, expected_snapshot_fingerprint="sha256:expected", worker_instance_id="worker")
+    identity = {
+        "workflow_runtime_id": "runtime", "workflow_runtime_revision_id": "revision",
+        "runtime_generation": 3, "expected_snapshot_fingerprint": "sha256:expected", "worker_instance_id": "worker",
+    }
     queue.put(build_startup_failure(ValueError("不能显示旧 worker 的错误"), identity | {"worker_instance_id": "old"}))
     queue.put(build_startup_failure(FileNotFoundError(2, "文件不存在", "missing.json"), identity))
     thread = Thread(target=manager._run_response_loop, args=(handle,))
@@ -81,6 +83,53 @@ def test_exited_process_queued_failure_is_consumed_before_exitcode_fallback():
         with pytest.raises(ServiceError, match="missing.json") as caught:
             manager._wait_for_startup_state(handle, timeout_seconds=2)
         assert caught.value.details["permanent"] is True
+    finally:
+        handle.response_stop_event.set()
+        thread.join(2)
+    assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("delivered", [True, False])
+def test_worker_exits_between_empty_poll_and_liveness_check(delivered):
+    """模拟响应线程被抢占，Worker 在上一次空读后已刷出依赖错误并退出。"""
+    manager = object.__new__(WorkflowRuntimeWorkerManager)
+    identity = {
+        "workflow_runtime_revision_id": "revision", "runtime_generation": 3,
+        "expected_snapshot_fingerprint": "sha256:expected", "worker_instance_id": "worker",
+    }
+    failure = ResourceConflictError("提供包已切换", details={"requires_republish": True})
+
+    class LastResponse(Queue):
+        """第一次轮询超时与返回之间，子进程交付了最后一条响应。"""
+
+        first = True
+
+        def get(self, *args, **kwargs):
+            """保留真实响应队列，仅控制首个空读的返回时机。"""
+            if self.first:
+                self.first = False
+                if delivered:
+                    self.put(build_startup_failure(failure, identity | {"workflow_runtime_id": "runtime"}))
+                raise Empty
+            return super().get(*args, **kwargs)
+
+    handle = _WorkflowRuntimeProcessHandle(
+        workflow_runtime_id="runtime", process=SimpleNamespace(is_alive=lambda: False, exitcode=1),
+        request_queue=Queue(), response_queue=LastResponse(), **identity,
+    )
+    thread = Thread(target=manager._run_response_loop, args=(handle,))
+    handle.response_thread = thread
+    thread.start()
+    try:
+        with pytest.raises(ServiceError) as caught:
+            manager._wait_for_startup_state(handle, timeout_seconds=2)
+        if delivered:
+            assert caught.value.status_code == 409
+            assert caught.value.details["requires_republish"] is True
+            assert caught.value.details["permanent"] is True
+        else:
+            assert caught.value.status_code == 500
+            assert caught.value.details["process_exit_code"] == 1
     finally:
         handle.response_stop_event.set()
         thread.join(2)

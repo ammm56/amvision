@@ -2163,14 +2163,20 @@ class WorkflowRuntimeWorkerManager:
             try:
                 message = handle.response_queue.get(timeout=0.2)
             except Empty:
-                if not handle.started_event.is_set() and not handle.process.is_alive():
+                if handle.started_event.is_set() or handle.process.is_alive():
+                    continue
+                # 轮询超时和观察到进程退出之间，子进程可能已刷出最后一条启动错误。
+                # 在确认退出后无等待地取出它，仍走下方的身份验证和错误还原。
+                try:
+                    message = handle.response_queue.get_nowait()
+                except (Empty, EOFError, OSError, ValueError):
                     handle.startup_error = ServiceConfigurationError(
                         "workflow runtime worker 在启动完成前退出，未返回启动错误",
                         details={"workflow_runtime_id": handle.workflow_runtime_id,
                                  "process_exit_code": handle.process.exitcode},
                     )
                     handle.started_event.set()
-                continue
+                    continue
             except Exception:
                 continue
             if not isinstance(message, dict):
