@@ -9,7 +9,10 @@ from backend.contracts.nodes.node_pack_manifest import (
     NodePackDependency,
     NodePackManifest,
 )
-from backend.nodes.local_node_pack_loader import LocalNodePackLoader
+from backend.nodes.local_node_pack_loader import (
+    LocalNodePackLoader,
+    _available_packages,
+)
 from tests.test_node_pack_multi_project import _action, _identity
 from tests.test_node_pack_workflow_execution import (
     CONSUMER,
@@ -224,33 +227,58 @@ def test_layered_graph_checks_each_edge_once(tmp_path, monkeypatch):
     """连续十层共享上游，按声明边数限制版本检查次数，避免机器负载干扰。"""
     source, _ = build(tmp_path)
     with ZipFile(source) as archive:
-        base = NodePackManifest.model_validate_json(
-            archive.read("backend/manifest.json")
+        files = {
+            name: archive.read(f"backend/{name}").decode()
+            for name in ("manifest.json", "catalog.json", "runtime.py")
+        }
+
+    def write_pack(key, upstream=(), *, version="1.0.0", enabled=True):
+        """按包名隔离示例的模块、节点、算法和类型，写入指定版本与上游依赖。"""
+        directory = tmp_path / "custom_nodes" / key.replace(".", "_")
+        directory.mkdir(parents=True, exist_ok=True)
+        contents = {}
+        for name, content in files.items():
+            contents[name] = (
+                content.replace("example.gauge", key)
+                .replace("example_gauge", directory.name)
+                .replace("example.double", f"{key}.double")
+                .replace("example.length.v1", f"{key}.length.v1")
+                .replace("1.0.0", version)
+            ).encode()
+        manifest = json.loads(contents.pop("manifest.json"))
+        manifest.update(
+            enabledByDefault=enabled,
+            dependencies=[
+                {
+                    "nodePackId": parent,
+                    "versionRange": ">=1,<2",
+                    "payloads": [f"{parent}.length.v1"],
+                }
+                for parent in upstream
+            ],
         )
+        package = build_backend(
+            tmp_path / f"{key}.zip",
+            publisher="example-tools",
+            release=f"{directory.name.replace('_', '-')}-{version}",
+            manifest=manifest,
+            files=contents,
+        )
+        with ZipFile(package) as archive:
+            for name in ("manifest.json", *contents):
+                (directory / name).write_bytes(archive.read(f"backend/{name}"))
+        return directory, NodePackManifest.model_validate_json(
+            (directory / "manifest.json").read_bytes()
+        )
+
     previous = []
     discovered = []
     edges = 0
     for layer in range(10):
         current = [f"graph.{branch}{layer}" for branch in ("left", "right")]
         for key in current:
-            deps = tuple(
-                NodePackDependency(node_pack_id=name, version_range=">=1,<2")
-                for name in previous
-            )
-            edges += len(deps)
-            manifest = base.model_copy(
-                update={
-                    "node_pack_id": key,
-                    "dependencies": deps,
-                    "enabled_by_default": True,
-                    "module": None,
-                    "sdk": None,
-                    "algorithms": (),
-                    "entrypoints": {},
-                    "custom_node_catalog_path": None,
-                }
-            )
-            discovered.append((tmp_path / key, manifest))
+            edges += len(previous)
+            discovered.append(write_pack(key, previous))
         previous = current
     matches = NodePackDependency.matches_version
     calls = 0
@@ -261,25 +289,32 @@ def test_layered_graph_checks_each_edge_once(tmp_path, monkeypatch):
         calls += 1
         return matches(dependency, version)
 
-    monkeypatch.setattr(NodePackDependency, "matches_version", counted)
-    loader = LocalNodePackLoader(tmp_path)
+    # SDK 目录准入会单独校验公开类型的提供方版本，只统计拓扑解析阶段。
+    enabled = {m.node_pack_id: m for _, m in reversed(discovered)}
+    with monkeypatch.context() as patch:
+        patch.setattr(NodePackDependency, "matches_version", counted)
+        assert _available_packages(enabled) == set(enabled)
+        assert calls == edges == 36
+
+    loader = LocalNodePackLoader(tmp_path / "custom_nodes")
     selection = loader._select_catalogs(list(reversed(discovered)))
     assert not selection.issues
-    assert calls == edges
+    assert set(selection.catalogs) == selection.available
     assert selection.available == {manifest.node_pack_id for _, manifest in discovered}
 
     # 在同一加载器反复改变根包。右根本身不依赖左根，其余层均受影响。
-    path, first = discovered[0]
-    cycle = NodePackDependency(node_pack_id=previous[0], version_range=">=1,<2")
+    first = discovered[0][1].node_pack_id
     for update in (
-        {"dependencies": (cycle,)},
+        {"upstream": (previous[0],)},
         {"version": "2.0.0"},
-        {"enabled_by_default": False},
+        {"enabled": False},
     ):
-        changed = [(path, first.model_copy(update=update)), *discovered[1:]]
+        changed = [write_pack(first, **update), *discovered[1:]]
         expected = {"graph.right0"}
         if "version" in update:
             expected.add("graph.left0")
         assert loader._select_catalogs(changed).available == expected
+        discovered[0] = write_pack(first)
         assert loader._select_catalogs(discovered).available == selection.available
     assert loader._select_catalogs(discovered[1:]).available == {"graph.right0"}
+    assert loader._select_catalogs(discovered).available == selection.available

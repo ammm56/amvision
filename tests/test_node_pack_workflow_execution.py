@@ -6,6 +6,7 @@ from time import perf_counter
 from uuid import uuid4
 from zipfile import ZipFile
 
+import pytest
 from fastapi.testclient import TestClient
 
 from amvar_node_sdk.examples.build import build
@@ -19,7 +20,13 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
 )
 from backend.service.api.app import create_app
+from backend.service.application.errors import ResourceConflictError
 from backend.service.application.local_buffers import LocalBufferBrokerSettings
+from backend.service.application.workflows.node_pack_execution import (
+    execution_lock,
+    locked_digests,
+    verify_lock,
+)
 from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
 )
@@ -113,7 +120,7 @@ def _replacement(provider):
         ).read_bytes()
 
 
-def _run(client, url, count):
+def _run(client, url, count, *, expected_mm=42):
     """比较每次执行的结果，记录端到端时间供短程回归诊断。"""
     elapsed = []
     for _ in range(count):
@@ -121,8 +128,38 @@ def _run(client, url, count):
         result = client.post(url + "/invoke", json={"input_bindings": {}})
         elapsed.append((perf_counter() - start) * 1000)
         assert result.status_code == 200, result.text
-        assert '"mm":42' in result.text.replace(" ", ""), result.text
+        assert f'"mm":{expected_mm}' in result.text.replace(" ", ""), result.text
     print(f"invoke count={count} avg_ms={sum(elapsed)/count:.2f} max_ms={max(elapsed):.2f}")
+
+
+def test_incomplete_execution_lock_rejects_partial_package_usage(tmp_path):
+    """预览和触发入口均拒绝遗漏直接包、传递依赖或依赖版本不一致的锁。"""
+    provider, consumer = build(tmp_path / "outside")
+    client, factory = _client(tmp_path)
+    try:
+        with client:
+            _change(client, PROVIDER, provider.read_bytes(), enabled=True)
+            _change(client, CONSUMER, consumer.read_bytes(), enabled=True)
+            snapshot = client.app.state.node_catalog_registry.execution_snapshot()
+            scan = {}
+            types = {"custom.example.inspect"}
+            lock = execution_lock(*snapshot, types, scan=scan)
+            verify_lock({"execution_lock": lock}, *snapshot, types, scan=scan)
+            assert locked_digests({"execution_lock": lock}) == {
+                key: snapshot[1][key] for key in (PROVIDER, CONSUMER)
+            }
+            packages = lock["packages"]
+            for key, entry in packages.items():
+                partial = {**lock, "packages": {key: entry}}
+                with pytest.raises(ResourceConflictError):
+                    locked_digests({"execution_lock": partial})
+            with pytest.raises(ResourceConflictError):
+                locked_digests({"execution_lock": lock, "node_packs": []})
+            packages[PROVIDER]["version"] = "1.0.1"
+            with pytest.raises(ResourceConflictError):
+                locked_digests({"execution_lock": lock})
+    finally:
+        factory.engine.dispose()
 
 
 def test_managed_worker_stops_and_recovers_only_with_matching_algorithm(tmp_path):
@@ -141,6 +178,8 @@ def test_managed_worker_stops_and_recovers_only_with_matching_algorithm(tmp_path
             template, app = _documents()
             service.save_template(project_id="project-1", template=template)
             service.save_application(project_id="project-1", application=app)
+            draft = f"/api/v1/workflows/projects/project-1/applications/{app.application_id}"
+            original = client.get(draft).json()["draft_fingerprint"]
             version = _publish_current_draft(
                 client=client, headers={}, application_id=app.application_id, release_notes="base",
             )
@@ -180,8 +219,31 @@ def test_managed_worker_stops_and_recovers_only_with_matching_algorithm(tmp_path
             assert client.post(RUNTIMES, json={**body, "display_name": "other"}).status_code == 409
             rejected = client.post(url + "/start")
             assert rejected.status_code == 409 and "requires_republish" in rejected.text, rejected.text
+            stale = client.post(draft + "/versions", json={
+                "expected_draft_fingerprint": original, "release_notes": "stale",
+            })
+            assert stale.status_code == 409 and "current_draft_fingerprint" in stale.text, stale.text
+            upgraded = _publish_current_draft(
+                client=client, headers={}, application_id=app.application_id, release_notes="upgrade",
+            )
+            assert upgraded != version
+            assert client.post(url + "/start").status_code == 409
+            selected = client.post(url + "/select-version", json={
+                "expected_generation": 1, "workflow_app_version_id": upgraded,
+            })
+            assert selected.status_code == 200, selected.text
+            assert client.post(url + "/start").status_code == 200
+            try:
+                _run(client, url, 1, expected_mm=63)
+            finally:
+                assert client.post(url + "/stop").status_code == 200
             _change(client, PROVIDER, action="rollback", versions={"backend": "1.0.0"}, enabled=True)
             assert not client.get(check).json()["review_required"]
+            assert client.post(url + "/start").status_code == 409
+            restored = client.post(url + "/select-version", json={
+                "expected_generation": 2, "workflow_app_version_id": version,
+            })
+            assert restored.status_code == 200, restored.text
             restart = client.post(url + "/start")
             assert restart.status_code == 200, restart.text
             try:

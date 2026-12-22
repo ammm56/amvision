@@ -28,8 +28,8 @@ def _mismatch(pack_ids, *, differences: list | None = None) -> ResourceConflictE
     )
 
 
-def execution_lock(snapshot, digests, type_ids: set[str]) -> dict | None:
-    """固定实际节点、包代码、传递依赖及所需宿主能力，排除界面和无关包。"""
+def execution_lock(snapshot, digests, type_ids: set[str], *, scan: dict | None = None) -> dict | None:
+    """固定节点、包代码、传递依赖及宿主能力。scan 仅限同一次盘点复用。"""
     if digests is None:
         return None
     definitions = {item.node_type_id: item for item in snapshot.node_definitions}
@@ -48,7 +48,8 @@ def execution_lock(snapshot, digests, type_ids: set[str]) -> dict | None:
     index = {item.node_pack_id: item for item in snapshot.node_pack_manifests}
     pending = {node.node_pack_id for node in nodes.values()}
     packages = {}
-    scan = {}
+    if scan is None:
+        scan = {}
     while pending:
         key = pending.pop()
         if key in packages:
@@ -83,14 +84,16 @@ def execution_lock(snapshot, digests, type_ids: set[str]) -> dict | None:
     }
 
 
-def verify_lock(dependencies: dict, snapshot, digests, type_ids: set[str]) -> None:
-    """不接受从已发布清单删除执行锁，或从源码目录接管受管发布。"""
+def verify_lock(
+    dependencies: dict, snapshot, digests, type_ids: set[str], *, scan: dict | None = None,
+) -> None:
+    """按当前目录核对发布执行锁。scan 仅限同一次盘点复用。"""
     previous = dependencies.get("execution_lock")
     if digests is None and previous is None:
         return
     if previous is not None:
         locked_digests(dependencies)
-    current = execution_lock(snapshot, digests, type_ids)
+    current = execution_lock(snapshot, digests, type_ids, scan=scan)
     if current == previous and (current is not None or not dependencies.get("node_packs")):
         return
     frozen = (previous or {}).get("packages", {})
@@ -120,6 +123,8 @@ def verify_lock(dependencies: dict, snapshot, digests, type_ids: set[str]) -> No
 
 def locked_digests(dependencies: dict) -> dict[str, str]:
     """提取冻结的依赖集合，结构不可识别时禁止按空集合继续。"""
+    if not isinstance(dependencies, dict):
+        raise _mismatch(set())
     locked = dependencies.get("execution_lock")
     if locked is None and not dependencies.get("node_packs"):
         return {}
@@ -134,6 +139,34 @@ def locked_digests(dependencies: dict) -> dict[str, str]:
         if not isinstance(key, str) or not key or not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
             raise _mismatch(set())
         result[key] = digest
+    # 预览只传执行锁。即使没有发布清单，也不能按残缺的传递依赖集合取锁。
+    for key, entry in packages.items():
+        required = entry.get("dependencies")
+        if not isinstance(required, dict) or not isinstance(entry.get("version"), str):
+            raise _mismatch({key})
+        for target, version in required.items():
+            if target not in packages or packages[target].get("version") != version:
+                raise _mismatch({key, target})
+    nodes = locked.get("nodes")
+    if not isinstance(nodes, dict) or not nodes:
+        raise _mismatch(set(packages))
+    for node in nodes.values():
+        owner = node.get("pack") if isinstance(node, dict) else None
+        if not isinstance(owner, str) or owner not in packages:
+            raise _mismatch(set(packages))
+    if "node_packs" in dependencies:
+        declared = dependencies["node_packs"]
+        if not isinstance(declared, list):
+            raise _mismatch(set(packages))
+        versions = {
+            item["node_pack_id"]: item.get("version")
+            for item in declared
+            if isinstance(item, dict) and isinstance(item.get("node_pack_id"), str)
+        }
+        if len(versions) != len(declared) or versions != {
+            key: entry["version"] for key, entry in packages.items()
+        }:
+            raise _mismatch(set(versions) | set(packages))
     return result
 
 

@@ -553,6 +553,7 @@ class WorkflowAppVersionService:
         *,
         application: FlowApplication,
         template: WorkflowGraphTemplate,
+        scan: dict | None = None,
     ) -> WorkflowAppDraftSnapshot:
         """从明确的 Application 与 Template 内容构建稳定发布快照。"""
 
@@ -566,6 +567,7 @@ class WorkflowAppVersionService:
             application=application,
             template=template,
             execution_snapshot=execution_snapshot,
+            scan=scan,
         )
         application_payload = application.model_dump(mode="json")
         template_payload = template.model_dump(mode="json")
@@ -1579,6 +1581,7 @@ def _build_dependency_manifest(
     application: FlowApplication,
     template: WorkflowGraphTemplate,
     execution_snapshot: tuple,
+    scan: dict | None = None,
 ) -> dict[str, object]:
     """冻结节点定义、节点包和直接稳定资源引用。"""
 
@@ -1675,7 +1678,7 @@ def _build_dependency_manifest(
         path="application.bindings",
         output=resource_references,
     )
-    lock = execution_lock(snapshot, digests, set(referenced_type_ids))
+    lock = execution_lock(snapshot, digests, set(referenced_type_ids), scan=scan)
     return {
         **({"execution_lock": lock} if lock is not None else {}),
         "format_id": WORKFLOW_APP_DEPENDENCY_MANIFEST_FORMAT,
@@ -1736,6 +1739,7 @@ def require_current_execution_identity(
     template: WorkflowGraphTemplate,
     dependencies: object,
     node_catalog_registry: NodeCatalogRegistry,
+    scan: dict | None = None,
 ) -> None:
     """复用冻结依赖拒绝已改义的旧执行，不为无关图增加全目录升版限制。"""
     if not isinstance(dependencies, dict) or not isinstance(dependencies.get("nodes"), list):
@@ -1748,7 +1752,7 @@ def require_current_execution_identity(
             raise InvalidRequestError("Workflow App 冻结节点依赖重复")
         frozen[item["node_type_id"]] = item
     snapshot, digests = node_catalog_registry.execution_snapshot()
-    verify_lock(dependencies, snapshot, digests, {node.node_type_id for node in template.nodes})
+    verify_lock(dependencies, snapshot, digests, {node.node_type_id for node in template.nodes}, scan=scan)
     definitions = {item.node_type_id: item for item in snapshot.node_definitions}
     packs = {item.node_pack_id: item for item in snapshot.node_pack_manifests}
     changed = []
