@@ -31,6 +31,13 @@ def test_production_vue_literals(tmp_path):
     """)
 
 
+def test_local_blob_url_lifetime(tmp_path):
+    """允许本地 Blob 展示和释放，不放行嵌入脚本的样式资源或外部地址。"""
+    _validate(tmp_path, "const src = URL.createObjectURL(blob); URL.revokeObjectURL(src)")
+    with pytest.raises(ValueError):
+        _validate(tmp_path, "const style = 'background:URL(./missing.png)'")
+
+
 @pytest.mark.parametrize("script", [
     "const a='http://www.w3.org/2000/svg/image'",
     "const b=`https://vuejs.org/error-reference/#runtime-${code}/extra`",

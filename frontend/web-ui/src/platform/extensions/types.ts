@@ -5,7 +5,7 @@ import type {
 } from '../../../../../amvar_node_sdk/workbench'
 export type {
   CloudSelection, CommitResult, Context, PreviewResult, ContributionKind, ExtensionModule, Host, HostCapability, PageCapability, PanelCapability,
-  PanelHandle, Snapshot, View, ViewFactory, ViewPatch,
+  MeasurementResourceDocument, MeasurementResourceReference, PanelHandle, Snapshot, View, ViewFactory, ViewPatch,
 } from '../../../../../amvar_node_sdk/workbench'
 
 export interface ExtensionAsset {

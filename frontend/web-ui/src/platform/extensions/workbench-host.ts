@@ -10,6 +10,10 @@ import { getTask } from '@/modules/tasks/services/task.service'
 import { canAccessPage, hasProjectAccess } from '@/platform/auth/page-access'
 import { ApiError } from '@/shared/api/error'
 import { getWorkflowApplication } from '@/workflows/workflow-editor/services/workflow-application.service'
+import {
+  isCurrentMeasurementResource, listMeasurementResources, readMeasurementResource, readMeasurementResourceImage,
+  type MeasurementResourceReference,
+} from '@/workflows/workflow-editor/services/measurement-resource.service'
 import { navigateToObject, type NavigationStatus } from './page-navigation'
 import { pageTargets, panelTargets } from './capabilities'
 import type { PanelCapability, PanelHandle } from './types'
@@ -179,5 +183,57 @@ export function createWorkbenchHost(ctx: WorkbenchContext) {
     return { result, update, cancel, dispose: cancel }
   }
 
-  return { openPage, mountPanel }
+  // 资源读取绑定创建视图时的项目和授权。扩展不可指定其他项目或自行拼接路径。
+  function resourceReference(input: MeasurementResourceReference) {
+    const { project_id, resource_id, version, kind, sha256 } = input
+    if (project_id !== projectId || typeof resource_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(resource_id)
+      || !positiveVersion(version) || version > 2147483647
+      || !['planar-calibration', 'localization-template', 'point-cloud'].includes(kind)
+      || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('计量资源引用无效')
+    return { project_id, resource_id, version, kind, sha256 }
+  }
+
+  async function resourceRead<T>(abort: AbortSignal | undefined, read: (lookup: AbortSignal, check: () => void) => Promise<T>) {
+    const lookup = AbortSignal.any([signal, AbortSignal.timeout(15_000), ...(abort ? [abort] : [])])
+    const check = () => {
+      lookup.throwIfAborted()
+      if (!declared.has('resources.read') || !allowed('workflow-graph')) throw new Error('无权读取项目计量资源')
+    }
+    check()
+    if (!await ctx.guard()) throw new Error('扩展已失效')
+    check()
+    const result = await read(lookup, check)
+    check()
+    return result
+  }
+
+  async function readVersion(ref: MeasurementResourceReference, lookup: AbortSignal) {
+    const item = await readMeasurementResource(ref, lookup)
+    const actual = item.reference
+    if (actual.project_id !== projectId || actual.resource_id !== ref.resource_id || actual.version !== ref.version
+      || actual.sha256 !== ref.sha256 || actual.kind !== ref.kind || item.content.kind !== ref.kind) {
+      throw new Error('计量资源版本与引用不符')
+    }
+    return item
+  }
+
+  return {
+    openPage, mountPanel,
+    listMeasurementResources: (abort?: AbortSignal) => resourceRead(abort, async lookup =>
+      (await listMeasurementResources(projectId, lookup)).filter(isCurrentMeasurementResource)
+        .filter(item => item.reference.project_id === projectId)),
+    async readMeasurementResource(input: MeasurementResourceReference, abort?: AbortSignal) {
+      const ref = resourceReference(input)
+      return resourceRead(abort, lookup => readVersion(ref, lookup))
+    },
+    async readMeasurementResourceImage(input: MeasurementResourceReference, abort?: AbortSignal) {
+      const ref = resourceReference(input)
+      if (ref.kind !== 'localization-template') throw new Error('仅定位模板提供参考图片')
+      return resourceRead(abort, async (lookup, check) => {
+        await readVersion(ref, lookup)
+        check()
+        return readMeasurementResourceImage(ref, lookup)
+      })
+    },
+  }
 }

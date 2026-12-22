@@ -230,7 +230,8 @@ def _allowed(principal: AuthenticatedPrincipal, *pages: str) -> bool:
 _TARGET_PAGES = {
     "models.deployments.open": "deployments", "deployments.select": "deployments",
     "tasks.detail.open": "tasks", "tasks.progress": "tasks", "workflows.editor.open": "workflow-graph",
-    "resources.select": "workflow-graph", "roi.edit": "workflow-graph", "images.view": "workflow-graph",
+    "resources.select": "workflow-graph", "resources.read": "workflow-graph",
+    "roi.edit": "workflow-graph", "images.view": "workflow-graph",
 }
 
 

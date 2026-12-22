@@ -21,7 +21,7 @@ from backend.service.application.errors import ServiceConfigurationError
 
 Capability = Literal[
     "models.deployments.open", "tasks.detail.open", "workflows.editor.open",
-    "deployments.select", "resources.select", "images.view", "roi.edit",
+    "deployments.select", "resources.select", "resources.read", "images.view", "roi.edit",
     "tasks.progress",
     "preview.start", "preview.control", "preview.cancel",
 ]
@@ -163,7 +163,7 @@ class Extension(_Document):
 
     def validate_assets(self, directory: Path) -> None:
         """校验本地入口格式和重复挂载。脚本仍按管理员授权的受信代码处理。"""
-        if Version("1.0") not in SpecifierSet(_normalize_version_range(self.workbenchApi)):
+        if Version("1.1") not in SpecifierSet(_normalize_version_range(self.workbenchApi)):
             raise ValueError("工作台版本不兼容")
         slots = {(c.kind, c.nodeType, c.parameter) for c in self.contributions}
         keys = {a.key for a in self.assets}
@@ -195,7 +195,8 @@ class Extension(_Document):
                     '""',
                     text,
                 )
-            if re.search(r"""\bimport\b|\bexport\s*[^;]*?\bfrom\s*['"]|https?:|url\s*\(|sourceMappingURL""",
+            # 匹配独立的 url(...)，避免把本地 Blob 的 createObjectURL / revokeObjectURL 当作外部引用。
+            if re.search(r"""\bimport\b|\bexport\s*[^;]*?\bfrom\s*['"]|https?:|\burl\s*\(|sourceMappingURL""",
                          text, re.IGNORECASE):
                 raise ValueError("界面必须使用单文件离线资源")
 

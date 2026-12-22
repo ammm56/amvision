@@ -8,7 +8,7 @@ import { useSessionStore } from '@/app/stores/session.store'
 import { listTaskDeployments } from '@/modules/deployments/services/deployment.service'
 import { getTask } from '@/modules/tasks/services/task.service'
 import { i18n } from '@/platform/i18n'
-import { listMeasurementResources, readMeasurementResourceImage } from '@/workflows/workflow-editor/services/measurement-resource.service'
+import { listMeasurementResources, readMeasurementResource, readMeasurementResourceImage } from '@/workflows/workflow-editor/services/measurement-resource.service'
 import { getWorkflowApplication } from '@/workflows/workflow-editor/services/workflow-application.service'
 import { confirmBusinessPage, navigateToObject } from './page-navigation'
 import { createWorkbenchHost } from './workbench-host'
@@ -19,12 +19,12 @@ vi.mock('@/modules/tasks/services/task.service', () => ({ getTask: vi.fn() }))
 vi.mock('@/modules/deployments/services/deployment.service', () => ({ listTaskDeployments: vi.fn() }))
 vi.mock('@/workflows/workflow-editor/services/workflow-application.service', () => ({ getWorkflowApplication: vi.fn() }))
 vi.mock('@/workflows/workflow-editor/services/measurement-resource.service', () => ({
-  listMeasurementResources: vi.fn(), readMeasurementResourceImage: vi.fn(),
+  listMeasurementResources: vi.fn(), readMeasurementResource: vi.fn(), readMeasurementResourceImage: vi.fn(),
   isCurrentMeasurementResource: (item: { content: unknown }) => !!item.content,
 }))
 
 const controllers: AbortController[] = []
-async function setup() {
+async function setup(extra: string[] = []) {
   const pinia = createPinia()
   const app = createApp({})
   app.use(pinia).use(i18n)
@@ -52,7 +52,7 @@ async function setup() {
   const api = createWorkbenchHost({
     router, appContext: app._context, pinia, projectId: 'p', signal: controller.signal, root, guard,
     capabilities: ['models.deployments.open', 'tasks.detail.open', 'workflows.editor.open', 'tasks.progress',
-      'resources.select', 'deployments.select', 'roi.edit'],
+      'resources.select', 'deployments.select', 'roi.edit', ...extra],
   })
   return { ...api, router, host, slot, root, controller, session, projects, guard }
 }
@@ -208,6 +208,52 @@ it('mounts real task progress, replaces stale results and disposes the slot imme
   handle.dispose()
 })
 
+const templateRef = { project_id: 'p', resource_id: 'tpl:example', version: 1, kind: 'localization-template' as const, sha256: 'a'.repeat(64) }
+const template = { name: 'sample', created_at: '', reference: templateRef,
+  content: { kind: templateRef.kind, template: null, calibration: null } }
+
+it('binds resource reads to declared access, project and immutable version', async () => {
+  await expect((await setup()).listMeasurementResources()).rejects.toThrow()
+  expect(listMeasurementResources).not.toHaveBeenCalled()
+  const api = await setup(['resources.read'])
+  const other = { ...templateRef, project_id: 'other' }
+  vi.mocked(listMeasurementResources).mockResolvedValue([template, { ...template, reference: other }, { content: null } as never])
+  expect(await api.listMeasurementResources()).toEqual([template])
+  await expect(api.readMeasurementResource(other)).rejects.toThrow()
+  await expect(api.readMeasurementResource({ ...templateRef, resource_id: '..' })).rejects.toThrow()
+  await expect(api.readMeasurementResource({ ...templateRef, version: 2147483648 })).rejects.toThrow()
+  await expect(api.readMeasurementResourceImage({ ...templateRef, kind: 'point-cloud' })).rejects.toThrow()
+  expect(readMeasurementResource).not.toHaveBeenCalled()
+  vi.mocked(readMeasurementResource).mockResolvedValue(template)
+  await expect(api.readMeasurementResourceImage({ ...templateRef, sha256: 'b'.repeat(64) })).rejects.toThrow()
+  expect(readMeasurementResourceImage).not.toHaveBeenCalled()
+  const image = new Blob(['image'])
+  vi.mocked(readMeasurementResourceImage).mockResolvedValue(image)
+  expect(await api.readMeasurementResourceImage(templateRef)).toBe(image)
+  api.guard.mockResolvedValue(false)
+  await expect(api.readMeasurementResource(templateRef)).rejects.toThrow()
+})
+
+it('rejects late project responses and stops requests when the view or caller cancels', async () => {
+  const api = await setup(['resources.read'])
+  const abort = new AbortController()
+  abort.abort()
+  await expect(api.readMeasurementResource(templateRef, abort.signal)).rejects.toThrow()
+  expect(readMeasurementResource).not.toHaveBeenCalled()
+  vi.mocked(readMeasurementResource).mockImplementationOnce(async () => {
+    api.projects.$patch({ selectedProjectId: 'other' })
+    return template
+  })
+  await expect(api.readMeasurementResource(templateRef)).rejects.toThrow()
+  const next = await setup(['resources.read'])
+  vi.mocked(readMeasurementResource).mockImplementationOnce(async (_, signal) => {
+    next.controller.abort()
+    expect(signal?.aborted).toBe(true)
+    return template
+  })
+  await expect(next.readMeasurementResource(templateRef)).rejects.toThrow()
+})
+
 it('returns only a selected project resource reference and rejects unrelated records', async () => {
   const { host, slot, mountPanel } = await setup()
   const reference = { project_id: 'p', version: 2, kind: 'point-cloud', resource_id: 'cloud', sha256: 'abc' }
@@ -269,7 +315,7 @@ it('offers retry, selection details and reopen after a declarative resource pane
   const { host, slot: root, guard, controller, mountPanel, openPage } = await setup()
   const ctx: Context = {
     packId: 'example', projectId: 'p', kind: 'page', exportId: '', signal: controller.signal, snapshot: {}, capabilities: ['resources.select'],
-    host: { mountPanel, openPage, action: vi.fn(), commit: vi.fn(), setDirty: vi.fn(), readDraft: vi.fn(), writeDraft: vi.fn() },
+    host: { listMeasurementResources: vi.fn(), readMeasurementResource: vi.fn(), readMeasurementResourceImage: vi.fn(), mountPanel, openPage, action: vi.fn(), commit: vi.fn(), setDirty: vi.fn(), readDraft: vi.fn(), writeDraft: vi.fn() },
   }
   const binding: ExtensionBinding = {
     key: 'example', packId: 'example', kind: 'page', exportId: '', uiDigest: '', backendDigest: '',
@@ -309,7 +355,7 @@ it('only opens a declarative business target after a click and reports a missing
   const { slot: root, controller, mountPanel, openPage } = await setup()
   const ctx: Context = {
     packId: 'example', projectId: 'p', kind: 'page', exportId: '', signal: controller.signal, snapshot: {}, capabilities: ['models.deployments.open'],
-    host: { mountPanel, openPage, action: vi.fn(), commit: vi.fn(), setDirty: vi.fn(), readDraft: vi.fn(), writeDraft: vi.fn() },
+    host: { listMeasurementResources: vi.fn(), readMeasurementResource: vi.fn(), readMeasurementResourceImage: vi.fn(), mountPanel, openPage, action: vi.fn(), commit: vi.fn(), setDirty: vi.fn(), readDraft: vi.fn(), writeDraft: vi.fn() },
   }
   const view = await declaredPage(root, ctx, {
     key: 'example', packId: 'example', kind: 'page', exportId: '', uiDigest: '', backendDigest: '',

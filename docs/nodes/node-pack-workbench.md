@@ -35,6 +35,30 @@ Pop-Location
 python -B -m tests.node_pack_workbench_smoke --dependencies --dist .tmp/pack-check/dist --screenshots .tmp/pack-check/screens
 ```
 
+## 工作台实现与验证范围
+
+[节点包管理页](../../frontend/web-ui/src/modules/custom-nodes/pages/NodePackLibrary.vue)负责选择发布物和管理版本。[运行时](../../frontend/web-ui/src/platform/extensions/runtime.ts)按授权目录解析扩展，[加载器](../../frontend/web-ui/src/platform/extensions/module-loader.ts)在使用时读取制品。[页面与面板清单](../../frontend/web-ui/src/platform/extensions/capabilities.ts)限定可复用的宿主功能。[工作流编辑器](../../frontend/web-ui/src/workflows/workflow-editor/components/WorkflowNodeExtension.vue)按节点或字段挂载匹配视图，保留通用控件和撤销入口。
+
+[工作台和网络恢复记录](node-pack-stage-d.md#工作台和网络恢复)覆盖同一宿主构建上的示例包切换、跨标签页变更和 1000 轮部署选择面板断网恢复。该结果只覆盖软件场景。相机实采节拍、物理断网恢复和 GPU 资源占用待接入工位后验证。已有包的界面迁移进度单独列出。
+
+| 节点包 | 界面交付范围 |
+| --- | --- |
+| [海康 MVS](../../custom_nodes/hikrobot_mvs_nodes/README.md) | 复用 [Vue 构建脚本](../../amvar_node_sdk/examples/vue_workbench/build.mjs)，由[打包脚本](../../custom_nodes/hikrobot_mvs_nodes/frontend/package_ui.py)生成联合 ZIP，按后端内容摘要配对检查器、预览复核和维护声明 |
+| [三维计量](../../custom_nodes/metrology3d_nodes/README.md#安装与更新) | 使用[包内构建脚本](../../custom_nodes/metrology3d_nodes/frontend/build.mjs)和[打包脚本](../../custom_nodes/metrology3d_nodes/frontend/package_ui.py)交付联合 ZIP 或仅界面 ZIP，按节点和字段注册检查器及参数编辑器 |
+| [二维连接器](../../custom_nodes/connector_nodes/README.md#作者构建与验证) | [独立入口](../../custom_nodes/connector_nodes/frontend/index.ts)为 PIN 布局和测量项注册字段编辑器，支持定位模板、参考图点选、检查项与配方提示。通过[打包脚本](../../custom_nodes/connector_nodes/frontend/package_ui.py)交付联合 ZIP 或纯界面 ZIP。依赖 OpenCV 提供包和工作台 API 1.1 |
+
+### F 阶段交付边界
+
+[E1 交付记录](node-pack-progress.md)中的三个联合包均在工作流编辑器内提供专用控件。三者都没有声明独立页面、`previewDisplay` 或 `resultView`。安装后应选择对应节点查看控件。独立页面、声明式面板和读数显示可用下节的量规示例分别核对。
+
+[F 阶段发行记录](node-pack-release.md)覆盖 Windows x64 CPU。standalone 和 workstation 已核对三个联合包的授权目录、脚本和样式。无界面的 edge 只安装联合包中的后端。[跨目录接管测试](../../tests/node_pack_f_handoff.py)核对了连接器界面升级和回滚期间两个后端的摘要。上述发行检查未操作浏览器。D 阶段的工作台测试和 E1 的连接器模拟宿主测试不能代替发行目录上的浏览器验收。
+
+在具备条件的带界面发行环境中，建议使用隔离项目复测以下步骤，并记录宿主版本、包版本、浏览器、操作编号和运行 ID。
+
+1. 先启用 OpenCV 提供包，再安装连接器联合包。打开定位模板，点选参考图并提交参数，检查撤销与保存后回读。另开标签页只切换界面再回滚，核对已应用的草稿与后端摘要。
+2. 使用三维计量的点云输入完成预览和拾取，切换项目后确认旧显示不可继续操作。用量规示例核对预览与运行结果显示。
+3. 海康实采、连续调参、取消后设备释放和维护动作留到具备驱动与设备的工位，按[工位测试方案](node-pack-acceptance.md)验收。其他发行环境另行记录。在线市场不在本阶段范围内。
+
 ## 在无硬件环境试用
 
 开发工具先执行 `conda activate amvision`。在作者开发机安装[离线 SDK](author-sdk-v1.md)或使用仓库中的 SDK 运行以下命令。
@@ -95,6 +119,8 @@ export const views = {
 
 ## 页面和面板
 
+工作台 API 1.1 增加了 `resources.read`，脚本仍导出 `apiMajor = 1`。首次使用该能力需部署支持 1.1 的工作台和后端。之后各包的独立更新不需要重新编译宿主。读取沿用当前项目和工作流页面访问范围，取消、切换项目、撤权或视图销毁后不接收迟到结果。
+
 宿主根据 `hostCapabilities`、当前项目、账号页面和业务权限提供能力。独立页面沿用节点页面权限，声明的 `scopes` 只会进一步限制可见性。菜单、直达地址、资源读取和业务操作分别检查。项目由宿主固定，禁止任意 URL 和跨项目引用。
 
 | 调用 | 选项与返回值 |
@@ -104,6 +130,9 @@ export const views = {
 | `host.openPage('tasks.detail.open', options)` | `taskId` 定位任务 |
 | `host.mountPanel('deployments.select', slot, options)` | `taskType` 及可选 `deploymentId`，选择后返回 `deploymentId` 和 `taskType` |
 | `host.mountPanel('resources.select', slot, options)` | `kind` 可为 `planar-calibration`、`localization-template`、`point-cloud`，可选正整数 `version`。选择后返回 `reference` |
+| `host.listMeasurementResources(signal?)` | 声明 `resources.read` 后列出当前项目可用的计量资源版本，不含待重建的数据 |
+| `host.readMeasurementResource(reference, signal?)` | 核对项目、资源、版本、类型与 SHA-256，返回指定版本的文档 |
+| `host.readMeasurementResourceImage(reference, signal?)` | 仅限定位模板，返回原图 Blob。编辑器负责在替换和关闭时撤销对象 URL |
 | `host.mountPanel('images.view', slot, options)` | 用 `resourceId`、`version` 指定当前项目可用的定位模板图像，在宿主图像查看器中打开 |
 | `host.mountPanel('roi.edit', slot, options)` | 同上，返回基于原图像素的整数 `bboxXyxy`，越界和空矩形不可提交 |
 | `host.mountPanel('tasks.progress', slot, options)` | `taskId` 指定任务，运行期间约每 2.5 秒更新，关闭即停止 |
@@ -112,7 +141,17 @@ export const views = {
 
 `slot` 是当前视图根元素内的独立容器。返回句柄提供 `update(options)`、`cancel()`、`dispose()` 和 `result`。选择成功的结果含 `status: "selected"`、`projectId` 及上表字段。关闭时返回 `status: "cancelled"`。选择本身不会修改工作流。关闭视图或移除容器时宿主回收面板、订阅和临时图像 URL。
 
+## 扩展接口与宿主职责
+
+[制品契约设计](node-pack-extension-contracts.md)列出的扩展点多于当前 [TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)和[运行时注册表](../../frontend/web-ui/src/platform/extensions/registry.ts)接受的五种 `contributions`。独立页面和维护分别使用 `pages`、`maintenance`。目前不能单独注册 `graphIssue`、`recipeValidation`、`numericItems`、`resultReasons` 或 `tableColumns`。可在编辑器内展示配方提示，在结果视图内解释输出。影响保存或发布的规则仍需后端校验。后续新增注册类型时应同步更新安装校验、宿主加载、作者声明和兼容测试。
+
+- **页面复用**限于上表三种导航和五种面板。打开工作流编辑器只定位已有应用。作者接口没有发布或启动生产工作流的方法。外部系统执行应用使用[工作流调用 SDK](../api/workflow-sdks.md)。
+- **项目服务**由[宿主管理页](../../frontend/web-ui/src/modules/custom-nodes/pages/NodePackServices.vue)创建、配置、启动和停止，不提供给扩展脚本直接控制。启动需确认能力和当前版本。回执表示命令已受理，需继续查看实例状态。[管理页测试](../../frontend/web-ui/src/modules/custom-nodes/pages/NodePackServices.test.ts)覆盖只读权限、授权失效、包不可用时停止和刷新失败后不重复启动。
+- **结果显示**按[执行记录](../../frontend/web-ui/src/workflows/workflow-editor/preview/extension-output.ts)核对包摘要、节点类型和输出端口。预览优先用 `previewDisplay`，未注册时尝试 `resultView`。运行结果使用 `resultView`。过期输出或执行摘要不匹配时不挂载专用视图。旧记录不会触发加载旧脚本。
+
 ## 参数、预览和维护
+
+扩展通过 `host.action(name, payload)` 请求下列三种[交互预览动作](../../frontend/web-ui/src/workflows/workflow-editor/preview/useExtensionPreview.ts)。保存、发布和生产运行仍由宿主处理。
 
 - 参数视图通过 `ctx.snapshot` 和 `update` 接收只读快照，包含项目、应用、节点、参数、schema、直接上游、`expected`、`readonly` 及可用的预览状态。`host.commit(expected, { set, unset })` 整批核对参数归属、字段可写性、接线、取值和关联清理。删除、空值与数值零分开处理。更改可从工作台撤销，保存仍走原有流程。
 - `applied` 和 `unchanged` 返回变更字段及修订。`conflict`、`invalid`、`readonly` 均不写入。用户显式应用前，控件可用 `host.writeDraft('schema.v1', data)` 暂存普通对象，`host.readDraft('schema.v1')` 读取，传 `null` 删除。恢复时应比对原参数，不能自动提交或补发指令。

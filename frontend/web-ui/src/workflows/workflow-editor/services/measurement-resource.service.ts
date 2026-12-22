@@ -1,24 +1,8 @@
 import { apiRequest } from '@/shared/api/http-client'
 
-export interface MeasurementResourceReference {
-  project_id: string
-  resource_id: string
-  version: number
-  sha256: string
-  kind: 'planar-calibration' | 'localization-template' | 'point-cloud'
-}
-export interface MeasurementResourceDocument {
-  reference: MeasurementResourceReference
-  name: string
-  content: {
-    format_id?: 'amvision.measurement-resource.v1'
-    kind: MeasurementResourceReference['kind']
-    calibration: Record<string, unknown> | null
-    template: { reference_id: string; image_width: number; image_height: number; template_roi: [number, number, number, number]; anchor: [number, number]; image_sha256: string } | null
-    point_cloud?: { representation: string; point_count: number; spatial: { length_unit: string | null; frame_id: string }; fields: {name: string; dtype: string; components: number}[]; [key: string]: unknown } | null
-  }
-  created_at: string
-}
+import type { MeasurementResourceReference, MeasurementResourceDocument } from '@/platform/extensions/types'
+export type { MeasurementResourceReference, MeasurementResourceDocument } from '@/platform/extensions/types'
+
 export interface CloudRendererPolicy {
   max_points: number; max_data_bytes: number; max_cpu_bytes: number; max_gpu_bytes: number
   max_canvas_pixels: number; max_position_error: number

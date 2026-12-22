@@ -3,7 +3,7 @@ export type ContributionKind = 'parameterEditor' | 'inspector' | 'previewReview'
 export type PageCapability = 'models.deployments.open' | 'workflows.editor.open' | 'tasks.detail.open'
 export type PanelCapability = 'deployments.select' | 'resources.select' | 'images.view' | 'roi.edit' | 'tasks.progress'
 export type PreviewAction = 'preview.start' | 'preview.cancel' | 'preview.control'
-export type HostCapability = PageCapability | PanelCapability | PreviewAction
+export type HostCapability = PageCapability | PanelCapability | PreviewAction | 'resources.read'
 export type Snapshot = Readonly<Record<string, unknown>>
 export type ViewPatch = { set?: Record<string, unknown>; unset?: string[] }
 
@@ -69,7 +69,33 @@ export interface PanelHandle {
   readonly result: Promise<Record<string, unknown>>
 }
 
+/** 工作台 API 1.1。计量资源由当前项目、版本、种类和摘要共同标识。 */
+export interface MeasurementResourceReference {
+  project_id: string
+  resource_id: string
+  version: number
+  sha256: string
+  kind: 'planar-calibration' | 'localization-template' | 'point-cloud'
+}
+export interface MeasurementResourceDocument {
+  reference: MeasurementResourceReference
+  name: string
+  content: {
+    format_id?: 'amvision.measurement-resource.v1'
+    kind: MeasurementResourceReference['kind']
+    calibration: Record<string, unknown> | null
+    template: { reference_id: string; image_width: number; image_height: number; template_roi: [number, number, number, number]; anchor: [number, number]; image_sha256: string } | null
+    point_cloud?: { representation: string; point_count: number; spatial: { length_unit: string | null; frame_id: string }; fields: {name: string; dtype: string; components: number}[]; [key: string]: unknown } | null
+  }
+  created_at: string
+}
+
 export interface Host {
+  /** 需声明 resources.read，仅返回当前项目可用的资源版本。 */
+  listMeasurementResources(signal?: AbortSignal): Promise<MeasurementResourceDocument[]>
+  readMeasurementResource(reference: MeasurementResourceReference, signal?: AbortSignal): Promise<MeasurementResourceDocument>
+  /** 只读取定位模板图片，调用方负责撤销自行创建的对象 URL。 */
+  readMeasurementResourceImage(reference: MeasurementResourceReference, signal?: AbortSignal): Promise<Blob>
   /** 仅在点云编辑器中提供，宿主按本次显示 ID 解析点云。 */
   mountCloudPreview?(slot: HTMLElement, displayId: string, event: (name: CloudSelection, data: Snapshot) => void): CloudPanel
   openPage(capability: PageCapability, options: Record<string, unknown>): Promise<PageResult>
