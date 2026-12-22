@@ -44,6 +44,9 @@
       </InlineMessage>
       <InlineMessage v-if="!semantic && report.normal_quantile_warning" tone="warning">
         {{ zh ? '验证集中只有正常样本，使用正常图分位数标定' : 'Calibrated using a quantile of normal images only' }}{{ calibrationQuantile }}{{ zh ? '。建议用含异常样本的数据集核对召回率。' : '. Verify recall on data that includes anomalies.' }}
+        <template v-if="report.confusion_matrix?.fp">
+          {{ zh ? '请核对误报图的光照、清晰度和纹理是否在正常训练样本中有代表。' : 'Check whether normal training samples cover the lighting, focus and texture of false positives.' }}
+        </template>
       </InlineMessage>
       <div v-if="!semantic" class="dense-grid dense-grid--anomaly">
         <article class="resource-section">
@@ -130,11 +133,28 @@
           <div class="dense-context"><strong>{{ sample.name }}</strong>
             <span v-if="semantic">{{ zh ? '差异像素' : 'Different pixels' }} {{ sample.different_pixels?.toLocaleString() }}</span>
             <template v-else><span>{{ zh ? '标注' : 'Actual' }} · {{ outcome(sample.label) }}</span><span>{{ zh ? '预测' : 'Predicted' }} · {{ outcome(sample.predicted_label) }}</span><span>{{ zh ? '分数' : 'Score' }} · {{ formatAnomalyScore(sample.score, report.threshold ?? report.active_thresholds?.image_threshold, 3) }}</span></template>
+            <span v-if="!semantic && sample.raw_score != null" data-raw-score>{{ zh ? '原始分数' : 'Raw score' }} · {{ formatRawNumber(sample.raw_score) }}</span>
           </div>
           <div :class="['dense-images', { 'dense-images--two': !semantic }]">
-            <figure v-for="layer in layers" :key="layer.id">
-              <figcaption>{{ layer.label }}</figcaption>
-              <img v-if="images[layer.id]" :src="images[layer.id]!" :alt="layer.label" @error="images[layer.id] = null" />
+            <figure v-for="layer in previewLayers" :key="layer.id">
+              <figcaption>
+                <template v-if="!semantic && layer.id !== 'prediction' && sample.has_truth">
+                  <Button size="sm" variant="secondary" :aria-pressed="!showTruth" @click="showTruth = false">{{ zh ? '原图' : 'Original' }}</Button>
+                  <Button size="sm" variant="secondary" :aria-pressed="showTruth" data-show-truth @click="showTruth = true">{{ zh ? '标注掩膜' : 'Ground truth' }}</Button>
+                </template>
+                <template v-else>{{ layer.label }}</template>
+                <label v-if="!semantic && layer.id !== 'prediction' && sample.defect_regions">
+                  <input v-model="showRegions" type="checkbox" :disabled="!sample.defect_regions.length" />
+                  {{ zh ? '预测轮廓' : 'Predicted outlines' }} ({{ sample.defect_regions.length }})
+                </label>
+              </figcaption>
+              <div v-if="images[layer.id]" class="dense-image-frame">
+                <img :key="images[layer.id]!" :src="images[layer.id]!" :alt="layer.label" @load="recordSize(layer.id, $event)" @error="images[layer.id] = null" />
+                <svg v-if="!semantic && layer.id !== 'prediction' && showRegions && sample.defect_regions?.length && viewBoxes[layer.id]"
+                  :viewBox="viewBoxes[layer.id]" aria-hidden="true" class="dense-outlines">
+                  <polygon v-for="region in sample.defect_regions" :key="region.region_id" :points="region.polygon.join(' ')" vector-effect="non-scaling-stroke" />
+                </svg>
+              </div>
               <p v-else-if="!layer.available">{{ zh ? '预测包未提供该图层' : 'Layer unavailable in the bundle' }}</p>
               <div v-else-if="images[layer.id] === null" class="dense-layer-status" role="alert">
                 {{ zh ? '图层读取失败' : 'Layer could not load' }}
@@ -455,6 +475,15 @@ const sampleLoading = ref(false)
 const sampleError = ref('')
 const sample = shallowRef<DenseEvaluationSample>()
 const images = ref<Partial<Record<DenseSampleLayer, string | null>>>({})
+const showTruth = ref(false)
+const showRegions = ref(true)
+const viewBoxes = ref<Partial<Record<DenseSampleLayer, string>>>({})
+function recordSize(layer: DenseSampleLayer, event: Event) {
+  const image = event.target as HTMLImageElement
+  if (image.getAttribute('src') === images.value[layer] && image.naturalWidth && image.naturalHeight) {
+    viewBoxes.value[layer] = `0 0 ${image.naturalWidth} ${image.naturalHeight}`
+  }
+}
 const layerRevisions = ref({ original: 0, truth: 0, prediction: 0 })
 const previewLabel = computed(() => {
   const scope = preview.value.filter
@@ -468,9 +497,12 @@ const filters = computed(() => [
 ])
 const layers = computed<{ id: DenseSampleLayer; label: string; available: boolean }[]>(() => [
   { id: 'original', label: zh.value ? '原图' : 'Original', available: true },
-  ...(semantic.value ? [{ id: 'truth' as const, label: zh.value ? '标注掩码' : 'Ground truth mask', available: !!sample.value?.has_truth }] : []),
+  ...(semantic.value || sample.value?.has_truth ? [{ id: 'truth' as const, label: zh.value ? '标注掩码' : 'Ground truth mask', available: !!sample.value?.has_truth }] : []),
   { id: 'prediction', label: semantic.value ? (zh.value ? '预测掩码' : 'Predicted mask') : (zh.value ? '异常热图' : 'Anomaly heatmap'), available: !!sample.value?.has_prediction },
 ])
+const previewLayers = computed(() => semantic.value ? layers.value : layers.value.filter(
+  layer => layer.id !== (showTruth.value && sample.value?.has_truth ? 'original' : 'truth'),
+))
 function metric(value?: number | null): string { return value == null ? '—' : value.toFixed(3) }
 const maxScoreBucket = computed(() => Math.max(1, ...(report.value?.score_distribution?.flat() ?? [])))
 function scoreBar(count: number): string { return `${count / maxScoreBucket.value * 100}%` }
@@ -626,6 +658,7 @@ watch([hasReport, taskId, listPage, filter, listRevision, pageSize], async ([rea
 for (const layer of ['original', 'truth', 'prediction'] as const) {
   watch([sample, () => layerRevisions.value[layer]], async ([row], _, onCleanup) => {
     images.value[layer] = undefined
+    delete viewBoxes.value[layer]
     if (!row || !layers.value.some(item => item.id === layer && item.available)) return
     const controller = new AbortController()
     let url = ''
@@ -694,6 +727,11 @@ watch([taskId, activeTab, logRevision], async ([id, tab], _, onCleanup) => {
 .dense-images--two { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .dense-images figure { position:relative; min-width:0; background:var(--am-surface-soft); padding:8px; border-radius:6px; }
 .dense-images figcaption { margin-bottom:8px; font-size:13px; }
+.dense-images--two figcaption { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-height:30px; }
+.dense-images--two figcaption [aria-pressed="true"] { color:var(--am-brand-primary); border-color:currentColor; }
+.dense-images--two figcaption label { display:inline-flex; align-items:center; gap:5px; margin-inline-start:auto; }
+.dense-image-frame { position:relative; }
+.dense-outlines { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:none; stroke:#ff7333; stroke-width:1.5; filter:drop-shadow(0 0 1px #222); }
 .dense-images img { display:block; width:100%; max-height:350px; object-fit:contain; border-radius:4px; }
 .dense-images:not(.dense-images--two) img { max-height:clamp(155px,26dvh,260px); }
 .samples { display:grid; gap:var(--am-pagination-gap); min-width:0; align-content:start; padding:14px 16px; }
@@ -726,7 +764,7 @@ watch([taskId, activeTab, logRevision], async ([id, tab], _, onCleanup) => {
 .class-legend h3 { font-size:13px; margin:0 0 8px; }
 .class-legend > div { margin-block:4px; }
 .heatmap-scale { position:absolute; inset-block:21% 12%; inset-inline-end:12px; display:flex; flex-direction:column; justify-content:space-between; padding-inline-start:13px; color:white; font-size:11px; text-shadow:0 1px 3px black; }
-.heatmap-scale::before { content:''; position:absolute; inset:0 auto 0 0; width:8px; border:1px solid white; background:linear-gradient(#800000,red,yellow,cyan,blue,#000080); }
+.heatmap-scale::before { content:''; position:absolute; inset:0 auto 0 0; width:8px; border:1px solid white; background:linear-gradient(#7a0403,#d93806,#faba39,#a4fc3c,#1ae4b6,#4590fc,#30123b); }
 .class-color { display:inline-block; width:12px; height:12px; margin-inline-end:8px; border-radius:2px; }
 .class-color--ignored { background:#7a7a7a; }
 @media (max-width:1100px) {

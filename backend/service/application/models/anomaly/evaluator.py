@@ -207,30 +207,12 @@ def _compute_aupimo(
             aupimo_scores,
         )
 
-        # 对所有图统一到相同空间尺寸（上限 256x256）以控制内存占用并满足张量堆叠要求
-        target_h = min(256, int(normal_maps[0].shape[0]))
-        target_w = min(256, int(normal_maps[0].shape[1]))
-
-        def _resize_map(arr: np.ndarray) -> np.ndarray:
-            if arr.shape == (target_h, target_w):
-                return arr.astype(np.float32, copy=False)
-            return cv2.resize(arr.astype(np.float32), (target_w, target_h), interpolation=cv2.INTER_LINEAR)
-
-        def _resize_mask(arr: np.ndarray) -> np.ndarray:
-            if arr.shape == (target_h, target_w):
-                return (arr > 0).astype(np.uint8)
-            resized = cv2.resize((arr > 0).astype(np.uint8), (target_w, target_h), interpolation=cv2.INTER_NEAREST)
-            return (resized > 0).astype(np.uint8)
-
-        all_maps = [_resize_map(m) for m in normal_maps] + [_resize_map(m) for m in anomaly_maps]
-        all_masks = [np.zeros((target_h, target_w), dtype=np.uint8) for _ in normal_maps] + [
-            _resize_mask(m) for m in anomaly_masks
-        ]
-
-        maps_tensor = torch.from_numpy(np.stack(all_maps, axis=0)).float()
-        masks_tensor = torch.from_numpy(np.stack(all_masks, axis=0)).bool()
-        if not bool(masks_tensor.any()):
+        # anomalib 按掩膜是否为空识别正常图。缩小后丢失细小缺陷时禁止将异常图混入正常组。
+        if any(not mask.any() for mask in anomaly_masks):
             return None
+        maps_tensor = torch.from_numpy(np.stack([*normal_maps, *anomaly_maps])).float()
+        masks_tensor = torch.zeros_like(maps_tensor, dtype=torch.bool)
+        masks_tensor[len(normal_maps):] = torch.from_numpy(np.stack(anomaly_masks))
 
         # 低误报率区间没有足够的积分点时保留空值，不能改用另一段 FPR 冒充同一指标。
         aupimo_tuple = aupimo_scores(
@@ -339,6 +321,12 @@ def evaluate_anomaly_samples(
     y_pred_list: list[int] = []
 
     ranking = PixelRanking()
+    # 沿用首张正常图的评估尺寸，在读图时就缩小 AUPIMO 副本，不跨批保留原图大小的响应。
+    pimo_size = None
+    first_normal = next((s for s in samples if not s.is_anomaly), None)
+    if first_normal is not None and any(s.is_anomaly and s.mask_path for s in samples):
+        with Image.open(first_normal.image_path) as image:
+            pimo_size = (min(256, image.width), min(256, image.height))
     normal_maps_for_pimo: list[np.ndarray] = []
     anomaly_maps_for_pimo: list[np.ndarray] = []
     anomaly_masks_for_pimo: list[np.ndarray] = []
@@ -385,11 +373,13 @@ def evaluate_anomaly_samples(
             )
             ranking.update(raw_orig, eval_mask)
             fg = eval_mask > 0
-            if is_gt_anomaly == 0:
-                normal_maps_for_pimo.append(raw_orig)
-            elif fg.any():
-                anomaly_maps_for_pimo.append(raw_orig)
-                anomaly_masks_for_pimo.append(eval_mask)
+            if pimo_size is not None:
+                small = cv2.resize(raw_orig, pimo_size, interpolation=cv2.INTER_LINEAR)
+                if is_gt_anomaly == 0:
+                    normal_maps_for_pimo.append(small)
+                elif fg.any():
+                    anomaly_maps_for_pimo.append(small)
+                    anomaly_masks_for_pimo.append(cv2.resize(eval_mask, pimo_size, interpolation=cv2.INTER_NEAREST))
             pred_fg = post.binary_mask_orig > 0
             pixel_tp += int(np.sum(pred_fg & fg))
             pixel_fp += int(np.sum(pred_fg & (~fg)))

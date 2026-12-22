@@ -29,6 +29,7 @@ IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 _EPSILON = 1e-12
 _MAX_PIXEL_CALIBRATION_SAMPLES = 2_000_000
+_MAX_REGION_VERTICES = 256
 
 
 @dataclass(frozen=True)
@@ -576,9 +577,12 @@ class AnomalyPostProcessor:
             polygon: list[list[float]] = []
             if contours:
                 largest = max(contours, key=cv2.contourArea)
-                perimeter = cv2.arcLength(largest, True)
-                epsilon = max(1.0, 0.01 * perimeter)
+                # 按原图像素控制简化误差，长轮廓也保留细小凹陷。仅复杂轮廓为限制响应大小放宽。
+                epsilon = 1.0
                 approx = cv2.approxPolyDP(largest, epsilon, True)
+                while len(approx) > _MAX_REGION_VERTICES:
+                    epsilon *= 2.0
+                    approx = cv2.approxPolyDP(largest, epsilon, True)
                 points = approx.reshape(-1, 2)
                 if points.shape[0] < 3:
                     polygon = [

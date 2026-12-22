@@ -406,6 +406,8 @@ export interface DenseEvaluationSample {
   different_pixels?: number
   valid_pixels?: number
   pixel_annotated?: boolean
+  raw_score?: number
+  defect_regions?: { region_id: number; polygon: [number, number][] }[]
 }
 
 export type DenseSampleFilter = 'all' | 'normal' | 'anomaly' | 'errors'

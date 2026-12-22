@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
@@ -194,6 +195,57 @@ def test_aupimo_includes_normal_image_with_explicit_zero_mask(
     assert report["aupimo"] == 1.0
     assert report["pixel_f1"] == 1.0
     assert report["image_f1"] == 1.0
+
+
+def test_region_outline_preserves_small_notches_on_large_components() -> None:
+    """输出轮廓与原图掩膜对齐，长边上的窄缺口不能被周长比例抹平。"""
+    mask = np.zeros((512, 1024), np.uint8)
+    mask[40:460, 60:960] = 1
+    mask[40:54, 300:324] = 0
+    calibration = calibrate_anomaly_outputs(raw_scores=[0, 1], raw_maps=[mask, mask], labels=[0, 1])
+    processor = AnomalyPostProcessor(_metadata(calibration))
+    region, = processor.extract_defect_regions(mask.astype(np.float32), mask)
+    restored = np.zeros_like(mask)
+    cv2.fillPoly(restored, [np.asarray(region.polygon, np.int32)], 1)
+    assert not restored[45, 312]
+    assert restored[56, 312]
+    assert region.area_pixels == mask.sum()
+    mask[40:54, 65:955:3] = 0
+    complex_region, = processor.extract_defect_regions(mask.astype(np.float32), mask)
+    assert len(complex_region.polygon) <= 256
+
+
+def test_aupimo_does_not_reclassify_tiny_defects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """异常图排在正常图前，细小缺陷在缩小后消失时不能算入正常分布。"""
+    normal = np.zeros((512, 768), np.uint8)
+    defect = normal.copy()
+    defect[1, 1] = 1
+    paths = [tmp_path / "normal.png", tmp_path / "defect.png"]
+    for path, pixels in zip(paths, [normal, defect], strict=True):
+        Image.fromarray(pixels).save(path)
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=[0, 1], raw_maps=[normal, defect], labels=[0, 1], pixel_masks=[normal, defect]
+    )
+    compute = evaluator._compute_aupimo
+
+    def check_shapes(normals, maps, masks):
+        """仅 AUPIMO 使用限幅后的尺寸，核对三组输入。"""
+        assert [a.shape for a in [*normals, *maps, *masks]] == [(256, 256)] * 3
+        assert not masks[0].any()
+        return compute(normals, maps, masks)
+
+    monkeypatch.setattr(evaluator, "_compute_aupimo", check_shapes)
+    report, _ = evaluator.evaluate_anomaly_samples(
+        samples=[
+            AnomalySampleItem("ng", "test", paths[1], "anomaly", mask_path=paths[1]),
+            AnomalySampleItem("ok", "test", paths[0], "normal"),
+        ],
+        metadata=_metadata(calibration),
+        predictor=lambda rgb: (float(rgb.max()), rgb[:, :, 0]),
+    )
+    assert report["aupimo"] is None
+    assert report["pixel_auroc"] == 1.0
+    assert report["pixel_f1"] == 1.0
 
 
 def test_export_reports_actual_fallback_opset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

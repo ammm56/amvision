@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/platform/i18n'
 import { updateAnomalyModelVersionThresholds } from '../services/model.service'
 import {
+  fetchDenseLayer,
   getDenseReport,
   getModelEvaluation,
   listDenseSamples,
@@ -34,6 +35,7 @@ vi.mock('../services/model-evaluation.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/model-evaluation.service')>()),
   getModelEvaluation: vi.fn(),
   getDenseReport: vi.fn(),
+  fetchDenseLayer: vi.fn(),
   listDenseSamples: vi.fn(),
 }))
 
@@ -165,6 +167,34 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     expect(wrapper.text()).toContain('Metal · v2')
     expect(findTaskDatasetVersion).toHaveBeenCalledWith('proj-1', 'version-metal', expect.anything())
     expect(wrapper.get('[title="version-metal"]').text()).toBe('Metal Nut · v3')
+  })
+
+  it('aligns predicted outlines with the original and annotated mask without replacing the heatmap', async () => {
+    vi.mocked(listDenseSamples).mockResolvedValue({
+      total: 1, items: [{
+        index: 0, name: 'part.png', has_truth: true, has_prediction: true, label: 'anomaly',
+        predicted_label: 'anomaly', score: 0.8, raw_score: 3.25,
+        defect_regions: [{ region_id: 1, polygon: [[10, 20], [40, 20], [10, 50]] }],
+      }],
+    })
+    vi.mocked(fetchDenseLayer).mockResolvedValue(new Blob())
+    const wrapper = mount(DenseEvaluationDetailPage, { global: { plugins: [i18n], stubs: ['RouterLink'] } })
+    await flushPromises()
+    expect(fetchDenseLayer).toHaveBeenCalledWith('anomaly', task.task_id, 0, 'truth', expect.anything())
+    expect(wrapper.get('[data-raw-score]').text()).toContain('3.25')
+    const load = async () => {
+      const image = wrapper.get('.dense-images figure:first-child img')
+      Object.defineProperties(image.element, { naturalWidth: { value: 640 }, naturalHeight: { value: 320 } })
+      await image.trigger('load')
+      expect(wrapper.get('svg.dense-outlines').attributes('viewBox')).toBe('0 0 640 320')
+      expect(wrapper.get('.dense-outlines polygon').attributes('points')).toBe('10,20 40,20 10,50')
+    }
+    await load()
+    await wrapper.get('[data-show-truth]').trigger('click')
+    await load()
+    expect(wrapper.find('.heatmap-scale').exists()).toBe(true)
+    await wrapper.get('.dense-images input[type=checkbox]').setValue(false)
+    expect(wrapper.find('.dense-outlines').exists()).toBe(false)
   })
 
   it('warns when the training test split was used for calibration', async () => {
