@@ -34,6 +34,7 @@ from backend.service.infrastructure.queue.local_file import (
 )
 from backend.service.settings import (
     BackendServiceCustomNodesConfig,
+    BackendServiceDatasetStorageConfig,
     BackendServiceInferenceDaemonConfig,
     BackendServiceQueueOutboxConfig,
     BackendServiceSettings,
@@ -139,6 +140,8 @@ def create_api_test_context(
         # API 单元测试在同一进程内替换 supervisor/registry；正式发布配置
         # 使用 daemon，但测试必须显式选择 embedded，不能隐式读取现场 JSON。
         inference_daemon=BackendServiceInferenceDaemonConfig(runtime_owner="embedded"),
+        # 安装目录在创建 settings 时推导，随后注入对象存储不会更改已解析的路径。
+        dataset_storage=BackendServiceDatasetStorageConfig(root_dir=str(tmp_path / "dataset-files")),
         custom_nodes=(
             BackendServiceCustomNodesConfig(root_dir=str(reference_node_root))
             if reference_node_root is not None else BackendServiceCustomNodesConfig()

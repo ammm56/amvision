@@ -15,6 +15,7 @@ def test_default_catalog_does_not_import_source_packs(tmp_path: Path) -> None:
     )
     try:
         with context.client:
+            assert context.client.app.state.node_pack_root == (tmp_path / "node-packs").resolve()
             response = context.client.get(
                 "/api/v1/workflows/node-catalog",
                 params={"node_pack_id": "barcode.nodes"},
