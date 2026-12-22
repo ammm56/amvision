@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -59,6 +58,11 @@ def BackendServiceSettings(**values: Any) -> BackendServiceSettingsModel:
     """为本文件的每个测试实例分配独立 LocalBufferBroker 根目录。"""
 
     if "local_buffer_broker" not in values:
+        # 这里仅传输文本和微型测试图，避免每例创建 2 GiB 的生产图片缓冲区。
+        values["local_buffer_broker"] = {
+            "arena_size_bytes": 32 * 1024**2,
+            "max_allocation_bytes": 16 * 1024**2,
+        }
         queue_config = values.get("queue")
         if not isinstance(queue_config, BackendServiceQueueConfig):
             raise TypeError("workflow 测试设置必须显式提供 queue 配置")
@@ -70,10 +74,11 @@ def BackendServiceSettings(**values: Any) -> BackendServiceSettingsModel:
 
 
 def test_workflow_application_runtime_executor_runs_application_directly(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch,
 ) -> None:
     """验证 workflow application 在当前进程执行并按 binding 返回结果。"""
 
+    _observe_host_execution(monkeypatch, "direct-run")
     session_factory, dataset_storage, queue_backend = create_test_runtime(
         tmp_path,
         database_name="workflow-process-executor.db",
@@ -127,19 +132,19 @@ def test_workflow_application_runtime_executor_runs_application_directly(
     assert execution_result.application_id == "process-echo-app"
     assert response_payload["status_code"] == 200
     assert response_payload["body"]["message"] == "hello workflow app"
-    assert response_payload["body"]["marker"] == "direct-run"
     assert response_payload["body"]["pid"] == os.getpid()
     assert response_payload["body"]["is_daemon"] is False
     assert isinstance(response_payload["body"]["workflow_run_id"], str)
-    assert response_payload["body"]["has_execution_image_registry"] is True
+    assert response_payload["body"]["private_metadata_visible"] is False
     assert execution_result.node_records[0].node_type_id == "custom.test.process-echo"
 
 
 def test_workflow_application_runtime_executor_runs_application_in_current_process(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch,
 ) -> None:
     """验证当前运行时执行器会复用 backend-service 主进程运行时。"""
 
+    _observe_host_execution(monkeypatch, "runtime-run")
     session_factory, dataset_storage, queue_backend = create_test_runtime(
         tmp_path,
         database_name="workflow-runtime-executor.db",
@@ -205,18 +210,18 @@ def test_workflow_application_runtime_executor_runs_application_in_current_proce
     response_payload = execution_result.outputs["http_response"]
     assert response_payload["status_code"] == 200
     assert response_payload["body"]["message"] == "hello workflow runtime"
-    assert response_payload["body"]["marker"] == "runtime-run"
     assert response_payload["body"]["pid"] == os.getpid()
     assert response_payload["body"]["is_daemon"] is False
     assert isinstance(response_payload["body"]["workflow_run_id"], str)
-    assert response_payload["body"]["has_execution_image_registry"] is True
+    assert response_payload["body"]["private_metadata_visible"] is False
 
 
 def test_workflow_application_runtime_executor_cleans_up_runtime_temp_artifacts(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch,
 ) -> None:
     """验证直接执行会清理自动生成的临时图片对象和临时导出目录。"""
 
+    _observe_host_execution(monkeypatch, "direct-cleanup")
     session_factory, dataset_storage, queue_backend = create_test_runtime(
         tmp_path,
         database_name="workflow-process-cleanup-executor.db",
@@ -1545,7 +1550,7 @@ def test_workflow_app_runtime_api_invokes_saved_application_in_worker_process(
                 headers=build_test_headers(scopes="workflows:read,workflows:write"),
                 params={"response_mode": "run"},
             )
-            release_file = dataset_storage.root_dir / "worker-release.txt"
+            release_file = tmp_path / "worker-release.txt"
             assert not release_file.exists()
             stop_response = client.post(
                 f"/api/v1/workflows/app-runtimes/{workflow_runtime_id}/stop",
@@ -1572,12 +1577,13 @@ def test_workflow_app_runtime_api_invokes_saved_application_in_worker_process(
     assert run_payload["state"] == "succeeded"
     assert run_payload["assigned_process_id"] == run_body["pid"]
     assert run_body["message"] == "hello runtime api"
-    assert run_body["marker"] == "runtime-api"
+    assert run_body["private_metadata_visible"] is False
+    assert run_body["workflow_run_id"] == run_payload["workflow_run_id"]
     assert run_body["pid"] != os.getpid()
     assert run_body["is_daemon"] is False
-    assert run_body["worker_instance"].startswith(f"{workflow_runtime_id}-")
-    assert run_body["fingerprint"] == health_payload["loaded_snapshot_fingerprint"]
-    assert release_file.read_text(encoding="utf-8") == run_body["worker_instance"]
+    assert start_payload["worker_instance_id"].startswith(f"{workflow_runtime_id}-")
+    assert start_payload["loaded_snapshot_fingerprint"] == health_payload["loaded_snapshot_fingerprint"]
+    assert release_file.read_text(encoding="utf-8") == str(run_body["pid"])
     assert get_run_response.json()["workflow_run_id"] == run_payload["workflow_run_id"]
     assert get_run_response.json()["state"] == "succeeded"
     assert stop_response.json()["observed_state"] == "stopped"
@@ -2031,7 +2037,8 @@ def test_workflow_app_runtime_api_persists_failed_invoke_details(
     run_payload = invoke_response.json()
     error_details = run_payload["error"]["details"]
     assert run_payload["state"] == "failed"
-    assert run_payload["error"]["message"] == "workflow 节点执行失败"
+    assert run_payload["error"]["message"] == "受管节点调用失败"
+    assert "process fail" not in invoke_response.text
     assert error_details["node_id"] == "explode"
     assert error_details["node_type_id"] == "custom.test.process-fail"
     assert error_details["runtime_kind"] == "python-callable"
@@ -2606,7 +2613,8 @@ def test_workflow_app_runtime_async_run_api_persists_failed_state_and_error_deta
     error_details = final_payload["error"]["details"]
     assert create_run_response.json()["state"] == "queued"
     assert final_payload["state"] == "failed"
-    assert final_payload["error"]["message"] == "workflow 节点执行失败"
+    assert final_payload["error"]["message"] == "受管节点调用失败"
+    assert "process fail" not in final_run_response.text
     assert error_details["node_id"] == "explode"
     assert error_details["node_type_id"] == "custom.test.process-fail"
     assert error_details["runtime_kind"] == "python-callable"
@@ -3200,82 +3208,37 @@ def _build_process_slow_application():
     )
 
 
-def _create_process_test_node_pack_fixture(
-    tmp_path: Path,
-    *,
-    node_timeout_seconds: int = 30,
-    node_kill_grace_seconds: int = 2,
-) -> Path:
-    """创建进程隔离测试使用的最小 custom node pack。"""
+def _observe_host_execution(monkeypatch, marker):
+    """在宿主侧验证私有上下文和清理回调，独立 SDK 包只接收公开输入。"""
+    from backend.service.application.workflows.execution.registry import WorkflowNodeRuntimeRegistry
 
-    node_pack_dir = tmp_path / "custom_nodes" / "process_test_nodes"
-    backend_dir = node_pack_dir / "backend"
-    workflow_dir = node_pack_dir / "workflow"
-    backend_dir.mkdir(parents=True, exist_ok=True)
-    workflow_dir.mkdir(parents=True, exist_ok=True)
-    (node_pack_dir / "__init__.py").write_text("", encoding="utf-8")
-    (backend_dir / "__init__.py").write_text("", encoding="utf-8")
-    (backend_dir / "entry.py").write_text(
-        """
-import os
-import multiprocessing
-import time
+    resolve = WorkflowNodeRuntimeRegistry.resolve_handler
 
-from backend.nodes.runtime_support import register_image_bytes, write_image_bytes
-from backend.service.application.workflows.execution_cleanup import register_dataset_storage_tree_cleanup
+    def observe(registry, *, node_definition):
+        handler = resolve(registry, node_definition=node_definition)
 
+        if node_definition.node_pack_id != "test.process-nodes":
+            return handler
 
-def _process_echo_handler(request):
-    text_payload = request.input_values.get("text")
-    if isinstance(text_payload, dict):
-        message = str(text_payload.get("value") or "")
-    else:
-        message = str(text_payload or "")
-    owner = {}
-    if request.execution_metadata.get("marker") == "runtime-api":
-        context = request.runtime_context
-        identity = context.worker_identity
-        owner = {
-            "worker_instance": identity.worker_instance_id,
-            "fingerprint": identity.snapshot_fingerprint,
-        }
-        release_file = context.dataset_storage.root_dir / "worker-release.txt"
-        context.process_resource_scope.get_or_create(
-            "test-resource", lambda: identity.worker_instance_id,
-            lambda instance: release_file.write_text(instance, encoding="utf-8"),
-        )
-    return {
-        "body": {
-            "message": message,
-            **owner,
-            "marker": request.execution_metadata.get("marker"),
-            "workflow_run_id": request.execution_metadata.get("workflow_run_id"),
-            "has_execution_image_registry": request.execution_metadata.get("execution_image_registry") is not None,
-            "pid": os.getpid(),
-            "is_daemon": multiprocessing.current_process().daemon,
-        }
-    }
+        def run(request):
+            assert request.execution_metadata["marker"] == marker
+            assert request.execution_metadata.get("execution_image_registry") is not None
+            result = handler(request)
+            if node_definition.node_type_id == "custom.test.process-temp-artifact":
+                return _process_temp_artifact_handler(request)
+            assert request.execution_metadata["workflow_run_id"] == result["body"]["workflow_run_id"]
+            return result
 
+        return run
 
-def _process_fail_handler(request):
-    raise AssertionError("process fail")
-
-
-def _process_slow_handler(request):
-    time.sleep(2.0)
-    return {
-        "body": {
-            "message": "slow done",
-            "marker": request.execution_metadata.get("marker"),
-            "workflow_run_id": request.execution_metadata.get("workflow_run_id"),
-            "has_execution_image_registry": request.execution_metadata.get("execution_image_registry") is not None,
-            "pid": os.getpid(),
-            "is_daemon": multiprocessing.current_process().daemon,
-        }
-    }
+    monkeypatch.setattr(WorkflowNodeRuntimeRegistry, "resolve_handler", observe)
 
 
 def _process_temp_artifact_handler(request):
+    """宿主在执行期间登记临时资产，验证执行器在返回后清理。"""
+    from backend.nodes.runtime_support import register_image_bytes, write_image_bytes
+    from backend.service.application.workflows.execution_cleanup import register_dataset_storage_tree_cleanup
+
     dataset_storage = request.execution_metadata["dataset_storage"]
     workflow_run_id = str(request.execution_metadata.get("workflow_run_id") or "default-run")
     export_root = f"workflows/runtime/{workflow_run_id}/{request.node_id}/temp-export"
@@ -3324,23 +3287,73 @@ def _process_temp_artifact_handler(request):
     }
 
 
+def _create_process_test_node_pack_fixture(
+    tmp_path: Path,
+    *,
+    node_timeout_seconds: int = 30,
+    node_kill_grace_seconds: int = 2,
+) -> Path:
+    """创建进程隔离测试使用的最小 custom node pack。"""
+
+    node_pack_dir = tmp_path / "custom_nodes" / "process_test_nodes"
+    backend_dir = node_pack_dir / "backend"
+    workflow_dir = node_pack_dir / "workflow"
+    backend_dir.mkdir(parents=True, exist_ok=True)
+    workflow_dir.mkdir(parents=True, exist_ok=True)
+    (node_pack_dir / "__init__.py").write_text("", encoding="utf-8")
+    (backend_dir / "__init__.py").write_text("", encoding="utf-8")
+    entry = """
+import os
+import multiprocessing
+import time
+from pathlib import Path
+
+
+def _process_echo_handler(request):
+    if request.inputs["text"]["value"] == "hello runtime api":
+        request.acquire_session(
+            ("test-resource",), os.getpid,
+            lambda pid: Path(RELEASE_FILE).write_text(str(pid), encoding="utf-8"),
+        )
+    return {
+        "body": {
+            "message": request.inputs["text"]["value"],
+            "workflow_run_id": request.run_id,
+            "pid": os.getpid(),
+            "is_daemon": multiprocessing.current_process().daemon,
+            "private_metadata_visible": hasattr(request, "execution_metadata"),
+        }
+    }
+
+
+def _process_fail_handler(request):
+    raise AssertionError("process fail")
+
+
+def _process_slow_handler(request):
+    time.sleep(2.0)
+    return {"body": {"message": "slow done", "workflow_run_id": request.run_id, "pid": os.getpid()}}
+
+
 def register(context):
     context.register_python_callable("custom.test.process-echo", _process_echo_handler)
     context.register_python_callable("custom.test.process-fail", _process_fail_handler)
     context.register_python_callable("custom.test.process-slow", _process_slow_handler)
-    context.register_python_callable("custom.test.process-temp-artifact", _process_temp_artifact_handler)
-""".strip()
-        + "\n",
-        encoding="utf-8",
+    context.register_python_callable("custom.test.process-temp-artifact", _process_echo_handler)
+"""
+    (backend_dir / "entry.py").write_text(
+        entry.replace("RELEASE_FILE", repr(str(tmp_path / "worker-release.txt"))), encoding="utf-8",
     )
     manifest_payload = {
         "format_id": "amvision.node-pack-manifest.v1",
         "id": "test.process-nodes",
+        "module": "process_test_nodes",
+        "sdk": ">=1,<2",
         "version": "0.1.0",
         "displayName": "Test Process Nodes",
         "description": "用于验证 workflow application 直接执行的测试节点包。",
         "category": "custom-node-pack",
-        "capabilities": ["pipeline.node"],
+        "capabilities": ["pipeline.node", "model.pool"],
         "entrypoints": {
             "backend": "custom_nodes.process_test_nodes.backend.entry:register"
         },
@@ -3489,14 +3502,16 @@ def register(context):
             },
         ],
     }
-    (node_pack_dir / "manifest.json").write_text(
-        json.dumps(manifest_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (workflow_dir / "catalog.json").write_text(
-        json.dumps(workflow_catalog_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    from amvar_node_sdk.packaging import json_bytes
+    from hashlib import sha256
+
+    (workflow_dir / "catalog.json").write_bytes(json_bytes(workflow_catalog_payload))
+    manifest_payload["files"] = [
+        {"file": path.relative_to(node_pack_dir).as_posix(), "size": path.stat().st_size,
+         "sha256": sha256(path.read_bytes()).hexdigest()}
+        for path in sorted(node_pack_dir.rglob("*")) if path.is_file()
+    ]
+    (node_pack_dir / "manifest.json").write_bytes(json_bytes(manifest_payload))
     return tmp_path / "custom_nodes"
 
 

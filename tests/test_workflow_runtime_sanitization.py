@@ -1634,7 +1634,9 @@ class _FakeWorkerManager:
         """把假 worker 标记为 stopped。"""
 
         del workflow_runtime_id
-        self.runtime_state = WorkflowRuntimeWorkerState(observed_state="stopped")
+        self.runtime_state = WorkflowRuntimeWorkerState(
+            observed_state="stopped", health_summary={"shutdown": {"confirmed": True}},
+        )
         return self.runtime_state
 
     def invoke_runtime(self, **kwargs: object) -> WorkflowRuntimeWorkerRunResult:
