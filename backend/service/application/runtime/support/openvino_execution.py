@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from functools import lru_cache
 import logging
 import os
 from pathlib import Path
@@ -61,6 +62,18 @@ def build_openvino_artifact_compile_properties(
     return {}
 
 
+_WINDOWS_AUTO_LOCK = Lock()
+
+
+@lru_cache(maxsize=4)
+def _windows_auto_core(factory: Any, startup_fallback: bool) -> Any:
+    """在部署进程内保留 AUTO 插件，防止模型先于输出对象释放时卸载原生库。"""
+    core = factory()
+    if "ENABLE_STARTUP_FALLBACK" in _read_supported_properties(core, "AUTO"):
+        core.set_property("AUTO", {"ENABLE_STARTUP_FALLBACK": startup_fallback})
+    return core
+
+
 def compile_openvino_model(
     *,
     openvino_module: Any,
@@ -72,9 +85,27 @@ def compile_openvino_model(
 ) -> Any:
     """使用统一 deployment 配置编译 OpenVINO 模型。"""
 
-    core = openvino_module.Core()
+    shared_auto = os.name == "nt" and device_name.upper() == "AUTO"
+    if shared_auto:
+        # 配置相同的会话共享一个 Core；锁只覆盖首次初始化，不串行化模型编译。
+        with _WINDOWS_AUTO_LOCK:
+            core = _windows_auto_core(
+                openvino_module.Core,
+                compilation_policy.startup_fallback if compilation_policy else False,
+            )
+    else:
+        core = openvino_module.Core()
     requested_properties = _build_requested_properties(runtime_configuration)
     supported_properties = _read_supported_properties(core, device_name)
+    auto_device = device_name.upper().split(":", 1)[0] == "AUTO"
+    # Windows 上并行创建临时 CPU 会话会额外保留线程和句柄，并可能在预热后
+    # 才切换设备。让 AUTO 直接预热选中的设备，保留运行时回退和显式兼容策略。
+    if (
+        shared_auto
+        and compilation_policy is None
+        and "ENABLE_STARTUP_FALLBACK" in supported_properties
+    ):
+        compilation_policy = OpenVinoCompilationPolicy(False, "windows-auto-direct-warmup")
     if compilation_policy is not None:
         if not device_name.upper().startswith("AUTO"):
             raise ServiceConfigurationError("OpenVINO 启动辅助策略只适用于 AUTO")
@@ -88,12 +119,12 @@ def compile_openvino_model(
         requested_properties["ENABLE_STARTUP_FALLBACK"] = (
             compilation_policy.startup_fallback
         )
-        # AUTO CompiledModel 不公开该只写编译属性；在独立 Core 上设置并读回，
-        # 编译时仍显式传入，不能把 CompiledModel 查询失败误报为配置未生效。
-        core.set_property(
-            device_name,
-            {"ENABLE_STARTUP_FALLBACK": compilation_policy.startup_fallback},
-        )
+        # 首次创建共享 Core 时已设置属性，后续只读回核对，避免并发修改插件。
+        if not shared_auto:
+            core.set_property(
+                device_name,
+                {"ENABLE_STARTUP_FALLBACK": compilation_policy.startup_fallback},
+            )
         configured = core.get_property(device_name, "ENABLE_STARTUP_FALLBACK")
         if configured is not compilation_policy.startup_fallback:
             raise ServiceConfigurationError("OpenVINO AUTO 未接受必需的启动辅助配置")
@@ -143,7 +174,15 @@ def compile_openvino_model(
         effective["openvino_version"] = str(
             getattr(openvino_module, "__version__", "unknown")
         )
-        effective.update(_read_effective_properties(session, ("EXECUTION_DEVICES",)))
+    if auto_device:
+        effective.update(_read_effective_properties(session, ("EXECUTION_DEVICES", "LOADED_FROM_CACHE")))
+    if auto_device:
+        logging.getLogger(__name__).info(
+            "OpenVINO AUTO pid=%s version=%s execution_devices=%s cache_hit=%s startup_fallback=%s",
+            os.getpid(), getattr(openvino_module, "__version__", "unknown"),
+            effective.get("EXECUTION_DEVICES"), effective.get("LOADED_FROM_CACHE"),
+            effective.get("startup_fallback_configuration", "default"),
+        )
     _remember_diagnostics(
         session,
         OpenVinoRuntimeDiagnostics(
@@ -170,7 +209,15 @@ def get_openvino_runtime_diagnostics(
         diagnostics = _DIAGNOSTICS_BY_SESSION_ID.get(id(session))
         if diagnostics is not None:
             _DIAGNOSTICS_BY_SESSION_ID.move_to_end(id(session))
+    if diagnostics is None or not str(diagnostics.effective.get("device_name", "")).upper().startswith("AUTO"):
         return diagnostics
+    # AUTO 可在编译后切换执行设备。只在健康查询时读取，不在推理热路径调用。
+    current = _read_effective_properties(session, ("EXECUTION_DEVICES",))
+    if not current:
+        return diagnostics
+    effective = dict(diagnostics.effective)
+    effective["compile_properties"] = {**effective["compile_properties"], **current}
+    return OpenVinoRuntimeDiagnostics(diagnostics.requested, effective, diagnostics.warnings)
 
 
 def _build_requested_properties(
@@ -293,7 +340,10 @@ def _read_effective_properties(
             value = session.get_property(property_name)
         except Exception:
             continue
-        effective[property_name] = _normalize_property_value(value)
+        if property_name == "EXECUTION_DEVICES" and isinstance(value, (list, tuple)):
+            effective[property_name] = [str(device) for device in value]
+        else:
+            effective[property_name] = _normalize_property_value(value)
     return effective
 
 

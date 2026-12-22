@@ -242,7 +242,9 @@ OpenVINO `AUTO` 需要单独表达候选设备和调度意图：
 
 这些选项不能混入普通 CPU / GPU / NPU 基础表单。当前工业同步调用默认不自动启用 `CUMULATIVE_THROUGHPUT` 或 auto batching。
 
-RF-DETR segmentation 的 AUTO 会话在统一编译入口内部设置 `ENABLE_STARTUP_FALLBACK=False`，等待目标设备编译就绪后才进入可用状态。该适配处理 OpenVINO 2026.2.0 在本机 CPU 启动辅助切换到 Intel GPU 后无法访问 `pred_masks` 的问题；不改变其他模型、显式 CPU/GPU/NPU 或运行期 fallback 配置。
+Windows 上，标准 `AUTO` 部署在插件支持时设置 `ENABLE_STARTUP_FALLBACK=False`，直接预热选中的设备，避免同时维护临时 CPU 会话。仍由 OpenVINO 选择设备，显式 CPU、GPU、NPU 及运行期回退策略保持原配置。同一进程中相同启动策略复用 Core，使模型输出释放前原生插件持续有效。健康信息中的 `EXECUTION_DEVICES` 表示查询时的实际执行设备，`LOADED_FROM_CACHE` 表示编译时是否命中本机缓存。插件未提供的诊断字段可能省略。
+
+RF-DETR segmentation 的 AUTO 会话在所有系统上均要求关闭启动辅助，避免从临时 CPU 切换到 Intel GPU 后无法访问 `pred_masks`。
 
 必要属性通过 Core 配置读回及显式 compile 参数核对；CompiledModel 支持读回时还会核对其值。属性不支持或值不一致时明确失败。effective 诊断包含适配原因、OpenVINO 版本、验证方式和实际执行设备。输出按端口完整名称集合识别，`pred_boxes`、`pred_logits`、`pred_masks` 缺一不可，不把 mask 缺失替换为空结果。冷启动可能延长，需分别测量编译、首帧和稳定阶段。
 

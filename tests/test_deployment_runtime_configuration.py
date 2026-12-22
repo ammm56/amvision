@@ -671,3 +671,54 @@ class _FakeTensorRtContext:
     def set_optimization_profile_async(self, profile_index: int, stream: int) -> bool:
         self.calls.append((profile_index, stream))
         return True
+
+
+def test_windows_auto_warms_final_device_and_reads_live_diagnostics(monkeypatch):
+    """Windows AUTO 仅关闭临时启动辅助，健康信息更新后不污染编译期快照。"""
+    from backend.service.application.runtime.support import openvino_execution as ov
+    from backend.service.domain.deployments.deployment_runtime_configuration import (
+        OpenVinoAutoRuntimeOptions,
+    )
+
+    monkeypatch.setattr(ov, "os", SimpleNamespace(name="nt", environ={}, getpid=lambda: 1))
+    session = _FakeCompiledModel({"EXECUTION_DEVICES": ["GPU.0"], "LOADED_FROM_CACHE": True})
+    captured = {}
+    core = SimpleNamespace(
+        get_property=lambda device, name: (
+            ["PERFORMANCE_HINT", "ENABLE_STARTUP_FALLBACK"] if name == "SUPPORTED_PROPERTIES" else False
+        ),
+        set_property=lambda device, props: None,
+        compile_model=lambda path, device, props: captured.update(device=device, **props) or session,
+    )
+    instances = []
+
+    def make_core():
+        """记录需要初始化的插件数量。"""
+        instances.append(core)
+        return core
+
+    module = SimpleNamespace(Core=make_core)
+    model = compile_openvino_model(
+        openvino_module=module,
+        model_path="model.xml",
+        device_name="AUTO",
+        base_properties={},
+        runtime_configuration=DeploymentRuntimeConfiguration(backend_options=OpenVinoAutoRuntimeOptions()),
+    )
+    assert captured["device"] == "AUTO"
+    assert captured["ENABLE_STARTUP_FALLBACK"] is False
+    assert "ENABLE_RUNTIME_FALLBACK" not in captured
+    original = get_openvino_runtime_diagnostics(model).effective["compile_properties"]
+    session.properties["EXECUTION_DEVICES"] = ["CPU"]
+    updated = get_openvino_runtime_diagnostics(model).effective["compile_properties"]
+    assert original["EXECUTION_DEVICES"] == ["GPU.0"]
+    assert updated["EXECUTION_DEVICES"] == ["CPU"]
+    assert updated["LOADED_FROM_CACHE"] is True
+    compile_openvino_model(
+        openvino_module=module,
+        model_path="other.xml",
+        device_name="AUTO",
+        base_properties={},
+        runtime_configuration=DeploymentRuntimeConfiguration(backend_options=OpenVinoAutoRuntimeOptions()),
+    )
+    assert instances == [core]
