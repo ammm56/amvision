@@ -613,6 +613,8 @@ describe('training parameter augmentation support', () => {
     expect(validateAnomalySpatialSize('anomalyvfm', 'default', 250, 250)).toContain('16')
     expect(validateAnomalySpatialSize('glass', 'default', 288, 288)).toBeNull()
     expect(validateAnomalySpatialSize('glass', 'default', 250, 250)).toContain('16')
+    expect(validateAnomalySpatialSize('fre', 'default', 32, 512)).toContain('512×512')
+    expect(validateAnomalySpatialSize('fre', 'default', 256, 256)).toBeNull()
     expect(validateAnomalySpatialSize('fre', 'default', 64, 64)).toBeNull()
     expect(validateAnomalySpatialSize('fre', 'default', 32, 32)).toContain('64')
     expect(validateFoundAdEmbedDim('dinov2-large', 380)).toContain('16')

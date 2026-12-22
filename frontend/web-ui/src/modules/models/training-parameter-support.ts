@@ -709,7 +709,7 @@ export function validateAnomalySpatialSize(
   }
   if (normalizedType === 'fre') {
     if (Math.min(width, height) < 64) {
-      return `FRE 要求输入最小边不小于 64（推荐 256×256），当前为 ${width}×${height}`
+      return `FRE 要求输入最小边不小于 64（默认 512×512），当前为 ${width}×${height}`
     }
   }
   return null

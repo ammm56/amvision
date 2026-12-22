@@ -30,13 +30,13 @@
 | YOLOv8 / YOLO11 / YOLO26 Pose | pose / keypoints | 与 detection 共用中心 LetterBox；keypoint 与 bbox 使用同一几何变换。 | 默认 `640 x 640`，也支持显式矩形尺寸。 |
 | YOLOv8 / YOLO11 / YOLO26 OBB | oriented bounding box | 与 detection 共用中心 LetterBox；rotated box 角点和尺度按同一几何契约转换。 | 默认 `640 x 640`，也支持显式矩形尺寸。 |
 | YOLOv8 / YOLO11 / YOLO26 Classification | classification | 训练使用随机比例裁剪，验证和 runtime 使用保持比例缩放后中心裁剪；目标张量支持显式宽高。 | 默认 `224 x 224`；特殊任务可使用显式矩形尺寸。 |
-| PatchCore / MH-PatchCore / SuperSimpleNet | anomaly | 默认整图 `Resize`（可选 `center_crop_size`），`imagenet` 归一化；宽高需 `>= 64`。 | 默认 `256 x 256`。 |
-| EfficientAD（`small` / `medium`） | anomaly | 默认整图 `Resize`，`zero-to-one` 归一化（模型内部执行 ImageNet 归一化）；强制 `min(H, W) >= 256`（推荐 64 倍数）。 | 默认 `256 x 256`。 |
-| Dinomaly / INP-Former（`small` / `base` / `large`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；DINOv2 Patch14 骨干强制宽高均为 `14` 的整数倍。 | 默认 `392 x 392`（可按 14 倍数调整，如 `224`、`448`）。 |
-| FRE（`default`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；`TiedAE.input_dim` 按输入尺寸与池化核动态推导，宽高需 `>= 64`。 | 默认 `256 x 256`。 |
+| PatchCore / MH-PatchCore / SuperSimpleNet | anomaly | 默认整图 `Resize`（可选 `center_crop_size`），`imagenet` 归一化；宽高需 `>= 64`。 | 默认 `512 x 512`。 |
+| EfficientAD（`small` / `medium`） | anomaly | 默认整图 `Resize`，`zero-to-one` 归一化（模型内部执行 ImageNet 归一化）；强制 `min(H, W) >= 256`（推荐 64 倍数）。 | 默认 `512 x 512`。 |
+| Dinomaly / INP-Former（`small` / `base` / `large`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；DINOv2 Patch14 骨干强制宽高均为 `14` 的整数倍。 | 默认 `518 x 518`（可按 14 倍数调整，如 `224`、`448`）。 |
+| FRE（`default`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；`TiedAE.input_dim` 按输入尺寸与池化核动态推导，宽高需 `>= 64`。 | 默认 `512 x 512`。 |
 | FoundAD（`dinov2-*` / `dinov3-base`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；`dinov2-small`/`dinov2-base`/`dinov2-large` 强制宽高为 `14` 的倍数，`dinov3-base` 强制宽高为 `16` 的倍数。 | `dinov2-*` 默认 `518 x 518`；`dinov3-base` 默认 `512 x 512`。 |
 | AnomalyVFM（`default`） | anomaly | 零样本单遍标定，默认整图 `Resize`，`zero-to-one` 归一化；RADIO 骨干强制宽高均为 `16` 的倍数。 | 默认 `768 x 768`（显存受限时可按 16 倍数下调）。 |
-| GLASS（`default`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；骨干特征图对齐要求宽高均为 `16` 的倍数。 | 默认 `288 x 288`。 |
+| GLASS（`default`） | anomaly | 默认整图 `Resize`，`imagenet` 归一化；骨干特征图对齐要求宽高均为 `16` 的倍数。 | 默认 `512 x 512`。 |
 
 ## 前端训练页面规则
 
@@ -66,7 +66,8 @@
 
 ### 异常检测（Anomaly）
 
-- 全部 10 个异常检测模型默认采用整图 `Resize` 预处理，避免默认中心裁剪丢失工件边缘微瑕，热图与原图保持 1:1 空间对应；仅在显式配置可选 `center_crop_size` 时执行中心裁剪并在后处理还原原图坐标。
+- 全部 10 个异常检测模型默认采用整图 `Resize` 预处理，避免默认中心裁剪丢失工件边缘微瑕，输出热图按原图尺寸还原；仅在显式配置可选 `center_crop_size` 时执行中心裁剪并在后处理还原原图坐标。
+- PatchCore 默认采用双线性缩放。与原始 anomalib 对照时，显式选择抗锯齿缩放和峰值评分，并统一输入尺寸、近邻数、特征库采样比例和数据划分。训练与推理沿用同一份模型输入配置。
 - 前端与后端按 `(model_type, model_scale)` 精确校验整除约束：`dinomaly`、`inp-former` 与 `foundad(dinov2-*)` 校验 `14` 的倍数，`foundad(dinov3-base)`、`anomalyvfm` 与 `glass` 校验 `16` 的倍数，`efficient-ad` 强制 `min(H, W) >= 256`；切换 `foundad` 档位时前端自动联动更新默认尺寸（`518 × 518` ↔ `512 × 512`）。
 - 超高分辨率图像优先通过可选外部滑窗切片（`tiling`）处理，单切片仍遵守上述输入尺寸与纯净前向导出契约。
 
