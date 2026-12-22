@@ -17,19 +17,19 @@
         <Button v-if="missing && !busy" @click="forget">{{ t('customNodes.managed.discard') }}</Button>
       </template>
       <template v-else-if="intent">
-        <div v-if="action === 'upgrade' && hasHistory" class="choice">
+        <div v-if="action === 'upgrade' && (hasHistory || history)" class="choice">
           <label><input v-model="history" type="radio" :value="false" /> {{ t('customNodes.ui.selectedZip') }}</label>
-          <label><input v-model="history" type="radio" :value="true" /> {{ t('customNodes.managed.history') }}</label>
+          <label><input v-model="history" type="radio" :value="true" :disabled="!hasHistory" /> {{ t('customNodes.managed.history') }}</label>
         </div>
         <template v-if="upload">
           <FilePicker :model-value="file" :label="t('customNodes.ui.selectedZip')" accept=".zip"
             :description="t('customNodes.ui.zipDropHint')" @update:model-value="selectFile" />
-          <p v-if="distribution" class="muted-note">{{ t('customNodes.managed.publisher') }} · {{ distribution.publisherId }} / {{ distribution.releaseId }}</p>
+          <p v-if="distribution && !preview" class="muted-note">{{ t('customNodes.managed.publisher') }} · {{ distribution.publisherId }} / {{ distribution.releaseId }}</p>
           <p v-if="reading">{{ t('customNodes.ui.checking') }}</p>
         </template>
         <template v-if="id && (!upload || distribution)">
           <h3>{{ id }}</h3>
-          <div v-for="side in options" :key="side.part" class="side">
+          <div v-for="side in visibleOptions" :key="side.part" class="side">
             <label>
               <input v-model="selected" :data-testid="'pack-' + side.part" type="checkbox" :value="side.part" :disabled="!side.available" />
               {{ t('customNodes.managed.' + side.part) }}
@@ -42,22 +42,29 @@
           </div>
           <template v-if="action === 'install'">
             <label><input v-model="enabled" type="checkbox" data-testid="pack-enable-after" /> {{ t('customNodes.ui.enableAfterInstall') }}</label>
-            <p v-if="!enabled" class="muted-note">{{ t('customNodes.managed.stage') }}</p>
+            <p v-if="!enabled && selected.some(part => pack?.[part].version)" class="muted-note">{{ t('customNodes.managed.stage') }}</p>
           </template>
           <p v-if="action === 'uninstall'">{{ t('customNodes.managed.uninstallHint') }}</p>
           <p v-if="['uninstall','disable'].includes(action) && selected.includes('backend')">{{ t('customNodes.managed.stopHint') }}</p>
         </template>
         <template v-if="preview">
-          <h3>{{ t('customNodes.ui.checks') }}</h3>
-          <p>{{ t('customNodes.managed.generation') }} {{ preview.generation }} · {{ t('customNodes.managed.expires') }} {{ formatSystemDateTime(new Date(preview.expires_at * 1000).toISOString()) }}</p>
-          <p>{{ t('customNodes.ui.targetVersion') }} · {{ t('customNodes.managed.backend') }} {{ preview.versions.backend ?? '—' }} /
-            {{ t('customNodes.managed.ui') }} {{ preview.versions.ui ?? '—' }}
-            <template v-if="preview.versions.ui"> · {{ t(pairingLabel) }}</template>
-          </p>
-          <p v-if="preview.archive_sha256" class="muted-note">ZIP SHA-256 · {{ preview.archive_sha256 }}</p>
+          <div class="check-heading">
+            <h3>{{ t('customNodes.ui.checks') }}</h3>
+            <StatusBadge v-if="!preview.blockers.length && !preview.impact.blocked && !preview.warnings.length && !preview.dependency_issues?.length" tone="success">{{ t('customNodes.managed.passed') }}</StatusBadge>
+          </div>
+          <p v-if="preview.versions.ui && !preview.ui_bound && pairingLabel === 'customNodes.managed.waiting'">{{ t(pairingLabel) }}</p>
           <NodePackImpactDetails :preview="preview" />
-          <p class="muted-note">{{ t('customNodes.managed.changeHint') }}</p>
-          <p v-if="upload">{{ t('customNodes.managed.trust') }}</p>
+          <details class="muted-note technical">
+            <summary>{{ t('customNodes.ui.technical') }}</summary>
+            <p v-if="distribution">{{ t('customNodes.managed.publisher') }} · {{ distribution.publisherId }} / {{ distribution.releaseId }}</p>
+            <p>{{ t('customNodes.managed.generation') }} {{ preview.generation }} · {{ t('customNodes.managed.expires') }} {{ formatSystemDateTime(new Date(preview.expires_at * 1000).toISOString()) }}</p>
+            <p>{{ t('customNodes.managed.selectedAfter') }} · {{ t('customNodes.managed.backend') }} {{ preview.versions.backend ?? '—' }} /
+              {{ t('customNodes.managed.ui') }} {{ preview.versions.ui ?? '—' }}
+              <template v-if="preview.versions.ui"> · {{ t(pairingLabel) }}</template>
+            </p>
+            <p v-if="preview.archive_sha256">ZIP SHA-256 · {{ preview.archive_sha256 }}</p>
+          </details>
+          <p v-if="upload && !preview.blockers.length && !preview.impact.blocked" class="muted-note">{{ t('customNodes.managed.trust') }}</p>
         </template>
       </template>
     </div>
@@ -86,6 +93,7 @@ import FilePicker from '@/shared/ui/components/FilePicker.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import NodePackImpactDetails from './NodePackImpactDetails.vue'
 import { inspectArchive, labelKey, operationId, parts, selectable, type Distribution } from '../services/node-pack-change'
 import {
@@ -115,15 +123,18 @@ const pending = computed(() => !!operation.value && (!receipt.value || receipt.v
 const action = computed(() => props.intent?.action ?? 'install')
 const id = computed(() => props.intent?.node_pack_id || distribution.value?.id)
 const pack = computed(() => id.value && props.status && Object.hasOwn(props.status.packages, id.value) ? props.status.packages[id.value] : undefined)
-const hasHistory = computed(() => parts.some(part => selectable(part, 'rollback', pack.value)))
+const hasHistory = computed(() => parts.some(part => selectable(part, 'upgrade', pack.value)))
 const upload = computed(() => action.value === 'install' || (action.value === 'upgrade' && !history.value))
 const options = computed(() => parts.map(part => ({
   part,
   available: selectable(part, action.value, pack.value, upload.value ? distribution.value : undefined)
     && (!upload.value || !!distribution.value),
-  versions: Object.keys(pack.value?.[part].versions ?? {}).filter(version => version !== pack.value?.[part].version)
+  versions: (action.value === 'upgrade' ? pack.value?.[part].upgrade_versions ?? []
+    : Object.keys(pack.value?.[part].versions ?? {}).filter(version => version !== pack.value?.[part].version))
     .map(value => ({ label: value, value })),
 })))
+const visibleOptions = computed(() => options.value.filter(side =>
+  pack.value?.[side.part].version || distribution.value?.[side.part]))
 const request = computed<NodePackChange | null>(() => {
   if (!props.intent || !id.value || !selected.value.length || (upload.value && !distribution.value)) return null
   const change: NodePackChange = { node_pack_id: id.value, action: action.value, parts: [...selected.value] }
@@ -264,8 +275,21 @@ async function check() {
 }
 
 function message(cause: unknown) {
-  const detail = cause instanceof ApiError && cause.details ? ' · ' + JSON.stringify(cause.details) : ''
-  return (cause instanceof Error ? cause.message : t('customNodes.ui.failed')) + detail
+  if (cause instanceof ApiError) {
+    const details = cause.details as Record<string, unknown> | undefined
+    const reason = details?.reason
+    if (reason === 'revision_changed') return t('customNodes.ui.staleConfirmation')
+    if (typeof reason === 'string' && ['incomplete_dependency', 'selection_integrity', 'immutable_version',
+      'registration_failed', 'registration_timeout'].includes(reason)) {
+      return [t('customNodes.' + reason), details?.provider, details?.node_pack_id,
+        details?.part === 'ui' || details?.part === 'backend' ? t('customNodes.managed.' + details.part) : '',
+        details?.version].filter(value => typeof value === 'string' && value).join(' · ')
+    }
+    if (reason === 'invalid_distribution' && typeof details?.issue === 'string') {
+      return [cause.message, details.issue].join(' · ')
+    }
+  }
+  return cause instanceof Error ? cause.message : t('customNodes.ui.failed')
 }
 function persist(id: string) {
   if (!props.storageKey) return
@@ -345,9 +369,11 @@ try {
 </script>
 
 <style scoped>
-.change { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-wrap: anywhere; }
+.check-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .change :is(h3, p) { margin: 0; }
 .change summary { cursor: pointer; }
+.technical p { margin-top: 6px; }
 .change pre { white-space: pre-wrap; }
 .choice, .side, .change label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .side { justify-content: space-between; border-bottom: 1px solid var(--am-border); padding-bottom: 10px; }

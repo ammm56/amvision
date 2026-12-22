@@ -14,6 +14,7 @@ export interface Selection {
   enabled: boolean
   version: string | null
   versions: Record<string, Artifact>
+  upgrade_versions?: string[]
 }
 export interface Release {
   archive_sha256: string
@@ -40,11 +41,22 @@ export interface ServiceDeclaration {
   timeoutSeconds: number
   schemaVersion: number
 }
+export interface DependencyIssue {
+  node_pack_id: string
+  version: string
+  code: string
+  dependency?: string
+  provider?: string
+  required?: string | null
+  actual?: string | null
+  blocking?: boolean
+}
 export interface NodePackStatusResponse {
   generation: number
   packages: Record<string, PackageStatus>
   unavailable: string[]
   backend_errors: Record<string, string>
+  dependency_issues?: DependencyIssue[]
   ui_errors: Record<string, string>
   ui_error_codes?: Record<string, string>
   services: Record<string, ServiceDeclaration[]>
@@ -78,6 +90,7 @@ export interface Preview {
   affected_pack_ids: string[]
   impact: NodePackImpact
   blockers: Blocker[]
+  dependency_issues?: DependencyIssue[]
   warnings: Blocker[]
   archive_sha256: string | null
   expires_at: number

@@ -28,10 +28,34 @@ def _digest(directory: Path) -> str:
     return result.hexdigest()
 
 
-def _run(root: Path, dist: Path, screenshots: Path | None, vue_zip: Path | None, cycles: int) -> None:
+def _dependency_packs(directory: Path) -> None:
+    """生成可真实注册的消费包和提供包，另制备只用于阻断预检的冲突版本。"""
+    from amvar_node_sdk.examples.build import build as build_pair
+    from tests.test_node_pack_workbench_api import _variant
+    from tests.test_node_pack_workflow_execution import _replacement
+
+    provider, consumer = build_pair(directory)
+    (directory / "upgrade.zip").write_bytes(_replacement(provider))
+    (directory / "conflict.zip").write_bytes(_variant(provider, "2.0.0"))
+    (directory / "requires-new.zip").write_bytes(_variant(consumer, "1.1.0", dependencies=[{
+        "nodePackId": "example.gauge", "versionRange": ">=1.0.1,<2",
+        "payloads": ["example.length.v1"], "algorithms": {"example.double": ">=1,<2"},
+    }]))
+    (directory / "python.zip").write_bytes(_variant(provider, "1.2.0", compatibility={
+        "api": ">=0.1,<1", "runtime": ">=3.12",
+        "pythonDistributions": ["amvar-offline-missing>=1", "packaging>=999"],
+    }, imports={"amvar_offline_missing": "amvar-offline-missing", "packaging": "packaging"}))
+
+
+def _run(
+    root: Path, dist: Path, screenshots: Path | None, vue_zip: Path | None, cycles: int, dependencies: bool = False,
+) -> None:
     """先生成独立包，再启动仅绑定回环地址的后端和无头浏览器。"""
     library = root / "server"
-    build(root / "packs")
+    if dependencies:
+        _dependency_packs(root / "packs")
+    else:
+        build(root / "packs")
     server = subprocess.Popen(
         [sys.executable, "-B", "-m", "tests.node_pack_workbench_server",
          "--root", str(library), "--dist", str(dist), "--port", "0"],
@@ -48,7 +72,7 @@ def _run(root: Path, dist: Path, screenshots: Path | None, vue_zip: Path | None,
             time.sleep(0.2)
         completed = subprocess.run(
             ["node", "e2e/node-pack-workbench.mjs", str(root),
-             str(screenshots or ""), str(vue_zip or ""), str(cycles)],
+             str(screenshots or ""), str(vue_zip or ""), str(cycles), "dependencies" if dependencies else "station"],
             cwd=WEB,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -77,8 +101,11 @@ def main() -> None:
     parser.add_argument("--dist", default=WEB / "dist", type=Path)
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--vue-zip", type=Path)
+    parser.add_argument("--dependencies", action="store_true", help="在独立安装库中验收依赖诊断与跨包版本切换")
     parser.add_argument("--cycles", type=int, default=0, help="追加断网、恢复和面板挂载轮数，证据写入截图目录")
     args = parser.parse_args()
+    if args.dependencies and (args.vue_zip or args.cycles):
+        parser.error("依赖验收不能同时指定 Vue 样例或预览循环")
     if not 0 <= args.cycles <= 1000 or (args.cycles and not args.screenshots):
         parser.error("循环验收须指定 --screenshots，循环数为 1 至 1000")
     dist = args.dist.resolve()
@@ -95,7 +122,7 @@ def main() -> None:
     before = _digest(dist)
     try:
         with tempfile.TemporaryDirectory(prefix="workbench-", dir=temp) as folder:
-            _run(Path(folder), dist, shots, vue, args.cycles)
+            _run(Path(folder), dist, shots, vue, args.cycles, args.dependencies)
     finally:
         if before != _digest(dist):
             raise RuntimeError("工作台文件在独立包操作期间发生变化")

@@ -46,6 +46,27 @@ describe('CustomNodeCatalogPage', () => {
     })
   })
 
+  it('traces a failed provider to its Python dependency in package details', async () => {
+    const state = status()
+    state.packages['provider.nodes'] = { ...state.packages['fixture.nodes'] }
+    state.unavailable = ['fixture.nodes', 'provider.nodes']
+    state.backend_errors = { 'fixture.nodes': 'generic backend error' }
+    state.dependency_issues = [
+      { node_pack_id: 'fixture.nodes', version: '2.0', code: 'pack_unavailable', dependency: 'provider.nodes' },
+      { node_pack_id: 'provider.nodes', version: '2.0', code: 'python_version',
+        dependency: 'opencv-python', required: '>=4.11', actual: '4.9.0' },
+    ]
+    const wrapper = await openPacks(state)
+    await wrapper.get('[data-pack-id="fixture.nodes"] .node-pack-row-actions > button').trigger('click')
+    const panel = wrapper.get('.pack-causes')
+    expect(panel.text()).toContain('provider.nodes')
+    expect(panel.text()).toContain('opencv-python')
+    expect(panel.text()).toContain('4.9.0')
+    expect(panel.text()).toContain(i18n.global.t('customNodes.dependencies.repairPython'))
+    expect(wrapper.text()).not.toContain('generic backend error')
+    wrapper.unmount()
+  })
+
   it('reuses search text while typing and refreshes it after catalog or language changes', async () => {
     const nodes: NodeDefinition[] = Array.from({ length: 530 }, (_, index) => ({
       format_id: 'amvision.node-definition.v1', node_type_id: `fixture.node-${index}`,

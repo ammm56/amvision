@@ -25,6 +25,15 @@ NODE_PACK_MANIFEST_FORMAT = "amvision.node-pack-manifest.v1"
 CUSTOM_NODE_CATALOG_FORMAT = "amvision.custom-node-catalog.v1"
 
 
+class IncompleteDependency(ValueError):
+    """受管依赖缺少调用所需的约束。记录提供包标识，供导入时定位。"""
+
+    def __init__(self, provider: str):
+        """provider 为未完整声明的提供包 ID。"""
+        self.provider = provider
+        super().__init__("受管依赖需要版本范围和公开算法或数据类型")
+
+
 def _require_stripped_text(value: str, field_name: str) -> str:
     """校验字符串字段非空且去除两端空白后仍然有效。
 
@@ -421,7 +430,7 @@ class NodePackManifest(BaseModel):
                 raise ValueError("入口源文件缺失或同名冲突")
         for dep in self.dependencies:
             if not dep.version_range or not (dep.algorithms or dep.payloads):
-                raise ValueError("受管依赖需要版本范围和公开算法或数据类型")
+                raise IncompleteDependency(dep.node_pack_id)
 
     @model_validator(mode="after")
     def validate_manifest(self) -> NodePackManifest:

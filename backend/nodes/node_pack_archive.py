@@ -18,7 +18,10 @@ from zipfile import BadZipFile, ZipFile
 from packaging.version import Version
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.contracts.nodes.node_pack_manifest import NodePackManifest
+from backend.contracts.nodes.node_pack_manifest import (
+    IncompleteDependency,
+    NodePackManifest,
+)
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_pack_lifecycle import (
     NODE_PACK_MAX_ARCHIVE_BYTES,
@@ -244,6 +247,10 @@ def parse_archive(original: Path, archive_sha256: str) -> Archive:
         if not artifacts:
             raise ValueError("发布内容为空")
         return Archive(original, distribution, directories, artifacts)
+    except IncompleteDependency as exc:
+        raise InvalidRequestError(
+            "节点包依赖声明不完整", details={"reason": "incomplete_dependency", "provider": exc.provider},
+        ) from exc
     except (BadZipFile, ValueError, KeyError, TypeError, RuntimeError, EOFError, RecursionError,
             zlib.error, OSError, ServiceConfigurationError) as exc:
         raise InvalidRequestError(

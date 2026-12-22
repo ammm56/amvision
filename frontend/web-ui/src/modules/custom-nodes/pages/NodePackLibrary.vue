@@ -57,7 +57,8 @@
       panel-class="node-management-drawer" @close="selected = null">
       <div v-if="current" class="pack-info">
         <p>{{ current.pack.publisher_id }} / {{ current.id }} · {{ current.label }}</p>
-        <InlineError :message="error || current.errors.join(' · ')" />
+        <InlineError :message="error || current.otherErrors.join(' · ')" />
+        <NodePackDependencyIssues :issues="relatedIssues" />
         <div class="actions">
           <Button v-for="action in actions" :key="action" :data-testid="'pack-action-' + action" size="sm"
             :variant="action === 'uninstall' ? 'danger' : 'secondary'" :disabled="!writable"
@@ -133,6 +134,7 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import type { WorkflowNodePackManifest } from '@/workflows/workflow-editor/types'
 import { labelKey, parts, selectable } from '../services/node-pack-change'
 import { getNodePackZip, type ChangeIntent, type NodePackAction, type NodePackStatusResponse, type Selection } from '../services/node-pack-status.service'
+import NodePackDependencyIssues from './NodePackDependencyIssues.vue'
 
 const props = defineProps<{
   status: NodePackStatusResponse
@@ -177,19 +179,23 @@ const rows = computed(() => Object.entries(props.status.packages).map(([id, pack
   const runtime = matched && extension && extension.ui_digest === artifact(pack.ui)?.digest
     && extension.backend_digest === artifact(pack.backend)?.digest ? extensionStatus.value[id] : undefined
   const failed = runtime?.state === 'error' || runtime?.state === 'blocked'
-  const errors = [
-    props.status.backend_errors[id] || (unavailable && t('customNodes.managed.backend_unavailable')),
+  const causes = props.status.dependency_issues?.filter(item => item.node_pack_id === id) ?? []
+  const otherErrors = [
+    !causes.length && (props.status.backend_errors[id] || (unavailable && t('customNodes.managed.backend_unavailable'))),
     props.status.ui_errors[id],
     failed && (runtime.message || t('customNodes.managed.' + runtime.state)),
     matched && !extension && extensionError.value,
   ].filter((value): value is string => typeof value === 'string' && !!value)
+  const errors = [...causes.map(item => [
+    t('customNodes.dependencies.' + item.code), item.provider, item.dependency,
+  ].filter(Boolean).join(' · ')), ...otherErrors]
   const state = unavailable || props.status.backend_errors[id] ? 'failed' : waiting ? 'waiting' : errors.length ? 'failed'
     : active ? 'active' : pack.backend.version || pack.ui.version ? 'disabled' : 'removed'
   const key = state === 'failed' ? 'managed.error' : waiting ? 'managed.waiting' : matched && !extension ? 'ui.unknown'
     : matched ? 'managed.' + (runtime?.state || 'idle')
     : active ? 'status.available' : state === 'disabled' ? 'status.disabled' : 'managed.removed'
   return {
-    id, pack, name: Object.hasOwn(props.names, id) ? props.names[id] : id, state, errors, waiting, runtime, active,
+    id, pack, name: Object.hasOwn(props.names, id) ? props.names[id] : id, state, errors, otherErrors, causes, waiting, runtime, active,
     label: t('customNodes.' + key), retry: matched && !!errors.length,
   }
 }))
@@ -205,6 +211,17 @@ watch(() => props.diagnostics, () => { filter.value = 'all'; query.value = ''; o
 watch([query, filter], () => { offset.value = 0 })
 watch(filtered, value => { if (offset.value >= value.length) offset.value = 0 })
 const current = computed(() => rows.value.find(row => row.id === selected.value))
+const relatedIssues = computed(() => {
+  // 详情仅展开选中包的上游故障，循环和共享提供包都只显示一次。
+  const index = new Map(rows.value.map(row => [row.id, row.causes]))
+  const ids = new Set(selected.value ? [selected.value] : [])
+  for (const id of ids) {
+    for (const issue of index.get(id) ?? []) {
+      if (issue.dependency && ['pack_unavailable', 'pack_cycle'].includes(issue.code)) ids.add(issue.dependency)
+    }
+  }
+  return [...ids].flatMap(id => index.get(id) ?? [])
+})
 const releases = computed(() => Object.entries(current.value?.pack.releases ?? {}).sort(([, a], [, b]) => b.installed_at.localeCompare(a.installed_at)))
 const manifest = computed(() => props.manifests.find(item => (item.node_pack_id ?? item.id) === selected.value))
 const dependents = computed(() => rows.value.filter(row => selected.value && artifact(row.pack.backend)?.dependencies.includes(selected.value)))

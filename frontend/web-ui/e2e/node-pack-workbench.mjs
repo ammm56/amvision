@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 
-const [, , root, screenshots, vue, rounds] = process.argv
+const [, , root, screenshots, vue, rounds, scenario] = process.argv
 const cycles = Number(rounds || 0)
 const read = name => readFile(join(root, 'server', name), 'utf8')
 const packs = join(root, 'packs')
@@ -61,9 +61,11 @@ async function state(backend, ui, active) {
   assert.equal(Boolean((await get('extension-catalog')).extensions[id]), active)
 }
 
-async function change(manager, action, parts, file, { stage = false, loseReply = false } = {}) {
+async function change(manager, action, parts, file, {
+  stage = false, loseReply = false, pack = id, blocked = false, codes = [], details = [], capture,
+} = {}) {
   await manager.bringToFront()
-  ++attempts
+  if (!blocked) ++attempts
   const elapsed = []
   let mark = performance.now()
   function sample() {
@@ -74,7 +76,7 @@ async function change(manager, action, parts, file, { stage = false, loseReply =
   if (action === 'install') {
     await ref('install').click()
   } else {
-    const row = manager.locator('[data-pack-id="example.station"]')
+    const row = manager.locator(`[data-pack-id="${pack}"]`)
     await row.locator('.resource-table__row-action').click()
     await ref('action-' + action).click()
   }
@@ -82,10 +84,11 @@ async function change(manager, action, parts, file, { stage = false, loseReply =
     await manager.locator('.change input[type=radio]').last().check()
   } else if (file) {
     await manager.locator('input[type=file]').last().setInputFiles(file === 'vue' ? vue : join(packs, file + '.zip'))
-    await manager.locator('.change h3').filter({ hasText: 'example.station' }).waitFor()
+    await manager.locator('.change h3').filter({ hasText: pack }).waitFor()
   }
   for (const part of ['backend', 'ui']) {
     const box = ref(part)
+    if (!parts.includes(part) && !await box.count()) continue
     await box.waitFor()
     if (await box.isEnabled()) await box.setChecked(parts.includes(part))
     assert.equal(await box.isChecked(), parts.includes(part))
@@ -99,6 +102,48 @@ async function change(manager, action, parts, file, { stage = false, loseReply =
   const checked = await check
   assert.equal(checked.status(), 200, (await checked.text()).slice(0, 450))
   const preview = await checked.json()
+  assert.equal(preview.change.node_pack_id, pack)
+  if (scenario === 'dependencies') {
+    await ref('confirm').waitFor()
+    assert.equal(await ref('confirm').isDisabled(), blocked)
+    assert.deepEqual(preview.dependency_issues.map(issue => issue.code).sort(), [...codes].sort())
+    assert.ok(preview.dependency_issues.every(issue => issue.blocking === blocked))
+    if (codes.length) {
+      const causes = manager.locator('.change .pack-causes')
+      assert.equal(await manager.locator('.change .pack-impact__summary').count(), 0)
+      assert.equal(await manager.locator('.change .technical[open]').count(), 0)
+      const text = await causes.innerText()
+      for (const detail of details) assert.ok(text.includes(detail), text)
+      const groups = new Set(preview.dependency_issues.map(issue => issue.node_pack_id))
+      assert.equal(await causes.locator('[role=alert]').count(), blocked ? groups.size : 0)
+      assert.equal(await causes.locator('.pack-causes__row').count(), codes.length)
+      const style = await causes.locator('article').first().evaluate(element => {
+        const css = getComputedStyle(element)
+        return [css.borderLeft, css.borderRight, element.scrollWidth <= element.clientWidth]
+      })
+      assert.equal(style[0], style[1])
+      assert.ok(style[2], '诊断内容出现横向溢出')
+      await causes.scrollIntoViewIfNeeded()
+      if (capture) await shot(manager, capture)
+      if (capture === 'python') {
+        assert.equal(await causes.getByText('维护窗口', { exact: false }).count(), 1)
+        await manager.setViewportSize({ width: 420, height: 820 })
+        await causes.scrollIntoViewIfNeeded()
+        assert.ok(await causes.evaluate(el => el.scrollWidth <= el.clientWidth))
+        await shot(manager, 'python-narrow')
+        await manager.setViewportSize({ width: 1440, height: 940 })
+      }
+    }
+    if (blocked) {
+      assert.ok(preview.blockers.length)
+      await manager.getByRole('button', { name: '关闭', exact: true }).last().click()
+      await manager.locator('.change').waitFor({ state: 'detached' })
+      assert.equal((await get('node-packs/status')).generation, preview.generation)
+      assert.equal(commits, attempts)
+      console.log('阻断且未提交', action, pack, codes.join(', '))
+      return
+    }
+  }
   assert.deepEqual(preview.blockers, [])
   assert.deepEqual(preview.change.parts.slice().sort(), parts.slice().sort())
   assert.equal(preview.change.action, action)
@@ -337,6 +382,64 @@ async function exercisePage(page, manager) {
   console.log('完整性拦截、重新加载、嵌入部署面板、离线恢复通过')
 }
 
+async function dependencies(manager) {
+  const provider = 'example.gauge'
+  const consumer = 'example.inspect'
+  const perform = (pack, action, file, options) => change(manager, action, ['backend'], file, { pack, ...options })
+  async function selected(gauge, inspect) {
+    const status = await get('node-packs/status')
+    assert.equal(status.packages[provider].backend.version, gauge)
+    assert.equal(status.packages[consumer].backend.version, inspect)
+    assert.deepEqual(status.unavailable, [])
+  }
+  await manager.goto('/custom-nodes')
+  await manager.getByText('节点包', { exact: true }).first().click()
+  const missing = { codes: ['pack_missing'], details: [provider, '缺少节点包后端', '>=1,<2', '导入并启用'] }
+  await perform(consumer, 'install', consumer, { ...missing, stage: true, capture: 'stage-missing' })
+  await perform(consumer, 'enable', null, { ...missing, blocked: true, capture: 'enable-missing' })
+  await perform(provider, 'install', provider, { stage: true })
+  await perform(consumer, 'enable', null, { blocked: true, codes: ['pack_disabled'], details: [provider, '先启用'] })
+  await perform(provider, 'enable')
+  await perform(consumer, 'enable')
+  await selected('1.0.0', '1.0.0')
+  await perform(provider, 'upgrade', 'python', {
+    blocked: true, codes: ['python_missing', 'python_version', 'pack_unavailable'], capture: 'python',
+    details: ['amvar-offline-missing', 'packaging', '>=999', '维护窗口', consumer, '依赖的节点包加载失败'],
+  })
+  await perform(provider, 'upgrade', 'conflict', {
+    blocked: true, codes: ['pack_version'], capture: 'upgrade-conflict',
+    details: [consumer, provider, '>=1,<2', '2.0.0', '选择符合范围'],
+  })
+  await perform(provider, 'install', 'upgrade', { stage: true })
+  await selected('1.0.0', '1.0.0')
+  await perform(provider, 'upgrade', 'history')
+  // 当前为 1.0.1，已装的 1.0.0 只供回滚，不应出现在升级来源中。
+  await manager.locator('[data-pack-id="example.gauge"] .resource-table__row-action').click()
+  await manager.getByTestId('pack-action-upgrade').click()
+  await manager.locator('.change input[type=file]').waitFor({ state: 'attached' })
+  assert.equal(await manager.locator('.change input[type=radio]').count(), 0, '旧版仍可作为升级来源')
+  await manager.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await manager.locator('.change').waitFor({ state: 'detached' })
+  await perform(consumer, 'upgrade', 'requires-new')
+  await selected('1.0.1', '1.1.0')
+  // 通过工作台保存的主题偏好重新打开页面，同时验证刷新后仍可读取历史版本。
+  await manager.evaluate(() => localStorage.setItem('amvision.web-ui.theme', 'dark'))
+  await manager.reload()
+  await manager.locator('html[data-theme=dark]').waitFor({ state: 'attached' })
+  await manager.getByText('节点包', { exact: true }).first().click()
+  await perform(provider, 'rollback', null, {
+    blocked: true, codes: ['pack_version'], capture: 'rollback-conflict',
+    details: [consumer, provider, '>=1.0.1,<2', '1.0.0', '选择符合范围'],
+  })
+  await selected('1.0.1', '1.1.0')
+  await perform(consumer, 'rollback')
+  await perform(provider, 'rollback')
+  await selected('1.0.0', '1.0.0')
+  assert.equal(commits, attempts)
+  assert.deepEqual(errors, [])
+  console.log('Chrome', browser.version(), '依赖检查通过，实际提交', commits)
+}
+
 async function run(manager, page) {
   await manager.goto('/custom-nodes')
   await manager.getByText('节点包', { exact: true }).first().click()
@@ -454,7 +557,8 @@ async function run(manager, page) {
 try {
   const manager = await context.newPage()
   const page = await context.newPage()
-  await run(manager, page)
+  if (scenario === 'dependencies') await dependencies(manager)
+  else await run(manager, page)
 } catch (error) {
   console.error('运行失败', error.message, { attempts, commits })
   for (const [index, page] of context.pages().entries()) {

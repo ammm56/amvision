@@ -32,6 +32,7 @@ from backend.nodes.node_pack_archive import (
     parse_archive,
 )
 from backend.nodes.node_pack_candidate import validate_candidate
+from backend.nodes.node_pack_diagnostics import related_issues
 from backend.nodes.node_pack_leases import pack_usage
 from backend.nodes.node_pack_snapshot import (
     Package,
@@ -92,6 +93,7 @@ class _Plan:
     overrides: dict[str, Path]
     blockers: list
     archive: Archive | None
+    dependency_issues: list[dict]
 
     @property
     def leases(self) -> set[str]:
@@ -308,6 +310,21 @@ class NodePackInstallation:
                 original = Path(temp) / "source.zip"
                 yield parse_archive(original, copy_archive(archive, original))
 
+    def _verify_selection(self, change: Change, package: Package) -> None:
+        """复核本地选版目标，包括尚未启用或配对的部分。损坏部分仍允许停用和卸载。"""
+        if not change.versions and change.action != "enable":
+            return
+        for part in change.parts:
+            artifact = package.select(part).current
+            try:
+                if content_digest(artifact.directory(self.root, part)) != artifact.digest:
+                    raise ValueError("摘要不匹配")
+            except (OSError, ValueError, ServiceConfigurationError) as exc:
+                raise ServiceConfigurationError("节点包目标版本与登记摘要不匹配", details={
+                    "reason": "selection_integrity", "node_pack_id": change.node_pack_id,
+                    "part": part, "version": package.select(part).version,
+                }) from exc
+
     def _plan(self, change: Change, actor: str, archive: Archive | None) -> _Plan:
         """在内存构造新组合。独立后端升级可使旧界面等待配对。"""
         before = self.read()
@@ -316,6 +333,7 @@ class NodePackInstallation:
         key = change.node_pack_id
         package = after.packages.setdefault(key, Package())
         _select(package, change, archive, actor)
+        self._verify_selection(change, package)
         folders = {
             p: archive.directories[p] for p in change.parts
             if package.select(p).current == archive.artifacts[p]
@@ -356,16 +374,34 @@ class NodePackInstallation:
         # 禁用后又启用同一内容也必须撤销旧授权，不影响未变更包和纯暂存。
         for changed in affected:
             after.packages[changed].activation = after.generation
-        if not ui_only or (affected and package.extension):
+        dependency_issues = []
+        # 已启用包再次启用时，摘要可能不变，但宿主依赖可能已经变化。
+        check_current = (
+            "backend" in change.parts and package.runtime is not None
+            and (change.action != "install" or change.enabled)
+        )
+        if not ui_only or (affected and package.extension) or check_current:
             loader = LocalNodePackLoader(self.root)
             try:
                 loader.load_snapshot(after, overrides)
-                NodeCatalogRegistry(node_pack_loader=loader).get_catalog_snapshot()
-                for failed in sorted(affected.intersection(loader.load_errors)):
+                checked = affected | ({key} if check_current else set())
+                for failed in sorted(checked.intersection(loader.load_errors)):
                     blockers.append({"reason": "backend_unavailable", "node_pack_id": failed})
+                dependency_issues.extend(related_issues(loader.load_diagnostics, checked, blocking=True))
+                NodeCatalogRegistry(node_pack_loader=loader).get_catalog_snapshot()
             except (ServiceError, ValueError):
                 blockers.append("catalog_invalid")
-        return _Plan(before, after, affected, ui_only, overrides, blockers, archive)
+        if "backend" in change.parts and change.action in {"install", "upgrade", "rollback"}:
+            version = archive.distribution.backend.version if archive else package.backend.version
+            if not package.runtime or version != package.backend.version:
+                # 只在副本模拟启用目标版本，同时检查它对现有消费方的影响。预存不改变实际租约。
+                staged = after.model_copy(deep=True)
+                staged.packages[key].backend.version = version
+                staged.packages[key].backend.enabled = True
+                loader = LocalNodePackLoader(self.root)
+                loader.load_snapshot(staged, {key: archive.directories["backend"]} if archive else {})
+                dependency_issues.extend(related_issues(loader.load_diagnostics, staged.affected(key), blocking=False))
+        return _Plan(before, after, affected, ui_only, overrides, blockers, archive, dependency_issues)
 
     def _check(self, plan: _Plan, change: Change, actor: str, expires: int) -> dict:
         """预检和提交调用同一影响检查，确认令牌绑定操作者、原件及影响。"""
@@ -376,6 +412,7 @@ class NodePackInstallation:
             "before": Pointer.of(plan.before).snapshot, "affected_pack_ids": sorted(plan.affected),
             "archive_sha256": next(iter(plan.archive.artifacts.values())).archive_sha256 if plan.archive else None,
             "impact": impact, "blockers": [*plan.blockers, *impact.get("blockers", [])],
+            "dependency_issues": plan.dependency_issues,
             "versions": {part: package.select(part).version for part in ("backend", "ui")},
             "ui_bound": package.bound, "expires_at": expires,
         }
@@ -411,9 +448,7 @@ class NodePackInstallation:
         staged.packages[key].backend.version = plan.archive.distribution.backend.version
         staged.packages[key].backend.enabled = True
         overrides = {key: plan.archive.directories["backend"]}
-        loader = LocalNodePackLoader(self.root)
-        loader.load_snapshot(staged, overrides)
-        if key in loader.load_errors:
+        if any(item["node_pack_id"] == key for item in plan.dependency_issues):
             return "deferred"
         validate_candidate(self.root, staged, overrides, {key})
         return "verified"
@@ -445,7 +480,9 @@ class NodePackInstallation:
         if self.read() != plan.before or revision != preview["expected_revision"]:
             raise ResourceConflictError("版本或影响已变化，请重新预检", details={"reason": "revision_changed"})
         if preview["blockers"]:
-            raise ResourceConflictError("节点包变更受阻", details={"blockers": preview["blockers"]})
+            raise ResourceConflictError("节点包变更受阻", details={
+                "blockers": preview["blockers"], "dependency_issues": plan.dependency_issues,
+            })
 
     def commit(
         self, change: Change, actor: str, archive: BinaryIO | None = None, *,
@@ -493,6 +530,8 @@ class NodePackInstallation:
                             self._confirm(plan, change, actor, expected_revision)
                             if candidate:
                                 self._publish(candidate, change.parts)
+                            else:
+                                self._verify_selection(change, package)
                             _write(pointer.path(self.root), plan.after.model_dump())
                             pointer.load(self.root)
                             _write(self.active, pointer.model_dump())

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import csv
+import inspect
+import io
 import platform
 import re
 import struct
@@ -28,6 +31,15 @@ from backend.contracts.nodes.node_pack_manifest import (
 from backend.contracts.nodes.node_pack_service import validate_resource_template
 from backend.nodes.core_catalog import get_core_workflow_payload_contracts
 from backend.version import BACKEND_VERSION
+
+
+class DependencyError(ValueError):
+    """保留内部校验消息，管理接口只使用显式填写的依赖标识和版本。"""
+
+    def __init__(self, message: str, code: str, dependency: str, **versions: str | None):
+        """code 为失败类别，dependency 为模块、算法或类型，版本信息可包含提供方。"""
+        super().__init__(message)
+        self.issue = {"code": code, "dependency": dependency, **versions}
 
 
 def _verified_provider(name, candidates, requested, origin):
@@ -81,9 +93,47 @@ def _platform_imports(manifest, system, owners):
             continue
         providers = {canonicalize_name(candidate) for candidate in owners.get(module, ())} & current
         if len(providers) != 1:
-            raise ValueError(f"当前系统缺少唯一的已声明依赖 {module}")
+            raise DependencyError(
+                f"当前系统缺少唯一的已声明依赖 {module}", "python_provider", module,
+                required=", ".join(sorted(current)), actual=", ".join(sorted(providers)) or None,
+            )
         imports[module] = providers.pop()
     return imports
+
+
+def _distribution_owners() -> dict[str, list[str]]:
+    """按当前解释器的分发记录构建顶层模块索引，每轮准入独立读取。
+
+    已声明的顶层名称与 importlib.metadata 一致。缺少 top_level.txt 的
+    wheel 只需为每个名称确认一个实际存在的文件，不逐个探测所有子文件。
+    RECORD 仅用于找提供者，入口与多分发冲突仍需按真实路径和字节摘要校验。
+    """
+    result: dict[str, list[str]] = {}
+    for dist in metadata.distributions():
+        names = (dist.read_text("top_level.txt") or "").split()
+        if not names:
+            record = dist.read_text("RECORD")
+            if not record:
+                # egg-info 和非 wheel 分发保留标准库对缺失文件及路径的处理。
+                files = (str(path).replace("\\", "/") for path in dist.files or ())
+            else:
+                files = (row[0] for row in csv.reader(io.StringIO(record)) if row and row[0])
+            found = set()
+            for path in files:
+                while path.startswith("./"):
+                    path = path[2:]
+                first, separator, _ = path.partition("/")
+                name = first if separator else inspect.getmodulename(first)
+                if not name or not name.isidentifier() or name in found:
+                    continue
+                if not record or dist.locate_file(path).exists():
+                    found.add(name)
+            names = sorted(found)
+        if names:
+            provider = dist.metadata["Name"]
+            for name in names:
+                result.setdefault(name, []).append(provider)
+    return result
 
 
 def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None) -> dict[str, object]:
@@ -93,7 +143,10 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
     if manifest.sdk and Version(SDK_VERSION) not in SpecifierSet(
         _normalize_version_range(manifest.sdk)
     ):
-        raise ValueError(f"{manifest.node_pack_id} SDK 不兼容，宿主为 {SDK_VERSION}")
+        raise DependencyError(
+            f"{manifest.node_pack_id} SDK 不兼容，宿主为 {SDK_VERSION}", "host_version", "amvar_node_sdk",
+            required=manifest.sdk, actual=SDK_VERSION,
+        )
     system = platform.system().lower()
     requirements = manifest.compatibility.distributions_for(system)
     versions = {
@@ -106,10 +159,13 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
     if scan is None:
         scan = {}
     if manifest.imports and "owners" not in scan:
-        scan["owners"] = metadata.packages_distributions()
+        scan["owners"] = _distribution_owners()
     imports = _platform_imports(manifest, system, scan.get("owners", {}))
     if set(versions) != {canonicalize_name(name) for name in imports.values()}:
-        raise ValueError("imports 必须覆盖当前平台声明的所有分发且不可超出范围")
+        raise DependencyError(
+            "imports 必须覆盖当前平台声明的所有分发且不可超出范围", "python_imports",
+            ", ".join(sorted(set(versions) ^ {canonicalize_name(name) for name in imports.values()})),
+        )
     for name, distribution in imports.items():
         provider = canonicalize_name(distribution)
         if (
@@ -122,13 +178,15 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
                 "amvar_node_sdk",
             )
         ):
-            raise ValueError(f"导入模块没有唯一的受管提供者 {name}")
+            raise DependencyError(
+                f"导入模块没有唯一的受管提供者 {name}", "python_provider", name, required=distribution,
+            )
         if (name, provider) in scan:
             modules[name] = scan[name, provider]
             continue
         spec = PathFinder.find_spec(name)
         if not spec or not spec.origin:
-            raise ValueError(f"依赖模块不可用 {name}")
+            raise DependencyError(f"依赖模块不可用 {name}", "python_module", name, required=distribution)
         origin = Path(spec.origin).resolve()
         dist = metadata.distribution(distribution)
         loaded = sys.modules.get(name)
@@ -144,8 +202,14 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
                 if file.name == origin.name
             )
         ):
-            raise ValueError(f"依赖模块来源不匹配 {name}")
-        content = _verified_provider(name, scan["owners"].get(name, ()), provider, origin)
+            raise DependencyError(f"依赖模块来源不匹配 {name}", "python_provider", name, required=distribution)
+        owners = scan["owners"].get(name, ())
+        try:
+            content = _verified_provider(name, owners, provider, origin)
+        except ValueError as exc:
+            raise DependencyError(
+                str(exc), "python_provider", name, required=distribution, actual=", ".join(sorted(owners)) or None,
+            ) from exc
         modules[name] = {
             "provider": provider,
             **({"content_sha256": content} if content else {}),
@@ -323,14 +387,21 @@ def validate_sdk_catalog(
         published = {p.payload_type_id for p in other.payload_contracts}
         for name in dep.payloads:
             if name not in published:
-                raise ValueError(f"{dep.node_pack_id} 未公开数据类型 {name}")
+                raise DependencyError(
+                    f"{dep.node_pack_id} 未公开数据类型 {name}", "payload_missing", name, provider=dep.node_pack_id,
+                )
             data.add(name)
         algorithms = {i.id: Version(i.version) for i in provider.algorithms}
         for name, spec in dep.algorithms.items():
             if name not in algorithms or algorithms[name] not in SpecifierSet(
                 _normalize_version_range(spec)
             ):
-                raise ValueError(f"{dep.node_pack_id} 公开算法 {name} 不满足 {spec}")
+                raise DependencyError(
+                    f"{dep.node_pack_id} 公开算法 {name} 不满足 {spec}",
+                    "algorithm_version" if name in algorithms else "algorithm_missing", name,
+                    provider=dep.node_pack_id, required=spec,
+                    actual=str(algorithms[name]) if name in algorithms else None,
+                )
     for node in catalog.node_definitions:
         if node.runtime_kind != "python-callable":
             raise ValueError("受管节点仅支持 python-callable")

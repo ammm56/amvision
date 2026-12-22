@@ -1,8 +1,10 @@
 """工作台 v2 扩展目录、界面配对和设备维护授权的离线回归。"""
 
 import json
+from importlib.metadata import PackageNotFoundError
 from io import BytesIO
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from fastapi import FastAPI
@@ -12,6 +14,7 @@ from amvar_node_sdk.examples import workbench as demo
 from amvar_node_sdk.examples.build import build
 from amvar_node_sdk.packaging import (
     backend_digest,
+    build_backend,
     build_distribution,
     build_ui,
     json_bytes,
@@ -80,6 +83,188 @@ def _entry(catalog, key=demo.PACK):
     return f"/extension-assets/{key}/{catalog['extensions'][key]['ui_digest']}/entry"
 
 
+def _variant(path, version="1.0.0", **changes):
+    """重建离线示例原件，保留登记入口和节点，仅替换指定依赖或版本。"""
+    with ZipFile(path) as archive:
+        manifest = json.loads(archive.read("backend/manifest.json"))
+        catalog = json.loads(archive.read("backend/catalog.json"))
+        runtime = archive.read("backend/runtime.py")
+    manifest.update(version=version, **changes)
+    catalog["node_definitions"][0]["node_pack_version"] = version
+    return build_backend(
+        path.with_name("variant.zip"), publisher="example-tools", release="variant-" + version,
+        manifest=manifest, files={"catalog.json": json_bytes(catalog), "runtime.py": runtime},
+    ).read_bytes()
+
+
+def test_dependency_preview_and_enable(store, client):
+    """预存缺包只提示，启用重新核对提供方是否安装且启用。"""
+    provider, consumer = build(store.root)
+    change = Change(action="install", node_pack_id="example.inspect", parts=["backend"], enabled=False)
+    data = client.post("/node-packs/changes/preview", data={"change": change.model_dump_json()},
+                       files={"package": ("sample.zip", consumer.read_bytes())}).json()
+    assert not data["blockers"]
+    issue = {"node_pack_id": "example.inspect", "version": "1.0.0", "code": "pack_missing",
+             "dependency": PACK, "required": ">=1,<2", "actual": None, "blocking": False}
+    assert data["dependency_issues"] == [issue]
+    _commit(store, change, consumer.read_bytes())
+    enable = Change(action="enable", node_pack_id="example.inspect", parts=["backend"])
+    assert store.preview(enable, "admin")["dependency_issues"] == [{**issue, "blocking": True}]
+    _commit(store, _change(), provider.read_bytes())
+    assert store.preview(enable, "admin")["dependency_issues"] == [
+        {**issue, "code": "pack_disabled", "actual": "1.0.0", "blocking": True},
+    ]
+    _commit(store, _change("enable"))
+    assert not store.preview(enable, "admin")["dependency_issues"]
+    _commit(store, enable)
+    assert client.get(STATUS).json()["dependency_issues"] == []
+
+
+def test_python_dependencies_and_candidate_version(store, monkeypatch):
+    """按上传的候选而非当前生效版本检查，缺失和版本冲突可同时显示。"""
+    provider, _ = build(store.root)
+    _commit(store, _change(enabled=True), provider.read_bytes())
+
+    def version(name):
+        if name == "offline-missing":
+            raise PackageNotFoundError(name)
+        return "1.2.3"
+
+    monkeypatch.setattr("backend.contracts.nodes.node_pack_manifest.distribution_version", version)
+    updated = _variant(provider, "1.1.0", compatibility={
+        "api": ">=0.1,<1", "runtime": ">=3.12", "pythonDistributions": ["offline-missing>=1", "numpy>=2"],
+    }, imports={"offline_missing": "offline-missing", "numpy": "numpy"})
+    data = store.preview(_change(), "admin", BytesIO(updated))
+    assert not data["blockers"] and data["versions"]["backend"] == "1.0.0"
+    assert [(i["code"], i["dependency"], i["required"], i["actual"]) for i in data["dependency_issues"]] == [
+        ("python_missing", "offline-missing", ">=1", None), ("python_version", "numpy", ">=2", "1.2.3"),
+    ]
+    assert all(i["version"] == "1.1.0" and not i["blocking"] for i in data["dependency_issues"])
+    assert _commit(store, _change(), updated)["registration"] == "deferred"
+    switch = _change("upgrade", versions={"backend": "1.1.0"})
+    check = store.preview(switch, "admin")
+    assert check["blockers"] and all(i["blocking"] for i in check["dependency_issues"])
+    with pytest.raises(ResourceConflictError) as caught:
+        _commit(store, switch)
+    assert caught.value.details["dependency_issues"] == check["dependency_issues"]
+    assert store.read().packages[PACK].backend.version == "1.0.0"
+
+
+def test_host_dependency_loss_requires_new_preview(store, monkeypatch):
+    """已安装的同一版本重新检查宿主，不能用环境变化前的确认值提交。"""
+    from uuid import uuid4
+
+    provider, _ = build(store.root)
+    candidate = _variant(provider, compatibility={
+        "api": ">=0.1,<1", "runtime": ">=3.12", "pythonDistributions": ["packaging>=1"],
+    }, imports={"packaging": "packaging"})
+    monkeypatch.setattr("backend.nodes.node_sdk_validation._distribution_owners", lambda: {"packaging": ["packaging"]})
+    _commit(store, _change(enabled=True), candidate)
+    change = _change("enable")
+    previous = store.preview(change, "admin")
+    assert not previous["blockers"]
+    monkeypatch.setattr("backend.contracts.nodes.node_pack_manifest.distribution_version", lambda name: "0.5")
+    issue, = store.preview(change, "admin")["dependency_issues"]
+    assert issue["code"] == "python_version" and issue["blocking"]
+    with pytest.raises(ResourceConflictError) as caught:
+        store.commit(change, "admin", operation_id=uuid4(), expected_revision=previous["expected_revision"])
+    assert caught.value.details["reason"] == "revision_changed"
+    assert store.read().generation == 1
+
+
+def test_python_module_missing_with_distribution_installed(store, monkeypatch):
+    """有分发元数据但模块入口缺失时，明确报告模块与提供分发。"""
+    provider, _ = build(store.root)
+    candidate = _variant(provider, compatibility={
+        "api": ">=0.1,<1", "runtime": ">=3.12", "pythonDistributions": ["packaging>=1"],
+    }, imports={"missing_offline_module": "packaging"})
+    monkeypatch.setattr("backend.nodes.node_sdk_validation._distribution_owners", dict)
+    issue, = store.preview(_change(enabled=True), "admin", BytesIO(candidate))["dependency_issues"]
+    assert issue["code"] == "python_module" and issue["dependency"] == "missing_offline_module"
+    assert issue["required"] == "packaging" and issue["blocking"]
+
+
+def test_reverse_dependencies_upgrade_and_rollback(store, client):
+    """提供包变更检查消费方范围，失败的切换和回滚均保留当前选版。"""
+    provider, consumer = build(store.root)
+    _commit(store, _change(enabled=True), provider.read_bytes())
+    _commit(store, _change("upgrade"), _update(provider))
+    consume = Change(action="install", node_pack_id="example.inspect", parts=["backend"], enabled=True)
+    _commit(store, consume, _variant(consumer, dependencies=[{
+        "nodePackId": PACK, "versionRange": ">=1.1,<2", "payloads": ["example.length.v1"],
+    }]))
+    original = store.read()
+    newer = _variant(provider, "2.0.0")
+    staged = store.preview(_change(), "admin", BytesIO(newer))
+    assert not staged["blockers"] and not staged["dependency_issues"][0]["blocking"]
+    for change, archive, actual in (
+        (_change("upgrade"), newer, "2.0.0"),
+        (_change("rollback", versions={"backend": "1.0.0"}), None, "1.0.0"),
+    ):
+        check = store.preview(change, "admin", BytesIO(archive) if archive else None)
+        assert check["dependency_issues"] == [{
+            "node_pack_id": "example.inspect", "version": "1.0.0", "code": "pack_version",
+            "dependency": PACK, "actual": actual, "required": ">=1.1,<2", "blocking": True,
+        }]
+        with pytest.raises(ResourceConflictError):
+            _commit(store, change, archive)
+        assert original == store.read()
+    folder = original.packages[PACK].runtime.directory(store.root, "backend")
+    (folder / "runtime.py").write_bytes(b"broken")
+    issues = client.get(STATUS).json()["dependency_issues"]
+    assert {i["code"] for i in issues} == {"backend_integrity", "pack_unavailable"}
+    assert str(store.root) not in str(issues)
+
+
+@pytest.mark.parametrize(("dep", "code"), [
+    ({"payloads": ["missing.v1"]}, "payload_missing"),
+    ({"algorithms": {"example.double": ">=2"}}, "algorithm_version"),
+    ({"algorithms": {"example.unknown": ">=1"}}, "algorithm_missing"),
+])
+def test_public_contract_diagnostics(store, dep, code):
+    """依赖包存在时继续核对版本化的算法和数据类型。"""
+    provider, consumer = build(store.root)
+    _commit(store, _change(enabled=True), provider.read_bytes())
+    candidate = _variant(consumer, dependencies=[{"nodePackId": PACK, "versionRange": ">=1,<2", **dep}])
+    change = Change(action="install", node_pack_id="example.inspect", parts=["backend"], enabled=True)
+    issue, = store.preview(change, "admin", BytesIO(candidate))["dependency_issues"]
+    assert issue["code"] == code and issue["provider"] == PACK and issue["blocking"]
+
+
+def test_invalid_declaration_and_sdk_conflict(store):
+    """清单结构错误不能预存。合法的 SDK 范围不匹配则在预检中报告宿主版本。"""
+    provider, consumer = build(store.root)
+    broken = _variant(consumer, dependencies=[{"nodePackId": PACK, "payloads": ["example.length.v1"]}])
+    change = Change(action="install", node_pack_id="example.inspect", parts=["backend"])
+    with pytest.raises(InvalidRequestError) as caught:
+        store.preview(change, "admin", BytesIO(broken))
+    assert caught.value.details == {"reason": "incomplete_dependency", "provider": PACK}
+    incompatible = _variant(provider, sdk=">=999")
+    issue, = store.preview(_change(enabled=True), "admin", BytesIO(incompatible))["dependency_issues"]
+    assert issue["code"] == "host_version" and issue["dependency"] == "amvar_node_sdk"
+    assert issue["required"] == ">=999" and issue["actual"] and issue["blocking"]
+
+
+def test_cycle_and_inactive_rollback(store):
+    """停用选版仅预警。实际启用触发的环必须阻断，并能沿上游追溯。"""
+    provider, consumer = build(store.root)
+    cyclic = _variant(provider, dependencies=[{
+        "nodePackId": "example.inspect", "versionRange": ">=1,<2", "payloads": ["example.other.v1"],
+    }])
+    _commit(store, _change(), cyclic)
+    _commit(store, _change("upgrade"), _update(provider))
+    rollback = _change("rollback", versions={"backend": "1.0.0"})
+    issue, = store.preview(rollback, "admin")["dependency_issues"]
+    assert issue["code"] == "pack_missing" and not issue["blocking"]
+    _commit(store, _change("enable"))
+    _commit(store, Change(action="install", node_pack_id="example.inspect", parts=["backend"], enabled=True),
+            consumer.read_bytes())
+    result = store.preview(rollback, "admin")
+    assert result["blockers"]
+    assert {i["code"] for i in result["dependency_issues"]} == {"pack_cycle", "pack_unavailable"}
+    assert all(i["blocking"] for i in result["dependency_issues"])
+
+
 def test_activation_and_conditional_catalog(store, client):
     """内容相同的重新启用和回滚仍撤销原授权，纯预存不影响当前界面。"""
     assets = demo.build(store.root / "zips")
@@ -101,6 +286,7 @@ def test_activation_and_conditional_catalog(store, client):
     assert client.get(old_entry.removesuffix("entry") + "other").status_code == 404
 
     _commit(store, _station(parts=("ui",)), assets["station-ui-1.1.0"].read_bytes())
+    assert client.get(STATUS).json()["packages"][demo.PACK]["ui"]["upgrade_versions"] == ["1.1.0"]
     staged = client.get(CATALOG, headers=condition).json()
     assert staged["extensions"][demo.PACK] == active
     assert staged["revision"] != first["revision"]
@@ -113,12 +299,14 @@ def test_activation_and_conditional_catalog(store, client):
     assert restored["activation"] > active["activation"]
 
     _commit(store, _station("upgrade", ("ui",), versions={"ui": "1.1.0"}))
+    assert client.get(STATUS).json()["packages"][demo.PACK]["ui"]["upgrade_versions"] == []
     upgraded = client.get(CATALOG).json()
     updated = upgraded["extensions"][demo.PACK]
     assert updated["backend_digest"] == active["backend_digest"]
     assert updated["activation"] > restored["activation"]
     assert client.get(old_entry).status_code == 409
     _commit(store, _station("rollback", ("ui",), versions={"ui": "1.0.0"}))
+    assert client.get(STATUS).json()["packages"][demo.PACK]["ui"]["upgrade_versions"] == ["1.1.0"]
     rolled_back = client.get(CATALOG, headers=condition).json()["extensions"][demo.PACK]
     assert rolled_back["ui_digest"] == active["ui_digest"]
     assert rolled_back["activation"] > updated["activation"]

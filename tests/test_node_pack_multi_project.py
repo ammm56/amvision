@@ -80,8 +80,12 @@ def _publish(client, project, *, core=False):
 
 def _action(client, runtime, action):
     """执行 runtime 生命周期动作并保留错误信息。"""
+    started = monotonic()
     response = client.post(f"{RUNTIMES}/{runtime}/{action}")
-    assert response.status_code == 200, response.text
+    elapsed = monotonic() - started
+    # pytest 在失败时打印各次启动和停止耗时，按实例号关联子进程的标准错误。
+    print(f"{runtime} {action} HTTP {response.status_code} {elapsed:.3f}s", flush=True)
+    assert response.status_code == 200, (runtime, action, elapsed, response.text)
 
 
 def _identity(factory, runtime):
@@ -282,9 +286,15 @@ def test_multi_project_switch_and_clean_install(tmp_path):
         assert {"reason": "backend_unavailable", "node_pack_id": CONSUMER} in conflict[
             "blockers"
         ], conflict
+        assert conflict["dependency_issues"] == [{
+            "node_pack_id": CONSUMER, "version": "1.0.0", "code": "algorithm_version",
+            "dependency": "example.double", "provider": PROVIDER,
+            "required": ">=1,<2", "actual": "2.0.0", "blocking": True,
+        }]
         _change(client, PROVIDER, upgrade, action="upgrade", enabled=True)
         for runtime in shared:
             rejected = client.post(f"{RUNTIMES}/{runtime}/start")
+            print(f"{runtime} start-old HTTP {rejected.status_code}", flush=True)
             assert rejected.status_code == 409 and "requires_republish" in rejected.text
         updated = [_publish(client, project) for project in projects]
         for runtime in updated:

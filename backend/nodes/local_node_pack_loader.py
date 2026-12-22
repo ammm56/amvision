@@ -33,6 +33,7 @@ from backend.nodes.node_pack_loader import (
 )
 from backend.nodes.node_pack_snapshot import Pointer, Snapshot
 from backend.nodes.node_sdk_validation import (
+    DependencyError,
     dependency_identity,
     validate_sdk_catalog,
     validate_sources,
@@ -57,6 +58,8 @@ class _CatalogSelection:
     paths: dict[str, Path]
     catalogs: dict[str, CustomNodeCatalogDocument]
     issues: dict[str, list[NodePackStatusIssue]]
+    # 只保存可以对管理端公开的字段，原始异常可能包含本机目录或源代码。
+    diagnostics: dict[str, list[dict]]
 
 
 def _available_packages(enabled: Mapping[str, NodePackManifest]) -> set[str]:
@@ -99,6 +102,7 @@ class LocalNodePackLoader:
         self._directories: dict[str, Path] | None = None
         self.runtime_digests: dict[str, str] = {}
         self.load_errors: dict[str, str] = {}
+        self.load_diagnostics: dict[str, list[dict]] = {}
 
     @property
     def generation(self) -> int | None:
@@ -154,6 +158,11 @@ class LocalNodePackLoader:
         for key in snapshot.digests().keys() - self.runtime_digests.keys():
             errors.setdefault(key, "目录、兼容性或依赖校验失败")
         self.load_errors = errors
+        self.load_diagnostics = {}
+        if errors:
+            from backend.nodes.node_pack_diagnostics import explain_failures
+
+            self.load_diagnostics = explain_failures(snapshot, selection.manifests, selection.diagnostics, errors)
 
     def refresh(self) -> None:
         """刷新当前 custom_nodes 根目录中的节点包缓存。"""
@@ -503,11 +512,16 @@ class LocalNodePackLoader:
         """刷新和诊断使用相同的准入规则，单包故障只影响自身及声明依赖的包。"""
 
         manifests, duplicates = self._build_non_throwing_manifest_index([item for _, item in discovered])
-        enabled = {
-            key: manifest for key, manifest in manifests.items()
-            if key not in duplicates and manifest.enabled_by_default
-            and not manifest.compatibility.current_incompatibilities()
-        }
+        enabled = {}
+        diagnostics = {}
+        for key, manifest in manifests.items():
+            if key in duplicates or not manifest.enabled_by_default:
+                continue
+            mismatches = manifest.compatibility.current_incompatibilities()
+            if mismatches:
+                diagnostics[key] = [dict(item) for item in mismatches]
+            else:
+                enabled[key] = manifest
         paths: dict[str, Path] = {}
         catalogs: dict[str, CustomNodeCatalogDocument] = {}
         issues: dict[str, list[NodePackStatusIssue]] = {}
@@ -529,7 +543,9 @@ class LocalNodePackLoader:
                     catalogs[key] = self._load_custom_node_catalog(
                         manifest=manifest, custom_node_catalog_path=path,
                     )
-            except (ServiceConfigurationError, OSError, RuntimeError, ValueError) as error:
+            except (ServiceConfigurationError, OSError, ImportError, RuntimeError, ValueError) as error:
+                if isinstance(error, DependencyError):
+                    diagnostics[key] = [error.issue]
                 issues[key] = [self._build_issue_from_error(
                     error=error, code="catalog_invalid", fallback_message="节点包目录文件校验失败",
                     details={"node_pack_id": key},
@@ -540,6 +556,8 @@ class LocalNodePackLoader:
             try:
                 validate_sdk_catalog(manifests[key], catalog, manifests, catalogs)
             except ValueError as error:
+                if isinstance(error, DependencyError):
+                    diagnostics[key] = [error.issue]
                 issues.setdefault(key, []).append(NodePackStatusIssue(
                     severity="error", code="sdk_contract_invalid", message=str(error),
                     details={"node_pack_id": key},
@@ -550,7 +568,7 @@ class LocalNodePackLoader:
                 enabled.pop(key, None)
             available = _available_packages(enabled)
             catalogs = {key: catalog for key, catalog in catalogs.items() if key in available}
-        return _CatalogSelection(manifests, duplicates, enabled, available, paths, catalogs, issues)
+        return _CatalogSelection(manifests, duplicates, enabled, available, paths, catalogs, issues, diagnostics)
 
     def _build_node_pack_status_item(
         self,

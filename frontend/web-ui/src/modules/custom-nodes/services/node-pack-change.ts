@@ -59,7 +59,7 @@ export function selectable(part: Part, action: NodePackAction, pack?: PackageSta
   const side = pack?.[part]
   switch (action) {
     case 'install': return !!file?.[part]
-    case 'upgrade': return !!side?.version && (file ? !!file[part] : Object.keys(side.versions).length > 1)
+    case 'upgrade': return !!side?.version && (file ? !!file[part] : !!side.upgrade_versions?.length)
     case 'rollback': return !!side?.version && Object.keys(side.versions).length > 1
     case 'enable': return !!side?.version && !side.enabled
     case 'disable': return !!side?.enabled

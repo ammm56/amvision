@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from packaging.version import Version
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.contracts.workflows.device_status import (
@@ -124,8 +125,17 @@ def status(request: Request, principal: _Manager) -> dict:
     snapshot = state.model_dump()
     for key, package in state.packages.items():
         snapshot["packages"][key]["activation"] = package.activation
+        # 与安装事务使用同一版本规则，工作台无需自行解析预发布、补丁或本地版本号。
+        for part in ("backend", "ui"):
+            side = package.select(part)
+            current = Version(side.version) if side.version else None
+            snapshot["packages"][key][part]["upgrade_versions"] = sorted(
+                (version for version in side.versions if current is not None and Version(version) > current),
+                key=Version, reverse=True,
+            )
     return {
         **snapshot, "unavailable": sorted(loader.load_errors), "services": services,
+        "dependency_issues": [item for items in loader.load_diagnostics.values() for item in items],
         "backend_errors": {key: "后端文件、依赖或节点目录校验失败" for key in loader.load_errors},
         "ui_error_codes": ui_codes,
         "ui_errors": {key: _UI_ISSUES[code] for key, code in ui_codes.items()},

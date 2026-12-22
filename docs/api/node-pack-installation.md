@@ -49,6 +49,33 @@
 
 预检短时探测相关使用锁。停用和卸载时，服务可能仍持有锁，使用情况先记入 `warnings`。提交时先停止服务，再取得排他锁。其余操作发现使用锁冲突直接报告阻断。只归档时不申请生产使用锁。回执 `registration` 记录已验证 `verified`、无需登记 `not_required` 或预存候选等待满足依赖 `deferred`。真正启用时始终核验候选。
 
+### 依赖诊断
+
+状态接口的 `packages[id].backend.upgrade_versions` 和 `packages[id].ui.upgrade_versions` 分别列出本机已安装且高于当前选择的版本，按后端版本规则降序排列。该列表仅用于选择升级候选，不表示依赖已满足。没有更高版本时工作台仍可选择 ZIP 升级。回滚沿用已安装版本列表。以上字段由状态接口计算，不写入安装快照。
+
+v2 预检和 `GET /node-packs/status` 均返回 `dependency_issues` 数组。没有发现问题时返回空数组。预检按目标版本及其受影响的消费包检查，沿失败的依赖关系追溯到提供包。状态查询仅列出当前已启用后端的实际加载故障。两者都不执行候选包代码。
+
+诊断结果参与 `expected_revision` 计算。提交时重新构造计划，即使安装库代次未变，宿主环境变化导致诊断不同也会使原确认值失效。收到 `revision_changed` 后须重新预检。确认值有效但变更受阻时，错误详情同时提供 `blockers` 和 `dependency_issues`。
+
+每项的 `node_pack_id` 和 `version` 标识出现问题的包，`code` 标识原因。按问题类型附带 `dependency`（所需包、分发、模块、接口或宿主字段）、`provider`（提供接口的包）、`required` 和 `actual`。缺失时实际值可为空。示例如下。
+
+```json
+{"node_pack_id":"example.inspect","version":"1.0.0","code":"pack_version","dependency":"example.gauge","required":">=1,<2","actual":"2.0.0","blocking":true}
+```
+
+| 原因码 | 检查对象 |
+| --- | --- |
+| `pack_missing`、`pack_disabled`、`pack_version` | 提供包后端是否已安装、启用且符合声明范围 |
+| `pack_unavailable`、`pack_cycle` | 上游自身加载失败或依赖成环 |
+| `python_missing`、`python_version`、`python_module`、`python_provider`、`python_imports` | 当前系统所需的 Python 分发、版本、模块、来源及清单映射 |
+| `host_version` | API、Python、SDK、操作系统和处理器架构 |
+| `payload_missing`、`algorithm_missing`、`algorithm_version` | 提供包公开的数据类型和算法 |
+| `backend_integrity`、`backend_catalog` | 安装文件及清单校验失败，或未能进一步分类的目录和 SDK 契约问题 |
+
+只有预检项包含 `blocking`。实际启用或切换导致加载失败时为 `true`，对应的 `blockers` 保留 `backend_unavailable` 和包 ID。仅预存或停用状态下选版时，在快照副本模拟启用，发现的问题标为 `false`，不占用生产实例。即使候选版本不能启用，原来的生效版本仍可继续使用。提交仍以 `blockers`、实际占用和确认值为准。预存时 `versions` 表示操作后选择的版本，可能与上传版本不同。
+
+清单缺少受管依赖的版本范围或公开接口时，原件解析直接拒绝，错误详情返回 `reason=incomplete_dependency` 和 `provider`。本地选版文件校验失败返回 `reason=selection_integrity` 及包、部分、版本。注册子进程的超时和失败仍为独立错误，不能据此断定具体缺少哪个依赖。
+
 ## 运行时界面目录
 
 `GET /extension-catalog` 返回 `generation`、`revision`、`authorization`、`nodes` 和 `extensions`。`extensions[包 ID]` 包含 `activation`、`backend_digest`、`ui_digest` 以及按账号可见范围裁剪的 `extension`。`authorization` 是当前主体与权限范围的摘要，不可作为认证凭证。目录与实际文件不一致时排除有问题的项。读取过程中切版可能返回 409，重新读取后再使用。
