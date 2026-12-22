@@ -185,6 +185,9 @@ def test_prompt_free_detect_returns_detection_payload_and_summary(monkeypatch) -
     assert output["detections"]["items"][0]["class_name"] == "bolt"
     assert output["regions"]["count"] == 1
     assert output["regions"]["items"][0]["class_name"] == "bolt"
+    assert output["summary"]["value"] == {
+        key: value for key, value in output["summary"].items() if key != "value"
+    }
     assert output["summary"]["prompt_free"] is True
     assert output["summary"]["source_image"]["transport_kind"] == "memory"
 

@@ -269,6 +269,11 @@ def build_prediction_summary(
     return summary
 
 
+def _summary_payload(summary: dict[str, object]) -> dict[str, object]:
+    """按 value.v1 封装摘要，同时保留旧工作流直接读取的顶层字段。"""
+    return {**summary, "value": summary}
+
+
 def build_text_prompt_summary_payload(
     *,
     prediction: YoloeDetectionPrediction,
@@ -277,7 +282,7 @@ def build_text_prompt_summary_payload(
 ) -> dict[str, object]:
     """构建 text-prompt-detect 节点的 summary payload。"""
 
-    return {
+    summary = {
         **prediction.summary,
         "prompt_items": [
             {
@@ -291,6 +296,7 @@ def build_text_prompt_summary_payload(
         ],
         "source_image": build_source_image_summary_payload(image_payload),
     }
+    return _summary_payload(summary)
 
 
 def build_prompt_free_summary_payload(
@@ -300,10 +306,11 @@ def build_prompt_free_summary_payload(
 ) -> dict[str, object]:
     """构建 prompt-free 节点 summary payload。"""
 
-    return {
+    summary = {
         **prediction.summary,
         "source_image": build_source_image_summary_payload(image_payload),
     }
+    return _summary_payload(summary)
 
 
 def build_visual_prompt_summary_payload(
@@ -315,12 +322,13 @@ def build_visual_prompt_summary_payload(
 ) -> dict[str, object]:
     """构建 visual-prompt-detect 节点 summary payload。"""
 
-    return {
+    summary = {
         **prediction.summary,
         "prompt_items": [_build_visual_prompt_summary_item(item) for item in prompts],
         "source_image": build_source_image_summary_payload(image_payload),
         "prompt_image": build_source_image_summary_payload(prompt_image_payload),
     }
+    return _summary_payload(summary)
 
 
 def _build_visual_prompt_summary_item(item: YoloeVisualPromptItem) -> dict[str, object]:

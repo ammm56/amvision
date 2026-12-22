@@ -1,7 +1,7 @@
 {
   "format_id": "amvision.node-pack-manifest.v1",
   "id": "yoloe.open-vocab-nodes",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "displayName": "YOLOE Open Vocabulary Nodes",
   "description": "提供 YOLOE 文本提示、视觉提示和 prompt-free 开放词汇检测与分割节点。",
   "category": "custom-node-pack",
@@ -163,8 +163,8 @@
     },
     {
       "file": "backend/payloads/results.py",
-      "sha256": "b52f3bfd7a51549c412db415884aa28b313c824c3da24a77926ee5dd8b8c4d92",
-      "size": 14706
+      "sha256": "9918dd7d5fb4376ed22109972b7d08ca833162ac56cc28652344be924239309c",
+      "size": 15033
     },
     {
       "file": "backend/payloads/types.py",
@@ -223,7 +223,7 @@
     },
     {
       "file": "workflow/catalog.json",
-      "sha256": "a2087408d719a1ea86a45ac3fe4bc2b235f1d0cbe79b1d3aed37ea1bbe378a19",
+      "sha256": "fb12605395776bd0d1f3a99d79b6b9c64fe78001729db2c5c95fe3da74a8c13e",
       "size": 10158
     }
   ]

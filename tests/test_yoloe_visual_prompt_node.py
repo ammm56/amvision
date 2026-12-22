@@ -161,6 +161,9 @@ def test_visual_prompt_detect_returns_detection_payload_and_summary(
     }
     assert output["detections"]["count"] == 1
     assert output["regions"]["count"] == 1
+    assert output["summary"]["value"] == {
+        key: value for key, value in output["summary"].items() if key != "value"
+    }
     assert output["summary"]["prompt_count"] == 1
     assert output["summary"]["prompt_items"][0]["prompt_kind"] == "box"
     assert output["summary"]["prompt_items"][0]["raw_item_count"] == 1
