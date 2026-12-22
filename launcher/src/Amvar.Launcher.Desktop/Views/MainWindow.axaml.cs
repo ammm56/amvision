@@ -87,8 +87,8 @@ public partial class MainWindow : Window
         {
             RequestAnimationFrame(_ => RequestAnimationFrame(_ =>
             {
-                LogFrame("first-frame");
-                firstFrame.TrySetResult();
+                // 从托盘恢复窗口也会触发 Opened，只记录本进程首次绘制。
+                if (firstFrame.TrySetResult()) LogFrame("first-frame");
             }));
             await StartAsync();
         };
