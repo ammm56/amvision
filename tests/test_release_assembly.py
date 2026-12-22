@@ -24,6 +24,12 @@ from backend.version import BACKEND_VERSION
 from tests.test_launcher_release import _package
 
 
+@pytest.fixture(autouse=True)
+def _isolate_release_import_path(monkeypatch):
+    """发行脚本会前置临时 app 路径，不能让后续子进程导入精简版 SDK。"""
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+
+
 def test_windows_shared_requirements_match() -> None:
     """两个 Windows 环境仅允许加速器依赖和 PyTorch 构建不同。"""
     def shared(filename: str) -> set[Requirement]:
