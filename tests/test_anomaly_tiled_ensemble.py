@@ -204,7 +204,7 @@ def test_tiler_feather_blend_and_controlled_bounds() -> None:
 def test_tiled_4k_micro_defect_beats_downsampling_and_4_backend_parity(
     tmp_path: Path,
 ) -> None:
-    """在 4K（3840×2160）微瑕合成图上验证外部滑窗切片优于整图降采样，且多后端拼接误差 <= 1e-3。"""
+    """在 4K（3840×2160）微瑕合成图上验证外部滑窗切片优于整图降采样，且多后端分数误差 <= 1e-3、灰度热图误差 <= 1e-2。"""
 
     data_root = tmp_path / "data_4k"
     tr0, _ = _make_4k_industrial_surface(10)
@@ -372,7 +372,7 @@ def test_tiled_4k_micro_defect_beats_downsampling_and_4_backend_parity(
     assert tiled_gap > 0.3
     assert tiled_gap >= whole_gap
 
-    # 5. 四后端（PyTorch / ONNX Runtime / OpenVINO / 可用时含 TensorRT FP32）滑窗拼接数值一致性 <= 1e-3
+    # 5. 四后端（PyTorch / ONNX Runtime / OpenVINO / 可用时含 TensorRT FP32）分数误差 <= 1e-3，灰度热图误差 <= 1e-2
     def _decode_gray_norm(png_bytes: bytes | None) -> np.ndarray:
         assert png_bytes is not None
         from io import BytesIO
@@ -411,30 +411,26 @@ def test_tiled_4k_micro_defect_beats_downsampling_and_4_backend_parity(
         assert abs(ov_res.anomaly_score - tiled_ng_res.anomaly_score) <= 1e-3
         assert float(np.max(np.abs(_decode_gray_norm(ov_res.heatmap_png_bytes) - pt_map))) <= 1e-2
 
-    if torch.cuda.is_available():
-        try:
-            trt_engine = tmp_path / "export/trt/tiled_patchcore.engine"
-            export_anomaly_to_tensorrt_engine(
-                checkpoint_path=tiled_outcome.checkpoint_path,
-                metadata_path=tiled_outcome.metadata_path,
-                output_engine_path=trt_engine,
-                precision="fp32",
-                dynamic_batch=False,
-                workspace_gib=1,
-            )
-            trt_session = _make_session(
-                backend="tensorrt",
-                artifact_path=trt_engine,
-                metadata=tiled_meta,
-                device_name="cuda:0",
-            )
-            trt_res = trt_session.predict(AnomalyPredictionRequest(input_uri=str(test_ng_p)))
-            assert abs(trt_res.anomaly_score - tiled_ng_res.anomaly_score) <= 1e-3
-            assert float(np.max(np.abs(_decode_gray_norm(trt_res.heatmap_png_bytes) - pt_map))) <= 1e-2
-        except Exception as trt_err:
-            # 无本地 TRT 运行时资产时允许跳过 TRT 分支
-            if "tensorrt" not in str(trt_err).lower() and "trtexec" not in str(trt_err).lower():
-                raise
+    # 只在缺少可选运行环境时省略 TRT，已安装环境的转换和推理错误必须暴露。
+    if torch.cuda.is_available() and find_spec("tensorrt") is not None:
+        trt_engine = tmp_path / "export/trt/tiled_patchcore.engine"
+        export_anomaly_to_tensorrt_engine(
+            checkpoint_path=tiled_outcome.checkpoint_path,
+            metadata_path=tiled_outcome.metadata_path,
+            output_engine_path=trt_engine,
+            precision="fp32",
+            dynamic_batch=False,
+            workspace_gib=1,
+        )
+        trt_session = _make_session(
+            backend="tensorrt",
+            artifact_path=trt_engine,
+            metadata=tiled_meta,
+            device_name="cuda:0",
+        )
+        trt_res = trt_session.predict(AnomalyPredictionRequest(input_uri=str(test_ng_p)))
+        assert abs(trt_res.anomaly_score - tiled_ng_res.anomaly_score) <= 1e-3
+        assert float(np.max(np.abs(_decode_gray_norm(trt_res.heatmap_png_bytes) - pt_map))) <= 1e-2
 
     # 6. 验证评估器无缝兼容滑窗 checkpoint 与 metadata.json
     report, rows = evaluate_anomaly_checkpoint(
