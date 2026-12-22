@@ -224,6 +224,31 @@ def test_reconciler_restores_persisted_desired_running_after_runtime_restart(
     assert restored.restart_count == 1
     assert restored.controller_owner_id == "new-daemon-controller"
     assert restored.last_started_at is not None
+    # 已有进程仅做心跳，不重复查找模型。PID 改变必须立即退出快路径。
+    from dataclasses import replace
+    from time import monotonic
+
+    key = (deployment_instance_id, "sync", restored.generation)
+    binding = reconciler.bindings_by_task_type["detection"]
+    reconciler._recent_bindings[key] = (binding, monotonic() + 10)
+    supervisor.registered_status = lambda _id: supervisor.get_status(process_config)
+    assert reconciler._heartbeat_if_unchanged(restored)
+    heartbeat = restarted_state_service.get_runtime_state(
+        deployment_instance_id=deployment_instance_id, runtime_mode="sync"
+    )
+    assert heartbeat.last_started_at == restored.last_started_at
+    assert heartbeat.restart_count == restored.restart_count
+    assert heartbeat.heartbeat_at >= restored.heartbeat_at
+
+    assert not reconciler._heartbeat_if_unchanged(replace(heartbeat, process_id=999))
+    assert not reconciler._heartbeat_if_unchanged(replace(heartbeat, controller_owner_id="other"))
+    stopped = restarted_state_service.set_desired_state(
+        deployment_instance_id=deployment_instance_id, runtime_mode="sync", desired_state="stopped"
+    )
+    assert not reconciler._heartbeat_if_unchanged(heartbeat)
+    assert restarted_state_service.get_runtime_state(
+        deployment_instance_id=deployment_instance_id, runtime_mode="sync"
+    ).generation == stopped.generation
     session_factory.engine.dispose()
 
 

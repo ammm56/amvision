@@ -5,10 +5,12 @@ from __future__ import annotations
 from backend.service.application.runtime.image_media_type import guess_image_media_type
 
 from backend.runtime.processes.managed_spawn import managed_spawn_context
+import logging
 import weakref
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from queue import Empty
 from threading import Event, Lock, Thread, current_thread
 from time import monotonic
 from typing import Any, Callable
@@ -740,23 +742,48 @@ class DeploymentProcessSupervisor:
         with self._lock:
             states = tuple(self._deployments.values())
         result = []
+        # Windows 创建进程和停止进程时可能长时间持有单个通道锁。所有通道共用
+        # 一小段取锁预算，不能让一个通道拖过整份快照的有效期。
+        deadline = monotonic() + 0.05
         for state in states:
-            with state.lock:
-                status = self._build_status_from_locked_state(state)
-                ready = (
-                    status.process_state == "running"
-                    and state.warmed_instance_count >= state.config.instance_count
-                    and state.response_thread is not None
-                    and state.response_thread.is_alive()
-                    and not state.response_stop_event.is_set()
-                )
+            ready = False
+            if state.lock.acquire(timeout=max(0.0, deadline - monotonic())):
+                try:
+                    status = self._build_status_from_locked_state(state)
+                    ready = (
+                        status.process_state == "running"
+                        and state.warmed_instance_count >= state.config.instance_count
+                        and state.response_thread is not None
+                        and state.response_thread.is_alive()
+                        and not state.response_stop_event.is_set()
+                    )
+                finally:
+                    state.lock.release()
+            # 配置变更时会替换整个 state。未能取锁的通道仅报告配置和未就绪。
             result.append({
-                "id": status.deployment_instance_id,
-                "mode": status.runtime_mode,
+                "id": state.config.deployment_instance_id,
+                "mode": self.runtime_mode,
                 "ready": ready,
-                "instance_count": status.instance_count,
+                "instance_count": state.config.instance_count,
             })
         return result
+
+    def registered_status(self, deployment_instance_id: str) -> DeploymentProcessStatus | None:
+        """只读当前进程，不为周期性心跳重建配置或创建状态。"""
+        with self._lock:
+            state = self._deployments.get(deployment_instance_id)
+        if state is None:
+            return None
+        with state.lock:
+            if (
+                not state.desired_running
+                or not state.accepting_inference
+                or state.response_thread is None
+                or not state.response_thread.is_alive()
+                or state.response_stop_event.is_set()
+            ):
+                return None
+            return self._build_status_from_locked_state(state)
 
     def get_status(self, config: DeploymentProcessConfig) -> DeploymentProcessStatus:
         """返回指定 deployment 当前监督状态。"""
@@ -1430,7 +1457,7 @@ class DeploymentProcessSupervisor:
         try:
             request_queue = self._context.Queue()
             response_queue = self._context.Queue()
-            state.response_stop_event.clear()
+            state.response_stop_event = Event()
             worker_kwargs: dict[str, object] = {
                 "config": worker_config,
                 "dataset_storage_root_dir": self.dataset_storage_root_dir,
@@ -1486,7 +1513,7 @@ class DeploymentProcessSupervisor:
         state.warmed_instance_count = 0
         state.response_thread = Thread(
             target=self._run_response_loop,
-            args=(state,),
+            args=(state, response_queue, state.response_stop_event),
             daemon=True,
             name=f"deployment-response-{self.runtime_mode}-{state.config.deployment_instance_id}",
         )
@@ -1609,21 +1636,24 @@ class DeploymentProcessSupervisor:
         if lease is not None:
             lease.release()
 
-    def _run_response_loop(self, state: _DeploymentProcessState) -> None:
-        """持续消费指定 deployment 的子进程响应队列。"""
+    def _run_response_loop(
+        self, state: _DeploymentProcessState, response_queue: Any, stop_event: Event
+    ) -> None:
+        """每代线程只读自己的队列和停止信号，旧线程不能接管新进程的响应。"""
 
-        while not state.response_stop_event.is_set():
-            response_queue = state.response_queue
-            if response_queue is None:
-                return
+        while not stop_event.is_set():
             try:
                 message = response_queue.get(timeout=0.2)
-            except Exception:
+            except Empty:
                 continue
+            except (ValueError, OSError, EOFError):
+                return
             if not isinstance(message, dict):
                 continue
             request_id = str(message.get("request_id") or "")
             with state.lock:
+                if state.response_stop_event is not stop_event or stop_event.is_set():
+                    return
                 pending = state.pending_responses.pop(request_id, None)
             if pending is None:
                 continue
@@ -1631,115 +1661,113 @@ class DeploymentProcessSupervisor:
             pending.event.set()
 
     def _run_monitor_loop(self) -> None:
-        """持续巡检全部 deployment 子进程，并在需要时执行崩溃拉起。"""
-
+        """逐个巡检，单个通道创建进程或记录事件失败不得终止整个监督线程。"""
         while not self._monitor_stop_event.is_set():
             with self._lock:
                 states = tuple(self._deployments.values())
             for state in states:
-                crashed_status: DeploymentProcessStatus | None = None
-                restarted_status: DeploymentProcessStatus | None = None
-                restart_deferred_status: DeploymentProcessStatus | None = None
-                with state.lock:
-                    process = state.process
-                    if process is None:
-                        if state.desired_running and self.settings.auto_restart:
-                            if monotonic() < state.next_restart_at_monotonic:
-                                continue
-                            try:
-                                self._start_process_with_capacity_locked(state)
-                            except (InvalidRequestError, DeviceLeaseUnavailableError):
-                                pass
-                            else:
-                                restarted_status = self._build_status_from_locked_state(
-                                    state
-                                )
-                        if restarted_status is None:
-                            continue
+                if self._monitor_stop_event.is_set():
+                    return
+                try:
+                    self._monitor_deployment(state)
+                except Exception:  # 隔离单个通道的清理和事件存储故障
+                    logging.getLogger(__name__).exception(
+                        "部署巡检失败 id=%s mode=%s", state.config.deployment_instance_id, self.runtime_mode
+                    )
+            self._monitor_stop_event.wait(max(0.1, self.settings.monitor_interval_seconds))
+
+    def _monitor_deployment(self, state: _DeploymentProcessState) -> None:
+        """先记录退出的进程，再按当前意图决定是否重新启动和预热。"""
+        crashed = None
+        with state.lock:
+            process = state.process
+            if process is not None:
+                if process.is_alive():
+                    return
+                exit_pid = process.pid
+                exit_time = _now_isoformat()
+                state.last_exit_code = process.exitcode
+                crashed = self._build_status_from_locked_state(state)
+                logging.getLogger(__name__).warning(
+                    "部署子进程退出 id=%s mode=%s pid=%s exit_code=%s",
+                    state.config.deployment_instance_id, self.runtime_mode, exit_pid,
+                    f"0x{process.exitcode & 0xFFFFFFFF:08X}" if process.exitcode is not None else None,
+                )
+                try:
+                    self._cleanup_process_locked(state)
+                except Exception as error:  # noqa: BLE001 - 未确认旧进程退出时必须停止恢复
+                    state.accepting_inference = False
+                    state.desired_running = False
+                    state.last_error = f"旧进程组未回收，禁止恢复：{error}"
+                else:
+                    if state.desired_running and self.settings.auto_restart:
+                        increment_safe_counter(state.restart_counter)
                     else:
-                        if process.is_alive():
-                            continue
-                        state.last_exit_code = process.exitcode
-                        crashed_status = self._build_status_from_locked_state(state)
-                        try:
-                            self._cleanup_process_locked(state)
-                        except Exception as error:
-                            state.accepting_inference = False
-                            state.desired_running = False
-                            state.last_error = f"旧进程组未回收，禁止恢复：{error}"
-                            continue
-                        if state.desired_running and self.settings.auto_restart:
-                            increment_safe_counter(state.restart_counter)
-                            try:
-                                self._start_process_with_capacity_locked(state)
-                            except (InvalidRequestError, DeviceLeaseUnavailableError):
-                                restart_deferred_status = (
-                                    self._build_status_from_locked_state(state)
-                                )
-                            else:
-                                restarted_status = self._build_status_from_locked_state(
-                                    state
-                                )
-                        else:
-                            self.cpu_device_resource_manager.release(
-                                owner_id=self._resource_owner_id,
-                                deployment_instance_id=(
-                                    state.config.deployment_instance_id
-                                ),
-                            )
-                            self._release_device_lease_locked(state)
-                if restarted_status is not None:
-                    try:
-                        self._warm_process_until_ready(state=state, force=False)
-                    except Exception as error:  # noqa: BLE001 - monitor 必须继续巡检
-                        with state.lock:
-                            state.accepting_inference = False
-                            state.last_error = str(error) or type(error).__name__
-                            state.consecutive_restart_failure_count += 1
-                            restart_delay = min(
-                                30.0,
-                                2.0
-                                ** max(
-                                    0,
-                                    min(
-                                        state.consecutive_restart_failure_count - 1,
-                                        5,
-                                    ),
-                                ),
-                            )
-                            state.next_restart_at_monotonic = (
-                                monotonic() + restart_delay
-                            )
-                            self._stop_process_locked(state)
-                            restart_deferred_status = (
-                                self._build_status_from_locked_state(state)
-                            )
-                        restarted_status = None
-                    else:
-                        restarted_status = self._build_status(state)
-                if crashed_status is not None:
-                    self._record_deployment_status_event(
-                        crashed_status,
-                        event_type="deployment.crashed",
-                        message="deployment 进程异常退出",
-                    )
-                if restarted_status is not None:
-                    self._record_deployment_status_event(
-                        restarted_status,
-                        event_type="deployment.restarted",
-                        message="deployment 进程已自动拉起",
-                        payload={"restart_trigger": "process_exit"},
-                    )
-                if restart_deferred_status is not None:
-                    self._record_deployment_status_event(
-                        restart_deferred_status,
-                        event_type="deployment.restart.deferred",
-                        message="deployment 进程自动拉起已延后",
-                        payload={"restart_trigger": "process_exit"},
-                    )
-            self._monitor_stop_event.wait(
-                max(0.1, self.settings.monitor_interval_seconds)
+                        self.cpu_device_resource_manager.release(
+                            owner_id=self._resource_owner_id,
+                            deployment_instance_id=state.config.deployment_instance_id,
+                        )
+                        self._release_device_lease_locked(state)
+            elif not state.desired_running or not self.settings.auto_restart:
+                return
+        if crashed is not None:
+            self._record_deployment_status_event(
+                crashed,
+                event_type="deployment.crashed",
+                message="deployment 进程异常退出",
+                payload={"exited_process_id": exit_pid, "exit_observed_at": exit_time},
             )
+        with state.lock:
+            # 事件写入期间通道可能已被手动停止、替换或重新启动。
+            if (state.process is not None or not state.desired_running or not self.settings.auto_restart
+                    or self._monitor_stop_event.is_set() or monotonic() < state.next_restart_at_monotonic):
+                return
+            try:
+                self._start_process_with_capacity_locked(state)
+            except (ServiceError, DeviceLeaseUnavailableError, OSError, RuntimeError) as error:
+                deferred = self._defer_restart_locked(state, error)
+            else:
+                deferred = None
+                started = state.process
+        if deferred is None:
+            try:
+                self._warm_process_until_ready(state=state, force=False)
+            except Exception as error:  # noqa: BLE001 - 只对本次重启的进程执行退避
+                with state.lock:
+                    if state.process is not started:
+                        return
+                    deferred = self._defer_restart_locked(state, error)
+        if deferred is not None:
+            self._record_deployment_status_event(
+                deferred,
+                event_type="deployment.restart.deferred",
+                message="deployment 进程自动拉起已延后",
+                payload={"restart_trigger": "process_exit"},
+            )
+            return
+        with state.lock:
+            if state.process is not started or not state.accepting_inference:
+                return
+            restarted = self._build_status_from_locked_state(state)
+        self._record_deployment_status_event(
+            restarted,
+            event_type="deployment.restarted",
+            message="deployment 进程已自动拉起",
+            payload={"restart_trigger": "process_exit"},
+        )
+
+    def _defer_restart_locked(
+        self, state: _DeploymentProcessState, error: Exception
+    ) -> DeploymentProcessStatus:
+        """创建或预热失败时对单个通道退避，调用端持有状态锁。"""
+        state.accepting_inference = False
+        state.last_error = str(error) or type(error).__name__
+        state.consecutive_restart_failure_count += 1
+        delay = min(30.0, 2.0 ** min(state.consecutive_restart_failure_count - 1, 5))
+        state.next_restart_at_monotonic = monotonic() + delay
+        if state.process is not None:
+            self._stop_process_locked(state)
+        return self._build_status_from_locked_state(state)
 
     def _is_process_running(self, state: _DeploymentProcessState) -> bool:
         """返回指定 deployment 子进程当前是否存活。"""

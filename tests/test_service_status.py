@@ -299,9 +299,10 @@ def test_model_snapshot_ignores_busy_and_requires_initialization(
     """模型数据面不接收任何健康请求，繁忙实例仍就绪。"""
     supervisor = object.__new__(DeploymentProcessSupervisor)
     supervisor._lock = Lock()
+    supervisor.runtime_mode = "sync"
     state = NS(
         lock=Lock(),
-        config=NS(instance_count=2),
+        config=NS(instance_count=2, deployment_instance_id="model"),
         warmed_instance_count=warmed,
         response_thread=NS(is_alive=lambda: response_alive),
         response_stop_event=Event(),
@@ -316,6 +317,113 @@ def test_model_snapshot_ignores_busy_and_requires_initialization(
         process_state="running",
     )
     assert supervisor.service_status_snapshot()[0]["ready"] is expected
+
+
+def test_model_snapshot_isolates_channel_startup_lock():
+    """后台通道仍在启动时，应继续报告已预热通道，不能阻塞整份状态发布。"""
+    from threading import Thread
+
+    supervisor = object.__new__(DeploymentProcessSupervisor)
+    supervisor._lock = Lock()
+    supervisor.runtime_mode = "sync"
+    supervisor._deployments = {
+        name: NS(
+            lock=Lock(),
+            config=NS(instance_count=1, deployment_instance_id=name),
+            warmed_instance_count=1,
+            response_thread=NS(is_alive=lambda: True),
+            response_stop_event=Event(),
+        )
+        for name in ("loading", "production")
+    }
+    supervisor._build_status_from_locked_state = lambda _: NS(process_state="running")
+    rows = []
+    thread = Thread(target=lambda: rows.extend(supervisor.service_status_snapshot()))
+    with supervisor._deployments["loading"].lock:
+        thread.start()
+        thread.join(timeout=2)
+        completed = not thread.is_alive()
+    thread.join(timeout=2)
+    assert completed
+    assert {row["id"]: row["ready"] for row in rows} == {"loading": False, "production": True}
+    assert all(row["ready"] for row in supervisor.service_status_snapshot())
+
+
+def test_restart_does_not_consume_responses_from_a_new_generation():
+    """旧队列在停止期间返回的迟到响应不能唤醒新一代请求。"""
+    supervisor = object.__new__(DeploymentProcessSupervisor)
+    pending = NS(event=Event())
+    old_stop = Event()
+    state = NS(lock=Lock(), response_stop_event=old_stop, pending_responses={"id": pending})
+
+    def late_reply(*, timeout):
+        """模拟旧线程阻塞取包期间完成清理并更换停止事件。"""
+        old_stop.set()
+        state.response_stop_event = Event()
+        return {"request_id": "id"}
+
+    supervisor._run_response_loop(state, NS(get=late_reply), old_stop)
+    assert not pending.event.is_set()
+    assert state.pending_responses["id"] is pending
+
+
+def test_spawn_failure_defers_only_one_channel_and_records_exit_before_warmup():
+    """一个通道创建失败进入退避，另一通道记录退出、拉起并完成预热。"""
+    from backend.service.application.runtime.deployment.deployment_process_supervisor import (
+        _DeploymentProcessState,
+    )
+
+    supervisor = object.__new__(DeploymentProcessSupervisor)
+    supervisor._lock = Lock()
+    supervisor._monitor_stop_event = Event()
+    supervisor.runtime_mode = "sync"
+    supervisor.settings = NS(auto_restart=True, monitor_interval_seconds=0.1)
+    states = {
+        name: _DeploymentProcessState(
+            config=NS(deployment_instance_id=name, instance_count=1),
+            desired_running=True,
+            process=NS(pid=pid, exitcode=0xC000070A, is_alive=lambda: False),
+        )
+        for pid, name in enumerate(("failed", "recovered"), start=100)
+    }
+    supervisor._deployments = states
+    events = []
+
+    def spawn(state):
+        """第一条通道没有可用的系统资源，第二条正常启动。"""
+        if state is states["failed"]:
+            raise OSError("injected spawn failure")
+        state.process = NS(pid=300, is_alive=lambda: True)
+
+    def record(status, *, event_type, message, payload):
+        """只记录事件，不向真实部署写入数据。"""
+        events.append((status.deployment_instance_id, event_type, payload))
+
+    def warm(*, state, force):
+        """验证旧 PID 已写入事件后才开始新进程的预热。"""
+        events.append(("recovered", "warmup", {}))
+        state.accepting_inference = True
+        state.warmed_instance_count = 1
+
+    supervisor._cleanup_process_locked = lambda state: setattr(state, "process", None)
+    supervisor._start_process_with_capacity_locked = spawn
+    supervisor._record_deployment_status_event = record
+    supervisor._warm_process_until_ready = warm
+    before = monotonic()
+    for state in states.values():
+        supervisor._monitor_deployment(state)
+    assert [(name, event) for name, event, _ in events] == [
+        ("failed", "deployment.crashed"),
+        ("failed", "deployment.restart.deferred"),
+        ("recovered", "deployment.crashed"),
+        ("recovered", "warmup"),
+        ("recovered", "deployment.restarted"),
+    ]
+    assert events[2][2]["exited_process_id"] == 101
+    assert events[2][2]["exit_observed_at"]
+    assert states["failed"].next_restart_at_monotonic > before
+    assert not states["failed"].accepting_inference
+    assert states["recovered"].accepting_inference
 
 
 def test_status_channel_owner_death_staleness_and_restart(tmp_path):

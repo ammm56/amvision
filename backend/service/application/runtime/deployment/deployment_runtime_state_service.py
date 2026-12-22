@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from functools import partial
 
 from backend.service.application.errors import (
@@ -414,6 +414,31 @@ class DeploymentRuntimeStateService:
             unit.commit()
         finally:
             unit.close()
+
+    def try_heartbeat(
+        self, state: DeploymentRuntimeState, *, owner_id: str, lease_seconds: float
+    ) -> bool:
+        """对本控制器未变化的在运行通道原子续租并写心跳，竞争时放弃快路径。"""
+        now = datetime.now(UTC)
+        stamp = now.isoformat()
+        if (
+            state.controller_owner_id != owner_id
+            or state.desired_state != "running"
+            or state.observed_state != "running"
+            or not state.controller_lease_expires_at
+            or state.controller_lease_expires_at <= stamp
+            or state.updated_at > stamp
+        ):
+            return False
+        return self._try_save(
+            replace(
+                state,
+                heartbeat_at=stamp,
+                updated_at=stamp,
+                controller_lease_expires_at=(now + timedelta(seconds=max(1.0, lease_seconds))).isoformat(),
+            ),
+            current=state,
+        )
 
     def try_claim(
         self,

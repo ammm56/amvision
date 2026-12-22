@@ -119,6 +119,10 @@ class DeploymentRuntimeReconciler:
         self._lease_clock_error: str | None = None
         self._recovery_in_progress = False
         self._supervisor_counter_lock = Lock()
+        # 只复用按任务类型选出的监督器，不缓存模型、配置或就绪结论。
+        self._recent_bindings: dict[
+            tuple[str, DeploymentRuntimeMode, int], tuple[DeploymentRuntimeBinding, float]
+        ] = {}
         self._supervisor_restart_counters: dict[
             tuple[str, DeploymentRuntimeMode, int],
             tuple[int, int],
@@ -502,6 +506,34 @@ class DeploymentRuntimeReconciler:
                     self._stop_event.wait(max(0, deadline - monotonic()))
                     break
 
+    def _heartbeat_if_unchanged(self, state: DeploymentRuntimeState) -> bool:
+        """逐轮核对 PID 和重启计数，稳定通道只做一次有条件的心跳写入。"""
+        key = (state.deployment_instance_id, state.runtime_mode, state.generation)
+        with self._supervisor_counter_lock:
+            cached = self._recent_bindings.get(key)
+            counter = self._supervisor_restart_counters.get(key)
+        if (
+            cached is None or monotonic() >= cached[1] or not state.process_id
+            or state.observed_state != "running" or state.controller_owner_id != self.controller_id
+            or state.last_error_code or state.last_error_message or state.consecutive_failure_count
+        ):
+            return False
+        binding = cached[0]
+        supervisor = binding.get_supervisor(state.runtime_mode)
+        current = supervisor.registered_status(state.deployment_instance_id)
+        if (
+            current is None or current.process_state != "running" or current.process_id != state.process_id
+            or _read_supervisor_restart_counter(current) != counter
+        ):
+            return False
+        if not self.state_service.try_heartbeat(
+            state, owner_id=self.controller_id, lease_seconds=self.settings.controller_lease_seconds
+        ):
+            return False
+        if state.runtime_mode == "async":
+            binding.async_gateway_registry.ensure_dispatcher_for_deployment(state.deployment_instance_id)
+        return True
+
     def _reconcile_running_state(self, state: DeploymentRuntimeState) -> bool:
         """恢复或续租一条 desired=running 状态，并返回本轮是否已就绪。"""
 
@@ -511,6 +543,8 @@ class DeploymentRuntimeReconciler:
         in_backoff = _is_future_timestamp(state.next_restart_at)
         if in_backoff and not first_claim:
             return False
+        if not first_claim and self._heartbeat_if_unchanged(state):
+            return True
         if not self.state_service.try_claim(
             state=state,
             owner_id=self.controller_id,
@@ -634,6 +668,12 @@ class DeploymentRuntimeReconciler:
             process_status=status,
             restart_count=observed_restart_count,
         )
+        if status.process_state == "running" and hasattr(supervisor, "registered_status"):
+            # 仍周期性全量解析配置，以发现不改变通道代次的外部模型文件变化。
+            with self._supervisor_counter_lock:
+                self._recent_bindings[counter_key] = (binding, monotonic() + min(
+                    10.0, self.settings.controller_lease_seconds / 2
+                ))
         return status.process_state == "running"
 
     def _consume_supervisor_restart_delta(
@@ -683,6 +723,7 @@ class DeploymentRuntimeReconciler:
             stale_keys = self._supervisor_restart_counters.keys() - active_keys
             for key in stale_keys:
                 self._supervisor_restart_counters.pop(key, None)
+                self._recent_bindings.pop(key, None)
 
     def _record_reconcile_failure(
         self,
