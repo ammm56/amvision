@@ -123,6 +123,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--launcher-publish-dir", default=None, help="assemble-release 可选启动器正式发行包目录")
     parser.add_argument(
+        "--no-frontend", action="store_true", help="assemble-release 跳过工作台构建和复制，用于无界面部署"
+    )
+    parser.add_argument(
         "--now-iso",
         default=None,
         help="cleanup 命令使用的当前时间覆盖值，格式为 ISO8601",
@@ -195,6 +198,7 @@ def run_command(
     profile_id: str | None = None,
     release_root: str = "release",
     force: bool = False,
+    no_frontend: bool = False,
     launcher_publish_dir: str | None = None,
     now_iso: str | None = None,
     retention_hours: int = WORKFLOW_RUNTIME_STORAGE_DEFAULT_RETENTION_HOURS,
@@ -219,6 +223,7 @@ def run_command(
     - profile_id：assemble-release 使用的 profile id。
     - release_root：assemble-release 输出根目录。
     - force：是否允许重建已有发行文件。
+    - no_frontend：是否组装无前端发行包。
     - pycache_roots：rebuild-pycache 要处理的源码目录。
     - python_packages：rebuild-pycache 要处理的当前解释器依赖包名。
     - clean_only：rebuild-pycache 是否只删除缓存。
@@ -290,14 +295,10 @@ def run_command(
                     "root_notice": (app_root / "NOTICE",),
                     "root_commercial_license_notice": (app_root / "COMMERCIAL_LICENSE.md",),
                     "app_backend": (app_root / "app" / "backend",),
+                    "node_sdk": (app_root / "app" / "amvar_node_sdk" / "__init__.py",),
                     "app_requirements": (app_root / "app" / "requirements.txt",),
                     "custom_nodes": (app_root / "custom_nodes",),
                     "ffmpeg_tools": (app_root / "tools" / "ffmpeg" / ffmpeg_platform,),
-                    "frontend_index": (app_root / "frontend" / "index.html",),
-                    "frontend_runtime_config": (
-                        app_root / "frontend" / "runtime-config.json",
-                        app_root / "frontend" / "runtime-config.template.json",
-                    ),
                     "python_executable": (app_root / ("python/bin/python3" if is_ubuntu else "python/python.exe"),),
                     "start_launcher": (app_root / ("start-amvision-full.sh" if is_ubuntu else "start-amvision-full.bat"),),
                     "stop_launcher": (app_root / ("stop-amvision-full.sh" if is_ubuntu else "stop-amvision-full.bat"),),
@@ -338,6 +339,15 @@ def run_command(
                     "windows_stop_launcher": app_root / "stop-amvision-full.bat",
                     "windows_ffmpeg": app_root / "tools/ffmpeg/windows-x64",
                 }
+            if release_artifacts.get("include_frontend") is False:
+                forbidden_paths["frontend"] = app_root / "frontend"
+                forbidden_paths["desktop_launcher"] = app_root / "amvar.launcher.exe"
+            else:
+                expected_paths["frontend_index"] = (app_root / "frontend" / "index.html",)
+                expected_paths["frontend_runtime_config"] = (
+                    app_root / "frontend" / "runtime-config.json",
+                    app_root / "frontend" / "runtime-config.template.json",
+                )
             if accelerator == "cpu":
                 forbidden_paths.update(
                     {
@@ -407,6 +417,7 @@ def run_command(
                 profile_id=resolved_profile_id,
                 output_root=Path(release_root),
                 overwrite=force,
+                no_frontend=no_frontend,
                 frontend_dist_dir=Path(runtime.settings.release.frontend.dist_dir),
                 frontend_runtime_config_source_file=(
                     Path(runtime.settings.release.frontend.runtime_config_source_file)
@@ -687,6 +698,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+    if args.no_frontend and args.command != "assemble-release":
+        parser.error("--no-frontend 仅适用于 assemble-release")
     bootstrap = BackendMaintenanceBootstrap()
     runtime = bootstrap.build_runtime(bootstrap.load_settings())
     bootstrap.initialize(runtime)
@@ -696,6 +709,7 @@ def main(argv: list[str] | None = None) -> int:
         profile_id=args.profile_id,
         release_root=args.release_root,
         force=args.force,
+        no_frontend=args.no_frontend,
         launcher_publish_dir=args.launcher_publish_dir,
         now_iso=args.now_iso,
         retention_hours=args.retention_hours,

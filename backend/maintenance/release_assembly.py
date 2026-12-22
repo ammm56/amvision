@@ -107,6 +107,7 @@ class ReleaseAssemblyRequest:
     - frontend_runtime_config_source_file：优先复制为 runtime-config.json 的配置文件。
     - frontend_runtime_config_template_file：找不到 source_file 时使用的模板文件。
     - build_frontend：是否在复制前执行正式前端构建。
+    - no_frontend：无界面部署跳过工作台构建和复制。
     """
 
     profile_id: str
@@ -117,6 +118,7 @@ class ReleaseAssemblyRequest:
     frontend_runtime_config_template_file: Path | None = None
     build_frontend: bool = False
     launcher_publish_dir: Path | None = None
+    no_frontend: bool = False
 
     def resolve_release_dir(self) -> Path:
         """返回当前 profile 的发行目录。"""
@@ -1044,14 +1046,18 @@ def assemble_release(request: ReleaseAssemblyRequest) -> ReleaseAssemblyResult:
     target_os, target_arch, platform_tag, accelerator_kind = _resolve_release_target(
         source_release_profile
     )
+    artifacts_section = source_release_profile["artifacts"]
+    assert isinstance(artifacts_section, dict)
+    if request.no_frontend:
+        artifacts_section = {**artifacts_section, "include_frontend": False}
+    if not artifacts_section.get("include_frontend") and request.launcher_publish_dir is not None:
+        raise ValueError("无前端发行包不能装配桌面启动器")
     launcher_manifest = (
         validate_launcher_package(request.launcher_publish_dir, expected_version=BACKEND_VERSION)
         if request.launcher_publish_dir is not None else None
     )
     if target_os != "windows" and launcher_manifest is not None:
         raise ValueError("Windows 桌面启动器不能装配到 Ubuntu profile")
-    artifacts_section = source_release_profile["artifacts"]
-    assert isinstance(artifacts_section, dict)
     release_dir = request.resolve_release_dir()
     if not request.overwrite:
         _check_initial_release_dir(release_dir)

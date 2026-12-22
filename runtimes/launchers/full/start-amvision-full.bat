@@ -9,6 +9,6 @@ if not exist "%PYTHON_EXE%" (
   echo [ERROR] bundled Python not found: "%PYTHON_EXE%" 1>&2
   exit /b 2
 )
-"%PYTHON_EXE%" "%SCRIPT_DIR%start_amvision_full.py" %*
+"%PYTHON_EXE%" -I -B -X utf8 "%SCRIPT_DIR%start_amvision_full.py" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 endlocal & exit /b %EXIT_CODE%

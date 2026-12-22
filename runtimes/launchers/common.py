@@ -550,6 +550,20 @@ def run_python_module(
         process.stop(grace=5, timeout=15)
 
 
+def release_python_environment() -> dict[str, str]:
+    """在启动解释器前隔离开发机配置，避免把用户包或源码目录加载进子进程。"""
+    environment = os.environ.copy()
+    for name in tuple(environment):
+        if name.startswith("CONDA_") or name in {
+            "_CE_CONDA", "_CE_M", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE",
+            "PYTHONPYCACHEPREFIX", "VIRTUAL_ENV",
+        }:
+            environment.pop(name)
+    environment["PYTHONNOUSERSITE"] = "1"
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    return environment
+
+
 def build_python_module_environment(
     app_root: Path,
     *,
@@ -557,13 +571,12 @@ def build_python_module_environment(
 ) -> dict[str, str]:
     """构造 launcher 启动 backend 模块所需的完整环境。"""
 
-    runtime_env = os.environ.copy()
     code_root = resolve_code_root(app_root)
-    if (app_root / "manifests/release-profiles").is_dir():
-        # 发行只允许包内模块；不继承开发机路径或用户 site-packages。
-        for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE"):
-            runtime_env.pop(name, None)
-        runtime_env["PYTHONNOUSERSITE"] = "1"
+    runtime_env = (
+        release_python_environment()
+        if (app_root / "manifests/release-profiles").is_dir()
+        else os.environ.copy()
+    )
     _prepare_local_runtime_paths(app_root, runtime_env)
     existing_python_path = runtime_env.get("PYTHONPATH")
     runtime_env["PYTHONPATH"] = (

@@ -36,6 +36,7 @@ from common import (  # noqa: E402
     full_state_guard,
     process_identity_matches,
     read_process_identity,
+    release_python_environment,
     resolve_app_root,
     resolve_code_root,
     resolve_path,
@@ -98,13 +99,7 @@ class SupervisedComponent:
 def _build_child_process_environment() -> dict[str, str]:
     """构造统一的 UTF-8 子进程环境，保证发布日志可稳定读取。"""
 
-    runtime_env = os.environ.copy()
-    for variable_name in tuple(runtime_env):
-        if variable_name.startswith("CONDA_") or variable_name in {
-            "_CE_CONDA",
-            "_CE_M",
-        }:
-            runtime_env.pop(variable_name, None)
+    runtime_env = release_python_environment()
     runtime_env.setdefault("PYTHONUTF8", "1")
     runtime_env.setdefault("PYTHONIOENCODING", "utf-8")
     return runtime_env

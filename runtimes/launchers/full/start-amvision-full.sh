@@ -11,4 +11,4 @@ else
   echo "[ERROR] bundled Python not found: $SCRIPT_DIR/python/bin/python3" >&2
   exit 2
 fi
-exec "$PYTHON_EXE" "$SCRIPT_DIR/start_amvision_full.py" "$@"
+exec "$PYTHON_EXE" -I -B -X utf8 "$SCRIPT_DIR/start_amvision_full.py" "$@"
