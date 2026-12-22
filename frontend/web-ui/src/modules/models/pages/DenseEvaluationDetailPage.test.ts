@@ -167,6 +167,15 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     expect(wrapper.get('[title="version-metal"]').text()).toBe('Metal Nut · v3')
   })
 
+  it('warns when the training test split was used for calibration', async () => {
+    vi.mocked(getDenseReport).mockResolvedValue({
+      file_status: 'ready', payload: { ...report, raw_calibration: { validation_split_used: 'test' } },
+    })
+    const wrapper = mount(DenseEvaluationDetailPage, { global: { plugins: [i18n], stubs: ['RouterLink'] } })
+    await flushPromises()
+    expect(wrapper.text()).toMatch(/独立验收|not independent/)
+  })
+
   it('renders industrial metrics, FPR@Recall operating points, breakdown tab, and updates active_thresholds on click', async () => {
     const wrapper = mount(DenseEvaluationDetailPage, {
       global: { plugins: [i18n], stubs: ['RouterLink'] },

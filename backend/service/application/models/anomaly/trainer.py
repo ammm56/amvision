@@ -327,9 +327,15 @@ def build_anomaly_torch_model(
         }
         init_cfg["score_fraction"] = float(kwargs.get("score_fraction", 0.0))
         init_cfg["image_metric"] = str(kwargs.get("image_metric", "euclidean"))
+        init_cfg["spatial_support"] = bool(kwargs.get("spatial_support", False))
+        init_cfg["area_gain"] = float(kwargs.get("area_gain", 0.0))
+        init_cfg["relative_detail"] = bool(kwargs.get("relative_detail", False))
         model = PatchcoreModel(
             score_fraction=init_cfg["score_fraction"],
             image_metric=init_cfg["image_metric"],
+            spatial_support=init_cfg["spatial_support"],
+            area_gain=init_cfg["area_gain"],
+            relative_detail=init_cfg["relative_detail"],
             backbone=init_cfg["backbone"],
             layers=init_cfg["layers"],
             pre_trained=pre_trained,
@@ -949,6 +955,33 @@ def _relative_score_gap(scores: list[float], labels: list[int]) -> float:
     return (low - high) / max((low + high) / 2, 1e-12)
 
 
+def _background_votes(images: torch.Tensor) -> np.ndarray:
+    """从 ImageNet 标准化的正常图投票，仅统计与边界相连、颜色一致的平坦区域。"""
+    import cv2
+
+    # 按最浅层特征步幅聚合。相对边界中位色的均方差同时反映颜色差与局部纹理。
+    edge = torch.cat((images[:, :, 0], images[:, :, -1], images[:, :, :, 0], images[:, :, :, -1]), dim=2)
+    delta = images - edge.median(dim=2).values[:, :, None, None]
+    energy = (delta * images.new_tensor([0.229, 0.224, 0.225])[None, :, None, None]).square().mean(1, keepdim=True)
+    flat = torch.nn.functional.avg_pool2d(energy, 8, ceil_mode=True) < 0.05 ** 2
+    votes = np.zeros(flat.shape[-2:], dtype=np.int32)
+    for candidate in flat[:, 0].to(torch.uint8).cpu().numpy():
+        _, labels = cv2.connectedComponents(candidate, connectivity=8)
+        boundary = np.unique(np.concatenate((labels[0], labels[-1], labels[:, 0], labels[:, -1])))
+        background = np.isin(labels, boundary[boundary != 0])
+        # 全幅纹理、空画面或仅有少量平坦边缘时不推断工件范围。
+        if 0.05 <= background.mean() <= 0.90:
+            votes += background
+    return votes
+
+
+def _spatial_weight(votes: np.ndarray, count: int) -> torch.Tensor:
+    """仅降低稳定外部背景的响应，保留边界过渡和至少一半的异常信号。"""
+    stable = (votes >= count * 0.95) & (count >= 3)
+    support = torch.from_numpy(stable.astype(np.float32))[None, None]
+    return 1.0 - 0.5 * torch.nn.functional.avg_pool2d(support, 5, 1, 2, count_include_pad=False)
+
+
 def _fit_patchcore(
     model: nn.Module,
     train_loader: DataLoader[dict[str, Any]],
@@ -968,12 +1001,18 @@ def _fit_patchcore(
     # 标准训练加载器按顺序遍历固定尺寸样本。直接填充主机缓冲区，
     # 避免高分辨率建库结束时 vstack 再分配一份完整特征。
     feature_buffer = None
+    votes = None
+    seen = 0
     offset = 0
     with torch.no_grad():
         for step_idx, batch in enumerate(train_loader):
             if cancel_check and cancel_check():
                 raise InterruptedError("训练任务已被用户终止")
             images = batch["image"].to(device=device, dtype=torch.float32)
+            if hasattr(model, "spatial_weight"):
+                batch_votes = _background_votes(batch["image"])
+                votes = batch_votes if votes is None else votes + batch_votes
+                seen += len(images)
             model(images)
             chunk = model.embedding_store.pop()
             if feature_buffer is None:
@@ -1006,10 +1045,33 @@ def _fit_patchcore(
             progress=on_selection if progress_cb or cancel_check else None,
         )
 
+    if votes is not None and feature_buffer is not None and model.training_grid is not None:
+        from backend.service.application.models.anomalib_core.models.image.patchcore_precision import (
+            patchcore_precision,
+        )
+
+        # 均匀抽取训练图估计各位置正常距离。使用次近邻，避免入选核心集的训练特征自匹配为零。
+        h, w = model.training_grid
+        features = feature_buffer[:offset].view(seen, h * w, -1)
+        indices = np.linspace(0, seen - 1, min(seen, 32), dtype=int)
+        expected = torch.zeros((1, 1, h, w), device=device)
+        if seen >= 3 and model.memory_bank.shape[0] > 1:
+            with torch.no_grad(), patchcore_precision() if device.type == "cuda" else nullcontext():
+                for index in indices:
+                    if cancel_check and cancel_check():
+                        raise InterruptedError("训练任务已被用户终止")
+                    distances, _ = model.nearest_neighbors(features[index].to(device), 2)
+                    expected.add_(distances[:, 1].reshape(1, 1, h, w))
+                expected = torch.nn.functional.avg_pool2d(
+                    expected / len(indices), 3, 1, 1, count_include_pad=False,
+                )
+        weight = torch.nn.functional.interpolate(_spatial_weight(votes, seen), size=(h, w), mode="bilinear")
+        model.spatial_weight = torch.cat([weight.to(device), expected], dim=1)
     memory_bank_rows = int(model.memory_bank.shape[0])
     return {
         "epochs_completed": 1,
         "memory_bank_size": memory_bank_rows,
+        "background_fraction": float((votes >= seen * 0.95).mean()) if votes is not None and seen >= 3 else 0.0,
         "score_fraction": model.score_fraction,
         "coreset_sampling_ratio": float(coreset_sampling_ratio),
     }
@@ -2032,6 +2094,7 @@ def run_anomaly_training(
     )
     if config.model_type == PATCHCORE_MODEL_TYPE:
         # 切片下整图面积与单片面积不等价，不在测试集回退上拟合额外模型参数。
+        model_kwargs["spatial_support"] = config.tiling is None and config.image_scoring != "peak"
         if config.image_scoring == "local_detail":
             model_kwargs.update(image_metric="local_detail", score_fraction=0.0025)
         elif config.image_scoring == "auto":
@@ -2144,6 +2207,9 @@ def run_anomaly_training(
                     progress_cb=_tracked_progress,
                     cancel_check=cancel_check,
                 )
+                if init_cfg["spatial_support"] and len(train_dataset) >= 3:
+                    # 外部背景不足时不假设固定工件，避免全幅纹理的亮度变化触发区域评分。
+                    model.relative_detail = init_cfg["relative_detail"] = fit_metrics["background_fraction"] < 0.05
             elif config.model_type == MH_PATCHCORE_MODEL_TYPE:
                 assert train_loader is not None
                 fit_metrics = _fit_mh_patchcore(
@@ -2300,6 +2366,20 @@ def run_anomaly_training(
                         model.image_metric = init_cfg["image_metric"] = best_metric
                         model.score_fraction = init_cfg["score_fraction"] = best_fraction
                         fit_metrics.update(image_metric=best_metric, score_fraction=best_fraction)
+                if (init_cfg.get("spatial_support") and fit_metrics["background_fraction"] >= 0.05
+                        and preflight.validation_split_used in {"val", "train_split"}
+                        and not any(val_labels) and len(raw_maps) >= 3):
+                    # 只用独立正常标定图确定通道尺度。按小批次复用推理算子，避免重跑特征提取。
+                    areas = np.concatenate([
+                        model.area_response(torch.from_numpy(np.stack(raw_maps[i:i + 8]))[:, None]).numpy()
+                        for i in range(0, len(raw_maps), 8)
+                    ])
+                    peak = float(areas.max())
+                    if peak > 1e-6 and np.isfinite(peak):
+                        gain = float(max(raw_scores)) / peak
+                        model.area_gain = init_cfg["area_gain"] = gain
+                        raw_scores = np.maximum(raw_scores, areas * gain).tolist()
+                        fit_metrics["area_gain"] = gain
                 raw_calibration = calibrate_anomaly_outputs(
                     raw_scores=raw_scores,
                     raw_maps=raw_maps,
@@ -2307,6 +2387,7 @@ def run_anomaly_training(
                     pixel_masks=val_masks,
                     validation_split_used=preflight.validation_split_used,
                     normal_quantile=config.normal_quantile,
+                    spatial_support=bool(init_cfg.get("spatial_support")),
                     # 纯正常标定的像素分位数会天然留下高响应像素。正常图保留
                     # 连续热图用于复核，不把这些像素当作已确认缺陷交给工作流。
                     conditional_localization=(
@@ -2326,6 +2407,9 @@ def run_anomaly_training(
                 if config.model_type == PATCHCORE_MODEL_TYPE:
                     summary["score_fraction"] = model.score_fraction
                     summary["image_metric"] = model.image_metric
+                    summary["relative_detail"] = model.relative_detail
+                    summary["area_gain"] = model.area_gain
+                    summary["background_fraction"] = fit_metrics["background_fraction"]
                     summary["localization"] = raw_calibration.localization
                     summary["contrast_fallback"] = raw_calibration.contrast_threshold is not None
                 fit_metrics["calibration_summary"] = summary

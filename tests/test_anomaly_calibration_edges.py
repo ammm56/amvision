@@ -1,5 +1,6 @@
 """异常检测标定、评估与导出边界回归，不依赖预训练权重。"""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from backend.service.application.models.anomaly.dataset_loader import (
     AnomalyDatasetBundle,
     AnomalySampleItem,
     inspect_anomaly_training_dataset,
+    load_anomaly_samples_from_export_manifest,
 )
 from backend.service.application.models.anomaly.postprocessor import (
     AnomalyPostProcessor,
@@ -252,3 +254,60 @@ def test_calibration_summary_only_recommends_separated_scores(scores, labels, ca
     assert calibration.raw_image_threshold == threshold
     fallback = calibration.model_copy(update={"validation_split_used": "test"})
     assert summarize_calibration(scores, labels, fallback)["recall_candidate_threshold"] is None
+
+
+def test_pixel_ranking_uses_raw_maps_even_when_display_is_saturated(tmp_path: Path) -> None:
+    """所有热图均显示饱和时仍按原始分数排名，像素 F1 使用实际掩膜。"""
+    background = np.zeros((8, 8), dtype=np.uint8)
+    defect = np.eye(8, dtype=np.uint8)
+    for name, pixels in (("ok", background), ("ng", defect)):
+        Image.fromarray(pixels).save(tmp_path / f"{name}.png")
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=[0, 1], raw_maps=[background, defect], labels=[0, 1], pixel_masks=[background, defect],
+    )
+    report, _ = evaluator.evaluate_anomaly_samples(
+        samples=[
+            AnomalySampleItem("ok", "test", tmp_path / "ok.png", "normal"),
+            AnomalySampleItem("ng", "test", tmp_path / "ng.png", "anomaly", mask_path=tmp_path / "ng.png"),
+        ],
+        metadata=_metadata(calibration),
+        predictor=lambda rgb: (float(rgb.max()), 10.0 + rgb[:, :, 0].astype(np.float32)),
+    )
+    assert report["pixel_auroc"] == 1
+    assert report["aupro"]["0.30"] == pytest.approx(1)
+    assert report["pixel_f1"] < 0.2
+
+
+def test_signed_pixel_ranking_and_ties() -> None:
+    """负值和正负零按实际大小排名，与逐像素 AUROC 一致。"""
+    from sklearn.metrics import roc_auc_score
+
+    values = np.array([[-2, -1, -0.0], [0, 0.01, 2]], dtype=np.float32)
+    mask = np.array([[0, 1, 0], [1, 0, 1]], dtype=np.uint8)
+    ranking = evaluator.PixelRanking()
+    ranking.update(values, mask)
+    assert ranking.metrics()[0] == pytest.approx(roc_auc_score(mask.flatten(), values.flatten()))
+
+
+@pytest.mark.parametrize("score, pixel", [(float("nan"), 1.0), (0.1, float("inf"))])
+def test_invalid_prediction_cannot_be_reported_as_normal(score: float, pixel: float) -> None:
+    """推理非有限值应明确报错，不能放行成正常品。"""
+    calibration = calibrate_anomaly_outputs(raw_scores=[0], raw_maps=[np.zeros((4, 4))], labels=[0])
+    with pytest.raises(ValueError, match="非有限值"):
+        AnomalyPostProcessor(_metadata(calibration)).postprocess(
+            raw_score=score, raw_map=np.full((4, 4), pixel), original_height=4, original_width=4,
+        )
+
+
+def test_declared_missing_mask_is_not_an_unannotated_image(tmp_path: Path) -> None:
+    """显式声明的真值丢失时不允许静默跳过像素评估。未提供掩膜仍支持整图。中文路径可用。"""
+    image = tmp_path / "原图.png"
+    Image.new("RGB", (8, 8)).save(image)
+    entry = {"id": "ng", "image": image.name, "split": "test", "label": "anomaly"}
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"samples": [entry]}), encoding="utf-8")
+    assert load_anomaly_samples_from_export_manifest(manifest).test[0].mask_path is None
+    entry["mask"] = "missing.png"
+    manifest.write_text(json.dumps({"samples": [entry]}), encoding="utf-8")
+    with pytest.raises(InvalidRequestError, match="掩膜文件缺失"):
+        load_anomaly_samples_from_export_manifest(manifest)

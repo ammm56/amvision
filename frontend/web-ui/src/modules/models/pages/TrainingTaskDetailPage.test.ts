@@ -813,6 +813,20 @@ describe('TrainingTaskDetailPage', () => {
     expect(facts).toContain('空掩膜时按对比度定位')
     expect(facts).toContain('优先召回候选阈值（未应用）0.4054')
     expect(wrapper.text()).toContain('请独立验收')
+    const holdout = {
+      ...anomalyTask,
+      result: { ...anomalyTask.result, validation_split_used: 'train_split',
+        calibration_summary: { normal_count: 9, anomaly_count: 0, false_negatives: 0, false_positives: 1,
+          area_gain: 4.125, background_fraction: 0.3125 } },
+    }
+    vi.mocked(getModelTrainingTaskDetail).mockResolvedValue(holdout)
+    const fresh = mount(TrainingTaskDetailPage, { global: { plugins: [i18n] } })
+    await flushPromises()
+    const calibration = fresh.get('[data-anomaly-training-summary]').text()
+    expect(calibration).toContain('训练集留出 · 9')
+    expect(calibration).toContain('稳定背景占比31.3%')
+    expect(calibration).toContain('连续区域评分与局部评分取较大值 · 系数 4.13')
+    expect(calibration).toContain('标定集漏检 / 误报— / 1')
     expect(wrapper.text()).not.toContain('— / 1')
     expect(wrapper.text()).not.toContain('task_type 不能为空')
   })

@@ -195,3 +195,76 @@ def test_image_ranking_preserves_raw_tails(tmp_path):
     assert report["per_defect_metrics"][0]["image_auroc"] == 1
     assert report["per_category_metrics"][0]["image_auroc"] == 1
     assert report["confusion_matrix"]["fp"] == 1
+
+
+def test_background_support_requires_stable_connected_exterior():
+    """内部平坦区域、全幅空白、移动工件和不足三张图都不能当成固定背景。"""
+    import torch
+
+    from backend.service.application.models.anomaly.trainer import (
+        _background_votes,
+        _spatial_weight,
+    )
+
+    images = torch.zeros(3, 3, 160, 160)
+    images[:, :, 40:120, 40:120] = 1
+    images[:, :, 64:96, 64:96] = 0
+    votes = _background_votes(images)
+    assert votes[0, 0] == 3 and votes[10, 10] == 0
+    weight = _spatial_weight(votes, 3)
+    assert weight.min() == 0.5 and weight[0, 0, 10, 10] == 1
+    assert _spatial_weight(votes, 2).min() == 1
+    images[0, :, :48, :48] = 1
+    assert _spatial_weight(_background_votes(images), 3)[0, 0, 0, 0] == 1
+    assert not _background_votes(torch.zeros_like(images)).any()
+
+
+def test_spatial_patchcore_uses_training_reference_for_each_batch_item():
+    """固定正常响应与背景权重同时影响局部细节分和多层定位，批次内互不影响。"""
+    import torch
+    from torch import nn
+
+    from backend.service.application.models.anomalib_core.models.image.patchcore.torch_model import (
+        PatchcoreModel,
+    )
+
+    class Features(nn.Module):
+        """单层恒等特征使近邻距离可以直接手算。"""
+
+        out_dims = (1,)
+
+        def forward(self, x):
+            return {"layer2": x}
+
+    model = PatchcoreModel.__new__(PatchcoreModel)
+    nn.Module.__init__(model)
+    model.feature_extractor = Features()
+    model.feature_pooler = nn.Identity()
+    model.anomaly_map_generator = lambda scores, size: scores
+    model.layers = ("layer2",)
+    model.tiler = None
+    model.num_neighbors = 1
+    model.score_fraction = 0
+    model.image_metric = "local_detail"
+    model.memory_bank = torch.zeros(2, 1)
+    model.area_gain = 0.0
+    model.relative_detail = False
+    model.spatial_weight = torch.tensor([[[[0.5, 1.]], [[2., 3.]]]])
+    model.eval()
+    result = model(torch.tensor([[[[6., 4.]]], [[[2., 1.]]]]))
+    assert result.anomaly_map.flatten().tolist() == pytest.approx([2., 1., 0., 0.])
+    assert result.pred_score.tolist() == pytest.approx([5., 1.])
+
+
+def test_patchcore_area_channel_separates_continuous_response_from_spike():
+    """同峰值的孤立亮点和大片连续响应在不同批次中独立计算。"""
+    import torch
+
+    from backend.service.application.models.anomalib_core.models.image.patchcore.torch_model import (
+        PatchcoreModel,
+    )
+
+    maps = torch.zeros(3, 1, 128, 160)
+    maps[0, 0, 16, 16] = 1
+    maps[1, 0, 16:48, 16:48] = 1
+    assert PatchcoreModel.area_response(maps).tolist() == pytest.approx([1 / 1024, 1, 0])

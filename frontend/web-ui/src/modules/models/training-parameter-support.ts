@@ -556,7 +556,7 @@ const anomalyTilingAggregationOptions: TrainingParameterFieldOption[] = [
 const anomalyCommonFields: TrainingParameterField[] = [
   numberField('seed', '随机种子', { integer: true, min: 0, max: 2147483647, step: 1, defaultValue: '42' }),
   numberField('num_workers', '数据加载 worker 数', { integer: true, min: 0, max: 16, step: 1, defaultValue: '0' }),
-  selectField('val_fallback_strategy', '缺失验证集回退策略', anomalyValFallbackOptions, { defaultValue: 'auto' }),
+  selectField('val_fallback_strategy', '缺失验证集回退策略', anomalyValFallbackOptions, { defaultValue: 'train_split' }),
   numberField('val_split_ratio', '验证切分比例', { min: 0.05, max: 0.5, step: 0.01, defaultValue: '0.15' }),
   numberField('normal_quantile', '纯正常回退分位数', { min: 0.55, max: 0.999, step: 0.001, defaultValue: '0.99' }),
   textField('center_crop_width', '中心裁剪宽度（可选）', { valueKind: 'int', placeholder: '留空不裁剪，32–4096' }),

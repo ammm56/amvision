@@ -145,85 +145,52 @@ def _compute_operating_points(
     return points
 
 
-def _compute_aupro_at_limits(
-    pixel_maps: Sequence[np.ndarray],
-    pixel_masks: Sequence[np.ndarray],
-    *,
-    fpr_limits: tuple[float, ...] = _AUPRO_FPR_LIMITS,
-    num_thresholds: int = 200,
-) -> dict[str, float | None]:
-    """计算多上限 ``AUPRO``（``@0.05`` / ``@0.10`` / ``@0.30``）。
+class PixelRanking:
+    """按未截断的原始响应累计像素与连通域排名，空间开销不随图片数量增加。"""
 
-    采用连通域级 Per-Region Overlap 与背景 FPR 曲线积分，保证微小缺陷不会被大面积缺陷淹没。
-    """
+    def __init__(self) -> None:
+        # 有符号 float32 保留符号、指数和高 12 位尾数。各行依次为背景、前景、区域权重。
+        self.hist = np.zeros((3, 1 << 21), dtype=np.float64)
 
-    region_scores: list[np.ndarray] = []
-    bg_chunks: list[np.ndarray] = []
+    def update(self, response: np.ndarray, truth: np.ndarray) -> None:
+        """累计一张原图的响应和掩膜，每个真实缺陷区域贡献相同的总权重。"""
+        values = np.asarray(response, dtype=np.float32)
+        if values.shape != truth.shape or not np.isfinite(values).all():
+            raise ValueError("像素响应与掩膜尺寸不一致或含非有限值")
+        # 符号位两侧按值递增排列，正负零并列。只分配本图涉及的直方图区间。
+        magnitude = (np.abs(values).view(np.uint32) >> 11).astype(np.int32)
+        bins = np.where(values < 0, -magnitude, magnitude) + (1 << 20)
+        first = int(bins.min())
+        bins -= first
+        fg = truth > 0
+        bg_counts = np.bincount(bins[~fg])
+        self.hist[0, first:first + bg_counts.size] += bg_counts
+        if fg.any():
+            _, components = cv2.connectedComponents(fg.astype(np.uint8), connectivity=8)
+            ids = components[fg]
+            weights = 1.0 / np.bincount(ids)[ids]
+            positions = bins[fg]
+            for row, weight in ((1, None), (2, weights)):
+                counts = np.bincount(positions, weights=weight)
+                self.hist[row, first:first + counts.size] += counts
 
-    for pmap, gt in zip(pixel_maps, pixel_masks, strict=True):
-        gt_u8 = (gt > 0).astype(np.uint8)
-        bg_vals = pmap[gt_u8 == 0]
-        if bg_vals.size > 0:
-            # 对超高像素背景做确定性步长抽样以控制计算开销
-            if bg_vals.size > 200_000:
-                step = max(1, bg_vals.size // 200_000)
-                bg_vals = bg_vals[::step]
-            bg_chunks.append(bg_vals)
-        if np.any(gt_u8 > 0):
-            num_labels, labels_map = cv2.connectedComponents(gt_u8, connectivity=8)
-            for lbl in range(1, num_labels):
-                vals = pmap[labels_map == lbl]
-                if vals.size > 0:
-                    region_scores.append(np.sort(vals))
-
-    if not region_scores or not bg_chunks:
-        return {f"{limit:.2f}": None for limit in fpr_limits}
-
-    bg_all = np.sort(np.concatenate(bg_chunks).astype(np.float32))
-    bg_total = float(bg_all.size)
-    all_min = float(min(bg_all[0], min(arr[0] for arr in region_scores)))
-    all_max = float(max(bg_all[-1], max(arr[-1] for arr in region_scores)))
-    if all_max <= all_min:
-        return {f"{limit:.2f}": 0.0 for limit in fpr_limits}
-
-    # 从高阈值向低阈值扫描，使 FPR 单调递增
-    thresholds = np.linspace(all_max, all_min, num_thresholds, dtype=np.float32)
-    fprs = np.empty(num_thresholds, dtype=np.float64)
-    pros = np.empty(num_thresholds, dtype=np.float64)
-
-    for idx, thr in enumerate(thresholds):
-        bg_pos = int(bg_all.size - np.searchsorted(bg_all, thr, side="left"))
-        fprs[idx] = bg_pos / bg_total
-        overlaps = [
-            float(arr.size - np.searchsorted(arr, thr, side="left")) / float(arr.size)
-            for arr in region_scores
-        ]
-        pros[idx] = float(np.mean(overlaps))
-
-    results: dict[str, float | None] = {}
-    for limit in fpr_limits:
-        valid = fprs <= limit
-        if not np.any(valid):
-            results[f"{limit:.2f}"] = 0.0
-            continue
-        x = fprs[valid]
-        y = pros[valid]
-        if x[-1] < limit:
-            # 在 limit 处线性插值补齐积分右端点
-            next_idx = int(np.searchsorted(fprs, limit, side="left"))
-            if next_idx < fprs.size and fprs[next_idx] > x[-1]:
-                ratio = (limit - x[-1]) / (fprs[next_idx] - x[-1])
-                y_end = y[-1] + ratio * (pros[next_idx] - y[-1])
-            else:
-                y_end = y[-1]
-            x = np.append(x, limit)
-            y = np.append(y, y_end)
-        if x[0] > 0.0:
-            x = np.insert(x, 0, 0.0)
-            y = np.insert(y, 0, y[0])
-        area = float(np.trapezoid(y, x))
-        results[f"{limit:.2f}"] = float(np.clip(area / limit, 0.0, 1.0))
-    return results
+    def metrics(self) -> tuple[float | None, dict[str, float | None]]:
+        """按降序扫描所有非空分箱，保留同分组，在指定背景误报率处插值积分。"""
+        limits: dict[str, float | None] = {f"{lim:.2f}": None for lim in _AUPRO_FPR_LIMITS}
+        active = np.flatnonzero(self.hist[0] + self.hist[1])[::-1]
+        if not active.size:
+            return None, limits
+        totals = np.cumsum(self.hist[:, active], axis=1)
+        if np.any(totals[:, -1] == 0):
+            return None, limits
+        totals /= totals[:, -1:]
+        fpr, tpr, overlap = np.pad(totals, ((0, 0), (1, 0)))
+        for limit in _AUPRO_FPR_LIMITS:
+            end = int(np.searchsorted(fpr, limit, side="right"))
+            x = np.append(fpr[:end], limit)
+            y = np.append(overlap[:end], np.interp(limit, fpr, overlap))
+            limits[f"{limit:.2f}"] = float(np.clip(np.trapezoid(y, x) / limit, 0, 1))
+        return float(np.trapezoid(tpr, fpr)), limits
 
 
 def _compute_aupimo(
@@ -265,21 +232,11 @@ def _compute_aupimo(
         if not bool(masks_tensor.any()):
             return None
 
-        aupimo_tuple = None
-        for fpr_bounds in ((1e-5, 1e-4), (1e-3, 1e-1)):
-            try:
-                aupimo_tuple = aupimo_scores(
-                    anomaly_maps=maps_tensor,
-                    masks=masks_tensor,
-                    num_thresholds=512,
-                    fpr_bounds=fpr_bounds,
-                    force=True,
-                )
-                break
-            except RuntimeError:
-                continue
-        if aupimo_tuple is None:
-            return None
+        # 低误报率区间没有足够的积分点时保留空值，不能改用另一段 FPR 冒充同一指标。
+        aupimo_tuple = aupimo_scores(
+            anomaly_maps=maps_tensor, masks=masks_tensor, num_thresholds=512,
+            fpr_bounds=(1e-5, 1e-4), force=False,
+        )
         _, _, _, image_classes, aucs, _ = aupimo_tuple
         anomalous_aucs = aucs[image_classes == 1]
         valid_values = anomalous_aucs[~torch.isnan(anomalous_aucs)]
@@ -381,13 +338,10 @@ def evaluate_anomaly_samples(
     y_score_list: list[float] = []
     y_pred_list: list[int] = []
 
-    pixel_maps_for_metrics: list[np.ndarray] = []
-    pixel_masks_for_metrics: list[np.ndarray] = []
+    ranking = PixelRanking()
     normal_maps_for_pimo: list[np.ndarray] = []
     anomaly_maps_for_pimo: list[np.ndarray] = []
     anomaly_masks_for_pimo: list[np.ndarray] = []
-    pixel_pos_hist = np.zeros(256, dtype=np.int64)
-    pixel_neg_hist = np.zeros(256, dtype=np.int64)
     pixel_tp = 0
     pixel_fp = 0
     pixel_fn = 0
@@ -423,27 +377,19 @@ def evaluate_anomaly_samples(
         if has_truth_mask:
             assert sample.mask_path is not None
             gt_mask_orig = load_binary_mask(sample.mask_path, target_hw=(orig_h, orig_w))
-            pixel_maps_for_metrics.append(post.pixel_norm_orig)
-            pixel_masks_for_metrics.append(gt_mask_orig)
-            if is_gt_anomaly == 1 and np.any(gt_mask_orig > 0):
-                anomaly_maps_for_pimo.append(post.pixel_norm_orig)
-                anomaly_masks_for_pimo.append(gt_mask_orig)
-        elif is_gt_anomaly == 0:
-            # 正常图天然拥有全零真值掩膜，可纳入像素误报与 AUPIMO 统计
-            zero_mask = np.zeros((orig_h, orig_w), dtype=np.uint8)
-            pixel_maps_for_metrics.append(post.pixel_norm_orig)
-            pixel_masks_for_metrics.append(zero_mask)
-        if is_gt_anomaly == 0:
-            normal_maps_for_pimo.append(post.pixel_norm_orig)
-
-        if has_truth_mask or is_gt_anomaly == 0:
+        if gt_mask_orig is not None or is_gt_anomaly == 0:
             eval_mask = gt_mask_orig if gt_mask_orig is not None else np.zeros((orig_h, orig_w), dtype=np.uint8)
-            quantized = np.clip(np.rint(post.pixel_norm_orig * 255.0), 0, 255).astype(np.int32)
+            # 排名不能依赖部署阈值、条件定位和用于显示的截断热图。F1 仍核对实际输出掩膜。
+            raw_orig = postprocessor.unmap_pixel_map(
+                np.asarray(raw_map).reshape(raw_map.shape[-2:]), original_height=orig_h, original_width=orig_w, clip=False,
+            )
+            ranking.update(raw_orig, eval_mask)
             fg = eval_mask > 0
-            if np.any(fg):
-                pixel_pos_hist += np.bincount(quantized[fg], minlength=256)
-            if np.any(~fg):
-                pixel_neg_hist += np.bincount(quantized[~fg], minlength=256)
+            if is_gt_anomaly == 0:
+                normal_maps_for_pimo.append(raw_orig)
+            elif fg.any():
+                anomaly_maps_for_pimo.append(raw_orig)
+                anomaly_masks_for_pimo.append(eval_mask)
             pred_fg = post.binary_mask_orig > 0
             pixel_tp += int(np.sum(pred_fg & fg))
             pixel_fp += int(np.sum(pred_fg & (~fg)))
@@ -456,7 +402,13 @@ def evaluate_anomaly_samples(
             error_type = "FN"
 
         row: dict[str, Any] = {
-            "sample_name": sample.sample_id,
+            # 文件名在不同类别或缺陷目录下可能重复，保留分组和内部编号供追溯。
+            "sample_name": "/".join(part for part in (
+                sample.category if sample.category != "default" else "",
+                sample.split, sample.defect or ("good" if not sample.is_anomaly else "anomaly"),
+                sample.image_path.name,
+            ) if part),
+            "sample_id": sample.sample_id,
             "label": sample.label,
             "predicted_label": post.verdict,
             "score": float(post.anomaly_score),
@@ -500,20 +452,12 @@ def evaluate_anomaly_samples(
     operating_points = _compute_operating_points(y_true, y_score)
 
     # 像素级指标（仅当存在真实缺陷掩膜前景时报告）
-    has_pixel_foreground = int(pixel_pos_hist.sum()) > 0
-    pixel_auroc: float | None = None
-    pixel_f1: float | None = None
-    aupro_by_limit: dict[str, float | None] = {f"{lim:.2f}": None for lim in _AUPRO_FPR_LIMITS}
-    aupimo_val: float | None = None
-
-    if has_pixel_foreground and int(pixel_neg_hist.sum()) > 0:
-        ranks = np.cumsum(pixel_neg_hist, dtype=np.float64) - 0.5 * pixel_neg_hist
-        pixel_auroc = float(
-            np.dot(pixel_pos_hist, ranks) / (float(pixel_pos_hist.sum()) * float(pixel_neg_hist.sum()))
-        )
+    pixel_auroc, aupro_by_limit = ranking.metrics()
+    pixel_f1 = None
+    aupimo_val = None
+    if pixel_auroc is not None:
         denom = 2 * pixel_tp + pixel_fp + pixel_fn
         pixel_f1 = float((2.0 * pixel_tp) / denom) if denom > 0 else 0.0
-        aupro_by_limit = _compute_aupro_at_limits(pixel_maps_for_metrics, pixel_masks_for_metrics)
         aupimo_val = _compute_aupimo(
             normal_maps_for_pimo,
             anomaly_maps_for_pimo,
@@ -618,6 +562,7 @@ def evaluate_anomaly_samples(
             "anomaly": distribution[1].tolist(),
         },
         "operating_points": operating_points,
+        "pixel_ranking": "raw-float-histogram-v1",
         "pixel_auroc": pixel_auroc,
         "pixel_f1": pixel_f1,
         "aupro": aupro_by_limit,

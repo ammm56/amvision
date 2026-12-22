@@ -869,6 +869,9 @@ const anomalyFacts = computed(() => {
   const summary = readRecord(result?.calibration_summary)
   const calibration = readRecord(result?.raw_calibration)
   const fraction = readNumber(summary.score_fraction)
+  const areaGain = readNumber(summary.area_gain)
+  const background = readNumber(summary.background_fraction)
+  const relativeDetail = summary.relative_detail === true && summary.image_metric === 'local_detail'
   const metric = summary.image_metric === 'detail' ? (zh.value ? '浅层细节' : 'Detail features')
     : summary.image_metric === 'local_detail' ? (zh.value ? '局部细节' : 'Local detail')
     : summary.image_metric === 'unit' ? (zh.value ? '单位向量距离' : 'Unit-vector distance')
@@ -883,23 +886,31 @@ const anomalyFacts = computed(() => {
   const falseAlarms = readNumber(summary.false_positives)
   const candidate = readNumber(summary.recall_candidate_threshold)
   const train = readNumber(p.train_sample_count)
-  const val = readNumber(p.val_sample_count)
+  const normal = readNumber(summary.normal_count) ?? readNumber(p.val_normal_count)
+  const abnormal = readNumber(summary.anomaly_count) ?? readNumber(p.val_anomaly_count)
+  const val = normal !== null && abnormal !== null ? normal + abnormal : readNumber(p.val_sample_count)
   const split = String(result?.validation_split_used ?? p.validation_split_used ?? '')
-  const normal = readNumber(p.val_normal_count)
-  const abnormal = readNumber(p.val_anomaly_count)
+  const splitLabel = split === 'train_split' ? (zh.value ? '训练集留出' : 'Training holdout')
+    : split === 'train_self' ? (zh.value ? '复用训练样本' : 'Training samples reused')
+      : split === 'test' ? (zh.value ? '复用测试集' : 'Test split reused') : split
   const selected = readNumber(p.coreset_selected)
   const total = readNumber(p.coreset_total)
   return [
     { label: zh.value ? '训练样本' : 'Training samples', value: train?.toLocaleString(locale.value) },
     { label: zh.value ? '已选代表特征' : 'Selected features', value: selected == null || total == null
       ? '' : selected.toLocaleString(locale.value) + ' / ' + total.toLocaleString(locale.value) },
-    { label: zh.value ? '标定样本' : 'Calibration samples', value: val === null ? '' : [split, val].filter(x => x !== '').join(' · ') },
+    { label: zh.value ? '标定样本' : 'Calibration samples', value: val === null ? '' : [splitLabel, val].filter(x => x !== '').join(' · ') },
     { label: zh.value ? '标定集正常 / 异常' : 'Normal / anomalous', value: normal === null || abnormal === null ? '' : normal + ' / ' + abnormal },
-    { label: zh.value ? '标定集漏检 / 误报' : 'Calibration misses / false alarms', value: misses === null || falseAlarms === null ? '' : misses + ' / ' + falseAlarms },
+    { label: zh.value ? '标定集漏检 / 误报' : 'Calibration misses / false alarms', value: misses === null || falseAlarms === null ? '' : (abnormal === 0 ? '—' : misses) + ' / ' + (normal === 0 ? '—' : falseAlarms) },
     { label: zh.value ? '整图评分' : 'Image scoring', value: fraction == null ? '' : fraction === 0
       ? (zh.value ? '峰值' : 'Peak') : (zh.value ? `最高 ${fraction * 100}% 响应均值` : `Top ${fraction * 100}% mean`) },
     { label: zh.value ? '区域定位' : 'Localization', value: localization },
-    { label: zh.value ? '整图特征' : 'Image features', value: metric },
+    { label: zh.value ? '整图特征' : 'Image features', value: relativeDetail
+      ? (zh.value ? '局部细节（去除整图偏移）' : 'Local detail (mean centered)') : metric },
+    { label: zh.value ? '稳定背景占比' : 'Stable background', value: background != null && background > 0
+      ? (background * 100).toFixed(1) + '%' : '' },
+    { label: zh.value ? '连续区域评分' : 'Area scoring', value: areaGain != null && areaGain > 0
+      ? (zh.value ? '与局部评分取较大值 · 系数 ' : 'Max with local score · gain ') + areaGain.toFixed(2) : '' },
     { label: zh.value ? '标定分数分布' : 'Calibration scores', value: (readNumber(summary.separation) ?? 1) <= 0
       ? (zh.value ? '正常与异常分数重叠，建议复核样本' : 'Scores overlap. Review samples.') : '' },
     { label: zh.value ? '优先召回候选阈值（未应用）' : 'Recall candidate (not applied)', value: candidate?.toFixed(4) },

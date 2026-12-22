@@ -39,6 +39,9 @@
           <dt>{{ zh ? '有效评估像素' : 'Evaluated pixels' }}</dt><dd>{{ report.valid_pixels?.toLocaleString() ?? '—' }}</dd>
         </dl>
       </article>
+      <InlineMessage v-if="!semantic && report.raw_calibration?.validation_split_used === 'test'" tone="warning">
+        {{ zh ? '该模型使用了训练数据集的测试集标定。若本次评估复用了这些图片，结果不能作为独立验收依据。' : 'This model was calibrated on its test split. Evaluation on those same images is not independent.' }}
+      </InlineMessage>
       <InlineMessage v-if="!semantic && report.normal_quantile_warning" tone="warning">
         {{ zh ? '验证集中只有正常样本，使用正常图分位数标定' : 'Calibrated using a quantile of normal images only' }}{{ calibrationQuantile }}{{ zh ? '。建议用含异常样本的数据集核对召回率。' : '. Verify recall on data that includes anomalies.' }}
       </InlineMessage>
@@ -50,7 +53,7 @@
           <p>{{ outcome('normal') }} {{ report.normal_count ?? '—' }} · {{ outcome('anomaly') }} {{ report.anomaly_count ?? '—' }}</p>
         </article>
         <article class="resource-section">
-          <h2>{{ zh ? '像素级定位' : 'Pixel localization' }}</h2>
+          <h2>{{ zh ? '像素级 AUROC' : 'Pixel AUROC' }}</h2>
           <strong>{{ metric(report.pixel_auroc) }}</strong>
           <p>Pixel F1 {{ metric(report.pixel_f1) }} · AUPRO@0.30 {{ metric(report.aupro_030 ?? report.aupro?.['0.30']) }} · AUPIMO {{ metric(report.aupimo) }}</p>
           <p>{{ zh ? '含掩膜样本' : 'Masked samples' }} {{ report.pixel_sample_count ?? '—' }}</p>

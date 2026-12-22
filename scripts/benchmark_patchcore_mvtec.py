@@ -18,6 +18,7 @@ from backend.service.application.models.anomaly.dataset_loader import (
     load_binary_mask,
     load_rgb_image,
 )
+from backend.service.application.models.anomaly.evaluator import PixelRanking
 from backend.service.application.models.anomaly.postprocessor import (
     preprocess_image_rgb,
 )
@@ -36,13 +37,20 @@ def benchmark(category: Path, artifact: Path, device: str, scoring: str = "peak"
     # 特征库由 train/good 建立，恢复固定整图评分，排除从官方 test 划出的 val 对评分的影响。
     if scoring not in {"peak", "local_detail"}:
         raise ValueError("基准仅支持固定峰值或局部细节评分")
+    # 区域系数按训练时的分数尺度标定。切换距离、邻居数或聚合范围后不能复用。
+    if (scoring != "local_detail" or model.image_metric != scoring
+            or model.score_fraction != 0.0025 or model.num_neighbors != 1):
+        model.area_gain = 0.0
     model.score_fraction = 0.0025 if scoring == "local_detail" else 0.0
     model.image_metric = "local_detail" if scoring == "local_detail" else "euclidean"
+    # 峰值对照始终使用原始多层距离，不能沿用新模型的空间参考。
+    if scoring == "peak" and hasattr(model, "spatial_weight"):
+        model.spatial_weight = None
+        model.relative_detail = False
     model.num_neighbors = 1
     spec = metadata.to_model_input_spec()
     records = []
-    # 正浮点数按位排序等价于按值排序。保留指数和高 12 位尾数，避免累计所有原图热图。
-    hist = np.zeros((2, 1 << 20), dtype=np.int64)
+    ranking = PixelRanking()
     for path in sorted((category / "test").glob("*/*.png")):
         image = load_rgb_image(path)
         tensor = preprocess_image_rgb(image, spec)
@@ -58,24 +66,24 @@ def benchmark(category: Path, artifact: Path, device: str, scoring: str = "peak"
             mask = load_binary_mask(category / "ground_truth" / defect / f"{path.stem}_mask.png") > 0
             if mask.shape != image.shape[:2] or not mask.any():
                 raise ValueError(f"真值掩膜尺寸不符或为空 {path}")
-        bins = np.abs(heat.astype(np.float32)).view(np.uint32) >> 11
-        for index, region in enumerate((~mask, mask)):
-            counts = np.bincount(bins[region])
-            hist[index, :counts.size] += counts
+        ranking.update(heat, mask)
         records.append({"file": path.relative_to(category).as_posix(), "label": label, "raw": score})
     if len({row["label"] for row in records}) != 2:
         raise ValueError("test 必须同时包含 good 和异常图片")
-    negatives, positives = hist.astype(np.float64)
-    ranks = negatives.cumsum() - negatives * 0.5
+    pixel_auroc, aupro = ranking.metrics()
     return {
         "category": category.name,
         "scoring": scoring,
+        "spatial_support": getattr(model, "spatial_weight", None) is not None,
+        "area_gain": model.area_gain,
+        "relative_detail": model.relative_detail,
         "num_neighbors": model.num_neighbors,
         "memory_bank_size": int(model.memory_bank.shape[0]),
         "calibration_split": metadata.raw_calibration.validation_split_used,
         "input_size": list(spec.spatial_size.hw),
         "image_auroc": float(roc_auc_score([r["label"] for r in records], [r["raw"] for r in records])),
-        "pixel_auroc_approx": float(positives @ ranks / negatives.sum() / positives.sum()),
+        "pixel_auroc_approx": pixel_auroc,
+        "aupro": aupro,
         "samples": records,
     }
 

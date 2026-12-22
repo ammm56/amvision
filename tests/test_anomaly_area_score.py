@@ -112,3 +112,14 @@ def test_conditional_location_preserves_explicit_pixel_threshold():
     normal = predict(4, weak * 2)
     assert not normal.binary_mask_orig.any()
     assert normal.pixel_norm_orig.max() > .5
+
+
+def test_spatial_calibration_uses_typical_normal_peaks_without_test_masks():
+    """正常图各自只有一个高响应时，不能把高响应和所有背景像素混合后直接截断。"""
+    maps = np.zeros((3, 32, 32), dtype=np.float32)
+    maps[:, 1, 1] = [2., 3., 40.]
+    cal = calibrate_anomaly_outputs(
+        raw_scores=[1., 2., 3.], raw_maps=list(maps), labels=[0, 0, 0],
+        conditional_localization=True, spatial_support=True,
+    )
+    assert cal.raw_pixel_threshold == pytest.approx(3.0)

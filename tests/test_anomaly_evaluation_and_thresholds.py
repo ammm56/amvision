@@ -265,6 +265,7 @@ def test_end_to_end_anomaly_training_evaluation_and_threshold_update_flow(tmp_pa
             samples_items = samples_resp.json()["items"]
             assert len(samples_items) == 8
             anomaly_sample = next(item for item in samples_items if item["label"] == "anomaly")
+            assert anomaly_sample["name"].endswith(("/scratch/ng_0.png", "/crack/ng_1.png"))
             assert anomaly_sample["has_truth"] is True
             assert anomaly_sample["has_prediction"] is True
 

@@ -261,6 +261,7 @@ def calibrate_anomaly_outputs(
     validation_split_used: AnomalyValidationSplitLiteral = "val",
     normal_quantile: float = 0.99,
     conditional_localization: bool = False,
+    spatial_support: bool = False,
 ) -> AnomalyRawCalibration:
     """基于验证集原始输出计算永久标定参数 ``AnomalyRawCalibration``。
 
@@ -389,6 +390,11 @@ def calibrate_anomaly_outputs(
             quantile=normal_quantile,
             normalization_span=pixel_max - pixel_min,
         )
+        # 整图正常参考已扣除各位置的固有响应。不能仅按汇总像素分位数切图，
+        # 否则百万像素正常图的尾部也会形成大量碎片。每张正常图等权估计典型噪声峰值。
+        if spatial_support and conditional_localization and not labels_arr.any() and len(normal_map_chunks) >= 3:
+            typical_peak = float(np.median([float(chunk.max()) for chunk in normal_map_chunks]))
+            raw_pixel_threshold = max(raw_pixel_threshold, typical_peak)
         pixel_min = min(pixel_min, p_min)
         pixel_max = max(pixel_max, p_max)
 
@@ -497,8 +503,9 @@ class AnomalyPostProcessor:
         *,
         original_height: int,
         original_width: int,
+        clip: bool = True,
     ) -> np.ndarray:
-        """将模型输入空间的归一化像素图还原回原图 ``(original_height, original_width)``。"""
+        """还原像素图到原图尺寸，原始响应排名时通过 clip=False 保留范围。"""
 
         if original_height <= 0 or original_width <= 0:
             raise ValueError("original_height 和 original_width 必须大于 0")
@@ -518,14 +525,14 @@ class AnomalyPostProcessor:
             source = canvas
 
         if source.shape == (original_height, original_width):
-            return np.clip(source, 0.0, 1.0).astype(np.float32, copy=False)
+            return np.clip(source, 0.0, 1.0) if clip else source
 
         restored = cv2.resize(
             source,
             (int(original_width), int(original_height)),
             interpolation=cv2.INTER_LINEAR,
         )
-        return np.clip(restored, 0.0, 1.0).astype(np.float32, copy=False)
+        return np.clip(restored, 0.0, 1.0) if clip else restored
 
     def extract_defect_regions(
         self,
@@ -625,6 +632,8 @@ class AnomalyPostProcessor:
     ) -> AnomalyPostprocessResult:
         """对单图原始模型输出执行完整确定性后处理。"""
 
+        if not np.isfinite(raw_score) or not np.isfinite(raw_map).all():
+            raise ValueError("模型输出的异常分数或热图包含非有限值")
         score_norm = self.normalize_score(raw_score)
         pixel_norm = self.normalize_map(raw_map)
         contrast_threshold = self.raw_calibration.contrast_threshold

@@ -167,8 +167,9 @@ def load_anomaly_samples_from_dataset_version(
         assets = media.get("assets", ())
         if isinstance(assets, (list, tuple)) and "mask" in assets:
             candidate = storage.resolve(f"{image_key}.asset-mask")
-            if candidate.is_file():
-                mask_path = candidate
+            if not candidate.is_file():
+                raise InvalidRequestError(f"异常检测样本 {sample.sample_id} 声明的掩膜文件缺失")
+            mask_path = candidate
 
         buckets[split].append(
             AnomalySampleItem(
@@ -231,7 +232,7 @@ def load_anomaly_samples_from_export_manifest(manifest_path: Path) -> AnomalyDat
             else None
         )
         if mask_path is not None and not mask_path.is_file():
-            mask_path = None
+            raise InvalidRequestError(f"导出清单样本 {sample_id} 声明的掩膜文件缺失")
 
         buckets[split].append(
             AnomalySampleItem(

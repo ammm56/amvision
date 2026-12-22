@@ -120,6 +120,9 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         pretrained_weights_path: str | Path | None = None,
         score_fraction: float = 0.0,
         image_metric: str = "euclidean",
+        spatial_support: bool = False,
+        area_gain: float = 0.0,
+        relative_detail: bool = False,
     ) -> None:
         super().__init__()
         self.tiler: Tiler | None = None
@@ -135,6 +138,11 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         if image_metric not in {"euclidean", "detail", "local_detail", "unit"}:
             raise ValueError("未知的 PatchCore 整图距离类型")
         self.image_metric = image_metric
+        # 新建整图模型可从正常训练图学习背景权重。旧检查点及切片模型没有此缓冲区。
+        self.area_gain = area_gain
+        self.relative_detail = relative_detail
+        if spatial_support:
+            self.register_buffer("spatial_weight", torch.empty(0))
 
         self.feature_extractor = TimmFeatureExtractor(
             backbone=self.backbone,
@@ -147,6 +155,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         self.memory_bank: torch.Tensor
         self.register_buffer("memory_bank", torch.empty(0))
         self.embedding_store: list[torch.Tensor] = []
+        self.training_grid: tuple[int, int] | None = None
 
     def forward(self, input_tensor: torch.Tensor) -> torch.Tensor | InferenceBatch:
         """Process input tensor through the model.
@@ -198,6 +207,7 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         embedding = self.reshape_embedding(embedding)
 
         if self.training:
+            self.training_grid = (width, height)
             # 完整训练特征只用于建库，避免显存同时保留全部批次和拼接副本。
             self.embedding_store.append(embedding.cpu() if embedding.is_cuda else embedding)
             return embedding
@@ -212,6 +222,15 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
         # reshape to batch dimension
         patch_scores = patch_scores.reshape((batch_size, -1))
         locations = locations.reshape((batch_size, -1))
+        # 在聚合前对同一位置的多层距离和浅层距离加权，热图、整图及导出走同一路径。
+        spatial = getattr(self, "spatial_weight", None)
+        if spatial is not None and spatial.ndim == 4:
+            weight = spatial[:, 0].flatten(1)
+            # 扣除正常外观在同一位置的固有距离（包括卷积边缘效应），只定位超出背景的响应。
+            excess = patch_scores - spatial[:, 1].flatten(1)
+            patch_scores = excess.clamp_min(0) * weight
+        else:
+            spatial = None
         if self.image_metric == "euclidean":
             pred_score = self.compute_anomaly_score(patch_scores, locations, embedding)
         else:
@@ -221,6 +240,13 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             else:
                 query, bank = F.normalize(embedding), F.normalize(self.memory_bank)
             distances, indices = self.nearest_neighbors(query, 1, bank=bank)
+            if spatial is not None and self.image_metric == "local_detail":
+                # 浅层细节只在多层特征也偏离正常位置时得到增强。
+                detail = distances.reshape(batch_size, -1) * weight
+                if self.relative_detail:
+                    # 全幅纹理的浅层距离容易随整图光照漂移。去除共同偏移，保留多层异常的绝对幅度。
+                    detail = (detail - detail.mean(dim=1, keepdim=True)) * 0.5
+                distances = (detail + patch_scores).clamp_min(0).reshape(-1)
             if self.image_metric == "local_detail":
                 # 在每张图自己的特征网格内聚合，边缘按实际邻域大小归一化。
                 distances = F.avg_pool2d(
@@ -238,8 +264,18 @@ class PatchcoreModel(DynamicBufferMixin, nn.Module):
             patch_scores = (patch_scores + local) * 0.5
         # get anomaly map
         anomaly_map = self.anomaly_map_generator(patch_scores, output_size)
+        if spatial is not None and self.area_gain > 0:
+            # 大片弱响应与局部细节独立评分，两个通道都按正常标定图的尺度比较。
+            pred_score = torch.maximum(pred_score, self.area_response(anomaly_map) * self.area_gain)
 
         return InferenceBatch(pred_score=pred_score, anomaly_map=anomaly_map)
+
+    @staticmethod
+    def area_response(anomaly_map: torch.Tensor) -> torch.Tensor:
+        """汇聚短边四分之一范围的连续响应。先按特征步幅降采样，避免高分辨率大核卷积。"""
+        grid = F.avg_pool2d(anomaly_map, 8, stride=8, ceil_mode=True)
+        size = max(1, min(int(grid.shape[-1]), int(grid.shape[-2])) // 4)
+        return F.avg_pool2d(grid, size, stride=1).flatten(1).amax(1)
 
     def generate_embedding(self, features: dict[str, torch.Tensor]) -> torch.Tensor:
         """Generate embedding by concatenating multi-scale feature maps.
