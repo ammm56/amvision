@@ -99,7 +99,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch,nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useProjectStore } from '@/app/stores/project.store'
+import { useEditorResources } from './editor-resources'
 import Button from '@/shared/ui/components/Button.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
@@ -108,8 +108,6 @@ import ImageViewer from '@/shared/ui/components/ImageViewer.vue'
 import WorkflowSamplingDiagnostic from '@/workflows/workflow-editor/components/WorkflowSamplingDiagnostic.vue'
 import type { PreviewNodeDisplay } from '@/workflows/workflow-editor/preview/useWorkflowPreviewDisplays'
 import WorkflowMeasurementResourcePicker from '@/workflows/workflow-editor/components/WorkflowMeasurementResourcePicker.vue'
-import { apiRequest } from '@/shared/api/http-client'
-import { listMeasurementResources, readMeasurementResourceImage, resourceVersionPath, type MeasurementResourceDocument, type MeasurementResourceReference } from '@/workflows/workflow-editor/services/measurement-resource.service'
 import { createPinLayout, hydratePinLayout, generatePins, inferPinArray, replacePinArray, isPinLayoutValid, samePinLayout, type PinDefinition, type PinLayout, type SamplingType } from './pin-layout'
 defineOptions({ inheritAttrs: false })
 
@@ -119,7 +117,8 @@ const { t, locale } = useI18n({ useScope: 'local', fallbackLocale: 'en-US', mess
   'zh-CN': { unconfigured: '未配置', edit: '编辑', title: 'PIN 布局', apply: '应用', cancel: '取消', reference: '参考模板', count: '名义数量', generate: '生成排列（替换当前草稿）', mark: '在图中标记', selectImage: '选择参考模板后可在原图中调整选中的 PIN。', hint: '身份固定；取消“应存在”表示设计留空，不是删除该位置。X/Y 和采样长度采用参考原图像素。', present: '应存在', remove: '移除', addType: '添加采样类型', invalid: '请检查 ID 唯一性、类型引用、扫描范围和采样预算。' },
   'en-US': { unconfigured: 'Not configured', edit: 'Edit', title: 'PIN Layout', apply: 'Apply', cancel: 'Cancel', reference: 'Reference template', count: 'Nominal count', generate: 'Generate array (replace draft)', mark: 'Mark on image', selectImage: 'Select a reference template to adjust the selected PIN on its original image.', hint: 'IDs remain fixed. Unchecking Expected present defines an empty position. Coordinates and sampling lengths use reference image pixels.', present: 'Expected present', remove: 'Remove', addType: 'Add sampling type', invalid: 'Check unique IDs, type references, scan ranges and sampling budget.' },
 } })
-const project = useProjectStore()
+import type { MeasurementResourceDocument, MeasurementResourceReference } from '@/workflows/workflow-editor/services/measurement-resource.service'
+const { project, listMeasurementResources, readMeasurementResource, readMeasurementResourceImage } = useEditorResources()
 const gradientHelp = computed(() => locale.value === 'zh-CN'
   ? 'Min Gradient 是最小梯度门限；Relative Gradient 是各扫描线峰值的比例（0–1，0 表示关闭）。实际门限取两者较大值。'
   : 'Min Gradient is the absolute floor. Relative Gradient is a fraction of each scan line peak (0–1; 0 disables it). The higher threshold applies.')
@@ -216,7 +215,7 @@ async function chooseReference(value: MeasurementResourceReference | undefined) 
   referenceLoading.value=!!value
   if (!value) { reference.value = undefined; resource.value = undefined; draft.value.reference_sha256 = null; releaseImage(); return }
   try {
-    const [item, blob] = await Promise.all([apiRequest<MeasurementResourceDocument>(resourceVersionPath(value), {signal:abort.signal}), readMeasurementResourceImage(value,abort.signal)])
+    const [item, blob] = await Promise.all([readMeasurementResource(value, abort.signal), readMeasurementResourceImage(value,abort.signal)])
     if (token !== generation || !item.content.template) return
     reference.value = value; resource.value = item; draft.value.reference_id = item.content.template.reference_id; draft.value.reference_sha256 = value.sha256; releaseImage(); imageUrl.value = URL.createObjectURL(blob)
   } catch (e) { if (token === generation) error.value = e instanceof Error ? e.message : t('invalid') }

@@ -1,0 +1,8 @@
+:host{display:block;min-width:0;font-size:13px;color:var(--am-text)}
+*{box-sizing:border-box}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--am-input,#fff);border:1px solid var(--am-border,#bbb);border-radius:4px;min-width:0;padding:6px}
+button{cursor:pointer}
+:disabled{opacity:.55;cursor:default}
+[role="alert"]{color:var(--am-danger,#bd2222)}
+button:focus-visible{outline:2px solid var(--am-brand-primary,#1665c0)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14em;overflow:auto}

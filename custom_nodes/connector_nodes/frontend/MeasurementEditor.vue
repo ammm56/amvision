@@ -69,8 +69,7 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import ImageViewer from '@/shared/ui/components/ImageViewer.vue'
-import {useProjectStore} from '@/app/stores/project.store'
-import {listMeasurementResources,readMeasurementResourceImage} from '@/workflows/workflow-editor/services/measurement-resource.service'
+import { useEditorResources } from './editor-resources'
 import type {ParameterEditorSources} from '@/workflows/workflow-editor/parameters/editor-context'
 import type {PreviewImageOverlay} from '@/workflows/workflow-editor/preview/useWorkflowPreviewDisplays'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
@@ -97,7 +96,8 @@ const batchText=computed(()=>locale.value==='zh-CN'?{kind:'类型',direction:'�
 const rows=computed(()=>[...new Set(referenceLayout.value?.pins.map(p=>p.row_id)??[])])
 const pinOptions=computed(()=>referenceLayout.value?.pins.map(p=>({value:p.pin_id,label:p.pin_id}))??[])
 const invalidReferences=computed(()=>referenceLayout.value?invalidMeasurementReferences(draft.value,referenceLayout.value):[])
-const project=useProjectStore(), referenceUrl=ref(''), referenceError=ref(''), viewerOpen=ref(false), referenceLayout=ref<PinLayout>(), referenceSize=ref<[number,number]>()
+const { project, listMeasurementResources, readMeasurementResourceImage } = useEditorResources()
+const referenceUrl=ref(''), referenceError=ref(''), viewerOpen=ref(false), referenceLayout=ref<PinLayout>(), referenceSize=ref<[number,number]>()
 let referenceAbort:AbortController|undefined,referenceGeneration=0
 const count = computed(() => Array.isArray(props.modelValue) ? props.modelValue.length : 0)
 const active = computed(() => draft.value[selected.value])
