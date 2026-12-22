@@ -11,9 +11,61 @@ import numpy as np
 import pytest
 
 from amvar_node_sdk.build import build_directory
+from backend.nodes.node_pack_candidate import _registration_snapshot
+from backend.nodes.node_pack_snapshot import Artifact, Package, Selection, Snapshot
 from backend.nodes.node_sdk_validation import _validate_schema, _verified_provider
 from backend.nodes.runtime_support import ExecutionImageRegistry, register_image_matrix
+from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.node_sdk_vision import VisionSession
+
+
+def test_registration_limits_revalidation_to_affected_dependency_closure():
+    """涉及升级的使用方还需要其他上游，不能漏检，也不能引入无关的大型目录。"""
+
+    def package(*dependencies):
+        """模拟一个已启用的独立制品。"""
+        artifact = Artifact(
+            digest="a" * 64, archive_sha256="b" * 64, dependencies=list(dependencies)
+        )
+        return Package(
+            backend=Selection(enabled=True, version="1", versions={"1": artifact})
+        )
+
+    state = Snapshot(
+        generation=7,
+        packages={
+            "provider": package("base"),
+            "consumer": package("provider", "sibling"),
+            "base": package(),
+            "sibling": package("base"),
+            "other": package(),
+        },
+    )
+    affected = state.affected("provider")
+    assert affected == {"provider", "consumer"}
+    selected = _registration_snapshot(state, affected)
+    assert selected.generation == 7 and set(selected.packages) == set(
+        state.packages
+    ) - {"other"}
+    assert "other" in state.packages
+    state.packages["base"].backend.enabled = False
+    with pytest.raises(InvalidRequestError):
+        _registration_snapshot(state, affected)
+
+
+@pytest.mark.parametrize("size", [1, 20_000, 270_000])
+def test_recheck_changed_schema_after_success(size):
+    """相同对象修改后必须重新检查，异常结果不可污染下一次合法声明。"""
+    schema = {"description": "x" * size, "properties": {"width": {"type": "integer"}}}
+    _validate_schema(schema)
+    _validate_schema(schema)
+    with pytest.raises(ValueError):
+        _validate_schema({"properties": {1: {}}})
+    schema["properties"]["width"]["type"] = "invalid"
+    with pytest.raises(ValueError):
+        _validate_schema(schema)
+    schema["properties"]["width"]["type"] = "integer"
+    _validate_schema(schema)
 
 
 def test_build_refuses_changed_files_and_existing_destination(tmp_path):

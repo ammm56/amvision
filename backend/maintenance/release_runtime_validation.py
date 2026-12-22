@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
+from backend.host_architecture import host_architecture
 from backend.maintenance.launcher_release import validate_launcher_package
 from backend.maintenance.metrology_release import validate_metrology_runtime
 from backend.maintenance.point_cloud_delivery import validate_point_cloud_delivery
@@ -71,7 +72,7 @@ def validate_release_runtime(
     pointer_bits = struct.calcsize("P") * 8
     if pointer_bits != 64:
         issues.append(f"bundled Python 必须为 64-bit: actual={pointer_bits}")
-    machine = platform.machine().strip().lower()
+    machine = host_architecture()
     if machine not in {"amd64", "x86_64"}:
         issues.append(f"bundled Python 架构必须为 x64: actual={machine or 'unknown'}")
     expected_os = {"windows": "nt", "ubuntu": "posix"}.get(target_os)

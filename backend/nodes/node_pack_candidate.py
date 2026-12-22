@@ -14,12 +14,32 @@ from backend.service.application.errors import InvalidRequestError
 _REGISTERED = 73
 
 
+def _registration_snapshot(state: Snapshot, affected: set[str]) -> Snapshot:
+    """只向注册子进程交付受影响包及其传递依赖，整机目录冲突仍由安装计划检查。"""
+    selected = set()
+    pending = list(affected)
+    while pending:
+        key = pending.pop()
+        if key in selected:
+            continue
+        package = state.packages.get(key)
+        if package is None or package.runtime is None:
+            raise InvalidRequestError("注册候选缺少启用的节点包", details={"node_pack_id": key})
+        selected.add(key)
+        pending.extend(package.runtime.dependencies)
+    return Snapshot(
+        generation=state.generation,
+        packages={key: pack for key, pack in state.packages.items() if key in selected},
+    )
+
+
 def validate_candidate(root: Path, state: Snapshot, overrides: dict[str, Path], affected: set[str]) -> None:
     """用宿主解释器启动独立进程，不继承 PYTHONPATH、用户包及交互输入。"""
+    candidate = _registration_snapshot(state, affected)
     request = {
         "root": str(root),
-        "snapshot": state.model_dump(),
-        "overrides": {key: str(value) for key, value in overrides.items()},
+        "snapshot": candidate.model_dump(),
+        "overrides": {key: str(value) for key, value in overrides.items() if key in candidate.packages},
         "affected": sorted(affected),
     }
     command = [

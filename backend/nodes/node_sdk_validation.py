@@ -6,11 +6,13 @@ import ast
 import csv
 import inspect
 import io
+import json
 import platform
 import re
 import struct
 import sys
 from base64 import urlsafe_b64encode
+from functools import lru_cache
 from hashlib import sha256
 from importlib import metadata
 from importlib.machinery import PathFinder
@@ -29,6 +31,7 @@ from backend.contracts.nodes.node_pack_manifest import (
     _normalize_version_range,
 )
 from backend.contracts.nodes.node_pack_service import validate_resource_template
+from backend.host_architecture import host_architecture
 from backend.nodes.core_catalog import get_core_workflow_payload_contracts
 from backend.version import BACKEND_VERSION
 
@@ -216,6 +219,9 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
             "sha256": sha256(origin.read_bytes()).hexdigest(),
         }
         scan[name, provider] = modules[name]
+    machine = host_architecture()
+    if not machine:
+        raise ValueError("无法确认宿主架构")
     return {
         "api": BACKEND_VERSION,
         "sdk": SDK_VERSION if manifest.sdk else None,
@@ -223,16 +229,28 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
         "abi": sys.implementation.cache_tag,
         "bits": struct.calcsize("P") * 8,
         "system": system,
-        "machine": platform.machine().lower(),
+        "machine": machine,
         "distributions": versions,
         "imports": modules,
     }
 
 
+@lru_cache(maxsize=512)
+def _check_small_schema(document: bytes) -> None:
+    """按完整 JSON 内容复用成功检查，最多保留 512 份 16 KiB 以内的声明。"""
+    Draft202012Validator.check_schema(json.loads(document))
+
+
+@lru_cache(maxsize=32)
+def _check_large_schema(document: bytes) -> None:
+    """大声明单独限额，避免小声明挤出重复使用的复杂类型。"""
+    Draft202012Validator.check_schema(json.loads(document))
+
+
 def _validate_schema(schema: dict) -> None:
     """校验 JSON Schema 并禁止解析外部或递归引用。"""
     definitions = schema.get("$defs", {})
-    if not isinstance(definitions, dict):
+    if not isinstance(definitions, dict) or not all(isinstance(key, str) for key in definitions):
         raise ValueError("无效的 schema 定义")
     # 只允许根部的定义。按对象记忆引用图大小，拒绝循环、外部和展开过大的引用。
     sizes = {}
@@ -245,6 +263,8 @@ def _validate_schema(schema: dict) -> None:
         if id(value) in sizes:
             return sizes[id(value)]
         if isinstance(value, dict):
+            if not all(isinstance(key, str) for key in value):
+                raise ValueError("schema 字段名必须是字符串")
             if {"$id", "$dynamicRef", "$recursiveRef", "$anchor", "$dynamicAnchor"}.intersection(value):
                 raise ValueError("节点包不允许外部或动态 schema 引用")
             children = list(value.values())
@@ -274,7 +294,15 @@ def _validate_schema(schema: dict) -> None:
 
     measure(schema)
     try:
-        Draft202012Validator.check_schema(schema)
+        # 预检、提交和目录刷新会读取相同的声明。只复用纯元模式校验，
+        # 文件身份、引用图、版本、依赖和授权仍按当次候选重新核对。
+        document = json.dumps(schema, separators=(",", ":"), allow_nan=False).encode()
+        if len(document) <= 16 * 1024:
+            _check_small_schema(document)
+        elif len(document) <= 256 * 1024:
+            _check_large_schema(document)
+        else:
+            Draft202012Validator.check_schema(schema)
     except SchemaError as error:
         raise ValueError("节点包 schema 无效") from error
 
@@ -284,47 +312,59 @@ def validate_sources(manifest: NodePackManifest, directory: Path) -> None:
     for record in manifest.files:
         if not record.file.endswith(".py"):
             continue
-        path = directory / record.file
-        try:
-            tree = ast.parse(path.read_bytes(), filename=record.file)
-        except (SyntaxError, ValueError) as error:
-            raise ValueError(f"Python 源文件无法解析 {record.file}") from error
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                if node.level:
-                    if node.level > len(Path(record.file).parts):
-                        raise ValueError("不允许跨包相对导入")
-                    continue
-                names = [node.module or ""]
-            elif isinstance(node, ast.Import):
-                names = [item.name for item in node.names]
-            elif isinstance(node, ast.Name) and node.id in (
-                "__import__",
-                "exec",
-                "eval",
-            ):
-                raise ValueError("不允许动态导入或执行代码")
-            elif isinstance(node, ast.Attribute) and node.attr in (
-                "__import__",
-                "import_module",
-            ):
-                raise ValueError("不允许动态导入")
-            else:
+        content = (directory / record.file).read_bytes()
+        check = _check_small_source if len(content) <= 32 * 1024 else _check_source
+        check(content, record.file, frozenset(manifest.imports))
+
+
+@lru_cache(maxsize=512)
+def _check_small_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:
+    """只按完整源码、相对路径和允许的模块复用成功校验，限制缓存的源码总量。"""
+    _check_source(content, filename, allowed)
+
+
+def _check_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:
+    """检查单份源码的语法和导入，路径深度决定相对导入上界。"""
+    try:
+        tree = ast.parse(content, filename=filename)
+    except (SyntaxError, ValueError) as error:
+        raise ValueError(f"Python 源文件无法解析 {filename}") from error
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                if node.level > len(Path(filename).parts):
+                    raise ValueError("不允许跨包相对导入")
                 continue
-            for name in names:
-                root = name.partition(".")[0]
-                if root in {
-                    "backend",
-                    "custom_nodes",
-                    "importlib",
-                    "builtins",
-                    "sys",
-                } or (
-                    root not in sys.stdlib_module_names
-                    and root != "amvar_node_sdk"
-                    and root not in manifest.imports
-                ):
-                    raise ValueError(f"未授权或跨包私有导入 {name}")
+            names = [node.module or ""]
+        elif isinstance(node, ast.Import):
+            names = [item.name for item in node.names]
+        elif isinstance(node, ast.Name) and node.id in (
+            "__import__",
+            "exec",
+            "eval",
+        ):
+            raise ValueError("不允许动态导入或执行代码")
+        elif isinstance(node, ast.Attribute) and node.attr in (
+            "__import__",
+            "import_module",
+        ):
+            raise ValueError("不允许动态导入")
+        else:
+            continue
+        for name in names:
+            root = name.partition(".")[0]
+            if root in {
+                "backend",
+                "custom_nodes",
+                "importlib",
+                "builtins",
+                "sys",
+            } or (
+                root not in sys.stdlib_module_names
+                and root != "amvar_node_sdk"
+                and root not in allowed
+            ):
+                raise ValueError(f"未授权或跨包私有导入 {name}")
 
 
 def validate_sdk_catalog(

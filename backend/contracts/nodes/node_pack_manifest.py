@@ -19,6 +19,7 @@ from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowPayloadContract,
 )
+from backend.host_architecture import host_architecture
 from backend.version import BACKEND_VERSION
 
 NODE_PACK_MANIFEST_FORMAT = "amvision.node-pack-manifest.v1"
@@ -244,7 +245,7 @@ class NodePackCompatibility(BaseModel):
                     "actual": current_system,
                 }
             )
-        current_architecture = platform.machine().strip().lower()
+        current_architecture = host_architecture()
         normalized_architectures = tuple(
             item.strip().lower() for item in self.architectures
         )
