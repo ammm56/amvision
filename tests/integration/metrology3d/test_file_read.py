@@ -7,49 +7,16 @@ from io import BytesIO
 import numpy as np
 import pytest
 
+from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from backend.service.application.errors import InvalidRequestError, WorkflowInputError
 from backend.service.application.runtime.resource_scope import ResourceScope
-from amvar_node_sdk.cloud.budget import CloudArrayBudget
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
     LocalDatasetStorage,
 )
 from custom_nodes.metrology3d_nodes.shared.io.read_file import read_cloud_file
+from tests.node_pack_ply import ply, publish
 from tests.point_cloud_support import options, policy
-
-
-def publish(storage, content, *, project_id="test"):
-    """真实不可变对象，不用 fake success storage。"""
-    metadata = storage.write_immutable_stream(
-        object_prefix=f"projects/{project_id}/results/cloud",
-        source_stream=BytesIO(content),
-        media_type="application/octet-stream",
-        extension="bin",
-    ).metadata
-    return {
-        "transport_kind": "storage",
-        "storage_ref": "object-store",
-        "object_key": metadata.object_key,
-        "file_name": "cloud.bin",
-        "media_type": metadata.media_type,
-        "content_length": metadata.content_length,
-        "checksum_algorithm": "sha256",
-        "checksum": metadata.checksum,
-        "immutable_version": metadata.immutable_version,
-    }
-
-
-def ply(
-    body=b"0 -0 3\n4 5 6\n",
-    fields="property float x\nproperty float y\nproperty float z\n",
-    encoding="ascii",
-    count=2,
-):
-    """独立生成已知格式夹具，不用被测 writer 定义期望。"""
-    return (
-        f"ply\nformat {encoding} 1.0\nelement vertex {count}\n{fields}end_header\n".encode()
-        + body
-    )
 
 
 @pytest.fixture
