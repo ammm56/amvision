@@ -19,6 +19,12 @@
 - 本地自研包可直接启用。注册检查、受管进程和超时处理适用于可信代码，不能隔离恶意 Python 或同页面脚本。API 仅解析静态描述和目录，注册检查在候选进程内执行。生产和预览只载入所需处理器及其依赖。
 - 新状态写入安装库及新发布的依赖清单，未增加数据库表。维护前备份应用数据库、工作流对象存储和整个安装根。升级使用新的程序目录，保留数据区。卸载取消选择并保留归属和历史，当前没有自动清理旧原件的策略。禁止手工删除锁文件或修改活动指针。
 
+## 安装恢复和跨进程同步
+
+- [安装器的 _recover](../../backend/nodes/node_pack_installation.py)在写锁内比较事务日志与生效指针。指针仍指向原快照时补失败回执，已指向新快照时补成功回执。最终回执已写入时保留完成时间。日志、回执或指针互相矛盾时停止恢复，保留现场核查。参见[进程中断与磁盘写入失败](../../tests/test_node_pack_process_crash.py)和[损坏回执及回滚原件](../../tests/test_node_pack_release_recovery.py)。故障注入未覆盖实体断电。
+- [服务目录](../../backend/nodes/node_catalog_registry.py)在受管模式读目录时调用 [sync](../../backend/nodes/local_node_pack_loader.py)，对照同一安装根的生效指针。后端组合变化才重建目录，单独切换 UI 只更新指针。[预览 Worker](../../backend/service/application/workflows/preview/package_access.py)在任务边界独立取得使用权并复算范围。生产 Worker 按已发布身份启动，运行中不热换处理器。跨进程可见性取决于下一次读目录或任务准入。
+- [执行锁](../../backend/service/application/workflows/node_pack_execution.py)记录节点定义摘要、包版本、后端内容摘要、直接依赖版本及[宿主依赖身份](../../backend/nodes/node_sdk_validation.py)，逐包覆盖传递依赖。恢复原 ZIP 后仍须核对目标环境。仅引用内建节点时不生成包执行锁。参见[菱形依赖升级](../../tests/test_node_pack_dependency_graph.py)、[残缺执行锁](../../tests/test_node_pack_workflow_execution.py)和[发行环境依赖](../../tests/test_node_pack_release_dependencies.py)。
+
 ## 切换后端
 
 1. 管理员用 `node-packs:manage` 预检并按原件预存候选。登记待补依赖的包可以保存原件，启用前必须通过完整检查。读取 `impact.published`、`drafts`、`runtimes`、`services` 和 `blockers`。不可见项目仍参与阻断。
@@ -69,4 +75,6 @@ python -m pytest tests/test_node_pack_workflow_execution.py tests/test_node_pack
 
 该结果包含本机 API 和运行记录开销，不包含真实网络、相机或模型推理。两轮采样时系统负载不同，不能据此推断版本间的性能变化或长时间运行的资源趋势。
 
-同目录 Python 对照见[作者 SDK](author-sdk-v1.md)。上述观测没有工位阈值。尚未完成实体断电、真实设备与模型、目标机整套发行物、连续 24 至 72 小时工况验证。后续完成整体验证和既有包迁移，最后接入官方市场。联合导出模型、工作流和多个包暂缓。
+同目录 Python 对照见[作者 SDK](author-sdk-v1.md)。上述观测没有工位阈值。[D 阶段](node-pack-stage-d.md)保留软件专项实测限制。E 阶段已验证 13 个包并完成本机工作流适配和新版发布。F 阶段已完成三种 Windows CPU 发行形态的无硬件验证，范围见[发行记录](node-pack-release.md)与[实施进度](node-pack-progress.md)。
+
+其他发行环境具备条件后，用同目录 Python 复核依赖身份和回滚。核对后端切换后的目录、旧发布阻断及恢复结果。启用独立工作台进程时，再对照两个进程读取的目录，并确认单独更新 UI 不重启无关 Worker。实体断电、真机节拍与工位模型指标待现场验证，长测按单独安排执行。联合导出模型、工作流和多个包暂缓。

@@ -252,16 +252,33 @@ class NodePackInstallation:
         """写锁内按实际指针对账。只补回执，不重放启停或注册操作。"""
         state = self.read()
         if self.journal.exists():
-            record = json.loads(self.journal.read_bytes())
+            try:
+                record = json.loads(self.journal.read_bytes())
+                path = self._receipt(record["operation_id"])
+                receipt = json.loads(path.read_bytes())
+                if (record["format_id"] != "amvision.node-pack-operation.v2"
+                        or record["status"] != "preparing" or record["before"] == record["after"]
+                        or not isinstance(receipt, dict)):
+                    raise ValueError("无效的事务记录")
+            except (ValueError, KeyError, TypeError, OSError) as error:
+                raise ServiceConfigurationError("节点包变更日志或回执损坏或不可读") from error
             actual = Pointer.of(state).snapshot
             if actual == record["after"]:
-                record["status"] = "succeeded"
+                status = "succeeded"
             elif actual == record["before"]:
-                record["status"] = "failed"
+                status = "failed"
             else:
                 raise ServiceConfigurationError("变更日志与生效指针不一致")
-            record.update(generation=state.generation, completed_at=_now())
-            _write(self._receipt(record["operation_id"]), record)
+            # 准备回执先于候选注册写入。若最终回执已落盘，只清理日志，保留原完成时间。
+            if receipt.get("status") == "preparing":
+                if receipt != {k: v for k, v in record.items() if k != "registration"}:
+                    raise ServiceConfigurationError("节点包变更日志与准备回执不一致")
+                record.update(status=status, generation=state.generation, completed_at=_now())
+                _write(path, record)
+            elif not receipt.get("completed_at") or receipt != dict(
+                record, status=status, generation=state.generation, completed_at=receipt["completed_at"],
+            ):
+                raise ServiceConfigurationError("节点包变更日志与最终回执不一致")
             self.journal.unlink()
         return state
 
