@@ -9,7 +9,8 @@ import psutil
 from tests.node_pack_camera_mmap import TIMEOUT_SECONDS, _open_driver, _phase, camera
 
 
-def _serve(pipe, buffers, settings, routes, size, checksum):
+def _serve(pipe, buffers, settings, routes, size, checksum, prefer_client=False,
+           field_cadence=False):
     """在本进程打开各路映射，按指定尺寸和校验函数执行整窗调用，父端断开即关闭。"""
     with pipe:
         try:
@@ -25,7 +26,10 @@ def _serve(pipe, buffers, settings, routes, size, checksum):
                     except EOFError:
                         return
                     samples = {}
-                    phase = _phase(drivers, size, count, samples, checksum)
+                    phase = _phase(
+                        drivers, size, count, samples, checksum, prefer_client=prefer_client,
+                        field_cadence=field_cadence,
+                    )
                     pipe.send(("result", (phase, samples)))
         except Exception:  # noqa: BLE001 - 进程边界上报启动或整窗失败，单拍错误仍由 _drive 统计。
             pipe.send(("error", format_exc()))
@@ -45,13 +49,15 @@ def _receive(pipe, expected, timeout):
 
 
 @contextmanager
-def start_client(buffers, settings, routes, size, checksum):
-    """传入映射目录、Broker 配置、各路源和代次、图像规格及 CRC 函数，返回进程与同步调用入口。"""
+def start_client(buffers, settings, routes, size, checksum, prefer_client=False, *,
+                 field_cadence=False):
+    """按映射、Broker 配置、路由、尺寸、CRC、优先级和固定相位启动独立调用端。"""
     ctx = multiprocessing.get_context("spawn")
     parent, remote = ctx.Pipe()
     with parent, remote:
         child = ctx.Process(
-            target=_serve, args=(remote, buffers, settings, routes, size, checksum),
+            target=_serve, args=(remote, buffers, settings, routes, size, checksum, prefer_client),
+            kwargs={"field_cadence": field_cadence},
             name="camera-mmap-client",
         )
         child.start()

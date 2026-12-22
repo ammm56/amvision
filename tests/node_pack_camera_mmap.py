@@ -1,4 +1,4 @@
-"""四路同步相机经正式 Trigger Mailbox 返回原始 Mono8，计时覆盖读取、CRC 和 ACK。"""
+"""四路相机经正式 Trigger Mailbox 返回原始 Mono8，计时覆盖读取、CRC 和 ACK。"""
 
 import argparse
 import json
@@ -212,20 +212,72 @@ def _invoke(mailbox, reader, source, generation, serial, size, samples, checksum
     return summary
 
 
-def _phase(drivers, size, count, samples, checksum=crc32):
-    """各路共享固定起点，直接复用 HTTP 对照的节拍与未投递分类。"""
+def _priority_drive(*args):
+    """只在独立进程的专用线程显式切换调度级别，原样传入同一起点和调用函数。"""
+    from backend.runtime.processes.call_priority import dedicated_call_priority
+
+    with dedicated_call_priority():
+        return camera._drive(*args)
+
+
+def _offsets(field_cadence):
+    """按固定相机顺序预设相位，单位 ns，与驱动打开顺序无关。"""
+    return {
+        serial: index * 25_000_000 if field_cadence else 0
+        for index, (serial, _) in enumerate(camera.CAMERAS)
+    }
+
+
+def _phase(drivers, size, count, samples, checksum=crc32, *, prefer_client=False,
+           field_cadence=False):
+    """固定每路起点，返回原始计划基准和逐路结果，漏拍不改变基准。"""
     from tests.node_pack_soak import _start_now
 
     samples.update({serial: [] for serial in drivers})
+    offsets = _offsets(field_cadence)
+    if field_cadence and drivers.keys() != offsets.keys():
+        raise ValueError("现场节拍需要全部四路相机")
     origin = perf_counter_ns() + camera.PERIOD
     tasks = {
         serial: _start_now(
-            camera._drive, count, origin,
+            _priority_drive if prefer_client else camera._drive, count, origin + offsets[serial],
             lambda s=serial: _invoke(*drivers[s], s, size, samples[s], checksum),
         )
         for serial in drivers
     }
-    return {s: t.result() for s, t in tasks.items()}
+    return origin, {s: t.result() for s, t in tasks.items()}
+
+
+def _cycles(origin, phase, count, offsets):
+    """按原计划核对时隙和路次。每路从自己的 due 起算期限，跳拍不前移后续结果。"""
+    errors = []
+    complete = set(range(count))
+    if phase.keys() != offsets.keys():
+        errors.append("相机列表与计划不符")
+    for serial, offset in offsets.items():
+        calls, busy, late = phase.get(serial, ([], 0, 0))
+        if min(busy, late) < 0 or len(calls) + busy + late != count:
+            errors.append(f"{serial} 投递与漏拍总数不符")
+        previous = -1
+        on_time = set()
+        for call in calls:
+            index, remainder = divmod(call.due - origin - offset, camera.PERIOD)
+            if remainder or not previous < index < count:
+                errors.append(f"{serial} 计划时刻或拍次错误 {call.due}")
+            if not call.due <= call.sent < call.due + camera.PERIOD or call.done < call.sent:
+                errors.append(f"{serial} 发起或完成时刻错误 {call.due}")
+            previous = index
+            if call.error is None:
+                if (call.summary or {}).get("serial_number") != serial:
+                    errors.append(f"{serial} 返回相机错误 {call.due}")
+                elif call.done <= call.due + camera.PERIOD:
+                    on_time.add(index)
+        complete.intersection_update(on_time)
+    return {
+        "origin_ns": origin, "planned_cycles": count,
+        "complete_cycles": len(complete) if not errors else None,
+        "schedule_errors": errors,
+    }
 
 
 def _record_timings(window, samples):
@@ -289,11 +341,15 @@ def _open_driver(stack, buffers, settings, source, generation):
 
 def measure(root, size, count, ceiling, *, production_host=False, preview=False,
             split_host=False, fast_reader=False, load_threads=0, settle_seconds=12,
-            crossover=False, reverse=False, isolated_client=False):
+            crossover=False, reverse=False, isolated_client=False, prefer_client=False,
+            field_cadence=False):
     """isolated_client 将整个四路调用计划移至独立进程，reverse 只反转订阅状态。"""
     from tests.test_node_pack_workflow_execution import RUNTIMES
     from tests.test_node_pack_workflow_recovery import _publish_and_bind
 
+    if field_cadence and not isolated_client:
+        raise ValueError("现场节拍需要独立调用端")
+    offsets = _offsets(field_cadence)
     (root / "frame-size").write_text(size, encoding="utf-8")
     (root / "buffer-events").touch()
     workers, drivers, startup, phases, windows, samples = {}, {}, {}, {}, {}, {}
@@ -350,7 +406,8 @@ def measure(root, size, count, ceiling, *, production_host=False, preview=False,
             from tests.node_pack_isolated_client import start_client
 
             process, run_phase = stack.enter_context(
-                start_client(buffers, broker.settings, routes, size, checksum)
+                start_client(buffers, broker.settings, routes, size, checksum, prefer_client,
+                             field_cadence=field_cadence)
             )
             processes.append(process)
             client_pid = process.pid
@@ -363,7 +420,8 @@ def measure(root, size, count, ceiling, *, production_host=False, preview=False,
             from tests.node_pack_compute_load import compute_load
 
             processes.append(stack.enter_context(compute_load(load_threads)))
-        phases["warmup"] = run_phase(3, samples.setdefault("warmup", {}))
+        warmup_origin, phases["warmup"] = run_phase(3, samples.setdefault("warmup", {}))
+        warmup = _cycles(warmup_origin, phases["warmup"], 3, offsets)
         trace = _ControlLockTrace(
             state.workflow_trigger_mailbox_supervisor._require_local_buffer_client(), stack
         )
@@ -387,7 +445,7 @@ def measure(root, size, count, ceiling, *, production_host=False, preview=False,
             prefix = os.environ.get("AMVAR_TEST_ETW_PREFIX") if name == "mmap1" else None
             with _trace_window(prefix), controlled._observe_gc() as probe:
                 start = controlled._sample(processes)
-                phases[name] = run_phase(count, samples.setdefault(name, {}))
+                origin, phases[name] = run_phase(count, samples.setdefault(name, {}))
                 stats = controlled._usage(start, controlled._sample(processes))
             last = len(trace.rows)
             observed_frames = [
@@ -411,6 +469,7 @@ def measure(root, size, count, ceiling, *, production_host=False, preview=False,
             stats["broker_cpu_ms"] = stats["worker_cpu_ms"].pop()
             windows[name] = {
                 **stats, "pre_pct": load,
+                "origin_ns": origin,
                 "kernel_trace_requested": bool(prefix),
                 "subscribed": subscribed, "observed_frames": observed_frames,
                 "system_trace": trace_data,
@@ -440,6 +499,7 @@ def measure(root, size, count, ceiling, *, production_host=False, preview=False,
     for name, window in windows.items():
         stages = [lane[name]["stage_p50_ms"] for lane in lanes.values()]
         window.update(controlled._summary(stages, phases[name]))
+        window.update(_cycles(window["origin_ns"], phases[name], count, offsets))
     return {
         "size": size, "startup_ms": startup, "broker_pid": broker_pid,
         "windows": windows, "lanes": lanes, "cleanup": cleanup,
@@ -447,8 +507,11 @@ def measure(root, size, count, ceiling, *, production_host=False, preview=False,
         "split_host": split_host, "management": management, "fast_reader": fast_reader,
         "crossover": crossover, "reverse": reverse,
         "isolated_client": isolated_client, "client_pid": client_pid,
+        "field_cadence": field_cadence, "warmup": warmup,
+        "phase_ms": {s: ns // 1_000_000 for s, ns in offsets.items()},
         "load_threads": load_threads, "settle_seconds": settle_seconds,
-        "consistent": cleanup["valid"] and all(
+        "consistent": cleanup["valid"] and not warmup["schedule_errors"]
+        and all(not w["schedule_errors"] for w in windows.values()) and all(
             lane["consistent"] and (not preview or lane["observation"]["valid"])
             for lane in lanes.values()
         ),
@@ -465,6 +528,8 @@ def main():
     parser.add_argument("--split-host", action="store_true", help="真实独立工作台进程持续查询任务")
     parser.add_argument("--fast-reader", action="store_true", help="单独对照同算法加速 CRC 读方")
     parser.add_argument("--isolated-client", action="store_true", help="在独立进程执行四路调用与校验")
+    parser.add_argument("--field-cadence", action="store_true", help="四路固定相位 0、25、50、75 ms")
+    parser.add_argument("--prefer-client", action="store_true", help="Windows 独立调用端的线程调度对照")
     parser.add_argument("--load-threads", type=int, default=0, choices=range(5), help="独立计算进程的负载线程数")
     parser.add_argument("--settle-seconds", type=int, default=12, help="制定每组计划前最多采样秒数")
     parser.add_argument("--preview", action="store_true", help="保留末端显示，第二窗口接收画布帧")
@@ -472,6 +537,10 @@ def main():
     parser.add_argument("--reverse", action="store_true", help="交叉计划按开、关、关、开测量")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.field_cadence and not args.isolated_client:
+        parser.error("--field-cadence 需要 --isolated-client")
+    if args.prefer_client and (not args.isolated_client or os.name != "nt"):
+        parser.error("--prefer-client 仅限 Windows 独立调用端")
     if args.reverse and not args.crossover:
         parser.error("反向测试需要 --crossover")
     if args.crossover and (not args.preview or (args.load_threads and args.settle_seconds > 20)):
@@ -489,8 +558,10 @@ def main():
             split_host=args.split_host, fast_reader=args.fast_reader,
             load_threads=args.load_threads, settle_seconds=args.settle_seconds,
             crossover=args.crossover, reverse=args.reverse, isolated_client=args.isolated_client,
+            prefer_client=args.prefer_client, field_cadence=args.field_cadence,
         )
-    report.update(cpus=psutil.cpu_count(), ceiling=args.ceiling)
+    report.update(cpus=psutil.cpu_count(), ceiling=args.ceiling, prefer_client=args.prefer_client)
+    report["prefer_mailbox_requested"] = os.environ.get("AMVAR_WORKFLOW_MAILBOX_ABOVE_NORMAL") == "1"
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
     if not report["consistent"]:

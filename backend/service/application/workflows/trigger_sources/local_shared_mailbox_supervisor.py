@@ -518,7 +518,24 @@ class WorkflowTriggerMailboxSupervisor:
                 client.close()
 
     def _run(self) -> None:
-        """持续轮询；poller 从不等待 Workflow future。"""
+        """入口只调整专用轮询线程，显式开启时仍尊重现场已有调度策略。"""
+        import os
+        from contextlib import ExitStack
+
+        from backend.runtime.processes.call_priority import dedicated_call_priority
+
+        with ExitStack() as scope:
+            if os.environ.get("AMVAR_WORKFLOW_MAILBOX_ABOVE_NORMAL") == "1":
+                try:
+                    scope.enter_context(dedicated_call_priority())
+                except (OSError, RuntimeError):
+                    logging.getLogger(__name__).warning(
+                        "无法设置 Mailbox 线程优先级，沿用原设置", exc_info=True
+                    )
+            self._poll_loop()
+
+    def _poll_loop(self) -> None:
+        """持续轮询，poller 从不等待 Workflow future。"""
 
         while not self._stop_event.is_set():
             try:
@@ -530,10 +547,12 @@ class WorkflowTriggerMailboxSupervisor:
                         dormant = not self._registered_source_ids and not self._pending
                         if dormant:
                             self._source_wakeup.clear()
-                        # PREPARE/ACK 等待需要较短的观察间隔；模型正在执行时
-                        # 沿用原间隔，避免轮询与模型争抢 CPU。两者都阻塞等待。
+                        # 原图租约已交给读端时，ACK 要等整帧校验结束。此时维持常规
+                        # 扫描，避免每 250 µs 唤醒。新请求准入前仍立即检查旧 ACK。
+                        # PREPARE、输入交换和无原图响应继续使用短间隔。
                         exchanging = any(
-                            not item.task_active or item.prepare_future is not None
+                            item.prepare_future is not None
+                            or (not item.task_active and not item.output_receipts)
                             for item in self._pending.values()
                         )
                         interval = (
