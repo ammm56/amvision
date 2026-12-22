@@ -54,6 +54,11 @@ export default defineConfig({
               test: /node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/,
               includeDependenciesRecursively: false,
             },
+            {
+              name: 'vendor-three-webgl',
+              test: /node_modules[\\/]three[\\/]build[\\/]three\.module\.js$/,
+              includeDependenciesRecursively: false,
+            },
             // 按库边界保留 ECharts → zrender 的单向依赖。按大小拆分会让颜色缓存先于 LRU 初始化。
             {
               name: 'vendor-zrender',
