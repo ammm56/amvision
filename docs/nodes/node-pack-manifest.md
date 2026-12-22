@@ -1,6 +1,6 @@
 # Node Pack Manifest 和 Capability 说明
 
-本文描述待迁移源码目录和内部 manifest。新包按[作者 SDK](author-sdk-v1.md)和[单包 ZIP](../api/node-pack-installation.md)交付，默认受管安装库不接收下方的源码模板。
+本文保留早期源码目录和内部 manifest 说明。当前 13 个包的[源码迁移进度](node-pack-progress.md)单独记录。新包按[作者 SDK](author-sdk-v1.md)和[单包 ZIP](../api/node-pack-installation.md)交付，默认受管安装库不接收下方的源码模板。
 
 ## 文档目的
 

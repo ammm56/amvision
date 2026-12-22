@@ -1,6 +1,6 @@
 # 自定义节点包独立安装与运行时加载设计
 
-**实施前的调研。** 后端现状见[受管节点包后端与验收](node-pack-backend.md)，工作台现状见[运行时扩展 SDK](node-pack-workbench.md)。本文以仓库中 0.1.10 的实现为调查基线。原源码约定见 [Node Pack manifest](node-pack-manifest.md)。范围和实施顺序以[节点包管理、离线交付与官方市场](node-pack-marketplace.md)为准，接口示例见[扩展契约草案](node-pack-extension-contracts.md)。已确认的单包交付、宿主依赖、项目后台服务与同页面脚本规则见[评审记录](node-pack-review.md)。
+**实施前的调研。** 本文以仓库中 0.1.10 的实现为调查基线。F 阶段已按 Windows CPU 范围收尾，当前结论和后续实施顺序见[实施进度](node-pack-progress.md)。现行接口见[受管节点包后端与验收](node-pack-backend.md)与[工作台扩展 SDK](node-pack-workbench.md)。原始设想见[评审记录](node-pack-review.md)、[源码 manifest](node-pack-manifest.md)及[扩展契约草案](node-pack-extension-contracts.md)。
 
 ## 旧版安装为何需要重建工作台
 
@@ -33,7 +33,7 @@
 | 包 ID | 定义数 | 需要保留或迁移的能力 |
 | --- | ---: | --- |
 | `hikrobot.mvs.nodes` | 15 | 默认停用。参数面板、图检查、调试和预览复核、设备维护，经构建白名单接入 |
-| `connector.nodes` | 2 | 布局和测量编辑、数值项、配方校验、原因翻译。依赖 `opencv.nodes >=0.1.8 <0.2` |
+| `connector.nodes` | 2 | 布局和测量编辑、数值项、配方校验、原因翻译。原调研版本依赖 `opencv.nodes >=0.1.8 <0.2`。现行 0.1.10 以[包清单](../../custom_nodes/connector_nodes/manifest.json)为准，要求 `>=0.1.10 <0.2` |
 | `metrology3d.nodes` | 37 | 多类编辑器、点云和高度图显示、结果表、配方与资源引用 |
 | `opencv.nodes` | 195 | 包内无前端目录，工作台有平面标定专用分支，后端有资源引用分支 |
 | `barcode.nodes`、`camera.nodes`、`database.nodes`、`http.nodes`、`plc.nodes` | 49、9、1、1、4 | 保持通用控件、依赖说明及相应执行保护。USB/UVC 与海康节点包分开 |
@@ -57,7 +57,7 @@
 | 入口 | 调查结果与迁移方向 |
 | --- | --- |
 | [Vite 配置](../../frontend/web-ui/vite.config.ts)、原 `trusted-workbench.json` 清单（已移除） | 读取包源码并生成 `virtual:trusted-workbench` 静态 Map。缺失时写入空项。`defineAsyncComponent` 只是延迟加载已构建的代码。改为统一的运行时目录和按需装载器 |
-| [扩展匹配](../../frontend/web-ui/src/workflows/workflow-editor/parameters/trusted-workbench.ts)、[海康入口](../../custom_nodes/hikrobot_mvs_nodes/frontend/workbench.ts) | 依据目录中的包 ID、精确包版本、节点类型选择界面。入口写有固定版本。缺失复核函数时的保护依赖编译表是否包含 ID，删除白名单前必须先补服务端保护 |
+| [扩展匹配](../../frontend/web-ui/src/workflows/workflow-editor/parameters/trusted-workbench.ts)、[海康现行入口](../../custom_nodes/hikrobot_mvs_nodes/frontend/index.ts) | 原入口 `workbench.ts` 依赖构建时登记的包 ID、固定版本与节点类型。现行入口随独立界面制品交付，复核要求见[工作台扩展](node-pack-workbench.md) |
 | [参数编辑器](../../frontend/web-ui/src/workflows/workflow-editor/parameters/trusted-editors.ts)、[配方提供者](../../frontend/web-ui/src/workflows/workflow-editor/parameters/trusted-recipe-providers.ts)、[标定保存](../../frontend/web-ui/src/workflows/workflow-editor/components/WorkflowNodeParameterWidgets.vue) | 连接器和三维组件按源码路径直接导入，多处按 `custom.*` 类型选择。标定控件和保存动作也有特例。迁移为有归属校验的扩展点和通用资源动作 |
 | [启动入口](../../frontend/web-ui/src/app/bootstrap.ts)、[预览表](../../frontend/web-ui/src/workflows/workflow-editor/components/WorkflowPreviewTableViewer.vue)、[预览结果](../../frontend/web-ui/src/workflows/workflow-editor/components/WorkflowNodePreviewDisplay.vue)、[高度图](../../frontend/web-ui/src/workflows/workflow-editor/point-cloud/height-map-display.ts) | 翻译、表列、三维视图与校验也依赖包。迁移需覆盖显示、编辑和验证全链路，保留历史结果的通用只读视图 |
 | [编辑上下文](../../frontend/web-ui/src/workflows/workflow-editor/parameters/editor-context.ts)、[维护映射](../../frontend/web-ui/src/workflows/workflow-editor/parameters/trusted-device-actions.ts) | 私有导入、Vue 注入键、应用 Store 和直接 HTTP 调用不能成为外部 ABI。重新打包会产生不同的 Symbol。改为显式传入上下文，按活动版本重建映射并注销旧注册 |
@@ -125,7 +125,7 @@
 | D 样例与稳定性验证 | 用独立模拟包覆盖硬件、测量、模型、注册页面、多层依赖、跨项目升级、失联恢复与长期负载 | 性能和结果对照达标，离线回滚可复现。此阶段不以单个厂商包的专用逻辑代替公共机制 |
 | E 统一迁移 | 将全部节点包和对应节点、模板、应用、工作流与发布依赖切到同一格式。移除专属 import、编译白名单、虚拟模块和特定包路径 | 空 `custom_nodes` 可独立构建和启动。逐包重装、批量转换和实际业务对照通过，不留旧代码回退 |
 | F 发行验证 | 在开发态和同目录 Python 发行态做跨版本迁移、长稳和回滚试验。更新交付清单、运维和作者文档 | 宿主升级保留现场选择。干净工控机无需源码、Node、联网或现场重新组装。真机项目单独完成硬件验收 |
-| G 官方市场 | 在同一客户端增加官方目录、下载、发布审核、撤销和离线交付。复用本地变更事务 | 同一发布物在两种入口得到相同的执行身份。断网、下架和官网故障均不改变现场已启用版本 |
+| G 外部市场接入 | 暂缓客户端开发。发布审核、托管与撤销属于其他仓库的市场平台 | 不作为本地单包交付或现场使用的条件 |
 
 ### 可重复验收方案
 
@@ -136,4 +136,4 @@
 5. **证明工业调试边界。** 无硬件模拟软件触发、硬件等待、连续预览、曝光/ROI 调整、双机、多光源、断线、预览失联、维护指令在途和停止超时。逐项核对发出触发次数、返回帧编号、租约、回调注销和旧代请求拒绝。长期循环观察内存、句柄、监听器、预览会话和版本库占用趋势。
 6. **证明可发行。** 在同目录 Python 环境重做上述关键路径，覆盖无前端的 edge、普通工作台、单包 ZIP 导入导出和依赖包分开安装。核对卸载记录跨宿主升级保留，缺依赖可定位到具体包，旧应用不因界面升级要求重新发布。
 
-以上是后续实施的验收条件。本轮只核对源码、目录及设计示例，没有执行上述场景。
+以上保留原设计的验收目标。实际测试范围见[D 阶段记录](node-pack-stage-d.md)、[E1 和 E2 结果](node-pack-progress.md)与[F 阶段记录](node-pack-release.md)。同版不同目录接管、节点包升级和宿主跨版本升级的验证范围各自独立。

@@ -1,5 +1,7 @@
 # 工作流节点的实现与海康接入核对
 
+本文为接入前调查记录。现行受管安装、作者 SDK、执行身份与工作台加载路径见[节点系统](../architecture/workflows/node-system.md)和[实施进度](../nodes/node-pack-progress.md)。真实相机性能待接入硬件后验收。
+
 这份记录沿源码追踪一个节点如何出现在工作台、进入工作流、执行和释放资源。核对基于当前工作区，Git 基线为 `c1cf4509`，包含本地未提交修改。目录数量是这次加载的观测值，随安装和启用集变化。下文目录统计与内存实验记录的是开发前基线。后续新增的[海康节点包](../../custom_nodes/hikrobot_mvs_nodes/README.md)默认禁用，实际注册及图执行验证见[模拟测试](../../tests/test_hikrobot_mvs_nodes.py)。
 
 ## 1. 先分清三个对象
@@ -124,7 +126,7 @@
 
 ### 会话与清理
 
-现有 UVC 路径可按[入口](../../custom_nodes/camera_nodes/backend/entry.py) → [打开节点](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/nodes/open_device.py) → [会话表](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/runtime/sessions.py) → [清理登记](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/runtime/resource_scope.py) → [显式关闭](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/nodes/close_device.py)跟读。它允许使用运行时上下文查找会话表，并在工作流作用域登记兜底关闭。`camera-session.v1` 限定 USB/UVC，UVC 的后台流和最新帧语义不能证明 MVS 收到的是本次曝光。
+SDK 迁移后的 UVC 路径可按[入口](../../custom_nodes/camera_nodes/backend/entry.py) → [打开节点](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/nodes/open_device.py) → [会话表](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/runtime/sessions.py) → [显式关闭](../../custom_nodes/camera_nodes/providers/usb_uvc/backend/nodes/close_device.py)跟读。会话表通过[作者 SDK](../nodes/author-sdk-v1.md) 的 `request.run_resource` 在工作流运行范围内复用，并登记兜底清理。`camera-session.v1` 限定 USB/UVC，UVC 的后台流和最新帧语义不能证明 MVS 收到的是本次曝光。
 
 - [`SnapshotExecutionService`](../../backend/service/application/workflows/snapshot_execution.py) 在进入图之前取得工作流作用域，准备图像注册表、时限和执行上下文，在外层 `finally` 调用[资源回收](../../backend/service/application/workflows/resource_finalization.py)。单独调用 `WorkflowGraphExecutor.execute` 时必须由调用方提供同等清理。直接测试 handler 更不能假设真实 Worker 自动接管资源。
 - [`ResourceScope`](../../backend/service/application/runtime/resource_scope.py) 支持回收登记、幂等关闭和失败保留。`close_resource` 会调用关闭函数，`unregister` 只解除登记。显式关闭选择一种路径，避免双重释放。`get_or_create` 在锁内执行工厂，仅适合创建轻量会话表。会话按本次作用域查找，验证真实对象归属、代次和顺序号后才能操作。

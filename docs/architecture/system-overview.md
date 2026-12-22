@@ -47,7 +47,7 @@ Browser / SDK / HMI / MES / PLC gateway
               └─ Trigger Source adapters
 ```
 
-完整发行由 full Supervisor 统一拥有：先执行 Alembic migration，再启动 inference daemon、backend-service 和六类 Worker Profile，并管理健康、日志、Profile 恢复和停止。
+完整发行由 full Supervisor 管理迁移、进程、日志、健康检查与恢复。Alembic 迁移完成后先启动 backend-service，主 LocalBufferBroker 就绪后再启动 inference daemon。完整服务还需核对部署恢复、HTTP 就绪身份与六类 Worker 心跳，详见[生产启动](../deployment/production-environment.md)。
 
 ## 模块职责
 
@@ -104,7 +104,7 @@ LocalMessageChannel 只传 JSON、UTF-8 文本、控制元数据、结构化结�
 
 ### Node Pack
 
-核心节点位于 `backend/nodes/`，行业规则、协议、硬件桥接、YOLOE、SAM3、LocateAnything 等扩展位于 `custom_nodes/`。每个包必须有 manifest、version、capabilities、schema、timeout 和启用边界。
+核心节点位于 `backend/nodes/`。行业规则、协议、硬件桥接、YOLOE、SAM3、LocateAnything 等扩展的作者源码位于 `custom_nodes/`。默认运行时从[本机安装库](../api/node-pack-installation.md)加载启用的节点包，工作台按需加载匹配的预编译界面。每个包必须有 manifest、version、capabilities、schema、timeout 和启用边界。源码迁移、工作流切版和现场验收分别记录在[节点包与 SDK 实施进度](../nodes/node-pack-progress.md)中。
 
 ## 端到端链路
 

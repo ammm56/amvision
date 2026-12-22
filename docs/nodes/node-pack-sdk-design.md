@@ -1,8 +1,21 @@
 # 节点包作者 SDK 与工作流执行设计
 
-**已实现范围见 [Python 作者 SDK v1](author-sdk-v1.md)。** SDK 1.1 提供内存单图借用和输出。本文保留完整设计，模型、检查、交互预览等扩展能力仍待后续实现。现有[工作流调用 SDK](../api/workflow-sdks.md)与[连接配置包](../api/sdk-config-packages.md)面向应用调用者，继续各自管理。相关设计见[管理与市场](node-pack-marketplace.md)、[制品契约](node-pack-extension-contracts.md)和[工作台接口](node-pack-workbench.md)。
+**已实现范围见 [Python 作者 SDK v1](author-sdk-v1.md)。** SDK 1.2.0 已接入图像集合、运行资源、模型会话、三维计量输入检查、设备启动与交互预览。本文保留设计目标，具体可调用接口以 [SDK 定义](../../amvar_node_sdk/__init__.py)和[宿主适配](../../backend/service/application/workflows/node_sdk_adapter.py)为准。现有[工作流调用 SDK](../api/workflow-sdks.md)与[连接配置包](../api/sdk-config-packages.md)面向应用调用者，继续各自管理。相关设计见[管理与市场](node-pack-marketplace.md)、[制品契约](node-pack-extension-contracts.md)和[工作台接口](node-pack-workbench.md)。
 
 ## 1. 从现有依赖确定迁移范围
+
+### SDK 1.2.0 迁移结果
+
+按 `custom_nodes/*/manifest.json` 的 `customNodeCatalogPath` 汇总，13 个包均已声明 `sdk: ">=1.2,<2"`，共 326 个节点定义和 34 条包内 payload 声明。各包版本与实测范围见[实施进度](node-pack-progress.md)。迁移时按各包 `files` 逐项扫描 589 个登记的 Python 文件，未发现行首直接写出的 `import backend` 或 `from backend`。源码树中仍有依赖宿主的目录生成脚本，扫描不覆盖动态导入。此统计反映源码迁移，不代表现场已切版。
+
+| 用途 | 包目录与节点数 |
+| --- | --- |
+| 基础、通信与集成 | hello_world_nodes 1、database_nodes 1、http_nodes 1、plc_nodes 4 |
+| 采集 | camera_nodes 9、hikrobot_mvs_nodes 15 |
+| 视觉与计量 | barcode_nodes 49、connector_nodes 2、opencv_nodes 195、metrology3d_nodes 37 |
+| 模型 | locateanything_nodes 4、sam3_segment_nodes 5、yoloe_open_vocab_nodes 3 |
+
+### 迁移前调查基线
 
 静态核对以 `custom_nodes/*/manifest.json` 所在的 13 个目录为准，递归扫描 Python 文件的 import 语句，含构建器及类型导入，排除脚手架和其他安装库。动态导入和宿主反向调用不在此计数内。485 个文件直接导入了 `backend`，涉及 123 个模块和 428 个去重的模块与符号组合。由此不能推断有 428 个接口需要公开。
 
@@ -23,31 +36,35 @@
 | yoloe_open_vocab_nodes | 35 | 20 | 34 | 延迟加载、词表和模型结果 |
 | 合计 | 728 | 485 | 1498 | 以上为调查基线，迁移前重新盘点 |
 
-当前 326 个定义均使用 `python-callable`。节点端口共引用 55 个不同类型 ID，其中 21 个未由这批包声明。35 个包内 payload 都声明为 `inline-json`，含会话和数据引用，`transform3d.v1` 没有在这批端口上使用。类型目录与端口使用集合不能互推。导出时按定义及依赖追踪，不能因为当前无直连端口就删掉一个公开数据协议。
+迁移前 326 个定义均使用 `python-callable`。节点端口共引用 55 个不同类型 ID，其中 21 个未由这批包声明。35 个包内 payload 都声明为 `inline-json`，含会话和数据引用，`transform3d.v1` 没有在这批端口上使用。类型目录与端口使用集合不能互推。导出时按定义及依赖追踪，不能因为当前无直连端口就删掉一个公开数据协议。
 
 迁移按用途分类。声明模型、输入输出、错误和执行上下文归基础 SDK。资源、显示、模型和设备归可选接口。具体算法、协议实现、业务文案和数据转换留在包中。对宿主私有服务的导入逐项替换或移除。SDK 不复制整个 `backend` 目录，节点包不能把宿主内部的可变对象当作公开接口。
 
 ## 2. SDK 交付、版本与注册
 
-建议发布独立的 Python 接口包、TypeScript 类型与宿主桥接声明、机器可读的版本化 schema、能力目录、作者工具及离线测试样例。作者工具可在仓库外验证声明和运行假的宿主。生产解释器只加载宿主的对应实现。作者工具与宿主实现共用同一份契约样例。打包过程验证作者 SDK 版本并排除其运行时副本。
+当前作者 wheel 提供 Python 接口、工作台 TypeScript 声明、构建器和离线样例。单包 CLI 负责核对登记文件和生成后端 ZIP，SDK 版本兼容性和依赖检查由宿主执行。可独立分发的版本化 schema、能力目录和仓库外通用模拟宿主仍属规划。作者工具和宿主需共用契约样例。
+
+以下为设计要求。当前可用登记项以 [Registrar](../../amvar_node_sdk/__init__.py) 为准，尚无通用的能力版本协商接口。
 
 - 包声明后端 API、工作台 API、各可选能力和公开数据类型的支持范围。宿主返回精确协商结果。缺必需能力时拒绝启用对应部件。可选能力只能停用已声明且可独立关闭的功能，禁止把缺项解释成默认允许。
 - 外部格式、基础 API、能力、节点类型及参数 schema 各自定版。增加可忽略的返回字段可升次版本。改变默认行为、单位、所有权、错误或副作用语义时升级主版本。未知必需字段拒绝。格式升级使用显式转换与结果对照，禁止在加载生产图时原地改写数据。
 - 静态清单声明节点、payload、注册键、依赖、权限、资源字段、回调范围和超时。受控注册阶段只把声明映射到实现并返回可注销记录。不得在模块顶层、注册或反注册时启动服务、连接设备、读业务数据或加载权重。注册失败按相反顺序撤销全部登记，不污染已生效目录。
-- [现有注册器](../../backend/service/application/workflows/runtime_registry_loader.py)的上下文公开 `runtime_registry`，按需要的节点类型筛选整包，跳过空定义包。新实现向作者提供仅限本包的定义查询和登记器，按实际依赖闭包加载。相同键重复登记、越权登记、清单缺项、必要处理器缺失和循环依赖均失败。
+- [宿主注册器](../../backend/service/application/workflows/runtime_registry_loader.py)按依赖闭包加载，向 SDK 作者提供本包定义查询和登记器。重复登记、越权登记、清单缺项、必要处理器缺失和循环依赖均失败。
 
-| 现有入口 | SDK 的输入和输出 | 运行边界与必测项 |
+| 登记入口或预留项 | SDK 的输入和输出 | 运行边界与必测项 |
 | --- | --- | --- |
 | `register_python_callable` | 节点类型、处理器。执行时接收 Invocation，返回按端口名组织的 Outputs | 默认进程内调用。返回前验证并转交输出所有权 |
-| `register_worker_task` | 明确任务种类、输入、结果与取消协议 | 现有包未使用。登记本身不能证明有子进程或可强制终止。待执行器验证后再向作者开放 |
-| `register_input_inspector` | 目标节点、所选输入、显示预算，返回结构化检查结果 | 三维计量已有两个登记。仅检查输入时目标不执行。上游仍按真实副作用复核。缺处理器就报不可用 |
-| `register_model_session_provider` | 提供者键、能力和 load / warmup / validate / close | SAM3、LocateAnything 已使用。YOLOE 的延迟导入不等于注册过提供者 |
-| `register_interactive_preview` | 会话、控制字段、序号、回读、图像和结束回执 | 临时控制有范围和失效条件，不能取得正式设备的写权限 |
-| `register_worker_startup` | 当前 Worker、已批准配置视图、资源登记和回收器 | 包决定是否预连接以及连接哪些设备。启动部分失败要逆序释放。与显式启动的[后台服务](node-pack-services.md)独立 |
+| `register_algorithm` | 本包已声明的算法 ID、处理器。接收只读 JSON 值和 Control，返回 JSON 值 | 仅供直接声明该算法的消费者通过 `Invocation.call` 调用 |
+| `register_worker_task`（预留） | 明确任务种类、输入、结果与取消协议 | SDK 1.2.0 未提供该入口 |
+| `register_input_inspector` | 节点类型、输入端口名和接收 Invocation 的检查处理器，返回结构化检查结果 | 同时声明 `cloud.process` 和 `cloud.preview`。三维计量已有两个登记。仅检查输入时目标不执行，上游仍按真实副作用复核 |
+| `register_model` | 提供者键、能力和 load / warmup / validate / close | SAM3、LocateAnything 已使用。适配器在宿主内部调用 `register_model_session_provider`。YOLOE 使用会话池 |
+| `register_interactive_preview` | 节点类型和根据参数返回布尔值的选择函数 | 登记时仅提供判断逻辑。运行中的预览操作见[设备接口](../../amvar_node_sdk/devices.py) |
+| `register_worker_startup` | 节点类型元组和启动回调。回调接收 StartupNode 元组和 DeviceWorker | 包决定是否预连接以及连接哪些设备。与显式启动的[后台服务](node-pack-services.md)独立 |
+| `load_driver` | 无参数，返回宿主授权的本机驱动绑定 | 需声明 `device.driver`，不能自行传入模块名或路径 |
 
 ## 3. 节点执行请求与返回
 
-[执行请求](../../backend/service/application/workflows/execution/contracts.py)虽为 frozen dataclass，内部仍有可变字典和 `runtime_context`。[运行上下文](../../backend/service/application/workflows/service_runtime/context.py)可进一步访问会话工厂、存储和内部服务。新适配层只提供以下最小视图。
+[执行请求](../../backend/service/application/workflows/execution/contracts.py)和[运行上下文](../../backend/service/application/workflows/service_runtime/context.py)留在宿主内部。SDK 1.2.0 的 `Invocation` 提供包和节点身份、运行与调用 ID、用途、参数、输入、控制、跨包调用和已占用资源键。可选能力通过 `vision`、`cloud`、`devices`、`acquire_session`、`run_resource` 分别提供。下表描述设计目标。当前没有通用 `services` 字段、循环路径字段或作者可返回的 `Failure` 类型。
 
 | 对象 | 内容与约束 |
 | --- | --- |
@@ -64,7 +81,7 @@
 
 - [超时策略](../../backend/service/application/workflows/execution/node_pack_timeout.py)已有默认、最大和终止宽限时间。有效预算取上层剩余时间、节点配置与包上限的最小值，覆盖排队、锁等待和外部调用。跨进程传剩余预算并扣除已耗时间。取消后拒绝新副作用，超时后的迟到结果不得进入下一次调用。
 - Python 调用与原生阻塞分开处理。宽限期后由进程管理器收回受影响执行单元，核实进程树和设备状态。外部动作分为未发出、确认成功、确认失败与结果未知。最后一种只允许查证和受控恢复。不得自动重拍、重复写寄存器或重复提交部署。
-- [现有并发推导](../../backend/nodes/concurrency_policy.py)会按部分分类名提升到线程安全。新外部包缺省串行，禁止凭前缀获得并发。显式声明无状态、按资源键串行或有界并发后分别验证。同一物理设备的互斥跨节点、服务、工作流和预览生效。多设备固定获取次序，部分失败释放已获资源。互不相关的设备不得使用全局取图锁。
+- [现有并发推导](../../backend/nodes/concurrency_policy.py)排除带 `author_sdk` 标记的自定义节点，默认串行节点不会因分类前缀获得并发。显式声明无状态、按资源键串行或有界并发后分别验证。同一物理设备的互斥跨节点、服务、工作流和预览生效。多设备固定获取次序，部分失败释放已获资源。互不相关的设备不得使用全局取图锁。
 
 ## 4. 数据、资源与模型
 
@@ -82,7 +99,9 @@
 
 ## 5. 包之间怎样复用
 
-[连接器运行接口](../../custom_nodes/connector_nodes/shared/runtime.py)和[定义构建器](../../custom_nodes/connector_nodes/workflow/catalog_builder.py)等共六处直接导入 OpenCV 包内部模块，涉及图像身份、定位和测量。数据还使用 `image-pose.v1`、`geometric-features.v1`。现有 manifest 的版本约束只能表达一部分关系，不能保证被调用函数存在或行为一致。
+13 个源码包中仅[连接器清单](../../custom_nodes/connector_nodes/manifest.json)声明包间依赖，要求 `opencv.nodes` 版本 `>=0.1.10 <0.2` 提供 `image-pose.v1` 和 `geometric-features.v1`。图像身份、定位和测量复用 [SDK 量测模块](../../amvar_node_sdk/metrology/)。[目录生成脚本](../../custom_nodes/connector_nodes/workflow/catalog_builder.py)仍引用 OpenCV 包的类型定义，未列入交付文件。宿主加载已登记的 JSON 目录。
+
+这批包没有声明跨包算法。[两个独立样例](../../amvar_node_sdk/examples/build.py)演示 `example.double` 的提供和消费，[契约测试](../../tests/test_author_node_sdk.py)覆盖直接授权与输入输出校验。当前算法只传 JSON，不传图像缓冲或设备句柄。以下为扩展设计。
 
 已确认允许调用其他节点包明确发布并标版本的算法和数据类型。建议以一项公开能力为最小单位。每项导出声明提供包、稳定 ID、主版本、输入与输出 schema、单位、所有权、错误、并发与副作用范围。消费者明确声明依赖版本范围、能力及所需类型。构建期校验声明，安装期解析无环依赖，发布时固定提供者、实际版本、内容和接口摘要。数据类型重复定义、同名冒用、缺项、未授权或双方版本无交集时给出完整依赖路径。
 
@@ -90,15 +109,17 @@
 - 只使用连接器节点的图也要能加载其实际依赖的 OpenCV 能力。不能依赖图中恰有另一个 OpenCV 节点或父进程已经导入过对应模块。撤下提供包前查全部反向依赖，允许显式联合变更。
 - 首轮用两个实际提供节点的包验证接口，不额外推出无节点的通用库包。接口缺失时明确报告依赖，禁止自动导入提供者内部模块。
 
-**连接器迁移验证。** 在仅包含连接器节点的样例图中，由 OpenCV 包声明定位、测量算法及相应类型。连接器声明依赖并按稳定 ID 解析。定位结果携带坐标系和变换方向，测量结果固定单位、有效性与失败原因。对同一组工件先保存旧路径的姿态、区域、得分与判定，再逐项比对新路径。替换提供者时验证发布指纹改变、旧调用被拒、禁用影响清单完整、无关图仍可执行。
+**连接器迁移验证。** 仅包含连接器节点的样例图也要解析 OpenCV 包提供的两种类型。对同一组工件逐项比对姿态、区域、得分与判定。替换类型提供包时验证发布指纹改变、旧调用被拒、禁用影响清单完整、无关图仍可执行。合成工件对照范围见[实施进度](node-pack-progress.md)，生产样本留待工位验收。
 
 ## 6. 工作流发布、启动和回滚
 
+[执行锁](../../backend/service/application/workflows/node_pack_execution.py)现行格式为 `amvision.node-pack-execution.v1`，记录节点所属包与定义摘要，以及依赖闭包内的包版本、内容摘要、依赖版本和环境摘要。下文对模型、资源和现场回读的完整追踪属于设计目标，不能仅凭该锁证明。
+
 | 位置 | 现状 | 新契约必须覆盖 |
 | --- | --- | --- |
-| [发布服务](../../backend/service/application/workflows/app_version_service.py) | 收集模板节点和传递清单。`_dependency_fingerprint_payload` 剔除 `nodes[].implementation_identity`。`require_current_execution_identity` 对当前或曾经要求复核的节点校验 | 单列版本化 `execution_lock`，直接纳入发布内容指纹及完整性重算。所有包执行身份一致性检查和高风险操作复核分别保留 |
+| [发布服务](../../backend/service/application/workflows/app_version_service.py) | 涉及受管包时将 `execution_lock` 写入依赖并纳入内容指纹及完整性重算 | 所有包执行身份一致性检查和高风险操作复核分别保留 |
 | [应用导出](../../backend/service/application/workflows/app_package_export.py)及[导入](../../backend/service/application/workflows/app_package_import.py) | 依赖投影包含节点定义摘要和包 manifest 摘要 | 现有应用独立导入时须核对依赖，旧投影不足以证明执行身份。材料不足时只供检查，不能据此启动。节点包单独传递，联合打包留待系统稳定后评估 |
-| [正式进程](../../backend/service/application/workflows/worker/process.py) | 当前启动路径先刷新注册器，再核对执行身份 | 先静态核验所需后端和传递依赖，取得同一快照的使用凭证，再导入、初始化及复核就绪。失败逆序释放，严禁先执行候选再报错 |
+| [正式进程](../../backend/service/application/workflows/worker/process.py) | 冻结发布路径先刷新包目录，重算快照指纹并核对执行身份，再刷新运行时注册器 | 使用同一快照的使用凭证，初始化及复核就绪。失败逆序释放 |
 | [预览进程](../../backend/service/application/workflows/preview/worker.py) | 当前按启用包签名刷新，可能同时清缓存 | 按本次预览实际执行闭包核对。控制消息要求匹配原会话，失效只清理相关资源。原生状态无法分离时回收所属进程 |
 | [资源监测](../../backend/service/application/workflows/service_runtime/worker_resources.py)及[维护动作](../../backend/service/application/workflows/worker/device_actions.py) | 已有 provider、资源键、Worker 身份与可用动作检查 | 核验安装身份、提供者、占有者和动作代次。包决定设备参数、连接方式与恢复。宿主不解释序列号和节点私有参数 |
 
