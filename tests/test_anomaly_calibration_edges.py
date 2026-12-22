@@ -104,6 +104,44 @@ def test_small_normal_sample_does_not_force_a_false_alarm() -> None:
     assert summarize_calibration(scores, [0] * 9, calibration)["false_positives"] == 0
 
 
+def test_patchcore_benchmark_keeps_artifact_scoring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """复核制品应沿用训练时的近邻数和标定，固定评分对照不输出业务判定。"""
+    from types import SimpleNamespace
+
+    import torch
+
+    from scripts import benchmark_patchcore_mvtec as bench
+
+    class Model(torch.nn.Module):
+        """用不同分数验证实际判定与固定评分分支相互独立。"""
+
+        num_neighbors = 9
+        memory_bank = torch.zeros(10, 1)
+        area_gain = 0.5
+        relative_detail = False
+
+        def forward(self, batch):
+            """模拟同一特征库在不同评分模式下的输出。"""
+            value = float(self.num_neighbors)
+            return SimpleNamespace(pred_score=torch.tensor([value]), anomaly_map=torch.full((1, 1, 64, 64), value))
+
+    for folder in ("test/good", "test/crack", "ground_truth/crack"):
+        path = tmp_path / folder
+        path.mkdir(parents=True)
+        Image.new("RGB", (64, 64), "white").save(path / ("0_mask.png" if folder.startswith("ground") else "0.png"))
+    calibration = calibrate_anomaly_outputs(raw_scores=[3.0], raw_maps=[np.ones((64, 64))], labels=[0])
+    write_anomaly_artifact_metadata(tmp_path / "metadata.json", _metadata(calibration))
+    monkeypatch.setattr(bench, "load_anomaly_torch_checkpoint", lambda *args, **kwargs: (Model(), None))
+    report = bench.benchmark(tmp_path, tmp_path, "cpu", "artifact")
+    assert report["num_neighbors"] == 9 and report["area_gain"] == 0.5
+    assert report["confusion"] == {"TP": 1, "TN": 0, "FP": 1, "FN": 0}
+    assert {row["outcome"] for row in report["samples"]} == {"TP", "FP"}
+    json.dumps(report, allow_nan=False)
+    fixed = bench.benchmark(tmp_path, tmp_path, "cpu", "peak")
+    assert fixed["num_neighbors"] == 1 and fixed["area_gain"] == 0
+    assert "confusion" not in fixed
+
+
 def test_anomaly_only_split_cannot_define_normal_quantiles(tmp_path: Path) -> None:
     """缺少正常标定样本时训练预检和直接标定都应拒绝，零样本默认模式除外。"""
 

@@ -53,6 +53,8 @@ PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分
 python -m scripts.benchmark_patchcore_mvtec --category .\datasets\mvtec\toothbrush --artifact .\artifacts\toothbrush --device cuda:0 --output .\toothbrush.json
 ```
 
+复核训练制品的实际判定时，在命令中加 `--scoring artifact`。此模式保留模型的近邻数、评分参数与制品标定，另输出归一化分数、判定阈值、逐图 TP、TN、FP、FN 和汇总计数。若部署端单独覆盖过阈值，需另行核对。图像 AUROC 衡量原始分数排序，无法直接推算现场漏检率。
+
 命令默认使用多层欧氏距离、单近邻和峰值。另加 `--scoring local_detail` 可在同一特征库上复核固定局部细节评分。两种方式均忽略部署阈值和验证集选择的评分方式。输出逐图原始分数、整图 AUROC 和原图尺寸下按浮点直方图估算的像素 AUROC。对照[公开数据与评测工具](https://www.mvtec.com/research-teaching/datasets/mvtec-ad)及 [PatchCore 参考实现](https://github.com/amazon-science/patchcore-inspection)时，应注明骨干网络、缩放裁剪、核心集比例和近邻数。没有独立验证集时选择 `parameters.runtime.val_fallback_strategy=train_split` 保留完整测试集。使用[公开分项结果表 4](https://openaccess.thecvf.com/content/ICCV2023/papers/Shin_Anomaly_Detection_using_Score-based_Perturbation_Resilience_ICCV_2023_paper.pdf#page=8)时只比较相同类别。不得根据测试集逐类挑选最优评分方式，也不能将原峰值阈值直接用于局部细节分数。
 
 峰值对照关闭空间参考和区域评分。局部细节对照保留检查点中的空间参考，仅在原评分方式、近邻数和聚合比例均与对照一致时复用区域系数。结果中的 `spatial_support`、`relative_detail` 和 `area_gain` 记录实际使用的设置。
